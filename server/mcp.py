@@ -26,11 +26,15 @@ Run it:
 The engine has to be running: open Clips Kitty, or `python main.py serve`.
 """
 
+import io
 import json
 import os
 import sys
+import time
 import urllib.error
+import urllib.parse
 import urllib.request
+from datetime import datetime, timezone
 
 # The version this server prefers. A client asking for an older one gets that
 # version back if we know it, per the spec's version negotiation.
@@ -301,12 +305,18 @@ GAMING_LAYOUT_PARAM = {
 def _queue_video(args: dict) -> str:
     body: dict = {"url": args["url"]}
     for key in ("force", "min_score", "max_clips", "podcast", "vertical_live", "gaming", "long_clips",
-                "captions", "focus", "sport", "pipeline", "gaming_layout"):
+                "captions", "focus", "sport", "pipeline", "gaming_layout", "gaming_scoring"):
         if args.get(key) is not None:
             body[key] = args[key]
     if args.get("watermark"):
         body["watermark_profile_id"] = _branding_id(args["watermark"])
-    if args.get("longform"):
+    elif args.get("watermark_profile_id"):
+        # The Generate bar's branding (the box fills it in, agent.with_defaults).
+        body["watermark_profile_id"] = int(args["watermark_profile_id"])
+    # The model names a mode; the bar sends {"mode": ..., "shorts": ...} as is.
+    if isinstance(args.get("longform"), dict):
+        body["longform"] = args["longform"]
+    elif args.get("longform"):
         body["longform"] = {"mode": args["longform"]}
     if args.get("caption_style"):
         body["caption_style"] = _caption_style(args["caption_style"])
@@ -342,9 +352,20 @@ def _queue_video(args: dict) -> str:
 
 def _queue_local_file(args: dict) -> str:
     body = {"path": args["path"]}
-    for key in ("force", "min_score", "max_clips", "captions", "pipeline", "gaming_layout"):
+    # podcast, long_clips and gaming_scoring come from the app's Generate bar
+    # (the box fills them in, server/agent.py with_defaults), as with a link.
+    for key in ("force", "min_score", "max_clips", "captions", "pipeline", "gaming_layout",
+                "podcast", "long_clips", "gaming_scoring"):
         if args.get(key) is not None:
             body[key] = args[key]
+    if args.get("caption_style"):
+        body["caption_style"] = _caption_style(args["caption_style"])
+    if isinstance(args.get("longform"), dict):
+        body["longform"] = args["longform"]
+    elif args.get("longform"):
+        body["longform"] = {"mode": args["longform"]}
+    if args.get("watermark_profile_id"):
+        body["watermark_profile_id"] = int(args["watermark_profile_id"])
     if args.get("title"):
         body["title"] = args["title"]
     # Worth passing: creator profiles key off the channel, so an empty one means
@@ -391,11 +412,158 @@ def _queue_status(_args: dict) -> str:
     )
     if queue.get("paused"):
         # A paused queue that nobody un-paused looks exactly like a broken app.
-        text += "\nThe queue is PAUSED, so nothing new will start until it is resumed."
+        text += (
+            "\nThe queue is PAUSED, so nothing new will start until it is resumed: "
+            "start_queue resumes it."
+        )
     estimate = queue.get("estimate") or {}
     if estimate.get("confident"):
         text += f"\nRoughly {int(estimate.get('queued_seconds', 0) / 60)} minutes of work waiting."
     return text
+
+
+def _start_queue(_args: dict) -> str:
+    """The Queue page's Start queue button.
+
+    The queue starts paused and POST /jobs does not start it, so a job queued
+    from here waits until someone presses Start. This presses it.
+    """
+    _request("POST", "/queue/resume")
+    queue = _request("GET", "/queue")
+    running = len(queue.get("processing") or [])
+    waiting = len(queue.get("queued") or [])
+    if not running and not waiting:
+        return "The queue is running, but nothing is waiting. Queue a video first."
+    if running:
+        return (
+            f"The queue is running: {running} processing now, {waiting} waiting. "
+            "Follow it with job_status."
+        )
+    return (
+        f"The queue is running: {waiting} waiting; the first starts now. "
+        "Follow it with job_status."
+    )
+
+
+def _utc_time(value: str) -> str:
+    """'2026-11-22T15:00:00Z' as '2026-11-22 15:00 UTC'; anything unreadable as given."""
+    try:
+        moment = datetime.fromisoformat(str(value).strip().replace("Z", "+00:00"))
+    except ValueError:
+        return str(value)
+    if moment.tzinfo is not None:
+        moment = moment.astimezone(timezone.utc)
+    return moment.strftime("%Y-%m-%d %H:%M UTC")
+
+
+def _post_line(post: dict) -> str:
+    """One post of a clip, in the words clip_posts promises."""
+    where = f"{post.get('platform') or '?'} ({post.get('provider') or '?'})"
+    state = str(post.get("state") or "")
+    if post.get("live") and post.get("post_url"):
+        return f"{where}: LIVE {post['post_url']}"
+    if state == "published":
+        return f"{where}: published, link not known yet (links arrive within minutes; check again)"
+    if state in ("failed", "rejected"):
+        return f"{where}: failed: {post.get('error') or 'no reason given'}"
+    # A direct YouTube upload keeps its publish time after that time has
+    # passed, so the time is shown only while the post is still waiting.
+    if state in POST_STATES_WAITING and post.get("scheduled_for"):
+        return f"{where}: scheduled for {_utc_time(post['scheduled_for'])}"
+    if state == "private":
+        return f"{where}: private on YouTube (not public, so there is no link to share)"
+    if state == "checking":
+        return f"{where}: its time has passed; checking whether it went live (check again in a few minutes)"
+    return f"{where}: {state or 'unknown'}"
+
+
+POST_STATES_WAITING = ("scheduled", "queued", "processing")
+
+
+class ToolError(Exception):
+    """A tool's own answer that is an error, with words meant for the agent."""
+
+
+ENGINE_TOO_OLD = (
+    "This Clips Kitty engine is too old for clip_posts: it has no way to read a "
+    "clip's posts. Update Clips Kitty to the latest version, then ask again."
+)
+
+
+# server/agent.py cuts a tool's output at 4,000 characters; this stays under it.
+CLIP_POSTS_MAX_LINES = 40
+CLIP_POSTS_MAX_CHARS = 3500
+
+
+def _posts_of(clip_id: int) -> list:
+    try:
+        out = _request("GET", f"/clips/{int(clip_id)}/posts")
+    except urllib.error.HTTPError as e:
+        if e.code != 404:
+            raise
+        # The engine says "no such clip" for a clip it does not have. Any
+        # other 404 (FastAPI's own "Not Found") means the route itself is
+        # missing: an engine from before GET /clips/{id}/posts.
+        try:
+            detail = json.loads(e.read().decode("utf-8", "replace") or "{}").get("detail")
+        except (ValueError, AttributeError, OSError):
+            detail = None
+        if detail == "no such clip":
+            raise LookupError(f"No clip with id {int(clip_id)}. list_clips shows the ids.") from None
+        raise ToolError(ENGINE_TOO_OLD) from None
+    return list(out.get("posts") or [])
+
+
+def _clip_posts(args: dict) -> str:
+    """Where clips were posted and whether each post is live, with its link.
+    Read-only: it never posts or changes anything."""
+    has_clip = args.get("clip_id") not in (None, "")
+    has_video = args.get("video_id") not in (None, "")
+    if has_clip == has_video:
+        return "Give exactly one: clip_id for one clip, or video_id for every clip of a video."
+
+    try:
+        if has_clip:
+            clip_id = int(args["clip_id"])
+            found = _posts_of(clip_id)
+            if not found:
+                return f"Clip {clip_id} has not been posted anywhere."
+            return "\n".join([f"Clip {clip_id}:"] + [f"  {_post_line(p)}" for p in found])
+
+        video_id = str(args["video_id"]).strip()
+        # Quoted: a space or an emoji in a mistyped id would otherwise be an
+        # invalid URL, which urllib raises past every handler here.
+        clips = _request("GET", f"/videos/{urllib.parse.quote(video_id, safe='')}/clips") or []
+        if not clips:
+            return (
+                f"No clips for {video_id}. Either it produced none, or the id is wrong: "
+                "list_videos shows the ids that exist."
+            )
+        lines: list[str] = []
+        not_posted = 0
+        for clip in clips:
+            found = _posts_of(int(clip["id"]))
+            if not found:
+                not_posted += 1
+                continue
+            lines.append(f"Clip {clip['id']}:")
+            lines += [f"  {_post_line(p)}" for p in found]
+    except LookupError as e:
+        return str(e)
+
+    if not lines:
+        return f"None of the {len(clips)} clips of {video_id} has been posted anywhere."
+    shown: list[str] = []
+    for line in lines:
+        if len(shown) >= CLIP_POSTS_MAX_LINES or sum(len(s) + 1 for s in shown) + len(line) > CLIP_POSTS_MAX_CHARS:
+            break
+        shown.append(line)
+    left_out = len(lines) - len(shown)
+    if left_out:
+        shown.append(f"... {left_out} more line(s) left out; ask about one clip with clip_id.")
+    if not_posted:
+        shown.append(f"{not_posted} clip{'' if not_posted == 1 else 's'} not posted anywhere.")
+    return "\n".join(shown)
 
 
 def _list_videos(_args: dict) -> str:
@@ -408,6 +576,59 @@ def _list_videos(_args: dict) -> str:
         for v in videos[:40]
     ]
     return "\n".join(lines)
+
+
+def _mp4_seconds(path) -> float | None:
+    """A clip file's length from its MP4 header (moov/mvhd), or None.
+
+    Read rather than run through FFprobe: list_clips can show a dozen clips,
+    and this costs a few small reads each. The file includes the end card, so
+    it can be longer than the clip's window in the video.
+    """
+    try:
+        with open(path, "rb") as f:
+            f.seek(0, 2)
+            end = f.tell()
+            return _box_seconds(f, 0, end, inside_moov=False)
+    except (OSError, TypeError, ValueError):
+        return None
+
+
+def _box_seconds(f, start: int, end: int, inside_moov: bool) -> float | None:
+    pos = start
+    while pos + 8 <= end:
+        f.seek(pos)
+        header = f.read(8)
+        if len(header) < 8:
+            return None
+        size, kind = int.from_bytes(header[:4], "big"), header[4:8]
+        body = pos + 8
+        if size == 1:
+            size = int.from_bytes(f.read(8), "big")
+            body = pos + 16
+        elif size == 0:
+            size = end - pos
+        if size < 8:
+            return None
+        if not inside_moov and kind == b"moov":
+            return _box_seconds(f, body, pos + size, inside_moov=True)
+        if inside_moov and kind == b"mvhd":
+            f.seek(body)
+            version = f.read(1)
+            if not version:
+                return None
+            f.read(3)  # flags
+            if version[0] == 1:
+                f.read(16)  # creation and modification times
+                scale = int.from_bytes(f.read(4), "big")
+                length = int.from_bytes(f.read(8), "big")
+            else:
+                f.read(8)
+                scale = int.from_bytes(f.read(4), "big")
+                length = int.from_bytes(f.read(4), "big")
+            return length / scale if scale else None
+        pos += size
+    return None
 
 
 def _list_clips(args: dict) -> str:
@@ -425,9 +646,12 @@ def _list_clips(args: dict) -> str:
         start_minutes, start_seconds = divmod(round(start), 60)
         end_minutes, end_seconds = divmod(round(end), 60)
         exported = " (exported)" if clip.get("exported_at") else ""
+        # The file's own length, so "the last 3 seconds" can be worked out.
+        seconds = _mp4_seconds(clip["path"]) if clip.get("path") else None
+        length = f"file {seconds:.1f}s  " if seconds else ""
         lines.append(
             f"[{clip['id']}] score {clip.get('score', 0):>3}  "
-            f"{start_minutes}m{start_seconds:02d}s-{end_minutes}m{end_seconds:02d}s  "
+            f"{start_minutes}m{start_seconds:02d}s-{end_minutes}m{end_seconds:02d}s  {length}"
             f"{(clip.get('title') or clip.get('hook') or '').strip()[:70]}{exported}"
         )
     return "\n".join(lines)
@@ -439,6 +663,39 @@ def _clip_captions(args: dict) -> str:
     if not lines:
         return "No captions for that clip."
     return "\n".join(f"{ln['start']:>6.2f}  {ln['text']}" for ln in lines)
+
+
+def _set_clip_text(args: dict) -> str:
+    """A clip's title, description and hashtags, through PATCH /clips/{id}:
+    the same call the clip editor's text boxes make. Only what was passed is
+    sent, so a new title leaves the description alone."""
+    clip_id = int(args["clip_id"])
+    body: dict = {}
+    for key in ("title", "description"):
+        if args.get(key) is not None:
+            body[key] = str(args[key])
+    if args.get("hashtags") is not None:
+        raw = args["hashtags"]
+        if isinstance(raw, str):
+            raw = raw.replace(",", " ").split()
+        body["hashtags"] = [str(h).strip() for h in raw if str(h).strip()]
+    if not body:
+        return "Nothing changed: pass a title, a description or hashtags."
+    try:
+        clip = _request("PATCH", f"/clips/{clip_id}", body)
+    except urllib.error.HTTPError as e:
+        if e.code == 404:
+            return f"There is no clip {clip_id}. list_clips shows the ids that exist."
+        raise
+    tags = " ".join(f"#{str(h).lstrip('#')}" for h in clip.get("hashtags") or [])
+    lines = [f"Clip {clip_id} updated."]
+    if "title" in body:
+        lines.append(f"Title: {clip.get('title', '')}")
+    if "description" in body:
+        lines.append(f"Description: {clip.get('description', '')}")
+    if "hashtags" in body:
+        lines.append(f"Hashtags: {tags or '(none)'}")
+    return "\n".join(lines)
 
 
 def _export_clip(args: dict) -> str:
@@ -732,6 +989,101 @@ def _publish_status(args: dict) -> str:
         f"({r.get('actual_privacy') or r.get('privacy')})"
         for r in rows[:20]
     )
+
+
+# ---- animations (HyperFrames, video/hyperframes.py) ----------------------------
+
+# How long add_animation and remove_animations wait for the re-render, which
+# runs in the engine's queue, before answering with the job id instead.
+RENDER_WAIT_SECONDS = 240
+RENDER_POLL_SECONDS = 3
+_sleep = time.sleep  # replaced in tests
+
+
+def _hyperframes_catalog(args: dict) -> str:
+    block = str(args.get("block") or "").strip()
+    if block:
+        out = _request("GET", "/animations/catalog?" + urllib.parse.urlencode({"block": block}), timeout=300)
+        variables = out.get("variables") or []
+        if not variables:
+            return (f"{block} has no variables: it plays as designed. Use add_animation with "
+                    f"block {block!r}.")
+        lines = [f"{block} variables (pass them as add_animation's variables):"]
+        for v in variables:
+            extra = ""
+            if v.get("options"):
+                extra = " one of " + ", ".join(str(o.get("value")) for o in v["options"] if isinstance(o, dict))
+            lines.append(f"  {v.get('id')} ({v.get('type', 'string')}{extra}): {v.get('label') or ''}, "
+                         f"default {v.get('default')!r}")
+        return "\n".join(lines)
+    query = str(args.get("query") or "").strip()
+    path = "/animations/catalog" + ("?" + urllib.parse.urlencode({"query": query}) if query else "")
+    blocks = _request("GET", path, timeout=120).get("blocks") or []
+    if not blocks:
+        return "No blocks match that. Try other words, or write the animation with add_animation's request."
+    lines = []
+    for b in blocks[:40]:
+        size = b.get("dimensions") or {}
+        lines.append(f"{b.get('name')}: {b.get('title')} ({size.get('width')}x{size.get('height')}, "
+                     f"{b.get('duration')}s) {str(b.get('description') or '')[:110]}")
+    if len(blocks) > 40:
+        lines.append(f"...and {len(blocks) - 40} more: search with query.")
+    lines.append("Give block to see one block's variables.")
+    return "\n".join(lines)
+
+
+def _hyperframes_guide(_args: dict) -> str:
+    return _request("GET", "/animations/guide", timeout=60).get("guide") or ""
+
+
+def _after_render(job_id: int, made: dict, done_words: str) -> str:
+    """Wait a while for the re-render, then say where the clip is now. A
+    re-rendered clip gets a new id; the old one is gone."""
+    waited = 0.0
+    while waited < RENDER_WAIT_SECONDS:
+        job = _request("GET", f"/jobs/{job_id}", timeout=30)
+        status = job.get("status")
+        if status == "done":
+            clips = _request("GET", f"/videos/{made['video_id']}/clips", timeout=30) or []
+            new = next((c for c in clips if abs(float(c.get("start_s", -1)) - float(made["start_s"])) < 0.01
+                        and abs(float(c.get("end_s", -1)) - float(made["end_s"])) < 0.01), None)
+            if new:
+                return f"{done_words} The clip's new id is {new['id']} (the old id is gone)."
+            return f"{done_words} list_clips on video {made['video_id']} shows its new id."
+        if status in ("failed", "cancelled"):
+            raise ToolError(f"The re-render (job {job_id}) {status}: {job.get('error') or 'no reason given'}")
+        if status == "queued" and _request("GET", "/queue", timeout=30).get("paused"):
+            return (f"Queued as job {job_id}, but the queue is stopped: start it with start_queue. "
+                    f"The clip gets a new id when the job is done (list_clips on video {made['video_id']}).")
+        _sleep(RENDER_POLL_SECONDS)
+        waited += RENDER_POLL_SECONDS
+    return (f"Still rendering as job {job_id}. Follow it with job_status; the clip gets a new id when "
+            f"it is done (list_clips on video {made['video_id']}).")
+
+
+def _add_animation(args: dict) -> str:
+    clip_id = int(args["clip_id"])
+    body = {k: args[k] for k in ("html", "block", "variables", "request", "start", "duration", "model")
+            if args.get(k) not in (None, "", {})}
+    given = [k for k in ("html", "block", "request") if k in body]
+    if len(given) != 1:
+        raise ToolError("Give exactly one of: html (a HyperFrames composition), block (from "
+                        "hyperframes_catalog), or request (what the animation should be).")
+    made = _request("POST", f"/clips/{clip_id}/animations", body, timeout=1800)
+    job = _request("POST", f"/clips/{clip_id}/render", {"render_opts": {"overlays": made["overlays"]}})
+    overlay = made.get("overlay") or {}
+    words = (f"Added the animation ({overlay.get('label')}) at {overlay.get('start', 0):g}s for "
+             f"{overlay.get('duration', 0):g}s.")
+    return _after_render(int(job["job_id"]), made, words)
+
+
+def _remove_animations(args: dict) -> str:
+    clip_id = int(args["clip_id"])
+    now = _request("GET", f"/clips/{clip_id}/animations", timeout=30)
+    if not now.get("overlays"):
+        return f"Clip {clip_id} has no animations."
+    job = _request("POST", f"/clips/{clip_id}/render", {"render_opts": {"overlays": []}})
+    return _after_render(int(job["job_id"]), now, f"Removed {len(now['overlays'])} animation(s).")
 
 
 TOOLS: list[dict] = [
@@ -1178,6 +1530,35 @@ TOOLS: list[dict] = [
         "handler": _queue_status,
     },
     {
+        "name": "start_queue",
+        "title": "Start the queue",
+        "description": (
+            "The Queue page's Start queue button. queue_video and queue_local_file only add "
+            "to the queue; it stays stopped until someone starts it. Call this when the "
+            "person wants the video processed now; queue_status shows anything else waiting."
+        ),
+        "inputSchema": {"type": "object", "properties": {}},
+        "handler": _start_queue,
+    },
+    {
+        "name": "clip_posts",
+        "title": "Where a clip was posted",
+        "description": (
+            "Where clips were posted and whether each post is live, with its link. Give "
+            "clip_id for one clip, or video_id for every clip of a video. Read-only: posts "
+            "nothing. A post can show as published a few minutes before its link is known; "
+            "check again then."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "clip_id": {"type": "integer", "description": "One clip, from list_clips"},
+                "video_id": {"type": "string", "description": "Every clip of this video"},
+            },
+        },
+        "handler": _clip_posts,
+    },
+    {
         "name": "list_videos",
         "title": "List processed videos",
         "description": "Videos Clips Kitty has processed, newest first, with clip counts.",
@@ -1188,7 +1569,9 @@ TOOLS: list[dict] = [
         "name": "list_clips",
         "title": "List a video's clips",
         "description": (
-            "The clips from one video: id, score, timestamps and title. Scores are the "
+            "The clips from one video: id, score, timestamps in the video, the clip "
+            "file's length in seconds (it includes the end card, so it can be longer than "
+            "the timestamps; use it for 'the last 3 seconds') and title. Scores are the "
             "model's ranking, 0-100."
         ),
         "inputSchema": {
@@ -1208,6 +1591,31 @@ TOOLS: list[dict] = [
             "required": ["clip_id"],
         },
         "handler": _clip_captions,
+    },
+    {
+        "name": "set_clip_text",
+        "title": "Set a clip's title, description or hashtags",
+        "description": (
+            "Change the title, description or hashtags of one clip, as the clip "
+            "editor's text boxes do. Only what you pass changes. Titles are cut "
+            "at 100 characters. Hashtags replace the clip's current list. This "
+            "never posts anything."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "clip_id": {"type": "integer", "description": "One clip, from list_clips"},
+                "title": {"type": "string"},
+                "description": {"type": "string"},
+                "hashtags": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "The clip's whole hashtag list, e.g. [\"gaming\", \"gta6\"]",
+                },
+            },
+            "required": ["clip_id"],
+        },
+        "handler": _set_clip_text,
     },
     {
         "name": "export_clip",
@@ -1230,13 +1638,86 @@ TOOLS: list[dict] = [
         "inputSchema": {"type": "object", "properties": {}},
         "handler": _engine_status,
     },
+    {
+        "name": "hyperframes_catalog",
+        "title": "Animation blocks",
+        "description": (
+            "HyperFrames' catalog of ready-made animation blocks (lower thirds, follow and "
+            "subscribe cards, titles, social posts). With no arguments: the blocks made to sit "
+            "over a video. query searches the whole catalog. block gives one block's variables, "
+            "the text and colours add_animation can set. Blocks without variables play as designed."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "query": {"type": "string", "description": "Search words, e.g. 'subscribe' or 'lower third'."},
+                "block": {"type": "string", "description": "One block's name, for its variables."},
+            },
+        },
+        "handler": _hyperframes_catalog,
+    },
+    {
+        "name": "hyperframes_guide",
+        "title": "How to write an animation",
+        "description": (
+            "A short guide, from HyperFrames' own docs, to writing an animation as HTML in "
+            "their format: the root, a transparent background, one paused GSAP timeline. "
+            "Read it before passing html to add_animation."
+        ),
+        "inputSchema": {"type": "object", "properties": {}},
+        "handler": _hyperframes_guide,
+    },
+    {
+        "name": "add_animation",
+        "title": "Add an animation to a clip",
+        "description": (
+            "Put an animation on a clip with HyperFrames, then re-render the clip with it; the "
+            "source video is never touched. Give exactly ONE of: block plus variables (from "
+            "hyperframes_catalog: call it with block FIRST and use only the variable names it "
+            "lists, or the block shows its demo text), html (a full HyperFrames composition, see hyperframes_guide), "
+            "or request in plain words ('a subscribe button pop at the end'), which Clips Kitty's "
+            "AI writes. start is seconds into the clip. Rendering takes a minute or more. The "
+            "clip gets a NEW id when it is done: use that one afterwards."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "clip_id": {"type": "integer", "description": "From list_clips"},
+                "block": {"type": "string", "description": "A block name from hyperframes_catalog"},
+                "variables": {"type": "object", "description": "The block's variables, named exactly as "
+                              "hyperframes_catalog with block lists them, e.g. {\"name\": \"GG WP\"}"},
+                "html": {"type": "string", "description": "A complete HyperFrames index.html"},
+                "request": {"type": "string", "description": "What the animation should be, in plain words"},
+                "start": {"type": "number", "description": "Seconds into the clip. Default 0."},
+                "duration": {"type": "number", "description": "Seconds, for a block or a request."},
+            },
+            "required": ["clip_id"],
+        },
+        "handler": _add_animation,
+    },
+    {
+        "name": "remove_animations",
+        "title": "Remove a clip's animations",
+        "description": (
+            "Take every animation off a clip by re-rendering it without them. The clip gets a NEW "
+            "id when it is done."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {"clip_id": {"type": "integer", "description": "From list_clips"}},
+            "required": ["clip_id"],
+        },
+        "handler": _remove_animations,
+    },
 ]
 
 INSTRUCTIONS = (
     "Clips Kitty turns long videos into short vertical clips, entirely on this computer. "
-    "Queue work with queue_video or queue_local_file, follow it with job_status, then read "
-    "the results with list_clips and export_clip. Processing a long stream takes tens of "
-    "minutes, so never block on it: queue, then check back."
+    "Queue work with queue_video or queue_local_file, start the queue with start_queue (it "
+    "stays stopped until started), follow it with job_status, then read the results with "
+    "list_clips and export_clip. Processing a long stream takes tens of minutes, so never "
+    "block on it: queue, then check back. clip_posts tells where a clip was posted and "
+    "gives the link once the post is live."
 )
 
 
@@ -1265,6 +1746,8 @@ def _call_tool(params: dict) -> dict:
         return _tool_text(tool["handler"](args))
     except KeyError as e:
         return _tool_text(f"Missing argument: {e}", is_error=True)
+    except ToolError as e:
+        return _tool_text(str(e), is_error=True)
     except urllib.error.HTTPError as e:
         detail = e.read().decode("utf-8", "replace")[:400]
         return _tool_text(f"The engine refused that ({e.code}): {detail}", is_error=True)
@@ -1323,7 +1806,7 @@ def handle(message: dict) -> dict | None:
 def serve(stdin=None, stdout=None) -> int:
     """Read messages until stdin closes. Nothing but MCP messages may go to
     stdout, which is why anything worth saying goes to stderr."""
-    source = stdin if stdin is not None else sys.stdin
+    source = stdin if stdin is not None else _utf8_stdin()
     sink = stdout if stdout is not None else sys.stdout
     for raw in source:
         line = raw.strip()
@@ -1338,6 +1821,19 @@ def serve(stdin=None, stdout=None) -> int:
         if response is not None:
             _write(sink, response)
     return 0
+
+
+def _utf8_stdin():
+    """stdin read as UTF-8, which MCP messages always are.
+
+    A Windows pipe defaults to the ANSI code page (cp1252), so an emoji in a
+    tool's arguments came through garbled, and one whose bytes cp1252 lacks could
+    raise UnicodeDecodeError and end the server.
+    """
+    buffer = getattr(sys.stdin, "buffer", None)
+    if buffer is None:
+        return sys.stdin
+    return io.TextIOWrapper(buffer, encoding="utf-8", errors="replace", newline="")
 
 
 def _write(sink, message: dict) -> None:
