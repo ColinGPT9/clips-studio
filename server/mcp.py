@@ -667,7 +667,7 @@ def _clip_captions(args: dict) -> str:
 
 def _set_clip_text(args: dict) -> str:
     """A clip's title, description and hashtags, through PATCH /clips/{id}:
-    the same call the clip editor's text boxes make. Only what was passed is
+    the same call the Clips page's text boxes make. Only what was passed is
     sent, so a new title leaves the description alone."""
     clip_id = int(args["clip_id"])
     body: dict = {}
