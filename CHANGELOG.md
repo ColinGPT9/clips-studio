@@ -3,8 +3,8 @@
 What changed, written for people who use Clips Studio rather than people who
 read the commits. Dates are release dates.
 
-This project is in **alpha**: versions move fast, and things listed as fixed
-were often broken in a way that only showed up on somebody else's machine.
+Clips Kitty is a stable release, and new versions come often. Things listed as
+fixed were often broken in a way that only showed up on somebody else's machine.
 
 ---
 
@@ -142,6 +142,28 @@ were often broken in a way that only showed up on somebody else's machine.
   an older one says it needs an update and takes no clips. If the render PC's copy of a
   track is missing or damaged, the clip is made on this PC instead, so it never comes
   back without its music.
+- **Choose the model for Ask Clips Kitty in the box itself.** The text box at the bottom of
+  the dashboard has its own model list, like the one in VS Code's AI chat: your Ollama
+  models first, then OpenRouter, then any provider you added your own key for. Each model
+  says whether it can use tools, which the box needs, and a provider with no key yet says
+  "Add your key in Settings". Choosing here only changes the box: your clips are still
+  picked by the model in the sidebar. The box never moves to a paid cloud model on its
+  own. On OpenRouter, the box only goes to providers that support tools, and says so
+  plainly when a model has none.
+
+- **The box plans posts and you press the button.** Ask Clips Kitty no longer posts or
+  schedules by itself: it shows the plan as a card, and nothing goes out until you press
+  Upload these or Schedule these.
+
+- **A new tool for AI agents (MCP): `set_clip_text`.** It changes a clip's title,
+  description or hashtags, as editing them in the app does, and never posts anything.
+
+- **Two new tools for AI agents (MCP).** `start_queue` presses the Queue page's Start
+  queue button, so a video an agent queued starts processing, and `clip_posts` tells
+  where each clip was posted and gives the link once a post is live. The MCP server
+  also reads emoji in requests correctly on Windows now; before, they could come
+  through garbled or stop the server.
+
 - **Optional Clip updates.** App-wide Approve/Deny cards, private Discord
   updates and an Away from desk approval gate, with local-model wording and
   plain-text fallback. Includes a configurable attorney joke popup. Off by default.
@@ -174,6 +196,10 @@ were often broken in a way that only showed up on somebody else's machine.
 
 ### Changed
 
+- **The Clips Kitty end card is now off by default.** Clips no longer end with the
+  2.9-second card unless you want it. If it was on, this update switches it off once.
+  To add it again, tick **Add the Clips Kitty end card to every clip** in Settings ›
+  Branding, and it stays on.
 - Plugin local-model requests now share their requested timeout between checking
   model capabilities and generating an answer. A capability check that uses the
   budget no longer starts another full-length request.
@@ -229,6 +255,22 @@ Kitty after you change it.
   encode video, and the rest followed it only after one of those two had run. It now
   applies to every render from the start, and a forced encoder that doesn't work on this
   PC is tested once rather than before every encode. `auto`, the default, is unchanged.
+- **Clips are made again with FFmpeg 9, and a run whose clips all fail now says so** (#281).
+  FFmpeg 9 dropped a setting Clips Kitty used on every clip, so on a PC running Clips Kitty
+  from the source code with its own, newer FFmpeg, every clip failed, and the app said
+  "No clips from this video, and nothing went wrong". The installed app was not affected:
+  it brings its own FFmpeg. Clips Kitty now uses the setting's newer name, which works on
+  old and new FFmpeg alike. When every clip of a video fails while being made, the job now
+  fails with the reason in plain words, and the video says the clips failed and what to do,
+  instead of suggesting a lower Minimum score. A job that also makes the 16:9 version still
+  makes it, and then says the 9:16 Shorts failed. If the reason is an FFmpeg Clips Kitty does
+  not support, it says so and points to the FFmpeg that comes with Clips Kitty
+  (`python scripts/fetch_ffmpeg.py` when running from source), which is now fixed to one
+  tested version and checked before use, so a build can't pick up a newer FFmpeg by surprise.
+- **A video added with "Upload video file" now keeps every setting you chose for it.**
+  The chosen Gaming detector or Marketplace pipeline, Sports, the clip direction, Gaming
+  scoring and the Rate, Understand and Suggest edits plugins were left out for uploaded
+  files, so they ran with Clips Kitty's own scoring instead. Pasted links were not affected.
 - **Longform no longer fails with "concat join failed" when a video's title has an
   apostrophe** (#197), as in "I'll" or "Let's". Clips of such a video also keep their
   end card, which they had quietly been made without, and its story reels join again.

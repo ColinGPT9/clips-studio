@@ -353,3 +353,477 @@ def test_a_matchs_events_and_reels_said_to_the_assistant_reach_the_job(monkeypat
     assert sent["sport"] == sport
     props = mcp.SPORT_PARAM["properties"]
     assert "events" in props and props["reels"]["items"]["enum"] == ["recap", "teams", "players"]
+
+
+# ---- start_queue and clip_posts ---------------------------------------------
+
+
+def _call(name: str, arguments: dict) -> dict:
+    return _send(_request(30, "tools/call", {"name": name, "arguments": arguments}))["result"]
+
+
+def test_the_new_tools_are_offered():
+    names = {t["name"] for t in _send(_request(29, "tools/list"))["result"]["tools"]}
+    assert {"start_queue", "clip_posts"} <= names
+    assert {"set_clip_text", "hyperframes_catalog", "hyperframes_guide", "add_animation",
+            "remove_animations"} <= names
+    assert len(names) == len(mcp.TOOLS) == 26
+
+
+def test_start_queue_presses_start_then_reads_the_queue(monkeypatch):
+    calls = []
+
+    def fake(method, path, body=None, *a, **k):
+        calls.append((method, path))
+        if path == "/queue":
+            return {"paused": False, "processing": [], "queued": [{"id": 4}, {"id": 5}]}
+        return {"paused": False}
+
+    monkeypatch.setattr(mcp, "_request", fake)
+    result = _call("start_queue", {})
+    assert calls == [("POST", "/queue/resume"), ("GET", "/queue")]
+    assert result["isError"] is False
+    assert result["content"][0]["text"] == (
+        "The queue is running: 2 waiting; the first starts now. Follow it with job_status."
+    )
+
+
+def test_start_queue_with_nothing_waiting_says_so(monkeypatch):
+    monkeypatch.setattr(mcp, "_request", lambda m, p, b=None, *a, **k: (
+        {"processing": [], "queued": []} if p == "/queue" else {"paused": False}))
+    text = _call("start_queue", {})["content"][0]["text"]
+    assert "nothing is waiting" in text
+
+
+def test_a_paused_queue_names_start_queue(monkeypatch):
+    monkeypatch.setattr(mcp, "_request", lambda *a, **k: {"paused": True, "capacity": 5})
+    assert "start_queue" in _call("queue_status", {})["content"][0]["text"]
+    assert "start_queue" in mcp.INSTRUCTIONS and "clip_posts" in mcp.INSTRUCTIONS
+
+
+def _post(platform, provider, state, **extra):
+    row = {"clip_id": 7, "platform": platform, "provider": provider, "state": state,
+           "post_id": "", "post_url": "", "error": "", "request_id": "", "scheduled_for": "",
+           "live": False, "created_at": "2026-11-22 10:00:00", "updated_at": "2026-11-22 10:00:00"}
+    row.update(extra)
+    return row
+
+
+FOUR_POSTS = [
+    _post("tiktok", "woopsocial", "published", post_url="https://example.com/v/1", live=True),
+    _post("youtube", "woopsocial", "queued", scheduled_for="2026-11-22T15:00:00Z"),
+    _post("instagram", "woopsocial", "published"),
+    _post("facebook", "uploadpost", "failed", error="video too short"),
+]
+
+
+def test_clip_posts_reads_one_clip(monkeypatch):
+    calls = []
+
+    def fake(method, path, body=None, *a, **k):
+        calls.append((method, path))
+        return {"clip_id": 7, "posts": FOUR_POSTS}
+
+    monkeypatch.setattr(mcp, "_request", fake)
+    result = _call("clip_posts", {"clip_id": 7})
+    assert calls == [("GET", "/clips/7/posts")]
+    assert result["isError"] is False
+    assert result["content"][0]["text"] == "\n".join([
+        "Clip 7:",
+        "  tiktok (woopsocial): LIVE https://example.com/v/1",
+        "  youtube (woopsocial): scheduled for 2026-11-22 15:00 UTC",
+        "  instagram (woopsocial): published, link not known yet (links arrive within minutes; check again)",
+        "  facebook (uploadpost): failed: video too short",
+    ])
+
+
+def test_clip_posts_for_a_clip_never_posted(monkeypatch):
+    monkeypatch.setattr(mcp, "_request", lambda *a, **k: {"clip_id": 3, "posts": []})
+    assert _call("clip_posts", {"clip_id": 3})["content"][0]["text"] == (
+        "Clip 3 has not been posted anywhere."
+    )
+
+
+def test_clip_posts_wants_exactly_one_of_clip_and_video(monkeypatch):
+    def explode(*_a, **_k):
+        raise AssertionError("nothing should be asked of the engine")
+
+    monkeypatch.setattr(mcp, "_request", explode)
+    assert "exactly one" in _call("clip_posts", {})["content"][0]["text"]
+    assert "exactly one" in _call("clip_posts", {"clip_id": 1, "video_id": "v"})["content"][0]["text"]
+
+
+def test_clip_posts_for_a_video_lists_only_posted_clips(monkeypatch):
+    calls = []
+    answers = {
+        "/videos/abc/clips": [{"id": 1}, {"id": 2}, {"id": 3}],
+        "/clips/1/posts": {"clip_id": 1, "posts": [FOUR_POSTS[0]]},
+        "/clips/2/posts": {"clip_id": 2, "posts": []},
+        "/clips/3/posts": {"clip_id": 3, "posts": []},
+    }
+
+    def fake(method, path, body=None, *a, **k):
+        calls.append((method, path))
+        return answers[path]
+
+    monkeypatch.setattr(mcp, "_request", fake)
+    text = _call("clip_posts", {"video_id": "abc"})["content"][0]["text"]
+    assert calls == [("GET", "/videos/abc/clips"), ("GET", "/clips/1/posts"),
+                     ("GET", "/clips/2/posts"), ("GET", "/clips/3/posts")]
+    assert text == "\n".join([
+        "Clip 1:",
+        "  tiktok (woopsocial): LIVE https://example.com/v/1",
+        "2 clips not posted anywhere.",
+    ])
+
+
+def test_clip_posts_for_a_big_video_stays_under_the_assistants_cut(monkeypatch):
+    clips = [{"id": n} for n in range(1, 61)]
+    long_url = "https://example.com/" + "x" * 60
+
+    def fake(method, path, body=None, *a, **k):
+        if path.startswith("/videos/"):
+            return clips
+        clip_id = int(path.split("/")[2])
+        return {"clip_id": clip_id, "posts": [
+            _post("tiktok", "woopsocial", "published", post_url=long_url, live=True),
+            _post("youtube", "woopsocial", "published", post_url=long_url, live=True),
+        ]}
+
+    monkeypatch.setattr(mcp, "_request", fake)
+    text = _call("clip_posts", {"video_id": "big"})["content"][0]["text"]
+    lines = text.split("\n")
+    assert len(text) < 3600
+    assert len(lines) <= mcp.CLIP_POSTS_MAX_LINES + 2
+    assert "more line(s) left out" in lines[-1]
+
+
+def test_clip_posts_for_an_unknown_clip(monkeypatch):
+    def fake(method, path, body=None, *a, **k):
+        raise urllib.error.HTTPError(
+            "http://127.0.0.1:8765" + path, 404, "Not Found", {},
+            io.BytesIO(b'{"detail":"no such clip"}'))
+
+    monkeypatch.setattr(mcp, "_request", fake)
+    result = _call("clip_posts", {"clip_id": 999})
+    assert result["content"][0]["text"] == "No clip with id 999. list_clips shows the ids."
+
+
+def test_clip_posts_on_an_engine_without_the_posts_route(monkeypatch):
+    """An engine from before GET /clips/{id}/posts answers FastAPI's own 404."""
+    def fake(method, path, body=None, *a, **k):
+        if path.startswith("/videos/"):
+            return [{"id": 1}, {"id": 2}]
+        raise urllib.error.HTTPError(
+            "http://127.0.0.1:8765" + path, 404, "Not Found", {},
+            io.BytesIO(b'{"detail":"Not Found"}'))
+
+    monkeypatch.setattr(mcp, "_request", fake)
+    for args in ({"clip_id": 7}, {"video_id": "abc"}):
+        result = _call("clip_posts", args)
+        text = result["content"][0]["text"]
+        assert result["isError"] is True
+        assert text == mcp.ENGINE_TOO_OLD
+        assert "too old" in text and "Update Clips Kitty" in text
+        assert "No clip with id" not in text
+
+
+def test_a_youtube_upload_past_its_time_is_not_called_scheduled(monkeypatch):
+    posts = [
+        _post("youtube", "youtube", "private", scheduled_for="2026-11-20T15:00:00Z"),
+        _post("youtube", "youtube", "checking", scheduled_for="2026-11-22T09:00:00Z"),
+        _post("youtube", "youtube", "scheduled", scheduled_for="2026-11-30T15:00:00Z"),
+    ]
+    monkeypatch.setattr(mcp, "_request", lambda *a, **k: {"clip_id": 7, "posts": posts})
+    assert _call("clip_posts", {"clip_id": 7})["content"][0]["text"] == "\n".join([
+        "Clip 7:",
+        "  youtube (youtube): private on YouTube (not public, so there is no link to share)",
+        "  youtube (youtube): its time has passed; checking whether it went live"
+        " (check again in a few minutes)",
+        "  youtube (youtube): scheduled for 2026-11-30 15:00 UTC",
+    ])
+
+
+def test_every_tool_is_named_in_the_api_guide():
+    from pathlib import Path
+
+    guide = (Path(__file__).resolve().parents[1] / "docs" / "API.md").read_text(encoding="utf-8")
+    missing = [t["name"] for t in mcp.TOOLS if f"`{t['name']}`" not in guide]
+    assert not missing, f"MCP tools docs/API.md never names: {missing}"
+
+
+def test_stdin_is_read_as_utf8_whatever_the_console_code_page(monkeypatch):
+    """A Windows pipe defaults to cp1252; MCP messages are UTF-8 and may carry emoji."""
+    focus = "the 🔥 moments – near the end"
+    message = _request(31, "tools/call", {
+        "name": "queue_video", "arguments": {"url": "https://youtu.be/x", "focus": focus}})
+    raw = (json.dumps(message, ensure_ascii=False) + "\n").encode("utf-8")
+    monkeypatch.setattr("sys.stdin", io.TextIOWrapper(io.BytesIO(raw), encoding="cp1252"))
+    sent = {}
+    monkeypatch.setattr(mcp, "_request", lambda m, p, b=None, *a, **k: sent.update(b or {})
+                        or {"job_id": 12})
+    stdout = io.StringIO()
+    assert mcp.serve(stdout=stdout) == 0
+    reply = json.loads(stdout.getvalue())
+    assert reply["result"]["isError"] is False
+    assert sent["focus"] == focus
+
+
+def test_clip_posts_quotes_a_mistyped_video_id(monkeypatch):
+    calls = []
+    monkeypatch.setattr(mcp, "_request", lambda m, p, b=None, *a, **k: calls.append(p) or [])
+    text = _call("clip_posts", {"video_id": "my video"})["content"][0]["text"]
+    assert calls == ["/videos/my%20video/clips"]
+    assert text.startswith("No clips for my video.")
+
+
+# ---- set_clip_text ------------------------------------------------------------
+
+
+def test_set_clip_text_patches_only_what_was_passed(monkeypatch):
+    calls = []
+
+    def fake(method, path, body=None, *a, **k):
+        calls.append((method, path, body))
+        return {"id": 9, "title": "New hook", "description": "old", "hashtags": ["gaming"]}
+
+    monkeypatch.setattr(mcp, "_request", fake)
+    result = _call("set_clip_text", {"clip_id": 9, "title": "New hook"})
+    assert calls == [("PATCH", "/clips/9", {"title": "New hook"})]
+    assert result["isError"] is False
+    assert result["content"][0]["text"] == "Clip 9 updated.\nTitle: New hook"
+
+
+def test_set_clip_text_sends_hashtags_as_a_list(monkeypatch):
+    sent = {}
+    monkeypatch.setattr(mcp, "_request", lambda m, p, b=None, *a, **k: (
+        sent.update(b), {"hashtags": b["hashtags"], "description": b["description"]})[1])
+    text = _call("set_clip_text", {"clip_id": 3, "description": "A clutch win",
+                                   "hashtags": "gaming, gta6 #clips"})["content"][0]["text"]
+    assert sent == {"description": "A clutch win", "hashtags": ["gaming", "gta6", "#clips"]}
+    assert "Hashtags: #gaming #gta6 #clips" in text
+
+
+def test_set_clip_text_with_nothing_to_change_calls_nothing(monkeypatch):
+    monkeypatch.setattr(mcp, "_request", lambda *a, **k: (_ for _ in ()).throw(AssertionError("no call")))
+    assert _call("set_clip_text", {"clip_id": 3})["content"][0]["text"].startswith("Nothing changed")
+
+
+def test_set_clip_text_names_a_missing_clip(monkeypatch):
+    import urllib.error
+
+    def missing(*a, **k):
+        raise urllib.error.HTTPError("http://x/clips/404", 404, "Not Found", {}, None)
+
+    monkeypatch.setattr(mcp, "_request", missing)
+    text = _call("set_clip_text", {"clip_id": 404, "title": "x"})["content"][0]["text"]
+    assert text == "There is no clip 404. list_clips shows the ids that exist."
+
+
+def test_set_clip_text_sends_only_fields_patch_clips_takes():
+    api = pytest.importorskip("server.api")
+    tool = next(t for t in mcp.TOOLS if t["name"] == "set_clip_text")
+    props = set(tool["inputSchema"]["properties"]) - {"clip_id"}
+    assert props <= set(api.ClipPatch.model_fields)
+    assert tool["inputSchema"]["required"] == ["clip_id"]
+
+
+# ---- animations (HyperFrames) ------------------------------------------------
+
+
+class _Engine:
+    """Answers by (method, path) prefix, records what was sent."""
+
+    def __init__(self, answers):
+        self.answers = answers
+        self.sent = []
+
+    def __call__(self, method, path, body=None, *a, **k):
+        self.sent.append((method, path, body))
+        for (m, prefix), answer in self.answers.items():
+            if m == method and path.startswith(prefix):
+                return answer(body) if callable(answer) else answer
+        raise AssertionError(f"unexpected {method} {path}")
+
+
+MADE = {"overlay": {"file": "anim-1.mov", "start": 2, "duration": 4.8, "kind": "block", "label": "lt-neon-border"},
+        "overlays": [{"file": "old.mov", "start": 0}, {"file": "anim-1.mov", "start": 2}],
+        "video_id": "v1", "start_s": 10.0, "end_s": 40.0}
+
+
+def test_add_animation_renders_then_re_renders_and_gives_the_new_id(monkeypatch):
+    engine = _Engine({
+        ("POST", "/clips/5/animations"): MADE,
+        ("POST", "/clips/5/render"): {"job_id": 9},
+        ("GET", "/jobs/9"): {"status": "done"},
+        ("GET", "/videos/v1/clips"): [{"id": 3, "start_s": 0, "end_s": 9}, {"id": 12, "start_s": 10.0, "end_s": 40.0}],
+    })
+    monkeypatch.setattr(mcp, "_request", engine)
+    result = _call("add_animation", {"clip_id": 5, "block": "lt-neon-border", "variables": {"name": "C"}, "start": 2})
+    text = result["content"][0]["text"]
+    assert result["isError"] is False and "new id is 12" in text
+    made_body = engine.sent[0][2]
+    assert made_body == {"block": "lt-neon-border", "variables": {"name": "C"}, "start": 2}
+    # Laid on through the existing re-render, with the clip's earlier ones kept.
+    assert engine.sent[1] == ("POST", "/clips/5/render", {"render_opts": {"overlays": MADE["overlays"]}})
+
+
+def test_add_animation_takes_exactly_one_kind(monkeypatch):
+    monkeypatch.setattr(mcp, "_request", _Engine({}))
+    for args in ({"clip_id": 5}, {"clip_id": 5, "block": "x", "request": "y"}):
+        result = _call("add_animation", args)
+        assert result["isError"] is True and "exactly one" in result["content"][0]["text"]
+
+
+def test_a_stopped_queue_is_said_instead_of_waiting(monkeypatch):
+    monkeypatch.setattr(mcp, "_request", _Engine({
+        ("POST", "/clips/5/animations"): MADE,
+        ("POST", "/clips/5/render"): {"job_id": 9},
+        ("GET", "/jobs/9"): {"status": "queued"},
+        ("GET", "/queue"): {"paused": True},
+    }))
+    text = _call("add_animation", {"clip_id": 5, "request": "a subscribe pop"})["content"][0]["text"]
+    assert "start_queue" in text and "job 9" in text
+
+
+def test_a_long_render_answers_with_the_job(monkeypatch):
+    monkeypatch.setattr(mcp, "_request", _Engine({
+        ("POST", "/clips/5/animations"): MADE,
+        ("POST", "/clips/5/render"): {"job_id": 9},
+        ("GET", "/jobs/9"): {"status": "running"},
+    }))
+    monkeypatch.setattr(mcp, "_sleep", lambda s: None)
+    text = _call("add_animation", {"clip_id": 5, "html": "<html></html>"})["content"][0]["text"]
+    assert "Still rendering as job 9" in text and "job_status" in text
+
+
+def test_remove_animations_re_renders_with_none(monkeypatch):
+    engine = _Engine({
+        ("GET", "/clips/5/animations"): {"overlays": [{"file": "a.mov"}], "video_id": "v1",
+                                         "start_s": 10.0, "end_s": 40.0},
+        ("POST", "/clips/5/render"): {"job_id": 4},
+        ("GET", "/jobs/4"): {"status": "done"},
+        ("GET", "/videos/v1/clips"): [{"id": 13, "start_s": 10.0, "end_s": 40.0}],
+    })
+    monkeypatch.setattr(mcp, "_request", engine)
+    text = _call("remove_animations", {"clip_id": 5})["content"][0]["text"]
+    assert "Removed 1" in text and "13" in text
+    assert ("POST", "/clips/5/render", {"render_opts": {"overlays": []}}) in engine.sent
+
+
+def test_remove_animations_on_a_clip_without_any(monkeypatch):
+    monkeypatch.setattr(mcp, "_request", _Engine({("GET", "/clips/5/animations"): {"overlays": []}}))
+    assert "no animations" in _call("remove_animations", {"clip_id": 5})["content"][0]["text"]
+
+
+def test_the_catalog_lists_blocks_and_one_blocks_variables(monkeypatch):
+    monkeypatch.setattr(mcp, "_request", _Engine({
+        ("GET", "/animations/catalog?block="): {"variables": [
+            {"id": "movement", "type": "enum", "label": "Movement", "default": "step",
+             "options": [{"value": "step"}, {"value": "glide"}]}]},
+        ("GET", "/animations/catalog"): {"blocks": [
+            {"name": "lt-neon-border", "title": "Neon", "dimensions": {"width": 1920, "height": 1080},
+             "duration": 4.8, "description": "A lower third"}]},
+    }))
+    listed = _call("hyperframes_catalog", {})["content"][0]["text"]
+    assert "lt-neon-border: Neon (1920x1080, 4.8s)" in listed
+    one = _call("hyperframes_catalog", {"block": "lt-neon-border"})["content"][0]["text"]
+    assert "movement (enum one of step, glide)" in one
+
+
+def test_an_engine_refusal_reaches_the_agent_in_words(monkeypatch):
+    def refuse(method, path, body=None, *a, **k):
+        raise urllib.error.HTTPError(path, 400, "Bad Request", {},
+                                     io.BytesIO(b'{"detail": "Animations need Node 22 or newer"}'))
+
+    monkeypatch.setattr(mcp, "_request", refuse)
+    result = _call("add_animation", {"clip_id": 5, "block": "x"})
+    assert result["isError"] is True and "Node 22" in result["content"][0]["text"]
+
+
+def test_add_animation_says_to_look_up_a_blocks_variables_first():
+    tools = {t["name"]: t for t in _send(_request(31, "tools/list"))["result"]["tools"]}
+    add = tools["add_animation"]
+    assert "call it with block FIRST" in add["description"]
+    assert "hyperframes_catalog with block" in add["inputSchema"]["properties"]["variables"]["description"]
+
+
+def _mp4(path, seconds: float, version: int = 0, moov_last: bool = True):
+    """A file with just the boxes a player reads the length from."""
+    scale = 1000
+    if version == 1:
+        mvhd_body = bytes([1, 0, 0, 0]) + bytes(16) + scale.to_bytes(4, "big") + int(seconds * scale).to_bytes(8, "big")
+    else:
+        mvhd_body = bytes(4) + bytes(8) + scale.to_bytes(4, "big") + int(seconds * scale).to_bytes(4, "big")
+    mvhd_body += bytes(80)
+    mvhd = (8 + len(mvhd_body)).to_bytes(4, "big") + b"mvhd" + mvhd_body
+    trak = (8 + 4).to_bytes(4, "big") + b"trak" + bytes(4)
+    moov_body = trak + mvhd
+    moov = (8 + len(moov_body)).to_bytes(4, "big") + b"moov" + moov_body
+    ftyp = (16).to_bytes(4, "big") + b"ftypisom" + bytes(4)
+    mdat = (8 + 1000).to_bytes(4, "big") + b"mdat" + bytes(1000)
+    path.write_bytes(ftyp + (mdat + moov if moov_last else moov + mdat))
+    return path
+
+
+@pytest.mark.parametrize("version,moov_last", [(0, True), (0, False), (1, True)])
+def test_the_mp4_header_gives_the_files_length(tmp_path, version, moov_last):
+    clip = _mp4(tmp_path / "c.mp4", 22.3, version=version, moov_last=moov_last)
+    assert mcp._mp4_seconds(clip) == pytest.approx(22.3)
+
+
+def test_a_missing_or_broken_file_has_no_length(tmp_path):
+    assert mcp._mp4_seconds(tmp_path / "gone.mp4") is None
+    (tmp_path / "junk.mp4").write_bytes(b"not a video at all")
+    assert mcp._mp4_seconds(tmp_path / "junk.mp4") is None
+
+
+def test_list_clips_shows_each_files_length(tmp_path, monkeypatch):
+    # "The last 3 seconds" needs the file's length: 9m04s-9m23s is 19 s of
+    # the video, but the file with its end card is 22.3 s.
+    clip = _mp4(tmp_path / "c.mp4", 22.3)
+    monkeypatch.setattr(mcp, "_request", lambda *_a: [
+        {"id": 7, "start_s": 544, "end_s": 563, "score": 88, "title": "Big win", "path": str(clip)},
+        {"id": 8, "start_s": 600, "end_s": 620, "score": 70, "title": "Not rendered", "path": ""},
+    ])
+    text = _send(_request(9, "tools/call", {"name": "list_clips", "arguments": {"video_id": "v"}}))[
+        "result"]["content"][0]["text"]
+    first, second = text.splitlines()
+    assert "9m04s-9m23s  file 22.3s  Big win" in first
+    assert "file" not in second and "Not rendered" in second
+    tool = next(t for t in mcp.TOOLS if t["name"] == "list_clips")
+    assert "length in seconds" in tool["description"] and "end card" in tool["description"]
+
+
+def test_queue_local_file_passes_the_bars_switches(monkeypatch):
+    sent = {}
+
+    def fake(method, path, body=None):
+        sent.update(body or {})
+        return {"job_id": 5, "video_id": "local-1"}
+
+    monkeypatch.setattr(mcp, "_request", fake)
+    mcp._queue_local_file({"path": "C:/v.mp4", "podcast": True, "long_clips": True, "gaming_scoring": True,
+                           "longform": {"mode": "highlights"}, "watermark_profile_id": 3,
+                           "caption_style": {"font": "Impact", "position": "middle"}})
+    assert sent["podcast"] is True and sent["long_clips"] is True and sent["gaming_scoring"] is True
+    assert sent["longform"] == {"mode": "highlights"} and sent["watermark_profile_id"] == 3
+    assert sent["caption_style"] == {"font": "Impact", "position": "middle"}
+
+def test_queue_video_keeps_the_bars_long_form_and_branding(monkeypatch):
+    """The bar sends longform as {"mode": ...} and its branding as an id; a
+    link must not wrap the one again or drop the other."""
+    sent = {}
+
+    def fake(method, path, body=None):
+        sent.update(body or {})
+        return {"job_id": 6, "video_id": "abc"}
+
+    monkeypatch.setattr(mcp, "_request", fake)
+    mcp._queue_video({"url": "https://youtu.be/x", "longform": {"mode": "highlights", "shorts": True},
+                      "watermark_profile_id": 4, "gaming_scoring": True})
+    assert sent["longform"] == {"mode": "highlights", "shorts": True}
+    assert sent["watermark_profile_id"] == 4 and sent["gaming_scoring"] is True
+    sent.clear()
+    mcp._queue_video({"url": "https://youtu.be/x", "longform": "edited_stream"})
+    assert sent["longform"] == {"mode": "edited_stream"}
