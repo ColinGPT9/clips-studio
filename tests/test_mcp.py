@@ -805,10 +805,10 @@ def test_queue_local_file_passes_the_bars_switches(monkeypatch):
     monkeypatch.setattr(mcp, "_request", fake)
     mcp._queue_local_file({"path": "C:/v.mp4", "podcast": True, "long_clips": True, "gaming_scoring": True,
                            "longform": {"mode": "highlights"}, "watermark_profile_id": 3,
-                           "caption_style": {"font": "Impact", "position": "middle"}})
+                           "caption_style": {"preset": "Impact", "position": "middle"}})
     assert sent["podcast"] is True and sent["long_clips"] is True and sent["gaming_scoring"] is True
     assert sent["longform"] == {"mode": "highlights"} and sent["watermark_profile_id"] == 3
-    assert sent["caption_style"] == {"font": "Impact", "position": "middle"}
+    assert sent["caption_style"] == {"preset": "concat.impact", "position": "middle"}
 
 def test_queue_video_keeps_the_bars_long_form_and_branding(monkeypatch):
     """The bar sends longform as {"mode": ...} and its branding as an id; a
