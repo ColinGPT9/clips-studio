@@ -159,8 +159,8 @@ def _grey(cmd: list[str], width: int, height: int):
 
 def _source_filters(fps: str, vf_extra: str = "") -> str:
     """The source's frames at the clip's constant rate on its own clock, as
-    the standard render's cut makes them (video/cutter.cut_clip's -vsync cfr,
-    with -fps_mode cfr on the output): a first frame that falls nearer the
+    the standard render's cut makes them (video/cutter.cut_clip's -fps_mode
+    cfr, as on this output): a first frame that falls nearer the
     second slot is shown in both, as there. Frame n is the clip's frame n,
     at n / rate (the crop script's times)."""
     return ",".join(p for p in (f"fps={fps}", vf_extra) if p)
