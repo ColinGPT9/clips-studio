@@ -29,9 +29,9 @@ import { seedOptions } from './queue/AddVideos'
  *  It plans posts but never posts (server/agent.py HUMAN_ONLY): a plan comes
  *  back as a card here, and only a click on that card posts or schedules.
  *
- *  The same box sits on the Dashboard and the Clip Editor, with one
+ *  The same box sits on the Dashboard and the Clips page, with one
  *  conversation between them (lib/assistantChat). `where` says where it is,
- *  so "this clip" on the Clip Editor means the clip that is open there, and
+ *  so "this clip" on the Clips page means the clip selected there, and
  *  `onAnswered` lets that page show what a request changed.
  */
 export default function Assistant({
