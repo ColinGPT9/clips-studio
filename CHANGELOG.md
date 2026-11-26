@@ -12,6 +12,16 @@ fixed were often broken in a way that only showed up on somebody else's machine.
 
 ### Added
 
+- **Languages are now listed in your own language, with their own name in brackets.** In
+  Settings, the Voice card, the YouTube form and the editor's Other languages, a language reads
+  "Chinese (中文)" when the app is in English and "英语 (English)" when it is in Chinese, so you
+  can always find your way back after choosing the wrong one. Language tabs in the editor are
+  named the same way, "Translating into Spanish (Español)" names the language instead of its
+  code, and "Dub the voice" is remembered like the languages you picked.
+- **Subtitles and dubbing moved into the editor.** They are now in Clips Kitty Editor's own
+  Text & Captions page, under Other languages, next to its captions. The button at the top of
+  the Editor page is gone, and nothing covers the editor while you pick languages, voices and
+  words to keep.
 - **Phone preview in the editor.** Pick TikTok, Instagram Reels or YouTube Shorts under Clips Kitty
   Editor's preview to see that app's buttons and text over your 9:16 clip. Captions, titles, webcams
   and Game UI under them get an amber outline with a tooltip, the app's safe area edges become snap

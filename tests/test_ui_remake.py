@@ -262,7 +262,7 @@ def test_the_clips_page_no_longer_offers_make_clips_again():
 def test_a_clips_players_load_its_video_as_it_is_now():
     """A clip made again in place keeps its id: its /media URL carries the
     engine's media_version, which changes with its file, so the card, the
-    details panel and the Other languages window load the new video without a reload."""
+    details panel load the new video without a reload."""
     api = _source("lib/api.ts")
     assert ("mediaUrl: (clipId: number, version?: string) =>\n    version\n"
             "      ? `${API_BASE}/media/${clipId}?v=${encodeURIComponent(version)}`\n"

@@ -317,5 +317,8 @@
   "It needs a key. Add it under Installed.": "Нужен ключ. Добавьте его в Installed.",
   "Some of its AI models may not be on this PC yet. Installed shows which ones, and whether Clips Kitty can download them.": "Некоторых его ИИ-моделей, возможно, ещё нет на этом компьютере. В Installed видно, каких именно и может ли Clips Kitty их скачать.",
   "Some of its files were in use and are still in Clips Kitty’s “plugins” folder; delete them once Clips Kitty is closed.": "Некоторые его файлы были заняты и остались в папке «plugins» Clips Kitty; удалите их, когда Clips Kitty будет закрыт.",
-  "Technical details": "Технические подробности"
+  "Technical details": "Технические подробности",
+  "System (Windows) language": "Язык системы (Windows)",
+  "Not set": "Не задан",
+  "Translating into {language}": "Перевод: {language}"
 }

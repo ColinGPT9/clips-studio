@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api } from '../lib/api'
-import { t } from '../lib/i18n'
+import { languageLabel, sortByLabel, t } from '../lib/i18n'
 import {
   DESCRIPTION_MAX,
   TAGS_BUDGET,
@@ -41,29 +41,14 @@ interface Props {
   disabled?: boolean
 }
 
-/** Common caption/audio languages, matching the app's own language support. */
-const LANGUAGES: [string, string][] = [
-  ['', 'Not set'],
-  ['en', 'English'],
-  ['es', 'Spanish'],
-  ['pt', 'Portuguese'],
-  ['fr', 'French'],
-  ['de', 'German'],
-  ['it', 'Italian'],
-  ['hi', 'Hindi'],
-  ['id', 'Indonesian'],
-  ['ja', 'Japanese'],
-  ['ko', 'Korean'],
-  ['ru', 'Russian'],
-  ['tr', 'Turkish'],
-  ['vi', 'Vietnamese'],
-  ['th', 'Thai'],
-  ['ar', 'Arabic'],
-  ['bn', 'Bengali'],
-  ['ur', 'Urdu'],
-  ['tl', 'Filipino'],
-  ['zh', 'Chinese']
-]
+/** Common caption/audio languages, matching the app's own language support.
+ *  A function, called in render: each named in the app's language with its
+ *  own name in brackets, so it follows a language change. */
+const LANGUAGE_CODES = ['en', 'es', 'pt', 'fr', 'de', 'it', 'hi', 'id', 'ja', 'ko', 'ru', 'tr', 'vi', 'th', 'ar', 'bn', 'ur', 'tl', 'zh']
+
+function youtubeLanguages(): [string, string][] {
+  return [['', t('Not set')], ...sortByLabel(LANGUAGE_CODES).map((code): [string, string] => [code, languageLabel(code)])]
+}
 
 export default function YouTubeMetadataForm({
   value,
@@ -216,9 +201,9 @@ export default function YouTubeMetadataForm({
             disabled={disabled}
             onChange={(e) => onChange({ default_language: e.target.value || null })}
           >
-            {LANGUAGES.map(([code, name]) => (
+            {youtubeLanguages().map(([code, name]) => (
               <option key={code} value={code}>
-                {t(name)}
+                {name}
               </option>
             ))}
           </select>

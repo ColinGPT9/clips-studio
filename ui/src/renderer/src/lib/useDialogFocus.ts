@@ -29,8 +29,8 @@ export function useDialogFocus(
       returnTo?.current ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null)
     box.current?.focus()
     const key = (e: KeyboardEvent): void => {
-      // A window of its own opened over this one (the "changed in the
-      // editor" question over Other languages, KC) keeps its own keys.
+      // A window of its own opened over this one (a question asked over
+      // an open window) keeps its own keys.
       const target = e.target
       if (
         target instanceof Element &&

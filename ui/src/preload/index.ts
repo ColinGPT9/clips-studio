@@ -96,6 +96,15 @@ contextBridge.exposeInMainWorld('studio', {
       const handler = (): void => fn()
       ipcRenderer.on('editor:measure', handler)
       return () => ipcRenderer.removeListener('editor:measure', handler)
+    },
+    // The editor's Text & Captions > Other languages page (step "langs"):
+    // its asks come in by project id; the page's answers go back the same way.
+    languages: (projectId: string, message: Record<string, unknown>): Promise<{ ok: boolean; delivered: boolean }> =>
+      ipcRenderer.invoke('editor:languages', projectId, message),
+    onLanguagesAsk: (fn: (ask: Record<string, unknown>) => void): (() => void) => {
+      const handler = (_e: unknown, ask: Record<string, unknown>): void => fn(ask)
+      ipcRenderer.on('editor:languages-ask', handler)
+      return () => ipcRenderer.removeListener('editor:languages-ask', handler)
     }
   },
 

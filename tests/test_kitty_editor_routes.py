@@ -1326,3 +1326,18 @@ def test_the_layout_route_takes_two_boxes(env):
     assert r.status_code == 200, r.text
     job = env.db.conn.execute("SELECT payload FROM jobs WHERE id = ?", (r.json()["job_id"],)).fetchone()
     assert json.loads(job["payload"]) == {"project_id": project["id"], "crop": "two_boxes"}
+
+
+def test_a_language_make_keeps_the_tab_names_the_editor_showed(env):
+    """Each new language tab is named as the editor showed the language
+    ("Spanish (Español)", 2026-11-26); a name that is not plain text is refused."""
+    project = env.open({"kind": "clip", "clip_id": env.clip()})
+    url = f"/editor/projects/{project['id']}/languages"
+    r = env.post(url, {"languages": ["es", "fr"], "names": {"es": " Spanish (Español) ", "de": "German"}})
+    assert r.status_code == 200, r.text
+    row = env.db.conn.execute("SELECT payload FROM jobs WHERE id = ?", (r.json()["job_id"],)).fetchone()
+    assert json.loads(row["payload"])["names"] == {"es": "Spanish (Español)"}      # only the codes made
+    for bad in ({"es": ""}, {"es": "x" * 81}, {"es": "Spanish\u2069"}, {"es": "a\nb"}):
+        assert env.post(url, {"languages": ["es"], "names": bad}).status_code == 422, bad
+    # An editor that sends no names still makes tabs.
+    assert env.post(url, {"languages": ["it"]}).status_code == 200

@@ -156,5 +156,8 @@
   "It needs a key. Add it under Installed.": "এর একটি কী (key) লাগবে। Installed-এ গিয়ে যোগ করুন।",
   "Some of its AI models may not be on this PC yet. Installed shows which ones, and whether Clips Kitty can download them.": "এর কিছু AI মডেল হয়তো এখনো এই PC-তে নেই। কোনগুলো নেই এবং Clips Kitty সেগুলো ডাউনলোড করতে পারে কি না, তা Installed-এ দেখা যায়।",
   "Some of its files were in use and are still in Clips Kitty’s “plugins” folder; delete them once Clips Kitty is closed.": "এর কিছু ফাইল ব্যবহারে ছিল এবং এখনো Clips Kitty-র “plugins” ফোল্ডারে আছে; Clips Kitty বন্ধ হলে সেগুলো মুছে দিন।",
-  "Technical details": "প্রযুক্তিগত বিবরণ"
+  "Technical details": "প্রযুক্তিগত বিবরণ",
+  "System (Windows) language": "সিস্টেম (Windows) ভাষা",
+  "Not set": "সেট করা নেই",
+  "Translating into {language}": "অনুবাদ হচ্ছে: {language}"
 }

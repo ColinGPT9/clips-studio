@@ -77,7 +77,7 @@ def test_the_window_never_talks_to_a_voice_app_itself():
     for port in ("17493", "3900"):
         assert port not in card
         assert port not in _source("lib/api.ts")
-        assert port not in _source("components/editor/OtherLanguagesDialog.tsx")
+        assert port not in _source("lib/editorLanguages.ts")
 
 
 def test_every_engine_has_a_tooltip_and_its_name_goes_through_t():
@@ -156,28 +156,27 @@ def test_the_app_may_play_sound_from_the_engine():
     assert "media-src http://127.0.0.1:8765" in page
 
 
-# ---- the dubbing dialog --------------------------------------------------------------------------
+# ---- dubbing in the editor's Other languages page (step "langs") ---------------------------------
 
 def test_the_old_install_hint_is_gone():
-    dialog = _source("components/editor/OtherLanguagesDialog.tsx")
-    assert "pip install" not in dialog
-    assert "piper-tts" not in dialog
+    module = _source("lib/editorLanguages.ts")
+    assert "pip install" not in module
+    assert "piper-tts" not in module
 
 
-def test_the_dialog_shows_the_engines_line_when_the_voice_app_is_closed():
-    dialog = _flat(_source("components/editor/OtherLanguagesDialog.tsx"))
-    assert "[c]: { voices: r.voices, default: r.default, message: r.message ?? '' }" in dialog
-    # The line beside the language's voice picker (KF).
-    assert "{voiceList[c]?.message && <span className=\"text-warn\">{t(voiceList[c].message)}</span>}" in dialog
+def test_the_editor_is_given_the_engines_line_when_the_voice_app_is_closed():
+    module = _flat(_source("lib/editorLanguages.ts"))
+    assert "const r = await api.voicesFor(language)" in module
+    assert "message: r.message ? t(r.message) : ''" in module
+    # A voice Voicebox has not downloaded is shown but cannot be picked.
+    assert "ready: v.ready !== false" in module
 
 
-def test_the_dialog_preselects_the_default_and_sends_only_a_picked_voice():
-    dialog = _flat(_source("components/editor/OtherLanguagesDialog.tsx"))
-    assert "return mine || got?.default || ''" in dialog
-    assert "value={shownVoice(c)}" in dialog
-    # Only a voice that is shown is sent; none: the engine uses the default.
-    assert "if (shownVoice(c)) voices[c] = shownVoice(c)" in dialog
-    assert "voices: voiceFor," not in dialog
+def test_the_default_is_offered_and_only_a_picked_voice_is_sent():
+    module = _flat(_source("lib/editorLanguages.ts"))
+    assert "default: r.default," in module
+    # Only a voice that is set is sent; none: the engine uses the default.
+    assert "if (dub && voices) { for (const code of languages) if (voices[code]) picked[code] = voices[code] }" in module
 
 
 # ---- the setup wizard ----------------------------------------------------------------------------
