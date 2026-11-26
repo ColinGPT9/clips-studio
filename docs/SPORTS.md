@@ -28,7 +28,7 @@ and none of its code runs.
 
   The whole match is always clipped. To ask for particular moments in your own
   words, or to give the [match events](#match-events-the-goals-as-you-have-them),
-  use Ask Clips Kitty, the box at the bottom.
+  use Ask Clips Kitty, the chat panel at the right of the window.
 - **A match streamed 9:16**: tick **Vertical Live** and choose **⚽ Soccer /
   Football** or **🏀 Basketball** as its content, after Talking / IRL and Gaming / reaction.
 - **A queued video**: the same, in its **Settings**.
@@ -58,7 +58,7 @@ choices (a match filmed 9:16 keeps its own layout).
 With a choice other than Best moments, the clips of those moments are kept even
 when their score is under your minimum, and the others are set aside with a
 reason ("not in the chosen highlights"). To ask for something in your own words
-("the saves and the late chances"), say it in the box at the bottom of the app:
+("the saves and the late chances"), say it in Ask Clips Kitty, the chat panel at the right of the app:
 those moments get extra points.
 
 ## What it finds, and how
@@ -214,13 +214,13 @@ On club or phone footage:
 
 ## Match events: the goals as you have them
 
-Tell **Ask Clips Kitty**, the box at the bottom, the match's goals and other
+Tell **Ask Clips Kitty**, the chat panel at the right, the match's goals and other
 moments as you already have them, with the link, one per line: from your club
 app (Veo tags its goals), the match report, or the video's own description.
 Each one becomes a clip, and it's certain: "from your match events".
 
 The box needs a Gemma 4 model. If it says no installed model can use tools, see
-[The text box at the bottom needs Gemma 4](../README.md#the-text-box-at-the-bottom-needs-gemma-4).
+[Ask Clips Kitty needs a model that can use tools](../README.md#ask-clips-kitty-needs-a-model-that-can-use-tools).
 
 ```
 09:22 Kick off
