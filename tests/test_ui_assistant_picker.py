@@ -149,7 +149,12 @@ def test_the_picker_is_three_selects_and_no_long_list():
     picker = (UI / "components" / "AssistantModelPicker.tsx").read_text(encoding="utf-8")
     assert "pickerDropdowns(groups, value)" in picker
     assert picker.count("<select") == 1 and "dropdowns.map(one)" in picker
-    assert 'grid grid-cols-3' in picker
+    # Side by side when the panel is wide; one per row, each with its name
+    # before it, when it is narrow, so model names stay readable.
+    assert 'grid grid-cols-1 @[34rem]:grid-cols-3' in picker
+    assert '@container' in picker and '@[34rem]:hidden' in picker
+    # The chosen model's full name is in its dropdown's tooltip.
+    assert 'title={holds && value ? `${fullName(d)}. ${tip}` : tip}' in picker
     # The chosen one is highlighted; the others show their own name.
     assert "!border-accent text-accent" in picker and "{t(d.name)}" in picker
     assert "Manage models in Settings" not in picker and "MANAGE" not in picker

@@ -40,6 +40,13 @@ export function panelWidth(width: number, windowWidth = 0): number {
   return Math.max(PANEL_MIN, Math.min(max, wanted))
 }
 
+/** The width while the left edge is dragged `dx` pixels to the right of
+ *  where it started. Dragged past the window's right edge it stops at the
+ *  smallest width, never the default that a width of zero or less gives. */
+export function dragWidth(fromWidth: number, dx: number, windowWidth = 0): number {
+  return panelWidth(Math.max(PANEL_MIN, fromWidth - dx), windowWidth)
+}
+
 function storage(): Storage | null {
   try {
     return typeof localStorage === 'undefined' ? null : localStorage
@@ -49,11 +56,21 @@ function storage(): Storage | null {
 }
 
 /** What was remembered, or open at the default width the first time. */
+/** The Dashboard's old box height, from before the panel: forgotten once. */
+export const STALE_KEYS = ['dashboard.assistantHeight']
+
 export function readPanel(): PanelState {
   const out: PanelState = { mode: 'open', width: PANEL_DEFAULT }
   try {
     const store = storage()
     if (!store) return out
+    for (const key of STALE_KEYS) {
+      try {
+        store.removeItem(key)
+      } catch {
+        /* blocked storage: nothing to forget */
+      }
+    }
     const mode = store.getItem(MODE_KEY)
     if (mode && (MODES as string[]).includes(mode)) out.mode = mode as PanelMode
     const width = Number(store.getItem(WIDTH_KEY))
