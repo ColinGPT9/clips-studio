@@ -27,7 +27,8 @@ fixed were often broken in a way that only showed up on somebody else's machine.
   speed up one and the others do the same. Captions now fit on one line: up to 3 words (your
   words per caption), fewer when they don't fit, so a caption no longer shows two words with
   one below. In the editor, stretching, moving or resizing one caption changes them all, and
-  each keeps its own words.
+  each keeps its own words. A Layout change starts right away, even while a video is being
+  processed.
 - **One editor, and "Clip Editor" is now "Clips".** Clips Kitty Editor is the only editor: the
   old small editor (Edit this clip) is gone, and every Edit opens the clip in Clips Kitty Editor.
   Subtitles and dubbing in 19 languages are under "Other languages…" at the top of the Editor

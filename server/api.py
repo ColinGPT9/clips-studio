@@ -975,7 +975,8 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
 
     kitty_editor_api.install(app, db=db, data_dir=data_dir, session_secret=desktop_session,
                              broadcaster=broadcaster, config=config,
-                             clip_captions=lambda row: _clip_captions(row, as_burned=True))
+                             clip_captions=lambda row: _clip_captions(row, as_burned=True),
+                             wake_layout=worker.notify_layout)
 
     # Settings → Voice and speech on request (voice/, editor suite step V1):
     # the built-in voice, or the person's own Voicebox, VoiceStudio or other
