@@ -97,8 +97,9 @@ ROUTES: dict[tuple[str, str], tuple[str, str, str]] = {
     ("GET", "/animations/status"): (EXPERIMENTAL, "results", "Whether HyperFrames is set up: Node 22+ and the package."),
     ("GET", "/animations/catalog"): (EXPERIMENTAL, "results", "HyperFrames catalog blocks, or one block's variables."),
     ("GET", "/animations/guide"): (EXPERIMENTAL, "results", "A short how-to from HyperFrames' own docs."),
-    ("GET", "/clips/{clip_id}/animations"): (EXPERIMENTAL, "results", "The animations a clip has now."),
-    ("POST", "/clips/{clip_id}/animations"): (EXPERIMENTAL, "results", "Make one animation for a clip as a transparent MOV."),
+    ("GET", "/clips/{clip_id}/animations"): (EXPERIMENTAL, "results", "The animations a clip has now, and its editor project's animation layers."),
+    ("POST", "/clips/{clip_id}/animations"): (EXPERIMENTAL, "results", "Make one animation for a clip as a transparent MOV: a layer of its editor project when it has one, else for its re-render."),
+    ("DELETE", "/clips/{clip_id}/animations"): (EXPERIMENTAL, "results", "Take the animation layers off a clip's editor project, or say it has none."),
     # Models and where the AI runs
     ("GET", "/models"): (STABLE, "models", "Local models through Ollama, and which one is active."),
     ("POST", "/models/activate"): (STABLE, "models", "Choose the local model."),

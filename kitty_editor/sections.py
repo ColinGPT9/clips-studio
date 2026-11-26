@@ -517,19 +517,26 @@ def link_captions(timeline: dict, captions) -> int:
     return len(items)
 
 
-def link_captions_file(project_dir, captions) -> None:
+def link_captions_file(project_dir, captions, layers=None) -> None:
     """link_captions on every tab of a project the editor has just saved and
-    closed (a fresh build: nothing else holds it)."""
+    closed (a fresh build: nothing else holds it), and the animation layers
+    it was given (`layers`, build.apply_clip_plan's [(clip id, entry)])
+    tagged as such (kitty_editor/animations.py tag), in the same write."""
     import json
     import os
     from pathlib import Path
 
-    if not captions:
+    if not captions and not layers:
         return
     path = Path(project_dir) / "concat.json"
     project = json.loads(path.read_text(encoding="utf-8"))
     for timeline in _timelines(project):
-        link_captions(timeline, captions)
+        if captions:
+            link_captions(timeline, captions)
+    if layers:
+        from kitty_editor import animations
+
+        animations.tag(project, layers)
     _mirror(project)
     temp = path.with_name(path.name + ".tmp")
     temp.write_text(json.dumps(project, ensure_ascii=False, indent=1), encoding="utf-8")
@@ -550,7 +557,7 @@ def media_ids_for(project: dict, path) -> list[str]:
     return out
 
 
-def place_file(project_dir, lanes: list[dict], video, captions=None, reframe=None) -> None:
+def place_file(project_dir, lanes: list[dict], video, captions=None, reframe=None, layers=None) -> None:
     """place() on a project the editor has just saved and closed (a fresh
     build: nothing else holds it). With `reframe` (a clip's framing, step
     RF) the main lane is first cut at its camera shots; every piece that
@@ -576,6 +583,10 @@ def place_file(project_dir, lanes: list[dict], video, captions=None, reframe=Non
         reframing.split(project, reframe, mint, ids)
     place(project, lanes, ids, mint, captions=captions)
     reframing.tag(project, lanes, reframe)
+    if layers:      # the animation layers (untagged lanes: place() leaves them on top)
+        from kitty_editor import animations
+
+        animations.tag(project, layers)
     temp = path.with_name(path.name + ".tmp")
     temp.write_text(json.dumps(project, ensure_ascii=False, indent=1), encoding="utf-8")
     os.replace(temp, path)

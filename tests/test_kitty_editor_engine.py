@@ -375,13 +375,12 @@ def test_hook_music_and_watermark_are_carried_where_the_editor_has_an_equivalent
     assert "music_duck" not in plan({"edit": {"music": {"path": "x.mp3", "duck": False}}}, music_file=song)["notes"]
 
 
-def test_animations_from_ask_clips_kitty_are_said_to_be_left_out():
-    # HyperFrames overlays are a pass on the clip's own render; the editor
-    # has no layer for them, so its export would drop them.
-    overlay = {"kind": "lower_third", "start": 1.0, "end": 4.0, "text": "Hello"}
-    assert "animations_left_out" in plan({"overlays": [overlay]})["notes"]
-    assert "animations_left_out" not in plan({"overlays": []})["notes"]
-    assert "animations_left_out" not in plan({})["notes"]
+def test_animations_from_ask_clips_kitty_are_no_longer_said_to_be_left_out():
+    # HyperFrames overlays come into the editor as layers of their own (step
+    # HF-L, kitty_editor/animations.py), so 441a8aec's note is never made.
+    overlay = {"file": "anim-1.mov", "start": 1.0, "duration": 3.0, "kind": "block", "label": "lower-third"}
+    assert "animations_left_out" not in plan({"overlays": [overlay]})["notes"]
+    assert not hasattr(build, "NOTE_ANIMATIONS")
 
 
 # ---- the project made through the editor's automation -------------------------------------------
@@ -607,6 +606,36 @@ def test_a_clip_changed_since_keeps_its_file_and_the_export_is_kept_beside_it(li
     assert lib.row(clip_id)["path"] == str(old) and old.is_file()     # the clip is left alone
     assert lib.db.project_export_of(clip_id) is None
     assert events[0]["type"] == "editor_export" and events[0]["result"] == "kept_beside"
+
+
+@pytest.mark.parametrize("before, after", [([], ["anim-new000000000.mov"]),          # an add
+                                           (["anim-old000000000.mov"], [])])         # a remove
+def test_an_animation_change_from_the_clips_page_is_never_undone_by_an_older_project(
+        lib, fake_editor, before, after):
+    """HF-L fix:layer (review-layer S1): a clip with a ready "layers" project
+    the request doesn't name gets the add or remove by its re-render. The
+    re-render is a new file, so the project's next export is kept beside the
+    clip and the record (and the clip's video) keep the change."""
+    from kitty_editor import animations
+
+    def overlays(files):
+        return json.dumps({"overlays": [{"file": f, "start": 1.0, "duration": 4.0} for f in files]})
+
+    clip_id, old = lib.clip()
+    lib.db.set_clip(clip_id, render_opts=overlays(before))
+    manifest = lib.project(clip=(clip_id, old))
+    registry.update(lib.data_dir, manifest["id"], lambda m: m.update(animations={"mode": "layers", "baked": []}))
+    row = lib.row(clip_id)
+    assert animations.project_for(lib.data_dir, row) is None            # not named, not its export: re-render
+    rendered = old.with_name("clip_00010-00055 (2).mp4")
+    rendered.write_bytes(b"the clip made again with the change")
+    lib.db.set_clip(clip_id, path=str(rendered), render_opts=overlays(after))
+    lib.export(manifest)
+    answer = lib.take(manifest)
+    assert answer["result"] == "kept_beside" and answer["reason"] == "clip_changed"
+    assert lib.row(clip_id)["path"] == str(rendered)
+    kept = json.loads(lib.row(clip_id)["render_opts"]).get("overlays") or []
+    assert [o["file"] for o in kept] == after
 
 
 def test_a_clip_on_another_file_is_changed_too(lib, fake_editor):

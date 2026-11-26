@@ -1081,15 +1081,6 @@ def _project_export_refusal(e: urllib.error.HTTPError) -> bool:
     return isinstance(detail, dict) and detail.get("reason") == "project_export"
 
 
-def _editor_export(clip_id: int) -> bool:
-    """Whether the clip's file is an export of Clips Kitty Editor, asked
-    before an animation is made (that can take minutes) rather than after."""
-    clip = _request("GET", f"/clips/{clip_id}/animations", timeout=30)
-    clips = _request("GET", f"/videos/{clip['video_id']}/clips", timeout=30) or []
-    mine = next((c for c in clips if c.get("id") == clip_id), None)
-    return bool(mine and mine.get("editor_export"))
-
-
 def _rerender(clip_id: int, overlays: list) -> dict | None:
     """Queue the clip's re-render with these overlays; None when the engine
     refused because the clip's file is an editor export."""
@@ -1101,28 +1092,69 @@ def _rerender(clip_id: int, overlays: list) -> dict | None:
         raise
 
 
+# What the tools say when the clip's file came from Clips Kitty Editor and
+# that project was deleted (the engine's 409, reason "project_deleted").
+def _refused_detail(e: urllib.error.HTTPError) -> dict:
+    try:
+        detail = json.loads(e.read() or b"{}").get("detail")
+    except (ValueError, AttributeError):
+        return {}
+    return detail if isinstance(detail, dict) else {}
+
+
+# The editor reopens the project to put a change in while its window holds it.
+_IN_EDITOR = {
+    "applied": "",
+    "held": " The editor reopens with it in a moment.",
+    "later": " It goes in the next time the project opens in the Editor.",
+}
+
+
 def _add_animation(args: dict) -> str:
     clip_id = int(args["clip_id"])
-    body = {k: args[k] for k in ("html", "block", "variables", "request", "start", "duration", "model")
+    body = {k: args[k] for k in ("html", "block", "variables", "request", "start", "duration", "model",
+                                 "project_id")
             if args.get(k) not in (None, "", {})}
     given = [k for k in ("html", "block", "request") if k in body]
     if len(given) != 1:
         raise ToolError("Give exactly one of: html (a HyperFrames composition), block (from "
                         "hyperframes_catalog), or request (what the animation should be).")
-    if _editor_export(clip_id):
-        return EDITOR_EXPORT_KEPT
-    made = _request("POST", f"/clips/{clip_id}/animations", body, timeout=1800)
+    try:
+        made = _request("POST", f"/clips/{clip_id}/animations", body, timeout=1800)
+    except urllib.error.HTTPError as e:
+        detail = _refused_detail(e) if e.code == 409 else {}
+        if detail.get("reason") == "project_deleted":
+            return str(detail.get("message"))
+        raise
+    overlay = made.get("overlay") or {}
+    words = (f"Added the animation ({overlay.get('label')}) at {overlay.get('start', 0):g}s for "
+             f"{overlay.get('duration', 0):g}s")
+    if made.get("editor"):
+        # A layer of the clip's editor project (step HF-L): nothing re-renders.
+        return (f"{words} as its own layer in Clips Kitty Editor.{_IN_EDITOR.get(made.get('applied'), '')} "
+                f"The clip's video gets it the next time you export from the editor.")
     job = _rerender(clip_id, made["overlays"])
     if job is None:
         return EDITOR_EXPORT_KEPT
-    overlay = made.get("overlay") or {}
-    words = (f"Added the animation ({overlay.get('label')}) at {overlay.get('start', 0):g}s for "
-             f"{overlay.get('duration', 0):g}s.")
-    return _after_render(int(job["job_id"]), made, words)
+    return _after_render(int(job["job_id"]), made, words + ".")
 
 
 def _remove_animations(args: dict) -> str:
     clip_id = int(args["clip_id"])
+    named = str(args.get("project_id") or "")
+    query = "?" + urllib.parse.urlencode({"project_id": named}) if named else ""
+    editor = _request("DELETE", f"/clips/{clip_id}/animations{query}", timeout=600)
+    if editor.get("editor"):
+        count = int(editor.get("count") or 0)
+        if count:
+            return (f"Removed {count} animation(s) from the clip's editor project."
+                    f"{_IN_EDITOR.get(editor.get('applied'), '')} The clip's video loses them the next time "
+                    f"you export from the editor.")
+        if editor.get("in_picture"):
+            return ("The animations in this clip came with its video from an earlier export, so they can't "
+                    "be taken off here. Delete them in a new project from the clip's original, or ask to "
+                    "make the clip again.")
+        return f"Clip {clip_id} has no animations."
     now = _request("GET", f"/clips/{clip_id}/animations", timeout=30)
     if not now.get("overlays"):
         return f"Clip {clip_id} has no animations."
@@ -1717,13 +1749,16 @@ TOOLS: list[dict] = [
         "name": "add_animation",
         "title": "Add an animation to a clip",
         "description": (
-            "Put an animation on a clip with HyperFrames, then re-render the clip with it; the "
-            "source video is never touched. Give exactly ONE of: block plus variables (from "
+            "Put an animation on a clip with HyperFrames. When the clip is open in Clips Kitty Editor "
+            "(project_id), or its video came from the editor, the animation becomes its own layer in "
+            "that editor project and the clip's video gets it at the next export from the editor; "
+            "otherwise the clip is re-rendered with it. The source video is never touched. Give "
+            "exactly ONE of: block plus variables (from "
             "hyperframes_catalog: call it with block FIRST and use only the variable names it "
             "lists, or the block shows its demo text), html (a full HyperFrames composition, see hyperframes_guide), "
             "or request in plain words ('a subscribe button pop at the end'), which Clips Kitty's "
-            "AI writes. start is seconds into the clip. Rendering takes a minute or more. The "
-            "clip gets a NEW id when it is done: use that one afterwards."
+            "AI writes. start is seconds into the clip. Rendering takes a minute or more. A "
+            "re-rendered clip gets a NEW id when it is done: use that one afterwards."
         ),
         "inputSchema": {
             "type": "object",
@@ -1736,6 +1771,8 @@ TOOLS: list[dict] = [
                 "request": {"type": "string", "description": "What the animation should be, in plain words"},
                 "start": {"type": "number", "description": "Seconds into the clip. Default 0."},
                 "duration": {"type": "number", "description": "Seconds, for a block or a request."},
+                "project_id": {"type": "string", "description": "The Clips Kitty Editor project open on "
+                               "the Editor page, if any: the animation becomes a layer there"},
             },
             "required": ["clip_id"],
         },
@@ -1745,12 +1782,18 @@ TOOLS: list[dict] = [
         "name": "remove_animations",
         "title": "Remove a clip's animations",
         "description": (
-            "Take every animation off a clip by re-rendering it without them. The clip gets a NEW "
-            "id when it is done."
+            "Take every animation off a clip. When the clip has a Clips Kitty Editor project (open "
+            "on the Editor page, or the one its video came from), its animation layers are deleted "
+            "there and the clip's video loses them at the next export from the editor; otherwise "
+            "the clip is re-rendered without them and gets a NEW id when it is done."
         ),
         "inputSchema": {
             "type": "object",
-            "properties": {"clip_id": {"type": "integer", "description": "From list_clips"}},
+            "properties": {
+                "clip_id": {"type": "integer", "description": "From list_clips"},
+                "project_id": {"type": "string", "description": "The Clips Kitty Editor project open on "
+                               "the Editor page, if any"},
+            },
             "required": ["clip_id"],
         },
         "handler": _remove_animations,

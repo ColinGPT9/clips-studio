@@ -1,14 +1,21 @@
 """Animations on clips (HyperFrames, video/hyperframes.py), for the MCP tools.
 
-The routes make the animation; laying it on the clip is the existing re-render
-(POST /clips/{id}/render with render_opts["overlays"]), so the source video is
-never touched and a clip with no animations renders exactly as before.
+The routes make the animation. Where it goes:
 
-    GET  /animations/status            is HyperFrames set up (Node 22+, installed)
-    GET  /animations/catalog           their catalog blocks (?query=, ?block= for one's variables)
-    GET  /animations/guide             a short how-to from their own docs
-    GET  /clips/{id}/animations        the animations a clip has now
-    POST /clips/{id}/animations        make one (html | block + variables | request) as a MOV
+- the clip's editor project, as a layer of its own (step HF-L,
+  kitty_editor/animations.py), when the request names the project open on
+  the Editor page (project_id) or the clip's file is an export of an editor
+  project: the clip's video gets it at its next export from the editor;
+- otherwise the clip itself, by the existing re-render (POST
+  /clips/{id}/render with render_opts["overlays"]), so the source video is
+  never touched and a clip with no animations renders exactly as before.
+
+    GET    /animations/status          is HyperFrames set up (Node 22+, installed)
+    GET    /animations/catalog         their catalog blocks (?query=, ?block= for one's variables)
+    GET    /animations/guide           a short how-to from their own docs
+    GET    /clips/{id}/animations      the animations a clip has now (and its editor project's layers)
+    POST   /clips/{id}/animations      make one (html | block + variables | request) as a MOV
+    DELETE /clips/{id}/animations      take them off the clip's editor project (or say there is none)
 
 Every model call goes through the app's own provider system (llm/registry.py),
 so a request to OpenRouter carries the app's attribution headers
@@ -34,6 +41,16 @@ class AnimationIn(BaseModel):
     # The model that writes a request, as a backend spec ("ollama/gemma4:e4b",
     # "openrouter/google/gemma-4-26b-a4b-it"); else the app's chosen model.
     model: str | None = None
+    # The editor project open on the Editor page (Ask Clips Kitty fills it
+    # in): the animation becomes a layer there (step HF-L).
+    project_id: str | None = None
+
+
+# A clip whose file came from Clips Kitty Editor, with that project deleted:
+# a re-render would undo the editor's changes, and there is no project to
+# put a layer in (HF-L).
+PROJECT_DELETED = ("This clip's video came from Clips Kitty Editor and its project was deleted, so open "
+                   "the clip in the Editor first, then ask again.")
 
 
 def model_spec(config: dict, chosen: str | None) -> str:
@@ -88,10 +105,49 @@ def _probe(path: Path) -> tuple[tuple[int, int], float, float]:
     return size, fps or 30.0, duration
 
 
-def install(app, *, config, db, data_dir) -> None:
+def install(app, *, config, db, data_dir, broadcaster=None) -> None:
+    from kitty_editor import animations
     from video import hyperframes as hf
 
     data_path = Path(data_dir)
+
+    def publish(event: dict) -> None:
+        try:
+            if broadcaster is not None:
+                broadcaster.publish(event)
+        except Exception:
+            pass        # no window is listening
+
+    def _target(row, project_id: str | None):
+        """The clip's editor project an animation goes to (or None)."""
+        try:
+            return animations.project_for(data_path, row, project_id)
+        except Exception:
+            return None
+
+    def _deleted_project(row) -> bool:
+        from core.state import in_project_exports
+
+        return bool(row["path"]) and in_project_exports(row["path"], data_path)
+
+    def _put_in(project_id: str) -> str:
+        """Apply the queued change now: "applied", "held" (the editor's
+        window has the project: the app closes, applies and reopens it on
+        the event) or "later" (no editor here: the next open does it)."""
+        from core.binaries import editor_exe
+
+        exe = editor_exe()
+        if exe is None:
+            return "later"
+        try:
+            animations.apply(data_path, project_id, exe=exe)
+        except animations.Held:
+            publish({"type": "editor_animations", "project_id": project_id, "state": "pending"})
+            return "held"
+        except animations.Failed as e:
+            raise HTTPException(500, {"message": str(e)}) from e
+        publish({"type": "editor_animations", "project_id": project_id, "state": "applied"})
+        return "applied"
 
     def _fail(e: Exception) -> HTTPException:
         return HTTPException(400, str(getattr(e, "message", None) or e)[:600])
@@ -137,10 +193,33 @@ def install(app, *, config, db, data_dir) -> None:
             raise _fail(e) from e
 
     @app.get("/clips/{clip_id}/animations")
-    def clip_animations(clip_id: int):
+    def clip_animations(clip_id: int, project_id: str = ""):
         row = _clip(clip_id)
-        return {"clip_id": clip_id, "video_id": row["video_id"], "start_s": row["start_s"],
-                "end_s": row["end_s"], "overlays": _overlays(row)}
+        out = {"clip_id": clip_id, "video_id": row["video_id"], "start_s": row["start_s"],
+               "end_s": row["end_s"], "overlays": _overlays(row)}
+        target = _target(row, project_id or None)
+        if target is not None:
+            out["editor"] = {"project_id": target["id"], "mode": animations.mode_of(target)[0],
+                             "layers": animations.layers_of(target)}
+        return out
+
+    @app.delete("/clips/{clip_id}/animations")
+    def remove_animations(clip_id: int, project_id: str = ""):
+        """Take every animation layer off the clip's editor project. Without
+        one, {"editor": false}: the caller re-renders the clip without them."""
+        row = _clip(clip_id)
+        target = _target(row, project_id or None)
+        if target is None:
+            return {"editor": False, "overlays": _overlays(row)}
+        count = len(animations.layers_of(target))
+        mode, baked, _ = animations.mode_of(target)
+        shown = len(baked if baked is not None else _overlays(row)) if mode == "in_picture" else 0
+        out = {"editor": True, "project_id": target["id"], "count": count, "in_picture": shown,
+               "applied": "applied"}
+        if count:
+            animations.queue(data_path, target["id"], {"remove": "all"})
+            out["applied"] = _put_in(target["id"])
+        return out
 
     @app.post("/clips/{clip_id}/animations")
     def make_animation(clip_id: int, body: AnimationIn):
@@ -153,11 +232,23 @@ def install(app, *, config, db, data_dir) -> None:
         path = Path(row["path"]) if row["path"] else None
         if path is None or not path.exists():
             raise HTTPException(404, "The clip's video file is missing, so nothing can go on it.")
+        target = _target(row, body.project_id)
+        if target is None and _deleted_project(row):
+            # Asked before the animation is made (that can take minutes).
+            raise HTTPException(409, {"message": PROJECT_DELETED, "reason": "project_deleted"})
         size, fps, length = _probe(path)
+        if target is not None:
+            # The project's own frame and program (its cuts may differ from the file's).
+            canvas = target.get("canvas") or {}
+            if canvas.get("width") and canvas.get("height"):
+                size = (int(canvas["width"]), int(canvas["height"]))
+                fps = float(canvas.get("fps_num") or 30) / max(1, int(canvas.get("fps_den") or 1))
+            length = animations.length_of(target) or length
         if length and body.start >= length:
             raise HTTPException(400, f"The clip is {length:.1f} seconds long, so an animation can't start at "
                                      f"{body.start:g} seconds.")
         spec = body.model_dump(exclude_none=True)
+        spec.pop("project_id", None)
         try:
             made = hf.make(spec, size=size, fps=fps, out_dir=hf.animations_dir(data_path),
                            llm_factory=lambda: llm_for(config, body.model))
@@ -168,5 +259,11 @@ def install(app, *, config, db, data_dir) -> None:
             traceback.print_exc()
             raise HTTPException(500, "The animation could not be made. The backend log has the details.") from e
         overlay = {k: made[k] for k in ("file", "start", "duration", "kind", "label")}
-        return {"overlay": overlay, "overlays": [*_overlays(row), overlay], "seconds": made["seconds"],
-                "video_id": row["video_id"], "start_s": row["start_s"], "end_s": row["end_s"]}
+        out = {"overlay": overlay, "seconds": made["seconds"], "video_id": row["video_id"],
+               "start_s": row["start_s"], "end_s": row["end_s"]}
+        if target is not None:
+            # A layer of the editor project; the clip's record and file are
+            # left alone until the next export from the editor (HF-L).
+            animations.queue(data_path, target["id"], {"add": overlay})
+            return {**out, "editor": True, "project_id": target["id"], "applied": _put_in(target["id"])}
+        return {**out, "editor": False, "overlays": [*_overlays(row), overlay]}
