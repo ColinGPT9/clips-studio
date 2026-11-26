@@ -52,6 +52,9 @@ export const emptyProgress: JobProgress = {
 export const progressStore: { current: JobProgress } = { current: { ...emptyProgress } }
 
 export function applyEvent(p: JobProgress, e: StudioEvent): JobProgress {
+  // A Layout change in the editor runs on its own worker, beside a video:
+  // its start, progress and end are not the video's.
+  if (e.job_type === 'editor_layout') return p
   if (e.type === 'job') {
     if (e.status === 'running')
       return { ...emptyProgress, active: true, label: 'Starting…', startedAt: Date.now() }

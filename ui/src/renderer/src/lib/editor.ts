@@ -730,7 +730,10 @@ export async function changeLayout(
     break
   }
   if (store.shownId !== projectId) return ''
-  onStep(t('The editor reopens with the new layout in a few seconds.'))
+  // "In a moment", never a count of seconds: the editor closing and opening
+  // again takes about 20 s when the PC is idle, about 40 s while a video
+  // processes (the Layout job itself takes under a second).
+  onStep(t('The editor reopens with the new layout in a moment.'))
   const bridge = window.studio?.editor
   addingTabs = true
   let failed = ''
