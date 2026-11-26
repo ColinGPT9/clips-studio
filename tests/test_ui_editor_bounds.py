@@ -1,5 +1,5 @@
 """Clips Kitty Editor's native window follows the Editor page's area as the
-Ask Clips Kitty panel opens, closes, minimizes or is dragged, and never sits
+AI Chat panel opens, closes, minimizes, is dragged or changes side, and never sits
 over the panel.
 
 lib/editorBounds.ts and lib/editorPlace.ts have no imports, so they run with
@@ -207,12 +207,13 @@ def test_calls_in_flight_send_only_the_latest_area(tmp_path):
 
 def test_nothing_of_the_panel_sits_under_the_native_window():
     panel = _code(_read("components/AssistantPanel.tsx"))
-    # The drag handle is wholly inside the panel, not half over the page.
-    assert "absolute left-0 top-0 h-full w-2 z-10" in panel
+    # The drag handle is wholly inside the panel, not half over the page: at
+    # its left edge docked right, at its right edge docked left.
+    assert "absolute ${left ? 'right-0' : 'left-0'} top-0 h-full w-1.5 z-10" in panel
     assert "-translate-x-1/2" not in panel
     # The panel is beside main, never over it.
     app = _read("App.tsx")
-    assert re.search(r"</main>\s*(\{/\*.*?\*/\}\s*)?<AssistantPanel", app, re.S)
+    assert re.search(r"</main>\s*</div>\s*(\{/\*.*?\*/\}\s*)?<AssistantPanel", app, re.S)
     # No custom popover could spill left over the editor: no fixed, portal or
     # dialog in the panel, its chat core or its model picker. The dropdowns
     # are native selects (Chromium draws them above child windows).
@@ -245,7 +246,7 @@ def test_approval_cards_sit_beside_the_panel(tmp_path):
     assert r.returncode == 0, r.stderr
     assert json.loads(r.stdout) == [380, 592, 40, 0]
     app = _read("App.tsx")
-    assert "rightOffset={panelTakes(assistant, window.innerWidth)}" in app
+    assert "rightOffset={rightEdgeTakes(assistant, assistantSide, window.innerWidth)}" in app
     cards = _read("components/ApprovalCard.tsx")
     assert "style={rightOffset ? {right: 20 + rightOffset} : undefined}" in cards
 

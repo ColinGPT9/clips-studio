@@ -9,9 +9,15 @@ import Settings from './pages/Settings'
 import Watch from './pages/Watch'
 import Editor from './pages/Editor'
 import ProjectExportPrompt from './components/editor/ProjectExportPrompt'
-import AssistantPanel, { PANEL_ID, SHORTCUT_TIP } from './components/AssistantPanel'
+import AssistantPanel, {
+  AI_CHAT,
+  AI_CHAT_ABOUT,
+  PANEL_ID,
+  PanelToggle,
+  SHORTCUT_TIP
+} from './components/AssistantPanel'
 import FeedbackHub from './components/FeedbackHub'
-import { Chat } from './components/icons'
+import { Sparkle } from './components/icons'
 import ModelSwitcher from './components/ModelSwitcher'
 import SetupWizard, { setupDone } from './components/SetupWizard'
 import UpdateBanner from './components/UpdateBanner'
@@ -19,7 +25,7 @@ import { activeLocale, t } from './lib/i18n'
 import { api } from './lib/api'
 import type { StudioEvent } from './lib/types'
 import { useEvents } from './lib/useEvents'
-import { panelState, panelTakes, subscribePanel, togglePanel } from './lib/assistantPanel'
+import { panelSide, panelState, rightEdgeTakes, subscribePanel, togglePanel } from './lib/assistantPanel'
 import { useQueueNotifications } from './lib/queueNotifications'
 import { ApprovalCards, ClipUpdatesProvider, usePendingApprovals } from './components/ApprovalCard'
 import {
@@ -59,7 +65,7 @@ const NAV: { id: Page; label: string; icon: string }[] = [
   { id: 'settings', label: 'Settings', icon: '⚙' }
 ]
 
-// Where the person is, for Ask Clips Kitty's messages. A page with more to
+// Where the person is, for AI Chat's messages. A page with more to
 // say (the clip selected on the Clips page, the clip open in Clips Kitty
 // Editor) says it itself (useAssistantPlace).
 const PAGE_WHERE: Record<Page, string> = {
@@ -92,8 +98,10 @@ export default function App(): JSX.Element {
 
 function Shell(): JSX.Element {
   const [page, setPage] = useState<Page>('dashboard')
-  // The Ask Clips Kitty panel, for the sidebar button's pressed look.
+  // The AI Chat panel, for the sidebar button's pressed look, and its side,
+  // for what sits at the bottom right.
   const assistant = useSyncExternalStore(subscribePanel, panelState)
+  const assistantSide = useSyncExternalStore(subscribePanel, panelSide)
   const assistantMode = assistant.mode
   const [studioTarget, setStudioTarget] = useState<StudioTarget | null>(null)
   const [creatorTarget, setCreatorTarget] = useState<number | null>(null)
@@ -166,6 +174,11 @@ function Shell(): JSX.Element {
   // drawn over: while a project is shown, the strip offers them instead, and
   // the editor is hidden while they are open.
   const editorShown = page === 'editor' && !!editor.shownId
+  // The Editor page's strip (a project shown, being opened, or one that
+  // could not be opened) holds the AI Chat toggle itself, at its right end;
+  // the app's top row would only push Clips Kitty Editor down.
+  const editorStrip =
+    page === 'editor' && editorFound && !!(editor.shownId || editor.opening || editor.openError)
   const approvals = usePendingApprovals()
   const [approvalsOpen, setApprovalsOpen] = useState(false)
   useEffect(() => {
@@ -213,7 +226,7 @@ function Shell(): JSX.Element {
   }, [])
   useEvents((e: StudioEvent) => {
     if ((e.type as string) === 'editor_project') onEditorProjectEvent(e)
-    // An animation from Ask Clips Kitty for the project the editor shows (HF-L).
+    // An animation from AI Chat for the project the editor shows (HF-L).
     onEditorAnimationsEvent(e as { type?: string; project_id?: string; state?: string })
     // A language-tabs job's steps, for the editor's Other languages page.
     onEditorLanguagesEvent(e)
@@ -251,7 +264,7 @@ function Shell(): JSX.Element {
         hidden={editorShown && !approvalsOpen}
         onClose={editorShown ? () => setApprovalsOpen(false) : undefined}
         onRequestShow={() => setApprovalsOpen(true)}
-        rightOffset={panelTakes(assistant, window.innerWidth)}
+        rightOffset={rightEdgeTakes(assistant, assistantSide, window.innerWidth)}
       />
       <ProjectExportPrompt />
       <aside className="w-52 shrink-0 bg-surface border-r border-raised/60 flex flex-col">
@@ -300,12 +313,12 @@ function Shell(): JSX.Element {
             </button>
           ))}
         </nav>
-        {/* Like an activity bar icon in VS Code: shows or hides the one Ask
-            Clips Kitty panel at the right edge, on every page. */}
+        {/* Like an activity bar icon in VS Code: shows or hides the one AI
+            Chat panel beside the page, on every page. */}
         <div className="px-3 pb-1">
           <button
             onClick={togglePanel}
-            title={t(SHORTCUT_TIP)}
+            title={`${t(SHORTCUT_TIP)}\n${t(AI_CHAT_ABOUT)}`}
             aria-pressed={assistantMode === 'open'}
             aria-controls={PANEL_ID}
             className={`w-full text-left px-3 py-2.5 rounded-lg flex items-center gap-3 transition-colors ${
@@ -314,8 +327,8 @@ function Shell(): JSX.Element {
                 : 'text-muted hover:bg-raised hover:text-ink'
             }`}
           >
-            <Chat size={16} />
-            {t('Ask Clips Kitty')}
+            <Sparkle size={16} />
+            {t(AI_CHAT)}
           </button>
         </div>
         {/* Pinned below the nav: reachable from every page — bugs don't
@@ -343,27 +356,41 @@ function Shell(): JSX.Element {
           </p>
         </div>
       </aside>
-      <main className="flex-1 min-w-0 overflow-y-auto flex flex-col">
-        <UpdateBanner />
-        {page === 'dashboard' && <Dashboard onOpenInStudio={openInStudio} />}
-        {page === 'queue' && <Queue onOpenInStudio={(videoId) => openInStudio(videoId)} />}
-        {page === 'watch' && (
-          <Watch onOpenInStudio={(videoId) => openInStudio(videoId)} onOpenCreator={openCreator} />
+      {/* The page's column: the AI Chat toggle's row, then the page. Placed
+          by CSS order, so the panel can dock on either side of it without
+          being mounted again. */}
+      <div className="flex-1 min-w-0 flex flex-col order-2">
+        {/* Like VS Code's toggle for its secondary side bar: the same button
+            at the top right of every page, so a closed panel always has a way
+            back. The Editor page's strip holds it instead (editorStrip). */}
+        {!editorStrip && (
+          <div className="h-9 shrink-0 flex items-center justify-end px-3 bg-base" data-page-header>
+            <PanelToggle />
+          </div>
         )}
-        {page === 'studio' && (
-          <ClipStudio target={studioTarget} onTargetConsumed={() => setStudioTarget(null)} />
-        )}
-        {page === 'editor' && editorFound && (
-          <Editor approvals={approvals} onShowApprovals={() => setApprovalsOpen(true)} />
-        )}
-        {page === 'creators' && (
-          <Creators initialSelected={creatorTarget} onTargetConsumed={() => setCreatorTarget(null)} />
-        )}
-        {page === 'marketplace' && <Marketplace />}
-        {page === 'models' && <Models />}
-        {page === 'settings' && <Settings />}
-      </main>
-      {/* Beside the page, never over it: the page shrinks to make room. */}
+        <main className="flex-1 min-w-0 min-h-0 overflow-y-auto flex flex-col">
+          <UpdateBanner />
+          {page === 'dashboard' && <Dashboard onOpenInStudio={openInStudio} />}
+          {page === 'queue' && <Queue onOpenInStudio={(videoId) => openInStudio(videoId)} />}
+          {page === 'watch' && (
+            <Watch onOpenInStudio={(videoId) => openInStudio(videoId)} onOpenCreator={openCreator} />
+          )}
+          {page === 'studio' && (
+            <ClipStudio target={studioTarget} onTargetConsumed={() => setStudioTarget(null)} />
+          )}
+          {page === 'editor' && editorFound && (
+            <Editor approvals={approvals} onShowApprovals={() => setApprovalsOpen(true)} />
+          )}
+          {page === 'creators' && (
+            <Creators initialSelected={creatorTarget} onTargetConsumed={() => setCreatorTarget(null)} />
+          )}
+          {page === 'marketplace' && <Marketplace />}
+          {page === 'models' && <Models />}
+          {page === 'settings' && <Settings />}
+        </main>
+      </div>
+      {/* Beside the page, never over it: the page shrinks to make room. Its
+          side (right, or left by the sidebar) is its own CSS order. */}
       <AssistantPanel pageWhere={PAGE_WHERE[page]} />
       {wizard && (
         <SetupWizard

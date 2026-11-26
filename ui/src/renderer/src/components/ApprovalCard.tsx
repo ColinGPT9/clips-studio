@@ -135,7 +135,7 @@ export function usePendingApprovals(): number {
 export function ApprovalCards({onOpen, hidden = false, onClose, onRequestShow, rightOffset = 0}: {
   onOpen: (videoId: string) => void
   hidden?: boolean
-  /** Pixels the Ask Clips Kitty panel takes at the window's right edge, so
+  /** Pixels the AI Chat panel takes at the window's right edge, so
    *  the cards sit beside it, not over its message box. */
   rightOffset?: number
   onClose?: () => void

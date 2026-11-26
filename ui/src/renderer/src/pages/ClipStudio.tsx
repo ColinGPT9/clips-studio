@@ -318,7 +318,7 @@ export default function ClipStudio({
     }
   }
 
-  // Ask Clips Kitty (the panel at the right edge) is told which clip is
+  // AI Chat (the panel at the right edge) is told which clip is
   // selected, so "add a lower third to this clip" needs no id, and the clips
   // are read again when it has done something. With none selected it says
   // so, or the model answers about the first card.
@@ -408,7 +408,7 @@ export default function ClipStudio({
       )}
 
       {/* Columns by the page's own width (a container query), not the
-          window's: Ask Clips Kitty's panel takes its share of the window.
+          window's: AI Chat's panel takes its share of the window.
           The container wraps only the grid, so the page's dialogs (fixed to
           the window) are not inside it. */}
       {videos.length > 0 && (
@@ -505,7 +505,7 @@ export default function ClipStudio({
               clip grid scrolls; its containing block is the tall grid, giving
               it room to travel (an inner sticky can't — the cell is only as
               tall as its content). */}
-          <div className="@5xl:col-span-2 self-start @5xl:sticky @5xl:top-6 @5xl:max-h-[calc(100vh-3rem)] @5xl:overflow-y-auto">
+          <div className="@5xl:col-span-2 self-start @5xl:sticky @5xl:top-6 @5xl:max-h-[calc(100vh-5.25rem)] @5xl:overflow-y-auto">
             {current ? (
               <ClipEditor
                 clip={current}

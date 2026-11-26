@@ -1,4 +1,4 @@
-"""Ask Clips Kitty as one panel for the whole app, like a chat view in VS Code.
+"""AI Chat as one panel for the whole app, like a chat view in VS Code.
 
 lib/assistantPanel.ts is run with Node (no imports, so no bundler); the
 components are read as source, the way the other UI tests here do it.
@@ -129,33 +129,36 @@ def _code(source: str) -> str:
 def test_one_panel_mounted_once_beside_the_page():
     app = _source("App.tsx")
     assert app.count("<AssistantPanel") == 1
-    # A plain flex sibling of the page area, right after it: the page
+    # A plain flex sibling of the page's column, right after it: the page
     # shrinks to make room, nothing is covered.
-    assert re.search(r"</main>\s*(\{/\*.*?\*/\}\s*)?<AssistantPanel pageWhere=\{PAGE_WHERE\[page\]\} />", app, re.S)
+    assert re.search(r"</main>\s*</div>\s*(\{/\*.*?\*/\}\s*)?<AssistantPanel pageWhere=\{PAGE_WHERE\[page\]\} />",
+                     app, re.S)
     assert '<main className="flex-1 min-w-0' in app
+    assert '<div className="flex-1 min-w-0 flex flex-col order-2">' in app
     panel = _code(_source("components/AssistantPanel.tsx"))
     for overlay in ("createPortal", "fixed", "absolute inset-0", "z-50"):
         assert overlay not in panel, overlay
-    assert 'className="shrink-0 h-full flex' in panel
+    assert 'className={`shrink-0 h-full flex' in panel
     # The chat core is the same component, given the page it is on.
     assert "<Assistant where={place?.where || pageWhere} onAnswered={place?.onAnswered} />" in panel
 
 
 def test_the_panel_header_minimize_close_and_reopen():
     panel = _source("components/AssistantPanel.tsx")
-    assert "{t('Ask Clips Kitty')}" in panel
+    assert "{t(AI_CHAT)}" in panel and "export const AI_CHAT = 'AI Chat'" in panel
     assert "setPanelMode('minimized')" in panel and "setPanelMode('closed')" in panel
-    assert "aria-label={t('Minimize Ask Clips Kitty')}" in panel
-    assert "aria-label={t('Close Ask Clips Kitty')}" in panel
-    # Minimized: a slim strip with the chat icon; a click restores it.
-    assert "w-10 h-full" in panel and "<Chat size={18} />" in panel
+    assert "aria-label={t('Minimize AI Chat')}" in panel
+    assert "aria-label={t('Close AI Chat')}" in panel
+    # Minimized: a slim strip with the AI icon; a click restores it.
+    assert "w-10 h-full" in panel and "<Sparkle size={18} />" in panel
     assert "if (mode === 'closed') return null" in panel
-    # Resize from the left edge, by mouse or keyboard.
+    # Resize from the edge beside the page, by mouse or keyboard.
     assert 'role="separator"' in panel and 'aria-orientation="vertical"' in panel
-    assert "ArrowLeft" in panel and "cursor-ew-resize" in panel
+    assert "keyWidth(shown, e.key, side)" in panel and "cursor-ew-resize" in panel
+    assert "ArrowLeft" in _source("lib/assistantPanel.ts")
     assert "isPanelShortcut(e)" in panel
     app = _source("App.tsx")
-    assert "onClick={togglePanel}" in app and "title={t(SHORTCUT_TIP)}" in app
+    assert "onClick={togglePanel}" in app and "title={`${t(SHORTCUT_TIP)}\\n${t(AI_CHAT_ABOUT)}`}" in app
     assert "aria-pressed={assistantMode === 'open'}" in app
     assert "Ctrl+Alt+I" in panel
 
@@ -168,7 +171,7 @@ def test_the_chat_core_stays_in_assistant_tsx():
         assert call in box and call not in panel, call
     assert "data-assistant-input" in box
     # The title lives in the panel's header now, not twice in the box.
-    assert "<p className=\"font-semibold\">{t('Ask Clips Kitty')}</p>" not in box
+    assert "<p className=\"font-semibold\">{t('AI Chat')}</p>" not in box
 
 
 def test_no_em_dashes_in_the_new_ui_strings():
@@ -184,7 +187,7 @@ def test_dragging_past_the_right_edge_stops_at_the_smallest_width(tmp_path):
     # Never the 380 default for a width of zero or less.
     assert _run(tmp_path, body) == [300, 300, 480, 720, 300]
     panel = _source("components/AssistantPanel.tsx")
-    assert "setDragW(dragWidth(from.w, e.clientX - from.x, windowW))" in panel
+    assert "setDragW(dragWidth(from.w, e.clientX - from.x, windowW, side))" in panel
 
 
 def test_the_old_dashboard_box_height_is_forgotten_once(tmp_path):

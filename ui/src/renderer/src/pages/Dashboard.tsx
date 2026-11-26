@@ -299,7 +299,7 @@ export default function Dashboard({
   // arriving, and the first pass once the pool has reported its height.
   // Before paint, so the list is already whole rows the first time it is drawn.
   useLayoutEffect(snapListToWholeRows, [shown.length, poolH, publishUrl, expanded])
-  // Stacked (the page narrower than 64rem, as with Ask Clips Kitty's panel
+  // Stacked (the page narrower than 64rem, as with AI Chat's panel
   // open on a small screen): the two cards never squeeze below the videos
   // card's header and two rows each. The page scrolls instead.
   const stacked = poolW > 0 && poolW < 1024
@@ -338,7 +338,7 @@ export default function Dashboard({
       {/* Middle: videos + activity, each scrolls on its own */}
       {/* Two tall cards side by side when the page is wide enough, stacked
           when not. Measured on the page's own width (a container query), not
-          the window's: Ask Clips Kitty's panel at the right edge takes its
+          the window's: AI Chat's panel at the right edge takes its
           share of the window. Each row takes an equal share of the height and
           the cards scroll inside. */}
       <div

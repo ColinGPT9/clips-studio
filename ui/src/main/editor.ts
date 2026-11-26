@@ -878,7 +878,7 @@ let placing: Promise<void> | null = null
  *  bounds winning: a call while one is in flight only leaves its bounds, and
  *  when the editor answers they are sent once more if they changed. Each
  *  send is its own connection, so two at once could land out of order and
- *  leave the editor at an older size (dragging Ask Clips Kitty's panel edge
+ *  leave the editor at an older size (dragging AI Chat's panel edge
  *  sends about 30 a second). */
 function place(): Promise<void> {
   if (placing) return placing
