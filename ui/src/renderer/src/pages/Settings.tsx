@@ -16,11 +16,12 @@ import {
   setNotifyOnQueueEmpty
 } from '../lib/queueNotifications'
 import {
-  APP_LANGUAGES,
   LANGUAGE_NAMES,
   appLanguageSetting,
+  appLanguages,
   languageLabel,
   setAppLanguage,
+  sortByLabel,
   t
 } from '../lib/i18n'
 import AICard from '../components/AICard'
@@ -38,12 +39,13 @@ import { Folder } from '../components/icons'
 // Content languages offered in the dropdown — the transcription/caption
 // side accepts any ISO code via settings.yaml; these are the focus markets.
 // Same set the publishing pipeline translates into (multilingual/languages.py).
-const CONTENT_LANGUAGES: [string, string][] = [
-  ['auto', 'Auto-detect (per video)'],
-  ...Object.keys(LANGUAGE_NAMES)
-    .map((code): [string, string] => [code, languageLabel(code)])
-    .sort((a, b) => a[1].localeCompare(b[1]))
-]
+// A function, called in render, so the names follow the app's language.
+function contentLanguages(): [string, string][] {
+  return [
+    ['auto', t('Auto-detect (per video)')],
+    ...sortByLabel(Object.keys(LANGUAGE_NAMES)).map((code): [string, string] => [code, languageLabel(code)])
+  ]
+}
 
 function LanguageCard(): JSX.Element {
   const [contentLang, setContentLang] = useState('auto')
@@ -65,7 +67,7 @@ function LanguageCard(): JSX.Element {
           value={appLanguageSetting()}
           onChange={(e) => setAppLanguage(e.target.value)}
         >
-          {APP_LANGUAGES.map(([code, label]) => (
+          {appLanguages().map(([code, label]) => (
             <option key={code} value={code}>
               {label}
             </option>
@@ -92,9 +94,9 @@ function LanguageCard(): JSX.Element {
             }
           }}
         >
-          {CONTENT_LANGUAGES.map(([code, label]) => (
+          {contentLanguages().map(([code, label]) => (
             <option key={code} value={code}>
-              {code === 'auto' ? t('Auto-detect (per video)') : label}
+              {label}
             </option>
           ))}
         </select>

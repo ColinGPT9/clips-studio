@@ -775,17 +775,17 @@ All JSON on the bridge is camelCase. Strings the person reads that come from the
 
 | `kind` | `params` | Answer the editor waits for | Editor timeout |
 |---|---|---|---|
-| `languages.options` | `{}` | `options` (with `re`) or `failed` | 15 s |
+| `languages.options` | `{"locale": "es"}` (the editor's interface locale; an older editor sends `{}`) | `options` (with `re`) or `failed` | 15 s |
 | `languages.voices` | `{"language": "es"}` | `voices` or `failed` | 15 s |
 | `languages.glossary` | `{"term": "<= 100 chars", "rule": "protect" \| "ignore" \| "auto"}` | `glossary` or `failed` | 15 s |
 | `languages.model` | `{"action": "use", "model": "qwen2.5:7b"}` or `{"action": "clipping"}` or `{"action": "install", "model": "qwen2.5:7b"}` | `model` or `failed` | 15 s; **none** for `install` |
-| `languages.remember` | `{"languages": ["es"], "voices": {"es": "<voice id>"}}` | none | none |
-| `languages.make` | `{"languages": ["es","fr"], "dub": true, "voices": {"es": "<voice id>"}}` | `accepted` or `failed`, then `progress`*, then `done` or `failed` | 30 s for `accepted`; none after |
+| `languages.remember` | `{"languages": ["es"], "voices": {"es": "<voice id>"}, "dub": true}` | none | none |
+| `languages.make` | `{"languages": ["es","fr"], "dub": true, "voices": {"es": "<voice id>"}, "names": {"es": "Spanish (Español)", "fr": "French (Français)"}}` | `accepted` or `failed`, then `progress`*, then `done` or `failed` | 30 s for `accepted`; none after |
 
 - **When the editor asks:**
   - `options` each time the page comes into view (`kitty-langs-shown(true)`), on Try again, and after `done`;
   - `voices` once per language when dub is on and the language is picked (cached for the page's life);
-  - `remember` 500 ms after the last change to the picked languages or voices (debounced; dub is not remembered);
+  - `remember` 500 ms after the last change to the picked languages, voices or the dub switch (debounced). `dub` is a boolean; the app keeps it under `multilingual-dub` and also keeps the `dub` of every accepted `make`;
   - `make` on the button. `languages` holds only picked languages that are neither in `have` nor `pending`; `voices` only when `dub` is true, only for picked `canDub` languages, only when a voice is set.
 - **A timed-out ask** shows "Clips Kitty did not answer. Try again." with Try again. An answer that arrives later for that `re` is ignored.
 
@@ -802,8 +802,10 @@ Messages:
 { "kind": "offer", "available": true }
 
 { "kind": "options", "re": 7,
-  "languages": [ { "code": "es", "name": "Spanish", "native": "Español", "canDub": true } ],
+  "languages": [ { "code": "es", "name": "Spanish", "native": "Español", "shown": "Spanish", "canDub": true } ],
+  "namesIn": "en",
   "dubbing": true,
+  "dub": false,
   "have": ["de"], "pending": [],
   "picked": ["es", "fr"], "voices": { "es": "ef_dora" },
   "glossary": { "protected": ["Kitty"], "ignored": [] },
@@ -823,6 +825,8 @@ Messages:
 
 { "kind": "progress", "text": "Translating. You can keep editing.", "fraction": null, "phase": "working" }
 
+{ "kind": "progress", "text": "Translating into \u2068Spanish\u2069 (\u2068Español\u2069)", "fraction": 0.5, "phase": "working" }
+
 { "kind": "done", "added": ["es", "fr"], "text": "" }
 
 { "kind": "failed", "re": 11, "text": "The translation did not finish.", "retry": true }
@@ -834,15 +838,23 @@ Field notes:
   - `glossary` is null when the project's clip id is unknown.
   - `model.state` is `using` | `qwenInstalled` | `suggest` | `cloud`; `model` is the model the line names.
   - `busy` is `{ "text": "...", "fraction": 0.4 | null }` while a make for this project is out (a page opened, or a new editor process, mid-job).
+  - Language names (2026-11-26, the owner: a person who switched language by mistake must find their way back): `shown` is the language's name in the locale `namesIn`, CLDR's (the app's `Intl.DisplayNames`, first letter capitalised), and `native` its own name, CLDR's too (the engine's as the fallback). The rows come sorted by `shown` with `Intl.Collator(namesIn)`. `namesIn` is the ask's `locale` when it is a locale Intl accepts (at most 35 characters), else the app's own language. The editor shows "shown (native)", both parts isolated (U+2068 ... U+2069), once when the two are the same; when `namesIn` is not its current locale it names the row from its own table. `name` stays English. An old editor that reads only `native` still works.
+  - `dub` is the remembered "Dub the voice" choice (false when none).
 - `voices.label` is made by the renderer as today: `[name, country, quality].filter(Boolean).join(' · ')`.
 - `progress`:
   - `phase` is `working` or `reopening`. `reopening` is the last message before the host closes the editor;
   - `fraction` is null unless the engine's `multilingual` event carried one;
   - progress has no `re`.
+- `progress.text` names a language as the lists do: the engine's "Translating into es" reaches the editor as "Translating into Spanish (Español)" in the app's language (`stepText`).
+- `make.names`: each new tab's name, as the page showed the language, without the isolation marks. The app keeps only the names of codes in `languages` that are 1-80 characters with no control characters and no U+2066-U+2069 (`tabNames`); the engine's `LanguagesIn.names` refuses any other (422) and the job keeps them in `pending.json`; a tab with no name is named "English (Own)" (`kitty_editor.languages.tab_name`). Export file names stay English ("Gym (Spanish).mp4").
 - `done.added` is the codes that got a tab. `text` is empty; the editor writes "Added: {names}.".
 - `failed` without `re` ends the make (or the page's options when none is out). `retry` says whether Try again makes sense.
 
 #### How Electron main relays (app builder)
+
+### Language names (2026-11-26)
+
+The owner: "can you say the languages in your native language you have the app set to and then the text in the other language. i don't want people to accidentally change it and not be able to get back to it". Wherever the app lists a language (Settings > App language and Content language, the Voice card, the YouTube form, the editor's Other languages rows it supplies), it shows the name in the interface language, then the own name in brackets: "Chinese (中文)" in English, "英语 (English)" in Chinese, once when the two are the same. Names come from CLDR through `Intl.DisplayNames` (`lib/languageNames.ts`; the app's `zh` is named as `zh-Hans`, its `tl` interface as `fil`), the old table only as a fallback; lists are sorted by the shown name with `Intl.Collator` and are built in render, so they follow a language change at once. Tested by `tests/test_ui_language_names.py`.
 
 ### Tests (langs)
 

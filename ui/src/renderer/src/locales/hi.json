@@ -147,5 +147,8 @@
   "It needs a key. Add it under Installed.": "इसे एक कुंजी चाहिए। उसे Installed में जोड़ें।",
   "Some of its AI models may not be on this PC yet. Installed shows which ones, and whether Clips Kitty can download them.": "हो सकता है इसके कुछ AI मॉडल अभी इस PC पर न हों। Installed में दिखता है कि कौन-से, और क्या Clips Kitty उन्हें डाउनलोड कर सकता है।",
   "Some of its files were in use and are still in Clips Kitty’s “plugins” folder; delete them once Clips Kitty is closed.": "इसकी कुछ फ़ाइलें उपयोग में थीं और अभी भी Clips Kitty के “plugins” फ़ोल्डर में हैं; Clips Kitty बंद होने के बाद उन्हें हटा दें।",
-  "Technical details": "तकनीकी विवरण"
+  "Technical details": "तकनीकी विवरण",
+  "System (Windows) language": "सिस्टम (Windows) की भाषा",
+  "Not set": "सेट नहीं",
+  "Translating into {language}": "{language} में अनुवाद हो रहा है"
 }

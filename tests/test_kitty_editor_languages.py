@@ -142,7 +142,8 @@ def test_prepare_then_apply_adds_translated_tabs(made):
     assert len(project["timelines"]) == 3
     assert project["timelines"][0] == before["timelines"][0]            # the clip's own tab untouched
     es, ja = project["timelines"][1], project["timelines"][2]
-    assert (es["name"], ja["name"]) == ("Spanish", "Japanese")
+    # With no name from the editor: "English (Own)" (tests/test_ui_language_names.py has the editor's).
+    assert (es["name"], ja["name"]) == ("Spanish (Español)", "Japanese (日本語)")
     assert project["activeTimelineId"] == es["id"]
     ids = [c["id"] for t in project["timelines"] for c in t["clips"]] + \
           [x["id"] for t in project["timelines"] for x in t["tracks"]] + [t["id"] for t in project["timelines"]]
@@ -168,6 +169,28 @@ def test_prepare_then_apply_adds_translated_tabs(made):
     assert saved["languages"] == {es["id"]: "es", ja["id"]: "ja"}
     assert not (languages.folder(data, pid) / languages.PENDING).exists()
     assert {t["language"] for t in languages.tabs(data, pid)["tabs"]} == {"es", "ja"}
+
+
+def test_a_tab_is_named_as_the_editor_showed_the_language(made):
+    data, manifest = made
+    pid = manifest["id"]
+    languages.prepare(data, pid, ["es", "ja", "en"], translate=_fake_translate,
+                      names={"es": "Espagnol (Español)", "ja": "bad\u2068name", "en": "English"})
+    languages.apply(data, pid, exe="x", open_session=FakeSession)
+    tabs = _read(manifest)["timelines"][1:]
+    # A name with a direction mark is not kept: the fallback names that tab.
+    assert [t["name"] for t in tabs] == ["Espagnol (Español)", "Japanese (日本語)", "English"]
+
+
+def test_tab_names_are_plain_text():
+    assert languages.valid_tab_name("Spanish (Español)")
+    assert languages.valid_tab_name("الإسبانية (Español)")
+    for bad in ("", "   ", "x" * 81, "a\nb", "a\u2066b", "a\u2069", "a\x85", None, 7):
+        assert not languages.valid_tab_name(bad), repr(bad)
+    assert languages.tab_name("zh") == "Chinese (Simplified) (简体中文)"
+    assert languages.tab_name("tl") == "Filipino"
+    assert languages.tab_name("es", "  Spanish (Español) ") == "Spanish (Español)"
+    assert languages.tab_name("xx") == "xx"
 
 
 def test_dub_adds_a_voice_lane_and_turns_the_clip_down(made):

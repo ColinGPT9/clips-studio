@@ -147,5 +147,8 @@
   "It needs a key. Add it under Installed.": "Butuh kunci. Tambahkan di Installed.",
   "Some of its AI models may not be on this PC yet. Installed shows which ones, and whether Clips Kitty can download them.": "Beberapa model AI-nya mungkin belum ada di PC ini. Installed menunjukkan yang mana, dan apakah Clips Kitty bisa mengunduhnya.",
   "Some of its files were in use and are still in Clips Kitty’s “plugins” folder; delete them once Clips Kitty is closed.": "Beberapa filenya sedang dipakai dan masih ada di folder “plugins” milik Clips Kitty; hapus setelah Clips Kitty ditutup.",
-  "Technical details": "Detail teknis"
+  "Technical details": "Detail teknis",
+  "System (Windows) language": "Bahasa sistem (Windows)",
+  "Not set": "Tidak diatur",
+  "Translating into {language}": "Menerjemahkan ke {language}"
 }

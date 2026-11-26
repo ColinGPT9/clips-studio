@@ -156,5 +156,8 @@
   "It needs a key. Add it under Installed.": "키가 필요합니다. Installed에서 추가하세요.",
   "Some of its AI models may not be on this PC yet. Installed shows which ones, and whether Clips Kitty can download them.": "일부 AI 모델이 아직 이 PC에 없을 수 있습니다. 어떤 모델인지, Clips Kitty가 내려받을 수 있는지는 Installed에서 볼 수 있습니다.",
   "Some of its files were in use and are still in Clips Kitty’s “plugins” folder; delete them once Clips Kitty is closed.": "일부 파일이 사용 중이어서 Clips Kitty의 “plugins” 폴더에 남아 있습니다. Clips Kitty를 닫은 뒤 삭제하세요.",
-  "Technical details": "기술 세부 정보"
+  "Technical details": "기술 세부 정보",
+  "System (Windows) language": "시스템(Windows) 언어",
+  "Not set": "설정 안 함",
+  "Translating into {language}": "번역 중: {language}"
 }

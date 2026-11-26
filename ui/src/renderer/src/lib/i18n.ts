@@ -5,7 +5,9 @@
  *    and `t()` calls keep the code readable).
  *  - The language defaults to the WINDOWS display language (Electron's
  *    navigator.language reflects the OS locale) and can be overridden in
- *    Settings. Switching reloads the window — no reactive plumbing needed.
+ *    Settings. Switching swaps the dictionary in place and App re-renders the
+ *    tree, so anything read during render (t(), languageLabel(),
+ *    appLanguages()) follows at once.
  */
 import ar from '../locales/ar.json'
 import bn from '../locales/bn.json'
@@ -25,52 +27,37 @@ import tr from '../locales/tr.json'
 import ur from '../locales/ur.json'
 import vi from '../locales/vi.json'
 import zh from '../locales/zh.json'
+import { languageLabel as labelIn, sortByShown } from './languageNames'
 
 const LOCALES: Record<string, Record<string, string>> = {
   es, pt, hi, id, ja, ar, ru, de, fr, zh, vi, tl, tr, ur, bn, th, ko, it
 }
 
-/** code -> [English name, native name]. Shown as "English (Native)" wherever
- *  a language is picked, so a viewer who reads only one of the two can still
- *  find their language in the list. */
-export const LANGUAGE_NAMES: Record<string, [string, string]> = {
-  en: ['English', 'English'],
-  es: ['Spanish', 'Español'],
-  pt: ['Portuguese', 'Português'],
-  fr: ['French', 'Français'],
-  de: ['German', 'Deutsch'],
-  hi: ['Hindi', 'हिन्दी'],
-  id: ['Indonesian', 'Bahasa Indonesia'],
-  ja: ['Japanese', '日本語'],
-  ru: ['Russian', 'Русский'],
-  ar: ['Arabic', 'العربية'],
-  zh: ['Chinese (Simplified)', '简体中文'],
-  vi: ['Vietnamese', 'Tiếng Việt'],
-  tl: ['Filipino', 'Filipino'],
-  tr: ['Turkish', 'Türkçe'],
-  ur: ['Urdu', 'اردو'],
-  bn: ['Bengali', 'বাংলা'],
-  th: ['Thai', 'ไทย'],
-  ko: ['Korean', '한국어'],
-  it: ['Italian', 'Italiano']
-}
+export { LANGUAGE_NAMES } from './languageNames'
 
-/** "Spanish (Español)" — collapsed to one name when the two are identical. */
+/** A language as every list shows it: its name in the interface language,
+ *  then its own name in brackets ("Chinese (中文)" in English, "英语 (English)"
+ *  in Chinese), once when the two are the same. Read at each call, so it
+ *  follows a language change. See lib/languageNames.ts. */
 export function languageLabel(code: string): string {
-  const pair = LANGUAGE_NAMES[code]
-  if (!pair) return code
-  const [english, native] = pair
-  return english === native ? english : `${english} (${native})`
+  return labelIn(code, activeLocale())
 }
 
-/** Interface languages: English plus every locale with a dictionary. */
-export const APP_LANGUAGES: [string, string][] = [
-  ['system', 'System (Windows) language'],
-  ['en', languageLabel('en')],
-  ...Object.keys(LOCALES)
-    .map((code): [string, string] => [code, languageLabel(code)])
-    .sort((a, b) => a[1].localeCompare(b[1]))
-]
+/** Codes in the order of their shown names in the interface language. */
+export function sortByLabel(codes: string[]): string[] {
+  return sortByShown(codes, (c) => c, activeLocale())
+}
+
+/** Interface languages: "System (Windows) language" first, then English
+ *  and every locale with a dictionary, named and sorted in the interface
+ *  language. A function, called in render: a list built once at load would
+ *  stay in the language the app started in. */
+export function appLanguages(): [string, string][] {
+  return [
+    ['system', t('System (Windows) language')],
+    ...sortByLabel(['en', ...Object.keys(LOCALES)]).map((code): [string, string] => [code, languageLabel(code)])
+  ]
+}
 
 const STORE_KEY = 'app-language'
 

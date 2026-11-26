@@ -147,5 +147,8 @@
   "It needs a key. Add it under Installed.": "Sie braucht einen Schlüssel. Füge ihn unter Installed hinzu.",
   "Some of its AI models may not be on this PC yet. Installed shows which ones, and whether Clips Kitty can download them.": "Einige ihrer KI-Modelle sind vielleicht noch nicht auf diesem PC. Unter Installed siehst du, welche, und ob Clips Kitty sie herunterladen kann.",
   "Some of its files were in use and are still in Clips Kitty’s “plugins” folder; delete them once Clips Kitty is closed.": "Einige ihrer Dateien waren in Benutzung und liegen noch im Ordner „plugins“ von Clips Kitty; lösche sie, sobald Clips Kitty geschlossen ist.",
-  "Technical details": "Technische Details"
+  "Technical details": "Technische Details",
+  "System (Windows) language": "Systemsprache (Windows)",
+  "Not set": "Nicht festgelegt",
+  "Translating into {language}": "Wird übersetzt: {language}"
 }
