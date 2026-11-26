@@ -33,6 +33,12 @@ render_base's full render: make() returns None. So is a clip any sampled
 frame of which matches badly, so a framing that can't be read back is never
 guessed.
 
+A clip with animations (HyperFrames overlays, opts["overlays"]) has them
+burned into its file: the frames each one covers are not read (covered()).
+A crop that moved across such a gap moved at a camera cut, found in the
+source's own frames (_camera_cut), or, when the source shows none, at the
+gap's start: the shot before is never carried over the gap.
+
 Nothing here is used by a clipping run or by Quick edit.
 """
 
@@ -58,6 +64,10 @@ MOST_UNSURE = 0.5       # more of the samples than this unsure: the framing can'
 DECIDE = 3              # sure samples that decide the layout
 OUT_W, OUT_H = 1080, 1920
 FACE_TOP = int(0.115 * 1920)   # video/cropper._render_tracked: the 4:5 picture starts under the apps' tabs
+GAP_MARGIN = 2          # frames either side of an animation that are not read either
+CUT_DIFF = 12.0         # grey levels: a source frame changing this much from the one before,
+CUT_RATIO = 3.0         # and this many times the usual change near it, is a camera cut
+MAX_PAN = 0.30          # video/tracker.py max_pan_speed: the crop pans at most this share of the width a second
 UNTAGGED = "setparams=range=unknown:color_primaries=unknown:color_trc=unknown:colorspace=unknown"
 
 
@@ -136,6 +146,77 @@ def window(row, opts: dict, config: dict) -> tuple[float, float]:
 def _rate(fps: str) -> float:
     num, _, den = fps.partition("/")
     return float(num) / float(den or 1)
+
+
+def covered(opts: dict, config: dict, fps: str, total: int) -> list[tuple[int, int]]:
+    """The clip's frames its animations (HyperFrames overlays,
+    opts["overlays"]: {"file", "start", "duration"} in the clip's seconds)
+    are laid over, [first, end) each and GAP_MARGIN frames wider on each
+    side, joined where they meet. The clip's picture there is the
+    animation's, not the source's crop, so it is not read. An animation of
+    unknown length covers the rest of the clip."""
+    import math
+
+    items = [o for o in (opts.get("overlays") or []) if isinstance(o, dict)]
+    if not items:
+        return []
+    rate = _rate(fps)
+    data_dir = (config.get("paths") or {}).get("data_dir")
+    spans: list[tuple[int, int]] = []
+    for item in items:
+        try:
+            start = max(0.0, float(item.get("start") or 0))
+        except (TypeError, ValueError):
+            start = 0.0
+        try:
+            length = float(item.get("duration"))
+        except (TypeError, ValueError):
+            length = 0.0
+        if not length > 0 and data_dir and item.get("file"):
+            length = _animation_seconds(Path(data_dir), str(item["file"]))
+        first = max(0, math.floor(start * rate + 1e-6) - GAP_MARGIN)
+        end = total if not length > 0 else min(total, math.ceil((start + length) * rate - 1e-6) + GAP_MARGIN)
+        if end > first:
+            spans.append((first, end))
+    joined: list[tuple[int, int]] = []
+    for a, b in sorted(spans):
+        if joined and a <= joined[-1][1]:
+            joined[-1] = (joined[-1][0], max(joined[-1][1], b))
+        else:
+            joined.append((a, b))
+    return joined
+
+
+def _animation_seconds(data_dir: Path, name: str) -> float:
+    """An animation file's length (0 when it can't be told)."""
+    try:
+        from kitty_editor.build import probe
+
+        # video/hyperframes.animations_dir; a bare file name, never a path.
+        path = Path(data_dir) / "animations" / Path(name.replace("\\", "/")).name
+        if not path.name or not path.is_file():
+            return 0.0
+        return float(probe(path).get("seconds") or 0.0)
+    except Exception:       # unreadable: as if of unknown length
+        return 0.0
+
+
+def _inside(frame: int, spans) -> bool:
+    return any(a <= frame < b for a, b in spans)
+
+
+def _camera_cut(changes: list) -> int | None:
+    """The frame of a camera cut among (frame, change from the frame
+    before) of the source: the biggest change, when it is at least CUT_DIFF
+    grey levels and CUT_RATIO times the usual one. None when there is none."""
+    if len(changes) < 2:
+        return None
+    values = sorted(v for _f, v in changes)
+    usual = values[len(values) // 2]
+    frame, best = max(changes, key=lambda fc: fc[1])
+    if best >= CUT_DIFF and best >= CUT_RATIO * max(usual, 1.0):
+        return int(frame)
+    return None
 
 
 def _grey(cmd: list[str], width: int, height: int):
@@ -269,7 +350,7 @@ def _near_scores(src, tmpl):
 class _Reader:
     """Matches one layout's picture, frame after frame."""
 
-    def __init__(self, layout: Layout, scale: float, sw: int, sh: int):
+    def __init__(self, layout: Layout, scale: float, sw: int, sh: int, rate: float = 30.0):
         self.layout = layout
         self.scale = scale
         self.tw = max(2, min(sw, round(layout.crop_w * scale)))
@@ -278,6 +359,7 @@ class _Reader:
         self.rows = (round(layout.top * ch / OUT_H), round((layout.top + layout.height) * ch / OUT_H))
         self.lead_px = max(2, round(0.03 * sw))
         self.jump_px = JUMP * sw
+        self.pan_px = MAX_PAN * sw / max(1.0, rate)       # the most the tracker pans in a frame
         self.keys: list[tuple[int, float]] = []
         self.scores: list[float] = []
         self.seen: list[tuple[int, float, float]] = []     # (frame, score, detail), for the record
@@ -290,8 +372,10 @@ class _Reader:
         a, b = self.rows
         return cv2.resize(clip[a:b], (self.tw, self.sh), interpolation=cv2.INTER_AREA)
 
-    def sample(self, frame: int, src, clip, held: list) -> bool:
-        """Read the crop at a sample frame; False when it doesn't match."""
+    def sample(self, frame: int, src, clip, held: list, gap: tuple | None = None) -> bool:
+        """Read the crop at a sample frame; False when it doesn't match.
+        gap: (the first frame not read, the source's [(frame, change)] since
+        the last sample) when frames an animation covers came between."""
         x, score, detail = _match(src, self.template(clip), self.lead_px)
         if x is None or detail is None:
             self.unsure += 1
@@ -303,13 +387,48 @@ class _Reader:
                 return True
             return False
         self.scores.append(score + detail)
-        if self.last is not None and abs(x - self.last) > self.jump_px:
+        jumped = self.last is not None and abs(x - self.last) > self.jump_px
+        cut = None
+        if jumped and gap is not None:
+            # Across frames that were not read: the cut is where the source
+            # cuts. With none there, a move the tracker's pan can make in
+            # that time is a pan; a bigger one is a cut at the gap's start.
+            # The tracker's crop only jumps at a cut (video/cuts.py), so a pan
+            # is put back as one: keys along it close enough together that
+            # no two of them read as a cut (reframe.shots_from_keys).
+            cut = _camera_cut(gap[1])
+            if cut is None:
+                was = self.keys[-1][0] if self.keys else frame
+                if abs(x - self.last) <= self.jump_px + self.pan_px * (frame - was):
+                    jumped = False
+                    steps = int(abs(x - self.last) // (0.5 * self.jump_px)) + 1
+                    for i in range(1, steps):
+                        f = round(was + (frame - was) * i / steps)
+                        if was < f < frame:
+                            self.keys.append((f, self.last + (x - self.last) * (f - was) / (frame - was)))
+                else:
+                    cut = int(gap[0])
+        if jumped:
             # A jump (a camera cut): each frame between the two samples, so the
             # crop moves on the frame it moved on in the clip.
+            found = []
             for f, s, c in held:
                 fx, fscore, fdetail = _match(s, self.template(c), self.lead_px)
                 if fx is not None and fscore >= MIN_SCORE and (fdetail or 0) >= MIN_DETAIL:
-                    self.keys.append((f, fx))
+                    found.append((f, fx))
+            if cut is not None:
+                # The shot before ends at the cut and the new shot's crop
+                # starts there: never one carried over the other.
+                before = [k for k in found if k[0] < cut]
+                after = [k for k in found if k[0] >= cut]
+                last_frame = max(self.keys[-1][0] if self.keys else -1, before[-1][0] if before else -1)
+                found = before
+                if cut - 1 > last_frame:
+                    found.append((cut - 1, self.last if not before else before[-1][1]))
+                if cut < frame and not (after and after[0][0] == cut):
+                    found.append((cut, after[0][1] if after else x))
+                found += after
+            self.keys.extend(sorted(found))
         self.keys.append((frame, x))
         self.last = x
         return True
@@ -317,12 +436,13 @@ class _Reader:
 
 def read_framing(source: Path, clip_file: Path, start: float, seconds: float, *, src_w: int, src_h: int,
                  fps: str, step: int, vf_extra: str = "", progress=None,
-                 record: list | None = None) -> tuple[Layout, list, int]:
+                 record: list | None = None, covered: list | tuple = ()) -> tuple[Layout, list, int]:
     """The clip's layout and the crop's left edge in the source at its sample
     frames, read back from the clip's file: (layout, [(frame, x)], frames).
     Raises NotPlain when the clip's frames are not such a crop of the source's.
     `record`, when given, gets each sample's (layout, frame, score, detail),
-    also when it raises."""
+    also when it raises. `covered`: the clip's frames ([first, end) each)
+    an animation is laid over, which are not read (covered())."""
     from core.binaries import ffmpeg
 
     scale = min(1.0, SCAN_HEIGHT / src_h)
@@ -338,37 +458,55 @@ def read_framing(source: Path, clip_file: Path, start: float, seconds: float, *,
                "-fps_mode", "cfr", "-f", "rawvideo", "-"]
     clip_cmd = [ffmpeg(), "-v", "error", *fast, "-i", str(clip_file), "-an", "-sn",
                 "-vf", f"scale={cw}:{ch}:flags=area,format=gray", "-f", "rawvideo", "-"]
-    readers = [_Reader(layout, scale, sw, sh) for layout in layouts(src_w, src_h)]
+    readers = [_Reader(layout, scale, sw, sh, _rate(fps)) for layout in layouts(src_w, src_h)]
     try:
-        return _read(list(readers), src_cmd, clip_cmd, sw, sh, step, total, scale, progress)
+        return _read(list(readers), src_cmd, clip_cmd, sw, sh, step, total, scale, progress,
+                     [(int(a), int(b)) for a, b in covered])
     finally:
         if record is not None:
             record.extend((r.layout.name, *seen) for r in readers for seen in r.seen)
 
 
 def _read(readers: list, src_cmd: list, clip_cmd: list, sw: int, sh: int, step: int, total: int, scale: float,
-          progress) -> tuple[Layout, list, int]:
+          progress, covered: list | None = None) -> tuple[Layout, list, int]:
     """read_framing's work, frame after frame. (Matching in a second thread
     while the frames are read was measured no faster: decoding the two
     videos takes the CPU.)"""
     cw, ch = CLIP_SCAN
     sources, clips = _grey(src_cmd, sw, sh), _grey(clip_cmd, cw, ch)
+    import numpy as np
+
+    covered = covered or []
     held: list = []                             # the frames since the last sample: (frame, src, clip)
+    changes: list = []                          # with animations: the source's (frame, change) since then
+    gap_from: int | None = None                 # the first frame not read since the last sample
+    before = None
     sampled = 0
     frame = -1
     try:
         for frame, (src, clip) in enumerate(zip(sources, clips)):
-            if frame % step:
+            if covered:
+                if before is not None:
+                    changes.append((frame, float(np.abs(src.astype(np.int16) - before).mean())))
+                before = src
+                if _inside(frame, covered):
+                    # An animation is over the clip's picture: not read, and the
+                    # first frame after it is a sample.
+                    if gap_from is None:
+                        gap_from = frame
+                    continue
+            if frame % step and gap_from is None:
                 held.append((frame, src, clip))
                 continue
             sampled += 1
-            readers[:] = [r for r in readers if r.sample(frame, src, clip, held)]
+            gap = (gap_from, changes) if gap_from is not None else None
+            readers[:] = [r for r in readers if r.sample(frame, src, clip, held, gap)]
             if not readers:
                 raise NotPlain(f"frame {frame} is not a crop of the video")
             if len(readers) > 1 and min(len(r.scores) for r in readers) >= DECIDE:
                 # The layout is the clip's for its whole length: the one that matches.
                 readers[:] = [max(readers, key=lambda r: sum(r.scores[:DECIDE]))]
-            held = []
+            held, changes, gap_from = [], [], None
             if progress is not None:
                 progress(min(1.0, frame / total))
     finally:
@@ -564,16 +702,20 @@ def identity_scores(src, clip) -> dict[str, float]:
 
 
 def full_frame_layout(source: Path, clip_file: Path, start: float, seconds: float, *, src_w: int,
-                      src_h: int) -> tuple[Layout, list]:
+                      src_h: int, covered: list | tuple = ()) -> tuple[Layout, list]:
     """The layout of a clip whose source is already 9:16, read from five of
     its frames: the whole frame filling the screen (an identity crop), or
     NotPlain. A face-safe clip (the whole frame under the apps' top bar) and
-    a letterboxed one are not made here: they go to the full render."""
+    a letterboxed one are not made here: they go to the full render.
+    A point an animation covers (`covered`, [from, to) in the clip's
+    seconds) is not read."""
     cw, ch = CLIP_SCAN
     seen: list = []
     votes = {"full": 0, "face": 0}
     for share in IDENTITY_POINTS:
         at = seconds * share
+        if any(a <= at < b for a, b in covered):
+            continue
         src = _one_grey(source, start + at, cw, ch)
         clip = _one_grey(clip_file, at, cw, ch)
         if src is None or clip is None:
@@ -617,7 +759,9 @@ def _checked(row, opts: dict, config: dict, source: Path, clip_file: Path | None
         return None
     sample_fps = float((config.get("tracking") or {}).get("sample_fps") or 8.0)
     filter_name = opts.get("filter") or (config.get("clips") or {}).get("filter") or "none"
+    total = max(1, round(seconds * _rate(fps)))
     return {"live": live, "src": src, "fps": fps, "start": start, "seconds": seconds,
+            "covered": covered(opts, config, fps, total),
             "step": max(1, round(_rate(fps) / sample_fps)),
             "vf_extra": combined_chain(filter_name, opts.get("adjust"))}
 
@@ -632,7 +776,7 @@ def _read_back(c: dict, source: Path, clip_file: Path, work_dir: Path | None, pr
         # vignette) would make the source's decoding several times slower.
         layout, keys, frames = read_framing(source, clip_file, c["start"], c["seconds"], src_w=c["src"]["width"],
                                             src_h=c["src"]["height"], fps=c["fps"], step=c["step"],
-                                            progress=progress, record=seen)
+                                            progress=progress, record=seen, covered=c.get("covered") or ())
     except NotPlain as e:
         print(f"      Editor base: the clip's framing can't be read back ({e}); making it in full")
         if work_dir is not None:
@@ -690,7 +834,9 @@ def make(row, opts: dict, config: dict, source: Path, clip_file: Path | None, wo
         else:
             try:
                 layout, seen = full_frame_layout(source, clip_file, start, seconds, src_w=src["width"],
-                                                 src_h=src["height"])
+                                                 src_h=src["height"],
+                                                 covered=[(a / _rate(fps), b / _rate(fps))
+                                                          for a, b in c["covered"]])
             except NotPlain as e:
                 print(f"      Editor base: the clip's framing can't be read back ({e}); making it in full")
                 (work_dir / "framing.json").write_text(json.dumps({"failed": str(e)}), encoding="utf-8")

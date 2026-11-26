@@ -51,6 +51,7 @@ MIN_SEPARATION = 0.20           # OpenShorts split_layout: two people closer tha
 KEY_EPSILON = 0.002             # concat-project model.rs: two keys closer than this are one
 LINEAR = [0.0, 0.0, 1.0, 1.0]   # KeyEase::LINEAR
 CACHE = "reframe.json"
+READ = 2                        # the read-back's version, in the kept framing's stamp (2: animations' frames skipped)
 TOP_BOX = (0, 0, 1080, 960)     # the two boxes on the 1080x1920 Short
 BOTTOM_BOX = (0, 960, 1080, 960)
 BOX_ROLES = ("picture", "picture2")
@@ -97,7 +98,7 @@ def framing_for(row, opts: dict, config: dict, source, clip_file, home, progress
     from kitty_editor import fastbase, registry
 
     start, length = fastbase.window(row, opts, config)
-    stamp = {"v": VERSION, "file": registry.stamp(clip_file) if clip_file else None,
+    stamp = {"v": VERSION, "read": READ, "file": registry.stamp(clip_file) if clip_file else None,
              "window": [round(float(start), 3), round(float(length), 3)]}
     cache = Path(home) / CACHE
     try:
