@@ -82,12 +82,13 @@ def test_the_box_keeps_its_conversation_in_the_shared_store():
     assert "api.agentChat(text, history, seedOptions(), model, where)" in src
 
 
-def test_the_box_is_on_the_dashboard_and_the_clip_editor():
+def test_the_box_is_on_the_dashboard_and_the_clips_page():
     dashboard = (UI / "pages" / "Dashboard.tsx").read_text(encoding="utf-8")
     studio = (UI / "pages" / "ClipStudio.tsx").read_text(encoding="utf-8")
     assert '<Assistant where="the Dashboard" />' in dashboard
     assert "import Assistant from '../components/Assistant'" in studio
     assert "<Assistant\n        where={boxWhere}" in studio
-    # On the clip list, in the full editor, and with no videos yet.
-    assert studio.count("{askBox}") == 2 and "videos.length === 0 && askBox" in studio
+    # On the clip list and with no videos yet. The old clip editor view, its
+    # third place, is gone: Edit opens Clips Kitty Editor.
+    assert studio.count("{askBox}") == 1 and "videos.length === 0 && askBox" in studio
     assert "with clip ${openClip.id}" in studio
