@@ -37,7 +37,6 @@ NOTE_SOURCE = "source_missing"
 NOTE_EXPORT = "from_export"
 NOTE_WATERMARK = "watermark_still"
 NOTE_MUSIC_GONE = "music_missing"
-NOTE_ANIMATIONS = "animations_left_out"   # HyperFrames overlays from Ask Clips Kitty
 
 
 
@@ -210,8 +209,8 @@ def _render_full(row, opts: dict, config: dict, data_dir: Path, source: Path, wo
     from core.pipeline import _render_files
 
     # No captions, watermark, edit or animations (HyperFrames overlays): the
-    # base is the picture under them, and the animations are left out of
-    # the editor's project (NOTE_ANIMATIONS).
+    # base is the picture under them; the animations come into the editor's
+    # project as layers of their own (kitty_editor/animations.py).
     opts = {**opts, "captions": False, "watermark": None}
     for key in ("caption_lines", "edit", "overlays"):
         opts.pop(key, None)
@@ -472,12 +471,6 @@ def plan_clip(*, opts: dict, window: float, base_seconds: float, lines, canvas: 
         else:
             notes.append(NOTE_MUSIC_GONE)
 
-    # Animations Ask Clips Kitty added (HyperFrames overlays) are an extra
-    # pass on the clip's own render only: the editor has no layer for them,
-    # and an export from the editor replaces the animated file.
-    if opts.get("overlays"):
-        notes.append(NOTE_ANIMATIONS)
-
     mark_text, mark_image = None, None
     if isinstance(watermark, dict):
         kind = watermark.get("type")
@@ -663,6 +656,12 @@ def apply_clip_plan(session, home: Path, name: str, canvas: dict, base: Path, pl
             session.tool("clip_transform", path=path, clipId=made["createdId"], offsetX=mark["offsetX"])
     if plan["watermark_image"]:
         _add_logo(session, path, plan["watermark_image"], length, canvas)
+    if plan.get("animations"):
+        # Above everything, as the burn lays them (captions, watermark, then
+        # animations): one lane each; tagged after the save (animations.tag).
+        from kitty_editor import animations
+
+        plan["animation_ids"] = animations.add_layers(session, path, plan["animations"])
 
     session.tool("project_save", path=path)
     session.tool("project_close", path=path, save=True)

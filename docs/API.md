@@ -1622,15 +1622,39 @@ how, from their docs), or a `request` in plain words, which the app's own AI wri
 model the "Ask Clips Kitty" box runs on, or the one chosen in Settings → AI: Ollama,
 OpenRouter or a direct provider, so OpenRouter requests carry the app's attribution
 headers). The engine makes a transparent ProRes 4444 MOV at the clip's size and frame rate
-(`POST /clips/{id}/animations`), then the tool re-renders the clip through
-`POST /clips/{id}/render` with `render_opts.overlays`. Each overlay is laid on after the
-image watermark from its `start`, alpha kept. The source video is never touched, and the
-clip gets a new id. `remove_animations` re-renders with no overlays;
-`GET /clips/{id}/animations` lists what a clip has. A clip without overlays renders exactly
-as before. A clip whose file is an export of Clips Kitty Editor is not re-rendered (the
-render route answers 409 with `reason: "project_export"`, since that would undo the
-editor's changes): both tools say so in one plain sentence, and `add_animation` asks
-before it makes anything.
+(`POST /clips/{id}/animations`). Where it goes then:
+
+- **The clip's Clips Kitty Editor project, as a layer of its own**, when the request names
+  the project open on the Editor page (`project_id`; the "Ask Clips Kitty" box fills it in
+  from the page it is on) or the clip's file is an export of an editor project that still
+  exists. The animation is one clip on a lane of its own, on top of the captions and the
+  logo, named "Animation: ...", that can be moved, trimmed, resized, faded and deleted like
+  any other layer. Nothing re-renders: the reply has `editor: true`, `project_id` and
+  `applied`: `"applied"`; `"held"` when the editor's window has the project open (it then
+  closes and opens again with it); or `"later"` when no editor is installed (it goes in when
+  the project next opens). The clip's video gets the animation at the next export from the
+  editor. That export writes the layers back to
+  `render_opts.overlays`, each with `in` (seconds of the file skipped), `speed` and `editor`
+  (its size, place, opacity and fades as left in the editor).
+- **Otherwise the clip itself:** the tool re-renders the clip through
+  `POST /clips/{id}/render` with `render_opts.overlays` (the reply's `overlays`). Each
+  overlay is laid on after the image watermark from its `start`, alpha kept; an entry with
+  `in` or `speed` is trimmed to what the editor showed. The source video is never touched,
+  and the clip gets a new id.
+
+`remove_animations` calls `DELETE /clips/{id}/animations` (optional `?project_id=`): with
+an editor project, its animation layers are deleted there (`editor: true`, `count`);
+without one (`editor: false`), the tool re-renders the clip with no overlays.
+`GET /clips/{id}/animations` lists what a clip has, plus `editor` (`project_id`, `mode`,
+`layers`) when the clip has such a project. A clip without overlays renders exactly as
+before. A clip whose file is an editor export whose project was deleted is refused before
+anything is made (409, `reason: "project_deleted"`): `add_animation` says to open the clip
+in the Editor first, then ask again. Its re-render is refused as before (409,
+`reason: "project_export"`, since that would undo the editor's changes), in one plain
+sentence.
+
+`POST /editor/projects/{id}/animations/apply` (internal, the desktop app's) puts the
+animations queued for a project in after the editor's window let go of it.
 
 Queueing only adds to the queue, which stays stopped until someone starts it, so
 `start_queue` is the Queue page's Start queue button (`POST /queue/resume`).

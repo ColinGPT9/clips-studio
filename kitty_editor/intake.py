@@ -377,8 +377,11 @@ def take_in(data_dir, project_id: str, file, *, folder=None, open_db, publish=No
     if not held:
         raise Busy(project_id)
     try:
-        return _take_in(data_dir, project_id, name, folder, open_db, publish or (lambda event: None), clip_lock,
-                        timeline)
+        # And the lock every writer of the project's file takes: an animation
+        # being put in finishes before its layers are read back (HF-L).
+        with registry.project_lock(project_id):
+            return _take_in(data_dir, project_id, name, folder, open_db, publish or (lambda event: None),
+                            clip_lock, timeline)
     finally:
         lock.release()
 
@@ -450,6 +453,13 @@ def _take_in(data_dir: Path, project_id: str, name: str, folder, open_db, publis
                     followed = follow_captions(db, row, manifest)
                     if followed is not None:
                         entry["captions"] = followed
+                    # The animations the export shows, as the editor left them
+                    # (HF-L); the clip is read again, so the caption words stay.
+                    from kitty_editor import animations
+
+                    shown = animations.follow_animations(db, int(row["id"]), manifest)
+                    if shown:
+                        entry["animations"] = shown
 
                     def change(m, target=target):
                         m["clip"]["file"] = str(target)

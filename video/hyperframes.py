@@ -671,12 +671,34 @@ def animations_dir(data_dir: Path) -> Path:
     return Path(data_dir) / "animations"
 
 
-def overlay_graph(starts: list[float]) -> str:
+def _number(value, default: float) -> float:
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return default
+
+
+def overlay_graph(starts: list) -> str:
     """Each animation shifted to its start and laid over the clip with its
-    alpha; when one ends the clip shows through again (eof_action=pass)."""
+    alpha; when one ends the clip shows through again (eof_action=pass).
+
+    An item is a start in seconds, or a record entry (a dict). An entry an
+    editor export wrote ("in" or "speed", step HF-L) is trimmed to what the
+    editor showed: `duration` seconds of the program from `in` seconds into
+    the file, at `speed`. A plain start gives today's graph exactly."""
     parts, prev = [], "[0:v]"
-    for i, start in enumerate(starts, start=1):
-        parts.append(f"[{i}:v]setpts=PTS-STARTPTS+{start:.3f}/TB[a{i}]")
+    for i, item in enumerate(starts, start=1):
+        if isinstance(item, dict) and ("in" in item or "speed" in item):
+            start = max(0.0, _number(item.get("start"), 0.0))
+            skip = max(0.0, _number(item.get("in"), 0.0))
+            speed = max(0.1, min(10.0, _number(item.get("speed"), 1.0)))
+            shown = _number(item.get("duration"), 0.0)
+            span = f":duration={shown * speed:.3f}" if shown > 0 else ""
+            parts.append(f"[{i}:v]trim=start={skip:.3f}{span},"
+                         f"setpts=(PTS-STARTPTS)/{speed:.4f}+{start:.3f}/TB[a{i}]")
+        else:
+            start = _number(item.get("start"), 0.0) if isinstance(item, dict) else float(item)
+            parts.append(f"[{i}:v]setpts=PTS-STARTPTS+{start:.3f}/TB[a{i}]")
         out = "[vout]" if i == len(starts) else f"[v{i}]"
         parts.append(f"{prev}[a{i}]overlay=0:0:eof_action=pass:format=auto{out}")
         prev = out
@@ -694,7 +716,7 @@ def apply_overlays(video_path: Path, overlays: list, folder: Path) -> int:
     from video.encoding import final_movflags, video_encoder_args
 
     folder = Path(folder)
-    found: list[tuple[Path, float]] = []
+    found: list[tuple[Path, float | dict]] = []
     for item in overlays or []:
         if not isinstance(item, dict):
             continue
@@ -707,7 +729,10 @@ def apply_overlays(video_path: Path, overlays: list, folder: Path) -> int:
             start = max(0.0, float(item.get("start") or 0))
         except (TypeError, ValueError):
             start = 0.0
-        found.append((path, start))
+        # An editor export's trim and speed (step HF-L) go with it; a plain
+        # entry is laid by its start alone, as before.
+        timing = {k: item[k] for k in ("in", "speed", "duration") if k in item and ("in" in item or "speed" in item)}
+        found.append((path, {"start": start, **timing} if timing else start))
     if not found:
         return 0
 

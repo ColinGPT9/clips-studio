@@ -199,9 +199,12 @@ def test_the_panel_knows_the_clip_open_in_the_editor(tmp_path):
       m.editorWhere({ name: 'x'.repeat(200), kind: 'clip', clip: { id: 3, video_id: 'v' }, clip_gone: true }),
       m.editorWhere({ name: 'Whole stream', kind: 'video', video_id: 'v9' }),
       m.editorWhere({ name: 'holiday.mp4', kind: 'file' }),
+      m.editorWhere({ id: 'a'.repeat(32), name: 'Lower third', kind: 'clip', clip: { id: 7, video_id: 'v' } }),
     ];
     """
-    none, opening, gaming, gone, video, file = _node(tmp_path, "editorPlace", body)
+    none, opening, gaming, gone, video, file, named = _node(tmp_path, "editorPlace", body)
+    # The open project's id, which server/api.py hands to the animation tools (HF-L).
+    assert named.endswith("; editor project " + "a" * 32) and "editor project" not in gaming
     assert "no clip is open" in none and "list of projects" in none
     assert "no clip is open yet" in opening
     assert gaming.startswith("the Editor page (Clips Kitty Editor), with clip 12 of video abc open")

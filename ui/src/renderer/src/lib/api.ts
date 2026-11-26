@@ -1388,6 +1388,11 @@ export const editorApi = {
     }),
   applyLayout: (id: string) =>
     editorRequest<{ layout: EditorLayout | null }>(`/editor/projects/${id}/layout/apply`, { method: 'POST' }),
+  /** Put in the animations queued for the project (HF-L), with the editor's window closed. */
+  applyAnimations: (id: string) =>
+    editorRequest<{ added: number; removed: number }>(`/editor/projects/${id}/animations/apply`, {
+      method: 'POST'
+    }),
   applyLanguages: (id: string) =>
     editorRequest<{ added: { timeline: string; language: string; voice: boolean }[] }>(
       `/editor/projects/${id}/languages/apply`,

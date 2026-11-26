@@ -1217,12 +1217,14 @@ export interface StudioEvent {
   export?: ExportJob
   // Clips Kitty Editor (editor suite K2) also sends 'editor_project' (a
   // project being made), 'clip_file_replaced' (an export taken in as a clip's
-  // video) and 'editor_export' (an export saved to a folder); `type` is read
-  // as a string for those (lib/editor.ts, App.tsx, ClipStudio.tsx).
+  // video), 'editor_export' (an export saved to a folder) and
+  // 'editor_animations' (an animation from Ask Clips Kitty queued for or put
+  // in a project, `state` "pending" or "applied"); `type` is read as a
+  // string for those (lib/editor.ts, App.tsx, ClipStudio.tsx).
   /** editor_project only: the project's id and how far it is (0 to 1). */
   id?: string
   progress?: number
-  /** clip_file_replaced and editor_export: the editor project. */
+  /** clip_file_replaced, editor_export and editor_animations: the editor project. */
   project_id?: string
   /** clip_replaced only: the clip's id before the re-render, and after it. */
   old?: number
