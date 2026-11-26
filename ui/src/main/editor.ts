@@ -773,9 +773,30 @@ function validRect(value: unknown): EditorRect | null {
   }
 }
 
-async function place(): Promise<void> {
-  const target = ed
-  if (target?.ready && !target.software && bounds) await rpc(target, 'host.set_bounds', { ...bounds })
+let placing: Promise<void> | null = null
+
+/** Moves the editor to `bounds`. One call in flight at a time, the latest
+ *  bounds winning: a call while one is in flight only leaves its bounds, and
+ *  when the editor answers they are sent once more if they changed. Each
+ *  send is its own connection, so two at once could land out of order and
+ *  leave the editor at an older size (dragging Ask Clips Kitty's panel edge
+ *  sends about 30 a second). */
+function place(): Promise<void> {
+  if (placing) return placing
+  placing = (async () => {
+    try {
+      for (;;) {
+        const target = ed
+        const sent = bounds
+        if (!target?.ready || target.software || !sent) return
+        await rpc(target, 'host.set_bounds', { ...sent })
+        if (bounds === sent) return
+      }
+    } finally {
+      placing = null
+    }
+  })()
+  return placing
 }
 
 function scaleOf(win: BrowserWindow): number {

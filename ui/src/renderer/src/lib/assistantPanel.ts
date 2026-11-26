@@ -123,6 +123,17 @@ export function setPanelWidth(width: number, windowWidth = 0): void {
   if (panelState().width !== next) setPanel({ width: next })
 }
 
+/** The minimized strip's width (w-10). */
+export const STRIP_W = 40
+
+/** How much of the window's right edge the panel takes: its width when
+ *  open, the strip when minimized, nothing when closed. */
+export function panelTakes(state: PanelState, windowWidth = 0): number {
+  if (state.mode === 'closed') return 0
+  if (state.mode === 'minimized') return STRIP_W
+  return panelWidth(state.width, windowWidth)
+}
+
 /** The sidebar button, like an activity bar icon: shows the panel, or hides
  *  it when it is already showing. */
 export function togglePanel(): void {

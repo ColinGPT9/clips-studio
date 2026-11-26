@@ -57,6 +57,12 @@ export function focusFirst(root: ParentNode | null, selectors: string[]): boolea
  *  sidebar's "Ask Clips Kitty" button or Ctrl+Alt+I brings it back. Its left
  *  edge drags to resize. Open, minimized or closed, and its width, are
  *  remembered (lib/assistantPanel).
+ *
+ *  On the Editor page, Clips Kitty Editor's native window covers the page's
+ *  area and follows it as the panel opens, closes, minimizes or is dragged
+ *  (pages/Editor.tsx, lib/editorBounds). So nothing of the panel may reach
+ *  left of its own edge: no fixed or portalled popovers; its dropdowns are
+ *  native selects, which Chromium draws as popup windows above the editor.
  */
 export default function AssistantPanel({ pageWhere }: { pageWhere: string }): JSX.Element | null {
   const { mode, width } = useSyncExternalStore(subscribePanel, panelState)
@@ -164,6 +170,9 @@ export default function AssistantPanel({ pageWhere }: { pageWhere: string }): JS
       {/* Kept mounted while minimized, so a half-typed message and the
           model list are still there when it opens again. */}
       <div className={minimized ? 'hidden' : 'flex flex-col flex-1 min-w-0 h-full'}>
+        {/* The handle sits wholly inside the panel: on the Editor page the
+            page's area is Clips Kitty Editor's native window, and half a
+            handle over it could not be grabbed. */}
         <div
           role="separator"
           aria-orientation="vertical"
@@ -178,7 +187,7 @@ export default function AssistantPanel({ pageWhere }: { pageWhere: string }): JS
           onPointerUp={endDrag}
           onPointerCancel={endDrag}
           onKeyDown={onDragKey}
-          className="absolute left-0 top-0 h-full w-1.5 -translate-x-1/2 z-10 cursor-ew-resize hover:bg-accent/60 focus:outline-none focus-visible:bg-accent"
+          className="absolute left-0 top-0 h-full w-2 z-10 cursor-ew-resize hover:bg-accent/60 focus:outline-none focus-visible:bg-accent"
         />
         <div className="shrink-0 flex items-center gap-2 px-3 py-2 border-b border-raised/60">
           <Chat size={14} className="text-accent" />

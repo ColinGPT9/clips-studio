@@ -19,7 +19,7 @@ import { activeLocale, t } from './lib/i18n'
 import { api } from './lib/api'
 import type { StudioEvent } from './lib/types'
 import { useEvents } from './lib/useEvents'
-import { panelState, subscribePanel, togglePanel } from './lib/assistantPanel'
+import { panelState, panelTakes, subscribePanel, togglePanel } from './lib/assistantPanel'
 import { useQueueNotifications } from './lib/queueNotifications'
 import { ApprovalCards, ClipUpdatesProvider, usePendingApprovals } from './components/ApprovalCard'
 import {
@@ -91,7 +91,8 @@ export default function App(): JSX.Element {
 function Shell(): JSX.Element {
   const [page, setPage] = useState<Page>('dashboard')
   // The Ask Clips Kitty panel, for the sidebar button's pressed look.
-  const assistantMode = useSyncExternalStore(subscribePanel, panelState).mode
+  const assistant = useSyncExternalStore(subscribePanel, panelState)
+  const assistantMode = assistant.mode
   const [studioTarget, setStudioTarget] = useState<StudioTarget | null>(null)
   const [creatorTarget, setCreatorTarget] = useState<number | null>(null)
   // First run: walk the creator through what the installer can't bundle
@@ -241,6 +242,7 @@ function Shell(): JSX.Element {
         hidden={editorShown && !approvalsOpen}
         onClose={editorShown ? () => setApprovalsOpen(false) : undefined}
         onRequestShow={() => setApprovalsOpen(true)}
+        rightOffset={panelTakes(assistant, window.innerWidth)}
       />
       <ProjectExportPrompt />
       <aside className="w-52 shrink-0 bg-surface border-r border-raised/60 flex flex-col">

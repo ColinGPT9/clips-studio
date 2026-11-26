@@ -14,6 +14,7 @@
  *  the strip. The page's state lives in lib/editor.ts, so leaving the page
  *  and coming back shows the work as it was. */
 import { useEffect, useRef, useState } from 'react'
+import { useAssistantPlace } from '../components/AssistantPanel'
 import GamingLayoutEditor from '../components/GamingLayoutEditor'
 import PublishAllDialog from '../components/PublishAllDialog'
 import FramingPicker from '../components/editor/FramingPicker'
@@ -37,12 +38,17 @@ import {
   showEditorNotice,
   useEditorStore
 } from '../lib/editor'
+import { areaToPhysical, throttled } from '../lib/editorBounds'
 import { useEditorCover, useEditorCoverHolds } from '../lib/editorCover'
+import { editorWhere } from '../lib/editorPlace'
 import { publishState } from '../lib/editorOpening'
 import { t } from '../lib/i18n'
 import { readPublishSetup, type PublishSetup } from '../lib/publishSetup'
 import { useEvents } from '../lib/useEvents'
 import type { Clip, GamingSettings, StudioEvent, Video } from '../lib/types'
+
+/** About 30 bounds a second at most while the page area changes size. */
+const BOUNDS_EVERY_MS = 33
 
 /** "Same as the video" first, and the default (FL3): a video starts in its
  *  own shape; the other four are there to change it. */
@@ -107,6 +113,8 @@ function when(iso: string): string {
 /** Recent projects, "Edit a whole video", "Edit a file from your PC". */
 function ProjectLists(): JSX.Element {
   const store = useEditorStore()
+  // Ask Clips Kitty is told no clip is open here.
+  useAssistantPlace(editorWhere(null))
   const [projects, setProjects] = useState<EditorProject[]>([])
   const [videos, setVideos] = useState<Video[]>([])
   const [videoId, setVideoId] = useState('')
@@ -331,25 +339,21 @@ function ProjectView({
   const rt = store.runtime
   const bridge = window.studio.editor
 
-  // Where the editor goes: the area's rectangle in physical pixels, at most
-  // once per frame, on every change of size, place or screen scale.
+  // Where the editor goes: the area's rectangle in physical pixels, rounded
+  // inwards (lib/editorBounds), on every change of size, place or screen
+  // scale. Ask Clips Kitty's panel opening, closing, minimizing or being
+  // dragged changes the area's width, so the editor follows it. At most one
+  // send per frame and about 30 a second while dragging, the last always.
   useEffect(() => {
     const el = area.current
     if (!el || !bridge) return
     let frame = 0
-    const send = (): void => {
+    const send = throttled(() => {
       cancelAnimationFrame(frame)
       frame = requestAnimationFrame(() => {
-        const r = el.getBoundingClientRect()
-        const dpr = window.devicePixelRatio || 1
-        void bridge.setBounds({
-          x: Math.floor(r.left * dpr),
-          y: Math.floor(r.top * dpr),
-          width: Math.max(1, Math.round(r.width * dpr)),
-          height: Math.max(1, Math.round(r.height * dpr))
-        })
+        void bridge.setBounds(areaToPhysical(el.getBoundingClientRect(), window.devicePixelRatio || 1))
       })
-    }
+    }, BOUNDS_EVERY_MS)
     send()
     const observer = new ResizeObserver(send)
     observer.observe(el)
@@ -365,6 +369,7 @@ function ProjectView({
     media.addEventListener('change', onScale)
     const stopMeasure = bridge.onMeasure(send)
     return () => {
+      send.cancel()
       cancelAnimationFrame(frame)
       observer.disconnect()
       window.removeEventListener('resize', send)
@@ -439,6 +444,10 @@ function ProjectView({
 
   const shownProject = store.shownId && store.project?.id === store.shownId ? store.project : null
   const publish = publishState(shownProject)
+  // Ask Clips Kitty is told which clip is open in the editor (a gaming clip
+  // says so), and the project is read again when a request did something,
+  // so a deleted clip or a changed Publish state shows.
+  useAssistantPlace(editorWhere(shownProject, !!store.shownId), () => void refreshShownProject())
   // Why Publish is off, or null when it is on. Off only for the clip's own
   // state: the publishing setup is read when it is clicked.
   const exportWhy: string | null = rt.exporting

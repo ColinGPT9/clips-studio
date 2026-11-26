@@ -132,9 +132,12 @@ export function usePendingApprovals(): number {
  *  shows "Clip approvals" instead: `hidden` until it is pressed, then shown
  *  with a Close button (`onClose`). `onRequestShow`: a notification was
  *  clicked while they are hidden. */
-export function ApprovalCards({onOpen, hidden = false, onClose, onRequestShow}: {
+export function ApprovalCards({onOpen, hidden = false, onClose, onRequestShow, rightOffset = 0}: {
   onOpen: (videoId: string) => void
   hidden?: boolean
+  /** Pixels the Ask Clips Kitty panel takes at the window's right edge, so
+   *  the cards sit beside it, not over its message box. */
+  rightOffset?: number
   onClose?: () => void
   onRequestShow?: () => void
 }): JSX.Element | null {
@@ -151,7 +154,7 @@ export function ApprovalCards({onOpen, hidden = false, onClose, onRequestShow}: 
     card?.focus()
   }), [])
   if (!status?.enabled || !pending.length || hidden) return null
-  return <section aria-label={t("Clip approvals")} className="fixed right-5 bottom-5 z-50 w-96 max-w-[90vw] max-h-[80vh] overflow-y-auto space-y-3">
+  return <section aria-label={t("Clip approvals")} className="fixed right-5 bottom-5 z-50 w-96 max-w-[90vw] max-h-[80vh] overflow-y-auto space-y-3" style={rightOffset ? {right: 20 + rightOffset} : undefined}>
     {onClose && <div className="flex justify-end"><button className="btn-ghost !py-1 text-sm" onClick={onClose}>{t('Close')}</button></div>}
     {pending.map(item => <ApprovalCard key={item.item_id} item={item} onOpen={onOpen} />)}
   </section>
