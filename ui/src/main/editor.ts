@@ -28,6 +28,7 @@ import { connect, createServer } from 'node:net'
 import { join, win32 } from 'node:path'
 import { GIVE_BACK_TRIES_MS, keysReturn, type AppAsk } from './editorFocus'
 import { applyShortcutDefaults, editorSettingsPath } from './editorKeys'
+import { placeEditorPlatforms } from './editorPlatforms'
 
 const PROJECT_ID = /^[0-9a-f]{32}$/
 /** How long a start may take before the editor counts as not starting. */
@@ -80,6 +81,9 @@ interface HostState {
 
 interface Running {
   child: ChildProcess
+  /** The editor program it was started from (its config folder is beside
+   *  it when portable): where the Phone preview's data is placed. */
+  exe: string
   pid: number
   port: number
   token: string
@@ -375,6 +379,9 @@ async function start(projectId: string, exportFolder: string): Promise<{ ok: boo
   // nor one that was asked to close and had not left yet: its settings file
   // is not being written by it. Otherwise the table waits for the next start.
   if (ed === null && !(lingering && alive(lingering))) shortcutDefaults(exe)
+  // The Phone preview's apps and safe zones, as data the editor reads
+  // (editorPlatforms.ts), at the same moment; written only when they changed.
+  if (ed === null && !(lingering && alive(lingering))) placeEditorPlatforms(exe, process.env)
 
   const token = randomBytes(32).toString('hex')
   const port = await freePort()
@@ -410,6 +417,7 @@ async function start(projectId: string, exportFolder: string): Promise<{ ok: boo
   child.unref()
   const target: Running = {
     child,
+    exe,
     pid: child.pid ?? 0,
     port,
     token,
@@ -516,6 +524,9 @@ async function switchTo(target: Running, projectId: string, exportFolder: string
   if ((live.result as HostState | undefined)?.export?.running) return { ok: false, error: 'exporting' }
   const places = await projectPlaces(projectId)
   if (!places) return { ok: false, error: 'no_project' }
+  // The editor reads the Phone preview's data again at every project open:
+  // kept current (unchanged bytes are not written again).
+  placeEditorPlatforms(target.exe, process.env)
   const answer = await rpc(
     target,
     'host.open_project',

@@ -12,6 +12,11 @@ were often broken in a way that only showed up on somebody else's machine.
 
 ### Added
 
+- **Phone preview in the editor.** Pick TikTok, Instagram Reels or YouTube Shorts under Clips Kitty
+  Editor's preview to see that app's buttons and text over your 9:16 clip. Captions, titles, webcams
+  and Game UI under them get an amber outline with a tooltip, the app's safe area edges become snap
+  lines, and it is never in your export. The editor remembers your pick, and starts on the app your
+  clip's captions were made for.
 - **Captions use the editor's looks.** The Caption style on the Dashboard and in a video's
   settings now offers Clips Kitty Editor's 45 text presets, in their own fonts, with Small,
   Medium or Large and Bottom, Middle or Top, as the editor's Captions sheet has them, and a
