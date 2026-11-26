@@ -632,6 +632,12 @@ export function appPointerRecent(): boolean {
 
 let addingTabs = false
 
+/** Whether language tabs or a layout are going in right now (the editor is
+ *  away on purpose): lib/editorLanguages.ts refuses a second make then. */
+export function isAddingTabs(): boolean {
+  return addingTabs
+}
+
 function tabsErrorText(e: unknown): string {
   if (e instanceof EditorRouteError && e.message) return t(e.message)
   return t('The language tabs could not be added. Your project is as it was.')

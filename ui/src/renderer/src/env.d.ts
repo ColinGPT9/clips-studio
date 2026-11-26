@@ -105,6 +105,10 @@ interface Window {
       onState: (fn: (s: Record<string, unknown>) => void) => () => void
       onExport: (fn: (answer: Record<string, unknown>) => void) => () => void
       onMeasure: (fn: () => void) => () => void
+      /** The editor's Other languages page (step "langs"): an answer or news
+       *  for it, and its asks. Absent in a preload older than the renderer. */
+      languages?: (projectId: string, message: Record<string, unknown>) => Promise<{ ok: boolean; delivered: boolean }>
+      onLanguagesAsk?: (fn: (ask: Record<string, unknown>) => void) => () => void
     }
     update: {
       check: () => Promise<{ ok: boolean; reason?: string }>

@@ -303,13 +303,15 @@ A clip the editor never exported has no file in `data/clips/projects/`: each rul
 
 | File | What |
 |---|---|
-| `ui/src/main/editor.ts` | start, switch, close; `host.state` polling; exports handed to the engine; IPC |
+| `ui/src/main/editor.ts` | start, switch, close; `host.state` polling; exports handed to the engine; the Other languages page's asks relayed (step langs); IPC |
+| `ui/src/main/editorLanguages.ts` | (step langs) the Other languages messages' types and checks, for the main process |
 | `ui/src/main/index.ts` | `setupEditor(...)`, `watchEditorWindow(win)`; the quit path closes the editor first |
 | `ui/src/main/updater.ts` | "Restart and install" closes the editor first (at most 3 s) |
 | `ui/src/preload/index.ts` | `window.studio.editor` |
 | `ui/src/renderer/src/pages/Editor.tsx` | the page, the strip, the area and its rectangle |
 | `ui/src/renderer/src/lib/editor.ts` | the page's state outside the page; `openInEditor`, `openEditorProject`; notices; notes |
 | `ui/src/renderer/src/lib/editorStatus.ts` | found or not, read once |
+| `ui/src/renderer/src/lib/editorLanguages.ts` | (step langs) the answers to the editor's Other languages page, and its make around `makeLanguageTabs` |
 | `ui/src/renderer/src/lib/editorCover.ts` | the cover gate (`useEditorCover`) |
 | `ui/src/renderer/src/lib/projectExportPrompt.ts`, `components/editor/ProjectExportPrompt.tsx` | Quick edit's question before it makes an editor export again (ported from b43d905, new words) |
 | `ui/src/renderer/src/lib/api.ts` | `editorApi` (the routes above), `renderRequest` / `newFilesRequest` (E5) |
@@ -365,6 +367,8 @@ Every call checks it comes from the main window's own page (as `plugin-session` 
 | `getState()`, `onState(cb)` | `{running, projectId, visible, focused, dirty, exporting, software, error, ended, code}` |
 | `onExport(cb)` | the engine's take-in answer (plus `project_id`), or `{result: "failed" or "cancelled", error}` |
 | `onMeasure(cb)` | measure again (resize, maximise, restore, full screen, scale change) |
+| `languages(projectId, message)` | (step langs) an answer or news for the editor's Other languages page; `{ok, delivered}`. The folder is the main process's own |
+| `onLanguagesAsk(cb)` | (step langs) an ask of that page: `{project_id, seq, kind, params}` |
 
 ### The page
 
@@ -390,7 +394,6 @@ The editor is a native child window above the page. One gate, `lib/editorCover.t
 | export notices, project notes | in the strip |
 | `title` tooltips, the Alt menu, native dialogs, notifications | windows of their own, above the editor |
 | the page's own Publish window (`PublishAllDialog` for the shown clip, FL3) | holds the cover while open (`useEditorCover(publishClip !== null)` in `pages/Editor.tsx`) |
-| the page's own Other languages window (`components/editor/OtherLanguagesDialog.tsx`, KC) | holds the cover while open (`useEditorCover(languagesClip !== null)` in `pages/Editor.tsx`) |
 | dialogs of other pages (the Clips page's `PublishAllDialog`, ...) | cannot overlap: the editor is hidden on other pages |
 
 `tests/test_ui_editor_page.py` reads every component `App.tsx` imports and fails on one that draws a fixed overlay, a portal or a `<dialog>` without a rule here.
@@ -672,7 +675,9 @@ No engine route was removed. These now have no caller in the app, and stay becau
 
 ### Subtitles and dubbing in the editor
 
-- "Other languages…" in the strip, before Publish, shown when Publish is (`publishState(project) !== 'none'`: a clip project whose clip is there). It reads the clip from the Library and opens `OtherLanguagesDialog`.
+Moved into the editor's own Text & Captions page in step langs (below): the strip's button and the window are gone.
+
+- (KC, replaced) "Other languages…" in the strip, before Publish, shown when Publish is (`publishState(project) !== 'none'`: a clip project whose clip is there). It reads the clip from the Library and opens `OtherLanguagesDialog`.
 - The window: `role="dialog"`, `aria-modal`, `useDialogFocus` (focus inside, Tab kept inside, Escape closes unless a text field has the focus, the focus back on the button), and the page holds the cover. It holds today's `MultilingualExport` unchanged (with `onPreview`, so its "Show on video", style and glossary show) beside the clip's video, with the language under review drawn over it by `LiveTextOverlay` and the burned captions masked under it: Quick edit's translated preview (EditorModal.tsx 162-195), moved.
 - `useDialogFocus` leaves keys alone whose target is inside another `aria-modal` window over it (the "changed in the editor" question can open over this one).
 - The translated burn of an edited clip still asks first (`ProjectExportPrompt`), as before.
@@ -728,3 +733,118 @@ Checked in the fork's source (kitty/embed at 94aa48ff): Concat has auto captions
 - `tests/test_ui_editor_page.py` `test_the_clips_pages_schedule_follows_a_newly_connected_account`: the Clips page reads the setup again on focus and visibility.
 - `tests/test_kitty_editor_routes.py`: through the routes, the manifest's record, the export's `captions`, and `GET /clips/{id}/captions` after it.
 - Removed with Quick edit: `test_ui_caption_edits.py`, `test_ui_speaker_turns_sync.py` (their TypeScript is gone; the engine's caption and speaker code keeps its own tests), the Free music picker's tests in `test_ui_step4.py`, the Quick edit parts of `test_ui_edit_suggestions.py` (the library's own tests stay), `test_plugin_sdk_edit.py`'s check of Quick edit's controls, and `test_captions_off_kept.py`'s Quick edit checks (one now checks the Other languages window reads the same switch).
+
+## langs (2026-11-25): Other languages inside the editor
+
+The owner: subtitles and dubbing belong in the editor, not in the strip at the top of the Editor page. They are now made on the editor's own Library page Text & Captions > Other languages (a row under Captions, next to Auto captions). The strip keeps Layout… and Publish. No live edits yet: the tabs still go in by close, apply, reopen (`makeLanguageTabs`, unchanged).
+
+### What changed in the app
+
+- `pages/Editor.tsx`: "Other languages…", its state, its cover hold, its ref and `OtherLanguagesDialog` are gone. The page calls `sendOffer()` when the shown project or whether it is offered changes.
+- `components/editor/OtherLanguagesDialog.tsx` and `components/GlossaryEditor.tsx` (only the dialog used it) are deleted.
+- `components/ClipEditor.tsx`: the Edit tooltip says "Subtitles and dubbing are in the editor’s Text & Captions, under Other languages."
+- `lib/editorLanguages.ts` (new) answers the editor's asks with the same routes the window used (`GET /languages`, `GET /editor/projects/{id}/languages`, `/models`, `/settings`, `/ai`, `/clips/{id}/glossary`, `/voices`, `PATCH /settings`, `POST /models/pull`) and makes the tabs with `makeLanguageTabs`. It remembers the picked languages and voices under the window's keys (`multilingual-languages`, `multilingual-voices`), so earlier choices carry over. `lib/editor.ts` gains only `isAddingTabs()` and connects it from `connectEditorBridge`; `App.tsx` passes the engine's events to `onEditorLanguagesEvent`.
+- `ui/src/main/editor.ts` relays (below); `ui/src/main/editorLanguages.ts` holds the types and checks.
+- One small change in behaviour: a cloud AI shows no translation model line (it ignores `translation_model`).
+- A make whose project is no longer shown when its job ends still sends `done`: the main process keeps it and tells the editor at the project's next open, which is when the tabs go in. (Without it, a kept `progress` would be told at every later open.)
+- The make checks a model before it starts: Ollama down or no model installed refuses it with a sentence and Try again.
+- `languages.model` with `use` takes only an installed model, and `install` only `qwen2.5:7b`, the one the page offers.
+
+### The contract
+
+All JSON on the bridge is camelCase. Strings the person reads that come from the host are already in the app's language (the renderer's `t()`); strings the editor owns come from the fork's i18n (the fork's PATCHES.md).
+
+#### Version
+
+- `embed.rs`: `HOST_API` becomes **3**. `host.state` gains `"features": ["languages"]` and `"asks": [...]` (always present, possibly empty).
+- Main: starting still needs `hostApi >= 2`. Main stores `target.hostApi` from the first state. It sends `host.languages` only when `hostApi >= 3` and `features` has `"languages"`; otherwise it drops the message and logs once "this editor has no Other languages page". (The editor ships with the app, so this only guards a mixed dev setup.)
+- The unknown-method error text in `imp::call` adds `host.languages`.
+
+#### Editor to host: `host.state.asks`
+
+```json
+"asks": [
+  { "seq": 7, "project": "D:\\...\\<project folder as the host spelled it>",
+    "kind": "languages.options", "params": {} }
+]
+```
+
+- `seq` rises by 1 per ask for the life of the process (its own counter, not the exports' one). The editor keeps the last **20** asks (like `EXPORTS_KEPT`). `project` goes through `as_given()` like an export's.
+- Main remembers `target.lastAskSeq` (reset with each new `Running`) and handles each ask with `seq` above it, in order, once.
+- Asks are only made while the row is offered and a project is open.
+
+| `kind` | `params` | Answer the editor waits for | Editor timeout |
+|---|---|---|---|
+| `languages.options` | `{}` | `options` (with `re`) or `failed` | 15 s |
+| `languages.voices` | `{"language": "es"}` | `voices` or `failed` | 15 s |
+| `languages.glossary` | `{"term": "<= 100 chars", "rule": "protect" \| "ignore" \| "auto"}` | `glossary` or `failed` | 15 s |
+| `languages.model` | `{"action": "use", "model": "qwen2.5:7b"}` or `{"action": "clipping"}` or `{"action": "install", "model": "qwen2.5:7b"}` | `model` or `failed` | 15 s; **none** for `install` |
+| `languages.remember` | `{"languages": ["es"], "voices": {"es": "<voice id>"}}` | none | none |
+| `languages.make` | `{"languages": ["es","fr"], "dub": true, "voices": {"es": "<voice id>"}}` | `accepted` or `failed`, then `progress`*, then `done` or `failed` | 30 s for `accepted`; none after |
+
+- **When the editor asks:**
+  - `options` each time the page comes into view (`kitty-langs-shown(true)`), on Try again, and after `done`;
+  - `voices` once per language when dub is on and the language is picked (cached for the page's life);
+  - `remember` 500 ms after the last change to the picked languages or voices (debounced; dub is not remembered);
+  - `make` on the button. `languages` holds only picked languages that are neither in `have` nor `pending`; `voices` only when `dub` is true, only for picked `canDub` languages, only when a voice is set.
+- **A timed-out ask** shows "Clips Kitty did not answer. Try again." with Try again. An answer that arrives later for that `re` is ignored.
+
+#### Host to editor: `host.languages`
+
+`params` is one message, `{ "project": "<folder>", "kind": ..., ...}`. The editor answers `{}`, or an error:
+- `"not the open project"` when `project` is not the open project's folder (compared with `same_folder`);
+- `"unknown kind"`;
+- `"bad message: <field>"` for a wrong type, a string over 2000 characters, more than 64 languages, or more than 300 voices.
+
+Messages:
+
+```json
+{ "kind": "offer", "available": true }
+
+{ "kind": "options", "re": 7,
+  "languages": [ { "code": "es", "name": "Spanish", "native": "Español", "canDub": true } ],
+  "dubbing": true,
+  "have": ["de"], "pending": [],
+  "picked": ["es", "fr"], "voices": { "es": "ef_dora" },
+  "glossary": { "protected": ["Kitty"], "ignored": [] },
+  "model": { "state": "suggest", "model": "qwen2.5:7b" },
+  "ready": { "ok": true, "text": "" },
+  "busy": null }
+
+{ "kind": "voices", "re": 8, "language": "es",
+  "voices": [ { "id": "ef_dora", "label": "Dora · Spain · high", "ready": true } ],
+  "default": "ef_dora", "message": "" }
+
+{ "kind": "glossary", "re": 9, "protected": ["Kitty"], "ignored": ["Game"] }
+
+{ "kind": "model", "re": 10, "model": { "state": "using", "model": "qwen2.5:7b" } }
+
+{ "kind": "accepted", "re": 11, "languages": ["es", "fr"] }
+
+{ "kind": "progress", "text": "Translating. You can keep editing.", "fraction": null, "phase": "working" }
+
+{ "kind": "done", "added": ["es", "fr"], "text": "" }
+
+{ "kind": "failed", "re": 11, "text": "The translation did not finish.", "retry": true }
+```
+
+Field notes:
+- `options`:
+  - `picked` and `voices` are the remembered choices; the editor intersects `picked` with `languages` and drops `have` and `pending`.
+  - `glossary` is null when the project's clip id is unknown.
+  - `model.state` is `using` | `qwenInstalled` | `suggest` | `cloud`; `model` is the model the line names.
+  - `busy` is `{ "text": "...", "fraction": 0.4 | null }` while a make for this project is out (a page opened, or a new editor process, mid-job).
+- `voices.label` is made by the renderer as today: `[name, country, quality].filter(Boolean).join(' · ')`.
+- `progress`:
+  - `phase` is `working` or `reopening`. `reopening` is the last message before the host closes the editor;
+  - `fraction` is null unless the engine's `multilingual` event carried one;
+  - progress has no `re`.
+- `done.added` is the codes that got a tab. `text` is empty; the editor writes "Added: {names}.".
+- `failed` without `re` ends the make (or the page's options when none is out). `retry` says whether Try again makes sense.
+
+#### How Electron main relays (app builder)
+
+### Tests (langs)
+
+- `tests/test_ui_editor_languages_bridge.py` (new): the strip, the retired files, the tooltip, the offer; main's `queueAsks`, `editor:languages`, the version gate, the replay and its final statuses; the preload and the page's types; the two copies of the types; the main process's checks run under Node; the module's routes, keys, readiness, make order and model limits.
+- Rewritten: `test_ui_editor_page.py` ("Other languages is in the editor, not the strip"), `test_ui_editor_layout.py` (Layout… before Publish), `test_ui_voice.py` (the voice line and default checks now read `lib/editorLanguages.ts`), `test_ui_translatable_attributes.py` (the two deleted files out of its list).

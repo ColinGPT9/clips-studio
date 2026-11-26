@@ -12,6 +12,10 @@ were often broken in a way that only showed up on somebody else's machine.
 
 ### Added
 
+- **Subtitles and dubbing moved into the editor.** They are now in Clips Kitty Editor's own
+  Text & Captions page, under Other languages, next to its captions. The button at the top of
+  the Editor page is gone, and nothing covers the editor while you pick languages, voices and
+  words to keep.
 - **Captions use the editor's looks.** The Caption style on the Dashboard and in a video's
   settings now offers Clips Kitty Editor's 45 text presets, in their own fonts, with Small,
   Medium or Large and Bottom, Middle or Top, as the editor's Captions sheet has them, and a
