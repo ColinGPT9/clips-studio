@@ -1,4 +1,4 @@
-/** What the Editor page tells Ask Clips Kitty about itself: the words the
+/** What the Editor page tells AI Chat about itself: the words the
  *  panel sends with each message, so "this clip" means the clip open in
  *  Clips Kitty Editor, and no clip open is said plainly (otherwise the model
  *  answers about some other clip).

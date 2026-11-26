@@ -37,7 +37,7 @@ NOTE_SOURCE = "source_missing"
 NOTE_EXPORT = "from_export"
 NOTE_WATERMARK = "watermark_still"
 NOTE_MUSIC_GONE = "music_missing"
-NOTE_ANIMATIONS = "animations_left_out"   # HyperFrames overlays from Ask Clips Kitty
+NOTE_ANIMATIONS = "animations_left_out"   # HyperFrames overlays from AI Chat
 
 
 
@@ -472,7 +472,7 @@ def plan_clip(*, opts: dict, window: float, base_seconds: float, lines, canvas: 
         else:
             notes.append(NOTE_MUSIC_GONE)
 
-    # Animations Ask Clips Kitty added (HyperFrames overlays) are an extra
+    # Animations AI Chat added (HyperFrames overlays) are an extra
     # pass on the clip's own render only: the editor has no layer for them,
     # and an export from the editor replaces the animated file.
     if opts.get("overlays"):

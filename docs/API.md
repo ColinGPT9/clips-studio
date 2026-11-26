@@ -1619,7 +1619,7 @@ it needs Node 22 or newer. `GET /animations/status` says whether it is set up.
 `add_animation` takes exactly one of: a catalog `block` with its `variables`
 (`hyperframes_catalog` lists both), a whole composition as `html` (`hyperframes_guide` says
 how, from their docs), or a `request` in plain words, which the app's own AI writes (the
-model the "Ask Clips Kitty" box runs on, or the one chosen in Settings → AI: Ollama,
+model the "AI Chat" panel runs on, or the one chosen in Settings → AI: Ollama,
 OpenRouter or a direct provider, so OpenRouter requests carry the app's attribution
 headers). The engine makes a transparent ProRes 4444 MOV at the clip's size and frame rate
 (`POST /clips/{id}/animations`), then the tool re-renders the clip through

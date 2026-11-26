@@ -3,7 +3,9 @@ import { chatState, subscribeChat } from '../lib/assistantChat'
 import {
   dragWidth,
   isPanelShortcut,
+  keyWidth,
   panelPlace,
+  panelSide,
   panelState,
   panelWidth,
   PANEL_MAX,
@@ -12,15 +14,53 @@ import {
   setPanelPlace,
   setPanelWidth,
   subscribePanel,
-  subscribePlace
+  subscribePlace,
+  togglePanel
 } from '../lib/assistantPanel'
 import { t } from '../lib/i18n'
 import Assistant from './Assistant'
-import { Chat, Close, Minimize } from './icons'
+import { Close, Minimize, Sparkle } from './icons'
 
-export const PANEL_ID = 'ask-clips-kitty-panel'
-/** The sidebar button's tooltip, so the shortcut is said in one place. */
-export const SHORTCUT_TIP = 'Ask Clips Kitty (Ctrl+Alt+I)'
+export const PANEL_ID = 'ai-chat-panel'
+/** Its name, wherever a person sees it. */
+export const AI_CHAT = 'AI Chat'
+/** The sidebar button's first line, so the shortcut is said in one place. */
+export const SHORTCUT_TIP = 'AI Chat (Ctrl+Alt+I)'
+/** What hovering its name says (the sidebar button, the toggle and the
+ *  panel's header): what it is, how it works, and that other AI apps can use
+ *  the same tools. */
+export const AI_CHAT_ABOUT =
+  "AI Chat is an AI you can ask to find, make, edit and post your clips. It works through Clips Kitty's MCP server tools with the model you pick (Ollama on this PC, OpenRouter or your own provider key), and Claude and other AI apps can use the same MCP server."
+/** The Close button's tooltip: where to get it back. */
+export const CLOSE_TIP =
+  'Close. Open it again with the AI Chat button at the top right of every page, the AI Chat button in the sidebar, or Ctrl+Alt+I.'
+
+/** The toggle at the top right of every page, like the one for VS Code's
+ *  secondary side bar: the same button on every page, there whether the
+ *  panel is open, minimized or closed, so a closed panel always has a way
+ *  back. On the Editor page it sits in the app's strip above Clips Kitty
+ *  Editor, never under the editor's window. */
+export function PanelToggle({ className = '' }: { className?: string }): JSX.Element {
+  const { mode } = useSyncExternalStore(subscribePanel, panelState)
+  const open = mode === 'open'
+  return (
+    <button
+      type="button"
+      data-panel-toggle
+      onClick={togglePanel}
+      aria-expanded={open}
+      aria-controls={PANEL_ID}
+      aria-label={open ? t('Hide AI Chat') : t('Show AI Chat')}
+      title={`${open ? t('Hide AI Chat (Ctrl+Alt+I)') : t('Show AI Chat (Ctrl+Alt+I)')}\n${t(AI_CHAT_ABOUT)}`}
+      className={`shrink-0 inline-flex items-center gap-1.5 h-7 px-2 rounded-md text-xs transition-colors ${
+        open ? 'bg-accent/15 text-accent' : 'text-muted hover:text-ink hover:bg-raised'
+      } ${className}`}
+    >
+      <Sparkle size={15} />
+      <span>{t(AI_CHAT)}</span>
+    </button>
+  )
+}
 /** Where the cursor goes when the panel is opened for typing, in this order:
  *  the message box, else the first model dropdown (no model yet), else
  *  Close. One selector list would take the first in page order instead,
@@ -45,27 +85,33 @@ export function focusFirst(root: ParentNode | null, selectors: string[]): boolea
   return false
 }
 
-/** The one Ask Clips Kitty panel, like a chat view in VS Code's side bar.
+/** The one AI Chat panel, like a chat view in VS Code's side bar.
  *
- *  Mounted once, in App, docked at the right edge of the window beside the
- *  page: a plain flex sibling of the page area, so the page shrinks to make
- *  room and nothing is covered (the new video editor's native window sizes
- *  itself to the page's area, so an overlay would hide behind it). The same
+ *  Mounted once, in App, docked beside the page: at the right edge of the
+ *  window, or at the left between the sidebar and the page (Settings →
+ *  Appearance). A plain flex sibling of the page area, placed by CSS order so
+ *  switching sides never remounts it: the page shrinks to make room and
+ *  nothing is covered (the new video editor's native window sizes itself to
+ *  the page's area, so an overlay would hide behind it). The same
  *  conversation carries on as pages change.
  *
- *  Minimize leaves a slim strip at the right edge; close hides it. The
- *  sidebar's "Ask Clips Kitty" button or Ctrl+Alt+I brings it back. Its left
- *  edge drags to resize. Open, minimized or closed, and its width, are
- *  remembered (lib/assistantPanel).
+ *  Minimize leaves a slim strip at its edge; close hides it. The AI Chat
+ *  toggle at the top right of every page, the sidebar's button or
+ *  Ctrl+Alt+I brings it back. Its inner edge (the one beside the page)
+ *  drags to resize, like VS Code's sash. Open, minimized or closed, its
+ *  width and its side are remembered (lib/assistantPanel).
  *
  *  On the Editor page, Clips Kitty Editor's native window covers the page's
- *  area and follows it as the panel opens, closes, minimizes or is dragged
- *  (pages/Editor.tsx, lib/editorBounds). So nothing of the panel may reach
- *  left of its own edge: no fixed or portalled popovers; its dropdowns are
+ *  area and follows it as the panel opens, closes, minimizes, is dragged or
+ *  changes side (pages/Editor.tsx, lib/editorBounds). So nothing of the
+ *  panel may reach past its inner edge: no fixed or portalled popovers; its
+ *  dropdowns are
  *  native selects, which Chromium draws as popup windows above the editor.
  */
 export default function AssistantPanel({ pageWhere }: { pageWhere: string }): JSX.Element | null {
   const { mode, width } = useSyncExternalStore(subscribePanel, panelState)
+  const side = useSyncExternalStore(subscribePanel, panelSide)
+  const left = side === 'left'
   const place = useSyncExternalStore(subscribePlace, panelPlace)
   const busy = useSyncExternalStore(subscribeChat, () => chatState().busy)
   const [windowW, setWindowW] = useState(() => window.innerWidth)
@@ -120,8 +166,9 @@ export default function AssistantPanel({ pageWhere }: { pageWhere: string }): JS
   const onDrag = (e: React.PointerEvent<HTMLDivElement>): void => {
     const from = dragFrom.current
     if (!from) return
-    // The panel grows leftwards from its own left edge.
-    setDragW(dragWidth(from.w, e.clientX - from.x, windowW))
+    // The panel grows away from the page: leftwards docked right,
+    // rightwards docked left.
+    setDragW(dragWidth(from.w, e.clientX - from.x, windowW, side))
   }
   const endDrag = (e: React.PointerEvent<HTMLDivElement>): void => {
     if (!dragFrom.current) return
@@ -132,25 +179,28 @@ export default function AssistantPanel({ pageWhere }: { pageWhere: string }): JS
     setDragW(null)
   }
   const onDragKey = (e: React.KeyboardEvent<HTMLDivElement>): void => {
-    const step = e.key === 'ArrowLeft' ? 24 : e.key === 'ArrowRight' ? -24 : 0
-    if (!step) return
+    const next = keyWidth(shown, e.key, side)
+    if (next === shown) return
     e.preventDefault()
-    setPanelWidth(shown + step, windowW)
+    setPanelWidth(next, windowW)
   }
 
   return (
     <aside
       id={PANEL_ID}
       ref={panelRef}
-      aria-label={t('Ask Clips Kitty')}
-      className="shrink-0 h-full flex bg-surface border-l border-raised/60 relative"
+      aria-label={t(AI_CHAT)}
+      data-side={side}
+      className={`shrink-0 h-full flex bg-surface border-raised/60 relative ${
+        left ? 'order-1 border-r' : 'order-3 border-l'
+      }`}
       style={{ width: minimized ? undefined : shown }}
     >
       {minimized && (
         <button
           className="w-10 h-full flex flex-col items-center pt-4 gap-2 text-muted hover:text-accent hover:bg-raised transition-colors"
-          title={t('Show Ask Clips Kitty')}
-          aria-label={t('Show Ask Clips Kitty')}
+          title={`${t('Show AI Chat (Ctrl+Alt+I)')}\n${t(AI_CHAT_ABOUT)}`}
+          aria-label={t('Show AI Chat')}
           aria-expanded={false}
           aria-controls={PANEL_ID}
           onClick={() => {
@@ -158,7 +208,7 @@ export default function AssistantPanel({ pageWhere }: { pageWhere: string }): JS
             setPanelMode('open')
           }}
         >
-          <Chat size={18} />
+          <Sparkle size={18} />
           {busy && (
             <span
               className="size-2 rounded-full bg-accent animate-pulse"
@@ -176,7 +226,7 @@ export default function AssistantPanel({ pageWhere }: { pageWhere: string }): JS
         <div
           role="separator"
           aria-orientation="vertical"
-          aria-label={t('Drag to resize Ask Clips Kitty')}
+          aria-label={t('Drag to resize AI Chat')}
           aria-valuemin={PANEL_MIN}
           aria-valuemax={PANEL_MAX}
           aria-valuenow={shown}
@@ -187,23 +237,30 @@ export default function AssistantPanel({ pageWhere }: { pageWhere: string }): JS
           onPointerUp={endDrag}
           onPointerCancel={endDrag}
           onKeyDown={onDragKey}
-          className="absolute left-0 top-0 h-full w-2 z-10 cursor-ew-resize hover:bg-accent/60 focus:outline-none focus-visible:bg-accent"
+          // VS Code's sash: nothing to see until it is pointed at (after a
+          // moment, so passing over it does not flash) or dragged, then the
+          // accent colour.
+          className={`absolute ${left ? 'right-0' : 'left-0'} top-0 h-full w-1.5 z-10 cursor-ew-resize transition-colors duration-150 hover:delay-300 hover:bg-accent focus:outline-none focus-visible:bg-accent ${
+            dragW !== null ? 'bg-accent' : 'bg-transparent'
+          }`}
         />
-        <div className="shrink-0 flex items-center gap-2 px-3 py-2 border-b border-raised/60">
-          <Chat size={14} className="text-accent" />
-          <p className="font-semibold text-sm flex-1 truncate">{t('Ask Clips Kitty')}</p>
+        <div className="shrink-0 flex items-center gap-2 px-3 py-2 bg-surface border-b border-raised/60">
+          <p className="flex items-center gap-2 flex-1 min-w-0" title={t(AI_CHAT_ABOUT)}>
+            <Sparkle size={14} className="text-accent" />
+            <span className="font-semibold text-sm truncate">{t(AI_CHAT)}</span>
+          </p>
           <button
             className="p-1 rounded text-muted hover:text-ink hover:bg-raised"
             title={t('Minimize to a strip at the edge')}
-            aria-label={t('Minimize Ask Clips Kitty')}
+            aria-label={t('Minimize AI Chat')}
             onClick={() => setPanelMode('minimized')}
           >
             <Minimize size={14} />
           </button>
           <button
             className="p-1 rounded text-muted hover:text-ink hover:bg-raised"
-            title={t('Close. Open it again from the sidebar or with Ctrl+Alt+I.')}
-            aria-label={t('Close Ask Clips Kitty')}
+            title={t(CLOSE_TIP)}
+            aria-label={t('Close AI Chat')}
             data-panel-close
             onClick={() => setPanelMode('closed')}
           >

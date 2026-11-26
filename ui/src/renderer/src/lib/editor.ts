@@ -186,7 +186,7 @@ export function noteSentences(codes: string[] | undefined): string[] {
     watermark_still: t('A moving watermark stands still in the editor.'),
     music_missing: t('The clip’s music file is gone, so there is no music in the editor.'),
     animations_left_out: t(
-      'Animations added with Ask Clips Kitty are not in the editor. Exporting from the editor makes a video without them.'
+      'Animations added with AI Chat are not in the editor. Exporting from the editor makes a video without them.'
     )
   }
   return (codes ?? []).map((code) => words[code]).filter((s): s is string => !!s)
