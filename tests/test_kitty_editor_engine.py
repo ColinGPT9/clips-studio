@@ -375,6 +375,15 @@ def test_hook_music_and_watermark_are_carried_where_the_editor_has_an_equivalent
     assert "music_duck" not in plan({"edit": {"music": {"path": "x.mp3", "duck": False}}}, music_file=song)["notes"]
 
 
+def test_animations_from_ask_clips_kitty_are_said_to_be_left_out():
+    # HyperFrames overlays are a pass on the clip's own render; the editor
+    # has no layer for them, so its export would drop them.
+    overlay = {"kind": "lower_third", "start": 1.0, "end": 4.0, "text": "Hello"}
+    assert "animations_left_out" in plan({"overlays": [overlay]})["notes"]
+    assert "animations_left_out" not in plan({"overlays": []})["notes"]
+    assert "animations_left_out" not in plan({})["notes"]
+
+
 # ---- the project made through the editor's automation -------------------------------------------
 
 

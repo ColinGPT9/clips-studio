@@ -149,7 +149,13 @@ fixed were often broken in a way that only showed up on somebody else's machine.
   Minimize it to a slim strip at the edge, or close it and bring it back with the Ask
   Clips Kitty button in the sidebar or Ctrl+Alt+I. Drag its left edge to make it wider
   or narrower. It remembers whether it was open and how wide it was. It replaces the box
-  at the bottom of the dashboard and the one on the Clips page.
+  at the bottom of the dashboard and the one on the Clips page. On the Editor page, Clips
+  Kitty Editor makes room for it too: the editor's window follows the page as the panel
+  opens, closes, minimizes or is dragged, and the panel knows which clip is open in the
+  editor (gaming clips included). While you are typing in the editor, Ctrl+Alt+I goes to
+  the editor: click the sidebar's Ask Clips Kitty button, or press Ctrl+F6 first. A clip
+  with animations added by Ask Clips Kitty says, when you open it in the editor, that
+  they are not carried there and an export from the editor leaves them out.
 
 - **Choose the model for Ask Clips Kitty in the panel itself.** Three dropdowns, in this
   order: Ollama (the models on your PC), OpenRouter, and Provider key (only the providers

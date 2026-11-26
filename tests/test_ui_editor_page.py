@@ -177,8 +177,10 @@ def test_the_page_hides_the_editor_while_covered_and_when_left():
 def test_the_area_follows_size_place_and_scale():
     page = _read(PAGE)
     for needed in ("new ResizeObserver(send)", "window.devicePixelRatio", "matchMedia(`(resolution:",
-                   "bridge.onMeasure(send)", "requestAnimationFrame", "Math.floor(r.left * dpr)",
-                   "Math.max(1, Math.round(r.width * dpr))"):
+                   "bridge.onMeasure(send)", "requestAnimationFrame",
+                   # Rounded inwards, so never a pixel over Ask Clips Kitty's
+                   # panel (tests/test_ui_editor_bounds.py runs the helper).
+                   "areaToPhysical(el.getBoundingClientRect(), window.devicePixelRatio || 1)"):
         assert needed in page, needed
 
 

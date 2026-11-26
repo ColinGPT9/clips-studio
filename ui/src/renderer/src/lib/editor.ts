@@ -184,7 +184,10 @@ export function noteSentences(codes: string[] | undefined): string[] {
       'This clip was already made in the editor and that project is gone, so its finished file is used: its captions are part of the picture and its cuts cannot be taken back.'
     ),
     watermark_still: t('A moving watermark stands still in the editor.'),
-    music_missing: t('The clip’s music file is gone, so there is no music in the editor.')
+    music_missing: t('The clip’s music file is gone, so there is no music in the editor.'),
+    animations_left_out: t(
+      'Animations added with Ask Clips Kitty are not in the editor. Exporting from the editor makes a video without them.'
+    )
   }
   return (codes ?? []).map((code) => words[code]).filter((s): s is string => !!s)
 }
