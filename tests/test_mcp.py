@@ -708,6 +708,7 @@ def test_a_long_render_answers_with_the_job(monkeypatch):
 
 def test_remove_animations_re_renders_with_none(monkeypatch):
     engine = _Engine({
+        ("DELETE", "/clips/5/animations"): {"editor": False},
         ("GET", "/clips/5/animations"): {"overlays": [{"file": "a.mov"}], "video_id": "v1",
                                          "start_s": 10.0, "end_s": 40.0},
         ("POST", "/clips/5/render"): {"job_id": 4},
@@ -728,19 +729,69 @@ def _kept_export(*_a, **_k):
                                  io.BytesIO(json.dumps(detail).encode()))
 
 
-def test_add_animation_on_an_editor_export_says_so_before_making_it(monkeypatch):
-    engine = _Engine({**ASKED, ("GET", "/videos/v1/clips"): [
-        {"id": 5, "start_s": 10.0, "end_s": 40.0, "editor_export": {"seconds": 31.0, "project_id": "p1"}}]})
+def _project_deleted(*_a, **_k):
+    """The engine's refusal of an animation on an editor export whose project is gone (HF-L)."""
+    detail = {"detail": {"message": "This clip's video came from Clips Kitty Editor and its project was "
+                                    "deleted, so open the clip in the Editor first, then ask again.",
+                         "reason": "project_deleted"}}
+    raise urllib.error.HTTPError("http://x/clips/5/animations", 409, "Conflict", {},
+                                 io.BytesIO(json.dumps(detail).encode()))
+
+
+def test_add_animation_on_an_export_whose_project_is_gone_gives_the_next_step(monkeypatch):
+    engine = _Engine({("POST", "/clips/5/animations"): _project_deleted})
     monkeypatch.setattr(mcp, "_request", engine)
-    result = _call("add_animation", {"clip_id": 5, "request": "a subscribe pop"})
-    assert result["content"][0]["text"] == mcp.EDITOR_EXPORT_KEPT
-    assert "{" not in mcp.EDITOR_EXPORT_KEPT
-    # Nothing was made: an animation can take minutes, and it could not go on.
-    assert all(m == "GET" for m, _p, _b in engine.sent)
+    text = _call("add_animation", {"clip_id": 5, "request": "a subscribe pop"})["content"][0]["text"]
+    assert text.startswith("This clip's video came from Clips Kitty Editor") and "{" not in text
+    # The engine refuses before making it; nothing re-renders.
+    assert [(m, p) for m, p, _b in engine.sent] == [("POST", "/clips/5/animations")]
+
+
+EDITOR_MADE = {"overlay": MADE["overlay"], "editor": True, "project_id": "a" * 32, "applied": "held",
+               "video_id": "v1", "start_s": 10.0, "end_s": 40.0}
+
+
+def test_add_animation_to_the_open_editor_project_is_a_layer_and_never_re_renders(monkeypatch):
+    engine = _Engine({("POST", "/clips/5/animations"): EDITOR_MADE})
+    monkeypatch.setattr(mcp, "_request", engine)
+    text = _call("add_animation", {"clip_id": 5, "block": "lt-neon-border", "start": 2,
+                                   "project_id": "a" * 32})["content"][0]["text"]
+    assert text == ("Added the animation (lt-neon-border) at 2s for 4.8s as its own layer in Clips Kitty "
+                    "Editor. The editor reopens with it in a moment. The clip's video gets it the next "
+                    "time you export from the editor.")
+    body = next(b for m, p, b in engine.sent if (m, p) == ("POST", "/clips/5/animations"))
+    assert body["project_id"] == "a" * 32
+    assert all(p != "/clips/5/render" for _m, p, _b in engine.sent)
+
+
+def test_add_animation_put_in_at_once_says_no_reopen(monkeypatch):
+    monkeypatch.setattr(mcp, "_request", _Engine({("POST", "/clips/5/animations"): {**EDITOR_MADE,
+                                                                                    "applied": "applied"}}))
+    text = _call("add_animation", {"clip_id": 5, "block": "x"})["content"][0]["text"]
+    assert "reopens" not in text and "as its own layer in Clips Kitty Editor." in text
+
+
+def test_remove_animations_from_the_editor_project(monkeypatch):
+    engine = _Engine({("DELETE", "/clips/5/animations"): {"editor": True, "count": 2, "applied": "held",
+                                                          "project_id": "a" * 32}})
+    monkeypatch.setattr(mcp, "_request", engine)
+    text = _call("remove_animations", {"clip_id": 5, "project_id": "a" * 32})["content"][0]["text"]
+    assert text.startswith("Removed 2 animation(s) from the clip's editor project.")
+    assert "reopens" in text
+    assert engine.sent[0][1] == "/clips/5/animations?project_id=" + "a" * 32
+    assert all(p != "/clips/5/render" for _m, p, _b in engine.sent)
+
+
+def test_remove_animations_already_in_the_picture_says_why_not(monkeypatch):
+    monkeypatch.setattr(mcp, "_request", _Engine({("DELETE", "/clips/5/animations"): {
+        "editor": True, "count": 0, "in_picture": 1, "applied": "applied"}}))
+    text = _call("remove_animations", {"clip_id": 5})["content"][0]["text"]
+    assert text.startswith("The animations in this clip came with its video from an earlier export")
 
 
 def test_a_refused_re_render_is_a_sentence_not_the_engines_json(monkeypatch):
     engine = _Engine({**ASKED, ("POST", "/clips/5/animations"): MADE, ("POST", "/clips/5/render"): _kept_export,
+                      ("DELETE", "/clips/5/animations"): {"editor": False},
                       ("GET", "/clips/5/animations"): {"overlays": [{"file": "a.mov"}], "video_id": "v1"}})
     monkeypatch.setattr(mcp, "_request", engine)
     for tool, args in (("add_animation", {"clip_id": 5, "block": "x"}), ("remove_animations", {"clip_id": 5})):
@@ -749,7 +800,8 @@ def test_a_refused_re_render_is_a_sentence_not_the_engines_json(monkeypatch):
 
 
 def test_remove_animations_on_a_clip_without_any(monkeypatch):
-    monkeypatch.setattr(mcp, "_request", _Engine({("GET", "/clips/5/animations"): {"overlays": []}}))
+    monkeypatch.setattr(mcp, "_request", _Engine({("DELETE", "/clips/5/animations"): {"editor": False},
+                                                  ("GET", "/clips/5/animations"): {"overlays": []}}))
     assert "no animations" in _call("remove_animations", {"clip_id": 5})["content"][0]["text"]
 
 

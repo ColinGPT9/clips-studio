@@ -287,6 +287,13 @@ def _tab_for(source: dict, code: str, texts: dict, mint, music: set[str], ducked
 
 
 def apply(data_dir, project_id: str, *, exe: str, open_session=None) -> dict:
+    """_apply under the project's lock: one writer of its file at a time
+    (the animations, the layout, the language tabs, an export taken in)."""
+    with registry.project_lock(project_id):
+        return _apply(data_dir, project_id, exe=exe, open_session=open_session)
+
+
+def _apply(data_dir, project_id: str, *, exe: str, open_session=None) -> dict:
     """Add the pending language tabs to the saved project. Held when the
     editor (or any other program) has the project open: nothing changes.
     Failed when anything goes wrong on the way: the project file is put

@@ -26,6 +26,7 @@ import {
   OPEN_EDITOR_PAGE,
   connectEditorBridge,
   noteAppPointer,
+  onEditorAnimationsEvent,
   onEditorProjectEvent,
   useEditorStore
 } from './lib/editor'
@@ -212,6 +213,8 @@ function Shell(): JSX.Element {
   }, [])
   useEvents((e: StudioEvent) => {
     if ((e.type as string) === 'editor_project') onEditorProjectEvent(e)
+    // An animation from Ask Clips Kitty for the project the editor shows (HF-L).
+    onEditorAnimationsEvent(e as { type?: string; project_id?: string; state?: string })
     // A language-tabs job's steps, for the editor's Other languages page.
     onEditorLanguagesEvent(e)
     if (e.type === 'automation' && !('activity' in e) && !('doing' in e)) {

@@ -8,6 +8,9 @@
 
 /** The parts of an editor project (lib/api EditorProject) this needs. */
 export interface ProjectForPlace {
+  /** The project's id: an animation the panel asks for goes on it as a layer
+   *  (server/api.py reads "editor project <id>" from this line). */
+  id?: string
   name: string
   kind: 'clip' | 'video' | 'file'
   clip?: { id: number; video_id: string } | null
@@ -34,7 +37,8 @@ export function editorWhere(project: ProjectForPlace | null, opening = false): s
   if (project.kind === 'clip' && project.clip) {
     const gaming = project.layout?.kind === 'gaming' ? '; a gaming clip, with gameplay, webcam and game UI as layers' : ''
     const gone = project.clip_gone ? '; that clip was deleted from the Library' : ''
-    return `${EDITOR}, with clip ${project.clip.id} of video ${project.clip.video_id} open${named(project.name)}${gaming}${gone}`
+    const id = project.id ? `; editor project ${project.id}` : ''
+    return `${EDITOR}, with clip ${project.clip.id} of video ${project.clip.video_id} open${named(project.name)}${gaming}${gone}${id}`
   }
   if (project.kind === 'video' && project.video_id) {
     return `${EDITOR}, editing the whole video ${project.video_id}${named(project.name)}; no single clip is open`

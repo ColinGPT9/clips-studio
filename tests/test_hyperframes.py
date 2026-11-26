@@ -426,6 +426,47 @@ def test_the_overlay_graph_shifts_each_and_passes_at_the_end():
     assert "[v1][a2]overlay=0:0:eof_action=pass:format=auto[vout]" in graph
 
 
+def test_an_entry_without_the_editors_trim_gives_todays_graph():
+    """A plain record entry (no "in", no "speed") is laid by its start alone,
+    exactly as before step HF-L."""
+    assert hf.overlay_graph([{"file": "a.mov", "start": 1.5, "duration": 4}, 4]) == hf.overlay_graph([1.5, 4])
+
+
+def test_an_editor_exports_trim_and_speed_are_burned():
+    """An entry an editor export wrote: `duration` seconds of the program,
+    from `in` seconds into the file, at `speed` (review M1: the file span is
+    duration times speed)."""
+    graph = hf.overlay_graph([{"start": 2, "in": 0.5, "speed": 2, "duration": 1.5}])
+    assert graph == ("[1:v]trim=start=0.500:duration=3.000,setpts=(PTS-STARTPTS)/2.0000+2.000/TB[a1];"
+                     "[0:v][a1]overlay=0:0:eof_action=pass:format=auto[vout]")
+
+
+def test_apply_overlays_hands_the_editors_timing_to_the_graph(tmp_path, monkeypatch):
+    seen = {}
+
+    class Done:
+        returncode = 1
+        stderr = "stop here"
+
+    def run(cmd, **k):
+        if "-filter_complex" in cmd:
+            seen["cmd"] = cmd
+        return Done()
+
+    monkeypatch.setattr(subprocess, "run", run)
+    folder = tmp_path / "animations"
+    folder.mkdir()
+    (folder / "anim-a.mov").write_bytes(b"x")
+    (folder / "anim-b.mov").write_bytes(b"x")
+    with pytest.raises(RuntimeError):
+        hf.apply_overlays(tmp_path / "clip.mp4", [{"file": "anim-a.mov", "start": 1},
+                                                  {"file": "anim-b.mov", "start": 3, "in": 1, "speed": 1,
+                                                   "duration": 2}], folder)
+    graph = seen["cmd"][seen["cmd"].index("-filter_complex") + 1]
+    assert "[1:v]setpts=PTS-STARTPTS+1.000/TB[a1]" in graph
+    assert "[2:v]trim=start=1.000:duration=2.000,setpts=(PTS-STARTPTS)/1.0000+3.000/TB[a2]" in graph
+
+
 def test_a_name_that_is_not_a_file_in_the_folder_is_skipped(tmp_path, monkeypatch):
     calls = []
     monkeypatch.setattr(subprocess, "run", lambda *a, **k: calls.append(a))
@@ -542,3 +583,31 @@ def test_the_box_writes_with_the_model_it_runs_on(client, monkeypatch, tmp_path)
     monkeypatch.setattr(agent, "run_cloud", fake_run_cloud)
     assert client.post("/agent/chat", json={"message": "add a title"}).status_code == 200
     assert seen["model"] == "openrouter/google/gemma-4-26b-a4b-it"
+
+
+def test_the_box_puts_an_animation_on_the_project_open_in_the_editor(client, monkeypatch, tmp_path):
+    """The panel's place line names the editor project open on the Editor page
+    (lib/editorPlace.ts): add_animation and remove_animations get it (HF-L)."""
+    from llm.providers import keys
+    from server import agent, agent_box, mcp
+
+    keys.save_key(tmp_path / "data", "openrouter", "sk-or-v1-" + "c0ffee00" * 8)
+    monkeypatch.setattr(agent_box.Box, "_quick_list", lambda self, spec: [])
+    seen = []
+    for name in ("add_animation", "remove_animations"):
+        tool = next(t for t in mcp.TOOLS if t["name"] == name)
+        monkeypatch.setitem(tool, "handler", lambda args, name=name: seen.append((name, dict(args))) or "ok")
+
+    def fake_run_cloud(message, history, tools, call_tool, backend, context=""):
+        call_tool("add_animation", {"clip_id": 5, "block": "x"})
+        call_tool("remove_animations", {"clip_id": 5})
+        return {"reply": "done", "steps": [], "plan": None, "model": backend.name}
+
+    monkeypatch.setattr(agent, "run_cloud", fake_run_cloud)
+    project = "b" * 32
+    context = f"the Editor page (Clips Kitty Editor), with clip 5 of video v open; editor project {project}"
+    assert client.post("/agent/chat", json={"message": "add a lower third", "context": context}).status_code == 200
+    assert [s[1].get("project_id") for s in seen] == [project, project]
+    seen.clear()
+    assert client.post("/agent/chat", json={"message": "add one", "context": "the Clips page"}).status_code == 200
+    assert all("project_id" not in s[1] for s in seen)
