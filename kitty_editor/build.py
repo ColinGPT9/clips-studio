@@ -120,9 +120,10 @@ BASE_CPU_ARGS = ["-c:v", "libx264", "-preset", "ultrafast", "-crf", "16"]
 # made again.
 BASE_VERSION = 2
 # Clip options that change only what is drawn over the base (captions, the
-# watermark, an old title card): a change to them alone keeps the base.
+# watermark, an old title card, animations): a change to them alone keeps the base.
 _OVERLAY_OPTS = ("caption_style", "caption_lines", "captions", "job_captions", "speaker_edits",
-                 "speaker_turns", "watermark", "headline", "subline", "post_style", "card_position")
+                 "speaker_turns", "watermark", "headline", "subline", "post_style", "card_position",
+                 "overlays")
 
 
 def base_key(row, config: dict, data_dir: Path) -> str:
@@ -208,8 +209,11 @@ def _render_full(row, opts: dict, config: dict, data_dir: Path, source: Path, wo
     from core.models import ClipCandidate, Segment
     from core.pipeline import _render_files
 
+    # No captions, watermark, edit or animations (HyperFrames overlays): the
+    # base is the picture under them, and the animations are left out of
+    # the editor's project (NOTE_ANIMATIONS).
     opts = {**opts, "captions": False, "watermark": None}
-    for key in ("caption_lines", "edit"):
+    for key in ("caption_lines", "edit", "overlays"):
         opts.pop(key, None)
     transcript = Path(data_dir) / "transcripts" / f"{row['video_id']}.json"
     segments = []

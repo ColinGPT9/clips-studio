@@ -55,10 +55,12 @@ def source(tmp_path_factory) -> Path:
     return out
 
 
-def _clip(source: Path, out: Path, x_expr: str, *, seconds: float = 3.4, layout: str = "full") -> Path:
+def _clip(source: Path, out: Path, x_expr: str, *, seconds: float = 3.4, layout: str = "full",
+          cover: str = "") -> Path:
     """A clip as the standard render lays it out, cropped at x_expr (FFmpeg's
     crop expression, in t), with a white bar where a caption sits and half a
-    second of an end card."""
+    second of an end card. cover: more filters on the clip's picture (an
+    animation burned in)."""
     full, face = fastbase.layouts(W, H)
     if layout == "full":
         picture = f"crop={full.crop_w}:{H}:x='{x_expr}':y=0,scale=1080:1920:flags=lanczos,setsar=1"
@@ -69,6 +71,7 @@ def _clip(source: Path, out: Path, x_expr: str, *, seconds: float = 3.4, layout:
                    f"[bg][fg]overlay=0:{face.top},setsar=1")
     graph = (f"[0:v]trim=duration={seconds},setpts=PTS-STARTPTS,{picture},"
              "drawbox=x=120:y=1250:w=840:h=160:color=white:t=fill,"
+             f"{cover + ',' if cover else ''}"
              "tpad=stop_mode=add:stop_duration=0.5:color=red[v]")
     _run("-i", str(source), "-filter_complex", graph, "-map", "[v]", "-c:v", "libx264", "-preset", "ultrafast",
          "-crf", "18", "-pix_fmt", "yuv420p", str(out))
@@ -273,8 +276,9 @@ def test_the_bases_key_changes_with_what_it_is_made_from(tmp_path):
     key = build.base_key(row, config, data)
     assert build.base_key(dict(row), config, data) == key
     same = {**row, "render_opts": json.dumps({"crop": "track", "caption_style": {"color": "#FFE600"},
-                                              "caption_lines": [{"start": 0, "end": 1, "text": "x"}]})}
-    assert build.base_key(same, config, data) == key                  # captions only: the same base
+                                              "caption_lines": [{"start": 0, "end": 1, "text": "x"}],
+                                              "overlays": [{"file": "a.mov", "start": 1.0, "duration": 2.0}]})}
+    assert build.base_key(same, config, data) == key                  # captions, animations: the same base
     for changed in ({**row, "render_opts": json.dumps({"crop": "center"})}, {**row, "end_s": 31.0},
                     {**row, "start_s": 9.0}):
         assert build.base_key(changed, config, data) != key, changed
@@ -308,3 +312,97 @@ def test_the_colours_are_turned_as_the_standard_renders_bgr_frames_turn_them(tmp
                                   fastbase.colour_steps(hd))
     assert graph.index("crop@base") < graph.index("colormatrix") < graph.index("scale=1080:1920")
     assert graph.endswith("setsar=1,eq=saturation=1.3[v]")
+
+
+# ---- animations burned into the clip (HyperFrames overlays) -------------------------------
+
+def test_the_frames_an_animation_covers_are_told_from_its_start_and_length(tmp_path):
+    opts = {"overlays": [{"file": "a.mov", "start": 0.8, "duration": 2.5}]}
+    assert fastbase.covered(opts, {}, "60/1", 300) == [(46, 200)]
+    two = {"overlays": [{"start": 0.5, "duration": 1.0}, {"start": 1.4, "duration": 0.5}, {"start": 8, "duration": 1}]}
+    assert fastbase.covered(two, {}, "30/1", 270) == [(13, 59), (238, 270)]
+    # A length that can't be told: the rest of the clip.
+    assert fastbase.covered({"overlays": [{"file": "gone.mov", "start": 2}]},
+                            {"paths": {"data_dir": str(tmp_path)}}, "30/1", 100) == [(58, 100)]
+    assert fastbase.covered({}, {}, "30/1", 100) == [] and fastbase.covered({"overlays": None}, {}, "30/1", 9) == []
+
+
+def test_a_camera_cut_is_the_one_big_change():
+    steady = [(f, 4.0 + (f % 3)) for f in range(1, 40)]
+    assert fastbase._camera_cut(steady) is None
+    assert fastbase._camera_cut([*steady[:20], (21, 60.0), *steady[21:]]) == 21
+    assert fastbase._camera_cut([(1, 4.0)]) is None
+
+
+@pytest.fixture(scope="module")
+def cut_source(tmp_path_factory) -> Path:
+    """4 s with a camera cut at 2 s (frame 60): the fractal, then another one, mirrored."""
+    out = tmp_path_factory.mktemp("fastbase-cut") / "cut.mp4"
+    _run("-f", "lavfi", "-i", f"mandelbrot=s={W}x{H}:rate={RATE}", "-f", "lavfi",
+         "-i", f"mandelbrot=s={W}x{H}:rate={RATE}:start_scale=1.5:start_x=-0.5:start_y=0.6",
+         "-filter_complex", "[0:v]trim=duration=2,setpts=PTS-STARTPTS[a];"
+         "[1:v]trim=duration=2,setpts=PTS-STARTPTS,hflip[b];[a][b]concat=n=2:v=1[v]",
+         "-map", "[v]", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "12", "-pix_fmt", "yuv420p", str(out))
+    return out
+
+
+# A full-frame flash from 1.6 s to 2.4 s (the fractal's first second is too
+# plain to read surely, so the gap comes after it).
+FLASH = "drawbox=x=0:y=0:w=iw:h=ih:color=white:t=fill:enable='between(t,1.6,2.4)'"
+
+
+def test_an_animation_over_a_camera_cut_puts_the_cut_where_the_source_cuts(cut_source, tmp_path):
+    clip = _clip(cut_source, tmp_path / "flash.mp4", "if(lt(t,2),40,380)", cover=FLASH)
+    covered = fastbase.covered({"overlays": [{"start": 1.6, "duration": 0.8}]}, {}, f"{RATE}/1", 102)
+    _layout, keys, _frames = _read(cut_source, clip, covered=covered)
+    at = dict(keys)
+    assert not any(covered[0][0] <= f < covered[0][1] and f not in (59, 60) for f in at)
+    assert abs(at[59] - 40) <= 1.5 and abs(at[60] - 380) <= 1.5        # the cut on its own frame
+    from kitty_editor import reframe
+
+    assert [s[0] for s in reframe.shots_from_keys(keys, 102, W, f"{RATE}/1")] == [0, 60]
+
+
+def test_with_no_cut_in_the_source_the_shot_before_ends_where_the_animation_starts(source, tmp_path):
+    clip = _clip(source, tmp_path / "flash-move.mp4", "if(lt(t,1.9),40,380)", cover=FLASH)
+    covered = fastbase.covered({"overlays": [{"start": 1.6, "duration": 0.8}]}, {}, f"{RATE}/1", 102)
+    _layout, keys, _frames = _read(source, clip, covered=covered)
+    at = dict(keys)
+    start = covered[0][0]
+    assert abs(at[start - 1] - 40) <= 1.5 and abs(at[start] - 380) <= 1.5
+    # A move a pan could make in that time is a pan: one shot, as the tracker
+    # moves its crop only at a cut.
+    clip = _clip(source, tmp_path / "flash-pan.mp4", "if(lt(t,1.9),120,200)", cover=FLASH)
+    _layout, keys, _frames = _read(source, clip, covered=covered)
+    from kitty_editor import reframe
+
+    assert len(reframe.shots_from_keys(keys, 102, W, f"{RATE}/1")) == 1
+
+
+def test_a_block_over_the_middle_is_skipped_not_a_failure(source, tmp_path):
+    block = "drawbox=x=240:y=660:w=600:h=600:color=red:t=fill:enable='between(t,0.8,3.3)'"
+    clip = _clip(source, tmp_path / "block.mp4", "20+90*t", cover=block)
+    covered = fastbase.covered({"overlays": [{"start": 0.8, "duration": 2.5}]}, {}, f"{RATE}/1", 102)
+    _layout, keys, frames = _read(source, clip, covered=covered)
+    assert frames in (101, 102, 103)
+    for frame, x in keys:
+        assert abs(x - (20 + 90 * frame / RATE)) <= 1.5, (frame, x)
+
+
+def test_the_full_render_leaves_the_animations_out(tmp_path, monkeypatch):
+    pytest.importorskip("yaml")
+    from core import pipeline
+
+    data, row = _row(tmp_path)
+    seen = {}
+
+    def render_files(source, candidate, segments, work_dir, config, opts, *a, **k):
+        seen.update(opts)
+        return work_dir / "full.mp4", None
+
+    monkeypatch.setattr(pipeline, "_render_files", render_files)
+    opts = {"crop": "center", "edit": {"cuts": []}, "caption_lines": [], "watermark": {"type": "text"},
+            "overlays": [{"file": "a.mov", "start": 1.0, "duration": 2.0}]}
+    build._render_full(row, opts, {"clips": {}, "tracking": {}}, data, tmp_path / "src.mp4", tmp_path)
+    assert "overlays" not in seen and "edit" not in seen and seen["captions"] is False
+    assert opts["overlays"]                                           # the clip's own options are left as they are
