@@ -608,6 +608,36 @@ def test_a_clip_changed_since_keeps_its_file_and_the_export_is_kept_beside_it(li
     assert events[0]["type"] == "editor_export" and events[0]["result"] == "kept_beside"
 
 
+@pytest.mark.parametrize("before, after", [([], ["anim-new000000000.mov"]),          # an add
+                                           (["anim-old000000000.mov"], [])])         # a remove
+def test_an_animation_change_from_the_clips_page_is_never_undone_by_an_older_project(
+        lib, fake_editor, before, after):
+    """HF-L fix:layer (review-layer S1): a clip with a ready "layers" project
+    the request doesn't name gets the add or remove by its re-render. The
+    re-render is a new file, so the project's next export is kept beside the
+    clip and the record (and the clip's video) keep the change."""
+    from kitty_editor import animations
+
+    def overlays(files):
+        return json.dumps({"overlays": [{"file": f, "start": 1.0, "duration": 4.0} for f in files]})
+
+    clip_id, old = lib.clip()
+    lib.db.set_clip(clip_id, render_opts=overlays(before))
+    manifest = lib.project(clip=(clip_id, old))
+    registry.update(lib.data_dir, manifest["id"], lambda m: m.update(animations={"mode": "layers", "baked": []}))
+    row = lib.row(clip_id)
+    assert animations.project_for(lib.data_dir, row) is None            # not named, not its export: re-render
+    rendered = old.with_name("clip_00010-00055 (2).mp4")
+    rendered.write_bytes(b"the clip made again with the change")
+    lib.db.set_clip(clip_id, path=str(rendered), render_opts=overlays(after))
+    lib.export(manifest)
+    answer = lib.take(manifest)
+    assert answer["result"] == "kept_beside" and answer["reason"] == "clip_changed"
+    assert lib.row(clip_id)["path"] == str(rendered)
+    kept = json.loads(lib.row(clip_id)["render_opts"]).get("overlays") or []
+    assert [o["file"] for o in kept] == after
+
+
 def test_a_clip_on_another_file_is_changed_too(lib, fake_editor):
     clip_id, old = lib.clip()
     manifest = lib.project(clip=(clip_id, old))

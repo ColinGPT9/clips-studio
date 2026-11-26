@@ -299,7 +299,8 @@ TikTok, Instagram Reels and YouTube Shorts draw their own buttons, top bar, user
 With a clip open in the editor, ask **Ask Clips Kitty** for an animation ("add a lower third that says GG"). It is made, then the editor closes and opens again by itself in a moment with the animation as a new layer on top. **Remove the animations** deletes those layers the same way. Undo in the editor doesn't go back past that reopen: delete the layer instead.
 
 - The clip's video gets the animation when you **Export**. Until then the clip on the Clips page is as it was.
-- Asked from the Clips page instead, for a clip you haven't opened in the editor, the clip is made again with the animation, as before.
+- Asked from the Clips page instead, the clip is made again with the animation, as before. If the clip already has an editor project, that project then says the clip changed since, and an export from it is saved beside the clip, so the new animation is never lost. **Remove the animations** from the Clips page works the same way.
+- A clip whose video came from an editor export always gets the animation as a layer in that project, whichever page you ask from.
 - If an animation's file was deleted, the project still opens without it, and the bar says so.
 - The words inside an animation aren't translated in other language tabs.
 
