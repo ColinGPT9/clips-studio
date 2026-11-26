@@ -1263,3 +1263,44 @@ def test_the_picker_shows_the_layout_picked_and_the_webcam_as_it_is(env):
     assert shown["cam"] == KG_GAMING["used_cam"] and shown["by"] == "user" and shown["preset"] == "split"
     registry.update(env.data_dir, project["id"], lambda m: m.update(layout={"kind": "framing", "crop": "letterbox"}))
     assert env.get(f"/editor/projects/{project['id']}").json()["layout"] == {"kind": "framing", "crop": "letterbox"}
+
+
+# ---- step RF: a tracked clip from the wide source, placed by its own framing ----------------------
+
+def _rf_framing():
+    keys = [[f, 300.0 if f < 240 else 1000.0] for f in sorted(set(range(0, 1500, 8)) | {239, 240})]
+    return {"v": 1, "layout": "full", "crop_w": 606, "src": [1920, 1080], "fps": "30/1", "start": 10.0,
+            "seconds": 45.4, "frames": 1362, "keys": keys, "shots": [[0, 240], [240, 1362]]}
+
+
+def test_a_tracked_clip_opens_from_the_source_with_no_base_render(env, monkeypatch):
+    from kitty_editor import reframe, sections
+
+    monkeypatch.setattr(reframe, "framing_for", lambda *a, **k: _rf_framing())
+    placed = []
+    monkeypatch.setattr(sections, "place_file", lambda *a, **k: placed.append((a, k)))
+    project = env.open({"kind": "clip", "clip_id": env.clip({"crop": "track"})})
+    assert env.rendered == []                                           # render_base never called
+    assert Path(project["video_file"]) == env.data_dir / "downloads" / "vid1.mp4"
+    assert project["clock"] == "source" and "framing_baked" not in project["notes"]
+    assert project["layout"] == {"kind": "framing", "crop": "track"}
+    # The one lane at the 9:16 Fill size, cut and placed by the framing
+    # (the stand-in editor keeps no lanes: tests/test_kitty_editor_reframe.py).
+    (_dir, lanes, video, _captions), more = placed[0]
+    assert more == {"reframe": _rf_framing()} and Path(video) == Path(project["video_file"])
+    assert [s["role"] for s in lanes] == ["picture"] and lanes[0]["scale"] == pytest.approx(3.160494)
+
+
+def test_a_tracked_clip_whose_framing_cant_be_read_opens_from_its_framed_video(env):
+    # The stand-in's "source" probes as 9:16: nothing to read back, so the base as before.
+    project = env.open({"kind": "clip", "clip_id": env.clip({"crop": "track"})})
+    assert len(env.rendered) == 1 and project["clock"] == "base"
+    assert not any("kittyReframe" in c for c in saved(project)["clips"])
+
+
+def test_the_layout_route_takes_two_boxes(env):
+    project = env.open({"kind": "clip", "clip_id": env.clip({"crop": "track"})})
+    r = env.post(f"/editor/projects/{project['id']}/layout", {"crop": "two_boxes"})
+    assert r.status_code == 200, r.text
+    job = env.db.conn.execute("SELECT payload FROM jobs WHERE id = ?", (r.json()["job_id"],)).fetchone()
+    assert json.loads(job["payload"]) == {"project_id": project["id"], "crop": "two_boxes"}

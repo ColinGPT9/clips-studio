@@ -359,9 +359,14 @@ def install(app, *, db, data_dir: Path, session_secret: str, broadcaster, config
             from core.paths import cached_source
 
             source = cached_source(data_dir / "downloads", row["video_id"])
-            kind = sections.mode(opts, manifest, config, source is not None and Path(source).is_file())
+            kind = sections.mode(opts, manifest, config, source is not None and Path(source).is_file(), clip_file)
             if kind != "base":
-                return build_from_source(manifest, exe, progress, row, opts, Path(source), kind, stood_on)
+                from kitty_editor import reframe
+
+                try:
+                    return build_from_source(manifest, exe, progress, row, opts, Path(source), kind, stood_on)
+                except reframe.NotReframed as e:    # step RF: opened from its framed base, as before
+                    print(f"  Editor project {manifest['id']}: opened from its framed video ({e})")
 
             key = build.base_key(row, config, data_dir)
             if _kept_base(manifest, key, base):
@@ -460,6 +465,7 @@ def install(app, *, db, data_dir: Path, session_secret: str, broadcaster, config
         canvas = {"width": sections.W_OUT, "height": sections.H_OUT,
                   "fps_num": info["fps_num"], "fps_den": info["fps_den"]}
         more: dict = {}
+        framing = None
         if kind == "gaming":
             shown = sections.layout_of(opts, manifest, config) or {}
             settings = shown.get("gaming") or {}
@@ -471,6 +477,14 @@ def install(app, *, db, data_dir: Path, session_secret: str, broadcaster, config
                 more["heads"] = {**cached, **found}
                 heads = sections.heads_px(found, width, height)
             lanes = sections.gaming_specs(settings, width, height, heads)
+        elif kind in ("track", "two_boxes"):
+            # Step RF: the wide source placed by the clip's own framing, cut at
+            # its camera shots (or two boxes); NotReframed: the base, as before.
+            from kitty_editor import reframe
+
+            lanes, framing = reframe.prepare(kind, row, opts, config, source, home, size=(width, height),
+                                             start=start, length=length, fps=f"{info['fps_num']}/{info['fps_den']}",
+                                             progress=lambda v: progress(0.05 + 0.25 * max(0.0, min(1.0, v))))
         else:
             lanes = sections.framing_specs(kind, width, height)
         progress(0.3, force=True)
@@ -484,7 +498,7 @@ def install(app, *, db, data_dir: Path, session_secret: str, broadcaster, config
             project_dir = build.apply_clip_plan(editor_session, home, manifest["name"], canvas, source, plan,
                                                 window=(start, length), frame=False)
         progress(0.9, force=True)
-        sections.place_file(project_dir, lanes, source, captions)
+        sections.place_file(project_dir, lanes, source, captions, reframe=framing)
         print(f"  Editor project {manifest['id']}: the editor's project made in {time.monotonic() - began:.1f} s")
         _drop_old_video(manifest, source)
         try:        # the clip's own tab, told from language tabs added later (KF)

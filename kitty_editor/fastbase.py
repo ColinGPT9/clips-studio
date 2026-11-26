@@ -592,11 +592,10 @@ def full_frame_layout(source: Path, clip_file: Path, start: float, seconds: floa
     return Layout("full", crop_w, src_h, 0, OUT_H), seen
 
 
-def make(row, opts: dict, config: dict, source: Path, clip_file: Path | None, work_dir: Path,
-         progress=None) -> Path | None:
-    """The clip's base video from its own framing, or None when the clip is
-    not framed by a moving crop or its frames can't be read back (render_base
-    then makes it the full way). progress(0..1) as it goes."""
+def _checked(row, opts: dict, config: dict, source: Path, clip_file: Path | None) -> dict | None:
+    """make()'s checks before any work: what the clip's base is made from,
+    or None when the clip's framing is not read back (render_base then
+    makes it the full way)."""
     from kitty_editor.build import probe
     from video.filters import combined_chain
 
@@ -617,9 +616,64 @@ def make(row, opts: dict, config: dict, source: Path, clip_file: Path | None, wo
     if clip["seconds"] < seconds - 0.05:
         return None
     sample_fps = float((config.get("tracking") or {}).get("sample_fps") or 8.0)
-    step = max(1, round(_rate(fps) / sample_fps))
     filter_name = opts.get("filter") or (config.get("clips") or {}).get("filter") or "none"
-    vf_extra = combined_chain(filter_name, opts.get("adjust"))
+    return {"live": live, "src": src, "fps": fps, "start": start, "seconds": seconds,
+            "step": max(1, round(_rate(fps) / sample_fps)),
+            "vf_extra": combined_chain(filter_name, opts.get("adjust"))}
+
+
+def _read_back(c: dict, source: Path, clip_file: Path, work_dir: Path | None, progress) -> tuple | None:
+    """read_framing over the clip's window, or None (said, and kept in
+    work_dir/framing.json) when it can't be read back."""
+    seen: list = []
+    try:
+        # Matched without the clip's colour: the comparison takes no notice of
+        # brightness and contrast, and the colour filters (a sharpen, a
+        # vignette) would make the source's decoding several times slower.
+        layout, keys, frames = read_framing(source, clip_file, c["start"], c["seconds"], src_w=c["src"]["width"],
+                                            src_h=c["src"]["height"], fps=c["fps"], step=c["step"],
+                                            progress=progress, record=seen)
+    except NotPlain as e:
+        print(f"      Editor base: the clip's framing can't be read back ({e}); making it in full")
+        if work_dir is not None:
+            work_dir.mkdir(parents=True, exist_ok=True)
+            (work_dir / "framing.json").write_text(json.dumps({"failed": str(e), "seen": seen}), encoding="utf-8")
+        return None
+    return layout, keys, frames, seen
+
+
+def framing(row, opts: dict, config: dict, source: Path, clip_file: Path | None, work_dir: Path | None,
+            progress=None) -> dict | None:
+    """The tracker's framing of a clip, read back from the clip's own file
+    as make() reads it, with no render (editor suite step RF: the editor
+    opens the clip from the source, placed this way): {"layout": "full" |
+    "face", "crop_w", "src": [w, h], "fps", "start", "seconds", "frames",
+    "keys": [[frame, crop left px], ...], "vf_extra"}. None for a clip
+    make() would not read back, a 9:16 source, a Vertical Live clip, or a
+    framing that can't be read. progress(0..1) as it goes."""
+    c = _checked(row, opts, config, source, clip_file)
+    if c is None or c["live"] or full_frame(c["src"]["width"], c["src"]["height"]):
+        return None
+    read = _read_back(c, source, clip_file, work_dir, progress)
+    if read is None:
+        return None
+    layout, keys, frames, _seen = read
+    return {"layout": layout.name, "crop_w": layout.crop_w,
+            "src": [int(c["src"]["width"]), int(c["src"]["height"])],
+            "fps": c["fps"], "start": c["start"], "seconds": c["seconds"], "frames": frames,
+            "keys": [[int(f), float(x)] for f, x in keys], "vf_extra": c["vf_extra"]}
+
+
+def make(row, opts: dict, config: dict, source: Path, clip_file: Path | None, work_dir: Path,
+         progress=None) -> Path | None:
+    """The clip's base video from its own framing, or None when the clip is
+    not framed by a moving crop or its frames can't be read back (render_base
+    then makes it the full way). progress(0..1) as it goes."""
+    c = _checked(row, opts, config, source, clip_file)
+    if c is None:
+        return None
+    live, src, fps, vf_extra = c["live"], c["src"], c["fps"], c["vf_extra"]
+    start, seconds = c["start"], c["seconds"]
 
     def part(lo: float, hi: float):
         return (lambda v: progress(lo + (hi - lo) * v)) if progress is not None else None
@@ -650,20 +704,10 @@ def make(row, opts: dict, config: dict, source: Path, clip_file: Path | None, wo
         return render(source, work_dir / "base.mp4", start, seconds, graph=graph, workdir=work_dir,
                       normalize=normalize, progress=part(0.1, 1.0), frames=frames)
 
-    seen: list = []
-    try:
-        # Matched without the clip's colour: the comparison takes no notice of
-        # brightness and contrast, and the colour filters (a sharpen, a
-        # vignette) would make the source's decoding several times slower.
-        layout, keys, frames = read_framing(source, clip_file, start, seconds, src_w=src["width"],
-                                            src_h=src["height"], fps=fps, step=step,
-                                            progress=part(0.0, 0.25), record=seen)
-    except NotPlain as e:
-        print(f"      Editor base: the clip's framing can't be read back ({e}); making it in full")
-        if work_dir is not None:
-            work_dir.mkdir(parents=True, exist_ok=True)
-            (work_dir / "framing.json").write_text(json.dumps({"failed": str(e), "seen": seen}), encoding="utf-8")
+    read = _read_back(c, source, clip_file, work_dir, part(0.0, 0.25))
+    if read is None:
         return None
+    layout, keys, frames, seen = read
     first_x, script_text = crop_lines(keys, frames, src_w=src["width"], crop_w=layout.crop_w, fps=fps)
     work_dir.mkdir(parents=True, exist_ok=True)
     script = work_dir / "crop.cmd"
