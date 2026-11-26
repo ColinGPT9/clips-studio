@@ -1,0 +1,175 @@
+"""Ask Clips Kitty as one panel for the whole app, like a chat view in VS Code.
+
+lib/assistantPanel.ts is run with Node (no imports, so no bundler); the
+components are read as source, the way the other UI tests here do it.
+"""
+
+import json
+import re
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+UI = Path(__file__).resolve().parent.parent / "ui" / "src" / "renderer" / "src"
+
+# A stand-in for the window's localStorage, set before the module loads.
+FAKE_STORAGE = """
+globalThis.__store = new Map(Object.entries(data.stored || {}));
+globalThis.localStorage = data.broken
+  ? { getItem() { throw new Error('blocked') }, setItem() { throw new Error('blocked') } }
+  : { getItem: (k) => (__store.has(k) ? __store.get(k) : null), setItem: (k, v) => __store.set(k, String(v)) };
+"""
+
+
+def _run(tmp_path, body: str, data=None):
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("Node isn't available")
+    module = tmp_path / "assistantPanel.ts"
+    module.write_text((UI / "lib" / "assistantPanel.ts").read_text(encoding="utf-8"), encoding="utf-8")
+    (tmp_path / "data.json").write_text(json.dumps(data or {}), encoding="utf-8")
+    script = (
+        "const fs = await import('node:fs');"
+        f"const data = JSON.parse(fs.readFileSync({json.dumps(str(tmp_path / 'data.json'))}, 'utf8'));"
+        + FAKE_STORAGE
+        + f"const m = await import({json.dumps(module.as_uri())});"
+        f"console.log(JSON.stringify((() => {{ {body} }})()));"
+    )
+    r = subprocess.run([node, "--experimental-strip-types", "--no-warnings", "--input-type=module", "-e", script],
+                       capture_output=True, text=True, encoding="utf-8", timeout=120)
+    if r.returncode != 0 and "strip-types" in r.stderr:
+        pytest.skip("this Node can't run TypeScript directly")
+    assert r.returncode == 0, r.stderr
+    return json.loads(r.stdout)
+
+
+def test_open_by_default_the_first_time(tmp_path):
+    assert _run(tmp_path, "return m.panelState()") == {"mode": "open", "width": 380}
+
+
+def test_open_minimized_or_closed_and_the_width_are_remembered(tmp_path):
+    body = """
+    m.setPanelMode('minimized');
+    m.setPanelWidth(500);
+    return [m.panelState(), __store.get(m.MODE_KEY), __store.get(m.WIDTH_KEY)];
+    """
+    assert _run(tmp_path, body) == [{"mode": "minimized", "width": 500}, "minimized", "500"]
+    # And read back on the next start.
+    stored = {"assistantPanel.mode": "closed", "assistantPanel.width": "444"}
+    assert _run(tmp_path, "return m.panelState()", {"stored": stored}) == {"mode": "closed", "width": 444}
+
+
+def test_bad_or_blocked_storage_falls_back_to_the_defaults(tmp_path):
+    stored = {"assistantPanel.mode": "huge", "assistantPanel.width": "abc"}
+    assert _run(tmp_path, "return m.panelState()", {"stored": stored}) == {"mode": "open", "width": 380}
+    body = "m.setPanelMode('closed'); return m.panelState()"
+    assert _run(tmp_path, body, {"broken": True}) == {"mode": "closed", "width": 380}
+
+
+def test_the_width_stays_between_a_minimum_and_a_maximum(tmp_path):
+    body = """
+    return [m.panelWidth(10), m.panelWidth(5000), m.panelWidth(400),
+            m.panelWidth(700, 1440), m.panelWidth(700, 1920), m.panelWidth(500, 800)];
+    """
+    # 1440 wide: 1440 - 208 sidebar - 480 for the page = 752 at most.
+    assert _run(tmp_path, body) == [300, 720, 400, 700, 700, 300]
+    assert _run(tmp_path, "return m.panelWidth(740, 1440)") == 720
+    assert _run(tmp_path, "return m.panelWidth(740, 1300)") == 612
+
+
+def test_the_sidebar_button_shows_or_hides_it(tmp_path):
+    body = """
+    const seen = [];
+    m.subscribePanel(() => seen.push(m.panelState().mode));
+    m.togglePanel(); m.togglePanel(); m.setPanelMode('minimized'); m.togglePanel();
+    return seen;
+    """
+    assert _run(tmp_path, body) == ["closed", "open", "minimized", "open"]
+
+
+def test_ctrl_alt_i_opens_it_as_in_vs_code(tmp_path):
+    body = """
+    const k = (o) => m.isPanelShortcut({ ctrlKey: false, altKey: false, shiftKey: false, metaKey: false,
+                                         code: 'KeyI', ...o });
+    return [k({ ctrlKey: true, altKey: true }), k({ ctrlKey: true, shiftKey: true }),
+            k({ ctrlKey: true, altKey: true, shiftKey: true }), k({ altKey: true }),
+            k({ ctrlKey: true, altKey: true, code: 'KeyJ' }),
+            k({ ctrlKey: true, altKey: true, getModifierState: (key) => key === 'AltGraph' })];
+    """
+    assert _run(tmp_path, body) == [True, False, False, False, False, False]
+
+
+def test_a_page_says_where_the_person_is_and_takes_it_back(tmp_path):
+    body = """
+    const out = [];
+    const leaveStudio = m.setPanelPlace({ where: 'the Clip Editor, with clip 7' });
+    out.push(m.panelPlace().where);
+    // A newer page has spoken: the older one leaving does not clear it.
+    const leaveOther = m.setPanelPlace({ where: 'the Editor' });
+    leaveStudio();
+    out.push(m.panelPlace().where);
+    leaveOther();
+    out.push(m.panelPlace());
+    return out;
+    """
+    assert _run(tmp_path, body) == ["the Clip Editor, with clip 7", "the Editor", None]
+
+
+def _source(rel: str) -> str:
+    return (UI / rel).read_text(encoding="utf-8")
+
+
+def _code(source: str) -> str:
+    return re.sub(r"(?s)/\*.*?\*/|//[^\n]*|\{/\*.*?\*/\}", "", source)
+
+
+def test_one_panel_mounted_once_beside_the_page():
+    app = _source("App.tsx")
+    assert app.count("<AssistantPanel") == 1
+    # A plain flex sibling of the page area, right after it: the page
+    # shrinks to make room, nothing is covered.
+    assert re.search(r"</main>\s*(\{/\*.*?\*/\}\s*)?<AssistantPanel pageWhere=\{PAGE_WHERE\[page\]\} />", app, re.S)
+    assert '<main className="flex-1 min-w-0' in app
+    panel = _code(_source("components/AssistantPanel.tsx"))
+    for overlay in ("createPortal", "fixed", "absolute inset-0", "z-50"):
+        assert overlay not in panel, overlay
+    assert 'className="shrink-0 h-full flex' in panel
+    # The chat core is the same component, given the page it is on.
+    assert "<Assistant where={place?.where || pageWhere} onAnswered={place?.onAnswered} />" in panel
+
+
+def test_the_panel_header_minimize_close_and_reopen():
+    panel = _source("components/AssistantPanel.tsx")
+    assert "{t('Ask Clips Kitty')}" in panel
+    assert "setPanelMode('minimized')" in panel and "setPanelMode('closed')" in panel
+    assert "aria-label={t('Minimize Ask Clips Kitty')}" in panel
+    assert "aria-label={t('Close Ask Clips Kitty')}" in panel
+    # Minimized: a slim strip with the chat icon; a click restores it.
+    assert "w-10 h-full" in panel and "<Chat size={18} />" in panel
+    assert "if (mode === 'closed') return null" in panel
+    # Resize from the left edge, by mouse or keyboard.
+    assert 'role="separator"' in panel and 'aria-orientation="vertical"' in panel
+    assert "ArrowLeft" in panel and "cursor-ew-resize" in panel
+    assert "isPanelShortcut(e)" in panel
+    app = _source("App.tsx")
+    assert "onClick={togglePanel}" in app and "title={t(SHORTCUT_TIP)}" in app
+    assert "aria-pressed={assistantMode === 'open'}" in app
+    assert "Ctrl+Alt+I" in panel
+
+
+def test_the_chat_core_stays_in_assistant_tsx():
+    box = _source("components/Assistant.tsx")
+    panel = _source("components/AssistantPanel.tsx")
+    # The /agent/* calls stay in the core, so the shell never needs them.
+    for call in (".agentStatus(", ".agentModels(", ".agentChat("):
+        assert call in box and call not in panel, call
+    assert "data-assistant-input" in box
+    # The title lives in the panel's header now, not twice in the box.
+    assert "<p className=\"font-semibold\">{t('Ask Clips Kitty')}</p>" not in box
+
+
+def test_no_em_dashes_in_the_new_ui_strings():
+    for rel in ("components/AssistantPanel.tsx", "lib/assistantPanel.ts"):
+        assert "—" not in _code(_source(rel)), rel
