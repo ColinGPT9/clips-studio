@@ -916,7 +916,8 @@ Rules worth knowing before changing this:
 
 ### 10.2 The assistant and MCP
 
-The **Ask Clips Kitty** box at the bottom of the app talks to `server/agent.py`
+The **Ask Clips Kitty** panel at the right of the app (one panel on every page,
+`AssistantPanel.tsx` around the chat core in `Assistant.tsx`) talks to `server/agent.py`
 (`/agent/chat`): the same LLM as the clips, given the app's tools (queue videos with
 their settings, a clip direction, sport options and match events, and more).
 `server/mcp.py` offers the same tools over MCP on stdio, so Claude, Cursor and other

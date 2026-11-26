@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, useSyncExternalStore } from 'react'
 import Dashboard from './pages/Dashboard'
 import ClipStudio from './pages/ClipStudio'
 import Creators from './pages/Creators'
@@ -7,7 +7,9 @@ import Models from './pages/Models'
 import Queue from './pages/Queue'
 import Settings from './pages/Settings'
 import Watch from './pages/Watch'
+import AssistantPanel, { PANEL_ID, SHORTCUT_TIP } from './components/AssistantPanel'
 import FeedbackHub from './components/FeedbackHub'
+import { Chat } from './components/icons'
 import ModelSwitcher from './components/ModelSwitcher'
 import SetupWizard, { setupDone } from './components/SetupWizard'
 import UpdateBanner from './components/UpdateBanner'
@@ -15,6 +17,7 @@ import { activeLocale, t } from './lib/i18n'
 import { api } from './lib/api'
 import type { StudioEvent } from './lib/types'
 import { useEvents } from './lib/useEvents'
+import { panelState, subscribePanel, togglePanel } from './lib/assistantPanel'
 import { useQueueNotifications } from './lib/queueNotifications'
 import { ApprovalCards, ClipUpdatesProvider } from './components/ApprovalCard'
 import { OPEN_MARKETPLACE, checkOnlineListAtStart } from './lib/plugins'
@@ -39,6 +42,19 @@ const NAV: { id: Page; label: string; icon: string }[] = [
   { id: 'settings', label: 'Settings', icon: '⚙' }
 ]
 
+// Where the person is, for Ask Clips Kitty's messages. A page with more to
+// say (the Clip Editor's open clip) says it itself (useAssistantPlace).
+const PAGE_WHERE: Record<Page, string> = {
+  dashboard: 'the Dashboard',
+  queue: 'the Queue page',
+  watch: 'the Watched channels page',
+  studio: 'the Clip Editor',
+  creators: 'the Creators page',
+  marketplace: 'the Marketplace page',
+  models: 'the Models page',
+  settings: 'the Settings page'
+}
+
 export interface StudioTarget {
   videoId: string
   clipId?: number
@@ -46,6 +62,8 @@ export interface StudioTarget {
 
 export default function App(): JSX.Element {
   const [page, setPage] = useState<Page>('dashboard')
+  // The Ask Clips Kitty panel, for the sidebar button's pressed look.
+  const assistantMode = useSyncExternalStore(subscribePanel, panelState).mode
   const [studioTarget, setStudioTarget] = useState<StudioTarget | null>(null)
   const [creatorTarget, setCreatorTarget] = useState<number | null>(null)
   // First run: walk the creator through what the installer can't bundle
@@ -202,6 +220,24 @@ export default function App(): JSX.Element {
             </button>
           ))}
         </nav>
+        {/* Like an activity bar icon in VS Code: shows or hides the one Ask
+            Clips Kitty panel at the right edge, on every page. */}
+        <div className="px-3 pb-1">
+          <button
+            onClick={togglePanel}
+            title={t(SHORTCUT_TIP)}
+            aria-pressed={assistantMode === 'open'}
+            aria-controls={PANEL_ID}
+            className={`w-full text-left px-3 py-2.5 rounded-lg flex items-center gap-3 transition-colors ${
+              assistantMode === 'open'
+                ? 'bg-accent/15 text-accent font-medium'
+                : 'text-muted hover:bg-raised hover:text-ink'
+            }`}
+          >
+            <Chat size={16} />
+            {t('Ask Clips Kitty')}
+          </button>
+        </div>
         {/* Pinned below the nav: reachable from every page — bugs don't
             only happen on the Dashboard. */}
         <div className="px-3 pb-1">
@@ -227,7 +263,7 @@ export default function App(): JSX.Element {
           </p>
         </div>
       </aside>
-      <main className="flex-1 overflow-y-auto flex flex-col">
+      <main className="flex-1 min-w-0 overflow-y-auto flex flex-col">
         <UpdateBanner />
         {page === 'dashboard' && <Dashboard onOpenInStudio={openInStudio} />}
         {page === 'queue' && <Queue onOpenInStudio={(videoId) => openInStudio(videoId)} />}
@@ -244,6 +280,8 @@ export default function App(): JSX.Element {
         {page === 'models' && <Models />}
         {page === 'settings' && <Settings />}
       </main>
+      {/* Beside the page, never over it: the page shrinks to make room. */}
+      <AssistantPanel pageWhere={PAGE_WHERE[page]} />
       {wizard && (
         <SetupWizard
           onClose={() => {

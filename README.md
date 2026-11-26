@@ -253,11 +253,12 @@ through Ollama.
   before export. With two people talking, the second speaker's captions can take
   another colour, and one it gets wrong can be switched by hand.
 - **AI edit chat**: describe what's wrong in plain language and it re-edits.
-- **Ask Clips Kitty**: the text box at the bottom of the dashboard. Say what you want in
-  a sentence, such as *"clip this stream, make sure you include when I died to the boss,
+- **Ask Clips Kitty**: the chat panel at the right of the window, on every page, like a
+  chat extension in VS Code (minimize or close it; the sidebar button or Ctrl+Alt+I
+  brings it back). Say what you want in a sentence, such as *"clip this stream, make sure you include when I died to the boss,
   with big yellow captions"*, and it queues the video, tells the clip picker what to look
   for and sets the options you named. **It needs a Gemma 4 model**: see
-  [The text box at the bottom needs Gemma 4](#the-text-box-at-the-bottom-needs-gemma-4).
+  [Ask Clips Kitty needs a model that can use tools](#ask-clips-kitty-needs-a-model-that-can-use-tools).
 - **AI titles, descriptions, and hashtags**, all editable before export.
 - **Creator Profiles**: the app learns each creator over time to pick and title clips
   better. Everything stays on your computer, and you can inspect, correct, or wipe it.
@@ -436,13 +437,15 @@ better moments. Closing that gap is [#38](../../issues/38).
 Anything Ollama serves works, and switching is one click. Translation can use a
 *different* model than clipping. Set `llm.translation_model`.
 
-### The text box at the bottom needs Gemma 4
+<a id="the-text-box-at-the-bottom-needs-gemma-4"></a>
 
-**Ask Clips Kitty**, the text box at the bottom of the dashboard, only works with a model
+### Ask Clips Kitty needs a model that can use tools
+
+**Ask Clips Kitty**, the chat panel at the right of the window, only works with a model
 that can use the app's tools. Gemma 4 can. `gemma:7b` and the Gemma 3 models cannot, and
 setup installs one of those on a PC with no graphics card or with 8 GB or more of VRAM.
 There the box will not work until you add a Gemma 4 model: version 2.0 says *"No installed
-model can use tools"*, and later versions offer the download in the box itself.
+model can use tools"*, and later versions offer the download in the panel itself.
 
 Whichever model picks your clips, install a Gemma 4 model beside it on the **Models**
 page: `gemma4:e4b` on a graphics card with 6 GB or more, `gemma4:e2b` on less. You don't
