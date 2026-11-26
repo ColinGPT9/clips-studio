@@ -1627,7 +1627,10 @@ headers). The engine makes a transparent ProRes 4444 MOV at the clip's size and 
 image watermark from its `start`, alpha kept. The source video is never touched, and the
 clip gets a new id. `remove_animations` re-renders with no overlays;
 `GET /clips/{id}/animations` lists what a clip has. A clip without overlays renders exactly
-as before.
+as before. A clip whose file is an export of Clips Kitty Editor is not re-rendered (the
+render route answers 409 with `reason: "project_export"`, since that would undo the
+editor's changes): both tools say so in one plain sentence, and `add_animation` asks
+before it makes anything.
 
 Queueing only adds to the queue, which stays stopped until someone starts it, so
 `start_queue` is the Queue page's Start queue button (`POST /queue/resume`).

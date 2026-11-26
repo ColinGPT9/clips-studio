@@ -305,5 +305,16 @@ def test_posting_refusals_say_what_to_do_in_settings():
     assert agent.refusal_text("WoopSocial publishing is not enabled") == (
         "Add your WoopSocial key in Settings to post from here.")
     assert agent.refusal_text("no such clip") == "That was refused: no such clip"
+
+
+def test_a_refusal_given_as_a_dict_is_a_sentence():
+    from server import mcp
+
+    kept = {"message": "This clip was changed in the editor.", "reason": "project_export", "project_id": None}
+    assert agent.refusal_text(kept) == mcp.EDITOR_EXPORT_KEPT
+    # A separate file (subtitles, a dub) is a different question: its own message.
+    beside = {"message": "The new files are made without the editor's changes.", "reason": "project_export",
+              "separate_file": True}
+    assert agent.refusal_text(beside) == "That was refused: The new files are made without the editor's changes."
     for text in agent.REFUSAL_NEXT_STEP.values():
         assert "not enabled" not in text and "reactivat" not in text

@@ -151,9 +151,18 @@ REFUSAL_NEXT_STEP = {
 }
 
 
-def refusal_text(detail: str) -> str:
+def refusal_text(detail) -> str:
     """What the box hands the model when the engine says no: the next step
-    for a refusal that has one, else the engine's own reason."""
+    for a refusal that has one, else the engine's own reason. Some refusals
+    are a dict ({"message", "reason", ...}): a render that would undo Clips
+    Kitty Editor's changes gets the plain next step, any other dict its
+    message, never the raw dict."""
+    if isinstance(detail, dict):
+        from server.mcp import EDITOR_EXPORT_KEPT
+
+        if detail.get("reason") == "project_export" and not detail.get("separate_file"):
+            return EDITOR_EXPORT_KEPT
+        detail = detail.get("message") or ""
     detail = str(detail or "").strip()
     return REFUSAL_NEXT_STEP.get(detail) or f"That was refused: {detail}"
 
