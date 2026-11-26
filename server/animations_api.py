@@ -41,7 +41,7 @@ class AnimationIn(BaseModel):
     # The model that writes a request, as a backend spec ("ollama/gemma4:e4b",
     # "openrouter/google/gemma-4-26b-a4b-it"); else the app's chosen model.
     model: str | None = None
-    # The editor project open on the Editor page (Ask Clips Kitty fills it
+    # The editor project open on the Editor page (AI Chat fills it
     # in): the animation becomes a layer there (step HF-L).
     project_id: str | None = None
 

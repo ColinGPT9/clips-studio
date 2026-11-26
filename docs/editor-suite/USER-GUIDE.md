@@ -234,7 +234,7 @@ In the editor:
 - The video is your clip with the AI's framing. The parts you cut are separate pieces on the timeline: drag a piece's edge to take a cut back.
 - The captions are text on their own track. Click one to change its words, colour or size.
 - The hook, music and watermark are there as their own items when the clip has them.
-- Each animation added with **Ask Clips Kitty** (a lower third, a subscribe button, a title card) is a layer of its own on top, named **Animation:** and what it is. Drag it, trim it, make it smaller in a corner, fade it or delete it like any other layer. Your export shows it as the editor does.
+- Each animation added with **AI Chat** (a lower third, a subscribe button, a title card) is a layer of its own on top, named **Animation:** and what it is. Drag it, trim it, make it smaller in a corner, fade it or delete it like any other layer. Your export shows it as the editor does.
 - If something from the clip couldn't come along (for example the lit-up word in your captions), the bar at the top says **Some things from the clip are not carried over.** Point at it to read what.
 
 The editor saves by itself as you work. **← Projects** at the top saves and closes the project.
@@ -294,9 +294,9 @@ TikTok, Instagram Reels and YouTube Shorts draw their own buttons, top bar, user
 - The editor remembers your pick. Until you pick, it starts on the app your clip's captions were made for (for example Reels when your caption style keeps clear of Reels).
 - Gaming clips work the same way: the webcam, second webcam and Game UI layers are checked too. The gameplay layer and a layer filling the whole width at an edge are meant to run under the apps, so they aren't outlined.
 
-### Animations from Ask Clips Kitty
+### Animations from AI Chat
 
-With a clip open in the editor, ask **Ask Clips Kitty** for an animation ("add a lower third that says GG"). It is made, then the editor closes and opens again by itself in a moment with the animation as a new layer on top. **Remove the animations** deletes those layers the same way. Undo in the editor doesn't go back past that reopen: delete the layer instead.
+With a clip open in the editor, ask **AI Chat** for an animation ("add a lower third that says GG"). It is made, then the editor closes and opens again by itself in a moment with the animation as a new layer on top. **Remove the animations** deletes those layers the same way. Undo in the editor doesn't go back past that reopen: delete the layer instead.
 
 - The clip's video gets the animation when you **Export**. Until then the clip on the Clips page is as it was.
 - Asked from the Clips page instead, the clip is made again with the animation, as before. If the clip already has an editor project, that project then says the clip changed since, and an export from it is saved beside the clip, so the new animation is never lost. **Remove the animations** from the Clips page works the same way.

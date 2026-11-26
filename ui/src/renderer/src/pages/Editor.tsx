@@ -14,7 +14,7 @@
  *  the strip. The page's state lives in lib/editor.ts, so leaving the page
  *  and coming back shows the work as it was. */
 import { useEffect, useRef, useState } from 'react'
-import { useAssistantPlace } from '../components/AssistantPanel'
+import { PanelToggle, useAssistantPlace } from '../components/AssistantPanel'
 import GamingLayoutEditor from '../components/GamingLayoutEditor'
 import PublishAllDialog from '../components/PublishAllDialog'
 import FramingPicker from '../components/editor/FramingPicker'
@@ -37,6 +37,7 @@ import {
   showEditorNotice,
   useEditorStore
 } from '../lib/editor'
+import { subscribePanel } from '../lib/assistantPanel'
 import { areaToPhysical, throttled } from '../lib/editorBounds'
 import { useEditorCover, useEditorCoverHolds } from '../lib/editorCover'
 import { editorWhere } from '../lib/editorPlace'
@@ -113,7 +114,7 @@ function when(iso: string): string {
 /** Recent projects, "Edit a whole video", "Edit a file from your PC". */
 function ProjectLists(): JSX.Element {
   const store = useEditorStore()
-  // Ask Clips Kitty is told no clip is open here.
+  // AI Chat is told no clip is open here.
   useAssistantPlace(editorWhere(null))
   const [projects, setProjects] = useState<EditorProject[]>([])
   const [videos, setVideos] = useState<Video[]>([])
@@ -336,9 +337,12 @@ function ProjectView({
 
   // Where the editor goes: the area's rectangle in physical pixels, rounded
   // inwards (lib/editorBounds), on every change of size, place or screen
-  // scale. Ask Clips Kitty's panel opening, closing, minimizing or being
-  // dragged changes the area's width, so the editor follows it. At most one
-  // send per frame and about 30 a second while dragging, the last always.
+  // scale. AI Chat's panel opening, closing, minimizing or being dragged
+  // changes the area's width, so the editor follows it. Docked left, the
+  // panel also moves the area's left edge, and switching sides moves the
+  // area without changing its size, which no ResizeObserver sees: so any
+  // change of the panel sends too. At most one send per frame and about 30
+  // a second while dragging, the last always.
   useEffect(() => {
     const el = area.current
     if (!el || !bridge) return
@@ -363,7 +367,9 @@ function ProjectView({
     }
     media.addEventListener('change', onScale)
     const stopMeasure = bridge.onMeasure(send)
+    const stopPanel = subscribePanel(send)
     return () => {
+      stopPanel()
       send.cancel()
       cancelAnimationFrame(frame)
       observer.disconnect()
@@ -439,7 +445,7 @@ function ProjectView({
 
   const shownProject = store.shownId && store.project?.id === store.shownId ? store.project : null
   const publish = publishState(shownProject)
-  // Ask Clips Kitty is told which clip is open in the editor (a gaming clip
+  // AI Chat is told which clip is open in the editor (a gaming clip
   // says so), and the project is read again when a request did something,
   // so a deleted clip or a changed Publish state shows.
   useAssistantPlace(editorWhere(shownProject, !!store.shownId), () => void refreshShownProject())
@@ -709,6 +715,9 @@ function ProjectView({
             </button>
           )}
           <span className="text-muted whitespace-nowrap">{status}</span>
+          {/* The AI Chat toggle every page has at its top right: here in the
+              app's strip, never under the editor's window. */}
+          <PanelToggle />
         </span>
         {/* An export's start and each quarter, not every poll of it. */}
         <span className="sr-only" aria-live="polite">

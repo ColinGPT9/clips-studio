@@ -1619,13 +1619,13 @@ it needs Node 22 or newer. `GET /animations/status` says whether it is set up.
 `add_animation` takes exactly one of: a catalog `block` with its `variables`
 (`hyperframes_catalog` lists both), a whole composition as `html` (`hyperframes_guide` says
 how, from their docs), or a `request` in plain words, which the app's own AI writes (the
-model the "Ask Clips Kitty" box runs on, or the one chosen in Settings → AI: Ollama,
+model the "AI Chat" panel runs on, or the one chosen in Settings → AI: Ollama,
 OpenRouter or a direct provider, so OpenRouter requests carry the app's attribution
 headers). The engine makes a transparent ProRes 4444 MOV at the clip's size and frame rate
 (`POST /clips/{id}/animations`). Where it goes then:
 
 - **The clip's Clips Kitty Editor project, as a layer of its own**, when the request names
-  the project open on the Editor page (`project_id`; the "Ask Clips Kitty" box fills it in
+  the project open on the Editor page (`project_id`; the "AI Chat" box fills it in
   from the page it is on) or the clip's file is an export of an editor project that still
   exists. The animation is one clip on a lane of its own, on top of the captions and the
   logo, named "Animation: ...", that can be moved, trimmed, resized, faded and deleted like

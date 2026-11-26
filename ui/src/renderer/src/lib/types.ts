@@ -1218,7 +1218,7 @@ export interface StudioEvent {
   // Clips Kitty Editor (editor suite K2) also sends 'editor_project' (a
   // project being made), 'clip_file_replaced' (an export taken in as a clip's
   // video), 'editor_export' (an export saved to a folder) and
-  // 'editor_animations' (an animation from Ask Clips Kitty queued for or put
+  // 'editor_animations' (an animation from AI Chat queued for or put
   // in a project, `state` "pending" or "applied"); `type` is read as a
   // string for those (lib/editor.ts, App.tsx, ClipStudio.tsx).
   /** editor_project only: the project's id and how far it is (0 to 1). */

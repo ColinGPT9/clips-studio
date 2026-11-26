@@ -186,7 +186,7 @@ export function noteSentences(codes: string[] | undefined): string[] {
     watermark_still: t('A moving watermark stands still in the editor.'),
     music_missing: t('The clip’s music file is gone, so there is no music in the editor.'),
     animation_missing: t(
-      'An animation added with Ask Clips Kitty was missing its file, so it was left out. The rest of the project opened.'
+      'An animation added with AI Chat was missing its file, so it was left out. The rest of the project opened.'
     )
   }
   return (codes ?? []).map((code) => words[code]).filter((s): s is string => !!s)
@@ -704,7 +704,7 @@ export async function makeLanguageTabs(
 }
 
 /** The second half of a change made while the editor is away on purpose
- *  (the Layout picker, an animation from Ask Clips Kitty): the editor saves
+ *  (the Layout picker, an animation from AI Chat): the editor saves
  *  and closes the project, `apply` puts the change in (a 409 while the
  *  window lets go of the project's lock is tried again), and the project is
  *  read again and shown. Resolves with the failure's sentence, or ''. */
@@ -751,7 +751,7 @@ function animationsErrorText(e: unknown): string {
 
 let animationsQueued: string | null = null
 
-/** An animation added or removed with Ask Clips Kitty while the editor shows
+/** An animation added or removed with AI Chat while the editor shows
  *  its project (the engine's `editor_animations` event, state "pending"):
  *  the editor closes, the layer goes in (or comes off), and the editor opens
  *  the project again with it. A project not on screen gets it at its next

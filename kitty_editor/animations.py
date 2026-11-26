@@ -1,7 +1,7 @@
 """HyperFrames animations as layers of a clip's editor project (step HF-L).
 
 Colin, 2026-11-26: "i think the hypeframes animations should be a layer".
-Each animation Ask Clips Kitty added (a transparent MOV in the data folder's
+Each animation AI Chat added (a transparent MOV in the data folder's
 animations folder, listed in the clip's render_opts["overlays"]) comes into
 Clips Kitty Editor as one video clip on a lane of its own, on top of the
 captions, the hook and the logo, so it can be moved, trimmed, resized, faded

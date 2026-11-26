@@ -997,7 +997,7 @@ def install(app, *, db, data_dir: Path, session_secret: str, broadcaster, config
     @app.post("/editor/projects/{project_id}/animations/apply", dependencies=guarded)
     def apply_animations(project_id: str):
         """Put the animations queued for this project in (added or removed
-        from Ask Clips Kitty while the editor's window held it). The window
+        from AI Chat while the editor's window held it). The window
         must have closed the project first."""
         found(project_id)
         if project_id in building:
