@@ -1061,6 +1061,46 @@ def _after_render(job_id: int, made: dict, done_words: str) -> str:
             f"it is done (list_clips on video {made['video_id']}).")
 
 
+# What the animation tools say when the clip's file is an export of Clips
+# Kitty Editor: a re-render starts again from the clip as the AI made it, so
+# the engine refuses it (409, reason "project_export") rather than undo the
+# editor's changes. One plain sentence instead of the engine's JSON, for the
+# app's box and for outside agents alike (server/agent.py refusal_text).
+EDITOR_EXPORT_KEPT = ("This clip was changed in Clips Kitty Editor, so it was not made again: that "
+                      "would undo the editor's changes. Open it in the Editor to change it there.")
+
+
+def _project_export_refusal(e: urllib.error.HTTPError) -> bool:
+    """Whether this HTTP error is the engine keeping an editor export."""
+    if e.code != 409:
+        return False
+    try:
+        detail = json.loads(e.read() or b"{}").get("detail")
+    except (ValueError, AttributeError):
+        return False
+    return isinstance(detail, dict) and detail.get("reason") == "project_export"
+
+
+def _editor_export(clip_id: int) -> bool:
+    """Whether the clip's file is an export of Clips Kitty Editor, asked
+    before an animation is made (that can take minutes) rather than after."""
+    clip = _request("GET", f"/clips/{clip_id}/animations", timeout=30)
+    clips = _request("GET", f"/videos/{clip['video_id']}/clips", timeout=30) or []
+    mine = next((c for c in clips if c.get("id") == clip_id), None)
+    return bool(mine and mine.get("editor_export"))
+
+
+def _rerender(clip_id: int, overlays: list) -> dict | None:
+    """Queue the clip's re-render with these overlays; None when the engine
+    refused because the clip's file is an editor export."""
+    try:
+        return _request("POST", f"/clips/{clip_id}/render", {"render_opts": {"overlays": overlays}})
+    except urllib.error.HTTPError as e:
+        if _project_export_refusal(e):
+            return None
+        raise
+
+
 def _add_animation(args: dict) -> str:
     clip_id = int(args["clip_id"])
     body = {k: args[k] for k in ("html", "block", "variables", "request", "start", "duration", "model")
@@ -1069,8 +1109,12 @@ def _add_animation(args: dict) -> str:
     if len(given) != 1:
         raise ToolError("Give exactly one of: html (a HyperFrames composition), block (from "
                         "hyperframes_catalog), or request (what the animation should be).")
+    if _editor_export(clip_id):
+        return EDITOR_EXPORT_KEPT
     made = _request("POST", f"/clips/{clip_id}/animations", body, timeout=1800)
-    job = _request("POST", f"/clips/{clip_id}/render", {"render_opts": {"overlays": made["overlays"]}})
+    job = _rerender(clip_id, made["overlays"])
+    if job is None:
+        return EDITOR_EXPORT_KEPT
     overlay = made.get("overlay") or {}
     words = (f"Added the animation ({overlay.get('label')}) at {overlay.get('start', 0):g}s for "
              f"{overlay.get('duration', 0):g}s.")
@@ -1082,7 +1126,9 @@ def _remove_animations(args: dict) -> str:
     now = _request("GET", f"/clips/{clip_id}/animations", timeout=30)
     if not now.get("overlays"):
         return f"Clip {clip_id} has no animations."
-    job = _request("POST", f"/clips/{clip_id}/render", {"render_opts": {"overlays": []}})
+    job = _rerender(clip_id, [])
+    if job is None:
+        return EDITOR_EXPORT_KEPT
     return _after_render(int(job["job_id"]), now, f"Removed {len(now['overlays'])} animation(s).")
 
 
