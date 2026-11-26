@@ -76,6 +76,87 @@ def test_the_closed_picker_shows_the_models_own_name(tmp_path):
     assert got == ["Google: Gemma 4 26B A4B", "claude-x"]
 
 
+GROUPS_KEYED = [
+    {"id": "ollama", "label": "Ollama (this PC)", "settings": False, "has_key": True, "message": "", "models": [
+        {"spec": "ollama/gemma4:e4b", "name": "gemma4:e4b", "tools": True, "note": ""},
+        {"spec": "ollama/gemma3:4b", "name": "gemma3:4b", "tools": False, "note": ""}]},
+    {"id": "openrouter", "label": "OpenRouter", "settings": True, "has_key": False,
+     "message": "Add your key in Settings", "models": []},
+    {"id": "openai", "label": "OpenAI", "settings": True, "has_key": False, "message": "Add your key in Settings",
+     "models": []},
+    {"id": "anthropic", "label": "Anthropic Claude", "settings": False, "has_key": True, "message": "", "models": [
+        {"spec": "anthropic/claude-x", "name": "Claude X", "tools": True, "note": ""}]},
+    {"id": "gemini", "label": "Google Gemini", "settings": False, "has_key": True,
+     "message": "Couldn't load the models. Try again in a moment.", "models": []},
+    {"id": "chatgpt", "label": "ChatGPT plan", "settings": True, "has_key": False, "message": "Sign in in Settings",
+     "models": []},
+]
+
+
+def _dropdowns(tmp_path, groups, value):
+    return _run(tmp_path, "agentModels.ts", "return m.pickerDropdowns(data[0], data[1])", [groups, value])
+
+
+def test_three_dropdowns_in_his_order(tmp_path):
+    got = _dropdowns(tmp_path, GROUPS_KEYED, "ollama/gemma4:e4b")
+    assert [d["name"] for d in got] == ["Ollama", "OpenRouter", "Provider key"]
+    assert [d["id"] for d in got] == ["ollama", "openrouter", "provider"]
+    # Only the dropdown holding the box's model is marked as chosen.
+    assert [d["chosen"] for d in got] == [True, False, False]
+    ollama = got[0]["sections"]
+    assert len(ollama) == 1 and ollama[0]["label"] == ""
+    assert [(o["value"], o["badge"]) for o in ollama[0]["options"]] == [
+        ("ollama/gemma4:e4b", "Uses tools"), ("ollama/gemma3:4b", "No tools")]
+
+
+def test_openrouter_without_a_key_says_add_your_openrouter_key(tmp_path):
+    router = _dropdowns(tmp_path, GROUPS_KEYED, "")[1]["sections"]
+    assert router == [{"label": "", "options": [{
+        "value": "settings:openrouter", "name": "", "badge": "Add your OpenRouter key in Settings",
+        "tooltip": "Opens Settings → AI, where you add your key or sign in.", "disabled": False}]}]
+    keyed = _dropdowns(tmp_path, GROUPS, "openrouter/google/gemma-4-26b-a4b-it")[1]
+    assert keyed["chosen"] is True
+    assert [o["value"] for o in keyed["sections"][0]["options"]] == ["openrouter/google/gemma-4-26b-a4b-it"]
+
+
+def test_provider_key_lists_only_providers_with_a_key_grouped_by_provider(tmp_path):
+    provider = _dropdowns(tmp_path, GROUPS_KEYED, "anthropic/claude-x")[2]
+    assert provider["chosen"] is True
+    # OpenAI (no key) and the ChatGPT plan (not signed in) are left out.
+    assert [s["label"] for s in provider["sections"]] == ["Anthropic Claude", "Google Gemini"]
+    assert provider["sections"][0]["options"][0]["value"] == "anthropic/claude-x"
+    # A provider with a key whose list failed says so, and can't be picked.
+    assert provider["sections"][1]["options"][0]["disabled"] is True
+
+
+def test_provider_key_with_no_key_at_all_is_one_row(tmp_path):
+    none = [g for g in GROUPS_KEYED if g["id"] not in ("anthropic", "gemini")]
+    provider = _dropdowns(tmp_path, none, "")[2]
+    assert provider["sections"] == [{"label": "", "options": [{
+        "value": "settings:openai", "name": "", "badge": "Add a provider key in Settings",
+        "tooltip": "Opens Settings → AI, where you add your key or sign in.", "disabled": False}]}]
+    # Before the list has come back, nothing claims a key is missing.
+    assert _dropdowns(tmp_path, [], "")[2]["sections"] == []
+
+
+def test_a_model_not_in_the_list_still_shows_in_its_own_dropdown(tmp_path):
+    got = _run(tmp_path, "agentModels.ts",
+               "return ['ollama/x', 'openrouter/a/b', 'deepseek/y'].map(m.dropdownOf)")
+    assert got == ["ollama", "openrouter", "provider"]
+
+
+def test_the_picker_is_three_selects_and_no_long_list():
+    picker = (UI / "components" / "AssistantModelPicker.tsx").read_text(encoding="utf-8")
+    assert "pickerDropdowns(groups, value)" in picker
+    assert picker.count("<select") == 1 and "dropdowns.map(one)" in picker
+    assert 'grid grid-cols-3' in picker
+    # The chosen one is highlighted; the others show their own name.
+    assert "!border-accent text-accent" in picker and "{t(d.name)}" in picker
+    assert "Manage models in Settings" not in picker and "MANAGE" not in picker
+    # Choosing only ever changes the box's model.
+    assert "onChoose(picked)" in picker
+
+
 def test_the_box_sends_its_model_and_never_switches_the_apps():
     box = (UI / "components" / "Assistant.tsx").read_text(encoding="utf-8")
     picker = (UI / "components" / "AssistantModelPicker.tsx").read_text(encoding="utf-8")
