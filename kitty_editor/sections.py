@@ -40,11 +40,11 @@ W_OUT, H_OUT = 1080, 1920       # gaming.layout.OUT_W / OUT_H: every Short's can
 ROLE = "kittyRole"              # the tag on Clips Kitty's own picture lanes and clips
 MAIN_ROLES = ("game", "picture")
 NAMES = {"game": "Gameplay", "cam": "Webcam", "cam2": "Second webcam", "ui": "Game UI",
-         "cam_fill": "Webcam blur", "cam2_fill": "Webcam blur"}
+         "cam_fill": "Webcam blur", "cam2_fill": "Webcam blur", "picture2": "Bottom box"}
 CROP_FLOOR = 0.102              # the editor keeps at least a tenth of a picture (Crop::tidy)
 BLUR = {"kind": "blur", "amount": 1.0}     # about compose.py's sigma-96 wash (DESIGN §2)
 FILL_RADIUS = 50.0              # concat.gaussian-blur's largest radius
-FRAMINGS = ("track", "letterbox", "center")
+FRAMINGS = ("track", "letterbox", "center", "two_boxes")
 # gaming/run.py LAYOUT_KEYS (that module loads OpenCV, which the routes
 # never need): the settings a layout is drawn from.
 LAYOUT_KEYS = ("cam", "cam_position", "game_align", "game_box", "game_fit", "preset", "order", "divider",
@@ -116,11 +116,14 @@ def layout_of(opts: dict, manifest: dict | None, config: dict) -> dict | None:
     return {"kind": "framing", "crop": crop if crop in ("letterbox", "center") else "track"}
 
 
-def mode(opts: dict, manifest: dict | None, config: dict, source_ok: bool = True) -> str:
-    """"gaming", "letterbox" or "center" for a clip whose project is made
-    from the source with no base render; "base" for every other clip (the
-    tracker's crop, and the layouts this step leaves as they were) and when
-    the source video is gone (the clip's own file is used then)."""
+def mode(opts: dict, manifest: dict | None, config: dict, source_ok: bool = True, clip_path=None) -> str:
+    """"gaming", "letterbox", "center" or "two_boxes" for a clip whose
+    project is made from the source with no base render; "track" for a clip
+    framed by the tracker's crop whose own file is at hand (step RF:
+    kitty_editor/reframe.py, from the source too, unless its framing can't
+    be read); "base" for every other clip (the layouts this step leaves as
+    they were) and when the source video is gone (the clip's own file is
+    used then)."""
     if not source_ok:
         return "base"
     shown = layout_of(opts, manifest, config)
@@ -128,7 +131,11 @@ def mode(opts: dict, manifest: dict | None, config: dict, source_ok: bool = True
         return "base"
     if shown["kind"] == "gaming":
         return "gaming"
-    return shown["crop"] if shown["crop"] in ("letterbox", "center") else "base"
+    if shown["crop"] in ("letterbox", "center", "two_boxes"):
+        return shown["crop"]
+    from kitty_editor import reframe
+
+    return "track" if reframe.candidate(opts, config, clip_path) else "base"
 
 
 # ---- the placement rule -----------------------------------------------------------------------
@@ -259,15 +266,22 @@ def gaming_specs(settings: dict, width: int, height: int, heads: dict | None = N
 
 def framing_specs(crop: str, width: int, height: int) -> list[dict]:
     """Letterbox (the whole frame, fitted, on a blur of itself) or Center (a
-    still crop from the middle, filling the Short), on one lane; for "track"
-    (Auto, on its framed base) the base shown as it is."""
+    still crop from the middle, filling the Short), on one lane; Two boxes
+    (two crops, one above the other: kitty_editor/reframe.py) on two; for
+    "track" (Auto, on its framed base) the base shown as it is."""
+    if crop == "two_boxes":
+        from kitty_editor import reframe
+
+        return reframe.box_specs(width, height)
     if crop == "letterbox":
         return [_lane("picture", {"crop": None, "scale": 1.0, "offsetX": 0.0, "offsetY": 0.0, "stretchY": 1.0,
                                   "masks": []}, background=dict(BLUR))]
     if crop == "center":
         cover = max(W_OUT / width, H_OUT / height) / min(W_OUT / width, H_OUT / height)
+        # It slides along the side the source is longer on (step RF).
+        axes = "x" if width * H_OUT > height * W_OUT else "y"
         return [_lane("picture", {"crop": None, "scale": round(cover, 6), "offsetX": 0.0, "offsetY": 0.0,
-                                  "stretchY": 1.0, "masks": []})]
+                                  "stretchY": 1.0, "masks": []}, axes=axes if cover > 1.001 else None)]
     return [_lane("picture", {"crop": None, "scale": 1.0, "offsetX": 0.0, "offsetY": 0.0, "stretchY": 1.0,
                               "masks": []})]
 
@@ -536,14 +550,18 @@ def media_ids_for(project: dict, path) -> list[str]:
     return out
 
 
-def place_file(project_dir, lanes: list[dict], video, captions=None) -> None:
+def place_file(project_dir, lanes: list[dict], video, captions=None, reframe=None) -> None:
     """place() on a project the editor has just saved and closed (a fresh
-    build: nothing else holds it)."""
+    build: nothing else holds it). With `reframe` (a clip's framing, step
+    RF) the main lane is first cut at its camera shots; every piece that
+    hides part of the source is then tagged for the editor's slide
+    (kitty_editor/reframe.py tag)."""
     import json
     import os
     from pathlib import Path
 
     from kitty_editor import languages
+    from kitty_editor import reframe as reframing
 
     path = Path(project_dir) / "concat.json"
     project = json.loads(path.read_text(encoding="utf-8"))
@@ -553,7 +571,11 @@ def place_file(project_dir, lanes: list[dict], video, captions=None) -> None:
         counter[0] += 1
         return f"{prefix}{counter[0]}"
 
-    place(project, lanes, media_ids_for(project, video), mint, captions=captions)
+    ids = media_ids_for(project, video)
+    if reframe:
+        reframing.split(project, reframe, mint, ids)
+    place(project, lanes, ids, mint, captions=captions)
+    reframing.tag(project, lanes, reframe)
     temp = path.with_name(path.name + ".tmp")
     temp.write_text(json.dumps(project, ensure_ascii=False, indent=1), encoding="utf-8")
     os.replace(temp, path)

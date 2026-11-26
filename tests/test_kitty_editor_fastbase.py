@@ -157,6 +157,24 @@ def test_the_base_is_rendered_from_the_read_framing(source, tmp_path):
     assert tags in ("", "unknown")
 
 
+def test_the_framing_alone_is_what_the_base_is_rendered_from(source, tmp_path):
+    # Editor suite step RF opens the clip from the source with this framing, no render.
+    clip = _clip(source, tmp_path / "clip.mp4", "20+90*t")
+    row = {"start_s": 0.0, "end_s": 3.0}
+    config = {"clips": {}, "tracking": {"sample_fps": 7.5}}
+    with encoding.cpu_encoder_args(build.BASE_CPU_ARGS):
+        fastbase.make(row, {}, config, source, clip, tmp_path / "work")
+    made = json.loads((tmp_path / "work" / "framing.json").read_text(encoding="utf-8"))
+    seen = []
+    found = fastbase.framing(row, {}, config, source, clip, tmp_path / "rf", progress=seen.append)
+    assert found["keys"] == [[f, x] for f, x in made["keys"]] and found["frames"] == made["frames"]
+    assert (found["layout"], found["crop_w"], found["src"], found["fps"]) == ("full", 202, [W, H], f"{RATE}/1")
+    assert found["start"] == 0.0 and found["vf_extra"] == "" and seen and seen == sorted(seen)
+    assert not (tmp_path / "rf" / "base.mp4").exists()
+    assert fastbase.framing(row, {}, config, source, _letterboxed(source, tmp_path / "lb.mp4"), tmp_path / "rf") is None
+    assert fastbase.framing(row, {"crop": "letterbox"}, config, source, clip, None) is None
+
+
 def test_only_a_clip_framed_the_standard_way_is_read_back():
     plain = {"clips": {"vertical": True}}
     assert fastbase.plain_layout({}, plain) and fastbase.plain_layout({"crop": "bias_left"}, plain)

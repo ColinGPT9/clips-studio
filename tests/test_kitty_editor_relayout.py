@@ -264,3 +264,79 @@ def test_a_choice_is_one_layout():
     for bad in ({}, {"crop": "zoom"}, {"crop": "center", "gaming": {}}, {"gaming": {"preset": "nope"}}):
         with pytest.raises(ValueError):
             relayout.choice_of(bad)
+
+
+# ---- step RF: Auto from the source, Two boxes ------------------------------------------------------
+
+def _rf_framing():
+    """A tracked clip's framing as fastbase.framing reads it: still, a pan,
+    still, with cuts at source 104.0 and 107.0 (60 fps from START)."""
+    def x_of(f):
+        return 300.0 if f < 240 else (600 + 200 * (f - 240) / 179 if f < 420 else 1000.0)
+
+    frames = sorted(set(range(0, 600, 8)) | {239, 240, 419, 420})
+    return {"layout": "full", "crop_w": 606, "src": [1920, 1080], "fps": "60/1", "start": START, "seconds": 10.0,
+            "frames": 600, "keys": [[f, x_of(f)] for f in frames], "vf_extra": ""}
+
+
+def test_auto_opens_from_the_source_cut_at_its_shots_and_two_boxes_stack_two_crops(made, monkeypatch):
+    from kitty_editor import fastbase, reframe
+
+    data, manifest, row, project_dir, bases = made
+    clip = project_dir.parent / "clip.mp4"
+    clip.write_bytes(b"the clip as the AI made it")
+    row = {**row, "path": str(clip), "render_opts": json.dumps({"crop": "track"})}
+    read = []
+    monkeypatch.setattr(fastbase, "framing", lambda *a, **k: read.append(1) or _rf_framing())
+    monkeypatch.setattr(reframe, "_still", lambda *a: False)        # no frames to look at: OpenShorts' default
+    words = _captions(_read(project_dir))
+    length = sum(c[1] for c in _cuts(_read(project_dir)))
+
+    _change(data, manifest, row, {"crop": "track"})
+    assert bases == [] and read == [1]                              # no base render, the framing read once
+    project = _read(project_dir)
+    main = sorted((c for c in project["timelines"][0]["clips"] if c.get("kittyRole") == "picture"),
+                  key=lambda c: c["start"])
+    # c3 (source 104-109) is cut at 107.0; c2 (100-103) is in one shot.
+    assert [c["sourceStart"] for c in main] == pytest.approx([START, START + 4.0, START + 7.0])
+    assert [c["kittyReframe"]["shot"] for c in main] == ["picture-0", "picture-1", "picture-2"]
+    assert sum(c["duration"] for c in main) == pytest.approx(length) and _captions(project) == words
+    assert [t.get("kittyRole") for t in project["timelines"][0]["tracks"]] == [None, "picture", None]
+    kept = registry.load(data, manifest["id"])
+    assert kept["clock"] == "source" and "framing_baked" not in kept["notes"]
+    assert kept["layout"] == {"kind": "framing", "crop": "track"}
+
+    _change(data, manifest, row, {"crop": "two_boxes"})
+    assert read == [1]                                              # the kept framing's shots
+    project = _read(project_dir)
+    tl = project["timelines"][0]
+    assert [t.get("kittyRole") for t in tl["tracks"]] == [None, "picture", "picture2", None]
+    top = sorted((c for c in tl["clips"] if c.get("kittyRole") == "picture"), key=lambda c: c["start"])
+    bottom = sorted((c for c in tl["clips"] if c.get("kittyRole") == "picture2"), key=lambda c: c["start"])
+    assert len(top) == len(bottom) == 3 and all(b["muted"] for b in bottom)
+    assert all(a["kittyTimeLink"] == b["kittyTimeLink"] for a, b in zip(top, bottom))
+    assert all(c["kittyReframe"]["by"] == "crop" and c["crop"] == c["kittyReframe"]["auto"]["crop"]
+               for c in top + bottom)
+    assert _captions(project) == words
+
+    _change(data, manifest, row, {"crop": "letterbox"})
+    project = _read(project_dir)
+    assert not any("kittyReframe" in c or "keys" in c for c in project["timelines"][0]["clips"])
+    assert _captions(project) == words
+
+    _change(data, manifest, row, {"gaming": GAMING})                # sections slide in their boxes
+    project = _read(project_dir)
+    cams = [c for c in project["timelines"][0]["clips"] if c.get("kittyRole") == "cam"]
+    assert cams and all(c["kittyReframe"]["shot"] == "cam-0" for c in cams)
+
+
+def test_auto_whose_framing_cant_be_read_is_made_as_a_base_as_before(made, monkeypatch):
+    from kitty_editor import fastbase
+
+    data, manifest, row, project_dir, bases = made
+    clip = project_dir.parent / "clip.mp4"
+    clip.write_bytes(b"x")
+    monkeypatch.setattr(fastbase, "framing", lambda *a, **k: None)
+    _change(data, manifest, {**row, "path": str(clip), "render_opts": json.dumps({})}, {"crop": "track"})
+    assert len(bases) == 1 and registry.load(data, manifest["id"])["clock"] == "base"
+    assert not any("kittyReframe" in c for c in _read(project_dir)["timelines"][0]["clips"])

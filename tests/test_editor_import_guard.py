@@ -325,7 +325,7 @@ def test_the_worker_and_the_database_never_import_the_package():
 
 KITTY = ROOT / "kitty_editor"
 KITTY_FILES = ("__init__.py", "automation.py", "build.py", "fastbase.py", "intake.py", "languages.py", "registry.py",
-               "relayout.py", "sections.py")
+               "relayout.py", "sections.py", "reframe.py")
 KITTY_ASKS_INSIDE_A_FUNCTION = {
     "registry.py": {"core.binaries"},
     # core.modes, video.encoding: the base's layout and its encoder settings; video.asd and
@@ -345,6 +345,9 @@ KITTY_ASKS_INSIDE_A_FUNCTION = {
     "sections.py": {"core.binaries", "core.modes", "gaming", "video.encoding"},
     # The Layout picker (KG): the cached source and a layout's presets.
     "relayout.py": {"core.paths", "gaming.layout"},
+    # The reframe (RF): a still of each shot (FFmpeg), the people on it (the layout editor's
+    # finder), and whether the clip has a colour look.
+    "reframe.py": {"core.binaries", "gaming", "video.filters"},
 }
 
 
