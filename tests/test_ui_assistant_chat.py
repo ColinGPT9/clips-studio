@@ -82,12 +82,14 @@ def test_the_box_keeps_its_conversation_in_the_shared_store():
     assert "api.agentChat(text, history, seedOptions(), model, where)" in src
 
 
-def test_the_box_is_on_the_dashboard_and_the_clip_editor():
+def test_the_box_is_no_longer_embedded_in_the_pages():
     dashboard = (UI / "pages" / "Dashboard.tsx").read_text(encoding="utf-8")
     studio = (UI / "pages" / "ClipStudio.tsx").read_text(encoding="utf-8")
-    assert '<Assistant where="the Dashboard" />' in dashboard
-    assert "import Assistant from '../components/Assistant'" in studio
-    assert "<Assistant\n        where={boxWhere}" in studio
-    # On the clip list, in the full editor, and with no videos yet.
-    assert studio.count("{askBox}") == 2 and "videos.length === 0 && askBox" in studio
+    for source in (dashboard, studio):
+        assert "<Assistant" not in source and "components/Assistant'" not in source
+    # The Dashboard's height handle went with it.
+    assert "ASSISTANT_H" not in dashboard and "assistantHeight" not in dashboard
+    assert "cursor-ns-resize" not in dashboard
+    # The Clip Editor still tells the panel which clip is open.
+    assert "useAssistantPlace(boxWhere," in studio
     assert "with clip ${openClip.id}" in studio

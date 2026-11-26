@@ -1,5 +1,4 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import Assistant from '../components/Assistant'
 import NoClipsExplanation from '../components/NoClipsExplanation'
 import AddVideos from '../components/queue/AddVideos'
 import { Trash } from '../components/icons'
@@ -13,41 +12,6 @@ import { t } from '../lib/i18n'
 import type { Clip, Settings, StudioEvent, Video } from '../lib/types'
 
 const DONATE_URL = 'https://paypal.me/clipsstudio'
-
-// The assistant shares the window with the two cards above it, so its
-// height is the user's call rather than ours. Remembered per machine.
-const ASSISTANT_H_KEY = 'dashboard.assistantHeight'
-const ASSISTANT_H_MIN = 132
-const ASSISTANT_H_MAX = 620
-const ASSISTANT_H_DEFAULT = 164
-
-// The smallest useful height for the videos card: its own chrome, the table
-// head, and two whole channel rows, so dragging the assistant up can never
-// slice a channel name in half. Measured at runtime, because the card's
-// header wraps — on width, on the language, and on whether the channel
-// filter chip is showing — so a fixed number is only ever right on the
-// window it was measured on. This is what stands in until the first
-// measurement lands; it matches the steady state at a typical width, so the
-// panel does not twitch on mount.
-const VIDEOS_FLOOR_FALLBACK = 174
-
-// Matches `gap-5` on the pool below: the space between the cards and the
-// assistant, which comes out of the pool before either of them.
-const GRID_GAP = 20
-
-function clampHeight(px: number, max: number = ASSISTANT_H_MAX): number {
-  return Math.max(ASSISTANT_H_MIN, Math.min(max, Math.round(px)))
-}
-
-function rememberHeight(px: number): void {
-  // Written on release rather than on every pointer move, and never worth
-  // failing a resize over: private windows can refuse to store anything.
-  try {
-    localStorage.setItem(ASSISTANT_H_KEY, String(px))
-  } catch {
-    /* the panel still resizes, it just forgets */
-  }
-}
 
 type SortMode = 'newest' | 'channel'
 
@@ -81,38 +45,17 @@ export default function Dashboard({
   } | null>(null)
   const [search, setSearch] = useState('')
   const [expanded, setExpanded] = useState<string | null>(null)
-  const [assistantH, setAssistantH] = useState<number>(() => {
-    try {
-      const saved = Number(localStorage.getItem(ASSISTANT_H_KEY))
-      return saved ? clampHeight(saved) : ASSISTANT_H_DEFAULT
-    } catch {
-      return ASSISTANT_H_DEFAULT
-    }
-  })
   const [clipsByVideo, setClipsByVideo] = useState<Record<string, Clip[]>>({})
   const lastEventAt = useRef(Date.now())
   const logRef = useRef<HTMLDivElement>(null)
   // Only follow the feed while the user is already at the bottom, so
   // scrolling up to read something is not yanked away by the next event.
   const logPinned = useRef(true)
-  const resizeFrom = useRef<{ y: number; h: number } | null>(null)
   const poolRef = useRef<HTMLDivElement>(null)
   const [poolH, setPoolH] = useState(0)
-  // The three pieces the drag cap is measured from: the videos card and its
-  // scrolling list, plus the activity card, whose position tells us whether
-  // the two are side by side or stacked.
-  const videosCardRef = useRef<HTMLElement>(null)
+  // The videos card's header and list, for sizing the list to whole rows.
   const videosHeaderRef = useRef<HTMLDivElement>(null)
   const videosScrollRef = useRef<HTMLDivElement>(null)
-  const activityCardRef = useRef<HTMLElement>(null)
-  // The promo cards now share the pool with the grid and the chat, so
-  // their height comes out of what the chat may grow into. Measured
-  // because they wrap to one column below the md breakpoint, which
-  // roughly doubles them.
-  const promoRef = useRef<HTMLDivElement>(null)
-  const [promoH, setPromoH] = useState(0)
-  const [videosFloor, setVideosFloor] = useState(VIDEOS_FLOOR_FALLBACK)
-  const [stacked, setStacked] = useState(false)
   // The publishing referral, if one has been configured. Empty means the
   // call to action does not exist rather than pointing nowhere.
   const [publishUrl, setPublishUrl] = useState('')
@@ -201,122 +144,16 @@ export default function Dashboard({
     }
   }
 
-  // What the videos card needs to keep two whole channel names on screen.
-  // Null means "cannot tell right now" — never zero — so the caller holds on
-  // to the last good answer rather than letting the cap jump.
-  function measureVideosFloor(): number | null {
-    const card = videosCardRef.current
-    const scroller = videosScrollRef.current
-    if (!card || !scroller) return null
-    // Unclamped, for the same reason as above: the chrome is derived by
-    // subtracting this, and a snapped box would inflate it every pass.
-    scroller.style.maxHeight = ''
-    const scrollH = scroller.getBoundingClientRect().height
-    // A card squeezed past its own chrome reports a zero-height scroller,
-    // which would make the chrome below look bigger than it is and hand back
-    // too generous a floor. Wait for the next pass instead.
-    if (scrollH <= 0) return null
-    const rows = scroller.querySelectorAll('tr[data-video-row]')
-    if (rows.length === 0) return null
-    const head = scroller.querySelector('thead')
-    // The scroller is the card's only growing child, so everything else in
-    // the card is a fixed cost that does not move when the card resizes.
-    // That is what keeps this from chasing its own tail.
-    const chrome = card.getBoundingClientRect().height - scrollH
-    // Every collapsed row is the same height, so one of them stands in for
-    // two — which also means a list of one video still measures correctly.
-    const unit = rows[0].getBoundingClientRect().height
-    const headH = head ? head.getBoundingClientRect().height : 0
-    // Whole pixels: rounding down here is what clips a row by a hair, and an
-    // integer settles, so re-measuring after our own resize returns the same
-    // number and React stops re-rendering.
-    return Math.ceil(chrome + headH + unit * 2)
-  }
-
-  // Side by side the two cards share the grid's height; stacked they each
-  // want their own. Read it off the rectangles rather than repeating
-  // Tailwind's breakpoint here, so this stays true if the grid changes.
-  function measureStacked(): boolean | null {
-    const videos = videosCardRef.current?.getBoundingClientRect()
-    const activity = activityCardRef.current?.getBoundingClientRect()
-    if (!videos || !activity) return null
-    return activity.top >= videos.bottom - 1
-  }
-
-  function remeasure(): void {
-    const floor = measureVideosFloor()
-    if (floor != null) setVideosFloor(floor)
-    // After the floor, because it needs the box unconstrained to measure.
-    snapListToWholeRows()
-    const promo = promoRef.current?.getBoundingClientRect().height
-    if (promo != null) setPromoH(Math.ceil(promo))
-    const isStacked = measureStacked()
-    if (isStacked != null) setStacked(isStacked)
-  }
-
-  // Watch the header rather than the card. The card is the thing our own cap
-  // resizes, so observing it would feed back into itself; the header is
-  // fixed-height within the card and still changes on every input that moves
-  // the floor — wrapping on width, the filter chip appearing, a wordier
-  // language, zoom.
+  // Watch the header rather than the card: the card is what the snap
+  // resizes, so observing it would feed back into itself. The header still
+  // changes on every input that moves the list: wrapping on width, the
+  // filter chip appearing, a wordier language, zoom.
   useEffect(() => {
     if (typeof ResizeObserver === 'undefined') return
-    const observer = new ResizeObserver(() => remeasure())
-    // Neither of these is resized by the cap this feeds, so watching them
-    // cannot loop — unlike the videos card, which is.
+    const observer = new ResizeObserver(() => snapListToWholeRows())
     if (videosHeaderRef.current) observer.observe(videosHeaderRef.current)
-    if (promoRef.current) observer.observe(promoRef.current)
     return () => observer.disconnect()
   }, [])
-
-  const gridFloor = stacked ? videosFloor * 2 + GRID_GAP : videosFloor
-
-  // The pool now holds three things with two gaps between them: the cards,
-  // the promos, and the chat.
-  const maxAssistantH = poolH
-    ? Math.max(
-        ASSISTANT_H_MIN,
-        Math.min(ASSISTANT_H_MAX, poolH - 2 * GRID_GAP - promoH - gridFloor)
-      )
-    : ASSISTANT_H_MAX
-  const shownAssistantH = Math.min(assistantH, maxAssistantH)
-
-  function startResize(e: React.PointerEvent<HTMLDivElement>): void {
-    e.preventDefault()
-    resizeFrom.current = { y: e.clientY, h: shownAssistantH }
-    e.currentTarget.setPointerCapture(e.pointerId)
-  }
-
-  function onResize(e: React.PointerEvent<HTMLDivElement>): void {
-    const from = resizeFrom.current
-    if (!from) return
-    // The panel grows upwards from its own top edge, so dragging up makes
-    // it taller and the cards above it give up the space.
-    setAssistantH(clampHeight(from.h - (e.clientY - from.y), maxAssistantH))
-  }
-
-  function endResize(e: React.PointerEvent<HTMLDivElement>): void {
-    if (!resizeFrom.current) return
-    resizeFrom.current = null
-    e.currentTarget.releasePointerCapture(e.pointerId)
-    // What is on screen, not the raw preference: pressing the grip without
-    // moving it never runs onResize, so `assistantH` can still hold a height
-    // this window is too small for, and storing that would disagree with
-    // what the user is looking at. The stored value on load is deliberately
-    // left unclamped though — poolH is 0 on first render so there is nothing
-    // to clamp against, and keeping the preference means a big panel comes
-    // back when the window is big again.
-    rememberHeight(shownAssistantH)
-  }
-
-  function onResizeKey(e: React.KeyboardEvent<HTMLDivElement>): void {
-    const step = e.key === 'ArrowUp' ? 24 : e.key === 'ArrowDown' ? -24 : 0
-    if (!step) return
-    e.preventDefault()
-    const next = clampHeight(shownAssistantH + step, maxAssistantH)
-    setAssistantH(next)
-    rememberHeight(next)
-  }
 
   useEvents((e) => {
     lastEventAt.current = Date.now()
@@ -409,8 +246,8 @@ export default function Dashboard({
 
   // The rest of what the header observer cannot see: the first rows
   // arriving, and the first pass once the pool has reported its height.
-  // Before paint, so the cap is already right the first time it is drawn.
-  useLayoutEffect(remeasure, [shown.length, poolH, publishUrl, shownAssistantH, expanded])
+  // Before paint, so the list is already whole rows the first time it is drawn.
+  useLayoutEffect(snapListToWholeRows, [shown.length, poolH, publishUrl, expanded])
 
   return (
     <div className="h-full flex flex-col p-6 gap-4">
@@ -435,15 +272,14 @@ export default function Dashboard({
       </div>
 
       {/* Middle: videos + activity, each scrolls on its own */}
-      {/* Two tall cards side by side, with the assistant on its own row beneath
-          so neither of them loses width or height to it. */}
-      {/* One pool of space, split between the cards and the assistant. The
-          pool's own height does not depend on where the split falls, which is
-          what makes the cap below stable. */}
-      <div ref={poolRef} className="flex-1 min-h-0 flex flex-col gap-5">
-        <div className="flex-1 min-h-0 grid grid-cols-1 xl:grid-cols-2 gap-5">
+      {/* Two tall cards side by side when the page is wide enough, stacked
+          when not. Measured on the page's own width (a container query), not
+          the window's: Ask Clips Kitty's panel at the right edge takes its
+          share of the window. Each row takes an equal share of the height and
+          the cards scroll inside. */}
+      <div ref={poolRef} className="@container flex-1 min-h-0 flex flex-col gap-5">
+        <div className="flex-1 min-h-0 grid grid-cols-1 @5xl:grid-cols-2 auto-rows-[minmax(0,1fr)] gap-5">
         <section
-          ref={videosCardRef}
           className="card flex flex-col overflow-hidden"
           aria-label={t("Processed videos")}
         >
@@ -597,7 +433,6 @@ export default function Dashboard({
         </section>
 
         <section
-          ref={activityCardRef}
           className="card flex flex-col overflow-hidden"
           aria-label={t("Activity log")}
         >
@@ -642,7 +477,7 @@ export default function Dashboard({
             two cards, a left-to-right gradient ended one half bright and
             started the next half dark, so the seam down the middle read as
             two different colours. */}
-        <div ref={promoRef} className="shrink-0 grid gap-4 md:grid-cols-2 items-stretch">
+        <div className="shrink-0 grid gap-4 md:grid-cols-2 items-stretch">
           {publishUrl && (
             <div className="card bg-accent/20 border border-accent/40 !py-3 flex flex-col">
               {/* The footnote sits inside the text column rather than under
@@ -733,28 +568,6 @@ export default function Dashboard({
           </div>
         </div>
 
-        <div
-          className="shrink-0 flex flex-col"
-          style={{ height: shownAssistantH }}
-        >
-          <div
-            role="separator"
-            aria-orientation="horizontal"
-            aria-label={t('Drag to resize Ask Clips Kitty')}
-            tabIndex={0}
-            onPointerDown={startResize}
-            onPointerMove={onResize}
-            onPointerUp={endResize}
-            onPointerCancel={endResize}
-            onKeyDown={onResizeKey}
-            className="h-3 shrink-0 cursor-ns-resize flex items-center justify-center group rounded focus:outline-none focus-visible:ring-1 focus-visible:ring-accent"
-          >
-            <div className="h-1 w-20 rounded-full bg-raised transition-colors group-hover:bg-accent/70 group-focus:bg-accent" />
-          </div>
-          <div className="flex-1 min-h-0">
-            <Assistant where="the Dashboard" />
-          </div>
-        </div>
       </div>
     </div>
   )

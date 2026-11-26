@@ -29,10 +29,13 @@ import { seedOptions } from './queue/AddVideos'
  *  It plans posts but never posts (server/agent.py HUMAN_ONLY): a plan comes
  *  back as a card here, and only a click on that card posts or schedules.
  *
- *  The same box sits on the Dashboard and the Clip Editor, with one
- *  conversation between them (lib/assistantChat). `where` says where it is,
- *  so "this clip" on the Clip Editor means the clip that is open there, and
- *  `onAnswered` lets that page show what a request changed.
+ *  It is the chat core of the one Ask Clips Kitty panel at the right edge of
+ *  the window (AssistantPanel), which keeps it on every page; the panel's
+ *  header holds the title, minimize and close. The conversation lives in
+ *  lib/assistantChat, so it carries on as pages change. `where` says which
+ *  page the person is on, so "this clip" on the Clip Editor means the clip
+ *  that is open there, and `onAnswered` lets that page show what a request
+ *  changed.
  */
 export default function Assistant({
   where = '',
@@ -351,18 +354,13 @@ export default function Assistant({
 
   if (ready === false) {
     return (
-      <section className="card h-full overflow-y-auto" aria-label={t('Assistant')}>
-        <div className="flex items-baseline justify-between gap-2">
-          <p className="font-semibold">{t('Ask Clips Kitty')}</p>
-          {picker}
-        </div>
+      <section className="h-full overflow-y-auto p-3" aria-label={t('Assistant')}>
+        {picker}
         {install ? (
           /* Nothing installed can run the box. Say what it needs and offer it,
              rather than sending someone to another page to choose a build. */
           <>
-            {/* One paragraph and one row, so it all fits the box at its
-                shortest (132 px) without the button sliding out of view. */}
-            <p className="text-sm mt-0.5">
+            <p className="text-sm mt-2">
               {t('Install Gemma 4 to use this box.')}{' '}
               <span className="text-xs text-muted">
                 {t(
@@ -400,7 +398,7 @@ export default function Assistant({
             )}
           </>
         ) : (
-          <p className="text-xs text-muted mt-1">
+          <p className="text-xs text-muted mt-2">
             {reason || t('No model available.')}
             {settingsFor && (
               <>
@@ -422,13 +420,10 @@ export default function Assistant({
 
   return (
     <section
-      className="card flex flex-col h-full min-h-0 overflow-hidden"
+      className="flex flex-col h-full min-h-0 overflow-hidden p-3"
       aria-label={t('Assistant')}
     >
-      <div className="flex items-baseline justify-between gap-2 shrink-0">
-        <p className="font-semibold">{t('Ask Clips Kitty')}</p>
-        {picker}
-      </div>
+      <div className="shrink-0">{picker}</div>
       <div ref={scrollRef} className="mt-3 flex-1 min-h-0 overflow-y-auto space-y-3 pr-1">
         {turns.length === 0 ? (
           /* Examples rather than a paragraph. The paragraph that was here got
@@ -521,7 +516,9 @@ export default function Assistant({
 
       <div className="flex gap-2 mt-3 shrink-0">
         <input
-          className="input flex-1"
+          className="input flex-1 min-w-0"
+          data-assistant-input
+          aria-label={t('Ask Clips Kitty')}
           value={input}
           disabled={busy || ready === null}
           placeholder={ready === null ? t('Checking…') : t('Ask for something…')}

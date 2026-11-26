@@ -12,14 +12,23 @@ fixed were often broken in a way that only showed up on somebody else's machine.
 
 ### Added
 
-- **Choose the model for Ask Clips Kitty in the box itself.** The text box at the bottom of
-  the dashboard has its own model list, like the one in VS Code's AI chat: your Ollama
-  models first, then OpenRouter, then any provider you added your own key for. Each model
-  says whether it can use tools, which the box needs, and a provider with no key yet says
-  "Add your key in Settings". Choosing here only changes the box: your clips are still
-  picked by the model in the sidebar. The box never moves to a paid cloud model on its
-  own. On OpenRouter, the box only goes to providers that support tools, and says so
-  plainly when a model has none.
+- **Ask Clips Kitty is a chat panel at the right of the window, on every page.** Like a
+  chat extension in VS Code, it stays docked beside whatever page you are on, and the
+  page makes room for it instead of being covered. Your conversation carries on as you
+  change pages, and it still knows which page you are on and which clip you have open.
+  Minimize it to a slim strip at the edge, or close it and bring it back with the Ask
+  Clips Kitty button in the sidebar or Ctrl+Alt+I. Drag its left edge to make it wider
+  or narrower. It remembers whether it was open and how wide it was. It replaces the box
+  at the bottom of the dashboard and the one on the Clip Editor.
+
+- **Choose the model for Ask Clips Kitty in the panel itself.** Three dropdowns, in this
+  order: Ollama (the models on your PC), OpenRouter, and Provider key (only the providers
+  you added your own key for or signed in to; with none, it says "Add a provider key in
+  Settings"). The one holding the model in use shows it, highlighted. Each model says
+  whether it can use tools, which the panel needs. Choosing here only changes the panel:
+  your clips are still picked by the model in the sidebar. The panel never moves to a
+  paid cloud model on its own. On OpenRouter, it only goes to providers that support
+  tools, and says so plainly when a model has none.
 
 - **The box plans posts and you press the button.** Ask Clips Kitty no longer posts or
   schedules by itself: it shows the plan as a card, and nothing goes out until you press
