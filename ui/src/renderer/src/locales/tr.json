@@ -156,5 +156,8 @@
   "It needs a key. Add it under Installed.": "Bir anahtar gerekiyor. Installed altında ekleyin.",
   "Some of its AI models may not be on this PC yet. Installed shows which ones, and whether Clips Kitty can download them.": "Bazı yapay zekâ modelleri henüz bu bilgisayarda olmayabilir. Hangileri olduğunu ve Clips Kitty’nin bunları indirip indiremeyeceğini Installed gösterir.",
   "Some of its files were in use and are still in Clips Kitty’s “plugins” folder; delete them once Clips Kitty is closed.": "Bazı dosyaları kullanımdaydı ve hâlâ Clips Kitty’nin “plugins” klasöründe; Clips Kitty kapandıktan sonra onları silin.",
-  "Technical details": "Teknik ayrıntılar"
+  "Technical details": "Teknik ayrıntılar",
+  "System (Windows) language": "Sistem (Windows) dili",
+  "Not set": "Ayarlanmadı",
+  "Translating into {language}": "Çevriliyor: {language}"
 }

@@ -64,8 +64,13 @@ export interface LanguagesAsk {
 
 export interface LanguageRow {
   code: string
+  /** The English name (an old editor's tooltip). */
   name: string
+  /** Its own name, CLDR's (an old editor shows only this). */
   native: string
+  /** Its name in the editor's interface language (namesIn), CLDR's. The
+   *  editor shows "shown (native)", once when the two are the same. */
+  shown: string
   canDub: boolean
 }
 
@@ -86,8 +91,13 @@ export type LanguagesMessage =
   | {
       kind: 'options'
       re: number
+      /** In the order of their shown names in namesIn. */
       languages: LanguageRow[]
+      /** The locale the shown names are in: the one the ask gave, else the app's. */
+      namesIn: string
       dubbing: boolean
+      /** The remembered "Dub the voice" choice. */
+      dub: boolean
       have: string[]
       pending: string[]
       picked: string[]

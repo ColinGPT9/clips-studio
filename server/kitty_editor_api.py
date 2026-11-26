@@ -26,7 +26,7 @@ from datetime import date
 from pathlib import Path
 
 from fastapi import Depends, HTTPException, Request
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, field_validator
 
 from core import in_use
 from kitty_editor import automation, build, intake, languages, registry, relayout, sections
@@ -106,6 +106,17 @@ class LanguagesIn(BaseModel):
     languages: list[str]
     dub: bool = False
     voices: dict[str, str] | None = None
+    # Each new tab's name as the editor showed the language, "Spanish
+    # (Español)" (left out: the English name and the own name).
+    names: dict[str, str] | None = None
+
+    @field_validator("names")
+    @classmethod
+    def _plain_names(cls, value):
+        for code, name in (value or {}).items():
+            if not languages.valid_tab_name(name) or len(code) > 16:
+                raise ValueError("A language tab's name is 1 to 80 characters of plain text.")
+        return value
 
 
 class LayoutIn(BaseModel):
@@ -904,7 +915,8 @@ def install(app, *, db, data_dir: Path, session_secret: str, broadcaster, config
         try:
             job_id = d.add_job("editor_languages", json.dumps({
                 "project_id": project_id, "languages": codes, "dub": bool(body.dub),
-                "voices": {k: v for k, v in (body.voices or {}).items() if k in codes and v}}),
+                "voices": {k: v for k, v in (body.voices or {}).items() if k in codes and v},
+                "names": {k: v.strip() for k, v in (body.names or {}).items() if k in codes}}),
                 title=str(manifest.get("name") or ""))
         finally:
             d.close()

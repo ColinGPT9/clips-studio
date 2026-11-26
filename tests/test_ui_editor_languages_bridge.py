@@ -300,3 +300,39 @@ def test_strings_go_through_t_with_no_em_dash():
     assert "—" not in module and "—" not in _read(TYPES_MAIN)
     for text in re.findall(r"text: '([^']+)'", module):
         raise AssertionError(f"untranslated text: {text}")
+
+
+# ---- language names and the dub choice (2026-11-26) ------------------------------------------------
+
+
+def test_options_name_each_language_in_the_editors_language():
+    module = _flat(_read(MODULE))
+    options = module[module.index("async function answerOptions("):module.index("async function answerVoices(")]
+    assert "async function answerOptions(projectId: string, re: number, params: Record<string, unknown>)" in options
+    # The editor's locale when it gives one Intl accepts, else the app's.
+    assert "const namesIn = validLocale(params.locale) ?? activeLocale()" in options
+    assert "languages: optionRows(list.languages, namesIn), namesIn," in options
+    assert "return answerOptions(id, seq, params)" in module
+    for text in (_read(MODULE), _read(TYPES_MAIN)):
+        flat = _flat(text)
+        assert "shown: string canDub: boolean }" in flat
+        assert "namesIn: string dubbing: boolean /** The remembered \"Dub the voice\" choice. */ dub: boolean" in flat
+
+
+def test_the_dub_choice_is_remembered_like_the_languages():
+    module = _read(MODULE)
+    assert "export const DUB = 'multilingual-dub'" in module
+    flat = _flat(module)
+    assert "dub: remembered<boolean>(DUB, false, isBoolean)," in flat
+    remember = flat[flat.index("function remember("):flat.index("export function makeBody(")]
+    assert "if (isBoolean(params.dub)) keep(DUB, params.dub)" in remember
+    make = flat[flat.index("async function answerMake("):flat.index("export async function onLanguagesAsk(")]
+    assert make.index("keep(DUB, body.dub)") < make.index("kind: 'accepted'")
+
+
+def test_a_make_passes_the_tab_names_the_page_showed():
+    module = _flat(_read(MODULE))
+    body = module[module.index("export function makeBody("):module.index("async function answerMake(")]
+    assert "names: tabNames(params.names, codes)" in body
+    assert "names?: Record<string, string>" in _read(UI / "lib" / "editor.ts")
+    assert "names?: Record<string, string>" in _read(UI / "lib" / "api.ts")

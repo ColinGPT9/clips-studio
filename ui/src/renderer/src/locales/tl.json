@@ -156,5 +156,8 @@
   "Hide what will be shared": "Itago kung ano ang ibabahagi",
   "Sending…": "Ipinapadala…",
   "Still needed:": "Kailangan pa rin:",
-  "Sent - thank you! Your report went straight to the developers.": "Naipadala na — salamat! Direktang napunta ang iyong ulat sa mga developer."
+  "Sent - thank you! Your report went straight to the developers.": "Naipadala na — salamat! Direktang napunta ang iyong ulat sa mga developer.",
+  "System (Windows) language": "Wika ng system (Windows)",
+  "Not set": "Hindi nakatakda",
+  "Translating into {language}": "Isinasalin sa {language}"
 }

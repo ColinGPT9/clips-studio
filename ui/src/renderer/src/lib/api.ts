@@ -1311,7 +1311,11 @@ export const editorApi = {
     editorRequest<{ tabs: { timeline: string; language: string }[]; pending: string[] }>(
       `/editor/projects/${id}/languages`
     ),
-  makeLanguages: (id: string, body: { languages: string[]; dub: boolean; voices?: Record<string, string> }) =>
+  /** names: each new tab's name, as the editor showed the language ("Spanish (Español)"). */
+  makeLanguages: (
+    id: string,
+    body: { languages: string[]; dub: boolean; voices?: Record<string, string>; names?: Record<string, string> }
+  ) =>
     editorRequest<{ job_id: number; languages: string[] }>(`/editor/projects/${id}/languages`, {
       method: 'POST',
       body: JSON.stringify(body)

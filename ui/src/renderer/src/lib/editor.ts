@@ -652,7 +652,7 @@ function tabsErrorText(e: unknown): string {
  *  failure's sentence, or '' when the tabs are in (or wait for the next open). */
 export async function makeLanguageTabs(
   projectId: string,
-  body: { languages: string[]; dub: boolean; voices?: Record<string, string> },
+  body: { languages: string[]; dub: boolean; voices?: Record<string, string>; names?: Record<string, string> },
   onStep: (text: string) => void = () => undefined
 ): Promise<string> {
   // The job reads the project as saved: give the autosave a moment.

@@ -147,5 +147,8 @@
   "It needs a key. Add it under Installed.": "キーが必要です。Installed で追加してください。",
   "Some of its AI models may not be on this PC yet. Installed shows which ones, and whether Clips Kitty can download them.": "一部のAIモデルがまだこのPCにない可能性があります。どれが足りないか、Clips Kitty がダウンロードできるかどうかは Installed に表示されます。",
   "Some of its files were in use and are still in Clips Kitty’s “plugins” folder; delete them once Clips Kitty is closed.": "一部のファイルが使用中だったため、Clips Kitty の「plugins」フォルダーに残っています。Clips Kitty を閉じてから削除してください。",
-  "Technical details": "技術的な詳細"
+  "Technical details": "技術的な詳細",
+  "System (Windows) language": "システム (Windows) の言語",
+  "Not set": "未設定",
+  "Translating into {language}": "{language}に翻訳中"
 }

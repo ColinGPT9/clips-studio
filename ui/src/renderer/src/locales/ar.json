@@ -277,5 +277,8 @@
   "It needs a key. Add it under Installed.": "يحتاج إلى مفتاح. أضفه ضمن \u2066Installed\u2069.",
   "Some of its AI models may not be on this PC yet. Installed shows which ones, and whether Clips Kitty can download them.": "قد لا تكون بعض نماذج الذكاء الاصطناعي الخاصة به على هذا الجهاز بعد. يعرض \u2066Installed\u2069 أيّها، وهل يستطيع \u2066Clips Kitty\u2069 تنزيلها.",
   "Some of its files were in use and are still in Clips Kitty’s “plugins” folder; delete them once Clips Kitty is closed.": "كانت بعض ملفاته قيد الاستخدام ولا تزال في مجلد «plugins» الخاص بـ \u2066Clips Kitty\u2069؛ احذفها بعد إغلاق \u2066Clips Kitty\u2069.",
-  "Technical details": "تفاصيل تقنية"
+  "Technical details": "تفاصيل تقنية",
+  "System (Windows) language": "لغة النظام (Windows)",
+  "Not set": "غير محدد",
+  "Translating into {language}": "جارٍ الترجمة إلى {language}"
 }

@@ -12,13 +12,16 @@
  *    whose clip is there, as before);
  *  - the answers to options, voices, glossary and model;
  *  - a make's accepted, progress, done or failed.
- *  Strings the person reads are in the app's language (t()).
+ *  Strings the person reads are in the app's language (t()). Language names
+ *  in the options are in the EDITOR's language (the locale its ask gives):
+ *  each row's shown name, with its own name (lib/languageNames.ts).
  *
  *  The contract is docs/editor-suite/api/k2-editor.md ("Other languages"). */
 import { api, editorApi, EditorRouteError } from './api'
 import { editorStore, isAddingTabs, makeLanguageTabs } from './editor'
 import { publishState } from './editorOpening'
-import { t } from './i18n'
+import { activeLocale, languageLabel, t } from './i18n'
+import { optionRows, tabNames, validLocale } from './languageNames'
 import type { EditorProject } from './api'
 import type { StudioEvent } from './types'
 
@@ -45,8 +48,13 @@ export interface LanguagesAsk {
 
 export interface LanguageRow {
   code: string
+  /** The English name (an old editor's tooltip). */
   name: string
+  /** Its own name, CLDR's (an old editor shows only this). */
   native: string
+  /** Its name in the editor's interface language (namesIn), CLDR's. The
+   *  editor shows "shown (native)", once when the two are the same. */
+  shown: string
   canDub: boolean
 }
 
@@ -67,8 +75,13 @@ export type LanguagesMessage =
   | {
       kind: 'options'
       re: number
+      /** In the order of their shown names in namesIn. */
       languages: LanguageRow[]
+      /** The locale the shown names are in: the one the ask gave, else the app's. */
+      namesIn: string
       dubbing: boolean
+      /** The remembered "Dub the voice" choice. */
+      dub: boolean
       have: string[]
       pending: string[]
       picked: string[]
@@ -93,6 +106,8 @@ const LANGUAGE = /^[a-z]{2,3}(-[A-Za-z0-9]{2,8})?$/
 /** The same keys the old Other languages window used, so choices made there carry over. */
 export const REMEMBER = 'multilingual-languages'
 export const VOICES = 'multilingual-voices'
+/** The "Dub the voice" choice, remembered like the languages. */
+export const DUB = 'multilingual-dub'
 // Translation wants multilingual strength, and Qwen is better at it than
 // the clipping model. Offered, never required.
 export const RECOMMENDED = 'qwen2.5:7b'
@@ -122,6 +137,10 @@ function keep(key: string, value: unknown): void {
 
 function isCodes(value: unknown): value is string[] {
   return Array.isArray(value) && value.length <= MAX_LANGUAGES && value.every((c) => typeof c === 'string' && LANGUAGE.test(c))
+}
+
+function isBoolean(value: unknown): value is boolean {
+  return typeof value === 'boolean'
 }
 
 function isVoices(value: unknown): value is Record<string, string> {
@@ -191,13 +210,25 @@ function progress(projectId: string, text: string, fraction: number | null, phas
   void tell(projectId, { kind: 'progress', text, fraction, phase })
 }
 
+/** kitty_editor/languages.py prepare()'s step for one language. */
+const TRANSLATING = /^Translating into ([a-z]{2,3}(?:-[A-Za-z0-9]{2,8})?)$/
+
+/** An engine step in the app's language. A language's step names the
+ *  language as every list does ("Translating into Spanish (Español)"),
+ *  never by its code. */
+export function stepText(message: string): string {
+  const one = TRANSLATING.exec(message)
+  if (one) return t('Translating into {language}').replace('{language}', languageLabel(one[1]))
+  return t(message)
+}
+
 /** The engine's own step for a make under way ('multilingual' progress
  *  events carry the project's id). App.tsx calls this with every event. */
 export function onEditorLanguagesEvent(e: StudioEvent): void {
   if (e.type !== 'progress' || e.stage !== 'multilingual' || !e.message) return
   const id = e.project_id
   if (!id || !making.has(id)) return
-  progress(id, t(e.message), typeof e.fraction === 'number' && Number.isFinite(e.fraction) ? e.fraction : null, 'working')
+  progress(id, stepText(e.message), typeof e.fraction === 'number' && Number.isFinite(e.fraction) ? e.fraction : null, 'working')
 }
 
 // ---- the answers ------------------------------------------------------------
@@ -252,8 +283,10 @@ async function readiness(): Promise<{ ready: { ok: boolean; text: string }; mode
   return { ready: { ok: true, text: '' }, model }
 }
 
-async function answerOptions(projectId: string, re: number): Promise<void> {
+async function answerOptions(projectId: string, re: number, params: Record<string, unknown>): Promise<void> {
   let message: LanguagesMessage
+  // The names in the editor's own language; an older editor says none.
+  const namesIn = validLocale(params.locale) ?? activeLocale()
   try {
     const project = await projectOf(projectId)
     if (!offerFor(project)) {
@@ -270,8 +303,10 @@ async function answerOptions(projectId: string, re: number): Promise<void> {
     message = {
       kind: 'options',
       re,
-      languages: list.languages.map((l) => ({ code: l.code, name: l.name, native: l.native || l.name, canDub: l.can_dub })),
+      languages: optionRows(list.languages, namesIn),
+      namesIn,
       dubbing: list.dubbing_available,
+      dub: remembered<boolean>(DUB, false, isBoolean),
       have: tabs.tabs.map((x) => x.language),
       pending: tabs.pending,
       picked: remembered<string[]>(REMEMBER, [], isCodes),
@@ -374,13 +409,16 @@ async function answerModel(projectId: string, re: number, params: Record<string,
 function remember(params: Record<string, unknown>): void {
   if (isCodes(params.languages)) keep(REMEMBER, params.languages)
   if (isVoices(params.voices)) keep(VOICES, params.voices)
+  if (isBoolean(params.dub)) keep(DUB, params.dub)
 }
 
 /** The make's body from the page's params: new languages only (the engine
- *  checks each again), the voices only when dubbing. Null when it is not one. */
+ *  checks each again), the voices only when dubbing, and the name the page
+ *  showed for each (the new tab's name; a bad one is left out). Null when
+ *  it is not one. */
 export function makeBody(
   params: Record<string, unknown>
-): { languages: string[]; dub: boolean; voices: Record<string, string> } | null {
+): { languages: string[]; dub: boolean; voices: Record<string, string>; names: Record<string, string> } | null {
   const { languages, dub, voices } = params
   if (!isCodes(languages) || languages.length === 0) return null
   if (typeof dub !== 'boolean') return null
@@ -389,7 +427,8 @@ export function makeBody(
   if (dub && voices) {
     for (const code of languages) if (voices[code]) picked[code] = voices[code]
   }
-  return { languages: [...new Set(languages)], dub, voices: picked }
+  const codes = [...new Set(languages)]
+  return { languages: codes, dub, voices: picked, names: tabNames(params.names, codes) }
 }
 
 async function answerMake(projectId: string, re: number, params: Record<string, unknown>): Promise<void> {
@@ -421,6 +460,8 @@ async function answerMake(projectId: string, re: number, params: Record<string, 
     await tell(projectId, { kind: 'failed', re, text: state.ready.text, retry: true })
     return
   }
+  // The dub choice is remembered as the languages are: on at the next open.
+  keep(DUB, body.dub)
   await tell(projectId, { kind: 'accepted', re, languages: body.languages })
   const reopening = t('The editor reopens with the new tabs in a few seconds.')
   let failed: string
@@ -444,7 +485,7 @@ export async function onLanguagesAsk(ask: LanguagesAsk): Promise<void> {
   const { project_id: id, seq, params } = ask
   switch (ask.kind) {
     case 'languages.options':
-      return answerOptions(id, seq)
+      return answerOptions(id, seq, params)
     case 'languages.voices':
       return answerVoices(id, seq, params)
     case 'languages.glossary':
