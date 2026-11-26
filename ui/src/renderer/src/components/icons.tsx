@@ -254,3 +254,6 @@ export const Restore = (p: IconProps = {}): JSX.Element =>
 
 /** Minimise to a bar. */
 export const Minimize = (p: IconProps = {}): JSX.Element => base(p, <path d="M5 18h14" />)
+
+/** Close: an X. */
+export const Close = (p: IconProps = {}): JSX.Element => base(p, <path d="M6 6l12 12M18 6 6 18" />)
