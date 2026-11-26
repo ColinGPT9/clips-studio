@@ -49,10 +49,20 @@ def test_a_gaming_clip_gets_the_gaming_layout_editor_with_remember():
 
 def test_the_framing_picker_offers_auto_letterbox_and_center_with_tooltips():
     picker = _read(PICKER)
-    for value, label in (("track", "Auto (AI)"), ("letterbox", "Letterbox"), ("center", "Center")):
+    for value, label in (("track", "Auto (AI)"), ("letterbox", "Letterbox"), ("center", "Center"),
+                         ("two_boxes", "Two boxes")):
         assert re.search(rf"value: '{value}',\s*label: '{re.escape(label)}',\s*tip: '", picker), value
     assert "title={t(o.tip)}" in picker and "{t(o.label)}" in picker
     assert not untranslated(picker)
+
+
+def test_auto_says_the_sides_show_and_two_boxes_says_each_one_slides():
+    # Editor suite step RF: the sides the crop hides are shown faded and each shot slides.
+    picker = _read(PICKER)
+    assert "Select a shot in the editor to see what is outside the frame, and drag it left or right." in picker
+    assert "Two crops of the video, one above the other. Slide each one left or right in the editor." in picker
+    api = (UI / "lib" / "api.ts").read_text(encoding="utf-8")
+    assert "export type EditorFraming = 'track' | 'letterbox' | 'center' | 'two_boxes'" in api
 
 
 def test_no_english_without_t_and_no_em_dash():

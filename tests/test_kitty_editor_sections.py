@@ -434,3 +434,33 @@ def test_the_sound_gain_never_takes_a_peak_past_the_target(monkeypatch, input_i,
     stats = f'{{\n "input_i" : "{input_i}",\n "input_tp" : "{input_tp}",\n "input_lra" : "5.0"\n}}'
     monkeypatch.setattr(subprocess, "run", lambda *a, **k: subprocess.CompletedProcess(a, 0, "", stats))
     assert sections.loudness_gain("clip.mp4", 0.0, 10.0) == pytest.approx(expected, abs=1e-3)
+
+
+# ---- step RF ----------------------------------------------------------------------------------
+
+def test_two_boxes_are_two_lanes_and_place_file_cuts_places_and_tags(tmp_path):
+    from kitty_editor import reframe
+
+    boxes = sections.framing_specs("two_boxes", 1920, 1080)
+    assert [(s["role"], s["main"]) for s in boxes] == [("picture", True), ("picture2", False)]
+    assert sections.NAMES["picture2"] == "Bottom box" and "two_boxes" in sections.FRAMINGS
+    project = _project()
+    (tmp_path / "concat.json").write_text(json.dumps(project), encoding="utf-8")
+    keys = [[f, 300.0 if f < 300 else 1000.0] for f in sorted(set(range(0, 600, 8)) | {299, 300})]
+    framing = {"v": 1, "layout": "full", "crop_w": 606, "src": [1920, 1080], "fps": "60/1", "start": 100.0,
+               "seconds": 10.0, "frames": 600, "keys": keys, "shots": [[0, 300], [300, 600]]}
+    lanes = reframe.lane_specs(framing)
+    sections.place_file(tmp_path, lanes, "D:/v/source.mp4", reframe=framing)
+    saved = json.loads((tmp_path / "concat.json").read_text(encoding="utf-8"))
+    for tab in saved["timelines"]:
+        main = sorted((c for c in tab["clips"] if c.get("kittyRole") == "picture"), key=lambda c: c["start"])
+        # The first piece (source 104 to 107) is cut at the shot's start, 105.0, on every tab.
+        assert [c["kittyReframe"]["shot"] for c in main] == ["picture-0", "picture-1", "picture-1"]
+        assert [c["sourceStart"] for c in main] == pytest.approx([104.0, 105.0, 110.0])
+    assert saved["clips"] == saved["timelines"][0]["clips"]
+    # Without a framing (a gaming clip, Letterbox, Center) nothing is cut.
+    (tmp_path / "concat.json").write_text(json.dumps(_project()), encoding="utf-8")
+    sections.place_file(tmp_path, sections.framing_specs("letterbox", 1920, 1080), "D:/v/source.mp4")
+    saved = json.loads((tmp_path / "concat.json").read_text(encoding="utf-8"))
+    assert len([c for c in saved["timelines"][0]["clips"] if c["kind"] == "video"]) == 2
+    assert not any("kittyReframe" in c for c in saved["timelines"][0]["clips"])

@@ -1,5 +1,6 @@
 /** "Layout" on the Editor page for a clip that is not a gaming clip (step
- *  KG): Auto, Letterbox or Center, the same three the old clip editor had.
+ *  KG): Auto, Letterbox or Center, the same three the old clip editor had,
+ *  and Two boxes (step RF: two crops stacked, after OpenShorts' split).
  *  Picking one rebuilds the editor's project in that framing (its cuts and
  *  captions kept); the editor is hidden while this window is open (the page
  *  holds the cover). */
@@ -9,13 +10,22 @@ import { t } from '../../lib/i18n'
 import { useDialogFocus } from '../../lib/useDialogFocus'
 
 const OPTIONS: { value: EditorFraming; label: string; tip: string }[] = [
-  { value: 'track', label: 'Auto (AI)', tip: 'The AI picks: subject tracking or letterbox as needed' },
+  {
+    value: 'track',
+    label: 'Auto (AI)',
+    tip: 'The AI picks: subject tracking or letterbox as needed. Select a shot in the editor to see what is outside the frame, and drag it left or right.'
+  },
   {
     value: 'letterbox',
     label: 'Letterbox',
     tip: 'Show the whole frame on a blurred background. Use it when the crop cuts someone off.'
   },
-  { value: 'center', label: 'Center', tip: 'A still crop from the middle, no tracking' }
+  { value: 'center', label: 'Center', tip: 'A still crop from the middle, no tracking' },
+  {
+    value: 'two_boxes',
+    label: 'Two boxes',
+    tip: 'Two crops of the video, one above the other. Slide each one left or right in the editor.'
+  }
 ]
 
 export default function FramingPicker({
