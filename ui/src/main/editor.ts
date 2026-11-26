@@ -882,20 +882,23 @@ let placing: Promise<void> | null = null
  *  sends about 30 a second). */
 function place(): Promise<void> {
   if (placing) return placing
-  placing = (async () => {
-    try {
-      for (;;) {
-        const target = ed
-        const sent = bounds
-        if (!target?.ready || target.software || !sent) return
-        await rpc(target, 'host.set_bounds', { ...sent })
-        if (bounds === sent) return
-      }
-    } finally {
-      placing = null
+  const run = async (): Promise<void> => {
+    for (;;) {
+      const target = ed
+      const sent = bounds
+      if (!target?.ready || target.software || !sent) return
+      await rpc(target, 'host.set_bounds', { ...sent })
+      if (bounds === sent) return
     }
-  })()
-  return placing
+  }
+  // Assigned first, cleared after: a run that returns before its first
+  // await (the editor not ready yet) would otherwise clear `placing` before
+  // the promise was stored in it, and every later call would send nothing.
+  const current: Promise<void> = run().finally(() => {
+    if (placing === current) placing = null
+  })
+  placing = current
+  return current
 }
 
 function scaleOf(win: BrowserWindow): number {

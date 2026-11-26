@@ -241,8 +241,8 @@ def test_notices_and_exports_reach_a_screen_reader():
     are there once (F1 U-5), and each close button names its notice."""
     page = _read(PAGE)
     assert page.count('role="status" className="sr-only"') == 0
-    assert 'role="status" className="text-accent truncate empty:hidden"' in page
-    assert 'role="alert" className="text-amber-400 truncate empty:hidden"' in page
+    assert 'role="status" className="text-accent truncate min-w-0 shrink-[100] empty:hidden"' in page
+    assert 'role="alert" className="text-amber-400 truncate min-w-0 shrink-[100] empty:hidden"' in page
     assert "aria-hidden=\"true\">{store.notice.text}" not in page
     assert "aria-label={t('Dismiss')}" not in page
     assert page.count("t('Dismiss: {notice}')") == 2
@@ -250,7 +250,7 @@ def test_notices_and_exports_reach_a_screen_reader():
     assert 'role="alert" className="text-sm text-amber-400 empty:hidden"' in page
     assert "Math.floor(Math.max(0, exporting.fraction) * 4)) * 25" in page
     # The percent shown every poll is not itself a live region.
-    assert '<span className="text-muted">{status}</span>' in page
+    assert '<span className="text-muted whitespace-nowrap">{status}</span>' in page
     lib = _read(UI / "lib" / "editor.ts")
     assert "t('The export did not finish.'), tooltip: answer.error || undefined, failure: true" in lib
 
@@ -570,3 +570,17 @@ def test_the_clips_pages_schedule_follows_a_newly_connected_account():
     assert "window.removeEventListener('focus', read)" in effect
     assert "document.removeEventListener('visibilitychange', onVisible)" in effect
     assert "{publishReady && (" in studio                     # Schedule still follows the setup
+
+
+def test_the_strip_keeps_projects_on_one_line_and_the_notice_gives_way_first():
+    """At 1440x900 with Ask Clips Kitty's panel open the strip is narrow:
+    "Projects" never wraps, and the notices shrink before the clip's title
+    (shrink-[100] against the title's 1, which keeps a few letters)."""
+    page = _read(PAGE)
+    start = page.index("ref={projectsButton}")
+    assert "shrink-0 whitespace-nowrap" in page[start:start + 200]
+    assert 'className="font-medium truncate min-w-[3rem] max-w-[16rem]"' in page
+    assert page.count("shrink-[100]") >= 4          # both notices, the notes, an open error
+    assert ("<span className=\"truncate\">{t('Some things from the clip are not carried over.')}</span>"
+            in page)
+    assert '<span className="text-muted whitespace-nowrap">{status}</span>' in page

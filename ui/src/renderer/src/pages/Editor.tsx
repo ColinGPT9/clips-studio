@@ -583,7 +583,7 @@ function ProjectView({
         <button
           ref={projectsButton}
           type="button"
-          className="px-2 py-0.5 rounded-md bg-raised hover:bg-raised/70"
+          className="px-2 py-0.5 rounded-md bg-raised hover:bg-raised/70 shrink-0 whitespace-nowrap"
           onClick={() => void closeEditorProject()}
           title={
             store.shownId
@@ -596,7 +596,7 @@ function ProjectView({
           ← {t('Projects')}
         </button>
         {store.shownId && (
-          <span className="font-medium truncate max-w-[16rem]" title={store.project?.name}>
+          <span className="font-medium truncate min-w-[3rem] max-w-[16rem]" title={store.project?.name}>
             {store.project?.name}
           </span>
         )}
@@ -617,16 +617,18 @@ function ProjectView({
           </span>
         )}
         {!store.shownId && !store.opening && store.openError && (
-          <span role="alert" className="text-amber-400 truncate" title={store.openError}>
+          <span role="alert" className="text-amber-400 truncate min-w-0 shrink-[100]" title={store.openError}>
             {store.openError}
           </span>
         )}
         {showNotes && (
-          <span className="text-muted truncate" title={notes.join('\n')}>
-            {t('Some things from the clip are not carried over.')}{' '}
+          // The notice shrinks before the title and "Projects" (shrink-[100]);
+          // its ✕ always shows.
+          <span className="flex items-center gap-1 min-w-0 shrink-[100] text-muted" title={notes.join('\n')}>
+            <span className="truncate">{t('Some things from the clip are not carried over.')}</span>
             <button
               type="button"
-              className="underline"
+              className="underline shrink-0"
               onClick={markNotesSeen}
               aria-label={t('Dismiss: {notice}').replace('{notice}', t('Some things from the clip are not carried over.'))}
             >
@@ -638,14 +640,14 @@ function ProjectView({
             appears (an export taken in) is read out: role="status", or
             role="alert" when something went wrong. They are also what shows
             it, so its words are there once (F1 U-5). */}
-        <span role="status" className="text-accent truncate empty:hidden" title={store.notice?.tooltip}>
+        <span role="status" className="text-accent truncate min-w-0 shrink-[100] empty:hidden" title={store.notice?.tooltip}>
           {store.notice && !store.notice.failure ? store.notice.text : ''}
         </span>
-        <span role="alert" className="text-amber-400 truncate empty:hidden" title={store.notice?.tooltip}>
+        <span role="alert" className="text-amber-400 truncate min-w-0 shrink-[100] empty:hidden" title={store.notice?.tooltip}>
           {store.notice?.failure ? store.notice.text : ''}
         </span>
         {store.notice && (
-          <span className="shrink-0">
+          <span className="shrink-0 whitespace-nowrap">
             {store.notice.revealProject && (
               <button
                 type="button"
@@ -668,7 +670,7 @@ function ProjectView({
         {/* Only with a project shown: during an open the cards themselves are
             up (App.tsx draws them while no project is shown). */}
         {store.shownId && approvals > 0 && (
-          <button type="button" className="px-2 py-0.5 rounded-md bg-accent/20 text-accent shrink-0" onClick={onShowApprovals}>
+          <button type="button" className="px-2 py-0.5 rounded-md bg-accent/20 text-accent shrink-0 whitespace-nowrap" onClick={onShowApprovals}>
             {t('Clip approvals')} ({approvals})
           </button>
         )}
@@ -706,7 +708,7 @@ function ProjectView({
               ↗ {t('Publish')}
             </button>
           )}
-          <span className="text-muted">{status}</span>
+          <span className="text-muted whitespace-nowrap">{status}</span>
         </span>
         {/* An export's start and each quarter, not every poll of it. */}
         <span className="sr-only" aria-live="polite">
