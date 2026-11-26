@@ -12,6 +12,11 @@ fixed were often broken in a way that only showed up on somebody else's machine.
 
 ### Added
 
+- **Phone preview in the editor.** Pick TikTok, Instagram Reels or YouTube Shorts under Clips Kitty
+  Editor's preview to see that app's buttons and text over your 9:16 clip. Captions, titles, webcams
+  and Game UI under them get an amber outline with a tooltip, the app's safe area edges become snap
+  lines, and it is never in your export. The editor remembers your pick, and starts on the app your
+  clip's captions were made for.
 - **See and move what the crop cut off.** The editor now opens a clip as the original wide
   video, with the cut-off sides shown faded around the frame, and you slide each shot left or
   right. Each shot starts where the AI framed it; right-click a shot and pick Automatic framing

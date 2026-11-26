@@ -324,8 +324,8 @@ def test_the_worker_and_the_database_never_import_the_package():
 # worker asks it one thing, inside the function that re-renders a clip).
 
 KITTY = ROOT / "kitty_editor"
-KITTY_FILES = ("__init__.py", "automation.py", "build.py", "fastbase.py", "intake.py", "languages.py", "registry.py",
-               "relayout.py", "sections.py", "reframe.py")
+KITTY_FILES = ("__init__.py", "automation.py", "build.py", "fastbase.py", "intake.py", "languages.py", "phone.py",
+               "registry.py", "relayout.py", "sections.py", "reframe.py")
 KITTY_ASKS_INSIDE_A_FUNCTION = {
     "registry.py": {"core.binaries"},
     # core.modes, video.encoding: the base's layout and its encoder settings; video.asd and
@@ -343,6 +343,8 @@ KITTY_ASKS_INSIDE_A_FUNCTION = {
     # Gaming sections and framings as editor lanes (KG): the auto render's own layout Plan, the
     # webcam head finder, the clip's mode, and the loudness measure (FFmpeg and its target).
     "sections.py": {"core.binaries", "core.modes", "gaming", "video.encoding"},
+    # The Phone preview's first app: the caption style's default safe zone.
+    "phone.py": {"video.caption_presets"},
     # The Layout picker (KG): the cached source and a layout's presets.
     "relayout.py": {"core.paths", "gaming.layout"},
     # The reframe (RF): a still of each shot (FFmpeg), the people on it (the layout editor's

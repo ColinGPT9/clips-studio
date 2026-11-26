@@ -29,7 +29,7 @@ from fastapi import Depends, HTTPException, Request
 from pydantic import BaseModel, ConfigDict
 
 from core import in_use
-from kitty_editor import automation, build, intake, languages, registry, relayout, sections
+from kitty_editor import automation, build, intake, languages, phone, registry, relayout, sections
 from plugins import session
 from server.projects_api import local_origin
 
@@ -413,6 +413,8 @@ def install(app, *, db, data_dir: Path, session_secret: str, broadcaster, config
             project_dir = build.apply_clip_plan(editor_session, home, manifest["name"], canvas, base, plan)
         # The captions share one look in the editor (the fork's look link).
         sections.link_captions_file(project_dir, captions)
+        # The Phone preview's first app: the one the clip was made for.
+        phone.mark_clip(project_dir, _caption_style(opts), None, canvas)
         print(f"  Editor project {manifest['id']}: the editor's project made in {time.monotonic() - planned:.1f} s")
         _drop_old_video(manifest, base)
         try:        # the clip's own tab, told from language tabs added later (KF)
@@ -423,13 +425,18 @@ def install(app, *, db, data_dir: Path, session_secret: str, broadcaster, config
                 "notes": plan["notes"], "media": [], "clip": {**manifest["clip"], **stood_on},
                 "video_file": str(base), "captions": captions, "clock": "base", **made}
 
+    def _caption_style(opts: dict):
+        """The clip's own caption style as saved (not normalized): its own,
+        else the app's."""
+        return opts.get("caption_style") or (config.get("clips") or {}).get("caption_style")
+
     def _clip_plan(row, opts: dict, home: Path, base_seconds: float, canvas: tuple[int, int]):
         """build.plan_clip for a clip's project, from the clip's settings,
         and the caption record kept with it."""
         clips_cfg = config.get("clips") or {}
         # Whether the clip burns captions: core.pipeline.captions_on's rule.
         wants = bool(clips_cfg.get("captions", True) and opts.get("captions", opts.get("job_captions", True)))
-        style = opts.get("caption_style") or clips_cfg.get("caption_style")
+        style = _caption_style(opts)
         lines, own_lines = [], []
         if wants and clip_captions is not None:
             own_lines = clip_captions(row)
@@ -468,9 +475,10 @@ def install(app, *, db, data_dir: Path, session_secret: str, broadcaster, config
                   "fps_num": info["fps_num"], "fps_den": info["fps_den"]}
         more: dict = {}
         framing = None
+        gaming = None
         if kind == "gaming":
             shown = sections.layout_of(opts, manifest, config) or {}
-            settings = shown.get("gaming") or {}
+            settings = gaming = shown.get("gaming") or {}
             cached = manifest.get("heads") if isinstance(manifest.get("heads"), dict) else {}
             heads = sections.heads_from(opts, settings, width, height, cached)
             if heads is None:
@@ -501,6 +509,7 @@ def install(app, *, db, data_dir: Path, session_secret: str, broadcaster, config
                                                 window=(start, length), frame=False)
         progress(0.9, force=True)
         sections.place_file(project_dir, lanes, source, captions, reframe=framing)
+        phone.mark_clip(project_dir, _caption_style(opts), gaming, canvas)
         print(f"  Editor project {manifest['id']}: the editor's project made in {time.monotonic() - began:.1f} s")
         _drop_old_video(manifest, source)
         try:        # the clip's own tab, told from language tabs added later (KF)

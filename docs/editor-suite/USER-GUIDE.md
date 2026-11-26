@@ -275,6 +275,19 @@ With a clip open in the editor, click **Other languages…** at the top of the E
 - The window always burns the subtitles into the picture. Separate subtitle files aren't a choice in it; they can only be made through Clips Kitty's local API.
 - **Other languages…** is there for clips. A whole video or a file has no clip's captions to translate.
 
+### Phone preview: check nothing is under the app's buttons
+
+TikTok, Instagram Reels and YouTube Shorts draw their own buttons, top bar, username and caption over your video. To check your captions, titles and webcam aren't hidden under them, use **Phone preview** in the bar under the editor's preview (beside the shape and quality pickers).
+
+1. Pick **TikTok**, **Instagram Reels** or **YouTube Shorts**. That app's buttons and text are drawn faintly over the picture. Pick **Phone preview off** to hide them.
+2. A caption, title, webcam or Game UI layer that sits under the app's buttons, top bar or caption area gets an amber outline. Point at it to read where, for example **Under TikTok's buttons**. Nothing is moved for you: drag it clear yourself.
+3. While you drag something, the edges of the app's safe area are snap lines too (with snapping on), so a caption or gaming layer lines up just clear of the app.
+
+- It's only a preview: it's never in your export, and clicks go straight through it to your video.
+- It's for tall 9:16 projects. On another shape it's off, and pointing at it says why.
+- The editor remembers your pick. Until you pick, it starts on the app your clip's captions were made for (for example Reels when your caption style keeps clear of Reels).
+- Gaming clips work the same way: the webcam, second webcam and Game UI layers are checked too. The gameplay layer and a layer filling the whole width at an edge are meant to run under the apps, so they aren't outlined.
+
 ### Edit a whole video or a file from your PC
 
 - **A whole video:** on the **Editor** page, under **Edit a whole video**, pick the video and click **Open**.

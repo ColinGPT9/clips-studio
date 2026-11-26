@@ -1220,6 +1220,28 @@ def test_a_gaming_letterbox_or_center_clip_opens_from_the_source_with_no_base_re
     assert sum(c["duration"] for c in doc["clips"] if c["kind"] == "video") == pytest.approx(35.4)
 
 
+def test_both_builders_mark_the_phone_preview_the_clip_was_made_for(env):
+    """The Phone preview's first app (kitty_editor/phone.py) is written on the
+    project by the base builder and by the source builder: the caption
+    style's own zone first, else the gaming layout's."""
+    base = env.open({"kind": "clip", "clip_id": env.clip({"caption_style": {"safe_zone": "reels"}})})
+    assert base["clock"] == "base" and saved(base)["kittyPhonePreview"] == "reels"
+
+
+def test_the_source_builder_marks_the_gaming_layouts_phone_preview(env):
+    gaming = env.open({"kind": "clip", "clip_id": env.clip({"gaming": {**KG_GAMING, "safe": "shorts"}})})
+    assert gaming["clock"] == "source" and saved(gaming)["kittyPhonePreview"] == "shorts"
+
+
+def test_a_project_that_is_not_9_16_gets_no_phone_preview(env, monkeypatch):
+    from kitty_editor import build
+
+    monkeypatch.setattr(build, "probe", lambda path: {**PROBED, "width": 1280, "height": 720})
+    (env.data_dir / "downloads" / "vid1.mp4").unlink()             # the base route, at the clip's own shape
+    project = env.open({"kind": "clip", "clip_id": env.clip({"caption_style": {"safe_zone": "reels"}})})
+    assert "kittyPhonePreview" not in saved(project)
+
+
 def test_with_its_source_gone_a_gaming_clip_opens_as_before(env):
     clip_id = env.clip({"gaming": KG_GAMING})
     (env.data_dir / "downloads" / "vid1.mp4").unlink()
