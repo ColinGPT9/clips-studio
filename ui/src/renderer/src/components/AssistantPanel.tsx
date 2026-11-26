@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { chatState, subscribeChat } from '../lib/assistantChat'
 import {
+  dragWidth,
   isPanelShortcut,
   panelPlace,
   panelState,
@@ -20,6 +21,29 @@ import { Chat, Close, Minimize } from './icons'
 export const PANEL_ID = 'ask-clips-kitty-panel'
 /** The sidebar button's tooltip, so the shortcut is said in one place. */
 export const SHORTCUT_TIP = 'Ask Clips Kitty (Ctrl+Alt+I)'
+/** Where the cursor goes when the panel is opened for typing, in this order:
+ *  the message box, else the first model dropdown (no model yet), else
+ *  Close. One selector list would take the first in page order instead,
+ *  which is the header's Minimize. */
+export const PANEL_FOCUS_ORDER = [
+  '[data-assistant-input]:not([disabled])',
+  'select:not([disabled])',
+  'button[data-panel-close]'
+]
+
+/** Focus the first element that one of the selectors finds, trying them in
+ *  their order. True when something took the focus. */
+export function focusFirst(root: ParentNode | null, selectors: string[]): boolean {
+  if (!root) return false
+  for (const selector of selectors) {
+    const el = root.querySelector<HTMLElement>(selector)
+    if (el) {
+      el.focus()
+      return true
+    }
+  }
+  return false
+}
 
 /** The one Ask Clips Kitty panel, like a chat view in VS Code's side bar.
  *
@@ -42,6 +66,9 @@ export default function AssistantPanel({ pageWhere }: { pageWhere: string }): JS
   const panelRef = useRef<HTMLElement>(null)
   const dragFrom = useRef<{ x: number; w: number } | null>(null)
   const [dragW, setDragW] = useState<number | null>(null)
+  // Set by Ctrl+Alt+I and the strip: once the panel is drawn open, the
+  // cursor goes to the message box.
+  const wantFocus = useRef(false)
 
   useEffect(() => {
     const onResize = (): void => setWindowW(window.innerWidth)
@@ -55,22 +82,23 @@ export default function AssistantPanel({ pageWhere }: { pageWhere: string }): JS
     const onKey = (e: KeyboardEvent): void => {
       if (!isPanelShortcut(e)) return
       e.preventDefault()
-      setPanelMode('open')
-      focusSoon()
+      wantFocus.current = true
+      if (panelState().mode === 'open') focusPanel()
+      else setPanelMode('open')
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [])
 
-  const focusSoon = (): void => {
-    // After React has drawn the panel open.
-    requestAnimationFrame(() => {
-      const root = document.getElementById(PANEL_ID)
-      const target = root?.querySelector<HTMLElement>(
-        '[data-assistant-input]:not([disabled]), select:not([disabled]), button:not([disabled])'
-      )
-      target?.focus()
-    })
+  // After React has drawn the panel open, not in a bare frame callback.
+  useEffect(() => {
+    if (mode === 'open' && wantFocus.current) focusPanel()
+  }, [mode])
+
+  const focusPanel = (): void => {
+    wantFocus.current = false
+    const root = document.getElementById(PANEL_ID)
+    focusFirst(root, PANEL_FOCUS_ORDER)
   }
 
   if (mode === 'closed') return null
@@ -87,7 +115,7 @@ export default function AssistantPanel({ pageWhere }: { pageWhere: string }): JS
     const from = dragFrom.current
     if (!from) return
     // The panel grows leftwards from its own left edge.
-    setDragW(panelWidth(from.w - (e.clientX - from.x), windowW))
+    setDragW(dragWidth(from.w, e.clientX - from.x, windowW))
   }
   const endDrag = (e: React.PointerEvent<HTMLDivElement>): void => {
     if (!dragFrom.current) return
@@ -120,8 +148,8 @@ export default function AssistantPanel({ pageWhere }: { pageWhere: string }): JS
           aria-expanded={false}
           aria-controls={PANEL_ID}
           onClick={() => {
+            wantFocus.current = true
             setPanelMode('open')
-            focusSoon()
           }}
         >
           <Chat size={18} />
@@ -167,6 +195,7 @@ export default function AssistantPanel({ pageWhere }: { pageWhere: string }): JS
             className="p-1 rounded text-muted hover:text-ink hover:bg-raised"
             title={t('Close. Open it again from the sidebar or with Ctrl+Alt+I.')}
             aria-label={t('Close Ask Clips Kitty')}
+            data-panel-close
             onClick={() => setPanelMode('closed')}
           >
             <Close size={14} />

@@ -93,3 +93,5 @@ def test_the_box_is_no_longer_embedded_in_the_pages():
     # The Clips page still tells the panel which clip is selected.
     assert "useAssistantPlace(boxWhere," in studio
     assert "with clip ${openClip.id}" in studio
+    # With no clip selected it says so, or the model answers about the first card.
+    assert "'the Clips page, no clip is selected'" in studio

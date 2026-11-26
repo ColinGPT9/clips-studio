@@ -12,8 +12,10 @@ import {
 import { t } from '../lib/i18n'
 
 /** The Ask Clips Kitty box's own model choice, as three dropdowns side by
- *  side: "Ollama" (this PC), "OpenRouter", and "Provider key" (only the
- *  providers with a key or a sign-in). The one holding the box's model shows
+ *  side when the panel is wide, one per row with its name before it when it
+ *  is narrow (so model names stay readable): "Ollama" (this PC),
+ *  "OpenRouter", and "Provider key" (only the providers with a key or a
+ *  sign-in). The chosen model's full name is in its dropdown's tooltip. The one holding the box's model shows
  *  that model, highlighted; the other two show just their names.
  *
  *  Choosing here changes only the box's model. The model that picks clips,
@@ -47,68 +49,89 @@ export default function AssistantModelPicker({
     </option>
   )
 
+  // The chosen model's full name, for the tooltip of the dropdown that holds
+  // it: a narrow dropdown cuts long names short.
+  const fullName = (d: PickerDropdown): string => {
+    for (const section of d.sections) {
+      const hit = section.options.find((o) => o.value === value)
+      if (hit?.name) return hit.name
+    }
+    return shortName(value, groups) || value
+  }
+
   const one = (d: PickerDropdown): JSX.Element => {
     const holds = d.chosen || unlisted === d.id
     const empty = d.sections.length === 0
+    const tip = `${t(d.tooltip)} ${t(
+      'It only changes this box: your clips are still picked by the model chosen in the sidebar.'
+    )}`
     return (
-      <select
-        key={d.id}
-        className={`input !w-full min-w-0 !py-0.5 !px-1.5 text-[11px] truncate ${
-          holds ? '!border-accent text-accent font-medium' : 'text-muted'
-        }`}
-        aria-label={`${t(d.name)}: ${t('model for this box')}`}
-        title={`${t(d.tooltip)} ${t(
-          'It only changes this box: your clips are still picked by the model chosen in the sidebar.'
-        )}`}
-        value={holds ? value : ''}
-        disabled={disabled}
-        onFocus={() => {
-          // At most every 15 seconds: focus also fires on every click back in.
-          if (Date.now() - opened.current > 15000) {
-            opened.current = Date.now()
-            onOpen()
-          }
-        }}
-        onChange={(e) => {
-          const picked = e.target.value
-          if (!picked) return
-          const provider = settingsProvider(picked)
-          if (provider) {
-            openAISetup(provider)
-            return
-          }
-          onChoose(picked)
-        }}
-      >
-        {holds ? (
-          !d.chosen && <option value={value}>{shortName(value, groups)}</option>
-        ) : (
-          // What the closed dropdown shows: its own name.
-          <option value="" disabled hidden>
-            {t(d.name)}
-          </option>
-        )}
-        {d.sections.map((section) =>
-          section.label ? (
-            <optgroup key={section.label} label={section.label}>
-              {section.options.map(option)}
-            </optgroup>
+      <label key={d.id} className="flex items-center gap-2 min-w-0">
+        <span className="@[34rem]:hidden w-20 shrink-0 text-[11px] text-muted truncate" aria-hidden="true">
+          {t(d.name)}
+        </span>
+        <select
+          className={`input !w-full min-w-0 !py-0.5 !px-1.5 text-[11px] truncate ${
+            holds ? '!border-accent text-accent font-medium' : 'text-muted'
+          }`}
+          aria-label={`${t(d.name)}: ${t('model for this box')}`}
+          title={holds && value ? `${fullName(d)}. ${tip}` : tip}
+          value={holds ? value : ''}
+          disabled={disabled}
+          onFocus={() => {
+            // At most every 15 seconds: focus also fires on every click back in.
+            if (Date.now() - opened.current > 15000) {
+              opened.current = Date.now()
+              onOpen()
+            }
+          }}
+          onChange={(e) => {
+            const picked = e.target.value
+            if (!picked) return
+            const provider = settingsProvider(picked)
+            if (provider) {
+              openAISetup(provider)
+              return
+            }
+            onChoose(picked)
+          }}
+        >
+          {holds ? (
+            !d.chosen && <option value={value}>{shortName(value, groups)}</option>
           ) : (
-            section.options.map(option)
-          )
-        )}
-        {empty && (
-          <option value="loading" disabled>
-            {loading ? t('Loading models…') : t('No models listed.')}
-          </option>
-        )}
-      </select>
+            // What the closed dropdown shows: its own name.
+            <option value="" disabled hidden>
+              {t(d.name)}
+            </option>
+          )}
+          {d.sections.map((section) =>
+            section.label ? (
+              <optgroup key={section.label} label={section.label}>
+                {section.options.map(option)}
+              </optgroup>
+            ) : (
+              section.options.map(option)
+            )
+          )}
+          {empty && (
+            <option value="loading" disabled>
+              {loading ? t('Loading models…') : t('No models listed.')}
+            </option>
+          )}
+        </select>
+      </label>
     )
   }
 
   return (
-    <div className="grid grid-cols-3 gap-1 min-w-0" role="group" aria-label={t('Model for this box')}>
-      {dropdowns.map(one)}
+    <div className="@container min-w-0">
+      <div
+        className="grid grid-cols-1 @[34rem]:grid-cols-3 gap-1 min-w-0"
+        role="group"
+        aria-label={t('Model for this box')}
+      >
+        {dropdowns.map(one)}
+      </div>
     </div>
   )
 }

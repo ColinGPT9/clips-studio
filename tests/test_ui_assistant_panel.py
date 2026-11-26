@@ -19,7 +19,8 @@ FAKE_STORAGE = """
 globalThis.__store = new Map(Object.entries(data.stored || {}));
 globalThis.localStorage = data.broken
   ? { getItem() { throw new Error('blocked') }, setItem() { throw new Error('blocked') } }
-  : { getItem: (k) => (__store.has(k) ? __store.get(k) : null), setItem: (k, v) => __store.set(k, String(v)) };
+  : { getItem: (k) => (__store.has(k) ? __store.get(k) : null), setItem: (k, v) => __store.set(k, String(v)),
+      removeItem: (k) => __store.delete(k) };
 """
 
 
@@ -173,3 +174,66 @@ def test_the_chat_core_stays_in_assistant_tsx():
 def test_no_em_dashes_in_the_new_ui_strings():
     for rel in ("components/AssistantPanel.tsx", "lib/assistantPanel.ts"):
         assert "—" not in _code(_source(rel)), rel
+
+
+def test_dragging_past_the_right_edge_stops_at_the_smallest_width(tmp_path):
+    body = """
+    return [m.dragWidth(380, 2000, 1440), m.dragWidth(380, 81, 1440), m.dragWidth(380, -100, 1440),
+            m.dragWidth(380, -1000, 1440), m.dragWidth(300, 300, 1440)];
+    """
+    # Never the 380 default for a width of zero or less.
+    assert _run(tmp_path, body) == [300, 300, 480, 720, 300]
+    panel = _source("components/AssistantPanel.tsx")
+    assert "setDragW(dragWidth(from.w, e.clientX - from.x, windowW))" in panel
+
+
+def test_the_old_dashboard_box_height_is_forgotten_once(tmp_path):
+    stored = {"dashboard.assistantHeight": "300", "assistantPanel.width": "444"}
+    body = "const s = m.panelState(); return [s.width, __store.has('dashboard.assistantHeight')]"
+    assert _run(tmp_path, body, {"stored": stored}) == [444, False]
+    # Blocked storage still starts with the defaults.
+    assert _run(tmp_path, "return m.panelState()", {"broken": True}) == {"mode": "open", "width": 380}
+
+
+def test_opening_it_to_type_puts_the_cursor_in_the_message_box():
+    panel = _code(_source("components/AssistantPanel.tsx"))
+    # In priority order, not one selector list (which found Minimize first).
+    assert "'[data-assistant-input]:not([disabled])',\n  'select:not([disabled])',\n  'button[data-panel-close]'" in panel
+    assert "for (const selector of selectors)" in panel
+    assert "focusSoon" not in panel and "requestAnimationFrame" not in panel
+    # Ctrl+Alt+I and the strip ask for it; it happens once the panel is open.
+    assert panel.count("wantFocus.current = true") == 2
+    assert "if (mode === 'open' && wantFocus.current) focusPanel()" in panel
+    assert "data-panel-close" in panel
+
+
+def test_pages_choose_their_columns_by_their_own_width():
+    """With the panel open the page is narrower than the window: the grids
+    follow the page (container queries), never the window's breakpoints."""
+    studio = _code(_source("pages/ClipStudio.tsx"))
+    creators = _code(_source("pages/Creators.tsx"))
+    dashboard = _code(_source("pages/Dashboard.tsx"))
+    assert "grid grid-cols-1 @5xl:grid-cols-5" in studio and "@5xl:col-span-3" in studio
+    assert "@5xl:col-span-2 self-start @5xl:sticky" in studio
+    assert "grid grid-cols-2 @xl:grid-cols-3" in studio
+    assert "grid grid-cols-1 @3xl:grid-cols-5" in creators
+    assert "@3xl:col-span-2" in creators and "@3xl:col-span-3" in creators
+    for source in (studio, creators):
+        assert '<div className="@container">' in source
+        assert not re.search(r"(?<![@\w-])(?:sm|md|lg|xl|2xl):(?:grid-cols|col-span|sticky)", source)
+    # The promo row too: two columns only when the page has room.
+    assert "grid gap-4 @3xl:grid-cols-2" in dashboard and "@3xl:col-span-2" in dashboard
+    assert "md:grid-cols-2" not in dashboard and "md:col-span-2" not in dashboard
+    # Its text and button wrap instead of one word per line.
+    assert dashboard.count("flex-1 flex flex-wrap items-center justify-between") == 2
+
+
+def test_the_stacked_dashboard_keeps_two_rows_of_videos():
+    dashboard = _code(_source("pages/Dashboard.tsx"))
+    # Stacked below 64rem of page width (the @5xl the grid switches at).
+    assert "const stacked = poolW > 0 && poolW < 1024" in dashboard
+    assert "return Math.ceil(chrome + headH + unit * 2)" in dashboard
+    # Each stacked card at least the videos card's header and two rows; the
+    # page scrolls rather than squeezing them.
+    assert "minHeight: cardFloor * 2 + STACK_GAP }" in dashboard
+    assert "minHeight: cardFloor * 2 + STACK_GAP * 2 + promoH }" in dashboard
