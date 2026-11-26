@@ -1,9 +1,16 @@
-"""Single background worker processing the SQLite job queue.
+"""Background workers processing the SQLite job queue.
 
 One worker, sequential jobs: video processing saturates the GPU/CPU anyway,
 so parallel jobs on consumer hardware only make everything slower. The queue
 lives in SQLite, so it survives restarts; jobs left 'running' by a crash are
 re-queued at startup, and the pipeline resumes from its last completed stage.
+
+The one exception is a Layout change in the editor (LAYOUT_JOBS): the
+person's own click, waited for with the editor open, seconds to a minute of
+work. It has a thread of its own beside the pipeline worker, one change at
+a time, so it never waits behind a video being processed nor for a paused
+queue. Same jobs table, rows, events and start-up recovery; the pipeline
+worker never claims one.
 
 Job types:
   process - {"url": ...}                       full pipeline for one video
@@ -29,6 +36,10 @@ from server.events import broadcaster
 # Per-job logs kept on disk. Enough to cover a long overnight batch and its
 # retries; older ones are pruned so the folder can't grow without limit.
 _KEEP_LOGS = 50
+
+# The editor's Layout changes (kitty_editor/relayout.py): run by the Layout
+# worker beside the pipeline worker, never by the pipeline worker itself.
+LAYOUT_JOBS = ("editor_layout",)
 
 # One re-render of a clip at a time, and never while Clips Kitty Editor's
 # export is being taken in as that clip's file (kitty_editor/intake.py,
@@ -78,7 +89,18 @@ class Worker(threading.Thread):
             self.db_path, Path(config["paths"]["data_dir"]) / "downloads"
         )
         self._wake = threading.Event()
-        self._stop = threading.Event()
+        # Not "_stop": that is threading.Thread's own, and join() calls it.
+        self._halt = threading.Event()
+        # The Layout worker (run_layouts): its own wake-up, and it starts
+        # claiming only once run() has put back the jobs a crash left
+        # running, so it never takes one that is then queued again.
+        self._layout_wake = threading.Event()
+        self._recovered = threading.Event()
+        self._layout_thread: threading.Thread | None = None
+        # The job the pipeline worker is running, for its progress events;
+        # the Layout worker's job is known per thread (_on_progress).
+        self._main_job: int | None = None
+        self._here = threading.local()
         # Latest progress per running job, for a client that was not connected
         # to /ws when the events went out, such as a dock opened mid-run.
         self._progress: dict[int, dict] = {}
@@ -90,15 +112,29 @@ class Worker(threading.Thread):
         # kept too: core/remake.py adds them itself.
         self.clips_in_use = lambda: ()
 
+    def start(self) -> None:
+        """The pipeline worker, and the Layout worker beside it."""
+        super().start()
+        self._layout_thread = threading.Thread(target=self.run_layouts, daemon=True,
+                                               name="editor-layout-worker")
+        self._layout_thread.start()
+
     def notify(self) -> None:
         """Called by the API when a job is enqueued, or when the queue is
         resumed — so resuming starts the next video at once instead of waiting
         out the idle poll."""
         self._wake.set()
+        self._layout_wake.set()
+
+    def notify_layout(self) -> None:
+        """A Layout change was queued: the Layout worker takes it now."""
+        self._layout_wake.set()
 
     def stop(self) -> None:
-        self._stop.set()
+        """Both workers finish the job they are on and claim nothing more."""
+        self._halt.set()
         self._wake.set()
+        self._layout_wake.set()
 
     def _prune_logs(self) -> None:
         try:
@@ -118,15 +154,20 @@ class Worker(threading.Thread):
         # any other run.
         from core import remake
 
-        remake.recover(db, Path(self.config["paths"]["data_dir"]), busy=self.clips_in_use)
-        requeued = db.recover_interrupted_jobs()
-        if requeued:
-            print(f"Re-queued {requeued} interrupted job(s)")
-        # Videos orphaned mid-pipeline by a crash/force-close get marked failed
-        # so they're never permanently "stuck" and can be deleted or retried.
-        recovered = db.recover_stuck_videos()
-        if recovered:
-            print(f"Recovered {recovered} interrupted video(s) (marked failed)")
+        try:
+            remake.recover(db, Path(self.config["paths"]["data_dir"]), busy=self.clips_in_use)
+            requeued = db.recover_interrupted_jobs()
+            if requeued:
+                print(f"Re-queued {requeued} interrupted job(s)")
+            # Videos orphaned mid-pipeline by a crash/force-close get marked failed
+            # so they're never permanently "stuck" and can be deleted or retried.
+            recovered = db.recover_stuck_videos()
+            if recovered:
+                print(f"Recovered {recovered} interrupted video(s) (marked failed)")
+        finally:
+            # A Layout change left running is queued again now: the Layout
+            # worker may start.
+            self._recovered.set()
         # One-time catch-up: organize the existing library into creator
         # profiles (no-op once every video is tagged).
         try:
@@ -140,24 +181,9 @@ class Worker(threading.Thread):
 
         # Pipeline progress events get tagged with the active job and fanned
         # out to UI clients.
-        current_job_id: list[int | None] = [None]
+        progress.set_handler(self._on_progress)
 
-        def on_progress(event: dict) -> None:
-            # Prefetch downloads belong to a FUTURE job, not the one running
-            # now — never attribute them to it.
-            job_id = None if event.get("prefetch") else current_job_id[0]
-            if job_id is not None:
-                span = self._span(job_id)
-                if span is not None:
-                    # A job making both formats: the app draws this pass on
-                    # its part of the bar, as the worker's own figure does.
-                    event = {**event, "span": list(span)}
-                self._record_progress(job_id, event)
-            broadcaster.publish({"type": "progress", "job_id": job_id, **event})
-
-        progress.set_handler(on_progress)
-
-        while not self._stop.is_set():
+        while not self._halt.is_set():
             # Paused means "claim nothing new". The video already running is
             # left alone — throwing away an hour of finished GPU work because
             # someone wants the queue to stop after this one would be its own
@@ -166,13 +192,13 @@ class Worker(threading.Thread):
                 self._wake.wait(timeout=2.0)
                 self._wake.clear()
                 continue
-            job = db.claim_next_job()
+            job = db.claim_next_job(skip=LAYOUT_JOBS)   # the Layout worker's (run_layouts)
             if job is None:
                 self._wake.wait(timeout=2.0)
                 self._wake.clear()
                 continue
 
-            current_job_id[0] = job["id"]
+            self._main_job = job["id"]
             with self._progress_lock:
                 self._progress[job["id"]] = {
                     "started": time.time(), "fraction": 0.0, "stage": "", "label": "Starting",
@@ -405,12 +431,100 @@ class Worker(threading.Thread):
                 db.finish_job(job["id"], "failed", message[:2000])
                 self._announce(db, job, "failed", message[:500])
             finally:
-                current_job_id[0] = None
+                self._main_job = None
                 with self._progress_lock:
                     self._progress.pop(job["id"], None)
                 cancel.set_active(None)
                 feedback.close_job_log()
                 self._prune_logs()
+
+    def _on_progress(self, event: dict) -> None:
+        """A progress event, tagged with its job and fanned out to the app:
+        the Layout worker's job for an event from its thread, the pipeline
+        worker's otherwise."""
+        # Prefetch downloads belong to a FUTURE job, not the one running
+        # now — never attribute them to it.
+        if event.get("prefetch"):
+            job_id = None
+        else:
+            layout_job = getattr(self._here, "job_id", None)
+            job_id = layout_job or self._main_job
+            if layout_job is not None:
+                # The Layout worker's event: tagged, so the app's processing
+                # bar (jobProgress.applyEvent) leaves the video's progress be.
+                event = {**event, "job_type": "editor_layout"}
+        if job_id is not None:
+            span = self._span(job_id)
+            if span is not None:
+                # A job making both formats: the app draws this pass on
+                # its part of the bar, as the worker's own figure does.
+                event = {**event, "span": list(span)}
+            self._record_progress(job_id, event)
+        broadcaster.publish({"type": "progress", "job_id": job_id, **event})
+
+    def run_layouts(self) -> None:
+        """The Layout worker: the editor's Layout changes (LAYOUT_JOBS), one
+        at a time, as soon as they are queued, while a video is being
+        processed and while the queue is paused (each is a person's own
+        click in the editor). Its own database connection; a Cancel of the
+        video being processed never stops its work (core/cancel.py)."""
+        while not self._recovered.wait(timeout=1.0):
+            if self._halt.is_set():
+                return
+        cancel.ignore_active_video_here()
+        progress.set_handler(self._on_progress)
+        db = StateDB(self.db_path)  # sqlite: one connection per thread
+        try:
+            while not self._halt.is_set():
+                try:
+                    job = db.claim_next_job(only=LAYOUT_JOBS)
+                except Exception as e:   # the database busy for long: try again shortly
+                    print(f"Layout worker: could not read the queue: {e}")
+                    job = None
+                if job is None:
+                    self._layout_wake.wait(timeout=1.0)
+                    self._layout_wake.clear()
+                    continue
+                self._run_layout(db, job)
+        finally:
+            db.close()
+
+    def _run_layout(self, db: StateDB, job) -> None:
+        """One Layout change, ending as every job does: done, cancelled or
+        failed with its sentence, announced to the app."""
+        self._here.job_id = job["id"]
+        with self._progress_lock:
+            self._progress[job["id"]] = {
+                "started": time.time(), "fraction": 0.0, "stage": "", "label": "Starting",
+            }
+        # Tagged with its type: it runs beside a video, and the app's
+        # processing bar (jobProgress.applyEvent) must not take it for the
+        # video's start.
+        broadcaster.publish({"type": "job", "job_id": job["id"], "job_type": job["type"],
+                             "status": "running"})
+        broadcaster.publish({"type": "queue"})
+        try:
+            self._editor_layout(db, json.loads(job["payload"]))
+            db.finish_job(job["id"], "done")
+            self._announce(db, job, "done")
+        except CancelledError:
+            db.finish_job(job["id"], "cancelled", "Cancelled by user")
+            self._announce(db, job, "cancelled")
+            print(f"Job {job['id']} cancelled by user")
+        except Exception as e:
+            traceback.print_exc()
+            from core.scrub import redact_secrets
+
+            message = redact_secrets(str(e))
+            try:
+                db.finish_job(job["id"], "failed", message[:2000])
+                self._announce(db, job, "failed", message[:500])
+            except Exception as again:   # the worker must outlive one job
+                print(f"Layout worker: job {job['id']} could not be marked failed: {again}")
+        finally:
+            self._here.job_id = None
+            with self._progress_lock:
+                self._progress.pop(job["id"], None)
 
     def _remake(self, db: StateDB, vid: str | None, payload: dict, cancels: int = 0):
         """A Make clips again job's run (core/remake.py), or None for every
@@ -793,6 +907,31 @@ class Worker(threading.Thread):
         if problems:
             raise RuntimeError(" ".join(dict.fromkeys(problems)))
 
+    def _editor_layout(self, db: StateDB, payload: dict) -> None:
+        """The Layout picker (step KG): the new layout's lanes for a clip's
+        editor project, and what they need (the heads in the webcams, or
+        Auto's framed video), kept for the app to put in
+        (kitty_editor.relayout). The project itself is not changed here:
+        the editor may have it open."""
+        from kitty_editor import registry, relayout
+
+        data_dir = Path(self.config["paths"]["data_dir"])
+        project_id = str(payload["project_id"])
+        manifest = registry.load(data_dir, project_id)
+        row = db.get_clip(int((manifest.get("clip") or {}).get("id") or 0))
+        if row is None:
+            raise RuntimeError("This clip isn't in Clips Kitty any more.")
+
+        def report(label: str, done: int, total: int) -> None:
+            progress.emit(stage="editor_layout", message=label,
+                          fraction=min(0.999, done / max(1, total)), project_id=project_id)
+
+        try:
+            relayout.prepare(data_dir, project_id, {k: payload.get(k) for k in ("gaming", "crop")},
+                             row=row, config=self.config, progress=report)
+        except ValueError as e:
+            raise RuntimeError(str(e)) from e
+
     def _source_language(self, video_id: str, data_dir: Path) -> str:
         try:
             from transcription.transcriber import detected_language
@@ -808,7 +947,7 @@ class Worker(threading.Thread):
             import json as _json
 
             from core.models import ClipCandidate, Segment
-            from video.captions import DEFAULT_STYLE, build_caption_lines
+            from video.captions import DEFAULT_STYLE, build_caption_lines, line_fit
 
             tpath = data_dir / "transcripts" / f"{clip['video_id']}.json"
             if not tpath.exists():
@@ -820,7 +959,11 @@ class Worker(threading.Thread):
             cand = ClipCandidate(
                 start=clip["start_s"], end=clip["end_s"], score=clip["score"] or 0
             )
-            return build_caption_lines(segments, cand, wpc)
+            # One line per caption, in the box the burn draws it in.
+            style = opts.get("caption_style") or (self.config.get("clips") or {}).get("caption_style")
+            canvas = (1920, 1080) if opts.get("profile") else (1080, 1920)
+            fit = line_fit(style, canvas, self._source_language(clip["video_id"], data_dir))
+            return build_caption_lines(segments, cand, wpc, fit=fit)
         except Exception as e:
             print(f"      (could not rebuild captions: {e})")
             return []
@@ -1081,12 +1224,15 @@ class Worker(threading.Thread):
         if render_opts.get("caption_lines"):
             # Saved caption text is timed for the clip as it was saved: carried
             # to the clip as it is now, and the seconds it gained captioned (#120).
-            from video.captions import DEFAULT_STYLE, refit_caption_lines
+            from transcription.transcriber import detected_language
+            from video.captions import DEFAULT_STYLE, line_fit, refit_caption_lines
 
             style = render_opts.get("caption_style") or (self.config.get("clips") or {}).get("caption_style")
+            canvas = (1920, 1080) if render_opts.get("profile") else (1080, 1920)
             render_opts["caption_lines"] = refit_caption_lines(
                 render_opts["caption_lines"], segments, float(clip["start_s"]), start, end,
                 {**DEFAULT_STYLE, **(style or {})}["words_per_caption"],
+                fit=line_fit(style, canvas, detected_language(video_id, data_dir / "transcripts")),
             )
         if render_opts.get("speaker_edits"):
             # Who a person said is talking where (the editor's Fix speakers) is
