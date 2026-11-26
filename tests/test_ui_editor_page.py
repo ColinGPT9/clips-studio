@@ -458,36 +458,36 @@ def test_f1_regression_round_page_rules():
 # ---- KC: subtitles and dubbing in the editor, YouTube in the Publish window ------------------------
 
 
-def test_other_languages_is_a_window_from_the_editor_strip():
-    """KC (the owner's call): "Other languages…" sits next to Publish in the
-    Editor page's strip, for clip projects only, and opens a window of its
-    own: modal, the editor hidden while it is open, the keyboard inside it,
-    Escape closes it and the focus goes back to the button. KF: the window
-    makes language tabs in the editor; no video, style picker or preview."""
+def test_other_languages_is_in_the_editor_not_the_strip():
+    """Step "langs" (the owner's call, 2026-11-25: not at the top, it looks
+    weird): subtitles and dubbing are made on the editor's own Text &
+    Captions > Other languages page. The strip keeps Layout... and Publish;
+    "Other languages..." and its window are gone, and the page is told when
+    the editor's page is offered (a clip project whose clip is there)."""
     view = _project_view(_read(PAGE))
     strip = view[view.index("{/* Publish and the project's state"):]
     strip = strip[:strip.index("{/* An export's start")]
-    assert strip.index("{t('Other languages…')}") < strip.index("{t('Publish')}")
-    assert strip.count("{publish !== 'none' && (") == 2      # clip projects whose clip is there
-    assert "useEditorCover(languagesOpen)" in view
-    assert re.search(r"<OtherLanguagesDialog\s+projectId=\{shownProject.id\}[^/]*onClose=\{\(\) => setLanguagesOpen\(false\)\}"
-                     r"\s+returnFocus=\{languagesButton\}", view)
-    window = _read(UI / "components" / "editor" / "OtherLanguagesDialog.tsx")
-    assert 'role="dialog"' in window and 'aria-modal="true"' in window
-    assert "useDialogFocus(" in window and "returnFocus" in window
-    assert "if (!typing()) onClose()" in window       # Escape in a text field is the field's
-    assert "makeLanguageTabs(" in window and "{t('Make language tabs')}" in window
-    for gone in ("<video", "CaptionStyleControls", "LiveTextOverlay", "MultilingualExport"):
-        assert gone not in window, gone
-    for rel in ("MultilingualExport.tsx", "TranslationReview.tsx", "LiveTextOverlay.tsx"):
+    assert "Other languages" not in strip
+    assert strip.count("{publish !== 'none' && (") == 1      # Publish, for clip projects whose clip is there
+    assert strip.index("{t('Layout…')}") < strip.index("{t('Publish')}")
+    page = _read(PAGE)
+    for gone in ("OtherLanguagesDialog", "languagesOpen", "languagesButton", "openLanguages"):
+        assert gone not in page, gone
+    assert "const languagesOffered = offerFor(shownProject)" in view
+    assert "sendOffer()" in view and "[store.shownId, languagesOffered]" in view
+    for rel in ("editor/OtherLanguagesDialog.tsx", "GlossaryEditor.tsx", "MultilingualExport.tsx",
+                "TranslationReview.tsx", "LiveTextOverlay.tsx"):
         assert not (UI / "components" / rel).exists(), rel
-    # The Clips page gets no new button for it.
+    # The Clips page gets no button for it either; its Edit tooltip says where it is.
     assert "OtherLanguages" not in _read(UI / "pages" / "ClipStudio.tsx")
-    assert "{t('Other languages…')}" not in _read(UI / "components" / "ClipEditor.tsx")
+    clip_editor = _read(UI / "components" / "ClipEditor.tsx")
+    assert "{t('Other languages…')}" not in clip_editor
+    assert ("Subtitles and dubbing are in the editor’s Text & Captions, under Other languages.')"
+            in clip_editor)
 
 
 def test_a_window_over_a_dialog_keeps_its_own_keys():
-    """The "changed in the editor" question can open over Other languages:
+    """A question that opens over a window of the app (a native one aside):
     its Tab and Escape are its own, not the window under it."""
     hook = _read(UI / "lib" / "useDialogFocus.ts")
     assert "!box.current.contains(target) &&" in hook and "target.closest('[aria-modal=\"true\"]')" in hook

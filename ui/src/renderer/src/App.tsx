@@ -27,6 +27,7 @@ import {
   useEditorStore
 } from './lib/editor'
 import { useEditorCover } from './lib/editorCover'
+import { connectEditorLanguages, onEditorLanguagesEvent } from './lib/editorLanguages'
 import { loadEditorStatus, useEditorFound } from './lib/editorStatus'
 import { OPEN_MARKETPLACE, checkOnlineListAtStart } from './lib/plugins'
 import mascot from './assets/mascot.png'
@@ -119,6 +120,9 @@ function Shell(): JSX.Element {
   useEffect(() => {
     loadEditorStatus()
     connectEditorBridge()
+    // The editor's Text & Captions > Other languages page asks the app for
+    // its options and its tabs (step "langs", lib/editorLanguages.ts).
+    connectEditorLanguages()
     const open = (): void => setPage('editor')
     window.addEventListener(OPEN_EDITOR_PAGE, open)
     return () => window.removeEventListener(OPEN_EDITOR_PAGE, open)
@@ -187,6 +191,8 @@ function Shell(): JSX.Element {
   }, [])
   useEvents((e: StudioEvent) => {
     if ((e.type as string) === 'editor_project') onEditorProjectEvent(e)
+    // A language-tabs job's steps, for the editor's Other languages page.
+    onEditorLanguagesEvent(e)
     if (e.type === 'automation' && !('activity' in e) && !('doing' in e)) {
       api
         .automation()

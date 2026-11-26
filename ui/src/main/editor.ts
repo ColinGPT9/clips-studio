@@ -19,6 +19,11 @@
 //   if that fails, the editor is closed and started again on the new one.
 // - It reports finished exports in host.state (polled); each one is handed to
 //   the engine by file name only, and the engine takes it in (E4).
+// - Its Text & Captions > Other languages page asks for its options and for
+//   language tabs in host.state.asks (polled the same way); each ask is
+//   handed to the page by project id, and the page's answers go back with
+//   host.languages (step "langs", ./editorLanguages.ts). Nothing of that work
+//   is done here.
 //
 // The contract is docs/editor-suite/api/k2-editor.md ("The app").
 import { app, BrowserWindow, dialog, ipcMain, screen, shell, type IpcMainInvokeEvent } from 'electron'
@@ -28,6 +33,7 @@ import { connect, createServer } from 'node:net'
 import { join, win32 } from 'node:path'
 import { GIVE_BACK_TRIES_MS, keysReturn, type AppAsk } from './editorFocus'
 import { applyShortcutDefaults, editorSettingsPath } from './editorKeys'
+import { hasLanguagesPage, isFinal, isStatus, validAsk, validMessage, type HostAsk } from './editorLanguages'
 
 const PROJECT_ID = /^[0-9a-f]{32}$/
 /** How long a start may take before the editor counts as not starting. */
@@ -76,6 +82,10 @@ interface HostState {
   project: { path: string; name: string; dirty: boolean } | null
   export: { running: boolean; fraction: number; stage: string }
   exports: HostExport[]
+  /** The Other languages page's asks (hostApi 3); an older editor has none. */
+  asks?: unknown[]
+  /** What this editor offers beyond its hostApi: "languages" (hostApi 3). */
+  features?: unknown
 }
 
 interface Running {
@@ -95,6 +105,11 @@ interface Running {
   /** The Export sheet's line the editor was last given (FL2 F4). */
   destination: string
   lastSeq: number
+  /** Its host API, and whether it has the Other languages page (step "langs"). */
+  hostApi: number
+  languagesPage: boolean
+  /** The last ask of its Other languages page handed to the page. */
+  lastAskSeq: number
   /** Every project this process has had open, by its folder (normalised):
    *  an export is matched to its project by the folder the editor reports. */
   known: Map<string, { id: string; exportFolder: string }>
@@ -423,6 +438,9 @@ async function start(projectId: string, exportFolder: string): Promise<{ ok: boo
     exportFolder,
     destination: places ? destinationOf(projectId) : '',
     lastSeq: 0,
+    hostApi: 0,
+    languagesPage: false,
+    lastAskSeq: 0,
     known: new Map(places ? [[folderKey(places.dir), { id: projectId, exportFolder }]] : []),
     timer: null,
     takeIn: Promise.resolve()
@@ -458,6 +476,8 @@ async function start(projectId: string, exportFolder: string): Promise<{ ok: boo
   }
   target.ready = true
   target.lastSeq = Math.max(0, ...(state.exports ?? []).map((e) => e.seq))
+  target.hostApi = state.hostApi
+  target.languagesPage = hasLanguagesPage(state.hostApi, state.features)
   target.software = state.graphics?.software === true
   if (target.software) {
     // It cannot draw on the graphics card here: it stays hidden and the page
@@ -471,6 +491,9 @@ async function start(projectId: string, exportFolder: string): Promise<{ ok: boo
   }
   applyState(target, state)
   schedulePoll(target)
+  // Its Other languages page is told whether it is offered for this project,
+  // and how a make for it stands (step "langs").
+  if (!prepared) await replayLanguages(target, projectId)
   return { ok: true }
 }
 
@@ -541,6 +564,7 @@ async function switchTo(target: Running, projectId: string, exportFolder: string
     await rpc(target, 'host.set_bounds', { ...physicalBounds() })
     if (wantVisible) await rpc(target, 'host.set_visible', { visible: true })
   }
+  await replayLanguages(target, projectId)
   return { ok: true }
 }
 
@@ -571,7 +595,11 @@ async function closeNow(target: Running, waitMs = 10000, idle = false): Promise<
   // every export reported is taken in first, so nothing is left behind.
   if (target.ready) {
     const last = await rpc(target, 'host.state', {}, 3000)
-    if (last.result) queueEnded(target, last.result as HostState)
+    if (last.result) {
+      queueEnded(target, last.result as HostState)
+      // An ask made just before the close (remember) is not lost.
+      queueAsks(target, last.result as HostState)
+    }
   }
   await Promise.race([target.takeIn, sleep(waitMs)])
   if (target.ready) await rpc(target, 'host.close', {}, 3000)
@@ -646,6 +674,7 @@ function applyState(target: Running, state: HostState): void {
     software: target.software
   })
   queueEnded(target, state)
+  queueAsks(target, state)
 }
 
 /** Each export the editor reports as ended, newer than the last one seen,
@@ -695,6 +724,65 @@ async function takeIn(target: Running, entry: HostExport): Promise<void> {
     send('editor:export', { ...answer.body, project_id: project.id })
   } else {
     send('editor:export', { project_id: project.id, result: 'failed', error: engineMessage(answer) })
+  }
+}
+
+// ---- Other languages (step "langs") ----------------------------------------
+
+/** Per project: the last offer and the last status of a make, told again to
+ *  an editor started or switched to that project. A final status (done, or a
+ *  failure that ends the make) goes once it has been told. */
+const langs = new Map<string, { offer?: Record<string, unknown>; status?: Record<string, unknown> }>()
+let saidNoLanguagesPage = false
+
+/** Each ask of the Other languages page newer than the last one seen, handed
+ *  to the page once each, in order, with its project's id (matched by the
+ *  folder the editor reports, as an export is). */
+function queueAsks(target: Running, state: HostState): void {
+  const asks = (Array.isArray(state.asks) ? state.asks : [])
+    .map(validAsk)
+    .filter((a): a is HostAsk => a !== null && a.seq > target.lastAskSeq)
+    .sort((a, b) => a.seq - b.seq)
+  for (const ask of asks) {
+    target.lastAskSeq = ask.seq
+    const project = target.known.get(folderKey(ask.project))
+    if (!project) {
+      console.warn(`an ask of a project this window did not open was ignored (#${ask.seq})`)
+      continue
+    }
+    send('editor:languages-ask', { project_id: project.id, seq: ask.seq, kind: ask.kind, params: ask.params })
+  }
+}
+
+/** One message to the editor's Other languages page, when the editor has
+ *  that project open and has the page. The project's folder is set here,
+ *  never taken from the page. True when the editor took it. */
+async function tellLanguages(
+  target: Running | null,
+  projectId: string,
+  message: Record<string, unknown>
+): Promise<boolean> {
+  if (!target || !target.ready || target.closing || target.projectId !== projectId || !target.projectDir) return false
+  if (!target.languagesPage) {
+    if (!saidNoLanguagesPage) {
+      saidNoLanguagesPage = true
+      console.warn('this editor has no Other languages page')
+    }
+    return false
+  }
+  const answer = await rpc(target, 'host.languages', { ...message, project: target.projectDir }, 4000)
+  return !answer.error
+}
+
+/** The project's offer, then how its make stands, told to an editor that
+ *  has just opened it. */
+async function replayLanguages(target: Running, projectId: string): Promise<void> {
+  const kept = langs.get(projectId)
+  if (!kept) return
+  if (kept.offer) await tellLanguages(target, projectId, kept.offer)
+  const status = kept.status
+  if (status && (await tellLanguages(target, projectId, status)) && isFinal(status) && kept.status === status) {
+    delete kept.status
   }
 }
 
@@ -1013,6 +1101,25 @@ export function setupEditor(options: Deps): void {
   })
 
   ipcMain.handle('editor:getState', (event) => (ownFrame(event) ? pub : null))
+
+  // An answer or news from the page for the editor's Other languages page
+  // (step "langs"). The page names the project by its id; its folder is the
+  // one this process opened, never one from the page.
+  ipcMain.handle('editor:languages', async (event, projectId: unknown, message: unknown) => {
+    if (!ownFrame(event)) return { ok: false, delivered: false }
+    if (typeof projectId !== 'string' || !PROJECT_ID.test(projectId)) return { ok: false, delivered: false }
+    const checked = validMessage(message)
+    if (!checked) return { ok: false, delivered: false }
+    const clean: Record<string, unknown> = { ...checked }
+    delete clean.project
+    const kept = langs.get(projectId) ?? {}
+    langs.set(projectId, kept)
+    if (clean.kind === 'offer') kept.offer = clean
+    if (isStatus(clean)) kept.status = clean
+    const delivered = await tellLanguages(ed, projectId, clean)
+    if (delivered && isFinal(clean) && kept.status === clean) delete kept.status
+    return { ok: true, delivered }
+  })
 
   // The quit question's words in the app's language (the main process has no
   // t(); the page sends them at start and when the language changes).
