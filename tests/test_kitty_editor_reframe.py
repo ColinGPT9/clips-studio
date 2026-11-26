@@ -341,6 +341,11 @@ def test_gaming_sections_with_a_crop_slide_inside_their_boxes(preset):
         crop = spec.get("crop")
         wanted = (spec["role"] in reframe.SECTION_ROLES and crop and not spec.get("background")
                   and reframe._axes(crop))
+        if not wanted and spec["role"] in reframe.SECTION_ROLES:
+            # Shown whole: held in place, no overhang for the slide to move.
+            assert all(t["by"] == "offset" and t["shot"] == f"{spec['role']}-0" and t["auto"]["keys"] == []
+                       and t["auto"]["offsetX"] == c.get("offsetX", 0.0) for t, c in zip(tags, clips)), spec["role"]
+            continue
         if not wanted:
             assert tags == [None] * len(clips), spec["role"]
             continue
@@ -349,8 +354,8 @@ def test_gaming_sections_with_a_crop_slide_inside_their_boxes(preset):
         axes = tags[0]["axes"]
         assert ("x" in axes) == (crop["left"] + crop["right"] > 0.001)
         assert ("y" in axes) == (crop["top"] + crop["bottom"] > 0.001)
-    if preset == "blurred":                     # the game shown whole: nothing to slide
-        assert not any(c.get("kittyReframe") for c in tl["clips"])
+    if preset == "blurred":                     # the game shown whole: held where it is
+        assert all(c["kittyReframe"]["by"] == "offset" for c in by_role["game"])
     if preset == "split":
         assert by_role["cam"][0]["kittyReframe"]["axes"] == "xy"
 

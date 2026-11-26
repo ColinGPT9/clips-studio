@@ -673,6 +673,16 @@ def _crop_tag(clip: dict, crop: dict, shot: str, axes: str) -> None:
     clip[KEY] = {"v": VERSION, "by": "crop", "axes": axes, "shot": shot, "auto": {"crop": copy.deepcopy(crop)}}
 
 
+def _hold_tag(clip: dict, shot: str) -> None:
+    """A section shown whole (the game at Whole, a blurred webcam): nothing
+    hides past its box, so the editor's slide holds it where it is, the way
+    a shot's slide stops at the picture's edges, instead of a plain drag
+    moving it off its place and leaving a dark strip."""
+    clip[KEY] = {"v": VERSION, "by": "offset", "axes": "x", "shot": shot,
+                 "auto": {"scale": float(clip.get("scale") or 1.0), "offsetX": float(clip.get("offsetX") or 0.0),
+                          "offsetY": float(clip.get("offsetY") or 0.0), "keys": []}}
+
+
 def tag(project: dict, lanes: list, framing: dict | None = None) -> None:
     """Every Clips Kitty picture piece that hides part of the source gets
     KEY (and, from a framing, its shot's placement), in place; any older KEY
@@ -683,7 +693,8 @@ def tag(project: dict, lanes: list, framing: dict | None = None) -> None:
       and "picture2" each get their shot's crop.
     - Without one: a gaming section with a crop (not a webcam's blur or a
       game shown whole) slides its crop inside its box, one shot for the
-      whole clip; Center slides its one still crop."""
+      whole clip; a section shown whole is held in place (_hold_tag);
+      Center slides its one still crop."""
     from kitty_editor import sections
 
     specs = {s.get("role"): s for s in lanes or () if isinstance(s, dict)}
@@ -710,10 +721,12 @@ def tag(project: dict, lanes: list, framing: dict | None = None) -> None:
                     _place_offset(clip, float(spec["scale"]), float(spec["offsetY"]), value, auto, f"picture-{n}",
                                   float(spec.get("stretchX") or 1.0))
                 continue
-            if role in SECTION_ROLES and spec.get("crop") and not spec.get("background"):
-                axes = _axes(spec["crop"])
+            if role in SECTION_ROLES:
+                axes = _axes(spec.get("crop")) if spec.get("crop") and not spec.get("background") else ""
                 if axes:
                     _crop_tag(clip, spec["crop"], f"{role}-0", axes)
+                else:
+                    _hold_tag(clip, f"{role}-0")
             elif role == "picture" and spec.get("axes") and not spec.get("crop") and not spec.get("background"):
                 _place_offset(clip, float(spec["scale"]), float(spec["offsetY"]), float(spec["offsetX"]), [],
                               "picture-0")

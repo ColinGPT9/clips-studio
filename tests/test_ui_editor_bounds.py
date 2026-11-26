@@ -145,6 +145,66 @@ def test_main_moves_the_editor_one_call_at_a_time_latest_wins():
     assert "placing = null" in place
 
 
+def _run_place(tmp_path, body: str):
+    """Runs editor.ts's own place() with a stand-in editor and rpc."""
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("Node isn't available")
+    main = (ROOT / "ui" / "src" / "main" / "editor.ts").read_text(encoding="utf-8")
+    start = main.index("let placing: Promise<void> | null = null")
+    end = main.index("\n}\n", main.index("function place(): Promise<void>")) + 3
+    module = tmp_path / "place.ts"
+    module.write_text(
+        "type EditorRect = { x: number; y: number; width: number; height: number }\n"
+        "let ed: any = null\nlet bounds: EditorRect | null = null\nconst sent: EditorRect[] = []\n"
+        "async function rpc(_t: unknown, _m: string, p: EditorRect): Promise<void> {"
+        " sent.push(p); await new Promise((r) => setTimeout(r, 5)) }\n"
+        + main[start:end]
+        + "\nexport const h = { place, sent, setEd: (v: any) => { ed = v }, setBounds: (b: EditorRect) => { bounds = b } }\n",
+        encoding="utf-8")
+    script = (f"const {{ h }} = await import({json.dumps(module.as_uri())});"
+              f"console.log(JSON.stringify(await (async () => {{ {body} }})()));")
+    r = subprocess.run([node, "--experimental-strip-types", "--no-warnings", "--input-type=module", "-e", script],
+                       capture_output=True, text=True, encoding="utf-8", timeout=120)
+    if r.returncode != 0 and "strip-types" in r.stderr:
+        pytest.skip("this Node can't run TypeScript directly")
+    assert r.returncode == 0, r.stderr
+    return json.loads(r.stdout)
+
+
+def test_a_first_place_before_the_editor_is_ready_does_not_stop_later_ones(tmp_path):
+    """The first call returns before its first await (editor not ready). The
+    panel then minimizes, closes and is dragged: each new area still reaches
+    the editor."""
+    got = _run_place(tmp_path, """
+      h.setBounds({ x: 0, y: 0, width: 100, height: 50 });
+      await h.place();                       // not ready: nothing sent
+      const before = h.sent.length;
+      h.setEd({ ready: true, software: false });
+      for (const w of [200, 300, 400]) {
+        h.setBounds({ x: 0, y: 0, width: w, height: 50 });
+        await h.place();
+      }
+      return { before, widths: h.sent.map((b) => b.width) };
+    """)
+    assert got["before"] == 0
+    assert got["widths"] == [200, 300, 400]
+
+
+def test_calls_in_flight_send_only_the_latest_area(tmp_path):
+    got = _run_place(tmp_path, """
+      h.setEd({ ready: true, software: false });
+      h.setBounds({ x: 0, y: 0, width: 100, height: 50 });
+      const a = h.place();
+      for (const w of [110, 120, 130]) { h.setBounds({ x: 0, y: 0, width: w, height: 50 }); h.place(); }
+      await a;
+      h.setBounds({ x: 0, y: 0, width: 140, height: 50 });
+      await h.place();
+      return h.sent.map((b) => b.width);
+    """)
+    assert got == [100, 130, 140]
+
+
 def test_nothing_of_the_panel_sits_under_the_native_window():
     panel = _code(_read("components/AssistantPanel.tsx"))
     # The drag handle is wholly inside the panel, not half over the page.
