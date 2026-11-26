@@ -324,5 +324,8 @@
   "It needs a key. Add it under Installed.": "它需要一个密钥。请在 Installed 中添加。",
   "Some of its AI models may not be on this PC yet. Installed shows which ones, and whether Clips Kitty can download them.": "它的部分 AI 模型可能还不在这台电脑上。Installed 会显示是哪些，以及 Clips Kitty 能否下载它们。",
   "Some of its files were in use and are still in Clips Kitty’s “plugins” folder; delete them once Clips Kitty is closed.": "它的部分文件正在使用中，仍留在 Clips Kitty 的“plugins”文件夹里；请在关闭 Clips Kitty 后删除它们。",
-  "Technical details": "技术细节"
+  "Technical details": "技术细节",
+  "System (Windows) language": "系统 (Windows) 语言",
+  "Not set": "未设置",
+  "Translating into {language}": "正在翻译成{language}"
 }

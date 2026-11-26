@@ -635,6 +635,12 @@ export function appPointerRecent(): boolean {
 
 let addingTabs = false
 
+/** Whether language tabs or a layout are going in right now (the editor is
+ *  away on purpose): lib/editorLanguages.ts refuses a second make then. */
+export function isAddingTabs(): boolean {
+  return addingTabs
+}
+
 function tabsErrorText(e: unknown): string {
   if (e instanceof EditorRouteError && e.message) return t(e.message)
   return t('The language tabs could not be added. Your project is as it was.')
@@ -649,7 +655,7 @@ function tabsErrorText(e: unknown): string {
  *  failure's sentence, or '' when the tabs are in (or wait for the next open). */
 export async function makeLanguageTabs(
   projectId: string,
-  body: { languages: string[]; dub: boolean; voices?: Record<string, string> },
+  body: { languages: string[]; dub: boolean; voices?: Record<string, string>; names?: Record<string, string> },
   onStep: (text: string) => void = () => undefined
 ): Promise<string> {
   // The job reads the project as saved: give the autosave a moment.

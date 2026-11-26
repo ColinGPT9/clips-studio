@@ -1,7 +1,8 @@
 """The Layout picker on the Editor page (editor suite step KG): source checks.
 
-- "Layout…" sits in the strip before "Other languages…", shown for a clip
-  project with a layout to pick;
+- "Layout…" sits in the strip before "Publish", shown for a clip project
+  with a layout to pick ("Other languages" moved into the editor, step
+  "langs");
 - a gaming clip gets the existing GamingLayoutEditor (its 11 layouts and
   "Remember for this creator"); any other clip the small FramingPicker
   (Auto, Letterbox, Center), each option with a tooltip;
@@ -29,9 +30,10 @@ def _read(path: Path) -> str:
     return path.read_text(encoding="utf-8")
 
 
-def test_the_layout_button_sits_before_other_languages_for_a_clip_with_a_layout():
+def test_the_layout_button_sits_before_publish_for_a_clip_with_a_layout():
     page = _read(PAGE)
-    assert page.index("{t('Layout…')}") < page.index("{t('Other languages…')}")
+    assert page.index("{t('Layout…')}") < page.index("{t('Publish')}")
+    assert "{t('Other languages…')}" not in page
     assert "const layout = shownProject?.layout ?? null" in page and "{layout && (" in page
     assert "import GamingLayoutEditor from '../components/GamingLayoutEditor'" in page
     assert "import FramingPicker from '../components/editor/FramingPicker'" in page

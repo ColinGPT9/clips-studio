@@ -903,7 +903,8 @@ class Worker(threading.Thread):
                 print(f"      {note}")
         languages.prepare(data_dir, project_id, payload["languages"],
                           translate=lambda lines, code: translate_lines(lines, code, llm, terms=terms),
-                          speak=speak if payload.get("dub") else None, progress=report)
+                          speak=speak if payload.get("dub") else None, progress=report,
+                          names=payload.get("names") or None)
         if problems:
             raise RuntimeError(" ".join(dict.fromkeys(problems)))
 

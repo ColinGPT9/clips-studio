@@ -152,7 +152,7 @@ export default function ClipEditor({
         className="btn-accent w-full !py-3 text-base font-semibold aria-disabled:opacity-50 aria-disabled:cursor-not-allowed"
         title={
           editReady
-            ? t('Open this clip in Clips Kitty Editor: cut, captions, text, music, colour and more. Subtitles and dubbing are under Other languages there.')
+            ? t('Open this clip in Clips Kitty Editor: cut, captions, text, music, colour and more. Subtitles and dubbing are in the editor’s Text & Captions, under Other languages.')
             : t('Clips Kitty Editor wasn’t found with this copy of Clips Kitty, so clips can’t be edited here.')
         }
       >

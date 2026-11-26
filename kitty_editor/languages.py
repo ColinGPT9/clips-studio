@@ -40,6 +40,29 @@ NOT_APPLIED = "The language tabs could not be added. Your project is as it was."
 HELD = "The editor still has this project open."
 
 
+# A tab's name from the editor: plain text, no control characters and no
+# direction marks (U+2066-U+2069: the editor adds those where it shows one).
+_NOT_PLAIN = re.compile("[\u0000-\u001f\u007f-\u009f\u2066-\u2069]")
+TAB_NAME_MAX = 80
+
+
+def valid_tab_name(name) -> bool:
+    """Whether `name` can be a language tab's name: 1-80 characters of plain text."""
+    return (isinstance(name, str) and bool(name.strip()) and len(name) <= TAB_NAME_MAX
+            and not _NOT_PLAIN.search(name))
+
+
+def tab_name(code: str, name=None) -> str:
+    """A language tab's name: the one the editor showed, else "English
+    (Own)", once when the two are the same."""
+    if valid_tab_name(name):
+        return name.strip()
+    from multilingual.languages import LANGUAGES
+
+    english, own, _ = LANGUAGES.get(code, (code, "", ""))
+    return english if not own or own == english else f"{english} ({own})"
+
+
 class Held(RuntimeError):
     """Another program (the editor's window) has the project open."""
 
@@ -146,14 +169,15 @@ def _write_json(path: Path, value) -> None:
     os.replace(temp, path)
 
 
-def prepare(data_dir, project_id: str, languages, *, translate, speak=None, progress=None) -> dict:
+def prepare(data_dir, project_id: str, languages, *, translate, speak=None, progress=None, names=None) -> dict:
     """Translate (and speak) the clip tab's caption titles for each
     language and keep the result in languages/pending.json.
 
     `translate(lines, code)` gives the lines with their text translated
     (multilingual.translate.translate_lines); `speak(lines, code, out)` writes
     the spoken lines to `out` and returns it, or None (no dub). The lines are
-    [{"start", "end", "text"}] on the tab's own clock. Raises ValueError with
+    [{"start", "end", "text"}] on the tab's own clock. `names` is each new
+    tab's name as the editor showed it (kept for apply). Raises ValueError with
     a sentence for the person when there is nothing to do."""
     manifest = registry.load(data_dir, project_id)
     project = read_project(manifest)
@@ -184,7 +208,8 @@ def prepare(data_dir, project_id: str, languages, *, translate, speak=None, prog
             made = speak([{**line, "text": texts.get(str(item["id"]), line["text"])}
                           for item, line in zip(items, lines)], code, out)
             said = str(made) if made else None
-        pending["languages"][code] = {"texts": texts, "voice": said}
+        pending["languages"][code] = {"texts": texts, "voice": said,
+                                      "name": tab_name(code, (names or {}).get(code))}
     _write_json(home / PENDING, pending)
     return {"languages": codes}
 
@@ -230,13 +255,12 @@ def _music_media(project: dict, home: Path) -> set[str]:
     return out
 
 
-def _tab_for(source: dict, code: str, texts: dict, mint, music: set[str], ducked: bool) -> dict:
-    from multilingual.languages import english_name
+def _tab_for(source: dict, code: str, texts: dict, mint, music: set[str], ducked: bool, name=None) -> dict:
     from video.caption_presets import font_for_language
 
     tab = copy.deepcopy(source)
     tab["id"] = mint("tl")
-    tab["name"] = english_name(code)
+    tab["name"] = tab_name(code, name)
     lanes = {}
     for track in tab.get("tracks") or ():
         if isinstance(track, dict):
@@ -310,7 +334,8 @@ def apply(data_dir, project_id: str, *, exe: str, open_session=None) -> dict:
                 continue            # it has a tab already
             voice = made.get("voice") if isinstance(made, dict) else None
             voice = voice if voice and Path(voice).is_file() else None
-            tab = _tab_for(source, code, (made or {}).get("texts") or {}, mint, music, ducked=voice is not None)
+            tab = _tab_for(source, code, (made or {}).get("texts") or {}, mint, music, ducked=voice is not None,
+                           name=made.get("name") if isinstance(made, dict) else None)
             project["timelines"].append(tab)
             added.append((tab["id"], code, voice))
         if added:

@@ -18,7 +18,6 @@ import { useAssistantPlace } from '../components/AssistantPanel'
 import GamingLayoutEditor from '../components/GamingLayoutEditor'
 import PublishAllDialog from '../components/PublishAllDialog'
 import FramingPicker from '../components/editor/FramingPicker'
-import OtherLanguagesDialog from '../components/editor/OtherLanguagesDialog'
 import { api, editorApi, type EditorFraming, type EditorProject, type EditorShape } from '../lib/api'
 import {
   appPointerRecent,
@@ -41,6 +40,7 @@ import {
 import { areaToPhysical, throttled } from '../lib/editorBounds'
 import { useEditorCover, useEditorCoverHolds } from '../lib/editorCover'
 import { editorWhere } from '../lib/editorPlace'
+import { offerFor, sendOffer } from '../lib/editorLanguages'
 import { publishState } from '../lib/editorOpening'
 import { t } from '../lib/i18n'
 import { readPublishSetup, type PublishSetup } from '../lib/publishSetup'
@@ -322,10 +322,6 @@ function ProjectView({
   const [publishSetup, setPublishSetup] = useState<PublishSetup | null>(null)
   const [publishClip, setPublishClip] = useState<Clip | null>(null)
   useEditorCover(publishClip !== null)
-  // Other languages (KF): language tabs for the shown clip's project, in a
-  // window of its own; the editor is hidden while it is open.
-  const [languagesOpen, setLanguagesOpen] = useState(false)
-  useEditorCover(languagesOpen)
   // Layout (KG): a gaming clip's layouts, or Auto / Letterbox / Center, in a
   // window of their own; the editor is hidden while it is open.
   const [layoutOpen, setLayoutOpen] = useState(false)
@@ -335,7 +331,6 @@ function ProjectView({
   const area = useRef<HTMLDivElement>(null)
   const projectsButton = useRef<HTMLButtonElement>(null)
   const publishButton = useRef<HTMLButtonElement>(null)
-  const languagesButton = useRef<HTMLButtonElement>(null)
   const rt = store.runtime
   const bridge = window.studio.editor
 
@@ -501,11 +496,14 @@ function ProjectView({
     await rereadShownProject(id)
   }
 
-  // Other languages (KF): there for a clip project whose clip is there (as
-  // Publish is). Each language becomes a tab of this project.
-  const openLanguages = (): void => {
-    if (shownProject?.id) setLanguagesOpen(true)
-  }
+  // Other languages (step "langs"): subtitles and dubbing are made in the
+  // editor itself, on its Text & Captions > Other languages page, never from
+  // this strip. That page is there for a clip project whose clip is there
+  // (as Publish is); the editor is told whenever that changes.
+  const languagesOffered = offerFor(shownProject)
+  useEffect(() => {
+    sendOffer()
+  }, [store.shownId, languagesOffered])
 
   // Layout (KG): there for a clip project with a layout to pick.
   const layout = shownProject?.layout ?? null
@@ -698,19 +696,6 @@ function ProjectView({
           )}
           {publish !== 'none' && (
             <button
-              ref={languagesButton}
-              type="button"
-              className="px-2 py-0.5 rounded-md bg-raised hover:bg-raised/70"
-              onClick={openLanguages}
-              title={t(
-                'Make a tab in this project for each language, with the captions translated and, if you want, the voice dubbed. Edit and export each tab like the rest of the editor.'
-              )}
-            >
-              {t('Other languages…')}
-            </button>
-          )}
-          {publish !== 'none' && (
-            <button
               ref={publishButton}
               type="button"
               className="px-2 py-0.5 rounded-md bg-accent/20 text-accent hover:bg-accent/30 aria-disabled:opacity-50 aria-disabled:cursor-not-allowed"
@@ -789,15 +774,6 @@ function ProjectView({
             void pickLayout({ crop })
           }}
           returnFocus={layoutButton}
-        />
-      )}
-      {languagesOpen && shownProject && (
-        <OtherLanguagesDialog
-          projectId={shownProject.id}
-          name={shownProject.name}
-          clipId={shownProject.clip?.id}
-          onClose={() => setLanguagesOpen(false)}
-          returnFocus={languagesButton}
         />
       )}
     </div>

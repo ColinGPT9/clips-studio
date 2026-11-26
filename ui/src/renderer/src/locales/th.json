@@ -156,5 +156,8 @@
   "Hide what will be shared": "ซ่อนข้อมูลที่จะถูกแชร์",
   "Sending…": "กำลังส่ง…",
   "Still needed:": "ข้อมูลที่ยังต้องการ:",
-  "Sent - thank you! Your report went straight to the developers.": "ส่งเรียบร้อยแล้ว — ขอบคุณครับ! รายงานของคุณถูกส่งไปยังผู้พัฒนาโดยตรง"
+  "Sent - thank you! Your report went straight to the developers.": "ส่งเรียบร้อยแล้ว — ขอบคุณครับ! รายงานของคุณถูกส่งไปยังผู้พัฒนาโดยตรง",
+  "System (Windows) language": "ภาษาของระบบ (Windows)",
+  "Not set": "ไม่ได้ตั้งค่า",
+  "Translating into {language}": "กำลังแปลเป็น{language}"
 }

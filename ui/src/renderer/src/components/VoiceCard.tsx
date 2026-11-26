@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { api } from '../lib/api'
-import { activeLocale, languageLabel, t } from '../lib/i18n'
+import { activeLocale, languageLabel, sortByLabel, t } from '../lib/i18n'
 import type { VoiceEngine, VoiceList, VoiceOption, VoiceStatus } from '../lib/types'
 
 /** Settings → Voice: who speaks when the app speaks (a dub today, the
@@ -104,9 +104,10 @@ export default function VoiceCard(): JSX.Element {
   const builtin = status?.engines.find((e) => e.id === 'builtin')
   // Every language a voice here can speak. A voice app does not say which
   // languages its voices speak, so it is offered the same list.
-  const languages = [
+  // Named and sorted in the app's language (lib/languageNames.ts).
+  const languages = sortByLabel([
     ...new Set(['en', ...(builtin?.kokoro?.languages ?? []), ...(builtin?.piper?.languages ?? [])])
-  ].sort((a, b) => languageLabel(a).localeCompare(languageLabel(b)))
+  ])
   const shown = languages.includes(language) ? language : 'en'
 
   useEffect(() => {

@@ -156,5 +156,8 @@
   "High - blocks my work": "Cao - cản trở công việc của tôi",
   "Critical - app unusable": "Nghiêm trọng - không thể dùng được ứng dụng",
   "Include technical details (PC specs, app version, AI model, recent log) - this is what lets someone actually fix it": "Bao gồm chi tiết kỹ thuật (cấu hình máy, phiên bản ứng dụng, mô hình AI, nhật ký gần đây) - thông tin này giúp các nhà phát triển khắc phục lỗi",
-  "Nothing yet - paste a link above to make your first clips.": "Chưa có gì - hãy dán liên kết ở trên để tạo các clip đầu tiên của bạn."
+  "Nothing yet - paste a link above to make your first clips.": "Chưa có gì - hãy dán liên kết ở trên để tạo các clip đầu tiên của bạn.",
+  "System (Windows) language": "Ngôn ngữ hệ thống (Windows)",
+  "Not set": "Chưa đặt",
+  "Translating into {language}": "Đang dịch sang {language}"
 }
