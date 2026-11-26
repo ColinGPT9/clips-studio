@@ -155,7 +155,11 @@ export default function Queue({
                 job={job}
                 index={opts?.numbered ? i + 1 : 0}
                 total={jobs.length}
-                live={job.status === 'running' ? live : undefined}
+                live={
+                  // The live bar is the video's: a Layout change running
+                  // beside it on its own worker does not share it.
+                  job.status === 'running' && job.type !== 'editor_layout' ? live : undefined
+                }
                 now={now}
                 onChanged={refresh}
                 onOpenInStudio={onOpenInStudio}

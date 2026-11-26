@@ -651,7 +651,7 @@ export interface SportChoice {
  *  from the videos table, so it is empty until the download names the video. */
 export interface QueueJob {
   id: number
-  type: 'process' | 'render' | 'translate'
+  type: 'process' | 'render' | 'translate' | 'editor_layout'
   status: 'queued' | 'running' | 'done' | 'failed' | 'cancelled'
   error: string
   position: number
@@ -1216,7 +1216,7 @@ export interface StudioEvent {
   new?: number
   job_id?: number
   /** Present on 'job' events: lets the queue ignore re-renders. */
-  job_type?: 'process' | 'render' | 'translate'
+  job_type?: 'process' | 'render' | 'translate' | 'editor_layout'
   /** 'job' events of a Make clips again that finished: what it did. */
   result?: RemakeResult
   /** Publish events only. */

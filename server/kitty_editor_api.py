@@ -126,8 +126,10 @@ def supported() -> bool:
 
 
 def install(app, *, db, data_dir: Path, session_secret: str, broadcaster, config: dict,
-            clip_captions=None) -> None:
+            clip_captions=None, wake_layout=None) -> None:
     data_dir = Path(data_dir)
+    # Wakes the engine's Layout worker when a Layout change is queued.
+    wake_layout = wake_layout or (lambda: None)
 
     def guard(request: Request) -> None:
         if not session.matches(session_secret, request.headers.get(session.HEADER)):
@@ -945,6 +947,7 @@ def install(app, *, db, data_dir: Path, session_secret: str, broadcaster, config
                 title=str(manifest.get("name") or ""))
         finally:
             d.close()
+        wake_layout()   # its own worker starts it now (server/jobs.py), not after the idle poll
         return {"job_id": job_id, "layout": choice}
 
     @app.post("/editor/projects/{project_id}/layout/apply", dependencies=guarded)
