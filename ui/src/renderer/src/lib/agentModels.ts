@@ -1,9 +1,11 @@
-/** The Ask Clips Kitty box's model picker, as plain data.
+/** The AI Chat box's model picker, as plain data.
  *
- *  Three dropdowns side by side, in this order: "Ollama" (the models on this
- *  PC), "OpenRouter", and "Provider key" (only the providers with a key or a
- *  sign-in, grouped by provider), from the groups the engine sends
- *  (GET /agent/models). A row that needs a key opens Settings → AI.
+ *  Like Settings → AI: first the source, in this order: "Ollama" (the models
+ *  on this PC), "OpenRouter", and "Provider key" (the providers with a key or
+ *  a sign-in); then one dropdown with only that source's models. For Provider
+ *  key, the provider comes in between, and only its models are listed. All
+ *  from the groups the engine sends (GET /agent/models). A row that needs a
+ *  key opens Settings → AI.
  *
  *  No imports, so tests run it with plain Node. The English words come back
  *  as they are; the component passes each through t().
@@ -94,7 +96,7 @@ export function shortName(spec: string, groups: PickerGroup[]): string {
   return slash >= 0 ? spec.slice(slash + 1) : spec
 }
 
-// ---- the three dropdowns ------------------------------------------------------
+// ---- each source's models -------------------------------------------------------
 
 export type DropdownId = 'ollama' | 'openrouter' | 'provider'
 
@@ -129,7 +131,8 @@ export function dropdownOf(spec: string): DropdownId {
   return 'provider'
 }
 
-/** The box's three dropdowns, in his order: Ollama, OpenRouter, Provider key. */
+/** Each source's models, in his order: Ollama, OpenRouter, Provider key. The
+ *  picker shows one of them at a time (sourceModels). */
 export function pickerDropdowns(groups: PickerGroup[], value: string): PickerDropdown[] {
   const local = groups.filter((g) => g.id === OLLAMA_ID)
   const openrouter = groups.find((g) => g.id === OPENROUTER_ID)
@@ -193,4 +196,99 @@ export function pickerDropdowns(groups: PickerGroup[], value: string): PickerDro
     { id: 'openrouter', name: 'OpenRouter', tooltip: OPENROUTER_TIP, sections: router, chosen: has(router) },
     { id: 'provider', name: 'Provider key', tooltip: PROVIDER_TIP, sections: provider, chosen: has(provider) }
   ]
+}
+
+// ---- source first, then that source's models (like Settings → AI) ---------
+
+/** The picker's first choice, like Settings → AI's: where the model runs.
+ *  Only the chosen source's models are listed after it. */
+export interface PickerSource {
+  id: DropdownId
+  name: string
+  tooltip: string
+}
+
+export const SOURCES: PickerSource[] = [
+  { id: 'ollama', name: 'Ollama (this PC)', tooltip: OLLAMA_TIP },
+  { id: 'openrouter', name: 'OpenRouter', tooltip: OPENROUTER_TIP },
+  { id: 'provider', name: 'Provider key', tooltip: PROVIDER_TIP }
+]
+
+/** The source the picker starts on: the one the box's model comes from, or
+ *  Ollama (this PC) before there is a model. */
+export function startSource(value: string): DropdownId {
+  return value ? dropdownOf(value) : 'ollama'
+}
+
+/** One provider in the Provider key source's provider choice. */
+export interface ProviderChoice {
+  /** The group's id, or `settings:<id>` for one that opens Settings → AI. */
+  value: string
+  label: string
+  /** "Add your key in Settings", for a provider with no key yet. */
+  badge: string
+  hasKey: boolean
+}
+
+function directGroups(groups: PickerGroup[]): PickerGroup[] {
+  return groups.filter((g) => g.id !== OLLAMA_ID && g.id !== OPENROUTER_ID)
+}
+
+/** The Provider key source's providers, as Settings → AI lists them: the ones
+ *  with a key or a sign-in first, then the ones that only open Settings to
+ *  add one. A provider that has neither and can't be set up is left out. */
+export function providerChoices(groups: PickerGroup[]): ProviderChoice[] {
+  const others = directGroups(groups)
+  const keyed = others.filter(hasKey).map((g) => ({ value: g.id, label: g.label, badge: '', hasKey: true }))
+  const unkeyed = others
+    .filter((g) => !hasKey(g) && g.settings)
+    .map((g) => ({
+      value: `${SETTINGS_PREFIX}${g.id}`,
+      label: g.label,
+      badge: g.message || ADD_PROVIDER_KEY,
+      hasKey: false
+    }))
+  return [...keyed, ...unkeyed]
+}
+
+/** The provider the box's model comes from: the group that lists it, else
+ *  the part before its first slash. */
+export function providerOf(spec: string, groups: PickerGroup[]): string {
+  if (!spec) return ''
+  const holder = directGroups(groups).find((g) => g.models.some((m) => m.spec === spec))
+  if (holder) return holder.id
+  const slash = spec.indexOf('/')
+  return slash > 0 ? spec.slice(0, slash) : ''
+}
+
+/** The provider the Provider key source starts on: the model's own when it
+ *  has a key, else the first with a key, else none. */
+export function startProvider(groups: PickerGroup[], value: string): string {
+  const keyed = providerChoices(groups).filter((c) => c.hasKey)
+  const own = dropdownOf(value) === 'provider' ? providerOf(value, groups) : ''
+  if (own && keyed.some((c) => c.value === own)) return own
+  return keyed[0]?.value ?? ''
+}
+
+/** The one model dropdown for a source: only that source's models. For
+ *  Provider key, only the chosen provider's, or one row that opens Settings
+ *  when no provider has a key. */
+export function sourceModels(
+  groups: PickerGroup[],
+  value: string,
+  source: DropdownId,
+  provider = ''
+): PickerDropdown {
+  const all = pickerDropdowns(groups, value)
+  const base = all.find((d) => d.id === source) as PickerDropdown
+  if (source !== 'provider') return base
+  const group = directGroups(groups).find((g) => g.id === provider && hasKey(g))
+  if (!group) return base
+  const sections = plainSections(pickerSections([group]))
+  const chosen = !!value && sections.some((s) => s.options.some((o) => o.value === value))
+  return { ...base, sections, chosen }
+}
+
+function plainSections(sections: PickerSection[]): PickerSection[] {
+  return sections.length ? [{ label: '', options: sections.flatMap((s) => s.options) }] : []
 }

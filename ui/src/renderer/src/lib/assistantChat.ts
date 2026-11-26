@@ -1,4 +1,4 @@
-/** The Ask Clips Kitty conversation, kept outside any page.
+/** The AI Chat conversation, kept outside any page.
  *
  *  The box sits on the Dashboard and on the Clip Editor. Each page mounts its
  *  own copy of the component, so the conversation lives here instead: what

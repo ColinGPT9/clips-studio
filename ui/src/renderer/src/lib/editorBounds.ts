@@ -4,7 +4,7 @@
  *  The editor is a child window of another program laid over the page, so
  *  nothing of the app can be drawn over it. Its edges are rounded inwards:
  *  at 125% or 150% screen scale it can come out one device pixel short of
- *  the area, never one pixel over the Ask Clips Kitty panel's edge (its drag
+ *  the area, never one pixel over the AI Chat panel's edge (its drag
  *  handle) beside the page, or the strip above it.
  *
  *  No imports, so tests run it with plain Node.
