@@ -7,7 +7,9 @@ editor's window holds the project while it is shown:
 - prepare (the engine's `editor_layout` job, while the person keeps
   editing): works out the new lanes (kitty_editor/sections.py) and makes
   what they need: the heads in a gaming layout's webcams when they are not
-  known, or a framed base video for Auto (the tracker's crop). Kept in
+  known, the tracker's framing read back from the clip for Auto (step RF:
+  kitty_editor/reframe.py; a framed base video when it can't be read), or
+  the people in each shot for Two boxes. Kept in
   <project home>/layout/pending.json;
 - apply (POST /editor/projects/{id}/layout/apply, with the editor's window
   closed for a few seconds): the main lane is pointed at the new video
@@ -116,6 +118,9 @@ def prepare(data_dir, project_id: str, body: dict, *, row, config: dict, progres
     elif choice["crop"] in ("letterbox", "center"):
         pending.update(video=str(Path(source)), clock="source",
                        lanes=sections.framing_specs(choice["crop"], width, height))
+    elif _reframed(pending, choice["crop"], data_dir, project_id, row, opts, config, source, (width, height),
+                   info, progress):
+        pass            # Auto or Two boxes from the source (step RF)
     else:
         # Auto: the tracker's framing, rendered as the clip's base video.
         if progress:
@@ -140,6 +145,27 @@ def prepare(data_dir, project_id: str, body: dict, *, row, config: dict, progres
                        base_key=build.base_key(auto_row, config, data_dir))
     _write_json(folder(data_dir, project_id) / PENDING, pending)
     return {"layout": choice}
+
+
+def _reframed(pending: dict, crop: str, data_dir, project_id: str, row, opts: dict, config: dict, source,
+              size: tuple, info: dict, progress) -> bool:
+    """Auto from the source, placed by the clip's own framing, or Two boxes
+    (kitty_editor/reframe.py), into `pending`. False for Auto when the
+    clip's framing can't be read: it is made as a base video then."""
+    from kitty_editor import reframe
+
+    if crop == "track" and not reframe.candidate(opts, config, row["path"]):
+        return False
+    if progress:
+        progress("Framing the clip" if crop == "track" else "Finding the people in each shot", 0, 1)
+    try:
+        lanes, framing = reframe.prepare(crop, row, opts, config, source, registry.folder(data_dir, project_id),
+                                         size=size, start=pending["start"], length=pending["length"],
+                                         fps=f"{info['fps_num']}/{info['fps_den']}")
+    except reframe.NotReframed:
+        return False
+    pending.update(video=str(Path(source)), clock="source", lanes=lanes, reframe=framing)
+    return True
 
 
 def _forget_dropped(project: dict, old_video, video: Path, media_folder: Path, keep: set) -> None:
@@ -234,7 +260,13 @@ def apply(data_dir, project_id: str, *, exe: str, open_session=None) -> dict:
                         and str(clip.get("mediaId")) in ours):
                     clip["sourceStart"] = round(max(0.0, float(clip.get("sourceStart") or 0.0) + shift), 6)
                     clip["mediaId"] = new_ids[0]
+        from kitty_editor import reframe
+
+        framing = pending.get("reframe")
+        if framing:     # cut at the camera shots before the lanes are copied (step RF)
+            reframe.split(project, framing, mint, set(new_ids))
         sections.place(project, pending["lanes"], set(new_ids), mint, captions=manifest.get("captions"))
+        reframe.tag(project, pending["lanes"], framing)
         old_video = manifest.get("video_file")
         _forget_dropped(project, old_video, video, home / "media", set(new_ids))
         _write_json(path, project)

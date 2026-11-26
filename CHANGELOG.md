@@ -12,6 +12,12 @@ fixed were often broken in a way that only showed up on somebody else's machine.
 
 ### Added
 
+- **See and move what the crop cut off.** The editor now opens a clip as the original wide
+  video, with the cut-off sides shown faded around the frame, and you slide each shot left or
+  right. Each shot starts where the AI framed it; right-click a shot and pick Automatic framing
+  to put it back. Layout… has a new Two boxes choice: two crops of the video, one above the
+  other, each sliding on its own. In a gaming clip, the webcam and the other parts slide the
+  same way inside their boxes.
 - **Captions use the editor's looks.** The Caption style on the Dashboard and in a video's
   settings now offers Clips Kitty Editor's 45 text presets, in their own fonts, with Small,
   Medium or Large and Bottom, Middle or Top, as the editor's Captions sheet has them, and a

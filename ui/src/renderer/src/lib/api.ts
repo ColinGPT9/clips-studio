@@ -1287,7 +1287,7 @@ export interface EditorProject {
   recovered?: EditorTakeIn[]
 }
 
-export type EditorFraming = 'track' | 'letterbox' | 'center'
+export type EditorFraming = 'track' | 'letterbox' | 'center' | 'two_boxes'
 
 export type EditorLayout = { kind: 'gaming'; gaming: GamingSettings } | { kind: 'framing'; crop: EditorFraming }
 

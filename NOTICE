@@ -45,6 +45,11 @@ plugins/catalog_index.json is CC0-1.0, as is the list itself
 (github.com/ColinGPT9/awesome-clips-kitty). Plugins, pipelines and apps made by other people keep their own
 licences; installing one does not change it, and nothing here changes theirs.
 
+kitty_editor/reframe.py holds code from OpenShorts (MIT, Copyright (c) 2024
+OpenShorts, github.com/mutonby/openshorts, commit 60e77143): the merging of
+short camera shots (_merge_short_scenes) and the crop of each of the two
+boxes (split_geometry). Its licence is in third_party/openshorts/LICENSE.
+
 -------------------------------------------------------------------------------
 Why a copyleft licence
 -------------------------------------------------------------------------------
