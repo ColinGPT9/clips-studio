@@ -68,5 +68,5 @@ def test_the_rebuild_follows_the_language_tabs_flow():
     for step in ("editorApi.layout(projectId, body)", "await bridge?.close()", "editorApi.applyLayout(projectId)",
                  "e.status === 409 && attempt < 10", "await ensureEditorShown()",
                  "t('Changing the layout. You can keep editing.')",
-                 "t('The editor reopens with the new layout in a few seconds.')"):
+                 "t('The editor reopens with the new layout in a moment.')"):
         assert step in body, step

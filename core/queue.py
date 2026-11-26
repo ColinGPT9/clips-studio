@@ -383,13 +383,24 @@ def _rows(db, where: str, order: str, limit: int) -> list[dict]:
     ]
 
 
+# Jobs the Queue page never lists: a Layout change in the editor
+# (server/jobs.py LAYOUT_JOBS). It is the person's click inside a project, not
+# a video: listed, every change read as one more processed video named after
+# the clip. The Editor page follows each one itself (ui lib/editor.ts
+# changeLayout) and says there how it went, failure included; the Queue
+# page's Retry and Cancel have no meaning for one. Still in GET /jobs, which
+# the editor reads, and still removed by Clear completed / Clear failed.
+HIDDEN_TYPES = ("editor_layout",)
+_SHOWN = "j.type NOT IN (" + ",".join(f"'{t}'" for t in HIDDEN_TYPES) + ")"
+
+
 def snapshot(db, history_limit: int = 50) -> dict:
     """Everything the queue screen needs, in one read."""
     return {
-        "processing": _rows(db, "j.status = 'running'", "j.id", 10),
-        "queued": _rows(db, "j.status = 'queued'", "j.position, j.id", 500),
-        "completed": _rows(db, "j.status = 'done'", "j.id DESC", history_limit),
-        "failed": _rows(db, "j.status IN ('failed','cancelled')", "j.id DESC", history_limit),
+        "processing": _rows(db, f"j.status = 'running' AND {_SHOWN}", "j.id", 10),
+        "queued": _rows(db, f"j.status = 'queued' AND {_SHOWN}", "j.position, j.id", 500),
+        "completed": _rows(db, f"j.status = 'done' AND {_SHOWN}", "j.id DESC", history_limit),
+        "failed": _rows(db, f"j.status IN ('failed','cancelled') AND {_SHOWN}", "j.id DESC", history_limit),
         "paused": is_paused(db),
         "estimate": estimate(db),
         "capacity": capacity(db),

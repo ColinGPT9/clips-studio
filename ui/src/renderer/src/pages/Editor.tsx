@@ -518,7 +518,12 @@ function ProjectView({
       const failed = await changeLayout(id, body, (text) => {
         if (editorStore().shownId === id) showEditorNotice({ text })
       })
-      if (!failed && editorStore().shownId === id) clearEditorNotice()
+      // Its failure is said here, and only here: the Queue page does not
+      // list Layout changes (core/queue.py HIDDEN_TYPES).
+      if (editorStore().shownId === id) {
+        if (failed) showEditorNotice({ text: failed, failure: true })
+        else clearEditorNotice()
+      }
     } finally {
       setLayoutBusy(false)
     }
