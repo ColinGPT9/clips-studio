@@ -2001,22 +2001,39 @@ class StateDB:
         )
         self.conn.commit()
 
-    def claim_next_job(self) -> sqlite3.Row | None:
-        """Atomically claim the next queued job (single-worker model).
+    def claim_next_job(self, only: tuple[str, ...] = (), skip: tuple[str, ...] = ()) -> sqlite3.Row | None:
+        """Atomically claim the next queued job: of the types in `only` when
+        given, never of a type in `skip`. Two workers share the jobs table
+        (server/jobs.py: the pipeline worker skips the editor's Layout
+        changes, its Layout worker takes only those), so a job is claimed
+        only if it is still queued as it is marked running: no job ever runs
+        twice. Returns the job as claimed.
 
         Ordered by position, not id: the user can reorder the queue, and a job
         moved to the front must genuinely run next."""
-        row = self.conn.execute(
-            "SELECT * FROM jobs WHERE status = 'queued' ORDER BY position, id LIMIT 1"
-        ).fetchone()
-        if row is None:
-            return None
-        self.conn.execute(
-            "UPDATE jobs SET status = 'running', started_at = ?, updated_at = ? WHERE id = ?",
-            (_now(), _now(), row["id"]),
-        )
-        self.conn.commit()
-        return row
+        where, args = "status = 'queued'", []
+        if only:
+            where += f" AND type IN ({','.join('?' * len(only))})"
+            args += list(only)
+        if skip:
+            where += f" AND type NOT IN ({','.join('?' * len(skip))})"
+            args += list(skip)
+        while True:
+            row = self.conn.execute(
+                f"SELECT id FROM jobs WHERE {where} ORDER BY position, id LIMIT 1", args
+            ).fetchone()
+            if row is None:
+                return None
+            now = _now()
+            cur = self.conn.execute(
+                "UPDATE jobs SET status = 'running', started_at = ?, updated_at = ? "
+                "WHERE id = ? AND status = 'queued'",
+                (now, now, row["id"]),
+            )
+            self.conn.commit()
+            if cur.rowcount == 1:
+                return self.get_job(row["id"])
+            # Taken, deleted or moved on meanwhile: look again.
 
     def job_for_video(self, video_id: str, statuses: tuple[str, ...]) -> sqlite3.Row | None:
         """An existing job for this video in one of `statuses` — the guard

@@ -17,6 +17,14 @@ _active: str | None = None  # the video the worker is processing right now
 # leaves it: core/pipeline.py clears the flag as a run starts, so a Cancel
 # pressed before then would otherwise leave no trace (core/remake.py).
 _requested: dict[str, int] = {}
+# Threads whose work is not the video being processed (check_active).
+_here = threading.local()
+
+
+def ignore_active_video_here() -> None:
+    """From now on, check_active() never stops the calling thread: its work
+    is not the video being processed, so that video's Cancel is not its."""
+    _here.ignore_active = True
 
 
 def set_active(video_id: str | None) -> None:
@@ -77,7 +85,13 @@ def check_active() -> None:
     through every signature it sits behind.
 
     Cheap enough for a per-iteration call: one lock and a set lookup.
+
+    Never raises in a thread that called ignore_active_video_here(): the
+    editor's Layout worker (server/jobs.py) runs beside the video being
+    processed, and a Cancel of that video is not a Cancel of its work.
     """
+    if getattr(_here, "ignore_active", False):
+        return
     with _lock:
         current = _active
         stop = current is not None and current in _cancelled
