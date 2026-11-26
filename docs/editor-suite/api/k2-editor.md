@@ -179,7 +179,8 @@ A project whose manifest can't be read is listed with `state: "failed"` (and `da
 | `from_export` | the clip's file is already an editor export: that finished file is the video (as above), so the editor's earlier changes are kept |
 | `watermark_still` | **added in this step:** a moving watermark is placed at one spot (the right edge's middle) |
 | `music_missing` | **added in this step:** the clip's music file is gone, so there is no music in the project |
-| `animations_left_out` | the clip has animations added with Ask Clips Kitty (HyperFrames overlays): the editor has no layer for them, so an export from the editor makes the clip without them |
+| `animation_missing` | an animation added with Ask Clips Kitty (HyperFrames) had lost its file, so it was left out (step HF-L: every other animation is a layer of its own, on top, tagged `kittyAnimation` and `kittyBlend: "display"`) |
+| `animations_left_out` | no longer made (441a8aec only). Its projects bring the clip's animations in as layers at their next open, and the note goes |
 
 `source_missing` and `from_export` projects hold one piece and no caption, hook, music or watermark items. Never added: an end card.
 

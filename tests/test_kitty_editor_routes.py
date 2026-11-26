@@ -150,7 +150,8 @@ ROUTES = [("get", "/editor/status"), ("get", "/editor/launch"), ("get", "/editor
           ("post", "/editor/projects/" + "0" * 32 + "/languages"),
           ("post", "/editor/projects/" + "0" * 32 + "/languages/apply"),
           ("post", "/editor/projects/" + "0" * 32 + "/layout"),
-          ("post", "/editor/projects/" + "0" * 32 + "/layout/apply")]
+          ("post", "/editor/projects/" + "0" * 32 + "/layout/apply"),
+          ("post", "/editor/projects/" + "0" * 32 + "/animations/apply")]
 
 
 @pytest.mark.parametrize("method, path", ROUTES)
@@ -188,7 +189,8 @@ def test_the_served_editor_routes_are_exactly_these_and_all_internal(env):
             ("POST", "/editor/projects/{project_id}/exports"),
             ("GET", "/editor/projects/{project_id}/languages"), ("POST", "/editor/projects/{project_id}/languages"),
             ("POST", "/editor/projects/{project_id}/languages/apply"),
-            ("POST", "/editor/projects/{project_id}/layout"), ("POST", "/editor/projects/{project_id}/layout/apply")}
+            ("POST", "/editor/projects/{project_id}/layout"), ("POST", "/editor/projects/{project_id}/layout/apply"),
+            ("POST", "/editor/projects/{project_id}/animations/apply")}
     assert {route for route in served if route[1].startswith("/editor/")} == mine
     for route in mine:
         assert st.label(*route) == st.INTERNAL
@@ -1309,7 +1311,7 @@ def test_a_tracked_clip_opens_from_the_source_with_no_base_render(env, monkeypat
     # The one lane at the 9:16 Fill size, cut and placed by the framing
     # (the stand-in editor keeps no lanes: tests/test_kitty_editor_reframe.py).
     (_dir, lanes, video, _captions), more = placed[0]
-    assert more == {"reframe": _rf_framing()} and Path(video) == Path(project["video_file"])
+    assert more == {"reframe": _rf_framing(), "layers": None} and Path(video) == Path(project["video_file"])
     assert [s["role"] for s in lanes] == ["picture"] and lanes[0]["scale"] == pytest.approx(3.160494)
 
 

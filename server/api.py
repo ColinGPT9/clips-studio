@@ -920,7 +920,7 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
     # tools; laying one on a clip is the re-render (render_opts overlays).
     from server import animations_api
 
-    animations_api.install(app, config=config, db=db, data_dir=data_dir)
+    animations_api.install(app, config=config, db=db, data_dir=data_dir, broadcaster=broadcaster)
 
     # Plugins: install, turn on and off, roll back and remove community
     # pipelines (plugins/api.py). Its own module, the same way; the routes
@@ -3466,6 +3466,12 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
                 # runs on, through the app's own providers (OpenRouter's
                 # attribution headers included), never a different one.
                 arguments["model"] = box_model
+            if name in ("add_animation", "remove_animations") and not arguments.get("project_id"):
+                # The editor project open on the Editor page (its place line,
+                # lib/editorPlace.ts): the animation is a layer there (HF-L).
+                shown = re.search(r"\beditor project ([0-9a-f]{32})\b", body.context or "")
+                if shown:
+                    arguments["project_id"] = shown.group(1)
             try:
                 text = tool["handler"](arguments)
             except urllib.error.HTTPError as e:

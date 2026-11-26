@@ -12,6 +12,11 @@ fixed were often broken in a way that only showed up on somebody else's machine.
 
 ### Added
 
+- **Animations are layers in the editor.** An animation added with Ask Clips Kitty (a lower third,
+  a subscribe button, a title card) now opens in Clips Kitty Editor as its own layer on top of the
+  captions, so you can drag, trim, resize, fade or delete it like anything else, and your export
+  shows it exactly as the editor does. Ask for one while the clip is open in the editor and it
+  appears there as a new layer. It works the same on gaming clips in every layout.
 - **Languages are now listed in your own language, with their own name in brackets.** In
   Settings, the Voice card, the YouTube form and the editor's Other languages, a language reads
   "Chinese (中文)" when the app is in English and "英语 (English)" when it is in Chinese, so you

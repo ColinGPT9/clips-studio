@@ -29,7 +29,7 @@ from fastapi import Depends, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, field_validator
 
 from core import in_use
-from kitty_editor import automation, build, intake, languages, phone, registry, relayout, sections
+from kitty_editor import animations, automation, build, intake, languages, phone, registry, relayout, sections
 from plugins import session
 from server.projects_api import local_origin
 
@@ -417,13 +417,17 @@ def install(app, *, db, data_dir: Path, session_secret: str, broadcaster, config
             plan = {"pieces": [{"in": 0.0, "out": info["seconds"], "muted": False}], "speed": 1.0, "volume": 1.0,
                     "fade_in": 0.0, "fade_out": 0.0, "length": info["seconds"], "captions": [], "hook": None,
                     "music": None, "watermark_text": None, "watermark_image": None, "notes": [plain]}
+            # The clip's file already shows its animations, like its captions.
+            shown = {"mode": "in_picture", "baked": animations.records(opts.get("overlays"))}
         else:
             plan, captions = _clip_plan(row, opts, home, info["seconds"], (info["width"], info["height"]))
-        with build.open_session(exe, home, [base.parent]) as editor_session:
+            shown = {"mode": "layers", "baked": []}
+        with build.open_session(exe, home, [base.parent, animations.animations_dir(data_dir)]) as editor_session:
             progress(0.9, force=True)
             project_dir = build.apply_clip_plan(editor_session, home, manifest["name"], canvas, base, plan)
-        # The captions share one look in the editor (the fork's look link).
-        sections.link_captions_file(project_dir, captions)
+        # The captions share one look in the editor (the fork's look link),
+        # and the animations are tagged as layers (kitty_editor/animations.py).
+        sections.link_captions_file(project_dir, captions, plan.get("animation_ids"))
         # The Phone preview's first app: the one the clip was made for.
         phone.mark_clip(project_dir, _caption_style(opts), None, canvas)
         print(f"  Editor project {manifest['id']}: the editor's project made in {time.monotonic() - planned:.1f} s")
@@ -434,7 +438,7 @@ def install(app, *, db, data_dir: Path, session_secret: str, broadcaster, config
             source_tab = None
         return {"source_timeline": source_tab, "canvas": canvas, "shape": _shape_of(info["width"], info["height"]), "project_dir": project_dir,
                 "notes": plan["notes"], "media": [], "clip": {**manifest["clip"], **stood_on},
-                "video_file": str(base), "captions": captions, "clock": "base", **made}
+                "video_file": str(base), "captions": captions, "clock": "base", "animations": shown, **made}
 
     def _caption_style(opts: dict):
         """The clip's own caption style as saved (not normalized): its own,
@@ -462,6 +466,9 @@ def install(app, *, db, data_dir: Path, session_secret: str, broadcaster, config
         # Kept so an export carries the retyped words back to the clip (KC);
         # "follow" is None when they can't be matched.
         captions = {"follow": build.caption_record(own_lines, plan)} if plan["captions"] else None
+        # The clip's animations (HyperFrames), each a layer of its own (HF-L).
+        plan["animations"], missing = animations.plan_entries(opts.get("overlays"), data_dir, home, plan["length"])
+        plan["notes"] = [*plan["notes"], *(n for n in missing if n not in plan["notes"])]
         return plan, captions
 
     def build_from_source(manifest: dict, exe: str, progress, row, opts: dict, source: Path, kind: str,
@@ -515,11 +522,11 @@ def install(app, *, db, data_dir: Path, session_secret: str, broadcaster, config
             # The base's loudness levelling, as the main lane's volume.
             plan["volume"] = round(plan["volume"] * sections.loudness_gain(source, start, length), 4)
         progress(0.5, force=True)
-        with build.open_session(exe, home, [source.parent]) as editor_session:
+        with build.open_session(exe, home, [source.parent, animations.animations_dir(data_dir)]) as editor_session:
             project_dir = build.apply_clip_plan(editor_session, home, manifest["name"], canvas, source, plan,
                                                 window=(start, length), frame=False)
         progress(0.9, force=True)
-        sections.place_file(project_dir, lanes, source, captions, reframe=framing)
+        sections.place_file(project_dir, lanes, source, captions, reframe=framing, layers=plan.get("animation_ids"))
         phone.mark_clip(project_dir, _caption_style(opts), gaming, canvas)
         print(f"  Editor project {manifest['id']}: the editor's project made in {time.monotonic() - began:.1f} s")
         _drop_old_video(manifest, source)
@@ -529,7 +536,8 @@ def install(app, *, db, data_dir: Path, session_secret: str, broadcaster, config
             source_tab = None
         return {"source_timeline": source_tab, "canvas": canvas, "shape": "9:16", "project_dir": project_dir,
                 "notes": plan["notes"], "media": [], "clip": {**manifest["clip"], **stood_on},
-                "video_file": str(source), "captions": captions, "clock": "source", "base_key": None, **more}
+                "video_file": str(source), "captions": captions, "clock": "source", "base_key": None,
+                "animations": {"mode": "layers", "baked": []}, **more}
 
     def _kept_base(manifest: dict, key: str, target: Path) -> bool:
         """The clip's video made before from the same window, framing and
@@ -847,23 +855,10 @@ def install(app, *, db, data_dir: Path, session_secret: str, broadcaster, config
         elif manifest.get("state") != "ready":
             start(project_id, editor())
         else:
-            if languages.has_pending(data_dir, project_id):
-                # Language tabs made while the project was not on screen (KF):
-                # added before the editor opens it. Left for later if refused.
-                try:
-                    languages.apply(data_dir, project_id, exe=editor())
-                except (languages.Held, languages.Failed, HTTPException) as e:
-                    print(f"  Editor project {project_id}: language tabs not added yet: {e}")
-            if relayout.has_pending(data_dir, project_id):
-                # A layout picked while the project was not on screen (KG):
-                # put in before the editor opens it. Left for later if refused.
-                try:
-                    changed = relayout.apply(data_dir, project_id, exe=editor())
-                    if changed.get("old_video"):
-                        _drop_old_video({**manifest, "video_file": changed["old_video"]}, Path(changed["video_file"]))
-                except (relayout.Held, relayout.Failed, HTTPException) as e:
-                    print(f"  Editor project {project_id}: the new layout is not in yet: {e}")
-                manifest = registry.load(data_dir, project_id)
+            # One writer of the project file at a time (HF-L review S2): an
+            # animation added from the box waits for this, and this for it.
+            with registry.project_lock(project_id):
+                manifest = _pending_in(project_id, manifest)
             recovered = intake.recover(data_dir, project_id, open_db=db, publish=publish,
                                        folder=body.export_folder if body is not None else None)
         if not manifest.get("damaged"):
@@ -873,6 +868,44 @@ def install(app, *, db, data_dir: Path, session_secret: str, broadcaster, config
             return {**view(manifest, d), "recovered": recovered}
         finally:
             d.close()
+
+    def _pending_in(project_id: str, manifest: dict) -> dict:
+        """What was queued while the project was not on screen, put in before
+        the editor opens it: language tabs (KF), a layout (KG), animations
+        (HF-L). Each is left for later when refused."""
+        if languages.has_pending(data_dir, project_id):
+            try:
+                languages.apply(data_dir, project_id, exe=editor())
+            except (languages.Held, languages.Failed, HTTPException) as e:
+                print(f"  Editor project {project_id}: language tabs not added yet: {e}")
+        if relayout.has_pending(data_dir, project_id):
+            try:
+                changed = relayout.apply(data_dir, project_id, exe=editor())
+                if changed.get("old_video"):
+                    _drop_old_video({**manifest, "video_file": changed["old_video"]}, Path(changed["video_file"]))
+            except (relayout.Held, relayout.Failed, HTTPException) as e:
+                print(f"  Editor project {project_id}: the new layout is not in yet: {e}")
+            manifest = registry.load(data_dir, project_id)
+        if manifest.get("kind") == "clip":
+            if animations.mode_of(manifest)[2]:
+                # An older project whose picture has no animations: the clip's
+                # animations come in as layers now (review S4).
+                d = db()
+                try:
+                    row = d.get_clip(int((manifest.get("clip") or {}).get("id") or 0))
+                finally:
+                    d.close()
+                opts = json.loads(row["render_opts"]) if row is not None and row["render_opts"] else {}
+                animations.bring_in_old(data_dir, project_id, opts.get("overlays"))
+            # A layer whose file is gone is linked again, or taken off with a note.
+            animations.check_files(data_dir, project_id)
+            if animations.has_pending(data_dir, project_id):
+                try:
+                    animations.apply(data_dir, project_id, exe=editor())
+                except (animations.Held, animations.Failed, HTTPException) as e:
+                    print(f"  Editor project {project_id}: animations not put in yet: {e}")
+            manifest = registry.load(data_dir, project_id)
+        return manifest
 
     @app.delete("/editor/projects/{project_id}", dependencies=guarded)
     def delete_project(project_id: str):
@@ -958,6 +991,25 @@ def install(app, *, db, data_dir: Path, session_secret: str, broadcaster, config
             raise HTTPException(409, {"message": str(e), "reason": "open_in_editor"}) from e
         except languages.Failed as e:
             raise HTTPException(500, {"message": str(e)}) from e
+
+    # ---- animations as layers (HF-L) ----------------------------------------
+
+    @app.post("/editor/projects/{project_id}/animations/apply", dependencies=guarded)
+    def apply_animations(project_id: str):
+        """Put the animations queued for this project in (added or removed
+        from Ask Clips Kitty while the editor's window held it). The window
+        must have closed the project first."""
+        found(project_id)
+        if project_id in building:
+            raise HTTPException(409, {"message": "This project is still being made.", "reason": "building"})
+        try:
+            done = animations.apply(data_dir, project_id, exe=editor())
+        except animations.Held as e:
+            raise HTTPException(409, {"message": str(e), "reason": "open_in_editor"}) from e
+        except animations.Failed as e:
+            raise HTTPException(500, {"message": str(e)}) from e
+        publish({"type": "editor_animations", "project_id": project_id, "state": "applied"})
+        return done
 
     # ---- the Layout picker (KG) ---------------------------------------------
 

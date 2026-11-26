@@ -40,6 +40,11 @@ _EXPORT_NAME = re.compile(r"^(?P<project>[0-9a-f]{32})-\d+(?:-\d+)?$")
 # One writer of the manifests at a time in this process (the build thread,
 # the routes, a render job's follow_clip_id).
 _LOCK = threading.RLock()
+# One writer of a project's concat.json at a time in this process: the
+# animations, layout and language-tab applies, the reopen route's pending
+# block and taking an export in (kitty_editor/animations.py, step HF-L).
+_PROJECT_LOCKS: dict[str, threading.RLock] = {}
+_PROJECT_LOCKS_GUARD = threading.Lock()
 
 # Names Windows keeps for devices: never a folder's or a file's name.
 _RESERVED = {"con", "prn", "aux", "nul", *(f"com{i}" for i in range(1, 10)), *(f"lpt{i}" for i in range(1, 10))}
@@ -55,6 +60,13 @@ class InUse(RuntimeError):
 
 def is_id(value) -> bool:
     return isinstance(value, str) and _ID.match(value) is not None
+
+
+def project_lock(project_id: str):
+    """The lock every writer of this project's concat.json takes (re-entrant:
+    the reopen route holds it around the applies, which take it too)."""
+    with _PROJECT_LOCKS_GUARD:
+        return _PROJECT_LOCKS.setdefault(str(project_id), threading.RLock())
 
 
 def new_id() -> str:

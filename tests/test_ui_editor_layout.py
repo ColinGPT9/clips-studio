@@ -77,6 +77,9 @@ def test_no_english_without_t_and_no_em_dash():
 def test_the_rebuild_follows_the_language_tabs_flow():
     lib = _read(LIB)
     body = lib[lib.index("export async function changeLayout"):]
+    # The close, apply and reopen half is shared with the animations (HF-L).
+    helper = lib[lib.index("async function closeApplyReopen"):lib.index("function animationsErrorText")]
+    body = body + helper
     for step in ("editorApi.layout(projectId, body)", "await bridge?.close()", "editorApi.applyLayout(projectId)",
                  "e.status === 409 && attempt < 10", "await ensureEditorShown()",
                  "t('Changing the layout. You can keep editing.')",

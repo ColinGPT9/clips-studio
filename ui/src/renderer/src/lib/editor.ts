@@ -185,8 +185,8 @@ export function noteSentences(codes: string[] | undefined): string[] {
     ),
     watermark_still: t('A moving watermark stands still in the editor.'),
     music_missing: t('The clip’s music file is gone, so there is no music in the editor.'),
-    animations_left_out: t(
-      'Animations added with Ask Clips Kitty are not in the editor. Exporting from the editor makes a video without them.'
+    animation_missing: t(
+      'An animation added with Ask Clips Kitty was missing its file, so it was left out. The rest of the project opened.'
     )
   }
   return (codes ?? []).map((code) => words[code]).filter((s): s is string => !!s)
@@ -703,6 +703,78 @@ export async function makeLanguageTabs(
   return failed
 }
 
+/** The second half of a change made while the editor is away on purpose
+ *  (the Layout picker, an animation from Ask Clips Kitty): the editor saves
+ *  and closes the project, `apply` puts the change in (a 409 while the
+ *  window lets go of the project's lock is tried again), and the project is
+ *  read again and shown. Resolves with the failure's sentence, or ''. */
+async function closeApplyReopen(
+  projectId: string,
+  apply: () => Promise<unknown>,
+  errorText: (e: unknown) => string
+): Promise<string> {
+  const bridge = window.studio?.editor
+  addingTabs = true
+  let failed = ''
+  try {
+    await bridge?.close()
+    for (let attempt = 0; ; attempt++) {
+      try {
+        await apply()
+        break
+      } catch (e) {
+        // The window lets go of the project's lock as it leaves.
+        if (e instanceof EditorRouteError && e.status === 409 && attempt < 10) {
+          await sleep(500)
+          continue
+        }
+        failed = errorText(e)
+        break
+      }
+    }
+  } finally {
+    addingTabs = false
+  }
+  if (store.shownId === projectId) {
+    // Read again: the project's layout, video or layers changed.
+    await rereadShownProject(projectId)
+    await ensureEditorShown()
+  }
+  if (failed) showEditorNotice({ text: failed, failure: true })
+  return failed
+}
+
+function animationsErrorText(e: unknown): string {
+  if (e instanceof EditorRouteError && e.message) return t(e.message)
+  return t('The animation could not be put in the editor. Your project is as it was.')
+}
+
+let animationsQueued: string | null = null
+
+/** An animation added or removed with Ask Clips Kitty while the editor shows
+ *  its project (the engine's `editor_animations` event, state "pending"):
+ *  the editor closes, the layer goes in (or comes off), and the editor opens
+ *  the project again with it. A project not on screen gets it at its next
+ *  open. Two events close together are put in once. */
+export function onEditorAnimationsEvent(e: { type?: string; project_id?: string; state?: string }): void {
+  if (e.type !== 'editor_animations' || e.state !== 'pending' || !e.project_id) return
+  if (e.project_id !== store.shownId || animationsQueued === e.project_id) return
+  const projectId = e.project_id
+  animationsQueued = projectId
+  void (async () => {
+    try {
+      // Another change already has the editor away: its reopen runs first.
+      for (let i = 0; i < 600 && addingTabs; i++) await sleep(500)
+      // The change goes onto the project as saved: give the autosave a moment.
+      for (let i = 0; i < 25 && store.shownId === projectId && store.runtime.dirty; i++) await sleep(200)
+      if (store.shownId !== projectId) return
+      await closeApplyReopen(projectId, () => editorApi.applyAnimations(projectId), animationsErrorText)
+    } finally {
+      animationsQueued = null
+    }
+  })()
+}
+
 function layoutErrorText(e: unknown): string {
   if (e instanceof EditorRouteError && e.message) return t(e.message)
   return t('The layout could not be changed. Your project is as it was.')
@@ -740,33 +812,5 @@ export async function changeLayout(
   // again takes about 20 s when the PC is idle, about 40 s while a video
   // processes (the Layout job itself takes under a second).
   onStep(t('The editor reopens with the new layout in a moment.'))
-  const bridge = window.studio?.editor
-  addingTabs = true
-  let failed = ''
-  try {
-    await bridge?.close()
-    for (let attempt = 0; ; attempt++) {
-      try {
-        await editorApi.applyLayout(projectId)
-        break
-      } catch (e) {
-        // The window lets go of the project's lock as it leaves.
-        if (e instanceof EditorRouteError && e.status === 409 && attempt < 10) {
-          await sleep(500)
-          continue
-        }
-        failed = layoutErrorText(e)
-        break
-      }
-    }
-  } finally {
-    addingTabs = false
-  }
-  if (store.shownId === projectId) {
-    // Read again: the project's layout and video changed.
-    await rereadShownProject(projectId)
-    await ensureEditorShown()
-  }
-  if (failed) showEditorNotice({ text: failed, failure: true })
-  return failed
+  return closeApplyReopen(projectId, () => editorApi.applyLayout(projectId), layoutErrorText)
 }
