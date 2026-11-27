@@ -20,7 +20,15 @@ import { ApprovalCards, ClipUpdatesProvider } from './components/ApprovalCard'
 import { OPEN_MARKETPLACE, checkOnlineListAtStart } from './lib/plugins'
 import mascot from './assets/mascot.png'
 
-type Page = 'dashboard' | 'queue' | 'watch' | 'studio' | 'creators' | 'marketplace' | 'models' | 'settings'
+type Page =
+  | 'dashboard'
+  | 'queue'
+  | 'watch'
+  | 'studio'
+  | 'creators'
+  | 'marketplace'
+  | 'models'
+  | 'settings'
 
 const GITHUB_URL = 'https://github.com/ColinGPT9/clips-studio'
 
@@ -154,104 +162,121 @@ export default function App(): JSX.Element {
   }
 
   return (
-    <ClipUpdatesProvider><div className="flex h-screen" key={locale}>
-      <ApprovalCards onOpen={videoId => { setStudioTarget({videoId}); setPage('studio') }} />
-      <aside className="w-52 shrink-0 bg-surface border-r border-raised/60 flex flex-col">
-        {/* Same lockup as the website header: Clippy, then the name and
-            tagline stacked beside him. `min-w-0` on the text column so a
-            longer translated tagline wraps instead of pushing Clippy out of
-            the sidebar — several of the 19 locales are wordier than English. */}
-        <div className="px-5 py-5 flex items-center gap-2.5">
-          <img
-            src={mascot}
-            alt=""
-            width={34}
-            height={34}
-            className="shrink-0 w-[34px] h-[34px]"
-          />
-          <div className="min-w-0">
-            <h1 className="text-lg font-bold leading-tight">
-              Clips <span className="text-accent">Kitty</span>
-            </h1>
-            <p className="text-xs text-muted mt-px">{t('local-first AI clipping')}</p>
-          </div>
-        </div>
-        <nav className="flex-1 px-3 space-y-1">
-          {NAV.map((item) => (
-            <button
-              key={item.id}
-              onClick={() => setPage(item.id)}
-              className={`w-full text-left px-3 py-2.5 rounded-lg flex items-center gap-3 transition-colors ${
-                page === item.id
-                  ? 'bg-accent/15 text-accent font-medium'
-                  : 'text-muted hover:bg-raised hover:text-ink'
-              }`}
-            >
-              <span aria-hidden>{item.icon}</span>
-              {t(item.label)}
-              {item.id === 'watch' && watching > 0 && (
-                <span
-                  className="ml-auto relative flex size-2.5"
-                  title={`${t('Watching')} ${watching}`}
-                  aria-label={t('Watching')}
-                >
-                  <span className="absolute inline-flex size-full rounded-full bg-success opacity-60 animate-ping" />
-                  <span className="relative inline-flex size-2.5 rounded-full bg-success" />
-                </span>
-              )}
-            </button>
-          ))}
-        </nav>
-        {/* Pinned below the nav: reachable from every page — bugs don't
-            only happen on the Dashboard. */}
-        <div className="px-3 pb-1">
-          <FeedbackHub />
-        </div>
-        <ModelSwitcher />
-        <div className="px-5 py-4 border-t border-raised/60">
-          <a
-            href={GITHUB_URL}
-            target="_blank"
-            rel="noreferrer"
-            className="text-xs text-muted hover:text-accent transition-colors"
-          >
-            <span className="font-semibold">{t('Open source')}</span> — {t('view & modify on GitHub')} ↗
-          </a>
-          {/* The AGPL expects anyone running the program to be able to find
-              its source. The link above is that offer, so it names the
-              licence rather than leaving "open source" to mean anything. */}
-          <p className="text-[10px] text-muted/60 mt-1.5">
-            {cloudAI
-              ? `AGPL-3.0 · ${t('cloud AI on your key')} (${cloudAI})`
-              : t('AGPL-3.0 · 100% local · no cloud AI')}
-          </p>
-        </div>
-      </aside>
-      <main className="flex-1 overflow-y-auto flex flex-col">
-        <UpdateBanner />
-        {page === 'dashboard' && <Dashboard onOpenInStudio={openInStudio} />}
-        {page === 'queue' && <Queue onOpenInStudio={(videoId) => openInStudio(videoId)} />}
-        {page === 'watch' && (
-          <Watch onOpenInStudio={(videoId) => openInStudio(videoId)} onOpenCreator={openCreator} />
-        )}
-        {page === 'studio' && (
-          <ClipStudio target={studioTarget} onTargetConsumed={() => setStudioTarget(null)} />
-        )}
-        {page === 'creators' && (
-          <Creators initialSelected={creatorTarget} onTargetConsumed={() => setCreatorTarget(null)} />
-        )}
-        {page === 'marketplace' && <Marketplace />}
-        {page === 'models' && <Models />}
-        {page === 'settings' && <Settings />}
-      </main>
-      {wizard && (
-        <SetupWizard
-          onClose={() => {
-            setWizard(false)
+    <ClipUpdatesProvider>
+      <div className="flex" style={{ minHeight: '100vh' }} key={locale}>
+        <ApprovalCards
+          onOpen={(videoId) => {
+            setStudioTarget({ videoId })
             setPage('studio')
           }}
         />
-      )}
-    </div></ClipUpdatesProvider>
+        <aside
+          style={{ minHeight: '100%' }}
+          className="w-52 shrink-0 bg-surface border-r border-raised/60 flex flex-col"
+        >
+          {/* Same lockup as the website header: Clippy, then the name and
+            tagline stacked beside him. `min-w-0` on the text column so a
+            longer translated tagline wraps instead of pushing Clippy out of
+            the sidebar — several of the 19 locales are wordier than English. */}
+          <div className="px-5 py-5 flex items-center gap-2.5">
+            <img
+              src={mascot}
+              alt=""
+              width={34}
+              height={34}
+              className="shrink-0 w-[34px] h-[34px]"
+            />
+            <div className="min-w-0">
+              <h1 className="text-lg font-bold leading-tight">
+                Clips <span className="text-accent">Kitty</span>
+              </h1>
+              <p className="text-xs text-muted mt-px">{t('local-first AI clipping')}</p>
+            </div>
+          </div>
+          <nav className="flex-1 px-3 space-y-1">
+            {NAV.map((item) => (
+              <button
+                key={item.id}
+                onClick={() => setPage(item.id)}
+                className={`w-full text-left px-3 py-2.5 rounded-lg flex items-center gap-3 transition-colors ${
+                  page === item.id
+                    ? 'bg-accent/15 text-accent font-medium'
+                    : 'text-muted hover:bg-raised hover:text-ink'
+                }`}
+              >
+                <span aria-hidden>{item.icon}</span>
+                {t(item.label)}
+                {item.id === 'watch' && watching > 0 && (
+                  <span
+                    className="ml-auto relative flex size-2.5"
+                    title={`${t('Watching')} ${watching}`}
+                    aria-label={t('Watching')}
+                  >
+                    <span className="absolute inline-flex size-full rounded-full bg-success opacity-60 animate-ping" />
+                    <span className="relative inline-flex size-2.5 rounded-full bg-success" />
+                  </span>
+                )}
+              </button>
+            ))}
+          </nav>
+          {/* Pinned below the nav: reachable from every page — bugs don't
+            only happen on the Dashboard. */}
+          <div className="px-3 pb-1">
+            <FeedbackHub />
+          </div>
+          <ModelSwitcher />
+          <div className="px-5 py-4 border-t border-raised/60">
+            <a
+              href={GITHUB_URL}
+              target="_blank"
+              rel="noreferrer"
+              className="text-xs text-muted hover:text-accent transition-colors"
+            >
+              <span className="font-semibold">{t('Open source')}</span> —{' '}
+              {t('view & modify on GitHub')} ↗
+            </a>
+            {/* The AGPL expects anyone running the program to be able to find
+              its source. The link above is that offer, so it names the
+              licence rather than leaving "open source" to mean anything. */}
+            <p className="text-[10px] text-muted/60 mt-1.5">
+              {cloudAI
+                ? `AGPL-3.0 · ${t('cloud AI on your key')} (${cloudAI})`
+                : t('AGPL-3.0 · 100% local · no cloud AI')}
+            </p>
+          </div>
+        </aside>
+        <main className="flex-1 overflow-y-auto flex flex-col">
+          <UpdateBanner />
+          {page === 'dashboard' && <Dashboard onOpenInStudio={openInStudio} />}
+          {page === 'queue' && <Queue onOpenInStudio={(videoId) => openInStudio(videoId)} />}
+          {page === 'watch' && (
+            <Watch
+              onOpenInStudio={(videoId) => openInStudio(videoId)}
+              onOpenCreator={openCreator}
+            />
+          )}
+          {page === 'studio' && (
+            <ClipStudio target={studioTarget} onTargetConsumed={() => setStudioTarget(null)} />
+          )}
+          {page === 'creators' && (
+            <Creators
+              initialSelected={creatorTarget}
+              onTargetConsumed={() => setCreatorTarget(null)}
+            />
+          )}
+          {page === 'marketplace' && <Marketplace />}
+          {page === 'models' && <Models />}
+          {page === 'settings' && <Settings />}
+        </main>
+        {wizard && (
+          <SetupWizard
+            onClose={() => {
+              setWizard(false)
+              setPage('studio')
+            }}
+          />
+        )}
+      </div>
+    </ClipUpdatesProvider>
   )
 }

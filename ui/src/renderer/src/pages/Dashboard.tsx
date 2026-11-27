@@ -52,7 +52,8 @@ type SortMode = 'newest' | 'channel'
 
 function describeEvent(e: StudioEvent): string {
   if (e.type === 'progress') {
-    if (e.stage === 'render') return `Rendering clip ${e.clip}/${e.total}${e.remote ? ` · ${e.remote}` : ''}`
+    if (e.stage === 'render')
+      return `Rendering clip ${e.clip}/${e.total}${e.remote ? ` · ${e.remote}` : ''}`
     if (e.stage === 'done') return `Finished — ${e.clips} clip(s) created`
     if (e.stage === 'prefetch') return 'Downloading the next queued video in the background'
     return `Stage: ${e.stage}${e.title ? ` — ${e.title}` : ''}`
@@ -337,7 +338,9 @@ export default function Dashboard({
   useJobWatch({ active: busy, lastEventAt, onSettled: refresh })
 
   const remove = async (videoId: string, label: string): Promise<void> => {
-    if (!window.confirm(`Delete "${label}" and all its clips? This removes the files from disk too.`))
+    if (
+      !window.confirm(`Delete "${label}" and all its clips? This removes the files from disk too.`)
+    )
       return
     try {
       await api.deleteVideo(videoId)
@@ -408,7 +411,7 @@ export default function Dashboard({
   useLayoutEffect(remeasure, [shown.length, poolH, publishUrl, shownAssistantH, expanded])
 
   return (
-    <div className="h-full flex flex-col p-6 gap-4">
+    <div className="flex flex-col p-6 gap-4 overflow-hidden">
       {/* Pinned top: title + post bar always visible */}
       <div className="shrink-0 space-y-4">
         <div className="flex items-center justify-between">
@@ -431,191 +434,194 @@ export default function Dashboard({
       {/* One pool of space, split between the cards and the assistant. The
           pool's own height does not depend on where the split falls, which is
           what makes the cap below stable. */}
-      <div ref={poolRef} className="flex-1 min-h-0 flex flex-col gap-5">
-        <div className="flex-1 min-h-0 grid grid-cols-1 xl:grid-cols-2 gap-5">
-        <section
-          ref={videosCardRef}
-          className="card flex flex-col overflow-hidden"
-          aria-label={t("Processed videos")}
-        >
-          <div
-            ref={videosHeaderRef}
-            className="flex items-center justify-between mb-3 gap-3 flex-wrap shrink-0"
+      <div ref={poolRef} className="flex-1 flex flex-col gap-5">
+        <div className="w-full grid grid-cols-1 xl:grid-cols-2 gap-5">
+          <section
+            ref={videosCardRef}
+            className="card flex flex-col overflow-hidden"
+            aria-label={t('Processed videos')}
           >
-            <h3 className="font-semibold">{t('Processed videos')}</h3>
-            <div className="flex items-center gap-2 flex-wrap">
-              <input
-                type="search"
-                className="input !w-44 !py-1 text-sm"
-                placeholder={t('Search title or channel…')}
-                aria-label={t("Search processed videos by title or channel")}
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-              />
-              {channelFilter && (
-                <button className="btn-ghost !px-2.5 !py-1 text-xs" onClick={() => setChannelFilter(null)}>
-                  {channelFilter.label} ✕
-                </button>
-              )}
-              <label htmlFor="sort-videos" className="label">
-                {t('Sort')}
-              </label>
-              <select
-                id="sort-videos"
-                className="input !w-32 !py-1 text-sm"
-                value={sort}
-                onChange={(e) => setSort(e.target.value as SortMode)}
-              >
-                <option value="newest">{t('Newest')}</option>
-                <option value="channel">{t('Channel A–Z')}</option>
-              </select>
+            <div
+              ref={videosHeaderRef}
+              className="flex items-center justify-between mb-3 gap-3 flex-wrap shrink-0"
+            >
+              <h3 className="font-semibold">{t('Processed videos')}</h3>
+              <div className="flex items-center gap-2 flex-wrap">
+                <input
+                  type="search"
+                  className="input !w-44 !py-1 text-sm"
+                  placeholder={t('Search title or channel…')}
+                  aria-label={t('Search processed videos by title or channel')}
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                />
+                {channelFilter && (
+                  <button
+                    className="btn-ghost !px-2.5 !py-1 text-xs"
+                    onClick={() => setChannelFilter(null)}
+                  >
+                    {channelFilter.label} ✕
+                  </button>
+                )}
+                <label htmlFor="sort-videos" className="label">
+                  {t('Sort')}
+                </label>
+                <select
+                  id="sort-videos"
+                  className="input !w-32 !py-1 text-sm"
+                  value={sort}
+                  onChange={(e) => setSort(e.target.value as SortMode)}
+                >
+                  <option value="newest">{t('Newest')}</option>
+                  <option value="channel">{t('Channel A–Z')}</option>
+                </select>
+              </div>
             </div>
-          </div>
 
-          <div ref={videosScrollRef} className="overflow-y-auto flex-1 min-h-0">
-          {shown.length === 0 ? (
-            <p className="text-muted text-sm">{t('Nothing yet - paste a link above to make your first clips.')}</p>
-          ) : (
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="label text-left">
-                  <th className="pb-2 font-normal">{t('Channel')}</th>
-                  <th className="pb-2 font-normal">{t('Title')}</th>
-                  <th className="pb-2 font-normal">{t('Status')}</th>
-                  <th className="pb-2 font-normal text-right">{t('Clips')}</th>
-                  <th className="pb-2 font-normal text-right">{t('Time')}</th>
-                  <th className="pb-2 font-normal"></th>
-                </tr>
-              </thead>
-              <tbody>
-                {shown.map((v) => (
-                  <>
-                    {/* Marked so the drag cap can measure a row's height
-                        without picking up an expanded row's clip list. */}
-                    <tr key={v.video_id} data-video-row className="border-t border-raised/50">
-                      <td className="py-2 pr-2 max-w-36">
-                        <button
-                          className="text-accent hover:underline truncate block max-w-full text-left"
-                          onClick={() =>
-                            setChannelFilter({
-                              creatorId: v.creator_id ?? null,
-                              label: v.creator_name || v.channel_name || 'Unknown channel'
-                            })
-                          }
-                          aria-label={`Show all videos from ${v.creator_name || v.channel_name || 'unknown channel'}`}
-                          title={
-                            v.creator_id != null
-                              ? 'Show this creator’s videos from all their linked channels'
-                              : undefined
-                          }
-                        >
-                          {v.channel_name || '—'}
-                        </button>
-                      </td>
-                      <td className="py-2 pr-3">
-                        <button
-                          className="text-left hover:text-accent truncate block max-w-64"
-                          onClick={() => toggleExpand(v.video_id)}
-                          aria-expanded={expanded === v.video_id}
-                          aria-label={`Show generated clip titles for ${v.title || v.video_id}`}
-                        >
-                          {expanded === v.video_id ? '▾ ' : '▸ '}
-                          {v.title || v.video_id}
-                        </button>
-                      </td>
-                      <td className="py-2">
-                        <span
-                          className={
-                            v.status === 'done'
-                              ? 'text-success'
-                              : v.status === 'failed'
-                                ? 'text-error'
-                                : 'text-warn'
-                          }
-                        >
-                          {v.status}
-                        </span>
-                      </td>
-                      <td className="py-2 text-right tabular-nums">{v.clip_count}</td>
-                      <td className="py-2 text-right tabular-nums text-muted">
-                        {fmtTime(v.process_seconds)}
-                      </td>
-                      <td className="py-2 text-right">
-                        <button
-                          className="text-muted hover:text-error px-1"
-                          onClick={() => remove(v.video_id, v.title || v.video_id)}
-                          aria-label={`Delete ${v.title || v.video_id}`}
-                          title={t("Delete this video and its clips")}
-                        >
-                          <Trash />
-                        </button>
-                      </td>
+            <div ref={videosScrollRef} className="overflow-y-auto flex-1">
+              {shown.length === 0 ? (
+                <p className="text-muted text-sm">
+                  {t('Nothing yet - paste a link above to make your first clips.')}
+                </p>
+              ) : (
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr className="label text-left">
+                      <th className="pb-2 font-normal">{t('Channel')}</th>
+                      <th className="pb-2 font-normal">{t('Title')}</th>
+                      <th className="pb-2 font-normal">{t('Status')}</th>
+                      <th className="pb-2 font-normal text-right">{t('Clips')}</th>
+                      <th className="pb-2 font-normal text-right">{t('Time')}</th>
+                      <th className="pb-2 font-normal"></th>
                     </tr>
-                    {expanded === v.video_id && (
-                      <tr key={`${v.video_id}-clips`}>
-                        <td colSpan={6} className="pb-3 pl-6">
-                          {clipsByVideo[v.video_id] === undefined ? (
-                            <p className="text-muted text-xs">{t('Loading clips…')}</p>
-                          ) : clipsByVideo[v.video_id].length === 0 ? (
-                            <NoClipsExplanation outcome={v.outcome} compact />
-                          ) : (
-                            <ul className="space-y-1 text-xs text-muted pl-1">
-                              {clipsByVideo[v.video_id].map((c) => (
-                                <li key={c.id}>
-                                  <button
-                                    className="text-left text-accent hover:underline"
-                                    onClick={() => onOpenInStudio(v.video_id, c.id)}
-                                    title={t("Open this clip in Clip Editor")}
-                                  >
-                                    {c.title || c.hook || 'Untitled'}
-                                  </button>{' '}
-                                  <span className="text-muted">
-                                    ({Math.round(c.end_s - c.start_s)}s · score {c.score})
-                                  </span>
-                                </li>
-                              ))}
-                            </ul>
-                          )}
-                        </td>
-                      </tr>
-                    )}
-                  </>
-                ))}
-              </tbody>
-            </table>
-          )}
-          </div>
-        </section>
+                  </thead>
+                  <tbody>
+                    {shown.map((v) => (
+                      <>
+                        {/* Marked so the drag cap can measure a row's height
+                        without picking up an expanded row's clip list. */}
+                        <tr key={v.video_id} data-video-row className="border-t border-raised/50">
+                          <td className="py-2 pr-2 max-w-36">
+                            <button
+                              className="text-accent hover:underline truncate block max-w-full text-left"
+                              onClick={() =>
+                                setChannelFilter({
+                                  creatorId: v.creator_id ?? null,
+                                  label: v.creator_name || v.channel_name || 'Unknown channel'
+                                })
+                              }
+                              aria-label={`Show all videos from ${v.creator_name || v.channel_name || 'unknown channel'}`}
+                              title={
+                                v.creator_id != null
+                                  ? 'Show this creator’s videos from all their linked channels'
+                                  : undefined
+                              }
+                            >
+                              {v.channel_name || '—'}
+                            </button>
+                          </td>
+                          <td className="py-2 pr-3">
+                            <button
+                              className="text-left hover:text-accent truncate block max-w-64"
+                              onClick={() => toggleExpand(v.video_id)}
+                              aria-expanded={expanded === v.video_id}
+                              aria-label={`Show generated clip titles for ${v.title || v.video_id}`}
+                            >
+                              {expanded === v.video_id ? '▾ ' : '▸ '}
+                              {v.title || v.video_id}
+                            </button>
+                          </td>
+                          <td className="py-2">
+                            <span
+                              className={
+                                v.status === 'done'
+                                  ? 'text-success'
+                                  : v.status === 'failed'
+                                    ? 'text-error'
+                                    : 'text-warn'
+                              }
+                            >
+                              {v.status}
+                            </span>
+                          </td>
+                          <td className="py-2 text-right tabular-nums">{v.clip_count}</td>
+                          <td className="py-2 text-right tabular-nums text-muted">
+                            {fmtTime(v.process_seconds)}
+                          </td>
+                          <td className="py-2 text-right">
+                            <button
+                              className="text-muted hover:text-error px-1"
+                              onClick={() => remove(v.video_id, v.title || v.video_id)}
+                              aria-label={`Delete ${v.title || v.video_id}`}
+                              title={t('Delete this video and its clips')}
+                            >
+                              <Trash />
+                            </button>
+                          </td>
+                        </tr>
+                        {expanded === v.video_id && (
+                          <tr key={`${v.video_id}-clips`}>
+                            <td colSpan={6} className="pb-3 pl-6">
+                              {clipsByVideo[v.video_id] === undefined ? (
+                                <p className="text-muted text-xs">{t('Loading clips…')}</p>
+                              ) : clipsByVideo[v.video_id].length === 0 ? (
+                                <NoClipsExplanation outcome={v.outcome} compact />
+                              ) : (
+                                <ul className="space-y-1 text-xs text-muted pl-1">
+                                  {clipsByVideo[v.video_id].map((c) => (
+                                    <li key={c.id}>
+                                      <button
+                                        className="text-left text-accent hover:underline"
+                                        onClick={() => onOpenInStudio(v.video_id, c.id)}
+                                        title={t('Open this clip in Clip Editor')}
+                                      >
+                                        {c.title || c.hook || 'Untitled'}
+                                      </button>{' '}
+                                      <span className="text-muted">
+                                        ({Math.round(c.end_s - c.start_s)}s · score {c.score})
+                                      </span>
+                                    </li>
+                                  ))}
+                                </ul>
+                              )}
+                            </td>
+                          </tr>
+                        )}
+                      </>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </div>
+          </section>
 
-        <section
-          ref={activityCardRef}
-          className="card flex flex-col overflow-hidden"
-          aria-label={t("Activity log")}
-        >
-          <h3 className="font-semibold mb-3 shrink-0">{t('Activity')}</h3>
-          <div
-            ref={logRef}
-            onScroll={(e) => {
-              const el = e.currentTarget
-              logPinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40
-            }}
-            className="overflow-y-auto flex-1 min-h-0 font-mono text-xs space-y-1 text-muted"
-            role="log"
+          <section
+            ref={activityCardRef}
+            className="card flex flex-col overflow-hidden"
+            aria-label={t('Activity log')}
           >
-            {log.length === 0 ? (
-              <p>{t('Waiting for events…')}</p>
-            ) : (
-              log.map((line, i) => <p key={i}>{line}</p>)
-            )}
-          </div>
-          {/* System stats tucked at the bottom of Activity, out of the way */}
-          <div className="shrink-0 mt-3 pt-3 border-t border-raised/60">
-            <SystemStats compact />
-          </div>
-        </section>
-
+            <h3 className="font-semibold mb-3 shrink-0">{t('Activity')}</h3>
+            <div
+              ref={logRef}
+              onScroll={(e) => {
+                const el = e.currentTarget
+                logPinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40
+              }}
+              className="overflow-y-auto flex-1 font-mono text-xs space-y-1 text-muted"
+              role="log"
+            >
+              {log.length === 0 ? (
+                <p>{t('Waiting for events…')}</p>
+              ) : (
+                log.map((line, i) => <p key={i}>{line}</p>)
+              )}
+            </div>
+            {/* System stats tucked at the bottom of Activity, out of the way */}
+            <div className="shrink-0 mt-3 pt-3 border-t border-raised/60">
+              <SystemStats compact />
+            </div>
+          </section>
         </div>
-
 
         {/* Sits above the chat box rather than under it. The assistant is the
             last thing on the page because that is where every chat app puts
@@ -643,16 +649,14 @@ export default function Dashboard({
                   its neighbour, and the button centres on that: however long
                   either card's text runs, both buttons sit on one line while
                   both headings stay at the top. */}
-              <div className="flex-1 flex items-center justify-between gap-4">
+              <div className="flex-1 flex items-center justify-between flex-col gap-6">
                 <div className="min-w-0 self-start">
                   {/* One message in every state, and it sells. The card used
                       to go quiet once posting was set up, which wasted the
                       best spot on the page: the referral is how the app earns
                       and it is worth showing whether or not this machine has
                       an account yet. */}
-                  <p className="font-bold text-lg text-ink">
-                    {t('Post every clip everywhere 🚀')}
-                  </p>
+                  <p className="font-bold text-lg text-ink">{t('Post every clip everywhere 🚀')}</p>
                   {/* Names the free ceiling instead of praising the free
                       tier. The referral pays only on a subscription, and the
                       old line sold the plan that earns nothing. The limit is
@@ -682,13 +686,15 @@ export default function Dashboard({
                 {/* One call to action, not two. A second button competing
                     with it split the card's job; where to put the key is
                     said in the text instead. */}
-                <button
-                  onClick={() => void window.studio.openExternal(publishUrl)}
-                  className="btn-accent shrink-0 text-lg px-8 py-3.5 font-semibold"
-                  title={publishUrl}
-                >
-                  {t('Start posting everywhere ↗')}
-                </button>
+                <div className="self-start">
+                  <button
+                    onClick={() => void window.studio.openExternal(publishUrl)}
+                    className="btn-accent shrink-0 text-lg px-8 py-3.5 font-semibold"
+                    title={publishUrl}
+                  >
+                    {t('Start posting everywhere ↗')}
+                  </button>
+                </div>
               </div>
             </div>
           )}
@@ -700,7 +706,7 @@ export default function Dashboard({
           >
             {/* Same shape as the card opposite: the row fills the card and
                 the button centres on it, so the two buttons stay in line. */}
-            <div className="flex-1 flex items-center justify-between gap-4">
+            <div className="flex-1 flex items-center justify-between gap-4 flex-col">
               <div className="min-w-0 self-start">
                 <p className="font-bold text-lg text-ink">
                   {t('Clips Kitty is free & open source ❤️')}
@@ -713,21 +719,20 @@ export default function Dashboard({
                   {t('Any amount, one-off or monthly, through PayPal. No account needed.')}
                 </p>
               </div>
-              <button
-                onClick={() => window.studio.openDonateWindow()}
-                className="btn-accent shrink-0 text-lg px-8 py-3.5 font-semibold"
-                title={DONATE_URL}
-              >
-                {t('Donate ❤️')}
-              </button>
+              <div className="self-start">
+                <button
+                  onClick={() => window.studio.openDonateWindow()}
+                  className="btn-accent shrink-0 text-lg px-8 py-3.5 font-semibold"
+                  title={DONATE_URL}
+                >
+                  {t('Donate ❤️')}
+                </button>
+              </div>
             </div>
           </div>
         </div>
 
-        <div
-          className="shrink-0 flex flex-col"
-          style={{ height: shownAssistantH }}
-        >
+        <div className="shrink-0 flex flex-col" style={{ height: shownAssistantH }}>
           <div
             role="separator"
             aria-orientation="horizontal"
