@@ -239,7 +239,17 @@ def test_meta_offers_muse_spark_and_warns_about_contributor_models():
 
 def test_the_catalogue_is_in_the_order_the_settings_list_it():
     assert list(PROVIDERS) == ["openrouter", "openai", "anthropic", "gemini", "xai", "meta",
-                               "deepseek", "qwen"]
+                               "deepseek", "qwen", "llmtr"]
+
+
+def test_llmtr_is_a_catalogue_entry_for_an_openai_compatible_gateway():
+    spec = PROVIDERS["llmtr"]
+    assert spec.tier == 3 and spec.adapter == "chat_completions"
+    assert spec.base_url == "https://llmtr.com/v1"
+    kept = spec.model_filter({"id": "qwen/qwen3.8-27b-free", "name": "Qwen 3.8"})
+    skipped = spec.model_filter({"id": "some/image-model", "output_modalities": ["image"]})
+    assert kept is not None and kept.vendor == "qwen" and kept.name == "Qwen 3.8"
+    assert skipped is None
 
 
 def test_openrouter_is_the_recommended_cloud_and_the_rest_are_direct():

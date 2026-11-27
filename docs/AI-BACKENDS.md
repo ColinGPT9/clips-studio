@@ -189,7 +189,8 @@ add to them: every one comes from something a user asked for.
 OpenAI, Anthropic Claude, Google Gemini, xAI Grok, Meta (Muse Spark), DeepSeek
 and Qwen are all available directly, under **Direct provider API**. Choose one if you
 specifically want that provider: your account, limits and billing with them, or
-something only their API offers.
+something only their API offers. LLMTR is also listed there: a prepaid
+OpenAI-compatible gateway, one key for many models, billed to your LLMTR balance.
 
 | Provider | AI work | Transcription | Get a key |
 |---|---|---|---|
@@ -200,6 +201,7 @@ something only their API offers.
 | Meta (Muse Spark) | Yes: Meta's own Model API | No (no word timings) | dev.meta.ai |
 | DeepSeek | Yes | No | platform.deepseek.com |
 | Qwen (Alibaba Cloud) | Yes, through Model Studio | Not yet | Alibaba Cloud Model Studio console |
+| LLMTR | Yes, through llmtr.com (OpenAI-compatible) | No | llmtr.com/dashboard/keys |
 
 - **Qwen keys belong to one region.** An Alibaba Cloud Model Studio key only
   works in the region it was made in. When you save one, Clips Kitty tries it in
@@ -210,6 +212,10 @@ something only their API offers.
 - **DeepSeek** is a company based in China; what you send goes to it under
   DeepSeek's own terms. Its API answers in JSON mode but not with a strict JSON
   schema, which the app handles. DeepSeek models are also on OpenRouter.
+- **LLMTR** is a prepaid gateway rather than a single vendor's API. Requests
+  go to LLMTR and on to the model you picked. Create a key at
+  [llmtr.com/dashboard/keys](https://llmtr.com/dashboard/keys). Model IDs use
+  the `vendor/model` form, for example `qwen/qwen3.8-27b-free`.
 
 - **Muse Spark** is also on OpenRouter as `meta/muse-spark-1.3`, on the same
   OpenRouter key. Meta's `-contributor` models are cheaper, but Meta may use
@@ -315,7 +321,7 @@ Providers live in `llm/providers/`:
   one, its pricing page, a one-line privacy note, which models to offer, and
   its `tier`: 2 for the recommended cloud path, 3 for a direct provider.
 - `adapters/` has one file per wire format: `chat_completions` (OpenRouter, xAI,
-  Meta, DeepSeek, Qwen), `openai_responses`, `anthropic_messages`, `gemini_generate`.
+  Meta, DeepSeek, Qwen, LLMTR), `openai_responses`, `anthropic_messages`, `gemini_generate`.
 - A provider whose keys only work in one region lists its `regions`; a new key
   is tried in each and kept with the one that accepts it (Qwen does this).
 

@@ -61,7 +61,7 @@ provider runs it instead, billed to your own account.
 In my testing, a 2-hour video cost about 11 cents on OpenRouter, with Gemma
 (Gemma 4 26B-A4B) picking the clips and Whisper (large-v3-turbo) transcribing; what you
 pay depends on the models you pick and the length of the video.
-OpenAI, Claude, Gemini, xAI, Meta, DeepSeek and Qwen also work directly, on your own API
+OpenAI, Claude, Gemini, xAI, Meta, DeepSeek, Qwen and LLMTR also work on your own API
 key.
 See [docs/AI-BACKENDS.md](docs/AI-BACKENDS.md).
 

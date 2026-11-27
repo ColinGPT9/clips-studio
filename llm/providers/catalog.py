@@ -128,8 +128,42 @@ QWEN = ProviderSpec(
     tagline="Direct Qwen API, through Alibaba Cloud Model Studio.",
 )
 
+
+def _llmtr_model(entry: dict) -> ModelInfo | None:
+    model_id = str(entry.get("id") or "")
+    if not model_id:
+        return None
+    outputs = entry.get("output_modalities")
+    if outputs is not None and "text" not in outputs:
+        return None
+    return ModelInfo(
+        id=model_id,
+        name=str(entry.get("name") or model_id),
+        context=int(entry.get("context_window") or entry.get("context_length") or 0),
+        vendor=model_id.split("/", 1)[0] if "/" in model_id else "",
+    )
+
+
+# A prepaid OpenAI-compatible gateway: one key reaches many vendors' models,
+# billed to the user's LLMTR balance. It sits with the other catalogue
+# entries (tier 3), not in OpenRouter's recommended slot.
+LLMTR = ProviderSpec(
+    id="llmtr",
+    label="LLMTR",
+    adapter="chat_completions",
+    base_url="https://llmtr.com/v1",
+    key_label="LLMTR API key",
+    key_url="https://llmtr.com/dashboard/keys",
+    pricing_url="https://llmtr.com/",
+    privacy="Transcripts and prompts are sent to LLMTR, and on to the model's provider, with your key.",
+    model_filter=_llmtr_model,
+    tagline="Prepaid OpenAI-compatible gateway for many models.",
+)
+
 # OpenRouter first: the recommended cloud path (tier 2). The direct provider
 # APIs follow (tier 3), always available, offered as the advanced option.
+# LLMTR is also tier 3: a gateway, listed last so the existing direct
+# provider order is unchanged.
 _ORDER: tuple[ProviderSpec, ...] = (
     openrouter.SPEC,
     openai.SPEC,
@@ -139,6 +173,7 @@ _ORDER: tuple[ProviderSpec, ...] = (
     META,
     DEEPSEEK,
     QWEN,
+    LLMTR,
 )
 
 PROVIDERS: dict[str, ProviderSpec] = {spec.id: spec for spec in _ORDER}
