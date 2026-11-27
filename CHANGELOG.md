@@ -20,7 +20,8 @@ fixed were often broken in a way that only showed up on somebody else's machine.
 - **Ask Clips Kitty is now AI Chat, and it is easier to find and to set up.** The chat panel has
   a new name and a sparkle icon, and hovering it says what it does and that Claude and other AI
   apps can use the same MCP server. An AI Chat button at the top right of every page (the
-  Editor page too) brings it back after you close it. Its model picker works like Settings → AI:
+  Editor page too) brings it back after you close it, and the + in its header (or Ctrl+L)
+  starts a new chat, as in VS Code. Its model picker works like Settings → AI:
   choose Ollama, OpenRouter or Provider key, then pick from that source's models only. In
   Settings → Appearance you can dock it on the left instead of the right, which helps with more
   than one monitor. Scrollbars and menus now use the app's navy colours instead of grey, and the

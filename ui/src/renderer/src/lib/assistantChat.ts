@@ -63,6 +63,18 @@ export function resetChat(): void {
   updateChat(EMPTY)
 }
 
+/** New chat: the + in AI Chat's header, or Ctrl+L in the panel, as in
+ *  VS Code (his click-through, 2026-11-26). It forgets what was said and
+ *  any plan card still waiting for a click, so the next ask starts fresh.
+ *  Nothing the chat already did is undone, and a dropped plan card never
+ *  posted anything. Not while a request is running, or its reply would land
+ *  in the new chat. True when it cleared. */
+export function newChat(): boolean {
+  if (state.busy) return false
+  resetChat()
+  return true
+}
+
 /** A reply as plain words. The model is told not to use Markdown, but a
  *  small local one still writes it now and then, and the box shows text as
  *  it comes: "**15**" and "*   **[7]**" reached the person as stars. */
