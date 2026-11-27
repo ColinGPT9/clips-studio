@@ -1,7 +1,8 @@
 /** The AI Chat panel's place in the window, kept outside any page.
  *
  *  Like a chat view in VS Code's side bar: one panel beside the page on every
- *  page, open, minimized to a slim strip, or closed. It docks at the right
+ *  page, open or closed; the toggle at the top right of every page brings it
+ *  back, as VS Code's chat button does. It docks at the right
  *  edge of the window, or at the left between the sidebar and the page
  *  (Settings → Appearance, "AI Chat side"). The panel, the sidebar's
  *  "AI Chat" button and the toggle at the top right of every page all read
@@ -13,7 +14,7 @@
  *  No imports, so tests run it with plain Node.
  */
 
-export type PanelMode = 'open' | 'minimized' | 'closed'
+export type PanelMode = 'open' | 'closed'
 /** Which edge it docks at: the window's right edge, or the left one beside
  *  the sidebar. */
 export type PanelSide = 'right' | 'left'
@@ -35,7 +36,7 @@ export const SIDEBAR_W = 208
 /** What a page keeps when the panel is dragged wide. */
 export const PAGE_MIN = 480
 
-const MODES: PanelMode[] = ['open', 'minimized', 'closed']
+const MODES: PanelMode[] = ['open', 'closed']
 
 /** The width to draw: what was chosen, within the limits and within what the
  *  window has room for beside the sidebar and the page. */
@@ -90,6 +91,9 @@ export function readPanel(): PanelState {
     }
     const mode = store.getItem(MODE_KEY)
     if (mode && (MODES as string[]).includes(mode)) out.mode = mode as PanelMode
+    // The minimized strip is gone (his click-through, 2026-11-26): a panel
+    // left minimized starts closed, out of the way as it was.
+    else if (mode === 'minimized') out.mode = 'closed'
     const width = Number(store.getItem(WIDTH_KEY))
     if (width > 0) out.width = panelWidth(width)
   } catch {
@@ -159,8 +163,8 @@ export function panelSide(): PanelSide {
 }
 
 /** Docks it at the other side at once. The panel stays mounted, so the
- *  conversation, a half-typed message and its open, minimized or closed
- *  state are all as they were. Tells the panel's listeners, so the page and
+ *  conversation, a half-typed message and its open or closed state are all
+ *  as they were. Tells the panel's listeners, so the page and
  *  Clips Kitty Editor's window move with it. */
 export function setPanelSide(next: PanelSide): void {
   const value: PanelSide = next === 'left' ? 'left' : 'right'
@@ -174,14 +178,10 @@ export function setPanelSide(next: PanelSide): void {
   for (const listener of [...listeners]) listener()
 }
 
-/** The minimized strip's width (w-10). */
-export const STRIP_W = 40
-
 /** How much of the window's right edge the panel takes: its width when
- *  open, the strip when minimized, nothing when closed. */
+ *  open, nothing when closed. */
 export function panelTakes(state: PanelState, windowWidth = 0): number {
-  if (state.mode === 'closed') return 0
-  if (state.mode === 'minimized') return STRIP_W
+  if (state.mode !== 'open') return 0
   return panelWidth(state.width, windowWidth)
 }
 

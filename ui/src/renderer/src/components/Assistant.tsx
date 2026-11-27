@@ -31,7 +31,7 @@ import { seedOptions } from './queue/AddVideos'
  *
  *  It is the chat core of the one AI Chat panel beside the page, docked
  *  right or left (AssistantPanel), which keeps it on every page; the panel's
- *  header holds the title, minimize and close. The conversation lives in
+ *  header holds the title and close. The conversation lives in
  *  lib/assistantChat, so it carries on as pages change. `where` says which
  *  page the person is on, so "this clip" on the Clips page means the clip
  *  selected there and on the Editor page the clip open in Clips Kitty

@@ -1,5 +1,5 @@
 """Clips Kitty Editor's native window follows the Editor page's area as the
-AI Chat panel opens, closes, minimizes, is dragged or changes side, and never sits
+AI Chat panel opens, closes, is dragged or changes side, and never sits
 over the panel.
 
 lib/editorBounds.ts and lib/editorPlace.ts have no imports, so they run with
@@ -54,10 +54,10 @@ def _area(window_w: int, panel_w: int, top: float = 36.0, bottom: float = 900.0)
 
 
 def test_the_editor_follows_the_page_area_as_the_panel_changes(tmp_path):
-    """Open at 380, dragged to 300 and 720, minimized to the 40 px strip,
-    closed: the editor's right edge is the page area's right edge each time,
-    which is the panel's left edge."""
-    cases = [("open", 380), ("dragged narrow", 300), ("dragged wide", 720), ("minimized", 40), ("closed", 0)]
+    """Open at 380, dragged to 300 and 720, closed: the editor's right edge
+    is the page area's right edge each time, which is the panel's left
+    edge."""
+    cases = [("open", 380), ("dragged narrow", 300), ("dragged wide", 720), ("closed", 0)]
     areas = [_area(1440, w) for _, w in cases]
     got = _node(tmp_path, "editorBounds", f"return {json.dumps(areas)}.map((a) => m.areaToPhysical(a, 1))")
     for (name, panel_w), rect in zip(cases, got):
@@ -174,7 +174,7 @@ def _run_place(tmp_path, body: str):
 
 def test_a_first_place_before_the_editor_is_ready_does_not_stop_later_ones(tmp_path):
     """The first call returns before its first await (editor not ready). The
-    panel then minimizes, closes and is dragged: each new area still reaches
+    panel then closes, opens and is dragged: each new area still reaches
     the editor."""
     got = _run_place(tmp_path, """
       h.setBounds({ x: 0, y: 0, width: 100, height: 50 });
@@ -228,7 +228,7 @@ def test_nothing_of_the_panel_sits_under_the_native_window():
 def test_approval_cards_sit_beside_the_panel(tmp_path):
     body = """
     return [m.panelTakes({ mode: 'open', width: 380 }, 1440), m.panelTakes({ mode: 'open', width: 720 }, 1280),
-            m.panelTakes({ mode: 'minimized', width: 380 }), m.panelTakes({ mode: 'closed', width: 380 })];
+            m.panelTakes({ mode: 'open', width: 300 }), m.panelTakes({ mode: 'closed', width: 380 })];
     """
     module = tmp_path / "assistantPanel"
     module.mkdir()
@@ -244,7 +244,7 @@ def test_approval_cards_sit_beside_the_panel(tmp_path):
     if r.returncode != 0 and "strip-types" in r.stderr:
         pytest.skip("this Node can't run TypeScript directly")
     assert r.returncode == 0, r.stderr
-    assert json.loads(r.stdout) == [380, 592, 40, 0]
+    assert json.loads(r.stdout) == [380, 592, 300, 0]
     app = _read("App.tsx")
     assert "rightOffset={rightEdgeTakes(assistant, assistantSide, window.innerWidth)}" in app
     cards = _read("components/ApprovalCard.tsx")

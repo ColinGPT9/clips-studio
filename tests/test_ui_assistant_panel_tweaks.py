@@ -104,8 +104,8 @@ def test_close_says_where_the_way_back_is():
     assert "title={t(CLOSE_TIP)}" in panel
     tip = re.search(r"export const CLOSE_TIP =\s*'([^']*)'", panel).group(1)
     assert "top right of every page" in tip and "sidebar" in tip and "Ctrl+Alt+I" in tip
-    # Minimize keeps its strip.
-    assert "w-10 h-full" in panel and "setPanelMode('minimized')" in panel
+    # No minimize strip any more (his click-through, 2026-11-26).
+    assert "w-10 h-full" not in panel and "'minimized'" not in panel
 
 
 # ---- the dock side (his 16:05 note) ---------------------------------------------
@@ -124,7 +124,7 @@ def test_it_docks_right_by_default_and_the_side_is_remembered(tmp_path):
     # editor's bounds); choosing the side it is on already does nothing.
     assert seen == ["left", "right", "left"]
     assert stored == "left"
-    # Switching sides leaves open/minimized/closed and the width alone.
+    # Switching sides leaves open/closed and the width alone.
     assert state == {"mode": "open", "width": 380}
     assert _node(tmp_path, "assistantPanel", "return m.panelSide()",
                  {"stored": {"assistantPanel.side": "left"}}) == "left"
@@ -151,9 +151,9 @@ def test_the_cards_at_the_bottom_right_only_make_room_when_it_docks_right(tmp_pa
     body = """
     const s = { mode: 'open', width: 380 };
     return [m.rightEdgeTakes(s, 'right', 1440), m.rightEdgeTakes(s, 'left', 1440),
-            m.rightEdgeTakes({ mode: 'minimized', width: 380 }, 'right'), m.rightEdgeTakes(s, 'left')];
+            m.rightEdgeTakes({ mode: 'closed', width: 380 }, 'right'), m.rightEdgeTakes(s, 'left')];
     """
-    assert _node(tmp_path, "assistantPanel", body) == [380, 0, 40, 0]
+    assert _node(tmp_path, "assistantPanel", body) == [380, 0, 0, 0]
 
 
 def test_the_panel_mirrors_when_it_docks_left():
@@ -272,9 +272,9 @@ def test_hovering_its_name_says_what_it_is():
                   "Claude and other AI apps can use the same MCP server"):
         assert words in about, words
     assert about.count(". ") <= 2 and "—" not in about
-    # The sidebar button, the toggle, the minimized strip and the header.
+    # The sidebar button, the toggle and the header.
     assert "title={`${t(SHORTCUT_TIP)}\\n${t(AI_CHAT_ABOUT)}`}" in _read("App.tsx")
-    assert panel.count("${t(AI_CHAT_ABOUT)}") == 2
+    assert panel.count("${t(AI_CHAT_ABOUT)}") == 1
     assert 'title={t(AI_CHAT_ABOUT)}' in panel
 
 

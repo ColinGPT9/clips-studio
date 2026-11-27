@@ -337,7 +337,7 @@ function ProjectView({
 
   // Where the editor goes: the area's rectangle in physical pixels, rounded
   // inwards (lib/editorBounds), on every change of size, place or screen
-  // scale. AI Chat's panel opening, closing, minimizing or being dragged
+  // scale. AI Chat's panel opening, closing or being dragged
   // changes the area's width, so the editor follows it. Docked left, the
   // panel also moves the area's left edge, and switching sides moves the
   // area without changing its size, which no ResizeObserver sees: so any

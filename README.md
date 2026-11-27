@@ -255,7 +255,7 @@ through Ollama.
 - **AI edit chat** (coming back in a later update): describe what's wrong in plain
   language and it re-edits.
 - **Ask Clips Kitty**: the chat panel at the right of the window, on every page, like a
-  chat extension in VS Code (minimize or close it; the sidebar button or Ctrl+Alt+I
+  chat extension in VS Code (close it, and the sidebar button or Ctrl+Alt+I
   brings it back). Say what you want in a sentence, such as *"clip this stream, make sure you include when I died to the boss,
   with big yellow captions"*, and it queues the video, tells the clip picker what to look
   for and sets the options you named. **It needs a Gemma 4 model**: see
