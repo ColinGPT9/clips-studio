@@ -50,16 +50,25 @@ def test_open_by_default_the_first_time(tmp_path):
     assert _run(tmp_path, "return m.panelState()") == {"mode": "open", "width": 380}
 
 
-def test_open_minimized_or_closed_and_the_width_are_remembered(tmp_path):
+def test_open_or_closed_and_the_width_are_remembered(tmp_path):
     body = """
-    m.setPanelMode('minimized');
+    m.setPanelMode('closed');
     m.setPanelWidth(500);
     return [m.panelState(), __store.get(m.MODE_KEY), __store.get(m.WIDTH_KEY)];
     """
-    assert _run(tmp_path, body) == [{"mode": "minimized", "width": 500}, "minimized", "500"]
+    assert _run(tmp_path, body) == [{"mode": "closed", "width": 500}, "closed", "500"]
     # And read back on the next start.
     stored = {"assistantPanel.mode": "closed", "assistantPanel.width": "444"}
     assert _run(tmp_path, "return m.panelState()", {"stored": stored}) == {"mode": "closed", "width": 444}
+
+
+def test_a_panel_left_minimized_starts_closed(tmp_path):
+    # The minimized strip is gone (his click-through, 2026-11-26): X closes
+    # it, and a panel left minimized before starts closed, out of the way.
+    stored = {"assistantPanel.mode": "minimized", "assistantPanel.width": "444"}
+    assert _run(tmp_path, "return m.panelState()", {"stored": stored}) == {"mode": "closed", "width": 444}
+    # Setting it by hand cannot bring the strip back either.
+    assert _run(tmp_path, "return m.panelTakes({ mode: 'minimized', width: 380 })") == 0
 
 
 def test_bad_or_blocked_storage_falls_back_to_the_defaults(tmp_path):
@@ -84,10 +93,10 @@ def test_the_sidebar_button_shows_or_hides_it(tmp_path):
     body = """
     const seen = [];
     m.subscribePanel(() => seen.push(m.panelState().mode));
-    m.togglePanel(); m.togglePanel(); m.setPanelMode('minimized'); m.togglePanel();
+    m.togglePanel(); m.togglePanel(); m.togglePanel();
     return seen;
     """
-    assert _run(tmp_path, body) == ["closed", "open", "minimized", "open"]
+    assert _run(tmp_path, body) == ["closed", "open", "closed"]
 
 
 def test_ctrl_alt_i_opens_it_as_in_vs_code(tmp_path):
@@ -138,20 +147,24 @@ def test_one_panel_mounted_once_beside_the_page():
     panel = _code(_source("components/AssistantPanel.tsx"))
     for overlay in ("createPortal", "fixed", "absolute inset-0", "z-50"):
         assert overlay not in panel, overlay
-    assert 'className={`shrink-0 h-full flex' in panel
+    assert "className={`shrink-0 h-full ${closed ? 'hidden' : 'flex'} bg-surface" in panel
     # The chat core is the same component, given the page it is on.
     assert "<Assistant where={place?.where || pageWhere} onAnswered={place?.onAnswered} />" in panel
 
 
-def test_the_panel_header_minimize_close_and_reopen():
+def test_the_panel_header_close_and_reopen():
     panel = _source("components/AssistantPanel.tsx")
     assert "{t(AI_CHAT)}" in panel and "export const AI_CHAT = 'AI Chat'" in panel
-    assert "setPanelMode('minimized')" in panel and "setPanelMode('closed')" in panel
-    assert "aria-label={t('Minimize AI Chat')}" in panel
+    assert "setPanelMode('closed')" in panel
     assert "aria-label={t('Close AI Chat')}" in panel
-    # Minimized: a slim strip with the AI icon; a click restores it.
-    assert "w-10 h-full" in panel and "<Sparkle size={18} />" in panel
-    assert "if (mode === 'closed') return null" in panel
+    # No minimize and no strip (his click-through, 2026-11-26): X closes it,
+    # and the AI Chat toggle, the sidebar button or Ctrl+Alt+I brings it back.
+    assert "'minimized'" not in panel and "Minimize" not in panel and "w-10 h-full" not in panel
+    # Closed, it is hidden but stays mounted, so a half-typed message stays.
+    assert "if (mode === 'closed') return null" not in panel
+    assert "const closed = mode !== 'open'" in panel
+    # While it is closed and still working, the toggle shows a pulsing dot.
+    assert "{!open && busy && (" in panel
     # Resize from the edge beside the page, by mouse or keyboard.
     assert 'role="separator"' in panel and 'aria-orientation="vertical"' in panel
     assert "keyWidth(shown, e.key, side)" in panel and "cursor-ew-resize" in panel
@@ -200,12 +213,12 @@ def test_the_old_dashboard_box_height_is_forgotten_once(tmp_path):
 
 def test_opening_it_to_type_puts_the_cursor_in_the_message_box():
     panel = _code(_source("components/AssistantPanel.tsx"))
-    # In priority order, not one selector list (which found Minimize first).
+    # In priority order, not one selector list (which found a header button first).
     assert "'[data-assistant-input]:not([disabled])',\n  'select:not([disabled])',\n  'button[data-panel-close]'" in panel
     assert "for (const selector of selectors)" in panel
     assert "focusSoon" not in panel and "requestAnimationFrame" not in panel
-    # Ctrl+Alt+I and the strip ask for it; it happens once the panel is open.
-    assert panel.count("wantFocus.current = true") == 2
+    # Ctrl+Alt+I asks for it; it happens once the panel is open.
+    assert panel.count("wantFocus.current = true") == 1
     assert "if (mode === 'open' && wantFocus.current) focusPanel()" in panel
     assert "data-panel-close" in panel
 
