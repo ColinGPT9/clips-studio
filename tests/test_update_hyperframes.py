@@ -267,7 +267,9 @@ def test_the_workflow_parses_and_runs_when_it_should(workflow):
     assert on["schedule"][0]["cron"]
     assert "workflow_dispatch" in on
     assert set(on["pull_request"]["paths"]) == {".github/workflows/hyperframes-update.yml",
-                                                "scripts/update_hyperframes.py"}
+                                                "scripts/update_hyperframes.py",
+                                                "scripts/fetch_hyperframes.py",
+                                                "video/hyperframes.py"}
 
 
 def test_the_workflow_only_reads(workflow):
