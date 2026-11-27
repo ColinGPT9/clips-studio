@@ -125,6 +125,15 @@ def install(app, *, config, db, data_dir, broadcaster=None) -> None:
         except Exception:
             return None
 
+    def _title(row, target) -> str:
+        """What the person calls the clip: its editor project's name (the
+        title the Editor page shows), else the clip's hook ("" when none)."""
+        name = str((target or {}).get("name") or "").strip()
+        if not name:
+            keys = row.keys() if hasattr(row, "keys") else ()
+            name = str(row["hook"] or "").strip() if "hook" in keys else ""
+        return " ".join(name.split())[:80]
+
     def _deleted_project(row) -> bool:
         from core.state import in_project_exports
 
@@ -198,6 +207,7 @@ def install(app, *, config, db, data_dir, broadcaster=None) -> None:
         out = {"clip_id": clip_id, "video_id": row["video_id"], "start_s": row["start_s"],
                "end_s": row["end_s"], "overlays": _overlays(row)}
         target = _target(row, project_id or None)
+        out["clip_title"] = _title(row, target)
         if target is not None:
             out["editor"] = {"project_id": target["id"], "mode": animations.mode_of(target)[0],
                              "layers": animations.layers_of(target)}
@@ -210,12 +220,12 @@ def install(app, *, config, db, data_dir, broadcaster=None) -> None:
         row = _clip(clip_id)
         target = _target(row, project_id or None)
         if target is None:
-            return {"editor": False, "overlays": _overlays(row)}
+            return {"editor": False, "overlays": _overlays(row), "clip_title": _title(row, None)}
         count = len(animations.layers_of(target))
         mode, baked, _ = animations.mode_of(target)
         shown = len(baked if baked is not None else _overlays(row)) if mode == "in_picture" else 0
         out = {"editor": True, "project_id": target["id"], "count": count, "in_picture": shown,
-               "applied": "applied"}
+               "applied": "applied", "clip_title": _title(row, target)}
         if count:
             animations.queue(data_path, target["id"], {"remove": "all"})
             out["applied"] = _put_in(target["id"])
@@ -260,7 +270,7 @@ def install(app, *, config, db, data_dir, broadcaster=None) -> None:
             raise HTTPException(500, "The animation could not be made. The backend log has the details.") from e
         overlay = {k: made[k] for k in ("file", "start", "duration", "kind", "label")}
         out = {"overlay": overlay, "seconds": made["seconds"], "video_id": row["video_id"],
-               "start_s": row["start_s"], "end_s": row["end_s"]}
+               "start_s": row["start_s"], "end_s": row["end_s"], "clip_title": _title(row, target)}
         if target is not None:
             # A layer of the editor project; the clip's record and file are
             # left alone until the next export from the editor (HF-L).

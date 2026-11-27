@@ -1110,6 +1110,12 @@ _IN_EDITOR = {
 }
 
 
+def _clip_named(clip_id: int, reply: dict) -> str:
+    """A clip as the person knows it: 'clip 28 ("Agony Debate")'."""
+    title = str(reply.get("clip_title") or "").strip()
+    return f'clip {clip_id} ("{title}")' if title else f"clip {clip_id}"
+
+
 def _add_animation(args: dict) -> str:
     clip_id = int(args["clip_id"])
     body = {k: args[k] for k in ("html", "block", "variables", "request", "start", "duration", "model",
@@ -1127,7 +1133,8 @@ def _add_animation(args: dict) -> str:
             return str(detail.get("message"))
         raise
     overlay = made.get("overlay") or {}
-    words = (f"Added the animation ({overlay.get('label')}) at {overlay.get('start', 0):g}s for "
+    words = (f"Added the animation ({overlay.get('label')}) to {_clip_named(clip_id, made)} at "
+             f"{overlay.get('start', 0):g}s for "
              f"{overlay.get('duration', 0):g}s")
     if made.get("editor"):
         # A layer of the clip's editor project (step HF-L): nothing re-renders.
@@ -1147,7 +1154,7 @@ def _remove_animations(args: dict) -> str:
     if editor.get("editor"):
         count = int(editor.get("count") or 0)
         if count:
-            return (f"Removed {count} animation(s) from the clip's editor project."
+            return (f"Removed {count} animation(s) from the editor project of {_clip_named(clip_id, editor)}."
                     f"{_IN_EDITOR.get(editor.get('applied'), '')} The clip's video loses them the next time "
                     f"you export from the editor.")
         if editor.get("in_picture"):
@@ -1161,7 +1168,8 @@ def _remove_animations(args: dict) -> str:
     job = _rerender(clip_id, [])
     if job is None:
         return EDITOR_EXPORT_KEPT
-    return _after_render(int(job["job_id"]), now, f"Removed {len(now['overlays'])} animation(s).")
+    return _after_render(int(job["job_id"]), now,
+                         f"Removed {len(now['overlays'])} animation(s) from {_clip_named(clip_id, now)}.")
 
 
 TOOLS: list[dict] = [

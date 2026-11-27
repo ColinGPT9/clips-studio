@@ -756,12 +756,24 @@ def test_add_animation_to_the_open_editor_project_is_a_layer_and_never_re_render
     monkeypatch.setattr(mcp, "_request", engine)
     text = _call("add_animation", {"clip_id": 5, "block": "lt-neon-border", "start": 2,
                                    "project_id": "a" * 32})["content"][0]["text"]
-    assert text == ("Added the animation (lt-neon-border) at 2s for 4.8s as its own layer in Clips Kitty "
+    assert text == ("Added the animation (lt-neon-border) to clip 5 at 2s for 4.8s as its own layer in Clips Kitty "
                     "Editor. The editor reopens with it in a moment. The clip's video gets it the next "
                     "time you export from the editor.")
     body = next(b for m, p, b in engine.sent if (m, p) == ("POST", "/clips/5/animations"))
     assert body["project_id"] == "a" * 32
     assert all(p != "/clips/5/render" for _m, p, _b in engine.sent)
+
+
+def test_add_animation_and_remove_animations_name_the_clip_by_number_and_title(monkeypatch):
+    """bb:layer finding 1: the reply says which clip it went on."""
+    engine = _Engine({("POST", "/clips/28/animations"): {**EDITOR_MADE, "clip_title": "Speech test"},
+                      ("DELETE", "/clips/28/animations"): {"editor": True, "count": 1, "applied": "applied",
+                                                           "project_id": "a" * 32, "clip_title": "Speech test"}})
+    monkeypatch.setattr(mcp, "_request", engine)
+    added = _call("add_animation", {"clip_id": 28, "block": "x"})["content"][0]["text"]
+    assert added.startswith('Added the animation (lt-neon-border) to clip 28 ("Speech test") at 2s')
+    removed = _call("remove_animations", {"clip_id": 28})["content"][0]["text"]
+    assert removed.startswith('Removed 1 animation(s) from the editor project of clip 28 ("Speech test").')
 
 
 def test_add_animation_put_in_at_once_says_no_reopen(monkeypatch):
@@ -776,7 +788,7 @@ def test_remove_animations_from_the_editor_project(monkeypatch):
                                                           "project_id": "a" * 32}})
     monkeypatch.setattr(mcp, "_request", engine)
     text = _call("remove_animations", {"clip_id": 5, "project_id": "a" * 32})["content"][0]["text"]
-    assert text.startswith("Removed 2 animation(s) from the clip's editor project.")
+    assert text.startswith("Removed 2 animation(s) from the editor project of clip 5.")
     assert "reopens" in text
     assert engine.sent[0][1] == "/clips/5/animations?project_id=" + "a" * 32
     assert all(p != "/clips/5/render" for _m, p, _b in engine.sent)

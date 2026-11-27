@@ -3433,7 +3433,7 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
     def agent_chat(body: AgentIn):
         """One exchange with the assistant."""
         from llm.spec import is_local, parse_spec
-        from server.agent import refusal_text, run, run_cloud, with_defaults
+        from server.agent import aim_at_open_clip, refusal_text, run, run_cloud, with_defaults
         from server.mcp import TOOLS
 
         if not body.message.strip():
@@ -3466,14 +3466,17 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
                 # runs on, through the app's own providers (OpenRouter's
                 # attribution headers included), never a different one.
                 arguments["model"] = box_model
-            if name in ("add_animation", "remove_animations") and not arguments.get("project_id"):
-                # The editor project open on the Editor page (its place line,
-                # lib/editorPlace.ts): the animation is a layer there (HF-L).
-                shown = re.search(r"\beditor project ([0-9a-f]{32})\b", body.context or "")
-                if shown:
-                    arguments["project_id"] = shown.group(1)
+            aimed = ""
+            if name in ("add_animation", "remove_animations"):
+                # The clip open on the Editor page (its place line,
+                # lib/editorPlace.ts) unless the person typed a clip number:
+                # the animation is a layer of that clip's project (HF-L). Left
+                # alone, a model reuses the last clip the chat named.
+                aimed = aim_at_open_clip(arguments, body.context or "", body.message)
             try:
                 text = tool["handler"](arguments)
+                if aimed:
+                    text = aimed + str(text)
             except urllib.error.HTTPError as e:
                 # Hand back WHY. "400 Bad Request" tells the model nothing and
                 # it cannot correct itself; "that time is in the past" it can.
