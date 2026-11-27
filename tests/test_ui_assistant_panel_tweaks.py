@@ -232,11 +232,11 @@ def test_hovering_its_name_says_what_it_is():
     assert 'title={t(AI_CHAT_ABOUT)}' in panel
 
 
-def test_the_try_examples_show_shorts():
+def test_the_try_examples_show_hyperframes_and_shorts():
     box = _read("components/Assistant.tsx")
     examples = box[box.index("{t('Try:')}"):box.index("].map((example)")]
     assert "t('Clip this stream: ')" in examples
-    assert "t('My best clips this week')" in examples
+    assert "t('Add a HyperFrames animation to my clip')" in examples
     assert "t('Publish my best Shorts, 5 a day')" in examples
     assert len(re.findall(r"\bt\('", examples)) == 4  # "Try:" and three examples
     assert "onClick={() => setInput(example)}" in box

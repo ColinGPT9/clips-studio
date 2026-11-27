@@ -435,10 +435,10 @@ export default function Assistant({
             <span className="text-sm text-muted mr-0.5">{t('Try:')}</span>
             {[
               // His picks (2026-11-26): what it can do that people miss,
-              // such as posting Shorts. Three, so they stay one or two short
-              // rows in the panel.
+              // HyperFrames animations and posting Shorts. Three, so they
+              // stay one or two short rows in the panel.
               t('Clip this stream: '),
-              t('My best clips this week'),
+              t('Add a HyperFrames animation to my clip'),
               t('Publish my best Shorts, 5 a day')
             ].map((example) => (
               <button
