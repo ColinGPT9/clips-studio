@@ -26,6 +26,10 @@ on:
     paths:
       - .github/workflows/hyperframes-update.yml
       - scripts/update_hyperframes.py
+      # An update pull request changes these two pins (--apply), so it is
+      # tried here too, and so is any change to the install code.
+      - scripts/fetch_hyperframes.py
+      - video/hyperframes.py
 
 permissions:
   contents: read
