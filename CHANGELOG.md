@@ -72,6 +72,11 @@ fixed were often broken in a way that only showed up on somebody else's machine.
   that moment, all through Clips Kitty and never with your Twitch sign-in. Links and clips
   work when the video is the whole Twitch broadcast, as Watched channels downloads it. A
   pipeline can't clip your live stream.
+- **For developers: a weekly check for new HyperFrames versions.** Every Monday a GitHub
+  Actions run asks npm for HyperFrames' newest version, renders one animation with the
+  pinned version and with any newer one, and turns red when an update is waiting, with the
+  exact steps to take it. `python scripts/update_hyperframes.py` does the same on a PC
+  (`--check`, `--try`, `--apply`). Nothing is updated without a pull request.
 
 ### Changed
 
