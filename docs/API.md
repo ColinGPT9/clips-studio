@@ -1569,13 +1569,67 @@ Installed builds ship the engine as `api.exe` in the app's `resources\backend` f
 the command there is `api.exe mcp`. `CLIPS_STUDIO_API` overrides the address if the engine
 is on another port.
 
-Twenty-two tools. Processing: `queue_video`, `queue_local_file`, `start_queue`,
+Twenty-six tools. Processing: `queue_video`, `queue_local_file`, `start_queue`,
 `job_status`, `queue_status`, `list_videos`, `list_clips`, `clip_captions`,
 `set_clip_text`, `export_clip`, `engine_status`. Scheduling through WoopSocial: `woopsocial_status`,
 `schedule_clips_plan`, `schedule_clips_execute`. Several platforms through Upload-Post:
 `uploadpost_status`, `uploadpost_publish`, `uploadpost_result`. YouTube: `youtube_status`,
 `publish_plan`, `publish_plan_execute`, `publish_status`. Where a clip went, any provider:
-`clip_posts`.
+`clip_posts`. Animations with HyperFrames: `hyperframes_catalog`, `hyperframes_guide`,
+`add_animation`, `remove_animations`.
+
+### Animations (HyperFrames)
+
+Clips Kitty uses [HyperFrames](https://github.com/heygen-com/hyperframes) (HeyGen,
+Apache-2.0) as published: their npm package, their composition format, their catalog
+blocks and their own `lint`, `check` and `render`. `python scripts/fetch_hyperframes.py`
+installs the pinned package and their pinned headless Chrome into `vendor/hyperframes/`;
+it needs Node 22 or newer. `GET /animations/status` says whether it is set up.
+
+`add_animation` takes exactly one of: a catalog `block` with its `variables`
+(`hyperframes_catalog` lists both), a whole composition as `html` (`hyperframes_guide` says
+how, from their docs), or a `request` in plain words, which the app's own AI writes (the
+model the "Ask Clips Kitty" box runs on, or the one chosen in Settings → AI: Ollama,
+OpenRouter or a direct provider, so OpenRouter requests carry the app's attribution
+headers). The engine makes a transparent ProRes 4444 MOV at the clip's size and frame rate
+(`POST /clips/{id}/animations`), then the tool re-renders the clip through
+`POST /clips/{id}/render` with `render_opts.overlays`. Each overlay is laid on after the
+image watermark from its `start`, alpha kept. The source video is never touched, and the
+clip gets a new id. `remove_animations` re-renders with no overlays;
+`GET /clips/{id}/animations` lists what a clip has. A clip without overlays renders exactly
+as before.
+
+#### Keeping HyperFrames up to date
+
+Clips Kitty pins one HyperFrames version (`VERSION` in `video/hyperframes.py`) and the
+sha512 integrity npm published for it (`INTEGRITY` in `scripts/fetch_hyperframes.py`).
+`.github/workflows/hyperframes-update.yml` watches for a newer one, the way the Clips Kitty
+Editor's weekly check watches Concat. It runs on Mondays at 06:41 UTC, by hand, and on a
+pull request that changes it. It has a read-only token and no secrets, and it pushes and
+opens nothing.
+
+- It asks the npm registry for HyperFrames' newest version (`--check`).
+- On every run it installs the pinned version in a temp folder and renders one live catalog
+  block with it. Their catalog comes from their main branch, so it can change under a
+  pinned version; if that render breaks, the run is red and says so.
+- When a newer version is out, it installs that one in a temp folder too and makes the same
+  animation through the app's own code: a catalog block with words in its variables, their
+  lint and check, a MOV with alpha from `make()`, and a look that the alpha isn't empty.
+  Then the run ends red, so GitHub sends its failed-run notice. Its summary names the new
+  version, shows each step's result and lists the update steps.
+
+The update itself is made on a PC:
+
+1. `python scripts/update_hyperframes.py --apply X` writes the new version and its
+   registry integrity into the two pins. It installs nothing.
+2. `python scripts/fetch_hyperframes.py --force` installs it into `vendor/hyperframes/`.
+3. `python -m pytest tests/test_hyperframes.py tests/test_update_hyperframes.py`, then add
+   one animation to a clip in the app.
+4. Open a pull request with the two changed files.
+
+`python scripts/update_hyperframes.py --check` and `--try X` do on a PC what the workflow
+does. `--try` uses its own temp folder and never touches `vendor/hyperframes/`. Nothing
+from a downloaded package runs before its integrity matches.
 
 Queueing only adds to the queue, which stays stopped until someone starts it, so
 `start_queue` is the Queue page's Start queue button (`POST /queue/resume`).
