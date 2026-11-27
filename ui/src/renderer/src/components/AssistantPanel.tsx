@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
-import { chatState, subscribeChat } from '../lib/assistantChat'
+import { chatState, newChat, subscribeChat } from '../lib/assistantChat'
 import {
   dragWidth,
+  isNewChatShortcut,
   isPanelShortcut,
   keyWidth,
   panelPlace,
@@ -19,7 +20,7 @@ import {
 } from '../lib/assistantPanel'
 import { t } from '../lib/i18n'
 import Assistant from './Assistant'
-import { Close, Sparkle } from './icons'
+import { Close, Plus, Sparkle } from './icons'
 
 export const PANEL_ID = 'ai-chat-panel'
 /** Its name, wherever a person sees it. */
@@ -34,6 +35,11 @@ export const AI_CHAT_ABOUT =
 /** The Close button's tooltip: where to get it back. */
 export const CLOSE_TIP =
   'Close. Open it again with the AI Chat button at the top right of every page, the AI Chat button in the sidebar, or Ctrl+Alt+I.'
+/** The New chat button's tooltip (VS Code's +), and what it says while a
+ *  request is running and it has to wait. */
+export const NEW_CHAT_TIP =
+  'New chat (Ctrl+L). Clears this conversation and starts over. Nothing AI Chat already did is undone.'
+export const NEW_CHAT_WAIT_TIP = 'New chat. Wait for AI Chat to answer first.'
 
 /** The toggle at the top right of every page, like the one for VS Code's
  *  secondary side bar: the same button on every page, there whether the
@@ -103,6 +109,8 @@ export function focusFirst(root: ParentNode | null, selectors: string[]): boolea
  *  Close (X) hides it; the AI Chat toggle at the top right of every page,
  *  the sidebar's button or Ctrl+Alt+I brings it back, as VS Code's chat
  *  button does (no minimized strip: his click-through, 2026-11-26).
+ *  The + beside it, or Ctrl+L in the panel, starts a new chat, as VS Code's
+ *  does (his click-through, 2026-11-26).
  *  Closed, it stays mounted but hidden, so a half-typed message and the
  *  model list are still there when it opens again. Its inner edge (the one
  *  beside the page) drags to resize, like VS Code's sash. Open or closed,
@@ -127,6 +135,9 @@ export default function AssistantPanel({ pageWhere }: { pageWhere: string }): JS
   // Set by Ctrl+Alt+I: once the panel is drawn open, the cursor goes to
   // the message box.
   const wantFocus = useRef(false)
+  // New chat waits while a request runs: its reply would land in the new
+  // chat.
+  const busy = useSyncExternalStore(subscribeChat, () => chatState().busy)
 
   useEffect(() => {
     const onResize = (): void => setWindowW(window.innerWidth)
@@ -157,6 +168,11 @@ export default function AssistantPanel({ pageWhere }: { pageWhere: string }): JS
     wantFocus.current = false
     const root = document.getElementById(PANEL_ID)
     focusFirst(root, PANEL_FOCUS_ORDER)
+  }
+
+  // New chat, from the + or Ctrl+L: the cursor goes back to the message box.
+  const startNewChat = (): void => {
+    if (newChat()) focusFirst(document.getElementById(PANEL_ID), [PANEL_FOCUS_ORDER[0]])
   }
 
   const shown = panelWidth(dragW ?? width, windowW)
@@ -198,6 +214,12 @@ export default function AssistantPanel({ pageWhere }: { pageWhere: string }): JS
       ref={panelRef}
       aria-label={t(AI_CHAT)}
       data-side={side}
+      // Ctrl+L while the cursor is anywhere in the panel, as in VS Code.
+      onKeyDown={(e) => {
+        if (!isNewChatShortcut(e.nativeEvent)) return
+        e.preventDefault()
+        startNewChat()
+      }}
       className={`shrink-0 h-full ${closed ? 'hidden' : 'flex'} bg-surface border-raised/60 relative ${
         left ? 'order-1 border-r' : 'order-3 border-l'
       }`}
@@ -233,6 +255,19 @@ export default function AssistantPanel({ pageWhere }: { pageWhere: string }): JS
             <Sparkle size={14} className="text-accent" />
             <span className="font-semibold text-sm truncate">{t(AI_CHAT)}</span>
           </p>
+          {/* VS Code's +: a new, empty chat. Greyed while a request runs,
+              its tooltip still saying why. */}
+          <button
+            type="button"
+            className="p-1 rounded text-muted hover:text-ink hover:bg-raised aria-disabled:opacity-40 aria-disabled:cursor-not-allowed aria-disabled:hover:bg-transparent aria-disabled:hover:text-muted"
+            title={busy ? t(NEW_CHAT_WAIT_TIP) : t(NEW_CHAT_TIP)}
+            aria-label={t('New chat')}
+            aria-disabled={busy}
+            data-panel-new-chat
+            onClick={startNewChat}
+          >
+            <Plus size={14} />
+          </button>
           <button
             className="p-1 rounded text-muted hover:text-ink hover:bg-raised"
             title={t(CLOSE_TIP)}

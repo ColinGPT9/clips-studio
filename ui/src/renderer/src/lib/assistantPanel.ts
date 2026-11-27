@@ -212,6 +212,20 @@ export function isPanelShortcut(e: {
   return e.ctrlKey && e.altKey && !e.shiftKey && !e.metaKey && e.code === 'KeyI'
 }
 
+/** Ctrl+L, while the cursor is in AI Chat, starts a new chat, as in VS Code.
+ *  By key position like Ctrl+Alt+I, and never with Shift, Alt or AltGr. */
+export function isNewChatShortcut(e: {
+  ctrlKey: boolean
+  altKey: boolean
+  shiftKey: boolean
+  metaKey: boolean
+  code: string
+  getModifierState?: (key: string) => boolean
+}): boolean {
+  if (e.getModifierState?.('AltGraph')) return false
+  return e.ctrlKey && !e.altKey && !e.shiftKey && !e.metaKey && e.code === 'KeyL'
+}
+
 // ---- where the person is ------------------------------------------------------
 
 export interface PanelPlace {

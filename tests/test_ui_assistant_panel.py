@@ -111,6 +111,17 @@ def test_ctrl_alt_i_opens_it_as_in_vs_code(tmp_path):
     assert _run(tmp_path, body) == [True, False, False, False, False, False]
 
 
+def test_ctrl_l_in_the_panel_starts_a_new_chat_as_in_vs_code(tmp_path):
+    body = """
+    const k = (o) => m.isNewChatShortcut({ ctrlKey: false, altKey: false, shiftKey: false, metaKey: false,
+                                           code: 'KeyL', ...o });
+    return [k({ ctrlKey: true }), k({ ctrlKey: true, shiftKey: true }), k({ ctrlKey: true, altKey: true }),
+            k({}), k({ ctrlKey: true, code: 'KeyK' }),
+            k({ ctrlKey: true, getModifierState: (key) => key === 'AltGraph' })];
+    """
+    assert _run(tmp_path, body) == [True, False, False, False, False, False]
+
+
 def test_a_page_says_where_the_person_is_and_takes_it_back(tmp_path):
     body = """
     const out = [];
@@ -174,6 +185,26 @@ def test_the_panel_header_close_and_reopen():
     assert "onClick={togglePanel}" in app and "title={`${t(SHORTCUT_TIP)}\\n${t(AI_CHAT_ABOUT)}`}" in app
     assert "aria-pressed={assistantMode === 'open'}" in app
     assert "Ctrl+Alt+I" in panel
+
+
+def test_the_header_has_a_new_chat_button_like_vs_code():
+    # His click-through (2026-11-26): "i think it needs a refresh or clear
+    # chat button like vs code has". VS Code's +, before Close.
+    panel = _source("components/AssistantPanel.tsx")
+    code = _code(panel)
+    assert "aria-label={t('New chat')}" in code and "<Plus size={14} />" in code
+    assert code.index("data-panel-new-chat") < code.rindex("data-panel-close")
+    # Greyed while a request runs, its tooltip still saying why.
+    assert "aria-disabled={busy}" in code
+    assert "title={busy ? t(NEW_CHAT_WAIT_TIP) : t(NEW_CHAT_TIP)}" in code
+    tip = re.search(r"export const NEW_CHAT_TIP =\s*'([^']*)'", panel).group(1)
+    assert "Ctrl+L" in tip and "Nothing AI Chat already did is undone" in tip
+    # The + and Ctrl+L share one handler, which puts the cursor back in the
+    # message box once the chat is cleared.
+    assert "onClick={startNewChat}" in code and code.count("startNewChat()") == 1
+    assert "if (!isNewChatShortcut(e.nativeEvent)) return" in code
+    assert "if (newChat()) focusFirst(document.getElementById(PANEL_ID), [PANEL_FOCUS_ORDER[0]])" in code
+    assert "—" not in code
 
 
 def test_the_chat_core_stays_in_assistant_tsx():
