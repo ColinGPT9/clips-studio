@@ -191,8 +191,11 @@ export default function Creators({
         </div>
       )}
 
-      <div className="grid grid-cols-1 lg:grid-cols-5 gap-5">
-        <div className="lg:col-span-2 space-y-2">
+      {/* Columns by the page's own width, not the window's (Ask Clips
+          Kitty's panel takes its share). */}
+      <div className="@container">
+      <div className="grid grid-cols-1 @3xl:grid-cols-5 gap-5">
+        <div className="@3xl:col-span-2 space-y-2">
           {creators.length === 0 && (
             <p className="text-sm text-muted">
               No creators yet — process a video and its channel will appear here automatically.
@@ -262,7 +265,7 @@ export default function Creators({
           ))}
         </div>
 
-        <div className="lg:col-span-3">
+        <div className="@3xl:col-span-3">
           {!detail ? (
             <p className="text-sm text-muted pt-2">
               Select a creator to see their channels and what the app has learned.
@@ -603,6 +606,7 @@ export default function Creators({
             </div>
           )}
         </div>
+      </div>
       </div>
     </div>
   )

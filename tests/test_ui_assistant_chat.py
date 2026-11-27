@@ -73,6 +73,28 @@ def test_one_conversation_for_every_box(tmp_path):
     assert out == {"seen": [1, 1], "turns": ["hi", "hello"], "busy": False, "after": 0}
 
 
+def test_new_chat_clears_it_but_never_while_a_request_runs(tmp_path):
+    # His click-through (2026-11-26): "i think it needs a refresh or clear chat
+    # button like vs code has". A plan card waiting for a click goes too.
+    body = """
+    m.updateChat({ turns: [{ role: 'user', text: 'hi' }, { role: 'assistant', text: 'hello' }],
+                   plan: [{ clip_id: 3 }], planNote: 'x', schedule: { platforms: ['youtube'] } });
+    const cleared = m.newChat();
+    const after = m.chatState();
+    // A reply still on its way would land in the new chat, so it waits.
+    m.updateChat({ turns: [{ role: 'user', text: 'clip this' }], busy: true });
+    const refused = m.newChat();
+    return { cleared, after, refused, turns: m.chatState().turns.length, busy: m.chatState().busy };
+    """
+    assert _run(tmp_path, body) == {
+        "cleared": True,
+        "after": {"turns": [], "busy": False, "plan": None, "planNote": "", "schedule": None},
+        "refused": False,
+        "turns": 1,
+        "busy": True,
+    }
+
+
 def test_the_box_keeps_its_conversation_in_the_shared_store():
     src = (UI / "components" / "Assistant.tsx").read_text(encoding="utf-8")
     assert "useSyncExternalStore(subscribeChat, chatState)" in src
@@ -93,3 +115,5 @@ def test_the_box_is_no_longer_embedded_in_the_pages():
     # The Clip Editor still tells the panel which clip is open.
     assert "useAssistantPlace(boxWhere," in studio
     assert "with clip ${openClip.id}" in studio
+    # With no clip open it says so, or the model answers about the first card.
+    assert "'the Clip Editor, no clip is open'" in studio

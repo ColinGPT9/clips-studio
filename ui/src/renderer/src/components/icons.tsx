@@ -257,3 +257,4 @@ export const Minimize = (p: IconProps = {}): JSX.Element => base(p, <path d="M5 
 
 /** Close: an X. */
 export const Close = (p: IconProps = {}): JSX.Element => base(p, <path d="M6 6l12 12M18 6 6 18" />)
+export const Plus = (p: IconProps = {}): JSX.Element => base(p, <path d="M12 5v14M5 12h14" />)

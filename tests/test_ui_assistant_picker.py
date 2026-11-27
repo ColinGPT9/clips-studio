@@ -1,4 +1,4 @@
-"""The Ask Clips Kitty box's model picker in the window.
+"""The AI Chat box's model picker in the window.
 
 lib/agentModels.ts is run with Node (no imports, so no bundler); the
 components are read as source, the way the other UI tests here do it.
@@ -145,16 +145,32 @@ def test_a_model_not_in_the_list_still_shows_in_its_own_dropdown(tmp_path):
     assert got == ["ollama", "openrouter", "provider"]
 
 
-def test_the_picker_is_three_selects_and_no_long_list():
+def test_the_picker_is_a_source_then_that_sources_models():
+    """Like Settings → AI: one small source choice, then one model dropdown
+    (and, for Provider key only, the provider between them). One compact row,
+    never three dropdowns always shown."""
     picker = (UI / "components" / "AssistantModelPicker.tsx").read_text(encoding="utf-8")
-    assert "pickerDropdowns(groups, value)" in picker
-    assert picker.count("<select") == 1 and "dropdowns.map(one)" in picker
-    assert 'grid grid-cols-3' in picker
-    # The chosen one is highlighted; the others show their own name.
-    assert "!border-accent text-accent" in picker and "{t(d.name)}" in picker
+    assert "sourceModels(groups, value, source, provider)" in picker
+    assert "pickerDropdowns(" not in picker and "dropdowns.map(" not in picker
+    # The source select, the Provider key's provider select, the model select.
+    assert picker.count("<select") == 3
+    assert "{source === 'provider' && providers.length > 0 && (" in picker
+    assert "SOURCES.map((s) =>" in picker and "data-picker-source" in picker and "data-picker-model" in picker
+    assert 'className="flex items-center gap-1 min-w-0" role="group"' in picker
+    assert "grid-cols-3" not in picker and "@container" not in picker
+    # The chosen model's full name is in its dropdown's tooltip, and the
+    # box-only rule is kept.
+    assert "`${fullName()}. ${t(sourceInfo.tooltip)} ${boxOnly}`" in picker
+    assert "your clips are still picked by the model chosen in the sidebar" in picker
+    # The chosen one is highlighted.
+    assert "!border-accent text-accent" in picker
     assert "Manage models in Settings" not in picker and "MANAGE" not in picker
-    # Choosing only ever changes the box's model.
-    assert "onChoose(picked)" in picker
+    # Choosing only ever changes the box's model, and only from the model
+    # dropdown: the source's onChange sets the source and nothing else.
+    assert picker.count("onChoose(picked)") == 1
+    source_select = picker[picker.index("data-picker-source"):picker.index("SOURCES.map((s) =>")]
+    assert "setSource(e.target.value as DropdownId)" in source_select
+    assert "onChoose" not in source_select and "setProvider" not in source_select
 
 
 def test_the_box_sends_its_model_and_never_switches_the_apps():
@@ -168,7 +184,7 @@ def test_the_box_sends_its_model_and_never_switches_the_apps():
     assert box.count("{picker}") == 2
     for source in (box, picker):
         assert "activateModel" not in source and "activateAI" not in source
-    assert "openAISetup(provider)" in picker and "openAISetup(settingsFor)" in box
+    assert "openAISetup(setup)" in picker and "openAISetup(settingsFor)" in box
 
 
 def test_the_ui_strings_go_through_t_and_have_no_em_dashes():
@@ -203,3 +219,86 @@ def test_choosing_a_model_says_checking_until_the_engine_answers():
     # A slower answer for an earlier pick never overrides the latest one.
     assert choose.count("seq === pickSeq.current") + choose.count("seq !== pickSeq.current") == 2
     assert "placeholder={ready === null ? t('Checking…')" in box
+
+
+# ---- source first, then that source's models (like Settings → AI) -----------
+
+def _source(tmp_path, body, data):
+    return _run(tmp_path, "agentModels.ts", body, data)
+
+
+def _values(dropdown):
+    return [o["value"] for s in dropdown["sections"] for o in s["options"]]
+
+
+def test_the_sources_are_his_three_in_his_order(tmp_path):
+    got = _source(tmp_path, "return m.SOURCES.map((s) => [s.id, s.name])", None)
+    assert got == [["ollama", "Ollama (this PC)"], ["openrouter", "OpenRouter"], ["provider", "Provider key"]]
+
+
+def test_only_the_chosen_sources_models_are_listed(tmp_path):
+    body = """
+    const [groups, value] = data;
+    return ['ollama', 'openrouter', 'provider'].map((s) => m.sourceModels(groups, value, s, 'anthropic'));
+    """
+    ollama, router, provider = _source(tmp_path, body, [GROUPS_KEYED, "ollama/gemma4:e4b"])
+    # Ollama: Ollama's models only. No OpenRouter rows, no key rows.
+    assert _values(ollama) == ["ollama/gemma4:e4b", "ollama/gemma3:4b"]
+    assert not any(v.startswith(("openrouter", "settings:", "anthropic")) for v in _values(ollama))
+    assert ollama["chosen"] is True
+    # OpenRouter (no key here): only the one row that opens Settings.
+    assert _values(router) == ["settings:openrouter"]
+    # Provider key, Anthropic chosen: Anthropic's models only.
+    assert _values(provider) == ["anthropic/claude-x"]
+    assert provider["chosen"] is False
+    keyed = _source(tmp_path, "return m.sourceModels(data[0], data[1], 'openrouter')",
+                    [GROUPS, "ollama/gemma4:e4b"])
+    assert _values(keyed) == ["openrouter/google/gemma-4-26b-a4b-it"] and keyed["chosen"] is False
+
+
+def test_the_source_starts_on_the_model_in_use(tmp_path):
+    got = _source(tmp_path, "return data.map(m.startSource)",
+                  ["ollama/gemma4:e4b", "openrouter/google/gemma-4-26b-a4b-it", "anthropic/claude-x", ""])
+    # Before there is a model: Ollama, this PC.
+    assert got == ["ollama", "openrouter", "provider", "ollama"]
+    body = """
+    const g = data;
+    return [m.startProvider(g, 'anthropic/claude-x'), m.startProvider(g, 'ollama/gemma4:e4b'),
+            m.startProvider(g.filter((x) => x.id !== 'anthropic' && x.id !== 'gemini'), ''),
+            m.providerOf('anthropic/claude-x', g), m.providerOf('deepseek/y', g)];
+    """
+    # The model's own provider; else the first with a key; else none.
+    assert _source(tmp_path, body, GROUPS_KEYED) == ["anthropic", "anthropic", "", "anthropic", "deepseek"]
+
+
+def test_provider_key_lists_the_providers_like_settings(tmp_path):
+    got = _source(tmp_path, "return m.providerChoices(data)", GROUPS_KEYED)
+    # Keyed first, then the ones that only open Settings; the ChatGPT plan
+    # without a sign-in opens Settings too, and Ollama/OpenRouter never show.
+    assert [(c["value"], c["hasKey"]) for c in got] == [
+        ("anthropic", True), ("gemini", True), ("settings:openai", False), ("settings:chatgpt", False)]
+    assert got[2]["badge"] == "Add your key in Settings"
+    # No provider with a key: the model dropdown is one row to Settings.
+    none = [g for g in GROUPS_KEYED if g["id"] not in ("anthropic", "gemini")]
+    row = _source(tmp_path, "return m.sourceModels(data, '', 'provider', '')", none)
+    assert _values(row) == ["settings:openai"]
+
+
+def test_changing_the_source_does_not_change_the_model(tmp_path):
+    """The lists are worked out from the source alone; the value (the model
+    in use) is never rewritten, and the picker's source change never calls
+    onChoose (checked in the component test above)."""
+    body = """
+    const [groups, value] = data;
+    const before = value;
+    const shown = ['openrouter', 'provider', 'ollama'].map((s) => m.sourceModels(groups, value, s, '').chosen);
+    return [before === value, shown];
+    """
+    same, shown = _source(tmp_path, body, [GROUPS, "ollama/gemma4:e4b"])
+    assert same is True
+    # Only the Ollama list holds it; the others show "Choose a model".
+    assert shown == [False, False, True]
+    picker = (UI / "components" / "AssistantModelPicker.tsx").read_text(encoding="utf-8")
+    assert "t('Choose a model')" in picker
+    # The source follows the model only when the model itself changes.
+    assert "if (shownFor.current === value) return" in picker

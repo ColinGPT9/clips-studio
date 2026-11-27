@@ -15,7 +15,7 @@ import { useEvents } from '../lib/useEvents'
 import AssistantModelPicker from './AssistantModelPicker'
 import { seedOptions } from './queue/AddVideos'
 
-/** Ask Clips Kitty to do things in plain language.
+/** Ask AI Chat to do things in plain language.
  *
  *  A model reads the request and calls the app's own tools: find a video,
  *  list its clips, plan uploads. It is the same tool list the MCP server gives
@@ -29,9 +29,9 @@ import { seedOptions } from './queue/AddVideos'
  *  It plans posts but never posts (server/agent.py HUMAN_ONLY): a plan comes
  *  back as a card here, and only a click on that card posts or schedules.
  *
- *  It is the chat core of the one Ask Clips Kitty panel at the right edge of
- *  the window (AssistantPanel), which keeps it on every page; the panel's
- *  header holds the title, minimize and close. The conversation lives in
+ *  It is the chat core of the one AI Chat panel beside the page, docked
+ *  right or left (AssistantPanel), which keeps it on every page; the panel's
+ *  header holds the title and close. The conversation lives in
  *  lib/assistantChat, so it carries on as pages change. `where` says which
  *  page the person is on, so "this clip" on the Clip Editor means the clip
  *  that is open there, and `onAnswered` lets that page show what a request
@@ -434,9 +434,12 @@ export default function Assistant({
           <div className="flex flex-wrap gap-1.5 items-baseline">
             <span className="text-sm text-muted mr-0.5">{t('Try:')}</span>
             {[
+              // His picks (2026-11-26): what it can do that people miss,
+              // such as posting Shorts. Three, so they stay one or two short
+              // rows in the panel.
               t('Clip this stream: '),
-              t('Publish all my clips, 5 a day'),
-              t('My best clips this week')
+              t('My best clips this week'),
+              t('Publish my best Shorts, 5 a day')
             ].map((example) => (
               <button
                 key={example}
@@ -518,7 +521,7 @@ export default function Assistant({
         <input
           className="input flex-1 min-w-0"
           data-assistant-input
-          aria-label={t('Ask Clips Kitty')}
+          aria-label={t('Message for AI Chat')}
           value={input}
           disabled={busy || ready === null}
           placeholder={ready === null ? t('Checking…') : t('Ask for something…')}

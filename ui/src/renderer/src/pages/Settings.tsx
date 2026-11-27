@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { panelSide, setPanelSide, subscribePanel, type PanelSide } from '../lib/assistantPanel'
 import {
   DEFAULT_APPEARANCE,
   FONTS,
@@ -326,6 +327,9 @@ function VideoStorageCard(): JSX.Element {
 
 function AppearanceCard(): JSX.Element {
   const [appearance, setAppearance] = useState<Appearance>(loadAppearance)
+  // Which side AI Chat docks at. Kept with the panel (lib/assistantPanel),
+  // so it moves at once, without a restart, and the chat stays as it was.
+  const chatSide = useSyncExternalStore(subscribePanel, panelSide)
 
   const update = (patch: Partial<Appearance>): void => {
     const next = { ...appearance, ...patch }
@@ -367,6 +371,21 @@ function AppearanceCard(): JSX.Element {
           onChange={(e) => update({ scale: Number(e.target.value) })}
           className="w-full mt-1 accent-[#38BDF8]"
         />
+      </div>
+      <div>
+        <label htmlFor="app-chat-side" className="label">
+          {t('AI Chat side')}
+        </label>
+        <select
+          id="app-chat-side"
+          className="input mt-1"
+          value={chatSide}
+          title={t('Dock AI Chat at the right edge of the window, or at the left beside the sidebar. Handy with more than one monitor.')}
+          onChange={(e) => setPanelSide(e.target.value as PanelSide)}
+        >
+          <option value="right">{t('Right')}</option>
+          <option value="left">{t('Left')}</option>
+        </select>
       </div>
       <div className="flex items-end gap-3">
         <div>
