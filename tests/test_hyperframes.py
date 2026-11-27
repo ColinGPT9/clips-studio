@@ -611,3 +611,37 @@ def test_the_box_puts_an_animation_on_the_project_open_in_the_editor(client, mon
     seen.clear()
     assert client.post("/agent/chat", json={"message": "add one", "context": "the Clips page"}).status_code == 200
     assert all("project_id" not in s[1] for s in seen)
+
+
+def test_the_box_uses_the_clip_open_in_the_editor_when_the_message_names_none(client, monkeypatch, tmp_path):
+    """bb:layer finding 1: with clip 28 open, "Add a title saying FAST at 6
+    seconds" went to clip 29 (the last clip the chat named) and its own
+    project. The open clip wins unless the person typed a clip number, and
+    the reply says when the model's clip was changed."""
+    from llm.providers import keys
+    from server import agent, agent_box, mcp
+
+    keys.save_key(tmp_path / "data", "openrouter", "sk-or-v1-" + "c0ffee00" * 8)
+    monkeypatch.setattr(agent_box.Box, "_quick_list", lambda self, spec: [])
+    seen = []
+    tool = next(t for t in mcp.TOOLS if t["name"] == "add_animation")
+    monkeypatch.setitem(tool, "handler", lambda args: seen.append(dict(args)) or "Added.")
+    replies = []
+
+    def fake_run_cloud(message, history, tools, call_tool, backend, context=""):
+        replies.append(call_tool("add_animation", {"clip_id": 29, "request": "FAST", "start": 6})[0])
+        return {"reply": "done", "steps": [], "plan": None, "model": backend.name}
+
+    monkeypatch.setattr(agent, "run_cloud", fake_run_cloud)
+    project = "c" * 32
+    context = (f'the Editor page (Clips Kitty Editor), with clip 28 of video v open ("Speech"); '
+               f"editor project {project}")
+    ask = {"message": "Add a title saying FAST at 6 seconds", "context": context}
+    assert client.post("/agent/chat", json=ask).status_code == 200
+    assert seen[-1]["clip_id"] == 28 and seen[-1]["project_id"] == project
+    assert replies[-1].startswith("Clip 28 is the one open in the editor, so I used clip 28, not clip 29.")
+    assert replies[-1].endswith("Added.")
+    # A clip number the person typed wins, and the open project (clip 28's) is not passed for it.
+    assert client.post("/agent/chat", json={**ask, "message": "Add FAST to clip 29"}).status_code == 200
+    assert seen[-1]["clip_id"] == 29 and "project_id" not in seen[-1]
+    assert replies[-1] == "Added."

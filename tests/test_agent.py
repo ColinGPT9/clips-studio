@@ -318,3 +318,43 @@ def test_a_refusal_given_as_a_dict_is_a_sentence():
     assert agent.refusal_text(beside) == "That was refused: The new files are made without the editor's changes."
     for text in agent.REFUSAL_NEXT_STEP.values():
         assert "not enabled" not in text and "reactivat" not in text
+
+
+OPEN_28 = ('the Editor page (Clips Kitty Editor), with clip 28 of video v open ("Speech"); '
+           "editor project " + "a" * 32)
+
+
+def test_clip_numbers_are_read_from_the_message_and_times_are_not():
+    assert agent.clips_named("Add a title saying FAST at 6 seconds") == set()
+    assert agent.clips_named("put it on this clip 6 seconds in") == set()
+    assert agent.clips_named("clip 6.5s") == set()
+    assert agent.clips_named("add it to clip 28 at 0:06") == {28}
+    assert agent.clips_named("clip #29 please") == {29}
+    assert agent.clips_named("on #12") == {12}
+    assert agent.clips_named("clips 3 and 4") == {3, 4}
+
+
+def test_the_open_clip_is_used_when_the_message_names_no_clip():
+    """bb:layer finding 1: the model reused clip 29 from earlier in the chat."""
+    args = {"clip_id": 29, "request": "FAST"}
+    note = agent.aim_at_open_clip(args, OPEN_28, "Add a title saying FAST at 6 seconds")
+    assert args["clip_id"] == 28 and args["project_id"] == "a" * 32
+    assert "used clip 28, not clip 29" in note
+    args = {}
+    assert agent.aim_at_open_clip(args, OPEN_28, "add a title") == ""
+    assert args == {"clip_id": 28, "project_id": "a" * 32}
+
+
+def test_a_clip_number_the_person_typed_wins_over_the_open_clip_and_the_model():
+    args = {"clip_id": 29}
+    assert agent.aim_at_open_clip(args, OPEN_28, "add it to clip 29") == ""
+    assert args == {"clip_id": 29}
+    args = {"clip_id": 28, "project_id": "a" * 32}
+    note = agent.aim_at_open_clip(args, OPEN_28, "add it to clip 29")
+    assert args == {"clip_id": 29} and "used clip 29, not clip 28" in note
+
+
+def test_without_an_open_clip_the_models_clip_stays():
+    args = {"clip_id": 29}
+    assert agent.aim_at_open_clip(args, "the Clips page", "add a title") == ""
+    assert args == {"clip_id": 29}

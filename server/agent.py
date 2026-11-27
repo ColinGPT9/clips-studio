@@ -26,6 +26,7 @@ the engine still processes video, renders clips and talks to YouTube.
 """
 
 import json
+import re
 
 # The model gets a handful of turns to reach an answer. Enough for "find the
 # video, list its clips, plan the uploads"; short enough that a model looping on
@@ -165,6 +166,75 @@ def refusal_text(detail) -> str:
         detail = detail.get("message") or ""
     detail = str(detail or "").strip()
     return REFUSAL_NEXT_STEP.get(detail) or f"That was refused: {detail}"
+
+
+# The panel's place line for a clip open in the editor (lib/editorPlace.ts).
+_OPEN_CLIP = re.compile(r"\bwith clip (\d+) of video .*? open\b")
+_OPEN_PROJECT = re.compile(r"\beditor project ([0-9a-f]{32})\b")
+# "clip 29", "clips 3 and 4", "clip #29", "#29": a clip number the person typed.
+# A number followed by a time unit ("this clip 6 seconds in") is a time.
+_NOT_TIME = r"(?![.:]\d)(?!\s*(?:s|secs?|seconds?|ms|m|mins?|minutes?|h|hours?|%|x)\b)"
+_NAMED_CLIP = re.compile(r"\bclips?\s*(?:number\s*|no\.?\s*)?#?\s*(\d+)\b" + _NOT_TIME + r"|#(\d+)\b",
+                         re.IGNORECASE)
+_MORE_NUMBERS = re.compile(r"(?:\s*(?:,|and|&|or)\s*#?(\d+)\b)+", re.IGNORECASE)
+
+
+def clips_named(message: str) -> set[int]:
+    """The clip numbers the person's own message names ("clip 28", "#28",
+    "clips 3 and 4"). Times ("at 6 seconds") are not clip numbers."""
+    found: set[int] = set()
+    text = message or ""
+    for m in _NAMED_CLIP.finditer(text):
+        found.add(int(m.group(1) or m.group(2)))
+        more = _MORE_NUMBERS.match(text, m.end())
+        if more:
+            found.update(int(n) for n in re.findall(r"\d+", more.group(0)))
+    return found
+
+
+def aim_at_open_clip(arguments: dict, context: str, message: str) -> str:
+    """add_animation's or remove_animations' clip and editor project, from the
+    place line the panel sends (the clip open on the Editor page).
+
+    With a clip open and no clip number in the person's message, the open
+    clip is the one meant: a model tends to reuse the last clip the chat
+    named instead. A number the person typed wins. Returns a sentence that
+    says so when the model's clip was changed, else ""."""
+    shown = _OPEN_PROJECT.search(context or "")
+    opened = _OPEN_CLIP.search(context or "")
+    if opened is None:
+        # No clip open: the project (if any) is passed on, and the engine
+        # uses it only when it is that clip's own (animations.project_for).
+        if shown and not arguments.get("project_id"):
+            arguments["project_id"] = shown.group(1)
+        return ""
+    open_id = int(opened.group(1))
+    try:
+        asked = int(arguments.get("clip_id"))
+    except (TypeError, ValueError):
+        asked = None
+    named = clips_named(message)
+    note = ""
+    if not named:
+        chosen = open_id
+        if asked is not None and asked != open_id:
+            note = (f"Clip {open_id} is the one open in the editor, so I used clip {open_id}, "
+                    f"not clip {asked}. Name a clip number to use another clip. ")
+    elif asked in named:
+        chosen = asked
+    elif len(named) == 1:
+        chosen = next(iter(named))
+        if asked is not None:
+            note = f"You named clip {chosen}, so I used clip {chosen}, not clip {asked}. "
+    else:
+        chosen = asked if asked is not None else open_id
+    arguments["clip_id"] = chosen
+    if chosen == open_id and shown and not arguments.get("project_id"):
+        arguments["project_id"] = shown.group(1)
+    elif chosen != open_id and arguments.get("project_id") == (shown.group(1) if shown else None):
+        # The open project is another clip's: never pass it for this one.
+        arguments.pop("project_id", None)
+    return note
 
 
 def with_defaults(arguments: dict, defaults: dict | None) -> dict:
