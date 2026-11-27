@@ -87,6 +87,19 @@ def cam_crop(box: tuple, head: tuple | None, dest: tuple, safe: dict) -> tuple[t
     want_top = min(want_top, dy + dh - (chin - top + 2) * scale)     # + the crop's even rounding
     x = _clamp(hx - cw / 2, bx, bx + bw - cw)
     y = _clamp(top - (want_top - dy) / scale, by, by + bh - ch)
+    # Edge-safe centering: when a narrow corner webcam pins the crop against a box
+    # edge and the streamer sits off-center inside it (leaving one ear/side clipped),
+    # narrow the crop symmetrically around hx so the composer pads the sides with blur.
+    approx_hw = max(8.0, (chin - top) / 1.55)
+    off_center = abs(hx - (x + cw / 2)) > max(0.14 * cw, 0.35 * approx_hw)
+    near_edge = (hx - 0.65 * approx_hw < x + 1.0) or (hx + 0.65 * approx_hw > x + cw - 1.0)
+    if off_center or near_edge:
+        half_room = min(hx - bx, (bx + bw) - hx)
+        if half_room >= 0.85 * approx_hw:
+            narrow = min(cw, 2.0 * half_room)
+            if narrow < cw * 0.94:
+                cw = narrow
+                x = _clamp(hx - cw / 2, bx, bx + bw - cw)
     lands = dy + (top - y) * scale                  # where the head top ends up
     shift = int(round(min(max(0.0, want_top - lands), MAX_SHIFT * dh))) if dy < safe["top"] else 0
     return (_pos(x), _pos(y), _even(cw), _even(ch)), shift

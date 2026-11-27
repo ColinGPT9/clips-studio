@@ -6,6 +6,7 @@ import PluginStepsNote from '../components/PluginStepsNote'
 import SportsNote from '../components/SportsNote'
 import ClipCard from '../components/ClipCard'
 import ClipEditor from '../components/ClipEditor'
+import BulkCampaignDrawer from '../components/BulkCampaignDrawer'
 import EditorView from '../components/EditorModal'
 import ProcessingBar from '../components/ProcessingBar'
 import PublishAllDialog from '../components/PublishAllDialog'
@@ -355,6 +356,8 @@ export default function ClipStudio({
   }
 
   const [bulkApplying, setBulkApplying] = useState(false)
+  const [showCampaignDrawer, setShowCampaignDrawer] = useState(false)
+  const [stagingReview, setStagingReview] = useState(false)
   const [templatesList, setTemplatesList] = useState(() => getAllTemplates())
   const [globalTemplateId, setGlobalTemplateId] = useState<string>('viral_split_70_30')
 
@@ -374,46 +377,60 @@ export default function ClipStudio({
 
     const isSelective = selectedClipIds.size > 0
     const confirmed = window.confirm(
-      `Apply template "${tmpl.name}" to ${targets.length} ${isSelective ? 'selected' : 'all shown'} clip(s) and queue re-render?\n\nThis will reformat them into ${
-        tmpl.format === 'shorts' ? '70/30 split vertical 9:16' : '16:9 widescreen'
-      } with optimal captions and watermark.`
+      `Apply template "${tmpl.name}" style to ${targets.length} ${isSelective ? 'selected' : 'all shown'} clip(s) and queue batch re-render?\n\nPer-clip webcam, game boxes, and hook banners are preserved.`
     )
     if (!confirmed) return
     setBulkApplying(true)
     setExportNotice(null)
     try {
-      let streamCam: [number, number, number, number] | undefined = [0.0, 0.4315, 0.1979, 0.2148]
-      let streamGameBox: [number, number, number, number] | undefined = [0.2674, 0.0, 0.4652, 1.0]
-
-      for (const c of shownClips) {
-        if (c.render_opts?.gaming?.cam) {
-          streamCam = c.render_opts.gaming.cam as [number, number, number, number]
-          if (c.render_opts.gaming.game_box) {
-            streamGameBox = c.render_opts.gaming.game_box as [number, number, number, number]
-          }
-          break
+      const ro = tmpl.renderOpts
+      const patch: Record<string, unknown> = {}
+      if (ro.gaming) {
+        patch.gaming_style = {
+          ...(ro.gaming.preset ? { preset: ro.gaming.preset } : {}),
+          ...(ro.gaming.divider !== undefined ? { divider: ro.gaming.divider } : {}),
+          ...(ro.gaming.order ? { order: ro.gaming.order } : {}),
+          ...(ro.gaming.game_fit ? { game_fit: ro.gaming.game_fit } : {}),
+          ...(ro.gaming.game_anchor ? { game_anchor: ro.gaming.game_anchor } : {}),
+          ...(ro.gaming.safe ? { safe: ro.gaming.safe } : {}),
+          ...(ro.gaming.caption_y !== undefined ? { caption_y: ro.gaming.caption_y } : {})
         }
       }
-
-      let count = 0
-      for (const c of targets) {
-        const effectiveOpts = JSON.parse(JSON.stringify(tmpl.renderOpts))
-        if (effectiveOpts.gaming) {
-          const clipCam = (c.render_opts?.gaming?.cam as [number, number, number, number]) || streamCam
-          const clipGameBox = (c.render_opts?.gaming?.game_box as [number, number, number, number]) || streamGameBox
-          effectiveOpts.gaming.cam = clipCam
-          effectiveOpts.gaming.game_box = clipGameBox
-          effectiveOpts.gaming.by = 'user'
-        }
-        await api.rerenderClip(c.id, undefined, effectiveOpts)
-        count++
+      if (ro.watermark) {
+        patch.watermark = ro.watermark
       }
-      setExportNotice(`Queued re-render for ${count} clip(s) with "${tmpl.name}". Check Queue for live progress!`)
+      if (ro.caption_style?.caption_y !== undefined) {
+        patch.caption_y = ro.caption_style.caption_y
+      }
+      const res = await api.batchRenderClips(
+        targets.map((c) => c.id),
+        patch
+      )
+      setExportNotice(
+        `Queued batch re-render for ${res.queued} clip(s) with "${tmpl.name}" (Job #${res.job_id}).`
+      )
       if (activeVideo) await refreshClips(activeVideo)
     } catch (e) {
       setExportNotice(`Bulk template error: ${e instanceof Error ? e.message : String(e)}`)
     } finally {
       setBulkApplying(false)
+    }
+  }
+
+  const stageSelectedForReview = async (): Promise<void> => {
+    const targets = selectedClipIds.size > 0
+      ? shownClips.filter((c) => selectedClipIds.has(c.id))
+      : shownClips
+    if (targets.length === 0) return
+    setStagingReview(true)
+    setExportNotice(null)
+    try {
+      const res = await api.stageReviewClips(targets.map((c) => c.id))
+      setExportNotice(`Staged ${targets.length} clip(s) + _meta files into ${res.folder}`)
+    } catch (e) {
+      setExportNotice(`Stage failed: ${e instanceof Error ? e.message : String(e)}`)
+    } finally {
+      setStagingReview(false)
     }
   }
 
@@ -632,6 +649,32 @@ export default function ClipStudio({
               </div>
 
               <button
+                type="button"
+                className="btn-accent !py-1 !px-2.5 text-xs font-semibold"
+                onClick={() => setShowCampaignDrawer(true)}
+                disabled={shownClips.length === 0}
+                title="Apply sponsor logo overlay and campaign music in bulk"
+              >
+                {selectedClipIds.size > 0
+                  ? `🎨 Campaign Pack (${selectedClipIds.size})`
+                  : `🎨 Campaign Pack (${shownClips.length})`}
+              </button>
+
+              <button
+                type="button"
+                className="btn-ghost !py-1 !px-2.5 text-xs"
+                onClick={() => void stageSelectedForReview()}
+                disabled={stagingReview || shownClips.length === 0}
+                title="Copy .mp4 + _meta files into queue/02_pending_review for HITL approval"
+              >
+                {stagingReview
+                  ? 'Staging…'
+                  : selectedClipIds.size > 0
+                    ? `📋 Stage (${selectedClipIds.size})`
+                    : `📋 Stage (${shownClips.length})`}
+              </button>
+
+              <button
                 className="btn-accent !py-1 !px-3 text-xs ml-auto font-medium"
                 onClick={exportAll}
                 disabled={exportingAll || (selectedClipIds.size > 0 ? false : toExport.length === 0)}
@@ -737,6 +780,21 @@ export default function ClipStudio({
           onClose={() => {
             setPublishing(false)
             if (activeVideo) refreshClips(activeVideo)
+          }}
+        />
+      )}
+
+      {showCampaignDrawer && (
+        <BulkCampaignDrawer
+          selectedClips={
+            selectedClipIds.size > 0
+              ? shownClips.filter((c) => selectedClipIds.has(c.id))
+              : shownClips
+          }
+          onClose={() => setShowCampaignDrawer(false)}
+          onApplied={(msg) => {
+            setExportNotice(msg)
+            if (activeVideo) void refreshClips(activeVideo)
           }}
         />
       )}

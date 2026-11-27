@@ -342,6 +342,32 @@ export const api = {
         ...(suggestions ? { suggestions } : {})
       })
     }),
+  batchRenderClips: (clipIds: number[], patch: Record<string, unknown>) =>
+    request<{ job_id: number; queued: number; warnings: string[] }>('/clips/render/batch', {
+      method: 'POST',
+      body: JSON.stringify({ clip_ids: clipIds, patch })
+    }),
+  stageReviewClips: (clipIds: number[], folder?: string) =>
+    request<{ staged: string[]; folder: string }>('/clips/stage-review', {
+      method: 'POST',
+      body: JSON.stringify({ clip_ids: clipIds, ...(folder ? { folder } : {}) })
+    }),
+  uploadCampaignOverlayAsset: (path: string) =>
+    request<{ asset: string; kind: 'image' | 'video' }>('/campaigns/overlay-asset', {
+      method: 'POST',
+      body: JSON.stringify({ path })
+    }),
+  uploadCampaignAudioAsset: (path: string) =>
+    request<{ asset: string; kind: 'audio' }>('/campaigns/audio-asset', {
+      method: 'POST',
+      body: JSON.stringify({ path })
+    }),
+  campaignAssets: () =>
+    request<{
+      overlays: { asset: string; kind: 'image' | 'video' }[]
+      audio: { asset: string; kind: 'audio' }[]
+    }>('/campaigns/assets'),
+  campaignAssetUrl: (name: string) => `${API_BASE}/campaigns/asset/${encodeURIComponent(name)}`,
   exportClip: (id: number, folder: string) =>
     request<{ exported: string[] }>(`/clips/${id}/export`, {
       method: 'POST',

@@ -58,6 +58,7 @@ const ON_CIRCLE = (f: number): number => (f === 0.5 ? 0.5 : 0.5 + (f - 0.5) * Ma
 
 const CARD_ORDER = [
   'split',
+  'split_fit',
   'basecam',
   'half',
   'fullscreen',

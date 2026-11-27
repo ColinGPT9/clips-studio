@@ -199,6 +199,8 @@ class PreviewIn(BaseModel):
     captions: bool | None = None
     clear_profile: bool = False
     profile: str | None = None
+    campaign_overlay: dict | None = None
+    campaign_music: dict | None = None
 
 
 class CreatorGamingLayoutIn(BaseModel):
@@ -214,12 +216,28 @@ class BrandingIn(BaseModel):
 # next to the models that carry those paths so the two stay in step, and passed
 # to picked_file() so a path is rejected before anything opens it.
 _IMAGE_SUFFIXES = (".png", ".jpg", ".jpeg", ".webp")
+_CAMPAIGN_OVERLAY_SUFFIXES = (".png", ".jpg", ".jpeg", ".webp", ".mp4", ".mov", ".webm")
+_CAMPAIGN_AUDIO_SUFFIXES = (".mp3", ".wav", ".aac", ".m4a", ".ogg", ".flac")
 _VIDEO_SUFFIXES = (".mp4", ".mov", ".mkv", ".webm", ".m4v", ".avi", ".flv", ".ts", ".mpg",
                    ".mpeg", ".wmv", ".m2ts", ".mts")
 
 
 class BrandingAssetIn(BaseModel):
     path: str   # image file on this computer to import as a branding asset
+
+
+class CampaignAssetIn(BaseModel):
+    path: str   # overlay (png/webp/mp4/webm) or music track (mp3/wav/m4a) on disk
+
+
+class BatchRenderIn(BaseModel):
+    clip_ids: list[int]
+    patch: dict = {}
+
+
+class StageReviewIn(BaseModel):
+    clip_ids: list[int]
+    folder: str | None = None
 
 
 class CreatorBrandingIn(BaseModel):
@@ -685,13 +703,23 @@ def _standard_retry(payload: dict) -> tuple[tuple[str, ...], dict | None]:
 
 
 def _clean_render_gaming(render_opts: dict) -> dict:
-    """render_opts from the editor, with its "gaming" settings made valid.
-    None stays None: it turns the split off for the clip."""
-    from core.modes import clean_gaming
+    """render_opts from the editor, with its "gaming" and campaign settings made valid.
+    None stays None: it turns the setting off for the clip."""
+    from core.modes import clean_campaign_music, clean_campaign_overlay, clean_gaming
 
     if render_opts.get("gaming") is not None:
         try:
             render_opts["gaming"] = clean_gaming(render_opts["gaming"])
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from e
+    if "campaign_overlay" in render_opts and render_opts.get("campaign_overlay") is not None:
+        try:
+            render_opts["campaign_overlay"] = clean_campaign_overlay(render_opts["campaign_overlay"])
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from e
+    if "campaign_music" in render_opts and render_opts.get("campaign_music") is not None:
+        try:
+            render_opts["campaign_music"] = clean_campaign_music(render_opts["campaign_music"])
         except ValueError as e:
             raise HTTPException(400, str(e)) from e
     return render_opts
@@ -1810,6 +1838,90 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
         worker.notify()
         return {"job_id": job_id}
 
+    @app.post("/clips/render/batch")
+    def batch_render_clips(body: BatchRenderIn):
+        """Queue a bounded batch re-render of selected clips, merging ONLY the
+        patched keys (campaign overlay, music, watermark toggle, or layout style)
+        so existing clip cam/game_box/hook edits remain untouched."""
+        from core.modes import clean_campaign_music, clean_campaign_overlay, clean_gaming
+
+        clip_ids = list(dict.fromkeys(int(cid) for cid in body.clip_ids))
+        if not clip_ids:
+            raise HTTPException(400, "clip_ids cannot be empty")
+        if len(clip_ids) > 100:
+            raise HTTPException(400, "max 100 clips per batch render")
+
+        patch = dict(body.patch or {})
+        clean_patch: dict = {}
+        if "watermark_mode" in patch:
+            wm_mode = str(patch["watermark_mode"] or "keep")
+            if wm_mode not in ("keep", "safe_top_center", "hide"):
+                raise HTTPException(400, "watermark_mode must be keep, safe_top_center, or hide")
+            clean_patch["watermark_mode"] = wm_mode
+        if "watermark" in patch:
+            clean_patch["watermark"] = patch["watermark"]
+        if "campaign_overlay" in patch:
+            try:
+                clean_patch["campaign_overlay"] = clean_campaign_overlay(patch["campaign_overlay"])
+            except ValueError as e:
+                raise HTTPException(400, str(e)) from e
+        if "campaign_music" in patch:
+            try:
+                clean_patch["campaign_music"] = clean_campaign_music(patch["campaign_music"])
+            except ValueError as e:
+                raise HTTPException(400, str(e)) from e
+        if "gaming_style" in patch and isinstance(patch["gaming_style"], dict):
+            # Clean ONLY layout style keys so clip cam/game_box/places are never wiped.
+            style_keys = ("preset", "divider", "order", "game_fit", "game_anchor", "safe", "caption_y")
+            style_only = {k: v for k, v in patch["gaming_style"].items() if k in style_keys}
+            try:
+                cleaned_style = clean_gaming(style_only)
+            except ValueError as e:
+                raise HTTPException(400, str(e)) from e
+            cleaned_style.pop("by", None)
+            if cleaned_style:
+                clean_patch["gaming_style"] = cleaned_style
+        if "caption_y" in patch and patch["caption_y"] is not None:
+            try:
+                clean_patch["caption_y"] = round(min(max(float(patch["caption_y"]), 0.05), 0.95), 4)
+            except (TypeError, ValueError) as e:
+                raise HTTPException(400, f"invalid caption_y: {e}") from e
+
+        d = db()
+        valid_ids: list[int] = []
+        warnings: list[str] = []
+        try:
+            for cid in clip_ids:
+                row = d.get_clip(cid)
+                if row is not None:
+                    valid_ids.append(cid)
+                    if not warnings and clean_patch.get("campaign_overlay"):
+                        from video_editor.watermark import resolve_overlay_rects
+
+                        ro = json.loads(row["render_opts"]) if row["render_opts"] else {}
+                        g = ro.get("gaming") or {}
+                        g_style = clean_patch.get("gaming_style") or {}
+                        wm_cfg = (
+                            {}
+                            if clean_patch.get("watermark_mode") == "hide"
+                            else ro.get("watermark") or config["clips"].get("watermark")
+                        )
+                        warnings = resolve_overlay_rects(
+                            clean_patch["campaign_overlay"],
+                            watermark_cfg=wm_cfg,
+                            layout=g_style.get("preset") or g.get("layout") or g.get("preset"),
+                            caption_y=clean_patch.get("caption_y") or g_style.get("caption_y") or g.get("caption_y"),
+                            divider=float(g_style.get("divider") or g.get("divider") or 0.32),
+                            has_hook=bool((ro.get("edit") or {}).get("hook") or row["hook"]),
+                        )
+            if not valid_ids:
+                raise HTTPException(404, "no matching clips found")
+            job_id = d.add_job("render_batch", json.dumps({"clip_ids": valid_ids, "patch": clean_patch}))
+        finally:
+            d.close()
+        worker.notify()
+        return {"job_id": job_id, "queued": len(valid_ids), "warnings": warnings}
+
     @app.post("/clips/{clip_id}/tighten")
     def tighten_clip(clip_id: int, body: TightenIn):
         """Propose cuts removing dead air and filler words. Returns keep
@@ -1940,6 +2052,90 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
         worker.notify()
         return {"job_id": job_id}
 
+    @app.post("/clips/render/batch")
+    def batch_render_clips(body: BatchRenderIn):
+        """Queue a bounded batch re-render of selected clips, merging ONLY the
+        patched keys (campaign overlay, music, watermark toggle, or layout style)
+        so existing clip cam/game_box/hook edits remain untouched."""
+        from core.modes import clean_campaign_music, clean_campaign_overlay, clean_gaming
+
+        clip_ids = list(dict.fromkeys(int(cid) for cid in body.clip_ids))
+        if not clip_ids:
+            raise HTTPException(400, "clip_ids cannot be empty")
+        if len(clip_ids) > 100:
+            raise HTTPException(400, "max 100 clips per batch render")
+
+        patch = dict(body.patch or {})
+        clean_patch: dict = {}
+        if "watermark_mode" in patch:
+            wm_mode = str(patch["watermark_mode"] or "keep")
+            if wm_mode not in ("keep", "safe_top_center", "hide"):
+                raise HTTPException(400, "watermark_mode must be keep, safe_top_center, or hide")
+            clean_patch["watermark_mode"] = wm_mode
+        if "watermark" in patch:
+            clean_patch["watermark"] = patch["watermark"]
+        if "campaign_overlay" in patch:
+            try:
+                clean_patch["campaign_overlay"] = clean_campaign_overlay(patch["campaign_overlay"])
+            except ValueError as e:
+                raise HTTPException(400, str(e)) from e
+        if "campaign_music" in patch:
+            try:
+                clean_patch["campaign_music"] = clean_campaign_music(patch["campaign_music"])
+            except ValueError as e:
+                raise HTTPException(400, str(e)) from e
+        if "gaming_style" in patch and isinstance(patch["gaming_style"], dict):
+            # Clean ONLY layout style keys so clip cam/game_box/places are never wiped.
+            style_keys = ("preset", "divider", "order", "game_fit", "game_anchor", "safe", "caption_y")
+            style_only = {k: v for k, v in patch["gaming_style"].items() if k in style_keys}
+            try:
+                cleaned_style = clean_gaming(style_only)
+            except ValueError as e:
+                raise HTTPException(400, str(e)) from e
+            cleaned_style.pop("by", None)
+            if cleaned_style:
+                clean_patch["gaming_style"] = cleaned_style
+        if "caption_y" in patch and patch["caption_y"] is not None:
+            try:
+                clean_patch["caption_y"] = round(min(max(float(patch["caption_y"]), 0.05), 0.95), 4)
+            except (TypeError, ValueError) as e:
+                raise HTTPException(400, f"invalid caption_y: {e}") from e
+
+        d = db()
+        valid_ids: list[int] = []
+        warnings: list[str] = []
+        try:
+            for cid in clip_ids:
+                row = d.get_clip(cid)
+                if row is not None:
+                    valid_ids.append(cid)
+                    if not warnings and clean_patch.get("campaign_overlay"):
+                        from video_editor.watermark import resolve_overlay_rects
+
+                        ro = json.loads(row["render_opts"]) if row["render_opts"] else {}
+                        g = ro.get("gaming") or {}
+                        g_style = clean_patch.get("gaming_style") or {}
+                        wm_cfg = (
+                            {}
+                            if clean_patch.get("watermark_mode") == "hide"
+                            else ro.get("watermark") or config["clips"].get("watermark")
+                        )
+                        warnings = resolve_overlay_rects(
+                            clean_patch["campaign_overlay"],
+                            watermark_cfg=wm_cfg,
+                            layout=g_style.get("preset") or g.get("layout") or g.get("preset"),
+                            caption_y=clean_patch.get("caption_y") or g_style.get("caption_y") or g.get("caption_y"),
+                            divider=float(g_style.get("divider") or g.get("divider") or 0.32),
+                            has_hook=bool((ro.get("edit") or {}).get("hook") or row["hook"]),
+                        )
+            if not valid_ids:
+                raise HTTPException(404, "no matching clips found")
+            job_id = d.add_job("render_batch", json.dumps({"clip_ids": valid_ids, "patch": clean_patch}))
+        finally:
+            d.close()
+        worker.notify()
+        return {"job_id": job_id, "queued": len(valid_ids), "warnings": warnings}
+
     @app.post("/clips/{clip_id}/preview")
     def preview_clip(clip_id: int, body: PreviewIn):
         """Render this clip with every pending edit applied — into a preview
@@ -1994,6 +2190,10 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
             opts.pop("profile", None)
         elif body.profile is not None:
             opts["profile"] = body.profile
+        if body.campaign_overlay is not None:
+            opts["campaign_overlay"] = _clean_render_gaming({"campaign_overlay": body.campaign_overlay}).get("campaign_overlay")
+        if body.campaign_music is not None:
+            opts["campaign_music"] = _clean_render_gaming({"campaign_music": body.campaign_music}).get("campaign_music")
 
         candidate = ClipCandidate(
             start=row["start_s"], end=row["end_s"],
@@ -2517,6 +2717,51 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
     def export_batch(body: BatchExportIn):
         return {"exported": _export(body.clip_ids, Path(body.folder))}
 
+    @app.post("/clips/stage-review")
+    def stage_clips_for_review(body: StageReviewIn):
+        """Copy selected clips (.mp4) alongside _meta.json and _meta.md into
+        queue/02_pending_review/ for HITL sign-off (never deletes data_dir files
+        and never touches queue/03_approved_ready/)."""
+        from publish.wantedfeed_packager import build_package, write_package_files
+
+        repo_root = Path(__file__).resolve().parent.parent
+        default_dir = (repo_root / "queue" / "02_pending_review").resolve()
+        dest_dir = Path(body.folder).resolve() if body.folder else default_dir
+        dest_dir.mkdir(parents=True, exist_ok=True)
+        d = db()
+        staged: list[str] = []
+        try:
+            for cid in dict.fromkeys(int(c) for c in body.clip_ids):
+                row = d.get_clip(cid)
+                if row is None or not row["path"] or not Path(row["path"]).exists():
+                    continue
+                src = Path(row["path"])
+                target = dest_dir / src.name
+                if src.resolve() != target.resolve():
+                    shutil.copy2(src, target)
+                vrow = d.conn.execute(
+                    "SELECT title, channel_name, source_platform FROM videos WHERE video_id = ?",
+                    (row["video_id"],),
+                ).fetchone()
+                scores = json.loads(row["scores"]) if row["scores"] else {}
+                safety = scores.get("safety") if isinstance(scores, dict) else None
+                pkg = build_package(
+                    clip_path=target,
+                    channel_name=(vrow["channel_name"] if vrow else "") or "",
+                    title=row["title"] or (vrow["title"] if vrow else "") or target.stem,
+                    hook_text=row["hook"] or "",
+                    summary=row["description"] or "",
+                    duration_s=max(1.0, float((row["end_s"] or 0.0) - (row["start_s"] or 0.0))),
+                    platform_hint=(vrow["source_platform"] if vrow else "") or "",
+                    safety=safety,
+                )
+                json_p, md_p = write_package_files(target, pkg)
+                staged.append(str(target))
+                staged.extend([str(json_p), str(md_p)])
+        finally:
+            d.close()
+        return {"staged": staged, "folder": str(dest_dir)}
+
     def _export(clip_ids: list[int], folder: Path) -> list[str]:
         from core.state import _now
 
@@ -2680,23 +2925,82 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
             dest.write_bytes(data)
         return {"asset": name}
 
-    @app.get("/branding/asset/{name}")
-    def get_branding_asset(name: str):
-        # Found by listing the folder rather than by joining the name onto
-        # it, so the served file can only ever be one that is genuinely in
-        # there. The previous version resolved the path and then checked its
-        # parents, which was correct but relied on getting that check right;
-        # this cannot construct a path outside the folder in the first place.
-        assets = data_dir / "branding" / "assets"
+    def _find_asset_file(folder: Path, name: str) -> Path:
         if safe_name(name) is None:
             raise HTTPException(404, "no such asset")
         try:
-            match = next((p for p in assets.iterdir() if p.name == name and p.is_file()), None)
+            match = next((p for p in folder.iterdir() if p.name == name and p.is_file()), None)
         except OSError:
             match = None
         if match is None:
             raise HTTPException(404, "no such asset")
         return FileResponse(match)
+
+    def _store_campaign_asset(raw_path: str, suffixes: tuple[str, ...], max_mb: int, hint: str) -> tuple[str, str]:
+        import hashlib
+
+        picked = picked_file(raw_path, suffixes)
+        if picked is None:
+            raise HTTPException(400, hint)
+        src, suffix, st = picked
+        if st.st_size > max_mb * 1024 * 1024:
+            raise HTTPException(400, f"asset too large (max {max_mb} MB)")
+        data = src.read_bytes()
+        name = hashlib.sha256(data).hexdigest()[:16] + suffix
+        assets = data_dir / "campaigns" / "assets"
+        assets.mkdir(parents=True, exist_ok=True)
+        dest = assets / name
+        if not dest.exists():
+            dest.write_bytes(data)
+        return name, suffix
+
+    @app.get("/branding/asset/{name}")
+    def get_branding_asset(name: str):
+        return _find_asset_file(data_dir / "branding" / "assets", name)
+
+    @app.post("/campaigns/overlay-asset")
+    def upload_campaign_overlay_asset(body: CampaignAssetIn):
+        """Import a PNG/JPG/WebP or green/black-screen MP4/WebM/MOV campaign overlay."""
+        name, suffix = _store_campaign_asset(
+            body.path,
+            _CAMPAIGN_OVERLAY_SUFFIXES,
+            100,
+            "use a PNG, JPG, WebP, MP4, MOV, or WebM overlay file",
+        )
+        kind = "video" if suffix in (".mp4", ".mov", ".webm") else "image"
+        return {"asset": name, "kind": kind}
+
+    @app.post("/campaigns/audio-asset")
+    def upload_campaign_audio_asset(body: CampaignAssetIn):
+        """Import a campaign audio/music track (.mp3, .wav, .aac, .m4a, .ogg, .flac)."""
+        name, _ = _store_campaign_asset(
+            body.path,
+            _CAMPAIGN_AUDIO_SUFFIXES,
+            50,
+            "use an MP3, WAV, AAC, M4A, OGG, or FLAC audio track",
+        )
+        return {"asset": name, "kind": "audio"}
+
+    @app.get("/campaigns/assets")
+    def list_campaign_assets():
+        """List uploaded campaign overlays and music tracks under campaigns/assets."""
+        assets = data_dir / "campaigns" / "assets"
+        if not assets.is_dir():
+            return {"overlays": [], "audio": []}
+        overlays, audio = [], []
+        for p in sorted(assets.iterdir(), key=lambda e: e.stat().st_mtime, reverse=True):
+            if not p.is_file():
+                continue
+            suf = p.suffix.lower()
+            if suf in _CAMPAIGN_AUDIO_SUFFIXES:
+                audio.append({"asset": p.name, "kind": "audio"})
+            elif suf in _CAMPAIGN_OVERLAY_SUFFIXES:
+                overlays.append({"asset": p.name, "kind": "video" if suf in (".mp4", ".mov", ".webm") else "image"})
+        return {"overlays": overlays, "audio": audio}
+
+    @app.get("/campaigns/asset/{name}")
+    def get_campaign_asset(name: str):
+        return _find_asset_file(data_dir / "campaigns" / "assets", name)
 
     # ---- creator profiles (creator intelligence) -----------------------------
 

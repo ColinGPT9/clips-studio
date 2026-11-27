@@ -1717,8 +1717,11 @@ def _render_files(
     # Absent for every existing Shorts clip — their path is unchanged.
     landscape = bool(opts.get("profile"))
     # Loudness: on unless this clip opted out (see settings/editor).
-    # Skipped on preview renders to make preview generation fast.
+    # Skipped on preview renders or pure-music muted clips (orig_volume == 0).
     normalize = False if is_preview else bool(opts.get("normalize_audio", True))
+    orig_cm = opts.get("campaign_music")
+    if isinstance(orig_cm, dict) and float(orig_cm.get("orig_volume", 1.0)) <= 0.01:
+        normalize = False
     # Podcast: opt-in, per video. Multi-cam footage is framed shot by shot, one
     # steady crop on whoever is talking in each (see video/podcast.py). Read
     # from the job config or a persisted per-clip flag.
@@ -1777,6 +1780,18 @@ def _render_files(
 
         edit = EditList.from_dict(opts["edit"], duration=candidate.duration)
 
+    # Resolve campaign music (either opts["campaign_music"] or legacy edit.music).
+    campaign_music = opts.get("campaign_music") if isinstance(opts.get("campaign_music"), dict) else None
+    if campaign_music is None and edit is not None and edit.music is not None:
+        campaign_music = {
+            "path": edit.music["path"],
+            "music_volume": edit.music["volume"],
+            "duck": edit.music.get("duck", True),
+            "orig_volume": 1.0,
+        }
+    timeline_edit = edit.without_music() if edit is not None else None
+    pure_music_muted = bool(campaign_music and float(campaign_music.get("orig_volume", 1.0)) <= 0.01)
+
     ass_path = None
     # Per-clip style wins; otherwise the job/config default chosen at generate time.
     caption_style = _plain_caption_style(opts.get("caption_style") or config["clips"].get("caption_style"))
@@ -1788,7 +1803,7 @@ def _render_files(
         caption_style = dict(caption_style or {})
         caption_style["caption_y"] = opts["gaming"]["caption_y"]
         explicit_caption_y = True
-    elif not explicit_caption_y and isinstance(opts.get("gaming"), dict) and opts["gaming"].get("layout") == "split":
+    elif not explicit_caption_y and isinstance(opts.get("gaming"), dict) and opts["gaming"].get("layout") in ("split", "split_fit"):
         caption_style = dict(caption_style or {})
         caption_style["caption_y"] = 0.52
     # Where someone other than the main speaker talks, when the caption style
@@ -1899,14 +1914,15 @@ def _render_files(
             scratch.append(intermediate)
             cut_clip(source, padded, intermediate)
 
-            if edit is not None:
-                # Apply manual edits BEFORE tracking, so the tracker and
-                # captions see the final (edited) timeline.
+            if timeline_edit is not None:
+                # Apply manual timeline edits BEFORE tracking, so the tracker and
+                # captions see the final (edited) timeline. Music is mixed AFTER
+                # voice loudnorm in finalize_media().
                 from video_editor.export import apply_edits
 
                 edited = clip_dir / f"{stem}.edited.mp4"
                 scratch.append(edited)
-                apply_edits(intermediate, edit, edited)
+                apply_edits(intermediate, timeline_edit, edited)
                 discard(intermediate)
                 intermediate = edited
 
@@ -1998,10 +2014,9 @@ def _render_files(
                     normalize=normalize,
                 )
         else:
-            if edit is not None:
+            if timeline_edit is not None:
                 # Horizontal (or Vertical Live) output: cut plain first, then
-                # apply edits and burn captions in the same pass (they land
-                # AFTER the cuts).
+                # apply timeline edits and burn captions in the same pass.
                 from video_editor.export import apply_edits
 
                 plain = clip_dir / f"{stem}.plain.mp4"
@@ -2009,7 +2024,7 @@ def _render_files(
                 cut_clip(source, padded, plain, vf_extra=vf_extra)
                 # final: this pass writes the clip (or what the card joins),
                 # with its first frame at 0 in every app.
-                apply_edits(plain, edit, render_path, ass_path=ass_path, normalize=normalize,
+                apply_edits(plain, timeline_edit, render_path, ass_path=ass_path, normalize=normalize,
                             final=True)
             else:
                 cut_clip(source, padded, render_path, ass_path=ass_path, vf_extra=vf_extra,
@@ -2027,12 +2042,24 @@ def _render_files(
     if ass_path is not None:
         discard(ass_path)
 
-    # Image watermark: one overlay pass on the finished clip (only when set).
+    # Post-render finalize: logo watermark, campaign overlay, and post-loudnorm music mix.
     wm_layout = (gaming_kept or {}).get("layout") or (
         opts["gaming"].get("layout") if isinstance(opts.get("gaming"), dict) else None
     )
-    if wm_cfg and _wm.has_image(wm_cfg, wm_assets, layout=wm_layout):
-        _wm.apply_image(render_path, wm_cfg, canvas, wm_assets, layout=wm_layout)
+    campaign_overlay = opts.get("campaign_overlay") if isinstance(opts.get("campaign_overlay"), dict) else None
+    campaign_assets = Path(config["paths"]["data_dir"]) / "campaigns" / "assets"
+    final_dur = edit.final_duration() + pad if edit is not None else padded.duration
+    _wm.finalize_media(
+        render_path,
+        wm_cfg if wm_cfg else None,
+        canvas,
+        wm_assets,
+        layout=wm_layout,
+        campaign_overlay=campaign_overlay,
+        campaign_music=campaign_music,
+        campaign_asset_dir=campaign_assets,
+        final_duration=final_dur,
+    )
     if (gaming_kept or {}).get("caption_y") is not None and not explicit_caption_y:
         caption_style = {**(caption_style or {}), "caption_y": gaming_kept["caption_y"]}
 
@@ -2075,9 +2102,11 @@ def _render_files(
             # Gaming: the webcam and layout this clip got, so a re-render
             # keeps them (and the editor can show and change them).
             **({"gaming": gaming_kept} if gaming_kept is not None else {}),
-            # Persist the resolved branding so a later re-render reapplies it,
-            # even when it came from the job/config default (not per-clip opts).
-            **({"watermark": wm_cfg} if wm_cfg else {}),
+            # Persist the resolved branding (including explicit `{}` hide) so a
+            # later re-render reapplies it instead of falling back to global config.
+            **({"watermark": wm_cfg} if (wm_cfg or "watermark" in opts) else {}),
+            **({"campaign_overlay": opts["campaign_overlay"]} if opts.get("campaign_overlay") else {}),
+            **({"campaign_music": opts["campaign_music"]} if opts.get("campaign_music") else {}),
             # The sport, so a re-render frames the ball again, not a face.
             **({"sport": sport_name} if sport_name else {}),
             # A job run with captions off, so an edit doesn't bring them back.
@@ -2089,7 +2118,7 @@ def _render_files(
             **({"framing": framing_quality} if framing_quality else {}),
         }
     ) if (opts or caption_style or filter_name != "none" or wm_cfg or vertical_live or sport_name
-          or not job_captions) else ""
+          or not job_captions or opts.get("campaign_overlay") or opts.get("campaign_music")) else ""
     return final_path, render_opts_json
 
 

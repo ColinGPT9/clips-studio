@@ -65,6 +65,25 @@ export const LAYOUTS = {
       "order": "cam_top",
       "game_fit": "fill"
     },
+    "split_fit": {
+      "label": "Split (Fit 16:9)",
+      "type": "stack",
+      "rows": [
+        [
+          "cam"
+        ],
+        [
+          "game"
+        ]
+      ],
+      "divider": [
+        0.25,
+        0.5,
+        0.32
+      ],
+      "order": "cam_top",
+      "game_fit": "fit"
+    },
     "basecam": {
       "label": "Basecam",
       "type": "stack",

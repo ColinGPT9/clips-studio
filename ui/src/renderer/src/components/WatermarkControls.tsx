@@ -39,7 +39,15 @@ export const DEFAULT_WATERMARK: WatermarkConfig = {
 }
 
 /** Live 9:16 (or 16:9) preview showing where/how the watermark will burn in. */
-function Preview({ config, landscape }: { config: WatermarkConfig; landscape?: boolean }): JSX.Element {
+function Preview({
+  config,
+  landscape,
+  splitLayout
+}: {
+  config: WatermarkConfig
+  landscape?: boolean
+  splitLayout?: boolean
+}): JSX.Element {
   const pos = config.position ?? 'bottom_right'
   const padPct = (config.padding ?? 0.04) * 100
   const moving = pos === 'moving'
@@ -54,6 +62,10 @@ function Preview({ config, landscape }: { config: WatermarkConfig; landscape?: b
     place.right = `${padPct}%`
     place.transform = 'translateY(-50%)'
     place.animation = 'wm-side 6.8s steps(1) infinite'
+  } else if (pos === 'safe_top_center') {
+    place.left = '50%'
+    place.top = `${(splitLayout ? 0.355 : 0.16) * 100}%`
+    place.transform = 'translate(-50%, -50%)'
   } else if (pos === 'custom') {
     place.left = `${(config.x ?? 0.5) * 100}%`
     place.top = `${(config.y ?? 0.5) * 100}%`
@@ -128,11 +140,13 @@ function Preview({ config, landscape }: { config: WatermarkConfig; landscape?: b
 export default function WatermarkControls({
   config,
   onChange,
-  landscape
+  landscape,
+  splitLayout
 }: {
   config: WatermarkConfig
   onChange: (patch: Partial<WatermarkConfig>) => void
   landscape?: boolean
+  splitLayout?: boolean
 }): JSX.Element {
   const withImage = config.type === 'image' || config.type === 'both'
   const withText = config.type === 'text' || config.type === 'both'
@@ -261,28 +275,32 @@ export default function WatermarkControls({
             className="bg-base border border-raised rounded px-2 py-1 text-xs"
             aria-label={t('Watermark preset')}
             value={
-              config.position === 'custom' &&
-              Math.abs((config.x ?? 0.5) - 0.5) < 0.02 &&
-              Math.abs((config.y ?? 0.5) - 0.16) < 0.02 &&
-              Math.abs((config.opacity ?? 0.85) - 0.45) < 0.02 &&
-              Math.abs((config.scale ?? 0.18) - 0.24) < 0.02
+              config.position === 'safe_top_center' ||
+              (config.position === 'custom' &&
+                Math.abs((config.x ?? 0.5) - 0.5) < 0.02 &&
+                (Math.abs((config.y ?? 0.5) - 0.16) < 0.02 ||
+                  Math.abs((config.y ?? 0.5) - 0.355) < 0.02))
                 ? 'safe_top_center'
                 : ''
             }
             onChange={(e) => {
               if (e.target.value === 'safe_top_center') {
                 onChange({
-                  position: 'custom',
-                  x: 0.50,
-                  y: 0.16,
-                  opacity: 0.45,
-                  scale: 0.24
+                  position: 'safe_top_center',
+                  opacity: splitLayout ? 0.55 : 0.45,
+                  scale: splitLayout ? 0.22 : 0.24
                 })
+              } else {
+                onChange({ position: 'custom', x: config.x ?? 0.5, y: config.y ?? 0.5 })
               }
             }}
           >
             <option value="">{t('Custom / Manual')}</option>
-            <option value="safe_top_center">{t('Safe Top-Center (16% Y, 45%)')}</option>
+            <option value="safe_top_center">
+              {splitLayout
+                ? t('Safe Split Seam (35.5% Y, 55%)')
+                : t('Safe Top-Center (16% Y, 45%)')}
+            </option>
           </select>
         </div>
 
@@ -346,7 +364,7 @@ export default function WatermarkControls({
         </label>
       </div>
 
-      <Preview config={config} landscape={landscape} />
+      <Preview config={config} landscape={landscape} splitLayout={splitLayout} />
     </div>
   )
 }

@@ -12,9 +12,9 @@ export interface TemplatePreset {
 export const TEMPLATES: TemplatePreset[] = [
   {
     id: 'viral_split_70_30',
-    name: 'Viral 70/30 Split',
+    name: 'Viral Split (Zoomed)',
     badge: '⚡ Recommended',
-    description: 'Top 32% facecam, bottom 68% gameplay. Safe lower-third gold karaoke captions for maximum retention & views.',
+    description: 'Top 32% facecam, bottom 68% zoomed gameplay. Preserves each clip’s own webcam & game boxes with 0.52 Y captions.',
     format: 'shorts',
     renderOpts: {
       gaming: {
@@ -23,14 +23,14 @@ export const TEMPLATES: TemplatePreset[] = [
         order: 'cam_top',
         game_fit: 'fill',
         safe: 'shorts',
-        cam: [0.0, 0.4315, 0.1979, 0.2148],
-        game_box: [0.2674, 0.0, 0.4652, 1.0]
+        caption_y: 0.52
       },
       caption_style: {
         font: 'Impact',
         font_size: 84,
         color: '#FFFFFF',
         position: 'bottom',
+        caption_y: 0.52,
         words_per_caption: 2,
         uppercase: true,
         highlight: true,
@@ -39,9 +39,46 @@ export const TEMPLATES: TemplatePreset[] = [
       watermark: {
         type: 'image',
         image_asset: '28b4dc654df23460.png',
-        position: 'bottom_right',
-        opacity: 0.85,
-        scale: 0.18,
+        position: 'safe_top_center',
+        opacity: 0.55,
+        scale: 0.22,
+        padding: 0.04
+      }
+    }
+  },
+  {
+    id: 'viral_split_fit',
+    name: 'Viral Split Fit (16:9 + Logo Shelf)',
+    badge: '🏆 Full HUD',
+    description: 'Top 32% facecam with full uncropped 16:9 gameplay and blurred lower shelf (y=0.78) ideal for campaign logos.',
+    format: 'shorts',
+    renderOpts: {
+      gaming: {
+        preset: 'split_fit',
+        divider: 0.32,
+        order: 'cam_top',
+        game_fit: 'fit',
+        game_anchor: 'top',
+        safe: 'shorts',
+        caption_y: 0.52
+      },
+      caption_style: {
+        font: 'Impact',
+        font_size: 84,
+        color: '#FFFFFF',
+        position: 'bottom',
+        caption_y: 0.52,
+        words_per_caption: 2,
+        uppercase: true,
+        highlight: true,
+        highlight_color: '#FFE600'
+      },
+      watermark: {
+        type: 'image',
+        image_asset: '28b4dc654df23460.png',
+        position: 'safe_top_center',
+        opacity: 0.55,
+        scale: 0.22,
         padding: 0.04
       }
     }

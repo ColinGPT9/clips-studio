@@ -119,6 +119,36 @@ class EditList:
             and self.music is None
         )
 
+    def needs_timeline_pass(self) -> bool:
+        """True when timeline/trim/mute/speed/fade transforms require running
+        apply_edits() before visual compose; false for hook-only or music-only edits."""
+        return not (
+            self.keep is None
+            and not self.mutes
+            and not self.mute_all
+            and abs(self.volume - 1.0) < 0.01
+            and self.fade_in <= 0
+            and self.fade_out <= 0
+            and abs(self.speed - 1.0) < 0.01
+        )
+
+    def without_music(self) -> "EditList | None":
+        """Copy without `music`, or None if nothing else needs apply_edits()."""
+        if not self.needs_timeline_pass():
+            return None
+        return EditList(
+            duration=self.duration,
+            keep=self.keep,
+            mutes=self.mutes,
+            volume=self.volume,
+            mute_all=self.mute_all,
+            fade_in=self.fade_in,
+            fade_out=self.fade_out,
+            speed=self.speed,
+            hook=self.hook,
+            music=None,
+        )
+
     def final_duration(self) -> float:
         base = self.duration if self.keep is None else sum(b - a for a, b in self.keep)
         return base / self.speed

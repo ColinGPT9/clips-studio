@@ -44,7 +44,7 @@ def _element(i: int, e: Element) -> tuple[str, str]:
     if e.fit == "contain" or e.shift:
         if e.fit == "contain":
             fg = f"scale={dw}:{dh}:force_original_aspect_ratio=decrease:force_divisible_by=2:flags=lanczos"
-            y = {"top": "0", "bottom": "H-h"}.get(e.anchor, "(H-h)/2")
+            y = str(e.shift) if e.shift else {"top": "0", "bottom": "H-h"}.get(e.anchor, "(H-h)/2")
             at = f"(W-w)/2:{y}"
         else:
             fg = f"scale={dw}:{dh}:flags=lanczos"

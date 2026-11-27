@@ -399,7 +399,8 @@ def plan(src_w: int, src_h: int, settings: dict, heads: dict | None = None) -> P
 
     def camera(role: str, dest: tuple, shape: str = "rect") -> None:
         crop, shift = framing.cam_crop(cam_boxes[role], heads.get(role), dest, safe)
-        elements.append(Element(role, crop, dest, "cover", "center", shift, shape))
+        cam_fit = "contain" if shape == "rect" and (crop[2] / max(2, crop[3])) < (dest[2] / max(2, dest[3])) * 0.94 else "cover"
+        elements.append(Element(role, crop, dest, cam_fit, "center", shift, shape))
 
     def game(dest: tuple, anchor: str, src: tuple | None = None) -> None:
         if src is None:

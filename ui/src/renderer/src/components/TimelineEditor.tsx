@@ -434,7 +434,14 @@ export default function TimelineEditor({
     setGaming(clip.render_opts?.gaming ?? null)
     setGamingOpen(false)
     setRememberGaming(false)
-    setCaptionStyle({ ...DEFAULT_CAPTION_STYLE, ...(clip.render_opts?.caption_style ?? {}) })
+    const nextStyle: Required<CaptionStyle> = {
+      ...DEFAULT_CAPTION_STYLE,
+      ...(clip.render_opts?.caption_style ?? {})
+    }
+    if (clip.render_opts?.gaming?.caption_y !== undefined) {
+      nextStyle.caption_y = clip.render_opts.gaming.caption_y
+    }
+    setCaptionStyle(nextStyle)
     setWordEdits([])
     // A box left open on the clip before keeps nothing on this one.
     wordBoxDone.current = true
@@ -1506,7 +1513,14 @@ export default function TimelineEditor({
               setLayout('track')
               setGaming(storedGaming)
               setRememberGaming(false)
-              setCaptionStyle({ ...DEFAULT_CAPTION_STYLE, ...(clip.render_opts?.caption_style ?? {}) })
+              const nextStyle: Required<CaptionStyle> = {
+      ...DEFAULT_CAPTION_STYLE,
+      ...(clip.render_opts?.caption_style ?? {})
+    }
+    if (clip.render_opts?.gaming?.caption_y !== undefined) {
+      nextStyle.caption_y = clip.render_opts.gaming.caption_y
+    }
+    setCaptionStyle(nextStyle)
               setCaptionsOn(storedCaptionsOn)
               setWatermark(clip.render_opts?.watermark ?? null)
               setWordEdits([])

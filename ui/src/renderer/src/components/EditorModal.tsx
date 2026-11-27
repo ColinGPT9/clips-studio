@@ -15,11 +15,13 @@ import { t } from '../lib/i18n'
 function WatermarkOverlay({
   config,
   onChange,
-  isEditing = false
+  isEditing = false,
+  splitLayout = false
 }: {
   config: WatermarkConfig
   onChange: (patch: Partial<WatermarkConfig>) => void
   isEditing?: boolean
+  splitLayout?: boolean
 }): JSX.Element {
   const boxRef = useRef<HTMLDivElement>(null)
   const [box, setBox] = useState({ w: 0, h: 0 })
@@ -40,6 +42,12 @@ function WatermarkOverlay({
 
   const place = (p: string): React.CSSProperties => {
     const s: React.CSSProperties = { position: 'absolute' }
+    if (p === 'safe_top_center') {
+      s.left = '50%'
+      s.top = `${(splitLayout ? 0.355 : 0.16) * 100}%`
+      s.transform = 'translate(-50%, -50%)'
+      return s
+    }
     if (p === 'custom') {
       s.left = `${(config.x ?? 0.5) * 100}%`
       s.top = `${(config.y ?? 0.5) * 100}%`
@@ -307,6 +315,11 @@ export default function EditorView({
                 config={watermark}
                 onChange={(patch) => setWatermark({ ...watermark, ...patch })}
                 isEditing={isWatermarkTab}
+                splitLayout={
+                  clip.render_opts?.gaming?.layout === 'split' ||
+                  clip.render_opts?.gaming?.preset === 'split' ||
+                  clip.render_opts?.gaming?.preset === 'split_fit'
+                }
               />
             )}
             {/* Pending hook / caption text — or a translated language being

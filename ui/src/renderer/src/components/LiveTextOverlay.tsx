@@ -118,21 +118,26 @@ export default function LiveTextOverlay({
         )}
       {overlay.burnedHook &&
         elapsed <= overlay.burnedHook.seconds &&
-        maskBand('top', 96, 190)}
+        maskBand('top', 72, 105)}
       {showHook && overlay.hook && (
-        <p
-          className="absolute inset-x-0 text-center font-black leading-tight"
-          style={{
-            top: 190 * s,
-            fontFamily: '"Arial Black", Arial, sans-serif',
-            fontSize: `${96 * s}px`,
-            color: '#FFFFFF',
-            padding: `0 ${60 * s}px`,
-            ...outline(4.5 * s)
-          }}
+        <div
+          className="absolute inset-x-0 flex justify-center pointer-events-none"
+          style={{ top: 105 * s, padding: `0 ${60 * s}px` }}
         >
-          {overlay.hook.text}
-        </p>
+          <p
+            className="text-center font-black leading-tight rounded-md"
+            style={{
+              fontFamily: '"Arial Black", Arial, sans-serif',
+              fontSize: `${72 * s}px`,
+              color: '#FFFFFF',
+              background: 'rgba(0,0,0,0.75)',
+              padding: `${10 * s}px ${22 * s}px`,
+              ...outline(3.0 * s)
+            }}
+          >
+            {overlay.hook.text}
+          </p>
+        </div>
       )}
       {line && st && (
         <p

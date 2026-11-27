@@ -339,7 +339,15 @@ export interface WatermarkConfig {
   font_size?: number
   color?: string
   opacity?: number
-  position?: 'top_left' | 'top_right' | 'bottom_left' | 'bottom_right' | 'center' | 'moving' | 'custom'
+  position?:
+    | 'top_left'
+    | 'top_right'
+    | 'bottom_left'
+    | 'bottom_right'
+    | 'center'
+    | 'moving'
+    | 'custom'
+    | 'safe_top_center'
   x?: number // custom position (0..1 fraction of frame width, watermark centre)
   y?: number // custom position (0..1 fraction of frame height)
   padding?: number
@@ -347,6 +355,31 @@ export interface WatermarkConfig {
   rotation?: number
   shadow?: boolean
   image_asset?: string
+}
+
+export interface CampaignOverlayConfig {
+  asset?: string
+  path?: string
+  slot?: 'bottom_blur_shelf' | 'top_left_safe' | 'bottom_left_safe' | 'custom'
+  x?: number
+  y?: number
+  scale?: number
+  opacity?: number
+  key_mode?: 'none' | 'chromakey' | 'colorkey'
+  key_color?: string
+  similarity?: number
+  blend?: number
+  despill?: boolean
+}
+
+export interface CampaignMusicConfig {
+  asset?: string
+  path?: string
+  music_volume?: number
+  orig_volume?: number
+  duck?: boolean
+  start_offset?: number
+  strip_original_music?: boolean
 }
 
 export interface BrandingProfile {
@@ -404,6 +437,8 @@ export interface RenderOpts {
   /** Gaming / Reaction split (gaming/run.py). null turns it off for the clip. */
   gaming?: GamingSettings | null
   watermark?: WatermarkConfig | null
+  campaign_overlay?: CampaignOverlayConfig | null
+  campaign_music?: CampaignMusicConfig | null
   /** A Sports job's clip: its sport, so a re-render frames the ball again. */
   sport?: string
 }
