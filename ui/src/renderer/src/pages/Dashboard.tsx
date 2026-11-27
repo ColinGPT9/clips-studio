@@ -12,6 +12,10 @@ import { t } from '../lib/i18n'
 import type { Clip, Settings, StudioEvent, Video } from '../lib/types'
 
 const DONATE_URL = 'https://paypal.me/clipsstudio'
+/** The pool's gap-5, in pixels. */
+const STACK_GAP = 20
+/** A stacked card's least height before the videos card has rows to measure. */
+const STACKED_CARD_FLOOR = 224
 
 type SortMode = 'newest' | 'channel'
 
@@ -53,6 +57,13 @@ export default function Dashboard({
   const logPinned = useRef(true)
   const poolRef = useRef<HTMLDivElement>(null)
   const [poolH, setPoolH] = useState(0)
+  const [poolW, setPoolW] = useState(0)
+  // The videos card's least height when the two cards are stacked: its
+  // header, the table head and two rows (measureVideosFloor).
+  const [videosFloor, setVideosFloor] = useState<number | null>(null)
+  const videosCardRef = useRef<HTMLElement>(null)
+  const promoRef = useRef<HTMLDivElement>(null)
+  const [promoH, setPromoH] = useState(0)
   // The videos card's header and list, for sizing the list to whole rows.
   const videosHeaderRef = useRef<HTMLDivElement>(null)
   const videosScrollRef = useRef<HTMLDivElement>(null)
@@ -101,7 +112,19 @@ export default function Dashboard({
   useEffect(() => {
     const el = poolRef.current
     if (!el || typeof ResizeObserver === 'undefined') return
-    const observer = new ResizeObserver(([entry]) => setPoolH(entry.contentRect.height))
+    const observer = new ResizeObserver(([entry]) => {
+      setPoolH(entry.contentRect.height)
+      setPoolW(entry.contentRect.width)
+    })
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [])
+
+  // The promo cards' height, which the stacked page keeps room for.
+  useEffect(() => {
+    const el = promoRef.current
+    if (!el || typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(() => setPromoH(Math.ceil(el.getBoundingClientRect().height)))
     observer.observe(el)
     return () => observer.disconnect()
   }, [])
@@ -142,6 +165,24 @@ export default function Dashboard({
       // last row half a pixel short of the edge, which costs a whole row.
       scroller.style.maxHeight = `${Math.ceil(headH + fits * rowH)}px`
     }
+  }
+
+  /** Header + table head + two rows of the videos card, in whole pixels, or
+   *  null before there are rows to measure. The scroller is the card's only
+   *  growing child, so card minus scroller is a fixed cost. */
+  function measureVideosFloor(): number | null {
+    const card = videosCardRef.current
+    const scroller = videosScrollRef.current
+    if (!card || !scroller) return null
+    const scrollH = scroller.getBoundingClientRect().height
+    if (scrollH <= 0) return null
+    const rows = scroller.querySelectorAll('tr[data-video-row]')
+    if (rows.length === 0) return null
+    const head = scroller.querySelector('thead')
+    const chrome = card.getBoundingClientRect().height - scrollH
+    const unit = rows[0].getBoundingClientRect().height
+    const headH = head ? head.getBoundingClientRect().height : 0
+    return Math.ceil(chrome + headH + unit * 2)
   }
 
   // Watch the header rather than the card: the card is what the snap
@@ -248,6 +289,19 @@ export default function Dashboard({
   // arriving, and the first pass once the pool has reported its height.
   // Before paint, so the list is already whole rows the first time it is drawn.
   useLayoutEffect(snapListToWholeRows, [shown.length, poolH, publishUrl, expanded])
+  // Stacked (the page narrower than 64rem, as with AI Chat's panel
+  // open on a small screen): the two cards never squeeze below the videos
+  // card's header and two rows each. The page scrolls instead.
+  const stacked = poolW > 0 && poolW < 1024
+  useLayoutEffect(() => {
+    // Measured unclamped, then the snap puts the whole rows back.
+    const scroller = videosScrollRef.current
+    if (scroller) scroller.style.maxHeight = ''
+    const floor = measureVideosFloor()
+    snapListToWholeRows()
+    if (floor !== null && floor !== videosFloor) setVideosFloor(floor)
+  }, [shown.length, stacked, poolH])
+  const cardFloor = videosFloor ?? STACKED_CARD_FLOOR
 
   return (
     <div className="h-full flex flex-col p-6 gap-4">
@@ -274,12 +328,21 @@ export default function Dashboard({
       {/* Middle: videos + activity, each scrolls on its own */}
       {/* Two tall cards side by side when the page is wide enough, stacked
           when not. Measured on the page's own width (a container query), not
-          the window's: Ask Clips Kitty's panel at the right edge takes its
+          the window's: AI Chat's panel at the right edge takes its
           share of the window. Each row takes an equal share of the height and
           the cards scroll inside. */}
-      <div ref={poolRef} className="@container flex-1 min-h-0 flex flex-col gap-5">
-        <div className="flex-1 min-h-0 grid grid-cols-1 @5xl:grid-cols-2 auto-rows-[minmax(0,1fr)] gap-5">
+      <div
+        ref={poolRef}
+        className="@container flex-1 min-h-0 flex flex-col gap-5"
+        style={stacked ? { minHeight: cardFloor * 2 + STACK_GAP * 2 + promoH } : undefined}
+        data-stacked={stacked || undefined}
+      >
+        <div
+          className="flex-1 min-h-0 grid grid-cols-1 @5xl:grid-cols-2 auto-rows-[minmax(0,1fr)] gap-5"
+          style={stacked ? { minHeight: cardFloor * 2 + STACK_GAP } : undefined}
+        >
         <section
+          ref={videosCardRef}
           className="card flex flex-col overflow-hidden"
           aria-label={t("Processed videos")}
         >
@@ -477,7 +540,7 @@ export default function Dashboard({
             two cards, a left-to-right gradient ended one half bright and
             started the next half dark, so the seam down the middle read as
             two different colours. */}
-        <div className="shrink-0 grid gap-4 md:grid-cols-2 items-stretch">
+        <div ref={promoRef} className="shrink-0 grid gap-4 @3xl:grid-cols-2 items-stretch">
           {publishUrl && (
             <div className="card bg-accent/20 border border-accent/40 !py-3 flex flex-col">
               {/* The footnote sits inside the text column rather than under
@@ -487,8 +550,8 @@ export default function Dashboard({
                   its neighbour, and the button centres on that: however long
                   either card's text runs, both buttons sit on one line while
                   both headings stay at the top. */}
-              <div className="flex-1 flex items-center justify-between gap-4">
-                <div className="min-w-0 self-start">
+              <div className="flex-1 flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
+                <div className="min-w-0 flex-1 basis-56 self-start">
                   {/* One message in every state, and it sells. The card used
                       to go quiet once posting was set up, which wasted the
                       best spot on the page: the referral is how the app earns
@@ -539,13 +602,13 @@ export default function Dashboard({
 
           <div
             className={`card bg-accent/20 border border-accent/40 !py-3 flex flex-col${
-              publishUrl ? '' : ' md:col-span-2'
+              publishUrl ? '' : ' @3xl:col-span-2'
             }`}
           >
             {/* Same shape as the card opposite: the row fills the card and
                 the button centres on it, so the two buttons stay in line. */}
-            <div className="flex-1 flex items-center justify-between gap-4">
-              <div className="min-w-0 self-start">
+            <div className="flex-1 flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
+              <div className="min-w-0 flex-1 basis-56 self-start">
                 <p className="font-bold text-lg text-ink">
                   {t('Clips Kitty is free & open source ❤️')}
                 </p>

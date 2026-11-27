@@ -1,4 +1,4 @@
-"""Which model the Ask Clips Kitty box runs on: its own picker.
+"""Which model the AI Chat box runs on: its own picker.
 
 Like the model list in VS Code's AI chat panel. A dropdown in the box lists
 every model the person can use, in Colin's order: Ollama (this PC) first, then

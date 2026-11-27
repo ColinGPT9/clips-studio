@@ -1,8 +1,12 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
-import { chatState, subscribeChat } from '../lib/assistantChat'
+import { chatState, newChat, subscribeChat } from '../lib/assistantChat'
 import {
+  dragWidth,
+  isNewChatShortcut,
   isPanelShortcut,
+  keyWidth,
   panelPlace,
+  panelSide,
   panelState,
   panelWidth,
   PANEL_MAX,
@@ -11,37 +15,121 @@ import {
   setPanelPlace,
   setPanelWidth,
   subscribePanel,
-  subscribePlace
+  subscribePlace,
+  togglePanel
 } from '../lib/assistantPanel'
 import { t } from '../lib/i18n'
 import Assistant from './Assistant'
-import { Chat, Close, Minimize } from './icons'
+import { Close, Plus, Sparkle } from './icons'
 
-export const PANEL_ID = 'ask-clips-kitty-panel'
-/** The sidebar button's tooltip, so the shortcut is said in one place. */
-export const SHORTCUT_TIP = 'Ask Clips Kitty (Ctrl+Alt+I)'
+export const PANEL_ID = 'ai-chat-panel'
+/** Its name, wherever a person sees it. */
+export const AI_CHAT = 'AI Chat'
+/** The sidebar button's first line, so the shortcut is said in one place. */
+export const SHORTCUT_TIP = 'AI Chat (Ctrl+Alt+I)'
+/** What hovering its name says (the sidebar button, the toggle and the
+ *  panel's header): what it is, how it works, and that other AI apps can use
+ *  the same tools. */
+export const AI_CHAT_ABOUT =
+  "AI Chat is an AI you can ask to find, make, edit and post your clips. It works through Clips Kitty's MCP server tools with the model you pick (Ollama on this PC, OpenRouter or your own provider key), and Claude and other AI apps can use the same MCP server."
+/** The Close button's tooltip: where to get it back. */
+export const CLOSE_TIP =
+  'Close. Open it again with the AI Chat button at the top right of every page, the AI Chat button in the sidebar, or Ctrl+Alt+I.'
+/** The New chat button's tooltip (VS Code's +), and what it says while a
+ *  request is running and it has to wait. */
+export const NEW_CHAT_TIP =
+  'New chat (Ctrl+L). Clears this conversation and starts over. Nothing AI Chat already did is undone.'
+export const NEW_CHAT_WAIT_TIP = 'New chat. Wait for AI Chat to answer first.'
 
-/** The one Ask Clips Kitty panel, like a chat view in VS Code's side bar.
+/** The toggle at the top right of every page, like the one for VS Code's
+ *  secondary side bar: the same button on every page, there whether the
+ *  panel is open or closed, so a closed panel always has a way back. While
+ *  the panel is closed and AI Chat is still working, a dot pulses on it. */
+export function PanelToggle({ className = '' }: { className?: string }): JSX.Element {
+  const { mode } = useSyncExternalStore(subscribePanel, panelState)
+  const busy = useSyncExternalStore(subscribeChat, () => chatState().busy)
+  const open = mode === 'open'
+  return (
+    <button
+      type="button"
+      data-panel-toggle
+      onClick={togglePanel}
+      aria-expanded={open}
+      aria-controls={PANEL_ID}
+      aria-label={open ? t('Hide AI Chat') : t('Show AI Chat')}
+      title={`${open ? t('Hide AI Chat (Ctrl+Alt+I)') : t('Show AI Chat (Ctrl+Alt+I)')}\n${t(AI_CHAT_ABOUT)}`}
+      className={`shrink-0 inline-flex items-center gap-1.5 h-7 px-2 rounded-md text-xs transition-colors ${
+        open ? 'bg-accent/15 text-accent' : 'text-muted hover:text-ink hover:bg-raised'
+      } ${className}`}
+    >
+      <Sparkle size={15} />
+      <span>{t(AI_CHAT)}</span>
+      {!open && busy && (
+        <span className="size-2 rounded-full bg-accent animate-pulse" title={t('Working…')} />
+      )}
+    </button>
+  )
+}
+/** Where the cursor goes when the panel is opened for typing, in this order:
+ *  the message box, else the first model dropdown (no model yet), else
+ *  Close. One selector list would take the first in page order instead,
+ *  which is a header button. */
+export const PANEL_FOCUS_ORDER = [
+  '[data-assistant-input]:not([disabled])',
+  'select:not([disabled])',
+  'button[data-panel-close]'
+]
+
+/** Focus the first element that one of the selectors finds, trying them in
+ *  their order. True when something took the focus. */
+export function focusFirst(root: ParentNode | null, selectors: string[]): boolean {
+  if (!root) return false
+  for (const selector of selectors) {
+    const el = root.querySelector<HTMLElement>(selector)
+    if (el) {
+      el.focus()
+      return true
+    }
+  }
+  return false
+}
+
+/** The one AI Chat panel, like a chat view in VS Code's side bar.
  *
- *  Mounted once, in App, docked at the right edge of the window beside the
- *  page: a plain flex sibling of the page area, so the page shrinks to make
- *  room and nothing is covered (the new video editor's native window sizes
- *  itself to the page's area, so an overlay would hide behind it). The same
- *  conversation carries on as pages change.
+ *  Mounted once, in App, docked beside the page: at the right edge of the
+ *  window, or at the left between the sidebar and the page (Settings →
+ *  Appearance). A plain flex sibling of the page area, placed by CSS order so
+ *  switching sides never remounts it: the page shrinks to make room and
+ *  nothing is covered. The same conversation carries on as pages change.
  *
- *  Minimize leaves a slim strip at the right edge; close hides it. The
- *  sidebar's "Ask Clips Kitty" button or Ctrl+Alt+I brings it back. Its left
- *  edge drags to resize. Open, minimized or closed, and its width, are
- *  remembered (lib/assistantPanel).
+ *  Close (X) hides it; the AI Chat toggle at the top right of every page,
+ *  the sidebar's button or Ctrl+Alt+I brings it back, as VS Code's chat
+ *  button does (no minimized strip: his click-through, 2026-11-26).
+ *  The + beside it, or Ctrl+L in the panel, starts a new chat, as VS Code's
+ *  does (his click-through, 2026-11-26).
+ *  Closed, it stays mounted but hidden, so a half-typed message and the
+ *  model list are still there when it opens again. Its inner edge (the one
+ *  beside the page) drags to resize, like VS Code's sash. Open or closed,
+ *  its width and its side are remembered (lib/assistantPanel).
+ *
+ *  Nothing of the panel reaches past its inner edge: no fixed or portalled
+ *  popovers; its dropdowns are native selects.
  */
 export default function AssistantPanel({ pageWhere }: { pageWhere: string }): JSX.Element | null {
   const { mode, width } = useSyncExternalStore(subscribePanel, panelState)
+  const side = useSyncExternalStore(subscribePanel, panelSide)
+  const left = side === 'left'
   const place = useSyncExternalStore(subscribePlace, panelPlace)
-  const busy = useSyncExternalStore(subscribeChat, () => chatState().busy)
   const [windowW, setWindowW] = useState(() => window.innerWidth)
   const panelRef = useRef<HTMLElement>(null)
   const dragFrom = useRef<{ x: number; w: number } | null>(null)
   const [dragW, setDragW] = useState<number | null>(null)
+  // Set by Ctrl+Alt+I: once the panel is drawn open, the cursor goes to
+  // the message box.
+  const wantFocus = useRef(false)
+  // New chat waits while a request runs: its reply would land in the new
+  // chat.
+  const busy = useSyncExternalStore(subscribeChat, () => chatState().busy)
 
   useEffect(() => {
     const onResize = (): void => setWindowW(window.innerWidth)
@@ -55,28 +143,35 @@ export default function AssistantPanel({ pageWhere }: { pageWhere: string }): JS
     const onKey = (e: KeyboardEvent): void => {
       if (!isPanelShortcut(e)) return
       e.preventDefault()
-      setPanelMode('open')
-      focusSoon()
+      wantFocus.current = true
+      if (panelState().mode === 'open') focusPanel()
+      else setPanelMode('open')
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [])
 
-  const focusSoon = (): void => {
-    // After React has drawn the panel open.
-    requestAnimationFrame(() => {
-      const root = document.getElementById(PANEL_ID)
-      const target = root?.querySelector<HTMLElement>(
-        '[data-assistant-input]:not([disabled]), select:not([disabled]), button:not([disabled])'
-      )
-      target?.focus()
-    })
+  // After React has drawn the panel open, not in a bare frame callback.
+  useEffect(() => {
+    if (mode === 'open' && wantFocus.current) focusPanel()
+  }, [mode])
+
+  const focusPanel = (): void => {
+    wantFocus.current = false
+    const root = document.getElementById(PANEL_ID)
+    focusFirst(root, PANEL_FOCUS_ORDER)
   }
 
-  if (mode === 'closed') return null
+  // New chat, from the + or Ctrl+L: the cursor goes back to the message box.
+  const startNewChat = (): void => {
+    if (newChat()) focusFirst(document.getElementById(PANEL_ID), [PANEL_FOCUS_ORDER[0]])
+  }
 
   const shown = panelWidth(dragW ?? width, windowW)
-  const minimized = mode === 'minimized'
+  // Closed, it stays mounted and is only hidden (display: none, so it takes
+  // no room and nothing in it can be reached): a half-typed message and
+  // the model list are still there when it opens again.
+  const closed = mode !== 'open'
 
   const startDrag = (e: React.PointerEvent<HTMLDivElement>): void => {
     e.preventDefault()
@@ -86,8 +181,9 @@ export default function AssistantPanel({ pageWhere }: { pageWhere: string }): JS
   const onDrag = (e: React.PointerEvent<HTMLDivElement>): void => {
     const from = dragFrom.current
     if (!from) return
-    // The panel grows leftwards from its own left edge.
-    setDragW(panelWidth(from.w - (e.clientX - from.x), windowW))
+    // The panel grows away from the page: leftwards docked right,
+    // rightwards docked left.
+    setDragW(dragWidth(from.w, e.clientX - from.x, windowW, side))
   }
   const endDrag = (e: React.PointerEvent<HTMLDivElement>): void => {
     if (!dragFrom.current) return
@@ -98,48 +194,36 @@ export default function AssistantPanel({ pageWhere }: { pageWhere: string }): JS
     setDragW(null)
   }
   const onDragKey = (e: React.KeyboardEvent<HTMLDivElement>): void => {
-    const step = e.key === 'ArrowLeft' ? 24 : e.key === 'ArrowRight' ? -24 : 0
-    if (!step) return
+    const next = keyWidth(shown, e.key, side)
+    if (next === shown) return
     e.preventDefault()
-    setPanelWidth(shown + step, windowW)
+    setPanelWidth(next, windowW)
   }
 
   return (
     <aside
       id={PANEL_ID}
       ref={panelRef}
-      aria-label={t('Ask Clips Kitty')}
-      className="shrink-0 h-full flex bg-surface border-l border-raised/60 relative"
-      style={{ width: minimized ? undefined : shown }}
+      aria-label={t(AI_CHAT)}
+      data-side={side}
+      // Ctrl+L while the cursor is anywhere in the panel, as in VS Code.
+      onKeyDown={(e) => {
+        if (!isNewChatShortcut(e.nativeEvent)) return
+        e.preventDefault()
+        startNewChat()
+      }}
+      className={`shrink-0 h-full ${closed ? 'hidden' : 'flex'} bg-surface border-raised/60 relative ${
+        left ? 'order-1 border-r' : 'order-3 border-l'
+      }`}
+      style={{ width: shown }}
     >
-      {minimized && (
-        <button
-          className="w-10 h-full flex flex-col items-center pt-4 gap-2 text-muted hover:text-accent hover:bg-raised transition-colors"
-          title={t('Show Ask Clips Kitty')}
-          aria-label={t('Show Ask Clips Kitty')}
-          aria-expanded={false}
-          aria-controls={PANEL_ID}
-          onClick={() => {
-            setPanelMode('open')
-            focusSoon()
-          }}
-        >
-          <Chat size={18} />
-          {busy && (
-            <span
-              className="size-2 rounded-full bg-accent animate-pulse"
-              title={t('Working…')}
-            />
-          )}
-        </button>
-      )}
-      {/* Kept mounted while minimized, so a half-typed message and the
-          model list are still there when it opens again. */}
-      <div className={minimized ? 'hidden' : 'flex flex-col flex-1 min-w-0 h-full'}>
+      <div className="flex flex-col flex-1 min-w-0 h-full">
+        {/* The handle sits wholly inside the panel, so none of it lies
+            over the page. */}
         <div
           role="separator"
           aria-orientation="vertical"
-          aria-label={t('Drag to resize Ask Clips Kitty')}
+          aria-label={t('Drag to resize AI Chat')}
           aria-valuemin={PANEL_MIN}
           aria-valuemax={PANEL_MAX}
           aria-valuenow={shown}
@@ -150,23 +234,36 @@ export default function AssistantPanel({ pageWhere }: { pageWhere: string }): JS
           onPointerUp={endDrag}
           onPointerCancel={endDrag}
           onKeyDown={onDragKey}
-          className="absolute left-0 top-0 h-full w-1.5 -translate-x-1/2 z-10 cursor-ew-resize hover:bg-accent/60 focus:outline-none focus-visible:bg-accent"
+          // VS Code's sash: nothing to see until it is pointed at (after a
+          // moment, so passing over it does not flash) or dragged, then the
+          // accent colour.
+          className={`absolute ${left ? 'right-0' : 'left-0'} top-0 h-full w-1.5 z-10 cursor-ew-resize transition-colors duration-150 hover:delay-300 hover:bg-accent focus:outline-none focus-visible:bg-accent ${
+            dragW !== null ? 'bg-accent' : 'bg-transparent'
+          }`}
         />
-        <div className="shrink-0 flex items-center gap-2 px-3 py-2 border-b border-raised/60">
-          <Chat size={14} className="text-accent" />
-          <p className="font-semibold text-sm flex-1 truncate">{t('Ask Clips Kitty')}</p>
+        <div className="shrink-0 flex items-center gap-2 px-3 py-2 bg-surface border-b border-raised/60">
+          <p className="flex items-center gap-2 flex-1 min-w-0" title={t(AI_CHAT_ABOUT)}>
+            <Sparkle size={14} className="text-accent" />
+            <span className="font-semibold text-sm truncate">{t(AI_CHAT)}</span>
+          </p>
+          {/* VS Code's +: a new, empty chat. Greyed while a request runs,
+              its tooltip still saying why. */}
           <button
-            className="p-1 rounded text-muted hover:text-ink hover:bg-raised"
-            title={t('Minimize to a strip at the edge')}
-            aria-label={t('Minimize Ask Clips Kitty')}
-            onClick={() => setPanelMode('minimized')}
+            type="button"
+            className="p-1 rounded text-muted hover:text-ink hover:bg-raised aria-disabled:opacity-40 aria-disabled:cursor-not-allowed aria-disabled:hover:bg-transparent aria-disabled:hover:text-muted"
+            title={busy ? t(NEW_CHAT_WAIT_TIP) : t(NEW_CHAT_TIP)}
+            aria-label={t('New chat')}
+            aria-disabled={busy}
+            data-panel-new-chat
+            onClick={startNewChat}
           >
-            <Minimize size={14} />
+            <Plus size={14} />
           </button>
           <button
             className="p-1 rounded text-muted hover:text-ink hover:bg-raised"
-            title={t('Close. Open it again from the sidebar or with Ctrl+Alt+I.')}
-            aria-label={t('Close Ask Clips Kitty')}
+            title={t(CLOSE_TIP)}
+            aria-label={t('Close AI Chat')}
+            data-panel-close
             onClick={() => setPanelMode('closed')}
           >
             <Close size={14} />

@@ -121,7 +121,13 @@ function ApprovalCard({item, onOpen}: {item: PendingApproval; onOpen: (videoId: 
   </article>
 }
 
-export function ApprovalCards({onOpen}: {onOpen: (videoId: string) => void}): JSX.Element | null {
+/** The cards at the bottom right. `rightOffset`: pixels the AI Chat panel
+ *  takes at the window's right edge, so the cards sit beside it, not over
+ *  its message box. */
+export function ApprovalCards({onOpen, rightOffset = 0}: {
+  onOpen: (videoId: string) => void
+  rightOffset?: number
+}): JSX.Element | null {
   const {status, pending} = useClipUpdates()
   useEffect(() => window.studio?.onClipApproval?.(() => {
     const card = document.querySelector<HTMLElement>('[data-clip-approval]')
@@ -129,7 +135,7 @@ export function ApprovalCards({onOpen}: {onOpen: (videoId: string) => void}): JS
     card?.focus()
   }), [])
   if (!status?.enabled || !pending.length) return null
-  return <section aria-label={t("Clip approvals")} className="fixed right-5 bottom-5 z-50 w-96 max-w-[90vw] max-h-[80vh] overflow-y-auto space-y-3">
+  return <section aria-label={t("Clip approvals")} className="fixed right-5 bottom-5 z-50 w-96 max-w-[90vw] max-h-[80vh] overflow-y-auto space-y-3" style={rightOffset ? {right: 20 + rightOffset} : undefined}>
     {pending.map(item => <ApprovalCard key={item.item_id} item={item} onOpen={onOpen} />)}
   </section>
 }

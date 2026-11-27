@@ -119,7 +119,7 @@ def error_from(spec: ProviderSpec, status: int, body) -> LLMError:
         # found that can handle the requested parameters". The model is
         # listed, but nobody who runs it for OpenRouter accepts tools.
         return LLMError("model_unavailable", f"None of the companies that run this model for {label} let it use "
-                                    "tools, and the Ask Clips Kitty box needs them. Choose a model marked "
+                                    "tools, and the AI Chat box needs them. Choose a model marked "
                                     "\"Uses tools\" in the box's model list.")
     if status == 404:
         return LLMError("model_unavailable", f"{label} doesn't offer that model to your key. "

@@ -12,25 +12,28 @@ fixed were often broken in a way that only showed up on somebody else's machine.
 
 ### Added
 
-- **Ask Clips Kitty is a chat panel at the right of the window, on every page.** Like a
-  chat extension in VS Code, it stays docked beside whatever page you are on, and the
-  page makes room for it instead of being covered. Your conversation carries on as you
-  change pages, and it still knows which page you are on and which clip you have open.
-  Minimize it to a slim strip at the edge, or close it and bring it back with the Ask
-  Clips Kitty button in the sidebar or Ctrl+Alt+I. Drag its left edge to make it wider
-  or narrower. It remembers whether it was open and how wide it was. It replaces the box
-  at the bottom of the dashboard and the one on the Clip Editor.
+- **AI Chat: a chat panel beside every page, like the chat in VS Code.** It stays docked
+  beside whatever page you are on, and the page makes room for it instead of being covered.
+  Your conversation carries on as you change pages, and it still knows which page you are on
+  and which clip you have open. Its sparkle button at the top right of every page, the AI Chat
+  button in the sidebar or Ctrl+Alt+I opens it; X closes it, and a dot on the button shows
+  while it is still working. The + in its header (or Ctrl+L) starts a new chat. Drag its inner
+  edge to make it wider or narrower, and in Settings > Appearance dock it on the left instead
+  of the right, which helps with more than one monitor. It remembers its side, its width and
+  whether it was open. Hovering its name says what it does and that Claude and other AI apps
+  can use the same MCP server. Scrollbars and menus use the app's colours instead of grey, and
+  the chat's examples suggest posting Shorts. It replaces the box at the bottom of the dashboard and the one on the
+  Clip Editor.
 
-- **Choose the model for Ask Clips Kitty in the panel itself.** Three dropdowns, in this
-  order: Ollama (the models on your PC), OpenRouter, and Provider key (only the providers
-  you added your own key for or signed in to; with none, it says "Add a provider key in
-  Settings"). The one holding the model in use shows it, highlighted. Each model says
-  whether it can use tools, which the panel needs. Choosing here only changes the panel:
-  your clips are still picked by the model in the sidebar. The panel never moves to a
-  paid cloud model on its own. On OpenRouter, it only goes to providers that support
+- **Choose the model for AI Chat in the panel itself, as in Settings > AI.** Pick a source
+  (Ollama, the models on your PC; OpenRouter; or Provider key, only the providers you added
+  your own key for or signed in to), then one of that source's models. Each model says whether
+  it can use tools, which the chat needs, and its full name is in the tooltip. Choosing here
+  only changes the chat: your clips are still picked by the model in the sidebar. It never
+  moves to a paid cloud model on its own. On OpenRouter, it only goes to providers that support
   tools, and says so plainly when a model has none.
 
-- **The box plans posts and you press the button.** Ask Clips Kitty no longer posts or
+- **The box plans posts and you press the button.** AI Chat no longer posts or
   schedules by itself: it shows the plan as a card, and nothing goes out until you press
   Upload these or Schedule these.
 

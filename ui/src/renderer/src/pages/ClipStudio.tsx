@@ -271,16 +271,17 @@ export default function ClipStudio({
     }
   }
 
-  // Ask Clips Kitty (the panel at the right edge) is told which clip is open,
-  // so "add a lower third to this clip" needs no id, and the clips are read
-  // again when it has done something.
+  // AI Chat (the panel beside the page) is told which clip is open, so "add
+  // a lower third to this clip" needs no id, and the clips are read again
+  // when it has done something. With none open it says so, or the model
+  // answers about the first card.
   const openClip = editingClip ?? current
   const activeTitle = videos.find((v) => v.video_id === activeVideo)?.title
   const boxWhere = openClip
     ? `the Clip Editor, with clip ${openClip.id} ("${(openClip.title || openClip.hook || '').slice(0, 80)}") of video ${openClip.video_id} open`
     : activeVideo
-      ? `the Clip Editor, looking at the clips of video ${activeVideo}${activeTitle ? ` ("${activeTitle.slice(0, 80)}")` : ''}`
-      : 'the Clip Editor'
+      ? `the Clip Editor, looking at the clips of video ${activeVideo}${activeTitle ? ` ("${activeTitle.slice(0, 80)}")` : ''}, no clip is open`
+      : 'the Clip Editor, no clip is open'
   useAssistantPlace(boxWhere, () => {
     void refreshVideos()
     if (activeVideo) void refreshClips(activeVideo)
@@ -371,9 +372,14 @@ export default function ClipStudio({
         </div>
       )}
 
+      {/* Columns by the page's own width (a container query), not the
+          window's: AI Chat's panel takes its share of the window.
+          The container wraps only the grid, so the page's dialogs (fixed to
+          the window) are not inside it. */}
       {videos.length > 0 && (
-        <div className="grid grid-cols-1 xl:grid-cols-5 gap-5 items-start">
-          <div className="xl:col-span-3 space-y-3">
+        <div className="@container">
+        <div className="grid grid-cols-1 @5xl:grid-cols-5 gap-5 items-start">
+          <div className="@5xl:col-span-3 space-y-3">
             <div className="flex flex-wrap items-center gap-2">
               <div className="flex gap-1.5" role="group" aria-label={t("Filter clips by format")}>
                 {(
@@ -436,7 +442,7 @@ export default function ClipStudio({
             {activeMatch && <SportsNote report={activeMatch} />}
             {activeDirection && <ClipDirectionNote direction={activeDirection} />}
             {activeOutcome?.steps?.length ? <PluginStepsNote outcome={activeOutcome} /> : null}
-            <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
+            <div className="grid grid-cols-2 @xl:grid-cols-3 gap-4">
               {shownClips.map((clip) => (
                 <ClipCard
                   key={clip.id}
@@ -461,7 +467,7 @@ export default function ClipStudio({
               clip grid scrolls; its containing block is the tall grid, giving
               it room to travel (an inner sticky can't — the cell is only as
               tall as its content). */}
-          <div className="xl:col-span-2 self-start xl:sticky xl:top-6 xl:max-h-[calc(100vh-3rem)] xl:overflow-y-auto">
+          <div className="@5xl:col-span-2 self-start @5xl:sticky @5xl:top-6 @5xl:max-h-[calc(100vh-5.25rem)] @5xl:overflow-y-auto">
             {current ? (
               <ClipEditor
                 clip={current}
@@ -473,6 +479,7 @@ export default function ClipStudio({
               <div className="card text-muted text-sm">Select a clip to preview and edit it.</div>
             )}
           </div>
+        </div>
         </div>
       )}
 
