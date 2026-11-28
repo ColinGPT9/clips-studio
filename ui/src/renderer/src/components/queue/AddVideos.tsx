@@ -30,7 +30,7 @@ import {
   verticalSports,
   verticalValue
 } from '../../lib/sports'
-import { Folder, Trash } from '../icons'
+import { AlertTriangle, ChevronDown, ChevronRight, Folder, Plus, Trash } from '../icons'
 import { t } from '../../lib/i18n'
 
 const DRAFT_KEY = 'queue-draft'
@@ -1018,7 +1018,8 @@ export default function AddVideos({ onAdded }: { onAdded?: () => void }): JSX.El
                 aria-expanded={openStyle === slot.key}
                 disabled={slot.options.captions === false}
               >
-                {t('Caption style')} {openStyle === slot.key ? '▾' : '▸'}
+                {t('Caption style')}
+                {openStyle === slot.key ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
               </button>
 
               {TOGGLES.map((tg) => {
@@ -1331,10 +1332,10 @@ export default function AddVideos({ onAdded }: { onAdded?: () => void }): JSX.El
                 : t('Add another video')
             }
           >
-            + {t('Add video')}
+            <Plus size={14} /> {t('Add video')}
           </button>
           <button className="btn-ghost shrink-0" onClick={addFiles} disabled={full}>
-            <Folder className="mr-1.5" />
+            <Folder size={14} />
             {t('Upload video file')}
           </button>
           {/* Greyed out until there is an upload, the same way Caption style
@@ -1433,9 +1434,12 @@ function VerticalHint({ slot, onUse }: { slot: Slot; onUse: () => void }): JSX.E
   if (!shape) return null
   if (slot.options.vertical_live && shape.orientation !== 'vertical') {
     return (
-      <p className="text-xs text-amber-400 mt-1">
-        ⚠ {t('This video is')} {shape.width}×{shape.height},{' '}
-        {t('not 9:16. Vertical Live is only for videos that are already vertical: untick it to make 9:16 Shorts from this one.')}
+      <p className="text-xs text-warn mt-1 flex items-center gap-1.5">
+        <AlertTriangle size={13} className="shrink-0" />
+        <span>
+          {t('This video is')} {shape.width}×{shape.height},{' '}
+          {t('not 9:16. Vertical Live is only for videos that are already vertical: untick it to make 9:16 Shorts from this one.')}
+        </span>
       </p>
     )
   }

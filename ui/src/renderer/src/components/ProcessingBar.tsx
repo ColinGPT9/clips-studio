@@ -118,13 +118,13 @@ export default function ProcessingBar(): JSX.Element | null {
   }
 
   return (
-    <div className="card space-y-2" aria-live="polite">
+    <div className="card space-y-2 border-accent/25 bg-surface/95" aria-live="polite">
       <div className="flex items-baseline justify-between gap-3">
         <p className="text-sm font-medium truncate">
           {progress.title ? `${progress.title} — ` : ''}
           {progress.label || (isRender ? 'Re-rendering 9:16 layout & framing (FFmpeg)' : 'Working…')}
         </p>
-        <div className="flex items-center gap-3 shrink-0">
+        <div className="flex items-center gap-2 shrink-0">
           <p className="text-xs text-muted tabular-nums">
             <span className="font-semibold text-accent">{pct}%</span>
             <span> · {elapsed}s elapsed</span>
@@ -135,8 +135,6 @@ export default function ProcessingBar(): JSX.Element | null {
                 : 'calculating…'}
             </span>
           </p>
-          {/* Reachable from wherever the bar is shown: while a long batch
-              runs, the queue is the screen that answers "what's left?" */}
           <button
             className="btn-ghost !px-2.5 !py-1 text-xs"
             onClick={() => window.dispatchEvent(new CustomEvent('open-queue'))}
@@ -158,7 +156,7 @@ export default function ProcessingBar(): JSX.Element | null {
         </div>
       </div>
       <div
-        className="h-2 rounded-full bg-raised overflow-hidden"
+        className="h-1.5 rounded-full bg-base border border-white/[0.06] overflow-hidden"
         role="progressbar"
         aria-valuenow={pct}
         aria-valuemin={0}

@@ -290,11 +290,12 @@ _test_*.py
 
 # Local agency & runtime files
 clips_kitty.db
-queue/
+/queue/
 logs/
 scratch/
 .agents/
 context/
 GEMINI.md
 *.pdf
+design_github_repos/
 

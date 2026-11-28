@@ -223,5 +223,39 @@ class BatchMergeAndFinalizeOrderTests(unittest.TestCase):
             self.assertNotIn("sidechaincompress", fc)
 
 
+class HitlSummaryEndpointTests(unittest.TestCase):
+    def test_hitl_summary_returns_zero_for_missing_dirs_and_counts_mp4s(self):
+        from fastapi.testclient import TestClient
+        import server.api as api_mod
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            data_dir = root / "data"
+            data_dir.mkdir(parents=True)
+            fake_api_file = root / "server" / "api.py"
+            fake_api_file.parent.mkdir(parents=True)
+            fake_api_file.write_text("", encoding="utf-8")
+
+            app = api_mod.create_app({"paths": {"data_dir": str(data_dir)}, "clips": {}, "llm": {}}, root / "settings.yaml")
+            client = TestClient(app, base_url="http://127.0.0.1:8765")
+            with mock.patch.object(api_mod, "__file__", str(fake_api_file)):
+                r0 = client.get("/hitl/summary")
+                self.assertEqual(r0.status_code, 200)
+                self.assertEqual(r0.json(), {"pending_review": 0, "approved_ready": 0})
+
+                pdir = root / "queue" / "02_pending_review"
+                adir = root / "queue" / "03_approved_ready"
+                pdir.mkdir(parents=True)
+                adir.mkdir(parents=True)
+                (pdir / "a.mp4").write_bytes(b"1")
+                (pdir / "a_meta.json").write_text("{}", encoding="utf-8")
+                (pdir / "b.mp4").write_bytes(b"2")
+                (adir / "c.mp4").write_bytes(b"3")
+
+                r1 = client.get("/hitl/summary")
+                self.assertEqual(r1.status_code, 200)
+                self.assertEqual(r1.json(), {"pending_review": 2, "approved_ready": 1})
+
+
 if __name__ == "__main__":
     unittest.main()

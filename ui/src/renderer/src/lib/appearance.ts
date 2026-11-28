@@ -12,7 +12,7 @@ export interface Appearance {
 }
 
 export const FONTS = [
-  { label: 'Default (Segoe UI)', value: "'Segoe UI', system-ui, sans-serif" },
+  { label: 'Studio Default (Geist)', value: "'Geist', 'Segoe UI', system-ui, sans-serif" },
   { label: 'Arial', value: 'Arial, sans-serif' },
   { label: 'Verdana (high legibility)', value: 'Verdana, sans-serif' },
   { label: 'Tahoma', value: 'Tahoma, sans-serif' },

@@ -2854,6 +2854,25 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
 
         return {"streamers": ingest_kpi_metrics()}
 
+    @app.get("/hitl/summary")
+    def get_hitl_summary():
+        """Read-only counts of staged HITL clips in queue/02_pending_review and
+        queue/03_approved_ready (returns 0 cleanly if a folder does not exist yet)."""
+        repo_root = Path(__file__).resolve().parent.parent
+        pending_dir = (repo_root / "queue" / "02_pending_review").resolve()
+        approved_dir = (repo_root / "queue" / "03_approved_ready").resolve()
+
+        def _count_mp4(folder: Path) -> int:
+            try:
+                return sum(1 for p in folder.iterdir() if p.is_file() and p.suffix.lower() == ".mp4")
+            except OSError:
+                return 0
+
+        return {
+            "pending_review": _count_mp4(pending_dir),
+            "approved_ready": _count_mp4(approved_dir),
+        }
+
     # ---- watermark & branding ------------------------------------------------
 
     @app.get("/branding")

@@ -1,10 +1,31 @@
 @import 'tailwindcss';
 
-/* Navy + sky design tokens (see DESIGN-V2.md, "Visual theme") */
+/* Bundled local studio typography — zero external font requests (CSP default-src 'self') */
+@font-face {
+  font-family: 'Geist';
+  src:
+    url('./assets/fonts/geist-latin.woff2') format('woff2'),
+    url('./assets/fonts/geist-latin-ext.woff2') format('woff2');
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Geist Mono';
+  src:
+    url('./assets/fonts/geist-mono-latin.woff2') format('woff2'),
+    url('./assets/fonts/geist-mono-latin-ext.woff2') format('woff2');
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+/* Deepened Navy + Sky NLE tokens (compatible with lib/appearance.ts overrides) */
 @theme {
-  --color-base: #0a1628;
-  --color-surface: #13243d;
-  --color-raised: #1c3354;
+  --color-base: #070f1d;
+  --color-surface: #0f1d33;
+  --color-raised: #172a47;
   --color-accent: #38bdf8;
   --color-accent-strong: #0ea5e9;
   --color-ink: #f1f5f9;
@@ -12,11 +33,19 @@
   --color-success: #34d399;
   --color-warn: #fbbf24;
   --color-error: #f87171;
+  --font-sans: 'Geist', 'Segoe UI', system-ui, sans-serif;
+  --font-mono: 'Geist Mono', ui-monospace, SFMono-Regular, monospace;
 }
 
 body {
-  @apply bg-base text-ink antialiased;
-  font-family: 'Segoe UI', system-ui, sans-serif;
+  @apply bg-base text-ink antialiased selection:bg-accent/30 selection:text-ink;
+  font-family: var(--font-sans);
+}
+
+code,
+pre,
+.font-mono {
+  font-family: var(--font-mono);
 }
 
 /* Accessibility (WCAG 2.1 / AODA):
@@ -25,7 +54,7 @@ body {
 :focus-visible {
   outline: 2px solid var(--color-accent);
   outline-offset: 2px;
-  border-radius: 4px;
+  border-radius: 6px;
 }
 @media (prefers-reduced-motion: reduce) {
   *,
@@ -37,31 +66,46 @@ body {
   }
 }
 
-/* Shared primitives (Tailwind v4: custom classes can't @apply each other,
-   so the button base styles are repeated in both variants) */
+/* Shared surface primitives */
 .card {
-  @apply bg-surface rounded-xl p-4 border border-raised/60;
+  @apply bg-surface rounded-xl p-4 border border-white/[0.07] shadow-[0_1px_2px_rgba(0,0,0,0.28)];
+}
+.card-subtle {
+  @apply bg-surface/65 rounded-xl p-3.5 border border-white/[0.06];
 }
 .btn-accent {
-  @apply px-4 py-2 rounded-lg font-medium transition-colors disabled:opacity-40 disabled:cursor-not-allowed bg-accent text-base hover:bg-accent-strong;
+  @apply px-3.5 py-2 rounded-lg font-medium transition-colors disabled:opacity-40 disabled:cursor-not-allowed bg-accent text-base hover:bg-accent-strong inline-flex items-center justify-center gap-1.5;
 }
 .btn-ghost {
-  @apply px-4 py-2 rounded-lg font-medium transition-colors disabled:opacity-40 disabled:cursor-not-allowed bg-raised text-ink hover:bg-raised/70;
+  @apply px-3.5 py-2 rounded-lg font-medium transition-colors disabled:opacity-40 disabled:cursor-not-allowed bg-raised text-ink border border-white/[0.07] hover:bg-raised/80 hover:border-white/[0.12] inline-flex items-center justify-center gap-1.5;
 }
-/* Disabled matches .btn-ghost / .btn-accent above: a field that cannot be
-   used has to look it, or "greyed out until it applies" reads as broken. */
 .input {
-  @apply bg-raised text-ink rounded-lg px-3 py-2 w-full outline-none border border-transparent focus:border-accent placeholder:text-muted/60 disabled:opacity-40 disabled:cursor-not-allowed;
+  @apply bg-raised/90 text-ink rounded-lg px-3 py-2 w-full outline-none border border-white/[0.08] focus:border-accent placeholder:text-muted/60 disabled:opacity-40 disabled:cursor-not-allowed transition-colors;
 }
 .label {
-  @apply text-xs uppercase tracking-wider text-muted;
+  @apply text-[11px] font-medium uppercase tracking-wider text-muted;
 }
 
-/* Scroll containers that navigate by gesture (timeline pan/zoom) — no
-   grabbable scrollbar that could be mistaken for an editing control. */
+/* Scroll containers that navigate by gesture (timeline pan/zoom) */
 .no-scrollbar {
   scrollbar-width: none;
 }
 .no-scrollbar::-webkit-scrollbar {
   display: none;
+}
+
+/* Subtle dark scrollbars for NLE panels */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.22);
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(148, 163, 184, 0.38);
 }
