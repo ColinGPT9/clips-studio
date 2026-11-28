@@ -1563,6 +1563,30 @@ _OLD_CARD_KEYS = ("headline", "subline")
 _OLD_STYLE_KEYS = ("post_style", "card_position")
 
 
+def _is_explicit_caption_y(style: dict | None, gaming_opts: dict | None = None) -> bool:
+    """Return True when the user explicitly chose a vertical caption position
+    (ignoring the untouched UI DEFAULT_CAPTION_STYLE 0.88 default)."""
+    if isinstance(gaming_opts, dict) and gaming_opts.get("caption_y") is not None:
+        return True
+    if not isinstance(style, dict):
+        return False
+    if style.get("caption_y_explicit") is True:
+        return True
+    if style.get("caption_y_explicit") is False:
+        return False
+    cy = style.get("caption_y")
+    if cy is None and style.get("y_percent") is None:
+        return False
+    untouched_ui_default = (
+        style.get("y_percent") is None
+        and cy == 0.88
+        and style.get("position", "bottom") == "bottom"
+        and "font" in style
+        and "highlight" in style
+    )
+    return not untouched_ui_default
+
+
 def _plain_caption_style(style):
     """A caption style without the removed Highlights post style's keys:
     the person's own caption settings, as they always were."""
@@ -1795,17 +1819,17 @@ def _render_files(
     ass_path = None
     # Per-clip style wins; otherwise the job/config default chosen at generate time.
     caption_style = _plain_caption_style(opts.get("caption_style") or config["clips"].get("caption_style"))
-    explicit_caption_y = bool(
-        isinstance(caption_style, dict)
-        and (caption_style.get("caption_y") is not None or caption_style.get("y_percent") is not None)
+    explicit_caption_y = _is_explicit_caption_y(
+        caption_style if isinstance(caption_style, dict) else None,
+        opts.get("gaming") if isinstance(opts.get("gaming"), dict) else None,
     )
     if opts.get("gaming") and isinstance(opts["gaming"], dict) and opts["gaming"].get("caption_y") is not None:
         caption_style = dict(caption_style or {})
         caption_style["caption_y"] = opts["gaming"]["caption_y"]
-        explicit_caption_y = True
-    elif not explicit_caption_y and isinstance(opts.get("gaming"), dict) and opts["gaming"].get("layout") in ("split", "split_fit"):
-        caption_style = dict(caption_style or {})
-        caption_style["caption_y"] = 0.52
+    elif gaming and not explicit_caption_y and isinstance(caption_style, dict) and caption_style.get("caption_y") is not None:
+        # Untouched UI Queue default (caption_y=0.88) must not override split's 0.52
+        # placement or force 0.88 over blurred fallback MarginV=300.
+        caption_style = {k: v for k, v in caption_style.items() if k != "caption_y"}
     # Where someone other than the main speaker talks, when the caption style
     # asks for them in a second colour (#126). Empty for every other clip.
     turns: list = []
@@ -1932,6 +1956,11 @@ def _render_files(
                     "gaming": {
                         **(opts.get("gaming") if isinstance(opts.get("gaming"), dict) else {}),
                         **({"_caption_y_explicit": True} if explicit_caption_y else {}),
+                        **(
+                            {"_caption_style_y": caption_style["caption_y"]}
+                            if isinstance(caption_style, dict) and caption_style.get("caption_y") is not None
+                            else {}
+                        ),
                     },
                 }
                 gaming_kept = _try_gaming_render(intermediate, render_path, g_opts, config,
@@ -2060,8 +2089,15 @@ def _render_files(
         campaign_asset_dir=campaign_assets,
         final_duration=final_dur,
     )
+    if gaming_kept and gaming_kept.pop("_cleared_split_caption_y", False):
+        if isinstance(caption_style, dict):
+            caption_style = {k: v for k, v in caption_style.items() if k != "caption_y"}
+        if isinstance(opts.get("caption_style"), dict):
+            opts["caption_style"] = {k: v for k, v in opts["caption_style"].items() if k != "caption_y"}
     if (gaming_kept or {}).get("caption_y") is not None and not explicit_caption_y:
         caption_style = {**(caption_style or {}), "caption_y": gaming_kept["caption_y"]}
+        if isinstance(opts.get("caption_style"), dict):
+            opts["caption_style"] = {**opts["caption_style"], "caption_y": gaming_kept["caption_y"]}
 
     # Writes final_path complete, with the card. Never raises and never loses
     # the clip: if the card cannot be made it still writes final_path without

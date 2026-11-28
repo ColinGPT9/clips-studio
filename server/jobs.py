@@ -833,8 +833,14 @@ class Worker(threading.Thread):
             else:
                 render_opts["campaign_music"] = patch["campaign_music"]
         if isinstance(patch.get("gaming_style"), dict) and patch["gaming_style"]:
-            cur_g = dict(render_opts.get("gaming") or {"by": "user"})
+            existing_g = render_opts.get("gaming")
+            cur_g = dict(existing_g) if isinstance(existing_g, dict) else {}
             cur_g.update(patch["gaming_style"])
+            if cur_g.get("preset") in ("split", "split_fit") and not cur_g.get("cam"):
+                # Do not inherit by="user" when no cam box exists; force per-clip probe.
+                cur_g["by"] = "clip"
+            elif "by" not in cur_g:
+                cur_g["by"] = "user"
             render_opts["gaming"] = cur_g
         if patch.get("caption_y") is not None:
             cy = float(patch["caption_y"])
@@ -904,6 +910,40 @@ class Worker(threading.Thread):
         render_opts.update({k: v for k, v in incoming.items() if k not in ("caption_style", "gaming")})
         if payload.get("batch_patch"):
             render_opts = self._merge_batch_patch(render_opts, payload["batch_patch"])
+        if isinstance(render_opts.get("gaming"), dict):
+            rg = dict(render_opts["gaming"])
+            if rg.get("preset") in ("split", "split_fit") and not rg.get("cam"):
+                if rg.get("by") not in ("clip", "video"):
+                    rg["by"] = "clip"
+                sibling_cams: list[list[float]] = []
+                seen_cams: set[tuple[float, ...]] = set()
+                # Check this clip's own prior used_cam first, then other clips from the same video_id.
+                prior_used = rg.get("used_cam")
+                candidates_g = ([prior_used] if isinstance(prior_used, (list, tuple)) else [])
+                for srow in db.clips_for_video(video_id):
+                    try:
+                        s_opts = _json.loads(srow["render_opts"]) if srow["render_opts"] else {}
+                    except Exception:
+                        continue
+                    sg = s_opts.get("gaming") if isinstance(s_opts, dict) else None
+                    if not isinstance(sg, dict):
+                        continue
+                    for key in ("cam", "used_cam"):
+                        box = sg.get(key)
+                        if isinstance(box, (list, tuple)) and len(box) == 4:
+                            candidates_g.append(box)
+                for box in candidates_g:
+                    try:
+                        norm = [round(float(v), 4) for v in box]
+                    except (TypeError, ValueError):
+                        continue
+                    tbox = tuple(norm)
+                    if norm[2] > 0 and norm[3] > 0 and tbox not in seen_cams:
+                        seen_cams.add(tbox)
+                        sibling_cams.append(norm)
+                if sibling_cams:
+                    rg["_sibling_cams"] = sibling_cams
+                render_opts["gaming"] = rg
         if incoming.get("profile") is None and ("gaming" in incoming or incoming.get("clear_profile")):
             render_opts.pop("profile", None)
         render_opts = _drop_post_style(render_opts)

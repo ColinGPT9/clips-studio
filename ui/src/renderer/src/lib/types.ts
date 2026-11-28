@@ -369,6 +369,8 @@ export interface CaptionStyle {
   second_speaker_color?: string
   /** Normalized vertical center Y position (0.0 = top, 1.0 = bottom) for placement e.g. in blur zones. */
   caption_y?: number
+  /** True only when the user explicitly changed vertical caption placement. */
+  caption_y_explicit?: boolean
 }
 
 export type FilterName =

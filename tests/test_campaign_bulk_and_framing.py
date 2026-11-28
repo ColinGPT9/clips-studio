@@ -305,5 +305,150 @@ class PackageGetEndpointTests(unittest.TestCase):
             self.assertFalse((data_dir / "clip_b_meta.md").exists())
 
 
+class FramingEdgeCaseTests(unittest.TestCase):
+    def test_batch_split_sets_clip_probe_without_copying_sibling_cam_blindly(self):
+        from core.state import StateDB
+        from server.jobs import Worker
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            data_dir = root / "data"
+            (data_dir / "downloads").mkdir(parents=True)
+            (data_dir / "transcripts").mkdir(parents=True)
+            (data_dir / "downloads" / "vid1.mp4").write_bytes(b"src")
+            (data_dir / "transcripts" / "vid1.json").write_text(json.dumps({"segments": []}), encoding="utf-8")
+
+            db = StateDB(data_dir / "state.db")
+            try:
+                db.upsert_video("vid1", "ch1", "Foltyn Edited", "FoltynGaming3")
+                id_sib = db.add_clip("vid1", 10.0, 25.0, 88, "HOOK", str(data_dir / "sib.mp4"))
+                db.set_clip(id_sib, render_opts=json.dumps({
+                    "gaming": {"by": "video", "used_cam": [0.01, 0.03, 0.21, 0.33], "layout": "split"}
+                }))
+                id_target = db.add_clip("vid1", 40.0, 60.0, 90, "HOOK 2", str(data_dir / "tgt.mp4"))
+                db.set_clip(id_target, render_opts=json.dumps({
+                    "gaming": {"by": "user", "cam": None, "preset": "blurred", "layout": "fill"}
+                }))
+
+                w = Worker.__new__(Worker)
+                w.config = {"paths": {"data_dir": str(data_dir)}, "clips": {"watermark": {}}}
+                prep = w._prepare_rerender(db, {
+                    "clip_id": id_target,
+                    "batch_patch": {"gaming_style": {"preset": "split_fit", "caption_y": 0.52}, "caption_y": 0.52},
+                })
+                rg = prep["render_opts"]["gaming"]
+                self.assertEqual(rg["by"], "clip")
+                self.assertIsNone(rg.get("cam"))
+                self.assertEqual(rg["_sibling_cams"], [[0.01, 0.03, 0.21, 0.33]])
+            finally:
+                db.close()
+
+    def test_face_steady_in_box_and_probe_clip_cam_rejects_corner_jump(self):
+        import numpy as np
+        from gaming import detect
+
+        fake_frames = []
+        for i in range(6):
+            arr = np.zeros((1080, 1920, 3), dtype=np.uint8)
+            arr[0, 0, 0] = i
+            fake_frames.append(arr)
+        top_left = (0.01, 0.03, 0.21, 0.33)
+        top_right = (0.78, 0.03, 0.21, 0.33)
+
+        # Frame detections: face sits in top-left for frames 0..2, then jumps to top-right for 3..5.
+        def fake_detect(_model, frame, _conf):
+            idx = int(frame[0, 0, 0])
+            if idx < 3:
+                return [(20, 35, 420, 390, 0.92, (200, 140, 40))]
+            return [(1500, 35, 1900, 390, 0.92, (1700, 140, 40))]
+
+        with (
+            mock.patch.object(detect, "_spread_frames", return_value=fake_frames),
+            mock.patch.object(detect, "_get_model", return_value=object()),
+            mock.patch.object(detect, "_steady_cam", return_value=None),
+            mock.patch.object(detect, "_detect", side_effect=fake_detect),
+        ):
+            self.assertIsNone(detect.probe_clip_cam(Path("clip.mp4"), sibling_cams=[list(top_left), list(top_right)]))
+
+        # Now steady face in top-right across all 6 frames -> verified & accepted!
+        def steady_right(_model, _frame, _conf):
+            return [(1500, 35, 1900, 390, 0.94, (1700, 140, 40))]
+
+        with (
+            mock.patch.object(detect, "_spread_frames", return_value=fake_frames),
+            mock.patch.object(detect, "_get_model", return_value=object()),
+            mock.patch.object(detect, "_steady_cam", return_value=None),
+            mock.patch.object(detect, "_detect", side_effect=steady_right),
+        ):
+            got = detect.probe_clip_cam(Path("clip.mp4"), sibling_cams=[list(top_left), list(top_right)])
+            self.assertEqual(got, [round(v, 4) for v in top_right])
+
+    def test_blurred_fallback_resets_split_ass_caption_y_to_bottom_margin(self):
+        from gaming import compose, detect, panels, run as gaming_run
+        from core import modes
+        from video.captions import reset_ass_captions_to_bottom
+
+        with tempfile.TemporaryDirectory() as td:
+            ass_path = Path(td) / "cap.ass"
+            ass_path.write_text(
+                "[V4+ Styles]\n"
+                "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, "
+                "Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, "
+                "Alignment, MarginL, MarginR, MarginV, Encoding\n"
+                "Style: Default,Impact,84,&H00FFFFFF,&H00FFFFFF,&H00000000,&H7F000000,-1,0,0,0,100,100,0,0,1,7,2,5,60,60,0,1\n"
+                "[Events]\n"
+                "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
+                "Dialogue: 0,0:00:00.00,0:00:02.00,Default,,0,0,0,,{\\an5\\pos(540,998)}HELLO WORLD\n",
+                encoding="utf-8",
+            )
+            cfg = {"clips": {"whole": False}, "tracking": {"detector": "yolov8n-pose.pt", "sample_fps": 8.0}}
+            g = {"by": "clip", "preset": "split_fit", "caption_y": 0.52, "panels": []}
+            with (
+                mock.patch.object(detect, "sample_tracks", return_value=({}, 1920, 1080, 30.0, 10.0, 80)),
+                mock.patch.object(detect, "candidates", return_value=[]),
+                mock.patch.object(detect, "probe_clip_cam", return_value=None),
+                mock.patch.object(modes, "probe_size", return_value=(1920, 1080)),
+                mock.patch.object(panels, "panels_in_video", return_value=[]),
+                mock.patch.object(compose, "render"),
+            ):
+                kept = gaming_run.render(Path("in.mp4"), Path("out.mp4"), g, cfg, ass_path=ass_path)
+
+            self.assertEqual(kept["used_preset"], "blurred")
+            self.assertEqual(kept["layout"], "fill")
+            self.assertIsNone(kept.get("caption_y"))
+            self.assertTrue(kept.get("_cleared_split_caption_y"))
+
+            ass_text = ass_path.read_text(encoding="utf-8")
+            self.assertIn(",2,60,60,300,1", ass_text)
+            self.assertNotIn("\\pos(", ass_text)
+
+            # Direct helper sanity check
+            reset_ass_captions_to_bottom(ass_path, margin_v=300)
+            self.assertIn(",2,60,60,300,1", ass_path.read_text(encoding="utf-8"))
+
+    def test_untouched_ui_default_caption_y_does_not_block_split_052(self):
+        from core.pipeline import _is_explicit_caption_y
+
+        ui_default = {
+            "font": "Impact",
+            "font_size": 84,
+            "color": "#FFFFFF",
+            "position": "bottom",
+            "words_per_caption": 2,
+            "uppercase": True,
+            "highlight": True,
+            "highlight_color": "#FFE600",
+            "second_speaker": False,
+            "second_speaker_color": "#5CE1FF",
+            "caption_y": 0.88,
+        }
+        g_info = {"by": "video", "cam": [0.01, 0.03, 0.2, 0.3]}
+        self.assertFalse(_is_explicit_caption_y(ui_default, g_info))
+        self.assertFalse(_is_explicit_caption_y({**ui_default, "caption_y_explicit": False}, g_info))
+        self.assertTrue(_is_explicit_caption_y({**ui_default, "caption_y_explicit": True}, g_info))
+        self.assertTrue(_is_explicit_caption_y({**ui_default, "caption_y": 0.73}, g_info))
+        self.assertTrue(_is_explicit_caption_y(ui_default, {**g_info, "caption_y": 0.73}))
+
+
 if __name__ == "__main__":
     unittest.main()

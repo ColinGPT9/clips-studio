@@ -13,7 +13,8 @@ export const DEFAULT_CAPTION_STYLE: Required<CaptionStyle> = {
   highlight_color: '#FFE600',
   second_speaker: false,
   second_speaker_color: '#5CE1FF',
-  caption_y: 0.88
+  caption_y: 0.88,
+  caption_y_explicit: false
 }
 
 /** Fonts on every stock Windows install — matches video/captions.py FONTS. */
@@ -170,6 +171,7 @@ export default function CaptionStyleControls({
             onChange={(e) => {
               const pos = e.target.value as CaptionStyle['position']
               onChange('position', pos)
+              onChange('caption_y_explicit', true)
               if (pos === 'top') onChange('caption_y', 0.15)
               else if (pos === 'middle') onChange('caption_y', 0.50)
               else if (pos === 'bottom') onChange('caption_y', 0.88)
@@ -215,6 +217,7 @@ export default function CaptionStyleControls({
                 onClick={() => {
                   onChange('caption_y', 0.35)
                   onChange('position', 'middle')
+                  onChange('caption_y_explicit', true)
                 }}
               >
                 Upper Blur (35%)
@@ -229,6 +232,7 @@ export default function CaptionStyleControls({
                 onClick={() => {
                   onChange('caption_y', 0.50)
                   onChange('position', 'middle')
+                  onChange('caption_y_explicit', true)
                 }}
               >
                 Center (50%)
@@ -243,6 +247,7 @@ export default function CaptionStyleControls({
                 onClick={() => {
                   onChange('caption_y', 0.88)
                   onChange('position', 'bottom')
+                  onChange('caption_y_explicit', true)
                 }}
               >
                 Lower Blur (88%)
@@ -259,6 +264,7 @@ export default function CaptionStyleControls({
             onChange={(e) => {
               const val = Number(e.target.value) / 100
               onChange('caption_y', val)
+              onChange('caption_y_explicit', true)
               if (val < 0.30) onChange('position', 'top')
               else if (val > 0.70) onChange('position', 'bottom')
               else onChange('position', 'middle')

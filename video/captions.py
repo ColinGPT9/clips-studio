@@ -754,3 +754,33 @@ def reposition_ass_captions(
                 line = f"{head}{sep}{pos_tag}{body}"
         out.append(line)
     ass_path.write_text("\n".join(out) + "\n", encoding="utf-8")
+
+
+def reset_ass_captions_to_bottom(
+    ass_path: Path,
+    margin_v: int = 300,
+    canvas: tuple[int, int] = (1080, 1920),
+) -> None:
+    """Reset Default caption styling in an ASS file to standard bottom placement
+    (Alignment=2, MarginV scaled from 300px) so split-screen mid-Y positions never
+    float over 16:9 blurred-fallback gameplay."""
+    if not ass_path.exists():
+        return
+    scaled_margin = round(margin_v * (canvas[1] / 1920))
+    lines = ass_path.read_text(encoding="utf-8").splitlines()
+    out: list[str] = []
+    pos_re = re.compile(r"\{\\an\d+\\pos\([^)]+\)\}")
+    for line in lines:
+        if line.startswith("Style: Default,"):
+            parts = line.split(",")
+            if len(parts) >= 23:
+                parts[18] = "2"                 # Alignment = bottom-center
+                parts[21] = str(scaled_margin)  # MarginV = 300px at 1080x1920
+                line = ",".join(parts)
+        elif line.startswith("Dialogue: 0,") and ",Default," in line:
+            head, sep, body = line.partition(",,0,0,0,,")
+            if sep:
+                body = pos_re.sub("", body)
+                line = f"{head}{sep}{body}"
+        out.append(line)
+    ass_path.write_text("\n".join(out) + "\n", encoding="utf-8")
