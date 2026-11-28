@@ -6,6 +6,7 @@ import { formatQueueEta, queueCounts, queueEta, remainingCount } from '../lib/qu
 import { useEvents } from '../lib/useEvents'
 import AddVideos from '../components/queue/AddVideos'
 import QueueItem from '../components/queue/QueueItem'
+import { ListQueue, Play, Plus, Stop } from '../components/icons'
 import { t } from '../lib/i18n'
 
 /** The processing queue.
@@ -208,8 +209,11 @@ export default function Queue({
   // which has never been capped.
   return (
     <div className="p-6 space-y-5 w-full">
-      <div className="flex items-baseline gap-3 flex-wrap">
-        <h1 className="text-xl font-bold">{t('Processing queue')}</h1>
+      <div className="flex items-center gap-3 flex-wrap">
+        <div className="flex items-center gap-2">
+          <ListQueue size={18} className="text-accent" />
+          <h1 className="text-xl font-bold">{t('Processing queue')}</h1>
+        </div>
         <p className="text-sm text-muted">
           {t('Queue up a batch, then leave Clips Kitty running - it works through them on its own.')}
         </p>
@@ -219,20 +223,20 @@ export default function Queue({
           nothing useful and push the thing the user came here to do down the
           page. */}
       {remaining > 0 && (
-        <div className="card flex items-center gap-4 flex-wrap">
+        <div className="card border-white/[0.08] flex items-center gap-4 flex-wrap">
           <div className="min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
               <p className="text-lg font-semibold tabular-nums">
                 {counts.summary}
               </p>
               {renderBatch && completedRenders > 0 && (
-                <span className="text-xs px-2 py-0.5 rounded-full bg-accent/15 text-accent font-medium">
+                <span className="text-xs px-2 py-0.5 rounded-full bg-accent/15 text-accent font-medium tabular-nums">
                   {completedRenders} clips completed
                 </span>
               )}
             </div>
             {eta !== null && (
-              <p className="text-sm text-muted">
+              <p className="text-sm text-muted tabular-nums">
                 {confident ? t('About') : t('Roughly')} {formatQueueEta(eta)} {t('to go')}
                 {renderBatch && ' · ~1m 23s per clip'}
                 {!confident && !renderBatch && ` · ${t('the estimate sharpens after a few videos')}`}
@@ -248,26 +252,33 @@ export default function Queue({
           </div>
 
           <div className="ml-auto flex items-center gap-2 flex-wrap">
-            <button className="btn-ghost" onClick={() => setAdding(!adding)} aria-expanded={adding}>
-              {adding ? t('Close') : t('+ Add videos')}
+            <button
+              className="btn-ghost inline-flex items-center gap-1.5"
+              onClick={() => setAdding(!adding)}
+              aria-expanded={adding}
+            >
+              {!adding && <Plus size={13} />}
+              {adding ? t('Close') : t('Add videos')}
             </button>
             {paused ? (
               <button
-                className="btn-accent"
+                className="btn-accent inline-flex items-center gap-1.5"
                 disabled={busy}
                 onClick={() => act(api.resumeQueue)}
                 title={t('Start working through the queue, one video at a time.')}
               >
-                ▶ {t('Start queue')}
+                <Play size={13} />
+                {t('Start queue')}
               </button>
             ) : (
               <button
-                className="btn-ghost"
+                className="btn-ghost inline-flex items-center gap-1.5"
                 disabled={busy}
                 onClick={() => act(api.pauseQueue)}
                 title={t('Finish the current video, then stop. The queue is kept.')}
               >
-                ⏹ {t('Stop queue')}
+                <Stop size={13} />
+                {t('Stop queue')}
               </button>
             )}
           </div>

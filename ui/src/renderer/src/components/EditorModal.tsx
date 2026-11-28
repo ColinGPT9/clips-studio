@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { API_BASE, api } from '../lib/api'
 import type { Clip, LiveOverlay, TranslationPreview, WatermarkConfig } from '../lib/types'
-import { Scissors, YouTube } from './icons'
+import { ChevronRight, Scissors, YouTube } from './icons'
 import LiveTextOverlay from './LiveTextOverlay'
 import TimelineEditor from './TimelineEditor'
 import { DEFAULT_CAPTION_STYLE } from './CaptionStyleControls'
@@ -271,24 +271,30 @@ export default function EditorView({
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center gap-3">
+      <div className="flex items-center gap-3 px-4 py-2.5 rounded-xl bg-surface border border-white/[0.08]">
         <button
           onClick={onClose}
-          className="px-3 py-1.5 rounded-lg bg-raised text-sm hover:bg-raised/70"
+          className="btn-ghost !px-3 !py-1.5 text-xs inline-flex items-center gap-1.5 shrink-0"
         >
-          ← Back to clips
+          <ChevronRight size={13} className="rotate-180" />
+          Back to clips
         </button>
-        <p className="font-semibold truncate inline-flex items-center gap-2">
-          <Scissors size={15} /> Editing — {clip.title || clip.hook || 'Untitled clip'}
+        <div className="h-4 w-px bg-white/[0.1] shrink-0" />
+        <p className="font-semibold text-sm text-ink truncate inline-flex items-center gap-2 min-w-0">
+          <Scissors size={14} className="text-accent shrink-0" />
+          <span className="truncate">{clip.title || clip.hook || 'Untitled clip'}</span>
         </p>
+        <span className="text-[11px] px-2 py-0.5 rounded bg-raised border border-white/[0.06] text-muted tabular-nums shrink-0">
+          {Math.round(clip.end_s - clip.start_s)}s · {isLandscape ? '16:9' : '9:16'}
+        </span>
         {/* Nothing at all when publishing is switched off in Settings. */}
         {ytEnabled && (
           <button
             onClick={() => setTabRequest({ tab: 'youtube', n: (tabRequest?.n ?? 0) + 1 })}
-            className="ml-auto shrink-0 px-3 py-1.5 rounded-lg bg-raised text-sm hover:bg-raised/70 inline-flex items-center gap-1.5"
-            title={t("Publish this clip to YouTube")}
+            className="ml-auto shrink-0 btn-ghost !px-3 !py-1.5 text-xs inline-flex items-center gap-1.5"
+            title={t('Publish this clip to YouTube')}
           >
-            <YouTube size={15} /> YouTube
+            <YouTube size={14} /> YouTube
           </button>
         )}
       </div>
@@ -296,7 +302,7 @@ export default function EditorView({
       <div className="grid grid-cols-1 lg:grid-cols-5 gap-5 items-start">
         <div className="lg:col-span-2 sticky top-6 space-y-2">
           <div
-            className={`relative mx-auto max-w-full ${
+            className={`relative mx-auto max-w-full rounded-xl border border-white/[0.1] bg-black shadow-2xl overflow-hidden ${
               isLandscape ? 'w-full aspect-video' : 'h-[74vh] aspect-[9/16]'
             }`}
           >

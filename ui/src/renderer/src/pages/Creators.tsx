@@ -9,7 +9,7 @@ import type {
   WatermarkConfig
 } from '../lib/types'
 import WatermarkControls, { DEFAULT_WATERMARK } from '../components/WatermarkControls'
-import { Trash } from '../components/icons'
+import { Plus, Trash, Users } from '../components/icons'
 
 const PLATFORM_BADGE: Record<string, string> = {
   youtube: 'bg-red-500/15 text-red-400',
@@ -151,7 +151,10 @@ export default function Creators({
   return (
     <div className="p-6 max-w-5xl mx-auto space-y-5">
       <div>
-        <h2 className="text-xl font-bold">Creators</h2>
+        <div className="flex items-center gap-2">
+          <Users size={18} className="text-accent" />
+          <h2 className="text-xl font-bold">Creators</h2>
+        </div>
         <p className="text-sm text-muted mt-1">
           The app learns each creator over time — their channels, topics, running jokes and
           storylines — to pick and title clips better. Everything stays on this computer.
@@ -207,8 +210,8 @@ export default function Creators({
                 onClick={() => setSelected(c.creator_id === selected ? null : c.creator_id)}
                 className={`w-full text-left bg-surface border rounded-xl p-4 pr-10 transition-colors ${
                   selected === c.creator_id
-                    ? 'border-accent'
-                    : 'border-raised/60 hover:border-raised'
+                    ? 'border-accent ring-1 ring-accent/25'
+                    : 'border-white/[0.07] hover:border-white/[0.16]'
                 }`}
               >
                 <div className="flex items-center gap-2 flex-wrap">
@@ -225,7 +228,7 @@ export default function Creators({
                     </span>
                   )}
                 </div>
-                <p className="text-xs text-muted mt-1.5">
+                <p className="text-xs text-muted mt-1.5 tabular-nums">
                   {c.videos} video{c.videos === 1 ? '' : 's'} · {c.clips} clip
                   {c.clips === 1 ? '' : 's'}
                   {c.avg_score != null && ` · avg score ${c.avg_score}`}
@@ -268,7 +271,7 @@ export default function Creators({
               Select a creator to see their channels and what the app has learned.
             </p>
           ) : (
-            <div className="bg-surface border border-raised/60 rounded-xl p-5 space-y-5">
+            <div className="bg-surface border border-white/[0.08] rounded-xl p-5 space-y-5">
               <div className="flex items-start justify-between gap-3">
                 <div>
                   <h3 className="font-bold text-lg">{detail.display_name}</h3>
@@ -323,14 +326,15 @@ export default function Creators({
                   </select>
                   {!wmCreating && (
                     <button
-                      className="btn-ghost !py-1 text-xs"
+                      className="btn-ghost !py-1 text-xs inline-flex items-center gap-1"
                       onClick={() => {
                         setWmCreating(true)
                         setWmName(`${detail.display_name} branding`)
                         setWmConfig({ ...DEFAULT_WATERMARK, text: `@${detail.display_name}` })
                       }}
                     >
-                      + New branding
+                      <Plus size={12} />
+                      New branding
                     </button>
                   )}
                   <span className="text-[11px] text-muted">

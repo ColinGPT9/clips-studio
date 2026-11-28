@@ -19,7 +19,19 @@ import {
 } from '../lib/gamingLayout'
 import { t } from '../lib/i18n'
 import { dragLayer, keepOut, reshape, type Box, type Handle, type Targets } from '../lib/layerDrag'
-import { Maximize, Minimize, Restore } from './icons'
+import {
+  AlertTriangle,
+  Check,
+  Close,
+  LayoutFrame,
+  Maximize,
+  Minimize,
+  Restore,
+  Save,
+  Star,
+  TypeIcon,
+  Zap
+} from './icons'
 import PlatformOverlay, { PLATFORM_UI } from './PlatformOverlay'
 import type { FrameBox, GamingSettings } from '../lib/types'
 
@@ -839,16 +851,18 @@ export default function GamingLayoutEditor({
         : !face
           ? t('No face on this frame to check. Try another frame.')
           : face.top && face.bottom
-            ? `✓ ${t('Face clear of')} ${zoneLabel}${t('’s UI')}`
+            ? `${t('Face clear of')} ${zoneLabel}${t('’s UI')}`
             : !face.top
-              ? `⚠ ${t('Head under')} ${zoneLabel}${t('’s top bar')}`
-              : `⚠ ${t('Chin under')} ${zoneLabel}${t('’s captions')}${order === 'game_top' ? ` — ${t('try Camera top')}` : ''}`
+              ? `${t('Head under')} ${zoneLabel}${t('’s top bar')}`
+              : `${t('Chin under')} ${zoneLabel}${t('’s captions')}${order === 'game_top' ? ` — ${t('try Camera top')}` : ''}`
+  const faceTone =
+    !camUnknown && face ? (face.top && face.bottom ? 'clear' : 'warn') : 'muted'
 
   const title = context === 'video' ? t('Choose a layout before processing') : t('Gaming / Reaction layout')
   if (mini)
     return (
       <div
-        className="fixed bottom-4 right-4 z-50 flex items-center gap-2 rounded-xl border border-raised/60 bg-surface shadow-2xl pl-3 pr-1.5 py-1.5 text-sm"
+        className="fixed bottom-4 right-4 z-50 flex items-center gap-2 rounded-xl border border-white/[0.1] bg-surface shadow-2xl pl-3 pr-1.5 py-1.5 text-sm"
         role="dialog"
         aria-label={t('Choose a layout')}
       >
@@ -858,15 +872,15 @@ export default function GamingLayoutEditor({
         <button className="btn-ghost !py-1 !px-2 text-xs" onClick={() => setMini(false)}>
           {t('Restore')}
         </button>
-        <button className="text-muted hover:text-ink px-1.5 text-lg leading-none" onClick={onClose} aria-label={t('Close')}>
-          ✕
+        <button className="text-muted hover:text-ink p-1 rounded hover:bg-raised" onClick={onClose} aria-label={t('Close')}>
+          <Close size={14} />
         </button>
       </div>
     )
 
   return (
     <div
-      className={`fixed inset-0 z-50 bg-black/80 flex items-center justify-center select-none ${full ? '' : 'p-4'}`}
+      className={`fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center select-none ${full ? '' : 'p-4'}`}
       onClick={onClose}
       role="dialog"
       aria-modal="true"
@@ -874,12 +888,15 @@ export default function GamingLayoutEditor({
     >
       <div
         ref={panelRef}
-        className={`bg-surface overflow-y-auto space-y-3 p-4 ${full ? 'w-full h-full' : 'border border-raised/60 rounded-2xl w-full max-w-[1280px] max-h-full'
+        className={`bg-surface overflow-y-auto space-y-3 p-4 ${full ? 'w-full h-full' : 'border border-white/[0.1] shadow-2xl rounded-2xl w-full max-w-[1280px] max-h-full'
           }`}
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between gap-2">
-          <p className="font-semibold">{title}</p>
+        <div className="flex items-center justify-between gap-2 pb-2 border-b border-white/[0.07]">
+          <p className="font-semibold inline-flex items-center gap-2">
+            <LayoutFrame size={15} className="text-accent" />
+            <span>{title}</span>
+          </p>
           <div className="flex items-center gap-1 text-muted">
             <button
               className="hover:text-ink hover:bg-raised rounded p-1.5"
@@ -897,8 +914,8 @@ export default function GamingLayoutEditor({
             >
               {full ? <Restore size={16} /> : <Maximize size={16} />}
             </button>
-            <button className="hover:text-ink hover:bg-raised rounded px-2 py-0.5 text-lg leading-none" onClick={onClose} aria-label={t('Close')}>
-              ✕
+            <button className="hover:text-ink hover:bg-raised rounded p-1.5" onClick={onClose} aria-label={t('Close')}>
+              <Close size={16} />
             </button>
           </div>
         </div>
@@ -920,8 +937,8 @@ export default function GamingLayoutEditor({
 
             {customLayouts.length > 0 && (
               <div className="space-y-1">
-                <p className="text-[10px] uppercase tracking-wider text-muted font-semibold">
-                  ⭐ My Custom ({customLayouts.length})
+                <p className="text-[10px] uppercase tracking-wider text-muted font-semibold inline-flex items-center gap-1 tabular-nums">
+                  <Star size={10} className="text-accent" /> My Custom ({customLayouts.length})
                 </p>
                 <div className="grid grid-cols-3 gap-1.5">
                   {customLayouts.map((custom) => {
@@ -976,7 +993,7 @@ export default function GamingLayoutEditor({
                           className="absolute -top-1 -right-1 size-4 bg-red-600/90 text-white rounded-full flex items-center justify-center text-[9px] opacity-0 group-hover:opacity-100 transition-opacity hover:bg-red-500 shadow"
                           title="Delete custom preset"
                         >
-                          ✕
+                          <Close size={9} />
                         </button>
                       </div>
                     )
@@ -1003,9 +1020,11 @@ export default function GamingLayoutEditor({
                       style={{ height: 122 }}
                       title={t('Create or freely edit a custom gaming layout without restrictions')}
                     >
-                      <span className="truncate w-full text-center font-bold tracking-wide">⭐ Custom</span>
+                      <span className="truncate w-full text-center font-bold tracking-wide inline-flex items-center justify-center gap-0.5">
+                        <Star size={10} /> Custom
+                      </span>
                       <div className="w-[56px] h-[90px] rounded border border-dashed border-accent/40 bg-accent/10 flex flex-col items-center justify-center gap-1 p-1">
-                        <span className="text-base">📐</span>
+                        <LayoutFrame size={15} />
                         <span className="text-[8px] font-semibold text-center leading-tight">Freeform<br />Layout</span>
                       </div>
                     </button>
@@ -1430,8 +1449,9 @@ export default function GamingLayoutEditor({
                 }}
                 title={t('Drag up or down to place captions in blur zones or anywhere')}
               >
-                <div className="flex items-center gap-1 text-[10px] font-bold text-yellow-300 drop-shadow">
-                  <span>🔤 Captions ({Math.round(captionY * 100)}%)</span>
+                <div className="flex items-center gap-1 text-[10px] font-bold text-yellow-300 drop-shadow tabular-nums">
+                  <TypeIcon size={10} />
+                  <span>Captions ({Math.round(captionY * 100)}%)</span>
                 </div>
                 <span className="text-[9px] text-white/90 font-semibold tracking-wide uppercase drop-shadow text-center truncate w-full">
                   SAMPLE CAPTION TEXT
@@ -1439,8 +1459,14 @@ export default function GamingLayoutEditor({
               </div>
             </div>
             {faceText && (
-              <p className={faceText.startsWith('⚠') ? 'text-amber-400' : faceText.startsWith('✓') ? 'text-accent' : 'text-muted'}>
-                {faceText}
+              <p
+                className={`inline-flex items-center gap-1.5 ${
+                  faceTone === 'warn' ? 'text-warn' : faceTone === 'clear' ? 'text-accent' : 'text-muted'
+                }`}
+              >
+                {faceTone === 'warn' && <AlertTriangle size={12} />}
+                {faceTone === 'clear' && <Check size={12} />}
+                <span>{faceText}</span>
               </p>
             )}
             {layers.length > 0 && (
@@ -1585,10 +1611,10 @@ export default function GamingLayoutEditor({
               )}
 
               {/* Caption Placement with Blur Zone Snapping */}
-              <div className="space-y-1 pt-1 border-t border-raised/60">
+              <div className="space-y-1 pt-1 border-t border-white/[0.07]">
                 <div className="flex items-center justify-between">
-                  <span className="text-[11px] font-semibold text-yellow-400 flex items-center gap-1">
-                    <span>🔤</span> {t('Captions')} ({Math.round(captionY * 100)}%)
+                  <span className="text-[11px] font-semibold text-yellow-400 inline-flex items-center gap-1 tabular-nums">
+                    <TypeIcon size={11} /> {t('Captions')} ({Math.round(captionY * 100)}%)
                   </span>
                   <div className="flex items-center gap-1">
                     <button
@@ -1659,15 +1685,19 @@ export default function GamingLayoutEditor({
           </div>
         </div>
 
-        <div className="flex items-center gap-3 justify-end flex-wrap pt-2 border-t border-raised/50">
-          {presetSavedNotice && <span className="text-xs text-emerald-400 font-medium mr-auto">✓ {presetSavedNotice}</span>}
+        <div className="flex items-center gap-3 justify-end flex-wrap pt-2 border-t border-white/[0.07]">
+          {presetSavedNotice && (
+            <span className="text-xs text-success font-medium mr-auto inline-flex items-center gap-1">
+              <Check size={12} /> {presetSavedNotice}
+            </span>
+          )}
           <button
             type="button"
-            className="btn-ghost !py-1 text-xs text-muted hover:text-ink mr-auto"
+            className="btn-ghost !py-1 text-xs text-muted hover:text-ink mr-auto inline-flex items-center gap-1.5"
             onClick={saveAsPreset}
             title="Save these webcam & game coordinates as a reusable preset"
           >
-            ⭐ Save as Preset…
+            <Star size={12} /> Save as Preset
           </button>
           {canRemember && (
             <label className="flex items-center gap-2 text-xs text-muted cursor-pointer">
@@ -1684,20 +1714,22 @@ export default function GamingLayoutEditor({
             {t('Cancel')}
           </button>
           <button
-            className="btn-ghost !py-1.5 !px-3 border border-raised hover:bg-raised text-ink text-xs font-medium flex items-center gap-1.5"
+            className="btn-ghost !py-1.5 !px-3 border border-white/[0.1] hover:bg-raised text-ink text-xs font-medium inline-flex items-center gap-1.5"
             onClick={done}
             title={context === 'clip' ? 'Save layout to this clip without re-rendering yet' : 'Done'}
           >
-            <span>💾 {context === 'clip' ? t('Save to this Clip') : t('Done')}</span>
+            <Save size={12} />
+            <span>{context === 'clip' ? t('Save to this Clip') : t('Done')}</span>
           </button>
           {context === 'clip' && (
             <button
-              className="btn-accent !py-1.5 !px-3 text-xs font-semibold flex items-center gap-1.5"
+              className="btn-accent !py-1.5 !px-3 text-xs font-semibold inline-flex items-center gap-1.5"
               onClick={saveAndRerender}
               disabled={savingRerender}
               title="Save layout and immediately queue a re-render for this clip"
             >
-              <span>⚡ {savingRerender ? t('Queueing…') : t('Save & Re-render Now')}</span>
+              <Zap size={12} />
+              <span>{savingRerender ? t('Queueing…') : t('Save & Re-render Now')}</span>
             </button>
           )}
         </div>

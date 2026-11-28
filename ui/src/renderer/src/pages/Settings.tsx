@@ -31,7 +31,7 @@ import WoopSocialCard from '../components/WoopSocialCard'
 import YouTubeCard from '../components/YouTubeCard'
 import ConnectedAccountsCard from '../components/ConnectedAccountsCard'
 import RemoteRenderCard from '../components/RemoteRenderCard'
-import { Folder } from '../components/icons'
+import { Folder, ShieldCheck, SlidersCog } from '../components/icons'
 
 // Content languages offered in the dropdown — the transcription/caption
 // side accepts any ISO code via settings.yaml; these are the focus markets.
@@ -354,7 +354,7 @@ function AppearanceCard(): JSX.Element {
         </select>
       </div>
       <div>
-        <label htmlFor="app-scale" className="label">
+        <label htmlFor="app-scale" className="label tabular-nums">
           Text size — {appearance.scale}%
         </label>
         <input
@@ -771,8 +771,11 @@ function BrandingCard(): JSX.Element {
 
 export default function Settings(): JSX.Element {
   return (
-    <div className="p-6 space-y-5 max-w-xl">
-      <h2 className="text-2xl font-bold">{t('Settings')}</h2>
+    <div className="p-6 space-y-5 max-w-2xl">
+      <div className="flex items-center gap-2.5">
+        <SlidersCog size={20} className="text-accent" />
+        <h2 className="text-2xl font-bold">{t('Settings')}</h2>
+      </div>
 
       <LanguageCard />
 
@@ -817,10 +820,23 @@ export default function Settings(): JSX.Element {
         <RemoteRenderCard />
       </div>
 
-      <div className="card text-sm text-muted">
-        Local models are managed on the <span className="text-ink">Models</span> page; where the AI runs
-        is chosen under AI above. Advanced options (scoring weights, tracking, captions) live in{' '}
-        <code>config/settings.yaml</code>.
+      <div className="card border-white/[0.08] space-y-2 text-sm text-muted">
+        <div className="flex items-center gap-2 text-ink font-semibold text-xs uppercase tracking-wider">
+          <ShieldCheck size={14} className="text-accent" />
+          <span>HITL &amp; Attribution Guardrails</span>
+        </div>
+        <p className="text-xs leading-relaxed">
+          Clips staged via <code className="text-ink">Stage HITL</code> write into{' '}
+          <code className="text-ink">queue/02_pending_review/</code> for human sign-off and never
+          auto-move into <code className="text-ink">queue/03_approved_ready/</code>. Generated
+          WantedFeed metadata always includes a mandatory creator attribution line (
+          <code className="text-ink">Credit: [Streamer Name] on [Platform]</code>).
+        </p>
+        <p className="text-xs border-t border-white/[0.07] pt-2">
+          Local models are managed on the <span className="text-ink">Models</span> page; where the AI runs
+          is chosen under AI above. Advanced options (scoring weights, tracking, captions) live in{' '}
+          <code>config/settings.yaml</code>.
+        </p>
       </div>
 
       {/* The very last thing on the page, on purpose: it is here for someone

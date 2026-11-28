@@ -18,6 +18,7 @@ import { useAIStatus } from '../lib/useAIStatus'
 import { woopTargetLabel } from '../lib/woopTargets'
 import OpenRouterPrompt from '../components/OpenRouterPrompt'
 import SportFields from '../components/SportFields'
+import { AlertTriangle, RadarWatch } from '../components/icons'
 import { fitSport, sportForVertical, startingSport, useSports, verticalSports, verticalValue } from '../lib/sports'
 
 type AddMode = 'auto' | 'ask' | 'off'
@@ -217,8 +218,11 @@ export default function Watch({
 
   return (
     <div className="p-6 space-y-5 w-full max-w-5xl">
-      <div className="flex items-baseline gap-3 flex-wrap">
-        <h1 className="text-xl font-bold">{t('Watched channels')}</h1>
+      <div className="flex items-center gap-3 flex-wrap">
+        <div className="flex items-center gap-2">
+          <RadarWatch size={18} className="text-accent" />
+          <h1 className="text-xl font-bold">{t('Watched channels')}</h1>
+        </div>
         <AwayToggle />
         <p className="text-sm text-muted">
           {t('When a channel posts, Clips Kitty clips the new video and publishes the clips the way you set it up.')}
@@ -257,11 +261,13 @@ export default function Watch({
                   ({plan ? t('your plan') : t('your own key')})
                 </p>
                 {plan && !plan.automation_allowed && (
-                  <p className="text-xs text-amber-400">
-                    ⚠{' '}
-                    {t(
-                      "Watched channels won't use your ChatGPT plan until you allow it in Settings → AI. Videos you clip yourself still use it."
-                    )}
+                  <p className="text-xs text-warn inline-flex items-center gap-1.5">
+                    <AlertTriangle size={13} />
+                    <span>
+                      {t(
+                        "Watched channels won't use your ChatGPT plan until you allow it in Settings → AI. Videos you clip yourself still use it."
+                      )}
+                    </span>
                   </p>
                 )}
               </div>

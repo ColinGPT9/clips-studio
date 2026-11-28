@@ -432,3 +432,40 @@ export const Sliders = (p: IconProps = {}): JSX.Element =>
       <path d="M2 14h4M10 8h4M18 16h4" />
     </>
   )
+
+export const Close = (p: IconProps = {}): JSX.Element =>
+  base(p, <path d="M18 6 6 18M6 6l12 12" />)
+
+export const Stop = (p: IconProps = {}): JSX.Element =>
+  base(p, <rect x="6" y="6" width="12" height="12" rx="1.5" />)
+
+export const LayoutFrame = (p: IconProps = {}): JSX.Element =>
+  base(
+    p,
+    <>
+      <rect x="3" y="3" width="18" height="18" rx="2" />
+      <path d="M3 9h18M12 9v12" />
+    </>
+  )
+
+export const TypeIcon = (p: IconProps = {}): JSX.Element =>
+  base(p, <path d="M4 7V4h16v3M9 20h6M12 4v16" />)
+
+export const SubtitlesIcon = (p: IconProps = {}): JSX.Element =>
+  base(
+    p,
+    <>
+      <rect x="2" y="5" width="20" height="14" rx="2" />
+      <path d="M6 13h4M12 13h6M6 16h8M16 16h2" />
+    </>
+  )
+
+export const Save = (p: IconProps = {}): JSX.Element =>
+  base(
+    p,
+    <>
+      <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z" />
+      <polyline points="17 21 17 13 7 13 7 21" />
+      <polyline points="7 3 7 8 15 8" />
+    </>
+  )

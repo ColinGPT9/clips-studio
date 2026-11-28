@@ -49,18 +49,24 @@ import {
   Badge,
   Ban,
   Chat,
+  Check,
+  Close,
+  ExternalLink,
   Film,
   Folder,
   Keyboard,
+  LayoutFrame,
   Note,
   Palette,
   Pencil,
   Refresh,
   Scissors,
   Sparkle,
+  SubtitlesIcon,
   Trash,
   TrimEnd,
   TrimStart,
+  TypeIcon,
   Undo as UndoIcon,
   YouTube as YouTubeIcon,
   Zap
@@ -86,14 +92,14 @@ type Tab =
   | 'youtube'
   | 'uploadpost'
 const TABS: { id: Tab; label: string; icon: JSX.Element }[] = [
-  { id: 'layout', label: 'Layout & Framing', icon: <span className="font-bold text-[11px] leading-none">📐</span> },
-  { id: 'captions', label: 'Captions', icon: <span className="font-bold text-[11px] leading-none">Aa</span> },
-  { id: 'subtitles', label: 'Subtitles', icon: <span className="font-bold text-[11px] leading-none">文</span> },
-  { id: 'audio', label: 'Audio', icon: <Note /> },
-  { id: 'motion', label: 'Effects', icon: <Zap /> },
-  { id: 'watermark', label: 'Watermark', icon: <Badge /> },
-  { id: 'color', label: 'Color', icon: <Palette /> },
-  { id: 'ai', label: 'AI edit', icon: <Sparkle /> }
+  { id: 'layout', label: 'Layout & Framing', icon: <LayoutFrame size={13} /> },
+  { id: 'captions', label: 'Captions', icon: <TypeIcon size={13} /> },
+  { id: 'subtitles', label: 'Subtitles', icon: <SubtitlesIcon size={13} /> },
+  { id: 'audio', label: 'Audio', icon: <Note size={13} /> },
+  { id: 'motion', label: 'Effects', icon: <Zap size={13} /> },
+  { id: 'watermark', label: 'Watermark', icon: <Badge size={13} /> },
+  { id: 'color', label: 'Color', icon: <Palette size={13} /> },
+  { id: 'ai', label: 'AI edit', icon: <Sparkle size={13} /> }
 ]
 
 /** Appended only when YouTube publishing is switched on in Settings.
@@ -116,7 +122,7 @@ const YOUTUBE_TAB: { id: Tab; label: string; icon: JSX.Element } = {
 const UPLOADPOST_TAB: { id: Tab; label: string; icon: JSX.Element } = {
   id: 'uploadpost',
   label: 'Publish',
-  icon: <span className="font-bold text-[11px] leading-none">↗</span>
+  icon: <ExternalLink size={13} />
 }
 
 /** One step Undo can take back: the edit list as it was, or the speaker
@@ -366,7 +372,7 @@ export default function TimelineEditor({
     if (tmpl.renderOpts.watermark !== undefined) {
       setWatermark(nextWm)
     }
-    setNotice(`⚡ Applied ${tmpl.name} — rendering instant preview…`)
+    setNotice(`Applied ${tmpl.name} — rendering instant preview…`)
     updatePreviewRef.current?.({
       gaming: nextGaming,
       layout: nextLayout,
@@ -1062,7 +1068,7 @@ export default function TimelineEditor({
       )
       setDraftEditJson(pendingJson())
       onPreview(res.url)
-      setNotice('✓ Preview loaded — clip transformed with new layout!')
+      setNotice('Preview loaded — clip transformed with new layout.')
     } catch (e) {
       setNotice(`Preview error: ${e instanceof Error ? e.message : String(e)}`)
     } finally {
@@ -1427,17 +1433,17 @@ export default function TimelineEditor({
   })
 
   return (
-    <div className="border border-raised/60 rounded-lg p-3 space-y-3">
+    <div className="bg-surface border border-white/[0.08] rounded-xl p-4 space-y-3">
       {showKeys && (
         <div
-          className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-6"
+          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-6"
           onClick={() => setShowKeys(false)}
           role="dialog"
           aria-modal="true"
           aria-label={t("Keyboard shortcuts")}
         >
           <div
-            className="bg-surface border border-raised/60 rounded-2xl p-5 w-full max-w-md"
+            className="bg-surface border border-white/[0.1] rounded-2xl p-5 w-full max-w-md shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between mb-3">
@@ -1445,11 +1451,11 @@ export default function TimelineEditor({
                 <Keyboard size={16} /> Keyboard shortcuts
               </p>
               <button
-                className="text-muted hover:text-ink text-lg leading-none px-1"
+                className="text-muted hover:text-ink p-1 rounded hover:bg-raised"
                 onClick={() => setShowKeys(false)}
                 aria-label={t("Close")}
               >
-                ✕
+                <Close size={14} />
               </button>
             </div>
             <dl className="text-sm space-y-1.5">
@@ -1731,9 +1737,9 @@ export default function TimelineEditor({
       </div>
 
       {/* ── Quick Viral Templates Switcher ── */}
-      <div className="flex items-center gap-2 px-3 py-2 bg-accent/5 border border-accent/20 rounded-lg text-xs flex-wrap">
-        <span className="font-bold text-accent uppercase tracking-wider text-[11px] flex items-center gap-1">
-          ⚡ 1-Click Viral Templates:
+      <div className="flex items-center gap-2 px-3 py-2 bg-base/60 border border-white/[0.07] rounded-lg text-xs flex-wrap">
+        <span className="font-semibold text-accent uppercase tracking-wider text-[11px] inline-flex items-center gap-1">
+          <Zap size={12} /> Viral Templates
         </span>
         <div className="flex gap-1.5 flex-wrap">
           {TEMPLATES.map((tmpl) => (
@@ -1741,11 +1747,11 @@ export default function TimelineEditor({
               key={tmpl.id}
               type="button"
               onClick={() => applyTemplateToEditor(tmpl)}
-              className="px-2.5 py-1 rounded bg-raised hover:bg-accent/20 hover:text-accent border border-raised/60 text-ink text-xs transition-colors flex items-center gap-1"
+              className="px-2.5 py-1 rounded-md bg-surface hover:bg-accent/15 hover:text-accent border border-white/[0.07] text-ink text-xs transition-colors inline-flex items-center gap-1"
               title={tmpl.description}
             >
               <span>{tmpl.name}</span>
-              <span className="text-[10px] text-muted">({tmpl.format === 'shorts' ? '9:16' : '16:9'})</span>
+              <span className="text-[10px] text-muted tabular-nums">({tmpl.format === 'shorts' ? '9:16' : '16:9'})</span>
             </button>
           ))}
         </div>
@@ -1756,15 +1762,16 @@ export default function TimelineEditor({
             setGaming(gaming ?? storedGaming ?? { by: 'clip', preset: 'split', divider: 0.32 })
             setGamingOpen(true)
           }}
-          className="px-2.5 py-1 rounded bg-accent/20 text-accent hover:bg-accent/30 border border-accent/40 text-xs font-medium ml-auto flex items-center gap-1 cursor-pointer transition-colors"
+          className="px-2.5 py-1 rounded-md bg-accent/15 text-accent hover:bg-accent/25 border border-accent/30 text-xs font-medium ml-auto inline-flex items-center gap-1.5 cursor-pointer transition-colors"
           title="Open visual facecam & game layout editor"
         >
-          <span>📐 Customize Layout & Cam…</span>
+          <LayoutFrame size={12} />
+          <span>Customize Layout &amp; Cam</span>
         </button>
       </div>
 
       {/* ── editing tabs (grouped, CapCut-style) ── */}
-      <div className="flex gap-0.5 border-b border-raised/60 text-xs overflow-x-auto" role="tablist">
+      <div className="flex gap-1 border-b border-white/[0.08] text-xs overflow-x-auto" role="tablist">
         {tabs.map((t) => {
           const changed =
             (t.id === 'layout' && (layoutDirty || gamingDirty)) ||
@@ -1778,13 +1785,14 @@ export default function TimelineEditor({
               role="tab"
               aria-selected={activeTab === t.id}
               onClick={() => setActiveTab(t.id)}
-              className={`px-3 py-1.5 -mb-px border-b-2 whitespace-nowrap ${activeTab === t.id
+              className={`px-3 py-2 -mb-px border-b-2 whitespace-nowrap inline-flex items-center gap-1.5 transition-colors ${activeTab === t.id
                 ? 'border-accent text-accent font-medium'
                 : 'border-transparent text-muted hover:text-ink'
                 }`}
             >
-              <span aria-hidden>{t.icon}</span> {t.label}
-              {changed && <span className="text-accent"> •</span>}
+              <span aria-hidden className="inline-flex items-center">{t.icon}</span>
+              <span>{t.label}</span>
+              {changed && <span className="size-1.5 rounded-full bg-accent" />}
             </button>
           )
         })}
@@ -2091,28 +2099,29 @@ export default function TimelineEditor({
 
       {/* layout & framing tab */}
       {activeTab === 'layout' && (
-        <div className="border border-raised/60 rounded-lg p-3 space-y-3">
+        <div className="border border-white/[0.08] bg-base/40 rounded-lg p-3 space-y-3">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-bold uppercase tracking-wider text-accent flex items-center gap-1.5">
-              <span>📐</span> Layout & Split-Screen Framing
+            <span className="text-xs font-semibold uppercase tracking-wider text-accent inline-flex items-center gap-1.5">
+              <LayoutFrame size={13} /> Layout &amp; Split-Screen Framing
             </span>
             {gaming && (
               <button
                 type="button"
-                className="btn-accent !py-1 !px-2.5 text-xs font-semibold flex items-center gap-1"
+                className="btn-accent !py-1 !px-2.5 text-xs font-semibold inline-flex items-center gap-1.5"
                 onClick={() => setGamingOpen(true)}
               >
-                <span>📐 Open Visual Box Editor…</span>
+                <LayoutFrame size={12} />
+                <span>Open Visual Box Editor</span>
               </button>
             )}
           </div>
 
           {/* Format selector: 9:16 Shorts vs 16:9 Longform */}
-          <div className="flex items-center gap-2 pb-2 border-b border-raised/60">
+          <div className="flex items-center gap-2 pb-2 border-b border-white/[0.07]">
             <span className="text-muted text-xs font-medium">Format:</span>
             {[
-              ['shorts', '📱 Shorts (9:16)'],
-              ['longform', '▭ Longform (16:9)']
+              ['shorts', 'Shorts (9:16)'],
+              ['longform', 'Longform (16:9)']
             ].map(([fKey, fLabel]) => {
               const isSelected = (isLandscape ? 'longform' : 'shorts') === fKey
               return (
@@ -2278,7 +2287,7 @@ export default function TimelineEditor({
                   ...(next.caption_y !== undefined ? { caption_style: nextStyle } : {})
                 }
               })
-              setNotice('✓ Saved layout to clip — updating preview…')
+              setNotice('Saved layout to clip — updating preview…')
               onChanged()
               updatePreview({ gaming: next, captionStyle: nextStyle })
             } catch (e) {
@@ -2290,7 +2299,7 @@ export default function TimelineEditor({
             setRememberGaming(remember)
             const nextStyle = next.caption_y !== undefined ? { ...captionStyle, caption_y: next.caption_y } : captionStyle
             if (next.caption_y !== undefined) setCaptionStyle(nextStyle)
-            setNotice('⚡ Re-rendering clip with new layout on GPU…')
+            setNotice('Re-rendering clip with new layout on GPU…')
             try {
               const currentOpts = buildRenderOpts()
               const res = await api.rerenderClip(
@@ -2299,7 +2308,7 @@ export default function TimelineEditor({
                 { ...currentOpts, gaming: next, ...(next.caption_y !== undefined ? { caption_style: nextStyle } : {}) },
                 usedSuggestions()
               )
-              setNotice(`⚡ Re-render queued (Job #${res.job_id}) — updating preview!`)
+              setNotice(`Re-render queued (Job #${res.job_id}) — updating preview.`)
               onChanged()
               onReloadClip?.()
               updatePreview({ gaming: next, captionStyle: nextStyle })

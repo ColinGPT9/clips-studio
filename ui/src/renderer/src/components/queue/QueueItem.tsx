@@ -8,6 +8,7 @@ import QueueItemSettings from './QueueItemSettings'
 import { t } from '../../lib/i18n'
 import { useLocalAI } from '../../lib/useAIStatus'
 import OpenRouterPrompt from '../OpenRouterPrompt'
+import { AlertTriangle, Ban, Check, ChevronDown, ChevronRight, Clock, Close, Play } from '../icons'
 
 /** A job that failed in a request to the local Ollama runtime: the address it
  *  listens on or its API paths are in the message. Only then is a cloud
@@ -24,12 +25,19 @@ const MODEL_NOT_DOWNLOADED = /isn.t downloaded\. Download it on the Models page/
 /** Vertical Live refused the source as not 9:16 (core/modes.py MISMATCH). */
 const NOT_VERTICAL = /is not a vertical 9:16 source/
 
-const ICON: Record<string, string> = {
-  running: '▶',
-  queued: '○',
-  done: '✓',
-  failed: '⚠',
-  cancelled: '⊘'
+function StatusIcon({ status }: { status: string }): JSX.Element {
+  switch (status) {
+    case 'running':
+      return <Play size={13} />
+    case 'done':
+      return <Check size={13} />
+    case 'failed':
+      return <AlertTriangle size={13} />
+    case 'cancelled':
+      return <Ban size={13} />
+    default:
+      return <Clock size={13} />
+  }
 }
 
 const TONE: Record<string, string> = {
@@ -97,10 +105,10 @@ export default function QueueItem({
   const localFailure = notDownloaded || (!!job.error && LOCAL_AI_FAILURE.test(job.error))
 
   return (
-    <div className={`rounded-lg border px-3 py-2.5 ${running ? 'border-accent/40 bg-accent/5' : 'border-raised/60'}`}>
+    <div className={`rounded-xl border px-3.5 py-3 bg-surface/80 ${running ? 'border-accent/40 bg-accent/5' : 'border-white/[0.07]'}`}>
       <div className="flex items-start gap-3">
         <span className={`shrink-0 mt-0.5 ${TONE[job.status] ?? 'text-muted'}`} aria-hidden>
-          {ICON[job.status] ?? '○'}
+          <StatusIcon status={job.status} />
         </span>
         <div className="min-w-0 flex-1">
           <div className="flex items-baseline gap-2 flex-wrap">
@@ -255,7 +263,10 @@ export default function QueueItem({
                   title={t('Change this video’s settings')}
                   onClick={() => setOpen(!open)}
                 >
-                  {t('Settings')} {open ? '▾' : '▸'}
+                  <span className="inline-flex items-center gap-1">
+                    {t('Settings')}
+                    {open ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
+                  </span>
                 </button>
               )}
             </>
@@ -322,7 +333,7 @@ export default function QueueItem({
               aria-label={t('Remove from the queue')}
               onClick={() => run(() => api.deleteJob(job.id))}
             >
-              ✕
+              <Close size={13} />
             </button>
           )}
         </div>
