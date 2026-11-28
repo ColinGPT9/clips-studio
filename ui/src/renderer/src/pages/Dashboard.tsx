@@ -5,6 +5,7 @@ import AddVideos from '../components/queue/AddVideos'
 import {
   ChevronDown,
   ChevronRight,
+  Close,
   CpuCube,
   ExternalLink,
   Film,
@@ -473,7 +474,7 @@ export default function Dashboard({
               className="btn-ghost !py-1.5 !px-3 text-xs"
               aria-expanded={showComposer}
             >
-              <Plus size={13} />
+              {showComposer ? <Close size={13} /> : <Plus size={13} />}
               {showComposer ? t('Hide composer') : t('New clip job')}
             </button>
           </div>

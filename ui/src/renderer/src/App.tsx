@@ -208,7 +208,7 @@ export default function App(): JSX.Element {
             />
             {!collapsed && (
               <div className="min-w-0">
-                <h1 className="text-base font-semibold tracking-tight leading-tight">
+                <h1 className="text-base font-semibold tracking-tight leading-tight text-ink">
                   Clips <span className="text-accent">Kitty</span>
                 </h1>
                 <p className="text-[11px] text-muted truncate">{t('local-first AI clipping')}</p>

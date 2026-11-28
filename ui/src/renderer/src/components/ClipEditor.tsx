@@ -440,7 +440,7 @@ export default function ClipEditor({
                       className="inline-flex items-center gap-1 text-accent hover:underline font-medium shrink-0"
                     >
                       {copiedKey === `plat_${activeTab}` ? <Check size={11} /> : <Copy size={11} />}
-                      {copiedKey === `plat_${activeTab}` ? 'Copied' : 'Copy Copy'}
+                      {copiedKey === `plat_${activeTab}` ? 'Copied' : 'Copy'}
                     </button>
                   </div>
                   <pre className="whitespace-pre-wrap font-sans text-xs text-ink/90 leading-relaxed max-h-36 overflow-y-auto">

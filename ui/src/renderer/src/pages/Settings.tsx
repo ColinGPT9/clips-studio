@@ -771,7 +771,7 @@ function BrandingCard(): JSX.Element {
 
 export default function Settings(): JSX.Element {
   return (
-    <div className="p-6 space-y-5 max-w-2xl">
+    <div className="p-6 space-y-5 max-w-3xl mx-auto">
       <div className="flex items-center gap-2.5">
         <SlidersCog size={20} className="text-accent" />
         <h2 className="text-2xl font-bold">{t('Settings')}</h2>
