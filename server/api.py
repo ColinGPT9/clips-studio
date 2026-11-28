@@ -2783,6 +2783,71 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
             d.close()
         return exported
 
+    @app.get("/clips/{clip_id}/package")
+    def get_clip_package(clip_id: int):
+        """Read-only WantedFeed package lookup: returns existing <clip>_meta.json
+        if present on disk, or an in-memory build_package(..., llm=None) fallback
+        without writing any files or calling an LLM."""
+        d = db()
+        try:
+            row = d.get_clip(clip_id)
+            if row is None:
+                raise HTTPException(404, "no such clip")
+            vrow = d.conn.execute(
+                "SELECT title, channel_name, source_platform FROM videos WHERE video_id = ?",
+                (row["video_id"],),
+            ).fetchone()
+        finally:
+            d.close()
+
+        clip_path = Path(row["path"] or f"clip_{clip_id}.mp4")
+        meta_json = clip_path.with_name(f"{clip_path.stem}_meta.json")
+        meta_md = clip_path.with_name(f"{clip_path.stem}_meta.md")
+        if meta_json.is_file():
+            try:
+                pkg = json.loads(meta_json.read_text(encoding="utf-8"))
+                if isinstance(pkg, dict):
+                    pkg.setdefault(
+                        "files",
+                        {
+                            "json": str(meta_json),
+                            **({"markdown": str(meta_md)} if meta_md.is_file() else {}),
+                        },
+                    )
+                    pkg["source"] = "disk"
+                    return pkg
+            except ValueError:
+                pass
+
+        try:
+            scores = json.loads(row["scores"]) if row["scores"] else {}
+        except ValueError:
+            scores = {}
+        safety = scores.get("safety") if isinstance(scores, dict) else None
+        try:
+            ro = json.loads(row["render_opts"]) if row["render_opts"] else {}
+        except ValueError:
+            ro = {}
+        rendered_hook = (((ro.get("edit") or {}).get("hook") or {}).get("text") or "").strip() if isinstance(ro, dict) else ""
+        hook_text = rendered_hook or (row["hook"] or "")
+        duration_s = float((row["end_s"] or 0.0) - (row["start_s"] or 0.0))
+
+        from publish.wantedfeed_packager import build_package
+
+        pkg = build_package(
+            clip_path=clip_path,
+            channel_name=(vrow["channel_name"] if vrow else "") or "",
+            title=row["title"] or (vrow["title"] if vrow else "") or clip_path.stem,
+            hook_text=hook_text,
+            summary=row["description"] or "",
+            duration_s=max(1.0, duration_s),
+            platform_hint=(vrow["source_platform"] if vrow else "") or "",
+            safety=safety,
+            llm=None,
+        )
+        pkg["source"] = "generated_preview"
+        return pkg
+
     @app.post("/clips/{clip_id}/package")
     def package_clip(clip_id: int, body: PackageIn | None = None):
         d = db()

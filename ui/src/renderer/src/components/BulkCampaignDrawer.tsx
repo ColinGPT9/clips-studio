@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { api } from '../lib/api'
 import type { CampaignMusicConfig, CampaignOverlayConfig, Clip } from '../lib/types'
+import { AlertTriangle, ChevronDown, ChevronRight, Film, Image as ImageIcon, Layers, Note } from './icons'
 
 const SLOT_COORDS: Record<
   NonNullable<CampaignOverlayConfig['slot']>,
@@ -198,30 +199,33 @@ export default function BulkCampaignDrawer({
 
   return (
     <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-end">
-      <div className="bg-base border-l border-raised w-full max-w-xl h-full overflow-y-auto p-6 space-y-5 shadow-2xl">
-        <div className="flex items-center justify-between border-b border-raised pb-3">
-          <div>
-            <h3 className="text-lg font-bold text-ink">
-              Campaign Pack ({selectedClips.length} clip{selectedClips.length === 1 ? '' : 's'})
-            </h3>
-            <p className="text-xs text-muted">
-              Applies overlay logo + music mix in batch without changing clip cam/game boxes or hooks.
-            </p>
+      <div className="bg-surface border-l border-white/[0.08] w-full max-w-xl h-full overflow-y-auto p-6 space-y-5 shadow-2xl">
+        <div className="flex items-center justify-between border-b border-white/[0.07] pb-3.5">
+          <div className="flex items-center gap-2.5">
+            <span className="p-2 rounded-lg bg-accent/15 text-accent">
+              <Layers size={16} />
+            </span>
+            <div>
+              <h3 className="text-base font-semibold text-ink tabular-nums">
+                Campaign Pack ({selectedClips.length} clip{selectedClips.length === 1 ? '' : 's'})
+              </h3>
+              <p className="text-xs text-muted">
+                Applies overlay logo + music mix in batch without altering clip cam, game boxes, or hooks.
+              </p>
+            </div>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="px-2.5 py-1 rounded bg-raised text-xs hover:bg-raised/70"
+            className="btn-ghost !py-1 !px-2.5 text-xs"
           >
-            ✕ Close
+            Close
           </button>
         </div>
 
         {/* 1. Watermark Override */}
-        <div className="card space-y-2">
-          <div className="text-xs font-semibold uppercase tracking-wide text-muted">
-            1. @WANTEDFEED Watermark
-          </div>
+        <div className="rounded-xl bg-base/55 border border-white/[0.07] p-4 space-y-2.5">
+          <div className="label">1. @WANTEDFEED Watermark</div>
           <div className="grid grid-cols-3 gap-2 text-xs">
             {(
               [
@@ -234,10 +238,10 @@ export default function BulkCampaignDrawer({
                 key={m}
                 type="button"
                 onClick={() => setWatermarkMode(m)}
-                className={`px-2 py-1.5 rounded border text-center transition-colors ${
+                className={`px-2 py-1.5 rounded-lg border text-center transition-colors ${
                   watermarkMode === m
-                    ? 'bg-accent/20 border-accent text-accent font-semibold'
-                    : 'bg-raised/60 border-raised text-muted hover:text-ink'
+                    ? 'bg-accent/15 border-accent/50 text-accent font-semibold'
+                    : 'bg-raised/70 border-white/[0.07] text-muted hover:text-ink'
                 }`}
               >
                 {lbl}
@@ -247,10 +251,10 @@ export default function BulkCampaignDrawer({
         </div>
 
         {/* 2. Campaign Logo / Video Overlay */}
-        <div className="card space-y-3">
+        <div className="rounded-xl bg-base/55 border border-white/[0.07] p-4 space-y-3">
           <div className="flex items-center justify-between">
-            <div className="text-xs font-semibold uppercase tracking-wide text-muted">
-              2. Campaign Overlay (PNG / Chromakey Video)
+            <div className="label flex items-center gap-1.5">
+              <ImageIcon size={12} /> 2. Campaign Overlay (PNG / Chromakey Video)
             </div>
             <label className="flex items-center gap-1.5 text-[11px] text-muted cursor-pointer">
               <input
@@ -264,7 +268,7 @@ export default function BulkCampaignDrawer({
 
           <div className="flex flex-wrap gap-2 items-center text-xs">
             <select
-              className="bg-raised border border-raised rounded px-2 py-1.5 flex-1 min-w-[180px]"
+              className="input flex-1 min-w-[180px] !py-1.5 text-xs"
               value={overlayAsset}
               disabled={clearOverlay}
               onChange={(e) => {
@@ -275,24 +279,23 @@ export default function BulkCampaignDrawer({
               <option value="">— No campaign overlay —</option>
               {overlays.map((o) => (
                 <option key={o.asset} value={o.asset}>
-                  {o.kind === 'video' ? '🎞 ' : '🖼 '}
-                  {o.asset}
+                  [{o.kind === 'video' ? 'Video' : 'Image'}] {o.asset}
                 </option>
               ))}
             </select>
             <button
               type="button"
               onClick={() => void pickAndUploadOverlay('image')}
-              className="px-2.5 py-1.5 rounded bg-raised hover:bg-raised/70"
+              className="btn-ghost !py-1.5 !px-2.5 text-xs"
             >
-              + PNG/WebP
+              <ImageIcon size={13} /> PNG/WebP
             </button>
             <button
               type="button"
               onClick={() => void pickAndUploadOverlay('video')}
-              className="px-2.5 py-1.5 rounded bg-raised hover:bg-raised/70"
+              className="btn-ghost !py-1.5 !px-2.5 text-xs"
             >
-              + MP4/WebM
+              <Film size={13} /> MP4/WebM
             </button>
           </div>
 
@@ -407,9 +410,10 @@ export default function BulkCampaignDrawer({
                       <button
                         type="button"
                         onClick={() => setShowKeyTune((v) => !v)}
-                        className="text-[11px] text-accent hover:underline"
+                        className="text-[11px] text-accent hover:underline inline-flex items-center gap-1"
                       >
-                        {showKeyTune ? '▾ Hide fine-tune key' : '▸ Fine-tune key'}
+                        {showKeyTune ? <ChevronDown size={11} /> : <ChevronRight size={11} />}
+                        {showKeyTune ? 'Hide fine-tune key' : 'Fine-tune key'}
                       </button>
                       {showKeyTune && (
                         <div className="grid grid-cols-2 gap-2 mt-1.5">
@@ -477,17 +481,18 @@ export default function BulkCampaignDrawer({
           )}
 
           {liveWarnings.length > 0 && (
-            <div className="text-[11px] text-amber-300 bg-amber-500/10 border border-amber-500/30 rounded px-2.5 py-1.5">
-              ⚠ {liveWarnings.join(' · ')}
+            <div className="text-[11px] text-warn bg-warn/10 border border-warn/30 rounded-lg px-2.5 py-1.5 flex items-center gap-1.5">
+              <AlertTriangle size={12} className="shrink-0" />
+              <span>{liveWarnings.join(' · ')}</span>
             </div>
           )}
         </div>
 
         {/* 3. Campaign Music / Audio */}
-        <div className="card space-y-3">
+        <div className="rounded-xl bg-base/55 border border-white/[0.07] p-4 space-y-3">
           <div className="flex items-center justify-between">
-            <div className="text-xs font-semibold uppercase tracking-wide text-muted">
-              3. Campaign Music / Sound Track
+            <div className="label flex items-center gap-1.5">
+              <Note size={12} /> 3. Campaign Music / Sound Track
             </div>
             <label className="flex items-center gap-1.5 text-[11px] text-muted cursor-pointer">
               <input
@@ -501,7 +506,7 @@ export default function BulkCampaignDrawer({
 
           <div className="flex flex-wrap gap-2 items-center text-xs">
             <select
-              className="bg-raised border border-raised rounded px-2 py-1.5 flex-1 min-w-[180px]"
+              className="input flex-1 min-w-[180px] !py-1.5 text-xs"
               value={musicAsset}
               disabled={clearMusic}
               onChange={(e) => {
@@ -512,16 +517,16 @@ export default function BulkCampaignDrawer({
               <option value="">— No campaign track —</option>
               {audioTracks.map((a) => (
                 <option key={a.asset} value={a.asset}>
-                  🎵 {a.asset}
+                  {a.asset}
                 </option>
               ))}
             </select>
             <button
               type="button"
               onClick={() => void pickAndUploadAudio()}
-              className="px-2.5 py-1.5 rounded bg-raised hover:bg-raised/70"
+              className="btn-ghost !py-1.5 !px-2.5 text-xs"
             >
-              + MP3/WAV/M4A
+              <Note size={13} /> MP3/WAV/M4A
             </button>
           </div>
 
@@ -595,8 +600,9 @@ export default function BulkCampaignDrawer({
                   </span>
                 </label>
                 {copyrightRiskCount > 0 && (
-                  <p className="text-[11px] mt-1 text-amber-300 font-medium">
-                    ⚠ {copyrightRiskCount} selected clip(s) flagged with music_copyright_risk.
+                  <p className="text-[11px] mt-1 text-warn font-medium flex items-center gap-1">
+                    <AlertTriangle size={11} className="shrink-0" />
+                    {copyrightRiskCount} selected clip(s) flagged with music_copyright_risk.
                   </p>
                 )}
               </div>

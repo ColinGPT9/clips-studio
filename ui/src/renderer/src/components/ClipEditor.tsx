@@ -1,37 +1,85 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { api } from '../lib/api'
 import { getExportFolder, pickExportFolder, setExportFolder } from '../lib/exportFolder'
-import { Folder, Scissors } from './icons'
-import type { Clip, PluginNote, RenderOpts } from '../lib/types'
 import { t } from '../lib/i18n'
-import { sportMoment } from '../lib/sports'
-import { suggestionLine } from '../lib/editSuggestions'
-import { TEMPLATES, type TemplatePreset } from '../lib/templates'
+import { getAllTemplates, type TemplatePreset } from '../lib/templates'
+import type { Clip, WantedFeedPackage } from '../lib/types'
+import ScoreBadge from './ScoreBadge'
+import {
+  AlertTriangle,
+  Check,
+  ChevronDown,
+  ChevronRight,
+  Clock,
+  Copy,
+  Download,
+  ExternalLink,
+  Folder,
+  Palette,
+  ShieldCheck,
+  Sliders,
+  Sparkle
+} from './icons'
 
-const CHANNELS = ['text', 'audio', 'visual', 'reaction', 'engagement'] as const
+type PlatformTab = 'youtube_shorts' | 'meta_reels' | 'tiktok' | 'threads' | 'x'
 
-function formatTime(seconds: number): string {
-  const s = Math.max(0, Math.round(seconds))
-  const h = Math.floor(s / 3600)
-  const m = Math.floor((s % 3600) / 60)
-  const sec = s % 60
-  if (h > 0) {
-    return `${h}:${m.toString().padStart(2, '0')}:${sec.toString().padStart(2, '0')}`
-  }
-  return `${m}:${sec.toString().padStart(2, '0')}`
+const PLATFORM_TABS: { id: PlatformTab; label: string }[] = [
+  { id: 'youtube_shorts', label: 'YT Shorts' },
+  { id: 'meta_reels', label: 'Reels' },
+  { id: 'tiktok', label: 'TikTok' },
+  { id: 'threads', label: 'Threads' },
+  { id: 'x', label: 'X' }
+]
+
+const PRESET_LABEL: Record<string, string> = {
+  split: 'Split',
+  split_fit: 'Split Fit',
+  basecam: 'Basecam',
+  half: 'Half',
+  fullscreen: 'Fullscreen',
+  blurred: 'Blurred',
+  small_cam: 'Small Cam',
+  circle_cam: 'Circle Cam',
+  custom: 'Custom'
 }
 
-/** A clip's plugin notes, one line per plugin (and version), in the order they came. */
-function pluginNotes(notes: PluginNote[] | undefined): { key: string; who: string; texts: string[] }[] {
-  const out: { key: string; who: string; texts: string[] }[] = []
-  for (const n of notes ?? []) {
-    if (!n?.text) continue
-    const key = `${n.plugin}@${n.version ?? ''}`
-    const line = out.find((l) => l.key === key)
-    if (line) line.texts.push(n.text)
-    else out.push({ key, who: `${n.name || n.plugin}${n.version ? ` ${n.version}` : ''}`, texts: [n.text] })
+export function buildStyleOnlyPatch(tmpl: TemplatePreset): Record<string, unknown> {
+  const patch: Record<string, unknown> = {}
+  const g = tmpl.renderOpts.gaming
+  if (g) {
+    const styleOnly: Record<string, unknown> = {}
+    for (const key of ['preset', 'divider', 'order', 'game_fit', 'game_anchor', 'safe', 'caption_y'] as const) {
+      if (g[key] !== undefined) styleOnly[key] = g[key]
+    }
+    if (Object.keys(styleOnly).length > 0) patch.gaming_style = styleOnly
+    if (g.caption_y !== undefined) patch.caption_y = g.caption_y
   }
-  return out
+  if (tmpl.renderOpts.caption_style?.caption_y !== undefined && patch.caption_y === undefined) {
+    patch.caption_y = tmpl.renderOpts.caption_style.caption_y
+  }
+  if (tmpl.renderOpts.watermark !== undefined) {
+    patch.watermark = tmpl.renderOpts.watermark
+  }
+  return patch
+}
+
+function platformCopyText(pkg: WantedFeedPackage, tab: PlatformTab): string {
+  switch (tab) {
+    case 'youtube_shorts': {
+      const yt = pkg.platforms.youtube_shorts
+      return `${yt.title}\n\n${yt.description}`
+    }
+    case 'meta_reels':
+      return pkg.platforms.meta_reels.caption
+    case 'tiktok':
+      return pkg.platforms.tiktok.caption
+    case 'threads': {
+      const th = pkg.platforms.threads
+      return `${th.part_1}\n\n${th.part_2}`
+    }
+    case 'x':
+      return pkg.platforms.x.caption
+  }
 }
 
 export default function ClipEditor({
@@ -43,437 +91,506 @@ export default function ClipEditor({
   clip: Clip
   onChanged: () => void
   onOpenEditor: () => void
-  /** Publish this one clip. Absent when no provider is set up, which hides
-   *  the button rather than showing one that can only apologise. */
   onPublish?: () => void
 }): JSX.Element {
   const [title, setTitle] = useState(clip.title)
   const [description, setDescription] = useState(clip.description)
   const [hashtags, setHashtags] = useState(clip.hashtags.join(' '))
-  const [start, setStart] = useState(clip.start_s)
-  const [end, setEnd] = useState(clip.end_s)
   const [folder, setFolder] = useState('')
-  const [activeRenderOpts, setActiveRenderOpts] = useState<RenderOpts>(clip.render_opts ?? {})
-  const [selectedTemplateId, setSelectedTemplateId] = useState<string>('viral_split_70_30')
-  const [showExactNumbers, setShowExactNumbers] = useState(false)
+  const [busy, setBusy] = useState<null | 'save' | 'export' | 'stage' | 'style'>(null)
+  const [notice, setNotice] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null)
 
-  // Default the export destination to the remembered folder / OS Downloads.
+  const [pkg, setPkg] = useState<WantedFeedPackage | null>(null)
+  const [pkgLoading, setPkgLoading] = useState(false)
+  const [pkgError, setPkgError] = useState('')
+  const [activeTab, setActiveTab] = useState<PlatformTab>('youtube_shorts')
+  const [copiedKey, setCopiedKey] = useState<string | null>(null)
+  const [metaOpen, setMetaOpen] = useState(false)
+
+  const templates = useMemo(() => getAllTemplates().filter((tpl) => tpl.format === 'shorts'), [])
+  const currentPreset = clip.render_opts?.gaming?.used_preset ?? clip.render_opts?.gaming?.preset ?? ''
+  const [selectedTemplateId, setSelectedTemplateId] = useState(templates[0]?.id ?? 'viral_split_70_30')
+
   useEffect(() => {
     getExportFolder().then(setFolder)
   }, [])
-  const [busy, setBusy] = useState<string | null>(null)
-  const [notice, setNotice] = useState<string | null>(null)
 
   useEffect(() => {
     setTitle(clip.title)
     setDescription(clip.description)
     setHashtags(clip.hashtags.join(' '))
-    setStart(clip.start_s)
-    setEnd(clip.end_s)
-    setActiveRenderOpts(clip.render_opts ?? {})
     setNotice(null)
+    setCopiedKey(null)
+    const match = templates.find((tpl) => tpl.renderOpts.gaming?.preset === currentPreset)
+    if (match) setSelectedTemplateId(match.id)
+  }, [clip.id, clip.title, clip.description, clip.hashtags, currentPreset, templates])
+
+  useEffect(() => {
+    let cancelled = false
+    setPkgLoading(true)
+    setPkgError('')
+    api
+      .clipPackage(clip.id)
+      .then((data) => {
+        if (!cancelled) {
+          setPkg(data)
+          setPkgLoading(false)
+        }
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setPkg(null)
+          setPkgError(err instanceof Error ? err.message : 'Failed to load package')
+          setPkgLoading(false)
+        }
+      })
+    return () => {
+      cancelled = true
+    }
   }, [clip.id])
 
-  const flash = (msg: string): void => {
-    setNotice(msg)
-    setTimeout(() => setNotice(null), 4000)
+  const duration = Math.round(clip.end_s - clip.start_s)
+  const isLongform = Boolean(clip.render_opts?.profile)
+  const formatLabel = clip.render_opts?.profile
+    ? '16:9 Longform'
+    : PRESET_LABEL[currentPreset] ?? '9:16 Short'
+  const safety = pkg?.safety ?? clip.scores?.safety
+  const musicRisk = Boolean(safety?.music_copyright_risk) && !safety?.music_stripped
+  const goreWarn = Boolean(safety?.gore_safety_warning)
+  const vocalPct =
+    safety?.vocal_band_ratio !== undefined ? `${Math.round(safety.vocal_band_ratio * 100)}% vocal` : null
+
+  const copyText = async (key: string, value: string): Promise<void> => {
+    try {
+      await navigator.clipboard.writeText(value)
+      setCopiedKey(key)
+      setTimeout(() => {
+        setCopiedKey((curr) => (curr === key ? null : curr))
+      }, 1400)
+    } catch {
+      setNotice({ kind: 'err', text: 'Clipboard unavailable' })
+    }
   }
 
-  const run = async (label: string, fn: () => Promise<void>): Promise<void> => {
-    setBusy(label)
+  const saveMetadata = async (): Promise<void> => {
+    setBusy('save')
+    setNotice(null)
     try {
-      await fn()
+      await api.patchClip(clip.id, {
+        title,
+        description,
+        hashtags: hashtags
+          .split(/\s+/)
+          .map((x) => x.replace(/^#/, '').trim())
+          .filter(Boolean)
+      })
+      setNotice({ kind: 'ok', text: t('Metadata saved') })
+      onChanged()
     } catch (e) {
-      flash(`Error: ${e instanceof Error ? e.message : String(e)}`)
+      setNotice({ kind: 'err', text: e instanceof Error ? e.message : t('Failed to save metadata') })
     } finally {
       setBusy(null)
     }
   }
 
-  const saveMetadata = (): Promise<void> =>
-    run('save', async () => {
-      await api.patchClip(clip.id, {
-        title,
-        description,
-        hashtags: hashtags.split(/\s+/).filter(Boolean)
-      })
-      flash('Saved')
+  const applyStyleTemplate = async (): Promise<void> => {
+    const tmpl = templates.find((tpl) => tpl.id === selectedTemplateId)
+    if (!tmpl) return
+    setBusy('style')
+    setNotice(null)
+    try {
+      const res = await api.batchRenderClips([clip.id], buildStyleOnlyPatch(tmpl))
+      const warnText = res.warnings.length > 0 ? ` (${res.warnings[0]})` : ''
+      setNotice({ kind: 'ok', text: `Queued "${tmpl.name}" re-render (kept cam, game & hook)${warnText}` })
       onChanged()
-    })
+    } catch (e) {
+      setNotice({ kind: 'err', text: e instanceof Error ? e.message : 'Failed to queue style render' })
+    } finally {
+      setBusy(null)
+    }
+  }
 
-  const rerender = (): Promise<void> =>
-    run('render', async () => {
-      const range = start !== clip.start_s || end !== clip.end_s ? { start, end } : undefined
-      await api.rerenderClip(clip.id, range, activeRenderOpts)
-      flash('Re-render queued with template — watch the Dashboard / Queue')
-    })
+  const stageOne = async (): Promise<void> => {
+    setBusy('stage')
+    setNotice(null)
+    try {
+      const res = await api.stageReviewClips([clip.id])
+      setNotice({ kind: 'ok', text: `Staged ${res.staged.length} file(s) to queue/02_pending_review/` })
+      onChanged()
+    } catch (e) {
+      setNotice({ kind: 'err', text: e instanceof Error ? e.message : 'Failed to stage for review' })
+    } finally {
+      setBusy(null)
+    }
+  }
 
-  const exportOne = (): Promise<void> =>
-    run('export', async () => {
+  const exportOne = async (): Promise<void> => {
+    setBusy('export')
+    setNotice(null)
+    try {
       const res = await api.exportClip(clip.id, folder)
-      flash(res.exported.length ? `Exported: ${res.exported[0]}` : 'Nothing exported')
-      onChanged() // exporting stars the clip; show it on its card
-    })
+      setNotice({ kind: 'ok', text: `Exported to ${res.exported[0] ?? folder}` })
+      onChanged()
+    } catch (e) {
+      setNotice({ kind: 'err', text: e instanceof Error ? e.message : 'Export failed' })
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  const changeFolder = async (): Promise<void> => {
+    const picked = await pickExportFolder()
+    if (picked) {
+      setExportFolder(picked)
+      setFolder(picked)
+    }
+  }
+
+  const platformBody = pkg ? platformCopyText(pkg, activeTab) : ''
 
   return (
-    <div className="card space-y-4">
-      <video
-        key={clip.id}
-        src={api.mediaUrl(clip.id)}
-        controls
-        aria-label={`Preview of clip: ${clip.title || clip.hook || 'untitled'}. Captions are burned into the video.`}
-        className="w-full rounded-lg bg-base max-h-96"
-      />
-
-      <button
-        onClick={onOpenEditor}
-        className="btn-accent w-full !py-3 text-base font-semibold"
-        title={t("Open the editor: trim, cut, mute words, censor, color, captions, AI edit")}
-      >
-        <span className="inline-flex items-center gap-2 justify-center">
-          <Scissors size={16} /> Edit this clip
-        </span>
-      </button>
-
-      <div className="flex gap-2 flex-wrap text-xs items-center">
-        {CHANNELS.map((ch) => (
-          <span key={ch} className="bg-raised px-2 py-1 rounded-md text-muted">
-            {ch} <span className="text-ink font-semibold">{clip.scores[ch] ?? '–'}</span>
+    <aside className="bg-surface border border-white/[0.08] rounded-xl overflow-hidden flex flex-col">
+      {/* Top header & Primary Studio CTA */}
+      <div className="px-4 py-3 border-b border-white/[0.07] flex items-center justify-between gap-2 bg-base/40">
+        <div className="flex items-center gap-2 min-w-0">
+          <ScoreBadge score={clip.score} />
+          <span className="text-xs font-medium text-ink tabular-nums">{duration}s</span>
+          <span className="px-1.5 py-0.5 rounded bg-raised border border-white/[0.07] text-[11px] text-muted truncate">
+            {formatLabel}
           </span>
-        ))}
-        {clip.scores.game != null && (
-          // A match is scored with the same evidence a gaming stream gets.
-          <span
-            className="bg-raised px-2 py-1 rounded-md text-muted"
-            title={clip.render_opts?.sport ? 'What the crowd and the whistle marked' : 'Scored as a gaming stream'}
-          >
-            {clip.render_opts?.sport ? 'match' : 'game'}{' '}
-            <span className="text-ink font-semibold">{clip.scores.game}</span>
-            {clip.scores.game_bonus ? <span className="text-accent"> +{clip.scores.game_bonus}</span> : null}
-          </span>
-        )}
-        {clip.scores.sport_label && (
-          <span className="bg-raised px-2 py-1 rounded-md text-ink" title={t("The match moment this clip is")}>
-            {sportMoment(clip.scores)}
-            {clip.scores.sport_bonus ? <span className="text-accent"> +{clip.scores.sport_bonus}</span> : null}
-          </span>
-        )}
-      </div>
-      {clip.scores.game_why && <p className="text-xs text-muted -mt-2">{clip.scores.game_why}</p>}
-      {clip.scores.sport_why && (
-        <p className="text-xs text-muted -mt-2" title={t("What marked this moment")}>
-          {clip.scores.sport_why}
-        </p>
-      )}
-      {clip.scores.plugin && (
-        <p className="text-xs text-muted -mt-2" title={t("The Marketplace pipeline that found this moment, in its own words")}>
-          Found by {clip.scores.plugin} {clip.scores.plugin_version}
-          {clip.scores.plugin_label ? `: ${clip.scores.plugin_label}` : ''}
-          {clip.scores.plugin_why ? ` · ${clip.scores.plugin_why}` : ''}
-        </p>
-      )}
-      {/* Rate & understand (plugins/steps.py): each rating in the order it was
-          applied (the last one counts), the score before any, and the notes. */}
-      {(clip.scores.plugin_ratings ?? []).map((r, i) => (
-        <p
-          key={`rating-${i}`}
-          className="text-xs text-muted -mt-2"
-          title={t("A Marketplace plugin’s score for this moment, in its own words")}
-        >
-          Rated {r.score} by {r.name || r.plugin}
-          {r.version ? ` ${r.version}` : ''}
-          {r.reason ? ` · ${r.reason}` : ''}
-        </p>
-      ))}
-      {clip.scores.found_score != null && (
-        <p className="text-xs text-muted -mt-2" title={t("The score this moment had before any plugin rated it")}>
-          Score when found: {clip.scores.found_score}
-        </p>
-      )}
-      {pluginNotes(clip.scores.plugin_notes).map((n) => (
-        <p
-          key={n.key}
-          className="text-xs text-muted -mt-2"
-          title={t("What a Marketplace plugin said happens in this moment. Clips Kitty gives notes like this to the AI when it writes a new clip’s title, description and hashtags.")}
-        >
-          Notes from {n.who}: {n.texts.join(' · ')}
-        </p>
-      ))}
-      {/* Suggest edits (plugins/steps.py suggest_edits): what each plugin
-          suggested, and what came of it. They are used in the editor. */}
-      {(clip.scores.plugin_edits ?? [])
-        .filter((e) => e && typeof e.id === 'string' && e.edit)
-        .map((e) => (
-          <p
-            key={`edit-${e.id}`}
-            className="text-xs text-muted -mt-2"
-            title={t("An edit a Marketplace plugin suggested for this clip. Open the editor to use it or hide it.")}
-          >
-            {suggestionLine(e, { start: clip.start_s, end: clip.end_s })}
-          </p>
-        ))}
-      {clip.scores.intent_why && (
-        <p className="text-xs text-muted -mt-2" title={t("Points from the clip direction given with this video")}>
-          Direction +{clip.scores.intent}: {clip.scores.intent_why}
-          {clip.scores.required ? ` · kept as asked (${clip.scores.required})` : ''}
-        </p>
-      )}
-
-      <div className="space-y-3">
-        <div>
-          <label className="label">Title</label>
-          <input className="input mt-1" value={title} onChange={(e) => setTitle(e.target.value)} />
         </div>
-        <div>
-          <label className="label">Description</label>
-          <textarea
-            className="input mt-1 h-20 resize-none"
-            value={description}
-            onChange={(e) => setDescription(e.target.value)}
+        <button
+          type="button"
+          className="btn-primary !px-3 !py-1.5 text-xs shrink-0 inline-flex items-center gap-1.5"
+          onClick={onOpenEditor}
+        >
+          <Sliders size={13} />
+          {t('Open Studio Editor')}
+        </button>
+      </div>
+
+      <div className="p-4 space-y-4 overflow-y-auto max-h-[calc(100vh-12rem)]">
+        {/* Compact Video Preview */}
+        <div className="rounded-lg bg-base border border-white/[0.07] overflow-hidden">
+          <video
+            key={clip.id}
+            src={api.mediaUrl(clip.id)}
+            controls
+            playsInline
+            preload="metadata"
+            className={`w-full max-h-[280px] mx-auto ${isLongform ? 'aspect-video object-contain' : 'object-contain'}`}
           />
         </div>
-        <div>
-          <label className="label">Hashtags (space-separated)</label>
-          <input className="input mt-1" value={hashtags} onChange={(e) => setHashtags(e.target.value)} />
-        </div>
 
-        {/* --- Master Viral Templates --- */}
-        <div className="rounded-lg border border-accent/30 bg-accent/5 p-3 space-y-2">
+        {/* Safety Preflight Strip */}
+        <div className="rounded-lg bg-base/60 border border-white/[0.07] p-2.5 space-y-1.5">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-bold uppercase tracking-wider text-accent">Viral Format Templates</span>
-            <span className="text-[11px] text-muted">1-Click Layout & Captions</span>
+            <span className="text-[11px] font-medium text-muted uppercase tracking-wider">Safety Preflight</span>
+            {pkg?.schedule_bst && (
+              <span
+                className="inline-flex items-center gap-1 text-[11px] text-muted tabular-nums"
+                title={pkg.schedule_bst.rotation_deferred ? 'Deferred slot to avoid back-to-back conflict' : 'Target BST publish slot'}
+              >
+                <Clock size={11} />
+                {pkg.schedule_bst.scheduled_bst} BST
+                {pkg.schedule_bst.rotation_deferred ? ' (deferred)' : ''}
+              </span>
+            )}
           </div>
-          <div className="grid grid-cols-2 gap-1.5">
-            {TEMPLATES.map((tmpl) => {
-              const active = selectedTemplateId === tmpl.id
-              return (
-                <button
-                  key={tmpl.id}
-                  type="button"
-                  onClick={() => {
-                    setSelectedTemplateId(tmpl.id)
-                    setActiveRenderOpts(tmpl.renderOpts)
-                    flash(`Applied ${tmpl.name}! Click 'Re-render' to render video.`)
-                  }}
-                  className={`text-left p-2 rounded-md border text-xs transition-all ${
-                    active
-                      ? 'border-accent bg-accent/20 text-ink font-semibold shadow-sm'
-                      : 'border-raised/60 bg-base/60 text-muted hover:text-ink hover:border-accent/40'
-                  }`}
-                >
-                  <div className="flex items-center justify-between">
-                    <span className="truncate">{tmpl.name}</span>
-                    <span className="text-[10px] text-accent font-normal">{tmpl.format === 'shorts' ? '9:16' : '16:9'}</span>
-                  </div>
-                  <p className="text-[10px] text-muted line-clamp-1 mt-0.5">{tmpl.badge}</p>
-                </button>
-              )
-            })}
+          <div className="flex flex-wrap gap-1.5 text-[11px]">
+            {musicRisk ? (
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-warn/15 text-warn border border-warn/25 font-medium">
+                <AlertTriangle size={11} /> Music Risk{vocalPct ? ` · ${vocalPct}` : ''}
+              </span>
+            ) : (
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-success/10 text-success border border-success/20 font-medium">
+                <ShieldCheck size={11} /> {safety?.music_stripped ? 'Music Stripped' : 'Audio Clear'}
+                {vocalPct ? ` · ${vocalPct}` : ''}
+              </span>
+            )}
+
+            {goreWarn ? (
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-error/15 text-error border border-error/25 font-medium">
+                <AlertTriangle size={11} /> Gore Warning
+                {safety?.warning_range ? ` · ${safety.warning_range}` : ''}
+              </span>
+            ) : (
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-success/10 text-success border border-success/20 font-medium">
+                <Check size={11} /> Visual Safe
+              </span>
+            )}
+
+            {duration >= 60 ? (
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-success/10 text-success border border-success/20 font-medium tabular-nums">
+                <Check size={11} /> 60s+ Monetizable
+              </span>
+            ) : (
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-raised text-muted border border-white/[0.06] tabular-nums">
+                {duration}s Short (&lt;60s)
+              </span>
+            )}
           </div>
         </div>
 
-        {/* --- Visual Range Trimmer & Monetization Badge --- */}
-        <div className="rounded-lg border border-raised/60 bg-raised/30 p-3 space-y-3">
-          <div className="flex items-center justify-between flex-wrap gap-1">
-            <span className="text-xs font-semibold text-ink">Clip Boundaries & Trimmer</span>
-            <span
-              className={`px-2 py-0.5 rounded text-[11px] font-bold ${
-                end - start >= 60.0
-                  ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30'
-                  : 'bg-amber-500/20 text-amber-400 border border-amber-500/30'
-              }`}
-            >
-              {end - start >= 60.0 ? '🟢 Monetized (>60s) · High RPM' : '🟡 Under 60s · Viral Hook'}
-            </span>
+        {/* WantedFeed Packaging Preview (Read-Only) */}
+        <div className="rounded-lg bg-base/60 border border-white/[0.07] p-3 space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5">
+              <Sparkle size={13} className="text-accent" />
+              <span className="text-xs font-semibold text-ink">WantedFeed Package</span>
+            </div>
+            {pkg?.source && (
+              <span className="text-[10px] px-1.5 py-0.5 rounded bg-raised border border-white/[0.06] text-muted">
+                {pkg.source === 'disk' ? 'Saved _meta.json' : 'Live Preview'}
+              </span>
+            )}
           </div>
 
-          {/* Time & Duration summary */}
-          <div className="flex justify-between items-center text-xs text-muted">
-            <span>
-              Start: <strong className="text-ink font-mono">{formatTime(start)}</strong> ({start.toFixed(1)}s)
-            </span>
-            <span className="text-accent font-semibold">
-              {(end - start).toFixed(1)}s total
-            </span>
-            <span>
-              End: <strong className="text-ink font-mono">{formatTime(end)}</strong> ({end.toFixed(1)}s)
-            </span>
-          </div>
+          {pkgLoading && <p className="text-xs text-muted">Generating packaging preview...</p>}
+          {pkgError && <p className="text-xs text-error">{pkgError}</p>}
 
-          {/* Visual Dual Sliders */}
-          <div className="space-y-2">
-            <div>
-              <div className="flex justify-between text-[11px] text-muted mb-0.5">
-                <span>Start Point (Drag left/right)</span>
-                <div className="flex gap-1">
-                  <button
-                    type="button"
-                    className="px-1.5 py-0.5 rounded bg-raised text-[10px] hover:text-ink"
-                    onClick={() => setStart((s) => Math.max(0, s - 5))}
+          {pkg && (
+            <>
+              {/* Mandatory Creator Credit */}
+              <div className="flex items-center justify-between gap-2 rounded-md bg-surface/80 border border-white/[0.06] px-2.5 py-1.5">
+                <span className="text-[11px] text-muted truncate" title={pkg.streamer.credit_line}>
+                  {pkg.streamer.credit_line}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => copyText('credit', pkg.streamer.credit_line)}
+                  className="text-[11px] text-accent hover:underline inline-flex items-center gap-1 shrink-0"
+                >
+                  {copiedKey === 'credit' ? <Check size={11} /> : <Copy size={11} />}
+                  {copiedKey === 'credit' ? 'Copied' : 'Copy'}
+                </button>
+              </div>
+
+              {/* 3-Pattern Viral Titles */}
+              <div className="space-y-1">
+                <p className="text-[11px] font-medium text-muted">Title Formulas</p>
+                {(
+                  [
+                    ['reaction', 'Reaction', pkg.titles.pattern_1_reaction],
+                    ['mechanic', 'Mechanic', pkg.titles.pattern_2_mechanic],
+                    ['contrast', 'Contrast', pkg.titles.pattern_3_contrast]
+                  ] as const
+                ).map(([key, label, value]) => (
+                  <div
+                    key={key}
+                    className="flex items-center justify-between gap-2 rounded-md bg-surface/70 border border-white/[0.05] px-2 py-1.5 text-xs"
                   >
-                    -5s
-                  </button>
-                  <button
-                    type="button"
-                    className="px-1.5 py-0.5 rounded bg-raised text-[10px] hover:text-ink"
-                    onClick={() => setStart((s) => Math.max(0, s - 1))}
-                  >
-                    -1s
-                  </button>
-                  <button
-                    type="button"
-                    className="px-1.5 py-0.5 rounded bg-raised text-[10px] hover:text-ink"
-                    onClick={() => setStart((s) => Math.min(end - 3, s + 1))}
-                  >
-                    +1s
-                  </button>
-                  <button
-                    type="button"
-                    className="px-1.5 py-0.5 rounded bg-raised text-[10px] hover:text-ink"
-                    onClick={() => setStart((s) => Math.min(end - 3, s + 5))}
-                  >
-                    +5s
-                  </button>
+                    <div className="min-w-0">
+                      <span className="text-[10px] uppercase tracking-wide text-muted mr-1.5">{label}</span>
+                      <span className="text-ink break-words">{value}</span>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => setTitle(value)}
+                        className="text-[10px] text-muted hover:text-ink px-1.5 py-0.5 rounded bg-raised"
+                        title="Use in title field"
+                      >
+                        Use
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => copyText(`title_${key}`, value)}
+                        className="text-muted hover:text-accent p-0.5"
+                        aria-label={`Copy ${label} title`}
+                      >
+                        {copiedKey === `title_${key}` ? <Check size={12} className="text-success" /> : <Copy size={12} />}
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              {/* 5-Platform Copy Tabs */}
+              <div className="space-y-2">
+                <div className="flex items-center gap-1 flex-wrap">
+                  {PLATFORM_TABS.map((tab) => (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => setActiveTab(tab.id)}
+                      className={`px-2 py-1 rounded text-[11px] font-medium transition-colors ${
+                        activeTab === tab.id
+                          ? 'bg-accent text-base'
+                          : 'bg-surface text-muted hover:text-ink border border-white/[0.06]'
+                      }`}
+                    >
+                      {tab.label}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="rounded-md bg-surface/80 border border-white/[0.06] p-2.5 space-y-2">
+                  <div className="flex items-center justify-between gap-2 text-[10px] text-muted">
+                    <span>
+                      {activeTab === 'youtube_shorts' && `${pkg.platforms.youtube_shorts.account} · ${pkg.platforms.youtube_shorts.game_title}`}
+                      {activeTab === 'meta_reels' && pkg.platforms.meta_reels.locked_tags.join(' ')}
+                      {activeTab === 'tiktok' && `${pkg.platforms.tiktok.account} · ${pkg.platforms.tiktok.location}`}
+                      {activeTab === 'threads' && `${pkg.platforms.threads.account} · Topic: ${pkg.platforms.threads.topic}`}
+                      {activeTab === 'x' && pkg.platforms.x.account}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => copyText(`plat_${activeTab}`, platformBody)}
+                      className="inline-flex items-center gap-1 text-accent hover:underline font-medium shrink-0"
+                    >
+                      {copiedKey === `plat_${activeTab}` ? <Check size={11} /> : <Copy size={11} />}
+                      {copiedKey === `plat_${activeTab}` ? 'Copied' : 'Copy Copy'}
+                    </button>
+                  </div>
+                  <pre className="whitespace-pre-wrap font-sans text-xs text-ink/90 leading-relaxed max-h-36 overflow-y-auto">
+                    {platformBody}
+                  </pre>
                 </div>
               </div>
-              <input
-                type="range"
-                className="w-full accent-[#38BDF8] cursor-pointer"
-                min={Math.max(0, clip.start_s - 120)}
-                max={end - 3}
-                step={0.5}
-                value={start}
-                onChange={(e) => setStart(Number(e.target.value))}
-              />
-            </div>
+            </>
+          )}
+        </div>
 
-            <div>
-              <div className="flex justify-between text-[11px] text-muted mb-0.5">
-                <span>End Point (Drag left/right)</span>
-                <div className="flex gap-1">
-                  <button
-                    type="button"
-                    className="px-1.5 py-0.5 rounded bg-raised text-[10px] hover:text-ink"
-                    onClick={() => setEnd((e) => Math.max(start + 3, e - 5))}
-                  >
-                    -5s
-                  </button>
-                  <button
-                    type="button"
-                    className="px-1.5 py-0.5 rounded bg-raised text-[10px] hover:text-ink"
-                    onClick={() => setEnd((e) => Math.max(start + 3, e - 1))}
-                  >
-                    -1s
-                  </button>
-                  <button
-                    type="button"
-                    className="px-1.5 py-0.5 rounded bg-raised text-[10px] hover:text-ink"
-                    onClick={() => setEnd((e) => e + 1)}
-                  >
-                    +1s
-                  </button>
-                  <button
-                    type="button"
-                    className="px-1.5 py-0.5 rounded bg-raised text-[10px] hover:text-ink"
-                    onClick={() => setEnd((e) => e + 5)}
-                  >
-                    +5s
-                  </button>
-                </div>
-              </div>
-              <input
-                type="range"
-                className="w-full accent-[#38BDF8] cursor-pointer"
-                min={start + 3}
-                max={clip.end_s + 120}
-                step={0.5}
-                value={end}
-                onChange={(e) => setEnd(Number(e.target.value))}
-              />
+        {/* Style-Only Quick Re-Render (Preserves Hook / Cam / Game Box) */}
+        {!isLongform && templates.length > 0 && (
+          <div className="rounded-lg bg-base/60 border border-white/[0.07] p-3 space-y-2">
+            <div className="flex items-center justify-between">
+              <span className="inline-flex items-center gap-1.5 text-xs font-medium text-ink">
+                <Palette size={13} className="text-accent" />
+                Style Preset
+              </span>
+              <span className="text-[10px] text-muted">Preserves hook &amp; boxes</span>
+            </div>
+            <div className="flex items-center gap-2">
+              <select
+                value={selectedTemplateId}
+                onChange={(e) => setSelectedTemplateId(e.target.value)}
+                aria-label="Style preset"
+                className="input flex-1 text-xs !py-1.5"
+              >
+                {templates.map((tpl) => (
+                  <option key={tpl.id} value={tpl.id}>
+                    {tpl.name}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                onClick={applyStyleTemplate}
+                disabled={busy !== null}
+                className="btn-ghost !px-3 !py-1.5 text-xs shrink-0"
+              >
+                {busy === 'style' ? 'Queuing...' : 'Apply'}
+              </button>
             </div>
           </div>
+        )}
 
-          <div className="text-right">
-            <button
-              type="button"
-              className="text-[11px] text-muted hover:text-ink underline"
-              onClick={() => setShowExactNumbers(!showExactNumbers)}
-            >
-              {showExactNumbers ? 'Hide numeric seconds' : 'Type exact numeric seconds'}
-            </button>
-          </div>
-
-          {showExactNumbers && (
-            <div className="flex gap-3 pt-1 border-t border-raised/40">
-              <div className="flex-1">
-                <label className="label text-[11px]">Start (s)</label>
-                <input
-                  type="number"
-                  className="input mt-0.5 text-xs !py-1"
-                  value={start}
-                  step={0.5}
-                  onChange={(e) => setStart(Number(e.target.value))}
+        {/* Collapsible Clip Metadata Overrides */}
+        <div className="rounded-lg bg-base/60 border border-white/[0.07] overflow-hidden">
+          <button
+            type="button"
+            onClick={() => setMetaOpen((o) => !o)}
+            className="w-full px-3 py-2 flex items-center justify-between text-xs font-medium text-muted hover:text-ink"
+          >
+            <span>Edit Title / Description / Tags</span>
+            {metaOpen ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+          </button>
+          {metaOpen && (
+            <div className="p-3 pt-1 space-y-2.5 border-t border-white/[0.06]">
+              <div>
+                <label className="label">{t('Title')}</label>
+                <input className="input text-xs" value={title} onChange={(e) => setTitle(e.target.value)} />
+              </div>
+              <div>
+                <label className="label">{t('Description')}</label>
+                <textarea
+                  rows={2}
+                  className="input text-xs"
+                  value={description}
+                  onChange={(e) => setDescription(e.target.value)}
                 />
               </div>
-              <div className="flex-1">
-                <label className="label text-[11px]">End (s)</label>
+              <div>
+                <label className="label">{t('Hashtags')}</label>
                 <input
-                  type="number"
-                  className="input mt-0.5 text-xs !py-1"
-                  value={end}
-                  step={0.5}
-                  onChange={(e) => setEnd(Number(e.target.value))}
+                  className="input text-xs"
+                  value={hashtags}
+                  onChange={(e) => setHashtags(e.target.value)}
+                  placeholder="gta6 rockstar gaming"
                 />
               </div>
+              <button
+                type="button"
+                onClick={saveMetadata}
+                disabled={busy !== null}
+                className="btn-ghost w-full text-xs !py-1.5"
+              >
+                {busy === 'save' ? t('Saving...') : t('Save Metadata')}
+              </button>
             </div>
           )}
         </div>
-      </div>
 
-      <div className="flex gap-2 flex-wrap items-center">
-        <button className="btn-accent" onClick={saveMetadata} disabled={busy !== null}>
-          {busy === 'save' ? 'Saving…' : 'Save metadata'}
-        </button>
-        <button className="btn-ghost" onClick={rerender} disabled={busy !== null}>
-          {busy === 'render' ? 'Queueing…' : 'Re-render'}
-        </button>
-        <input
-          className="input !w-44"
-          value={folder}
-          onChange={(e) => {
-            setFolder(e.target.value)
-            setExportFolder(e.target.value)
-          }}
-          placeholder={t('export folder')}
-          title={folder}
-        />
-        <button
-          className="btn-ghost"
-          onClick={async () => {
-            const chosen = await pickExportFolder()
-            if (chosen) setFolder(chosen)
-          }}
-          title={t('Choose where exported clips are saved')}
-          aria-label={t('Choose export folder')}
-        >
-          <Folder />
-        </button>
-        <button className="btn-ghost" onClick={exportOne} disabled={busy !== null}>
-          {busy === 'export' ? t('Exporting…') : t('Export')}
-        </button>
-        {/* Beside Export rather than only on the card in the grid: Export
-            writes this one clip to a folder, and Publish is the same scope
-            for the other destination. Only shown once a provider is set up,
-            so the row does not carry a button that can only explain itself.
-            Posting is not undoable, so it opens the confirm dialog rather
-            than acting on the click, exactly like Publish all. */}
-        {onPublish && (
-          <button className="btn-ghost" onClick={onPublish} disabled={busy !== null}>
-            {t('Publish ↗')}
-          </button>
+        {notice && (
+          <div
+            className={`rounded-lg px-3 py-2 text-xs border ${
+              notice.kind === 'ok'
+                ? 'bg-success/10 text-success border-success/25'
+                : 'bg-error/10 text-error border-error/25'
+            }`}
+          >
+            {notice.text}
+          </div>
         )}
       </div>
-      {notice && <p className="text-sm text-accent">{notice}</p>}
-    </div>
+
+      {/* Quick HITL Footer Bar */}
+      <div className="px-4 py-3 border-t border-white/[0.07] bg-base/50 space-y-2">
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            className="btn-ghost flex-1 text-xs !py-1.5 inline-flex items-center justify-center gap-1.5"
+            onClick={stageOne}
+            disabled={busy !== null}
+            title="Copy clip and _meta.json into queue/02_pending_review/ for human review"
+          >
+            <ShieldCheck size={13} />
+            {busy === 'stage' ? 'Staging...' : 'Stage HITL'}
+          </button>
+          <button
+            type="button"
+            className="btn-ghost flex-1 text-xs !py-1.5 inline-flex items-center justify-center gap-1.5"
+            onClick={exportOne}
+            disabled={busy !== null}
+          >
+            <Download size={13} />
+            {busy === 'export' ? 'Exporting...' : 'Export'}
+          </button>
+          {onPublish && (
+            <button
+              type="button"
+              className="btn-ghost flex-1 text-xs !py-1.5 inline-flex items-center justify-center gap-1.5 text-accent"
+              onClick={onPublish}
+              disabled={busy !== null}
+            >
+              <ExternalLink size={13} />
+              Publish
+            </button>
+          )}
+        </div>
+        {folder && (
+          <div className="flex items-center justify-between text-[10px] text-muted px-0.5">
+            <span className="inline-flex items-center gap-1 truncate" title={folder}>
+              <Folder size={11} /> {folder}
+            </span>
+            <button type="button" onClick={changeFolder} className="hover:text-ink underline shrink-0 ml-2">
+              Change
+            </button>
+          </div>
+        )}
+      </div>
+    </aside>
   )
 }

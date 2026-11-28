@@ -9,6 +9,7 @@ import type {
   CaptionLine,
   CaptionStyle,
   Clip,
+  WantedFeedPackage,
   CreatorDetail,
   CreatorSuggestion,
   CreatorSummary,
@@ -352,6 +353,7 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ clip_ids: clipIds, ...(folder ? { folder } : {}) })
     }),
+  clipPackage: (id: number) => request<WantedFeedPackage>(`/clips/${id}/package`),
   hitlSummary: () => request<{ pending_review: number; approved_ready: number }>('/hitl/summary'),
   uploadCampaignOverlayAsset: (path: string) =>
     request<{ asset: string; kind: 'image' | 'video' }>('/campaigns/overlay-asset', {

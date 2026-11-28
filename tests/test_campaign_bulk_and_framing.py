@@ -257,5 +257,53 @@ class HitlSummaryEndpointTests(unittest.TestCase):
                 self.assertEqual(r1.json(), {"pending_review": 2, "approved_ready": 1})
 
 
+class PackageGetEndpointTests(unittest.TestCase):
+    def test_get_package_reads_disk_json_and_inmemory_fallback_without_writes(self):
+        from fastapi.testclient import TestClient
+        import server.api as api_mod
+        from core.state import StateDB
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            data_dir = root / "data"
+            data_dir.mkdir(parents=True)
+            db = StateDB(data_dir / "state.db")
+            try:
+                db.upsert_video("vid1", "ch1", "Foltyn plays GTA 6", "FoltynGaming3")
+                clip_a = data_dir / "clip_a.mp4"
+                clip_b = data_dir / "clip_b.mp4"
+                clip_a.write_bytes(b"mp4a")
+                clip_b.write_bytes(b"mp4b")
+                (data_dir / "clip_a_meta.json").write_text(
+                    json.dumps({"clip_file": "clip_a.mp4", "titles": {"pattern_1_reaction": "Disk Cached Title #GTA6 #Shorts"}}),
+                    encoding="utf-8",
+                )
+                id_a = db.add_clip("vid1", 10.0, 25.0, 88, "INSANE ESCAPE?!", str(clip_a), title="Clip A", description="Desc A", hashtags="[]")
+                id_b = db.add_clip("vid1", 30.0, 95.0, 91, "CRAZY STUNT?!", str(clip_b), title="Clip B", description="Desc B", hashtags="[]")
+                db.set_clip(id_b, scores=json.dumps({"safety": {"music_copyright_risk": True, "gore_safety_warning": True, "warning_range": "00:10-00:15"}}))
+            finally:
+                db.close()
+
+            app = api_mod.create_app({"paths": {"data_dir": str(data_dir)}, "clips": {}, "llm": {}}, root / "settings.yaml")
+            client = TestClient(app, base_url="http://127.0.0.1:8765")
+
+            # 1. Disk hit: returns cached _meta.json without invoking build_package
+            with mock.patch("publish.wantedfeed_packager.build_package", side_effect=AssertionError("should not rebuild")):
+                r_disk = client.get(f"/clips/{id_a}/package")
+            self.assertEqual(r_disk.status_code, 200)
+            self.assertEqual(r_disk.json()["source"], "disk")
+            self.assertEqual(r_disk.json()["titles"]["pattern_1_reaction"], "Disk Cached Title #GTA6 #Shorts")
+
+            # 2. Missing _meta.json: in-memory fallback with llm=None, zero files created on disk
+            r_mem = client.get(f"/clips/{id_b}/package")
+            self.assertEqual(r_mem.status_code, 200)
+            payload = r_mem.json()
+            self.assertEqual(payload["source"], "generated_preview")
+            self.assertFalse(payload["platforms"]["tiktok"]["tiktok_safe"])
+            self.assertTrue(payload["platforms"]["tiktok"]["creator_rewards_60s"])
+            self.assertFalse((data_dir / "clip_b_meta.json").exists())
+            self.assertFalse((data_dir / "clip_b_meta.md").exists())
+
+
 if __name__ == "__main__":
     unittest.main()

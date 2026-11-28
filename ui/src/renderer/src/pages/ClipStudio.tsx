@@ -19,6 +19,20 @@ import { useJobWatch } from '../lib/useJobWatch'
 import type { StudioTarget } from '../App'
 import type { Clip, StudioEvent, Video } from '../lib/types'
 import { TEMPLATES, getAllTemplates } from '../lib/templates'
+import { buildStyleOnlyPatch } from '../components/ClipEditor'
+import {
+  Check,
+  ChevronDown,
+  ChevronRight,
+  Download,
+  ExternalLink,
+  Film,
+  Folder,
+  Palette,
+  ShieldCheck,
+  Sparkle,
+  Trash
+} from '../components/icons'
 
 /** Browse and edit the clips of processed videos. New videos are started from
  *  the Dashboard; clicking a clip there navigates here with it selected. */
@@ -37,6 +51,8 @@ export default function ClipStudio({
   // handed a list of one, so the platform picker and the daily budget
   // do not need a second implementation.
   const [publishOne, setPublishOne] = useState<Clip | null>(null)
+  const [publishBatch, setPublishBatch] = useState<Clip[] | null>(null)
+  const [deletingBulk, setDeletingBulk] = useState(false)
   const [showSchedule, setShowSchedule] = useState(false)
   const [editingClipId, setEditingClipId] = useState<number | null>(null)
   const [videoSearch, setVideoSearch] = useState('')
@@ -383,28 +399,9 @@ export default function ClipStudio({
     setBulkApplying(true)
     setExportNotice(null)
     try {
-      const ro = tmpl.renderOpts
-      const patch: Record<string, unknown> = {}
-      if (ro.gaming) {
-        patch.gaming_style = {
-          ...(ro.gaming.preset ? { preset: ro.gaming.preset } : {}),
-          ...(ro.gaming.divider !== undefined ? { divider: ro.gaming.divider } : {}),
-          ...(ro.gaming.order ? { order: ro.gaming.order } : {}),
-          ...(ro.gaming.game_fit ? { game_fit: ro.gaming.game_fit } : {}),
-          ...(ro.gaming.game_anchor ? { game_anchor: ro.gaming.game_anchor } : {}),
-          ...(ro.gaming.safe ? { safe: ro.gaming.safe } : {}),
-          ...(ro.gaming.caption_y !== undefined ? { caption_y: ro.gaming.caption_y } : {})
-        }
-      }
-      if (ro.watermark) {
-        patch.watermark = ro.watermark
-      }
-      if (ro.caption_style?.caption_y !== undefined) {
-        patch.caption_y = ro.caption_style.caption_y
-      }
       const res = await api.batchRenderClips(
         targets.map((c) => c.id),
-        patch
+        buildStyleOnlyPatch(tmpl)
       )
       setExportNotice(
         `Queued batch re-render for ${res.queued} clip(s) with "${tmpl.name}" (Job #${res.job_id}).`
@@ -431,6 +428,26 @@ export default function ClipStudio({
       setExportNotice(`Stage failed: ${e instanceof Error ? e.message : String(e)}`)
     } finally {
       setStagingReview(false)
+    }
+  }
+
+  const deleteSelectedBulk = async (): Promise<void> => {
+    const targets = shownClips.filter((c) => selectedClipIds.has(c.id))
+    if (targets.length === 0) return
+    if (!window.confirm(`Delete ${targets.length} selected clip(s)? This cannot be undone.`)) return
+    setDeletingBulk(true)
+    setExportNotice(null)
+    try {
+      for (const c of targets) {
+        await api.deleteClip(c.id)
+      }
+      setSelectedClipIds(new Set())
+      if (activeVideo) await refreshClips(activeVideo)
+      setExportNotice(`Deleted ${targets.length} clip(s).`)
+    } catch (e) {
+      setExportNotice(`Delete failed: ${e instanceof Error ? e.message : String(e)}`)
+    } finally {
+      setDeletingBulk(false)
     }
   }
 
@@ -484,7 +501,10 @@ export default function ClipStudio({
                     current ? 'bg-accent/15 text-accent' : 'bg-raised text-muted hover:text-ink'
                   }`}
                 >
-                  {label} ({list.length}) {open ? '▾' : '▸'}
+                  <span className="inline-flex items-center gap-1.5">
+          {label} ({list.length})
+          {open ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+        </span>
                 </button>
                 {open && (
                   <ul
@@ -523,47 +543,54 @@ export default function ClipStudio({
         <div className="grid grid-cols-1 xl:grid-cols-5 gap-5 items-start">
           <div className="xl:col-span-3 space-y-3">
             {/* Workflow Status Folders */}
-            <div className="flex items-center gap-1.5 p-1 bg-raised/40 rounded-lg border border-raised/60 text-xs overflow-x-auto">
-              <span className="text-[11px] font-bold text-muted uppercase tracking-wider px-2">Folders:</span>
-              {[
-                ['all', `📁 All (${folderCounts.all})`],
-                ['raw', `⚡ Raw (${folderCounts.raw})`],
-                ['edited', `🎨 Edited (${folderCounts.edited})`],
-                ['post_ready', `🚀 Post Ready (${folderCounts.postReady})`],
-                ['live', `🌐 Live (${folderCounts.live})`]
-              ].map(([fKey, fLabel]) => (
+            <div className="flex items-center gap-1 p-1 bg-surface rounded-xl border border-white/[0.07] text-xs overflow-x-auto">
+              {(
+                [
+                  ['all', 'All', folderCounts.all, Folder],
+                  ['raw', 'Raw', folderCounts.raw, Film],
+                  ['edited', 'Edited', folderCounts.edited, Palette],
+                  ['post_ready', 'Post Ready', folderCounts.postReady, ShieldCheck],
+                  ['live', 'Live', folderCounts.live, ExternalLink]
+                ] as const
+              ).map(([fKey, fLabel, count, Icon]) => (
                 <button
                   key={fKey}
                   type="button"
                   onClick={() => {
-                    setWorkflowFolder(fKey as any)
+                    setWorkflowFolder(fKey)
                     setSelectedClipIds(new Set())
                   }}
-                  className={`px-2.5 py-1 rounded-md transition-colors whitespace-nowrap text-xs ${
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg transition-colors whitespace-nowrap text-xs font-medium tabular-nums ${
                     workflowFolder === fKey
-                      ? 'bg-accent text-white font-semibold shadow-sm'
-                      : 'text-muted hover:text-ink hover:bg-raised'
+                      ? 'bg-accent text-base shadow-sm'
+                      : 'text-muted hover:text-ink hover:bg-raised/70'
                   }`}
                 >
-                  {fLabel}
+                  <Icon size={12} />
+                  <span>{fLabel}</span>
+                  <span className={workflowFolder === fKey ? 'text-base/75' : 'text-muted/80'}>({count})</span>
                 </button>
               ))}
             </div>
 
+            {/* Clean Top Action Bar (Multi-select bulk actions live in the Floating Dock below) */}
             <div className="flex flex-wrap items-center gap-2">
-              <div className="flex gap-1" role="group" aria-label={t("Filter clips by format")}>
+              <div
+                className="inline-flex items-center gap-1 p-0.5 rounded-lg bg-surface border border-white/[0.07]"
+                role="group"
+                aria-label={t('Filter clips by format')}
+              >
                 {[
                   ['all', 'All'],
-                  ['shorts', '📱 Shorts'],
-                  ['longform', '▭ Longform']
+                  ['shorts', 'Shorts'],
+                  ['longform', 'Longform']
                 ].map(([value, label]) => (
                   <button
                     key={value}
+                    type="button"
                     onClick={() => setClipType(value as any)}
-                    className={`px-2 py-1 rounded text-xs ${
-                      clipType === value
-                        ? 'bg-accent/20 text-accent font-medium border border-accent/30'
-                        : 'bg-raised text-muted hover:text-ink'
+                    className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors ${
+                      clipType === value ? 'bg-raised text-ink' : 'text-muted hover:text-ink'
                     }`}
                   >
                     {label}
@@ -571,27 +598,26 @@ export default function ClipStudio({
                 ))}
               </div>
 
-              {/* Sort Selector */}
-              <div className="flex items-center gap-1.5 bg-raised/50 px-2 py-1 rounded border border-raised/70 text-xs">
-                <span className="text-muted font-medium">Sort:</span>
+              <div className="flex items-center gap-1.5 bg-surface px-2.5 py-1 rounded-lg border border-white/[0.07] text-xs">
+                <span className="text-muted font-medium">Sort</span>
                 <select
-                  className="bg-base text-xs rounded px-1.5 py-0.5 border border-raised text-ink cursor-pointer"
+                  aria-label="Sort clips"
+                  className="bg-transparent text-xs text-ink cursor-pointer focus:outline-none"
                   value={sortBy}
                   onChange={(e) => setSortBy(e.target.value as any)}
                 >
-                  <option value="viral">🔥 Viral Score</option>
-                  <option value="monetized">🟢 Monetized (&gt;60s)</option>
-                  <option value="time">⏱️ Stream Order</option>
-                  <option value="recent">🕒 Most Recent</option>
-                  <option value="duration">⏳ Duration</option>
+                  <option value="viral">Viral Score</option>
+                  <option value="monetized">Monetized (60s+)</option>
+                  <option value="time">Stream Order</option>
+                  <option value="recent">Most Recent</option>
+                  <option value="duration">Duration</option>
                 </select>
               </div>
 
-              {/* Multi-Select Helpers */}
-              <div className="flex items-center gap-1 bg-raised/50 px-1.5 py-1 rounded border border-raised/70 text-xs">
+              <div className="inline-flex items-center gap-1 bg-surface p-0.5 rounded-lg border border-white/[0.07] text-xs">
                 <button
                   type="button"
-                  className="text-[11px] px-1.5 py-0.5 rounded hover:bg-raised text-ink"
+                  className="px-2 py-1 rounded-md hover:bg-raised text-ink font-medium"
                   onClick={selectAll}
                   title="Select all shown clips"
                 >
@@ -599,126 +625,66 @@ export default function ClipStudio({
                 </button>
                 <button
                   type="button"
-                  className="text-[11px] px-1.5 py-0.5 rounded hover:bg-raised text-muted hover:text-ink"
-                  onClick={deselectAll}
-                  disabled={selectedClipIds.size === 0}
-                  title="Clear selection"
-                >
-                  Deselect ({selectedClipIds.size})
-                </button>
-                <button
-                  type="button"
-                  className="text-[11px] px-1.5 py-0.5 rounded hover:bg-raised text-amber-400 font-medium"
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded-md hover:bg-raised text-accent font-medium"
                   onClick={() => selectTopViral(10)}
                   title="Select top 10 highest viral score clips"
                 >
-                  Top 10 Viral 🔥
+                  <Sparkle size={12} />
+                  Top 10
                 </button>
+                {selectedClipIds.size > 0 && (
+                  <button
+                    type="button"
+                    className="px-2 py-1 rounded-md hover:bg-raised text-muted hover:text-ink tabular-nums"
+                    onClick={deselectAll}
+                  >
+                    Clear ({selectedClipIds.size})
+                  </button>
+                )}
               </div>
 
-              {/* Global Template Selector & Bulk Re-render */}
-              <div className="flex items-center gap-1.5 bg-raised/50 px-2 py-1 rounded border border-raised/80 text-xs">
-                <span className="text-muted font-medium">Template:</span>
-                <select
-                  className="bg-base text-xs rounded px-2 py-0.5 border border-raised text-ink cursor-pointer max-w-[130px] truncate"
-                  value={globalTemplateId}
-                  onChange={(e) => setGlobalTemplateId(e.target.value)}
-                >
-                  {templatesList.map((t) => (
-                    <option key={t.id} value={t.id}>
-                      {t.name}
-                    </option>
-                  ))}
-                </select>
-                <button
-                  className="btn-accent !py-0.5 !px-2 text-xs font-semibold"
-                  onClick={applyGlobalTemplateBulk}
-                  disabled={bulkApplying || shownClips.length === 0}
-                  title={
-                    selectedClipIds.size > 0
-                      ? `Batch apply template to ${selectedClipIds.size} selected clip(s)`
-                      : `Batch apply template to all ${shownClips.length} shown clip(s)`
-                  }
-                >
-                  {bulkApplying
-                    ? 'Applying…'
-                    : selectedClipIds.size > 0
-                      ? `Apply to Selected (${selectedClipIds.size}) ⚡`
-                      : `Apply to All (${shownClips.length}) ⚡`}
-                </button>
-              </div>
-
-              <button
-                type="button"
-                className="btn-accent !py-1 !px-2.5 text-xs font-semibold"
-                onClick={() => setShowCampaignDrawer(true)}
-                disabled={shownClips.length === 0}
-                title="Apply sponsor logo overlay and campaign music in bulk"
-              >
-                {selectedClipIds.size > 0
-                  ? `🎨 Campaign Pack (${selectedClipIds.size})`
-                  : `🎨 Campaign Pack (${shownClips.length})`}
-              </button>
-
-              <button
-                type="button"
-                className="btn-ghost !py-1 !px-2.5 text-xs"
-                onClick={() => void stageSelectedForReview()}
-                disabled={stagingReview || shownClips.length === 0}
-                title="Copy .mp4 + _meta files into queue/02_pending_review for HITL approval"
-              >
-                {stagingReview
-                  ? 'Staging…'
-                  : selectedClipIds.size > 0
-                    ? `📋 Stage (${selectedClipIds.size})`
-                    : `📋 Stage (${shownClips.length})`}
-              </button>
-
-              <button
-                className="btn-accent !py-1 !px-3 text-xs ml-auto font-medium"
-                onClick={exportAll}
-                disabled={exportingAll || (selectedClipIds.size > 0 ? false : toExport.length === 0)}
-                title={
-                  selectedClipIds.size > 0
-                    ? `Export ${selectedClipIds.size} selected clip(s)`
-                    : `Export all unexported clip(s)`
-                }
-              >
-                {exportingAll
-                  ? 'Exporting…'
-                  : selectedClipIds.size > 0
-                    ? `Export Selected (${selectedClipIds.size}) 🚀`
-                    : `Export all (${toExport.length})`}
-              </button>
-              {/* Deliberately not styled as a twin of Export beside it.
-                  Export writes files you can delete; this posts publicly and
-                  cannot be undone, so it is quieter to look at and opens a
-                  confirm rather than acting on the click. */}
-              {publishReady && (
-                <>
-                <button
-                  className="btn-ghost !py-1 !px-3 text-xs"
-                  onClick={() => setPublishing(true)}
-                  disabled={shownClips.length === 0}
-                  title={`Publish the ${shownClips.length} clip${shownClips.length === 1 ? '' : 's'} shown here to your social accounts`}
-                >
-                  {`Publish all (${shownClips.length}) ↗`}
-                </button>
-                <button
-                  className="btn-ghost !py-1 !px-3 text-xs"
-                  onClick={() => setShowSchedule(true)}
-                  title={t("When each scheduled post is due, and what actually posted")}
-                >
-                  Schedule
-                </button>
-                </>
+              {selectedClipIds.size === 0 && (
+                <div className="flex items-center gap-2 ml-auto">
+                  <button
+                    type="button"
+                    className="btn-ghost !py-1.5 !px-3 text-xs inline-flex items-center gap-1.5"
+                    onClick={exportAll}
+                    disabled={exportingAll || toExport.length === 0}
+                    title="Export all unexported clips"
+                  >
+                    <Download size={13} />
+                    {exportingAll ? 'Exporting…' : `Export all (${toExport.length})`}
+                  </button>
+                  {publishReady && (
+                    <>
+                      <button
+                        type="button"
+                        className="btn-ghost !py-1.5 !px-3 text-xs inline-flex items-center gap-1.5"
+                        onClick={() => setPublishing(true)}
+                        disabled={shownClips.length === 0}
+                        title={`Publish the ${shownClips.length} clip${shownClips.length === 1 ? '' : 's'} shown here to your social accounts`}
+                      >
+                        <ExternalLink size={13} />
+                        {`Publish all (${shownClips.length})`}
+                      </button>
+                      <button
+                        type="button"
+                        className="btn-ghost !py-1.5 !px-3 text-xs"
+                        onClick={() => setShowSchedule(true)}
+                        title={t('When each scheduled post is due, and what actually posted')}
+                      >
+                        Schedule
+                      </button>
+                    </>
+                  )}
+                </div>
               )}
             </div>
             {exportNotice && <p className="text-sm text-accent">{exportNotice}</p>}
             {activeMatch && <SportsNote report={activeMatch} />}
             {activeDirection && <ClipDirectionNote direction={activeDirection} />}
             {activeOutcome?.steps?.length ? <PluginStepsNote outcome={activeOutcome} /> : null}
-            <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
+            <div className={`grid grid-cols-2 md:grid-cols-3 gap-4 ${selectedClipIds.size > 0 ? 'pb-24' : ''}`}>
               {shownClips.map((clip) => (
                 <ClipCard
                   key={clip.id}
@@ -771,6 +737,118 @@ export default function ClipStudio({
             if (activeVideo) refreshClips(activeVideo)
           }}
         />
+      )}
+
+      {publishBatch && publishBatch.length > 0 && (
+        <PublishAllDialog
+          clips={publishBatch}
+          provider={publishProvider}
+          onClose={() => {
+            setPublishBatch(null)
+            if (activeVideo) refreshClips(activeVideo)
+          }}
+        />
+      )}
+
+      {selectedClipIds.size > 0 && (
+        <div
+          role="region"
+          aria-label="Bulk clip actions"
+          className="fixed bottom-5 left-1/2 -translate-x-1/2 z-40 max-w-[96vw] bg-surface/95 backdrop-blur-md border border-white/[0.14] shadow-2xl rounded-2xl px-3 py-2 flex flex-wrap items-center gap-2"
+        >
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-accent/15 text-accent text-xs font-semibold tabular-nums">
+            <Check size={13} />
+            {selectedClipIds.size} selected
+          </span>
+
+          <div className="h-4 w-px bg-white/[0.1] hidden sm:block" />
+
+          <div className="flex items-center gap-1.5 bg-base/70 px-2 py-1 rounded-lg border border-white/[0.08] text-xs">
+            <select
+              aria-label="Bulk style template"
+              className="bg-transparent text-xs text-ink cursor-pointer max-w-[140px] truncate focus:outline-none"
+              value={globalTemplateId}
+              onChange={(e) => setGlobalTemplateId(e.target.value)}
+            >
+              {templatesList.map((tpl) => (
+                <option key={tpl.id} value={tpl.id}>
+                  {tpl.name}
+                </option>
+              ))}
+            </select>
+            <button
+              type="button"
+              className="px-2 py-0.5 rounded bg-accent text-base text-xs font-semibold hover:opacity-90 disabled:opacity-50"
+              onClick={applyGlobalTemplateBulk}
+              disabled={bulkApplying}
+            >
+              {bulkApplying ? 'Applying…' : 'Apply Style'}
+            </button>
+          </div>
+
+          <button
+            type="button"
+            className="btn-ghost !py-1 !px-2.5 text-xs inline-flex items-center gap-1.5"
+            onClick={() => setShowCampaignDrawer(true)}
+            title="Apply sponsor logo overlay and campaign music in bulk"
+          >
+            <Palette size={13} className="text-accent" />
+            Campaign Pack
+          </button>
+
+          <button
+            type="button"
+            className="btn-ghost !py-1 !px-2.5 text-xs inline-flex items-center gap-1.5"
+            onClick={() => void stageSelectedForReview()}
+            disabled={stagingReview}
+            title="Copy .mp4 + _meta files into queue/02_pending_review for HITL approval"
+          >
+            <ShieldCheck size={13} />
+            {stagingReview ? 'Staging…' : 'Stage'}
+          </button>
+
+          <button
+            type="button"
+            className="btn-ghost !py-1 !px-2.5 text-xs inline-flex items-center gap-1.5"
+            onClick={exportAll}
+            disabled={exportingAll}
+            title="Export selected clips to folder"
+          >
+            <Download size={13} />
+            {exportingAll ? 'Exporting…' : 'Export'}
+          </button>
+
+          {publishReady && (
+            <button
+              type="button"
+              className="btn-ghost !py-1 !px-2.5 text-xs inline-flex items-center gap-1.5 text-accent"
+              onClick={() => setPublishBatch(shownClips.filter((c) => selectedClipIds.has(c.id)))}
+              title="Publish selected clips"
+            >
+              <ExternalLink size={13} />
+              Publish
+            </button>
+          )}
+
+          <button
+            type="button"
+            className="btn-ghost !py-1 !px-2.5 text-xs inline-flex items-center gap-1.5 text-error hover:bg-error/10"
+            onClick={() => void deleteSelectedBulk()}
+            disabled={deletingBulk}
+            title="Delete selected clips"
+          >
+            <Trash size={13} />
+            {deletingBulk ? 'Deleting…' : 'Delete'}
+          </button>
+
+          <button
+            type="button"
+            className="px-2 py-1 text-xs text-muted hover:text-ink"
+            onClick={deselectAll}
+          >
+            Clear
+          </button>
+        </div>
       )}
 
       {publishing && (

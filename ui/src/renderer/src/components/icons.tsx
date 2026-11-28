@@ -395,3 +395,40 @@ export const Play = (p: IconProps = {}): JSX.Element =>
 
 export const Plus = (p: IconProps = {}): JSX.Element =>
   base(p, <path d="M12 5v14M5 12h14" />)
+
+export const Copy = (p: IconProps = {}): JSX.Element =>
+  base(
+    p,
+    <>
+      <rect x="9" y="9" width="13" height="13" rx="2" />
+      <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+    </>
+  )
+
+export const Clock = (p: IconProps = {}): JSX.Element =>
+  base(
+    p,
+    <>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M12 7v5l3 2" />
+    </>
+  )
+
+export const Download = (p: IconProps = {}): JSX.Element =>
+  base(
+    p,
+    <>
+      <path d="M12 3v12" />
+      <path d="m7 10 5 5 5-5" />
+      <path d="M5 21h14" />
+    </>
+  )
+
+export const Sliders = (p: IconProps = {}): JSX.Element =>
+  base(
+    p,
+    <>
+      <path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3" />
+      <path d="M2 14h4M10 8h4M18 16h4" />
+    </>
+  )

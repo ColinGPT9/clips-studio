@@ -101,12 +101,79 @@ export interface Video {
   outcome?: RunOutcome | null
 }
 
+export interface SafetyPreflight {
+  music_copyright_risk?: boolean
+  vocal_band_ratio?: number
+  gore_safety_warning?: boolean
+  warning_range?: string
+  music_stripped?: boolean
+}
+
+export interface WantedFeedPackage {
+  clip_file: string
+  streamer: {
+    name: string
+    handle: string
+    tag: string
+    platform: string
+    credit_line: string
+  }
+  duration_seconds: number
+  titles: {
+    pattern_1_reaction: string
+    pattern_2_mechanic: string
+    pattern_3_contrast: string
+  }
+  platforms: {
+    meta_reels: {
+      caption: string
+      locked_tags: string[]
+      fb_discovery_tags: string[]
+    }
+    youtube_shorts: {
+      account: string
+      title: string
+      description: string
+      category: string
+      game_title: string
+      related_video: string
+    }
+    tiktok: {
+      account: string
+      caption: string
+      location: string
+      tiktok_safe: boolean
+      creator_rewards_60s: boolean
+    }
+    threads: {
+      account: string
+      topic: string
+      part_1: string
+      part_2: string
+    }
+    x: {
+      account: string
+      caption: string
+    }
+  }
+  safety: SafetyPreflight
+  schedule_bst: {
+    slot_hour_bst: number
+    scheduled_bst: string
+    scheduled_utc: string
+    rotation_deferred: boolean
+  }
+  streamer_kpi_weight?: number
+  source?: 'disk' | 'generated_preview'
+}
+
 export interface SubScores {
   text?: number
   audio?: number
   visual?: number
   reaction?: number
   engagement?: number
+  safety?: SafetyPreflight
   /** The gaming profile: how strongly chat, the streamer and the game mark an
    *  in-game moment here, what marked it, and the bonus when they agree. */
   game?: number
