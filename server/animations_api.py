@@ -556,6 +556,21 @@ def install(app, *, config, db, data_dir, broadcaster=None) -> None:
                 "render_s": seconds.get("render"), "at": int(time.time())})
         return made
 
+    def _same_layer(target, effect, given, start: float, seconds) -> dict | None:
+        """A layer already on the project with this effect, the asked
+        settings and the same span (within a frame), else None."""
+        for layer in _layers_now(target):
+            record = hf.read_record(hf.animations_dir(data_path), layer["file"]) or {}
+            if record.get("effect") != effect:
+                continue
+            values = record.get("variables") or {}
+            if any(str(values.get(k)).strip().lower() != str(v).strip().lower() for k, v in (given or {}).items()):
+                continue
+            if abs(float(layer["start"]) - start) < 0.05 and (
+                    seconds is None or abs(float(layer["duration"]) - float(seconds)) < 0.05):
+                return layer
+        return None
+
     def _canvas(row, target, path: Path):
         """(size, fps, length) an animation is made at. Never above
         ANIMATION_FPS_MAX: a 60 fps gaming project made a 25 s leak 1524
@@ -632,6 +647,16 @@ def install(app, *, config, db, data_dir, broadcaster=None) -> None:
         if seconds is not None:
             spec["duration"] = round(seconds, 3)
         spec["start"] = start
+        same = _same_layer(target, spec.get("effect"), body.variables, start, seconds) if (
+            target is not None and old is None and item is not None) else None
+        if same is not None:
+            # His ask 4 replayed: the model added a second rain layer over the
+            # first (fix:anim e2e). The same effect over the same span is
+            # already there: nothing to make, nothing to add.
+            return {"editor": True, "mode": "same", "project_id": target["id"], "layer": same["name"],
+                    "start": round(same["start"], 3), "duration": round(same["duration"], 3),
+                    "length": round(length or 0, 3), "clip_title": _title(row, target),
+                    "layers": _layers_now(target)}
         if item is not None:
             spec["item"] = item
         spec["under"] = {"path": str(path), "offset": 0.0}

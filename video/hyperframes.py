@@ -942,11 +942,13 @@ def check_pick(name: str, given: dict | None, declared: list[dict], others=None)
             out[vid] = value if isinstance(value, bool) else str(value).strip().lower() in ("true", "yes", "1", "on")
         else:
             out[vid] = " ".join(str(value).split())[:120]
-    if texts and not any(str(out.get(t) or "").strip() for t in texts):
-        # Its sample words ("BILD EXKLUSIV", "Dr. Maya Chen") would go on the
-        # person's clip otherwise.
-        raise HyperFramesError(f"{name} shows words: set {' and '.join(texts)} in variables to the words "
-                               "they want.")
+    missing = [t for t in texts if not str(out.get(t) or "").strip()]
+    if missing:
+        # Its sample words ("BILD EXKLUSIV", "Sonderbericht", "Dr. Maya Chen")
+        # would go on the person's clip otherwise: some blocks show their
+        # sample for an empty line too (fix:anim e2e, lower-third-bild).
+        raise HyperFramesError(f"{name} shows words: set {' and '.join(missing)} in variables to the words "
+                               "they want (a short second line is fine).")
     return out
 
 

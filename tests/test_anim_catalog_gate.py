@@ -437,7 +437,11 @@ def test_a_word_effect_needs_the_words_and_never_shows_a_sample_name():
                 {"id": "role", "type": "string", "default": "Host"}]
     with pytest.raises(hf.HyperFramesError, match="shows words: set name and role"):
         hf.check_pick("lt-neon-border", {}, declared)
-    assert hf.check_pick("lt-neon-border", {"name": "GG WP"}, declared) == {"name": "GG WP", "role": ""}
+    # Every line: an empty one showed lower-third-bild's sample "Sonderbericht".
+    with pytest.raises(hf.HyperFramesError, match="set role in variables"):
+        hf.check_pick("lt-neon-border", {"name": "GG WP"}, declared)
+    assert hf.check_pick("lt-neon-border", {"name": "GG WP", "role": "Raid"}, declared) == {"name": "GG WP",
+                                                                                          "role": "Raid"}
 
 
 def test_a_wordless_effect_refusal_names_the_ones_that_take_words():

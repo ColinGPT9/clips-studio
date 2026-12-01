@@ -255,3 +255,16 @@ def test_read_only_names_are_real_tools():
     assert agent.READ_ONLY <= names
     for name in ("uploadpost_status", "uploadpost_result", "publish_status", "clip_posts", "clip_captions"):
         assert name in agent.READ_ONLY
+
+
+def test_the_same_effect_over_the_same_span_is_not_added_twice(monkeypatch):
+    # fix:anim e2e: his ask 4 replayed added a second rain layer over the first.
+    from server import mcp
+
+    monkeypatch.setattr(mcp, "_request", lambda *a, **k: {
+        "editor": True, "mode": "same", "layer": "Animation: Rain on the lens", "start": 0.0, "duration": 21.533,
+        "length": 21.533, "clip_title": "Flash Flood Escape", "layers": []})
+    text = mcp._add_animation({"clip_id": 3, "effect": "lens-rain", "until_end": True})
+    assert text.startswith('Nothing to change: "Rain on the lens" on clip 3')
+    assert "(the whole clip)" in text
+    assert not agent.changed_something([{"tool": "add_animation", "result": text}])
