@@ -175,12 +175,32 @@ _OPTION_WORDS = (
     r"|caption\s+(?:style|look|size|colou?r|position)|longer|long\s+clips|longform|long\s+form|16:9|horizontal"
     r"|landscape|podcast|vertical|gaming|split|sports?|soccer|football|basketball|watermark|logo|hashtags?"
     r"|max(?:imum)?|at\s+most|only\s+\d+|\d+\s*(?:clips|shorts)|\d+\s*(?:minutes?|mins?|seconds?|secs?)\s+(?:long|clips?)"
-    r"|again|force"
+    r"|again|force|9:16|portrait|square|1:1|4:5|widescreen|shape|aspect"
 )
+# A "no", a "not yet", a "thanks" or a time limit is never a topic: the model
+# answers those (a negation queued as a topic would start a full GPU run).
+_STOP_WORDS = (
+    r"don[’']?t|dont|do\s+not|not|no|never|nothing|none|stop|stopped|cancel|wait|hold\s+on|later|yet|undo"
+    r"|thanks|thank|thx|hi|hello|hey|ok|okay|yes|yeah|yep|nope"
+    r"|first|last|only|just|minutes?|mins?|seconds?|secs?|hours?|hrs?|shorter|longer|start|end|beginning"
+)
+# Any verb other than "clip" needs the model. Applied to the topic only, after
+# a plain clip request ("Make Shorts from this video") has been taken off.
+_OTHER_VERBS = re.compile(
+    r"\b(?:summari[sz]e[sd]?|summari[sz]ing|summary|translate[sd]?|translating|translation|describe[sd]?"
+    r"|describing|explain(?:s|ed|ing)?|tell|say|delete[sd]?|deleting|remove[sd]?|removing|rename[sd]?"
+    r"|renaming|add(?:s|ed|ing)?|make|makes|making|made|change[sd]?|changing|replace[sd]?|mute[sd]?"
+    r"|speed|slow|trim(?:s|med|ming)?|crop(?:s|ped|ping)?|resize[sd]?|convert(?:s|ed|ing)?|export(?:s|ed|ing)?"
+    r"|save[sd]?|download(?:s|ed|ing)?|send|share|give|find|list|transcribe[sd]?|transcript|play|fix|keep"
+    r"|skip|help|do|does|did|can|could|would|should|will|is|are|was|were|clip|clips|cut|turn)\b",
+    re.IGNORECASE,
+)
+TOPIC_WORDS_LIMIT = 12
 _POST_WORDS = r"post|posts|posting|publish|upload\s+(?:it|them|to)|schedule|tiktok|youtube|instagram|reels|channel"
 _QUESTION = re.compile(r"\?|^\s*(?:what|why|how|who|when|where|which)\b", re.IGNORECASE)
 _NEEDS_MODEL = re.compile(
-    rf"\b(?:{_EDITOR_WORDS}|{_EFFECT_WORDS}|{_OPTION_WORDS}|{_POST_WORDS})\b|#", re.IGNORECASE)
+    rf"(?<![\w:])(?:{_EDITOR_WORDS}|{_EFFECT_WORDS}|{_OPTION_WORDS}|{_POST_WORDS}|{_STOP_WORDS})(?![\w:])|#",
+    re.IGNORECASE)
 _EDIT_START = re.compile(r"^\s*(?:please\s+)?(?:open|edit|put|load)\b", re.IGNORECASE)
 _EDIT_NAMED = re.compile(r"\b(?:editor|edit)\b", re.IGNORECASE)
 _NOT_EDIT = re.compile(
@@ -205,9 +225,13 @@ def shape_from(text: str) -> str:
 def attach_route(message: str) -> tuple[str, str]:
     """What to do with a message that carries a video, without a model:
 
-    ("clip", focus)  empty, a plain clip request, or only a topic
+    ("clip", focus)  empty, a plain clip verb with or without a topic, or a
+                     short phrase with no verb (only a topic)
     ("edit", shape)  only "open it in the editor" (and a shape)
-    ("model", "")    anything else: the model chooses, with the tools
+    ("model", "")    anything else: the model chooses, with the tools. That
+                     includes every negation ("don't clip this yet"), every
+                     other verb ("summarize", "translate", "make it shorter"),
+                     shapes, time limits and thanks.
     """
     words = " ".join(str(message or "").split())
     if not words:
@@ -215,6 +239,12 @@ def attach_route(message: str) -> tuple[str, str]:
     if _EDIT_START.search(words) and _EDIT_NAMED.search(words) and not _NOT_EDIT.search(words):
         return ("edit", shape_from(words))
     if _QUESTION.search(words) or _NEEDS_MODEL.search(words):
+        return ("model", "")
+    lead = _LEAD.match(words)
+    topic = _JOINER.sub("", words[lead.end():], count=1) if lead else words
+    if _OTHER_VERBS.search(topic):
+        return ("model", "")
+    if not lead and len(topic.split()) > TOPIC_WORDS_LIMIT:
         return ("model", "")
     return ("clip", focus_from_request(words))
 
