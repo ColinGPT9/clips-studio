@@ -24,13 +24,14 @@ const POSITIONS: {
 ]
 
 export const DEFAULT_WATERMARK: WatermarkConfig = {
-  type: 'text',
+  type: 'image',
+  image_asset: '28b4dc654df23460.png',
   text: '@YourChannel',
   font: 'Arial Black',
   font_size: 42,
   color: '#FFFFFF',
   opacity: 0.85,
-  position: 'bottom_right',
+  position: 'top_right',
   padding: 0.04,
   scale: 0.18,
   rotation: 0,
@@ -38,7 +39,15 @@ export const DEFAULT_WATERMARK: WatermarkConfig = {
 }
 
 /** Live 9:16 (or 16:9) preview showing where/how the watermark will burn in. */
-function Preview({ config, landscape }: { config: WatermarkConfig; landscape?: boolean }): JSX.Element {
+function Preview({
+  config,
+  landscape,
+  splitLayout
+}: {
+  config: WatermarkConfig
+  landscape?: boolean
+  splitLayout?: boolean
+}): JSX.Element {
   const pos = config.position ?? 'bottom_right'
   const padPct = (config.padding ?? 0.04) * 100
   const moving = pos === 'moving'
@@ -53,6 +62,10 @@ function Preview({ config, landscape }: { config: WatermarkConfig; landscape?: b
     place.right = `${padPct}%`
     place.transform = 'translateY(-50%)'
     place.animation = 'wm-side 6.8s steps(1) infinite'
+  } else if (pos === 'safe_top_center') {
+    place.left = '50%'
+    place.top = `${(splitLayout ? 0.355 : 0.16) * 100}%`
+    place.transform = 'translate(-50%, -50%)'
   } else if (pos === 'custom') {
     place.left = `${(config.x ?? 0.5) * 100}%`
     place.top = `${(config.y ?? 0.5) * 100}%`
@@ -127,21 +140,31 @@ function Preview({ config, landscape }: { config: WatermarkConfig; landscape?: b
 export default function WatermarkControls({
   config,
   onChange,
-  landscape
+  landscape,
+  splitLayout
 }: {
   config: WatermarkConfig
   onChange: (patch: Partial<WatermarkConfig>) => void
   landscape?: boolean
+  splitLayout?: boolean
 }): JSX.Element {
   const withImage = config.type === 'image' || config.type === 'both'
   const withText = config.type === 'text' || config.type === 'both'
 
   const upload = async (): Promise<void> => {
-    const path = await window.studio.pickImageFile()
-    if (!path) return
+    let path: string | null = null
     try {
+      if (window.studio && window.studio.platform !== 'browser' && window.studio.pickImageFile) {
+        path = await window.studio.pickImageFile()
+      } else {
+        path = window.prompt(
+          'Enter absolute path to logo image (PNG/JPG/WebP) on this machine:',
+          'D:\\autoclip-data\\Code_Generated_Image.png'
+        )
+      }
+      if (!path) return
       const { asset } = await api.uploadBrandingAsset(path)
-      onChange({ image_asset: asset })
+      onChange({ image_asset: asset, type: config.type === 'text' ? 'both' : config.type || 'image' })
     } catch (e) {
       alert(`Couldn't add that image: ${e instanceof Error ? e.message : String(e)}`)
     }
@@ -166,12 +189,30 @@ export default function WatermarkControls({
         </div>
 
         {withImage && (
-          <div className="flex items-center gap-2 text-xs">
-            <button className="bg-raised px-2.5 py-1.5 rounded-md hover:bg-raised/70" onClick={upload}>
+          <div className="flex items-center gap-2 text-xs flex-wrap">
+            <button className="bg-raised px-2.5 py-1.5 rounded-md hover:bg-raised/70 flex items-center" onClick={upload}>
               <Folder className="mr-1.5" />
               {config.image_asset ? 'Replace logo' : 'Upload logo (PNG)'}
             </button>
-            {config.image_asset && <span className="text-muted truncate">✓ logo added</span>}
+            <button
+              type="button"
+              className="bg-accent/20 text-accent border border-accent/40 px-2.5 py-1.5 rounded-md hover:bg-accent/30 font-medium"
+              onClick={() =>
+                onChange({
+                  image_asset: '28b4dc654df23460.png',
+                  type: config.type === 'text' ? 'both' : config.type || 'image',
+                  position: config.position ?? 'top_right'
+                })
+              }
+              title="Use D:\autoclip-data\Code_Generated_Image.png"
+            >
+              ⚡ Use Code_Generated_Image.png
+            </button>
+            {config.image_asset && (
+              <span className="text-emerald-400 font-medium truncate">
+                ✓ {config.image_asset === '28b4dc654df23460.png' ? 'Default Logo Active' : 'Logo added'}
+              </span>
+            )}
           </div>
         )}
 
@@ -227,7 +268,42 @@ export default function WatermarkControls({
           </div>
         )}
 
-        {/* position + sliders */}
+        {/* safe-zone preset + position + sliders */}
+        <div className="flex items-center gap-2 text-xs flex-wrap">
+          <span className="label">Preset</span>
+          <select
+            className="bg-base border border-raised rounded px-2 py-1 text-xs"
+            aria-label={t('Watermark preset')}
+            value={
+              config.position === 'safe_top_center' ||
+              (config.position === 'custom' &&
+                Math.abs((config.x ?? 0.5) - 0.5) < 0.02 &&
+                (Math.abs((config.y ?? 0.5) - 0.16) < 0.02 ||
+                  Math.abs((config.y ?? 0.5) - 0.355) < 0.02))
+                ? 'safe_top_center'
+                : ''
+            }
+            onChange={(e) => {
+              if (e.target.value === 'safe_top_center') {
+                onChange({
+                  position: 'safe_top_center',
+                  opacity: splitLayout ? 0.55 : 0.45,
+                  scale: splitLayout ? 0.22 : 0.24
+                })
+              } else {
+                onChange({ position: 'custom', x: config.x ?? 0.5, y: config.y ?? 0.5 })
+              }
+            }}
+          >
+            <option value="">{t('Custom / Manual')}</option>
+            <option value="safe_top_center">
+              {splitLayout
+                ? t('Safe Split Seam (35.5% Y, 55%)')
+                : t('Safe Top-Center (16% Y, 45%)')}
+            </option>
+          </select>
+        </div>
+
         <div className="flex items-center gap-2 text-xs flex-wrap">
           <span className="label">Position</span>
           {POSITIONS.map((p) => (
@@ -288,7 +364,7 @@ export default function WatermarkControls({
         </label>
       </div>
 
-      <Preview config={config} landscape={landscape} />
+      <Preview config={config} landscape={landscape} splitLayout={splitLayout} />
     </div>
   )
 }

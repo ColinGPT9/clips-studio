@@ -60,10 +60,29 @@ export const LAYOUTS = {
       "divider": [
         0.25,
         0.5,
-        0.38
+        0.32
       ],
       "order": "cam_top",
       "game_fit": "fill"
+    },
+    "split_fit": {
+      "label": "Split (Fit 16:9)",
+      "type": "stack",
+      "rows": [
+        [
+          "cam"
+        ],
+        [
+          "game"
+        ]
+      ],
+      "divider": [
+        0.25,
+        0.5,
+        0.32
+      ],
+      "order": "cam_top",
+      "game_fit": "fit"
     },
     "basecam": {
       "label": "Basecam",
@@ -209,6 +228,25 @@ export const LAYOUTS = {
       ],
       "order": "cam_top",
       "game_fit": "fill"
+    },
+    "custom": {
+      "label": "Custom",
+      "type": "stack",
+      "rows": [
+        [
+          "cam"
+        ],
+        [
+          "game"
+        ]
+      ],
+      "divider": [
+        0.15,
+        0.75,
+        0.32
+      ],
+      "order": "cam_top",
+      "game_fit": "fit"
     }
   }
 } as const

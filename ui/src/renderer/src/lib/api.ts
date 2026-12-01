@@ -9,6 +9,7 @@ import type {
   CaptionLine,
   CaptionStyle,
   Clip,
+  WantedFeedPackage,
   CreatorDetail,
   CreatorSuggestion,
   CreatorSummary,
@@ -269,6 +270,7 @@ export const api = {
       /** Hide or show an edit a plugin suggested. A suggestion is used by
        *  applying it, never here (plugins/edit_marks.py). */
       suggestion?: { id: string; state: 'hidden' | 'new' }
+      render_opts?: Partial<RenderOpts>
     }
   ) =>
     request<Clip>(`/clips/${id}`, { method: 'PATCH', body: JSON.stringify(patch) }),
@@ -341,6 +343,34 @@ export const api = {
         ...(suggestions ? { suggestions } : {})
       })
     }),
+  batchRenderClips: (clipIds: number[], patch: Record<string, unknown>) =>
+    request<{ job_id: number; queued: number; warnings: string[] }>('/clips/render/batch', {
+      method: 'POST',
+      body: JSON.stringify({ clip_ids: clipIds, patch })
+    }),
+  stageReviewClips: (clipIds: number[], folder?: string) =>
+    request<{ staged: string[]; folder: string }>('/clips/stage-review', {
+      method: 'POST',
+      body: JSON.stringify({ clip_ids: clipIds, ...(folder ? { folder } : {}) })
+    }),
+  clipPackage: (id: number) => request<WantedFeedPackage>(`/clips/${id}/package`),
+  hitlSummary: () => request<{ pending_review: number; approved_ready: number }>('/hitl/summary'),
+  uploadCampaignOverlayAsset: (path: string) =>
+    request<{ asset: string; kind: 'image' | 'video' }>('/campaigns/overlay-asset', {
+      method: 'POST',
+      body: JSON.stringify({ path })
+    }),
+  uploadCampaignAudioAsset: (path: string) =>
+    request<{ asset: string; kind: 'audio' }>('/campaigns/audio-asset', {
+      method: 'POST',
+      body: JSON.stringify({ path })
+    }),
+  campaignAssets: () =>
+    request<{
+      overlays: { asset: string; kind: 'image' | 'video' }[]
+      audio: { asset: string; kind: 'audio' }[]
+    }>('/campaigns/assets'),
+  campaignAssetUrl: (name: string) => `${API_BASE}/campaigns/asset/${encodeURIComponent(name)}`,
   exportClip: (id: number, folder: string) =>
     request<{ exported: string[] }>(`/clips/${id}/export`, {
       method: 'POST',
@@ -365,7 +395,9 @@ export const api = {
      *  ones, an empty list = none. */
     speakerEdits?: SpeakerTurn[],
     /** The pending Captions switch; undefined = the clip's saved choice. */
-    captions?: boolean
+    captions?: boolean,
+    clearProfile?: boolean,
+    profile?: string | null
   ) =>
     request<{ url: string }>(`/clips/${clipId}/preview`, {
       method: 'POST',
@@ -379,7 +411,9 @@ export const api = {
         gaming: gaming ?? null,
         gaming_off: gaming === null,
         speaker_edits: speakerEdits ?? null,
-        captions: captions ?? null
+        captions: captions ?? null,
+        clear_profile: clearProfile ?? false,
+        profile: profile ?? null
       })
     }),
   /** A frame of the clip's SOURCE video, `at` (0-1) of the way through, to

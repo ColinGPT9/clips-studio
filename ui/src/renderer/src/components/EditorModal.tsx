@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { API_BASE, api } from '../lib/api'
 import type { Clip, LiveOverlay, TranslationPreview, WatermarkConfig } from '../lib/types'
-import { Scissors, YouTube } from './icons'
+import { ChevronRight, Scissors, YouTube } from './icons'
 import LiveTextOverlay from './LiveTextOverlay'
 import TimelineEditor from './TimelineEditor'
 import { DEFAULT_CAPTION_STYLE } from './CaptionStyleControls'
@@ -14,10 +14,14 @@ import { t } from '../lib/i18n'
  *  watermark can be placed off anything important. */
 function WatermarkOverlay({
   config,
-  onChange
+  onChange,
+  isEditing = false,
+  splitLayout = false
 }: {
   config: WatermarkConfig
   onChange: (patch: Partial<WatermarkConfig>) => void
+  isEditing?: boolean
+  splitLayout?: boolean
 }): JSX.Element {
   const boxRef = useRef<HTMLDivElement>(null)
   const [box, setBox] = useState({ w: 0, h: 0 })
@@ -38,6 +42,12 @@ function WatermarkOverlay({
 
   const place = (p: string): React.CSSProperties => {
     const s: React.CSSProperties = { position: 'absolute' }
+    if (p === 'safe_top_center') {
+      s.left = '50%'
+      s.top = `${(splitLayout ? 0.355 : 0.16) * 100}%`
+      s.transform = 'translate(-50%, -50%)'
+      return s
+    }
     if (p === 'custom') {
       s.left = `${(config.x ?? 0.5) * 100}%`
       s.top = `${(config.y ?? 0.5) * 100}%`
@@ -124,12 +134,21 @@ function WatermarkOverlay({
       ) : (
         <div
           style={place(pos)}
-          className="pointer-events-auto cursor-move touch-none ring-1 ring-white/0 hover:ring-white/40 rounded"
+          className={`pointer-events-auto cursor-move touch-none rounded transition-all ${
+            isEditing
+              ? 'ring-2 ring-accent/70 bg-black/40 p-1 shadow-lg'
+              : 'ring-1 ring-white/0 hover:ring-white/40'
+          }`}
           onPointerDown={startDrag}
           onPointerMove={onMove}
           onPointerUp={() => (dragging.current = false)}
           title={t('Drag to reposition')}
         >
+          {isEditing && (
+            <span className="block text-[9px] text-accent font-semibold tracking-wide uppercase mb-0.5 text-center">
+              Watermark (Drag)
+            </span>
+          )}
           <Mark />
         </div>
       )}
@@ -152,17 +171,41 @@ export default function EditorView({
 }): JSX.Element {
   const videoRef = useRef<HTMLVideoElement>(null)
   const [previewSrc, setPreviewSrc] = useState<string | null>(null)
+  const [clipVersion, setClipVersion] = useState(Date.now())
   const [watermark, setWatermark] = useState<WatermarkConfig | null>(clip.render_opts?.watermark ?? null)
+  const [activeEditorTab, setActiveEditorTab] = useState<string>('captions')
   const [liveOverlay, setLiveOverlay] = useState<LiveOverlay | null>(null)
-  const isLandscape = !!clip.render_opts?.profile
+  const [isLandscape, setIsLandscape] = useState(!!clip.render_opts?.profile)
+
+  const storedWatermark = clip.render_opts?.watermark ?? null
+  const isWatermarkDirty = JSON.stringify(watermark) !== JSON.stringify(storedWatermark)
+  const isWatermarkTab = activeEditorTab === 'watermark'
+  // Only show the live draggable overlay if:
+  // 1) The user is on the Watermark tab to interactively position it, OR
+  // 2) The watermark has pending unsaved edits (or the clip had no watermark baked in).
+  // Otherwise, the underlying video already has the watermark burned into the frames, so omit the duplicate.
+  const showWatermarkOverlay =
+    Boolean(watermark) &&
+    !previewSrc &&
+    (isWatermarkTab || isWatermarkDirty || !storedWatermark)
+
+  const reloadClip = (): void => {
+    setPreviewSrc(null)
+    setClipVersion(Date.now())
+    if (videoRef.current) {
+      videoRef.current.load()
+    }
+  }
 
   const [translated, setTranslated] = useState<TranslationPreview | null>(null)
 
   useEffect(() => {
     setPreviewSrc(null)
+    setClipVersion(Date.now())
     setWatermark(clip.render_opts?.watermark ?? null)
     setLiveOverlay(null)
     setTranslated(null)
+    setIsLandscape(!!clip.render_opts?.profile)
   }, [clip.id])
 
   /** What LiveTextOverlay draws. A translated language being previewed wins
@@ -228,24 +271,30 @@ export default function EditorView({
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center gap-3">
+      <div className="flex items-center gap-3 px-4 py-2.5 rounded-xl bg-surface border border-white/[0.08]">
         <button
           onClick={onClose}
-          className="px-3 py-1.5 rounded-lg bg-raised text-sm hover:bg-raised/70"
+          className="btn-ghost !px-3 !py-1.5 text-xs inline-flex items-center gap-1.5 shrink-0"
         >
-          ← Back to clips
+          <ChevronRight size={13} className="rotate-180" />
+          Back to clips
         </button>
-        <p className="font-semibold truncate inline-flex items-center gap-2">
-          <Scissors size={15} /> Editing — {clip.title || clip.hook || 'Untitled clip'}
+        <div className="h-4 w-px bg-white/[0.1] shrink-0" />
+        <p className="font-semibold text-sm text-ink truncate inline-flex items-center gap-2 min-w-0">
+          <Scissors size={14} className="text-accent shrink-0" />
+          <span className="truncate">{clip.title || clip.hook || 'Untitled clip'}</span>
         </p>
+        <span className="text-[11px] px-2 py-0.5 rounded bg-raised border border-white/[0.06] text-muted tabular-nums shrink-0">
+          {Math.round(clip.end_s - clip.start_s)}s · {isLandscape ? '16:9' : '9:16'}
+        </span>
         {/* Nothing at all when publishing is switched off in Settings. */}
         {ytEnabled && (
           <button
             onClick={() => setTabRequest({ tab: 'youtube', n: (tabRequest?.n ?? 0) + 1 })}
-            className="ml-auto shrink-0 px-3 py-1.5 rounded-lg bg-raised text-sm hover:bg-raised/70 inline-flex items-center gap-1.5"
-            title={t("Publish this clip to YouTube")}
+            className="ml-auto shrink-0 btn-ghost !px-3 !py-1.5 text-xs inline-flex items-center gap-1.5"
+            title={t('Publish this clip to YouTube')}
           >
-            <YouTube size={15} /> YouTube
+            <YouTube size={14} /> YouTube
           </button>
         )}
       </div>
@@ -253,24 +302,30 @@ export default function EditorView({
       <div className="grid grid-cols-1 lg:grid-cols-5 gap-5 items-start">
         <div className="lg:col-span-2 sticky top-6 space-y-2">
           <div
-            className={`relative mx-auto max-w-full ${
+            className={`relative mx-auto max-w-full rounded-xl border border-white/[0.1] bg-black shadow-2xl overflow-hidden ${
               isLandscape ? 'w-full aspect-video' : 'h-[74vh] aspect-[9/16]'
             }`}
           >
             <video
-              key={previewSrc ?? `clip-${clip.id}`}
+              key={previewSrc ? `preview-${previewSrc}` : `clip-${clip.id}-${clipVersion}`}
               ref={videoRef}
-              src={previewSrc ? `${API_BASE}${previewSrc}` : api.mediaUrl(clip.id)}
+              src={previewSrc ? `${API_BASE}${previewSrc}` : `${api.mediaUrl(clip.id)}?v=${clipVersion}`}
               controls
               autoPlay
               className="absolute inset-0 w-full h-full object-contain rounded-xl bg-base"
               aria-label={t('Editing preview')}
             />
-            {/* Live watermark overlay — hidden while a baked draft is shown. */}
-            {watermark && !previewSrc && (
+            {/* Live watermark overlay — only shown when editing on the Watermark tab or when edits are dirty. */}
+            {showWatermarkOverlay && watermark && (
               <WatermarkOverlay
                 config={watermark}
                 onChange={(patch) => setWatermark({ ...watermark, ...patch })}
+                isEditing={isWatermarkTab}
+                splitLayout={
+                  clip.render_opts?.gaming?.layout === 'split' ||
+                  clip.render_opts?.gaming?.preset === 'split' ||
+                  clip.render_opts?.gaming?.preset === 'split_fit'
+                }
               />
             )}
             {/* Pending hook / caption text — or a translated language being
@@ -297,11 +352,15 @@ export default function EditorView({
             videoRef={videoRef}
             onChanged={onChanged}
             onPreview={setPreviewSrc}
+            onReloadClip={reloadClip}
             onLiveOverlay={setLiveOverlay}
             onTranslationPreview={setTranslated}
+            onActiveTabChange={setActiveEditorTab}
             watermark={watermark}
             setWatermark={setWatermark}
             tabRequest={tabRequest ?? undefined}
+            isLandscape={isLandscape}
+            setIsLandscape={setIsLandscape}
           />
         </div>
       </div>

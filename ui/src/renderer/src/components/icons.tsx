@@ -254,3 +254,218 @@ export const Restore = (p: IconProps = {}): JSX.Element =>
 
 /** Minimise to a bar. */
 export const Minimize = (p: IconProps = {}): JSX.Element => base(p, <path d="M5 18h14" />)
+
+export const LayoutDashboard = (p: IconProps = {}): JSX.Element =>
+  base(
+    p,
+    <>
+      <rect x="3" y="3" width="8" height="9" rx="1.5" />
+      <rect x="13" y="3" width="8" height="5" rx="1.5" />
+      <rect x="13" y="10" width="8" height="11" rx="1.5" />
+      <rect x="3" y="14" width="8" height="7" rx="1.5" />
+    </>
+  )
+
+export const ListQueue = (p: IconProps = {}): JSX.Element =>
+  base(
+    p,
+    <>
+      <path d="M8 6h13M8 12h13M8 18h13" />
+      <circle cx="4" cy="6" r="1" />
+      <circle cx="4" cy="12" r="1" />
+      <circle cx="4" cy="18" r="1" />
+    </>
+  )
+
+export const RadarWatch = (p: IconProps = {}): JSX.Element =>
+  base(
+    p,
+    <>
+      <circle cx="12" cy="12" r="9" />
+      <circle cx="12" cy="12" r="4" />
+      <circle cx="12" cy="12" r="1" />
+    </>
+  )
+
+export const Users = (p: IconProps = {}): JSX.Element =>
+  base(
+    p,
+    <>
+      <circle cx="9" cy="8" r="3.5" />
+      <path d="M3 20c0-3.3 2.7-5.5 6-5.5s6 2.2 6 5.5" />
+      <circle cx="17" cy="9" r="2.5" />
+      <path d="M16.5 14.8c2.4.4 4.5 2 4.5 5.2" />
+    </>
+  )
+
+export const MarketplaceGrid = (p: IconProps = {}): JSX.Element =>
+  base(
+    p,
+    <>
+      <rect x="3" y="3" width="7.5" height="7.5" rx="1.5" />
+      <rect x="13.5" y="3" width="7.5" height="7.5" rx="1.5" />
+      <rect x="3" y="13.5" width="7.5" height="7.5" rx="1.5" />
+      <rect x="13.5" y="13.5" width="7.5" height="7.5" rx="1.5" />
+    </>
+  )
+
+export const CpuCube = (p: IconProps = {}): JSX.Element =>
+  base(
+    p,
+    <>
+      <path d="M12 2.5 20.5 7.2v9.6L12 21.5 3.5 16.8V7.2Z" />
+      <path d="M12 21.5V12M20.5 7.2 12 12 3.5 7.2" />
+    </>
+  )
+
+export const SlidersCog = (p: IconProps = {}): JSX.Element =>
+  base(
+    p,
+    <>
+      <path d="M4 6h16M4 12h16M4 18h16" />
+      <circle cx="9" cy="6" r="2" fill="currentColor" />
+      <circle cx="15" cy="12" r="2" fill="currentColor" />
+      <circle cx="10" cy="18" r="2" fill="currentColor" />
+    </>
+  )
+
+export const PanelLeft = (p: IconProps = {}): JSX.Element =>
+  base(
+    p,
+    <>
+      <rect x="3" y="3" width="18" height="18" rx="2" />
+      <path d="M9 3v18" />
+    </>
+  )
+
+export const ChevronDown = (p: IconProps = {}): JSX.Element =>
+  base(p, <path d="m6 9 6 6 6-6" />)
+
+export const ChevronRight = (p: IconProps = {}): JSX.Element =>
+  base(p, <path d="m9 6 6 6-6 6" />)
+
+export const Check = (p: IconProps = {}): JSX.Element =>
+  base(p, <path d="M20 6 9 17l-5-5" />)
+
+export const AlertTriangle = (p: IconProps = {}): JSX.Element =>
+  base(
+    p,
+    <>
+      <path d="m10.3 3.9-8 14a2 2 0 0 0 1.7 3h16a2 2 0 0 0 1.7-3l-8-14a2 2 0 0 0-3.4 0Z" />
+      <path d="M12 9v4M12 17h.01" />
+    </>
+  )
+
+export const Heart = (p: IconProps = {}): JSX.Element =>
+  base(
+    p,
+    <path d="M19.5 12.6 12 20l-7.5-7.4A4.8 4.8 0 0 1 12 6.3a4.8 4.8 0 0 1 7.5 6.3Z" />
+  )
+
+export const ExternalLink = (p: IconProps = {}): JSX.Element =>
+  base(
+    p,
+    <>
+      <path d="M15 3h6v6" />
+      <path d="M10 14 21 3" />
+      <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
+    </>
+  )
+
+export const ShieldCheck = (p: IconProps = {}): JSX.Element =>
+  base(
+    p,
+    <>
+      <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z" />
+      <path d="m9 12 2 2 4-4" />
+    </>
+  )
+
+export const Layers = (p: IconProps = {}): JSX.Element =>
+  base(
+    p,
+    <>
+      <path d="m12 2 9 4.5L12 11 3 6.5 12 2Z" />
+      <path d="m3 12 9 4.5 9-4.5M3 17.5 12 22l9-4.5" />
+    </>
+  )
+
+export const Play = (p: IconProps = {}): JSX.Element =>
+  base(p, <polygon points="6 4 20 12 6 20 6 4" />)
+
+export const Plus = (p: IconProps = {}): JSX.Element =>
+  base(p, <path d="M12 5v14M5 12h14" />)
+
+export const Copy = (p: IconProps = {}): JSX.Element =>
+  base(
+    p,
+    <>
+      <rect x="9" y="9" width="13" height="13" rx="2" />
+      <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+    </>
+  )
+
+export const Clock = (p: IconProps = {}): JSX.Element =>
+  base(
+    p,
+    <>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M12 7v5l3 2" />
+    </>
+  )
+
+export const Download = (p: IconProps = {}): JSX.Element =>
+  base(
+    p,
+    <>
+      <path d="M12 3v12" />
+      <path d="m7 10 5 5 5-5" />
+      <path d="M5 21h14" />
+    </>
+  )
+
+export const Sliders = (p: IconProps = {}): JSX.Element =>
+  base(
+    p,
+    <>
+      <path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3" />
+      <path d="M2 14h4M10 8h4M18 16h4" />
+    </>
+  )
+
+export const Close = (p: IconProps = {}): JSX.Element =>
+  base(p, <path d="M18 6 6 18M6 6l12 12" />)
+
+export const Stop = (p: IconProps = {}): JSX.Element =>
+  base(p, <rect x="6" y="6" width="12" height="12" rx="1.5" />)
+
+export const LayoutFrame = (p: IconProps = {}): JSX.Element =>
+  base(
+    p,
+    <>
+      <rect x="3" y="3" width="18" height="18" rx="2" />
+      <path d="M3 9h18M12 9v12" />
+    </>
+  )
+
+export const TypeIcon = (p: IconProps = {}): JSX.Element =>
+  base(p, <path d="M4 7V4h16v3M9 20h6M12 4v16" />)
+
+export const SubtitlesIcon = (p: IconProps = {}): JSX.Element =>
+  base(
+    p,
+    <>
+      <rect x="2" y="5" width="20" height="14" rx="2" />
+      <path d="M6 13h4M12 13h6M6 16h8M16 16h2" />
+    </>
+  )
+
+export const Save = (p: IconProps = {}): JSX.Element =>
+  base(
+    p,
+    <>
+      <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z" />
+      <polyline points="17 21 17 13 7 13 7 21" />
+      <polyline points="7 3 7 8 15 8" />
+    </>
+  )

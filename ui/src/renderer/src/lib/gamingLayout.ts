@@ -60,6 +60,7 @@ export interface LayoutSettings {
   safe?: string
   game_fit?: string
   game_align?: string
+  game_anchor?: 'top' | 'center' | 'bottom'
   cam?: FrameBox | null
   cam2?: FrameBox | null
   game_box?: FrameBox | null
@@ -68,6 +69,7 @@ export interface LayoutSettings {
   /** Where the user put the facecams and the Game UI on the Short (fractions of it). */
   places?: Partial<Record<Placeable, FrameBox>>
   cam_position?: string
+  caption_y?: number
 }
 
 type Spec = {
@@ -131,8 +133,21 @@ export function camCrop(box: PxBox, head: Head | null, dest: PxBox, safe: SafeZo
   // The chin first: the hair under the top bar, or the top of the head cut,
   // rather than the chin under the game.
   wantTop = Math.min(wantTop, dy + dh - (chin - top + 2) * scale)
-  const x = clamp(hx - cw / 2, bx, bx + bw - cw)
+  let x = clamp(hx - cw / 2, bx, bx + bw - cw)
   const y = clamp(top - (wantTop - dy) / scale, by, by + bh - ch)
+  const approxHw = Math.max(8, (chin - top) / 1.55)
+  const offCenter = Math.abs(hx - (x + cw / 2)) > Math.max(0.14 * cw, 0.35 * approxHw)
+  const nearEdge = hx - 0.65 * approxHw < x + 1 || hx + 0.65 * approxHw > x + cw - 1
+  if (offCenter || nearEdge) {
+    const halfRoom = Math.min(hx - bx, bx + bw - hx)
+    if (halfRoom >= 0.85 * approxHw) {
+      const narrow = Math.min(cw, 2 * halfRoom)
+      if (narrow < cw * 0.94) {
+        cw = narrow
+        x = clamp(hx - cw / 2, bx, bx + bw - cw)
+      }
+    }
+  }
   const lands = dy + (top - y) * scale
   // Only a camera at the top of the Short moves down (to clear the top bar);
   // lower down it would only put blur above the head (gaming/framing.py).
@@ -450,7 +465,11 @@ export function plan(
 
   const camera = (role: Role, dest: PxBox, shape: Element['shape'] = 'rect'): void => {
     const [crop, shift] = camCrop(camBoxes[role] as PxBox, heads[role] ?? null, dest, safe)
-    elements.push({ role, src: crop, dest, fit: 'cover', anchor: 'center', shift, shape })
+    const camFit: Element['fit'] =
+      shape === 'rect' && crop[2] / Math.max(2, crop[3]) < (dest[2] / Math.max(2, dest[3])) * 0.94
+        ? 'contain'
+        : 'cover'
+    elements.push({ role, src: crop, dest, fit: camFit, anchor: 'center', shift, shape })
   }
   const game = (dest: PxBox, anchor: Element['anchor'], given: PxBox | null = null): void => {
     const src = given ?? gameSrc(srcW, srcH, s, dest[2] / dest[3], fit, shownCams, panels)
@@ -473,19 +492,16 @@ export function plan(
       camera(role as Role, dest, (spec.shape ?? 'rect') as Element['shape'])
     }
   } else {
-    let regions = stackRegions(spec, order, s.divider)
+    const regions = stackRegions(spec, order, s.divider)
     let wholeGame: PxBox | null = null
     if (fit === 'fit') {
-      // The whole game right against the webcam; blur above and below the two.
       const space = (regions.find(([role]) => role === 'game') as [string, PxBox, Element['anchor']])[1]
       wholeGame = gameSrc(srcW, srcH, s, space[2] / space[3], fit, shownCams, panels)
-      regions = stackRegions(spec, order, s.divider, (OUT_W * wholeGame[3]) / wholeGame[2], safe.top)
-      const last = regions[regions.length - 1][1]
-      if (regions[0][1][1] > 0 || last[1] + last[3] < OUT_H)
-        elements.push({ role: 'bg', src: wholeGame, dest: [0, 0, OUT_W, OUT_H], fit: 'blur', anchor: 'center', shift: 0, shape: 'rect' })
     }
+    const gameAnchor: Element['anchor'] =
+      (s.game_anchor as Element['anchor']) ?? 'center'
     for (const [role, dest, anchor] of regions) {
-      if (role === 'game') game(dest, anchor, wholeGame)
+      if (role === 'game') game(dest, fit === 'fit' ? gameAnchor : anchor, wholeGame)
       else if (role === 'ui') {
         // Cut to its space's shape, like every other part: no blur round it.
         const ui = clampBox(s.ui_box as FrameBox, srcW, srcH)

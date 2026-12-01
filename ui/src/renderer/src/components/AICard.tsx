@@ -4,6 +4,7 @@ import { clearAISetupHint, peekAISetupHint } from '../lib/aiSetup'
 import { t } from '../lib/i18n'
 import type { AIModel, AIProvider, AISignIn, AIStatus } from '../lib/types'
 import { forgetAIStatus } from '../lib/useAIStatus'
+import { AlertTriangle, CpuCube, Sparkle, Star } from './icons'
 
 /** Settings → AI: where the AI work and the transcription run.
  *
@@ -175,7 +176,12 @@ function JobChoice({
         checked={tier === 'local'}
         onSelect={chooseLocal}
         busy={busy}
-        title={job === 'ai' ? `⭐ ${t('Ollama')}` : `⭐ ${t('Whisper')}`}
+        title={
+          <span className="inline-flex items-center gap-1.5">
+            <CpuCube size={13} className="text-success" />
+            <span>{job === 'ai' ? t('Ollama') : t('Whisper')}</span>
+          </span>
+        }
         badge={t('Local AI · recommended')}
         tone="local"
         tagline={
@@ -201,7 +207,12 @@ function JobChoice({
             setRecommendedId(p.id)
           }}
           busy={busy}
-          title={`🚀 ${p.label}`}
+          title={
+            <span className="inline-flex items-center gap-1.5">
+              <Sparkle size={13} className="text-accent" />
+              <span>{p.label}</span>
+            </span>
+          }
           badge={t('Recommended cloud AI')}
           tone="recommended"
           tagline={p.tagline}
@@ -291,7 +302,7 @@ function TierRow({
   checked: boolean
   onSelect: () => void
   busy: boolean
-  title: string
+  title: React.ReactNode
   badge: string
   tone: 'local' | 'recommended' | 'direct'
   tagline: string
@@ -570,7 +581,8 @@ function ProviderPanel({
           )}
           {preferred && inUse !== preferred.id && (
             <p className="text-[11px] text-muted">
-              ★ {t('Preferred')}: <span className="text-ink">{preferred.name}</span> · {shortPrice(preferred)} ·{' '}
+              <Star size={11} className="inline mr-1 text-accent" />
+              {t('Preferred')}: <span className="text-ink">{preferred.name}</span> · {shortPrice(preferred)} ·{' '}
               {job === 'ai' ? t('the cheapest for text') : t('the cheapest with word timings')}{' '}
               <button className="text-accent hover:underline" disabled={busy} onClick={() => choose(preferred.id)}>
                 {t('Use it')}
@@ -584,8 +596,9 @@ function ProviderPanel({
             </p>
           )}
           {missing && (
-            <p className="text-[11px] text-amber-400">
-              ⚠ {inUse} {t("isn't offered to your key any more. Jobs will stop until you choose another.")}
+            <p className="text-[11px] text-warn inline-flex items-center gap-1">
+              <AlertTriangle size={11} />
+              <span>{inUse} {t("isn't offered to your key any more. Jobs will stop until you choose another.")}</span>
             </p>
           )}
           {current && <ModelDetail model={current} voice={job === 'stt'} />}

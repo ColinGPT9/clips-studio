@@ -144,6 +144,14 @@ def clean_gaming(settings: dict | None) -> dict:
         out["game_align"] = settings["game_align"]
     if settings.get("game_fit") in ("fit", "fill"):
         out["game_fit"] = settings["game_fit"]
+    if settings.get("game_anchor") in ("top", "center", "bottom"):
+        out["game_anchor"] = settings["game_anchor"]
+    if settings.get("caption_y") is not None:
+        try:
+            cy = float(settings["caption_y"])
+            out["caption_y"] = round(min(max(cy, 0.0), 1.0), 4)
+        except (ValueError, TypeError):
+            pass
     if isinstance(settings.get("panels"), list):
         # The stream's solid panels, as found (gaming/panels.py): a few boxes.
         panels = [_unit_box(b) for b in settings["panels"][:8]]
@@ -153,6 +161,104 @@ def clean_gaming(settings: dict | None) -> dict:
         # of its width and height).
         places = {k: _unit_box(v) for k, v in settings["places"].items() if k in ("cam", "cam2", "ui")}
         out["places"] = {k: v for k, v in places.items() if v is not None}
+    return out
+
+
+CAMPAIGN_OVERLAY_SLOTS = ("bottom_blur_shelf", "top_left_safe", "bottom_left_safe", "custom")
+CAMPAIGN_KEY_MODES = ("none", "chromakey", "colorkey")
+
+
+def _clean_hex_color(raw, default: str) -> str:
+    s = str(raw or "").strip().lstrip("#")
+    if s.lower().startswith("0x"):
+        s = s[2:]
+    if len(s) == 6 and all(c in "0123456789abcdefABCDEF" for c in s):
+        return f"0x{s.upper()}"
+    return default
+
+
+def clean_campaign_overlay(settings: dict | None) -> dict | None:
+    """Validate and normalize a clip's campaign overlay configuration."""
+    if settings is None:
+        return None
+    if not isinstance(settings, dict):
+        raise ValueError("campaign_overlay must be an object")
+    from core.paths import safe_name
+
+    asset = safe_name(str(settings.get("asset") or "")) if settings.get("asset") else None
+    raw_path = str(settings.get("path") or "").strip() if settings.get("path") else ""
+    if not asset and not raw_path:
+        return None
+
+    slot = settings.get("slot") if settings.get("slot") in CAMPAIGN_OVERLAY_SLOTS else "custom"
+    key_mode = settings.get("key_mode")
+    if key_mode not in CAMPAIGN_KEY_MODES:
+        key_mode = "chromakey" if settings.get("chromakey") else "none"
+
+    default_color = "0x000000" if key_mode == "colorkey" else "0x00FF00"
+    key_color = _clean_hex_color(settings.get("key_color") or settings.get("chromakey"), default_color)
+
+    try:
+        x = round(min(max(float(settings.get("x", 0.50)), 0.0), 1.0), 4)
+        y = round(min(max(float(settings.get("y", 0.75)), 0.0), 1.0), 4)
+        scale = round(min(max(float(settings.get("scale", 0.45)), 0.05), 1.0), 4)
+        opacity = round(min(max(float(settings.get("opacity", 1.0)), 0.0), 1.0), 3)
+        similarity = round(min(max(float(settings.get("similarity", 0.22)), 0.01), 0.80), 3)
+        blend = round(min(max(float(settings.get("blend", 0.12)), 0.0), 0.50), 3)
+    except (TypeError, ValueError) as e:
+        raise ValueError(f"invalid campaign_overlay numeric field: {e}") from e
+
+    out: dict = {
+        "slot": slot,
+        "x": x,
+        "y": y,
+        "scale": scale,
+        "opacity": opacity,
+        "key_mode": key_mode,
+        "key_color": key_color,
+        "similarity": similarity,
+        "blend": blend,
+        "despill": bool(settings.get("despill", key_mode == "chromakey")),
+    }
+    if asset:
+        out["asset"] = asset
+    elif raw_path:
+        out["path"] = raw_path
+    return out
+
+
+def clean_campaign_music(settings: dict | None) -> dict | None:
+    """Validate and normalize a clip's campaign music mix settings."""
+    if settings is None:
+        return None
+    if not isinstance(settings, dict):
+        raise ValueError("campaign_music must be an object")
+    from core.paths import safe_name
+
+    asset = safe_name(str(settings.get("asset") or "")) if settings.get("asset") else None
+    raw_path = str(settings.get("path") or "").strip() if settings.get("path") else ""
+    try:
+        music_volume = round(min(max(float(settings.get("music_volume", 0.15)), 0.0), 1.0), 3)
+        orig_volume = round(min(max(float(settings.get("orig_volume", 1.0)), 0.0), 2.0), 3)
+        start_offset = round(min(max(float(settings.get("start_offset", 0.0)), 0.0), 600.0), 2)
+    except (TypeError, ValueError) as e:
+        raise ValueError(f"invalid campaign_music numeric field: {e}") from e
+
+    strip_original_music = bool(settings.get("strip_original_music", False))
+    if not asset and not raw_path and abs(orig_volume - 1.0) < 0.01 and not strip_original_music:
+        return None
+
+    out: dict = {
+        "music_volume": music_volume,
+        "orig_volume": orig_volume,
+        "duck": bool(settings.get("duck", True)),
+        "start_offset": start_offset,
+        "strip_original_music": strip_original_music,
+    }
+    if asset:
+        out["asset"] = asset
+    elif raw_path:
+        out["path"] = raw_path
     return out
 
 

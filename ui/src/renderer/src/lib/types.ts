@@ -101,12 +101,79 @@ export interface Video {
   outcome?: RunOutcome | null
 }
 
+export interface SafetyPreflight {
+  music_copyright_risk?: boolean
+  vocal_band_ratio?: number
+  gore_safety_warning?: boolean
+  warning_range?: string
+  music_stripped?: boolean
+}
+
+export interface WantedFeedPackage {
+  clip_file: string
+  streamer: {
+    name: string
+    handle: string
+    tag: string
+    platform: string
+    credit_line: string
+  }
+  duration_seconds: number
+  titles: {
+    pattern_1_reaction: string
+    pattern_2_mechanic: string
+    pattern_3_contrast: string
+  }
+  platforms: {
+    meta_reels: {
+      caption: string
+      locked_tags: string[]
+      fb_discovery_tags: string[]
+    }
+    youtube_shorts: {
+      account: string
+      title: string
+      description: string
+      category: string
+      game_title: string
+      related_video: string
+    }
+    tiktok: {
+      account: string
+      caption: string
+      location: string
+      tiktok_safe: boolean
+      creator_rewards_60s: boolean
+    }
+    threads: {
+      account: string
+      topic: string
+      part_1: string
+      part_2: string
+    }
+    x: {
+      account: string
+      caption: string
+    }
+  }
+  safety: SafetyPreflight
+  schedule_bst: {
+    slot_hour_bst: number
+    scheduled_bst: string
+    scheduled_utc: string
+    rotation_deferred: boolean
+  }
+  streamer_kpi_weight?: number
+  source?: 'disk' | 'generated_preview'
+}
+
 export interface SubScores {
   text?: number
   audio?: number
   visual?: number
   reaction?: number
   engagement?: number
+  safety?: SafetyPreflight
   /** The gaming profile: how strongly chat, the streamer and the game mark an
    *  in-game moment here, what marked it, and the bonus when they agree. */
   game?: number
@@ -272,11 +339,13 @@ export interface TranslationPreview {
   style: Required<CaptionStyle>
 }
 
+export type HookStyle = 'viral_pop' | 'tiktok_card' | 'glass_pill'
+
 /** Pending text overlays (hook title / restyled captions) drawn live over
  *  the editor preview so users see them without waiting for a render.
  *  Times are original-clip seconds; keep ranges map to the preview file. */
 export interface LiveOverlay {
-  hook: { text: string; seconds: number } | null
+  hook: { text: string; seconds: number; style?: HookStyle } | null
   captions: { lines: CaptionLine[]; style: Required<CaptionStyle> } | null
   bakedKeep?: [number, number][] // edits already burned into the preview file
   keep: [number, number][] // current pending edit — for hook timing
@@ -300,6 +369,10 @@ export interface CaptionStyle {
   /** Another colour for whoever isn't the main speaker (#126). */
   second_speaker?: boolean
   second_speaker_color?: string
+  /** Normalized vertical center Y position (0.0 = top, 1.0 = bottom) for placement e.g. in blur zones. */
+  caption_y?: number
+  /** True only when the user explicitly changed vertical caption placement. */
+  caption_y_explicit?: boolean
 }
 
 export type FilterName =
@@ -337,7 +410,15 @@ export interface WatermarkConfig {
   font_size?: number
   color?: string
   opacity?: number
-  position?: 'top_left' | 'top_right' | 'bottom_left' | 'bottom_right' | 'center' | 'moving' | 'custom'
+  position?:
+    | 'top_left'
+    | 'top_right'
+    | 'bottom_left'
+    | 'bottom_right'
+    | 'center'
+    | 'moving'
+    | 'custom'
+    | 'safe_top_center'
   x?: number // custom position (0..1 fraction of frame width, watermark centre)
   y?: number // custom position (0..1 fraction of frame height)
   padding?: number
@@ -345,6 +426,31 @@ export interface WatermarkConfig {
   rotation?: number
   shadow?: boolean
   image_asset?: string
+}
+
+export interface CampaignOverlayConfig {
+  asset?: string
+  path?: string
+  slot?: 'bottom_blur_shelf' | 'top_left_safe' | 'bottom_left_safe' | 'custom'
+  x?: number
+  y?: number
+  scale?: number
+  opacity?: number
+  key_mode?: 'none' | 'chromakey' | 'colorkey'
+  key_color?: string
+  similarity?: number
+  blend?: number
+  despill?: boolean
+}
+
+export interface CampaignMusicConfig {
+  asset?: string
+  path?: string
+  music_volume?: number
+  orig_volume?: number
+  duck?: boolean
+  start_offset?: number
+  strip_original_music?: boolean
 }
 
 export interface BrandingProfile {
@@ -370,7 +476,7 @@ export interface EditData {
   fade_in: number
   fade_out: number
   speed: number
-  hook: { text: string; seconds: number } | null
+  hook: { text: string; seconds: number; style?: HookStyle } | null
   music: { path: string; volume: number; duck: boolean } | null
 }
 
@@ -402,6 +508,8 @@ export interface RenderOpts {
   /** Gaming / Reaction split (gaming/run.py). null turns it off for the clip. */
   gaming?: GamingSettings | null
   watermark?: WatermarkConfig | null
+  campaign_overlay?: CampaignOverlayConfig | null
+  campaign_music?: CampaignMusicConfig | null
   /** A Sports job's clip: its sport, so a re-render frames the ball again. */
   sport?: string
 }
@@ -440,6 +548,8 @@ export interface GamingSettings {
   game_box?: FrameBox | null
   /** 'fit': the game whole, right against the webcam, blur above and below the two; 'fill': zoomed to fill. */
   game_fit?: 'fit' | 'fill'
+  /** Vertical placement of fitted gameplay in its container: 'top' (flush with cam), 'center', or 'bottom'. */
+  game_anchor?: 'top' | 'center' | 'bottom'
   /** The stream's solid panels (a black chat bar, a splits timer), kept out of the game. */
   panels?: FrameBox[]
   /** Where the facecams and the Game UI were put on the Short: fractions of its width and height. */
@@ -447,6 +557,8 @@ export interface GamingSettings {
   /** Written by the render: what the clip actually got. */
   layout?: 'split' | 'fill'
   used_cam?: FrameBox | null
+  /** Normalized vertical center Y position (0.0 = top, 1.0 = bottom) for captions in this layout. */
+  caption_y?: number
 }
 
 export interface Clip {
@@ -504,6 +616,10 @@ export interface JobOptions {
   gaming_layout?: GamingSettings
   /** ...and kept for this creator's next videos. */
   gaming_remember?: boolean
+  clip_id?: number
+  render_opts?: any
+  start?: number
+  end?: number
   /** `shorts`: also make the 9:16 Shorts, in the same job (#98). */
   longform?: { mode: string; shorts?: boolean } | null
   watermark_profile_id?: number | null

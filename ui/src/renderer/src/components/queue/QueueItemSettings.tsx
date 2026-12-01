@@ -16,6 +16,7 @@ import {
   usableFor
 } from '../../lib/steps'
 import { t } from '../../lib/i18n'
+import { ChevronDown, ChevronRight } from '../icons'
 
 /** Settings for ONE queued video, or for every video a watched channel posts.
  *
@@ -477,12 +478,13 @@ export default function QueueItemSettings({
       )}
 
       <button
-        className="btn-ghost"
+        className="btn-ghost inline-flex items-center gap-1.5"
         onClick={() => setStyleOpen(!styleOpen)}
         aria-expanded={styleOpen}
         disabled={!captions}
       >
-        {t('Caption style')} {styleOpen ? '▾' : '▸'}
+        <span>{t('Caption style')}</span>
+        {styleOpen ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
       </button>
       {styleOpen && captions && (
         <CaptionStyleControls idPrefix={`q${job.id}`} style={style} onChange={setStyleField} />

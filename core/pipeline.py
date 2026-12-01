@@ -14,7 +14,7 @@ import threading
 from pathlib import Path
 
 from analysis.fusion import find_clips
-from analysis.metadata import ClipMetadata, generate_metadata_batch
+from analysis.metadata import ClipMetadata, generate_hook_banners_batch, generate_metadata_batch
 from core import cancel, progress
 from core.binaries import ffprobe
 from core.models import ClipCandidate, RenderedClip, Segment
@@ -432,6 +432,26 @@ def process_video(url: str, config: dict, db: StateDB, force: bool = False) -> l
     # same evidence a gaming stream gets, plus the sport's own.
     sport_name = modes.sport(config)
     known_games = list(getattr(video, "games", None) or []) or db.video_games(video.video_id)
+    if not known_games and (source_name == "local" or str(url).startswith("local:")):
+        known_games = infer_local_games(
+            title=getattr(video, "title", "") or "",
+            channel=getattr(video, "channel", "") or "",
+            game_hint=str(config["clips"].get("game_hint") or ""),
+        )
+        if known_games:
+            video.games = known_games
+            db.set_video_games(video.video_id, known_games)
+
+    effective_url = url
+    if source_name == "local":
+        try:
+            vrow = db.conn.execute(
+                "SELECT source_url FROM videos WHERE video_id = ?", (video.video_id,)
+            ).fetchone()
+            stored_url = str(vrow["source_url"] or "").strip() if vrow else ""
+        except Exception:
+            stored_url = ""
+        effective_url = stored_url or str(config["clips"].get("source_url") or "").strip() or url
 
     def _fetch_hype() -> None:
         if whole:
@@ -439,7 +459,7 @@ def process_video(url: str, config: dict, db: StateDB, force: bool = False) -> l
         try:
             from analysis.hype import audience_signals
 
-            curve, messages = audience_signals(url, video.video_id, video.duration)
+            curve, messages = audience_signals(effective_url, video.video_id, video.duration)
             if curve is not None:
                 hype_out["curve"] = curve
             # What chat said, for a gaming stream's reading of its reactions.
@@ -451,7 +471,7 @@ def process_video(url: str, config: dict, db: StateDB, force: bool = False) -> l
             # A file cached before the game was recorded: ask the platform once.
             from sources.dispatch import game_info
 
-            hype_out["games"] = game_info(url)
+            hype_out["games"] = game_info(effective_url)
 
     hype_thread = threading.Thread(target=_fetch_hype, daemon=True, name="hype-prepass")
     hype_thread.start()
@@ -556,6 +576,7 @@ def process_video(url: str, config: dict, db: StateDB, force: bool = False) -> l
             candidates, rejections = gaming_plugins.review(
                 candidates, video=video, segments=segments, llm=llm, config=find_config,
                 profile=gaming_profile, signals=signals_out.get("signals"), chat=chat, sounds=sounds,
+                hype_curve=hype_out.get("curve"),
             )
     else:
         intent = clip_direction(config, llm, video.duration)
@@ -573,6 +594,22 @@ def process_video(url: str, config: dict, db: StateDB, force: bool = False) -> l
             **({"intent": intent} if intent is not None else {}),
         )
         candidates = _refine_windows(sport_profile, candidates, video, segments, config)
+    if candidates and not whole:
+        try:
+            from publish.wantedfeed_packager import ingest_kpi_metrics, resolve_streamer
+
+            kpis = ingest_kpi_metrics()
+            resolved = resolve_streamer(getattr(video, "channel", "") or "")
+            kpi_row = kpis.get(resolved["name"]) or kpis.get(getattr(video, "channel", "") or "")
+            if kpi_row and kpi_row.get("weight_multiplier") is not None:
+                weight = float(kpi_row["weight_multiplier"])
+                if weight != 1.0:
+                    for c in candidates:
+                        c.score = max(0, min(100, int(round(c.score * weight))))
+                        c.subscores = dict(c.subscores or {})
+                        c.subscores["kpi_weight"] = weight
+        except Exception as e:
+            print(f"      (WantedFeed KPI weighting skipped: {e})")
     step_report = []
     if steps_chosen and candidates:
         candidates, rejections, step_report = plugin_steps.after_finding(
@@ -754,7 +791,24 @@ def process_video(url: str, config: dict, db: StateDB, force: bool = False) -> l
               + (" (caption style, colours and branding as this job sets them)"
                  if modes.sport(config) else ""))
 
-    def _opts_for(candidate, meta) -> dict | None:
+    if not whole:
+        trimmed_candidates = []
+        raw_sigs = signals_out.get("signals")
+        for c in candidates:
+            if choices.get(_window(c)):
+                trimmed_candidates.append(c)
+            else:
+                trimmed_candidates.append(trim_leading_dead_air(c, segments, signals=raw_sigs))
+        candidates = trimmed_candidates
+
+    auto_hook = bool((config.get("captions") or {}).get("auto_hook", True)) and not whole
+    hook_banners = (
+        generate_hook_banners_batch(candidates, segments, metas, llm)
+        if auto_hook
+        else [""] * len(candidates)
+    )
+
+    def _opts_for(idx, candidate, meta) -> dict | None:
         """One clip's render options: the job's, with the creator's saved
         choices over them when the clip has some, and a basketball clip's
         play (its moment and kind) for its framing."""
@@ -765,6 +819,11 @@ def process_video(url: str, config: dict, db: StateDB, force: bool = False) -> l
         stop = _stop_by(candidate)
         if stop is not None:
             opts = {**(opts or {}), "stop_by": stop}
+        banner = hook_banners[idx] if idx < len(hook_banners) else ""
+        if banner and not ((opts or {}).get("edit") or {}).get("hook"):
+            existing_edit = dict((opts or {}).get("edit") or {})
+            existing_edit["hook"] = _opts_for_build_hook(config, banner, candidate.duration)
+            opts = {**(opts or {}), "edit": existing_edit}
         return opts
 
     def _finish(candidate, meta, get_result) -> None:
@@ -792,9 +851,41 @@ def process_video(url: str, config: dict, db: StateDB, force: bool = False) -> l
                 repeated_failures = 0
                 print(f"      Render failed for {where}: {reason}")
             return
+        safety = None
+        if not whole:
+            try:
+                from analysis.safety import analyze_candidate_safety
+
+                safety = analyze_candidate_safety(final_path, config)
+                candidate.subscores = dict(candidate.subscores or {})
+                candidate.subscores["safety"] = safety
+            except Exception as e:
+                print(f"      (Safety pre-flight skipped: {e})")
         made_seconds[str(final_path)] = seconds
         clip = _register_clip(db, video.video_id, candidate, final_path, meta,
                               render_opts_json, config)
+        try:
+            from publish.wantedfeed_packager import build_package, write_package_files
+
+            parsed_opts = json.loads(render_opts_json) if render_opts_json else {}
+            rendered_hook = ((parsed_opts.get("edit") or {}).get("hook") or {}).get("text") or ""
+            pkg_hook = rendered_hook or (
+                "" if (getattr(candidate, "hook", "") or "") == "Creator reaction" else getattr(candidate, "hook", "")
+            )
+            pkg = build_package(
+                clip_path=final_path,
+                channel_name=getattr(video, "channel", "") or "",
+                title=getattr(meta, "title", "") or getattr(video, "title", "") or final_path.stem,
+                hook_text=pkg_hook,
+                summary=getattr(meta, "description", "") or "",
+                duration_s=seconds,
+                platform_hint=source_name,
+                safety=safety,
+                llm=llm,
+            )
+            write_package_files(final_path, pkg)
+        except Exception as e:
+            print(f"      (WantedFeed package skipped: {e})")
         if clip:
             rendered.append(clip)
         made.append(clip or RenderedClip(source_video_id=video.video_id, candidate=candidate, path=final_path))
@@ -807,9 +898,9 @@ def process_video(url: str, config: dict, db: StateDB, force: bool = False) -> l
             futures = {
                 pool.submit(
                     _render_files, video.path, candidate, segments, clip_dir, config,
-                    _opts_for(candidate, meta), content_lang,
+                    _opts_for(idx, candidate, meta), content_lang,
                 ): (candidate, meta)
-                for candidate, meta in zip(candidates, metas)
+                for idx, (candidate, meta) in enumerate(zip(candidates, metas))
             }
             for future in as_completed(futures):
                 # Every render is submitted up front, so cancelling has to reach
@@ -820,10 +911,11 @@ def process_video(url: str, config: dict, db: StateDB, force: bool = False) -> l
                 candidate, meta = futures[future]
                 _finish(candidate, meta, future.result)
     else:
-        for candidate, meta, get_result in remote.render_all(
+        for idx, (candidate, meta, get_result) in enumerate(remote.render_all(
             video.video_id, video.path, list(zip(candidates, metas)), segments, clip_dir, config,
-            gaming_opts, content_lang, workers, opts_for=_opts_for,
-        ):
+            gaming_opts, content_lang, workers,
+            opts_for=lambda c, m: _opts_for(candidates.index(c), c, m),
+        )):
             _finish(candidate, meta, get_result)
 
     if repeated_failures:
@@ -1126,7 +1218,7 @@ def _gaming_prepare(source: Path, candidates: list, clip_dir: Path, config: dict
 
 
 def _try_gaming_render(intermediate: Path, render_path: Path, opts: dict, config: dict,
-                       ass_path: Path | None, vf_extra: str, normalize: bool) -> dict | None:
+                       ass_path: Path | None, vf_extra: str, normalize: bool, is_preview: bool = False) -> dict | None:
     """One clip in the gaming layout (gaming/run.py). None means the standard
     renderer takes it: a camera filling the frame, or any error at all."""
     try:
@@ -1134,7 +1226,7 @@ def _try_gaming_render(intermediate: Path, render_path: Path, opts: dict, config
 
         g = opts.get("gaming")
         return gaming_run.render(intermediate, render_path, g if isinstance(g, dict) else {}, config,
-                                 ass_path=ass_path, vf_extra=vf_extra, normalize=normalize)
+                                 ass_path=ass_path, vf_extra=vf_extra, normalize=normalize, is_preview=is_preview)
     except Exception as e:
         if config.get("clips", {}).get("whole"):
             # Detection can fail; preserve the entire frame using the existing
@@ -1150,6 +1242,28 @@ def _try_gaming_render(intermediate: Path, render_path: Path, opts: dict, config
             return {**settings, "layout": plan.kind, "used_preset": plan.preset, "used_cam": None}
         print(f"      (Gaming layout failed, using the standard layout: {e})")
         return None
+
+
+_GTA6_KEYWORDS = (
+    "gta 6", "gta6", "gta vi", "grand theft auto vi", "grand theft auto 6",
+    "vice city", "rockstar", "gta",
+    "ishowspeed", "typical gamer", "caseoh", "kai cenat", "kaicenat",
+    "lacy", "xqc", "ohnepixel", "jynxzi", "summit1g",
+)
+
+
+def infer_local_games(title: str = "", channel: str = "", game_hint: str = "") -> list[str]:
+    """Infer game metadata for local .mp4 uploads so Gaming detectors still run."""
+    hint = (game_hint or "").strip()
+    if hint:
+        low = hint.lower()
+        if any(k in low for k in ("gta", "grand theft auto", "vice city")):
+            return ["Grand Theft Auto VI"]
+        return [hint]
+    haystack = f"{title} {channel}".lower()
+    if any(k in haystack for k in _GTA6_KEYWORDS):
+        return ["Grand Theft Auto VI"]
+    return []
 
 
 def _gaming_scoring_inputs(config: dict, video, db: StateDB, games: list, hype_out: dict,
@@ -1449,6 +1563,30 @@ _OLD_CARD_KEYS = ("headline", "subline")
 _OLD_STYLE_KEYS = ("post_style", "card_position")
 
 
+def _is_explicit_caption_y(style: dict | None, gaming_opts: dict | None = None) -> bool:
+    """Return True when the user explicitly chose a vertical caption position
+    (ignoring the untouched UI DEFAULT_CAPTION_STYLE 0.88 default)."""
+    if isinstance(gaming_opts, dict) and gaming_opts.get("caption_y") is not None:
+        return True
+    if not isinstance(style, dict):
+        return False
+    if style.get("caption_y_explicit") is True:
+        return True
+    if style.get("caption_y_explicit") is False:
+        return False
+    cy = style.get("caption_y")
+    if cy is None and style.get("y_percent") is None:
+        return False
+    untouched_ui_default = (
+        style.get("y_percent") is None
+        and cy == 0.88
+        and style.get("position", "bottom") == "bottom"
+        and "font" in style
+        and "highlight" in style
+    )
+    return not untouched_ui_default
+
+
 def _plain_caption_style(style):
     """A caption style without the removed Highlights post style's keys:
     the person's own caption settings, as they always were."""
@@ -1478,6 +1616,104 @@ def _drop_post_style(opts: dict) -> dict:
 END_PAD = 0.4            # a clip's render runs this far past its end: Whisper's word ends run early
 
 
+def trim_leading_dead_air(
+    candidate: ClipCandidate,
+    segments: list[Segment],
+    signals: tuple | None = None,
+    *,
+    min_dead_air_s: float = 0.80,
+    preroll_s: float = 0.25,
+    min_duration_s: float = 10.0,
+) -> ClipCandidate:
+    """Advance candidate.start past leading dead air / static silence (> min_dead_air_s)
+    so every clip opens directly on speech or a high-energy audio/motion spike."""
+    from dataclasses import replace
+
+    first_speech_start: float | None = None
+    for seg in segments:
+        if seg.end <= candidate.start or seg.start >= candidate.end:
+            continue
+        if seg.words:
+            for w in seg.words:
+                if float(w["end"]) > candidate.start and float(w["start"]) < candidate.end:
+                    t = max(float(candidate.start), float(w["start"]))
+                    if first_speech_start is None or t < first_speech_start:
+                        first_speech_start = t
+        else:
+            t = max(float(candidate.start), float(seg.start))
+            if first_speech_start is None or t < first_speech_start:
+                first_speech_start = t
+
+    first_spike_s: float | None = None
+    if signals and isinstance(signals, tuple) and len(signals) == 2:
+        import numpy as np
+
+        audio_raw, visual_raw = signals
+        s_idx = max(0, int(candidate.start))
+        e_limit = first_speech_start if first_speech_start is not None else candidate.end
+        e_idx = max(s_idx, int(math.ceil(min(candidate.end, e_limit))))
+        for source_dict, key in ((audio_raw, "spike"), (audio_raw, "rms"), (visual_raw, "motion")):
+            if not isinstance(source_dict, dict) or key not in source_dict:
+                continue
+            arr = source_dict[key]
+            if getattr(arr, "size", 0) <= s_idx:
+                continue
+            clip_slice = arr[s_idx : min(int(math.ceil(candidate.end)), arr.size)]
+            if clip_slice.size < 2:
+                continue
+            thresh = float(np.percentile(clip_slice, 80))
+            if thresh <= 0:
+                continue
+            for sec in range(s_idx, min(e_idx, arr.size)):
+                if float(arr[sec]) >= thresh:
+                    t = max(float(candidate.start), float(sec))
+                    if first_spike_s is None or t < first_spike_s:
+                        first_spike_s = t
+                    break
+
+    candidates_t = [t for t in (first_speech_start, first_spike_s) if t is not None]
+    if not candidates_t:
+        return candidate
+    first_action = min(candidates_t)
+    if first_action - candidate.start <= min_dead_air_s:
+        return candidate
+    new_start = round(max(candidate.start, first_action - preroll_s), 2)
+    if candidate.end - new_start < min_duration_s:
+        return candidate
+    return replace(candidate, start=new_start)
+
+
+def _resolve_hook_seconds(config: dict, candidate_duration: float) -> float:
+    """Resolve auto-hook display seconds from `captions.hook_seconds` (default 3.0;
+    `"full"` spans the full padded clip)."""
+    raw = (config.get("captions") or {}).get("hook_seconds", 3.0)
+    if isinstance(raw, str) and raw.strip().lower() == "full":
+        return round(max(1.0, float(candidate_duration) + END_PAD + 0.25), 2)
+    try:
+        secs = float(raw)
+        if secs <= 0:
+            return 3.0
+        return round(max(1.0, secs), 2)
+    except (TypeError, ValueError):
+        return 3.0
+
+
+def _resolve_hook_style(config: dict, hook_cfg: dict | None = None) -> str:
+    from video_editor.overlay import normalize_hook_style
+
+    if isinstance(hook_cfg, dict) and hook_cfg.get("style"):
+        return normalize_hook_style(hook_cfg.get("style"))
+    return normalize_hook_style((config.get("captions") or {}).get("hook_style"))
+
+
+def _opts_for_build_hook(config: dict, banner: str, duration: float) -> dict:
+    return {
+        "text": banner,
+        "seconds": _resolve_hook_seconds(config, duration),
+        "style": _resolve_hook_style(config),
+    }
+
+
 def _render_files(
     source: Path,
     candidate: ClipCandidate,
@@ -1486,6 +1722,7 @@ def _render_files(
     config: dict,
     render_opts: dict | None = None,
     content_language: str = "en",
+    is_preview: bool = False,
 ) -> tuple[Path, str]:
     """Pure file work — cut, track, crop, captions, color. NO database access
     and NO LLM call, so it is safe to run in a worker thread. Returns the
@@ -1535,7 +1772,11 @@ def _render_files(
     # Absent for every existing Shorts clip — their path is unchanged.
     landscape = bool(opts.get("profile"))
     # Loudness: on unless this clip opted out (see settings/editor).
-    normalize = bool(opts.get("normalize_audio", True))
+    # Skipped on preview renders or pure-music muted clips (orig_volume == 0).
+    normalize = False if is_preview else bool(opts.get("normalize_audio", True))
+    orig_cm = opts.get("campaign_music")
+    if isinstance(orig_cm, dict) and float(orig_cm.get("orig_volume", 1.0)) <= 0.01:
+        normalize = False
     # Podcast: opt-in, per video. Multi-cam footage is framed shot by shot, one
     # steady crop on whoever is talking in each (see video/podcast.py). Read
     # from the job config or a persisted per-clip flag.
@@ -1594,13 +1835,39 @@ def _render_files(
 
         edit = EditList.from_dict(opts["edit"], duration=candidate.duration)
 
+    # Resolve campaign music (either opts["campaign_music"] or legacy edit.music).
+    campaign_music = opts.get("campaign_music") if isinstance(opts.get("campaign_music"), dict) else None
+    if campaign_music is None and edit is not None and edit.music is not None:
+        campaign_music = {
+            "path": edit.music["path"],
+            "music_volume": edit.music["volume"],
+            "duck": edit.music.get("duck", True),
+            "orig_volume": 1.0,
+        }
+    timeline_edit = edit.without_music() if edit is not None else None
+    pure_music_muted = bool(campaign_music and float(campaign_music.get("orig_volume", 1.0)) <= 0.01)
+
     ass_path = None
     # Per-clip style wins; otherwise the job/config default chosen at generate time.
     caption_style = _plain_caption_style(opts.get("caption_style") or config["clips"].get("caption_style"))
+    explicit_caption_y = _is_explicit_caption_y(
+        caption_style if isinstance(caption_style, dict) else None,
+        opts.get("gaming") if isinstance(opts.get("gaming"), dict) else None,
+    )
+    if opts.get("gaming") and isinstance(opts["gaming"], dict) and opts["gaming"].get("caption_y") is not None:
+        caption_style = dict(caption_style or {})
+        caption_style["caption_y"] = opts["gaming"]["caption_y"]
+    elif gaming and not explicit_caption_y and isinstance(caption_style, dict) and caption_style.get("caption_y") is not None:
+        # Untouched UI Queue default (caption_y=0.88) must not override split's 0.52
+        # placement or force 0.88 over blurred fallback MarginV=300.
+        caption_style = {k: v for k, v in caption_style.items() if k != "caption_y"}
     # Where someone other than the main speaker talks, when the caption style
     # asks for them in a second colour (#126). Empty for every other clip.
     turns: list = []
     if captions_on(config, opts):
+        cap_cfg = config.get("captions") or {}
+        max_gap_s = float(cap_cfg.get("max_gap_s", 0.60))
+        max_duration_s = float(cap_cfg.get("max_duration_s", 2.50))
         lines = opts.get("caption_lines")  # user-corrected caption text, if any
         if _wants_second_speaker(config, opts):
             from video.captions import DEFAULT_STYLE, build_caption_lines, paint_turns, tag_lines, words_of
@@ -1618,7 +1885,10 @@ def _render_files(
                 lines = tag_lines(lines, said, words_of(segments, candidate))
             elif said:
                 wpc = {**DEFAULT_STYLE, **(caption_style or {})}["words_per_caption"]
-                lines = build_caption_lines(segments, candidate, wpc, said)
+                lines = build_caption_lines(
+                    segments, candidate, wpc, said,
+                    max_gap_s=max_gap_s, max_duration_s=max_duration_s,
+                )
         if edit is not None and (edit.keep is not None or abs(edit.speed - 1) >= 0.01):
             # Sections were cut out and/or the clip was sped up: every
             # surviving caption shifts to its new time on the edited timeline.
@@ -1627,7 +1897,10 @@ def _render_files(
 
             if lines is None:
                 wpc = {**DEFAULT_STYLE, **(caption_style or {})}["words_per_caption"]
-                lines = build_caption_lines(segments, candidate, wpc)
+                lines = build_caption_lines(
+                    segments, candidate, wpc,
+                    max_gap_s=max_gap_s, max_duration_s=max_duration_s,
+                )
             lines = remap_lines(lines, edit)
         ass_path = build_captions(
             segments, candidate, clip_dir / f"{stem}.ass",
@@ -1635,18 +1908,37 @@ def _render_files(
             lines=lines,
             canvas=canvas,
             language=content_language,
+            max_gap_s=max_gap_s,
+            max_duration_s=max_duration_s,
         )
 
-    # Hook title (big text, top third, first few seconds) burns through the
-    # same ASS/subtitles path as captions — correct at final resolution.
+    # Hook title (big text, top third, first few seconds) burns either through the
+    # ASS subtitles path (`viral_pop`) or via transparent rounded PNG (`tiktok_card` / `glass_pill`).
+    hook_overlay = None
+    hook_png_path = None
     if edit is not None and edit.hook:
         from video.captions import caption_font_for
-        from video_editor.overlay import ensure_hook
+        from video_editor.overlay import DEFAULT_HOOK_FONT, ensure_hook, render_hook_pill_png
 
-        ass_path = ensure_hook(
-            ass_path, clip_dir / f"{stem}.ass", edit.hook, canvas=canvas,
-            font=caption_font_for(content_language, None) or "Arial Black",
-        )
+        hook_cfg = dict(edit.hook)
+        hook_style = _resolve_hook_style(config, hook_cfg)
+        hook_cfg["style"] = hook_style
+        if float(hook_cfg.get("seconds", 0.0)) >= candidate.duration - 0.15:
+            hook_cfg["seconds"] = round(candidate.duration + END_PAD + 0.25, 2)
+        hook_font = caption_font_for(content_language, None) or DEFAULT_HOOK_FONT
+        if hook_style == "viral_pop":
+            ass_path = ensure_hook(
+                ass_path, clip_dir / f"{stem}.ass", hook_cfg, canvas=canvas,
+                font=hook_font,
+            )
+        else:
+            hook_png_path = clip_dir / f"{stem}.hook.png"
+            render_hook_pill_png(hook_cfg, hook_png_path, canvas=canvas, font=hook_font)
+            hook_overlay = {
+                "path": hook_png_path,
+                "seconds": float(hook_cfg["seconds"]),
+                "y": 0.036,
+            }
 
     # Watermark & branding (opts["watermark"], else the job/config default).
     # Text folds into the ASS burn now; the image overlay runs after the
@@ -1691,20 +1983,33 @@ def _render_files(
             scratch.append(intermediate)
             cut_clip(source, padded, intermediate)
 
-            if edit is not None:
-                # Apply manual edits BEFORE tracking, so the tracker and
-                # captions see the final (edited) timeline.
+            if timeline_edit is not None:
+                # Apply manual timeline edits BEFORE tracking, so the tracker and
+                # captions see the final (edited) timeline. Music is mixed AFTER
+                # voice loudnorm in finalize_media().
                 from video_editor.export import apply_edits
 
                 edited = clip_dir / f"{stem}.edited.mp4"
                 scratch.append(edited)
-                apply_edits(intermediate, edit, edited)
+                apply_edits(intermediate, timeline_edit, edited)
                 discard(intermediate)
                 intermediate = edited
 
             if gaming:
-                gaming_kept = _try_gaming_render(intermediate, render_path, opts, config,
-                                                 ass_path, vf_extra, normalize)
+                g_opts = {
+                    **opts,
+                    "gaming": {
+                        **(opts.get("gaming") if isinstance(opts.get("gaming"), dict) else {}),
+                        **({"_caption_y_explicit": True} if explicit_caption_y else {}),
+                        **(
+                            {"_caption_style_y": caption_style["caption_y"]}
+                            if isinstance(caption_style, dict) and caption_style.get("caption_y") is not None
+                            else {}
+                        ),
+                    },
+                }
+                gaming_kept = _try_gaming_render(intermediate, render_path, g_opts, config,
+                                                 ass_path, vf_extra, normalize, is_preview=is_preview)
             if gaming_kept is not None:
                 pass  # rendered in the gaming layout (split or game only)
             elif podcast:
@@ -1783,10 +2088,9 @@ def _render_files(
                     normalize=normalize,
                 )
         else:
-            if edit is not None:
+            if timeline_edit is not None:
                 # Horizontal (or Vertical Live) output: cut plain first, then
-                # apply edits and burn captions in the same pass (they land
-                # AFTER the cuts).
+                # apply timeline edits and burn captions in the same pass.
                 from video_editor.export import apply_edits
 
                 plain = clip_dir / f"{stem}.plain.mp4"
@@ -1794,7 +2098,7 @@ def _render_files(
                 cut_clip(source, padded, plain, vf_extra=vf_extra)
                 # final: this pass writes the clip (or what the card joins),
                 # with its first frame at 0 in every app.
-                apply_edits(plain, edit, render_path, ass_path=ass_path, normalize=normalize,
+                apply_edits(plain, timeline_edit, render_path, ass_path=ass_path, normalize=normalize,
                             final=True)
             else:
                 cut_clip(source, padded, render_path, ass_path=ass_path, vf_extra=vf_extra,
@@ -1812,9 +2116,38 @@ def _render_files(
     if ass_path is not None:
         discard(ass_path)
 
-    # Image watermark: one overlay pass on the finished clip (only when set).
-    if wm_cfg and _wm.has_image(wm_cfg, wm_assets):
-        _wm.apply_image(render_path, wm_cfg, canvas, wm_assets)
+    # Post-render finalize: logo watermark, campaign overlay, and post-loudnorm music mix.
+    wm_layout = (gaming_kept or {}).get("layout") or (
+        opts["gaming"].get("layout") if isinstance(opts.get("gaming"), dict) else None
+    )
+    campaign_overlay = opts.get("campaign_overlay") if isinstance(opts.get("campaign_overlay"), dict) else None
+    campaign_assets = Path(config["paths"]["data_dir"]) / "campaigns" / "assets"
+    final_dur = edit.final_duration() + pad if edit is not None else padded.duration
+    try:
+        _wm.finalize_media(
+            render_path,
+            wm_cfg if wm_cfg else None,
+            canvas,
+            wm_assets,
+            layout=wm_layout,
+            hook_overlay=hook_overlay,
+            campaign_overlay=campaign_overlay,
+            campaign_music=campaign_music,
+            campaign_asset_dir=campaign_assets,
+            final_duration=final_dur,
+        )
+    finally:
+        if hook_png_path is not None:
+            discard(hook_png_path)
+    if gaming_kept and gaming_kept.pop("_cleared_split_caption_y", False):
+        if isinstance(caption_style, dict):
+            caption_style = {k: v for k, v in caption_style.items() if k != "caption_y"}
+        if isinstance(opts.get("caption_style"), dict):
+            opts["caption_style"] = {k: v for k, v in opts["caption_style"].items() if k != "caption_y"}
+    if (gaming_kept or {}).get("caption_y") is not None and not explicit_caption_y:
+        caption_style = {**(caption_style or {}), "caption_y": gaming_kept["caption_y"]}
+        if isinstance(opts.get("caption_style"), dict):
+            opts["caption_style"] = {**opts["caption_style"], "caption_y": gaming_kept["caption_y"]}
 
     # Writes final_path complete, with the card. Never raises and never loses
     # the clip: if the card cannot be made it still writes final_path without
@@ -1855,9 +2188,11 @@ def _render_files(
             # Gaming: the webcam and layout this clip got, so a re-render
             # keeps them (and the editor can show and change them).
             **({"gaming": gaming_kept} if gaming_kept is not None else {}),
-            # Persist the resolved branding so a later re-render reapplies it,
-            # even when it came from the job/config default (not per-clip opts).
-            **({"watermark": wm_cfg} if wm_cfg else {}),
+            # Persist the resolved branding (including explicit `{}` hide) so a
+            # later re-render reapplies it instead of falling back to global config.
+            **({"watermark": wm_cfg} if (wm_cfg or "watermark" in opts) else {}),
+            **({"campaign_overlay": opts["campaign_overlay"]} if opts.get("campaign_overlay") else {}),
+            **({"campaign_music": opts["campaign_music"]} if opts.get("campaign_music") else {}),
             # The sport, so a re-render frames the ball again, not a face.
             **({"sport": sport_name} if sport_name else {}),
             # A job run with captions off, so an edit doesn't bring them back.
@@ -1869,7 +2204,7 @@ def _render_files(
             **({"framing": framing_quality} if framing_quality else {}),
         }
     ) if (opts or caption_style or filter_name != "none" or wm_cfg or vertical_live or sport_name
-          or not job_captions) else ""
+          or not job_captions or opts.get("campaign_overlay") or opts.get("campaign_music")) else ""
     return final_path, render_opts_json
 
 

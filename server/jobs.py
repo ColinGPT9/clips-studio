@@ -300,6 +300,8 @@ class Worker(threading.Thread):
                         process_video(payload["url"], cfg, db, force=payload.get("force", False))
                 elif job["type"] == "render":
                     self._rerender_clip(db, payload)
+                elif job["type"] == "render_batch":
+                    self._rerender_batch(db, payload)
                 elif job["type"] == "translate":
                     self._translate_clips(db, payload)
                 else:
@@ -802,24 +804,58 @@ class Worker(threading.Thread):
                 f"The 16:9 output was made; the 9:16 Shorts failed: {shorts_failed}"
             ) from shorts_failed
 
-    def _rerender_clip(self, db: StateDB, payload: dict) -> None:
-        """Re-render one clip from the original source video, with optionally
-        edited timestamps and/or render options (crop mode, caption style).
-        The clip's user-visible metadata survives the re-render."""
+    def _merge_batch_patch(self, render_opts: dict, patch: dict) -> dict:
+        """Apply partial batch keys without wiping clip cam/game_box/edit.hook."""
+        if not patch:
+            return render_opts
+        wm_mode = patch.get("watermark_mode")
+        if wm_mode == "hide":
+            render_opts["watermark"] = {}
+        elif wm_mode == "safe_top_center":
+            base_wm = dict((self.config.get("clips") or {}).get("watermark") or {})
+            cur_wm = dict(render_opts.get("watermark") or {})
+            merged_wm = {**base_wm, **cur_wm, "position": "safe_top_center"}
+            if not merged_wm.get("type"):
+                merged_wm["type"] = "image"
+            if not merged_wm.get("image_asset") and base_wm.get("image_asset"):
+                merged_wm["image_asset"] = base_wm["image_asset"]
+            render_opts["watermark"] = merged_wm
+        if "watermark" in patch:
+            render_opts["watermark"] = patch["watermark"]
+        if "campaign_overlay" in patch:
+            if patch["campaign_overlay"] is None:
+                render_opts.pop("campaign_overlay", None)
+            else:
+                render_opts["campaign_overlay"] = patch["campaign_overlay"]
+        if "campaign_music" in patch:
+            if patch["campaign_music"] is None:
+                render_opts.pop("campaign_music", None)
+            else:
+                render_opts["campaign_music"] = patch["campaign_music"]
+        if isinstance(patch.get("gaming_style"), dict) and patch["gaming_style"]:
+            existing_g = render_opts.get("gaming")
+            cur_g = dict(existing_g) if isinstance(existing_g, dict) else {}
+            cur_g.update(patch["gaming_style"])
+            if cur_g.get("preset") in ("split", "split_fit") and not cur_g.get("cam"):
+                # Do not inherit by="user" when no cam box exists; force per-clip probe.
+                cur_g["by"] = "clip"
+            elif "by" not in cur_g:
+                cur_g["by"] = "user"
+            render_opts["gaming"] = cur_g
+        if patch.get("caption_y") is not None:
+            cy = float(patch["caption_y"])
+            render_opts["caption_style"] = {**(render_opts.get("caption_style") or {}), "caption_y": cy}
+            if isinstance(render_opts.get("gaming"), dict):
+                render_opts["gaming"] = {**render_opts["gaming"], "caption_y": cy}
+        return render_opts
+
+    def _prepare_rerender(self, db: StateDB, payload: dict) -> dict:
+        """Build render inputs and merged render_opts on the DB thread."""
         import json as _json
         from types import SimpleNamespace
 
-        from analysis.metadata import ClipMetadata
         from core.models import ClipCandidate, Segment
-        from core.pipeline import (
-            _drop_post_style,
-            _register_clip,
-            _render_files,
-            _safe_name,
-            _shift_sport_moment,
-            _sport_moment,
-            _stop_by,
-        )
+        from core.pipeline import _drop_post_style, _safe_name, _shift_sport_moment, _sport_moment, _stop_by
 
         clip = db.get_clip(payload["clip_id"])
         if clip is None:
@@ -841,21 +877,77 @@ class Worker(threading.Thread):
             subscores=_json.loads(clip["scores"]) if clip["scores"] else None,
         )
 
-        # Persisted render options, overlaid with this edit's changes.
         render_opts = _json.loads(clip["render_opts"]) if clip["render_opts"] else {}
-        # As saved, for what this render changed in a suggested edit (below).
         saved_opts = copy.deepcopy(render_opts)
         incoming = payload.get("render_opts") or {}
         if "caption_style" in incoming:
             merged_style = {**render_opts.get("caption_style", {}), **(incoming["caption_style"] or {})}
             render_opts["caption_style"] = merged_style
-        render_opts.update({k: v for k, v in incoming.items() if k != "caption_style"})
-        # A clip saved with the removed Highlights post style is made, and
-        # saved, without it.
+        if "gaming" in incoming:
+            existing_gaming = render_opts.get("gaming") or {}
+            inc_gaming = incoming.get("gaming") or {}
+            merged_gaming = {**existing_gaming, **inc_gaming}
+            if not inc_gaming.get("cam"):
+                if existing_gaming.get("cam"):
+                    merged_gaming["cam"] = existing_gaming["cam"]
+                else:
+                    crow = db.conn.execute(
+                        "SELECT c.gaming_layout FROM videos v JOIN creators c ON c.creator_id = v.creator_id WHERE v.video_id = ?",
+                        (video_id,),
+                    ).fetchone()
+                    if crow and crow["gaming_layout"]:
+                        try:
+                            c_layout = _json.loads(crow["gaming_layout"])
+                            if c_layout.get("cam"):
+                                merged_gaming["cam"] = c_layout["cam"]
+                            if c_layout.get("game_box") and not merged_gaming.get("game_box"):
+                                merged_gaming["game_box"] = c_layout["game_box"]
+                        except Exception:
+                            pass
+            if not inc_gaming.get("game_box") and existing_gaming.get("game_box"):
+                merged_gaming["game_box"] = existing_gaming["game_box"]
+            render_opts["gaming"] = merged_gaming
+        render_opts.update({k: v for k, v in incoming.items() if k not in ("caption_style", "gaming")})
+        if payload.get("batch_patch"):
+            render_opts = self._merge_batch_patch(render_opts, payload["batch_patch"])
+        if isinstance(render_opts.get("gaming"), dict):
+            rg = dict(render_opts["gaming"])
+            if rg.get("preset") in ("split", "split_fit") and not rg.get("cam"):
+                if rg.get("by") not in ("clip", "video"):
+                    rg["by"] = "clip"
+                sibling_cams: list[list[float]] = []
+                seen_cams: set[tuple[float, ...]] = set()
+                # Check this clip's own prior used_cam first, then other clips from the same video_id.
+                prior_used = rg.get("used_cam")
+                candidates_g = ([prior_used] if isinstance(prior_used, (list, tuple)) else [])
+                for srow in db.clips_for_video(video_id):
+                    try:
+                        s_opts = _json.loads(srow["render_opts"]) if srow["render_opts"] else {}
+                    except Exception:
+                        continue
+                    sg = s_opts.get("gaming") if isinstance(s_opts, dict) else None
+                    if not isinstance(sg, dict):
+                        continue
+                    for key in ("cam", "used_cam"):
+                        box = sg.get(key)
+                        if isinstance(box, (list, tuple)) and len(box) == 4:
+                            candidates_g.append(box)
+                for box in candidates_g:
+                    try:
+                        norm = [round(float(v), 4) for v in box]
+                    except (TypeError, ValueError):
+                        continue
+                    tbox = tuple(norm)
+                    if norm[2] > 0 and norm[3] > 0 and tbox not in seen_cams:
+                        seen_cams.add(tbox)
+                        sibling_cams.append(norm)
+                if sibling_cams:
+                    rg["_sibling_cams"] = sibling_cams
+                render_opts["gaming"] = rg
+        if incoming.get("profile") is None and ("gaming" in incoming or incoming.get("clear_profile")):
+            render_opts.pop("profile", None)
         render_opts = _drop_post_style(render_opts)
         if render_opts.get("caption_lines"):
-            # Saved caption text is timed for the clip as it was saved: carried
-            # to the clip as it is now, and the seconds it gained captioned (#120).
             from video.captions import DEFAULT_STYLE, refit_caption_lines
 
             style = render_opts.get("caption_style") or (self.config.get("clips") or {}).get("caption_style")
@@ -864,22 +956,13 @@ class Worker(threading.Thread):
                 {**DEFAULT_STYLE, **(style or {})}["words_per_caption"],
             )
         if render_opts.get("speaker_edits"):
-            # Who a person said is talking where (the editor's Fix speakers) is
-            # timed from the clip's start too: carried to wherever it is now,
-            # with the caption option on or off. Never cut to the clip, so a
-            # fix beyond the new end is back when the clip grows again.
             from video.captions import shift_edits
 
             render_opts["speaker_edits"] = shift_edits(
                 render_opts["speaker_edits"], float(clip["start_s"]), round(start, 2)
             )
         if not render_opts.get("speaker_edits"):
-            render_opts.pop("speaker_edits", None)     # an empty list is "none"
-        # A basketball clip's play, which its framing plans around: worked out
-        # again for the clip as it is now from its scores (the play's second
-        # of the video), so a trim that left it out and a clip grown back over
-        # it find it again; else the saved one, carried to where the start is
-        # now. Dropped while the play is outside the clip.
+            render_opts.pop("speaker_edits", None)
         moment = (_sport_moment(candidate, SimpleNamespace(name="basketball"))
                   if render_opts.get("sport") == "basketball" else None)
         if moment is None and "sport_moment" in render_opts:
@@ -888,17 +971,12 @@ class Worker(threading.Thread):
             render_opts.pop("sport_moment", None)
         else:
             render_opts["sport_moment"] = moment
-        # Where the next shot starts after a sport clip's end (its scores),
-        # for the render's pad to stop at: from the clip as it is now.
         stop = _stop_by(candidate)
         if stop is None:
             render_opts.pop("stop_by", None)
         else:
             render_opts["stop_by"] = stop
         if render_opts.get("reel"):
-            # A match's story reel is joined from its clips (sports/core/reels.py),
-            # not cut from one stretch of the video: rendering it from the
-            # source would make a different video.
             raise ValueError("A reel is joined from the match's clips, so it can't be re-rendered: "
                              "change the clips, then process the video again for a new reel.")
 
@@ -907,47 +985,59 @@ class Worker(threading.Thread):
         ).fetchone()
         video_title = vrow["title"] if vrow else video_id
         channel = vrow["channel_name"] if vrow else ""
-
         clip_dir = (
             data_dir / "clips"
             / _safe_name(channel, "unknown-channel")
             / f"{_safe_name(video_title, video_id)} [{video_id}]"
         )
+        from transcription.transcriber import detected_language
 
-        # Keep the user-facing metadata across the re-render — a re-render
-        # never needs a fresh LLM metadata call.
+        return {
+            "clip": dict(clip),
+            "video_id": video_id,
+            "data_dir": data_dir,
+            "source": source,
+            "segments": segments,
+            "candidate": candidate,
+            "start": start,
+            "end": end,
+            "render_opts": render_opts,
+            "saved_opts": saved_opts,
+            "clip_dir": clip_dir,
+            "content_lang": detected_language(video_id, data_dir / "transcripts"),
+        }
+
+    def _commit_rerender(self, db: StateDB, payload: dict, prep: dict, final_path: Path, rendered_opts: str) -> None:
+        import json as _json
+
+        from analysis.metadata import ClipMetadata
+        from core.pipeline import _register_clip
+
+        clip = prep["clip"]
+        video_id = prep["video_id"]
+        data_dir = prep["data_dir"]
+        candidate = prep["candidate"]
+        start = prep["start"]
+        end = prep["end"]
+        render_opts = prep["render_opts"]
+        saved_opts = prep["saved_opts"]
+        old_path = Path(clip["path"]) if clip["path"] else None
+
         keep = {
             "title": clip["title"],
             "description": clip["description"],
             "hashtags": clip["hashtags"],
             "status": clip["status"],
         }
-        old_path = Path(clip["path"]) if clip["path"] else None
-
-        from transcription.transcriber import detected_language
-
-        # Rendered BEFORE the row is touched. A render that fails, or an app
-        # closed halfway through one, used to leave the clip deleted with
-        # nothing put back: the next start re-ran the job on a clip that was
-        # no longer there. The render itself never reads the database.
-        content_lang = detected_language(video_id, data_dir / "transcripts")
-        final_path, rendered_opts = _render_files(
-            source, candidate, segments, clip_dir, self.config, render_opts, content_lang
-        )
         if render_opts.get("gaming") and rendered_opts:
-            # Gaming / Reaction: keep what the render decided (the webcam it
-            # used, split or game-only), so the editor can show it next time.
             kept = _json.loads(rendered_opts).get("gaming")
             if kept:
                 render_opts["gaming"] = kept
-        # The other speaker's turns (analysis/voice_turns.py) are heard at
-        # render: the clip keeps the ones this file was burned with, or none.
         heard = _json.loads(rendered_opts).get("speaker_turns") if rendered_opts else None
         if heard:
             render_opts["speaker_turns"] = heard
         else:
             render_opts.pop("speaker_turns", None)
-        # How sure a sport's framing of this file was: this render's, or none.
         framing = _json.loads(rendered_opts).get("framing") if rendered_opts else None
         if framing:
             render_opts["framing"] = framing
@@ -956,12 +1046,8 @@ class Worker(threading.Thread):
         _mark_suggestions(candidate, payload, saved_opts, render_opts,
                           (float(clip["start_s"]), float(clip["end_s"])), (start, end))
 
-        # Translations, uploads and feedback REFERENCE this clip, and
-        # foreign_keys is ON, so they have to be lifted out before the row can
-        # go — otherwise this DELETE raises "FOREIGN KEY constraint failed" and
-        # the render fails for anyone who had translated or published the clip.
         detached = db.detach_clip_rows(clip["id"])
-        db.conn.execute("DELETE FROM clips WHERE id = ?", (clip["id"],))  # avoid UNIQUE clash
+        db.conn.execute("DELETE FROM clips WHERE id = ?", (clip["id"],))
         db.conn.commit()
         meta = ClipMetadata(
             title=clip["title"] or "",
@@ -980,27 +1066,59 @@ class Worker(threading.Thread):
             restore["render_opts"] = _json.dumps(render_opts)
             db.set_clip(new_row["id"], **restore)
             db.reattach_clip_rows(new_row["id"], detached)
-            # Its posts on other platforms follow it too, so "Where it went"
-            # still shows them after the edits are applied.
             db.follow_clip_id(clip["id"], new_row["id"])
-            # A watched video's first publish kept the windows it chose
-            # (server/automation.py publish): a trimmed clip is still one of them.
             db.follow_chosen_clip(video_id, (clip["start_s"], clip["end_s"]), (start, end))
         elif detached:
-            # The re-render produced no row to hang them off. Say so rather
-            # than dropping a translation or an upload record in silence.
             print(f"Re-render left no clip row; discarded {sum(len(v) for v in detached.values())} "
                   "dependent row(s)")
         if rendered and old_path and old_path.exists() and old_path != rendered.path:
             discard(old_path)
-        # The editor's draft of the clip (POST /clips/{id}/preview) is filed
-        # under the old id, which nothing will ask for again.
         discard(data_dir / "previews" / f"clip_{int(clip['id'])}.mp4")
         if new_row:
-            # The editor has the clip open by its old id; told the new one, it
-            # follows the clip instead of losing it (#147).
             broadcaster.publish({"type": "clip_replaced", "old": clip["id"], "new": new_row["id"],
                                  "video_id": video_id})
+
+    def _rerender_clip(self, db: StateDB, payload: dict) -> None:
+        """Re-render one clip from the original source video, preserving metadata."""
+        from core.pipeline import _render_files
+
+        prep = self._prepare_rerender(db, payload)
+        final_path, rendered_opts = _render_files(
+            prep["source"], prep["candidate"], prep["segments"], prep["clip_dir"],
+            self.config, prep["render_opts"], prep["content_lang"],
+        )
+        self._commit_rerender(db, payload, prep, final_path, rendered_opts)
+
+    def _rerender_batch(self, db: StateDB, payload: dict) -> None:
+        """Bounded 2-worker h264_amf batch re-render across selected clips."""
+        from concurrent.futures import ThreadPoolExecutor, as_completed
+
+        from core.pipeline import _render_files
+
+        clip_ids = [int(cid) for cid in (payload.get("clip_ids") or [])]
+        patch = dict(payload.get("patch") or {})
+        total = len(clip_ids)
+        preps: list[tuple[dict, dict]] = []
+        for cid in clip_ids:
+            cpayload = {"clip_id": cid, "batch_patch": patch}
+            preps.append((cpayload, self._prepare_rerender(db, cpayload)))
+
+        def _work(item: tuple[dict, dict]) -> tuple[dict, dict, Path, str]:
+            cpayload, prep = item
+            final_path, rendered_opts = _render_files(
+                prep["source"], prep["candidate"], prep["segments"], prep["clip_dir"],
+                self.config, prep["render_opts"], prep["content_lang"],
+            )
+            return cpayload, prep, final_path, rendered_opts
+
+        done = 0
+        with ThreadPoolExecutor(max_workers=2, thread_name_prefix="batch-amf") as pool:
+            futures = [pool.submit(_work, item) for item in preps]
+            for fut in as_completed(futures):
+                cpayload, prep, final_path, rendered_opts = fut.result()
+                self._commit_rerender(db, cpayload, prep, final_path, rendered_opts)
+                done += 1
+                progress.emit("render", clip=done, total=total, fraction=done / max(1, total))
 
 
 def _mark_suggestions(candidate, payload: dict, saved: dict, rendered: dict, window: tuple,

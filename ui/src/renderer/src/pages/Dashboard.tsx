@@ -2,7 +2,19 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import Assistant from '../components/Assistant'
 import NoClipsExplanation from '../components/NoClipsExplanation'
 import AddVideos from '../components/queue/AddVideos'
-import { Trash } from '../components/icons'
+import {
+  ChevronDown,
+  ChevronRight,
+  Close,
+  CpuCube,
+  ExternalLink,
+  Film,
+  Heart,
+  ListQueue,
+  Plus,
+  ShieldCheck,
+  Trash
+} from '../components/icons'
 import ProcessingBar from '../components/ProcessingBar'
 import SystemStats from '../components/SystemStats'
 import { api } from '../lib/api'
@@ -112,17 +124,49 @@ export default function Dashboard({
   // The publishing referral, if one has been configured. Empty means the
   // call to action does not exist rather than pointing nowhere.
   const [publishUrl, setPublishUrl] = useState('')
+  const [hitl, setHitl] = useState({ pending_review: 0, approved_ready: 0 })
+  const [qStats, setQStats] = useState({ running: 0, queued: 0, failed: 0 })
+  const [showComposer, setShowComposer] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('dashboard.showComposer') !== '0'
+    } catch {
+      return true
+    }
+  })
+  const toggleComposer = (): void => {
+    setShowComposer((prev) => {
+      const next = !prev
+      try {
+        localStorage.setItem('dashboard.showComposer', next ? '1' : '0')
+      } catch {
+        /* ignore */
+      }
+      return next
+    })
+  }
   // Only watch while something is actually in flight, so an idle Dashboard
   // never polls.
   const busy = videos.some((v) => v.status !== 'done' && v.status !== 'failed')
 
   const refresh = async (): Promise<void> => {
     try {
-      setVideos(await api.videos())
-      setSettings(await api.settings())
-      // An expanded row keeps the clips it fetched when it was opened, so
-      // after a re-render it would go on showing the previous version. Re-read
-      // whichever row is open rather than leaving it stale.
+      const [vids, cfg] = await Promise.all([api.videos(), api.settings()])
+      setVideos(vids)
+      setSettings(cfg)
+      api
+        .hitlSummary()
+        .then(setHitl)
+        .catch(() => {})
+      api
+        .queue()
+        .then((q) =>
+          setQStats({
+            running: q.processing.length,
+            queued: q.queued.length,
+            failed: q.failed.length
+          })
+        )
+        .catch(() => {})
       if (expanded) {
         const fresh = await api.clips(expanded)
         setClipsByVideo((prev) => ({ ...prev, [expanded]: fresh }))
@@ -405,23 +449,101 @@ export default function Dashboard({
   // The rest of what the header observer cannot see: the first rows
   // arriving, and the first pass once the pool has reported its height.
   // Before paint, so the cap is already right the first time it is drawn.
-  useLayoutEffect(remeasure, [shown.length, poolH, publishUrl, shownAssistantH, expanded])
+  useLayoutEffect(remeasure, [shown.length, poolH, publishUrl, shownAssistantH, expanded, showComposer])
+
+  const totalClips = useMemo(
+    () => videos.reduce((acc, v) => acc + (v.clip_count || 0), 0),
+    [videos]
+  )
 
   return (
-    <div className="h-full flex flex-col p-6 gap-4">
-      {/* Pinned top: title + post bar always visible */}
-      <div className="shrink-0 space-y-4">
-        <div className="flex items-center justify-between">
-          <h2 className="text-2xl font-bold">{t('Dashboard')}</h2>
-          {settings && (
-            <span className="bg-raised px-3 py-1.5 rounded-lg text-sm">
-              model: <span className="text-accent font-medium">{settings.model}</span>
-            </span>
-          )}
+    <div className="h-full flex flex-col px-6 py-5 gap-4">
+      {/* Pinned top: title, telemetry strip, collapsible composer, progress */}
+      <div className="shrink-0 space-y-3">
+        <div className="flex items-center justify-between gap-3 flex-wrap">
+          <div>
+            <h2 className="text-xl font-semibold tracking-tight">{t('Dashboard')}</h2>
+            <p className="text-xs text-muted">
+              {t('Agency intake, local pipeline telemetry, and HITL staging overview.')}
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={toggleComposer}
+              className="btn-ghost !py-1.5 !px-3 text-xs"
+              aria-expanded={showComposer}
+            >
+              {showComposer ? <Close size={13} /> : <Plus size={13} />}
+              {showComposer ? t('Hide composer') : t('New clip job')}
+            </button>
+          </div>
         </div>
-        {/* The same list builder as the Queue page, not a second copy: one
-            video or ten, each with its own options, started when you say so. */}
-        <AddVideos onAdded={refresh} />
+
+        {/* Production Telemetry Row */}
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          <div className="card !py-2.5 !px-3.5 flex items-center gap-3">
+            <span className="p-2 rounded-lg bg-accent/10 text-accent shrink-0">
+              <Film size={15} />
+            </span>
+            <div className="min-w-0">
+              <p className="label">{t('Library')}</p>
+              <p className="text-sm font-semibold tabular-nums truncate">
+                {videos.length} {t('videos')} · {totalClips} {t('clips')}
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => window.dispatchEvent(new CustomEvent('open-queue'))}
+            className="card !py-2.5 !px-3.5 flex items-center gap-3 text-left hover:border-accent/35 transition-colors"
+          >
+            <span
+              className={`p-2 rounded-lg shrink-0 ${
+                qStats.running > 0 ? 'bg-accent/15 text-accent' : 'bg-raised text-muted'
+              }`}
+            >
+              <ListQueue size={15} />
+            </span>
+            <div className="min-w-0">
+              <p className="label">{t('Queue')}</p>
+              <p className="text-sm font-semibold tabular-nums truncate">
+                {qStats.running > 0 ? `${qStats.running} active` : 'Idle'} · {qStats.queued} queued
+              </p>
+            </div>
+          </button>
+
+          <div className="card !py-2.5 !px-3.5 flex items-center gap-3">
+            <span className="p-2 rounded-lg bg-success/10 text-success shrink-0">
+              <ShieldCheck size={15} />
+            </span>
+            <div className="min-w-0">
+              <p className="label">{t('HITL Staging')}</p>
+              <p className="text-sm font-semibold tabular-nums truncate">
+                {hitl.pending_review} {t('pending')} · {hitl.approved_ready} {t('ready')}
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => window.dispatchEvent(new CustomEvent('open-models'))}
+            className="card !py-2.5 !px-3.5 flex items-center gap-3 text-left hover:border-accent/35 transition-colors"
+          >
+            <span className="p-2 rounded-lg bg-raised text-muted shrink-0">
+              <CpuCube size={15} />
+            </span>
+            <div className="min-w-0">
+              <p className="label">{t('Active AI Model')}</p>
+              <p className="text-sm font-medium text-accent truncate">
+                {settings?.model || '—'}
+              </p>
+            </div>
+          </button>
+        </div>
+
+        {showComposer && <AddVideos onAdded={refresh} />}
         <ProcessingBar />
       </div>
 
@@ -514,13 +636,15 @@ export default function Dashboard({
                       </td>
                       <td className="py-2 pr-3">
                         <button
-                          className="text-left hover:text-accent truncate block max-w-64"
+                          className="text-left hover:text-accent truncate inline-flex items-center gap-1 max-w-64"
                           onClick={() => toggleExpand(v.video_id)}
                           aria-expanded={expanded === v.video_id}
                           aria-label={`Show generated clip titles for ${v.title || v.video_id}`}
                         >
-                          {expanded === v.video_id ? '▾ ' : '▸ '}
-                          {v.title || v.video_id}
+                          <span className="text-muted shrink-0">
+                            {expanded === v.video_id ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+                          </span>
+                          <span className="truncate">{v.title || v.video_id}</span>
                         </button>
                       </td>
                       <td className="py-2">
@@ -609,118 +733,50 @@ export default function Dashboard({
             )}
           </div>
           {/* System stats tucked at the bottom of Activity, out of the way */}
-          <div className="shrink-0 mt-3 pt-3 border-t border-raised/60">
+          <div className="shrink-0 mt-3 pt-3 border-t border-white/[0.06]">
             <SystemStats compact />
           </div>
         </section>
 
         </div>
 
-
-        {/* Sits above the chat box rather than under it. The assistant is the
-            last thing on the page because that is where every chat app puts
-            its input, and reaching past it to a promo would be odd.
-
-            Two asks of equal weight. Publishing sits first
-            because it is what someone looking at a finished clip wants next,
-            and because it is the one that pays for the app.
-
-            Both cards are the same three rows — blurb, button, footnote — so
-            the buttons land on the same line however the text above them
-            wraps.
-
-            Flat tint rather than the gradient this used to be: split across
-            two cards, a left-to-right gradient ended one half bright and
-            started the next half dark, so the seam down the middle read as
-            two different colours. */}
-        <div ref={promoRef} className="shrink-0 grid gap-4 md:grid-cols-2 items-stretch">
-          {publishUrl && (
-            <div className="card bg-accent/20 border border-accent/40 !py-3 flex flex-col">
-              {/* The footnote sits inside the text column rather than under
-                  the whole card, so the button centres against everything
-                  beside it instead of floating above the optical middle.
-                  The row fills the card, which the grid stretches to match
-                  its neighbour, and the button centres on that: however long
-                  either card's text runs, both buttons sit on one line while
-                  both headings stay at the top. */}
-              <div className="flex-1 flex items-center justify-between gap-4">
-                <div className="min-w-0 self-start">
-                  {/* One message in every state, and it sells. The card used
-                      to go quiet once posting was set up, which wasted the
-                      best spot on the page: the referral is how the app earns
-                      and it is worth showing whether or not this machine has
-                      an account yet. */}
-                  <p className="font-bold text-lg text-ink">
-                    {t('Post every clip everywhere 🚀')}
-                  </p>
-                  {/* Names the free ceiling instead of praising the free
-                      tier. The referral pays only on a subscription, and the
-                      old line sold the plan that earns nothing. The limit is
-                      real: every tier reaches the same networks through their
-                      API (it has no Bluesky, which an earlier version of this
-                      line claimed), but free connects two accounts, so YouTube
-                      plus TikTok plus Instagram already does not fit. The
-                      honest sentence and the persuasive one are the same
-                      sentence.
-                      It names the five that streamers and YouTubers post to.
-                      LinkedIn, Threads and Pinterest still work everywhere
-                      publishing does; they are just not worth the card's space. */}
-                  <p className="text-sm text-ink/80 mt-0.5">
-                    {t(
-                      'One upload reaches YouTube, TikTok, Instagram, Facebook and X. The free plan connects two accounts. Connect them all and post everywhere at once. Then add your WoopSocial API key in Settings so Clips Kitty can post for you.'
-                    )}
-                  </p>
-                  {/* Readable, not buried: it has to be legible to be a
-                      disclosure at all, and it is never shown apart from the
-                      link it describes — so both are here in every state. */}
-                  <p className="text-xs text-ink/70 mt-1.5">
-                    {t(
-                      'Affiliate link - Clips Kitty may earn a commission if you sign up through it, at no extra cost to you.'
-                    )}
-                  </p>
-                </div>
-                {/* One call to action, not two. A second button competing
-                    with it split the card's job; where to put the key is
-                    said in the text instead. */}
-                <button
-                  onClick={() => void window.studio.openExternal(publishUrl)}
-                  className="btn-accent shrink-0 text-lg px-8 py-3.5 font-semibold"
-                  title={publishUrl}
-                >
-                  {t('Start posting everywhere ↗')}
-                </button>
-              </div>
-            </div>
-          )}
-
-          <div
-            className={`card bg-accent/20 border border-accent/40 !py-3 flex flex-col${
-              publishUrl ? '' : ' md:col-span-2'
-            }`}
-          >
-            {/* Same shape as the card opposite: the row fills the card and
-                the button centres on it, so the two buttons stay in line. */}
-            <div className="flex-1 flex items-center justify-between gap-4">
-              <div className="min-w-0 self-start">
-                <p className="font-bold text-lg text-ink">
-                  {t('Clips Kitty is free & open source ❤️')}
-                </p>
-                <p className="text-sm text-ink/80 mt-0.5">
-                  {t('It runs on your PC with no fees. Donations cover development.')}
-                </p>
-                {/* Mirrors the footnote opposite, so both cards read alike. */}
-                <p className="text-xs text-ink/70 mt-1.5">
-                  {t('Any amount, one-off or monthly, through PayPal. No account needed.')}
-                </p>
-              </div>
+        {/* Compact low-contrast attribution & open-source footer strip */}
+        <div
+          ref={promoRef}
+          className="shrink-0 rounded-xl bg-surface/75 border border-white/[0.06] px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs"
+        >
+          {publishUrl ? (
+            <div className="flex items-center gap-3 min-w-0 flex-1">
+              <span className="text-muted truncate" title={t('One upload reaches YouTube, TikTok, Instagram, Facebook and X. The free plan connects two accounts. Connect them all and post everywhere at once. Then add your WoopSocial API key in Settings so Clips Kitty can post for you.')}>
+                <span className="font-medium text-ink">{t('Multi-platform publishing')}</span>
+                {' · '}
+                {t('One upload reaches YouTube, TikTok, Instagram, Facebook & X (2 free accounts · affiliate link)')}
+              </span>
               <button
-                onClick={() => window.studio.openDonateWindow()}
-                className="btn-accent shrink-0 text-lg px-8 py-3.5 font-semibold"
-                title={DONATE_URL}
+                onClick={() => void window.studio.openExternal(publishUrl)}
+                className="btn-ghost !py-1 !px-2.5 text-xs shrink-0"
+                title={publishUrl}
               >
-                {t('Donate ❤️')}
+                <ExternalLink size={12} />
+                {t('WoopSocial')}
               </button>
             </div>
+          ) : (
+            <span className="text-muted">{t('Clips Kitty local studio · AGPL-3.0 open source')}</span>
+          )}
+
+          <div className="flex items-center gap-3 shrink-0">
+            <span className="text-muted hidden sm:inline">
+              {t('Free & open source · runs locally with no fees')}
+            </span>
+            <button
+              onClick={() => window.studio.openDonateWindow()}
+              className="btn-ghost !py-1 !px-2.5 text-xs shrink-0"
+              title={DONATE_URL}
+            >
+              <Heart size={12} className="text-rose-400" />
+              {t('Donate')}
+            </button>
           </div>
         </div>
 

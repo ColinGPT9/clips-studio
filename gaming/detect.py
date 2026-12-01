@@ -635,6 +635,72 @@ def clip_cam(clip_path: Path, model_name: str = "yolov8n-pose.pt", n: int = 6) -
     return _steady_cam(_spread_frames(clip_path, n), model_name)
 
 
+def face_steady_in_box(
+    images: list,
+    box: tuple,
+    model_name: str = "yolov8n-pose.pt",
+    need: int | None = None,
+    detections: list | None = None,
+) -> bool:
+    """Return True only when an overlay-sized person WITH detected face keypoints
+    stays inside `box` across at least `need` of the sampled frames (rejecting both
+    empty fullscreen gameplay and webcams that jump corners mid-clip)."""
+    if not images or not box or len(box) != 4:
+        return False
+    req = need if need is not None else max(3, len(images) - 1)
+    bx, by, bw, bh = (float(v) for v in box)
+    if bw <= 0 or bh <= 0 or bw * bh > OVERLAY_MAX_AREA:
+        return False
+    model = None if detections is not None else _get_model(model_name)
+    hits = 0
+    for idx, frame in enumerate(images):
+        fh, fw = frame.shape[:2]
+        if not fh or not fw:
+            continue
+        frame_dets = detections[idx] if detections is not None else _detect(model, frame, MIN_CONFIDENCE)
+        matched = False
+        for d in frame_dets:
+            if d[5] is None:
+                continue
+            pbox = (d[0] / fw, d[1] / fh, (d[2] - d[0]) / fw, (d[3] - d[1]) / fh)
+            if pbox[2] * pbox[3] > OVERLAY_MAX_AREA:
+                continue
+            hx, hy, _hw = d[5]
+            hxn, hyn = hx / fw, hy / fh
+            head_in = (bx - 0.05 * bw <= hxn <= bx + 1.05 * bw) and (by - 0.05 * bh <= hyn <= by + 1.05 * bh)
+            if head_in and _inside(pbox, (bx, by, bw, bh)) >= 0.55:
+                matched = True
+                break
+        if matched:
+            hits += 1
+    return hits >= req
+
+
+def probe_clip_cam(
+    clip_path: Path,
+    model_name: str = "yolov8n-pose.pt",
+    n: int = 6,
+    sibling_cams: list | None = None,
+) -> list | None:
+    """Fast per-clip webcam probe for edited gaming videos where webcams may move
+    between corners or cut to fullscreen gameplay. Runs `_steady_cam` on this clip's
+    own frames first (verifying a steady face), and only accepts a sibling `used_cam`
+    candidate if a face is verified steady inside it on THIS clip."""
+    frames = _spread_frames(clip_path, n)
+    if len(frames) < 3:
+        return None
+    model = _get_model(model_name)
+    detections = [_detect(model, frame, MIN_CONFIDENCE) for frame in frames]
+    found = _steady_cam(frames, model_name)
+    if found is not None and face_steady_in_box(frames, tuple(found), model_name, detections=detections):
+        return found
+    for cand in sibling_cams or ():
+        if isinstance(cand, (list, tuple)) and len(cand) == 4:
+            if face_steady_in_box(frames, tuple(float(v) for v in cand), model_name, detections=detections):
+                return [round(float(v), 4) for v in cand]
+    return None
+
+
 def _steady_cam(images: list, model_name: str) -> list | None:
     """suggest_cam's test on frames as read."""
     frames, boxes = [], []

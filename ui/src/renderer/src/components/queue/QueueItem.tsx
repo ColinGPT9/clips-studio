@@ -1,13 +1,14 @@
 import { useState } from 'react'
 import { api } from '../../lib/api'
-import type { QueueJob } from '../../lib/types'
+import type { Clip, QueueJob } from '../../lib/types'
 import type { JobProgress } from '../../lib/jobProgress'
-import { etaSeconds, formatEta } from '../../lib/jobProgress'
+import { currentFraction, etaSeconds, formatEta } from '../../lib/jobProgress'
 import { describeOptions, jobLabel, ranFor, sourceOf } from '../../lib/queue'
 import QueueItemSettings from './QueueItemSettings'
 import { t } from '../../lib/i18n'
 import { useLocalAI } from '../../lib/useAIStatus'
 import OpenRouterPrompt from '../OpenRouterPrompt'
+import { AlertTriangle, Ban, Check, ChevronDown, ChevronRight, Clock, Close, Play } from '../icons'
 
 /** A job that failed in a request to the local Ollama runtime: the address it
  *  listens on or its API paths are in the message. Only then is a cloud
@@ -24,12 +25,19 @@ const MODEL_NOT_DOWNLOADED = /isn.t downloaded\. Download it on the Models page/
 /** Vertical Live refused the source as not 9:16 (core/modes.py MISMATCH). */
 const NOT_VERTICAL = /is not a vertical 9:16 source/
 
-const ICON: Record<string, string> = {
-  running: '▶',
-  queued: '○',
-  done: '✓',
-  failed: '⚠',
-  cancelled: '⊘'
+function StatusIcon({ status }: { status: string }): JSX.Element {
+  switch (status) {
+    case 'running':
+      return <Play size={13} />
+    case 'done':
+      return <Check size={13} />
+    case 'failed':
+      return <AlertTriangle size={13} />
+    case 'cancelled':
+      return <Ban size={13} />
+    default:
+      return <Clock size={13} />
+  }
 }
 
 const TONE: Record<string, string> = {
@@ -50,6 +58,7 @@ export default function QueueItem({
   total,
   live,
   now,
+  clipMap,
   onChanged,
   onOpenInStudio
 }: {
@@ -60,6 +69,7 @@ export default function QueueItem({
   /** Live progress, only for the running row. */
   live?: JobProgress
   now: number
+  clipMap?: Map<number, Clip>
   onChanged: () => void
   onOpenInStudio?: (videoId: string) => void
 }): JSX.Element {
@@ -87,54 +97,63 @@ export default function QueueItem({
   const running = job.status === 'running'
   const waiting = job.status === 'queued'
   const eta = running && live ? etaSeconds(live, now) : null
+  const pct = running && live ? Math.round(currentFraction(live, now) * 100) : 0
+  const elapsed = running && live ? Math.max(0, Math.round((now - live.startedAt) / 1000)) : 0
   const took = ranFor(job)
   const notDownloaded = !!job.error && MODEL_NOT_DOWNLOADED.test(job.error)
   // A model never downloaded keeps the cloud suggestion beside the Models page.
   const localFailure = notDownloaded || (!!job.error && LOCAL_AI_FAILURE.test(job.error))
 
   return (
-    <div className={`rounded-lg border px-3 py-2.5 ${running ? 'border-accent/40 bg-accent/5' : 'border-raised/60'}`}>
+    <div className={`rounded-xl border px-3.5 py-3 bg-surface/80 ${running ? 'border-accent/40 bg-accent/5' : 'border-white/[0.07]'}`}>
       <div className="flex items-start gap-3">
         <span className={`shrink-0 mt-0.5 ${TONE[job.status] ?? 'text-muted'}`} aria-hidden>
-          {ICON[job.status] ?? '○'}
+          <StatusIcon status={job.status} />
         </span>
         <div className="min-w-0 flex-1">
           <div className="flex items-baseline gap-2 flex-wrap">
             {waiting && index > 0 && (
               <span className="text-xs text-muted tabular-nums shrink-0">#{index}</span>
             )}
-            <p className="font-medium truncate min-w-0" title={job.url || jobLabel(job)}>
-              {jobLabel(job)}
+            <p className="font-medium truncate min-w-0" title={job.url || jobLabel(job, clipMap)}>
+              {jobLabel(job, clipMap)}
             </p>
             {source && <span className="text-xs text-muted shrink-0">{source}</span>}
             {job.channel && <span className="text-xs text-muted shrink-0">· {job.channel}</span>}
           </div>
 
           {running && live && (
-            <div className="mt-1.5">
-              <div className="flex items-baseline gap-2 text-sm">
-                <span className="text-accent">{live.label || t('Starting…')}</span>
-                <span className="text-muted tabular-nums">
-                  {Math.round(live.fraction * 100)}%
+            <div className="mt-1.5 space-y-1">
+              <div className="flex items-baseline justify-between gap-2 text-sm flex-wrap">
+                <span className="text-accent font-medium">
+                  {job.type === 'render'
+                    ? 'Re-rendering 9:16 layout (FFmpeg)'
+                    : (live.label || t('Starting…'))}
                 </span>
-                {eta !== null && (
-                  <span className="text-muted tabular-nums">· {formatEta(eta)} {t('left')}</span>
-                )}
+                <div className="flex items-center gap-2 text-xs text-muted tabular-nums">
+                  <span className="font-semibold text-accent">{pct}%</span>
+                  <span>· {elapsed}s elapsed</span>
+                  {eta !== null && (
+                    <span>· ~{formatEta(eta)} {t('left')}</span>
+                  )}
+                </div>
               </div>
-              <div className="mt-1 h-1.5 rounded-full bg-raised overflow-hidden">
+              <div className="h-1.5 rounded-full bg-raised overflow-hidden">
                 <div
-                  className="h-full bg-accent transition-[width] duration-500"
-                  style={{ width: `${Math.round(live.fraction * 100)}%` }}
+                  className="h-full bg-accent transition-[width] duration-500 rounded-full"
+                  style={{ width: `${Math.max(2, pct)}%` }}
                 />
               </div>
             </div>
           )}
 
           {waiting && (
-            <p className="text-sm text-muted mt-0.5">
+            <p className="text-xs text-muted mt-0.5">
               {job.interrupted
                 ? t('Restarted after an interruption - resumes from its last finished stage')
-                : t('Waiting')}
+                : job.type === 'render'
+                  ? t('Waiting in batch · ~1m 23s est. render')
+                  : t('Waiting')}
             </p>
           )}
 
@@ -244,7 +263,10 @@ export default function QueueItem({
                   title={t('Change this video’s settings')}
                   onClick={() => setOpen(!open)}
                 >
-                  {t('Settings')} {open ? '▾' : '▸'}
+                  <span className="inline-flex items-center gap-1">
+                    {t('Settings')}
+                    {open ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
+                  </span>
                 </button>
               )}
             </>
@@ -311,7 +333,7 @@ export default function QueueItem({
               aria-label={t('Remove from the queue')}
               onClick={() => run(() => api.deleteJob(job.id))}
             >
-              ✕
+              <Close size={13} />
             </button>
           )}
         </div>

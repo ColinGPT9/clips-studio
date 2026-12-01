@@ -6,6 +6,7 @@ import PluginStepsNote from '../components/PluginStepsNote'
 import SportsNote from '../components/SportsNote'
 import ClipCard from '../components/ClipCard'
 import ClipEditor from '../components/ClipEditor'
+import BulkCampaignDrawer from '../components/BulkCampaignDrawer'
 import EditorView from '../components/EditorModal'
 import ProcessingBar from '../components/ProcessingBar'
 import PublishAllDialog from '../components/PublishAllDialog'
@@ -17,6 +18,21 @@ import { useEvents } from '../lib/useEvents'
 import { useJobWatch } from '../lib/useJobWatch'
 import type { StudioTarget } from '../App'
 import type { Clip, StudioEvent, Video } from '../lib/types'
+import { TEMPLATES, getAllTemplates } from '../lib/templates'
+import { buildStyleOnlyPatch } from '../components/ClipEditor'
+import {
+  Check,
+  ChevronDown,
+  ChevronRight,
+  Download,
+  ExternalLink,
+  Film,
+  Folder,
+  Palette,
+  ShieldCheck,
+  Sparkle,
+  Trash
+} from '../components/icons'
 
 /** Browse and edit the clips of processed videos. New videos are started from
  *  the Dashboard; clicking a clip there navigates here with it selected. */
@@ -35,6 +51,8 @@ export default function ClipStudio({
   // handed a list of one, so the platform picker and the daily budget
   // do not need a second implementation.
   const [publishOne, setPublishOne] = useState<Clip | null>(null)
+  const [publishBatch, setPublishBatch] = useState<Clip[] | null>(null)
+  const [deletingBulk, setDeletingBulk] = useState(false)
   const [showSchedule, setShowSchedule] = useState(false)
   const [editingClipId, setEditingClipId] = useState<number | null>(null)
   const [videoSearch, setVideoSearch] = useState('')
@@ -45,6 +63,9 @@ export default function ClipStudio({
   const [publishProvider, setPublishProvider] = useState<Provider>('woopsocial')
   const [publishing, setPublishing] = useState(false)
   const [clipType, setClipType] = useState<'all' | 'shorts' | 'longform'>('all')
+  const [workflowFolder, setWorkflowFolder] = useState<'all' | 'raw' | 'edited' | 'post_ready' | 'live'>('all')
+  const [sortBy, setSortBy] = useState<'viral' | 'monetized' | 'time' | 'recent' | 'duration'>('viral')
+  const [selectedClipIds, setSelectedClipIds] = useState<Set<number>>(new Set())
   const [exportingAll, setExportingAll] = useState(false)
   const [exportNotice, setExportNotice] = useState<string | null>(null)
   const pendingClip = useRef<number | null>(null)
@@ -229,34 +250,114 @@ export default function ClipStudio({
     return () => document.removeEventListener('mousedown', away)
   }, [openCreator])
 
-  const shownClips = useMemo(
-    () =>
-      clips.filter((c) =>
-        clipType === 'all'
-          ? true
-          : clipType === 'longform'
-            ? !!c.render_opts?.profile
-            : !c.render_opts?.profile
-      ),
-    [clips, clipType]
-  )
+  const folderCounts = useMemo(() => {
+    let raw = 0
+    let edited = 0
+    let postReady = 0
+    let live = 0
+    for (const c of clips) {
+      if (c.exported_at) postReady++
+      if (c.status === 'published' || c.status === 'live' || !!c.scheduled_for) live++
+      if (c.render_opts?.gaming || c.render_opts?.caption_style || c.render_opts?.edit) edited++
+      else if (!c.exported_at) raw++
+    }
+    return { all: clips.length, raw, edited, postReady, live }
+  }, [clips])
+
+  const shownClips = useMemo(() => {
+    const filtered = clips.filter((c) => {
+      // 1. Format filter
+      if (clipType === 'longform' && !c.render_opts?.profile) return false
+      if (clipType === 'shorts' && c.render_opts?.profile) return false
+
+      // 2. Workflow folder filter
+      if (workflowFolder === 'raw') {
+        return !c.exported_at && !c.render_opts?.gaming && !c.render_opts?.caption_style && !c.render_opts?.edit
+      }
+      if (workflowFolder === 'edited') {
+        return !!(c.render_opts?.gaming || c.render_opts?.caption_style || c.render_opts?.edit)
+      }
+      if (workflowFolder === 'post_ready') {
+        return !!c.exported_at
+      }
+      if (workflowFolder === 'live') {
+        return c.status === 'published' || c.status === 'live' || !!c.scheduled_for
+      }
+      return true
+    })
+
+    return [...filtered].sort((a, b) => {
+      if (sortBy === 'viral') {
+        return (b.score ?? 0) - (a.score ?? 0)
+      }
+      if (sortBy === 'monetized') {
+        const aMon = (a.end_s - a.start_s) >= 60 ? 1 : 0
+        const bMon = (b.end_s - b.start_s) >= 60 ? 1 : 0
+        if (bMon !== aMon) return bMon - aMon
+        return (b.score ?? 0) - (a.score ?? 0)
+      }
+      if (sortBy === 'time') {
+        return a.start_s - b.start_s
+      }
+      if (sortBy === 'recent') {
+        return b.id - a.id
+      }
+      if (sortBy === 'duration') {
+        return (b.end_s - b.start_s) - (a.end_s - a.start_s)
+      }
+      return 0
+    })
+  }, [clips, clipType, workflowFolder, sortBy])
+
+  const toggleSelectClip = (id: number): void => {
+    setSelectedClipIds((prev) => {
+      const next = new Set(prev)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  }
+
+  const selectAll = (): void => {
+    setSelectedClipIds(new Set(shownClips.map((c) => c.id)))
+  }
+
+  const deselectAll = (): void => {
+    setSelectedClipIds(new Set())
+  }
+
+  const selectTopViral = (count = 10): void => {
+    const top = [...shownClips]
+      .sort((a, b) => (b.score ?? 0) - (a.score ?? 0))
+      .slice(0, count)
+      .map((c) => c.id)
+    setSelectedClipIds(new Set(top))
+  }
+
   const toExport = useMemo(() => shownClips.filter((c) => !c.exported_at), [shownClips])
 
   // Every clip under the current format filter that isn't starred yet, into
   // the same folder single exports use. Exporting stars them.
   const exportAll = async (): Promise<void> => {
-    if (toExport.length === 0) return
+    const targets = selectedClipIds.size > 0
+      ? shownClips.filter((c) => selectedClipIds.has(c.id) && !c.exported_at)
+      : toExport
+
+    if (targets.length === 0) {
+      if (selectedClipIds.size > 0) alert('All selected clips are already exported / starred.')
+      return
+    }
     const folder = await getExportFolder()
-    const skipped = shownClips.length - toExport.length
+    const skipped = (selectedClipIds.size > 0 ? selectedClipIds.size : shownClips.length) - targets.length
     setExportingAll(true)
     setExportNotice(null)
     try {
       const res = await api.exportBatch(
-        toExport.map((c) => c.id),
+        targets.map((c) => c.id),
         folder
       )
       const n = res.exported.length
-      const missing = toExport.length - n
+      const missing = targets.length - n
       setExportNotice(
         `Exported ${n} clip${n === 1 ? '' : 's'} to ${folder}.` +
           (skipped > 0 ? ` Skipped ${skipped} already starred as exported.` : '') +
@@ -267,6 +368,86 @@ export default function ClipStudio({
       setExportNotice(`Export failed: ${e instanceof Error ? e.message : String(e)}`)
     } finally {
       setExportingAll(false)
+    }
+  }
+
+  const [bulkApplying, setBulkApplying] = useState(false)
+  const [showCampaignDrawer, setShowCampaignDrawer] = useState(false)
+  const [stagingReview, setStagingReview] = useState(false)
+  const [templatesList, setTemplatesList] = useState(() => getAllTemplates())
+  const [globalTemplateId, setGlobalTemplateId] = useState<string>('viral_split_70_30')
+
+  useEffect(() => {
+    const onUpdate = (): void => setTemplatesList(getAllTemplates())
+    window.addEventListener('custom-gaming-layouts-changed', onUpdate)
+    return () => window.removeEventListener('custom-gaming-layouts-changed', onUpdate)
+  }, [])
+
+  const applyGlobalTemplateBulk = async (): Promise<void> => {
+    const tmpl = templatesList.find((t) => t.id === globalTemplateId) ?? templatesList[0]
+    if (!tmpl || shownClips.length === 0) return
+
+    const targets = selectedClipIds.size > 0
+      ? shownClips.filter((c) => selectedClipIds.has(c.id))
+      : shownClips
+
+    const isSelective = selectedClipIds.size > 0
+    const confirmed = window.confirm(
+      `Apply template "${tmpl.name}" style to ${targets.length} ${isSelective ? 'selected' : 'all shown'} clip(s) and queue batch re-render?\n\nPer-clip webcam, game boxes, and hook banners are preserved.`
+    )
+    if (!confirmed) return
+    setBulkApplying(true)
+    setExportNotice(null)
+    try {
+      const res = await api.batchRenderClips(
+        targets.map((c) => c.id),
+        buildStyleOnlyPatch(tmpl)
+      )
+      setExportNotice(
+        `Queued batch re-render for ${res.queued} clip(s) with "${tmpl.name}" (Job #${res.job_id}).`
+      )
+      if (activeVideo) await refreshClips(activeVideo)
+    } catch (e) {
+      setExportNotice(`Bulk template error: ${e instanceof Error ? e.message : String(e)}`)
+    } finally {
+      setBulkApplying(false)
+    }
+  }
+
+  const stageSelectedForReview = async (): Promise<void> => {
+    const targets = selectedClipIds.size > 0
+      ? shownClips.filter((c) => selectedClipIds.has(c.id))
+      : shownClips
+    if (targets.length === 0) return
+    setStagingReview(true)
+    setExportNotice(null)
+    try {
+      const res = await api.stageReviewClips(targets.map((c) => c.id))
+      setExportNotice(`Staged ${targets.length} clip(s) + _meta files into ${res.folder}`)
+    } catch (e) {
+      setExportNotice(`Stage failed: ${e instanceof Error ? e.message : String(e)}`)
+    } finally {
+      setStagingReview(false)
+    }
+  }
+
+  const deleteSelectedBulk = async (): Promise<void> => {
+    const targets = shownClips.filter((c) => selectedClipIds.has(c.id))
+    if (targets.length === 0) return
+    if (!window.confirm(`Delete ${targets.length} selected clip(s)? This cannot be undone.`)) return
+    setDeletingBulk(true)
+    setExportNotice(null)
+    try {
+      for (const c of targets) {
+        await api.deleteClip(c.id)
+      }
+      setSelectedClipIds(new Set())
+      if (activeVideo) await refreshClips(activeVideo)
+      setExportNotice(`Deleted ${targets.length} clip(s).`)
+    } catch (e) {
+      setExportNotice(`Delete failed: ${e instanceof Error ? e.message : String(e)}`)
+    } finally {
+      setDeletingBulk(false)
     }
   }
 
@@ -320,7 +501,10 @@ export default function ClipStudio({
                     current ? 'bg-accent/15 text-accent' : 'bg-raised text-muted hover:text-ink'
                   }`}
                 >
-                  {label} ({list.length}) {open ? '▾' : '▸'}
+                  <span className="inline-flex items-center gap-1.5">
+          {label} ({list.length})
+          {open ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+        </span>
                 </button>
                 {open && (
                   <ul
@@ -358,74 +542,156 @@ export default function ClipStudio({
       {videos.length > 0 && (
         <div className="grid grid-cols-1 xl:grid-cols-5 gap-5 items-start">
           <div className="xl:col-span-3 space-y-3">
+            {/* Workflow Status Folders */}
+            <div className="flex items-center gap-1 p-1 bg-surface rounded-xl border border-white/[0.07] text-xs overflow-x-auto">
+              {(
+                [
+                  ['all', 'All', folderCounts.all, Folder],
+                  ['raw', 'Raw', folderCounts.raw, Film],
+                  ['edited', 'Edited', folderCounts.edited, Palette],
+                  ['post_ready', 'Post Ready', folderCounts.postReady, ShieldCheck],
+                  ['live', 'Live', folderCounts.live, ExternalLink]
+                ] as const
+              ).map(([fKey, fLabel, count, Icon]) => (
+                <button
+                  key={fKey}
+                  type="button"
+                  onClick={() => {
+                    setWorkflowFolder(fKey)
+                    setSelectedClipIds(new Set())
+                  }}
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg transition-colors whitespace-nowrap text-xs font-medium tabular-nums ${
+                    workflowFolder === fKey
+                      ? 'bg-accent text-base shadow-sm'
+                      : 'text-muted hover:text-ink hover:bg-raised/70'
+                  }`}
+                >
+                  <Icon size={12} />
+                  <span>{fLabel}</span>
+                  <span className={workflowFolder === fKey ? 'text-base/75' : 'text-muted/80'}>({count})</span>
+                </button>
+              ))}
+            </div>
+
+            {/* Clean Top Action Bar (Multi-select bulk actions live in the Floating Dock below) */}
             <div className="flex flex-wrap items-center gap-2">
-              <div className="flex gap-1.5" role="group" aria-label={t("Filter clips by format")}>
-                {(
-                  [
-                    ['all', 'All'],
-                    ['shorts', '📱 Shorts'],
-                    ['longform', '▭ Longform']
-                  ] as const
-                ).map(([value, label]) => (
+              <div
+                className="inline-flex items-center gap-1 p-0.5 rounded-lg bg-surface border border-white/[0.07]"
+                role="group"
+                aria-label={t('Filter clips by format')}
+              >
+                {[
+                  ['all', 'All'],
+                  ['shorts', 'Shorts'],
+                  ['longform', 'Longform']
+                ].map(([value, label]) => (
                   <button
                     key={value}
-                    onClick={() => setClipType(value)}
-                    className={`px-2.5 py-1 rounded-md text-xs ${
-                      clipType === value
-                        ? 'bg-accent/20 text-accent font-medium'
-                        : 'bg-raised text-muted hover:text-ink'
+                    type="button"
+                    onClick={() => setClipType(value as any)}
+                    className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors ${
+                      clipType === value ? 'bg-raised text-ink' : 'text-muted hover:text-ink'
                     }`}
                   >
                     {label}
                   </button>
                 ))}
               </div>
-              <button
-                className="btn-accent !py-1 !px-3 text-xs ml-auto"
-                onClick={exportAll}
-                disabled={exportingAll || toExport.length === 0}
-                title={
-                  toExport.length === 0
-                    ? 'Every clip here is already starred as exported'
-                    : `Export the ${toExport.length} clip${toExport.length === 1 ? '' : 's'} here that are not starred yet`
-                }
-              >
-                {exportingAll ? 'Exporting…' : `Export all (${toExport.length})`}
-              </button>
-              {/* Deliberately not styled as a twin of Export beside it.
-                  Export writes files you can delete; this posts publicly and
-                  cannot be undone, so it is quieter to look at and opens a
-                  confirm rather than acting on the click. */}
-              {publishReady && (
-                <>
-                <button
-                  className="btn-ghost !py-1 !px-3 text-xs"
-                  onClick={() => setPublishing(true)}
-                  disabled={shownClips.length === 0}
-                  title={`Publish the ${shownClips.length} clip${shownClips.length === 1 ? '' : 's'} shown here to your social accounts`}
+
+              <div className="flex items-center gap-1.5 bg-surface px-2.5 py-1 rounded-lg border border-white/[0.07] text-xs">
+                <span className="text-muted font-medium">Sort</span>
+                <select
+                  aria-label="Sort clips"
+                  className="bg-transparent text-xs text-ink cursor-pointer focus:outline-none"
+                  value={sortBy}
+                  onChange={(e) => setSortBy(e.target.value as any)}
                 >
-                  {`Publish all (${shownClips.length}) ↗`}
+                  <option value="viral">Viral Score</option>
+                  <option value="monetized">Monetized (60s+)</option>
+                  <option value="time">Stream Order</option>
+                  <option value="recent">Most Recent</option>
+                  <option value="duration">Duration</option>
+                </select>
+              </div>
+
+              <div className="inline-flex items-center gap-1 bg-surface p-0.5 rounded-lg border border-white/[0.07] text-xs">
+                <button
+                  type="button"
+                  className="px-2 py-1 rounded-md hover:bg-raised text-ink font-medium"
+                  onClick={selectAll}
+                  title="Select all shown clips"
+                >
+                  Select All
                 </button>
                 <button
-                  className="btn-ghost !py-1 !px-3 text-xs"
-                  onClick={() => setShowSchedule(true)}
-                  title={t("When each scheduled post is due, and what actually posted")}
+                  type="button"
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded-md hover:bg-raised text-accent font-medium"
+                  onClick={() => selectTopViral(10)}
+                  title="Select top 10 highest viral score clips"
                 >
-                  Schedule
+                  <Sparkle size={12} />
+                  Top 10
                 </button>
-                </>
+                {selectedClipIds.size > 0 && (
+                  <button
+                    type="button"
+                    className="px-2 py-1 rounded-md hover:bg-raised text-muted hover:text-ink tabular-nums"
+                    onClick={deselectAll}
+                  >
+                    Clear ({selectedClipIds.size})
+                  </button>
+                )}
+              </div>
+
+              {selectedClipIds.size === 0 && (
+                <div className="flex items-center gap-2 ml-auto">
+                  <button
+                    type="button"
+                    className="btn-ghost !py-1.5 !px-3 text-xs inline-flex items-center gap-1.5"
+                    onClick={exportAll}
+                    disabled={exportingAll || toExport.length === 0}
+                    title="Export all unexported clips"
+                  >
+                    <Download size={13} />
+                    {exportingAll ? 'Exporting…' : `Export all (${toExport.length})`}
+                  </button>
+                  {publishReady && (
+                    <>
+                      <button
+                        type="button"
+                        className="btn-ghost !py-1.5 !px-3 text-xs inline-flex items-center gap-1.5"
+                        onClick={() => setPublishing(true)}
+                        disabled={shownClips.length === 0}
+                        title={`Publish the ${shownClips.length} clip${shownClips.length === 1 ? '' : 's'} shown here to your social accounts`}
+                      >
+                        <ExternalLink size={13} />
+                        {`Publish all (${shownClips.length})`}
+                      </button>
+                      <button
+                        type="button"
+                        className="btn-ghost !py-1.5 !px-3 text-xs"
+                        onClick={() => setShowSchedule(true)}
+                        title={t('When each scheduled post is due, and what actually posted')}
+                      >
+                        Schedule
+                      </button>
+                    </>
+                  )}
+                </div>
               )}
             </div>
             {exportNotice && <p className="text-sm text-accent">{exportNotice}</p>}
             {activeMatch && <SportsNote report={activeMatch} />}
             {activeDirection && <ClipDirectionNote direction={activeDirection} />}
             {activeOutcome?.steps?.length ? <PluginStepsNote outcome={activeOutcome} /> : null}
-            <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
+            <div className={`grid grid-cols-2 md:grid-cols-3 gap-4 ${selectedClipIds.size > 0 ? 'pb-24' : ''}`}>
               {shownClips.map((clip) => (
                 <ClipCard
                   key={clip.id}
                   clip={clip}
                   selected={clip.id === selectedClip}
+                  checked={selectedClipIds.has(clip.id)}
+                  onToggleSelect={() => toggleSelectClip(clip.id)}
                   onClick={() => setSelectedClip(clip.id)}
                   onDelete={() => deleteClip(clip.id)}
                   onToggleExported={() => toggleExported(clip)}
@@ -473,6 +739,118 @@ export default function ClipStudio({
         />
       )}
 
+      {publishBatch && publishBatch.length > 0 && (
+        <PublishAllDialog
+          clips={publishBatch}
+          provider={publishProvider}
+          onClose={() => {
+            setPublishBatch(null)
+            if (activeVideo) refreshClips(activeVideo)
+          }}
+        />
+      )}
+
+      {selectedClipIds.size > 0 && (
+        <div
+          role="region"
+          aria-label="Bulk clip actions"
+          className="fixed bottom-5 left-1/2 -translate-x-1/2 z-40 max-w-[96vw] bg-surface/95 backdrop-blur-md border border-white/[0.14] shadow-2xl rounded-2xl px-3 py-2 flex flex-wrap items-center gap-2"
+        >
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-accent/15 text-accent text-xs font-semibold tabular-nums">
+            <Check size={13} />
+            {selectedClipIds.size} selected
+          </span>
+
+          <div className="h-4 w-px bg-white/[0.1] hidden sm:block" />
+
+          <div className="flex items-center gap-1.5 bg-base/70 px-2 py-1 rounded-lg border border-white/[0.08] text-xs">
+            <select
+              aria-label="Bulk style template"
+              className="bg-transparent text-xs text-ink cursor-pointer max-w-[140px] truncate focus:outline-none"
+              value={globalTemplateId}
+              onChange={(e) => setGlobalTemplateId(e.target.value)}
+            >
+              {templatesList.map((tpl) => (
+                <option key={tpl.id} value={tpl.id}>
+                  {tpl.name}
+                </option>
+              ))}
+            </select>
+            <button
+              type="button"
+              className="px-2 py-0.5 rounded bg-accent text-base text-xs font-semibold hover:opacity-90 disabled:opacity-50"
+              onClick={applyGlobalTemplateBulk}
+              disabled={bulkApplying}
+            >
+              {bulkApplying ? 'Applying…' : 'Apply Style'}
+            </button>
+          </div>
+
+          <button
+            type="button"
+            className="btn-ghost !py-1 !px-2.5 text-xs inline-flex items-center gap-1.5"
+            onClick={() => setShowCampaignDrawer(true)}
+            title="Apply sponsor logo overlay and campaign music in bulk"
+          >
+            <Palette size={13} className="text-accent" />
+            Campaign Pack
+          </button>
+
+          <button
+            type="button"
+            className="btn-ghost !py-1 !px-2.5 text-xs inline-flex items-center gap-1.5"
+            onClick={() => void stageSelectedForReview()}
+            disabled={stagingReview}
+            title="Copy .mp4 + _meta files into queue/02_pending_review for HITL approval"
+          >
+            <ShieldCheck size={13} />
+            {stagingReview ? 'Staging…' : 'Stage'}
+          </button>
+
+          <button
+            type="button"
+            className="btn-ghost !py-1 !px-2.5 text-xs inline-flex items-center gap-1.5"
+            onClick={exportAll}
+            disabled={exportingAll}
+            title="Export selected clips to folder"
+          >
+            <Download size={13} />
+            {exportingAll ? 'Exporting…' : 'Export'}
+          </button>
+
+          {publishReady && (
+            <button
+              type="button"
+              className="btn-ghost !py-1 !px-2.5 text-xs inline-flex items-center gap-1.5 text-accent"
+              onClick={() => setPublishBatch(shownClips.filter((c) => selectedClipIds.has(c.id)))}
+              title="Publish selected clips"
+            >
+              <ExternalLink size={13} />
+              Publish
+            </button>
+          )}
+
+          <button
+            type="button"
+            className="btn-ghost !py-1 !px-2.5 text-xs inline-flex items-center gap-1.5 text-error hover:bg-error/10"
+            onClick={() => void deleteSelectedBulk()}
+            disabled={deletingBulk}
+            title="Delete selected clips"
+          >
+            <Trash size={13} />
+            {deletingBulk ? 'Deleting…' : 'Delete'}
+          </button>
+
+          <button
+            type="button"
+            className="px-2 py-1 text-xs text-muted hover:text-ink"
+            onClick={deselectAll}
+          >
+            Clear
+          </button>
+        </div>
+      )}
+
       {publishing && (
         <PublishAllDialog
           clips={shownClips}
@@ -480,6 +858,21 @@ export default function ClipStudio({
           onClose={() => {
             setPublishing(false)
             if (activeVideo) refreshClips(activeVideo)
+          }}
+        />
+      )}
+
+      {showCampaignDrawer && (
+        <BulkCampaignDrawer
+          selectedClips={
+            selectedClipIds.size > 0
+              ? shownClips.filter((c) => selectedClipIds.has(c.id))
+              : shownClips
+          }
+          onClose={() => setShowCampaignDrawer(false)}
+          onApplied={(msg) => {
+            setExportNotice(msg)
+            if (activeVideo) void refreshClips(activeVideo)
           }}
         />
       )}

@@ -6,6 +6,7 @@ import QueueItemSettings from '../queue/QueueItemSettings'
 import WatchPublishSettings from './WatchPublishSettings'
 import { t } from '../../lib/i18n'
 import { ApprovalActions, useClipUpdates } from '../ApprovalCard'
+import { Check, ChevronDown, ChevronRight, Clock, Close } from '../icons'
 
 export const WATCH_PLATFORM_LABEL: Record<string, string> = {
   youtube: 'YouTube',
@@ -230,19 +231,22 @@ export default function WatchCard({
       )}
       <div className="flex gap-2 flex-wrap">
         <button
-          className="btn-ghost !px-2 !py-1 text-xs"
+          className="btn-ghost !px-2.5 !py-1 text-xs inline-flex items-center gap-1"
           aria-expanded={openClips}
           onClick={() => setOpenClips(!openClips)}
         >
-          {t('Clip settings')} {openClips ? '▾' : '▸'}
+          <span>{t('Clip settings')}</span>
+          {openClips ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
         </button>
         <button
-          className="btn-ghost !px-2 !py-1 text-xs"
+          className="btn-ghost !px-2.5 !py-1 text-xs inline-flex items-center gap-1"
           aria-expanded={openPublish}
           onClick={() => setOpenPublish(!openPublish)}
         >
-          {t('Publishing')}: {t(publishModeLabel(watch.publish.mode))}{' '}
-          {openPublish ? '▾' : '▸'}
+          <span>
+            {t('Publishing')}: {t(publishModeLabel(watch.publish.mode))}
+          </span>
+          {openPublish ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
         </button>
       </div>
 
@@ -537,12 +541,24 @@ function ItemRow({
           {deliveries.length > 0 && (
             <div className="flex gap-x-4 gap-y-1 flex-wrap items-center">
               {deliveries.map((d) => (
-                <span key={d.platform} title={d.errors.join('\n')}>
+                <span key={d.platform} title={d.errors.join('\n')} className="inline-flex items-center gap-1.5 tabular-nums">
                   <span className="font-medium">{platformLabel(d.platform)}</span>
-                  {d.published > 0 && <span className="text-accent"> ✓ {d.published}</span>}
-                  {d.waiting > 0 && <span className="text-muted"> ⏳ {d.waiting}</span>}
-                  {d.failed > 0 && <span className="text-error"> ✗ {d.failed}</span>}
-                  {d.skipped > 0 && <span className="text-warn"> – {d.skipped}</span>}
+                  {d.published > 0 && (
+                    <span className="text-accent inline-flex items-center gap-0.5">
+                      <Check size={11} /> {d.published}
+                    </span>
+                  )}
+                  {d.waiting > 0 && (
+                    <span className="text-muted inline-flex items-center gap-0.5">
+                      <Clock size={11} /> {d.waiting}
+                    </span>
+                  )}
+                  {d.failed > 0 && (
+                    <span className="text-error inline-flex items-center gap-0.5">
+                      <Close size={11} /> {d.failed}
+                    </span>
+                  )}
+                  {d.skipped > 0 && <span className="text-warn">– {d.skipped}</span>}
                 </span>
               ))}
               {anyFailed && item.publish_state === 'done' && (

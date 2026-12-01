@@ -181,12 +181,13 @@ def _trusted_look(intermediate: Path, cam, tracking: dict) -> str:
 
 
 def render(intermediate: Path, output: Path, g: dict, config: dict, ass_path: Path | None = None,
-           vf_extra: str = "", normalize: bool = True) -> dict | None:
+           vf_extra: str = "", normalize: bool = True, is_preview: bool = False) -> dict | None:
     """Render one clip in its gaming layout. Returns the settings to keep with
     the clip, or None when the standard renderer should frame it instead."""
     from core.modes import probe_size
 
     cam = g.get("cam")
+    sibling_cams = g.get("_sibling_cams") or []
     whole = bool(config.get("clips", {}).get("whole"))
     tracking = config["tracking"]
     use = None
@@ -212,13 +213,16 @@ def render(intermediate: Path, output: Path, g: dict, config: dict, ass_path: Pa
                 if not whole:
                     return None
                 face = None
-            if face is not None and g.get("by") in (None, "clip"):
-                # Nothing decided for the video: this clip's own webcam.
+            if face is not None and g.get("by") in (None, "clip") and face.presence >= 0.75:
+                # Nothing decided for the video: only accept a steady overlay cam on this clip.
                 use = list(face.box)
             look_again = use is None
+        else:
+            look_again = True
     if look_again:
-        # The webcam moved partway through the stream: where it is in this clip.
-        moved = detect.clip_cam(intermediate, tracking["detector"])
+        # The webcam moved partway through the stream or wasn't set on this clip:
+        # probe this clip directly and only accept sibling boxes if face-verified here.
+        moved = detect.probe_clip_cam(intermediate, tracking["detector"], sibling_cams=sibling_cams)
         if moved is not None:
             print(f"      Gaming: the webcam is at {moved[0]:.2f},{moved[1]:.2f} in this clip; using it there")
             use = moved
@@ -241,12 +245,43 @@ def render(intermediate: Path, output: Path, g: dict, config: dict, ass_path: Pa
             if head is not None:
                 heads[role] = head
     p = layout.plan(src_w, src_h, settings, heads)
-    compose.render(intermediate, output, p, ass_path=ass_path, vf_extra=vf_extra, normalize=normalize)
+    requested_preset = g.get("preset")
+    fell_back_to_blurred = p.kind == "fill" and p.preset == "blurred" and requested_preset != "blurred"
+    default_split_cy = None
+    cleared_split_cy = False
+    active_cy = settings.get("caption_y") if settings.get("caption_y") is not None else settings.get("_caption_style_y")
+    if (
+        p.kind == "split"
+        and settings.get("caption_y") is None
+        and not settings.get("_caption_y_explicit")
+    ):
+        from video.captions import reposition_ass_captions
+
+        default_split_cy = 0.52
+        if ass_path is not None and ass_path.exists():
+            reposition_ass_captions(ass_path, default_split_cy, (layout.OUT_W, layout.OUT_H))
+    elif (
+        fell_back_to_blurred
+        and active_cy is not None
+        and 0.45 <= float(active_cy) <= 0.60
+    ):
+        from video.captions import reset_ass_captions_to_bottom
+
+        if ass_path is not None and ass_path.exists():
+            reset_ass_captions_to_bottom(ass_path, margin_v=300, canvas=(layout.OUT_W, layout.OUT_H))
+        cleared_split_cy = True
+    compose.render(intermediate, output, p, ass_path=ass_path, vf_extra=vf_extra, normalize=normalize, is_preview=is_preview)
     face = None
     cam_el = p.element("cam")
     if cam_el is not None and "cam" in heads:
         face = framing.face_clear(heads["cam"], cam_el.src, cam_el.dest, cam_el.shift,
                                   framing.safe_zone(p.safe))
-    return {**(settings if whole else g), "layout": p.kind, "used_preset": p.preset,
+    transient = {"_caption_y_explicit", "_caption_style_y", "_sibling_cams"}
+    kept_base = {k: v for k, v in (settings if whole else g).items() if k not in transient}
+    if cleared_split_cy:
+        kept_base.pop("caption_y", None)
+    return {**kept_base, "layout": p.kind, "used_preset": p.preset,
             "used_cam": [round(v, 4) for v in use] if use else None,
+            **({"caption_y": default_split_cy} if default_split_cy is not None else {}),
+            **({"_cleared_split_caption_y": True} if cleared_split_cy else {}),
             **({"face": face} if face is not None else {})}

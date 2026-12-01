@@ -19,6 +19,7 @@ import type { JobOptions, WatchPublish } from '../lib/types'
 import { seedOptions } from './queue/AddVideos'
 import RecordingBindingCard from './RecordingBindingCard'
 import TwitchActivity from './TwitchActivity'
+import { ChevronDown, ChevronRight } from './icons'
 
 const TWITCH_APPS = 'https://dev.twitch.tv/console/apps'
 // What Twitch's console shows; anything else (a full stop, a quote, a hyphen)
@@ -96,6 +97,7 @@ export default function ConnectedAccountsCard({
   const [nominationErrors, setNominationErrors] = useState<Record<string, string>>({})
   const [channelNames, setChannelNames] = useState<Record<string, string>>({})
   const [collectionChannels, setCollectionChannels] = useState<Record<string, string>>({})
+  const [setupOpen, setSetupOpen] = useState<boolean | null>(null)
   const mounted = useRef(false)
   const activeFlow = useRef<string | null>(null)
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -421,29 +423,39 @@ export default function ConnectedAccountsCard({
               {t('Secure account storage is unavailable. Enable your operating system credential store before connecting Twitch.')}
             </p>
           )}
-          <details className="text-sm" open={!provider.configured}>
-            <summary className="cursor-pointer text-muted">{t('Twitch application setup')}</summary>
-            <div className="space-y-2 mt-3">
-              <ol className="text-xs text-muted list-decimal pl-5 space-y-1">
-                <li>{t('Turn on two-factor authentication for your Twitch account. Twitch asks for it before you can register an application.')}</li>
-                <li>{t('In the Twitch developer console, choose Register Your Application and give it any name.')}</li>
-                <li>{t('Under OAuth Redirect URLs enter https://localhost. Twitch requires one, though signing in here never uses it.')}</li>
-                <li>{t('Pick any Category, and set Client Type to Public.')}</li>
-                <li>{t('Create it, then copy its Client ID and paste it below. A client secret is not needed.')}</li>
-              </ol>
-              <button className="text-xs text-accent hover:underline" onClick={() => void window.studio?.openExternal(TWITCH_APPS)}>
-                {t('Open Twitch developer console')}
-              </button>
-              <label className="block text-xs" htmlFor="twitch-client-id">{t('Twitch Client ID')}</label>
-              <input id="twitch-client-id" className="input w-full" autoComplete="off" spellCheck={false}
-                value={clientId} placeholder={provider.client_id || t('Public application Client ID')}
-                disabled={busy || Boolean(flow)} onChange={(event) => setClientId(event.target.value)} />
-              <button className="btn-ghost !py-1 text-xs" disabled={busy || Boolean(flow) || !clientId.trim()}
-                onClick={() => void saveClientId()}>
-                {t('Save Client ID')}
-              </button>
-            </div>
-          </details>
+          <div className="text-sm">
+            <button
+              type="button"
+              onClick={() => setSetupOpen((o) => !(o ?? !provider.configured))}
+              aria-expanded={setupOpen ?? !provider.configured}
+              className="inline-flex items-center gap-1.5 text-muted hover:text-ink cursor-pointer"
+            >
+              {(setupOpen ?? !provider.configured) ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+              <span>{t('Twitch application setup')}</span>
+            </button>
+            {(setupOpen ?? !provider.configured) && (
+              <div className="space-y-2 mt-3">
+                <ol className="text-xs text-muted list-decimal pl-5 space-y-1">
+                  <li>{t('Turn on two-factor authentication for your Twitch account. Twitch asks for it before you can register an application.')}</li>
+                  <li>{t('In the Twitch developer console, choose Register Your Application and give it any name.')}</li>
+                  <li>{t('Under OAuth Redirect URLs enter https://localhost. Twitch requires one, though signing in here never uses it.')}</li>
+                  <li>{t('Pick any Category, and set Client Type to Public.')}</li>
+                  <li>{t('Create it, then copy its Client ID and paste it below. A client secret is not needed.')}</li>
+                </ol>
+                <button className="text-xs text-accent hover:underline" onClick={() => void window.studio?.openExternal(TWITCH_APPS)}>
+                  {t('Open Twitch developer console')}
+                </button>
+                <label className="block text-xs" htmlFor="twitch-client-id">{t('Twitch Client ID')}</label>
+                <input id="twitch-client-id" className="input w-full" autoComplete="off" spellCheck={false}
+                  value={clientId} placeholder={provider.client_id || t('Public application Client ID')}
+                  disabled={busy || Boolean(flow)} onChange={(event) => setClientId(event.target.value)} />
+                <button className="btn-ghost !py-1 text-xs" disabled={busy || Boolean(flow) || !clientId.trim()}
+                  onClick={() => void saveClientId()}>
+                  {t('Save Client ID')}
+                </button>
+              </div>
+            )}
+          </div>
 
           {accounts.map((account) => (
             <div key={account.id} className="rounded border border-raised p-3 space-y-2">
