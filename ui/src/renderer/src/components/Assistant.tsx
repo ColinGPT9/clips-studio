@@ -3,9 +3,14 @@ import { openAISetup } from '../lib/aiSetup'
 import { api, type AgentModelList } from '../lib/api'
 import {
   chatState,
+  historyFor,
+  newRunId,
   plainReply,
+  progressView,
+  stopProgress,
   subscribeChat,
   updateChat,
+  watchProgress,
   type ChatSchedule,
   type ChatTurn
 } from '../lib/assistantChat'
@@ -56,7 +61,7 @@ export default function Assistant({
   // The conversation is shared by every page's box (lib/assistantChat), so
   // it carries over when you change page; only the half-typed input is this
   // copy's own.
-  const { turns, busy, plan, planNote, schedule } = useSyncExternalStore(subscribeChat, chatState)
+  const { turns, busy, plan, planNote, schedule, progress } = useSyncExternalStore(subscribeChat, chatState)
   const addTurn = (turn: ChatTurn): void => updateChat((now) => ({ turns: [...now.turns, turn] }))
   const setBusy = (value: boolean): void => updateChat({ busy: value })
   const setPlan = (value: typeof plan): void => updateChat({ plan: value })
@@ -64,6 +69,15 @@ export default function Assistant({
   const setSchedule = (value: ChatSchedule | null): void => updateChat({ schedule: value })
   const [input, setInput] = useState('')
   const scrollRef = useRef<HTMLDivElement>(null)
+  // A clock for the progress block, so the time left counts down between
+  // the engine's reports (one poll a second lives in lib/assistantChat).
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    if (!progress) return
+    const tick = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(tick)
+  }, [progress !== null])
+  const shown = progressView(progress, Math.max(now, progress?.at ?? 0), t)
   // The Gemma 4 build to offer when nothing installed can run the box (#121).
   const [install, setInstall] = useState<{ model: string; size_gb: number } | null>(null)
   const [pulling, setPulling] = useState(false)
@@ -261,21 +275,30 @@ export default function Assistant({
     const prior = chatState().turns
     updateChat({ plan: null, planNote: '', schedule: null, busy: true })
     addTurn({ role: 'user', text })
+    // This ask's id: an animation it makes reports how far it is under it,
+    // and the block above the input shows the time left (N7).
+    const run = newRunId()
+    watchProgress(run, (id) => api.animationProgress(id))
     try {
-      // Only the words go back, not the tool traffic: the model re-reads its
-      // own answers, and feeding it every raw tool result again would fill
-      // the context with things it already summarised.
-      const history = prior.map((turn) => ({ role: turn.role, content: turn.text }))
+      // The words go back, plus each reply's tool names (did it change
+      // something, which clip), never the raw tool results: the model re-reads
+      // its own answers, and every result again would fill the context. The
+      // names let it see that a reply which said "I'm adjusting it" changed
+      // nothing (N6).
+      const history = historyFor(prior)
       // The Generate bar's settings travel with the message. Without
       // them a job asked for in the chat ignored every toggle above it:
       // captions came back burned in however often the box was unticked,
       // because that choice lives in this window and the model never
       // saw it.
-      const res = await api.agentChat(text, history, seedOptions(), model, where)
+      const res = await api.agentChat(text, history, seedOptions(), model, where, run)
       addTurn({
         role: 'assistant',
         text: plainReply(res.reply) || t('Done.'),
-        steps: res.steps?.map((s) => ({ tool: s.tool, result: s.result }))
+        steps: (res.steps || []).map((s) => {
+          const clip = Number((s.arguments || {}).clip_id)
+          return { tool: s.tool, result: s.result, ...(Number.isFinite(clip) && clip > 0 ? { clip } : {}) }
+        })
       })
       // A retitled clip or a new animation shows on the page at once.
       if (res.steps?.length) onAnswered?.()
@@ -307,6 +330,7 @@ export default function Assistant({
     } catch (e) {
       addTurn({ role: 'assistant', text: String(e).replace(/^Error:\s*/, '') })
     } finally {
+      stopProgress()
       setBusy(false)
     }
   }
@@ -514,6 +538,30 @@ export default function Assistant({
               {t('Cancel')}
             </button>
           </div>
+        </div>
+      )}
+
+      {shown && (
+        /* While an animation is made (N7): the time left, a thin bar and what
+           it is doing now. Only while the engine reports a make. */
+        <div className="mt-2 shrink-0 space-y-1" data-anim-progress aria-live="polite">
+          <p className="text-xs">{shown.time}</p>
+          <div
+            className="h-1 rounded-full bg-raised overflow-hidden"
+            role="progressbar"
+            aria-label={shown.time}
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={shown.fraction === null ? undefined : Math.round(shown.fraction * 100)}
+          >
+            <div
+              className={`h-full bg-accent transition-[width] duration-1000 ${
+                shown.fraction === null ? 'w-1/6 animate-pulse' : ''
+              }`}
+              style={shown.fraction === null ? undefined : { width: `${Math.round(shown.fraction * 100)}%` }}
+            />
+          </div>
+          <p className="text-[11px] text-muted">{shown.stage}</p>
         </div>
       )}
 

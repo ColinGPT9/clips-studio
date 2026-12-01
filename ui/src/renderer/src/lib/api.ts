@@ -466,14 +466,18 @@ export const api = {
    *  is a proposed batch of uploads that NOTHING has acted on yet. */
   agentChat: (
     message: string,
-    history: { role: string; content: string }[],
+    /** The words so far; each reply also carries its tool steps (name,
+     *  whether it changed something, the clip), never their raw results. */
+    history: { role: string; content: string; steps?: { tool: string; ok: boolean; clip?: number }[] }[],
     /** The Generate bar's current toggles, so a job the assistant queues
      *  behaves like one started by hand. */
     defaults?: JobOptions,
     /** The box's model from its picker; "" is the one it remembers. */
     model = '',
     /** Where the box is: the page, and on the Clip Editor the open clip. */
-    context = ''
+    context = '',
+    /** This ask's id: an animation it makes reports its progress under it. */
+    run = ''
   ) =>
     request<{
       reply: string
@@ -482,8 +486,23 @@ export const api = {
       plan: { items: PublishPlanItem[]; warnings: string[] } | null
     }>('/agent/chat', {
       method: 'POST',
-      body: JSON.stringify({ message, history, defaults, model, context })
+      body: JSON.stringify({ message, history, defaults, model, context, run })
     }),
+  /** How far the animation an ask is making is, and the time left (N7).
+   *  An id the engine doesn't know gives stage null. */
+  animationProgress: (run: string) =>
+    request<{
+      run: string
+      stage: string | null
+      attempt?: number
+      pct?: number | null
+      done?: number | null
+      total?: number | null
+      eta_s?: number | null
+      elapsed_s?: number | null
+      finished?: boolean
+      error?: string | null
+    }>(`/animations/progress?run=${encodeURIComponent(run)}`),
   /** Carry out a plan the person has agreed to. Only a click reaches this. */
   executePublishPlan: (items: PublishPlanItem[]) =>
     request<{
