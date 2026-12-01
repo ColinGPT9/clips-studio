@@ -32,6 +32,9 @@ MISSES = [
     "Got it, the droplets are bigger now.",
     "I've made the rain heavier.",
     "I put it on the whole clip.",
+    # fix:anim e2e: a claim with a question after it passed whole.
+    "I have set it to cover the whole clip, so it should remain visible.\n\nIs there anything else you would "
+    "like to change?",
 ]
 # His transcript's replies 2-4 (2 and 3 had a tool call; 4 had none).
 HIS_REPLIES = [

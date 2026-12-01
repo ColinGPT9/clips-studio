@@ -179,7 +179,10 @@ def claims_change(text: str) -> bool:
     verb after if/once/before/when, one about an earlier reply, or one
     followed by "nothing" is not a claim (review:anim finding 3)."""
     text = (text or "").strip()
-    if not text or text.rstrip().endswith("?"):
+    # Questions are left out sentence by sentence: a claim followed by "Is
+    # there anything else?" passed whole (fix:anim e2e, his ask 4 replayed).
+    text = " ".join(s for s in re.split(r"(?<=[.!?])\s+|\n+", text) if s.strip() and not s.strip().endswith("?"))
+    if not text:
         return False
     for m in CHANGE_CLAIM.finditer(text):
         head = text[max(0, m.start() - 80):m.start()]
