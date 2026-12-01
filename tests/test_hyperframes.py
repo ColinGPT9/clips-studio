@@ -107,7 +107,7 @@ def cli(monkeypatch, tmp_path):
     fake = FakeCli()
     monkeypatch.setattr(hf, "spawn", fake)
     monkeypatch.setattr(hf, "sleep", lambda s: None)
-    monkeypatch.setattr(hf, "alpha_cover", lambda mov, at: 0.2)
+    monkeypatch.setattr(hf, "alpha_cover", lambda mov, at, box=None: 0.2)
     monkeypatch.setattr(hf, "visibility", lambda mov, duration, size=None: dict(SHOWS))
     hf._variables_cache.clear()
     hf._catalog_cache.clear()
@@ -167,14 +167,17 @@ def test_not_installed_says_how(monkeypatch, tmp_path):
 
 def test_the_catalog_without_words_is_their_over_footage_blocks(cli):
     cli.catalog = [
-        {"name": "lt-neon-border", "title": "Neon", "tags": ["lower-third", "glow"], "dimensions": {}, "duration": 4.8},
+        {"name": "lt-neon-border", "title": "Neon", "tags": ["lower-third", "glow"], "dimensions": {}, "duration": 4.8,
+         "variables": [{"id": "name", "type": "string"}]},
         {"name": "cosmic-orb", "title": "Orb", "tags": ["webgl", "background"], "dimensions": {}, "duration": 10},
     ]
     hf._catalog_cache.clear()
     # The in-app templates first, then their blocks made to sit over footage.
     assert [b["name"] for b in hf.catalog()] == ["lens-rain", "rain", "lt-neon-border"]
     # Searched in Python over one listing: their CLI never gets search words.
-    assert [b["name"] for b in hf.catalog("orb")] == ["cosmic-orb"]
+    # A background scene hides the clip: never offered, not even by a search (review:anim R1).
+    assert hf.catalog("orb") == []
+    assert [b["name"] for b in hf.catalog("neon")] == ["lt-neon-border"]
     assert all(c[:4] == ["catalog", "--type", c[2], "--json"] and len(c) == 4 for c in cli.named("catalog"))
 
 
@@ -322,7 +325,7 @@ def test_check_variables_names_every_real_one():
 
 
 def test_a_solid_background_is_refused(cli, tmp_path, monkeypatch):
-    monkeypatch.setattr(hf, "alpha_cover", lambda mov, at: 1.0)
+    monkeypatch.setattr(hf, "alpha_cover", lambda mov, at, box=None: 1.0)
     with pytest.raises(hf.HyperFramesError, match="solid background"):
         hf.make({"html": GOOD_HTML}, size=(1080, 1920), fps=30, out_dir=tmp_path)
     assert not list(tmp_path.glob("*.mov"))
@@ -649,8 +652,10 @@ def test_the_box_uses_the_clip_open_in_the_editor_when_the_message_names_none(cl
     ask = {"message": "Add a title saying FAST at 6 seconds", "context": context}
     assert client.post("/agent/chat", json=ask).status_code == 200
     assert seen[-1]["clip_id"] == 28 and seen[-1]["project_id"] == project
-    assert replies[-1].startswith("Clip 28 is the one open in the editor, so I used clip 28, not clip 29.")
-    assert replies[-1].endswith("Added.")
+    # The tool's own words first, so a refusal still reads as one (review:anim R4).
+    assert replies[-1].startswith("Added. ")
+    assert replies[-1].endswith("Clip 28 is the one open in the editor, so I used clip 28, not clip 29. Name a "
+                                "clip number to use another clip.")
     # A clip number the person typed wins, and the open project (clip 28's) is not passed for it.
     assert client.post("/agent/chat", json={**ask, "message": "Add FAST to clip 29"}).status_code == 200
     assert seen[-1]["clip_id"] == 29 and "project_id" not in seen[-1]

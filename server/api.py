@@ -3475,7 +3475,7 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
     def agent_chat(body: AgentIn):
         """One exchange with the assistant."""
         from llm.spec import is_local, parse_spec
-        from server.agent import aim_at_open_clip, refusal_text, run, run_cloud, with_defaults
+        from server.agent import added_before, aim_at_open_clip, refusal_text, run, run_cloud, with_defaults
         from server.mcp import TOOLS
 
         if not body.message.strip():
@@ -3510,6 +3510,9 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
                 # runs on, through the app's own providers (OpenRouter's
                 # attribution headers included), never a different one.
                 arguments["model"] = box_model
+                # Written html skips the frame review (review:anim R9): AI
+                # Chat's models pick an effect or send a request.
+                arguments.pop("html", None)
                 if body.run:
                     # Not in the tool's schema: the model never sees or fills it.
                     arguments["progress_id"] = body.run
@@ -3520,10 +3523,23 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
                 # the animation is a layer of that clip's project (HF-L). Left
                 # alone, a model reuses the last clip the chat named.
                 aimed = aim_at_open_clip(arguments, body.context or "", body.message)
+            kept_layer = ""
+            if name == "add_animation" and arguments.get("replace_last") and not added_before(
+                    body.history, arguments.get("clip_id")):
+                # gemma4:e4b set replace_last on a fresh add, which would have
+                # replaced the clip's rain with no undo (check:anim S6): only
+                # an add this chat made can be replaced this way.
+                arguments.pop("replace_last", None)
+                kept_layer = (" Its other layers were kept: this chat had added no animation to that clip "
+                              "to replace.")
             try:
                 text = tool["handler"](arguments)
-                if aimed:
-                    text = aimed + str(text)
+                if not str(text).startswith("Added"):
+                    kept_layer = ""
+                # After the tool's own words, so a refusal still reads as one
+                # (agent._NOTHING_CHANGED, the window's historyFor).
+                if aimed or kept_layer:
+                    text = f"{text}{kept_layer} {aimed}".rstrip()
             except urllib.error.HTTPError as e:
                 # Hand back WHY. "400 Bad Request" tells the model nothing and
                 # it cannot correct itself; "that time is in the past" it can.

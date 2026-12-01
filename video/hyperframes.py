@@ -318,8 +318,33 @@ NETWORK_WORDS = ("ENOTFOUND", "ECONNREFUSED", "ECONNRESET", "ETIMEDOUT", "fetch 
 
 _catalog_cache: dict[str, dict] = {}
 # The shape of a saved listing's items (_item). A change to how items are read
-# (2: leak and flash overlays are addable) fetches the listing again.
-CATALOG_FORMAT = 2
+# (2: leak and flash overlays are addable; 3: backgrounds, fixed-words cards
+# and NOT_OVER_VIDEO refused, one-shot overlays keep their own length, text
+# and native fit marked) fetches the listing again.
+CATALOG_FORMAT = 3
+
+# Blocks that are over-footage by their tags but measured useless over a
+# video (check:anim, 2026-12-01): the reason is what the model is told.
+NOT_OVER_VIDEO = {
+    "starfield": "too faint to see over a video (tiny stars: 0.006 % of the picture even when dense)",
+    "editorial-flash-overlay": "only light layers for a cut inside their own scene, so over a clip it "
+                               "comes out empty",
+}
+# Cards whose words are part of the design (a made-up name, another channel's
+# name and logo: yt-lower-third shows "HeyGen 82.2K subscribers"): with no
+# text setting they would put someone else's words on the person's clip.
+FIXED_WORDS_TAGS = ("lower-third", "title-card", "social", "captions", "news", "typography", "handwritten")
+FIXED_WORDS = "a card whose words are fixed (a sample name or another channel's), with no setting for yours"
+# Their tags for a scene that fills the frame with its own picture (shaders,
+# plasma, noise, galaxies): it would hide the clip.
+BACKGROUND_TAGS = ("background",)
+# Their tags for a scene of its own (3D, GPU shaders, sample pictures): never
+# over footage unless also tagged overlay.
+SCENE_TAGS = ("webgl", "webgpu", "webgpu-shader", "shader", "3d-motion", "3d-object", "three-js", "gpu", "showcase",
+              "images", "hero")
+# Full-frame effects made to run on and on: they cover the whole clip by
+# default. Others (a light leak or flash "for a beat") keep their own length.
+ONGOING_TAGS = ("loopable", "ambient", "weather", "particles", "texture")
 
 
 def _cli_failed(result, what: str) -> HyperFramesError:
@@ -415,7 +440,11 @@ def _item(raw: dict, kind: str, reg: dict) -> dict:
         "variables": [v for v in merged.get("variables") or () if isinstance(v, dict) and v.get("id")],
     }
     tags = set(item["tags"])
-    item["over_footage"] = bool(tags & set(LISTED_TAGS))
+    # A 3D or GPU scene, or one built on sample pictures, draws its own world:
+    # over footage only when their own tags say overlay (review:anim R1).
+    scene = bool(tags & set(SCENE_TAGS)) and not tags & {"overlay", "media-treatment-overlay"}
+    item["over_footage"] = bool(tags & set(LISTED_TAGS)) and not scene
+    item["text"] = [str(v["id"]) for v in item["variables"] if v.get("type") == "string"]
     if kind == "component":
         # Measured 2026-11-30 (confetti, grain-overlay, vignette): `add` lands a
         # snippet to paste into a composition, not a composition to mount.
@@ -426,12 +455,47 @@ def _item(raw: dict, kind: str, reg: dict) -> dict:
         # OVERLAYS are tagged transition too, and do go over footage.
         item["addable"] = False
         item["reason"] = "a transition between two scenes, not an overlay"
+    elif tags & set(BACKGROUND_TAGS):
+        # falling-lines (tagged rain), plasma, noise: opaque scenes that were
+        # refused only after a full render (review:anim R1).
+        item["addable"] = False
+        item["reason"] = "a background that would hide the clip"
+    elif item["name"] in NOT_OVER_VIDEO:
+        item["addable"] = False
+        item["reason"] = NOT_OVER_VIDEO[item["name"]]
+    elif (kind == "block" and tags & set(FIXED_WORDS_TAGS) and "media-treatment-overlay" not in tags
+          and not item["text"]):
+        item["addable"] = False
+        item["reason"] = FIXED_WORDS
     else:
         item["addable"] = True
     item["full_frame"] = full_frame_guess(item)
-    item["default_length"] = "whole" if item["full_frame"] else item["duration"]
+    item["default_length"] = "whole" if item["full_frame"] and not one_shot(item) else item["duration"]
     item["blend"] = blend_guess(item)
+    item["native"] = native_guess(item)
     return item
+
+
+def one_shot(item: dict) -> bool:
+    """A full-frame effect made for one beat (a leak or flash: "Finite ...
+    overlay"), which HyperFrames would stretch thin over a whole clip
+    (review:anim R7), not one that runs on (snow, rain, grain)."""
+    if item.get("kind") == "template":
+        return False
+    tags = set(item.get("tags") or ())
+    if tags & set(ONGOING_TAGS):
+        return False
+    return bool(tags & {"flash", "transition", "light-leak"}) or str(item.get("description") or "").lower(
+    ).startswith("finite")
+
+
+def native_guess(item: dict) -> bool:
+    """A block that lays itself out at any canvas size (its own words:
+    "Responsive", or a HUD): it is hosted at the clip's size instead of
+    shrunk as a 16:9 box (check:anim S5: the camcorder HUD at 42 %)."""
+    tags = set(item.get("tags") or ())
+    return item.get("kind") == "block" and ("hud" in tags or "responsive" in str(
+        item.get("description") or "").lower())
 
 
 def catalog_all(root: Path | None = None, data_dir: Path | None = None) -> list[dict]:
@@ -537,10 +601,18 @@ def default_listing(items: list[dict]) -> list[dict]:
 def search(query: str, items: list[dict]) -> list[dict]:
     """The items matching the words, best first: 3 for a word in the name,
     2 in the tags, 1 in the title or description. An item that declares
-    `needs` (lens-rain needs rain) scores only when that word is asked."""
-    asked = [w for w in _words(query)]
+    `needs` (lens-rain needs rain) scores only when that word is asked.
+    Only effects made to go over a video (the templates and the addable
+    over-footage blocks): a 3D title scene or a shader on black never comes
+    up for "rain on the lens" (review:anim R1)."""
+    asked = _words(query)
     if not asked or set(asked) <= set(ALL_WORDS):
         return default_listing(items)
+    return [item for _s, item in _scored(asked, [
+        i for i in items if i.get("addable", True) and (i.get("kind") == "template" or i.get("over_footage"))])]
+
+
+def _scored(asked: list[str], items: list[dict]) -> list[tuple[int, dict]]:
     scored = []
     for item in items:
         name = set(_words(str(item.get("name") or "").replace("-", " ")))
@@ -550,10 +622,12 @@ def search(query: str, items: list[dict]) -> list[dict]:
         if needs and not needs <= set(asked):
             continue
         score = sum(3 if w in name else 2 if w in tags else 1 if w in text else 0 for w in set(asked))
-        if score:
+        # One word somewhere in a description is no match: "black and white"
+        # found a lower third's "white headline bar", "rain" its "drop-shadow".
+        if score >= 2:
             scored.append((score, item))
     scored.sort(key=lambda s: (-s[0], _rank(s[1]), str(s[1].get("name"))))
-    return [item for _s, item in scored]
+    return scored
 
 
 def catalog(query: str = "", root: Path | None = None, data_dir: Path | None = None) -> list[dict]:
@@ -573,6 +647,19 @@ def find_effect(name: str, root: Path | None = None, data_dir: Path | None = Non
     for item in templates():
         if item["name"] == name:
             return item
+    listed = _listed(root, data_dir, fetch)
+    for item in listed or ():
+        if isinstance(item, dict) and item.get("name") == name:
+            return item
+    reg = registry_item(name, root)
+    if reg:
+        return _item(reg, "block", {})
+    return by_title(name, [*templates(), *(i for i in listed or () if isinstance(i, dict))])
+
+
+def _listed(root: Path | None = None, data_dir: Path | None = None, fetch: bool = False) -> list[dict] | None:
+    """The catalog listing already fetched (memory, else catalog.json), or
+    fetched now with `fetch`; None when there is none."""
     listed = (_catalog_cache.get(str(root or "")) or {}).get("items")
     if listed is None and data_dir is not None:
         try:
@@ -583,14 +670,51 @@ def find_effect(name: str, root: Path | None = None, data_dir: Path | None = Non
             listed = None
     if listed is None and fetch:
         try:
-            listed = catalog_all(root, data_dir)
+            listed = [i for i in catalog_all(root, data_dir) if i.get("kind") != "template"]
         except HyperFramesError:
             listed = None
-    for item in listed or ():
-        if isinstance(item, dict) and item.get("name") == name:
+    return listed
+
+
+def text_effects(root: Path | None = None, data_dir: Path | None = None) -> str:
+    """The effects that show the person's own words, for a refusal:
+    'lower-third-bild (Lower Third — BILD Style), lt-neon-border (Neon Border)'."""
+    found = [i for i in [*templates(), *(_listed(root, data_dir) or ())]
+             if isinstance(i, dict) and i.get("addable", True) and i.get("text")
+             and (i.get("kind") == "template" or i.get("over_footage"))]
+    return ", ".join(f"{i['name']} ({i.get('title') or i['name']})" for i in found[:6])
+
+
+def _slug(text: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "-", str(text or "").lower()).strip("-")
+
+
+def by_title(name: str, items: list[dict]) -> dict | None:
+    """The one effect a model meant when it wrote a title or loose words
+    instead of the name ("Snow", "Rain on the lens", "organic light leak":
+    3 of 11 asks, check:anim S1): the name or title in any case or
+    spelling; else the only one that matches without a trailing "overlay"
+    or "effect"; else the only best search hit. None when it is unclear."""
+    want = _slug(name)
+    if not want:
+        return None
+    usable = [i for i in items if i.get("addable", True)]
+    for item in usable:
+        if want in (_slug(item.get("name")), _slug(item.get("title"))):
             return item
-    reg = registry_item(name, root)
-    return _item(reg, "block", {}) if reg else None
+    def bare(text: str) -> str:     # "organic-light-leak-overlay" -> "organic-light-leak"
+        return re.sub(r"(?:-(?:overlay|effect|block|animation))+$", "", _slug(text))
+
+    starts = [i for i in usable if bare(want) in (bare(i.get("name")), bare(i.get("title")))]
+    if len(starts) == 1:
+        return starts[0]
+    asked = _words(name)
+    if not asked:
+        return None
+    best = _scored(asked, [i for i in usable if i.get("kind") == "template" or i.get("over_footage")])
+    if best and (len(best) == 1 or best[0][0] > best[1][0]) and best[0][0] >= 3:
+        return best[0][1]
+    return None
 
 
 def page_lines(items: list[dict], page: int = 1, limit: int = PAGE_CHARS) -> tuple[list[str], int]:
@@ -603,7 +727,11 @@ def page_lines(items: list[dict], page: int = 1, limit: int = PAGE_CHARS) -> tup
         tag = item.get("kind") or "block"
         length = "whole clip" if item.get("default_length") == "whole" else (
             f"{float(item['duration']):g} s" if isinstance(item.get("duration"), (int, float)) else "")
-        head = f"{item.get('name')} [{tag}{', ' + length if length else ''}]: {item.get('title') or ''}"
+        # "text: name, role" marks the effects that show the person's own
+        # words (check:anim S3: the model gave up on a lower third saying GG WP).
+        words = item.get("text") or []
+        text = f", text: {', '.join(words[:3])}" if words else ""
+        head = f"{item.get('name')} [{tag}{', ' + length if length else ''}{text}]: {item.get('title') or ''}"
         desc = str(item.get("description") or "").split(". ")[0]
         line = f"{head} - {desc}" if desc else head
         lines.append(line[:110])
@@ -663,7 +791,8 @@ def templates() -> list[dict]:
             "dimensions": {"width": 1080, "height": 1920}, "duration": 6,
             "preview": {"poster": str(poster)} if poster.exists() else None,
             "variables": declared_variables(html), "over_footage": True, "addable": True,
-            "full_frame": True, "default_length": "whole", "blend": "normal",
+            "full_frame": True, "default_length": "whole", "blend": "normal", "native": False,
+            "text": [str(v["id"]) for v in declared_variables(html) if v.get("type") == "string"],
         })
     return out
 
@@ -764,21 +893,24 @@ COLOUR_WORDS = {
 _HEX = re.compile(r"^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$")
 
 
-def check_pick(name: str, given: dict | None, declared: list[dict]) -> dict:
+def check_pick(name: str, given: dict | None, declared: list[dict], others=None) -> dict:
     """The model's variables checked against the effect's own types, as the
     values to render: unknown names are refused with the real ones
     (check_variables); an enum takes its value or label in any case; a
     colour a hex code or a plain colour word; a number is clamped (a small
     model's slip never fails a make); a string is trimmed to 120 characters;
     a missing one gets its default."""
-    check_variables(name, given, declared)
+    check_variables(name, given, declared, others)
     given = dict(given or {})
+    texts = [str(v.get("id")) for v in declared if str(v.get("type") or "string") == "string"]
     out: dict = {}
     for var in declared:
         vid = var.get("id")
         kind = str(var.get("type") or "string")
         if vid not in given:
-            if var.get("default") is not None:
+            if kind == "string":
+                out[vid] = ""     # never a sample name in the empty line
+            elif var.get("default") is not None:
                 out[vid] = var["default"]
             continue
         value = given[vid]
@@ -810,6 +942,11 @@ def check_pick(name: str, given: dict | None, declared: list[dict]) -> dict:
             out[vid] = value if isinstance(value, bool) else str(value).strip().lower() in ("true", "yes", "1", "on")
         else:
             out[vid] = " ".join(str(value).split())[:120]
+    if texts and not any(str(out.get(t) or "").strip() for t in texts):
+        # Its sample words ("BILD EXKLUSIV", "Dr. Maya Chen") would go on the
+        # person's clip otherwise.
+        raise HyperFramesError(f"{name} shows words: set {' and '.join(texts)} in variables to the words "
+                               "they want.")
     return out
 
 
@@ -838,6 +975,10 @@ def fit_mode(item: dict, html: str, size: tuple[int, int], bsize: tuple[int, int
     bw, bh = bsize
     if (bw, bh) == (w, h):
         return "fit"
+    if item.get("native") or native_guess(item):
+        # Lays itself out at any size (vmin units, inset 0): hosted at the
+        # clip's own size, REC in the corner of the 9:16 frame.
+        return "native"
     words = has_text(html) if html else not full_frame_guess(item)
     if item.get("kind") == "template" or (not words and full_frame_guess(item)):
         return "cover"
@@ -855,6 +996,8 @@ def placement(mode: str, size: tuple[int, int], bsize: tuple[int, int], box=None
     across, keeping its relative height (a lower third low in the band)."""
     w, h = size
     bw, bh = bsize
+    if mode == "native":
+        return 1.0, 0, 0
     if mode == "cover":
         scale = max(w / bw, h / bh)
         return scale, round((w - bw * scale) / 2), round((h - bh * scale) / 2)
@@ -943,7 +1086,7 @@ def block_root(block: str, info: dict, size: tuple[int, int], duration: float, v
     fitted inside (the default), covering the frame, or fitted by its
     visible box into the safe band."""
     w, h = size
-    bw, bh = info["width"], info["height"]
+    bw, bh = (w, h) if mode == "native" else (info["width"], info["height"])
     scale, left, top = placement(mode, size, (bw, bh), box)
     values = json.dumps(variables or {}).replace("'", "&#39;")
     return f"""<!doctype html>
@@ -1054,11 +1197,19 @@ def validate(project: Path, root: Path | None = None, warn_codes=(), extra=()) -
     errors = _errors_in(_json_out(lint.stdout)) if (lint.stdout or "").strip() else []
     if errors:
         return errors
-    check = run_cli(["check", "--json", *extra], cwd=project, root=root, timeout=600)
-    if not (check.stdout or "").strip():
-        return [f"check failed: {_tail(check)}"] if check.returncode != 0 else []
-    report = _json_out(check.stdout)
-    errors = _errors_in(report, warn_codes)
+    for attempt in range(2):
+        check = run_cli(["check", "--json", *extra], cwd=project, root=root, timeout=600)
+        if not (check.stdout or "").strip():
+            if check.returncode != 0 and attempt == 0 and "EPERM" in _tail(check):
+                continue
+            return [f"check failed: {_tail(check)}"] if check.returncode != 0 else []
+        report = _json_out(check.stdout)
+        errors = _errors_in(report, warn_codes)
+        # Their headless browser can fail to close on Windows ("kill EPERM"):
+        # a hiccup of the check, not of the animation. Once more (check:anim M5).
+        if attempt == 0 and errors and all("EPERM" in e for e in errors):
+            continue
+        break
     if not errors and report.get("ok") is False and check.returncode != 0:
         errors = [f"check failed: {_tail(check)}"]
     return errors
@@ -1086,17 +1237,26 @@ def render(project: Path, out: Path, fps: float = 30, root: Path | None = None, 
     return Path(out)
 
 
-def alpha_cover(mov: Path, at: float) -> float:
+SOLID_BOX = 0.9
+
+
+def alpha_cover(mov: Path, at: float, box=None) -> float:
     """How much of the frame at `at` seconds the animation covers, 0 to 1,
-    from its alpha channel (0 = fully transparent, 1 = a solid frame)."""
+    from its alpha channel (0 = fully transparent, 1 = a solid frame).
+    `box` (x, y, w, h in pixels) measures that part of the frame only."""
     from core.binaries import ffmpeg
 
+    crop = ""
+    if box:
+        x, y, w, h = (max(0, int(round(float(v)))) for v in box)
+        if w >= 2 and h >= 2:
+            crop = f"crop={w}:{h}:{x}:{y},"
     # rgba first: alphaextract straight off yuva444p12le, then scaled, read
     # about 7/255 on a fully empty frame (review:anim). An area scale: the
     # default bicubic one dithers an empty frame to 1/255 in places.
     out = spawn([ffmpeg(), "-v", "error", "-ss", f"{max(0.0, at):.3f}", "-i", str(mov), "-frames:v", "1",
-                 "-vf", "format=rgba,alphaextract,scale=64:64:flags=area", "-f", "rawvideo", "-pix_fmt", "gray",
-                 "-"],
+                 "-vf", f"format=rgba,{crop}alphaextract,scale=64:64:flags=area", "-f", "rawvideo",
+                 "-pix_fmt", "gray", "-"],
                 capture_output=True, timeout=120)
     data = out.stdout or b""
     return (sum(data) / (255 * len(data))) if data else 0.0
@@ -1319,18 +1479,24 @@ def _read_ref(rel: str) -> str:
         return ""
 
 
-def check_variables(block: str, given: dict | None, declared: list[dict]) -> None:
+def check_variables(block: str, given: dict | None, declared: list[dict], others=None) -> None:
     """A block's words only show when they go in its own variables; an unknown
     name is ignored by their renderer and the demo text plays instead. Say
-    which names it has, so the model tries again with those."""
+    which names it has, so the model tries again with those. `others()`
+    names the effects that do take words, for one that takes none."""
     unknown = [k for k in (given or {}) if k not in {v.get("id") for v in declared}]
     if not unknown:
         return
     names = ", ".join(str(v.get("id")) for v in declared)
     missing = ", ".join(unknown)
-    if not names:
-        raise HyperFramesError(f"{block} has no variables, so it has no {missing}: it plays as designed. "
-                               "Add it without variables, or pick another block.")
+    takes_words = any(str(v.get("type") or "string") == "string" for v in declared)
+    if not takes_words:
+        named = others() if callable(others) else ""
+        lead = (f"{block} has no variables, so it has no {missing}: it plays as designed."
+                if not names else f"{block} has no {missing}. Its settings are: {names}.")
+        tail = (f" It shows no words of theirs; for their own words use one of these, with effect set to "
+                f"its name: {named}." if named else " Leave those out, or pick another effect.")
+        raise HyperFramesError(lead + tail)
     raise HyperFramesError(f"{block} has no {missing}. Its words go in: {names}. "
                            "Use those names in variables and try again.")
 
@@ -1436,9 +1602,10 @@ def estimate(kind: str, frames: int, seconds: float, model: str = "", history=No
 
 
 # Their render pct is trusted for the time left once it has moved this much,
-# and a new estimate never raises the time left by more than RISE_S a report.
+# and a new estimate never raises the time left by more than RISE_S for each
+# second gone by (so a slower render than planned shows it, gently).
 PCT_TRUSTED = 10.0
-RISE_S = 1.0
+RISE_S = 1.5
 
 
 class _Progress:
@@ -1510,7 +1677,11 @@ class _Progress:
             return
         left = self.left(now)
         if left is not None and self.last is not None:
-            left = min(left, max(0.0, self.last[0] - (now - self.last[1])) + RISE_S)
+            # At most RISE_S more for each second gone by, whatever the
+            # reports' spacing: 1 s apart on a busy PC it stuck, 2 s apart it
+            # ran to "1 s left" and sat there (review:anim R6).
+            dt = max(0.0, now - self.last[1])
+            left = min(left, max(0.0, self.last[0] - dt) + RISE_S * dt)
         if left is not None:
             self.last = (left, now)
         try:
@@ -1576,8 +1747,11 @@ def make(spec: dict, *, size: tuple[int, int], fps: float, out_dir: Path, llm_fa
     def stamp(stage: str, since: float) -> None:
         timings[stage] = timings.get(stage, 0.0) + (time.monotonic() - since)
 
-    def render_and_gate(project: Path, full_frame: bool) -> tuple[Path, dict, str]:
-        """Render, refuse a solid background, then measure: (mov, gate, why not)."""
+    def render_and_gate(project: Path, full_frame: bool, placed=None) -> tuple[Path, dict, str]:
+        """Render, refuse a solid background, then measure: (mov, gate, why
+        not). `placed` (x, y, w, h on the canvas) is where a block sits: a
+        16:9 scene on black fitted into a 9:16 clip is solid there, though
+        only a third of the whole frame (review:anim R1: lens-flare)."""
         out_dir.mkdir(parents=True, exist_ok=True)
         progress.report("render")
         t2 = time.monotonic()
@@ -1585,8 +1759,12 @@ def make(spec: dict, *, size: tuple[int, int], fps: float, out_dir: Path, llm_fa
             "render", **{k: p.get(k) for k in ("pct", "done", "total")}))
         mov = render(project, out_dir / name, fps=fps, root=root, on_progress=live)
         stamp("render", t2)
-        if duration and alpha_cover(mov, min(duration / 2, max(0.0, duration - 0.05))) > 0.97:
+        at = min(float(duration or 0) / 2, max(0.0, float(duration or 0) - 0.05))
+        if duration and (alpha_cover(mov, at) > 0.97 or (placed and alpha_cover(mov, at, placed) > SOLID_BOX)):
             mov.unlink(missing_ok=True)
+            if kind in ("block", "template"):
+                raise HyperFramesError(f"{effect} is a scene with its own solid background, so it would hide "
+                                       "the clip. Pick an effect made to go over a video.")
             raise HyperFramesError("The animation has a solid background, so it would hide the clip. "
                                    "Its html, body and root need background: transparent.")
         progress.report("gate")
@@ -1606,9 +1784,17 @@ def make(spec: dict, *, size: tuple[int, int], fps: float, out_dir: Path, llm_fa
             if item is not None and item.get("addable") is False:
                 raise HyperFramesError(f"{effect} can't go on a clip as a layer: it is {item.get('reason')}. "
                                        "Pick another effect from hyperframes_catalog.")
+            if item is not None:
+                # The name the model meant ("Snow" is snow, check:anim S1).
+                effect = str(item.get("name") or effect)
+                record["effect"] = effect
+
+            def others() -> str:
+                return text_effects(root, data_dir)
+
             if item is not None and item.get("kind") == "template":
                 kind, label = "template", item["title"]
-                values = check_pick(effect, spec.get("variables"), item["variables"])
+                values = check_pick(effect, spec.get("variables"), item["variables"], others)
                 duration = duration or 6.0
                 comp_dir = project / "compositions"
                 comp_dir.mkdir(exist_ok=True)
@@ -1627,11 +1813,16 @@ def make(spec: dict, *, size: tuple[int, int], fps: float, out_dir: Path, llm_fa
                 # Typed variables without running their CLI when the registry
                 # cache has them; else checked against what `add` installs.
                 declared = known_variables(effect, root)
-                values = check_pick(effect, spec.get("variables"), declared) if declared is not None else None
-                info = add_block(project, effect, (values if values is not None else spec.get("variables")) or None,
-                                 root=root)
+                given = spec.get("variables")
+                if declared is not None and (item or {}).get("full_frame") and not spec.get("fit"):
+                    given = heaviest_start(declared, given)
+                values = check_pick(effect, given, declared, others) if declared is not None else None
+                info = add_block(project, effect, (values if values is not None else given) or None, root=root)
                 if values is None:
-                    values = check_pick(effect, spec.get("variables"), info["variables"])
+                    if (item or {}).get("full_frame") and not spec.get("fit"):
+                        given = heaviest_start(info["variables"], given)
+                    values = check_pick(effect, given, info["variables"], others)
+                declared = declared if declared is not None else info["variables"]
                 duration = duration or info["duration"]
                 comp = project / "compositions" / f"{effect}.html"
                 composition = comp.read_text(encoding="utf-8") if comp.exists() else ""
@@ -1671,7 +1862,20 @@ def make(spec: dict, *, size: tuple[int, int], fps: float, out_dir: Path, llm_fa
                 if any(WARN_EMPTY_START in e for e in errors):
                     raise HyperFramesError(INVISIBLE)
                 raise HyperFramesError("The animation didn't pass HyperFrames' checks: " + " | ".join(errors[:5]))
-            mov, gate, why = render_and_gate(project, full_frame)
+            bw, bh = info["width"], info["height"]
+            placed = None
+            if kind == "block" and mode == "fit" and (bw, bh) != tuple(size):
+                scale, left, top = placement("fit", size, (bw, bh))
+                placed = (max(0, left), max(0, top), min(size[0], round(bw * scale)), min(size[1], round(bh * scale)))
+            mov, gate, why = render_and_gate(project, full_frame, placed)
+            if why in (TOO_FAINT, INVISIBLE) and kind == "block" and full_frame:
+                heavier = heavier_values(declared, values)
+                if heavier != values:
+                    # Once, one step heavier (sparse snow to dense), no model call.
+                    values = heavier
+                    record["variables"] = values
+                    write_root(values)
+                    mov, gate, why = render_and_gate(project, full_frame, placed)
             if why == TOO_FAINT and kind == "template":
                 heavier = _heavier(effect, values)
                 if heavier != values:
@@ -1731,6 +1935,47 @@ def make(spec: dict, *, size: tuple[int, int], fps: float, out_dir: Path, llm_fa
         "total_s": round(time.monotonic() - t0, 1), "blend": record["blend"], "fit": record["fit"],
         "effect": record.get("effect"), "variables": record.get("variables") or {}, "gate": gate,
     }
+
+
+# A full-frame block's "how much" settings, lightest first (snow's density is
+# sparse or dense). Default sparse snow sat under the visibility line over a
+# 9:16 clip (check:anim S2), so an unset one starts at its heaviest.
+AMOUNT_IDS = ("density", "amount", "intensity", "count", "strength", "opacity")
+AMOUNT_ORDER = ("none", "subtle", "sparse", "light", "low", "soft", "medium", "normal", "moderate", "high",
+                "heavy", "strong", "dense", "intense", "max")
+
+
+def _amount_options(var: dict) -> list[str]:
+    """An amount enum's values, lightest first, or [] when they don't read
+    as amounts."""
+    if str(var.get("type")) != "enum" or str(var.get("id") or "").lower() not in AMOUNT_IDS:
+        return []
+    values = [str(o.get("value")) for o in var.get("options") or () if isinstance(o, dict)]
+    if not values or any(v.lower() not in AMOUNT_ORDER for v in values):
+        return []
+    return sorted(values, key=lambda v: AMOUNT_ORDER.index(v.lower()))
+
+
+def heaviest_start(declared: list[dict], given: dict | None) -> dict:
+    """The model's variables with each amount it left out at its heaviest."""
+    out = dict(given or {})
+    for var in declared or ():
+        options = _amount_options(var)
+        if options and var.get("id") not in out:
+            out[var["id"]] = options[-1]
+    return out
+
+
+def heavier_values(declared: list[dict], values: dict) -> dict:
+    """A block's values with each amount one step heavier (unchanged when
+    already the heaviest)."""
+    out = dict(values or {})
+    for var in declared or ():
+        options = _amount_options(var)
+        now = str(out.get(var.get("id")))
+        if options and now in options and options.index(now) + 1 < len(options):
+            out[var["id"]] = options[options.index(now) + 1]
+    return out
 
 
 def _heavier(effect: str, values: dict) -> dict:

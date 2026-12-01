@@ -135,7 +135,7 @@ export function plainReply(text: string): string {
 /** A tool result that says nothing changed: a refusal or a list of effects
  *  to pick from. Mirrors server/agent.py _NOTHING_CHANGED. */
 const NOTHING_CHANGED =
-  /^(?:That was refused|Not done|Nothing was added|Nothing to change|That did not work|There is no tool|No ready-made effect|The AI model on this PC picks|Missing argument|The engine refused|Could not reach|This clip isn't open|That animation was)/i
+  /^(?:That was refused|Already tried in this reply|Not done|Nothing was added|Nothing to change|That did not work|There is no tool|No ready-made effect|The AI model on this PC picks|Missing argument|The engine refused|Could not reach|This clip isn't open|That animation was)/i
 
 /** The earlier turns as the engine wants them: the words, and for each
  *  reply from the model its tool steps (name, whether it did something, the
