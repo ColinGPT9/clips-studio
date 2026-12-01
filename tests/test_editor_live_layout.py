@@ -112,12 +112,15 @@ class FakeBridge:
     def __init__(self, editor: FakeEditor | None, project_id: str):
         self.editor, self.project_id = editor, project_id
         self.calls: list = []
+        self.busy = False
 
     def shown(self, project_id):
         return self.editor is not None and project_id == self.project_id
 
-    def read(self, project_id, path, document=True, timeout=5.0):
+    def read(self, project_id, path, document=True, timeout=5.0, wait=None):
         self.calls.append("read")
+        if self.busy:
+            raise live.Refused("busy")
         return live.Snapshot(document=copy.deepcopy(self.editor.doc), rev=self.editor.rev)
 
     def apply(self, project_id, path, command, *, rev, timeout=15.0):
@@ -344,3 +347,43 @@ def test_an_undo_between_two_gaming_layouts_on_the_same_lanes_is_read_back(made)
     assert undone is not None and undone["layout"] == manifest.get("layout")
     editor.redo()
     assert live.reconcile(m, editor.doc) is None
+
+
+def test_right_after_a_live_change_the_project_reads_the_new_layout_not_the_saved_file(made):
+    # The headless check (fix:kl): the saved concat.json keeps the old layout
+    # until the editor autosaves, so reconciling against it right after a
+    # live change said the layout just left. While shown, the window is read.
+    data, manifest, row, project_dir, _ = made
+    pid = manifest["id"]
+    editor = FakeEditor(kg._read(project_dir))
+    bridge = FakeBridge(editor, pid)
+    _prepare(data, manifest, row, {"gaming": {**kg.GAMING, "preset": "circle_cam"}})
+    relayout.apply_live(data, pid, bridge=bridge)
+    m = registry.load(data, pid)
+    stale = live.reconcile(m, kg._read(project_dir))        # the file, not saved yet
+    assert stale is not None and stale["layout"] == manifest.get("layout")
+    assert live.current(bridge, data, pid, m) is None       # the window: the new layout stands
+    # Ctrl+Z in the editor, not saved yet: read from the window too.
+    editor.undo()
+    undone = live.current(bridge, data, pid, m)
+    assert undone is not None and undone["layout"] == manifest.get("layout")
+    editor.redo()
+    # A change of it going in meanwhile: nothing overrides the manifest.
+    bridge.busy = True
+    assert live.current(bridge, data, pid, m) is None
+    bridge.busy = False
+    # Not shown any more: the saved file decides, as before.
+    bridge.editor = None
+    assert live.current(bridge, data, pid, m) == stale
+
+
+def test_a_read_that_may_not_wait_is_refused_as_busy_while_another_holds_the_project():
+    bridge = live.Bridge()
+    held = bridge._lock("p1")
+    held.acquire()
+    try:
+        with pytest.raises(live.Refused) as e:
+            bridge.read("p1", "x", wait=0.05)
+        assert e.value.code == "busy"
+    finally:
+        held.release()

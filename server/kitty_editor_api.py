@@ -278,12 +278,10 @@ def install(app, *, db, data_dir: Path, session_secret: str, broadcaster, config
         return out
 
     def _reconciled(manifest: dict) -> dict:
-        try:
-            saved = json.loads((Path(str(manifest.get("project_dir") or "")) / "concat.json").read_text(
-                encoding="utf-8"))
-        except (OSError, ValueError):
-            return {}
-        return live.reconcile(manifest, saved) or {}
+        # While the editor shows the project live, its window is read: the
+        # saved concat.json keeps the old layout until the editor saves, so
+        # right after a live change it would say the layout just left.
+        return live.current(bridge, data_dir, str(manifest.get("id") or ""), manifest) or {}
 
     def default_export_name(manifest: dict) -> str:
         stem = registry.safe_name(manifest.get("export_name") or manifest.get("name") or "Video", "Video")
