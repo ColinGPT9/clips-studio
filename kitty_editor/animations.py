@@ -55,6 +55,11 @@ HELD = "The editor still has this project open."
 # How the layer was left in the editor, kept with the record entry.
 EDITOR_KEYS = ("scale", "offsetX", "offsetY", "rotation", "opacity", "fadeIn", "fadeOut")
 MIN_SECONDS = 1 / 30
+# The blends a layer may carry in Concat's own clip "blend" (concat-core
+# timeline.rs Blend); "normal" keeps kittyBlend "display" as before.
+CLIP_BLENDS = ("screen", "add", "lighten", "multiply")
+AMBIGUOUS = "Two animation layers match {which!r}: {names}. Say which one."
+NO_LAYER = "This clip has no animation layer that matches {which!r}."
 _FILE = re.compile(r"^[\w.-]+\.(?:mov|webm)$", re.IGNORECASE)
 _QUEUE_GUARD = threading.Lock()
 
@@ -98,7 +103,7 @@ def layer_name(entry: dict) -> str:
     """The lane's clip name on the timeline: "Animation: lower third"."""
     label = " ".join(str(entry.get("label") or "").split())
     kind = entry.get("kind")
-    if kind == "block" and label:
+    if kind in ("block", "template", "component") and label:
         words = label.replace("-", " ").replace("_", " ")
     elif kind == "request" and label:
         words = label[:40].rstrip()
@@ -189,7 +194,15 @@ def shape(clip: dict, entry: dict, length: float | None) -> None:
             clip[key] = _num(looks[key], clip.get(key, 0.0) or 0.0)
     clip["name"] = layer_name(entry)
     clip[KEY] = bare_file(entry.get("file"))
-    clip[BLEND_KEY] = BLEND
+    blend = str(entry.get("blend") or "normal")
+    if blend in CLIP_BLENDS:
+        # A light leak's screen (video/hyperframes.blend_of): the clip's own
+        # Concat blend, drawn by the fork in preview and export; the
+        # Inspector shows it and he can change it.
+        clip["blend"] = blend
+        clip.pop(BLEND_KEY, None)
+    else:
+        clip[BLEND_KEY] = BLEND
     if entry.get("add_id"):
         clip[ADD_KEY] = str(entry["add_id"])
     for key in ("kittyTimeLink", "kittyLookLink", "kittyRole"):
@@ -395,6 +408,28 @@ def layers_of(manifest: dict) -> list[dict]:
         return []
 
 
+def pick(found: list[dict], which) -> list[dict]:
+    """The layers `which` means, from layers_of (bottom lane first):
+    "all"; "last" (the top lane: the newest add lands on a new top lane);
+    else a name, matched case-insensitively against the layer's name and
+    file. Raises ValueError with a plain sentence when none or two match."""
+    which = str(which or "all").strip()
+    if which.lower() == "all":
+        return list(found)
+    if not found:
+        raise ValueError(NO_LAYER.format(which=which))
+    if which.lower() in ("last", "latest", "newest", "top"):
+        return [found[-1]]
+    words = which.lower().removeprefix("animation:").strip()
+    hits = [layer for layer in found
+            if words in str(layer.get("name") or "").lower() or words == str(layer.get("file") or "").lower()]
+    if not hits:
+        raise ValueError(NO_LAYER.format(which=which))
+    if len({h["file"] for h in hits}) > 1:
+        raise ValueError(AMBIGUOUS.format(which=which, names=" and ".join(f'"{h["name"]}"' for h in hits[:2])))
+    return hits[:1]
+
+
 def length_of(manifest: dict) -> float:
     """The program's length on the project's clip tab (0.0 when unknown)."""
     try:
@@ -492,13 +527,15 @@ def _done(data_dir, project_id: str) -> None:
         pass
 
 
-def _strip(project: dict, keep: set) -> int:
-    """Every animation layer (but those in `keep`) off every tab, and the
-    lanes that held nothing else. How many came off the active tab."""
+def _strip(project: dict, keep: set, files: set | None = None) -> int:
+    """Every animation layer (but those in `keep`; only those of `files`
+    when given) off every tab, and the lanes that held nothing else. How
+    many came off the active tab."""
     off = 0
     for timeline in _timelines(project) or [project]:
         clips = timeline.get("clips") or []
-        gone = [c for c in clips if is_layer(c) and c.get("id") not in keep]
+        gone = [c for c in clips if is_layer(c) and c.get("id") not in keep
+                and (files is None or c.get(KEY) in files)]
         if not gone:
             continue
         lanes = {str(c.get("trackId")) for c in gone}
@@ -535,6 +572,64 @@ def _copy_to_tabs(project: dict, source: dict, ids: list[str], mint) -> None:
             timeline.setdefault("clips", []).append(copied)
 
 
+def _media_seconds(project: dict, clip: dict) -> float | None:
+    item = next((m for m in project.get("media") or () if isinstance(m, dict)
+                 and str(m.get("id")) == str(clip.get("mediaId"))), None)
+    seconds = _num((item or {}).get("duration"), 0.0)
+    return seconds if seconds > 0 else None
+
+
+def _replace(project: dict, old: str, add_id: str) -> int:
+    """On every tab: the clips the add `add_id` made take the old layer's
+    lane, start and editor looks; the old clips and the lanes the add made
+    go. One lane before, one lane after. How many were replaced."""
+    done = 0
+    for timeline in _timelines(project) or [project]:
+        clips = timeline.get("clips") or []
+        olds = [c for c in clips if is_layer(c) and c.get(KEY) == old]
+        news = [c for c in clips if is_layer(c) and str(c.get(ADD_KEY)) == add_id]
+        if not olds or not news:
+            continue
+        before, made = olds[0], news[0]
+        made_lane = str(made.get("trackId"))
+        made["trackId"] = before.get("trackId")
+        made["start"] = before.get("start", made.get("start"))
+        for key in EDITOR_KEYS:
+            if key in before:
+                made[key] = before[key]
+        timeline["clips"] = [c for c in clips if c not in olds]
+        left = {str(c.get("trackId")) for c in timeline["clips"] if isinstance(c, dict)}
+        timeline["tracks"] = [t for t in timeline.get("tracks") or ()
+                              if not (isinstance(t, dict) and str(t.get("id")) == made_lane and made_lane not in left)]
+        done += 1
+    return done
+
+
+def _retime(project: dict, file: str, start, duration) -> int:
+    """That file's layers on every tab get the new start and length, capped
+    at the file's own length (no empty hold) and at the program's end."""
+    done = 0
+    for timeline in _timelines(project) or [project]:
+        end = program_length(timeline)
+        for clip in timeline.get("clips") or ():
+            if not (is_layer(clip) and clip.get(KEY) == file):
+                continue
+            if start is not None:
+                clip["start"] = round(max(0.0, _num(start, 0.0)), 6)
+            begin = _num(clip.get("start"), 0.0)
+            want = _num(duration, _num(clip.get("duration"), 0.0)) if duration is not None else _num(
+                clip.get("duration"), 0.0)
+            media = _media_seconds(project, clip)
+            if media is not None:
+                speed = max(0.1, _num(clip.get("speed"), 1.0))
+                want = min(want, (media - _num(clip.get("sourceStart"), 0.0)) / speed)
+            if end:
+                want = min(want, end - begin)
+            clip["duration"] = round(max(MIN_SECONDS, want), 6)
+            done += 1
+    return done
+
+
 def apply(data_dir, project_id: str, *, exe: str, open_session=None) -> dict:
     """Make the queued changes on the saved project, under its lock: a
     remove takes every layer off; each add after the last remove is made
@@ -562,13 +657,21 @@ def apply(data_dir, project_id: str, *, exe: str, open_session=None) -> dict:
         except Exception as e:
             _put_back(data_dir, project_id, changes)
             raise Failed(NOT_APPLIED) from e
-        last = max((i for i, c in enumerate(changes) if c.get("remove")), default=-1)
+        last = max((i for i, c in enumerate(changes) if c.get("remove") == "all"), default=-1)
         removing = last >= 0
         present = {str(c.get(ADD_KEY)) for c in source.get("clips") or () if isinstance(c, dict) and c.get(ADD_KEY)}
         home = registry.folder(data_dir, project_id)
         todo, missing = [], False
+        # One layer at a time (remove some, replace, retime): made on the
+        # saved JSON after the editor's own adds, under the same lock and the
+        # same Held check, so the window never holds a project they change.
+        ops = [c for c in changes[last + 1:]
+               if isinstance(c.get("remove"), dict) or isinstance(c.get("replace"), dict)
+               or isinstance(c.get("retime"), dict)]
         for change in changes[last + 1:]:
             entry = change.get("add")
+            if entry is None and isinstance(change.get("replace"), dict):
+                entry = change["replace"].get("add")
             if not isinstance(entry, dict) or change["id"] in present or not bare_file(entry.get("file")):
                 continue
             file = animations_dir(data_dir) / entry["file"]
@@ -576,7 +679,7 @@ def apply(data_dir, project_id: str, *, exe: str, open_session=None) -> dict:
                 missing = True
                 continue
             todo.append({**entry, "add_id": change["id"], "path": str(link_into(home / "media", file))})
-        if not removing and not todo:
+        if not removing and not todo and not ops:
             _done(data_dir, project_id)
             return {"added": 0, "removed": 0}
         project_dir = str(path.parent)
@@ -612,6 +715,24 @@ def apply(data_dir, project_id: str, *, exe: str, open_session=None) -> dict:
                 return f"{prefix}{counter[0]}"
 
             _copy_to_tabs(project, source, ids, mint)
+            gone: set = set()
+            changed = 0
+            for change in ops:
+                if isinstance(change.get("remove"), dict):
+                    files = {f for f in (bare_file(x) for x in change["remove"].get("files") or ()) if f}
+                    removed += _strip(project, set(), files=files)
+                    gone |= files
+                elif isinstance(change.get("replace"), dict):
+                    old = bare_file(change["replace"].get("file"))
+                    if old and _replace(project, old, change["id"]):
+                        gone.add(old)
+                        changed += 1
+                elif isinstance(change.get("retime"), dict):
+                    when = change["retime"]
+                    changed += _retime(project, bare_file(when.get("file")) or "", when.get("start"),
+                                       when.get("duration")) and 1
+            if gone:
+                _unused_media(project, gone)
             before = json.loads(original.decode("utf-8")).get("activeTimelineId")
             if before and any(t.get("id") == before for t in _timelines(project)):
                 project["activeTimelineId"] = before
@@ -631,7 +752,7 @@ def apply(data_dir, project_id: str, *, exe: str, open_session=None) -> dict:
             _put_back(data_dir, project_id, changes)
             raise Failed(NOT_APPLIED) from e
         _done(data_dir, project_id)
-        return {"added": len(made), "removed": removed}
+        return {"added": len(made), "removed": removed, "changed": changed}
 
 
 def check_files(data_dir, project_id: str) -> int:

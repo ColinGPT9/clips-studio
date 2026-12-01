@@ -184,7 +184,7 @@ def test_string_arguments_are_parsed(monkeypatch):
     out, calls, _ = _run(monkeypatch, [
         {"role": "assistant",
          "tool_calls": [{"function": {"name": "list_videos", "arguments": '{"a": 1}'}}]},
-        {"role": "assistant", "content": "done"},
+        {"role": "assistant", "content": "You have one video."},
     ])
     assert calls == ["list_videos"]
     assert out["steps"][0]["arguments"] == {"a": 1}
@@ -242,8 +242,10 @@ def test_the_model_gets_room_for_the_tool_list(monkeypatch):
 
 
 def test_an_empty_answer_says_so(monkeypatch):
-    out, calls, _ = _run(monkeypatch, [{"role": "assistant", "content": ""}])
+    # N4: one nudge first; a second empty turn is said plainly.
+    out, calls, fake = _run(monkeypatch, [{"role": "assistant", "content": ""}] * 2)
     assert calls == [] and "didn't answer" in out["reply"]
+    assert {"role": "user", "content": agent.NUDGE} in fake.seen[1]["messages"]
 
 
 def test_the_box_offers_the_gemma_4_build_that_fits_the_card():

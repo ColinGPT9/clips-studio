@@ -3432,6 +3432,45 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
             raise HTTPException(400, "Choose a model in the list.")
         return {"chosen": agent_box.choose(spec), **agent_box.check()}
 
+    def clip_facts(context: str) -> str:
+        """One system line for AI Chat when the place line names a clip (N2):
+        its length and its animation layers, so "throughout the whole video"
+        has a number and "is it there?" has an answer. Read-only; any failure
+        leaves the line out."""
+        from kitty_editor import animations as _anims
+        from server.agent import _OPEN_CLIP, _OPEN_PROJECT
+
+        try:
+            opened = _OPEN_CLIP.search(context or "")
+            if opened is None:
+                return ""
+            clip_id = int(opened.group(1))
+            shown = _OPEN_PROJECT.search(context or "")
+            d = db()
+            try:
+                row = d.get_clip(clip_id)
+            finally:
+                d.close()
+            if row is None:
+                return ""
+            target = _anims.project_for(data_dir, row, shown.group(1) if shown else None)
+            length = (_anims.length_of(target) if target else 0.0) or max(
+                0.0, float(row["end_s"] or 0) - float(row["start_s"] or 0))
+            hook = row["hook"] if "hook" in row.keys() else ""
+            title = " ".join(str((target or {}).get("name") or hook or "").split())[:80]
+            named = f'Clip {clip_id} ("{title}")' if title else f"Clip {clip_id}"
+            line = f"{named} is {round(length, 1):g} seconds long."
+            if target is None:
+                return line
+            layers = _anims.layers_of(target)
+            if not layers:
+                return line + " It has no animation layers."
+            parts = [f"{str(la['name']).removeprefix('Animation: ')} {round(la['start'], 1):g}-"
+                     f"{round(la['start'] + la['duration'], 1):g} s" for la in layers]
+            return line + " Its animation layers: " + "; ".join(parts) + "."
+        except Exception:
+            return ""
+
     @app.post("/agent/chat")
     def agent_chat(body: AgentIn):
         """One exchange with the assistant."""
@@ -3464,7 +3503,9 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
                 # in the sentence still beats the bar above it. A file on this
                 # PC follows the bar's switches just as a link does.
                 with_defaults(arguments, body.defaults)
-            if name == "add_animation":
+            # Only the panel's own id, never one the model wrote (review:anim 13).
+            arguments.pop("progress_id", None)
+            if name in ("add_animation", "change_animation"):
                 # A request the engine writes is written by the model this box
                 # runs on, through the app's own providers (OpenRouter's
                 # attribution headers included), never a different one.
@@ -3473,7 +3514,7 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
                     # Not in the tool's schema: the model never sees or fills it.
                     arguments["progress_id"] = body.run
             aimed = ""
-            if name in ("add_animation", "remove_animations"):
+            if name in ("add_animation", "remove_animations", "change_animation"):
                 # The clip open on the Editor page (its place line,
                 # lib/editorPlace.ts) unless the person typed a clip number:
                 # the animation is a layer of that clip's project (HF-L). Left
@@ -3541,6 +3582,8 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
                     structured = None
             return text, structured
 
+        facts = clip_facts(body.context or "")
+        log_dir = Path(config["paths"]["data_dir"]) / "logs"
         try:
             if cloud:
                 from llm.registry import create_backend
@@ -3549,12 +3592,12 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
                 # box's, never written back: the pipeline keeps its own.
                 return run_cloud(body.message, body.history, TOOLS, call_tool,
                                  create_backend(agent_box.backend_config(box_spec)),
-                                 context=body.context)
+                                 context=body.context, facts=facts, log_dir=log_dir)
             return run(
                 body.message, body.history, TOOLS, call_tool, agent_box.ollama_host, model,
                 # Never below 16K: the tool list alone fills most of Ollama's 4K default.
                 num_ctx=max(16384, int(config["llm"].get("num_ctx") or 0)),
-                context=body.context,
+                context=body.context, facts=facts, log_dir=log_dir,
             )
         except Exception as e:
             from llm.providers.base import LLMError
