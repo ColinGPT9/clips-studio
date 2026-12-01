@@ -1608,6 +1608,20 @@ Twenty-seven tools. Processing: `queue_video`, `queue_local_file`, `start_queue`
 `clip_posts`. Animations with HyperFrames: `hyperframes_catalog`, `hyperframes_guide`,
 `add_animation`, `change_animation`, `remove_animations`.
 
+The app's own AI Chat box uses the same tools with one difference for files on the PC: there
+`queue_local_file` is offered only while the person has attached a video to the message
+(the paperclip, or a drop on the panel), without a `path` argument, and the engine sets the
+attached file's path itself; without an attachment the box refuses it and says to attach the
+file. A box-only `open_attached_video` (`shape`) opens the attached video in Clips Kitty
+Editor through the window. Outside MCP clients see neither change: `queue_local_file` keeps
+its `path`. The window sends the attachment as `attachment: {path, force}` on
+`POST /agent/chat` (and `attached_video`, a video id, for "these clips" later in the chat);
+`POST /agent/attachment` (internal) checks a file with Add videos' limits when it is
+attached. The reply's `attachment` says what happened (`queued` with `job_id` and
+`video_id`, `already` with `clips`, `edit` with `shape`, `refused` with `reason`, or
+`unused`). An empty message with a video attached, or only a topic, is queued with no model
+call, the words as its `focus`; "open it in the editor" is opened with no model call.
+
 ### Animations (HyperFrames)
 
 Clips Kitty uses [HyperFrames](https://github.com/heygen-com/hyperframes) (HeyGen,

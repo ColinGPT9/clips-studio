@@ -1,6 +1,6 @@
 // The renderer talks to the local API over HTTP; only narrow native
 // affordances are exposed here, so the renderer never gains Node access.
-import { contextBridge, ipcRenderer } from 'electron'
+import { contextBridge, ipcRenderer, webUtils } from 'electron'
 
 contextBridge.exposeInMainWorld('studio', {
   platform: process.platform,
@@ -10,6 +10,16 @@ contextBridge.exposeInMainWorld('studio', {
   pickVideoFile: (title?: string): Promise<string | null> => ipcRenderer.invoke('pick-video-file', title),
   // Multi-select variant, for queueing a batch of local files at once.
   pickVideoFiles: (): Promise<string[]> => ipcRenderer.invoke('pick-video-files'),
+  // The path of a file dropped on the window (AI Chat's "Attach a video").
+  // '' for a File with no file on disk behind it. Electron's own way since
+  // File.path went away; the engine checks the path before using it.
+  pathForFile: (file: File): string => {
+    try {
+      return webUtils.getPathForFile(file)
+    } catch {
+      return ''
+    }
+  },
   // Native image-file picker (watermark logo upload).
   pickImageFile: (): Promise<string | null> => ipcRenderer.invoke('pick-image-file'),
   /** A thumbnail as base64 data rather than a path — the backend never sees a

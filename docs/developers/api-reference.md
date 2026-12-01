@@ -4,7 +4,7 @@
 
 API version **1** (`GET /health` → `api_version`). The engine listens on `http://127.0.0.1:8765`. How to call it, with examples and the gotchas, is in [`docs/API.md`](../API.md); what the labels promise is in [API](api.md).
 
-312 routes: **60 stable**, **53 experimental**, 199 internal.
+313 routes: **60 stable**, **53 experimental**, 200 internal.
 
 | Label | Promise |
 |---|---|
@@ -222,7 +222,7 @@ Everything else. Grouped by the first part of the path; the module is where it i
 
 | Area | Routes | Module |
 |---|---|---|
-| `/agent` | `POST /agent/chat`<br>`PUT /agent/model`<br>`GET /agent/models`<br>`GET /agent/status` | `server.api` |
+| `/agent` | `POST /agent/attachment`<br>`POST /agent/chat`<br>`PUT /agent/model`<br>`GET /agent/models`<br>`GET /agent/status` | `server.api` |
 | `/ai` | `GET /ai/providers/{provider_id}/callback/{state}`<br>`POST /ai/providers/{provider_id}/connect`<br>`POST /ai/providers/{provider_id}/stt-check`<br>`GET /ai/signin/{provider_id}`<br>`POST /ai/signin/{provider_id}/automation`<br>`POST /ai/signin/{provider_id}/cancel`<br>`GET /ai/signin/{provider_id}/models`<br>`POST /ai/signin/{provider_id}/sign-out`<br>`POST /ai/signin/{provider_id}/start`<br>`POST /ai/signin/{provider_id}/test` | `server.ai_api` |
 | `/animations` | `GET /animations/effect`<br>`GET /animations/progress`<br>`GET /animations/record` | `server.animations_api` |
 | `/assets` | `GET /assets/library`<br>`GET /assets/library/{file}` | `server.audio_library_api` |
