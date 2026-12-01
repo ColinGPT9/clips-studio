@@ -298,3 +298,62 @@ def test_screen_burn_brightens_and_never_darkens(tmp_path):
                     "-map", "[vout]", "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "gray", str(out)], check=True)
     data = out.read_bytes()
     assert min(data) >= 0x40 - 2 and sum(data) / len(data) > 0x40 + 8
+
+
+def test_rain_on_lens_doesnt_bring_a_glass_phone_block():
+    items = _items() + [hf._item({"name": "ios26-liquid-glass", "title": "iOS 26 Liquid Glass Home Screen",
+                                  "tags": ["mockup"], "duration": 15}, "block", {})]
+    names = [i["name"] for i in hf.search("rain on lens", items)]
+    assert names[0] == "lens-rain" and "ios26-liquid-glass" not in names
+    assert hf.search("rain on glass", items)[0]["name"] == "lens-rain"
+
+
+def test_leak_and_flash_overlays_are_addable_but_the_shader_transition_is_not():
+    leak = hf._item({"name": "organic-light-leak-overlay", "tags": ["light-leak", "film", "memory", "transition",
+                                                                     "overlay", "media-treatment-overlay"]},
+                    "block", {})
+    flash = hf._item({"name": "editorial-flash-overlay", "tags": ["flash", "editorial", "social", "light",
+                                                                  "transition", "overlay", "media-treatment-overlay"]},
+                     "block", {})
+    shader = hf._item({"name": "light-leak", "tags": ["transition", "shader"]}, "block", {})
+    assert leak["addable"] and flash["addable"] and not shader["addable"]
+    assert leak["blend"] == flash["blend"] == "screen"
+    assert leak["full_frame"] and leak["default_length"] == "whole"
+
+
+def test_a_listing_saved_in_an_older_shape_is_fetched_again(tmp_path, monkeypatch):
+    folder = tmp_path / "animations"
+    folder.mkdir()
+    old = {"revision": "", "items": [{"name": "organic-light-leak-overlay", "addable": False}]}
+    (folder / "catalog.json").write_text(json.dumps(old), encoding="utf-8")
+    calls = []
+
+    def fake_cli(args, cwd, root=None, timeout=600):
+        calls.append(args)
+        listing = [{"name": "organic-light-leak-overlay", "tags": ["transition", "overlay", "light-leak"]}]
+        return subprocess.CompletedProcess(args, 0, json.dumps(listing if args[2] == "block" else []), "")
+
+    monkeypatch.setattr(hf, "run_cli", fake_cli)
+    monkeypatch.setattr(hf, "_registry_revision", lambda root=None: "")
+    monkeypatch.setattr(hf, "registry_item", lambda name, root=None: {})
+    hf._catalog_cache.clear()
+    try:
+        items = {i["name"]: i for i in hf.catalog_all(data_dir=tmp_path)}
+        assert calls and items["organic-light-leak-overlay"]["addable"] is True
+        assert json.loads((folder / "catalog.json").read_text(encoding="utf-8"))["format"] == hf.CATALOG_FORMAT
+    finally:
+        hf._catalog_cache.clear()
+
+
+def test_find_effect_never_trusts_an_older_saved_listing(tmp_path, monkeypatch):
+    folder = tmp_path / "animations"
+    folder.mkdir()
+    (folder / "catalog.json").write_text(json.dumps({"items": [{"name": "x-leak", "addable": False}]}),
+                                         encoding="utf-8")
+    monkeypatch.setattr(hf, "registry_item", lambda name, root=None: {})
+    hf._catalog_cache.clear()
+    assert hf.find_effect("x-leak", data_dir=tmp_path) is None
+    (folder / "catalog.json").write_text(json.dumps({"format": hf.CATALOG_FORMAT,
+                                                     "items": [{"name": "x-leak", "addable": True}]}),
+                                         encoding="utf-8")
+    assert hf.find_effect("x-leak", data_dir=tmp_path)["addable"] is True

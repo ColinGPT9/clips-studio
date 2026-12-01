@@ -317,6 +317,9 @@ NETWORK_WORDS = ("ENOTFOUND", "ECONNREFUSED", "ECONNRESET", "ETIMEDOUT", "fetch 
                  "EAI_AGAIN", "network")
 
 _catalog_cache: dict[str, dict] = {}
+# The shape of a saved listing's items (_item). A change to how items are read
+# (2: leak and flash overlays are addable) fetches the listing again.
+CATALOG_FORMAT = 2
 
 
 def _cli_failed(result, what: str) -> HyperFramesError:
@@ -418,7 +421,9 @@ def _item(raw: dict, kind: str, reg: dict) -> dict:
         # snippet to paste into a composition, not a composition to mount.
         item["addable"] = False
         item["reason"] = "a snippet to paste into a composition, not a layer on its own"
-    elif "transition" in tags:
+    elif "transition" in tags and not tags & {"overlay", "media-treatment-overlay"}:
+        # light-leak (transition, shader) joins two scenes; the leak and flash
+        # OVERLAYS are tagged transition too, and do go over footage.
         item["addable"] = False
         item["reason"] = "a transition between two scenes, not an overlay"
     else:
@@ -440,7 +445,7 @@ def catalog_all(root: Path | None = None, data_dir: Path | None = None) -> list[
     revision = _registry_revision(root)
     key = str(root or "")
     cached = _catalog_cache.get(key)
-    if cached and cached.get("revision") == revision:
+    if cached and cached.get("revision") == revision and cached.get("format") == CATALOG_FORMAT:
         return templates() + cached["items"]
     disk = Path(data_dir) / "animations" / "catalog.json" if data_dir else None
     saved = None
@@ -449,7 +454,8 @@ def catalog_all(root: Path | None = None, data_dir: Path | None = None) -> list[
             saved = json.loads(disk.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             saved = None
-        if isinstance(saved, dict) and saved.get("revision") == revision and isinstance(saved.get("items"), list):
+        if (isinstance(saved, dict) and saved.get("revision") == revision and saved.get("format") == CATALOG_FORMAT
+                and isinstance(saved.get("items"), list)):
             _catalog_cache[key] = saved
             return templates() + saved["items"]
     items: list[dict] = []
@@ -469,7 +475,7 @@ def catalog_all(root: Path | None = None, data_dir: Path | None = None) -> list[
                     items.append(_item(raw, kind, reg))
     finally:
         shutil.rmtree(work, ignore_errors=True)
-    record = {"revision": revision, "fetched_at": int(time.time()), "items": items}
+    record = {"revision": revision, "format": CATALOG_FORMAT, "fetched_at": int(time.time()), "items": items}
     _catalog_cache[key] = record
     if disk is not None:
         try:
@@ -490,10 +496,12 @@ STOP_WORDS = frozenset(
     "going after they show through throughout whole entire all is are be".split())
 # Words that mean the same thing for a search. No "screen" or "camera" for
 # lens: "confetti across the screen" or "camera shake" is not rain on glass.
+# No "glass" either: "rain on lens" ranked their 3D phone block
+# ios26-liquid-glass second (eng:app proof); lens-rain's own tags have glass.
 SYNONYMS = {
     **dict.fromkeys(("rain", "rains", "raining", "rainy", "raindrop", "raindrops", "droplet", "droplets",
                      "drop", "drops", "water", "wet", "drizzle", "storm", "stormy", "downpour"), "rain"),
-    **dict.fromkeys(("lens", "lense", "lenses", "glass", "windshield", "window"), "lens"),
+    **dict.fromkeys(("lens", "lense", "lenses", "windshield", "window"), "lens"),
     **dict.fromkeys(("snow", "snowfall", "snowing", "snowy", "flakes", "snowflakes"), "snow"),
     **dict.fromkeys(("sparkle", "sparkles", "glitter", "sparkly"), "sparkle"),
     **dict.fromkeys(("fire", "flame", "flames", "burning"), "fire"),
@@ -568,8 +576,10 @@ def find_effect(name: str, root: Path | None = None, data_dir: Path | None = Non
     listed = (_catalog_cache.get(str(root or "")) or {}).get("items")
     if listed is None and data_dir is not None:
         try:
-            listed = json.loads((Path(data_dir) / "animations" / "catalog.json").read_text(encoding="utf-8"))["items"]
-        except (OSError, ValueError, KeyError, TypeError):
+            saved = json.loads((Path(data_dir) / "animations" / "catalog.json").read_text(encoding="utf-8"))
+            # An older shape's items are read again, never trusted (CATALOG_FORMAT).
+            listed = saved["items"] if saved.get("format") == CATALOG_FORMAT else None
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
             listed = None
     if listed is None and fetch:
         try:
@@ -1425,6 +1435,12 @@ def estimate(kind: str, frames: int, seconds: float, model: str = "", history=No
             "gate": round(gate, 1), "review": round(review, 1)}
 
 
+# Their render pct is trusted for the time left once it has moved this much,
+# and a new estimate never raises the time left by more than RISE_S a report.
+PCT_TRUSTED = 10.0
+RISE_S = 1.0
+
+
 class _Progress:
     """What make() tells `on_progress`: the stage, the seconds left in it and
     the ones after it (eta_s, from estimate()) and the seconds so far. A
@@ -1439,6 +1455,13 @@ class _Progress:
         self.stage: str | None = None
         self.since = t0
         self.pct: float | None = None
+        # Their first pct in this render and when it came: the rate is
+        # measured from there (it starts at 25 after a few seconds of set-up,
+        # so pct / time from the stage's start ran far too low, then high).
+        self.pct0: tuple[float, float] | None = None
+        # The last eta reported in this stage and when, so a new rate never
+        # makes the time left jump up (at most RISE_S each report).
+        self.last: tuple[float, float] | None = None
 
     def plan(self, frames: int, est: dict) -> None:
         self.frames = frames
@@ -1452,11 +1475,12 @@ class _Progress:
             return None
         i = STAGES.index(self.stage)
         spent = now - self.since
-        if self.stage == "render" and self.pct is not None and self.pct >= 10:
+        moved = (self.pct - self.pct0[0]) if self.pct is not None and self.pct0 is not None else 0.0
+        if self.stage == "render" and moved >= PCT_TRUSTED:
             # Their own progress, once it means something: on a busy PC
             # (a video processing beside it) the wall-time guess ran to
             # "almost done" at 30 % (review:anim finding 5).
-            here = spent * (100 - min(100.0, self.pct)) / self.pct
+            here = (now - self.pct0[1]) * (100 - min(100.0, self.pct)) / moved
         else:
             here = max(0.0, self.est.get(self.stage, 0.0) - spent)
         return here + sum(self.est.get(s, 0.0) for s in STAGES[i + 1:])
@@ -1474,15 +1498,21 @@ class _Progress:
         now = time.monotonic()
         if stage != self.stage:
             self.stage, self.since = stage, now
-            self.pct = None
+            self.pct = self.pct0 = self.last = None
         if stage == "render" and extra.get("pct") is not None:
             try:
                 self.pct = float(extra["pct"])
+                if self.pct0 is None:
+                    self.pct0 = (self.pct, now)
             except (TypeError, ValueError):
                 pass
         if self.callback is None:
             return
         left = self.left(now)
+        if left is not None and self.last is not None:
+            left = min(left, max(0.0, self.last[0] - (now - self.last[1])) + RISE_S)
+        if left is not None:
+            self.last = (left, now)
         try:
             self.callback({"stage": stage, "eta_s": None if left is None else round(left, 1),
                            "elapsed_s": round(now - self.t0, 1), **extra})
