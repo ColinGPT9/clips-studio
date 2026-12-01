@@ -50,6 +50,7 @@ EBUSY_WAIT = 2.0
 
 # Replaced in tests, so no test spawns Node or waits.
 spawn = subprocess.run
+popen = subprocess.Popen
 sleep = time.sleep
 
 
@@ -187,6 +188,82 @@ def run_cli(args: list[str], cwd: Path, root: Path | None = None, timeout: float
                            encoding="utf-8", errors="replace", timeout=timeout)
         except subprocess.TimeoutExpired as e:
             raise HyperFramesError(f"HyperFrames took longer than {int(timeout)} seconds and was stopped.") from e
+        if result.returncode == 0 or not _ebusy(result) or attempt == EBUSY_ATTEMPTS:
+            return result
+        sleep(EBUSY_WAIT * attempt)
+    return result
+
+
+# Their render prints `@hf-progress {"code", "done", "total", "pct"}` lines on
+# stdout unless --quiet is given (render-W33AEMDZ.js), even when piped.
+PROGRESS_MARK = "@hf-progress"
+# The other lines a live run keeps, for the error message (_tail).
+LIVE_TAIL = 40
+
+
+def parse_progress(line: str) -> dict | None:
+    """One `@hf-progress` line as {code, done, total, pct}; None for any other line."""
+    text = (line or "").strip()
+    if not text.startswith(PROGRESS_MARK):
+        return None
+    try:
+        data = json.loads(text[len(PROGRESS_MARK):].strip())
+    except ValueError:
+        return None
+    if not isinstance(data, dict):
+        return None
+    out = {}
+    for key in ("done", "total", "pct"):
+        try:
+            out[key] = float(data[key]) if key == "pct" else int(data[key])
+        except (KeyError, TypeError, ValueError):
+            out[key] = None
+    out["code"] = str(data.get("code") or "")
+    return out
+
+
+def run_cli_live(args: list[str], cwd: Path, root: Path | None = None, timeout: float = 600,
+                 on_line=None):
+    """run_cli, reading their output as it comes: each progress line goes to
+    `on_line(parsed)`, the other lines are kept for the error message. A
+    failing `on_line` is logged and never stops the run."""
+    import collections
+    import threading
+
+    root = Path(root) if root is not None else vendor_root()
+    script = cli_script(root)
+    if not script.exists():
+        raise HyperFramesError(NOT_INSTALLED)
+    node = node_or_error()
+    cmd = [node, str(script), *args]
+    result = None
+    for attempt in range(1, EBUSY_ATTEMPTS + 1):
+        tail: collections.deque = collections.deque(maxlen=LIVE_TAIL)
+        proc = popen(cmd, cwd=str(cwd), env=env(root), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                     text=True, encoding="utf-8", errors="replace")
+
+        def read(stream=proc.stdout, kept=tail):
+            for line in stream or ():
+                parsed = parse_progress(line)
+                if parsed is None:
+                    if line.strip():
+                        kept.append(line.rstrip("\n"))
+                    continue
+                if on_line is not None:
+                    try:
+                        on_line(parsed)
+                    except Exception:
+                        log.exception("hyperframes: progress callback failed")
+
+        reader = threading.Thread(target=read, daemon=True)
+        reader.start()
+        try:
+            rc = proc.wait(timeout=timeout)
+        except subprocess.TimeoutExpired as e:
+            proc.kill()
+            raise HyperFramesError(f"HyperFrames took longer than {int(timeout)} seconds and was stopped.") from e
+        reader.join(timeout=5)
+        result = subprocess.CompletedProcess(cmd, rc, "\n".join(tail), "")
         if result.returncode == 0 or not _ebusy(result) or attempt == EBUSY_ATTEMPTS:
             return result
         sleep(EBUSY_WAIT * attempt)
@@ -430,12 +507,23 @@ def validate(project: Path, root: Path | None = None) -> list[str]:
     return errors
 
 
-def render(project: Path, out: Path, fps: float = 30, root: Path | None = None, timeout: float = 1800) -> Path:
+def render(project: Path, out: Path, fps: float = 30, root: Path | None = None, timeout: float = 1800,
+           on_progress=None) -> Path:
     """Their `render --format mov`: ProRes 4444 with alpha, at the project's
-    canvas (the clip's size) and the clip's frame rate."""
+    canvas (the clip's size) and the clip's frame rate.
+
+    With `on_progress`, their progress lines are read live and passed on as
+    {"stage": "render", "pct", "done", "total", "code"}; only the log output
+    differs, the MOV is the same. Without it, the run is exactly as before
+    (--quiet)."""
     fps_arg = str(int(round(fps))) if abs(fps - round(fps)) < 0.01 else f"{fps:.3f}"
-    result = run_cli(["render", "--format", "mov", "--fps", fps_arg, "--quiet", "-o", str(out)],
-                     cwd=project, root=root, timeout=timeout)
+    if on_progress is None:
+        result = run_cli(["render", "--format", "mov", "--fps", fps_arg, "--quiet", "-o", str(out)],
+                         cwd=project, root=root, timeout=timeout)
+    else:
+        result = run_cli_live(["render", "--format", "mov", "--fps", fps_arg, "-o", str(out)],
+                              cwd=project, root=root, timeout=timeout,
+                              on_line=lambda p: on_progress({"stage": "render", **p}))
     if result.returncode != 0 or not Path(out).exists():
         raise HyperFramesError("HyperFrames couldn't render the animation. " + _tail(result))
     return Path(out)
@@ -575,11 +663,143 @@ def check_variables(block: str, given: dict | None, declared: list[dict]) -> Non
                            "Use those names in variables and try again.")
 
 
+# ---- how long one takes ---------------------------------------------------------
+
+# Measured on the RTX 2060-class test PC (design:fix, 2026-11-27): the model
+# writing a request (about 25 s an ask, 50 s with the common lint retry; a
+# cloud model is quicker), their check (4.8 s for 4 s, 7.8 s for 21.5 s) and
+# their render (20.6 s for 240 frames, 78.5 s for 1291).
+WRITE_LOCAL_S = 45.0
+WRITE_CLOUD_S = 20.0
+STAGES = ("write", "check", "render")
+# The makes the estimate learns from, and how far it may move the defaults.
+HISTORY_USED = 10
+RATIO_CLAMP = (0.5, 2.0)
+
+
+def _check_default(seconds: float) -> float:
+    return 5.0 + 0.15 * max(0.0, seconds)
+
+
+def _render_default(frames: int) -> float:
+    return 9.0 + 0.055 * max(0, frames)
+
+
+def _median(values: list[float]) -> float | None:
+    values = sorted(values)
+    if not values:
+        return None
+    mid = len(values) // 2
+    return values[mid] if len(values) % 2 else (values[mid - 1] + values[mid]) / 2
+
+
+def _local(model: str) -> bool:
+    from llm.spec import is_local
+
+    try:
+        return is_local(model or "")
+    except Exception:
+        return True
+
+
+def estimate(kind: str, frames: int, seconds: float, model: str = "", history=None) -> dict:
+    """Seconds each stage should take: {"write", "check", "render"}.
+
+    The measured defaults, corrected by this PC's own past makes (`history`,
+    timings.json): the write time is the median of the last ones of the same
+    kind and model, and check and render are scaled by the median of measured
+    ÷ default, kept to 0.5-2. Bad or missing history means the defaults."""
+    write = (WRITE_LOCAL_S if _local(model) else WRITE_CLOUD_S) if kind == "request" else 0.0
+    check = _check_default(seconds)
+    render_s = _render_default(frames)
+    entries = [h for h in (history if isinstance(history, list) else []) if isinstance(h, dict)][-HISTORY_USED:]
+
+    def num(entry, key):
+        try:
+            value = float(entry.get(key))
+        except (TypeError, ValueError):
+            return None
+        return value if value >= 0 else None
+
+    if kind == "request":
+        same = [num(h, "write_s") for h in entries if h.get("kind") == kind and str(h.get("model") or "") == model]
+        median = _median([v for v in same if v is not None])
+        if median is not None:
+            write = median
+    ratios = {"check": [], "render": []}
+    for h in entries:
+        secs, frs, c, r = num(h, "seconds"), num(h, "frames"), num(h, "check_s"), num(h, "render_s")
+        if secs is not None and c is not None:
+            ratios["check"].append(c / _check_default(secs))
+        if frs is not None and r is not None:
+            ratios["render"].append(r / _render_default(int(frs)))
+    low, high = RATIO_CLAMP
+    for stage in ratios:
+        median = _median(ratios[stage])
+        if median is not None:
+            factor = min(high, max(low, median))
+            if stage == "check":
+                check *= factor
+            else:
+                render_s *= factor
+    return {"write": round(write, 1), "check": round(check, 1), "render": round(render_s, 1)}
+
+
+class _Progress:
+    """What make() tells `on_progress`: the stage, the seconds left in it and
+    the ones after it (eta_s, from estimate()) and the seconds so far. A
+    failing callback is logged and never stops a make."""
+
+    def __init__(self, callback, t0: float):
+        self.callback = callback
+        self.t0 = t0
+        self.est: dict | None = None
+        self.planned: dict | None = None
+        self.frames = 0
+        self.stage: str | None = None
+        self.since = t0
+
+    def plan(self, frames: int, est: dict) -> None:
+        self.frames = frames
+        self.est = dict(est)
+        self.planned = dict(est)
+
+    def left(self, now: float) -> float | None:
+        if self.stage == "done":
+            return 0.0
+        if not self.est or self.stage not in STAGES:
+            return None
+        i = STAGES.index(self.stage)
+        here = max(0.0, self.est[self.stage] - (now - self.since))
+        return here + sum(self.est[s] for s in STAGES[i + 1:])
+
+    def again(self) -> None:
+        """The model writes it a second time: the write stage gets half its
+        estimate again, so the time left never drops to nothing meanwhile."""
+        if self.est:
+            spent = time.monotonic() - self.since
+            self.est["write"] = max(self.est["write"], spent + self.est["write"] / 2)
+        self.report("write", attempt=2)
+
+    def report(self, stage: str, **extra) -> None:
+        if self.callback is None:
+            return
+        now = time.monotonic()
+        if stage != self.stage:
+            self.stage, self.since = stage, now
+        left = self.left(now)
+        try:
+            self.callback({"stage": stage, "eta_s": None if left is None else round(left, 1),
+                           "elapsed_s": round(now - self.t0, 1), **extra})
+        except Exception:
+            log.exception("hyperframes: progress callback failed")
+
+
 # ---- one animation, made and rendered ------------------------------------------
 
 
 def make(spec: dict, *, size: tuple[int, int], fps: float, out_dir: Path, llm_factory=None,
-         root: Path | None = None) -> dict:
+         root: Path | None = None, on_progress=None, history=None, model: str = "") -> dict:
     """Make one animation as a transparent MOV in `out_dir` and describe it.
 
     `spec` holds one of: `html` (a composition in their format), `block` with
@@ -587,6 +807,10 @@ def make(spec: dict, *, size: tuple[int, int], fps: float, out_dir: Path, llm_fa
     model `llm_factory()` returns, which goes through the app's own providers).
     Plus `start` (seconds into the clip) and, for a block or a request,
     `duration`.
+
+    `on_progress` (optional) hears each stage as it starts (write, write with
+    attempt 2, check, render with their frame counts, done), each with eta_s
+    and elapsed_s; `history` (timings.json) and `model` tune the estimate.
     """
     import uuid
 
@@ -597,6 +821,12 @@ def make(spec: dict, *, size: tuple[int, int], fps: float, out_dir: Path, llm_fa
         raise HyperFramesError("An animation lasts between 0.2 and 120 seconds.")
     timings: dict[str, float] = {}
     t0 = time.monotonic()
+    progress = _Progress(on_progress, t0)
+
+    def plan(kind: str) -> None:
+        frames = int(round(float(duration or 0) * fps))
+        progress.plan(frames, estimate(kind, frames, float(duration or 0), model, history))
+
     work = _scratch()
     try:
         project = new_project(work, size, root=root)
@@ -604,6 +834,7 @@ def make(spec: dict, *, size: tuple[int, int], fps: float, out_dir: Path, llm_fa
             info = add_block(project, spec["block"], spec.get("variables") or None, root=root)
             check_variables(spec["block"], spec.get("variables"), info["variables"])
             duration = duration or info["duration"]
+            plan("block")
             (project / "index.html").write_text(
                 block_root(spec["block"], info, size, duration, spec.get("variables")), encoding="utf-8")
             kind, label = "block", spec["block"]
@@ -613,10 +844,13 @@ def make(spec: dict, *, size: tuple[int, int], fps: float, out_dir: Path, llm_fa
             m = re.search(r'data-duration="([\d.]+)"', html)
             duration = float(m.group(1)) if m else (duration or 0)
             kind, label = "html", "custom"
+            plan("html")
         elif spec.get("request"):
             if llm_factory is None:
                 raise HyperFramesError("No AI model is set up to write the animation.")
             duration = duration or 4.0
+            plan("request")
+            progress.report("write")
             llm = llm_factory()
             guide_text = guide(root)
             html = extract_html(_ask(llm, writing_prompt(spec["request"], size, duration, guide_text)))
@@ -624,6 +858,7 @@ def make(spec: dict, *, size: tuple[int, int], fps: float, out_dir: Path, llm_fa
             errors = validate(project, root=root) if html else ["The answer had no HTML document in it."]
             if errors:
                 # Once more with their errors; after that, a plain answer.
+                progress.again()
                 retry = extract_html(_ask(llm, writing_prompt(spec["request"], size, duration, guide_text,
                                                              previous=html or "(no HTML)", errors=errors)))
                 if not retry:
@@ -635,6 +870,7 @@ def make(spec: dict, *, size: tuple[int, int], fps: float, out_dir: Path, llm_fa
             raise HyperFramesError("Give one of: html (a HyperFrames composition), block (from the catalog), "
                                    "or request (what the animation should be).")
 
+        progress.report("check")
         t1 = time.monotonic()
         errors = validate(project, root=root)
         timings["check"] = time.monotonic() - t1
@@ -649,8 +885,11 @@ def make(spec: dict, *, size: tuple[int, int], fps: float, out_dir: Path, llm_fa
         out_dir = Path(out_dir)
         out_dir.mkdir(parents=True, exist_ok=True)
         name = f"anim-{uuid.uuid4().hex[:12]}.mov"
+        progress.report("render")
         t2 = time.monotonic()
-        mov = render(project, out_dir / name, fps=fps, root=root)
+        live = None if on_progress is None else (lambda p: progress.report(
+            "render", **{k: p.get(k) for k in ("pct", "done", "total")}))
+        mov = render(project, out_dir / name, fps=fps, root=root, on_progress=live)
         timings["render"] = time.monotonic() - t2
         if duration and alpha_cover(mov, min(duration / 2, max(0.0, duration - 0.05))) > 0.97:
             mov.unlink(missing_ok=True)
@@ -658,9 +897,12 @@ def make(spec: dict, *, size: tuple[int, int], fps: float, out_dir: Path, llm_fa
                                    "Its html, body and root need background: transparent.")
     finally:
         shutil.rmtree(work, ignore_errors=True)
+    progress.report("done")
     return {
         "file": name, "start": round(start, 3), "duration": round(float(duration or 0), 3),
         "kind": kind, "label": label, "seconds": {k: round(v, 1) for k, v in timings.items()},
+        "frames": progress.frames, "estimate": progress.planned,
+        "total_s": round(time.monotonic() - t0, 1),
     }
 
 

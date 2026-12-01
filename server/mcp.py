@@ -1118,8 +1118,11 @@ def _clip_named(clip_id: int, reply: dict) -> str:
 
 def _add_animation(args: dict) -> str:
     clip_id = int(args["clip_id"])
+    # progress_id: AI Chat's id for its time-left line (server/api.py
+    # call_tool fills it in). Not in the tool's inputSchema, so a model and
+    # an outside MCP client never see it.
     body = {k: args[k] for k in ("html", "block", "variables", "request", "start", "duration", "model",
-                                 "project_id")
+                                 "project_id", "progress_id")
             if args.get(k) not in (None, "", {})}
     given = [k for k in ("html", "block", "request") if k in body]
     if len(given) != 1:
@@ -1136,14 +1139,27 @@ def _add_animation(args: dict) -> str:
     words = (f"Added the animation ({overlay.get('label')}) to {_clip_named(clip_id, made)} at "
              f"{overlay.get('start', 0):g}s for "
              f"{overlay.get('duration', 0):g}s")
+    # The real time, so a reply repeats a true number instead of a guess.
+    took = _took(made.get("total_s"))
     if made.get("editor"):
         # A layer of the clip's editor project (step HF-L): nothing re-renders.
         return (f"{words} as its own layer in Clips Kitty Editor.{_IN_EDITOR.get(made.get('applied'), '')} "
-                f"The clip's video gets it the next time you export from the editor.")
+                f"The clip's video gets it the next time you export from the editor.{took}")
     job = _rerender(clip_id, made["overlays"])
     if job is None:
         return EDITOR_EXPORT_KEPT
-    return _after_render(int(job["job_id"]), made, words + ".")
+    return _after_render(int(job["job_id"]), made, words + "." + took)
+
+
+def _took(total_s) -> str:
+    """The line that says how long the make took, from the engine's total (none without one)."""
+    try:
+        seconds = float(total_s)
+    except (TypeError, ValueError):
+        return ""
+    if seconds <= 0:
+        return ""
+    return f" It took about {max(1, round(seconds))} seconds to make."
 
 
 def _remove_animations(args: dict) -> str:

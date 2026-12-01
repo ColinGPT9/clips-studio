@@ -366,6 +366,9 @@ class AgentIn(BaseModel):
     # Where the box is (the Dashboard, or the Clip Editor with clip 7 open),
     # so "add a lower third to this clip" needs no id.
     context: str = ""
+    # The panel's id for this ask: add_animation reports its progress under
+    # it (GET /animations/progress?run=), for the time-left line.
+    run: str = ""
 
 
 class AgentModelIn(BaseModel):
@@ -3466,6 +3469,9 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
                 # runs on, through the app's own providers (OpenRouter's
                 # attribution headers included), never a different one.
                 arguments["model"] = box_model
+                if body.run:
+                    # Not in the tool's schema: the model never sees or fills it.
+                    arguments["progress_id"] = body.run
             aimed = ""
             if name in ("add_animation", "remove_animations"):
                 # The clip open on the Editor page (its place line,
