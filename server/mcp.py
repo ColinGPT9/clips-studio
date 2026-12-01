@@ -1217,6 +1217,11 @@ def _add_animation(args: dict) -> str:
             return NO_MATCH.format(words=words)
         names = ", ".join(f"{s['name']} ({s.get('title') or s['name']})" for s in found)
         return SUGGEST.format(words=words, names=names)
+    if made.get("mode") == "same":
+        name = str(made.get("layer") or "the animation").removeprefix("Animation: ")
+        return (f'Nothing to change: "{name}" on {_clip_named(clip_id, made)} already runs {_span(made, made)}, '
+                "so no second one was added. It shows in the editor's preview now; to change it, use "
+                f"change_animation.{_layers_line(made.get('layers'))}")
     overlay = made.get("overlay") or {}
     title = made.get("title") or overlay.get("label")
     # The real time, so a reply repeats a true number instead of a guess.
