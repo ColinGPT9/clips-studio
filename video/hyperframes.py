@@ -302,26 +302,360 @@ def _scratch() -> Path:
     return Path(tempfile.mkdtemp(prefix="clipskitty-hf-"))
 
 
-def catalog(query: str = "", root: Path | None = None) -> list[dict]:
-    """Their catalog's blocks (`hyperframes catalog --type block --json`):
-    name, title, description, tags, size and length. With no search words,
-    only the blocks they tag for laying over footage."""
+#   The effects made to cover the whole frame over footage: they fill the
+#   picture (cover on 9:16) and last the whole clip by default.
+FULL_FRAME_TAGS = ("media-treatment-overlay", "particles", "weather", "ambient", "texture", "light-leak",
+                   "loopable")
+# Their tags that put a block in the default listing (with OVER_FOOTAGE_TAGS).
+LISTED_TAGS = OVER_FOOTAGE_TAGS + FULL_FRAME_TAGS
+# The model gets at most this many characters of catalog per page: AI Chat
+# cuts a tool result at 4,000 (server/agent.py TOOL_OUTPUT_LIMIT).
+PAGE_CHARS = 3600
+# An effect's length when nothing says otherwise, and the longest one.
+LONGEST_S = 120.0
+NETWORK_WORDS = ("ENOTFOUND", "ECONNREFUSED", "ECONNRESET", "ETIMEDOUT", "fetch failed", "getaddrinfo",
+                 "EAI_AGAIN", "network")
+
+_catalog_cache: dict[str, dict] = {}
+
+
+def _cli_failed(result, what: str) -> HyperFramesError:
+    """Their CLI's failure in plain words: the connection is named only when
+    their output says it was the network."""
+    text = f"{getattr(result, 'stderr', '') or ''}\n{getattr(result, 'stdout', '') or ''}"
+    if any(w.lower() in text.lower() for w in NETWORK_WORDS):
+        return HyperFramesError(f"HyperFrames couldn't {what}. Check the internet connection.")
+    return HyperFramesError(f"HyperFrames couldn't {what}. " + _tail(result))
+
+
+def _listing(data) -> list[dict]:
+    """Their catalog answer as a list: `results` (0.9.94 with search words),
+    `items` (older), or the bare list (no search words)."""
+    if isinstance(data, list):
+        return [i for i in data if isinstance(i, dict)]
+    if isinstance(data, dict):
+        for key in ("results", "items"):
+            if isinstance(data.get(key), list):
+                return [i for i in data[key] if isinstance(i, dict)]
+    return []
+
+
+def registry_dir(root: Path | None = None) -> Path:
+    root = Path(root) if root is not None else vendor_root()
+    return cache_dir(root) / "registry"
+
+
+def _registry_revision(root: Path | None = None) -> str:
+    try:
+        for path in registry_dir(root).glob("*__registry.json"):
+            data = json.loads(path.read_text(encoding="utf-8")).get("data") or {}
+            art = data.get("catalogArtifact") or {}
+            return str(art.get("revision") or art.get("sha") or data.get("version") or path.stat().st_mtime)
+    except (OSError, ValueError, AttributeError):
+        pass
+    return ""
+
+
+def registry_item(name: str, root: Path | None = None) -> dict:
+    """One block's registry entry from their cache (typed variables, preview),
+    without running the CLI. {} when it isn't cached."""
+    if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,80}", name or ""):
+        return {}
+    try:
+        for path in registry_dir(root).glob(f"*__blocks__{name}.json"):
+            data = json.loads(path.read_text(encoding="utf-8")).get("data") or {}
+            if data.get("name") == name:
+                return data
+    except (OSError, ValueError, AttributeError):
+        pass
+    return {}
+
+
+_TEXT_NODE = re.compile(r">([^<]*[A-Za-z0-9][^<]*)<")
+
+
+def has_text(html: str) -> bool:
+    """Whether a composition draws words (visible text between tags, outside
+    its scripts, styles and comments)."""
+    body = re.sub(r"<!--.*?-->|<script\b.*?</script>|<style\b.*?</style>|<head\b.*?</head>", "", html or "",
+                  flags=re.S | re.I)
+    return bool(_TEXT_NODE.search(body))
+
+
+def full_frame_guess(item: dict) -> bool:
+    """Before it is installed: a template, or a block tagged to cover the
+    frame that has no words to set. (make() decides again from the
+    composition itself: a HUD with words gets the card fit.)"""
+    if item.get("kind") == "template":
+        return True
+    tags = set(item.get("tags") or ())
+    texts = [v for v in item.get("variables") or () if isinstance(v, dict) and v.get("type") == "string"]
+    return bool(tags & set(FULL_FRAME_TAGS)) and not texts
+
+
+def blend_guess(item: dict) -> str:
+    tags = set(item.get("tags") or ())
+    return "screen" if tags & {"light-leak", "flash"} or "light-leak" in str(item.get("name")) else "normal"
+
+
+def _item(raw: dict, kind: str, reg: dict) -> dict:
+    merged = {**raw, **{k: v for k, v in reg.items() if v not in (None, "", [])}}
+    item = {
+        "name": merged.get("name"),
+        "kind": kind,
+        "title": merged.get("title") or merged.get("name"),
+        "description": str(merged.get("description") or ""),
+        "tags": list(merged.get("tags") or ()),
+        "dimensions": merged.get("dimensions") or {},
+        "duration": merged.get("duration"),
+        "preview": merged.get("preview") or None,
+        "variables": [v for v in merged.get("variables") or () if isinstance(v, dict) and v.get("id")],
+    }
+    tags = set(item["tags"])
+    item["over_footage"] = bool(tags & set(LISTED_TAGS))
+    if kind == "component":
+        # Measured 2026-11-30 (confetti, grain-overlay, vignette): `add` lands a
+        # snippet to paste into a composition, not a composition to mount.
+        item["addable"] = False
+        item["reason"] = "a snippet to paste into a composition, not a layer on its own"
+    elif "transition" in tags:
+        item["addable"] = False
+        item["reason"] = "a transition between two scenes, not an overlay"
+    else:
+        item["addable"] = True
+    item["full_frame"] = full_frame_guess(item)
+    item["default_length"] = "whole" if item["full_frame"] else item["duration"]
+    item["blend"] = blend_guess(item)
+    return item
+
+
+def catalog_all(root: Path | None = None, data_dir: Path | None = None) -> list[dict]:
+    """Every block and component in their catalog, plus the in-app templates.
+
+    Their CLI is asked once with no search words (`catalog --type block --json`
+    and `--type component --json`), so a word like "all" can never make it
+    fail; the typed variables and previews come from their registry cache.
+    Kept in memory and in <data>/animations/catalog.json, fetched again when
+    the registry's revision changes; a failed fetch uses the saved copy."""
+    revision = _registry_revision(root)
+    key = str(root or "")
+    cached = _catalog_cache.get(key)
+    if cached and cached.get("revision") == revision:
+        return templates() + cached["items"]
+    disk = Path(data_dir) / "animations" / "catalog.json" if data_dir else None
+    saved = None
+    if disk is not None:
+        try:
+            saved = json.loads(disk.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            saved = None
+        if isinstance(saved, dict) and saved.get("revision") == revision and isinstance(saved.get("items"), list):
+            _catalog_cache[key] = saved
+            return templates() + saved["items"]
+    items: list[dict] = []
     work = _scratch()
     try:
-        args = ["catalog", "--type", "block", "--json"] + ([query] if query.strip() else [])
-        result = run_cli(args, cwd=work, root=root, timeout=120)
+        for kind in ("block", "component"):
+            result = run_cli(["catalog", "--type", kind, "--json"], cwd=work, root=root, timeout=120)
+            if result.returncode != 0:
+                if isinstance(saved, dict) and isinstance(saved.get("items"), list):
+                    log.warning("hyperframes: catalog fetch failed; using the saved copy")
+                    _catalog_cache[key] = saved
+                    return templates() + saved["items"]
+                raise _cli_failed(result, "read its catalog")
+            for raw in _listing(_json_out(result.stdout)):
+                if raw.get("name"):
+                    reg = registry_item(raw["name"], root) if kind == "block" else {}
+                    items.append(_item(raw, kind, reg))
     finally:
         shutil.rmtree(work, ignore_errors=True)
-    if result.returncode != 0:
-        raise HyperFramesError("HyperFrames couldn't read its catalog. Check the internet connection.")
-    items = _json_out(result.stdout)
-    items = items if isinstance(items, list) else items.get("items", [])
-    if not query.strip():
-        items = [i for i in items if set(i.get("tags") or []) & set(OVER_FOOTAGE_TAGS)]
-    return [
-        {k: i.get(k) for k in ("name", "title", "description", "tags", "dimensions", "duration")}
-        for i in items if i.get("name")
-    ]
+    record = {"revision": revision, "fetched_at": int(time.time()), "items": items}
+    _catalog_cache[key] = record
+    if disk is not None:
+        try:
+            disk.parent.mkdir(parents=True, exist_ok=True)
+            tmp = disk.with_suffix(".json.tmp")
+            tmp.write_text(json.dumps(record), encoding="utf-8")
+            os.replace(tmp, disk)
+        except OSError:
+            log.warning("hyperframes: catalog.json couldn't be saved", exc_info=True)
+    return templates() + items
+
+
+# ---- search -----------------------------------------------------------------------
+
+STOP_WORDS = frozenset(
+    "a an the to it its this that of on in into over for with and or my me make look looks like video "
+    "clip clips animation animations effect effects add put please some can you could would i want "
+    "going after they show through throughout whole entire all is are be".split())
+# Words that mean the same thing for a search. No "screen" or "camera" for
+# lens: "confetti across the screen" or "camera shake" is not rain on glass.
+SYNONYMS = {
+    **dict.fromkeys(("rain", "rains", "raining", "rainy", "raindrop", "raindrops", "droplet", "droplets",
+                     "drop", "drops", "water", "wet", "drizzle", "storm", "stormy", "downpour"), "rain"),
+    **dict.fromkeys(("lens", "lense", "lenses", "glass", "windshield", "window"), "lens"),
+    **dict.fromkeys(("snow", "snowfall", "snowing", "snowy", "flakes", "snowflakes"), "snow"),
+    **dict.fromkeys(("sparkle", "sparkles", "glitter", "sparkly"), "sparkle"),
+    **dict.fromkeys(("fire", "flame", "flames", "burning"), "fire"),
+    **dict.fromkeys(("subscribe", "sub", "subscribers"), "subscribe"),
+    **dict.fromkeys(("leak", "leaks", "light-leak"), "leak"),
+    **dict.fromkeys(("star", "stars", "starry", "starfield", "space"), "star"),
+}
+ALL_WORDS = ("all", "everything", "*", "any", "list")
+
+
+def _words(text: str) -> list[str]:
+    out = []
+    for word in re.findall(r"[a-z0-9*]+", str(text or "").lower()):
+        if word in STOP_WORDS:
+            continue
+        out.append(SYNONYMS.get(word, word))
+    return out
+
+
+def _rank(item: dict) -> int:
+    return 0 if item.get("kind") == "template" else 1 if item.get("over_footage") else 2
+
+
+def default_listing(items: list[dict]) -> list[dict]:
+    """With no search words: the templates, then blocks made to sit over
+    footage, then components tagged the same way (only addable ones)."""
+    listed = [i for i in items if i.get("addable") and (i.get("kind") == "template" or i.get("over_footage"))]
+    order = {"template": 0, "block": 1, "component": 2}
+    return sorted(listed, key=lambda i: (order.get(i.get("kind"), 3), 0 if i.get("full_frame") else 1,
+                                         str(i.get("name"))))
+
+
+def search(query: str, items: list[dict]) -> list[dict]:
+    """The items matching the words, best first: 3 for a word in the name,
+    2 in the tags, 1 in the title or description. An item that declares
+    `needs` (lens-rain needs rain) scores only when that word is asked."""
+    asked = [w for w in _words(query)]
+    if not asked or set(asked) <= set(ALL_WORDS):
+        return default_listing(items)
+    scored = []
+    for item in items:
+        name = set(_words(str(item.get("name") or "").replace("-", " ")))
+        tags = set(_words(" ".join(str(t).replace("-", " ") for t in item.get("tags") or ())))
+        text = set(_words(f"{item.get('title') or ''} {item.get('description') or ''}"))
+        needs = set(item.get("needs") or ())
+        if needs and not needs <= set(asked):
+            continue
+        score = sum(3 if w in name else 2 if w in tags else 1 if w in text else 0 for w in set(asked))
+        if score:
+            scored.append((score, item))
+    scored.sort(key=lambda s: (-s[0], _rank(s[1]), str(s[1].get("name"))))
+    return [item for _s, item in scored]
+
+
+def catalog(query: str = "", root: Path | None = None, data_dir: Path | None = None) -> list[dict]:
+    """Their catalog (blocks and components) and the in-app templates,
+    searched in Python (search()). With no search words, or "all": the
+    default listing. Components that can't be a layer stay out of it."""
+    return search(query, catalog_all(root, data_dir))
+
+
+def find_effect(name: str, root: Path | None = None, data_dir: Path | None = None,
+                fetch: bool = False) -> dict | None:
+    """One effect by name, without running their CLI unless `fetch`: a
+    template, else the listing already fetched (memory or catalog.json),
+    else their registry cache's block. None when it isn't known here (the
+    make still tries it: their `add` says whether it exists)."""
+    name = str(name or "").strip()
+    for item in templates():
+        if item["name"] == name:
+            return item
+    listed = (_catalog_cache.get(str(root or "")) or {}).get("items")
+    if listed is None and data_dir is not None:
+        try:
+            listed = json.loads((Path(data_dir) / "animations" / "catalog.json").read_text(encoding="utf-8"))["items"]
+        except (OSError, ValueError, KeyError, TypeError):
+            listed = None
+    if listed is None and fetch:
+        try:
+            listed = catalog_all(root, data_dir)
+        except HyperFramesError:
+            listed = None
+    for item in listed or ():
+        if isinstance(item, dict) and item.get("name") == name:
+            return item
+    reg = registry_item(name, root)
+    return _item(reg, "block", {}) if reg else None
+
+
+def page_lines(items: list[dict], page: int = 1, limit: int = PAGE_CHARS) -> tuple[list[str], int]:
+    """The model's lines for one page of items (one line each, at most 110
+    characters) and how many pages there are, so a page stays under `limit`."""
+    lines = []
+    for item in items:
+        if not item.get("addable", True):
+            continue
+        tag = item.get("kind") or "block"
+        length = "whole clip" if item.get("default_length") == "whole" else (
+            f"{float(item['duration']):g} s" if isinstance(item.get("duration"), (int, float)) else "")
+        head = f"{item.get('name')} [{tag}{', ' + length if length else ''}]: {item.get('title') or ''}"
+        desc = str(item.get("description") or "").split(". ")[0]
+        line = f"{head} - {desc}" if desc else head
+        lines.append(line[:110])
+    pages: list[list[str]] = [[]]
+    used = 0
+    for line in lines:
+        if pages[-1] and used + len(line) + 1 > limit:
+            pages.append([])
+            used = 0
+        pages[-1].append(line)
+        used += len(line) + 1
+    count = len(pages) if lines else 0
+    page = max(1, min(int(page or 1), max(1, count)))
+    return (pages[page - 1] if lines else []), count
+
+
+# ---- in-app templates -------------------------------------------------------------
+
+TEMPLATE_DIR = Path(__file__).resolve().parent / "hf_templates"
+# What the catalog lacks and his asks needed (2026-11-27: rain hitting the
+# lens). Each is a HyperFrames composition whose numbers are typed variables.
+TEMPLATES = {
+    "lens-rain": {
+        "title": "Rain on the lens",
+        "description": "Drops land on the camera glass all over the frame, some run down in trails, "
+                       "and keep landing until the end",
+        "tags": ["rain", "lens", "water", "drops", "weather", "glass", "wet", "storm", "overlay"],
+        "needs": ["rain"],
+        "heavier": {"amount": ["light", "medium", "heavy"], "size": ["small", "medium", "large"]},
+    },
+    "rain": {
+        "title": "Falling rain",
+        "description": "Rain streaks fall across the whole frame at varied speeds until the end",
+        "tags": ["rain", "water", "weather", "storm", "wet", "overlay"],
+        "heavier": {"amount": ["light", "medium", "heavy"]},
+    },
+}
+
+
+def template_file(name: str) -> Path:
+    return TEMPLATE_DIR / f"{name}.html"
+
+
+def templates() -> list[dict]:
+    """The in-app templates as catalog items (kind "template")."""
+    out = []
+    for name, meta in TEMPLATES.items():
+        path = template_file(name)
+        try:
+            html = path.read_text(encoding="utf-8")
+        except OSError:
+            continue
+        poster = path.with_suffix(".png")
+        out.append({
+            "name": name, "kind": "template", "title": meta["title"], "description": meta["description"],
+            "tags": list(meta["tags"]), "needs": list(meta.get("needs") or ()),
+            "dimensions": {"width": 1080, "height": 1920}, "duration": 6,
+            "preview": {"poster": str(poster)} if poster.exists() else None,
+            "variables": declared_variables(html), "over_footage": True, "addable": True,
+            "full_frame": True, "default_length": "whole", "blend": "normal",
+        })
+    return out
 
 
 _VARIABLES = re.compile(r"data-composition-variables\s*=\s*'([^']*)'", re.S)
@@ -385,6 +719,90 @@ def add_block(project: Path, block: str, variables: dict | None = None, root: Pa
     }
 
 
+def known_variables(name: str, root: Path | None = None) -> list[dict] | None:
+    """An effect's typed variables when they are known without running their
+    CLI (a template's own, their registry cache's, the cached listing's);
+    None otherwise."""
+    for item in templates():
+        if item["name"] == name:
+            return item["variables"]
+    reg = registry_item(name, root)
+    if reg and isinstance(reg.get("variables"), list):
+        return [v for v in reg["variables"] if isinstance(v, dict) and v.get("id")]
+    cached = _catalog_cache.get(str(root or ""))
+    for item in (cached or {}).get("items") or ():
+        if item.get("name") == name and item.get("variables"):
+            return item["variables"]
+    return None
+
+
+def effect_variables(name: str, root: Path | None = None, data_dir: Path | None = None) -> list[dict]:
+    """An effect's typed variables, first hit wins: a template's own; a
+    block's from their registry cache; the cached listing's; else the slow
+    install (block_variables)."""
+    known = known_variables(name, root)
+    return known if known is not None else block_variables(name, root)
+
+
+# Plain colour words a small model writes instead of a hex code.
+COLOUR_WORDS = {
+    "white": "#ffffff", "black": "#000000", "red": "#e53935", "green": "#43a047", "blue": "#1e88e5",
+    "yellow": "#fdd835", "orange": "#fb8c00", "purple": "#8e24aa", "pink": "#ec407a", "cyan": "#00bcd4",
+    "teal": "#009688", "gray": "#9e9e9e", "grey": "#9e9e9e", "gold": "#ffc107", "silver": "#c0c0c0",
+    "brown": "#6d4c41", "navy": "#1a237e", "lime": "#c0ca33", "magenta": "#d81b60", "light blue": "#90caf9",
+}
+_HEX = re.compile(r"^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$")
+
+
+def check_pick(name: str, given: dict | None, declared: list[dict]) -> dict:
+    """The model's variables checked against the effect's own types, as the
+    values to render: unknown names are refused with the real ones
+    (check_variables); an enum takes its value or label in any case; a
+    colour a hex code or a plain colour word; a number is clamped (a small
+    model's slip never fails a make); a string is trimmed to 120 characters;
+    a missing one gets its default."""
+    check_variables(name, given, declared)
+    given = dict(given or {})
+    out: dict = {}
+    for var in declared:
+        vid = var.get("id")
+        kind = str(var.get("type") or "string")
+        if vid not in given:
+            if var.get("default") is not None:
+                out[vid] = var["default"]
+            continue
+        value = given[vid]
+        if kind == "enum":
+            options = [o for o in var.get("options") or () if isinstance(o, dict)]
+            want = str(value).strip().lower()
+            hit = next((o["value"] for o in options
+                        if str(o.get("value")).lower() == want or str(o.get("label") or "").lower() == want), None)
+            if hit is None:
+                raise HyperFramesError(f"{vid} is one of: " + ", ".join(str(o.get("value")) for o in options) + ".")
+            out[vid] = hit
+        elif kind == "color":
+            text = str(value).strip().lower()
+            text = COLOUR_WORDS.get(text, text)
+            if not _HEX.match(text):
+                raise HyperFramesError(f"{vid} is a colour: a code like #ffcc00 or a word like red or white.")
+            out[vid] = text
+        elif kind == "number":
+            try:
+                number = float(value)
+            except (TypeError, ValueError):
+                raise HyperFramesError(f"{vid} is a number.") from None
+            if var.get("min") is not None:
+                number = max(float(var["min"]), number)
+            if var.get("max") is not None:
+                number = min(float(var["max"]), number)
+            out[vid] = int(number) if number == int(number) else number
+        elif kind == "boolean":
+            out[vid] = value if isinstance(value, bool) else str(value).strip().lower() in ("true", "yes", "1", "on")
+        else:
+            out[vid] = " ".join(str(value).split())[:120]
+    return out
+
+
 def block_variables(block: str, root: Path | None = None) -> list[dict]:
     """A block's variables, from the composition `hyperframes add` installs."""
     if block not in _variables_cache:
@@ -397,14 +815,126 @@ def block_variables(block: str, root: Path | None = None) -> list[dict]:
     return _variables_cache[block]
 
 
-def block_root(block: str, info: dict, size: tuple[int, int], duration: float, variables: dict | None) -> str:
+# Their safe band for text on 9:16 (references/types/vertical.md), on 1080x1920.
+SAFE_BAND = (120, 288, 768, 960)   # x, y, width, height
+
+
+def fit_mode(item: dict, html: str, size: tuple[int, int], bsize: tuple[int, int]) -> str:
+    """How a block of another shape goes on the clip's canvas:
+    "cover" for an effect that fills the frame (no words in it: snow,
+    leaks, rain), "box" for a card or title of 16:9 on a 9:16 clip (fitted by
+    what it shows into the safe band), "fit" otherwise (today's)."""
+    w, h = size
+    bw, bh = bsize
+    if (bw, bh) == (w, h):
+        return "fit"
+    words = has_text(html) if html else not full_frame_guess(item)
+    if item.get("kind") == "template" or (not words and full_frame_guess(item)):
+        return "cover"
+    if h > w and bw > bh:
+        return "box"
+    return "fit"
+
+
+def placement(mode: str, size: tuple[int, int], bsize: tuple[int, int], box=None) -> tuple[float, int, int]:
+    """(scale, left, top) of a block of size `bsize` on the canvas `size`.
+
+    fit: inside, centred (today). cover: fills, centred, the sides cropped.
+    box: the block's visible box (x, y, w, h in its own pixels) as large as
+    fits their safe band, never larger than the block's own size, centred
+    across, keeping its relative height (a lower third low in the band)."""
+    w, h = size
+    bw, bh = bsize
+    if mode == "cover":
+        scale = max(w / bw, h / bh)
+        return scale, round((w - bw * scale) / 2), round((h - bh * scale) / 2)
+    if mode == "box" and box:
+        bx, by, bwid, bhei = box
+        sx, sy, sw, sh = SAFE_BAND
+        sx, sw = sx * w / 1080, sw * w / 1080
+        sy, sh = sy * h / 1920, sh * h / 1920
+        scale = min(sw / max(1, bwid), sh / max(1, bhei), 1.0)
+        left = round(w / 2 - (bx + bwid / 2) * scale)
+        room = sh - bhei * scale
+        rel = by / (bh - bhei) if bh > bhei else 0.5
+        top = round(sy + max(0.0, min(1.0, rel)) * max(0.0, room) - by * scale)
+        return scale, left, top
+    scale = min(w / bw, h / bh)
+    return scale, round((w - bw * scale) / 2), round((h - bh * scale) / 2)
+
+
+def alpha_box(png: Path, threshold: int = 16) -> tuple[int, int, int, int] | None:
+    """The bounding box (x, y, w, h) of a picture's pixels with alpha above
+    `threshold`, read with the app's FFmpeg; None when it is empty or has no
+    alpha to read."""
+    from core.binaries import ffmpeg, ffprobe
+
+    try:
+        probe = spawn([ffprobe(), "-v", "error", "-select_streams", "v:0", "-show_entries",
+                       "stream=width,height", "-of", "json", str(png)], capture_output=True, text=True, timeout=60)
+        stream = (json.loads(probe.stdout or "{}").get("streams") or [{}])[0]
+        w, h = int(stream["width"]), int(stream["height"])
+        out = spawn([ffmpeg(), "-v", "error", "-i", str(png), "-vf", "format=rgba,alphaextract",
+                     "-f", "rawvideo", "-pix_fmt", "gray", "-"], capture_output=True, timeout=60)
+    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
+        return None
+    data = out.stdout or b""
+    if len(data) < w * h:
+        return None
+    table = bytes(1 if v > threshold else 0 for v in range(256))
+    marks = data[:w * h].translate(table)
+    rows = [r for r in range(h) if 1 in marks[r * w:(r + 1) * w]]
+    if not rows:
+        return None
+    left, right = w, -1
+    for r in rows:
+        row = marks[r * w:(r + 1) * w]
+        left = min(left, row.find(1))
+        right = max(right, row.rfind(1))
+    return left, rows[0], right - left + 1, rows[-1] - rows[0] + 1
+
+
+def content_box(project: Path, block: str, info: dict, duration: float, variables: dict | None,
+                root: Path | None = None) -> tuple[int, int, int, int] | None:
+    """What a card shows, in its own pixels: their `snapshot` of the block at
+    its own size on a transparent root at 25, 50 and 75 % of its length; the
+    union of the pictures' alpha boxes. None when it can't be measured (no
+    alpha in the stills, or the snapshot failed): the caller keeps the fit."""
+    bw, bh = info["width"], info["height"]
+    index = Path(project) / "index.html"
+    kept = index.read_text(encoding="utf-8") if index.exists() else ""
+    index.write_text(block_root(block, info, (bw, bh), duration, variables), encoding="utf-8")
+    snaps = Path(project) / ".snaps"
+    try:
+        at = ",".join(f"{duration * f:.2f}" for f in (0.25, 0.5, 0.75))
+        result = run_cli(["snapshot", "--at", at, "--no-end", "-o", str(snaps), "--json"], cwd=project,
+                         root=root, timeout=180)
+        if result.returncode != 0:
+            return None
+        boxes = [b for b in (alpha_box(p) for p in sorted(snaps.glob("*.png"))) if b]
+    finally:
+        index.write_text(kept, encoding="utf-8")
+        shutil.rmtree(snaps, ignore_errors=True)
+    if not boxes:
+        return None
+    x0 = min(b[0] for b in boxes)
+    y0 = min(b[1] for b in boxes)
+    x1 = max(b[0] + b[2] for b in boxes)
+    y1 = max(b[1] + b[3] for b in boxes)
+    if (x1 - x0) * (y1 - y0) > 0.95 * bw * bh:
+        return None     # an opaque still: nothing to learn from it
+    return x0, y0, x1 - x0, y1 - y0
+
+
+def block_root(block: str, info: dict, size: tuple[int, int], duration: float, variables: dict | None,
+               mode: str = "fit", box=None) -> str:
     """index.html hosting one catalog block over a transparent root at the
-    clip's size. A block of another shape is fitted inside, centred: their
-    blocks are drawn for 1920x1080 or 1080x1920, and a clip is either."""
+    clip's size. A block of another shape is placed by `mode` (placement()):
+    fitted inside (the default), covering the frame, or fitted by its
+    visible box into the safe band."""
     w, h = size
     bw, bh = info["width"], info["height"]
-    scale = min(w / bw, h / bh)
-    left, top = round((w - bw * scale) / 2), round((h - bh * scale) / 2)
+    scale, left, top = placement(mode, size, (bw, bh), box)
     values = json.dumps(variables or {}).replace("'", "&#39;")
     return f"""<!doctype html>
 <html lang="en">
@@ -479,29 +1009,46 @@ def _tail(result) -> str:
     return text[-400:]
 
 
-def _errors_in(report: dict) -> list[str]:
+def _findings(report: dict):
+    for part in (report, *(report.get(k) or {} for k in ("lint", "runtime", "layout", "motion", "craft"))):
+        if isinstance(part, dict):
+            yield from (f for f in part.get("findings") or [] if isinstance(f, dict))
+
+
+def _errors_in(report: dict, warn_codes=()) -> list[str]:
+    """Their errors, plus their warnings whose code is in `warn_codes`."""
     found = []
-    for part in (report, *(report.get(k) or {} for k in ("lint", "runtime", "layout"))):
-        for f in part.get("findings") or []:
-            if f.get("severity") == "error":
-                hint = f" Fix: {f['fixHint']}" if f.get("fixHint") else ""
-                found.append(f"{f.get('code', 'error')}: {f.get('message', '')}{hint}".strip())
+    for f in _findings(report):
+        if f.get("severity") == "error" or f.get("code") in warn_codes:
+            hint = f" Fix: {f['fixHint']}" if f.get("fixHint") else ""
+            found.append(f"{f.get('code', 'error')}: {f.get('message', '')}{hint}".strip())
     return list(dict.fromkeys(found))
 
 
-def validate(project: Path, root: Path | None = None) -> list[str]:
+# Their warnings. sweep_static ("nothing on screen moved under seek") is
+# counted for written effects, outside html and the in-app templates.
+# first_frame_empty is never counted: their check raises it on snow,
+# starfield, both leak overlays (review:anim finding 2) and lens-rain, with
+# marks on screen at 0 s; the measured gate (visibility) catches empty output.
+WARN_STILL = "sweep_static"
+WARN_EMPTY_START = "first_frame_empty"
+STILL = "That effect came out still: nothing in it moves. Try another effect or other settings."
+
+
+def validate(project: Path, root: Path | None = None, warn_codes=(), extra=()) -> list[str]:
     """Their `lint --json`, then `check --json` (lint, runtime and layout in
-    headless Chrome). The errors, in their words; empty when it passes.
-    Warnings are theirs to weigh and never stop a render."""
+    headless Chrome). The errors, in their words, plus the warnings named in
+    `warn_codes`; empty when it passes. Other warnings never stop a render.
+    `extra` goes on check's command line (e.g. --safe-zone shorts)."""
     lint = run_cli(["lint", "--json"], cwd=project, root=root, timeout=120)
     errors = _errors_in(_json_out(lint.stdout)) if (lint.stdout or "").strip() else []
     if errors:
         return errors
-    check = run_cli(["check", "--json"], cwd=project, root=root, timeout=600)
+    check = run_cli(["check", "--json", *extra], cwd=project, root=root, timeout=600)
     if not (check.stdout or "").strip():
         return [f"check failed: {_tail(check)}"] if check.returncode != 0 else []
     report = _json_out(check.stdout)
-    errors = _errors_in(report)
+    errors = _errors_in(report, warn_codes)
     if not errors and report.get("ok") is False and check.returncode != 0:
         errors = [f"check failed: {_tail(check)}"]
     return errors
@@ -534,11 +1081,105 @@ def alpha_cover(mov: Path, at: float) -> float:
     from its alpha channel (0 = fully transparent, 1 = a solid frame)."""
     from core.binaries import ffmpeg
 
+    # rgba first: alphaextract straight off yuva444p12le, then scaled, read
+    # about 7/255 on a fully empty frame (review:anim). An area scale: the
+    # default bicubic one dithers an empty frame to 1/255 in places.
     out = spawn([ffmpeg(), "-v", "error", "-ss", f"{max(0.0, at):.3f}", "-i", str(mov), "-frames:v", "1",
-                 "-vf", "alphaextract,scale=64:64", "-f", "rawvideo", "-pix_fmt", "gray", "-"],
+                 "-vf", "format=rgba,alphaextract,scale=64:64:flags=area", "-f", "rawvideo", "-pix_fmt", "gray",
+                 "-"],
                 capture_output=True, timeout=120)
     data = out.stdout or b""
     return (sum(data) / (255 * len(data))) if data else 0.0
+
+
+# The output gate (N1): a frame SHOWS when at least SHOWN_SHARE of its pixels
+# have alpha above SHOWN_ALPHA, or its mean alpha is at least SHOWN_MEAN (soft
+# glows and leaks). Calibrated on 13 real MOVs (review:anim): the faintest good
+# one is 3x over the line, both of his rain MOVs read 0.
+SHOWN_ALPHA = 96
+SHOWN_SHARE = 0.0005
+SHOWN_MEAN = 0.02
+MOVED_DIFF = 24
+MOVED_SHARE = 0.001
+INVISIBLE = "The animation came out invisible, so it wasn't added."
+TOO_FAINT = "The animation came out too faint to see, so it wasn't added. Try a heavier setting."
+
+
+def _probe_size(mov: Path) -> tuple[int, int]:
+    from core.binaries import ffprobe
+
+    out = spawn([ffprobe(), "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height",
+                 "-of", "json", str(mov)], capture_output=True, text=True, timeout=60)
+    stream = (json.loads(out.stdout or "{}").get("streams") or [{}])[0]
+    return int(stream.get("width") or 0), int(stream.get("height") or 0)
+
+
+def _alpha_frame(mov: Path, at: float, size: tuple[int, int]) -> bytes:
+    from core.binaries import ffmpeg
+
+    out = spawn([ffmpeg(), "-v", "error", "-ss", f"{max(0.0, at):.3f}", "-i", str(mov), "-frames:v", "1",
+                 "-vf", "format=rgba,alphaextract", "-f", "rawvideo", "-pix_fmt", "gray", "-"],
+                capture_output=True, timeout=120)
+    data = out.stdout or b""
+    return data[:size[0] * size[1]]
+
+
+def frame_stats(data: bytes, size: tuple[int, int]) -> dict:
+    """One alpha frame's share of clearly drawn pixels and its mean alpha."""
+    if not data:
+        return {"share": 0.0, "mean": 0.0}
+    table = bytes(1 if v > SHOWN_ALPHA else 0 for v in range(256))
+    return {"share": data.translate(table).count(1) / len(data), "mean": sum(data) / (255 * len(data))}
+
+
+def _thin(data: bytes, size: tuple[int, int], step: int = 4) -> bytes:
+    w, h = size
+    if not data or len(data) < w * h:
+        return b""
+    return b"".join(data[r * w:(r + 1) * w:step] for r in range(0, h, step))
+
+
+def visibility(mov: Path, duration: float, size: tuple[int, int] | None = None) -> dict:
+    """How visible a finished MOV is: n evenly spread frames (2 a second, 9 to
+    24), each read at full size. {frames, shown, peak_share, mean_alpha,
+    moved}: `shown` counts frames that show (SHOWN_*), `moved` is True when
+    two sampled frames in a row differ in MOVED_SHARE of their pixels."""
+    import math
+
+    size = size or _probe_size(mov)
+    n = max(9, min(24, math.ceil(max(0.0, duration) * 2)))
+    times = [duration * (i + 0.5) / n for i in range(n)]
+    shown = 0
+    peak = 0.0
+    means = []
+    moved = False
+    previous = b""
+    for t in times:
+        data = _alpha_frame(mov, t, size)
+        stats = frame_stats(data, size)
+        if stats["share"] >= SHOWN_SHARE or stats["mean"] >= SHOWN_MEAN:
+            shown += 1
+        peak = max(peak, stats["share"])
+        means.append(stats["mean"])
+        small = _thin(data, size)
+        if previous and small and len(previous) == len(small):
+            changed = sum(1 for a, b in zip(previous, small) if abs(a - b) > MOVED_DIFF)
+            if changed >= MOVED_SHARE * len(small):
+                moved = True
+        previous = small
+    return {"frames": n, "shown": shown, "peak_share": round(peak, 6),
+            "mean_alpha": round(sum(means) / len(means), 6) if means else 0.0, "moved": moved}
+
+
+def gate_message(gate: dict, full_frame: bool) -> str:
+    """"" when the gate passes, else the plain sentence why not."""
+    if not gate.get("shown"):
+        return INVISIBLE
+    if full_frame and gate["shown"] * 2 < gate.get("frames", 0):
+        return TOO_FAINT
+    if full_frame and not gate.get("moved"):
+        return STILL
+    return ""
 
 
 # ---- the AI writes the composition ------------------------------------------
@@ -630,21 +1271,42 @@ def writing_prompt(request: str, size: tuple[int, int], duration: float, guide_t
         "and set every start value (opacity, x, y, scale, rotation) with gsap.set or the timeline, "
         "never with a CSS transform: GSAP animates transforms, and a CSS transform on the same "
         "element fails their checks.",
+        # Their format.md: the rain retry built paused child timelines that
+        # never played (his 22:55 MOV, max alpha 0).
+        "Only the root timeline is paused; timelines nested inside it are NOT paused (no "
+        "{paused: true} on a child timeline, or it never plays). Never call tl.play(). Every element "
+        "is placed by the root timeline as a function of time, so seeking to any moment is exact.",
+        "An overlay can't see, blur or bend the clip under it: no backdrop-filter, no filter or "
+        "mix-blend-mode on the root. An effect over the whole picture (rain, snow, dust, light) is "
+        "spread over the WHOLE frame and keeps going until the very end. Make every mark clearly "
+        "visible on any footage: at least 12 px, opacity of at least 0.5, and a darker 2 px rim or "
+        "shadow on light marks. For randomness use a seeded mulberry32 function, never Math.random.",
         "Start from this working file and change only what the request needs (the elements, "
         "their words, colours and tweens). Keep its structure: the root, each timed element with "
         "class=\"clip\", data-start and data-duration, one paused timeline registered as "
         "window.__timelines[\"main\"]:\n" + skeleton(size, duration),
         "Answer with the complete index.html only, from <!doctype html> to </html>.",
     ]
+    if h > w:
+        vertical = _read_ref("references/types/vertical.md")
+        if vertical:
+            lines.insert(2, "On this 9:16 clip, their vertical guide:\n" + vertical)
     if previous and errors:
         lines += [
-            "Your last answer failed HyperFrames' checks with these errors. Fix them and answer "
-            "with the whole corrected file:",
+            "Your last answer needs fixing. Fix these and answer with the whole corrected file:",
             "\n".join(f"- {e}" for e in errors[:12]),
             "Your last answer:",
             previous,
         ]
     return "\n\n".join(lines)
+
+
+def _read_ref(rel: str) -> str:
+    """One of their skill's reference files, from the installed package."""
+    try:
+        return (package_dir(vendor_root()) / "dist" / "skills" / "hyperframes" / rel).read_text(encoding="utf-8")
+    except OSError:
+        return ""
 
 
 def check_variables(block: str, given: dict | None, declared: list[dict]) -> None:
@@ -671,7 +1333,12 @@ def check_variables(block: str, given: dict | None, declared: list[dict]) -> Non
 # their render (20.6 s for 240 frames, 78.5 s for 1291).
 WRITE_LOCAL_S = 45.0
 WRITE_CLOUD_S = 20.0
-STAGES = ("write", "check", "render")
+STAGES = ("write", "check", "render", "gate", "review")
+# The gate reads about 0.3 s a sampled frame; a cloud review round about 15 s;
+# a card's content-box snapshot adds about 5 s to its check.
+GATE_PER_FRAME_S = 0.3
+REVIEW_S = 15.0
+BOX_SNAPSHOT_S = 5.0
 # The makes the estimate learns from, and how far it may move the defaults.
 HISTORY_USED = 10
 RATIO_CLAMP = (0.5, 2.0)
@@ -702,8 +1369,16 @@ def _local(model: str) -> bool:
         return True
 
 
-def estimate(kind: str, frames: int, seconds: float, model: str = "", history=None) -> dict:
-    """Seconds each stage should take: {"write", "check", "render"}.
+def gate_frames(seconds: float) -> int:
+    import math
+
+    return max(9, min(24, math.ceil(max(0.0, seconds) * 2)))
+
+
+def estimate(kind: str, frames: int, seconds: float, model: str = "", history=None, box: bool = False) -> dict:
+    """Seconds each stage should take: {"write", "check", "render", "gate", "review"}.
+    Ready-made effects (template, block, component, html) have no write or
+    review stage; a written request (a cloud writer) has both.
 
     The measured defaults, corrected by this PC's own past makes (`history`,
     timings.json): the write time is the median of the last ones of the same
@@ -742,7 +1417,12 @@ def estimate(kind: str, frames: int, seconds: float, model: str = "", history=No
                 check *= factor
             else:
                 render_s *= factor
-    return {"write": round(write, 1), "check": round(check, 1), "render": round(render_s, 1)}
+    if box:
+        check += BOX_SNAPSHOT_S
+    gate = GATE_PER_FRAME_S * gate_frames(seconds)
+    review = REVIEW_S if kind == "request" and not _local(model) else 0.0
+    return {"write": round(write, 1), "check": round(check, 1), "render": round(render_s, 1),
+            "gate": round(gate, 1), "review": round(review, 1)}
 
 
 class _Progress:
@@ -758,6 +1438,7 @@ class _Progress:
         self.frames = 0
         self.stage: str | None = None
         self.since = t0
+        self.pct: float | None = None
 
     def plan(self, frames: int, est: dict) -> None:
         self.frames = frames
@@ -770,23 +1451,37 @@ class _Progress:
         if not self.est or self.stage not in STAGES:
             return None
         i = STAGES.index(self.stage)
-        here = max(0.0, self.est[self.stage] - (now - self.since))
-        return here + sum(self.est[s] for s in STAGES[i + 1:])
+        spent = now - self.since
+        if self.stage == "render" and self.pct is not None and self.pct >= 10:
+            # Their own progress, once it means something: on a busy PC
+            # (a video processing beside it) the wall-time guess ran to
+            # "almost done" at 30 % (review:anim finding 5).
+            here = spent * (100 - min(100.0, self.pct)) / self.pct
+        else:
+            here = max(0.0, self.est.get(self.stage, 0.0) - spent)
+        return here + sum(self.est.get(s, 0.0) for s in STAGES[i + 1:])
 
-    def again(self) -> None:
-        """The model writes it a second time: the write stage gets half its
-        estimate again, so the time left never drops to nothing meanwhile."""
+    def again(self, attempt: int = 2) -> None:
+        """The model writes it again: the write stage gets half its estimate
+        again, so the time left never drops to nothing meanwhile."""
         if self.est:
-            spent = time.monotonic() - self.since
-            self.est["write"] = max(self.est["write"], spent + self.est["write"] / 2)
-        self.report("write", attempt=2)
+            spent = time.monotonic() - self.since if self.stage == "write" else 0.0
+            self.est["write"] = max(self.est["write"], spent + max(self.est["write"], WRITE_CLOUD_S) / 2)
+        self.stage = None
+        self.report("write", attempt=attempt)
 
     def report(self, stage: str, **extra) -> None:
-        if self.callback is None:
-            return
         now = time.monotonic()
         if stage != self.stage:
             self.stage, self.since = stage, now
+            self.pct = None
+        if stage == "render" and extra.get("pct") is not None:
+            try:
+                self.pct = float(extra["pct"])
+            except (TypeError, ValueError):
+                pass
+        if self.callback is None:
+            return
         left = self.left(now)
         try:
             self.callback({"stage": stage, "eta_s": None if left is None else round(left, 1),
@@ -799,111 +1494,380 @@ class _Progress:
 
 
 def make(spec: dict, *, size: tuple[int, int], fps: float, out_dir: Path, llm_factory=None,
-         root: Path | None = None, on_progress=None, history=None, model: str = "") -> dict:
+         root: Path | None = None, on_progress=None, history=None, model: str = "",
+         data_dir: Path | None = None) -> dict:
     """Make one animation as a transparent MOV in `out_dir` and describe it.
 
-    `spec` holds one of: `html` (a composition in their format), `block` with
-    `variables` (a catalog block), or `request` (plain words, written by the
-    model `llm_factory()` returns, which goes through the app's own providers).
-    Plus `start` (seconds into the clip) and, for a block or a request,
-    `duration`.
+    `spec` holds one of:
+      - `effect` (alias `block`) with `variables`: a ready-made effect, an
+        in-app template (video/hf_templates) or a catalog block, its
+        variables checked against the effect's own types (check_pick);
+      - `html`: a composition in their format (an outside MCP client's);
+      - `request`: plain words, written by the model `llm_factory()` returns
+        (the API sends a request here only for a cloud writer): checked,
+        rendered, gated and reviewed over the clip, at most 2 revisions.
+    Plus `start` (seconds into the clip) and `duration`. The app always
+    passes the duration (server/animations_api.py: the whole clip for a
+    full-frame effect); a request without one still gets 4 s for other
+    callers. Optional: `fit` (a re-make's placement), `under` ({"path",
+    "offset"}: the clip's video, for the review), `request_text`, `model`.
 
-    `on_progress` (optional) hears each stage as it starts (write, write with
-    attempt 2, check, render with their frame counts, done), each with eta_s
-    and elapsed_s; `history` (timings.json) and `model` tune the estimate.
+    Every finished MOV passes the output gate (visibility, gate_message)
+    or is deleted and refused in a plain sentence. A record
+    (anim-<id>.json) and the composition (anim-<id>.html) are kept next to it.
+
+    `on_progress` hears each stage as it starts (write, check, render with
+    their frame counts, gate, review, done), each with eta_s and elapsed_s;
+    `history` (timings.json) and `model` tune the estimate.
     """
     import uuid
 
     start = max(0.0, float(spec.get("start") or 0))
     duration = spec.get("duration")
     duration = float(duration) if duration not in (None, "") else None
-    if duration is not None and not 0.2 <= duration <= 120:
+    if duration is not None and not 0.2 <= duration <= LONGEST_S:
         raise HyperFramesError("An animation lasts between 0.2 and 120 seconds.")
     timings: dict[str, float] = {}
     t0 = time.monotonic()
     progress = _Progress(on_progress, t0)
+    effect = str(spec.get("effect") or spec.get("block") or "").strip()
+    out_dir = Path(out_dir)
+    hexid = uuid.uuid4().hex[:12]
+    name = f"anim-{hexid}.mov"
+    record: dict = {"id": hexid, "file": name, "start": round(start, 3), "size": list(size), "fps": fps,
+                    "model": spec.get("model") or model or "", "request": spec.get("request") or "",
+                    "blend": "normal", "fit": {"mode": "fit"}}
+    composition = ""
 
-    def plan(kind: str) -> None:
+    def plan(kind: str, box: bool = False) -> None:
         frames = int(round(float(duration or 0) * fps))
-        progress.plan(frames, estimate(kind, frames, float(duration or 0), model, history))
+        progress.plan(frames, estimate(kind, frames, float(duration or 0), model, history, box=box))
+
+    def stamp(stage: str, since: float) -> None:
+        timings[stage] = timings.get(stage, 0.0) + (time.monotonic() - since)
+
+    def render_and_gate(project: Path, full_frame: bool) -> tuple[Path, dict, str]:
+        """Render, refuse a solid background, then measure: (mov, gate, why not)."""
+        out_dir.mkdir(parents=True, exist_ok=True)
+        progress.report("render")
+        t2 = time.monotonic()
+        live = None if on_progress is None else (lambda p: progress.report(
+            "render", **{k: p.get(k) for k in ("pct", "done", "total")}))
+        mov = render(project, out_dir / name, fps=fps, root=root, on_progress=live)
+        stamp("render", t2)
+        if duration and alpha_cover(mov, min(duration / 2, max(0.0, duration - 0.05))) > 0.97:
+            mov.unlink(missing_ok=True)
+            raise HyperFramesError("The animation has a solid background, so it would hide the clip. "
+                                   "Its html, body and root need background: transparent.")
+        progress.report("gate")
+        t3 = time.monotonic()
+        gate = visibility(mov, float(duration or 0), size)
+        stamp("gate", t3)
+        why = gate_message(gate, full_frame)
+        if why:
+            mov.unlink(missing_ok=True)
+        return mov, gate, why
 
     work = _scratch()
     try:
         project = new_project(work, size, root=root)
-        if spec.get("block"):
-            info = add_block(project, spec["block"], spec.get("variables") or None, root=root)
-            check_variables(spec["block"], spec.get("variables"), info["variables"])
-            duration = duration or info["duration"]
-            plan("block")
-            (project / "index.html").write_text(
-                block_root(spec["block"], info, size, duration, spec.get("variables")), encoding="utf-8")
-            kind, label = "block", spec["block"]
+        if effect:
+            item = find_effect(effect, root, data_dir) if not spec.get("item") else spec["item"]
+            if item is not None and item.get("addable") is False:
+                raise HyperFramesError(f"{effect} can't go on a clip as a layer: it is {item.get('reason')}. "
+                                       "Pick another effect from hyperframes_catalog.")
+            if item is not None and item.get("kind") == "template":
+                kind, label = "template", item["title"]
+                values = check_pick(effect, spec.get("variables"), item["variables"])
+                duration = duration or 6.0
+                comp_dir = project / "compositions"
+                comp_dir.mkdir(exist_ok=True)
+                composition = template_file(effect).read_text(encoding="utf-8")
+                (comp_dir / f"{effect}.html").write_text(composition, encoding="utf-8")
+                info = {"width": size[0], "height": size[1], "duration": duration}
+                plan("template")
+                # first_frame_empty is not counted: their check raises it on
+                # lens-rain too, with drops on screen at 0 s (measured
+                # 2026-11-30), as on snow and the leaks. The gate measures.
+                warn = (WARN_STILL,)
+                full_frame = True
+                mode, box = "fit", None
+            else:
+                kind = "block"
+                # Typed variables without running their CLI when the registry
+                # cache has them; else checked against what `add` installs.
+                declared = known_variables(effect, root)
+                values = check_pick(effect, spec.get("variables"), declared) if declared is not None else None
+                info = add_block(project, effect, (values if values is not None else spec.get("variables")) or None,
+                                 root=root)
+                if values is None:
+                    values = check_pick(effect, spec.get("variables"), info["variables"])
+                duration = duration or info["duration"]
+                comp = project / "compositions" / f"{effect}.html"
+                composition = comp.read_text(encoding="utf-8") if comp.exists() else ""
+                item = item or {"name": effect, "kind": "block", "tags": [], "variables": info["variables"]}
+                label = effect
+                mode = (spec.get("fit") or {}).get("mode") or fit_mode(item, composition, size,
+                                                                        (info["width"], info["height"]))
+                box = (spec.get("fit") or {}).get("box")
+                full_frame = mode == "cover"
+                record["blend"] = blend_of(composition, item)
+                plan("block", box=(mode == "box" and not box))
+                warn = ()
+                if mode == "box" and not box:
+                    progress.report("check")
+                    t1 = time.monotonic()
+                    box = content_box(project, effect, info, duration, values, root=root)
+                    stamp("check", t1)
+                    if box is None:
+                        mode = "fit"
+            record["fit"] = {"mode": mode, "box": list(box) if box else None,
+                             "scale": round(placement(mode, size, (info["width"], info["height"]), box)[0], 4)}
+            record.update({"kind": kind, "effect": effect, "variables": values})
+
+            def write_root(vals: dict) -> None:
+                (project / "index.html").write_text(
+                    block_root(effect, info, size, duration, vals, mode=mode, box=box), encoding="utf-8")
+
+            write_root(values)
+            extra = ["--safe-zone", "shorts"] if mode == "box" and size[1] > size[0] else []
+            progress.report("check")
+            t1 = time.monotonic()
+            errors = validate(project, root=root, warn_codes=warn, extra=extra)
+            stamp("check", t1)
+            if errors:
+                if any(WARN_STILL in e for e in errors):
+                    raise HyperFramesError(STILL)
+                if any(WARN_EMPTY_START in e for e in errors):
+                    raise HyperFramesError(INVISIBLE)
+                raise HyperFramesError("The animation didn't pass HyperFrames' checks: " + " | ".join(errors[:5]))
+            mov, gate, why = render_and_gate(project, full_frame)
+            if why == TOO_FAINT and kind == "template":
+                heavier = _heavier(effect, values)
+                if heavier != values:
+                    # Once, one step heavier, with no model call.
+                    values = heavier
+                    record["variables"] = values
+                    write_root(values)
+                    mov, gate, why = render_and_gate(project, full_frame)
+            if why:
+                raise HyperFramesError(why)
         elif spec.get("html"):
             html = str(spec["html"])
             (project / "index.html").write_text(html, encoding="utf-8")
             m = re.search(r'data-duration="([\d.]+)"', html)
             duration = float(m.group(1)) if m else (duration or 0)
             kind, label = "html", "custom"
+            record.update({"kind": kind, "effect": None, "variables": {}})
             plan("html")
+            progress.report("check")
+            t1 = time.monotonic()
+            errors = validate(project, root=root, warn_codes=(WARN_STILL,))
+            stamp("check", t1)
+            if errors:
+                raise HyperFramesError("The animation didn't pass HyperFrames' checks: " + " | ".join(errors[:5]))
+            mov, gate, why = render_and_gate(project, not has_text(html))
+            if why:
+                raise HyperFramesError(why)
         elif spec.get("request"):
             if llm_factory is None:
                 raise HyperFramesError("No AI model is set up to write the animation.")
             duration = duration or 4.0
-            plan("request")
-            progress.report("write")
-            llm = llm_factory()
-            guide_text = guide(root)
-            html = extract_html(_ask(llm, writing_prompt(spec["request"], size, duration, guide_text)))
-            (project / "index.html").write_text(html, encoding="utf-8")
-            errors = validate(project, root=root) if html else ["The answer had no HTML document in it."]
-            if errors:
-                # Once more with their errors; after that, a plain answer.
-                progress.again()
-                retry = extract_html(_ask(llm, writing_prompt(spec["request"], size, duration, guide_text,
-                                                             previous=html or "(no HTML)", errors=errors)))
-                if not retry:
-                    raise HyperFramesError(WRITE_FAILED)
-                (project / "index.html").write_text(retry, encoding="utf-8")
             kind, label = "request", str(spec["request"])[:80]
-            timings["write"] = time.monotonic() - t0
+            record.update({"kind": kind, "effect": None, "variables": {}})
+            plan("request")
+            mov, gate = _write_and_check(spec, project, size, duration, llm_factory, root, progress,
+                                         stamp, render_and_gate, record)
         else:
-            raise HyperFramesError("Give one of: html (a HyperFrames composition), block (from the catalog), "
-                                   "or request (what the animation should be).")
-
-        progress.report("check")
-        t1 = time.monotonic()
-        errors = validate(project, root=root)
-        timings["check"] = time.monotonic() - t1
-        if errors:
-            if kind == "request":
-                # Written by the model and already retried once: their raw
-                # codes only send the model off inventing causes.
-                log.info("hyperframes: written animation still fails: %s", " | ".join(errors[:5]))
-                raise HyperFramesError(WRITE_FAILED)
-            raise HyperFramesError("The animation didn't pass HyperFrames' checks: " + " | ".join(errors[:5]))
-
-        out_dir = Path(out_dir)
-        out_dir.mkdir(parents=True, exist_ok=True)
-        name = f"anim-{uuid.uuid4().hex[:12]}.mov"
-        progress.report("render")
-        t2 = time.monotonic()
-        live = None if on_progress is None else (lambda p: progress.report(
-            "render", **{k: p.get(k) for k in ("pct", "done", "total")}))
-        mov = render(project, out_dir / name, fps=fps, root=root, on_progress=live)
-        timings["render"] = time.monotonic() - t2
-        if duration and alpha_cover(mov, min(duration / 2, max(0.0, duration - 0.05))) > 0.97:
-            mov.unlink(missing_ok=True)
-            raise HyperFramesError("The animation has a solid background, so it would hide the clip. "
-                                   "Its html, body and root need background: transparent.")
+            raise HyperFramesError("Give one of: effect (from the catalog), html (a HyperFrames "
+                                   "composition), or request (what the animation should be).")
+        index = project / "index.html"
+        kept = {"html": index.read_text(encoding="utf-8") if index.exists() else ""}
+        if composition and effect:
+            kept["comp"] = composition
     finally:
         shutil.rmtree(work, ignore_errors=True)
+    record.update({
+        "duration": round(float(duration or 0), 3), "gate": gate, "made_at": int(time.time()),
+        "seconds": {k: round(v, 1) for k, v in timings.items()}, "label": label,
+        "html_file": f"anim-{hexid}.html",
+    })
+    save_record(out_dir, record, kept)
     progress.report("done")
     return {
         "file": name, "start": round(start, 3), "duration": round(float(duration or 0), 3),
         "kind": kind, "label": label, "seconds": {k: round(v, 1) for k, v in timings.items()},
         "frames": progress.frames, "estimate": progress.planned,
-        "total_s": round(time.monotonic() - t0, 1),
+        "total_s": round(time.monotonic() - t0, 1), "blend": record["blend"], "fit": record["fit"],
+        "effect": record.get("effect"), "variables": record.get("variables") or {}, "gate": gate,
     }
+
+
+def _heavier(effect: str, values: dict) -> dict:
+    """A template's settings one step heavier (amount, size), for the one
+    automatic retry of a too-faint result."""
+    steps = (TEMPLATES.get(effect) or {}).get("heavier") or {}
+    out = dict(values)
+    for key, order in steps.items():
+        now = out.get(key)
+        if now in order and order.index(now) + 1 < len(order):
+            out[key] = order[order.index(now) + 1]
+    return out
+
+
+_BLEND_CSS = re.compile(r"mix-blend-mode\s*:\s*(screen|color-dodge|plus-lighter|lighten|multiply)", re.I)
+BLEND_OF_CSS = {"screen": "screen", "color-dodge": "screen", "plus-lighter": "add", "lighten": "lighten",
+                "multiply": "multiply"}
+
+
+def blend_of(composition: str, item: dict | None) -> str:
+    """How a block mixes with the picture under it: the blend its own CSS asks
+    for (a light leak's mix-blend-mode: screen does nothing over a transparent
+    page, so the editor does it instead), else from its tags, else normal."""
+    m = _BLEND_CSS.search(re.sub(r"<!--.*?-->", "", composition or "", flags=re.S))
+    if m:
+        return BLEND_OF_CSS[m.group(1).lower()]
+    return blend_guess(item or {})
+
+
+def record_path(folder: Path, file: str) -> Path:
+    return Path(folder) / (Path(str(file)).stem + ".json")
+
+
+def save_record(folder: Path, record: dict, kept: dict | None = None) -> None:
+    """The per-layer record (anim-<id>.json) and the kept composition
+    (anim-<id>.html; a block's or template's own file as
+    anim-<id>.<effect>.html). A failure is logged, never fails the make."""
+    folder = Path(folder)
+    stem = Path(record["file"]).stem
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        kept = kept or {}
+        if kept.get("html"):
+            (folder / f"{stem}.html").write_text(kept["html"], encoding="utf-8")
+        if kept.get("comp") and record.get("effect"):
+            (folder / f"{stem}.{record['effect']}.html").write_text(kept["comp"], encoding="utf-8")
+        tmp = folder / f"{stem}.json.tmp"
+        tmp.write_text(json.dumps(record, indent=1), encoding="utf-8")
+        os.replace(tmp, record_path(folder, record["file"]))
+    except OSError:
+        log.warning("hyperframes: the animation's record couldn't be saved", exc_info=True)
+
+
+def read_record(folder: Path, file: str) -> dict | None:
+    """The record next to an animation's MOV, or None (an older MOV)."""
+    try:
+        data = json.loads(record_path(folder, file).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+# ---- a written effect: check, render, gate and review, at most 2 revisions ----------
+
+REVISIONS = 2
+REVIEW_PROMPT = ("This is your animation laid over the clip at 3 moments. The request was: {request}. "
+                 'Answer JSON {{"ok": true}} if it clearly shows that, or {{"ok": false, "fix": "<one sentence>"}}.')
+GATE_FIX = {
+    INVISIBLE: "Nothing shows in the rendered video. Make the marks bigger and more opaque, over the whole "
+               "frame, and make sure no child timeline is paused.",
+    TOO_FAINT: "It is too faint to see in most frames. Make the marks bigger and more opaque, over the "
+               "whole frame, until the end.",
+    STILL: "Nothing moves. Animate the marks from the root timeline over the whole length.",
+}
+
+
+def _write_and_check(spec, project, size, duration, llm_factory, root, progress, stamp, render_and_gate,
+                     record) -> tuple[Path, dict]:
+    llm = llm_factory()
+    guide_text = guide(root)
+    request = str(spec["request"])
+    html, fixes, revisions = "", [], 0
+    while True:
+        progress.report("write") if revisions == 0 else progress.again(revisions + 1)
+        tw = time.monotonic()
+        answer = _ask(llm, writing_prompt(request, size, duration, guide_text,
+                                          previous=html or ("(no HTML)" if fixes else ""), errors=fixes))
+        html = extract_html(answer)
+        stamp("write", tw)
+        if not html:
+            fixes = ["The answer had no HTML document in it."]
+        else:
+            (project / "index.html").write_text(html, encoding="utf-8")
+            progress.report("check")
+            t1 = time.monotonic()
+            fixes = validate(project, root=root, warn_codes=(WARN_STILL,))
+            stamp("check", t1)
+        if not fixes:
+            mov, gate, why = render_and_gate(project, not has_text(html))
+            if why:
+                fixes = [GATE_FIX.get(why, why)]
+            else:
+                fix = _review(llm, project, mov, request, size, duration, spec.get("under"), root, progress, stamp)
+                if not fix or revisions >= REVISIONS:
+                    record["html"] = True
+                    return mov, gate
+                mov.unlink(missing_ok=True)
+                fixes = [fix]
+        if revisions >= REVISIONS:
+            log.info("hyperframes: written animation still fails: %s", " | ".join(fixes[:5]))
+            raise HyperFramesError(WRITE_FAILED)
+        revisions += 1
+
+
+def _review(llm, project, mov, request, size, duration, under, root, progress, stamp) -> str:
+    """Their snapshot at 15, 50 and 85 % laid over the clip's own frames, sent
+    to the writer: "" when it says ok (or can't look at pictures), else its
+    one-sentence fix."""
+    ask = getattr(llm, "ask_with_images", None)
+    if not callable(ask):
+        log.info("hyperframes: this writer can't look at pictures; the review is skipped (the gate ran)")
+        return ""
+    progress.report("review")
+    t = time.monotonic()
+    snaps = Path(project) / ".review"
+    try:
+        at = [duration * f for f in (0.15, 0.5, 0.85)]
+        result = run_cli(["snapshot", "--at", ",".join(f"{a:.2f}" for a in at), "--no-end", "-o", str(snaps),
+                          "--json"], cwd=project, root=root, timeout=180)
+        pngs = sorted(snaps.glob("*.png")) if result.returncode == 0 else []
+        shots = [_over_clip(p, under, a, snaps) for p, a in zip(pngs, at)]
+        shots = [s for s in shots if s]
+        if not shots:
+            return ""
+        answer = ask(REVIEW_PROMPT.format(request=request), shots)
+        m = re.search(r"\{.*\}", answer or "", re.S)
+        data = json.loads(m.group(0)) if m else {}
+        if isinstance(data, dict) and data.get("ok") is False:
+            return str(data.get("fix") or "It doesn't show what was asked yet.")[:300]
+        return ""
+    except Exception:
+        log.warning("hyperframes: the review failed; the animation is kept as the gate passed it", exc_info=True)
+        return ""
+    finally:
+        stamp("review", t)
+        shutil.rmtree(snaps, ignore_errors=True)
+
+
+def _over_clip(png: Path, under, at: float, folder: Path) -> bytes | None:
+    """The still laid over the clip's frame at that time, 540x960, as PNG
+    bytes; the still alone when there is no clip to lay it on."""
+    from core.binaries import ffmpeg
+
+    out = Path(folder) / f"over-{png.stem}.png"
+    clip = (under or {}).get("path") if isinstance(under, dict) else None
+    try:
+        if clip and Path(clip).is_file():
+            offset = float((under or {}).get("offset") or 0) + at
+            cmd = [ffmpeg(), "-v", "error", "-y", "-ss", f"{offset:.3f}", "-i", str(clip), "-i", str(png),
+                   "-filter_complex", "[0:v][1:v]scale2ref[c][o];[c][o]overlay=0:0,scale=540:-2",
+                   "-frames:v", "1", str(out)]
+        else:
+            cmd = [ffmpeg(), "-v", "error", "-y", "-i", str(png), "-vf", "scale=540:-2", str(out)]
+        spawn(cmd, capture_output=True, timeout=60)
+        return out.read_bytes() if out.exists() else None
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return None
 
 
 # ---- laying the animations over a finished clip --------------------------------
@@ -942,9 +1906,24 @@ def overlay_graph(starts: list) -> str:
             start = _number(item.get("start"), 0.0) if isinstance(item, dict) else float(item)
             parts.append(f"[{i}:v]setpts=PTS-STARTPTS+{start:.3f}/TB[a{i}]")
         out = "[vout]" if i == len(starts) else f"[v{i}]"
-        parts.append(f"{prev}[a{i}]overlay=0:0:eof_action=pass:format=auto{out}")
+        mode = BURN_BLEND.get(str(item.get("blend") or "normal")) if isinstance(item, dict) else None
+        if mode:
+            # Laid over black (white for multiply) at the clip's size and time,
+            # then mixed with the picture: screen brightens, never darkens.
+            ground = "white" if mode == "multiply" else "black"
+            parts.append(f"{prev}split[b{i}][r{i}]")
+            parts.append(f"[r{i}]drawbox=c={ground}:t=fill[k{i}]")
+            parts.append(f"[k{i}][a{i}]overlay=0:0:eof_action=pass:format=auto,format=gbrp[l{i}]")
+            parts.append(f"[b{i}]format=gbrp[g{i}]")
+            parts.append(f"[g{i}][l{i}]blend=all_mode={mode},format=yuv420p{out}")
+        else:
+            parts.append(f"{prev}[a{i}]overlay=0:0:eof_action=pass:format=auto{out}")
         prev = out
     return ";".join(parts)
+
+
+# A layer's blend (blend_of) as ffmpeg's blend mode, for the burn path.
+BURN_BLEND = {"screen": "screen", "add": "addition", "lighten": "lighten", "multiply": "multiply"}
 
 
 def apply_overlays(video_path: Path, overlays: list, folder: Path) -> int:
@@ -974,6 +1953,8 @@ def apply_overlays(video_path: Path, overlays: list, folder: Path) -> int:
         # An editor export's trim and speed (step HF-L) go with it; a plain
         # entry is laid by its start alone, as before.
         timing = {k: item[k] for k in ("in", "speed", "duration") if k in item and ("in" in item or "speed" in item)}
+        if str(item.get("blend") or "normal") in BURN_BLEND:
+            timing["blend"] = item["blend"]
         found.append((path, {"start": start, **timing} if timing else start))
     if not found:
         return 0

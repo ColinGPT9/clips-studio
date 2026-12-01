@@ -367,7 +367,7 @@ def test_the_new_tools_are_offered():
     assert {"start_queue", "clip_posts"} <= names
     assert {"set_clip_text", "hyperframes_catalog", "hyperframes_guide", "add_animation",
             "remove_animations"} <= names
-    assert len(names) == len(mcp.TOOLS) == 26
+    assert len(names) == len(mcp.TOOLS) == 27
 
 
 def test_start_queue_presses_start_then_reads_the_queue(monkeypatch):
@@ -670,7 +670,8 @@ def test_add_animation_renders_then_re_renders_and_gives_the_new_id(monkeypatch)
     text = result["content"][0]["text"]
     assert result["isError"] is False and "new id is 12" in text
     made_body = next(b for m, p, b in engine.sent if (m, p) == ("POST", "/clips/5/animations"))
-    assert made_body == {"block": "lt-neon-border", "variables": {"name": "C"}, "start": 2}
+    # block is the older name for effect: the engine gets effect.
+    assert made_body == {"effect": "lt-neon-border", "variables": {"name": "C"}, "start": 2}
     # Laid on through the existing re-render, with the clip's earlier ones kept.
     assert ("POST", "/clips/5/render", {"render_opts": {"overlays": MADE["overlays"]}}) in engine.sent
 
@@ -756,9 +757,11 @@ def test_add_animation_to_the_open_editor_project_is_a_layer_and_never_re_render
     monkeypatch.setattr(mcp, "_request", engine)
     text = _call("add_animation", {"clip_id": 5, "block": "lt-neon-border", "start": 2,
                                    "project_id": "a" * 32})["content"][0]["text"]
-    assert text == ("Added the animation (lt-neon-border) to clip 5 at 2s for 4.8s as its own layer in Clips Kitty "
-                    "Editor. The editor reopens with it in a moment. The clip's video gets it the next "
-                    "time you export from the editor.")
+    assert text == ('Added "lt-neon-border" to clip 5 as its own layer on the Editor page, from 2 s to 6.8 s. '
+                    "It shows in the preview in a moment, when the editor reopens with it. Exporting is only "
+                    "needed for a video file to post.")
+    # N5: never "see it after you export".
+    assert "next time you export" not in text
     body = next(b for m, p, b in engine.sent if (m, p) == ("POST", "/clips/5/animations"))
     assert body["project_id"] == "a" * 32
     assert all(p != "/clips/5/render" for _m, p, _b in engine.sent)
@@ -771,7 +774,7 @@ def test_add_animation_and_remove_animations_name_the_clip_by_number_and_title(m
                                                            "project_id": "a" * 32, "clip_title": "Speech test"}})
     monkeypatch.setattr(mcp, "_request", engine)
     added = _call("add_animation", {"clip_id": 28, "block": "x"})["content"][0]["text"]
-    assert added.startswith('Added the animation (lt-neon-border) to clip 28 ("Speech test") at 2s')
+    assert added.startswith('Added "lt-neon-border" to clip 28 ("Speech test") as its own layer')
     removed = _call("remove_animations", {"clip_id": 28})["content"][0]["text"]
     assert removed.startswith('Removed 1 animation(s) from the editor project of clip 28 ("Speech test").')
 
@@ -780,7 +783,8 @@ def test_add_animation_put_in_at_once_says_no_reopen(monkeypatch):
     monkeypatch.setattr(mcp, "_request", _Engine({("POST", "/clips/5/animations"): {**EDITOR_MADE,
                                                                                     "applied": "applied"}}))
     text = _call("add_animation", {"clip_id": 5, "block": "x"})["content"][0]["text"]
-    assert "reopens" not in text and "as its own layer in Clips Kitty Editor." in text
+    assert "reopens" not in text and "as its own layer on the Editor page" in text
+    assert "It shows in the editor's preview now" in text
 
 
 def test_remove_animations_from_the_editor_project(monkeypatch):
@@ -819,15 +823,15 @@ def test_remove_animations_on_a_clip_without_any(monkeypatch):
 
 def test_the_catalog_lists_blocks_and_one_blocks_variables(monkeypatch):
     monkeypatch.setattr(mcp, "_request", _Engine({
-        ("GET", "/animations/catalog?block="): {"variables": [
+        ("GET", "/animations/catalog?effect="): {"variables": [
             {"id": "movement", "type": "enum", "label": "Movement", "default": "step",
              "options": [{"value": "step"}, {"value": "glide"}]}]},
-        ("GET", "/animations/catalog"): {"blocks": [
-            {"name": "lt-neon-border", "title": "Neon", "dimensions": {"width": 1920, "height": 1080},
-             "duration": 4.8, "description": "A lower third"}]},
+        ("GET", "/animations/catalog"): {"items": [
+            {"name": "lt-neon-border", "kind": "block", "title": "Neon", "dimensions": {"width": 1920, "height": 1080},
+             "duration": 4.8, "description": "A lower third", "addable": True}]},
     }))
     listed = _call("hyperframes_catalog", {})["content"][0]["text"]
-    assert "lt-neon-border: Neon (1920x1080, 4.8s)" in listed
+    assert "lt-neon-border [block, 4.8 s]: Neon - A lower third" in listed
     one = _call("hyperframes_catalog", {"block": "lt-neon-border"})["content"][0]["text"]
     assert "movement (enum one of step, glide)" in one
 
@@ -845,8 +849,8 @@ def test_an_engine_refusal_reaches_the_agent_in_words(monkeypatch):
 def test_add_animation_says_to_look_up_a_blocks_variables_first():
     tools = {t["name"]: t for t in _send(_request(31, "tools/list"))["result"]["tools"]}
     add = tools["add_animation"]
-    assert "call it with block FIRST" in add["description"]
-    assert "hyperframes_catalog with block" in add["inputSchema"]["properties"]["variables"]["description"]
+    assert "Pick effect from hyperframes_catalog and set only the variables it lists" in add["description"]
+    assert "hyperframes_catalog with effect" in add["inputSchema"]["properties"]["variables"]["description"]
 
 
 def _mp4(path, seconds: float, version: int = 0, moov_last: bool = True):
@@ -928,3 +932,88 @@ def test_queue_video_keeps_the_bars_long_form_and_branding(monkeypatch):
     sent.clear()
     mcp._queue_video({"url": "https://youtu.be/x", "longform": "edited_stream"})
     assert sent["longform"] == {"mode": "edited_stream"}
+
+
+# ---- the animation fixes (N1, N2, N5, N6) -----------------------------------------------
+
+LAYERS = [{"name": "Animation: Rain on the lens", "start": 0, "duration": 21.52}]
+
+
+def test_a_local_request_answers_with_ready_made_effects(monkeypatch):
+    monkeypatch.setattr(mcp, "_request", _Engine({("POST", "/clips/3/animations"): {
+        "suggest": [{"name": "lens-rain", "title": "Rain on the lens"}, {"name": "rain", "title": "Falling rain"}],
+        "request": "rain hitting the camera lens"}}))
+    text = _call("add_animation", {"clip_id": 3, "request": "rain hitting the camera lens"})["content"][0]["text"]
+    assert text.startswith("The AI model on this PC picks ready-made effects")
+    assert "lens-rain (Rain on the lens), rain (Falling rain)" in text and "snow" not in text
+    monkeypatch.setattr(mcp, "_request", _Engine({("POST", "/clips/3/animations"): {"suggest": [],
+                                                                                  "request": "a dragon"}}))
+    text = _call("add_animation", {"clip_id": 3, "request": "a dragon"})["content"][0]["text"]
+    assert text.startswith('Nothing was added. No ready-made effect matches "a dragon"')
+
+
+def test_a_whole_clip_layer_says_it_shows_now_and_lists_the_layers(monkeypatch):
+    made = {"overlay": {"file": "anim-r.mov", "start": 0, "duration": 21.52, "label": "lens-rain"},
+            "title": "Rain on the lens", "editor": True, "applied": "applied", "length": 21.52,
+            "clip_title": "Flash Flood Escape", "total_s": 71.4, "layers": LAYERS}
+    engine = _Engine({("POST", "/clips/3/animations"): made})
+    monkeypatch.setattr(mcp, "_request", engine)
+    text = _call("add_animation", {"clip_id": 3, "effect": "lens-rain", "until_end": True})["content"][0]["text"]
+    assert text == ('Added "Rain on the lens" to clip 3 ("Flash Flood Escape") as its own layer on the Editor '
+                    "page, from 0 s to 21.5 s (the whole clip). It shows in the editor's preview now: press play "
+                    "or move the playhead into that time. Exporting is only needed for a video file to post. "
+                    "It took about 71 seconds to make. Layers now: Rain on the lens 0-21.5 s.")
+    assert engine.sent[0][2] == {"effect": "lens-rain", "until_end": True}
+
+
+def test_replace_last_asks_the_engine_to_replace(monkeypatch):
+    engine = _Engine({("POST", "/clips/3/animations"): {
+        "overlay": {"start": 0, "duration": 21.52}, "title": "Rain on the lens", "editor": True,
+        "applied": "applied", "replaced": "Animation: Rain on the lens", "layers": LAYERS, "length": 21.52}})
+    monkeypatch.setattr(mcp, "_request", engine)
+    text = _call("add_animation", {"clip_id": 3, "effect": "lens-rain", "variables": {"amount": "heavy"},
+                                   "replace_last": True})["content"][0]["text"]
+    assert engine.sent[0][2]["replace"] == "last"
+    assert text.startswith('Replaced "Rain on the lens" with "Rain on the lens" on clip 3 in its place')
+
+
+def test_change_animation_retimes_remakes_or_says_it_already_does(monkeypatch):
+    answer = {"layer": "Animation: Rain on the lens", "start": 0, "duration": 21.52, "length": 21.52,
+              "applied": "applied", "layers": LAYERS, "mode": "same"}
+    engine = _Engine({("PATCH", "/clips/3/animations"): lambda body: dict(answer)})
+    monkeypatch.setattr(mcp, "_request", engine)
+    text = _call("change_animation", {"clip_id": 3, "until_end": True})["content"][0]["text"]
+    assert text.startswith('Nothing to change: "Rain on the lens" on clip 3 already runs from 0 s to 21.5 s '
+                           "(the whole clip).")
+    assert engine.sent[0] == ("PATCH", "/clips/3/animations", {"until_end": True})
+    answer.update(mode="remake", total_s=40)
+    text = _call("change_animation", {"clip_id": 3, "until_end": True, "progress_id": "outside"})["content"][0]["text"]
+    assert "still one layer (made it again). The preview shows the change now." in text
+    # An outside caller's progress_id never reaches the engine (review:anim finding 13).
+    assert "progress_id" not in engine.sent[-1][2]
+    tool = next(t for t in mcp.TOOLS if t["name"] == "change_animation")
+    assert "progress_id" not in tool["inputSchema"]["properties"]
+
+
+def test_remove_one_layer_by_name(monkeypatch):
+    engine = _Engine({("DELETE", "/clips/3/animations"): {
+        "editor": True, "count": 1, "names": ["Animation: Rain on the lens"], "applied": "applied", "layers": []}})
+    monkeypatch.setattr(mcp, "_request", engine)
+    text = _call("remove_animations", {"clip_id": 3, "which": "rain"})["content"][0]["text"]
+    assert engine.sent[0][1] == "/clips/3/animations?which=rain"
+    assert text.startswith('Removed "Rain on the lens" from the editor project of clip 3. It is gone from the '
+                           "preview now.")
+    assert text.endswith("Layers now: none.")
+
+
+def test_the_catalog_tool_pages_under_the_cap(monkeypatch):
+    from video import hyperframes as hf
+
+    items = hf.templates() + [hf._item({"name": f"block-{n}", "title": "T" * 30, "description": "D" * 120,
+                                        "tags": ["overlay"], "duration": 4}, "block", {}) for n in range(80)]
+    monkeypatch.setattr(mcp, "_request", _Engine({("GET", "/animations/catalog"): {"items": items}}))
+    first = _call("hyperframes_catalog", {})["content"][0]["text"]
+    assert first.startswith("lens-rain [template, whole clip]") and len(first) < 3600
+    assert "Page 1 of " in first and "Ask with page 2 for more." in first
+    second = _call("hyperframes_catalog", {"page": 2})["content"][0]["text"]
+    assert second != first and len(second) < 3600

@@ -98,7 +98,7 @@ def fake_cli(monkeypatch, tmp_path):
     monkeypatch.setattr(hf, "popen", popen)
     monkeypatch.setattr(hf, "sleep", lambda s: None)
     monkeypatch.setattr(hf, "alpha_cover", lambda mov, at: 0.2)
-    monkeypatch.setattr(hf, "visibility", lambda mov, duration, **kw: {
+    monkeypatch.setattr(hf, "visibility", lambda mov, duration, *a, **kw: {
         "frames": 9, "shown": 9, "peak_share": 0.01, "mean_alpha": 0.05, "moved": True}, raising=False)
     return state
 

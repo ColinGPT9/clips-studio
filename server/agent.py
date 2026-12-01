@@ -102,8 +102,133 @@ SYSTEM = (
     "(no ** or * for bold or bullets, no # headings, no backticks, no tables). "
     "For a list, put each item on its own line. Never name a tool, a function "
     "or its arguments: say what you did, or what they can do in the app, "
-    "like 'the Queue page shows its progress'."
+    "like 'the Queue page shows its progress'.\n"
+    # N1/N2/N5/N6 (2026-11-30): short lines, for a 4B model.
+    "To animate a clip: find an effect with hyperframes_catalog, then add_animation with that "
+    "effect. Leave duration out unless they give a length.\n"
+    "An animation added on the Editor page shows in its preview at once. Never tell them to "
+    "export to see it.\n"
+    "To change an animation already added, use change_animation or add_animation with "
+    "replace_last. Never say you added, changed or fixed something unless a tool did it in this turn."
 )
+
+# The tools that only read: a reply after them alone changed nothing.
+READ_ONLY = frozenset({
+    "list_videos", "list_clips", "job_status", "engine_status", "hyperframes_catalog", "hyperframes_guide",
+    "youtube_status", "queue_status", "list_jobs", "get_clip", "clip_details", "list_watermarks",
+    "list_caption_presets", "list_platforms", "woopsocial_status", "list_scheduled", "publish_plan",
+    "schedule_clips_plan",
+})
+# A tool result that says nothing changed (a refusal, a suggestion list).
+_NOTHING_CHANGED = re.compile(
+    r"^(?:That was refused|Not done|Nothing was added|Nothing to change|That did not work|There is no tool|"
+    r"No ready-made effect|The AI model on this PC picks|Missing argument|The engine refused|Could not reach|This clip isn't open|"
+    r"That animation was)", re.IGNORECASE)
+
+# N4: gemma4:e4b sometimes writes its tool call inside its thinking and ends the
+# turn empty. One nudge got the real call (diag-chat probe2/ask1nudge-a.json).
+NUDGE = ("You did not call a tool or answer. If a tool does what was asked, call it now. Otherwise answer "
+         "in one or two plain sentences.")
+
+# N6: a reply that says it changed something when no tool did (his reply 4,
+# "I am adjusting the animation now", with no call). review:anim finding 3
+# measured the false alarms and misses this pattern set avoids.
+_CLAIM_VERBS = (r"added|adjusted|adjusting|applied|re-?applied|reapplying|applying|updated|updating|changed|"
+                r"changing|extended|extending|moved|moving|removed|removing|deleted|retimed|set|made|making|"
+                r"created|creating|re-?ran|re-?run|queued|scheduled|fixed|fixing|put|replaced|replacing|adding")
+_PROMISE_VERBS = r"add|adjust|apply|re-?apply|update|change|extend|move|remove|delete|retime|make|create|fix|put|replace"
+CHANGE_CLAIM = re.compile(
+    r"\bI(?:'ve|’ve| have| am|'m|’m)?\s+(?:now\s+|just\s+|also\s+|successfully\s+|already\s+)?(?:" + _CLAIM_VERBS + r")\b"
+    r"|\bI(?:'ll|’ll| will)\s+(?:now\s+|just\s+|go ahead and\s+)?(?:" + _PROMISE_VERBS + r")\b"
+    r"|\b(?:is|are|has been|have been|was|were|will be)\s+(?:now\s+)?(?:added|applied|updated|changed|"
+    r"extended|adjusted|removed|correctly added)\b"
+    r"|\bnow (?:spans|covers|runs|lasts|continues)\b"
+    r"|\b(?:should|will) now (?:be|show|appear|run|play)\b"
+    r"|^\s*(?:all\s+)?done\b",
+    re.IGNORECASE)
+_CLAIM_BEFORE = re.compile(r"\b(?:if|once|before|when|whenever|after|unless)\b[^.!?\n]*$", re.IGNORECASE)
+_CLAIM_AFTER = re.compile(r"^\s*(?:nothing|no\b|none\b|not\b)|^[^.!?\n]*\b(?:earlier|before|last reply|"
+                          r"previous reply|already did)\b", re.IGNORECASE)
+CHECK = ("No tool ran in this turn, so nothing in the app changed, but your reply says it did. If they asked "
+         "for a change and no tool did it, call the tool now; if they asked a question, answer it and call "
+         "nothing.")
+NOTHING_CHANGED_LINE = "\n\nNothing was changed in the app for this reply."
+
+
+def claims_change(text: str) -> bool:
+    """Whether a reply says something in the app changed. A question, a
+    verb after if/once/before/when, one about an earlier reply, or one
+    followed by "nothing" is not a claim (review:anim finding 3)."""
+    text = (text or "").strip()
+    if not text or text.rstrip().endswith("?"):
+        return False
+    for m in CHANGE_CLAIM.finditer(text):
+        head = text[max(0, m.start() - 80):m.start()]
+        tail = text[m.end():m.end() + 80]
+        if _CLAIM_BEFORE.search(head) or _CLAIM_AFTER.search(tail):
+            continue
+        return True
+    return False
+
+
+def changed_something(steps: list[dict]) -> bool:
+    """Whether a tool that changes things ran and wasn't refused."""
+    return any(s.get("tool") not in READ_ONLY and not _NOTHING_CHANGED.match(str(s.get("result") or "").strip())
+               for s in steps)
+
+
+def history_line(history: list[dict]) -> str:
+    """One system line about earlier replies' tool steps (the window sends
+    each past reply's steps beside its text): the model sees what really
+    changed, never inside the assistant text it would copy."""
+    replies = [m for m in history or () if m.get("role") == "assistant"]
+    if not any("steps" in m for m in replies):
+        return ""
+    did, idle = [], []
+    for n, m in enumerate(replies, start=1):
+        steps = [s for s in m.get("steps") or () if isinstance(s, dict)]
+        changing = [s for s in steps if s.get("ok", True) and s.get("tool") not in READ_ONLY]
+        if changing:
+            words = ", ".join(f"{s.get('tool')}" + (f" (clip {s['clip']})" if s.get("clip") else "")
+                              for s in changing)
+            did.append(f"reply {n} {words}")
+        elif "steps" in m:
+            idle.append(str(n))
+    parts = []
+    if did:
+        parts.append("Earlier replies that changed something: " + "; ".join(did) + ".")
+    if idle:
+        parts.append(("Reply " if len(idle) == 1 else "Replies ") + ", ".join(idle) + " changed nothing.")
+    return " ".join(parts)
+
+
+def _plain_history(history: list[dict]) -> list[dict]:
+    return [{"role": m["role"], "content": str(m.get("content") or "")}
+            for m in history or () if m.get("role") in ("user", "assistant")]
+
+
+# The chat log (N4, N6): one line per model turn, no message text.
+LOG_LIMIT = 1_000_000
+
+
+def log_turn(log_dir, entry: dict) -> None:
+    """One JSON line in <data>/logs/agent.jsonl, rotated at 1 MB to
+    agent.jsonl.1. Never fails the chat."""
+    if not log_dir:
+        return
+    import os
+    from pathlib import Path
+
+    try:
+        folder = Path(log_dir)
+        folder.mkdir(parents=True, exist_ok=True)
+        path = folder / "agent.jsonl"
+        if path.exists() and path.stat().st_size > LOG_LIMIT:
+            os.replace(path, folder / "agent.jsonl.1")
+        with path.open("a", encoding="utf-8") as f:
+            f.write(json.dumps(entry) + "\n")
+    except Exception:
+        pass
 
 
 def where_note(context: str) -> str:
@@ -118,20 +243,28 @@ def where_note(context: str) -> str:
     )
 
 
-def tool_specs(tools: list[dict]) -> list[dict]:
-    """The MCP tool list in the shape Ollama's chat API wants."""
+def tool_specs(tools: list[dict], local: bool = False) -> list[dict]:
+    """The MCP tool list in the shape Ollama's chat API wants. With a model
+    on this PC, add_animation has no html: it picks ready-made effects
+    (catalog-first); outside MCP clients keep html."""
     return [
         {
             "type": "function",
             "function": {
                 "name": tool["name"],
                 "description": tool["description"],
-                "parameters": _without_deferred_publish(tool["inputSchema"]),
+                "parameters": _without_html(_without_deferred_publish(tool["inputSchema"]))
+                if local and tool["name"] == "add_animation" else _without_deferred_publish(tool["inputSchema"]),
             },
         }
         for tool in tools
         if tool["name"] not in HUMAN_ONLY
     ]
+
+
+def _without_html(schema: dict) -> dict:
+    props = (schema or {}).get("properties") or {}
+    return {**schema, "properties": {k: v for k, v in props.items() if k not in ("html", "block")}}
 
 
 def _without_deferred_publish(schema: dict) -> dict:
@@ -322,6 +455,84 @@ def install_offer(vram_gb: float | None) -> dict:
     return {"model": model, "size_gb": GEMMA4_DOWNLOAD_GB[model]}
 
 
+def _opening(message: str, history: list[dict], context: str, facts: str = "") -> list[dict]:
+    """The system prompt (with the time, where they are, the clip's facts and
+    the earlier replies' tool steps), the plain history, and the message."""
+    from datetime import datetime
+
+    now = datetime.now().astimezone()
+    # A model has no clock. Without this, "tomorrow at noon" came back as a
+    # date in 2025 and the schedule was refused as being in the past.
+    when = (
+        f"The time right now is {now.isoformat(timespec='seconds')}. "
+        "Work out any 'tomorrow' or 'tonight' from that, and always pass times "
+        "in RFC 3339 WITH the offset, like 2026-09-18T12:00:00-05:00."
+    )
+    lines = (SYSTEM, when, where_note(context), facts, history_line(history))
+    messages = [{"role": "system", "content": chr(10).join(x for x in lines if x)}]
+    messages += _plain_history(history)
+    messages.append({"role": "user", "content": message})
+    return messages
+
+
+def _exchange(messages: list[dict], specs: list[dict], call_tool, ask, model_name: str, log_dir=None) -> dict:
+    """The loop both run() and run_cloud() share: ask the model; run its
+    tool calls; answer. One NUDGE after an empty turn (N4), one CHECK after a
+    reply that claims a change no tool made (N6), each at most once an
+    exchange; a turn log line each time (no message text)."""
+    import time as _time
+
+    steps: list[dict] = []
+    plan: dict | None = None
+    nudged = checked = False
+    for turn_no in range(1, MAX_TURNS + 1):
+        t0 = _time.monotonic()
+        turn = ask(messages)
+        calls, text = turn["calls"], (turn["text"] or "").strip()
+        entry = {"t": int(_time.time()), "model": model_name, "turn": turn_no,
+                 "done_reason": turn.get("done_reason"), "eval_count": turn.get("eval_count"),
+                 "prompt_eval_count": turn.get("prompt_eval_count"), "content_len": len(text),
+                 "thinking_len": turn.get("thinking_len", 0), "tool_calls": [c[0] for c in calls],
+                 "nudged": nudged, "claim_checked": checked,
+                 "seconds": round(_time.monotonic() - t0, 1)}
+        messages.append(turn["message"])
+        if not calls:
+            if not text and not nudged:
+                nudged = True
+                entry["action"] = "nudge"
+                log_turn(log_dir, entry)
+                messages.append({"role": "user", "content": NUDGE})
+                continue
+            if text and not checked and claims_change(text) and not changed_something(steps):
+                checked = True
+                entry["action"] = "claim_check"
+                log_turn(log_dir, entry)
+                messages.append({"role": "user", "content": CHECK})
+                continue
+            if text and checked and claims_change(text) and not changed_something(steps):
+                text += NOTHING_CHANGED_LINE
+                entry["action"] = "claim_left"
+            log_turn(log_dir, entry)
+            # An empty box reads as the app ignoring you. Say so instead.
+            return {"reply": text or NO_ANSWER, "steps": steps, "plan": plan, "model": model_name}
+        log_turn(log_dir, entry)
+        for name, args, call_id in calls:
+            result, structured = guarded_call(name, args, call_tool)
+            if name in PLAN_TOOLS and structured:
+                plan = structured
+            steps.append({"tool": name, "arguments": args, "result": result[:400]})
+            messages.append(turn["tool_message"](name, call_id, result[:TOOL_OUTPUT_LIMIT]))
+    return {
+        "reply": (
+            "I could not finish that in a reasonable number of steps. "
+            "Try asking for one thing at a time."
+        ),
+        "steps": steps,
+        "plan": plan,
+        "model": model_name,
+    }
+
+
 def run(
     message: str,
     history: list[dict],
@@ -331,6 +542,8 @@ def run(
     model: str,
     num_ctx: int = 16384,
     context: str = "",
+    facts: str = "",
+    log_dir=None,
 ) -> dict:
     """One exchange: the model calls tools until it can answer.
 
@@ -341,31 +554,16 @@ def run(
     the most recent publishing plan, which the window turns into a Confirm
     button.
     """
-    # A model has no clock. Without this, "tomorrow at noon" came back as a
-    # date in 2025 and the schedule was refused as being in the past.
-    from datetime import datetime
-
     import requests
 
-    now = datetime.now().astimezone()
-    when = (
-        f"The time right now is {now.isoformat(timespec='seconds')}. "
-        "Work out any 'tomorrow' or 'tonight' from that, and always pass times "
-        "in RFC 3339 WITH the offset, like 2026-09-18T12:00:00-05:00."
-    )
-    messages = [{"role": "system", "content": chr(10).join(x for x in (SYSTEM, when, where_note(context)) if x)}]
-    messages += [m for m in history if m.get("role") in ("user", "assistant")]
-    messages.append({"role": "user", "content": message})
+    messages = _opening(message, history, context, facts)
+    specs = tool_specs(tools, local=True)
 
-    specs = tool_specs(tools)
-    steps: list[dict] = []
-    plan: dict | None = None
-
-    for _ in range(MAX_TURNS):
+    def ask(msgs):
         r = requests.post(
             f"{host}/api/chat",
             json={
-                "model": model, "messages": messages, "tools": specs, "stream": False,
+                "model": model, "messages": msgs, "tools": specs, "stream": False,
                 # The system prompt and the tool list alone are ~3,700 tokens.
                 # In Ollama's default 4,096 a thinking model (Gemma 4) ran out
                 # of room mid-thought about one time in three, and answered
@@ -375,100 +573,47 @@ def run(
             timeout=600,
         )
         r.raise_for_status()
-        reply = r.json().get("message") or {}
-        messages.append(reply)
-
-        calls = reply.get("tool_calls") or []
-        if not calls:
-            text = (reply.get("content") or "").strip()
-            return {
-                # An empty box reads as the app ignoring you. Say so instead.
-                "reply": text or NO_ANSWER,
-                "steps": steps,
-                "plan": plan,
-                "model": model,
-            }
-
-        for call in calls:
+        data = r.json()
+        reply = data.get("message") or {}
+        calls = []
+        for call in reply.get("tool_calls") or []:
             fn = call.get("function") or {}
-            name = fn.get("name") or ""
             args = fn.get("arguments") or {}
             if isinstance(args, str):
                 try:
                     args = json.loads(args)
                 except ValueError:
                     args = {}
-            text, structured = guarded_call(name, args, call_tool)
-            if name in PLAN_TOOLS and structured:
-                plan = structured
-            steps.append({"tool": name, "arguments": args, "result": text[:400]})
-            messages.append({"role": "tool", "content": text[:TOOL_OUTPUT_LIMIT]})
+            calls.append((fn.get("name") or "", args if isinstance(args, dict) else {}, None))
+        return {"message": reply, "calls": calls, "text": reply.get("content") or "",
+                "done_reason": data.get("done_reason"), "eval_count": data.get("eval_count"),
+                "prompt_eval_count": data.get("prompt_eval_count"),
+                "thinking_len": len(reply.get("thinking") or ""),
+                "tool_message": lambda name, call_id, text: {"role": "tool", "content": text}}
 
-    return {
-        "reply": (
-            "I could not finish that in a reasonable number of steps. "
-            "Try asking for one thing at a time."
-        ),
-        "steps": steps,
-        "plan": plan,
-        "model": model,
-    }
+    return _exchange(messages, specs, call_tool, ask, model, log_dir)
 
 
 def run_cloud(message: str, history: list[dict], tools: list[dict], call_tool, backend,
-              context: str = "") -> dict:
-    """The same exchange as run(), on a cloud model with the user's own key.
-
-    run() is the local path and is left exactly as it is. This is its twin for
-    a CloudBackend: the same system prompt, the same tools, the same rules
-    about publishing, and the same answer shape, with each provider's own
-    message format handled inside its adapter (backend.chat).
+              context: str = "", facts: str = "", log_dir=None) -> dict:
+    """The same exchange as run(), on a cloud model with the user's own key:
+    the same system prompt, the same tools, the same rules about publishing,
+    the same nudge and claim check, and the same answer shape, with each
+    provider's own message format handled inside its adapter (backend.chat).
     """
-    from datetime import datetime
-
-    now = datetime.now().astimezone()
-    when = (
-        f"The time right now is {now.isoformat(timespec='seconds')}. "
-        "Work out any 'tomorrow' or 'tonight' from that, and always pass times "
-        "in RFC 3339 WITH the offset, like 2026-09-18T12:00:00-05:00."
-    )
-    messages = [{"role": "system", "content": chr(10).join(x for x in (SYSTEM, when, where_note(context)) if x)}]
-    messages += [{"role": m["role"], "content": str(m.get("content") or "")}
-                 for m in history if m.get("role") in ("user", "assistant")]
-    messages.append({"role": "user", "content": message})
-
+    messages = _opening(message, history, context, facts)
     specs = tool_specs(tools)
-    steps: list[dict] = []
-    plan: dict | None = None
 
-    for _ in range(MAX_TURNS):
-        turn = backend.chat(messages, specs)
-        messages.append({
-            "role": "assistant",
-            "content": turn.text,
-            "tool_calls": [{"id": c.id, "name": c.name, "arguments": c.arguments} for c in turn.tool_calls],
-            "raw": turn.raw,
-        })
-        if not turn.tool_calls:
-            # As run(): an empty box reads as the app ignoring you.
-            return {"reply": turn.text.strip() or NO_ANSWER, "steps": steps, "plan": plan,
-                    "model": backend.name}
+    def ask(msgs):
+        turn = backend.chat(msgs, specs)
+        return {
+            "message": {"role": "assistant", "content": turn.text,
+                        "tool_calls": [{"id": c.id, "name": c.name, "arguments": c.arguments}
+                                       for c in turn.tool_calls], "raw": turn.raw},
+            "calls": [(c.name, dict(c.arguments or {}), c.id) for c in turn.tool_calls],
+            "text": turn.text or "",
+            "tool_message": lambda name, call_id, text: {"role": "tool", "tool_call_id": call_id, "name": name,
+                                                         "content": text},
+        }
 
-        for call in turn.tool_calls:
-            args = dict(call.arguments or {})
-            text, structured = guarded_call(call.name, args, call_tool)
-            if call.name in PLAN_TOOLS and structured:
-                plan = structured
-            steps.append({"tool": call.name, "arguments": args, "result": text[:400]})
-            messages.append({"role": "tool", "tool_call_id": call.id, "name": call.name,
-                             "content": text[:TOOL_OUTPUT_LIMIT]})
-
-    return {
-        "reply": (
-            "I could not finish that in a reasonable number of steps. "
-            "Try asking for one thing at a time."
-        ),
-        "steps": steps,
-        "plan": plan,
-        "model": backend.name,
-    }
+    return _exchange(messages, specs, call_tool, ask, backend.name, log_dir)

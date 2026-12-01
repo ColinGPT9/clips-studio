@@ -1,0 +1,300 @@
+"""The animation fixes (N1, N2): the catalog, catalog-first picks, the 9:16
+fit, the output gate and the burn blend. Pure functions; the MOV checks
+make small transparent MOVs with ffmpeg and skip without it."""
+
+import json
+import re
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from video import hyperframes as hf
+
+
+# ---- the catalog -------------------------------------------------------------------
+
+def test_their_0_9_94_answer_shape_gives_items():
+    # `catalog --type block --json rain` in 0.9.94 answers {query, tier, shown, total, results}.
+    answer = {"query": "rain", "tier": "x", "shown": 1, "total": 1, "results": [{"name": "snow"}, "junk"]}
+    assert hf._listing(answer) == [{"name": "snow"}]
+    assert hf._listing({"items": [{"name": "a"}]}) == [{"name": "a"}]
+    assert hf._listing([{"name": "b"}]) == [{"name": "b"}]
+    assert hf._listing(None) == []
+
+
+def _items():
+    raw = [
+        ({"name": "snow", "title": "Snow", "tags": ["particles", "weather"], "duration": 8}, "block"),
+        ({"name": "lt-neon-border", "title": "Neon lower third", "tags": ["lower-third"], "duration": 4.8,
+          "variables": [{"id": "name", "type": "string"}]}, "block"),
+        ({"name": "cosmic-orb", "title": "Orb", "tags": ["webgl", "background"], "duration": 10}, "block"),
+        ({"name": "light-leak", "title": "Light leak", "tags": ["transition", "shader"], "duration": 2}, "block"),
+        ({"name": "grain-overlay", "title": "Grain", "tags": ["texture"], "duration": 5}, "component"),
+        ({"name": "confetti", "title": "Confetti burst", "tags": ["celebration"], "duration": 3}, "block"),
+    ]
+    return hf.templates() + [hf._item(r, kind, {}) for r, kind in raw]
+
+
+def test_rain_hitting_the_camera_lens_finds_lens_rain_first():
+    found = hf.search("rain hitting the camera lens through the whole video", _items())
+    assert found[0]["name"] == "lens-rain"
+    assert found[1]["name"] == "rain"
+
+
+def test_unrelated_asks_never_reach_lens_rain():
+    # review:anim finding 8: "screen" and "camera" are not rain on glass.
+    for ask in ("confetti across the screen", "camera shake", "screen flash"):
+        assert "lens-rain" not in [i["name"] for i in hf.search(ask, _items())]
+
+
+def test_all_and_empty_give_the_default_listing_without_transitions_or_snippets():
+    for ask in ("all", "everything", "", "*"):
+        names = [i["name"] for i in hf.search(ask, _items())]
+        assert names[:2] == ["lens-rain", "rain"]
+        assert "light-leak" not in names and "grain-overlay" not in names and "cosmic-orb" not in names
+
+
+def test_a_transition_and_a_component_are_not_addable_with_a_reason():
+    items = {i["name"]: i for i in _items()}
+    assert items["light-leak"]["addable"] is False and "transition" in items["light-leak"]["reason"]
+    assert items["grain-overlay"]["addable"] is False
+    assert items["snow"]["full_frame"] and items["snow"]["default_length"] == "whole"
+    assert not items["lt-neon-border"]["full_frame"] and items["lt-neon-border"]["default_length"] == 4.8
+
+
+def test_pages_stay_under_the_tool_cap():
+    many = [hf._item({"name": f"block-{n}", "title": "T" * 40, "description": "D" * 200, "tags": ["overlay"],
+                      "duration": 4}, "block", {}) for n in range(120)]
+    lines, pages = hf.page_lines(many, 1)
+    assert pages > 1
+    for page in range(1, pages + 1):
+        text = "\n".join(hf.page_lines(many, page)[0])
+        assert len(text) <= hf.PAGE_CHARS
+        assert all(len(line) <= 110 for line in hf.page_lines(many, page)[0])
+    # A page past the end gives the last one, never an error.
+    assert hf.page_lines(many, 999)[0] == hf.page_lines(many, pages)[0]
+
+
+def test_a_template_line_says_whole_clip():
+    line = hf.page_lines(hf.templates(), 1)[0][0]
+    assert line.startswith("lens-rain [template, whole clip]: Rain on the lens")
+
+
+def test_a_cli_failure_blames_the_network_only_when_it_was_the_network():
+    bad = subprocess.CompletedProcess([], 1, "", "Error: unknown option all")
+    assert "internet" not in str(hf._cli_failed(bad, "read its catalog"))
+    net = subprocess.CompletedProcess([], 1, "", "getaddrinfo ENOTFOUND registry")
+    assert "internet" in str(hf._cli_failed(net, "read its catalog"))
+
+
+def test_typed_variables_come_from_the_registry_cache(tmp_path):
+    reg = tmp_path / "cache" / "registry"
+    reg.mkdir(parents=True)
+    (reg / "x__blocks__snow.json").write_text(json.dumps({"data": {
+        "name": "snow", "variables": [{"id": "count", "type": "number", "min": 10, "max": 400, "default": 120}]}}))
+    (reg / "x__registry.json").write_text(json.dumps({"data": {"catalogArtifact": {"revision": "r1"}}}))
+    original = hf.cache_dir
+    try:
+        hf.cache_dir = lambda root: Path(root) / "cache"
+        assert hf.known_variables("snow", tmp_path)[0]["id"] == "count"
+        assert hf._registry_revision(tmp_path) == "r1"
+        assert hf.registry_item("../evil", tmp_path) == {}
+    finally:
+        hf.cache_dir = original
+
+
+def test_the_templates_declare_typed_variables():
+    names = {t["name"]: t for t in hf.templates()}
+    assert set(names) == {"lens-rain", "rain"}
+    lens = {v["id"]: v for v in names["lens-rain"]["variables"]}
+    assert {"amount", "size", "streaks", "tint"} <= set(lens)
+    assert lens["amount"]["type"] == "enum"
+    for name in names:
+        html = hf.template_file(name).read_text(encoding="utf-8")
+        # Seeded, never Math.random; only the root timeline is paused.
+        script = "".join(re.findall(r"<script[^>]*>(.*?)</script>", html, re.S))
+        code = re.sub(r"//[^\n]*|/\*.*?\*/", "", script, flags=re.S)
+        assert "Math.random(" not in code
+        assert len(re.findall(r"paused\s*:\s*true", code)) <= 1
+
+
+# ---- catalog-first picks -------------------------------------------------------------
+
+DECLARED = [
+    {"id": "amount", "type": "enum", "default": "medium",
+     "options": [{"value": "light", "label": "Light"}, {"value": "heavy", "label": "Heavy rain"}]},
+    {"id": "tint", "type": "color", "default": "#cfe6ff"},
+    {"id": "angle", "type": "number", "min": -30, "max": 30, "default": 10},
+    {"id": "streaks", "type": "boolean", "default": True},
+    {"id": "name", "type": "string", "default": "x"},
+]
+
+
+def test_check_pick_cleans_a_small_models_values():
+    out = hf.check_pick("rain", {"amount": "Heavy Rain", "tint": "Light Blue", "angle": "95", "streaks": "no",
+                                 "name": "  a   b " + "z" * 200}, DECLARED)
+    assert out["amount"] == "heavy"
+    assert out["tint"] == "#90caf9"
+    assert out["angle"] == 30
+    assert out["streaks"] is False
+    assert out["name"].startswith("a b") and len(out["name"]) == 120
+
+
+def test_check_pick_fills_defaults_and_refuses_unknowns_and_bad_values():
+    assert hf.check_pick("rain", {}, DECLARED)["amount"] == "medium"
+    with pytest.raises(hf.HyperFramesError):
+        hf.check_pick("rain", {"speed": 3}, DECLARED)
+    with pytest.raises(hf.HyperFramesError, match="amount is one of: light, heavy"):
+        hf.check_pick("rain", {"amount": "torrential"}, DECLARED)
+    with pytest.raises(hf.HyperFramesError, match="colour"):
+        hf.check_pick("rain", {"tint": "sky"}, DECLARED)
+
+
+def test_a_too_faint_template_gets_one_step_heavier():
+    assert hf._heavier("lens-rain", {"amount": "medium", "size": "large"}) == {"amount": "heavy", "size": "large"}
+    assert hf._heavier("lens-rain", {"amount": "heavy", "size": "large"}) == {"amount": "heavy", "size": "large"}
+
+
+# ---- 9:16 fit ----------------------------------------------------------------------------
+
+def test_fit_modes_by_what_the_effect_draws():
+    snow = hf._item({"name": "snow", "tags": ["particles"]}, "block", {})
+    hud = hf._item({"name": "camcorder-hud", "tags": ["media-treatment-overlay"]}, "block", {})
+    card = hf._item({"name": "lt", "tags": ["lower-third"]}, "block", {})
+    tall, wide = (1080, 1920), (1920, 1080)
+    assert hf.fit_mode(snow, "<div class='flake'></div>", tall, wide) == "cover"
+    # review:anim finding 9: a HUD with words gets the card fit, not cover.
+    assert hf.fit_mode(hud, "<div>REC</div>", tall, wide) == "box"
+    assert hf.fit_mode(card, "<div>Name</div>", tall, wide) == "box"
+    assert hf.fit_mode(card, "<div>Name</div>", tall, tall) == "fit"
+    assert hf.fit_mode(hf.templates()[0], "", tall, tall) == "fit"
+
+
+def test_cover_and_box_maths():
+    scale, left, top = hf.placement("cover", (1080, 1920), (1920, 1080))
+    assert round(scale, 3) == 1.778 and top == 0 and left < 0
+    # A 900x200 lower third near the bottom of a 1920x1080 card: 768/900 = 0.853.
+    scale, left, top = hf.placement("box", (1080, 1920), (1920, 1080), (510, 820, 900, 200))
+    assert round(scale, 3) == 0.853
+    assert round(48 * scale) == 41  # 48 px text stays over their 28 px floor
+    # Placed inside the safe band, low in it, centred across.
+    assert 288 <= top + 820 * scale and top + (820 + 200) * scale <= 288 + 960 + 1
+    assert abs((left + (510 + 450) * scale) - 540) <= 1
+    # Never larger than the block's own size.
+    assert hf.placement("box", (1080, 1920), (1920, 1080), (900, 500, 100, 40))[0] == 1.0
+
+
+# ---- the quality gate ----------------------------------------------------------------------
+
+def test_warn_codes_count_only_when_asked():
+    report = {"runtime": {"findings": [
+        {"code": "sweep_static", "severity": "warning", "message": "Nothing on screen moved"},
+        {"code": "first_frame_empty", "severity": "warning", "message": "empty"},
+        {"code": "bad", "severity": "error", "message": "broken"}]}}
+    assert [e.split(":")[0] for e in hf._errors_in(report)] == ["bad"]
+    assert [e.split(":")[0] for e in hf._errors_in(report, (hf.WARN_STILL,))] == ["sweep_static", "bad"]
+
+
+def test_gate_message_by_kind():
+    assert hf.gate_message({"frames": 9, "shown": 0, "moved": False}, False) == hf.INVISIBLE
+    assert hf.gate_message({"frames": 10, "shown": 4, "moved": True}, True) == hf.TOO_FAINT
+    assert hf.gate_message({"frames": 10, "shown": 4, "moved": True}, False) == ""
+    assert hf.gate_message({"frames": 10, "shown": 10, "moved": False}, True) == hf.STILL
+    # A card that holds still is fine.
+    assert hf.gate_message({"frames": 10, "shown": 10, "moved": False}, False) == ""
+
+
+def test_frame_stats_counts_clear_pixels():
+    data = bytes([0] * 9990 + [200] * 10)
+    stats = hf.frame_stats(data, (100, 100))
+    assert stats["share"] == 0.001 and stats["mean"] < 0.01
+
+
+def _ffmpeg():
+    try:
+        from core.binaries import ffmpeg
+        path = ffmpeg()
+    except Exception:
+        return None
+    return path if path and (Path(path).exists() or shutil.which(path)) else None
+
+
+def _mov(tmp_path, name, src):
+    ff = _ffmpeg()
+    if not ff:
+        pytest.skip("no ffmpeg")
+    out = tmp_path / name
+    r = subprocess.run([ff, "-v", "error", "-y", "-f", "lavfi", "-i", src, "-t", "2",
+                        "-c:v", "prores_ks", "-profile:v", "4444", "-pix_fmt", "yuva444p12le", str(out)],
+                       capture_output=True, text=True)
+    if r.returncode != 0:
+        pytest.skip("ffmpeg can't make ProRes 4444 here: " + r.stderr[-200:])
+    return out
+
+
+EMPTY = "color=c=black@0.0:s=216x384:r=10,format=rgba"
+# A moving opaque square: clearly visible, and it moves.
+MOVING = ("color=c=white:s=216x384:r=10,format=rgba,"
+          "geq=r=255:g=255:b=255:a='255*between(X,mod(T*80,180),mod(T*80,180)+30)*between(Y,100,130)'")
+# Two pixels at alpha 0.3: nothing a person would see.
+TINY_FAINT = ("color=c=white:s=216x384:r=10,format=rgba,"
+              "geq=r=255:g=255:b=255:a='77*between(X,10,11)*between(Y,10,11)'")
+
+
+def test_an_empty_12_bit_mov_reads_zero(tmp_path):
+    mov = _mov(tmp_path, "empty.mov", EMPTY)
+    assert hf.alpha_cover(mov, 1.0) == 0.0
+    gate = hf.visibility(mov, 2.0)
+    assert gate["shown"] == 0 and hf.gate_message(gate, True) == hf.INVISIBLE
+
+
+def test_a_moving_mov_passes_and_a_faint_one_fails(tmp_path):
+    gate = hf.visibility(_mov(tmp_path, "moving.mov", MOVING), 2.0)
+    assert gate["shown"] == gate["frames"] and gate["moved"]
+    assert hf.gate_message(gate, True) == ""
+    faint = hf.visibility(_mov(tmp_path, "faint.mov", TINY_FAINT), 2.0)
+    assert hf.gate_message(faint, True) == hf.INVISIBLE
+
+
+# ---- blend ---------------------------------------------------------------------------------
+
+def test_blend_from_css_then_tags():
+    assert hf.blend_of("<style>.leak{mix-blend-mode: screen}</style>", {}) == "screen"
+    assert hf.blend_of("<style>.x{mix-blend-mode:plus-lighter}</style>", {}) == "add"
+    assert hf.blend_of("<!-- mix-blend-mode: screen -->", {"tags": []}) == "normal"
+    assert hf.blend_of("", {"tags": ["flash"]}) == "screen"
+    assert hf.blend_of("", {"tags": ["lower-third"]}) == "normal"
+
+
+def test_the_normal_burn_graph_is_todays_exactly():
+    # A plain start and a normal dict give the graph a plain clipping run always gave.
+    today = ("[1:v]setpts=PTS-STARTPTS+1.500/TB[a1];[0:v][a1]overlay=0:0:eof_action=pass:format=auto[v1];"
+             "[2:v]setpts=PTS-STARTPTS+4.000/TB[a2];[v1][a2]overlay=0:0:eof_action=pass:format=auto[vout]")
+    assert hf.overlay_graph([1.5, 4]) == today
+    assert hf.overlay_graph([{"start": 1.5, "blend": "normal"}, 4]) == today
+
+
+@pytest.mark.parametrize("blend,mode", [("screen", "screen"), ("add", "addition"), ("lighten", "lighten"),
+                                        ("multiply", "multiply")])
+def test_a_blended_burn_entry_mixes_with_ffmpegs_blend(blend, mode):
+    graph = hf.overlay_graph([{"start": 2, "blend": blend}])
+    assert f"blend=all_mode={mode}" in graph and graph.endswith("[vout]")
+    assert ("drawbox=c=white" in graph) == (blend == "multiply")
+
+
+def test_screen_burn_brightens_and_never_darkens(tmp_path):
+    ff = _ffmpeg()
+    if not ff:
+        pytest.skip("no ffmpeg")
+    base = tmp_path / "base.mp4"
+    subprocess.run([ff, "-v", "error", "-y", "-f", "lavfi", "-i", "color=c=0x404040:s=64x64:r=10", "-t", "1",
+                    "-pix_fmt", "yuv420p", str(base)], check=True)
+    leak = _mov(tmp_path, "leak.mov", "color=c=0x808080@0.6:s=64x64:r=10,format=rgba")
+    out = tmp_path / "out.raw"
+    graph = hf.overlay_graph([{"start": 0, "blend": "screen"}])
+    subprocess.run([ff, "-v", "error", "-y", "-i", str(base), "-i", str(leak), "-filter_complex", graph,
+                    "-map", "[vout]", "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "gray", str(out)], check=True)
+    data = out.read_bytes()
+    assert min(data) >= 0x40 - 2 and sum(data) / len(data) > 0x40 + 8

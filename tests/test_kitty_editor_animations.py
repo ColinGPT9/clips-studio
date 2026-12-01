@@ -417,7 +417,7 @@ def test_an_add_is_made_with_the_editors_calls_and_copied_to_every_tab(tmp_path)
     change = animations.queue(data.data_dir, data.project_id, {"add": entry(duration=3.0)})
     session = FakeSession()
     assert animations.apply(data.data_dir, data.project_id, exe="x", open_session=session) == {
-        "added": 1, "removed": 0}
+        "added": 1, "removed": 0, "changed": 0}
     assert session.calls[:5] == ["project_open", "edit_apply", "media_import", "track_add", "clip_add"]
     doc = data.doc()
     [mine], [theirs] = layers_on(doc, "tl1"), layers_on(doc, "tl9")
@@ -680,3 +680,181 @@ def test_the_replies_carry_the_clip_title_the_person_knows(routes):
     routes.rows[7]["hook"] = "The big moment"
     assert routes.client.post("/clips/7/animations", json={"block": "lt"}).json()["clip_title"] == "The big moment"
     assert routes.client.get("/clips/7/animations").json()["clip_title"] == "The big moment"
+
+
+# ---- one layer at a time: remove, replace, retime (N2, N6; DESIGN 7b) -------------------------------
+
+
+def _two_layers(tmp_path, tabs=False):
+    data = two_tabs(tmp_path) if tabs else Data(tmp_path)
+    data.animation()
+    data.animation("anim-bbbbbbbbbbbb.mov")
+    animations.queue(data.data_dir, data.project_id, {"add": entry(label="rain")})
+    animations.queue(data.data_dir, data.project_id, {"add": entry(file="anim-bbbbbbbbbbbb.mov", start=5.0,
+                                                                   label="gg-wp")})
+    animations.apply(data.data_dir, data.project_id, exe="x", open_session=FakeSession())
+    return data
+
+
+def test_removing_one_of_two_layers_keeps_the_other_and_its_lane(tmp_path):
+    data = _two_layers(tmp_path, tabs=True)
+    lanes = len(on_tab(data.doc(), "tl1")["tracks"])
+    animations.queue(data.data_dir, data.project_id, {"remove": {"files": ["anim-aaaaaaaaaaaa.mov"]}})
+    out = animations.apply(data.data_dir, data.project_id, exe="x", open_session=FakeSession())
+    assert out["removed"] == 1
+    doc = data.doc()
+    for tab_id in ("tl1", "tl9"):
+        assert [c[animations.KEY] for c in layers_on(doc, tab_id)] == ["anim-bbbbbbbbbbbb.mov"]
+    assert len(on_tab(doc, "tl1")["tracks"]) == lanes - 1
+    assert all("anim-aaaaaaaaaaaa" not in str(m.get("path")) for m in doc["media"])
+
+
+def test_a_replace_keeps_one_lane_its_start_and_looks_on_every_tab(tmp_path):
+    data = _two_layers(tmp_path, tabs=True)
+    doc = data.doc()
+    for tab_id in ("tl1", "tl9"):
+        old = next(c for c in layers_on(doc, tab_id) if c[animations.KEY] == "anim-aaaaaaaaaaaa.mov")
+        old.update(scale=1.4, opacity=0.6, start=1.5)
+    data.write(doc)
+    lanes = {t: len(on_tab(doc, t)["tracks"]) for t in ("tl1", "tl9")}
+    old_lane = next(c for c in layers_on(doc, "tl1") if c[animations.KEY] == "anim-aaaaaaaaaaaa.mov")["trackId"]
+    data.animation("anim-cccccccccccc.mov")
+    animations.queue(data.data_dir, data.project_id, {"replace": {"file": "anim-aaaaaaaaaaaa.mov",
+                                                                  "add": entry(file="anim-cccccccccccc.mov")}})
+    session = FakeSession()
+    session.counter = 950     # the editor never mints an id it already used
+    out = animations.apply(data.data_dir, data.project_id, exe="x", open_session=session)
+    assert out["added"] == 1 and out["changed"] == 1
+    doc = data.doc()
+    for tab_id in ("tl1", "tl9"):
+        files = [c[animations.KEY] for c in layers_on(doc, tab_id)]
+        assert sorted(files) == ["anim-bbbbbbbbbbbb.mov", "anim-cccccccccccc.mov"]
+        new = next(c for c in layers_on(doc, tab_id) if c[animations.KEY] == "anim-cccccccccccc.mov")
+        assert new["scale"] == 1.4 and new["opacity"] == 0.6 and new["start"] == 1.5
+        assert len(on_tab(doc, tab_id)["tracks"]) == lanes[tab_id]
+    assert next(c for c in layers_on(doc, "tl1") if c[animations.KEY] == "anim-cccccccccccc.mov")["trackId"] == old_lane
+    assert all("anim-aaaaaaaaaaaa" not in str(m.get("path")) for m in doc["media"])
+
+
+def test_a_retime_is_capped_by_the_file_and_the_programs_end(tmp_path):
+    data = _two_layers(tmp_path)
+    # The fake media is 4.0 s long; the program ends at 10 s.
+    animations.queue(data.data_dir, data.project_id, {"retime": {"file": "anim-aaaaaaaaaaaa.mov", "start": 0.5,
+                                                                 "duration": 30}})
+    session = FakeSession()
+    animations.apply(data.data_dir, data.project_id, exe="x", open_session=session)
+    assert session.calls[0] == "project_open"       # the same Held check as an add
+    mine = next(c for c in layers_on(data.doc(), "tl1") if c[animations.KEY] == "anim-aaaaaaaaaaaa.mov")
+    assert mine["start"] == 0.5 and mine["duration"] == 4.0
+    animations.queue(data.data_dir, data.project_id, {"retime": {"file": "anim-bbbbbbbbbbbb.mov", "start": 8.0,
+                                                                 "duration": 4}})
+    animations.apply(data.data_dir, data.project_id, exe="x", open_session=FakeSession())
+    late = next(c for c in layers_on(data.doc(), "tl1") if c[animations.KEY] == "anim-bbbbbbbbbbbb.mov")
+    assert late["duration"] == 2.0
+
+
+def test_a_retime_while_the_window_holds_the_project_stays_queued(tmp_path):
+    data = _two_layers(tmp_path)
+    before = (data.project_dir / "concat.json").read_bytes()
+    animations.queue(data.data_dir, data.project_id, {"retime": {"file": "anim-aaaaaaaaaaaa.mov", "duration": 2}})
+    with pytest.raises(animations.Held):
+        animations.apply(data.data_dir, data.project_id, exe="x", open_session=FakeSession(held=True))
+    assert (data.project_dir / "concat.json").read_bytes() == before
+    assert animations.has_pending(data.data_dir, data.project_id)
+
+
+def test_which_layer_last_a_name_or_two_names():
+    found = [{"file": "a.mov", "name": "Animation: Rain on the lens", "start": 0, "duration": 4},
+             {"file": "b.mov", "name": "Animation: lt neon border", "start": 0, "duration": 4},
+             {"file": "c.mov", "name": "Animation: Falling rain", "start": 0, "duration": 4}]
+    assert animations.pick(found, "last") == [found[-1]]
+    assert animations.pick(found, "all") == found
+    assert animations.pick(found, "neon") == [found[1]]
+    assert animations.pick(found, "Rain on the LENS") == [found[0]]
+    with pytest.raises(ValueError, match="Two animation layers match 'rain'"):
+        animations.pick(found, "rain")
+    with pytest.raises(ValueError, match="no animation layer"):
+        animations.pick(found, "snow")
+    with pytest.raises(ValueError):
+        animations.pick([], "last")
+
+
+def test_a_light_leak_layer_takes_the_clips_own_blend():
+    clip = {"start": 0.0, "duration": 4.0}
+    animations.shape(clip, {"file": "anim-aaaaaaaaaaaa.mov", "kind": "block", "label": "organic-light-leak-overlay",
+                            "blend": "screen"}, 10.0)
+    assert clip["blend"] == "screen" and animations.BLEND_KEY not in clip
+    plain = {"start": 0.0, "duration": 4.0}
+    animations.shape(plain, {"file": "anim-aaaaaaaaaaaa.mov", "kind": "template", "label": "Rain on the lens"}, 10.0)
+    assert plain[animations.BLEND_KEY] == "display" and "blend" not in plain
+    assert plain["name"] == "Animation: Rain on the lens"
+
+
+def test_delete_which_and_patch_routes(routes, monkeypatch):
+    pid = routes.data.project_id
+    doc = routes.data.doc()
+    doc["timelines"][0]["tracks"] += [{"id": "t50", "muted": False, "visible": True},
+                                      {"id": "t51", "muted": False, "visible": True}]
+    doc["timelines"][0]["clips"] += [layer("c50", "t50", name="Animation: Rain on the lens", start=0.0,
+                                           duration=4.0),
+                                     layer("c51", "t51", file="anim-bbbbbbbbbbbb.mov", name="Animation: lt neon")]
+    routes.data.write(doc)
+    gone = routes.client.delete(f"/clips/7/animations?project_id={pid}&which=neon").json()
+    assert gone["count"] == 1 and gone["names"] == ["Animation: lt neon"]
+    queued = animations._read_list(animations.folder(routes.data.data_dir, pid) / animations.PENDING)
+    assert queued[-1]["remove"] == {"files": ["anim-bbbbbbbbbbbb.mov"]}
+    # A record says the file is 10 s long: a whole-clip retime fits it.
+    from video import hyperframes as hf
+
+    folder = hf.animations_dir(routes.data.data_dir)
+    hf.save_record(folder, {"file": "anim-aaaaaaaaaaaa.mov", "duration": 10.0, "effect": "lens-rain",
+                            "variables": {"amount": "medium"}, "kind": "template"})
+    changed = routes.client.patch("/clips/7/animations", json={"which": "rain", "until_end": True,
+                                                               "project_id": pid}).json()
+    assert changed["mode"] == "retime" and changed["duration"] == 10.0
+    queued = animations._read_list(animations.folder(routes.data.data_dir, pid) / animations.PENDING)
+    assert queued[-1]["retime"]["file"] == "anim-aaaaaaaaaaaa.mov" and not routes.made
+    # New settings make it again from its record and replace it.
+    heavy = routes.client.patch("/clips/7/animations", json={"which": "rain", "variables": {"amount": "heavy"},
+                                                             "project_id": pid}).json()
+    assert heavy["mode"] == "remake" and routes.made[-1]["effect"] == "lens-rain"
+    assert routes.made[-1]["variables"] == {"amount": "heavy"}
+    queued = animations._read_list(animations.folder(routes.data.data_dir, pid) / animations.PENDING)
+    assert queued[-1]["replace"]["file"] == "anim-aaaaaaaaaaaa.mov"
+
+
+def test_an_old_layer_without_a_record_cant_be_remade(routes):
+    pid = routes.data.project_id
+    doc = routes.data.doc()
+    doc["timelines"][0]["tracks"].append({"id": "t50", "muted": False, "visible": True})
+    doc["timelines"][0]["clips"].append(layer("c50", "t50"))
+    routes.data.write(doc)
+    reply = routes.client.patch("/clips/7/animations", json={"variables": {"x": 1}, "project_id": pid})
+    assert reply.status_code == 400 and "made before this version" in reply.json()["detail"]
+
+
+def test_a_request_with_a_local_model_suggests_and_makes_nothing(routes, monkeypatch):
+    from video import hyperframes as hf
+
+    monkeypatch.setattr(hf, "catalog_all", lambda root=None, data_dir=None: hf.templates())
+    pid = routes.data.project_id
+    reply = routes.client.post("/clips/7/animations", json={
+        "request": "rain hitting the camera lens through the whole clip", "model": "ollama/gemma4:e4b",
+        "project_id": pid}).json()
+    assert [s["name"] for s in reply["suggest"]][0] == "lens-rain"
+    assert not routes.made
+
+
+def test_lengths_whole_clip_for_full_frame_own_length_for_cards():
+    from server.animations_api import length_for
+
+    whole = {"default_length": "whole", "duration": 6}
+    card = {"default_length": 4.8, "duration": 4.8}
+    assert length_for(whole, "effect", 21.52, 0.0, None, None) == (21.52, False)
+    assert length_for(card, "effect", 21.52, 0.0, None, None) == (4.8, False)
+    assert length_for(card, "effect", 21.52, 20.0, None, None)[0] == pytest.approx(1.52)
+    assert length_for(card, "effect", 21.52, 0.0, None, True) == (21.52, False)
+    assert length_for(None, "request", 21.52, 1.0, None, None) == (20.52, False)
+    assert length_for(whole, "effect", 21.52, 0.0, 30, None) == (21.52, False)
+    assert length_for(whole, "effect", 150.0, 0.0, None, None) == (120.0, True)
+    assert length_for(None, "html", 21.52, 0.0, None, None) == (None, False)
