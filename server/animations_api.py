@@ -13,6 +13,7 @@ The routes make the animation. Where it goes:
     GET    /animations/status          is HyperFrames set up (Node 22+, installed)
     GET    /animations/catalog         their catalog blocks (?query=, ?block= for one's variables)
     GET    /animations/guide           a short how-to from their own docs
+    GET    /animations/progress        how far a make is (?run=, AI Chat's id) and the time left
     GET    /clips/{id}/animations      the animations a clip has now (and its editor project's layers)
     POST   /clips/{id}/animations      make one (html | block + variables | request) as a MOV
     DELETE /clips/{id}/animations      take them off the clip's editor project (or say there is none)
@@ -23,7 +24,12 @@ so a request to OpenRouter carries the app's attribution headers
 """
 
 import json
+import logging
+import os
+import re
 import subprocess
+import threading
+import time
 import traceback
 from pathlib import Path
 
@@ -44,6 +50,106 @@ class AnimationIn(BaseModel):
     # The editor project open on the Editor page (AI Chat fills it
     # in): the animation becomes a layer there (step HF-L).
     project_id: str | None = None
+    # AI Chat's id for this ask: GET /animations/progress?run= reads how far
+    # the make is. Never part of the animation itself.
+    progress_id: str | None = None
+
+
+log = logging.getLogger(__name__)
+
+# A finished make's record stays readable this long, for a late poll.
+PROGRESS_KEEP_S = 600
+# The makes timings.json keeps, for the estimate (hf.estimate).
+TIMINGS_KEPT = 20
+_RUN_ID = re.compile(r"^[A-Za-z0-9-]{1,64}$")
+
+
+def run_id(value) -> str:
+    """The progress id as given, or "" when it isn't a plain short id."""
+    value = str(value or "")
+    return value if _RUN_ID.match(value) else ""
+
+
+def read_timings(data_dir: Path) -> list:
+    """The last makes (newest last); [] when the file is missing or bad."""
+    path = Path(data_dir) / "animations" / "timings.json"
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return []
+    except Exception:
+        log.warning("animations: timings.json can't be read; estimating from the defaults")
+        return []
+    return [d for d in data if isinstance(d, dict)][-TIMINGS_KEPT:] if isinstance(data, list) else []
+
+
+def write_timing(data_dir: Path, entry: dict) -> None:
+    """Add one make to timings.json (tmp file, then replace). A failure is
+    logged and ignored: the animation is already made."""
+    folder = Path(data_dir) / "animations"
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        kept = [*read_timings(data_dir), entry][-TIMINGS_KEPT:]
+        tmp = folder / "timings.json.tmp"
+        tmp.write_text(json.dumps(kept, indent=1), encoding="utf-8")
+        os.replace(tmp, folder / "timings.json")
+    except Exception:
+        log.warning("animations: timings.json couldn't be written", exc_info=True)
+
+
+class Runs:
+    """How far each make is, by AI Chat's id. A finished one is kept
+    PROGRESS_KEEP_S seconds for a late poll, then forgotten."""
+
+    def __init__(self, clock=time.monotonic):
+        self.clock = clock
+        self.lock = threading.Lock()
+        self.runs: dict[str, dict] = {}
+
+    def _expire(self, now: float) -> None:
+        old = [k for k, r in self.runs.items() if r["finished"] and now - r["updated"] > PROGRESS_KEEP_S]
+        for key in old:
+            del self.runs[key]
+
+    def start(self, run: str, kind: str) -> None:
+        now = self.clock()
+        with self.lock:
+            self._expire(now)
+            self.runs[run] = {"run": run, "stage": "start", "attempt": 1, "pct": None, "done": None,
+                              "total": None, "eta_s": None, "elapsed_s": 0.0, "kind": kind,
+                              "finished": False, "error": None, "updated": now}
+
+    def update(self, run: str, change: dict) -> None:
+        now = self.clock()
+        with self.lock:
+            record = self.runs.get(run)
+            if record is None:
+                return
+            stage = change.get("stage") or record["stage"]
+            if stage != record["stage"]:
+                record.update({"pct": None, "done": None, "total": None})
+            record["attempt"] = int(change.get("attempt") or 1) if stage == "write" else 1
+            for key in ("pct", "done", "total", "eta_s", "elapsed_s", "finished", "error"):
+                if key in change:
+                    record[key] = change[key]
+            record["stage"] = stage
+            record["updated"] = now
+
+    def get(self, run: str) -> dict:
+        now = self.clock()
+        with self.lock:
+            self._expire(now)
+            record = self.runs.get(run)
+            if record is None:
+                return {"run": run, "stage": None}
+            out = {k: v for k, v in record.items() if k != "updated"}
+            if not record["finished"] and record["eta_s"] is not None:
+                # Counted down from the last report, so a long write stage
+                # (one report) still shows the time going.
+                since = now - record["updated"]
+                out["eta_s"] = round(max(0.0, record["eta_s"] - since), 1)
+                out["elapsed_s"] = round((record["elapsed_s"] or 0) + since, 1)
+            return out
 
 
 # A clip whose file came from Clips Kitty Editor, with that project deleted:
@@ -110,6 +216,7 @@ def install(app, *, config, db, data_dir, broadcaster=None) -> None:
     from video import hyperframes as hf
 
     data_path = Path(data_dir)
+    runs = Runs()
 
     def publish(event: dict) -> None:
         try:
@@ -201,6 +308,13 @@ def install(app, *, config, db, data_dir, broadcaster=None) -> None:
         except hf.HyperFramesError as e:
             raise _fail(e) from e
 
+    @app.get("/animations/progress")
+    def animations_progress(run: str = ""):
+        """How far AI Chat's make is: stage, frames, the seconds left. An
+        unknown run is {"stage": null}, so a poll before the make starts
+        stays quiet."""
+        return runs.get(run_id(run)) if run_id(run) else {"run": run, "stage": None}
+
     @app.get("/clips/{clip_id}/animations")
     def clip_animations(clip_id: int, project_id: str = ""):
         row = _clip(clip_id)
@@ -259,18 +373,41 @@ def install(app, *, config, db, data_dir, broadcaster=None) -> None:
                                      f"{body.start:g} seconds.")
         spec = body.model_dump(exclude_none=True)
         spec.pop("project_id", None)
+        spec.pop("progress_id", None)
+        run = run_id(body.progress_id)
+        kind = next((k for k in ("block", "html", "request") if spec.get(k)), "")
+        writer = model_spec(config, body.model) if kind == "request" else ""
+        on_progress = None
+        if run:
+            runs.start(run, kind)
+
+            def on_progress(change: dict) -> None:
+                runs.update(run, change)
         try:
             made = hf.make(spec, size=size, fps=fps, out_dir=hf.animations_dir(data_path),
-                           llm_factory=lambda: llm_for(config, body.model))
+                           llm_factory=lambda: llm_for(config, body.model),
+                           on_progress=on_progress, history=read_timings(data_path), model=writer)
         except (hf.HyperFramesError, LLMError) as e:
+            if run:
+                runs.update(run, {"finished": True, "error": str(getattr(e, "message", None) or e)[:600]})
             raise _fail(e) from e
         except Exception as e:
+            if run:
+                runs.update(run, {"finished": True, "error": "The animation could not be made."})
             # The console gets the whole thing; the reply stays plain.
             traceback.print_exc()
             raise HTTPException(500, "The animation could not be made. The backend log has the details.") from e
+        if run:
+            runs.update(run, {"stage": "done", "eta_s": 0.0, "finished": True})
+        seconds = made.get("seconds") or {}
+        write_timing(data_path, {
+            "kind": made["kind"], "model": writer, "frames": made.get("frames") or 0,
+            "seconds": made["duration"], "write_s": seconds.get("write"), "check_s": seconds.get("check"),
+            "render_s": seconds.get("render"), "at": int(time.time())})
         overlay = {k: made[k] for k in ("file", "start", "duration", "kind", "label")}
-        out = {"overlay": overlay, "seconds": made["seconds"], "video_id": row["video_id"],
-               "start_s": row["start_s"], "end_s": row["end_s"], "clip_title": _title(row, target)}
+        out = {"overlay": overlay, "seconds": made["seconds"], "total_s": made.get("total_s"),
+               "video_id": row["video_id"], "start_s": row["start_s"], "end_s": row["end_s"],
+               "clip_title": _title(row, target)}
         if target is not None:
             # A layer of the editor project; the clip's record and file are
             # left alone until the next export from the editor (HF-L).
