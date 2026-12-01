@@ -23,11 +23,13 @@ Standard library only when imported (kitty_editor/__init__.py).
 
 from __future__ import annotations
 
+import copy
+import itertools
 import json
 import os
 from pathlib import Path
 
-from kitty_editor import languages, registry, sections
+from kitty_editor import languages, live, registry, sections
 
 PENDING = "pending.json"
 BACKUP = "concat.json.kg-backup"
@@ -196,6 +198,117 @@ def _clock(manifest: dict) -> str:
     return "source" if manifest.get("clock") == "source" else "base"
 
 
+# The manifest fields a layout change sets, which an undo in the editor puts
+# back (kitty_editor/live.py reconcile).
+FIELDS = ("layout", "video_file", "clock", "base_key", "notes")
+
+
+def transform(project: dict, pending: dict, manifest: dict, mint, *, video_ids: list) -> dict:
+    """The layout change itself, on a project document in place (and
+    returned): the main lane pointed at the new video (`video_ids`, its
+    media items) with its pieces moved between the two clocks, cut at the
+    camera shots for Auto (step RF), the old section lanes taken off and the
+    new ones placed. The same for the file (apply) and for the editor's
+    window (apply_live); `mint(prefix)` gives the new ids."""
+    from kitty_editor import reframe
+
+    old_ids = set(sections.media_ids_for(project, manifest.get("video_file") or ""))
+    shift = 0.0
+    before, after = _clock(manifest), pending.get("clock", "source")
+    if before != after:
+        shift = float(pending["start"]) if after == "source" else -float(pending["start"])
+    for timeline in project.get("timelines") or ():
+        if not isinstance(timeline, dict):
+            continue
+        ours = old_ids | set(video_ids)
+        lane = sections.main_lane(timeline, ours)
+        for clip in timeline.get("clips") or ():
+            if (isinstance(clip, dict) and str(clip.get("trackId")) == str(lane)
+                    and str(clip.get("mediaId")) in ours):
+                clip["sourceStart"] = round(max(0.0, float(clip.get("sourceStart") or 0.0) + shift), 6)
+                clip["mediaId"] = video_ids[0]
+    framing = pending.get("reframe")
+    if framing:     # cut at the camera shots before the lanes are copied (step RF)
+        reframe.split(project, framing, mint, set(video_ids))
+    sections.place(project, pending["lanes"], set(video_ids), mint, captions=manifest.get("captions"))
+    reframe.tag(project, pending["lanes"], framing)
+    return project
+
+
+def _note(m: dict, pending: dict, video: Path, manifest: dict) -> None:
+    """The manifest after a layout change. `manifest`: as the change was
+    planned on, an undo in the editor already taken into account."""
+    after = pending.get("clock", "source")
+    for key in FIELDS:
+        if key in manifest:
+            m[key] = copy.deepcopy(manifest[key])
+    m.update(layout=pending["layout"], video_file=str(video), clock=after)
+    if pending.get("heads"):
+        m["heads"] = {**(m.get("heads") or {}), **pending["heads"]}
+    if after == "base":
+        m["base_key"] = pending.get("base_key")
+    else:
+        m.pop("base_key", None)
+    m["notes"] = [n for n in m.get("notes") or () if n != "framing_baked"] + (
+        ["framing_baked"] if after == "base" else [])
+
+
+def _fields(m: dict) -> dict:
+    return {k: copy.deepcopy(m.get(k)) for k in FIELDS}
+
+
+def apply_live(data_dir, project_id: str, *, bridge) -> dict:
+    """The pending layout put into the editor's window while it shows the
+    project (step KL): one undo step there, no close and reopen, unsaved
+    edits kept. The old layout's video stays until the project closes in
+    the editor, since an undo still plays it (kitty_editor/live.py settle).
+    Raises live.NotShown (use apply then), live.Refused (the plain reason;
+    the pending layout is kept for the next try) or Failed. Returns
+    {"layout", "video_file", "old_video", "live": True, "rev"} ({} when
+    nothing was pending)."""
+    with registry.project_lock(project_id):
+        pending = _read_pending(data_dir, project_id)
+        if pending is None:
+            return {}
+        if not live.shown(bridge, project_id):
+            raise live.NotShown(project_id)
+        manifest = registry.load(data_dir, project_id)
+        video = Path(str(pending["video"]))
+        if not video.is_file():
+            raise Failed(NOT_APPLIED)
+        seen: dict = {}
+
+        def change(document: dict) -> dict:
+            # The manifest as the document shows it (an undo in the editor).
+            planned = {**manifest, **(live.reconcile(manifest, document) or {})}
+            seen["manifest"] = planned
+            ids = sections.media_ids_for(document, video)
+            if not ids:
+                target = str(video.resolve())
+                document.setdefault("media", []).append({"id": "new:m1", "path": target, "$probe": target})
+                ids = ["new:m1"]
+            numbers = itertools.count(1)
+            return transform(document, pending, planned, lambda prefix: f"new:{prefix}{next(numbers)}",
+                             video_ids=ids)
+
+        done = live.edit(bridge, data_dir, project_id, change, kind="layout", label="the new layout")
+        planned = seen["manifest"]
+
+        def note(m: dict) -> None:
+            before = _fields(planned)
+            _note(m, pending, video, planned)
+            live.record(m, job=f"layout-{done.rev_after}", kind="layout", applied=done, before=before,
+                        after=_fields(m))
+
+        registry.update(data_dir, project_id, note)
+        try:
+            (folder(data_dir, project_id) / PENDING).unlink()
+        except OSError:
+            pass
+        return {"layout": pending["layout"], "video_file": str(video), "old_video": planned.get("video_file"),
+                "live": True, "rev": done.rev_after}
+
+
 def apply(data_dir, project_id: str, *, exe: str, open_session=None) -> dict:
     """_apply under the project's lock: one writer of its file at a time
     (the animations, the layout, the language tabs, an export taken in)."""
@@ -235,7 +348,8 @@ def _apply(data_dir, project_id: str, *, exe: str, open_session=None) -> dict:
         if not video.is_file():
             raise ValueError("the new layout's video is gone")
         project = json.loads(original.decode("utf-8"))
-        old_ids = set(sections.media_ids_for(project, manifest.get("video_file") or ""))
+        # An undo in the editor after a live change: the manifest as the file shows it.
+        manifest = {**manifest, **(live.reconcile(manifest, project) or {})}
         new_ids = sections.media_ids_for(project, video)
         if not new_ids:
             with open_session(exe, home, [folder(data_dir, project_id), video.parent]) as editor:
@@ -253,43 +367,11 @@ def _apply(data_dir, project_id: str, *, exe: str, open_session=None) -> dict:
             counter[0] += 1
             return f"{prefix}{counter[0]}"
 
-        shift = 0.0
-        before, after = _clock(manifest), pending.get("clock", "source")
-        if before != after:
-            shift = float(pending["start"]) if after == "source" else -float(pending["start"])
-        for timeline in project.get("timelines") or ():
-            if not isinstance(timeline, dict):
-                continue
-            ours = old_ids | set(new_ids)
-            lane = sections.main_lane(timeline, ours)
-            for clip in timeline.get("clips") or ():
-                if (isinstance(clip, dict) and str(clip.get("trackId")) == str(lane)
-                        and str(clip.get("mediaId")) in ours):
-                    clip["sourceStart"] = round(max(0.0, float(clip.get("sourceStart") or 0.0) + shift), 6)
-                    clip["mediaId"] = new_ids[0]
-        from kitty_editor import reframe
-
-        framing = pending.get("reframe")
-        if framing:     # cut at the camera shots before the lanes are copied (step RF)
-            reframe.split(project, framing, mint, set(new_ids))
-        sections.place(project, pending["lanes"], set(new_ids), mint, captions=manifest.get("captions"))
-        reframe.tag(project, pending["lanes"], framing)
+        transform(project, pending, manifest, mint, video_ids=new_ids)
         old_video = manifest.get("video_file")
         _forget_dropped(project, old_video, video, home / "media", set(new_ids))
         _write_json(path, project)
-
-        def note(m: dict) -> None:
-            m.update(layout=pending["layout"], video_file=str(video), clock=after)
-            if pending.get("heads"):
-                m["heads"] = {**(m.get("heads") or {}), **pending["heads"]}
-            if after == "base":
-                m["base_key"] = pending.get("base_key")
-            else:
-                m.pop("base_key", None)
-            m["notes"] = [n for n in m.get("notes") or () if n != "framing_baked"] + (
-                ["framing_baked"] if after == "base" else [])
-
-        registry.update(data_dir, project_id, note)
+        registry.update(data_dir, project_id, lambda m: _note(m, pending, video, manifest))
     except Exception as e:
         try:
             path.write_bytes(original)

@@ -971,12 +971,15 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
     # editor is, its projects for a clip, a whole video or a file, and taking
     # its exports back in. Guarded like the project routes; nothing here runs
     # unless one of these routes is called.
-    from server import kitty_editor_api
+    from server import editor_live_api, kitty_editor_api
 
+    # Live edits on the project the editor shows (step KL): a bridge to the
+    # desktop app's main process, off without its secret.
+    live_bridge = editor_live_api.install(app, data_dir=data_dir, session_secret=desktop_session)
     kitty_editor_api.install(app, db=db, data_dir=data_dir, session_secret=desktop_session,
                              broadcaster=broadcaster, config=config,
                              clip_captions=lambda row: _clip_captions(row, as_burned=True),
-                             wake_layout=worker.notify_layout)
+                             wake_layout=worker.notify_layout, live_bridge=live_bridge)
 
     # Settings → Voice and speech on request (voice/, editor suite step V1):
     # the built-in voice, or the person's own Voicebox, VoiceStudio or other

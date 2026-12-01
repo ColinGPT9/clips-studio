@@ -52,6 +52,13 @@ let ollama: ChildProcess | null = null
 // same CLIPS_KITTY_SESSION_SECRET in both terminals. It is not a password
 // against software already running as the user: see plugins/session.py.
 const SESSION_SECRET = process.env.CLIPS_KITTY_SESSION_SECRET || randomBytes(32).toString('hex')
+// Live edits on the project the editor shows (step KL, ./editorLive.ts): a
+// second secret, shared by this process and the engine only (decision ED26),
+// so the engine never holds the editor's token and a script holding the
+// session secret can't pose as this process. Never written anywhere; a
+// developer with BACKEND_EXTERNAL=1 sets the same CLIPS_KITTY_BRIDGE_SECRET in
+// both terminals (without it, changes close and reopen the editor as before).
+const BRIDGE_SECRET = process.env.CLIPS_KITTY_BRIDGE_SECRET || randomBytes(32).toString('hex')
 
 // ---- keep watching in the tray (opt-in) ------------------------------------
 //
@@ -370,7 +377,8 @@ function startBackend(): void {
     ...process.env,
     PYTHONIOENCODING: 'utf-8',
     PYTHONUTF8: '1',
-    CLIPS_KITTY_SESSION_SECRET: SESSION_SECRET
+    CLIPS_KITTY_SESSION_SECRET: SESSION_SECRET,
+    CLIPS_KITTY_BRIDGE_SECRET: BRIDGE_SECRET
   }
   // The engine runs a pipeline's Python script when this is set
   // (_clipskitty_script_host.py). Only pipeline processes get it; the engine
@@ -879,7 +887,7 @@ if (!app.requestSingleInstanceLock()) {
     // the engine means the first preflight is more likely to find it up.
     startOllama()
     startBackend()
-    setupEditor({ window: () => mainWindow, apiPort: API_PORT, secret: SESSION_SECRET })
+    setupEditor({ window: () => mainWindow, apiPort: API_PORT, secret: SESSION_SECRET, bridgeSecret: BRIDGE_SECRET })
     createWindow()
     app.on('activate', () => {
       if (BrowserWindow.getAllWindows().length === 0) createWindow()
