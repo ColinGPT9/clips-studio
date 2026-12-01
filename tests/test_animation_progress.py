@@ -351,3 +351,39 @@ def client(tmp_path):
 def test_an_unknown_run_is_quiet(client):
     assert client.get("/animations/progress?run=nope").json() == {"run": "nope", "stage": None}
     assert client.get("/animations/progress?run=../x").json()["stage"] is None
+
+
+def test_the_render_time_left_follows_their_pct_without_jumping_up(monkeypatch):
+    # Measured 2026-11-30 (eng:app proof): their pct says 25 after 4 s of
+    # set-up, then climbs about 2 a second. Time from the stage's start made
+    # the line drop to 17 s and jump back to 35 s.
+    clock = [0.0]
+    monkeypatch.setattr(hf.time, "monotonic", lambda: clock[0])
+    seen = []
+    p = hf._Progress(seen.append, 0.0)
+    p.plan(646, {"write": 0.0, "check": 10.0, "render": 50.0, "gate": 7.0, "review": 0.0})
+    p.report("render")
+    for t, pct in [(4.5, 25), (6, 25), (8, 26), (12, 30), (20, 40), (30, 55), (40, 70), (50, 85), (60, 98)]:
+        clock[0] = t
+        p.report("render", pct=pct)
+    etas = [s["eta_s"] for s in seen]
+    assert all(b <= a + hf.RISE_S + 1e-6 for a, b in zip(etas, etas[1:]))
+    # At 70 % after 35.5 s of measured progress: about 15 s of render plus the gate's 7.
+    at70 = seen[7]["eta_s"]
+    assert 15 <= at70 <= 30
+
+
+def test_a_slow_render_raises_the_time_left_bit_by_bit(monkeypatch):
+    # A busy PC: the wall-time guess would reach 0 at 30 %; their pct keeps it honest.
+    clock = [0.0]
+    monkeypatch.setattr(hf.time, "monotonic", lambda: clock[0])
+    seen = []
+    p = hf._Progress(seen.append, 0.0)
+    p.plan(646, {"write": 0.0, "check": 0.0, "render": 20.0, "gate": 0.0, "review": 0.0})
+    p.report("render")
+    for t in range(2, 60, 2):
+        clock[0] = float(t)
+        p.report("render", pct=5 + t * 0.5)
+    assert seen[-1]["eta_s"] > 0
+    etas = [s["eta_s"] for s in seen]
+    assert max(etas[-10:]) > min(etas[:12])  # it went back up, gently
