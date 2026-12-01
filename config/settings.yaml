@@ -46,9 +46,12 @@ llm:
   ollama_host: http://localhost:11434
 
 whisper:
-  model: auto           # auto = large-v3-turbo on GPU, small on CPU. Or force:
+  model: auto           # auto = large-v3-turbo on an NVIDIA GPU, small on CPU.
+                        # Intel/AMD GPUs still use small: the Whisper engine
+                        # (CTranslate2) has no XPU/ROCm path. Or force:
                         # tiny / base / small / medium / large-v3 / large-v3-turbo
-  device: auto          # cuda if available, else cpu
+  device: auto          # cuda if available, else cpu. Whisper is NVIDIA-only;
+                        # "xpu" is not a transcription device.
 
 # Where transcription runs. "local" is Whisper on this PC (the settings above),
 # the default. Or send the audio, on YOUR OWN API key, to a provider that
