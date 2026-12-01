@@ -841,11 +841,12 @@ def test_a_request_with_a_local_model_suggests_and_makes_nothing(routes, monkeyp
     reply = routes.client.post("/clips/7/animations", json={
         "request": "rain hitting the camera lens through the whole clip", "model": "ollama/gemma4:e4b",
         "project_id": pid}).json()
-    assert [s["name"] for s in reply["suggest"]][0] == "lens-rain"
+    assert reply["suggest"][0]["name"] == "lens-rain"
     assert not routes.made
 
 
 def test_lengths_whole_clip_for_full_frame_own_length_for_cards():
+    pytest.importorskip("fastapi")
     from server.animations_api import length_for
 
     whole = {"default_length": "whole", "duration": 6}

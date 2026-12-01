@@ -1854,7 +1854,8 @@ TOOLS: list[dict] = [
             "HyperFrames' catalog (weather, light leaks, lower thirds, follow and subscribe cards, "
             "titles). With no arguments: the ones made to sit over a video. query searches them "
             "all. effect gives one effect's settings, the text, colours and amounts add_animation "
-            "can set. [whole clip] marks effects that cover the whole clip by default."
+            "can set. [whole clip] marks effects that cover the whole clip by default; [text: ...] marks "
+            "the ones that show the person's own words, set in those variables."
         ),
         "inputSchema": {
             "type": "object",

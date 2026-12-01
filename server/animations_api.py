@@ -101,6 +101,56 @@ def length_for(item: dict | None, kind: str, length: float, start: float, durati
     return None, False
 
 
+ANIMATION_FPS_MAX = 30.0
+
+
+def overlay_fps(fps: float) -> float:
+    """The frame rate an animation is made at: the clip's, at most 30 (a
+    60 fps clip gets 30: every frame shows twice)."""
+    fps = float(fps or 30.0)
+    if fps <= ANIMATION_FPS_MAX + 0.01:
+        return fps
+    # Half (or a third) of the clip's rate, so the frames line up.
+    for step in (2, 3, 4):
+        if fps / step <= ANIMATION_FPS_MAX + 0.01:
+            return fps / step
+    return ANIMATION_FPS_MAX
+
+
+def layers_after(found: list[dict], change: dict) -> list[dict]:
+    """The layers as they will be once a queued change goes in (the
+    editor's window may hold the project, so the saved file still shows the
+    old ones: review:anim R5): an add, a replace or a retime."""
+    from kitty_editor import animations
+
+    def entry(overlay: dict) -> dict:
+        return {"name": animations.layer_name(overlay), "file": overlay.get("file"),
+                "start": float(overlay.get("start") or 0), "duration": float(overlay.get("duration") or 0)}
+
+    out = [dict(f) for f in found or ()]
+    if "add" in change:
+        out.append(entry(change["add"]))
+    elif "replace" in change:
+        old = change["replace"].get("file")
+        out = [entry(change["replace"]["add"]) if f.get("file") == old else f for f in out]
+    elif "retime" in change:
+        r = change["retime"]
+        out = [{**f, "start": float(r["start"]), "duration": float(r["duration"])} if f.get("file") == r.get("file")
+               else f for f in out]
+    return out
+
+
+def unknown_effect(name: str, items: list[dict]) -> str:
+    """The refusal for an effect name that isn't in the catalog, with the
+    ones its words match, so the model's next call can use a real name."""
+    found = suggestion(name, items)
+    shown = " ".join(str(name or "").split())[:60]
+    if not found:
+        return f'"{shown}" isn\'t an effect name. Search hyperframes_catalog for one.'
+    names = ", ".join(f"{s['name']} ({s.get('title') or s['name']})" for s in found)
+    return f'"{shown}" isn\'t an effect name. Effects that match: {names}. Use the name before the brackets.'
+
+
 def suggestion(request: str, items: list[dict]) -> list[dict]:
     """The 3 effects that best match a request, for a local writer."""
     from video import hyperframes as hf
@@ -361,6 +411,11 @@ def install(app, *, config, db, data_dir, broadcaster=None) -> None:
     def _layers_now(target) -> list[dict]:
         return animations.layers_of(target) if target is not None else []
 
+    def _layers_then(target, applied: str, before: list[dict], change: dict) -> list[dict]:
+        """The layers after a change: read back when it went in now, else
+        as they will be once the editor takes it (held or later)."""
+        return _layers_now(target) if applied == "applied" else layers_after(before, change)
+
     @app.get("/animations/catalog")
     def animations_catalog(query: str = "", block: str = "", effect: str = "", kind: str = "",
                            page: int = 1, per_page: int = 30):
@@ -371,6 +426,7 @@ def install(app, *, config, db, data_dir, broadcaster=None) -> None:
             name = effect or block
             if name:
                 item = hf.find_effect(name, data_dir=data_path)
+                name = str((item or {}).get("name") or name)
                 return {"block": name, "effect": item,
                         "variables": hf.effect_variables(name, data_dir=data_path)}
             items = hf.catalog(query, data_dir=data_path)
@@ -391,7 +447,7 @@ def install(app, *, config, db, data_dir, broadcaster=None) -> None:
             item = hf.find_effect(name, data_dir=data_path)
             if item is None:
                 raise HTTPException(404, f"No effect called {name!r} in the catalog.")
-            return {**item, "variables": hf.effect_variables(name, data_dir=data_path)}
+            return {**item, "variables": hf.effect_variables(item["name"], data_dir=data_path)}
         except hf.HyperFramesError as e:
             raise _fail(e) from e
 
@@ -501,6 +557,10 @@ def install(app, *, config, db, data_dir, broadcaster=None) -> None:
         return made
 
     def _canvas(row, target, path: Path):
+        """(size, fps, length) an animation is made at. Never above
+        ANIMATION_FPS_MAX: a 60 fps gaming project made a 25 s leak 1524
+        frames and 192 s (check:anim M7); the editor and the burn hold
+        each overlay frame for two."""
         size, fps, length = _probe(path)
         if target is not None:
             canvas = target.get("canvas") or {}
@@ -508,7 +568,7 @@ def install(app, *, config, db, data_dir, broadcaster=None) -> None:
                 size = (int(canvas["width"]), int(canvas["height"]))
                 fps = float(canvas.get("fps_num") or 30) / max(1, int(canvas.get("fps_den") or 1))
             length = animations.length_of(target) or length
-        return size, fps, length
+        return size, overlay_fps(fps), length
 
     @app.post("/clips/{clip_id}/animations")
     def make_animation(clip_id: int, body: AnimationIn):
@@ -555,8 +615,19 @@ def install(app, *, config, db, data_dir, broadcaster=None) -> None:
         if length and start >= length:
             raise HTTPException(400, f"The clip is {length:.1f} seconds long, so an animation can't start at "
                                      f"{start:g} seconds.")
-        # Unknown here is not refused: their `add` says whether it exists.
-        item = hf.find_effect(spec["effect"], data_dir=data_path) if kind == "effect" else None
+        # A title or loose words find the effect the model meant ("Snow",
+        # check:anim S1). Unknown with no listing here (offline) is not
+        # refused: their `add` says whether it exists.
+        item = None
+        if kind == "effect":
+            try:
+                item = hf.find_effect(spec["effect"], data_dir=data_path, fetch=True)
+            except hf.HyperFramesError:
+                item = None
+            if item is not None:
+                spec["effect"] = item["name"]
+            elif hf._listed(None, data_path) is not None:
+                raise HTTPException(400, unknown_effect(spec["effect"], hf.catalog_all(data_dir=data_path)))
         seconds, capped = length_for(item, kind, length, start, body.duration, body.until_end)
         if seconds is not None:
             spec["duration"] = round(seconds, 3)
@@ -578,13 +649,12 @@ def install(app, *, config, db, data_dir, broadcaster=None) -> None:
         if target is not None:
             # A layer of the editor project, shown in its preview at once; the
             # clip's record and file are left alone until the next export (HF-L).
-            if old is not None:
-                animations.queue(data_path, target["id"], {"replace": {"file": old["file"], "add": overlay}})
-            else:
-                animations.queue(data_path, target["id"], {"add": overlay})
+            change = ({"replace": {"file": old["file"], "add": overlay}} if old is not None else {"add": overlay})
+            before = _layers_now(target)
+            animations.queue(data_path, target["id"], change)
             applied = _put_in(target["id"])
             return {**out, "editor": True, "project_id": target["id"], "applied": applied,
-                    "replaced": old["name"] if old else None, "layers": _layers_now(target)}
+                    "replaced": old["name"] if old else None, "layers": _layers_then(target, applied, before, change)}
         return {**out, "editor": False, "overlays": [*_overlays(row), overlay]}
 
     @app.patch("/clips/{clip_id}/animations")
@@ -631,9 +701,11 @@ def install(app, *, config, db, data_dir, broadcaster=None) -> None:
         if not body.variables and (fits or (file_len is None and want <= layer["duration"] + frame)):
             if abs(want - layer["duration"]) < frame and abs(start - layer["start"]) < frame:
                 return {**out, "mode": "same", "applied": "applied", "layers": found}
-            animations.queue(data_path, target["id"], {"retime": {"file": layer["file"], "start": start,
-                                                                  "duration": want}})
-            return {**out, "mode": "retime", "applied": _put_in(target["id"]), "layers": _layers_now(target)}
+            change = {"retime": {"file": layer["file"], "start": start, "duration": want}}
+            animations.queue(data_path, target["id"], change)
+            applied = _put_in(target["id"])
+            return {**out, "mode": "retime", "applied": applied,
+                    "layers": _layers_then(target, applied, found, change)}
         if record is None:
             raise HTTPException(400, OLD_LAYER)
         if not record.get("effect"):
@@ -652,6 +724,8 @@ def install(app, *, config, db, data_dir, broadcaster=None) -> None:
         overlay = {k: made[k] for k in ("file", "start", "duration", "kind", "label")}
         if made.get("blend") and made["blend"] != "normal":
             overlay["blend"] = made["blend"]
-        animations.queue(data_path, target["id"], {"replace": {"file": layer["file"], "add": overlay}})
+        change = {"replace": {"file": layer["file"], "add": overlay}}
+        animations.queue(data_path, target["id"], change)
+        applied = _put_in(target["id"])
         return {**out, "mode": "remake", "overlay": overlay, "total_s": made.get("total_s"),
-                "applied": _put_in(target["id"]), "layers": _layers_now(target)}
+                "applied": applied, "layers": _layers_then(target, applied, found, change)}

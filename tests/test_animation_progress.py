@@ -7,7 +7,6 @@ for the live render).
 
 import json
 import subprocess
-import threading
 from pathlib import Path
 
 import pytest
@@ -253,6 +252,7 @@ def test_without_a_callback_make_still_returns_its_numbers(fake_cli, tmp_path):
 
 
 def test_runs_counts_down_between_reports_and_expires():
+    pytest.importorskip("fastapi")
     from server.animations_api import PROGRESS_KEEP_S, Runs
 
     now = [100.0]
@@ -269,6 +269,7 @@ def test_runs_counts_down_between_reports_and_expires():
 
 
 def test_a_stage_change_clears_the_frame_counts():
+    pytest.importorskip("fastapi")
     from server.animations_api import Runs
 
     runs = Runs()
@@ -279,6 +280,7 @@ def test_a_stage_change_clears_the_frame_counts():
 
 
 def test_run_ids_are_plain_and_short():
+    pytest.importorskip("fastapi")
     from server.animations_api import run_id
 
     assert run_id("0f9e-AB") == "0f9e-AB"
@@ -286,6 +288,7 @@ def test_run_ids_are_plain_and_short():
 
 
 def test_timings_keep_twenty_and_a_bad_file_is_no_history(tmp_path):
+    pytest.importorskip("fastapi")
     from server.animations_api import TIMINGS_KEPT, read_timings, write_timing
 
     for i in range(25):
@@ -297,6 +300,7 @@ def test_timings_keep_twenty_and_a_bad_file_is_no_history(tmp_path):
 
 
 def test_a_timings_write_failure_is_only_logged(tmp_path):
+    pytest.importorskip("fastapi")
     from server.animations_api import write_timing
 
     blocker = tmp_path / "animations"
@@ -367,10 +371,14 @@ def test_the_render_time_left_follows_their_pct_without_jumping_up(monkeypatch):
         clock[0] = t
         p.report("render", pct=pct)
     etas = [s["eta_s"] for s in seen]
-    assert all(b <= a + hf.RISE_S + 1e-6 for a, b in zip(etas, etas[1:]))
-    # At 70 % after 35.5 s of measured progress: about 15 s of render plus the gate's 7.
+    times = [0.0, 4.5, 6, 8, 12, 20, 30, 40, 50, 60]
+    # Never up by more than (RISE_S - 1) for each second gone by.
+    assert all(b <= a + (hf.RISE_S - 1) * (t2 - t1) + 0.1
+               for a, b, t1, t2 in zip(etas, etas[1:], times, times[1:]))
+    # At 70 % after 35.5 s of measured progress: their pct says about 24 s of
+    # render left, plus the gate's 7.
     at70 = seen[7]["eta_s"]
-    assert 15 <= at70 <= 30
+    assert 15 <= at70 <= 32
 
 
 def test_a_slow_render_raises_the_time_left_bit_by_bit(monkeypatch):
@@ -387,3 +395,28 @@ def test_a_slow_render_raises_the_time_left_bit_by_bit(monkeypatch):
     assert seen[-1]["eta_s"] > 0
     etas = [s["eta_s"] for s in seen]
     assert max(etas[-10:]) > min(etas[:12])  # it went back up, gently
+
+
+@pytest.mark.parametrize("gap", [0.3, 1.0, 2.0])
+def test_the_time_left_on_a_busy_pc_neither_sticks_nor_runs_to_one_second(monkeypatch, gap):
+    # review:anim R6: a 130 s render planned at 44.5 s. Reports 1 s apart sat
+    # at "31.7 s left" for 60 s; 2 s apart it fell to "1 s left" at 76 %.
+    clock = [0.0]
+    monkeypatch.setattr(hf.time, "monotonic", lambda: clock[0])
+    seen = []
+    p = hf._Progress(seen.append, 0.0)
+    p.plan(646, {"write": 0.0, "check": 0.0, "render": 44.5, "gate": 0.0, "review": 0.0})
+    p.report("render")
+    t = 0.0
+    while t < 128:
+        t += gap
+        clock[0] = t
+        p.report("render", pct=min(99.0, 100 * t / 130))
+        seen[-1]["t"] = t
+    at76 = next(s for s in seen if s.get("t", 0) >= 0.76 * 130)
+    assert at76["eta_s"] > 10            # not "1 s left" with a quarter to go
+    # Never stuck: within any 20 s the time left moves.
+    for s in seen:
+        if s.get("t", 0) + 20 <= 128:
+            window = [x["eta_s"] for x in seen if s.get("t", 0) <= x.get("t", 0) <= s.get("t", 0) + 20]
+            assert max(window) - min(window) > 1, (gap, s)

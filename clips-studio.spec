@@ -193,6 +193,9 @@ datas += [
     # (plugins/registry.py bundled_path): the Marketplace's listings and the
     # block list before the app has been online, and the copy it trusts.
     (str(ROOT / "plugins" / "catalog_index.json"), "plugins"),
+    # The in-app animation templates (rain on the lens, falling rain) and their
+    # posters (video/hyperframes.py TEMPLATE_DIR): AI Chat picks them by name.
+    (str(ROOT / "video" / "hf_templates"), "video/hf_templates"),
     # The sound tagger's 527 class names, in its output order (analysis/panns.py).
     (str(ROOT / "config" / "audioset_labels.txt"), "config"),
     # The three-second clip a voice model is checked with before it is used

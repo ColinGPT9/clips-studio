@@ -12,7 +12,6 @@ import pytest
 
 from video import hyperframes as hf
 
-
 # ---- the catalog -------------------------------------------------------------------
 
 def test_their_0_9_94_answer_shape_gives_items():
@@ -143,7 +142,7 @@ def test_check_pick_cleans_a_small_models_values():
 
 
 def test_check_pick_fills_defaults_and_refuses_unknowns_and_bad_values():
-    assert hf.check_pick("rain", {}, DECLARED)["amount"] == "medium"
+    assert hf.check_pick("rain", {"name": "GG"}, DECLARED)["amount"] == "medium"
     with pytest.raises(hf.HyperFramesError):
         hf.check_pick("rain", {"speed": 3}, DECLARED)
     with pytest.raises(hf.HyperFramesError, match="amount is one of: light, heavy"):
@@ -301,8 +300,7 @@ def test_screen_burn_brightens_and_never_darkens(tmp_path):
 
 
 def test_rain_on_lens_doesnt_bring_a_glass_phone_block():
-    items = _items() + [hf._item({"name": "ios26-liquid-glass", "title": "iOS 26 Liquid Glass Home Screen",
-                                  "tags": ["mockup"], "duration": 15}, "block", {})]
+    items = [*_items(), hf._item({"name": "ios26-liquid-glass", "title": "iOS 26 Liquid Glass Home Screen", "tags": ["mockup"], "duration": 15}, "block", {})]
     names = [i["name"] for i in hf.search("rain on lens", items)]
     assert names[0] == "lens-rain" and "ios26-liquid-glass" not in names
     assert hf.search("rain on glass", items)[0]["name"] == "lens-rain"
@@ -316,9 +314,13 @@ def test_leak_and_flash_overlays_are_addable_but_the_shader_transition_is_not():
                                                                   "transition", "overlay", "media-treatment-overlay"]},
                      "block", {})
     shader = hf._item({"name": "light-leak", "tags": ["transition", "shader"]}, "block", {})
-    assert leak["addable"] and flash["addable"] and not shader["addable"]
+    # The flash overlay comes out empty over a transparent page (check:anim S2).
+    assert leak["addable"] and not flash["addable"] and not shader["addable"]
+    assert "empty" in flash["reason"]
     assert leak["blend"] == flash["blend"] == "screen"
-    assert leak["full_frame"] and leak["default_length"] == "whole"
+    # A one-shot leak covers the frame but keeps its own length: stretched to
+    # a whole clip it was empty for its first and last 4 s (review:anim R7).
+    assert leak["full_frame"] and leak["default_length"] != "whole"
 
 
 def test_a_listing_saved_in_an_older_shape_is_fetched_again(tmp_path, monkeypatch):
@@ -357,3 +359,130 @@ def test_find_effect_never_trusts_an_older_saved_listing(tmp_path, monkeypatch):
                                                      "items": [{"name": "x-leak", "addable": True}]}),
                                          encoding="utf-8")
     assert hf.find_effect("x-leak", data_dir=tmp_path)["addable"] is True
+
+
+# ---- fix:anim round 1 (check:anim S1-S6, M6-M7; review:anim R1, R5, R7) ------------------
+
+def _real_items():
+    snow = hf._item({"name": "snow", "title": "Snow", "tags": ["snow", "weather", "overlay", "particles",
+                                                              "media-treatment-overlay", "loopable"],
+                     "variables": [{"id": "density", "type": "enum", "default": "sparse",
+                                    "options": [{"value": "sparse"}, {"value": "dense"}]}],
+                     "dimensions": {"width": 1920, "height": 1080}, "duration": 6}, "block", {})
+    leak = hf._item({"name": "organic-light-leak-overlay", "title": "Organic Light Leak Overlay",
+                     "description": "Finite CSS light-leak overlay for memory beats",
+                     "tags": ["light-leak", "film", "transition", "overlay", "media-treatment-overlay"],
+                     "duration": 4}, "block", {})
+    stars = hf._item({"name": "starfield", "title": "Starfield", "tags": ["stars", "overlay", "particles"]},
+                     "block", {})
+    yt = hf._item({"name": "yt-lower-third", "title": "YouTube Lower Third", "tags": ["social", "overlay"],
+                   "duration": 4.5}, "block", {})
+    clean = hf._item({"name": "lt-clean-bar", "title": "Lower Third — Clean Bar",
+                      "tags": ["lower-third", "overlay"], "duration": 4.8}, "block", {})
+    neon = hf._item({"name": "lt-neon-border", "title": "Neon Border", "tags": ["lower-third", "glow"],
+                     "variables": [{"id": "name", "type": "string", "default": "Dr. Maya Chen"},
+                                   {"id": "role", "type": "string", "default": "Host"}], "duration": 4.8},
+                    "block", {})
+    flare = hf._item({"name": "lens-flare", "title": "Lens Flare", "tags": ["webgpu", "background", "flare"],
+                      "description": "A camera lens flare on black"}, "block", {})
+    lines = hf._item({"name": "falling-lines", "title": "Falling Lines",
+                      "tags": ["webgpu", "background", "texture", "lines", "rain"]}, "block", {})
+    hud = hf._item({"name": "camcorder-hud", "title": "Camcorder HUD",
+                    "description": "Responsive REC, battery, editable date placeholder",
+                    "tags": ["camcorder", "hud", "overlay", "media-treatment-overlay"], "duration": 4}, "block", {})
+    scene = hf._item({"name": "glass-hero", "title": "Glass Hero", "tags": ["3d-object", "hero"]}, "block", {})
+    return [*hf.templates(), snow, leak, stars, yt, clean, neon, flare, lines, hud, scene]
+
+
+@pytest.mark.parametrize("given,want", [("Snow", "snow"), ("SNOW", "snow"), ("Rain on the lens", "lens-rain"),
+                                        ("organic light leak", "organic-light-leak-overlay"),
+                                        ("Falling rain", "rain"), ("Camcorder HUD", "camcorder-hud")])
+def test_a_title_or_loose_name_finds_the_effect_meant(given, want):
+    assert hf.by_title(given, _real_items())["name"] == want
+
+
+def test_an_unclear_name_finds_nothing():
+    assert hf.by_title("something nice", _real_items()) is None
+    assert hf.by_title("", _real_items()) is None
+    # Two lower thirds named alike: which one is unclear.
+    one, two = (hf._item({"name": f"lower-third-{x}", "title": x, "tags": ["lower-third"],
+                          "variables": [{"id": "text", "type": "string"}]}, "block", {}) for x in ("bild", "news"))
+    assert hf.by_title("lower third", [*_real_items(), one, two]) is None
+
+
+def test_backgrounds_fixed_words_and_measured_misfits_are_not_addable():
+    items = {i["name"]: i for i in _real_items()}
+    for name in ("lens-flare", "falling-lines"):
+        assert not items[name]["addable"] and "hide the clip" in items[name]["reason"]
+    assert not items["starfield"]["addable"] and "faint" in items["starfield"]["reason"]
+    # HeyGen's name on the user's clip (S4), a sample name in a lower third (S3).
+    assert not items["yt-lower-third"]["addable"] and not items["lt-clean-bar"]["addable"]
+    assert items["lt-neon-border"]["addable"] and items["lt-neon-border"]["text"] == ["name", "role"]
+    assert items["camcorder-hud"]["addable"] and items["snow"]["addable"]
+
+
+def test_search_offers_only_effects_made_to_go_over_a_video():
+    names = [i["name"] for i in hf.search("rain on the camera lens", _real_items())]
+    assert names[0] == "lens-rain" and "lens-flare" not in names and "falling-lines" not in names
+    assert "glass-hero" not in [i["name"] for i in hf.search("glass hero", _real_items())]
+
+
+def test_the_listing_marks_the_effects_that_take_words():
+    lines, _ = hf.page_lines([i for i in _real_items() if i["name"] == "lt-neon-border"])
+    assert "text: name, role" in lines[0]
+
+
+def test_a_word_effect_needs_the_words_and_never_shows_a_sample_name():
+    declared = [{"id": "name", "type": "string", "default": "Dr. Maya Chen"},
+                {"id": "role", "type": "string", "default": "Host"}]
+    with pytest.raises(hf.HyperFramesError, match="shows words: set name and role"):
+        hf.check_pick("lt-neon-border", {}, declared)
+    assert hf.check_pick("lt-neon-border", {"name": "GG WP"}, declared) == {"name": "GG WP", "role": ""}
+
+
+def test_a_wordless_effect_refusal_names_the_ones_that_take_words():
+    with pytest.raises(hf.HyperFramesError, match="lt-neon-border"):
+        hf.check_pick("lt-soft-pill", {"text": "GG WP"}, [], others=lambda: "lt-neon-border (Neon Border)")
+
+
+def test_a_one_shot_leak_keeps_its_length_and_snow_covers_the_clip():
+    items = {i["name"]: i for i in _real_items()}
+    assert items["organic-light-leak-overlay"]["default_length"] == 4
+    assert items["snow"]["default_length"] == "whole"
+
+
+def test_an_unset_amount_starts_heaviest_and_a_faint_one_goes_one_step_heavier():
+    declared = [{"id": "density", "type": "enum", "options": [{"value": "sparse"}, {"value": "dense"}]},
+                {"id": "speed", "type": "enum", "options": [{"value": "calm"}, {"value": "gust"}]}]
+    assert hf.heaviest_start(declared, {}) == {"density": "dense"}
+    assert hf.heaviest_start(declared, {"density": "sparse"}) == {"density": "sparse"}
+    assert hf.heavier_values(declared, {"density": "sparse", "speed": "calm"}) == {"density": "dense",
+                                                                                 "speed": "calm"}
+
+
+def test_a_responsive_hud_is_hosted_at_the_clips_own_size():
+    hud = {i["name"]: i for i in _real_items()}["camcorder-hud"]
+    assert hf.fit_mode(hud, "<div>REC</div>", (1080, 1920), (1920, 1080)) == "native"
+    html = hf.block_root("camcorder-hud", {"width": 1920, "height": 1080}, (1080, 1920), 4, {}, mode="native")
+    assert 'data-width="1080" data-height="1920"' in html.split('id="anim"')[1]
+    assert "scale(1.000000)" in html
+
+
+def test_layers_after_a_held_change_list_what_will_be():
+    pytest.importorskip("fastapi")
+    from server.animations_api import layers_after
+
+    found = [{"name": "Animation: lens rain", "file": "a.mov", "start": 0.0, "duration": 21.5}]
+    add = {"file": "b.mov", "start": 0, "duration": 4, "kind": "block", "label": "snow"}
+    assert [x["file"] for x in layers_after(found, {"add": add})] == ["a.mov", "b.mov"]
+    assert [x["file"] for x in layers_after(found, {"replace": {"file": "a.mov", "add": add}})] == ["b.mov"]
+    retimed = layers_after(found, {"retime": {"file": "a.mov", "start": 1, "duration": 5}})
+    assert retimed[0]["start"] == 1 and retimed[0]["duration"] == 5
+
+
+def test_a_60_fps_project_gets_30_fps_animations():
+    pytest.importorskip("fastapi")
+    from server.animations_api import overlay_fps
+
+    assert overlay_fps(60) == 30 and overlay_fps(30) == 30 and overlay_fps(25) == 25
+    assert abs(overlay_fps(59.94) - 29.97) < 0.01 and overlay_fps(120) == 30
