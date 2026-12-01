@@ -650,6 +650,27 @@ pip install torch torchvision --index-url https://download.pytorch.org/whl/cu130
 **Which cards use the GPU:** GTX 16-series, RTX 20-series, and everything newer
 including the RTX 50-series.
 
+**Intel GPUs** (Arc A-series, Arc B-series such as the B580, and Core Ultra
+integrated Arc graphics) use PyTorch's separate **XPU** build. The PyTorch
+models — detection, pose tracking, reactions and game-sound tagging — use the
+XPU device with it:
+
+```bash
+pip uninstall torch torchvision -y
+pip install torch torchvision --index-url https://download.pytorch.org/whl/xpu
+```
+
+The Windows installer currently bundles the CUDA PyTorch build, so Intel
+acceleration applies to a checkout or a build made with the XPU wheels above,
+not to the stock installer yet. If XPU support is missing, the app names the
+Intel card in preflight and falls back to the CPU instead of reporting that no
+GPU exists. NVIDIA is preferred when both backends are usable.
+
+**Intel GPU transcription is not supported.** Whisper's engine (CTranslate2)
+has CUDA and CPU paths but no XPU path, so `whisper.model: auto` picks the
+small model and transcribes on the CPU on Intel hardware. Tracking and the
+other PyTorch models can still use the GPU. AMD shares Whisper's limitation.
+
 **Transcription on the GPU** also needs NVIDIA's cuBLAS 12: Whisper's engine
 (CTranslate2) is a CUDA 12 build, and the CUDA 13 PyTorch above only has cuBLAS 13.
 `pip install -r requirements.txt` installs it (`nvidia-cublas-cu12`), and the

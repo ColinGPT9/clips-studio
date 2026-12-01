@@ -2906,7 +2906,7 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
             ),
             # The build for this machine, so the box can offer the download
             # itself and nobody has to work out which of the two they need.
-            "install": None if model else install_offer(_nvidia_vram_gb()),
+            "install": None if model else install_offer(_gpu_vram_gb()),
         }
 
     @app.post("/agent/chat")
@@ -3050,7 +3050,7 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
 
         # Pick the model for THIS machine server-side, so the setup wizard and
         # the Models page can never give contradictory advice.
-        vram_gb = _nvidia_vram_gb()
+        vram_gb = _gpu_vram_gb()
 
         return {
             "active": config["llm"]["backend"],
@@ -3446,15 +3446,34 @@ def _gpu_stats() -> dict | None:
             "gpu_percent": util.gpu,
         }
     except Exception:
-        return None  # no NVIDIA GPU / driver — the UI shows CPU-only mode
+        pass  # no NVIDIA GPU / driver; try Intel XPU below
+
+    try:
+        import torch
+
+        from core.gpu import gpu_status
+
+        if gpu_status()[0] != "xpu":
+            return None
+        name = torch.xpu.get_device_name(0)
+        total = torch.xpu.get_device_properties(0).total_memory
+        try:
+            free, _ = torch.xpu.mem_get_info()
+            used = total - free
+        except Exception:
+            used = 0
+        try:
+            percent = int(torch.xpu.utilization())
+        except Exception:
+            percent = 0
+        return {"name": name, "vram_used": used, "vram_total": total,
+                "gpu_percent": percent}
+    except Exception:
+        return None  # no usable accelerator — the UI shows CPU-only mode
 
 
 def _nvidia_vram_gb() -> float | None:
-    """The first NVIDIA card's memory in GB, or None with no card or driver.
-
-    Model advice is sized by this one figure, so the Models page, the setup
-    wizard and the assistant's install offer cannot disagree about the card.
-    """
+    """The first NVIDIA card's memory in GB, or None with no card or driver."""
     try:
         import pynvml
 
@@ -3464,4 +3483,19 @@ def _nvidia_vram_gb() -> float | None:
         pynvml.nvmlShutdown()
         return total / 1e9
     except Exception:
-        return None  # no NVIDIA GPU, or the library isn't available — CPU advice
+        return None  # no NVIDIA GPU, or the library isn't available
+
+
+def _gpu_vram_gb() -> float | None:
+    """The first usable accelerator's memory in GB, CUDA or Intel XPU.
+
+    Model advice is sized by this one figure, so the Models page, the setup
+    wizard and the assistant's install offer cannot disagree about the card.
+    """
+    nvidia = _nvidia_vram_gb()
+    if nvidia is not None:
+        return nvidia
+    from core.gpu import gpu_status, total_vram_gb
+
+    device, _ = gpu_status()
+    return total_vram_gb(device) if device != "cpu" else None

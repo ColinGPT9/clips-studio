@@ -92,6 +92,13 @@ Kitty after you change it.
 
 ### Fixed
 
+- **Intel Arc graphics are used when Clips Kitty runs on PyTorch's Intel (XPU) build** (#227),
+  instead of always falling back to the CPU and choosing the smallest AI model. Detection,
+  pose tracking, reactions and game-sound tagging use the card, and VRAM-based model advice
+  reads the Intel GPU's memory too. Whisper stays on the CPU because its engine has no Intel
+  GPU path. The stock Windows installer still bundles the CUDA build, so this applies to a
+  checkout or a build made from the XPU wheels in the README; when that backend is missing,
+  preflight now names the Intel card and explains the CPU fallback instead of reporting no GPU.
 - **Clips are made again with FFmpeg 9, and a run whose clips all fail now says so** (#281).
   FFmpeg 9 dropped a setting Clips Kitty used on every clip, so on a PC running Clips Kitty
   from the source code with its own, newer FFmpeg, every clip failed, and the app said
