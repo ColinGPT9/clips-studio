@@ -339,11 +339,13 @@ export interface TranslationPreview {
   style: Required<CaptionStyle>
 }
 
+export type HookStyle = 'viral_pop' | 'tiktok_card' | 'glass_pill'
+
 /** Pending text overlays (hook title / restyled captions) drawn live over
  *  the editor preview so users see them without waiting for a render.
  *  Times are original-clip seconds; keep ranges map to the preview file. */
 export interface LiveOverlay {
-  hook: { text: string; seconds: number } | null
+  hook: { text: string; seconds: number; style?: HookStyle } | null
   captions: { lines: CaptionLine[]; style: Required<CaptionStyle> } | null
   bakedKeep?: [number, number][] // edits already burned into the preview file
   keep: [number, number][] // current pending edit — for hook timing
@@ -474,7 +476,7 @@ export interface EditData {
   fade_in: number
   fade_out: number
   speed: number
-  hook: { text: string; seconds: number } | null
+  hook: { text: string; seconds: number; style?: HookStyle } | null
   music: { path: string; volume: number; duck: boolean } | null
 }
 

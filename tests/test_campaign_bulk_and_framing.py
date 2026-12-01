@@ -450,5 +450,111 @@ class FramingEdgeCaseTests(unittest.TestCase):
         self.assertTrue(_is_explicit_caption_y(ui_default, {**g_info, "caption_y": 0.73}))
 
 
+class HookStylesAndDurationTests(unittest.TestCase):
+    def test_resolve_hook_seconds_and_style_defaults(self):
+        from core.pipeline import _resolve_hook_seconds, _resolve_hook_style
+
+        self.assertEqual(_resolve_hook_seconds({}, 20.0), 3.0)
+        self.assertEqual(_resolve_hook_seconds({"captions": {"hook_seconds": 5}}, 20.0), 5.0)
+        self.assertAlmostEqual(_resolve_hook_seconds({"captions": {"hook_seconds": "full"}}, 20.0), 20.65)
+        self.assertEqual(_resolve_hook_style({}, None), "viral_pop")
+        self.assertEqual(_resolve_hook_style({"captions": {"hook_style": "glass_pill"}}, {}), "glass_pill")
+        self.assertEqual(_resolve_hook_style({"captions": {"hook_style": "glass_pill"}}, {"style": "tiktok_card"}), "tiktok_card")
+
+    def test_hook_banner_abbreviates_currency_and_caps_words(self):
+        from analysis.metadata import _abbreviate_hook_numbers, _clean_hook_banner
+
+        self.assertEqual(_abbreviate_hook_numbers("TWO HUNDRED NINETY THOUSAND DOLLARS ON THE LINE!"), "$290K ON THE LINE!")
+        self.assertEqual(_abbreviate_hook_numbers("I NEED THAT $200,000!"), "I NEED THAT $200K!")
+        cleaned = _clean_hook_banner("TWO HUNDRED NINETY THOUSAND DOLLARS ON THE LINE!", max_words=5)
+        self.assertEqual(cleaned, "$290K ON THE LINE!")
+        self.assertLessEqual(len(cleaned.split()), 5)
+
+    def test_hook_token_classification_and_ass_generation(self):
+        from video_editor.overlay import classify_hook_tokens, ensure_hook
+
+        classified = classify_hook_tokens("KAI LOST $290K INSANE CLUTCH?!")
+        highlights = [(t, tone) for t, tone in classified if tone != "base"]
+        self.assertEqual(len(highlights), 2)
+        self.assertEqual(highlights[0], ("LOST", "red"))
+        self.assertEqual(highlights[1], ("$290K", "gold"))
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            ass_pop = ensure_hook(None, root / "pop.ass", {"text": "KAI LOST $290K?!", "seconds": 3.0, "style": "viral_pop"})
+            self.assertIsNotNone(ass_pop)
+            content = ass_pop.read_text(encoding="utf-8")
+            self.assertIn("Style: Hook,Segoe UI Black,58,", content)
+            self.assertIn(",1,7,5,8,", content)  # BorderStyle=1, Outline=7, Shadow=5, an=8
+            self.assertIn(r"\blur1.2\fscx86\fscy86\t(0,120,", content)
+            self.assertIn("&H303BFF&", content)  # Alert Red for LOST
+            self.assertIn("&H00E6FF&", content)  # Gold for $290K?!
+
+            # Pill styles must NOT inject ASS lines
+            pill_target = root / "pill.ass"
+            res = ensure_hook(None, pill_target, {"text": "KAI LOST $290K?!", "seconds": 3.0, "style": "tiktok_card"})
+            self.assertIsNone(res)
+            self.assertFalse(pill_target.exists())
+
+    def test_render_hook_pill_png_and_finalize_without_watermark(self):
+        from PIL import Image
+        from video_editor.overlay import render_hook_pill_png
+        from video_editor.watermark import finalize_media
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            for style_name in ("tiktok_card", "glass_pill"):
+                png_path = render_hook_pill_png(
+                    {"text": "KAI LOST $290K?!", "seconds": 3.0, "style": style_name},
+                    root / f"{style_name}.png",
+                    canvas=(1080, 1920),
+                )
+                self.assertTrue(png_path.is_file())
+                with Image.open(png_path) as im:
+                    self.assertEqual(im.mode, "RGBA")
+                    self.assertLessEqual(im.width, 1080)
+                    self.assertGreater(im.height, 40)
+
+            # Verify finalize_media still overlays hook PNG even when watermark cfg={} (hidden watermark)
+            vid = root / "clip.mp4"
+            vid.write_bytes(b"fake")
+            png_path = root / "tiktok_card.png"
+            captured_cmds: list[list[str]] = []
+
+            def fake_run(cmd, **_kwargs):
+                captured_cmds.append(cmd)
+                # Touch output temp file only for actual file render (not GPU lavfi encoder probes)
+                out_arg = Path(cmd[-1])
+                if out_arg.parent.exists() and str(png_path) in cmd:
+                    out_arg.write_bytes(b"rendered")
+                return mock.MagicMock(returncode=0, stderr="")
+
+            with (
+                mock.patch("video_editor.watermark._probe_media", return_value=(True, 10.0)),
+                mock.patch("video_editor.watermark.subprocess.run", side_effect=fake_run),
+            ):
+                finalize_media(
+                    vid,
+                    cfg={},
+                    canvas=(1080, 1920),
+                    asset_dir=root,
+                    hook_overlay={"path": png_path, "seconds": 3.0},
+                )
+
+            render_cmds = [c for c in captured_cmds if str(png_path) in c]
+            self.assertEqual(len(render_cmds), 1)
+            fc = " ".join(render_cmds[0])
+            self.assertIn("enable='between(t,0,3.000)'", fc)
+            self.assertIn(str(png_path), render_cmds[0])
+
+    def test_edit_list_preserves_hook_style(self):
+        from video_editor.timeline import EditList
+
+        el = EditList.from_dict({"hook": {"text": "NO WAY", "seconds": 3, "style": "glass_pill"}}, 20.0)
+        self.assertEqual(el.hook["style"], "glass_pill")
+        el_bad = EditList.from_dict({"hook": {"text": "NO WAY", "seconds": 3, "style": "unknown"}}, 20.0)
+        self.assertEqual(el_bad.hook["style"], "viral_pop")
+
+
 if __name__ == "__main__":
     unittest.main()

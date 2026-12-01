@@ -782,6 +782,8 @@ def finalize_media(
 
     *,
 
+    hook_overlay: dict | None = None,
+
     campaign_overlay: dict | None = None,
 
     campaign_music: dict | None = None,
@@ -792,21 +794,24 @@ def finalize_media(
 
 ) -> None:
 
-    """Single post-render finalize pass: applies logo watermark, campaign overlay
-
-    (PNG/WebP/WebM/MP4 with optional chromakey+despill or colorkey), and post-loudnorm
-
-    campaign music + original clip volume control.
-
-
-
-    Uses `-c:v copy` when only audio changes; uses `-c:a copy` when only visuals change.
-
-    """
+    """Single post-render finalize pass: applies optional hook sticker PNG,
+    logo watermark, campaign overlay, and post-loudnorm campaign music + volume."""
 
     resolved_cfg = resolve_config(cfg or {}, layout=layout)
 
     w, h = canvas
+
+
+
+    hook_path: Path | None = None
+
+    if isinstance(hook_overlay, dict) and hook_overlay.get("path"):
+
+        hp = Path(str(hook_overlay["path"]))
+
+        if hp.is_file():
+
+            hook_path = hp
 
 
 
@@ -856,7 +861,7 @@ def finalize_media(
 
 
 
-    if logo is None and campaign_path is None and not audio_dirty and not strip_orig:
+    if logo is None and campaign_path is None and hook_path is None and not audio_dirty and not strip_orig:
 
         return
 
@@ -876,7 +881,7 @@ def finalize_media(
 
 
 
-    if logo is None and campaign_path is None and not audio_dirty:
+    if logo is None and campaign_path is None and hook_path is None and not audio_dirty:
 
         return
 
@@ -896,7 +901,29 @@ def finalize_media(
 
     next_in = 1
 
-    needs_video_encode = logo is not None or campaign_path is not None
+    needs_video_encode = logo is not None or campaign_path is not None or hook_path is not None
+
+    if hook_path is not None and hook_overlay is not None:
+
+        inputs += ["-i", str(hook_path.resolve())]
+
+        hk_secs = max(0.5, float(hook_overlay.get("seconds", 3.0)))
+
+        hk_y = round(h * max(0.0, min(0.85, float(hook_overlay.get("y", 0.036)))))
+
+        out_lbl = "[vhk]" if (logo is not None or campaign_path is not None) else "[vout]"
+
+        chains.append(
+
+            f"[{next_in}:v]format=rgba[hk];"
+
+            f"{cur_v}[hk]overlay=(W-w)/2:{hk_y}:enable='between(t,0,{hk_secs:.3f})'{out_lbl}"
+
+        )
+
+        cur_v = out_lbl
+
+        next_in += 1
 
 
 

@@ -7,6 +7,7 @@ import type {
   Clip,
   EditData,
   GamingSettings,
+  HookStyle,
   LiveOverlay,
   PluginEdit,
   SpeakerTurn,
@@ -2347,27 +2348,68 @@ export default function TimelineEditor({
                   setEdit({
                     ...edit,
                     hook: e.target.value.trim()
-                      ? { text: e.target.value, seconds: edit.hook?.seconds ?? 3 }
+                      ? {
+                        text: e.target.value,
+                        seconds: edit.hook?.seconds ?? 3,
+                        style: edit.hook?.style ?? 'viral_pop'
+                      }
                       : null
                   })
                 }
                 onBlur={() => setHistory((h) => [...h.slice(-30), { edit }])}
               />
             </label>
-            {edit.hook && (
-              <select
-                value={edit.hook.seconds}
-                onChange={(e) => push({ ...edit, hook: { ...edit.hook!, seconds: Number(e.target.value) } })}
-                className="bg-base border border-raised rounded px-1 py-0.5"
-                aria-label={t("How long the hook title stays on screen")}
-              >
-                {[2, 3, 5, 8].map((s) => (
-                  <option key={s} value={s}>
-                    {s}s
-                  </option>
-                ))}
-              </select>
-            )}
+            {edit.hook && (() => {
+              const presets = [2, 3, 5, 8]
+              const isFullHook = edit.hook.seconds >= duration - 0.5
+              const selectVal = isFullHook ? 'full' : String(edit.hook.seconds)
+              const hasCustom = !isFullHook && !presets.includes(edit.hook.seconds)
+              return (
+                <>
+                  <select
+                    value={selectVal}
+                    onChange={(e) => {
+                      const val = e.target.value
+                      const nextSec =
+                        val === 'full'
+                          ? Number(Math.max(2, duration + 0.65).toFixed(2))
+                          : Number(val)
+                      push({ ...edit, hook: { ...edit.hook!, seconds: nextSec } })
+                    }}
+                    className="bg-base border border-raised rounded px-1.5 py-0.5 tabular-nums"
+                    aria-label={t("How long the hook title stays on screen")}
+                  >
+                    {presets.map((s) => (
+                      <option key={s} value={String(s)}>
+                        {s}s
+                      </option>
+                    ))}
+                    {hasCustom && (
+                      <option value={String(edit.hook.seconds)}>
+                        {edit.hook.seconds}s
+                      </option>
+                    )}
+                    <option value="full">Full clip</option>
+                  </select>
+                  <select
+                    value={edit.hook.style ?? 'viral_pop'}
+                    onChange={(e) =>
+                      push({
+                        ...edit,
+                        hook: { ...edit.hook!, style: e.target.value as HookStyle }
+                      })
+                    }
+                    className="bg-base border border-raised rounded px-1.5 py-0.5"
+                    aria-label={t("Hook banner visual style")}
+                    title={t("Hook visual style")}
+                  >
+                    <option value="viral_pop">Viral Pop</option>
+                    <option value="tiktok_card">TikTok Card</option>
+                    <option value="glass_pill">Glass Pill</option>
+                  </select>
+                </>
+              )
+            })()}
           </div>
           <div className="flex items-center gap-3 flex-wrap">
             <label className="flex items-center gap-1.5 flex-1 min-w-56">

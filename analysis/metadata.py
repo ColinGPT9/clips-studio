@@ -342,18 +342,83 @@ _HOOK_BATCH_SCHEMA = {
 }
 
 
-def _clean_hook_banner(text: str, max_words: int = 6) -> str:
-    """Format a punchy 4-6 word uppercase curiosity pill banner."""
-    cleaned = re.sub(r"[<>\"'{}]", "", str(text or "")).strip()
+def _abbreviate_hook_numbers(text: str) -> str:
+    """Abbreviate spelled-out or comma-separated dollar amounts into compact
+    forms like `$290K` / `$1M` and strip redundant `DOLLARS` wording."""
+    t = str(text or "")
+    # Common spelled-out million/thousand phrases emitted by small local LLMs
+    spelled_hundred_k = re.compile(
+        r"\b(?:(ONE|TWO|THREE|FOUR|FIVE|SIX|SEVEN|EIGHT|NINE|A)\s+HUNDRED\s+"
+        r"(?:(TEN|TWENTY|THIRTY|FORTY|FIFTY|SIXTY|SEVENTY|EIGHTY|NINETY)\s+)?"
+        r"THOUSAND(?:\s+DOLLARS?)?)\b",
+        re.IGNORECASE,
+    )
+    _num_map = {
+        "A": 1, "ONE": 1, "TWO": 2, "THREE": 3, "FOUR": 4,
+        "FIVE": 5, "SIX": 6, "SEVEN": 7, "EIGHT": 8, "NINE": 9,
+        "TEN": 10, "TWENTY": 20, "THIRTY": 30, "FORTY": 40, "FIFTY": 50,
+        "SIXTY": 60, "SEVENTY": 70, "EIGHTY": 80, "NINETY": 90,
+    }
+
+    def _sub_hk(m: re.Match) -> str:
+        h = _num_map.get(m.group(1).upper(), 0) * 100
+        tens = _num_map.get((m.group(2) or "").upper(), 0)
+        return f"${h + tens}K"
+
+    t = spelled_hundred_k.sub(_sub_hk, t)
+
+    # "$200,000" / "200,000 DOLLARS" -> "$200K", "$1,500,000" -> "$1.5M"
+    def _sub_digits(m: re.Match) -> str:
+        has_dollar = bool(m.group(1))
+        num_str = m.group(2).replace(",", "")
+        has_dollars_word = bool(m.group(3))
+        try:
+            val = int(num_str)
+        except ValueError:
+            return m.group(0)
+        if val >= 1_000_000 and val % 100_000 == 0:
+            short = f"{val / 1_000_000:g}M"
+        elif val >= 1_000 and val % 1_000 == 0:
+            short = f"{val // 1_000}K"
+        else:
+            short = f"{val:,}"
+        prefix = "$" if (has_dollar or has_dollars_word) else ""
+        return f"{prefix}{short}"
+
+    t = re.sub(
+        r"(\$)?\b(\d{1,3}(?:,\d{3})+|\d{4,})\b(\s+DOLLARS?)?",
+        _sub_digits,
+        t,
+        flags=re.IGNORECASE,
+    )
+    # Collapse "$200K DOLLARS" -> "$200K"
+    t = re.sub(r"(\$\d+(?:\.\d+)?[KM]?)\s+DOLLARS?\b", r"\1", t, flags=re.IGNORECASE)
+    return t
+
+
+def _clean_hook_banner(text: str, max_words: int = 5) -> str:
+    """Format a punchy 3-5 word uppercase curiosity pill banner."""
+    cleaned = re.sub(r"[<>\"'{}]", "", _abbreviate_hook_numbers(text)).strip()
     words = [w for w in cleaned.split() if w]
     if len(words) > max_words:
         words = words[:max_words]
-    return " ".join(words).upper()[:48].strip()
+    out = " ".join(words).upper().strip()
+    if len(out) > 34:
+        # Trim cleanly on a word boundary instead of chopping mid-word
+        trimmed: list[str] = []
+        for w in out.split():
+            cand = " ".join([*trimmed, w])
+            if len(cand) <= 32 or not trimmed:
+                trimmed.append(w)
+            else:
+                break
+        out = " ".join(trimmed)
+    return out
 
 
 def _fallback_hook_banner(candidate: ClipCandidate, meta: ClipMetadata | None = None) -> str:
     raw = (candidate.hook or (meta.title if meta else "") or "WATCH THIS CLIP").strip()
-    return _clean_hook_banner(raw, max_words=6) or "WATCH THIS CLIP"
+    return _clean_hook_banner(raw, max_words=5) or "WATCH THIS CLIP"
 
 
 def generate_hook_banners_batch(
@@ -363,7 +428,7 @@ def generate_hook_banners_batch(
     llm: LLMBackend,
     batch_size: int = 8,
 ) -> list[str]:
-    """Generate a punchy 4-6 word uppercase curiosity hook banner per clip."""
+    """Generate a punchy 3-5 word uppercase curiosity hook banner per clip."""
     banners = [_fallback_hook_banner(c, m) for c, m in zip(candidates, metas)]
     for base in range(0, len(candidates), batch_size):
         batch = candidates[base : base + batch_size]
@@ -372,9 +437,12 @@ def generate_hook_banners_batch(
             text = _clip_text(c, segments)[:600]
             blocks.append(f"CLIP {i}:\n{text or '(no speech)'}")
         prompt = (
-            "Write a short 4 to 6 word UPPERCASE curiosity hook banner for the top of each vertical gaming/reaction clip.\n"
-            "Examples: AFTER 52 HOURS | 6 STARS IN GTA 6 | WORLD'S FIRST JET STEAL | HE BROKE VICE CITY\n"
-            "Rules: 4-6 words MAX, punchy, grounded in the clip transcript, no hashtags, no quotes.\n"
+            "Write a short 3 to 5 word UPPERCASE curiosity hook title for the top of each vertical gaming/reaction clip.\n"
+            "Examples: KAI LOST $500K?! | $100K ONE HEIST | 6 STARS IN VICE CITY | BANNED FOR THIS?! | STUCK IN CUTSCENE\n"
+            "Rules:\n"
+            "- 3-5 words MAX (under 28 characters) so it stays crisp and centered.\n"
+            "- ALWAYS abbreviate money & big numbers as compact digits ($290K not TWO HUNDRED NINETY THOUSAND DOLLARS; $29K not 29,000 DOLLARS).\n"
+            "- Focus on high-curiosity stakes/reactions grounded in the transcript; no hashtags, no quotes.\n"
             'Respond ONLY with valid JSON: {"items": [{"index": 0, "hook": "..."}]}\n\n'
             + "\n\n".join(blocks)
         )

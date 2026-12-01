@@ -822,7 +822,7 @@ def process_video(url: str, config: dict, db: StateDB, force: bool = False) -> l
         banner = hook_banners[idx] if idx < len(hook_banners) else ""
         if banner and not ((opts or {}).get("edit") or {}).get("hook"):
             existing_edit = dict((opts or {}).get("edit") or {})
-            existing_edit["hook"] = {"text": banner, "seconds": round(max(1.0, candidate.duration + END_PAD + 0.25), 2)}
+            existing_edit["hook"] = _opts_for_build_hook(config, banner, candidate.duration)
             opts = {**(opts or {}), "edit": existing_edit}
         return opts
 
@@ -1683,6 +1683,37 @@ def trim_leading_dead_air(
     return replace(candidate, start=new_start)
 
 
+def _resolve_hook_seconds(config: dict, candidate_duration: float) -> float:
+    """Resolve auto-hook display seconds from `captions.hook_seconds` (default 3.0;
+    `"full"` spans the full padded clip)."""
+    raw = (config.get("captions") or {}).get("hook_seconds", 3.0)
+    if isinstance(raw, str) and raw.strip().lower() == "full":
+        return round(max(1.0, float(candidate_duration) + END_PAD + 0.25), 2)
+    try:
+        secs = float(raw)
+        if secs <= 0:
+            return 3.0
+        return round(max(1.0, secs), 2)
+    except (TypeError, ValueError):
+        return 3.0
+
+
+def _resolve_hook_style(config: dict, hook_cfg: dict | None = None) -> str:
+    from video_editor.overlay import normalize_hook_style
+
+    if isinstance(hook_cfg, dict) and hook_cfg.get("style"):
+        return normalize_hook_style(hook_cfg.get("style"))
+    return normalize_hook_style((config.get("captions") or {}).get("hook_style"))
+
+
+def _opts_for_build_hook(config: dict, banner: str, duration: float) -> dict:
+    return {
+        "text": banner,
+        "seconds": _resolve_hook_seconds(config, duration),
+        "style": _resolve_hook_style(config),
+    }
+
+
 def _render_files(
     source: Path,
     candidate: ClipCandidate,
@@ -1881,19 +1912,33 @@ def _render_files(
             max_duration_s=max_duration_s,
         )
 
-    # Hook title (big text, top third, first few seconds) burns through the
-    # same ASS/subtitles path as captions — correct at final resolution.
+    # Hook title (big text, top third, first few seconds) burns either through the
+    # ASS subtitles path (`viral_pop`) or via transparent rounded PNG (`tiktok_card` / `glass_pill`).
+    hook_overlay = None
+    hook_png_path = None
     if edit is not None and edit.hook:
         from video.captions import caption_font_for
-        from video_editor.overlay import ensure_hook
+        from video_editor.overlay import DEFAULT_HOOK_FONT, ensure_hook, render_hook_pill_png
 
         hook_cfg = dict(edit.hook)
+        hook_style = _resolve_hook_style(config, hook_cfg)
+        hook_cfg["style"] = hook_style
         if float(hook_cfg.get("seconds", 0.0)) >= candidate.duration - 0.15:
             hook_cfg["seconds"] = round(candidate.duration + END_PAD + 0.25, 2)
-        ass_path = ensure_hook(
-            ass_path, clip_dir / f"{stem}.ass", hook_cfg, canvas=canvas,
-            font=caption_font_for(content_language, None) or "Arial Black",
-        )
+        hook_font = caption_font_for(content_language, None) or DEFAULT_HOOK_FONT
+        if hook_style == "viral_pop":
+            ass_path = ensure_hook(
+                ass_path, clip_dir / f"{stem}.ass", hook_cfg, canvas=canvas,
+                font=hook_font,
+            )
+        else:
+            hook_png_path = clip_dir / f"{stem}.hook.png"
+            render_hook_pill_png(hook_cfg, hook_png_path, canvas=canvas, font=hook_font)
+            hook_overlay = {
+                "path": hook_png_path,
+                "seconds": float(hook_cfg["seconds"]),
+                "y": 0.036,
+            }
 
     # Watermark & branding (opts["watermark"], else the job/config default).
     # Text folds into the ASS burn now; the image overlay runs after the
@@ -2078,17 +2123,22 @@ def _render_files(
     campaign_overlay = opts.get("campaign_overlay") if isinstance(opts.get("campaign_overlay"), dict) else None
     campaign_assets = Path(config["paths"]["data_dir"]) / "campaigns" / "assets"
     final_dur = edit.final_duration() + pad if edit is not None else padded.duration
-    _wm.finalize_media(
-        render_path,
-        wm_cfg if wm_cfg else None,
-        canvas,
-        wm_assets,
-        layout=wm_layout,
-        campaign_overlay=campaign_overlay,
-        campaign_music=campaign_music,
-        campaign_asset_dir=campaign_assets,
-        final_duration=final_dur,
-    )
+    try:
+        _wm.finalize_media(
+            render_path,
+            wm_cfg if wm_cfg else None,
+            canvas,
+            wm_assets,
+            layout=wm_layout,
+            hook_overlay=hook_overlay,
+            campaign_overlay=campaign_overlay,
+            campaign_music=campaign_music,
+            campaign_asset_dir=campaign_assets,
+            final_duration=final_dur,
+        )
+    finally:
+        if hook_png_path is not None:
+            discard(hook_png_path)
     if gaming_kept and gaming_kept.pop("_cleared_split_caption_y", False):
         if isinstance(caption_style, dict):
             caption_style = {k: v for k, v in caption_style.items() if k != "caption_y"}
