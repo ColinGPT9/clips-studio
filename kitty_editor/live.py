@@ -210,10 +210,19 @@ class Bridge:
         rev = error.get("rev")
         raise Refused(code, MESSAGES.get(code, ""), rev if isinstance(rev, int) else None)
 
-    def read(self, project_id: str, path: str, *, document: bool = True, timeout: float = 5.0) -> Snapshot:
+    def read(self, project_id: str, path: str, *, document: bool = True, timeout: float = 5.0,
+             wait: float | None = None) -> Snapshot:
+        """The shown project as the editor has it. `wait`: at most this long
+        for another read or change of it to end (Refused "busy" then);
+        None waits for it."""
         what = ["document", "playhead", "selection"] if document else ["playhead", "selection"]
-        with self._lock(project_id):
+        lock = self._lock(project_id)
+        if not lock.acquire(timeout=-1 if wait is None else max(0.0, wait)):
+            raise Refused("busy", MESSAGES["busy"])
+        try:
             return self._read(project_id, path, what, timeout)
+        finally:
+            lock.release()
 
     def _read(self, project_id: str, path: str, what: list, timeout: float) -> Snapshot:
         got = self._call(project_id, path, "host.live_read", {"what": what}, timeout)
@@ -366,6 +375,34 @@ def record(manifest: dict, *, job: str, kind: str, applied: Applied, before: dic
     block = manifest.setdefault("live", {"rev": 0, "applied": []})
     block["rev"] = applied.rev_after
     block["applied"] = ([*list(block.get("applied") or ()), {"job": job, "kind": kind, "rev_before": applied.rev_before, "rev_after": applied.rev_after, "before": {**before, "fingerprint": fingerprint(applied.before)}, "after": {**after, "fingerprint": fingerprint(applied.after)}}])[-KEEP:]
+
+
+def current(bridge: Bridge | None, data_dir, project_id: str, manifest: dict) -> dict | None:
+    """The manifest fields as the project shows them now (reconcile): read
+    from the editor's window while it shows the project (the saved file
+    lags behind until the editor saves), else from the saved concat.json.
+    None when nothing is to change, or when the shown project can't be read
+    right now (a change of it is going in: the manifest it leaves is the
+    right one)."""
+    if not ((manifest.get("live") or {}).get("applied")):
+        return None
+    folder = Path(str(manifest.get("project_dir") or ""))
+    if shown(bridge, project_id):
+        try:
+            document = bridge.read(project_id, str(folder), timeout=2.0, wait=0.5).document
+        except Refused:
+            return None
+        except NotShown:
+            document = None
+        if document is not None:
+            return reconcile(manifest, document)
+        if shown(bridge, project_id):
+            return None
+    try:
+        saved = json.loads((folder / "concat.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return reconcile(manifest, saved)
 
 
 def reconcile(manifest: dict, document: dict | None) -> dict | None:
