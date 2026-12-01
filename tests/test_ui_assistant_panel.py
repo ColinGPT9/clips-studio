@@ -175,7 +175,7 @@ def test_the_panel_header_close_and_reopen():
     assert "if (mode === 'closed') return null" not in panel
     assert "const closed = mode !== 'open'" in panel
     # While it is closed and still working, the toggle shows a pulsing dot.
-    assert "{!open && busy && (" in panel
+    assert "{!open && (busy || clipping !== null) && (" in panel
     # Resize from the edge beside the page, by mouse or keyboard.
     assert 'role="separator"' in panel and 'aria-orientation="vertical"' in panel
     assert "keyWidth(shown, e.key, side)" in panel and "cursor-ew-resize" in panel

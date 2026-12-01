@@ -39,6 +39,8 @@ interface Window {
     pickVideoFile: (title?: string) => Promise<string | null>
     /** Multi-select, for queueing a batch of local files at once. */
     pickVideoFiles: () => Promise<string[]>
+    /** A dropped file's path on this PC ('' when there is none). */
+    pathForFile: (file: File) => string
     pickImageFile: () => Promise<string | null>
     pickThumbnailImage: () => Promise<
       { name: string; data: string } | { error: string } | null

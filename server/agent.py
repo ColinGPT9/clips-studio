@@ -121,7 +121,7 @@ READ_ONLY = frozenset({
 })
 # A tool result that says nothing changed (a refusal, a suggestion list).
 _NOTHING_CHANGED = re.compile(
-    r"^(?:That was refused|Not done|Nothing was added|Nothing to change|That did not work|There is no tool|"
+    r"^(?:That was refused|Not done|Not queued|Nothing was added|Nothing to change|That did not work|There is no tool|"
     r"No ready-made effect|The AI model on this PC picks|Missing argument|The engine refused|Could not reach|This clip isn't open|"
     r"That animation was)", re.IGNORECASE)
 
@@ -260,6 +260,53 @@ def tool_specs(tools: list[dict], local: bool = False) -> list[dict]:
         for tool in tools
         if tool["name"] not in HUMAN_ONLY
     ]
+
+
+# AI Chat's "Attach a video" (server/attachments.py). In the box, a file on
+# this PC is clipped or opened only when the person attached it: without an
+# attachment queue_local_file is not offered (and refused if called), with one
+# it has no path (code sets the attached file's). open_attached_video is the
+# box's own: outside MCP clients keep queue_local_file as it is and never see
+# it.
+OPEN_ATTACHED = "open_attached_video"
+OPEN_ATTACHED_TOOL = {
+    "name": OPEN_ATTACHED,
+    "title": "Open the attached video in the editor",
+    "description": (
+        "Open the video the person attached to this message in Clips Kitty Editor, on the Editor "
+        "page. Makes no clips. shape: the editor's frame, 'source' (the video's own) unless they ask "
+        "for vertical (9:16), 16:9, square (1:1) or 4:5."
+    ),
+    "inputSchema": {
+        "type": "object",
+        "properties": {
+            "shape": {"type": "string", "enum": ["source", "16:9", "9:16", "1:1", "4:5"]},
+        },
+    },
+}
+ATTACHED_QUEUE_DESCRIPTION = (
+    "Make clips from the video the person attached to this message. Its file is filled in for you. "
+    "Pass their words about what the clips should be about as focus."
+)
+
+
+def box_tools(tools: list[dict], attached: bool) -> list[dict]:
+    """The tools AI Chat offers for one message: queue_local_file only while
+    a video is attached, then without its path, plus open_attached_video."""
+    out = []
+    for tool in tools:
+        if tool["name"] == "queue_local_file":
+            if not attached:
+                continue
+            schema = tool.get("inputSchema") or {}
+            props = {k: v for k, v in (schema.get("properties") or {}).items() if k != "path"}
+            required = [r for r in schema.get("required") or () if r != "path"]
+            tool = {**tool, "description": ATTACHED_QUEUE_DESCRIPTION,
+                    "inputSchema": {**schema, "properties": props, "required": required}}
+        out.append(tool)
+    if attached:
+        out.append(OPEN_ATTACHED_TOOL)
+    return out
 
 
 def _without_html(schema: dict) -> dict:

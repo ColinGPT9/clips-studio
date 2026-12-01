@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { openAISetup } from '../lib/aiSetup'
-import { api, type AgentModelList } from '../lib/api'
+import { api, type AgentModelList, type EditorShape } from '../lib/api'
 import {
   chatState,
   historyFor,
@@ -11,13 +11,26 @@ import {
   subscribeChat,
   updateChat,
   watchProgress,
+  type AttachedVideo,
   type ChatSchedule,
   type ChatTurn
 } from '../lib/assistantChat'
+import {
+  attachPath,
+  dropRunStatus,
+  lengthLabel,
+  newLineId,
+  openEditorLine,
+  removeAttached,
+  sayRunStatus,
+  takeOutcome
+} from '../lib/chatAttach'
+import { editorStore, openInEditor } from '../lib/editor'
 import { t } from '../lib/i18n'
 import { CHECKING, isChecking, pullPercent } from '../lib/modelPull'
 import { useEvents } from '../lib/useEvents'
 import AssistantModelPicker from './AssistantModelPicker'
+import { Paperclip } from './icons'
 import { seedOptions } from './queue/AddVideos'
 
 /** Ask AI Chat to do things in plain language.
@@ -61,7 +74,10 @@ export default function Assistant({
   // The conversation is shared by every page's box (lib/assistantChat), so
   // it carries over when you change page; only the half-typed input is this
   // copy's own.
-  const { turns, busy, plan, planNote, schedule, progress } = useSyncExternalStore(subscribeChat, chatState)
+  const { turns, busy, plan, planNote, schedule, progress, attached, attachNote } = useSyncExternalStore(
+    subscribeChat,
+    chatState
+  )
   const addTurn = (turn: ChatTurn): void => updateChat((now) => ({ turns: [...now.turns, turn] }))
   const setBusy = (value: boolean): void => updateChat({ busy: value })
   const setPlan = (value: typeof plan): void => updateChat({ plan: value })
@@ -266,15 +282,48 @@ export default function Assistant({
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight })
   }, [turns, busy])
 
-  const send = async (): Promise<void> => {
-    const text = input.trim()
+  /** The paperclip: the native file dialog (the same one as the Editor
+   *  page's "Edit a file"), then the engine's check. Nothing is uploaded. */
+  const pickAttachment = async (): Promise<void> => {
+    if (chatState().busy) return
+    const path = await window.studio.pickVideoFile(t('Choose a video for AI Chat'))
+    if (path) await attachPath(path, (p) => api.checkAttachment(p))
+    document.querySelector<HTMLInputElement>('[data-assistant-input]')?.focus()
+  }
+
+  /** Make clips again, under the line of a video made before. */
+  const remake = (path: string, name: string): void => {
+    void send({ remake: { path, name, seconds: 0, width: 0, height: 0, checking: false } })
+  }
+
+  const send = async (options: { remake?: AttachedVideo } = {}): Promise<void> => {
     // Read from the store, not this render: another page's box may be busy.
-    if (!text || chatState().busy) return
-    setInput('')
+    const now = chatState()
+    if (now.busy) return
+    const video = options.remake ?? (now.attached && !now.attached.checking ? now.attached : null)
+    const text = options.remake ? '' : input.trim()
+    // With a video attached the words are optional: none means "Clip this video".
+    if (!text && !video) return
+    if (!options.remake && now.attached?.checking) return
+    if (!options.remake) setInput('')
     // The words so far, before this one is added.
-    const prior = chatState().turns
-    updateChat({ plan: null, planNote: '', schedule: null, busy: true })
-    addTurn({ role: 'user', text })
+    const prior = now.turns
+    updateChat({
+      plan: null,
+      planNote: '',
+      schedule: null,
+      busy: true,
+      ...(options.remake ? {} : { attached: null, attachNote: null })
+    })
+    addTurn({
+      role: 'user',
+      text: video
+        ? `${options.remake ? t('Make clips again') : text || t('Clip this video')} (${video.name})`
+        : text
+    })
+    // A video's own status line, written again in place until its run ends.
+    const line = video ? newLineId() : ''
+    if (video) sayRunStatus(line, t('Getting {name} ready…').replace('{name}', video.name))
     // This ask's id: an animation it makes reports how far it is under it,
     // and the block above the input shows the time left (N7).
     const run = newRunId()
@@ -291,15 +340,39 @@ export default function Assistant({
       // captions came back burned in however often the box was unticked,
       // because that choice lives in this window and the model never
       // saw it.
-      const res = await api.agentChat(text, history, seedOptions(), model, where, run)
-      addTurn({
-        role: 'assistant',
-        text: plainReply(res.reply) || t('Done.'),
-        steps: (res.steps || []).map((s) => {
-          const clip = Number((s.arguments || {}).clip_id)
-          return { tool: s.tool, result: s.result, ...(Number.isFinite(clip) && clip > 0 ? { clip } : {}) }
-        })
+      const lastVideo = chatState().lastVideo
+      const res = await api.agentChat(text, history, seedOptions(), model, where, run, {
+        ...(video ? { attachment: { path: video.path, ...(options.remake ? { force: true } : {}) } } : {}),
+        ...(lastVideo ? { attached_video: lastVideo.video_id } : {})
       })
+      const steps = (res.steps || []).map((s) => {
+        const clip = Number((s.arguments || {}).clip_id)
+        return { tool: s.tool, result: s.result, ...(Number.isFinite(clip) && clip > 0 ? { clip } : {}) }
+      })
+      if (video && !res.reply) {
+        // Done by code (clip it, open it): the status line says it, and keeps
+        // the steps so the history knows something changed.
+        if (steps.length) sayRunStatus(line, chatState().turns.find((x) => x.runStatus === line)?.text ?? '', { steps })
+      } else {
+        addTurn({ role: 'assistant', text: plainReply(res.reply) || t('Done.'), steps })
+      }
+      if (video) {
+        const out = res.attachment
+        // Open it in Clips Kitty Editor, the Editor page's own "Edit a file".
+        const openIt = (id: string, shape: EditorShape): void => {
+          void openEditorLine(id, out?.name || video.name, async () => {
+            await openInEditor({ kind: 'file', path: video.path, shape })
+            const s = editorStore()
+            return s.openError || (s.notice?.failure ? s.notice.text : '')
+          })
+        }
+        if (out?.state === 'edit') {
+          openIt(line, out.shape || 'source')
+        } else {
+          takeOutcome(line, video, out)
+          if (out?.open) openIt(`${line}-open`, out.open)
+        }
+      }
       // A retitled clip or a new animation shows on the page at once.
       if (res.steps?.length) onAnswered?.()
       if (res.plan?.items?.length) {
@@ -328,6 +401,11 @@ export default function Assistant({
         )
       }
     } catch (e) {
+      if (video) {
+        dropRunStatus(line)
+        // Nothing was done with it: the chip comes back for another try.
+        if (!options.remake && !chatState().attached) updateChat({ attached: video })
+      }
       addTurn({ role: 'assistant', text: String(e).replace(/^Error:\s*/, '') })
     } finally {
       stopProgress()
@@ -475,7 +553,43 @@ export default function Assistant({
             ))}
           </div>
         ) : (
-          turns.map((turn, i) => (
+          turns.map((turn, i) =>
+            turn.runStatus ? (
+              /* An attached video's status line (lib/chatAttach), written
+                 again in place: one line per video, never one per update. */
+              <div key={i}>
+                <p className="text-sm text-muted" data-testid="chat-run-status" role="status">
+                  {turn.text}
+                </p>
+                {turn.action?.kind === 'remake' && (
+                  <button
+                    type="button"
+                    className="btn-ghost !px-2 !py-0.5 text-xs mt-1"
+                    title={t('Makes Shorts from this video again, with the settings in Make Shorts.')}
+                    disabled={busy}
+                    onClick={() => turn.action && remake(turn.action.path, turn.action.name)}
+                  >
+                    {t('Make clips again')}
+                  </button>
+                )}
+                {turn.suggest && (
+                  <div className="mt-1 flex flex-wrap gap-1.5 items-baseline">
+                    <span className="text-xs text-muted">{t('Try:')}</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setInput(turn.suggest ?? '')
+                        document.querySelector<HTMLInputElement>('[data-assistant-input]')?.focus()
+                      }}
+                      title={t('Puts this in the message box, to edit before you send it.')}
+                      className="text-xs px-2 py-1 rounded-full border border-raised text-muted hover:border-accent hover:text-ink transition-colors"
+                    >
+                      {turn.suggest}
+                    </button>
+                  </div>
+                )}
+              </div>
+            ) : (
             <div key={i} className={turn.role === 'user' ? 'text-right' : ''}>
               <p
                 className={
@@ -496,7 +610,8 @@ export default function Assistant({
                 </ul>
               )}
             </div>
-          ))
+            )
+          )
         )}
       </div>
 
@@ -565,20 +680,85 @@ export default function Assistant({
         </div>
       )}
 
+      {attached && (
+        /* The attached video (Fire Kitty's chip): a path on this PC, never
+           uploaded. Shown as being checked until the engine has read it. */
+        <div className="mt-3 shrink-0 flex">
+          <span
+            className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-accent/50 bg-accent/10 pl-2.5 pr-1 py-0.5 text-xs"
+            role="group"
+            aria-label={t('Attached video')}
+            title={`${attached.path}
+${t('It stays on your PC. Nothing is uploaded.')}`}
+            data-chat-attached
+          >
+            <span className="truncate">{attached.name}</span>
+            <span className="shrink-0 text-muted">
+              {attached.checking
+                ? `· ${t('Checking…')}`
+                : lengthLabel(attached.seconds, t)
+                  ? `· ${lengthLabel(attached.seconds, t)}`
+                  : ''}
+            </span>
+            <button
+              type="button"
+              className="rounded-full px-1.5 text-muted hover:text-ink"
+              aria-label={t('Remove the attached video')}
+              title={t('Remove the attached video')}
+              onClick={() => {
+                removeAttached()
+                document.querySelector<HTMLInputElement>('[data-assistant-input]')?.focus()
+              }}
+            >
+              ×
+            </button>
+          </span>
+        </div>
+      )}
+      {attachNote && (
+        <p
+          className={`mt-2 shrink-0 text-xs ${attachNote.warn ? 'text-warn' : 'text-muted'}`}
+          role={attachNote.warn ? 'alert' : 'status'}
+          data-chat-attach-note
+        >
+          {attachNote.text}
+        </p>
+      )}
+
       <div className="flex gap-2 mt-3 shrink-0">
+        <button
+          type="button"
+          className="btn-ghost !px-2 !py-1 shrink-0"
+          aria-label={t('Attach a video')}
+          title={t('Attach a video')}
+          disabled={busy || ready === null}
+          onClick={() => void pickAttachment()}
+        >
+          <Paperclip size={16} />
+        </button>
         <input
           className="input flex-1 min-w-0"
           data-assistant-input
           aria-label={t('Message for AI Chat')}
           value={input}
           disabled={busy || ready === null}
-          placeholder={ready === null ? t('Checking…') : t('Ask for something…')}
+          placeholder={
+            ready === null
+              ? t('Checking…')
+              : attached
+                ? t('What should the clips be about? (optional)')
+                : t('Ask for something…')
+          }
           onChange={(e) => setInput(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === 'Enter') void send()
           }}
         />
-        <button className="btn-accent !py-1" disabled={busy || !input.trim()} onClick={send}>
+        <button
+          className="btn-accent !py-1"
+          disabled={busy || (!input.trim() && !attached) || Boolean(attached?.checking)}
+          onClick={() => void send()}
+        >
           {busy ? t('Working…') : t('Ask')}
         </button>
       </div>

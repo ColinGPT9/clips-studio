@@ -386,7 +386,7 @@ def test_a_model_the_list_never_asked_about_is_asked_once(tmp_path, monkeypatch)
 # ---- the tools, through the chat route (app test minors 8 and 10) ----------------------
 
 
-def _chat_calling(monkeypatch, http_client, name, arguments, defaults=None):
+def _chat_calling(monkeypatch, http_client, name, arguments, defaults=None, **extra):
     """Runs /agent/chat with a model that makes one tool call; returns its text."""
     from server import agent
 
@@ -399,21 +399,26 @@ def _chat_calling(monkeypatch, http_client, name, arguments, defaults=None):
 
     monkeypatch.setattr(agent, "run", fake_run)
     r = http_client.post("/agent/chat", json={"message": "go", "model": "ollama/gemma4:e4b",
-                                              **({"defaults": defaults} if defaults else {})})
+                                              **({"defaults": defaults} if defaults else {}), **extra})
     assert r.status_code == 200, r.text
     return out
 
 
 def test_a_file_on_this_pc_follows_the_generate_bars_switches(client, monkeypatch):
-    from server import mcp
+    from server import attachments, mcp
 
     http_client, _ = client
     seen = {}
     tool = next(t for t in mcp.TOOLS if t["name"] == "queue_local_file")
     monkeypatch.setitem(tool, "handler", lambda args: seen.update(args) or "Queued as job 5.")
+    # In AI Chat a file on this PC is queued only when it is attached (the
+    # paperclip), so this one is: its check is faked, the file isn't real.
+    monkeypatch.setattr(attachments, "check_attachment", lambda raw: attachments.Attached(
+        path=Path("C:/v.mp4"), name="v.mp4", seconds=60.0, width=1920, height=1080))
     _chat_calling(monkeypatch, http_client, "queue_local_file", {"path": "C:/v.mp4", "captions": False},
                   defaults={"captions": True, "long_clips": True, "gaming": True,
-                            "publish_when_done": ["youtube"]})
+                            "publish_when_done": ["youtube"]},
+                  message="clip it with captions off", attachment={"path": "C:/v.mp4"})
     # The bar fills in what the model didn't say; what it said still wins,
     # and posting is never taken from the bar.
     assert seen["long_clips"] is True and seen["gaming"] is True

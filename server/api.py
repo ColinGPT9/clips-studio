@@ -28,6 +28,7 @@ from core import in_use, queue
 from core.binaries import ffmpeg, ffprobe
 from core.paths import discard, picked_file, safe_name
 from core.state import StateDB
+from server.attachments import VIDEO_SUFFIXES as _ATTACH_VIDEO_SUFFIXES
 from server.events import broadcaster
 from server.jobs import Worker
 
@@ -249,8 +250,9 @@ class BrandingIn(BaseModel):
 # next to the models that carry those paths so the two stay in step, and passed
 # to picked_file() so a path is rejected before anything opens it.
 _IMAGE_SUFFIXES = (".png", ".jpg", ".jpeg", ".webp")
-_VIDEO_SUFFIXES = (".mp4", ".mov", ".mkv", ".webm", ".m4v", ".avi", ".flv", ".ts", ".mpg",
-                   ".mpeg", ".wmv", ".m2ts", ".mts")
+# One tuple, shared with AI Chat's "Attach a video" (server/attachments.py),
+# so a file the chat accepts is exactly one Add videos accepts.
+_VIDEO_SUFFIXES = _ATTACH_VIDEO_SUFFIXES
 
 
 class BrandingAssetIn(BaseModel):
@@ -351,6 +353,15 @@ class AiEditIn(BaseModel):
     replace_project_edits: bool = False     # as RenderIn's (editor suite step K2)
 
 
+class AttachmentIn(BaseModel):
+    path: str                 # the attached video, from the native dialog or a drop
+    force: bool = False       # only from the panel's "Make clips again" button
+
+
+class AttachmentCheckIn(BaseModel):
+    path: str
+
+
 class AgentIn(BaseModel):
     message: str
     # Prior turns, so "now schedule them an hour apart" knows what "them" is.
@@ -369,6 +380,14 @@ class AgentIn(BaseModel):
     # The panel's id for this ask: add_animation reports its progress under
     # it (GET /animations/progress?run=), for the time-left line.
     run: str = ""
+    # A video attached to this message with the paperclip or a drop (a path on
+    # this PC, from the native dialog or the drop; nothing is uploaded). Only
+    # ever from the window, never from the model, and checked again here.
+    attachment: AttachmentIn | None = None
+    # The latest attached video of this conversation that has (or is getting)
+    # clips, so "these clips" can be found. A video id, checked against the
+    # library.
+    attached_video: str = ""
 
 
 class AgentModelIn(BaseModel):
@@ -3471,14 +3490,82 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
         except Exception:
             return ""
 
+    @app.post("/agent/attachment")
+    def agent_attachment(body: AttachmentCheckIn):
+        """AI Chat's "Attach a video": the file just attached, checked with
+        Add videos' limits (server/attachments.py), for the chip. Its name,
+        length and shape, or 400 with the reason in plain words. Internal:
+        the panel's own; /agent/chat checks the file again when it is sent."""
+        from server.attachments import AttachRefused, check_attachment
+
+        try:
+            return check_attachment(body.path).public()
+        except AttachRefused as e:
+            raise HTTPException(400, e.reason) from None
+
+    def shorts_count(video_id: str) -> int:
+        """The Shorts a video has: its clips, less the 16:9 ones a Longform
+        run made (their render options carry a profile, StateDB.shorts_made)."""
+        d = db()
+        try:
+            return int(d.conn.execute(
+                """SELECT COUNT(*) FROM clips WHERE video_id = ?
+                   AND COALESCE(render_opts, '') NOT LIKE '%"profile"%'""", (video_id,)).fetchone()[0])
+        finally:
+            d.close()
+
+    def earlier_video_facts(video_id: str) -> str:
+        """The facts line for "these clips" in a later ask: the video attached
+        earlier in the chat and its clips, best first. Nothing for an id the
+        library doesn't have."""
+        from server.attachments import earlier_video_line
+
+        video_id = (video_id or "").strip()
+        if not video_id or safe_name(video_id) is None:
+            return ""
+        d = db()
+        try:
+            row = d.conn.execute("SELECT title FROM videos WHERE video_id = ?", (video_id,)).fetchone()
+            if row is None:
+                return ""
+            ids = [int(r["id"]) for r in d.clips_for_video(video_id) if r["path"]]
+        finally:
+            d.close()
+        return earlier_video_line(row["title"] or "", video_id, ids)
+
+    def resume_queue_if_paused() -> None:
+        """What Add videos does right after adding (and POST /queue/resume):
+        a stopped queue starts, so a video attached in the chat is made."""
+        d = db()
+        try:
+            if not queue.is_paused(d):
+                return
+            queue.set_paused(d, False)
+        finally:
+            d.close()
+        worker.notify()
+        broadcaster.publish({"type": "queue"})
+
     @app.post("/agent/chat")
     def agent_chat(body: AgentIn):
         """One exchange with the assistant."""
         from llm.spec import is_local, parse_spec
-        from server.agent import aim_at_open_clip, refusal_text, run, run_cloud, with_defaults
+        from server import attachments as att
+        from server.agent import (
+            OPEN_ATTACHED,
+            aim_at_open_clip,
+            box_tools,
+            guarded_call,
+            refusal_text,
+            run,
+            run_cloud,
+            with_defaults,
+        )
         from server.mcp import TOOLS
 
-        if not body.message.strip():
+        # An empty message is fine with a video attached: it means "Clip this
+        # video" (the placeholder says the words are optional).
+        if not body.message.strip() and body.attachment is None:
             raise HTTPException(400, "Say what you would like done.")
 
         # Checked before a run, every time: a model that can't use tools fails
@@ -3492,9 +3579,61 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
         # The model this exchange runs on, as a backend spec (add_animation).
         box_model = box_spec
 
+        # The attached video (server/attachments.py), checked again here: the
+        # window is not the authority, and the file may have changed or gone
+        # since it was attached. A refusal is an answer, not an error, and no
+        # model is asked.
+        attached = None
+        if body.attachment is not None:
+            try:
+                attached = att.check_attachment(body.attachment.path)
+            except att.AttachRefused as e:
+                return {"reply": "", "steps": [], "plan": None, "model": box_spec,
+                        "attachment": {"state": "refused", "name": att.name_of(body.attachment.path),
+                                       "seconds": 0, "reason": e.reason}}
+        # What happened to it in this exchange, and the job it became.
+        held: dict = {"outcome": None, "job": None, "open": None}
+
         # The plan tool's structured items go to the window, which turns them
         # into a Confirm button; the model only needs to describe the plan.
         def call_tool(name: str, arguments: dict):
+            if name == OPEN_ATTACHED:
+                # The window opens it (lib/editor.ts openInEditor, the Editor
+                # page's own "Edit a file"): the engine can't show the editor.
+                if attached is None:
+                    return att.NOT_ATTACHED, None
+                shape = arguments.get("shape")
+                held["open"] = shape if shape in att.EDITOR_SHAPES else "source"
+                return "Opening it in Clips Kitty Editor on the Editor page.", None
+            if name != "queue_local_file":
+                return run_tool(name, arguments)
+            # In AI Chat a file on this PC is clipped only when it was
+            # attached, and it is always the attached one, whatever path the
+            # model wrote: no other file can be read or queued from here.
+            if attached is None:
+                return att.NOT_ATTACHED, None
+            if held["job"] is not None:
+                return att.ONCE.format(job=held["job"]), None
+            arguments["path"] = str(attached.path)
+            try:
+                text, structured = run_tool(name, arguments)
+            finally:
+                # The steps the window gets carry no path.
+                arguments.pop("path", None)
+            text = str(text).replace(str(attached.path), attached.name)
+            got = att.read_queue_result(text)
+            if got["state"] == "queued":
+                held["job"] = got["job_id"]
+                held["outcome"] = got
+            elif got["state"] == "already":
+                count = shorts_count(got["video_id"])
+                held["outcome"] = {**got, "clips": count}
+                text = att.already_text(count)
+            elif held["outcome"] is None or held["outcome"].get("state") == "refused":
+                held["outcome"] = got
+            return text, structured
+
+        def run_tool(name: str, arguments: dict):
             tool = next((x for x in TOOLS if x["name"] == name), None)
             if tool is None:
                 return f"There is no tool called {name}.", None
@@ -3582,7 +3721,47 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
                     structured = None
             return text, structured
 
-        facts = clip_facts(body.context or "")
+        def finish(answer: dict) -> dict:
+            """The answer, with what happened to the attached video (none
+            sent: unchanged), and a stopped queue started for it, as Add
+            videos does right after adding."""
+            for step in answer.get("steps") or ():
+                if step.get("tool") == "queue_local_file" and isinstance(step.get("arguments"), dict):
+                    step["arguments"].pop("path", None)
+            if attached is None:
+                return answer
+            outcome = held["outcome"]
+            if outcome is None:
+                outcome = {"state": "edit", "shape": held["open"]} if held["open"] else {"state": "unused"}
+            elif held["open"]:
+                # Clipped and opened in the same reply: the window does both.
+                outcome = {**outcome, "open": held["open"]}
+            if outcome.get("state") == "queued":
+                resume_queue_if_paused()
+            answer["attachment"] = {**outcome, "name": attached.name, "seconds": round(attached.seconds, 2)}
+            return answer
+
+        if attached is not None:
+            # Empty, a plain clip request or only a topic: queued by code, no
+            # model. A plain "open it in the editor": opened by the window.
+            route, arg = att.attach_route(body.message)
+            if route == "clip":
+                args: dict = {"focus": arg} if arg else {}
+                if body.attachment.force:
+                    args["force"] = True
+                text, _ = guarded_call("queue_local_file", args, call_tool)
+                return finish({"reply": "", "plan": None, "model": box_spec,
+                               "steps": [{"tool": "queue_local_file", "arguments": args, "result": text[:400]}]})
+            if route == "edit":
+                held["outcome"] = {"state": "edit", "shape": arg}
+                return finish({"reply": "", "steps": [], "plan": None, "model": box_spec})
+
+        facts = "\n".join(x for x in (
+            clip_facts(body.context or ""),
+            att.attached_line(attached.name, attached.seconds) if attached is not None else "",
+            earlier_video_facts(body.attached_video),
+        ) if x)
+        tools = box_tools(TOOLS, attached is not None)
         log_dir = Path(config["paths"]["data_dir"]) / "logs"
         try:
             if cloud:
@@ -3590,15 +3769,15 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
 
                 # The app's AI settings with only the model swapped for the
                 # box's, never written back: the pipeline keeps its own.
-                return run_cloud(body.message, body.history, TOOLS, call_tool,
-                                 create_backend(agent_box.backend_config(box_spec)),
-                                 context=body.context, facts=facts, log_dir=log_dir)
-            return run(
-                body.message, body.history, TOOLS, call_tool, agent_box.ollama_host, model,
+                return finish(run_cloud(body.message, body.history, tools, call_tool,
+                                        create_backend(agent_box.backend_config(box_spec)),
+                                        context=body.context, facts=facts, log_dir=log_dir))
+            return finish(run(
+                body.message, body.history, tools, call_tool, agent_box.ollama_host, model,
                 # Never below 16K: the tool list alone fills most of Ollama's 4K default.
                 num_ctx=max(16384, int(config["llm"].get("num_ctx") or 0)),
                 context=body.context, facts=facts, log_dir=log_dir,
-            )
+            ))
         except Exception as e:
             from llm.providers.base import LLMError
 
