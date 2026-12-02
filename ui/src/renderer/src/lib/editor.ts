@@ -850,15 +850,31 @@ export async function changeLayout(
     return ''
   }
   if (!(live instanceof EditorRouteError && live.status === 409 && live.reason === 'not_live')) {
-    // Said by the picker; the layout made stays for the next try.
+    // Said by the picker. The person is told to try again, so the layout made
+    // must never go in later on its own (black-box run 2, X2): the engine
+    // drops it on a refusal; any other failure drops it here.
+    if (!(live instanceof EditorRouteError && live.status === 409)) await dropLayout(projectId)
     return live instanceof EditorRouteError && live.status === 409 ? liveRefusalText(live) : layoutErrorText(live)
   }
   // The fallback rebuilds the project as saved: give the autosave a moment.
   for (let i = 0; i < 25 && store.shownId === projectId && store.runtime.dirty; i++) await sleep(200)
   if (store.shownId !== projectId) return ''
+  if (await exportingNow()) {
+    // Closing would stop the export: said, and the layout made dropped.
+    await dropLayout(projectId)
+    return t('The editor is exporting. Try again when it finishes.')
+  }
   // "In a moment", never a count of seconds: the editor closing and opening
   // again takes about 20 s when the PC is idle, about 40 s while a video
   // processes (the Layout job itself takes under a second).
   onStep(t('The editor reopens with the new layout in a moment.'))
-  return closeApplyReopen(projectId, () => editorApi.applyLayout(projectId), layoutErrorText)
+  const failed = await closeApplyReopen(projectId, () => editorApi.applyLayout(projectId), layoutErrorText)
+  if (failed) await dropLayout(projectId)
+  return failed
+}
+
+/** The layout made for a project forgotten, after the person was told it
+ *  did not go in. A failure here is left: nothing else can be done. */
+async function dropLayout(projectId: string): Promise<void> {
+  await editorApi.dropLayout(projectId).catch(() => undefined)
 }

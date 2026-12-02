@@ -889,7 +889,7 @@ renderer → engine `POST /editor/projects/{id}/layout/apply_live` → `kitty_ed
 | `POST /editor/live/{id}/apply` `{commands, rev?}` | session | allow-listed Concat commands as one batch, one undo step; `kittyPatch` is never taken here |
 | `POST /editor/projects/{id}/layout/apply_live` | session | the pending layout, live; `{layout, live: true, rev}` |
 
-A refusal is a 409 with `{reason, message[, rev]}`: `not_live` (not shown with live edits: use `.../layout/apply`, which closes and reopens as before), `export`, `sheet`, `drag`, `conflict`, `not_allowed`, `path`, `busy`, `timeout` or `failed`. The pending layout is kept on every refusal.
+A refusal is a 409 with `{reason, message[, rev]}`: `not_live` (not shown with live edits: use `.../layout/apply`, which closes and reopens as before), `export`, `sheet`, `drag`, `conflict`, `not_allowed`, `path`, `busy`, `timeout` or `failed`. The pending layout is kept for `not_live` (the close-and-reopen route uses it) and dropped on every other refusal, since the person is told to try again: it never goes in at the next open on its own (black-box run 2, X2). `DELETE /editor/projects/{id}/layout` drops it too, when the app gives up on the close-and-reopen route (the editor exporting, a failed reopen).
 
 ### The allow-list (`kitty_editor/ops.py`, mirrored in `editorLive.ts`)
 

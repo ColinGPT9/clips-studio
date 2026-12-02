@@ -77,3 +77,28 @@ def test_close_and_reopen_never_stops_an_export():
         ROOT / "ui" / "src" / "preload" / "index.ts")
     assert "ipcMain.handle('editor:exporting', async (event) => (ownFrame(event) ? editorExporting() : false))" in _read(
         MAIN / "editor.ts")
+
+
+def test_a_layout_the_person_was_told_did_not_go_in_is_dropped():
+    """Black-box run 2 X2: refused during an export, Two boxes went in at the
+    clip's next open anyway. The engine drops the layout made on a live
+    refusal; the page drops it when it gives up on the close-and-reopen
+    route (the editor exporting, a failed reopen) or on any other failure."""
+    source = _read(RENDERER / "lib" / "editor.ts")
+    body = source[source.index("export async function changeLayout"):]
+    body = body[:body.index("\n}\n")]
+    assert body.count("await dropLayout(projectId)") == 3
+    assert body.index("await exportingNow()") < body.index("closeApplyReopen(")
+    assert "'/editor/projects/${id}/layout', { method: 'DELETE' }" in _read(
+        RENDERER / "lib" / "api.ts").replace("`", "'")
+
+
+def test_the_layout_picker_reads_the_editor_before_it_opens():
+    """Black-box run 2 X1: after Ctrl+Z took a live Letterbox back, Layout...
+    still lit Letterbox and picking it again did nothing (the picker closes
+    on the layout it calls current). The shown project is read again (live,
+    from the editor's window) before the picker opens."""
+    source = _read(RENDERER / "pages" / "Editor.tsx")
+    click = source[source.index("ref={layoutButton}"):]
+    click = click[:click.index("aria-disabled={layoutBusy}")]
+    assert click.index("rereadShownProject(shownProject?.id)") < click.index("setLayoutOpen(true)")
