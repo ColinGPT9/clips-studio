@@ -2171,6 +2171,14 @@ def make(spec: dict, *, size: tuple[int, int], fps: float, out_dir: Path, llm_fa
             kept["comp"] = composition
     finally:
         shutil.rmtree(work, ignore_errors=True)
+    rendered = float(duration or 0)
+    loop_to = spec.get("loop_to")
+    loop_to = min(LONGEST_S, float(loop_to)) if loop_to not in (None, "") else 0.0
+    if rendered and loop_to > rendered + 0.05:
+        # A one-beat effect asked for over the whole clip: its beat played
+        # again and again, not one slow stretched wash (check:anim-r3 S3-A).
+        duration = loop_beat(out_dir / name, rendered, loop_to)
+        record["loop"] = {"beat": round(rendered, 3)}
     record.update({
         "duration": round(float(duration or 0), 3), "gate": gate, "made_at": int(time.time()),
         "seconds": {k: round(v, 1) for k, v in timings.items()}, "label": label,
@@ -2193,7 +2201,30 @@ def make(spec: dict, *, size: tuple[int, int], fps: float, out_dir: Path, llm_fa
         "frames": progress.frames, "estimate": progress.planned,
         "total_s": round(time.monotonic() - t0, 1), "blend": record["blend"], "fit": record["fit"],
         "effect": record.get("effect"), "variables": record.get("variables") or {}, "gate": gate,
+        "rendered": round(rendered, 3), "loop": record.get("loop"),
     }
+
+
+def loop_beat(mov: Path, beat: float, length: float) -> float:
+    """Play the MOV's `beat` seconds again and again until `length`, in
+    place, with no re-encode (ProRes frames stand alone). Returns the new
+    length; the MOV is left as it was if FFmpeg fails."""
+    from core.binaries import ffmpeg
+
+    mov = Path(mov)
+    looped = mov.with_name(mov.stem + "-loop" + mov.suffix)
+    repeats = max(1, int(length / max(beat, 0.05)) + 1)
+    try:
+        out = spawn([ffmpeg(), "-v", "error", "-y", "-stream_loop", str(repeats), "-i", str(mov), "-map", "0",
+                     "-t", f"{length:.3f}", "-c", "copy", str(looped)], capture_output=True, timeout=600)
+    except (OSError, subprocess.SubprocessError):
+        looped.unlink(missing_ok=True)
+        return beat
+    if out.returncode != 0 or not looped.exists() or looped.stat().st_size == 0:
+        looped.unlink(missing_ok=True)
+        return beat
+    os.replace(looped, mov)
+    return round(length, 3)
 
 
 # A full-frame block's "how much" settings, lightest first (snow's density is

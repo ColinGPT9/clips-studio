@@ -864,3 +864,51 @@ def test_lengths_whole_clip_for_full_frame_own_length_for_cards():
     leak = {"default_length": 4, "duration": 4, "full_frame": True}
     assert length_for(leak, "effect", 21.52, 0.0, None, True) == (4.0, False)
     assert length_for(leak, "effect", 21.52, 0.0, 10, True) == (10, False)
+
+
+def test_a_one_beat_leak_asked_for_the_whole_clip_repeats_its_beat():
+    # check:anim-r3 S3-A: until_end on a leak gave 0-4 s and a reply that
+    # said "the whole clip". Its 4 s beat is made once and looped to the end.
+    pytest.importorskip("fastapi")
+    from server.animations_api import loop_for
+
+    leak = {"default_length": 4, "duration": 4, "full_frame": True}
+    assert loop_for(leak, 21.52, 0.0, None, True) == (21.52, False)
+    assert loop_for(leak, 21.52, 2.0, None, True) == (19.52, False)
+    assert loop_for(leak, 150.0, 0.0, None, True) == (120.0, True)
+    # Not asked, a length given, a clip no longer than the beat, or not a leak.
+    assert loop_for(leak, 21.52, 0.0, None, None) == (None, False)
+    assert loop_for(leak, 21.52, 0.0, 10, True) == (None, False)
+    assert loop_for(leak, 4.0, 0.0, None, True) == (None, False)
+    assert loop_for({"default_length": "whole", "full_frame": True}, 21.52, 0.0, None, True) == (None, False)
+    assert loop_for({"default_length": 4.8, "duration": 4.8}, 21.52, 0.0, None, True) == (None, False)
+
+
+def test_loop_beat_repeats_a_mov_to_the_length(tmp_path):
+    import shutil as _sh
+    import subprocess as _sp
+
+    from video import hyperframes as hf
+
+    try:
+        from core.binaries import ffmpeg, ffprobe
+        ff, fp = ffmpeg(), ffprobe()
+    except Exception:
+        pytest.skip("no FFmpeg")
+    if not (ff and (_sh.which(ff) or Path(ff).exists())):
+        pytest.skip("no FFmpeg")
+    mov = tmp_path / "anim-beat.mov"
+    made = _sp.run([ff, "-v", "error", "-y", "-f", "lavfi", "-i", "color=c=white@0.5:s=64x64:r=10:d=1",
+                    "-c:v", "prores_ks", "-profile:v", "4444", "-pix_fmt", "yuva444p10le", str(mov)],
+                   capture_output=True)
+    if made.returncode != 0:
+        pytest.skip("this FFmpeg can't write ProRes 4444")
+    assert hf.loop_beat(mov, 1.0, 3.5) == 3.5
+    out = _sp.run([fp, "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(mov)],
+                  capture_output=True, text=True)
+    assert float(out.stdout.strip()) == pytest.approx(3.5, abs=0.15)
+    assert not list(tmp_path.glob("*-loop.mov"))
+    # A file FFmpeg can't read is left as it was.
+    bad = tmp_path / "bad.mov"
+    bad.write_bytes(b"not a video")
+    assert hf.loop_beat(bad, 1.0, 3.5) == 1.0 and bad.read_bytes() == b"not a video"

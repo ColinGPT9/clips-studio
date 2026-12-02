@@ -140,7 +140,7 @@ _CLAIM_VERBS = (r"added|adjusted|adjusting|applied|re-?applied|reapplying|applyi
                 # Comparative and resize verbs: "I've increased the rain intensity"
                 # (check:anim-r2 S-A, review:anim-r2 A1).
                 r"increased|increasing|decreased|decreasing|raised|raising|lowered|lowering|boosted|boosting|"
-                r"reduced|reducing|intensified|thickened|doubled|tripled|lengthened|lengthening|shortened|"
+                r"reduced|reducing|intensified|amplified|bumped\s+(?:it\s+|them\s+)?up|thickened|doubled|tripled|lengthened|lengthening|shortened|"
                 r"stretched|stretching|swapped|swapping|switched|resized|enlarged|tweaked|modified|"
                 r"turned\s+(?:it\s+|them\s+)?(?:up|down)|sped\s+(?:it\s+)?up|slowed(?:\s+(?:it\s+)?down)?|"
                 r"turned\b(?=[^.!?\n]{0,30}\b(?:up|down)\b)")
@@ -158,26 +158,37 @@ CHANGE_CLAIM = re.compile(
     r"|\bI(?:'ll|’ll| will)\s+(?:now\s+|just\s+|go ahead and\s+)?(?:" + _PROMISE_VERBS + r")\b"
     r"|\bI(?:'ve|’ve| have)?\s+(?:now\s+|just\s+|also\s+)?(?:gave|given)\s+(?:the\s+|your\s+|it\s+|them\s+)?"
     r"(?:[\w-]+\s+){0,2}?(?:more|less|extra)\b"
+    # "I've given you more options below" is an answer (review:anim-r3).
+    r"(?!\s+(?:options?|choices|details|info|information|ideas|examples|ways|help|context|tips|words)\b)"
     r"|\b(?:is|are|has been|have been|was|were|will be)\s+(?:now\s+)?(?:added|applied|updated|changed|"
     r"extended|adjusted|removed|correctly added|lengthened|shortened|stretched|increased|decreased|boosted|"
-    r"reduced|swapped|replaced|moved|retimed|resized|made\s+(?:" + _COMPARATIVE + r")|set\s+to\s+(?:cover|run|span|last|play|fill))\b"
-    r"|\bnow (?:spans?|covers?|runs|lasts|continues|goes|plays|fills|on the (?:whole|entire|full))\b"
-    r"|\b(?:" + _COMPARATIVE + r") now\b"
+    r"reduced|swapped|replaced|moved|retimed|resized|intensified|amplified|thickened|doubled|"
+    r"made\s+(?:" + _COMPARATIVE + r")|set\s+to\s+(?:cover|run|span|last|play|fill))\b"
+    r"|\bnow (?:spans?|covers?|runs|lasts|continues|goes|plays|fills|on the (?:whole|entire|full))\b"    r"|\b(?:" + _COMPARATIVE + r") now\b"
     r"|\b(?:is|are|looks?|seems?)\s+now\s+(?:much\s+|far\s+|a\s+(?:lot|bit|little)\s+)?(?:" + _COMPARATIVE + r")\b"
     r"|\b(?:should|will) now (?:be|show|appear|run|play)\b"
-    r"|^\s*(?:all\s+)?done\b",
+    r"|^\s*(?:all\s+)?done\b|^\s*all\s+set\b",
     re.IGNORECASE)
 # Not a claim: after if/once/before/when ("once it is added"), or right after a
 # negation ("so nothing was added", "Nothing was changed": review:anim R2).
 # "No problem", "No worries" and "Not a problem" are not negations, comma or
 # not ("No worries I've added ...": review:anim-r2 A1).
 _CLAIM_BEFORE = re.compile(r"\b(?:if|once|before|when|whenever|after|unless|ask me|tell me)\b[^.!?\n]*$"
+                           # "You can add more drops now", "drag its end to make
+                           # it longer now": what can be done (review:anim-r3).
+                           r"|\b(?:can|could|may|might|would|to)\b(?:\s+[\w'’]+){0,2}\s*$"
                            r"|(?:\b(?:not|no|nothing|never|none)\b(?!\s+(?:problem|worries|worry|trouble|sweat)\b)"
                            r"(?!\s+a\s+problem\b)|n't|n’t)(?:\s+[\w'’]+){0,2}\s*$", re.IGNORECASE)
 _CLAIM_AFTER = re.compile(r"^\s*(?:nothing|no\b|none\b|not\b)|^[^.!?\n]*\b(?:earlier|before|last reply|"
                           r"previous reply|first reply|second reply|already did)\b"
                           # "it is added as a layer once you confirm" (review:anim-r2 A8)
-                          r"|^[^.!?\n]*\b(?:once|when|after|if)\s+(?:you|they)\b", re.IGNORECASE)
+                          r"|^[^.!?\n]*\b(?:once|when|after|if|unless)\s+(?:you|they)\b"
+                          # History and reasons, not this reply's change: "The old
+                          # editor was replaced by Clips Kitty Editor", "Rain was
+                          # removed from the list of ...", "Clips are made faster
+                          # now that the GPU is used" (review:anim-r3).
+                          r"|^\s+by\s+(?!me\b)|^\s+from\s+the\s+(?:list|catalog|menu|options)\b"
+                          r"|^\s*now\s+that\b|^\s+that\s+(?:the|it|you|i|we)\b", re.IGNORECASE)
 # The question part of a sentence: "I've added the rain, does that look
 # better?" keeps "I've added the rain" for the check (review:anim-r2 A1).
 _QUESTION_CLAUSE = re.compile(r"(?:,|;|:|\s[-–—])\s*(?=[^,;:]*\?\s*$)")
@@ -254,11 +265,83 @@ def _question(sentence: str) -> str:
     return q[:1].upper() + q[1:]
 
 
-def asked_for_change(message: str) -> bool:
-    """Whether the person's message asks for something in the app to change
-    ("make the rain heavier"), not a how/what question about it."""
+# What makes a message a request and not a thank-you, an explanation or a
+# question that merely contains a change word (review:anim-r3: CHECK_ASKED
+# fired on 7 of 8 such messages). A part of the message is a request when a
+# change word is its verb, alone or after "please", "can you", "I want you
+# to" and the like ("make the rain heavier", "ok now add snow", "can you
+# animate this video"), or when it says what an effect should do ("it should
+# continue throughout the whole video", his ask 4).
+_LEAD_INS = (r"(?:(?:hey|hi|ok(?:ay)?|so|now|then|also|and|but|please|pls|just|yes|yeah|yep|no|nope|great|"
+             r"nice|cool|good|thanks|thank\s+you)[,!.]?\s+)*")
+_POLITE = (r"(?:(?:can|could|will|would)\s+you\s+(?:please\s+|pls\s+|now\s+|also\s+|just\s+)?|please\s+|pls\s+|"
+           r"i\s+(?:want|need|would\s+like|'d\s+like|’d\s+like)\s+(?:you\s+to\s+|to\s+|"
+           r"(?:it|them|this|that|the\s+[\w-]+(?:\s+[\w-]+)?)\s+to\s+)?|let's\s+|let’s\s+|try\s+to\s+)?")
+_REQUEST_VERBS = (r"add|make|put|change|remove|delete|replace|swap|extend|lengthen|shorten|stretch|move|retime|"
+                  r"increase|decrease|turn\s+(?:it\s+|them\s+)?(?:up|down)|speed\s+(?:it\s+)?up|slow\s+(?:it\s+)?down|"
+                  r"apply|animate|redo|fix|cover|set")
+_REQUEST_PART = re.compile(r"^" + _LEAD_INS + _POLITE + r"(?:" + _REQUEST_VERBS + r")\b", re.IGNORECASE)
+_SHOULD_PART = re.compile(r"\b(?:it|they|this|that|the\s+[\w-]+|rain|snow|drops|droplets)\s+(?:should|needs?\s+to|has\s+to|"
+                          r"must|ought\s+to)\s+(?!not\b)(?:be|continue|cover|run|last|go|play|show|stay|fill|span|start|end)\b",
+                          re.IGNORECASE)
+# Only a request about an animation gets CHECK_ASKED: other asks ("make clips
+# from my latest stream") have their own tools and answers that ask back
+# ("paste the link"). "it" and "this" count when the chat before was about one.
+_ANIM_WORDS = re.compile(r"\b(?:animat\w*|effects?|layers?|overlays?|hyperframes|rain\w*|snow\w*|drops?|droplets?|"
+                         r"water|lens|leak\w*|light\s+leak|lower[- ]?thirds?|titles?|cards?|text|flash\w*|glitch\w*|"
+                         r"grain|vignette|confetti|sparkles?|fire|smoke|dust|whole\s+(?:clip|video)|"
+                         r"entire\s+(?:clip|video)|throughout)\b", re.IGNORECASE)
+_PRONOUN = re.compile(r"\b(?:it|this|that|them|those)\b", re.IGNORECASE)
+
+
+# Closing offers that ask nothing about the change: "All set: the rain fills
+# the whole video. Anything else?" must not pass as asking back (check:anim-r3).
+_OFFER = re.compile(r"^(?:is\s+there\s+)?anything\s+else|^(?:do\s+you\s+)?(?:want|need)\s+anything\s+else|"
+                    r"^what\s+else|^(?:how\s+)?(?:does|do|is)\s+(?:that|this|it)\s+(?:look|sound|work|feel|seem)|"
+                    r"^can\s+i\s+help\s+with\s+anything|^let\s+me\s+know\s+if", re.IGNORECASE)
+_ASKS_INFO = re.compile(r"\b(?:paste|send|share)\s+(?:me\s+)?(?:the|a|your)\b|\b(?:which|pick|choose)\b", re.IGNORECASE)
+
+
+def asks_back(text: str) -> bool:
+    """Whether a reply refuses, says why nothing ran, or asks something back.
+    A closing offer ("Anything else?") is left out first."""
+    parts = []
+    for s in _sentences(text):
+        q = _question(s)
+        if q and _OFFER.match(q):
+            s = _statement(s)
+        if s and not _OFFER.match(s):
+            parts.append(s)
+    rest = " ".join(parts)
+    return bool(_REFUSES_OR_ASKS.search(rest) or _ASKS_INFO.search(rest))
+
+
+def asked_for_change(message: str, before: list[dict] | None = None) -> bool:
+    """Whether the person's message asks for an animation in the app to
+    change ("make the rain heavier", "it should continue throughout the
+    whole video"). Thanks, explanations, "don't change anything", how/what
+    questions and asks that are not about an animation are not (review:anim-r3).
+    `before` is the chat so far, so "make it longer" counts after an add."""
     message = (message or "").strip()
-    return bool(message) and not _ASKS_QUESTION.match(message) and bool(ASKS_CHANGE.search(message))
+    if not message or _ASKS_QUESTION.match(message):
+        return False
+    parts = [p.strip() for p in re.split(r"[.!?;,\n]+|\s+(?:and|but|then)\s+", message) if p.strip()]
+    if not any(_REQUEST_PART.match(p) or _SHOULD_PART.search(p) for p in parts):
+        return False
+    if _ANIM_WORDS.search(message):
+        return True
+    if not _PRONOUN.search(message):
+        return False
+    for m in (before or ())[-6:]:
+        if not isinstance(m, dict) or m.get("role") == "system":
+            continue
+        if _ANIM_WORDS.search(str(m.get("content") or "")) or any(
+                isinstance(s, dict) and s.get("tool") in ("add_animation", "change_animation")
+                for s in m.get("steps") or ()) or any(
+                "animation" in str((c.get("function") or {}).get("name") or "")
+                for c in m.get("tool_calls") or () if isinstance(c, dict)):
+            return True
+    return False
 
 
 def changed_something(steps: list[dict]) -> bool:
@@ -308,10 +391,25 @@ CHECK_PART = ("One tool changed something, but another was refused, so part of w
 
 def without_claims(text: str) -> str:
     """What is left of a reply the claim check caught twice (review M3, 'I've
-    re-applied the rain ...'): only its questions. The sentences around a
-    false claim describe the change that didn't happen ("It covers the whole
-    clip now", "The rain is heavier": review:anim-r2 A4), so none are kept."""
-    return " ".join(q for q in (_question(s) for s in _sentences(text)) if q)
+    re-applied the rain ...'): its questions, and its other sentences unless
+    they describe the change that didn't happen ("It covers the whole clip
+    now", "The rain is heavier": review:anim-r2 A4). An explanation around
+    the claim stays, so the answer is not wiped (review:anim-r3)."""
+    kept = []
+    for s in _sentences(text):
+        statement, question = _statement(s), _question(s)
+        if statement and not claims_change(statement) and not _DESCRIBES_CHANGE.search(statement):
+            kept.append(s if not question else statement.rstrip(",;:-–— ") + ".")
+        if question:
+            kept.append(question)
+    return " ".join(kept)
+
+
+# A sentence that tells how the effect looks or lasts now: kept out of a
+# caught reply, since nothing changed (review:anim-r2 A4).
+_DESCRIBES_CHANGE = re.compile(r"\b(?:now|whole|entire|full|throughout|covers?|spans?|fills?|lasts?|visible|"
+                               r"you(?:'ll|’ll| will| should)\s+see|from\s+start\s+to\s+finish|"
+                               r"from\s+\d+(?:\.\d+)?\s*s?\s+to|" + _COMPARATIVE + r")\b", re.IGNORECASE)
 
 
 def added_before(history: list[dict], clip_id) -> bool:
@@ -677,7 +775,7 @@ def _exchange(messages: list[dict], specs: list[dict], call_tool, ask, model_nam
     nudged = checked = False
     refused: dict[str, str] = {}
     last_user = messages[-1] if messages and messages[-1].get("role") == "user" else {}
-    wants_change = asked_for_change(str(last_user.get("content") or ""))
+    wants_change = asked_for_change(str(last_user.get("content") or ""), messages[:-1])
     for turn_no in range(1, MAX_TURNS + 1):
         t0 = _time.monotonic()
         turn = ask(messages)
@@ -707,7 +805,7 @@ def _exchange(messages: list[dict], specs: list[dict], call_tool, ask, model_nam
                     # reply must not say all of it happened (A3).
                     check = CHECK_PART
                 elif (wants_change and not changed and plan is None and not refused_something(steps)
-                      and not _REFUSES_OR_ASKS.search(text)):
+                      and not asks_back(text)):
                     # They asked for a change, nothing ran, and the reply
                     # neither refuses nor asks back: whatever its wording,
                     # nothing changed (review:anim-r2 A1, his reply 4).

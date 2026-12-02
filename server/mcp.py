@@ -1187,6 +1187,13 @@ def _span(made: dict, overlay: dict) -> str:
     return f"from {_seconds(start)} s to {_seconds(end)} s" + (" (the whole clip)" if whole else "")
 
 
+def _looped(made: dict) -> str:
+    """The plain line for a one-beat effect played again and again."""
+    beat = (made.get("loop") or {}).get("beat")
+    return (f" It is a {_seconds(float(beat))} s effect, so it plays again and again over that span."
+            if beat else "")
+
+
 def _add_animation(args: dict) -> str:
     clip_id = int(args["clip_id"])
     # progress_id: AI Chat's id for its time-left line (server/api.py
@@ -1227,6 +1234,7 @@ def _add_animation(args: dict) -> str:
     # The real time, so a reply repeats a true number instead of a guess.
     took = _took(made.get("total_s"))
     capped = " It covers the first 120 seconds (the longest an animation can be)." if made.get("capped") else ""
+    capped += _looped(made)
     if made.get("editor"):
         # A layer of the clip's editor project (step HF-L): nothing re-renders.
         verb = (f'Replaced "{str(made["replaced"]).removeprefix("Animation: ")}" with "{title}" on'
@@ -1253,6 +1261,7 @@ def _change_animation(args: dict) -> str:
     if made.get("mode") == "same":
         return f'Nothing to change: "{name}" on {_clip_named(clip_id, made)} already runs {span}.{layers}'
     capped = " It covers the first 120 seconds (the longest an animation can be)." if made.get("capped") else ""
+    capped += _looped(made)
     how = "made it again" if made.get("mode") == "remake" else "changed it"
     return (f'Changed "{name}" on {_clip_named(clip_id, made)}: it runs {span}, still one layer ({how}).'
             f"{capped}{_CHANGED.get(made.get('applied'), '')}{_took(made.get('total_s'))}{layers}")
