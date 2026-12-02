@@ -1669,7 +1669,10 @@ with no close and reopen:
   project's folder) as one undo step: `{rev_before, rev_after, created_id}`.
 - `POST /editor/projects/{id}/layout/apply_live`: the Layout picker's change, made with
   `.../layout`, put in live. The old layout's video stays until the project closes in the
-  editor, so its undo still plays.
+  editor, so its undo still plays. Refused for a reason other than `not_live`, the layout
+  made is dropped: the person was told to try again, so it never goes in at the next open.
+- `DELETE /editor/projects/{id}/layout`: drop the layout made with `.../layout` (the app
+  says it could not go in, for example while the editor exports).
 
 A refusal is a 409 whose `detail` has `reason` and a plain `message`: `not_live` (use the
 close-and-reopen route instead), `export`, `sheet` (a window open in the editor), `drag`,

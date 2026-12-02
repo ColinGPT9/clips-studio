@@ -1409,6 +1409,10 @@ export const editorApi = {
     }),
   applyLayout: (id: string) =>
     editorRequest<{ layout: EditorLayout | null }>(`/editor/projects/${id}/layout/apply`, { method: 'POST' }),
+  /** Forget the layout made with `layout`: the person was told it did not go
+   *  in, so it must never go in at the next open (black-box run 2, X2). */
+  dropLayout: (id: string) =>
+    editorRequest<{ dropped: boolean }>(`/editor/projects/${id}/layout`, { method: 'DELETE' }),
   /** The layout put into the editor while it shows the project (step KL): one
    *  undo step there. A 409 with reason "not_live" means use applyLayout. */
   applyLayoutLive: (id: string) =>

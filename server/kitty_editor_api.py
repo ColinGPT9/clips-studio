@@ -1079,6 +1079,15 @@ def install(app, *, db, data_dir: Path, session_secret: str, broadcaster, config
             _drop_old_video({**manifest, "video_file": changed["old_video"]}, Path(changed["video_file"]))
         return {"layout": changed.get("layout")}
 
+    @app.delete("/editor/projects/{project_id}/layout", dependencies=guarded)
+    def drop_layout(project_id: str):
+        """Forget the layout made for the project, when the app told the
+        person it could not go in (the editor exporting, a failed reopen):
+        it must not go in later on its own, at the next open."""
+        found(project_id)
+        relayout.drop(data_dir, project_id)
+        return {"dropped": True}
+
     @app.post("/editor/projects/{project_id}/layout/apply_live", dependencies=guarded)
     def apply_layout_live(project_id: str):
         """Put the layout made for the project into the editor while it shows
@@ -1086,7 +1095,8 @@ def install(app, *, db, data_dir: Path, session_secret: str, broadcaster, config
         reason "not_live" when it isn't shown with live edits (then
         .../layout/apply, with the editor closed); 409 with another reason
         when the editor refused (an export, an open window, a drag, another
-        edit meanwhile), the layout kept for the next try. The old layout's
+        edit meanwhile), the layout made then dropped: the person is told to
+        try again, so it never goes in later on its own. The old layout's
         video stays until the project closes in the editor, for its undo."""
         from server.editor_live_api import refusal
 

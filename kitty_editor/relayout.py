@@ -69,6 +69,17 @@ def has_pending(data_dir, project_id: str) -> bool:
     return _read_pending(data_dir, project_id) is not None
 
 
+def drop(data_dir, project_id: str) -> None:
+    """Forget the layout made for the project: the person was told it did
+    not go in and to try again, so it must never go in later on its own (at
+    the next open, black-box run 2 X2)."""
+    with registry.project_lock(project_id):
+        try:
+            (folder(data_dir, project_id) / PENDING).unlink()
+        except OSError:
+            pass
+
+
 def choice_of(body: dict) -> dict:
     """The picker's answer as the manifest keeps it: {"kind": "gaming",
     "gaming": settings} or {"kind": "framing", "crop": ...}. ValueError for
@@ -262,8 +273,10 @@ def apply_live(data_dir, project_id: str, *, bridge) -> dict:
     project (step KL): one undo step there, no close and reopen, unsaved
     edits kept. The old layout's video stays until the project closes in
     the editor, since an undo still plays it (kitty_editor/live.py settle).
-    Raises live.NotShown (use apply then), live.Refused (the plain reason;
-    the pending layout is kept for the next try) or Failed. Returns
+    Raises live.NotShown (use apply then; the pending layout is kept for
+    it), live.Refused (the plain reason; the pending layout is dropped, since
+    the person is told to try again: it must not go in at the next open) or
+    Failed. Returns
     {"layout", "video_file", "old_video", "live": True, "rev"} ({} when
     nothing was pending)."""
     with registry.project_lock(project_id):
@@ -291,7 +304,11 @@ def apply_live(data_dir, project_id: str, *, bridge) -> dict:
             return transform(document, pending, planned, lambda prefix: f"new:{prefix}{next(numbers)}",
                              video_ids=ids)
 
-        done = live.edit(bridge, data_dir, project_id, change, kind="layout", label="the new layout")
+        try:
+            done = live.edit(bridge, data_dir, project_id, change, kind="layout", label="the new layout")
+        except live.Refused:
+            drop(data_dir, project_id)
+            raise
         planned = seen["manifest"]
 
         def note(m: dict) -> None:
