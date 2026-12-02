@@ -1703,6 +1703,44 @@ empty clip list rather than a 404, and a paused queue looks exactly like a stall
 
 An agent skill for clients that support them is in [`skills/clips-kitty/`](../skills/clips-kitty/).
 
+### Connect AI apps (Settings → AI)
+
+The app's **Connect AI apps** card shows these setup lines, already filled with the real
+paths on that PC: `claude mcp add` lines for Claude Code, the `mcpServers` JSON for Claude
+Desktop, `[mcp_servers.*]` tables for Codex's `config.toml`, and plain command lines for any
+other stdio MCP client. Two servers:
+
+- `clips-kitty`: this MCP server (`api.exe mcp` in an install, `python main.py mcp` in a
+  checkout, with `CLIPS_STUDIO_API` added when the engine is not on 8765). It works whenever
+  the app runs, as above.
+- `clips-kitty-editor`: Clips Kitty Editor's own MCP (Concat's), started as
+  `clips-kitty-editor.exe --mcp window`. It edits **only the project open on the Editor
+  page**, and only while the card's switch **Let AI apps edit the open project** is on (off by
+  default). With it off the editor writes no `automation.json` and `--mcp window` exits with
+  "the Concat window is not serving the API". While it is on, the editor serves its API on
+  loopback only, with its own token, rate-limited, and refuses creating, opening or
+  exporting projects, and files outside the project's folder and the clips folder. Every
+  change shows a notice in the editor and is one undo step. Turning the switch off or closing
+  the app removes the listing.
+
+The app never installs, signs in to or bundles another AI app. Web ChatGPT and claude.ai
+can't reach an app on the PC.
+
+The card reads and sets the switch with `GET /editor/ai-apps` and `PUT /editor/ai-apps`
+(`{"on": true}`), session-guarded and internal: `{on, serving, reason, lines}`, where
+`reason` is `serving`, `no_project`, `old_editor`, `taken` or `off`.
+
+### AI Chat's editor tools
+
+The app's own AI Chat panel (not this MCP server) gets seven more tools while a project is
+open on the Editor page: `editor_summary`, `editor_add_title`, `editor_change_title`,
+`editor_cut`, `editor_captions`, `editor_volume` and `editor_undo`. They take plain
+arguments (seconds, a title's number, a colour name, "mute"), never a project, path or id:
+the engine plans Concat's own commands for the project the editor shows and sends them as
+one undo step through the live bridge. They are not in the list above and an MCP client
+doesn't see them; `POST /editor/live/shown/tool` (`{"tool", "arguments"}`, session-guarded,
+internal) runs one for the app's own checks.
+
 ## WebSocket events
 
 ```

@@ -63,9 +63,15 @@ def test_the_bridge_needs_its_secret_and_no_origin(app_env):
     assert client.post("/editor/live/bridge/poll", json=body,
                        headers={"X-Clips-Kitty-Bridge": SESSION}).status_code == 403
     ok = client.post("/editor/live/bridge/poll", json=body, headers=_bridge())
-    assert ok.status_code == 200 and ok.json() == {"jobs": []}
+    assert ok.status_code == 200 and ok.json() == {"jobs": [], "ai_apps": False}
     for answer in (ok, client.post("/editor/live/bridge/poll", json=body)):
         assert SECRET not in answer.text
+    # Step K6: the route carries main's report of the switch to the bridge.
+    bridge.set_ai_apps(True)
+    told = dict(body, ai_apps=False, outside={"on": True, "reason": "serving"})
+    assert client.post("/editor/live/bridge/poll", json=told, headers=_bridge()).json()["ai_apps"] is True
+    assert bridge.outside() == {"ai_apps": True, "on": True, "reason": "serving"}
+    bridge.set_ai_apps(False)
 
 
 def test_without_a_secret_live_is_off(tmp_path, monkeypatch):
@@ -178,6 +184,6 @@ def test_create_app_wires_the_bridge(tmp_path, monkeypatch):
     config["paths"]["data_dir"] = str(tmp_path / "data")
     client = TestClient(create_app(config, tmp_path / "settings.yaml"), base_url="http://127.0.0.1")
     own = session.path(tmp_path / "data").read_text(encoding="utf-8").strip()
-    assert client.post("/editor/live/bridge/poll", json={"hold": 0}, headers=_bridge()).json() == {"jobs": []}
+    assert client.post("/editor/live/bridge/poll", json={"hold": 0}, headers=_bridge()).json() == {"jobs": [], "ai_apps": False}
     r = client.post(f"/editor/projects/{'0' * 32}/layout/apply_live", headers={"X-Clips-Kitty-Session": own})
     assert r.status_code == 404

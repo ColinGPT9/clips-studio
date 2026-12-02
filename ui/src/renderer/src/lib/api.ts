@@ -184,6 +184,21 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
  *  plugins.ts, which can't be imported here: plugins.ts imports this file).
  *  Without one (the browser shim) no header is sent: Original exports work as
  *  always, and the engine answers anything else with its own refusal. */
+/** GET/PUT /editor/ai-apps (server/ai_apps_api.py). */
+export interface AIAppsState {
+  on: boolean
+  serving: boolean
+  reason: 'serving' | 'no_project' | 'old_editor' | 'taken' | 'off'
+  lines: {
+    claude_code: string
+    claude_desktop: string
+    codex: string
+    other: string
+    /** Whether Clips Kitty Editor is installed (its lines are in the text). */
+    editor: boolean
+  } | null
+}
+
 async function sessionHeaders(): Promise<Record<string, string>> {
   const headers: Record<string, string> = { 'Content-Type': 'application/json' }
   const secret = await (window.studio?.pluginSession?.() ?? Promise.resolve('')).catch(() => '')
@@ -692,6 +707,12 @@ export const api = {
   // Settings → Voice: the built-in voice, or the person's own voice app.
   // The engine talks to that app; this window never does.
   voice: () => voiceRequest<VoiceStatus>('/voice'),
+  /** Settings → AI → Connect AI apps (step K6): the switch that lets the
+   *  person's own AI apps edit the project open on the Editor page, and the
+   *  lines to paste into those apps. */
+  aiApps: () => voiceRequest<AIAppsState>('/editor/ai-apps'),
+  setAIApps: (on: boolean) =>
+    voiceRequest<AIAppsState>('/editor/ai-apps', { method: 'PUT', body: JSON.stringify({ on }) }),
   /** Save any of the voice choices; what is left out stays as it is. */
   setVoice: (changes: {
     engine?: string

@@ -980,6 +980,11 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
                              broadcaster=broadcaster, config=config,
                              clip_captions=lambda row: _clip_captions(row, as_burned=True),
                              wake_layout=worker.notify_layout, live_bridge=live_bridge)
+    # Settings > AI > "Connect AI apps" (step K6): the switch that lets the
+    # person's own AI apps edit the shown project, and their setup lines.
+    from server import ai_apps_api
+
+    ai_apps_api.install(app, db=db, session_secret=desktop_session, data_dir=data_dir, bridge=live_bridge)
 
     # Settings → Voice and speech on request (voice/, editor suite step V1):
     # the built-in voice, or the person's own Voicebox, VoiceStudio or other
@@ -3436,7 +3441,14 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
     def agent_chat(body: AgentIn):
         """One exchange with the assistant."""
         from llm.spec import is_local, parse_spec
-        from server.agent import aim_at_open_clip, refusal_text, run, run_cloud, with_defaults
+        from server.agent import (
+            aim_at_open_clip,
+            editor_tools_offered,
+            refusal_text,
+            run,
+            run_cloud,
+            with_defaults,
+        )
         from server.mcp import TOOLS
 
         if not body.message.strip():
@@ -3455,7 +3467,16 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
 
         # The plan tool's structured items go to the window, which turns them
         # into a Confirm button; the model only needs to describe the plan.
+        # Typed edits on the project the editor shows (step K6): the editor
+        # tools are offered only while the place line says one is open.
+        from server import editor_tools
+
+        offered = editor_tools.EDITOR_TOOLS if editor_tools_offered(body.context or "") else []
+        tools = TOOLS + offered
+
         def call_tool(name: str, arguments: dict):
+            if offered and name in editor_tools.NAMES:
+                return editor_tools.run_tool(live_bridge, data_dir, name, arguments)[0], None
             tool = next((x for x in TOOLS if x["name"] == name), None)
             if tool is None:
                 return f"There is no tool called {name}.", None
@@ -3544,11 +3565,11 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
 
                 # The app's AI settings with only the model swapped for the
                 # box's, never written back: the pipeline keeps its own.
-                return run_cloud(body.message, body.history, TOOLS, call_tool,
+                return run_cloud(body.message, body.history, tools, call_tool,
                                  create_backend(agent_box.backend_config(box_spec)),
                                  context=body.context)
             return run(
-                body.message, body.history, TOOLS, call_tool, agent_box.ollama_host, model,
+                body.message, body.history, tools, call_tool, agent_box.ollama_host, model,
                 # Never below 16K: the tool list alone fills most of Ollama's 4K default.
                 num_ctx=max(16384, int(config["llm"].get("num_ctx") or 0)),
                 context=body.context,
