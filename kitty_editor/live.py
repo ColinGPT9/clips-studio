@@ -52,7 +52,7 @@ REFUSALS = ("export", "sheet", "drag", "conflict", "not_allowed", "path", "busy"
 # The plain sentence for each refusal: t() keys in the app (ui/src/renderer).
 MESSAGES = {
     "export": "The editor is exporting. Try again when it finishes.",
-    "sheet": "Close the open window in the editor first, then try again.",
+    "sheet": "Close the editor’s open window first, then try again.",
     "drag": "Finish moving things in the editor first, then try again.",
     "conflict": "The editor changed while this was being made. Try again.",
     "not_allowed": "The editor can't make that change from here.",

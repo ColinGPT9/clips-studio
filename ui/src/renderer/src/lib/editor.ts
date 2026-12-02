@@ -802,7 +802,7 @@ function liveRefusalText(e: EditorRouteError): string {
     case 'export':
       return t('The editor is exporting. Try again when it finishes.')
     case 'sheet':
-      return t('Close the open window in the editor first, then try again.')
+      return t('Close the editor’s open window first, then try again.')
     case 'drag':
       return t('Finish moving things in the editor first, then try again.')
     case 'conflict':
