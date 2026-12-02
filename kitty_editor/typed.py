@@ -423,8 +423,9 @@ def plan_cut(document: dict, args: dict, manifest: dict | None = None) -> list[d
     """Take [start, end) out of the clip: every main-lane piece over it is
     removed or trimmed, the lane closing up (ripple). Pieces are handled from
     the last to the first, so a ripple never moves a piece still to come.
-    Only existing ids are named; the links take every section and the
-    captions along (PATCHES 10)."""
+    Only existing ids are named; the links take every section along
+    (PATCHES 10). The captions over the cut are trimmed here first, since
+    the lane's linkage only moves the ones after it."""
     total = length(document)
     a = seconds(args.get("start"), "start")
     b = seconds(args.get("end"), "end")
@@ -439,7 +440,30 @@ def plan_cut(document: dict, args: dict, manifest: dict | None = None) -> list[d
     lane = main_lane(document)
     if lane is None:
         raise Bad("this project has no video lane to cut.")
+    # The captions over the cut first, in the same single apply, while the
+    # times are still the ones read here: one wholly inside goes, one that
+    # crosses an edge keeps only what lies outside the cut (both sides for
+    # one over the whole cut), and none of these ripple. The main lane's
+    # ripple below then pulls the ones after the cut back, so no caption is
+    # left over picture it was not spoken on, and none overlaps the next.
     commands: list[dict] = []
+    for cap in captions(document, manifest):
+        s, e, cid = _start(cap), _end(cap), str(cap.get("id"))
+        if e <= a + 1e-6 or s >= b - 1e-6:
+            continue
+        head, tail = max(0.0, a - s), max(0.0, e - b)
+        if head + tail < frame:
+            commands.append({"op": "removeClips", "clipIds": [cid], "ripple": False})
+        elif head and tail:
+            commands.append({"op": "trimClip", "clipId": cid, "edge": "end", "delta": -round(b - a, 4),
+                             "ripple": False})
+        elif head:
+            commands.append({"op": "trimClip", "clipId": cid, "edge": "end", "delta": -round(e - a, 4),
+                             "ripple": False})
+        else:
+            commands.append({"op": "trimClip", "clipId": cid, "edge": "start", "delta": round(b - s, 4),
+                             "ripple": False})
+    words = len(commands)
     for piece in sorted(pieces(document, lane), key=_start, reverse=True):
         s, e, cid = _start(piece), _end(piece), str(piece.get("id"))
         if e <= a + 1e-6 or s >= b - 1e-6:
@@ -456,7 +480,7 @@ def plan_cut(document: dict, args: dict, manifest: dict | None = None) -> list[d
         else:
             commands.append({"op": "trimClip", "clipId": cid, "edge": "end", "delta": -round(e - a, 4),
                              "ripple": True})
-    if not commands:
+    if len(commands) == words:
         raise Bad("there is no video in that stretch to cut.")
     return commands
 

@@ -268,8 +268,8 @@ export function answerOf(answer: { result?: unknown; error?: string }): { ok: tr
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
 
 /** The long-poll loop. Runs for the life of the app; does nothing without a
- *  secret. While no editor runs it waits, and tells the engine once that
- *  nothing is shown any more (the project left the editor). */
+ *  secret. While nothing is shown it still asks every few seconds (no
+ *  hold), so the "Connect AI apps" switch reaches the editor either way. */
 export function startLiveBridge(deps: LiveDeps): { stop: () => void } {
   let stopped = false
   if (!deps.secret) return { stop: () => undefined }
@@ -337,17 +337,14 @@ export function startLiveBridge(deps: LiveDeps): { stop: () => void } {
   }
 
   void (async () => {
-    let told = false
     while (!stopped) {
       const view = deps.view()
       const shown = shownOf(view)
-      if (!shown && told) {
-        // Nothing shown now: said once (hold 0), then wait for an editor.
-        // No project shown: the editor's outside link answers "not shown" to
-        // everything until one is, and the next poll carries the switch.
-        await sleep(RETRY_MS)
-        continue
-      }
+      // Nothing shown (the project list, or no editor): still asked every
+      // few seconds, with no hold, so the switch going off reaches an editor
+      // still serving AI apps (host.set_outside off) and the card says what
+      // is true. The editor's outside link answers "not shown" to every edit
+      // until a project is shown.
       const answer = await post(
         '/editor/live/bridge/poll',
         { shown, live: !!view?.live, hold: shown ? HOLD_S : 0, ai_apps: aiApps, outside },
@@ -357,7 +354,6 @@ export function startLiveBridge(deps: LiveDeps): { stop: () => void } {
         await sleep(RETRY_MS)
         continue
       }
-      told = !shown
       aiApps = answer.ai_apps === true
       if (view && view.ready) await tellOutside(view)
       else if (!aiApps) outside = { on: false, reason: 'off' }
@@ -366,6 +362,7 @@ export function startLiveBridge(deps: LiveDeps): { stop: () => void } {
         if (stopped) break
         if (job && typeof job.job === 'string') await run(job)
       }
+      if (!shown && !stopped) await sleep(RETRY_MS)
     }
   })()
   return {
