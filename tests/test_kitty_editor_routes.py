@@ -190,6 +190,7 @@ def test_the_served_editor_routes_are_exactly_these_and_all_internal(env):
             ("GET", "/editor/projects/{project_id}/languages"), ("POST", "/editor/projects/{project_id}/languages"),
             ("POST", "/editor/projects/{project_id}/languages/apply"),
             ("POST", "/editor/projects/{project_id}/layout"), ("POST", "/editor/projects/{project_id}/layout/apply"),
+            ("DELETE", "/editor/projects/{project_id}/layout"),
             ("POST", "/editor/projects/{project_id}/animations/apply"),
             # Live edits on the shown project (step KL, server/editor_live_api.py).
             ("POST", "/editor/projects/{project_id}/layout/apply_live"),

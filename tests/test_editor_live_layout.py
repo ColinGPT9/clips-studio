@@ -9,8 +9,10 @@ step each). Checked:
   Center, Auto from the source, Two boxes, and Auto as a base video), the
   live result is the file path's result (ids aside), and one undo gives the
   document back;
-- not shown: "not_live" (the file path then); a conflict re-plans; three
-  conflicts become a refusal and the pending layout stays;
+- not shown: "not_live" (the file path then, so the pending layout stays);
+  a conflict re-plans; three conflicts become a refusal, and every refusal
+  drops the pending layout (the person is told to try again: it must not go
+  in at the next open, black-box run 2 X2);
 - the manifest's live block follows an undo (reconcile), and the old video
   is kept until the project closes (settle)."""
 
@@ -235,7 +237,9 @@ def test_a_conflict_is_planned_again_and_three_become_a_refusal(made):
     with pytest.raises(live.Refused) as e:
         relayout.apply_live(data, pid, bridge=bridge)
     assert e.value.code == "conflict" and bridge.calls == ["read", "apply"] * 3
-    assert relayout.has_pending(data, pid) and editor.undos == []
+    assert not relayout.has_pending(data, pid) and editor.undos == []
+    # The person picks it again: made again, and in on the second try.
+    _prepare(data, manifest, row, {"crop": "letterbox"})
     editor.refuse = ["conflict"]
     bridge.calls.clear()
     assert relayout.apply_live(data, pid, bridge=bridge)["live"] is True
@@ -246,7 +250,33 @@ def test_a_conflict_is_planned_again_and_three_become_a_refusal(made):
         with pytest.raises(live.Refused) as e:
             relayout.apply_live(data, pid, bridge=bridge)
         assert e.value.code == code and str(e.value) == live.MESSAGES[code]
-        assert relayout.has_pending(data, pid)
+        assert not relayout.has_pending(data, pid)
+
+
+def test_a_refused_layout_never_goes_in_at_the_next_open(made):
+    """Black-box run 2 X2: Two boxes refused during an export ("Try again when
+    it finishes"), never tried again, was in the project at its next open.
+    Refused live, the layout made is dropped; the next open's file path
+    (relayout.apply, as _pending_in runs it) then has nothing to put in."""
+    data, manifest, row, project_dir, _ = made
+    pid = manifest["id"]
+    saved = (project_dir / "concat.json").read_bytes()
+    kept = registry.load(data, pid)
+    for code in ("export", "sheet"):
+        _prepare(data, manifest, row, {"crop": "letterbox"})
+        editor = FakeEditor(json.loads(saved))
+        editor.refuse = [code]
+        with pytest.raises(live.Refused):
+            relayout.apply_live(data, pid, bridge=FakeBridge(editor, pid))
+        assert editor.undos == []
+    assert relayout.apply(data, pid, exe="editor.exe", open_session=kg.FakeSession) == {}
+    assert (project_dir / "concat.json").read_bytes() == saved
+    assert registry.load(data, pid).get("layout") == kept.get("layout")
+    # Dropped by the app (the close-and-reopen route given up): the same.
+    _prepare(data, manifest, row, {"crop": "center"})
+    relayout.drop(data, pid)
+    assert not relayout.has_pending(data, pid)
+    assert relayout.apply(data, pid, exe="editor.exe", open_session=kg.FakeSession) == {}
 
 
 def test_the_live_block_follows_undo_and_the_old_video_waits_for_the_close(made, monkeypatch):
