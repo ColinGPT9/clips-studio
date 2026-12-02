@@ -107,6 +107,26 @@ def length_for(item: dict | None, kind: str, length: float, start: float, durati
     return None, False
 
 
+def one_beat(item: dict | None) -> bool:
+    """A full-frame effect with its own short length: a leak, a flash."""
+    item = item or {}
+    return bool(item.get("full_frame")) and isinstance(item.get("default_length"), (int, float))
+
+
+def loop_for(item: dict | None, length: float, start: float, duration: float | None,
+             until_end: bool | None) -> tuple[float | None, bool]:
+    """(loop_to, capped) for a one-beat effect asked for to the clip's end:
+    its beat (length_for) is made once and played again and again to the
+    end, so "through the whole clip" is kept without the slow stretched wash
+    (check:anim-r3 S3-A). (None, False) otherwise."""
+    if duration or not until_end or not one_beat(item) or not length:
+        return None, False
+    room = max(0.0, length - start)
+    if room <= float(item["default_length"]) + 0.05:
+        return None, False
+    return min(LONGEST_S, room), room > LONGEST_S
+
+
 ANIMATION_FPS_MAX = 30.0
 
 
@@ -558,7 +578,7 @@ def install(app, *, config, db, data_dir, broadcaster=None) -> None:
             seconds = made.get("seconds") or {}
             write_timing(data_path, {
                 "kind": made["kind"], "model": writer, "frames": made.get("frames") or 0,
-                "seconds": made["duration"], "write_s": seconds.get("write"), "check_s": seconds.get("check"),
+                "seconds": made.get("rendered") or made["duration"], "write_s": seconds.get("write"), "check_s": seconds.get("check"),
                 "render_s": seconds.get("render"), "at": int(time.time())})
         return made
 
@@ -652,6 +672,9 @@ def install(app, *, config, db, data_dir, broadcaster=None) -> None:
         seconds, capped = length_for(item, kind, length, start, body.duration, body.until_end)
         if seconds is not None:
             spec["duration"] = round(seconds, 3)
+        loop_to, loop_capped = loop_for(item, length, start, body.duration, body.until_end)
+        if loop_to:
+            spec["loop_to"], seconds, capped = round(loop_to, 3), loop_to, loop_capped
         spec["start"] = start
         same = _same_layer(target, spec.get("effect"), body.variables, start, seconds) if (
             target is not None and old is None and item is not None) else None
@@ -676,7 +699,7 @@ def install(app, *, config, db, data_dir, broadcaster=None) -> None:
         out = {"overlay": overlay, "seconds": made["seconds"], "total_s": made.get("total_s"),
                "video_id": row["video_id"], "start_s": row["start_s"], "end_s": row["end_s"],
                "clip_title": _title(row, target), "length": round(length or 0, 3), "capped": capped,
-               "title": (item or {}).get("title") or made.get("label")}
+               "title": (item or {}).get("title") or made.get("label"), "loop": made.get("loop")}
         if target is not None:
             # A layer of the editor project, shown in its preview at once; the
             # clip's record and file are left alone until the next export (HF-L).
@@ -717,7 +740,13 @@ def install(app, *, config, db, data_dir, broadcaster=None) -> None:
                                      f"{start:g} seconds.")
         record = hf.read_record(hf.animations_dir(data_path), layer["file"])
         file_len = float((record or {}).get("duration") or 0) or None
-        if body.until_end or (body.duration is None and body.start is not None and not body.variables):
+        # Settings the layer already has are no change: "thanks, the rain is
+        # heavier now" answered with amount heavy was a full re-make with no
+        # undo (review:anim-r3).
+        saved = (record or {}).get("variables") or {}
+        given = {k: v for k, v in (body.variables or {}).items()
+                 if str(saved.get(k)).strip().lower() != str(v).strip().lower()} or None
+        if body.until_end or (body.duration is None and body.start is not None and not given):
             want = min(LONGEST_S, length - start) if body.until_end and length else layer["duration"]
         else:
             want = body.duration if body.duration is not None else layer["duration"]
@@ -729,7 +758,7 @@ def install(app, *, config, db, data_dir, broadcaster=None) -> None:
         out = {"editor": True, "project_id": target["id"], "clip_title": _title(row, target),
                "layer": layer["name"], "start": round(start, 3), "duration": round(want, 3),
                "length": round(length or 0, 3), "capped": capped}
-        if not body.variables and (fits or (file_len is None and want <= layer["duration"] + frame)):
+        if not given and (fits or (file_len is None and want <= layer["duration"] + frame)):
             if abs(want - layer["duration"]) < frame and abs(start - layer["start"]) < frame:
                 return {**out, "mode": "same", "applied": "applied", "layers": found}
             change = {"retime": {"file": layer["file"], "start": start, "duration": want}}
@@ -742,7 +771,7 @@ def install(app, *, config, db, data_dir, broadcaster=None) -> None:
         if not record.get("effect"):
             raise HTTPException(400, WRITTEN_LAYER)
         spec = {"effect": record["effect"], "variables": {**(record.get("variables") or {}),
-                                                          **(body.variables or {})},
+                                                          **(given or {})},
                 "start": start, "duration": round(want, 3), "kind_for_estimate": record.get("kind") or "block",
                 "under": {"path": str(path), "offset": 0.0}}
         if record.get("fit", {}).get("mode") == "box":
@@ -750,6 +779,11 @@ def install(app, *, config, db, data_dir, broadcaster=None) -> None:
         item = hf.find_effect(record["effect"], data_dir=data_path)
         if item is not None:
             spec["item"] = item
+        beat = float((record.get("loop") or {}).get("beat") or (item or {}).get("default_length") or 0)             if one_beat(item) else 0.0
+        if beat and want > beat + frame:
+            # The same rule as an add: a leak's beat repeats to the new
+            # length, never one slow stretched wash (review:anim-r3 S3-A).
+            spec["duration"], spec["loop_to"] = round(beat, 3), round(want, 3)
         run, on_progress = _run(body.progress_id, record.get("kind") or "block")
         made = _make(spec, size, fps, body.model, run, on_progress)
         overlay = {k: made[k] for k in ("file", "start", "duration", "kind", "label")}
@@ -758,5 +792,5 @@ def install(app, *, config, db, data_dir, broadcaster=None) -> None:
         change = {"replace": {"file": layer["file"], "add": overlay}}
         animations.queue(data_path, target["id"], change)
         applied = _put_in(target["id"])
-        return {**out, "mode": "remake", "overlay": overlay, "total_s": made.get("total_s"),
+        return {**out, "mode": "remake", "overlay": overlay, "total_s": made.get("total_s"), "loop": made.get("loop"),
                 "applied": applied, "layers": _layers_then(target, applied, found, change)}
