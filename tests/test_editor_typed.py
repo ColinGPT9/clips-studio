@@ -124,6 +124,56 @@ def test_a_cut_shortens_every_section_by_its_length_and_names_only_existing_ids(
     assert differs is None and "every section of the picture" in said
 
 
+def _word_captions():
+    """The gaming clip with captions the way the pipeline writes them: one
+    short line after another, 1.3 s each, 0.2 s apart."""
+    doc = docs.gaming()
+    tl = typed.active(doc)
+    tl["clips"] = [c for c in tl["clips"] if not c["id"].startswith("k")]
+    for i in range(13):
+        tl["clips"].append(docs.text_clip(f"k{i}", "tc", round(i * 1.5, 2), 1.3, f"word {i}", look="captions"))
+    return doc
+
+
+@pytest.mark.parametrize("a, b", [(0, 1), (5, 8), (1.4, 1.6), (2.0, 2.5), (3.1, 9.2), (17, 20), (9.5, 10.5)])
+def test_a_cut_leaves_no_caption_over_another_or_over_picture_it_was_not_spoken_on(a, b):
+    doc = _word_captions()
+    cmds = typed.plan_cut(doc, {"start": a, "end": b})
+    assert _ids(cmds) <= _existing(doc)
+    ops.check({"op": "batch", "commands": cmds})
+    after = docs.run(doc, cmds)
+
+    def back(t):  # where a time outside the cut lands after it
+        return t if t <= a else t - (b - a)
+
+    want = {}
+    for c in typed.captions(doc):
+        s, e = c["start"], c["start"] + c["duration"]
+        kept = (min(e, a) - s if s < a else 0.0) + (e - max(s, b) if e > b else 0.0)
+        if kept >= 1 / 30:
+            want[c["id"]] = (back(s if s < a else max(s, b)), back(e if e > b else min(e, a)))
+    got = {c["id"]: (c["start"], c["start"] + c["duration"]) for c in typed.captions(after)}
+    assert set(got) == set(want)
+    for cid, (s, e) in got.items():
+        assert (s, e) == pytest.approx(want[cid], abs=1e-4), cid
+    spans = sorted(got.values())
+    for (s1, e1), (s2, _) in zip(spans, spans[1:]):
+        assert e1 <= s2 + 1e-6
+    assert max(e for _, e in spans) <= typed.length(after) + 1e-6
+
+
+def test_cut_trims_the_captions_first_without_a_ripple():
+    cmds = typed.plan_cut(_word_captions(), {"start": 1.0, "end": 4.0})
+    assert cmds[:3] == [
+        {"op": "trimClip", "clipId": "k0", "edge": "end", "delta": -0.3, "ripple": False},
+        {"op": "removeClips", "clipIds": ["k1"], "ripple": False},
+        {"op": "trimClip", "clipId": "k2", "edge": "start", "delta": 1.0, "ripple": False},
+    ]
+    assert all(c["op"] == "splitClips" or c["ripple"] for c in cmds[3:])
+    over = typed.plan_cut(_word_captions(), {"start": 3.2, "end": 3.8})
+    assert over[0] == {"op": "trimClip", "clipId": "k2", "edge": "end", "delta": -0.6, "ripple": False}
+
+
 def test_cut_cases_on_a_plain_clip_from_the_last_piece_first():
     doc = docs.plain()
     cmds = typed.plan_cut(doc, {"start": 3, "end": 12})

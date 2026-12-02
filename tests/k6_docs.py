@@ -92,9 +92,30 @@ def _ripple(doc, lane, after, by):
             c["start"] = round(c["start"] - by, 6)
 
 
+def _follow_main(doc, lane, span, held):
+    """The main lane's linkage (commands/clips.rs follow_main) after a
+    ripple took `span` out of `lane`: a title wholly inside it goes, every
+    clip of another lane, not held, that starts after the span's start
+    moves back by what went before it. A title that crosses an edge keeps
+    its length, as in the editor."""
+    from kitty_editor import typed
+
+    if lane != typed.main_lane(doc):
+        return
+    a, b = span
+    tl = _tl(doc)
+    tl["clips"] = [c for c in tl["clips"] if not (
+        c["trackId"] != lane and c["trackId"] not in held and c.get("kind") == "text"
+        and c["start"] >= a - 1e-6 and c["start"] + c["duration"] <= b + 1e-6)]
+    for c in tl["clips"]:
+        if c["trackId"] != lane and c["trackId"] not in held and a < c["start"]:
+            c["start"] = round(max(0.0, c["start"] - (min(b, c["start"]) - a)), 6)
+
+
 def apply(doc: dict, command: dict) -> dict:
     """Concat's effect, roughly: links followed for removes, trims and
-    splits (every section of the column; captions are left alone here)."""
+    splits (every section of the column), and the main lane's ripple moving
+    the other lanes the way the editor's linkage does."""
     op = command["op"]
     tl = _tl(doc)
     if op == "batch":
@@ -106,13 +127,18 @@ def apply(doc: dict, command: dict) -> dict:
                             "text": dict(command["style"])})
     elif op == "removeClips":
         for cid in command["clipIds"]:
-            for one in _linked(doc, cid):
+            members = _linked(doc, cid)
+            held = {_by(doc, one)["trackId"] for one in members}
+            for one in members:
                 clip = _by(doc, one)
                 tl["clips"].remove(clip)
                 if command.get("ripple"):
                     _ripple(doc, clip["trackId"], clip["start"] + clip["duration"], clip["duration"])
+                    _follow_main(doc, clip["trackId"], (clip["start"], clip["start"] + clip["duration"]), held)
     elif op == "trimClip":
-        for one in _linked(doc, command["clipId"]):
+        members = _linked(doc, command["clipId"])
+        held = {_by(doc, one)["trackId"] for one in members}
+        for one in members:
             clip = _by(doc, one)
             d = command["delta"]
             if command["edge"] == "end":
@@ -120,12 +146,18 @@ def apply(doc: dict, command: dict) -> dict:
                 clip["duration"] = round(clip["duration"] + d, 6)
                 if command.get("ripple"):
                     _ripple(doc, clip["trackId"], end, -d)
+                    if d < 0:
+                        _follow_main(doc, clip["trackId"], (end + d, end), held)
             else:
                 end = clip["start"] + clip["duration"]
                 clip["duration"] = round(clip["duration"] - d, 6)
-                clip["sourceStart"] += d
+                clip["sourceStart"] = clip.get("sourceStart", 0.0) + d
                 if command.get("ripple"):
                     _ripple(doc, clip["trackId"], end, d)
+                    if d > 0:
+                        _follow_main(doc, clip["trackId"], (clip["start"], clip["start"] + d), held)
+                else:
+                    clip["start"] = round(clip["start"] + d, 6)
     elif op == "splitClips":
         t = command["time"]
         for cid in command["clipIds"]:

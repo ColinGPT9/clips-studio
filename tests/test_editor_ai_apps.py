@@ -133,6 +133,18 @@ def test_main_tells_the_editor_from_the_poll_only_and_off_before_closing():
     assert "'host.live_undo'" in live_ts
 
 
+def test_main_keeps_polling_with_nothing_shown_so_the_switch_going_off_reaches_the_editor():
+    """Switch on with a project open, back to the project list, switch off:
+    the loop must still poll (no hold) and tell the editor off."""
+    live_ts = _src("editorLive.ts")
+    loop = live_ts[live_ts.index("while (!stopped) {"):]
+    loop = loop[:loop.index("\n  })()")]
+    assert "continue" not in loop.split("'/editor/live/bridge/poll'")[0]   # nothing skips the poll
+    assert "hold: shown ? HOLD_S : 0" in loop
+    assert "if (view && view.ready) await tellOutside(view)" in loop
+    assert "if (!shown && !stopped) await sleep(RETRY_MS)" in loop
+
+
 def test_outside_roots_are_the_project_and_the_clips_folder_only():
     live_ts = _src("editorLive.ts")
     body = live_ts[live_ts.index("export function outsideRoots"):]

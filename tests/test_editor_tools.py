@@ -114,7 +114,9 @@ def test_a_cut_on_a_gaming_clip_is_one_change_and_says_every_section(shown):
     bridge, data = shown
     text, changed = editor_tools.run_tool(bridge, data, "editor_cut", {"start": 0, "end": 1})
     assert changed and "every section of the picture" in text, text
-    assert len(bridge.applied) == 1 and bridge.applied[0]["op"] == "trimClip"
+    # One apply: the caption over the cut trimmed (no ripple), then the main lane.
+    assert len(bridge.applied) == 1 and bridge.applied[0]["op"] == "batch"
+    assert [(c["clipId"], c["ripple"]) for c in bridge.applied[0]["commands"]] == [("k1", False), ("g1", True)]
 
 
 def test_language_tabs_are_named(shown):
