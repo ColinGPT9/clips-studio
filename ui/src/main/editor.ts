@@ -35,7 +35,7 @@ import { GIVE_BACK_TRIES_MS, keysReturn, type AppAsk } from './editorFocus'
 import { applyShortcutDefaults, editorSettingsPath } from './editorKeys'
 import { placeEditorPlatforms } from './editorPlatforms'
 import { hasLanguagesPage, isFinal, isStatus, validAsk, validMessage, type HostAsk } from './editorLanguages'
-import { startLiveBridge, type LiveView } from './editorLive'
+import { dropOutsideListing, hasOutside, startLiveBridge, type LiveView } from './editorLive'
 
 const PROJECT_ID = /^[0-9a-f]{32}$/
 /** How long a start may take before the editor counts as not starting. */
@@ -621,8 +621,12 @@ async function closeNow(target: Running, waitMs = 10000, idle = false): Promise<
     }
   }
   await Promise.race([target.takeIn, sleep(waitMs)])
+  // Outside AI apps (step K6) lose the editor first: its listing goes.
+  if (target.ready && hasOutside(target.lastState?.features)) await rpc(target, 'host.set_outside', { on: false }, 3000)
   if (target.ready) await rpc(target, 'host.close', {}, 3000)
   const gone = await waitForExit(target, waitMs)
+  // A listing left by an editor that ended without removing it.
+  if (gone) dropOutsideListing(process.env.APPDATA ?? '', target.pid)
   if (ed === target) {
     ed = null
     setPub({
@@ -1039,7 +1043,9 @@ function liveView(): LiveView | null {
     live: Array.isArray(state?.features) && (state.features as unknown[]).includes('live'),
     ready: true,
     rev: typeof rev === 'number' ? rev : null,
-    exporting: state?.export?.running === true
+    exporting: state?.export?.running === true,
+    pid: target.pid,
+    outside: hasOutside(state?.features)
   }
 }
 

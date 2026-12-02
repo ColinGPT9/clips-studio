@@ -9,6 +9,7 @@ import {
   type ChatSchedule,
   type ChatTurn
 } from '../lib/assistantChat'
+import { rereadShownProject } from '../lib/editor'
 import { t } from '../lib/i18n'
 import { CHECKING, isChecking, pullPercent } from '../lib/modelPull'
 import { useEvents } from '../lib/useEvents'
@@ -279,6 +280,11 @@ export default function Assistant({
       })
       // A retitled clip or a new animation shows on the page at once.
       if (res.steps?.length) onAnswered?.()
+      // A typed edit in the editor (step K6): the page and the Layout
+      // picker read the shown project again, once.
+      if (res.steps?.some((s) => s.tool.startsWith('editor_') && String(s.result ?? '').startsWith('Done'))) {
+        void rereadShownProject()
+      }
       if (res.plan?.items?.length) {
         setPlan(res.plan.items)
         setPlanNote((res.plan.warnings || []).join(' '))

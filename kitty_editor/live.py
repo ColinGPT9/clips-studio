@@ -116,6 +116,11 @@ class Bridge:
         self._unknown: dict[str, str] = {}      # project id -> the job that timed out
         self._busy: dict[str, threading.Lock] = {}
         self._ids = itertools.count(1)
+        # "Connect AI apps" (step K6): whether the editor shown may serve
+        # Concat's MCP to outside apps. Main learns it from the poll's
+        # answer and reports what it did (`outside`) in the next poll.
+        self._ai_apps = False
+        self._outside: dict = {"on": False, "reason": "off"}
         # Called (on the poll's thread) with a project id when main shows
         # another project or none: the project left the editor.
         self.on_closed = on_closed
@@ -131,17 +136,37 @@ class Bridge:
             before = (self._view.get("shown") or {}).get("project_id")
             self._view = {"shown": shown, "live": bool(view.get("live"))}
             self._seen_at = self._clock()
+            outside = view.get("outside")
+            if isinstance(outside, dict):
+                self._outside = {"on": bool(outside.get("on")), "reason": str(outside.get("reason") or "")[:32]}
+            # What main last heard of the switch: a change answers at once.
+            told = view.get("ai_apps")
             now_id = (shown or {}).get("project_id")
             if before and before != now_id:
                 left = before
             end = self._clock() + max(0.0, hold)
-            while not self._queue and self._clock() < end:
+            while not self._queue and self._clock() < end and (told is None or bool(told) == self._ai_apps):
                 self._cv.wait(timeout=min(1.0, max(0.0, end - self._clock())))
             jobs, self._queue = self._queue, []
             self._seen_at = self._clock()
+            ai_apps = self._ai_apps
         if left and self.on_closed is not None:
             threading.Thread(target=self._closed, args=(left,), daemon=True).start()
-        return {"jobs": jobs}
+        return {"jobs": jobs, "ai_apps": ai_apps}
+
+    def set_ai_apps(self, on: bool) -> None:
+        """The "Let AI apps edit the open project" switch: a held poll
+        answers at once, so main hears it within a second."""
+        with self._cv:
+            self._ai_apps = bool(on)
+            if not on:
+                self._outside = {"on": False, "reason": "off"}
+            self._cv.notify_all()
+
+    def outside(self) -> dict:
+        """The switch, and what main last reported doing with it."""
+        with self._cv:
+            return {"ai_apps": self._ai_apps, **copy.deepcopy(self._outside)}
 
     def _closed(self, project_id: str) -> None:
         try:
@@ -250,6 +275,16 @@ class Bridge:
             got = self._call(project_id, path, "host.live_apply", {"rev": int(rev), "command": command}, timeout)
             return Applied(rev_before=int(got.get("rev_before", rev)), rev_after=int(got.get("rev_after", rev + 1)),
                            created_id=got.get("created_id"), ui_micros=got.get("ui_micros"))
+
+
+    def undo(self, project_id: str, path: str, *, rev: int, timeout: float = 15.0) -> Applied:
+        """The editor's own undo of its last step, only while it is still at
+        revision `rev` (else Refused "conflict"): AI Chat's "undo that"
+        (host.live_undo, fork K6)."""
+        with self._lock(project_id):
+            got = self._call(project_id, path, "host.live_undo", {"rev": int(rev)}, timeout)
+            return Applied(rev_before=int(got.get("rev_before", rev)), rev_after=int(got.get("rev_after", rev + 1)),
+                           ui_micros=got.get("ui_micros"))
 
 
 # ---- the engine's entry points -------------------------------------------------------------------

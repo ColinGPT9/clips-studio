@@ -118,6 +118,31 @@ def where_note(context: str) -> str:
     )
 
 
+# The Editor page's place line (ui/src/renderer/src/lib/editorPlace.ts).
+EDITOR_PLACE = "the Editor page (Clips Kitty Editor)"
+_NOTHING_OPEN = ("no clip is open", "opening a project", "on its list of projects")
+
+
+def editor_tools_offered(context: str) -> bool:
+    """Whether AI Chat gets the editor tools (server/editor_tools.py): the
+    place line says a project is open on the Editor page. Only whether they
+    are offered: which project they change is the one the editor shows."""
+    context = " ".join(str(context or "").split())
+    return context.startswith(EDITOR_PLACE) and not any(x in context for x in _NOTHING_OPEN)
+
+
+def editor_note(context: str) -> str:
+    """The system prompt's line for the editor tools, only when offered."""
+    if not editor_tools_offered(context):
+        return ""
+    return (
+        "A project is open in Clips Kitty Editor. To change it, use the editor tools; call editor_summary first "
+        "when you need to know what is in it. Times are seconds from the start of the clip. A change lands in "
+        "the editor at once and Ctrl+Z there takes it back. Never say something changed unless a tool's answer "
+        "says Done."
+    )
+
+
 def tool_specs(tools: list[dict]) -> list[dict]:
     """The MCP tool list in the shape Ollama's chat API wants."""
     return [
@@ -353,7 +378,7 @@ def run(
         "Work out any 'tomorrow' or 'tonight' from that, and always pass times "
         "in RFC 3339 WITH the offset, like 2026-09-18T12:00:00-05:00."
     )
-    messages = [{"role": "system", "content": chr(10).join(x for x in (SYSTEM, when, where_note(context)) if x)}]
+    messages = [{"role": "system", "content": chr(10).join(x for x in (SYSTEM, when, where_note(context), editor_note(context)) if x)}]
     messages += [m for m in history if m.get("role") in ("user", "assistant")]
     messages.append({"role": "user", "content": message})
 
@@ -432,7 +457,7 @@ def run_cloud(message: str, history: list[dict], tools: list[dict], call_tool, b
         "Work out any 'tomorrow' or 'tonight' from that, and always pass times "
         "in RFC 3339 WITH the offset, like 2026-09-18T12:00:00-05:00."
     )
-    messages = [{"role": "system", "content": chr(10).join(x for x in (SYSTEM, when, where_note(context)) if x)}]
+    messages = [{"role": "system", "content": chr(10).join(x for x in (SYSTEM, when, where_note(context), editor_note(context)) if x)}]
     messages += [{"role": m["role"], "content": str(m.get("content") or "")}
                  for m in history if m.get("role") in ("user", "assistant")]
     messages.append({"role": "user", "content": message})

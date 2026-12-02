@@ -17,6 +17,7 @@
 // - Nothing here interprets an edit, and the page gets no new IPC: the page
 //   always goes through the engine.
 import { realpathSync } from 'node:fs'
+import { readFileSync, rmSync } from 'node:fs'
 import { isAbsolute, win32 } from 'node:path'
 
 /** What the editor shows, as the main process last read it (host.state). */
@@ -28,6 +29,10 @@ export interface LiveView {
   ready: boolean
   rev: number | null
   exporting: boolean
+  /** The editor's process, and whether it can serve outside AI apps
+   *  ("outside" in host.state.features, step K6). */
+  pid?: number
+  outside?: boolean
 }
 
 export interface LiveJob {
@@ -72,7 +77,7 @@ export const ALLOWED_OPS: ReadonlySet<string> = new Set([
   'batch',
   'kittyPatch'
 ])
-const METHODS: ReadonlySet<string> = new Set(['host.live_read', 'host.live_apply'])
+const METHODS: ReadonlySet<string> = new Set(['host.live_read', 'host.live_apply', 'host.live_undo'])
 const CODES: ReadonlySet<string> = new Set([
   'not_shown', 'export', 'sheet', 'drag', 'conflict', 'not_allowed', 'path', 'busy', 'timeout', 'failed'
 ])
@@ -151,6 +156,55 @@ export function insideRoots(
     const base = real(root, resolve)
     return base !== '' && (target === base || target.startsWith(base + '\\'))
   })
+}
+
+/** What an outside AI app may name files in (step K6): the project's own
+ *  folder and Clips Kitty's clips folder, never the whole data folder (other
+ *  projects live there). */
+export function outsideRoots(projectDir: string): string[] {
+  const roots = rootsOf(projectDir)
+  return roots.length === 2 ? [roots[0], win32.join(roots[1], 'clips')] : roots
+}
+
+/** Whether an editor can serve outside AI apps (host.state.features). */
+export function hasOutside(features: unknown): boolean {
+  return Array.isArray(features) && features.includes('outside')
+}
+
+/** Concat's listing for MCP clients (automation.json in the editor's config
+ *  folder) is removed when it names `pid`, an editor that has ended: the belt
+ *  for an editor that ended before it could remove it itself. Never another
+ *  process's listing. */
+export function dropOutsideListing(appData: string, pid: number): boolean {
+  if (!appData || !pid) return false
+  const file = win32.join(appData, 'com.clipskitty.editor', 'automation.json')
+  try {
+    const listing = JSON.parse(readFileSync(file, 'utf8')) as { pid?: unknown }
+    if (listing.pid !== pid) return false
+    rmSync(file, { force: true })
+    return true
+  } catch {
+    return false
+  }
+}
+
+/** What main does with the "Let AI apps edit the open project" switch for
+ *  the editor `view` shows: the host.set_outside call to make (null: none,
+ *  it already did), and the key that remembers it. Off is only ever sent to
+ *  an editor that was told on. */
+export function outsidePlan(
+  wanted: boolean,
+  view: LiveView | null,
+  told: string
+): { key: string; params: Record<string, unknown> | null; reason: string } {
+  if (!wanted) {
+    return { key: '', params: told ? { on: false } : null, reason: 'off' }
+  }
+  if (!view || !view.projectId) return { key: told, params: null, reason: 'no_project' }
+  if (!view.outside) return { key: told, params: null, reason: 'old_editor' }
+  const key = `${view.pid ?? 0}|${folderKey(view.projectDir)}`
+  if (key === told) return { key, params: null, reason: '' }
+  return { key, params: { on: true, roots: outsideRoots(view.projectDir) }, reason: '' }
 }
 
 /** The refusal a job gets before the editor is called, or null to call it. */
@@ -244,15 +298,42 @@ export function startLiveBridge(deps: LiveDeps): { stop: () => void } {
     let body: Record<string, unknown>
     if (refused) {
       body = { job: job.job, ok: false, error: refused }
+    } else if (job.method === 'host.live_undo' && typeof job.rev !== 'number') {
+      body = { job: job.job, ok: false, error: { code: 'not_allowed', message: 'That is not a live call.' } }
     } else {
       const params: Record<string, unknown> =
         job.method === 'host.live_apply'
           ? { path: view!.projectDir, rev: job.rev, job: job.job, command: job.command }
-          : { path: view!.projectDir, what: Array.isArray(job.what) ? job.what : ['document'] }
+          : job.method === 'host.live_undo'
+            ? { path: view!.projectDir, rev: job.rev }
+            : { path: view!.projectDir, what: Array.isArray(job.what) ? job.what : ['document'] }
       const answer = answerOf(await deps.call(job.method, params, CALL_MS))
       body = answer.ok ? { job: job.job, ok: true, result: answer.result } : { job: job.job, ok: false, error: answer.error }
     }
     await post('/editor/live/bridge/done', body, 10000)
+  }
+
+  // "Connect AI apps" (step K6): the switch as the engine last said it, the
+  // editor and project it was told for, and what came of it.
+  let aiApps = false
+  let outsideKey = ''
+  let outside = { on: false, reason: 'off' }
+  const tellOutside = async (view: LiveView | null): Promise<void> => {
+    const plan = outsidePlan(aiApps, view, outsideKey)
+    if (plan.params) {
+      const answer = await deps.call('host.set_outside', plan.params, 5000)
+      const result = (answer.result ?? {}) as { on?: unknown; reason?: unknown }
+      // Asked once per editor and project: a refusal ("taken") is not asked
+      // again until the project or the switch changes.
+      outsideKey = plan.key
+      outside = plan.params.on === true
+        ? { on: result.on === true, reason: result.on === true ? 'serving' : String(result.reason || 'taken').slice(0, 32) }
+        : { on: false, reason: 'off' }
+    } else if (!aiApps) {
+      outside = { on: false, reason: 'off' }
+    } else if (plan.reason) {
+      outside = { on: false, reason: plan.reason }
+    }
   }
 
   void (async () => {
@@ -262,12 +343,14 @@ export function startLiveBridge(deps: LiveDeps): { stop: () => void } {
       const shown = shownOf(view)
       if (!shown && told) {
         // Nothing shown now: said once (hold 0), then wait for an editor.
+        // No project shown: the editor's outside link answers "not shown" to
+        // everything until one is, and the next poll carries the switch.
         await sleep(RETRY_MS)
         continue
       }
       const answer = await post(
         '/editor/live/bridge/poll',
-        { shown, live: !!view?.live, hold: shown ? HOLD_S : 0 },
+        { shown, live: !!view?.live, hold: shown ? HOLD_S : 0, ai_apps: aiApps, outside },
         POLL_MS
       )
       if (!answer) {
@@ -275,6 +358,9 @@ export function startLiveBridge(deps: LiveDeps): { stop: () => void } {
         continue
       }
       told = !shown
+      aiApps = answer.ai_apps === true
+      if (view && view.ready) await tellOutside(view)
+      else if (!aiApps) outside = { on: false, reason: 'off' }
       const jobs = Array.isArray(answer.jobs) ? (answer.jobs as LiveJob[]) : []
       for (const job of jobs) {
         if (stopped) break

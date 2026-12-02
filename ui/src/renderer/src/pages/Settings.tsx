@@ -27,6 +27,7 @@ import {
 } from '../lib/i18n'
 import AICard from '../components/AICard'
 import VoiceCard from '../components/VoiceCard'
+import ConnectAppsCard from '../components/ConnectAppsCard'
 import UploadPostCard from '../components/UploadPostCard'
 import DiscordCard from '../components/DiscordCard'
 import ClipUpdatesCard from '../components/ClipUpdatesCard'
@@ -814,6 +815,9 @@ export default function Settings(): JSX.Element {
       {/* Where the AI and transcription run: this PC first, or a cloud
           provider on the user's own key for PCs that cannot run them. */}
       <AICard onOpenModels={() => window.dispatchEvent(new Event('open-models'))} />
+      {/* The person's own AI apps (Claude Code, Codex...) working with
+          Clips Kitty and the open editor project (step K6). */}
+      <ConnectAppsCard />
       {/* Who speaks a dub or a voice-over: the built-in voice, or the
           person's own voice app on this PC. */}
       <VoiceCard />

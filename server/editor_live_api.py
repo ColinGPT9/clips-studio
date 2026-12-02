@@ -42,6 +42,10 @@ class PollIn(BaseModel):
     shown: dict | None = None
     live: bool = False
     hold: float = HOLD_S
+    # "Connect AI apps" (step K6): the switch as main last heard it, and what
+    # it did with it (host.set_outside's answer).
+    ai_apps: bool | None = None
+    outside: dict | None = None
 
 
 class DoneIn(BaseModel):
@@ -50,6 +54,12 @@ class DoneIn(BaseModel):
     ok: bool
     result: dict | None = None
     error: dict | None = None
+
+
+class ToolIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    tool: str
+    arguments: dict = {}
 
 
 class ApplyIn(BaseModel):
@@ -111,6 +121,16 @@ def install(app, *, data_dir, session_secret: str, bridge_secret: str | None = N
     def bridge_done(body: DoneIn):
         """The main process: the editor's answer to a job."""
         return {"taken": bridge.done(body.model_dump())}
+
+    @app.post("/editor/live/shown/tool", dependencies=[Depends(guard)])
+    def live_tool(body: ToolIn):
+        """One of AI Chat's editor tools (server/editor_tools.py, step K6) on
+        the project the editor shows: the same code AI Chat runs, for the
+        app's own checks. Never another project."""
+        from server import editor_tools
+
+        text, changed = editor_tools.run_tool(bridge, data_dir, body.tool, body.arguments)
+        return {"ok": not text.startswith("Not done"), "changed": changed, "text": text}
 
     @app.get("/editor/live/{project_id}", dependencies=[Depends(guard)])
     def live_state(project_id: str):

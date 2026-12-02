@@ -316,6 +316,26 @@ With a clip open in the editor, ask **AI Chat** for an animation ("add a lower t
 - If an animation's file was deleted, the project still opens without it, and the bar says so.
 - The words inside an animation aren't translated in other language tabs.
 
+### Typed edits in AI Chat
+
+With a project open on the Editor page, tell **AI Chat** what to change and it happens in the editor at once, without the editor closing:
+
+- "add a title that says GG WP at 2 seconds", "put the title at the top", "change title 1 to say NO WAY", "make title 1 red", "remove the second title";
+- "cut the first second", "cut from 5 to 8 seconds", "cut the last 2 seconds";
+- "make the captions yellow and bigger", "move the captions to the top", "hide the captions";
+- "mute the music", "turn the music down to 30 percent", "mute the video's sound";
+- "what's in this clip?" lists its titles (by number), captions, music and sound;
+- "undo that" takes back AI Chat's last change, if you haven't changed anything since.
+
+Good to know:
+
+- Each change is one step in the editor's undo: **Ctrl+Z** in the editor takes it back.
+- On a gaming clip a cut takes every section (gameplay, webcam, game UI) and the captions with it, so they stay in sync.
+- AI Chat only changes the project open on the Editor page, never another one, and never files on your PC.
+- When it can't make a change it starts its answer with **Not done:** and says why: the editor is exporting, one of its windows is open, the time is past the end of the clip, the clip has no music, and so on. Nothing changes then.
+- AI Chat says a change is done only when the editor shows it.
+- With more than one language tab, the change goes on the tab you're looking at.
+
 ### Edit a whole video or a file from your PC
 
 - **A whole video:** on the **Editor** page, under **Edit a whole video**, pick the video and click **Open**.
@@ -359,6 +379,34 @@ Music and sound, volume and fades, colour looks and effects, titles and text, an
 - **Shortcuts need Ctrl inside Clips Kitty**, so a stray letter never changes your timeline: **Ctrl+F** freeze, **Ctrl+Shift+Q** and **Ctrl+Shift+W** delete left and right of the playhead, **Ctrl+Shift+B** the split tool, **Ctrl+M** mute, **Ctrl+H** the pan tool, **Ctrl+N** snap to edges, **Ctrl+Shift+S** the preview axis. **Delete** deletes a clip and **Shift+Delete** deletes it and closes the gap; Backspace doesn't delete clips. **Space**, the arrow keys, **Home** and **End** and the usual Ctrl shortcuts (**Ctrl+Z** undo, **Ctrl+B** split, **Ctrl+S** save, …) work as always. To change any of them, open the editor's **Settings** (**Ctrl+,**) and go to **Shortcuts**. Clips Kitty keeps your changes.
 - If your graphics card can't be used, or the editor can't start, the Editor page says so with **Try again**. Updating the graphics driver usually helps.
 - The editor needs Windows.
+
+## Connect AI apps
+
+**Settings**, in the AI section, has a **Connect AI apps** card. It lets AI apps you already use on this PC, like Claude Code, Claude Desktop or Codex, work with Clips Kitty. They run on your own app and your own account: Clips Kitty doesn't install, sign in to or include any of them.
+
+### Two things an AI app can use
+
+- **Clips Kitty**: find videos, make clips and plan posts. Works whenever Clips Kitty is open.
+- **Clips Kitty Editor**: edit the project open on the Editor page. Only while **Let AI apps edit the open project** is on.
+
+### Set it up
+
+1. Pick your app's tab: **Claude Code**, **Claude Desktop**, **Codex** or **Other apps**.
+2. Press **Copy** and do what the tab says (run the lines in a terminal, or paste them into the app's settings file and restart the app). The lines already hold the right paths for your PC.
+3. To let the app edit the open project, turn on **Let AI apps edit the open project**. It's off until you turn it on.
+
+### While the switch is on
+
+- The app can change only the project open on the Editor page. It can't open other projects, export, or reach files outside the project and your clips.
+- Every change shows **An AI app changed this project. Ctrl+Z takes it back.** in the editor, and one **Ctrl+Z** takes it back.
+- On a gaming clip, a cut or a split from the app keeps every section together, as one by hand does.
+- Turn the switch off, or close Clips Kitty, and the app can't reach the editor any more.
+
+### Good to know
+
+- ChatGPT and Claude on the web can't reach an app on your PC. Use an AI app that runs on your PC.
+- If another Clips Kitty Editor window is already open to AI apps, the card says so: close it, then turn the switch off and on again.
+- Clips Kitty doesn't count or record what AI apps do.
 
 ## Captions and text in the editor
 
