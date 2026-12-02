@@ -329,6 +329,7 @@ function ProjectView({
   const [layoutBusy, setLayoutBusy] = useState(false)
   useEditorCover(layoutOpen)
   const layoutButton = useRef<HTMLButtonElement>(null)
+  const layoutReading = useRef(false)
   const area = useRef<HTMLDivElement>(null)
   const projectsButton = useRef<HTMLButtonElement>(null)
   const publishButton = useRef<HTMLButtonElement>(null)
@@ -688,7 +689,15 @@ function ProjectView({
               type="button"
               className="px-2 py-0.5 rounded-md bg-raised hover:bg-raised/70 aria-disabled:opacity-50 aria-disabled:cursor-not-allowed"
               onClick={() => {
-                if (!layoutBusy) setLayoutOpen(true)
+                if (layoutBusy || layoutReading.current) return
+                // Read the layout the editor has now first: an undo (Ctrl+Z)
+                // there may have taken a live change back since the last read,
+                // and the picker must show that one (black-box run 2, X1).
+                layoutReading.current = true
+                void rereadShownProject(shownProject?.id).finally(() => {
+                  layoutReading.current = false
+                  setLayoutOpen(true)
+                })
               }}
               aria-disabled={layoutBusy}
               title={

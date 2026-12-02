@@ -301,9 +301,9 @@ TikTok, Instagram Reels and YouTube Shorts draw their own buttons, top bar, user
 - The editor stays open and nothing blinks. Changes you haven't saved yet are kept.
 - It is one step in the editor's undo: **Ctrl+Z** takes the new layout back, and **Ctrl+Y** brings it again. Pick **Layout…** again afterwards and it shows the layout you have now.
 - On a gaming clip every section keeps its link to the main video, so cutting, trimming or speeding a piece still moves its webcam and game pieces with it.
-- The editor says no, and changes nothing, while it is exporting, while one of its own windows is open (Export, Settings, the project window), while you are dragging something, or if you changed the clip while the layout was being made. The bar says which, in plain words. Try again when it's done: the layout made for you is kept.
+- The editor says no, and changes nothing, while it is exporting, while one of its own windows is open (Export, Settings, the project window), while you are dragging something, or if you changed the clip while the layout was being made. The bar says which, in plain words. Nothing is put in later on its own: when it's done, pick the layout again in **Layout…**.
 - The video of the old layout stays in the project until you close it, so an undo can still play it. It's tidied up when the project closes.
-- If the editor can't take the layout this way (an older editor, for example), it closes and opens again with the new layout, as before. Never while it is exporting, though: then the bar says **The editor is exporting. Try again when it finishes.**, and your export goes on.
+- If the editor can't take the layout this way (an older editor, for example), it closes and opens again with the new layout, as before. Never while it is exporting, though: then the bar says **The editor is exporting. Try again when it finishes.**, your export goes on, and the layout is not put in until you pick it again.
 - **Layout…** works on the clip open in the editor. To change another clip's layout, open it in the editor first.
 
 ### Animations from AI Chat
