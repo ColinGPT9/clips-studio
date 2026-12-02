@@ -173,7 +173,7 @@ def test_the_catalog_without_words_is_their_over_footage_blocks(cli):
     ]
     hf._catalog_cache.clear()
     # The in-app templates first, then their blocks made to sit over footage.
-    assert [b["name"] for b in hf.catalog()] == ["lens-rain", "rain", "lt-neon-border"]
+    assert [b["name"] for b in hf.catalog()] == ["lens-rain", "rain", "gg-pop", "lt-neon-border"]
     # Searched in Python over one listing: their CLI never gets search words.
     # A background scene hides the clip: never offered, not even by a search (review:anim R1).
     assert hf.catalog("orb") == []

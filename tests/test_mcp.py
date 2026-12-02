@@ -1013,7 +1013,8 @@ def test_the_catalog_tool_pages_under_the_cap(monkeypatch):
                                         "tags": ["overlay"], "duration": 4}, "block", {}) for n in range(80)]
     monkeypatch.setattr(mcp, "_request", _Engine({("GET", "/animations/catalog"): {"items": items}}))
     first = _call("hyperframes_catalog", {})["content"][0]["text"]
-    assert first.startswith("lens-rain [template, whole clip]") and len(first) < 3600
+    assert first.startswith("gg-pop [template, 1.6 s") and "\nlens-rain [template, whole clip]" in first
+    assert len(first) < 3600
     assert "Page 1 of " in first and "Ask with page 2 for more." in first
     second = _call("hyperframes_catalog", {"page": 2})["content"][0]["text"]
     assert second != first and len(second) < 3600

@@ -307,6 +307,7 @@ A clip the editor never exported has no file in `data/clips/projects/`: each rul
 |---|---|
 | `ui/src/main/editor.ts` | start, switch, close; `host.state` polling; exports handed to the engine; the Other languages page's asks relayed (step langs); IPC |
 | `ui/src/main/editorLanguages.ts` | (step langs) the Other languages messages' types and checks, for the main process |
+| `ui/src/main/editorAnimations.ts` | (Animations by hand) the Library > Animations page's messages: types and checks, for the main process |
 | `ui/src/main/index.ts` | `setupEditor(...)`, `watchEditorWindow(win)`; the quit path closes the editor first |
 | `ui/src/main/updater.ts` | "Restart and install" closes the editor first (at most 3 s) |
 | `ui/src/preload/index.ts` | `window.studio.editor` |
@@ -314,6 +315,7 @@ A clip the editor never exported has no file in `data/clips/projects/`: each rul
 | `ui/src/renderer/src/lib/editor.ts` | the page's state outside the page; `openInEditor`, `openEditorProject`; notices; notes |
 | `ui/src/renderer/src/lib/editorStatus.ts` | found or not, read once |
 | `ui/src/renderer/src/lib/editorLanguages.ts` | (step langs) the answers to the editor's Other languages page, and its make around `makeLanguageTabs` |
+| `ui/src/renderer/src/lib/editorAnimations.ts` | (Animations by hand) the answers to the editor's Library > Animations page, with the engine's animation routes |
 | `ui/src/renderer/src/lib/editorCover.ts` | the cover gate (`useEditorCover`) |
 | `ui/src/renderer/src/lib/projectExportPrompt.ts`, `components/editor/ProjectExportPrompt.tsx` | Quick edit's question before it makes an editor export again (ported from b43d905, new words) |
 | `ui/src/renderer/src/lib/api.ts` | `editorApi` (the routes above), `renderRequest` / `newFilesRequest` (E5) |
@@ -370,6 +372,7 @@ Every call checks it comes from the main window's own page (as `plugin-session` 
 | `onExport(cb)` | the engine's take-in answer (plus `project_id`), or `{result: "failed" or "cancelled", error}` |
 | `onMeasure(cb)` | measure again (resize, maximise, restore, full screen, scale change) |
 | `languages(projectId, message)` | (step langs) an answer or news for the editor's Other languages page; `{ok, delivered}`. The folder is the main process's own |
+| `animations(projectId, message)`, `onAnimationsAsk(fn)` | (Animations by hand) the same for the Library > Animations page: answers go out with `host.animations`, asks come in on `editor:animations-ask` |
 | `onLanguagesAsk(cb)` | (step langs) an ask of that page: `{project_id, seq, kind, params}` |
 
 ### The page
@@ -906,3 +909,34 @@ Each live structural change is recorded (`live.applied`, the last 20) with the m
 ### Tests (KL)
 
 `tests/test_editor_live_bridge.py`, `test_editor_live_ops.py`, `test_editor_live_layout.py` (live equals the file path for 9 gaming presets, Letterbox, Center, Auto from the source, Two boxes and Auto as a base video, and one undo gives the document back), `test_editor_live_api.py`, `test_ui_editor_live.py`. The headless checks on the fork build are `D:/clips_research/kitty-editor/kl/check_kl.py`.
+
+## Animations by hand (the editor's Library > Animations page)
+
+The page is the editor's; the work stays in the app, as for Other languages. The editor puts its
+asks in `host.state.asks` (the same list, `seq`, `project`, `kind`, `params`), told apart by the
+`animations.` prefix, and lists `"animations"` in `host.state.features` (hostApi stays 3). The main
+process hands each ask to the page by project id (`editor:animations-ask`) and passes the page's
+answers on with **`host.animations {project, kind, ...}`**, the project folder set by itself. An
+offer and the last status are replayed to an editor started or switched to the project.
+
+| ask (editor to app) | answer(s) (app to editor) |
+|---------------------|---------------------------|
+| `animations.catalog {}` | `catalog {re, version, items: [{name, kind, group, title, description, tags, duration, default_length, addable, reason, text, has_preview, poster}]}` |
+| `animations.preview {name}` | `preview {re, name, poster, frames}` or `preview {re, name, error}` |
+| `animations.effect {name}` | `effect {re, name, variables, duration, default_length}` |
+| `animations.layer {file}` | `layer {re, file, editable, effect, title, values, variables, start, duration, hyperframes, by}` |
+| `animations.add {effect, variables, start, duration?, until_end?}` | `accepted {re}`, then `progress {re, stage, fraction, eta_s}`..., then `done {re, action: "add", file, name, start, duration}` or `failed {re, text}` |
+| `animations.update {file, variables?, start?, duration?}` | as add, `action: "update"`, the new file |
+| `animations.delete {file}` | `done {re, action: "delete", file}` or `failed {re, text}` |
+| (the app on its own) | `offer {available, ready: {ok, text}}` |
+
+- Checks in the main process: a known kind, plain objects, params at most 16 KB, strings at most
+  2,000 characters, lists at most 300 items, answers at most 256 KB; preview pictures only as
+  absolute PNG or JPG paths in an `animations/previews/<name>/` folder, never with `..`.
+- The page never sends `request` or `html`: no AI. Its makes say `source: "page"`.
+- Stages in `progress` are the engine's (`check`, `render`, `gate`, `done`); `eta_s` is null while
+  unknown.
+- An add, update or delete goes into the editor that shows the project as ONE `kittyPatch` (KL's
+  live path, kind `animations`): one Ctrl+Z each. Without live edits it is today's close, apply and
+  reopen.
+

@@ -320,8 +320,9 @@ _catalog_cache: dict[str, dict] = {}
 # The shape of a saved listing's items (_item). A change to how items are read
 # (2: leak and flash overlays are addable; 3: backgrounds, fixed-words cards
 # and NOT_OVER_VIDEO refused, one-shot overlays keep their own length, text
-# and native fit marked) fetches the listing again.
-CATALOG_FORMAT = 3
+# and native fit marked; 4: blocks hf_catalog_notes.json measured as covering
+# the screen refused) fetches the listing again.
+CATALOG_FORMAT = 4
 
 # Blocks that are over-footage by their tags but measured useless over a
 # video (check:anim, 2026-12-01): the reason is what the model is told.
@@ -467,6 +468,11 @@ def _item(raw: dict, kind: str, reg: dict) -> dict:
           and not item["text"]):
         item["addable"] = False
         item["reason"] = FIXED_WORDS
+    elif kind == "block" and (catalog_notes().get(str(item["name"])) or {}).get("covers") is True:
+        # Measured once (video/hf_catalog_notes.json): an opaque scene that
+        # make() would refuse only after a full render.
+        item["addable"] = False
+        item["reason"] = COVERS
     else:
         item["addable"] = True
     item["full_frame"] = full_frame_guess(item)
@@ -572,6 +578,7 @@ SYNONYMS = {
     **dict.fromkeys(("subscribe", "sub", "subscribers"), "subscribe"),
     **dict.fromkeys(("leak", "leaks", "light-leak"), "leak"),
     **dict.fromkeys(("star", "stars", "starry", "starfield", "space"), "star"),
+    **dict.fromkeys(("gg", "ggs", "ggwp", "gj", "wp"), "gg"),
 }
 ALL_WORDS = ("all", "everything", "*", "any", "list")
 
@@ -754,6 +761,15 @@ TEMPLATE_DIR = Path(__file__).resolve().parent / "hf_templates"
 # What the catalog lacks and his asks needed (2026-11-27: rain hitting the
 # lens). Each is a HyperFrames composition whose numbers are typed variables.
 TEMPLATES = {
+    # Animations by hand (2026-12-01): "like it saying gg after killing
+    # someone in GTA". A card, not a full-frame effect: per-template
+    # overrides below.
+    "gg-pop": {
+        "title": "GG pop",
+        "description": "A big GG pops in over the game and out again: for a kill, a win or a clutch",
+        "tags": ["gg", "gaming", "game", "kill", "win", "victory", "clutch", "text", "pop", "title", "overlay"],
+        "full_frame": False, "default_length": 1.6, "duration": 1.6,
+    },
     "lens-rain": {
         "title": "Rain on the lens",
         "description": "Drops land on the camera glass all over the frame, some run down in trails, "
@@ -769,6 +785,9 @@ TEMPLATES = {
         "heavier": {"amount": ["light", "medium", "heavy"]},
     },
 }
+
+
+TEMPLATE_GROUP = "Clips Kitty"
 
 
 def template_file(name: str) -> Path:
@@ -788,13 +807,218 @@ def templates() -> list[dict]:
         out.append({
             "name": name, "kind": "template", "title": meta["title"], "description": meta["description"],
             "tags": list(meta["tags"]), "needs": list(meta.get("needs") or ()),
-            "dimensions": {"width": 1080, "height": 1920}, "duration": 6,
+            "dimensions": {"width": 1080, "height": 1920}, "duration": meta.get("duration", 6),
             "preview": {"poster": str(poster)} if poster.exists() else None,
             "variables": declared_variables(html), "over_footage": True, "addable": True,
-            "full_frame": True, "default_length": "whole", "blend": "normal", "native": False,
+            "full_frame": meta.get("full_frame", True), "default_length": meta.get("default_length", "whole"),
+            "blend": "normal", "native": False, "group": TEMPLATE_GROUP,
             "text": [str(v["id"]) for v in declared_variables(html) if v.get("type") == "string"],
         })
     return out
+
+
+def template_rev(name: str) -> str:
+    """The first 12 hex of a template file's SHA-256 (what a layer was made
+    from, so a later change of the template is known)."""
+    import hashlib
+
+    try:
+        return hashlib.sha256(template_file(name).read_bytes()).hexdigest()[:12]
+    except OSError:
+        return ""
+
+
+# ---- the "Animations by hand" page: groups, catalog notes, previews ------------------
+
+GROUPS = ("Clips Kitty", "Over the video", "Text and cards", "Other blocks", "Can't be added")
+NOTES_FILE = Path(__file__).resolve().parent / "hf_catalog_notes.json"
+COVERS = "a scene that fills the whole screen, so it would hide your video"
+_notes_cache: dict = {}
+
+
+def catalog_notes() -> dict:
+    """What one measure found per block (video/hf_catalog_notes.json:
+    {"hyperframes", "blocks": {name: {"covers", "share"}}}); {} when the
+    file is missing, so a block the notes don't name stays as it is."""
+    if "blocks" not in _notes_cache:
+        try:
+            data = json.loads(NOTES_FILE.read_text(encoding="utf-8"))
+            blocks = data.get("blocks") if isinstance(data, dict) else None
+        except (OSError, ValueError):
+            blocks = None
+        _notes_cache["blocks"] = blocks if isinstance(blocks, dict) else {}
+    return _notes_cache["blocks"]
+
+
+def page_group(item: dict) -> str:
+    """The page's group for one catalog item (Clips Kitty first)."""
+    if item.get("kind") == "template":
+        return GROUPS[0]
+    if not item.get("addable"):
+        return GROUPS[4]
+    if item.get("over_footage"):
+        return GROUPS[1]
+    if item.get("text"):
+        return GROUPS[2]
+    return GROUPS[3]
+
+
+def _poster_of(item: dict) -> str:
+    preview = item.get("preview") if isinstance(item.get("preview"), dict) else {}
+    return str(preview.get("poster") or preview.get("thumbnail") or "")
+
+
+def page_catalog(items: list[dict]) -> list[dict]:
+    """Every template and block (no components) for the page, in group
+    order, each with only what the page shows."""
+    order = {g: i for i, g in enumerate(GROUPS)}
+    out = []
+    for item in items:
+        if item.get("kind") not in ("template", "block"):
+            continue
+        preview = item.get("preview") if isinstance(item.get("preview"), dict) else {}
+        out.append({
+            "name": item.get("name"), "kind": item.get("kind"), "group": page_group(item),
+            "title": item.get("title") or item.get("name"), "description": item.get("description") or "",
+            "tags": list(item.get("tags") or ())[:12], "duration": item.get("duration"),
+            "default_length": item.get("default_length"), "addable": bool(item.get("addable")),
+            "reason": item.get("reason") or "", "text": list(item.get("text") or ()),
+            "has_preview": bool(preview.get("video") or preview.get("poster")) if item.get("kind") == "block"
+            else (TEMPLATE_DIR / str(item.get("name")) / "frame-01.png").exists(),
+            "poster": _poster_of(item) if item.get("kind") == "block" else "",
+        })
+    out.sort(key=lambda i: order.get(i["group"], 9))   # stable: templates keep their order (GG pop first)
+    return out
+
+
+PREVIEW_HOST = "static.heygen.ai"
+PREVIEW_MAX_BYTES = 25 * 1024 * 1024
+PREVIEW_TIMEOUT_S = 20.0
+PREVIEW_FRAMES = 12
+NO_PREVIEW = "No preview for this one."
+PREVIEW_FAILED = "Couldn't get the preview. Check the internet connection."
+_SAFE_NAME = re.compile(r"^[a-z0-9][a-z0-9._-]{0,80}$")
+
+
+def _preview_url(url) -> str:
+    from urllib.parse import urlparse
+
+    url = str(url or "")
+    try:
+        parsed = urlparse(url)
+    except ValueError:
+        return ""
+    return url if parsed.scheme == "https" and parsed.hostname == PREVIEW_HOST else ""
+
+
+def _download(url: str, dest: Path) -> None:
+    """One preview file over IPv4 (IPv6 to some hosts stalls on his PC),
+    at most PREVIEW_MAX_BYTES, PREVIEW_TIMEOUT_S."""
+    import socket
+    import urllib.request
+
+    real = socket.getaddrinfo
+
+    def v4(host, *a, **k):
+        return [r for r in real(host, *a, **k) if r[0] == socket.AF_INET] or real(host, *a, **k)
+
+    tmp = dest.with_suffix(dest.suffix + ".part")
+    socket.getaddrinfo = v4
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": "ClipsKitty"})
+        with urllib.request.urlopen(req, timeout=PREVIEW_TIMEOUT_S) as r, open(tmp, "wb") as f:
+            if int(r.headers.get("Content-Length") or 0) > PREVIEW_MAX_BYTES:
+                raise HyperFramesError("preview too large")
+            got = 0
+            while True:
+                chunk = r.read(65536)
+                if not chunk:
+                    break
+                got += len(chunk)
+                if got > PREVIEW_MAX_BYTES:
+                    raise HyperFramesError("preview too large")
+                f.write(chunk)
+        os.replace(tmp, dest)
+    finally:
+        socket.getaddrinfo = real
+        tmp.unlink(missing_ok=True)
+
+
+def _frames_from(mp4: Path, folder: Path) -> list[Path]:
+    """PREVIEW_FRAMES pictures (360 px wide) spread over a preview MP4, for
+    the page to play as a loop (its UI has no video player)."""
+    from core.binaries import ffmpeg, ffprobe
+
+    probe = spawn([ffprobe(), "-v", "error", "-show_entries", "format=duration", "-of", "json", str(mp4)],
+                  capture_output=True, text=True, timeout=60)
+    try:
+        seconds = float(json.loads(probe.stdout or "{}")["format"]["duration"])
+    except (ValueError, KeyError, TypeError):
+        seconds = 4.0
+    rate = PREVIEW_FRAMES / max(0.5, seconds)
+    for old in folder.glob("frame-*.png"):
+        old.unlink(missing_ok=True)
+    spawn([ffmpeg(), "-v", "error", "-y", "-i", str(mp4), "-vf", f"fps={rate:.4f},scale=360:-2",
+           "-frames:v", str(PREVIEW_FRAMES), str(folder / "frame-%02d.png")],
+          capture_output=True, timeout=120, check=True)
+    return sorted(folder.glob("frame-*.png"))
+
+
+def preview_files(name: str, data_dir: Path, root: Path | None = None, download=None) -> dict:
+    """The page's preview of one effect: {"poster", "frames"} (paths), or
+    {"error": a plain line}.
+
+    Templates answer from video/hf_templates (no download). A catalog block
+    uses only the poster and MP4 its registry cache names, https on
+    static.heygen.ai, at most 25 MB each: fetched the first time into
+    <data>/animations/previews/<name>/, then cut into PREVIEW_FRAMES
+    pictures; later calls read the folder. Nothing else is downloaded."""
+    name = str(name or "").strip()
+    if not _SAFE_NAME.match(name):
+        return {"error": NO_PREVIEW}
+    folder = animations_dir(data_dir) / "previews" / name
+    if name in TEMPLATES:
+        # Copied from the app's own files into the data folder, so the
+        # editor shows pictures from one place only.
+        own = [template_file(name).with_suffix(".png"), *sorted((TEMPLATE_DIR / name).glob("frame-*.png"))]
+        own = [f for f in own if f.exists()]
+        if not own:
+            return {"error": NO_PREVIEW}
+        try:
+            folder.mkdir(parents=True, exist_ok=True)
+            for f in own:
+                dest = folder / ("poster.png" if f.parent == TEMPLATE_DIR else f.name)
+                if not dest.exists() or dest.stat().st_size != f.stat().st_size:
+                    shutil.copyfile(f, dest)
+        except OSError:
+            return {"error": NO_PREVIEW}
+        poster = folder / "poster.png"
+        return {"poster": str(poster) if poster.exists() else "",
+                "frames": [str(folder / f.name) for f in own if f.parent != TEMPLATE_DIR]}
+    poster, mp4 = folder / "poster.jpg", folder / "preview.mp4"
+    frames = sorted(folder.glob("frame-*.png"))
+    if poster.exists() and (frames or not mp4.exists()) and (folder / "done").exists():
+        return {"poster": str(poster), "frames": [str(f) for f in frames]}
+    preview = (registry_item(name, root) or {}).get("preview") or {}
+    poster_url = _preview_url(preview.get("poster") or preview.get("thumbnail"))
+    video_url = _preview_url(preview.get("video"))
+    if not poster_url and not video_url:
+        return {"error": NO_PREVIEW}
+    fetch = download or _download
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        if poster_url and not poster.exists():
+            fetch(poster_url, poster)
+        if video_url and not mp4.exists():
+            fetch(video_url, mp4)
+        frames = _frames_from(mp4, folder) if mp4.exists() else []
+        (folder / "done").write_text("1", encoding="utf-8")
+    except (OSError, HyperFramesError, subprocess.SubprocessError, ValueError) as e:
+        log.warning("hyperframes: preview of %s failed: %s", name, e)
+        return {"error": PREVIEW_FAILED}
+    if not poster.exists() and not frames:
+        return {"error": NO_PREVIEW}
+    return {"poster": str(poster) if poster.exists() else "", "frames": [str(f) for f in frames]}
 
 
 _VARIABLES = re.compile(r"data-composition-variables\s*=\s*'([^']*)'", re.S)
@@ -893,13 +1117,15 @@ COLOUR_WORDS = {
 _HEX = re.compile(r"^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$")
 
 
-def check_pick(name: str, given: dict | None, declared: list[dict], others=None) -> dict:
+def check_pick(name: str, given: dict | None, declared: list[dict], others=None, page: bool = False) -> dict:
     """The model's variables checked against the effect's own types, as the
     values to render: unknown names are refused with the real ones
     (check_variables); an enum takes its value or label in any case; a
     colour a hex code or a plain colour word; a number is clamped (a small
     model's slip never fails a make); a string is trimmed to 120 characters;
-    a missing one gets its default."""
+    a missing one gets its default. `page`: asked from the editor's
+    Animations page, so an empty text line is worded for a person filling
+    in a form, not for a model."""
     check_variables(name, given, declared, others)
     given = dict(given or {})
     texts = [str(v.get("id")) for v in declared if str(v.get("type") or "string") == "string"]
@@ -943,6 +1169,10 @@ def check_pick(name: str, given: dict | None, declared: list[dict], others=None)
         else:
             out[vid] = " ".join(str(value).split())[:120]
     missing = [t for t in texts if not str(out.get(t) or "").strip()]
+    if missing and page:
+        labels = {str(v.get("id")): str(v.get("label") or v.get("id")) for v in declared}
+        raise HyperFramesError("Fill in " + " and ".join(labels.get(m, m) for m in missing)
+                               + ": an empty line would show the block's sample words.")
     if missing:
         # Its sample words ("BILD EXKLUSIV", "Sonderbericht", "Dr. Maya Chen")
         # would go on the person's clip otherwise: some blocks show their
@@ -1734,6 +1964,7 @@ def make(spec: dict, *, size: tuple[int, int], fps: float, out_dir: Path, llm_fa
     t0 = time.monotonic()
     progress = _Progress(on_progress, t0)
     effect = str(spec.get("effect") or spec.get("block") or "").strip()
+    by_page = spec.get("source") == "page"
     out_dir = Path(out_dir)
     hexid = uuid.uuid4().hex[:12]
     name = f"anim-{hexid}.mov"
@@ -1796,8 +2027,8 @@ def make(spec: dict, *, size: tuple[int, int], fps: float, out_dir: Path, llm_fa
 
             if item is not None and item.get("kind") == "template":
                 kind, label = "template", item["title"]
-                values = check_pick(effect, spec.get("variables"), item["variables"], others)
-                duration = duration or 6.0
+                values = check_pick(effect, spec.get("variables"), item["variables"], others, page=by_page)
+                duration = duration or float(item.get("duration") or 6.0)
                 comp_dir = project / "compositions"
                 comp_dir.mkdir(exist_ok=True)
                 composition = template_file(effect).read_text(encoding="utf-8")
@@ -1807,8 +2038,10 @@ def make(spec: dict, *, size: tuple[int, int], fps: float, out_dir: Path, llm_fa
                 # first_frame_empty is not counted: their check raises it on
                 # lens-rain too, with drops on screen at 0 s (measured
                 # 2026-11-30), as on snow and the leaks. The gate measures.
-                warn = (WARN_STILL,)
-                full_frame = True
+                # A card template (gg-pop) shows from its first frame: their
+                # first_frame_empty counts for it.
+                full_frame = item.get("full_frame", True) is not False
+                warn = (WARN_STILL,) if full_frame else (WARN_STILL, WARN_EMPTY_START)
                 mode, box = "fit", None
             else:
                 kind = "block"
@@ -1818,12 +2051,12 @@ def make(spec: dict, *, size: tuple[int, int], fps: float, out_dir: Path, llm_fa
                 given = spec.get("variables")
                 if declared is not None and (item or {}).get("full_frame") and not spec.get("fit"):
                     given = heaviest_start(declared, given)
-                values = check_pick(effect, given, declared, others) if declared is not None else None
+                values = check_pick(effect, given, declared, others, page=by_page) if declared is not None else None
                 info = add_block(project, effect, (values if values is not None else given) or None, root=root)
                 if values is None:
                     if (item or {}).get("full_frame") and not spec.get("fit"):
                         given = heaviest_start(info["variables"], given)
-                    values = check_pick(effect, given, info["variables"], others)
+                    values = check_pick(effect, given, info["variables"], others, page=by_page)
                 declared = declared if declared is not None else info["variables"]
                 duration = duration or info["duration"]
                 comp = project / "compositions" / f"{effect}.html"
@@ -1928,6 +2161,15 @@ def make(spec: dict, *, size: tuple[int, int], fps: float, out_dir: Path, llm_fa
         "seconds": {k: round(v, 1) for k, v in timings.items()}, "label": label,
         "html_file": f"anim-{hexid}.html",
     })
+    try:
+        record["hyperframes"] = installed_version(root or vendor_root())
+    except (OSError, HyperFramesError, ValueError):
+        record["hyperframes"] = ""
+    if record.get("kind") == "template" and record.get("effect"):
+        record["template_rev"] = template_rev(record["effect"])
+    if spec.get("source") in ("page", "chat"):
+        # Which made it, for the "Selected layer" band only: nothing counts it.
+        record["by"] = spec["source"]
     save_record(out_dir, record, kept)
     progress.report("done")
     return {
