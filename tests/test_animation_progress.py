@@ -420,3 +420,24 @@ def test_the_time_left_on_a_busy_pc_neither_sticks_nor_runs_to_one_second(monkey
         if s.get("t", 0) + 20 <= 128:
             window = [x["eta_s"] for x in seen if s.get("t", 0) <= x.get("t", 0) <= s.get("t", 0) + 20]
             assert max(window) - min(window) > 1, (gap, s)
+
+
+def test_past_the_planned_render_time_the_time_left_jumps_once_to_their_figure(monkeypatch):
+    # review:anim-r2 A5: a 130 s render planned at 44.5 s climbed 0.5 s every
+    # second for a minute. Past the planned render time, one step up to the
+    # figure their pct gives; then it counts down.
+    clock = [0.0]
+    monkeypatch.setattr(hf.time, "monotonic", lambda: clock[0])
+    seen = []
+    p = hf._Progress(seen.append, 0.0)
+    p.plan(646, {"write": 0.0, "check": 0.0, "render": 44.5, "gate": 0.0, "review": 0.0})
+    p.report("render")
+    for t in range(1, 128):
+        clock[0] = float(t)
+        p.report("render", pct=min(99.0, 100 * t / 130))
+        seen[-1]["t"] = t
+    etas = [s["eta_s"] for s in seen]
+    rises = sum(1 for a, b in zip(etas, etas[1:]) if b > a + 0.01)
+    assert rises < 0.3 * len(etas)       # was about half; the rest climb before the planned time
+    at60 = next(s for s in seen if s.get("t") == 60)
+    assert 60 <= at60["eta_s"] <= 80     # about 70 s really left

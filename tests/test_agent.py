@@ -281,7 +281,8 @@ def test_the_model_is_told_to_write_plain_words_for_a_person():
 
 
 def test_where_the_box_is_reaches_the_system_prompt(monkeypatch):
-    fake = _Ollama([{"role": "assistant", "content": "ok"}])
+    # Two answers: a bare "ok" to a change nothing made gets one check (CHECK_ASKED).
+    fake = _Ollama([{"role": "assistant", "content": "ok"}, {"role": "assistant", "content": "ok"}])
     monkeypatch.setitem(__import__("sys").modules, "requests", fake)
     agent.run("add a title to this clip", [], _tools(), lambda n, a: ("", None), "http://x", "gemma4:e4b",
               context="the Clip Editor, with clip 7 open")

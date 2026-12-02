@@ -320,9 +320,10 @@ _catalog_cache: dict[str, dict] = {}
 # The shape of a saved listing's items (_item). A change to how items are read
 # (2: leak and flash overlays are addable; 3: backgrounds, fixed-words cards
 # and NOT_OVER_VIDEO refused, one-shot overlays keep their own length, text
-# and native fit marked; 4: blocks hf_catalog_notes.json measured as covering
-# the screen refused) fetches the listing again.
-CATALOG_FORMAT = 4
+# and native fit marked; 4: a freeze-frame dressing is one-shot too; 5: blocks
+# hf_catalog_notes.json measured as covering the screen refused) fetches the
+# listing again.
+CATALOG_FORMAT = 5
 
 # Blocks that are over-footage by their tags but measured useless over a
 # video (check:anim, 2026-12-01): the reason is what the model is told.
@@ -491,8 +492,11 @@ def one_shot(item: dict) -> bool:
     tags = set(item.get("tags") or ())
     if tags & set(ONGOING_TAGS):
         return False
-    return bool(tags & {"flash", "transition", "light-leak"}) or str(item.get("description") or "").lower(
-    ).startswith("finite")
+    desc = str(item.get("description") or "").lower()
+    # "paper, tape, and flash dressing for a freeze-frame" is one beat too
+    # (review:anim-r2 A6).
+    return (bool(tags & {"flash", "transition", "light-leak"}) or desc.startswith("finite")
+            or bool(re.search(r"\b(?:flash|freeze-frame|stinger|burst)\b", desc)))
 
 
 def native_guess(item: dict) -> bool:
@@ -1861,6 +1865,7 @@ class _Progress:
         # The last eta reported in this stage and when, so a new rate never
         # makes the time left jump up (at most RISE_S each report).
         self.last: tuple[float, float] | None = None
+        self.jumped = False
 
     def plan(self, frames: int, est: dict) -> None:
         self.frames = frames
@@ -1898,6 +1903,7 @@ class _Progress:
         if stage != self.stage:
             self.stage, self.since = stage, now
             self.pct = self.pct0 = self.last = None
+            self.jumped = False
         if stage == "render" and extra.get("pct") is not None:
             try:
                 self.pct = float(extra["pct"])
@@ -1908,7 +1914,16 @@ class _Progress:
         if self.callback is None:
             return
         left = self.left(now)
-        if left is not None and self.last is not None:
+        late = (stage == "render" and self.pct is not None and self.pct0 is not None
+                and self.pct - self.pct0[0] >= PCT_TRUSTED and self.est is not None
+                and now - self.since >= self.est.get("render", 0.0))
+        if late and not self.jumped:
+            # Past the planned render time, their own progress replaces the
+            # plan in one step: on a slow PC a gentle climb went 22 s up to
+            # 50 s over a minute (review:anim-r2 A5). Before that, an early
+            # rate is noise (set-up), so the gentle limit stays.
+            self.jumped = True
+        elif left is not None and self.last is not None:
             # At most RISE_S more for each second gone by, whatever the
             # reports' spacing: 1 s apart on a busy PC it stuck, 2 s apart it
             # ran to "1 s left" and sat there (review:anim R6).

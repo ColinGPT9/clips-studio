@@ -455,6 +455,12 @@ def test_a_one_shot_leak_keeps_its_length_and_snow_covers_the_clip():
     items = {i["name"]: i for i in _real_items()}
     assert items["organic-light-leak-overlay"]["default_length"] == 4
     assert items["snow"]["default_length"] == "whole"
+    # review:anim-r2 A6: a freeze-frame dressing is one beat too.
+    if "freeze-frame-dressing" in items:
+        assert items["freeze-frame-dressing"]["default_length"] != "whole"
+    assert hf.one_shot({"kind": "block", "tags": ["overlay"],
+                        "description": "Timeline-driven paper, tape, and flash dressing for a freeze-frame"})
+    assert not hf.one_shot({"kind": "block", "tags": ["weather"], "description": "Snow with a flash of wind"})
 
 
 def test_an_unset_amount_starts_heaviest_and_a_faint_one_goes_one_step_heavier():
