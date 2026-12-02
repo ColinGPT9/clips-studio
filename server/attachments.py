@@ -10,11 +10,14 @@ on it, not the window:
   then ffprobe's video-stream check. It runs when the file is attached (the
   chip, POST /agent/attachment) and again inside /agent/chat, as the file may
   have changed or gone in between.
-* attach_route() decides, with no model, the two common cases: an empty or
-  topic-only message ("Clip this video", "the robberies") is queued by code
-  with the words as the focus; a plain "open it in the editor" is opened by
-  the window. Anything else goes to the model, which can only use the
-  attached file (server/agent.py box_tools), never another path.
+* attach_route() decides, with no model, the two common cases: an empty
+  message, a plain clip request ("Clip this video, the robberies") or a short
+  topic of two words or more ("the robberies") is queued by code with the
+  words as the focus; a plain "open it in the editor" is opened by the
+  window. Anything else goes to the model, which can only use the attached
+  file (server/agent.py box_tools), never another path, and only for what
+  the words ask (asks_for_clips, asks_for_editor): "summarize this video"
+  or "oops wrong file" can't start a run or open the editor.
 
 The path itself never reaches the model, the history or the logs: the model
 is told the file's name and length (attached_line), which matters for a cloud
@@ -196,6 +199,15 @@ _OTHER_VERBS = re.compile(
     re.IGNORECASE,
 )
 TOPIC_WORDS_LIMIT = 12
+# A topic with no clip verb is queued by code only from two words on, and
+# never with one of these: a change of mind, a slip or a filler is not a
+# topic, and queued as one it would start a full GPU run ("oops wrong file").
+_WAVER = re.compile(
+    r"(?<![\w:])(?:wrong|oops|oop|whoops|sorry|mind|nevermind|nvm|forget|abort|quit|pause|ignore|nah|hmm+"
+    r"|lol|lmao|actually|instead|mistake|meant|test|testing|nothing|anything|whatever|idk|huh|um+|uh+)(?![\w:])",
+    re.IGNORECASE,
+)
+TOPIC_MIN_WORDS = 2
 _POST_WORDS = r"post|posts|posting|publish|upload\s+(?:it|them|to)|schedule|tiktok|youtube|instagram|reels|channel"
 _QUESTION = re.compile(r"\?|^\s*(?:what|why|how|who|when|where|which)\b", re.IGNORECASE)
 _NEEDS_MODEL = re.compile(
@@ -226,45 +238,80 @@ def attach_route(message: str) -> tuple[str, str]:
     """What to do with a message that carries a video, without a model:
 
     ("clip", focus)  empty, a plain clip verb with or without a topic, or a
-                     short phrase with no verb (only a topic)
+                     phrase of 2 to 12 words with no verb (only a topic)
     ("edit", shape)  only "open it in the editor" (and a shape)
     ("model", "")    anything else: the model chooses, with the tools. That
                      includes every negation ("don't clip this yet"), every
                      other verb ("summarize", "translate", "make it shorter"),
-                     shapes, time limits and thanks.
+                     shapes, time limits, thanks, a one-word reply and a
+                     change of mind ("oops wrong file", "nevermind").
     """
     words = " ".join(str(message or "").split())
     if not words:
         return ("clip", "")
     if _EDIT_START.search(words) and _EDIT_NAMED.search(words) and not _NOT_EDIT.search(words):
         return ("edit", shape_from(words))
-    if _QUESTION.search(words) or _NEEDS_MODEL.search(words):
+    if _QUESTION.search(words) or _NEEDS_MODEL.search(words) or _WAVER.search(words):
         return ("model", "")
     lead = _LEAD.match(words)
     topic = _JOINER.sub("", words[lead.end():], count=1) if lead else words
     if _OTHER_VERBS.search(topic):
         return ("model", "")
-    if not lead and len(topic.split()) > TOPIC_WORDS_LIMIT:
+    if not lead and not TOPIC_MIN_WORDS <= len(topic.split()) <= TOPIC_WORDS_LIMIT:
         return ("model", "")
     return ("clip", focus_from_request(words))
+
+
+# What the model may do with the attached file, from the person's words: the
+# queue tool only when they ask for clips, Shorts, a cut or a focus, the
+# editor only when they name it, editing or opening. Anything else ("summarize
+# this video", "oops wrong file") is answered with neither tool.
+_CLIP_ASK = re.compile(
+    r"\b(?:clip|clips|clipped|clipping|shorts?|cut|cuts|cutting|highlights?|reels?|focus|focused|focusing"
+    r"|queue|queued)\b",
+    re.IGNORECASE,
+)
+_EDITOR_ASK = re.compile(r"\b(?:editor|edit|edits|editing|open|opens|opening|load)\b", re.IGNORECASE)
+
+
+def asks_for_clips(message: str) -> bool:
+    """Whether the words ask for clips from the attached video. An empty
+    message means "Clip this video"."""
+    words = " ".join(str(message or "").split())
+    return not words or bool(_CLIP_ASK.search(words))
+
+
+def asks_for_editor(message: str) -> bool:
+    """Whether the words ask to open the attached video in the editor."""
+    return bool(_EDITOR_ASK.search(str(message or "")))
 
 
 # ---- what the model is told ---------------------------------------------------
 
 
-def attached_line(name: str, seconds: float) -> str:
+def attached_line(name: str, seconds: float, queue: bool = True, editor: bool = True) -> str:
     """The system line for the model while a video is attached: its name and
-    length, never its path. Short lines, for a 4B model (N1/N2)."""
+    length, never its path, and only the tools this message may use (queue,
+    editor: what box_tools offered). Short lines, for a 4B model (N1/N2)."""
     name = " ".join(str(name or "").split())[:120] or "video"
-    return (
+    lines = [
         f'The person attached a video file to this message: "{name}", {length_words(seconds)} long. '
-        "It is on their PC.\n"
-        "To make clips from it, call queue_local_file. Its file is filled in for you. Pass their words "
-        "about what the clips should be about as focus.\n"
-        "To open it in the video editor, call open_attached_video.\n"
-        "Animations can only go on clips that exist. If they also want effects, queue it, and say that "
-        "once the Shorts are made they can ask for the effect on them."
-    )
+        "It is on their PC. You can't watch or hear it."
+    ]
+    if queue:
+        lines.append("To make clips from it, call queue_local_file. Its file is filled in for you. Pass their "
+                     "words about what the clips should be about as focus.")
+    if editor:
+        lines.append("To open it in the video editor, call open_attached_video.")
+    if queue:
+        lines.append("Animations can only go on clips that exist. If they also want effects, queue it, and say "
+                     "that once the Shorts are made they can ask for the effect on them.")
+    if not queue and not editor:
+        lines.append("You already have this video: never ask them to upload it or for a link. They did not ask "
+                     "for clips or the editor, so do neither and never say you did. You can't summarize or "
+                     "describe it. Answer in one or two sentences, and say what you can do: make Shorts from it "
+                     "(they say \"Clip this video\") or open it in the editor (\"Open it in the editor\").")
+    return "\n".join(lines)
 
 
 def earlier_video_line(title: str, video_id: str, clip_ids: list[int]) -> str:
@@ -286,6 +333,14 @@ _QUEUED = re.compile(r"^Queued as job (\d+) \(video ([^)]*)\)")
 _ALREADY_ID = re.compile(r'"video_id":\s*"([^"]+)"')
 NOT_ATTACHED = ("Not done: to make clips from a file on this PC, attach it with the paperclip "
                 "(Attach a video) below the chat.")
+NOT_ASKED = ("Not done: the person did not ask for that in this message. Do not do it; tell them what "
+             "you can do with the video.")
+# /videos/local ran past the wait (an import that converts a long or old
+# file): the engine still finishes it and adds the job. Never queued twice.
+STILL_IMPORTING = "Still importing"
+IMPORTING_LINE = "Clips Kitty is still adding this video. It will show on the Queue page when it is ready."
+IMPORTING_TEXT = ("Still importing: Clips Kitty is still adding this video. It will show on the Queue page "
+                  "when it is ready. Do not queue it again.")
 ONCE = "Not done: this video was already queued in this reply (job {job}). Say so to the person."
 
 
@@ -293,6 +348,8 @@ def read_queue_result(text: str) -> dict:
     """The queue tool's answer as the panel's state: queued (job, video),
     already (the video), or refused (the reason, in plain words)."""
     text = str(text or "").strip()
+    if text.startswith(STILL_IMPORTING):
+        return {"state": "importing"}
     m = _QUEUED.match(text)
     if m:
         return {"state": "queued", "job_id": int(m.group(1)), "video_id": m.group(2)}

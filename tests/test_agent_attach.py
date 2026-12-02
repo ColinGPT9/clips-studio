@@ -87,8 +87,13 @@ def app(tmp_path, monkeypatch):
     def fake_request(method, path, body=None, timeout=60.0):
         engine.append((method, path, body))
         if path == "/videos/local":
+            engine_waits.append(timeout)
+            if isinstance(engine_answer[0], BaseException):
+                raise engine_answer[0]
             return engine_answer[0]
         return {}
+
+    engine_waits = []
 
     engine_answer = [{"job_id": 7, "video_id": "local_abc123"}]
     monkeypatch.setattr(mcp, "_request", fake_request)
@@ -107,6 +112,7 @@ def app(tmp_path, monkeypatch):
 
         asked = ollama.asked
         calls = engine
+        waits = engine_waits
 
         @staticmethod
         def chat(message="", **extra):
@@ -233,7 +239,8 @@ def test_the_model_can_only_queue_the_attached_file(app, video, tmp_path):
     tools = {t["function"]["name"]: t["function"] for t in app.asked[0]["tools"]}
     assert "path" not in tools["queue_local_file"]["parameters"]["properties"]
     assert "path" not in (tools["queue_local_file"]["parameters"].get("required") or [])
-    assert "open_attached_video" in tools
+    # The editor was not asked for, so it is not offered (fix:attach-r2).
+    assert "open_attached_video" not in tools
     [body] = _local_calls(app)
     assert body["path"] == str(Path(video).resolve()) and body["captions"] is False
     assert "focus" not in body  # the model said something of its own
@@ -355,6 +362,82 @@ def test_outside_mcp_clients_keep_queue_local_file_with_its_path():
     # box_tools copies: the MCP list itself is never changed.
     agent.box_tools(mcp.TOOLS, True)
     assert names["queue_local_file"]["inputSchema"]["required"] == ["path"]
+
+
+# ---- only what the words ask (fix:attach-r2) ----------------------------------------------
+
+
+@pytest.mark.parametrize("message", ["summarize this video", "oops wrong file", "nevermind", "wrong video"])
+def test_words_that_ask_for_no_clips_make_no_job(app, video, message):
+    # gemma4:e4b called both tools for "summarize this video" when they were
+    # offered: neither is offered now, and either one written anyway is refused.
+    app.say([("open_attached_video", {}), ("queue_local_file", {"focus": "key moments and summary"})],
+            "I can't watch videos. Say \"Clip this video\" for Shorts.")
+    r = app.chat(message, attachment={"path": video})
+    assert r.status_code == 200, r.text
+    assert app.asked, "the model answers these"
+    names = _tool_names(app.asked[0])
+    assert "queue_local_file" not in names and "open_attached_video" not in names
+    seen = json.dumps(app.asked[0]["messages"])
+    assert "call queue_local_file" not in seen and "call open_attached_video" not in seen
+    assert _local_calls(app) == []
+    assert all(s["result"] == attachments.NOT_ASKED for s in r.json()["steps"])
+    # Nothing was done: the chip goes back for the next message.
+    assert r.json()["attachment"]["state"] == "unused"
+    assert not agent.changed_something(r.json()["steps"])
+
+
+def test_asking_for_the_editor_offers_only_the_editor(app, video):
+    app.say([("queue_local_file", {}), ("open_attached_video", {"shape": "source"})], "Opened.")
+    r = app.chat("open it in the editor, is it long?", attachment={"path": video})
+    assert r.status_code == 200, r.text
+    names = _tool_names(app.asked[0])
+    assert "open_attached_video" in names and "queue_local_file" not in names
+    assert _local_calls(app) == []
+    assert r.json()["attachment"]["state"] == "edit"
+
+
+# ---- a long import (fix:attach-r2) ------------------------------------------------------------
+
+
+def test_the_import_has_no_timeout(app, video):
+    app.chat("", attachment={"path": video})
+    assert app.waits == [None]
+
+
+def test_an_import_past_the_wait_finds_its_job_and_is_never_queued_twice(app, video):
+    from server.api import _local_video_id
+
+    src = Path(video).resolve()
+    vid = _local_video_id(src, src.stat())
+    d = app.db()
+    try:
+        d.upsert_video(vid, title="stream")
+        job = d.add_job("process", "{}", video_id=vid, title="stream")
+    finally:
+        d.conn.close()
+    app.answer(TimeoutError("timed out"))
+    app.say([("queue_local_file", {}), ("queue_local_file", {"force": True})], "It is being added.")
+    r = app.chat("clip it with captions off", attachment={"path": video})
+    assert r.status_code == 200, r.text
+    assert len(_local_calls(app)) == 1
+    steps = r.json()["steps"]
+    assert steps[0]["result"] == attachments.IMPORTING_TEXT
+    assert "something failed" not in steps[0]["result"]
+    assert steps[1]["result"].startswith("Not done: this video was already queued")
+    got = r.json()["attachment"]
+    assert got["state"] == "queued" and got["job_id"] == job and got["video_id"] == vid
+
+
+def test_an_import_past_the_wait_with_no_job_yet_says_it_is_still_adding(app, video):
+    import urllib.error
+
+    app.answer(urllib.error.URLError(TimeoutError("timed out")))
+    r = app.chat("", attachment={"path": video})
+    assert r.status_code == 200, r.text
+    got = r.json()["attachment"]
+    assert got["state"] == "refused" and got["reason"] == attachments.IMPORTING_LINE
+    assert "something failed" not in r.text
 
 
 def test_clipped_and_opened_in_one_reply(app, video):

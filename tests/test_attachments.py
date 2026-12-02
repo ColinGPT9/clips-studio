@@ -195,9 +195,49 @@ def test_other_words_are_the_focus_as_they_are_at_most_300_characters():
     ("clip this, but not the intro", ("model", "")),
     ("clip this and translate it", ("model", "")),
     ("the robberies " + "and more " * 10, ("model", "")),
+    # a change of mind, a slip or a one-word reply is never a topic (fix:attach-r2:
+    # "oops wrong file" was queued as a full GPU run with that focus)
+    ("oops wrong file", ("model", "")),
+    ("wrong video", ("model", "")),
+    ("sorry wrong file", ("model", "")),
+    ("nevermind", ("model", "")),
+    ("never mind", ("model", "")),
+    ("forget it", ("model", "")),
+    ("abort", ("model", "")),
+    ("quit", ("model", "")),
+    ("pause", ("model", "")),
+    ("ignore this", ("model", "")),
+    ("nah", ("model", "")),
+    ("lol", ("model", "")),
+    ("hmm", ("model", "")),
+    ("actually the other one", ("model", "")),
+    ("robberies", ("model", "")),
+    ("clip this video, oops wrong file", ("model", "")),
+    ("clip this instead", ("model", "")),
 ])
 def test_attach_route(message, route):
     assert att.attach_route(message) == route
+
+
+@pytest.mark.parametrize("message,clips,editor", [
+    ("", True, False),
+    ("summarize this video", False, False),
+    ("oops wrong file", False, False),
+    ("what is this video about?", False, False),
+    ("clip it with captions off", True, False),
+    ("make 3 Shorts", True, False),
+    ("cut the best bits", True, False),
+    ("focus on the car chases", True, False),
+    ("the highlights please", True, False),
+    ("make it shorter", False, False),
+    ("open it in the editor", False, True),
+    ("edit this vertical", False, True),
+    ("clip it and open it in the editor", True, True),
+    ("load it", False, True),
+])
+def test_the_model_gets_a_tool_only_when_the_words_ask_for_it(message, clips, editor):
+    assert att.asks_for_clips(message) is clips
+    assert att.asks_for_editor(message) is editor
 
 
 # ---- what the model is told -----------------------------------------------------
@@ -210,6 +250,16 @@ def test_the_model_gets_the_name_and_length_never_a_path():
     assert ":\\" not in line and "/" not in line.replace("w/", "")
     assert "45 seconds" in att.attached_line("a.mp4", 45)
     assert "1 minute long" in att.attached_line("a.mp4", 61)
+
+
+def test_the_model_is_told_only_the_tools_it_was_offered():
+    neither = att.attached_line("stream.mp4", 725, queue=False, editor=False)
+    assert "queue_local_file" not in neither and "open_attached_video" not in neither
+    assert "do neither" in neither and "Clip this video" in neither
+    only_editor = att.attached_line("stream.mp4", 725, queue=False, editor=True)
+    assert "queue_local_file" not in only_editor and "open_attached_video" in only_editor
+    only_queue = att.attached_line("stream.mp4", 725, queue=True, editor=False)
+    assert "queue_local_file" in only_queue and "open_attached_video" not in only_queue
 
 
 def test_the_earlier_video_line_names_its_clips_best_first():
@@ -234,6 +284,7 @@ def test_the_queue_answer_becomes_the_panels_state():
                     "reason": "The queue is full (5 videos), let one finish or remove one first."}
     assert att.read_queue_result("That was refused: that file doesn't look like a video")["reason"] == \
         "That file doesn't look like a video."
+    assert att.read_queue_result(att.IMPORTING_TEXT) == {"state": "importing"}
 
 
 def test_minutes_and_names():

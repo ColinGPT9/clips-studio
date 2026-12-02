@@ -68,7 +68,7 @@ def _app_version() -> str:
         return "unknown"
 
 
-def _request(method: str, path: str, body: dict | None = None, timeout: float = 60.0):
+def _request(method: str, path: str, body: dict | None = None, timeout: float | None = 60.0):
     """One call to the local API. Raises urllib errors; callers turn those into
     tool errors rather than protocol errors, because a stopped engine is a
     situation to explain, not a malformed request."""
@@ -383,7 +383,12 @@ def _queue_local_file(args: dict) -> str:
     # Where the file came from (a downloaded live's page), only when known.
     if args.get("source_url"):
         body["source_url"] = args["source_url"]
-    out = _request("POST", "/videos/local", body)
+    # No timeout, as Add videos has none: /videos/local imports the whole
+    # file inside the request (a remux, or a full convert for WMV, ProRes,
+    # MPEG-2 and old AVI), which takes minutes on a multi-GB VOD. Cut off at
+    # 60 s, the engine still finished the import and added the job, but the
+    # caller was told it failed, and a retry queued a second full run.
+    out = _request("POST", "/videos/local", body, timeout=None)
     if out.get("job_id") is None:
         return f"Not queued: {json.dumps(out)}"
     return f"Queued as job {out['job_id']} (video {out.get('video_id')})."
