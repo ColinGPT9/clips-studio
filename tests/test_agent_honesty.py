@@ -123,8 +123,10 @@ def test_a_claim_with_no_tool_is_checked_once_then_said_plainly(tmp_path):
     out, ran, model = _exchange([([], HIS_REPLIES[2]), ([], "I am adjusting it now. It is clip 3.")],
                                 log_dir=tmp_path)
     assert model.seen[1][-1] == {"role": "user", "content": agent.CHECK}
-    # The line leads and the false claim is gone (check:anim M3).
-    assert out["reply"] == agent.NOTHING_CHANGED_LINE + "\n\nIt is clip 3."
+    # The line leads and the false claim is gone (check:anim M3), with the
+    # sentences around it: they describe the change that didn't happen
+    # (review:anim-r2 A4). Only a question would stay.
+    assert out["reply"] == agent.NOTHING_CHANGED_LINE
     lines = [json.loads(x) for x in (tmp_path / "agent.jsonl").read_text(encoding="utf-8").splitlines()]
     assert [x.get("action") for x in lines] == ["claim_check", "claim_left"]
     # The log never holds message text.
@@ -271,3 +273,115 @@ def test_the_same_effect_over_the_same_span_is_not_added_twice(monkeypatch):
     assert text.startswith('Nothing to change: "Rain on the lens" on clip 3')
     assert "(the whole clip)" in text
     assert not agent.changed_something([{"tool": "add_animation", "result": text}])
+
+# review:anim-r2 A1 / check:anim-r2 S-A: claims the verb list missed.
+MISSES_R2 = [
+    "I've added the rain, does that look better?",
+    "I've made the rain heavier, would you like anything else?",
+    "I added the snow to clip 3 - want me to make it denser?",
+    "No worries I've added the rain to clip 3.",
+    "Not a problem! I've added the rain to clip 3.",
+    "The droplets now cover the full clip.",
+    "I've increased the rain intensity to make it look heavier across the whole clip.",
+    "Okay! I turned up the rain so it is heavier.",
+    "I've swapped the rain for snow.",
+    "I gave the rain more drops.",
+    "Your rain animation is now longer.",
+    "The animation has been lengthened to 21 seconds.",
+    "I've stretched the rain over the whole clip.",
+    "The rain effect is now set to cover the entire clip.",
+]
+HONEST_R2 = [
+    "Lens rain makes drops slide down the screen; it is added as a layer once you confirm.",
+    "To make it heavier I need to know how heavy you want it: light, medium or heavy?",
+    "Ask me to make it heavier and I will change the amount setting.",
+    "You can now go to the Editor page to see it.",
+    "I will add it once you pick an effect.",
+]
+
+
+@pytest.mark.parametrize("text", MISSES_R2)
+def test_r2_claims_are_caught(text):
+    assert agent.claims_change(text)
+
+
+@pytest.mark.parametrize("text", HONEST_R2)
+def test_r2_honest_replies_are_not_claims(text):
+    assert not agent.claims_change(text)
+
+
+def test_a_change_asked_for_with_no_tool_gets_one_check_whatever_the_words():
+    # His reply 4 in new words: nothing ran and nothing matches the verb list.
+    model = Model([([], "The droplets keep falling from start to finish of the clip."),
+                   ([], "No tool can do that here.")])
+    out = agent._exchange(agent._opening("it should continue throughout the whole video", [], ""), [],
+                          lambda n, a: ("", None), model, "gemma4:e4b")
+    assert model.seen[1][-1] == {"role": "user", "content": agent.CHECK_ASKED}
+    assert out["reply"] == "No tool can do that here."
+
+
+@pytest.mark.parametrize("ask,reply", [
+    ("how do I make the rain heavier?", "Ask me to make it heavier."),
+    ("add a lower third", "What should the lower third say?"),
+    ("make it heavier", "I can't: rain has no heavier setting."),
+])
+def test_no_ask_check_for_a_question_or_a_refusal(ask, reply):
+    model = Model([([], reply)])
+    out = agent._exchange(agent._opening(ask, [], ""), [], lambda n, a: ("", None), model, "gemma4:e4b")
+    assert out["reply"] == reply and len(model.seen) == 1
+
+
+def test_a_real_add_then_silence_answers_with_what_it_did():
+    # A2: "Try again" after a real add invited a second layer.
+    added = 'Added "Rain on the lens" to clip 3 as its own layer, from 0 s to 21.5 s (the whole clip).'
+    out, ran, _ = _exchange_with([([("add_animation", {"clip_id": 3, "effect": "lens-rain"}, None)], ""),
+                                  ([], ""), ([], "")], [added])
+    assert out["reply"] == added and len(ran) == 1
+
+
+def test_a_claim_when_one_change_worked_and_another_was_refused_is_checked():
+    # A3: remove worked, add refused, "I've replaced the rain with snow".
+    out, ran, model = _exchange_with(
+        [([("remove_animations", {"clip_id": 3}, None), ("add_animation", {"clip_id": 3, "effect": "snow"}, None)], ""),
+         ([], "I've replaced the rain with snow on clip 3."),
+         ([], "I removed the rain, but the snow came out invisible, so it wasn't added.")],
+        ['Removed "Rain on the lens" from clip 3.', REFUSED])
+    assert model.seen[2][-1] == {"role": "user", "content": agent.CHECK_PART}
+    assert out["reply"].startswith("I removed the rain")
+
+
+def test_a_refused_try_then_a_working_one_is_not_checked():
+    out, ran, model = _exchange_with(
+        [([("add_animation", {"clip_id": 3, "effect": "rain", "variables": {"amount": "light"}}, None)], ""),
+         ([("add_animation", {"clip_id": 3, "effect": "rain", "variables": {"amount": "heavy"}}, None)], ""),
+         ([], "I've added heavy rain to clip 3.")],
+        ["That was refused: The animation came out too faint to see, so it wasn't added.", 'Added "Rain" to clip 3.'])
+    assert out["reply"] == "I've added heavy rain to clip 3." and len(ran) == 2
+
+
+def test_a_gate_refusal_is_not_rendered_again_with_new_timing():
+    # A7: until_end added to the same refused add was a second full render.
+    call = ("add_animation", {"clip_id": 3, "effect": "snow"}, None)
+    again = ("add_animation", {"clip_id": 3, "effect": "snow", "until_end": True}, None)
+    out, ran, model = _exchange_with([([call], ""), ([again], ""), ([], "The snow came out invisible.")],
+                                     [REFUSED])
+    assert len(ran) == 1 and model.seen[2][-1]["content"].startswith(agent.SAME_REFUSED)
+    # Other refusals may be fixed by new timing: those run again.
+    assert agent._gate_key("add_animation", {"effect": "snow", "start": 9}) == agent._gate_key(
+        "add_animation", {"effect": "snow"})
+
+
+def test_without_claims_keeps_only_questions():
+    # A4: the rest of a false claim stayed under the line.
+    assert agent.without_claims("Done! The rain is heavier.") == ""
+    assert agent.without_claims("I've added the rain. It covers the whole clip now, from 0 to 21.5 s.") == ""
+    assert agent.without_claims("I've added the rain to clip 3, would you like it heavier?") == (
+        "Would you like it heavier?")
+
+
+def test_added_before_counts_a_step_only_for_its_own_clip():
+    # A9: a step with no clip counted for any clip; an odd clip was a 500.
+    no_clip = [{"role": "assistant", "content": "x", "steps": [{"tool": "add_animation", "ok": True}]}]
+    assert not agent.added_before(no_clip, 5)
+    odd = [{"role": "assistant", "content": "x", "steps": [{"tool": "add_animation", "ok": True, "clip": "abc"}]}]
+    assert not agent.added_before(odd, 3)

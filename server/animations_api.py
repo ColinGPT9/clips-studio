@@ -92,7 +92,13 @@ def length_for(item: dict | None, kind: str, length: float, start: float, durati
     room = max(0.0, length - start) if length else None
     if duration:
         return (min(duration, room) if room else duration), False
-    whole = bool(until_end) or kind == "request" or (item or {}).get("default_length") == "whole"
+    item = item or {}
+    # A one-beat full-frame effect (a leak, a flash) keeps its own length
+    # even when the model asks for the clip's end: stretched, a 4 s leak was
+    # one slow wash over 25 s, empty most of the time (check:anim-r2 M-D).
+    # An asked duration (above) still sets any length.
+    one_beat = bool(item.get("full_frame")) and isinstance(item.get("default_length"), (int, float))
+    whole = (bool(until_end) and not one_beat) or kind == "request" or item.get("default_length") == "whole"
     if whole and room:
         return min(LONGEST_S, room), room > LONGEST_S
     own = (item or {}).get("duration")

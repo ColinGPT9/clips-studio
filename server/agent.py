@@ -136,7 +136,16 @@ NUDGE = ("You did not call a tool or answer. If a tool does what was asked, call
 # measured the false alarms and misses this pattern set avoids.
 _CLAIM_VERBS = (r"added|adjusted|adjusting|applied|re-?applied|reapplying|applying|updated|updating|changed|"
                 r"changing|extended|extending|moved|moving|removed|removing|deleted|retimed|"
-                r"created|creating|re-?ran|re-?run|queued|scheduled|fixed|fixing|replaced|replacing|adding")
+                r"created|creating|re-?ran|re-?run|queued|scheduled|fixed|fixing|replaced|replacing|adding|"
+                # Comparative and resize verbs: "I've increased the rain intensity"
+                # (check:anim-r2 S-A, review:anim-r2 A1).
+                r"increased|increasing|decreased|decreasing|raised|raising|lowered|lowering|boosted|boosting|"
+                r"reduced|reducing|intensified|thickened|doubled|tripled|lengthened|lengthening|shortened|"
+                r"stretched|stretching|swapped|swapping|switched|resized|enlarged|tweaked|modified|"
+                r"turned\s+(?:it\s+|them\s+)?(?:up|down)|sped\s+(?:it\s+)?up|slowed(?:\s+(?:it\s+)?down)?|"
+                r"turned\b(?=[^.!?\n]{0,30}\b(?:up|down)\b)")
+_COMPARATIVE = (r"bigger|larger|longer|brighter|heavier|stronger|denser|thicker|shorter|smaller|faster|slower|"
+                r"lighter|darker|softer|clearer|more\s+\w+|less\s+\w+")
 # made/put/set only with something in the app after them: "I made a short
 # list" or "I set up a plan, press Confirm" is not a change (review:anim R2).
 _OBJECT_VERBS = r"made|making|put|set"
@@ -147,19 +156,46 @@ CHANGE_CLAIM = re.compile(
     r"|\bI(?:'ve|’ve| have)?\s+(?:now\s+|just\s+|also\s+)?(?:" + _OBJECT_VERBS + r")\s+(?:the\s+|your\s+|a\s+|an\s+)?"
     r"(?:[\w-]+\s+){0,2}?" + _APP_OBJECT +
     r"|\bI(?:'ll|’ll| will)\s+(?:now\s+|just\s+|go ahead and\s+)?(?:" + _PROMISE_VERBS + r")\b"
+    r"|\bI(?:'ve|’ve| have)?\s+(?:now\s+|just\s+|also\s+)?(?:gave|given)\s+(?:the\s+|your\s+|it\s+|them\s+)?"
+    r"(?:[\w-]+\s+){0,2}?(?:more|less|extra)\b"
     r"|\b(?:is|are|has been|have been|was|were|will be)\s+(?:now\s+)?(?:added|applied|updated|changed|"
-    r"extended|adjusted|removed|correctly added)\b"
-    r"|\bnow (?:spans|covers|runs|lasts|continues|goes|plays|fills|on the (?:whole|entire|full))\b"
-    r"|\b(?:bigger|larger|longer|brighter|heavier|stronger|denser|thicker|shorter|smaller|faster|slower) now\b"
+    r"extended|adjusted|removed|correctly added|lengthened|shortened|stretched|increased|decreased|boosted|"
+    r"reduced|swapped|replaced|moved|retimed|resized|made\s+(?:" + _COMPARATIVE + r")|set\s+to\s+(?:cover|run|span|last|play|fill))\b"
+    r"|\bnow (?:spans?|covers?|runs|lasts|continues|goes|plays|fills|on the (?:whole|entire|full))\b"
+    r"|\b(?:" + _COMPARATIVE + r") now\b"
+    r"|\b(?:is|are|looks?|seems?)\s+now\s+(?:much\s+|far\s+|a\s+(?:lot|bit|little)\s+)?(?:" + _COMPARATIVE + r")\b"
     r"|\b(?:should|will) now (?:be|show|appear|run|play)\b"
     r"|^\s*(?:all\s+)?done\b",
     re.IGNORECASE)
 # Not a claim: after if/once/before/when ("once it is added"), or right after a
 # negation ("so nothing was added", "Nothing was changed": review:anim R2).
-_CLAIM_BEFORE = re.compile(r"\b(?:if|once|before|when|whenever|after|unless)\b[^.!?\n]*$"
-                           r"|(?:\b(?:not|no|nothing|never|none)|n't|n’t)(?:\s+[\w'’]+){0,2}\s*$", re.IGNORECASE)
+# "No problem", "No worries" and "Not a problem" are not negations, comma or
+# not ("No worries I've added ...": review:anim-r2 A1).
+_CLAIM_BEFORE = re.compile(r"\b(?:if|once|before|when|whenever|after|unless|ask me|tell me)\b[^.!?\n]*$"
+                           r"|(?:\b(?:not|no|nothing|never|none)\b(?!\s+(?:problem|worries|worry|trouble|sweat)\b)"
+                           r"(?!\s+a\s+problem\b)|n't|n’t)(?:\s+[\w'’]+){0,2}\s*$", re.IGNORECASE)
 _CLAIM_AFTER = re.compile(r"^\s*(?:nothing|no\b|none\b|not\b)|^[^.!?\n]*\b(?:earlier|before|last reply|"
-                          r"previous reply|first reply|second reply|already did)\b", re.IGNORECASE)
+                          r"previous reply|first reply|second reply|already did)\b"
+                          # "it is added as a layer once you confirm" (review:anim-r2 A8)
+                          r"|^[^.!?\n]*\b(?:once|when|after|if)\s+(?:you|they)\b", re.IGNORECASE)
+# The question part of a sentence: "I've added the rain, does that look
+# better?" keeps "I've added the rain" for the check (review:anim-r2 A1).
+_QUESTION_CLAUSE = re.compile(r"(?:,|;|:|\s[-–—])\s*(?=[^,;:]*\?\s*$)")
+# What a person says when they want something in the app changed, and what a
+# reply says when it refuses or asks back (review:anim-r2 A1, the stronger check).
+ASKS_CHANGE = re.compile(
+    r"\b(?:add|make|put|change|remove|delete|replace|swap|extend|lengthen|shorten|stretch|move|retime|"
+    r"increase|decrease|turn\s+(?:it\s+)?(?:up|down)|speed\s+up|slow\s+down|apply|animate|"
+    r"heavier|lighter|longer|shorter|bigger|smaller|denser|thicker|brighter|darker|stronger|faster|slower|"
+    r"whole\s+(?:clip|video)|throughout)\b", re.IGNORECASE)
+_ASKS_QUESTION = re.compile(r"^\s*(?:how|what|why|which|where|when|who|does|do|is|are|was|were|did)\b", re.IGNORECASE)
+_REFUSES_OR_ASKS = re.compile(
+    r"\?|\b(?:can't|cannot|can’t|couldn't|couldn’t|unable|not able|no ready-made|there is no|there's no|"
+    r"don't have|do not have|isn't|wasn't|refused|nothing was|not added|not changed|didn't|did not|"
+    r"won't|already)\b", re.IGNORECASE)
+CHECK_ASKED = ("They asked for a change, but no tool ran in this reply, so nothing in the app changed. If a tool "
+               "does what they asked, call it now. If none can, tell them so in one or two plain sentences. "
+               "Never say something changed unless a tool changed it.")
 CHECK = ("No tool ran in this turn, so nothing in the app changed, but your reply says it did. If they asked "
          "for a change and no tool did it, call the tool now; if they asked a question, answer it and call "
          "nothing.")
@@ -179,9 +215,12 @@ def claims_change(text: str) -> bool:
     verb after if/once/before/when, one about an earlier reply, or one
     followed by "nothing" is not a claim (review:anim finding 3)."""
     text = (text or "").strip()
-    # Questions are left out sentence by sentence: a claim followed by "Is
-    # there anything else?" passed whole (fix:anim e2e, his ask 4 replayed).
-    text = " ".join(s for s in re.split(r"(?<=[.!?])\s+|\n+", text) if s.strip() and not s.strip().endswith("?"))
+    # Questions are left out: a claim followed by "Is there anything else?"
+    # passed whole (fix:anim e2e, his ask 4 replayed). Only the question
+    # clause goes, so "I've added the rain, does that look better?" is still
+    # read (review:anim-r2 A1).
+    text = " ".join(_statement(s) for s in _sentences(text))
+    text = text.strip()
     if not text:
         return False
     for m in CHANGE_CLAIM.finditer(text):
@@ -191,6 +230,35 @@ def claims_change(text: str) -> bool:
             continue
         return True
     return False
+
+
+def _sentences(text: str) -> list[str]:
+    return [s.strip() for s in re.split(r"(?<=[.!?])\s+|\n+", text or "") if s.strip()]
+
+
+def _statement(sentence: str) -> str:
+    """A sentence without its question: "" for a whole question, the part
+    before the last comma (or dash) for "claim, question?"."""
+    if not sentence.endswith("?"):
+        return sentence
+    cuts = list(_QUESTION_CLAUSE.finditer(sentence))
+    return sentence[:cuts[-1].start()].strip() if cuts else ""
+
+
+def _question(sentence: str) -> str:
+    """The question part of a sentence ("" when it asks nothing)."""
+    if not sentence.endswith("?"):
+        return ""
+    cuts = list(_QUESTION_CLAUSE.finditer(sentence))
+    q = sentence[cuts[-1].end():].strip() if cuts else sentence
+    return q[:1].upper() + q[1:]
+
+
+def asked_for_change(message: str) -> bool:
+    """Whether the person's message asks for something in the app to change
+    ("make the rain heavier"), not a how/what question about it."""
+    message = (message or "").strip()
+    return bool(message) and not _ASKS_QUESTION.match(message) and bool(ASKS_CHANGE.search(message))
 
 
 def changed_something(steps: list[dict]) -> bool:
@@ -205,11 +273,45 @@ def refused_something(steps: list[dict]) -> bool:
                for s in steps)
 
 
+def _refused(step: dict) -> bool:
+    return step.get("tool") not in READ_ONLY and bool(_NOTHING_CHANGED.match(str(step.get("result") or "").strip()))
+
+
+def _changed(step: dict) -> bool:
+    return step.get("tool") not in READ_ONLY and not _refused(step)
+
+
+def refused_still(steps: list[dict]) -> bool:
+    """Whether a change was refused and no later call of the same tool did
+    it: "replace the rain with snow" as a remove that worked and an add that
+    was refused (review:anim-r2 A3). A refused try followed by one that
+    worked is not counted."""
+    for i, s in enumerate(steps):
+        if _refused(s) and not any(_changed(t) and t.get("tool") == s.get("tool") for t in steps[i + 1:]):
+            return True
+    return False
+
+
+def last_change(steps: list[dict]) -> str:
+    """The result of the last tool call that changed something, as the reply
+    when the model says nothing after it (review:anim-r2 A2): the results
+    are already plain English ("Added "Rain on the lens" to clip 3 ...")."""
+    for s in reversed(steps):
+        if _changed(s):
+            return str(s.get("result") or "").strip()
+    return ""
+
+
+CHECK_PART = ("One tool changed something, but another was refused, so part of what they asked did not happen. "
+              "Tell them in one or two plain sentences what changed and what was refused and why. Call nothing.")
+
+
 def without_claims(text: str) -> str:
-    """The reply with its sentences that claim a change taken out (the
-    claim check caught them: review M3, 'I've re-applied the rain ...')."""
-    parts = re.split(r"(?<=[.!?])\s+|\n+", text or "")
-    return " ".join(p.strip() for p in parts if p.strip() and not claims_change(p.strip()))
+    """What is left of a reply the claim check caught twice (review M3, 'I've
+    re-applied the rain ...'): only its questions. The sentences around a
+    false claim describe the change that didn't happen ("It covers the whole
+    clip now", "The rain is heavier": review:anim-r2 A4), so none are kept."""
+    return " ".join(q for q in (_question(s) for s in _sentences(text)) if q)
 
 
 def added_before(history: list[dict], clip_id) -> bool:
@@ -224,10 +326,35 @@ def added_before(history: list[dict], clip_id) -> bool:
         if not isinstance(m, dict) or m.get("role") != "assistant":
             continue
         for s in m.get("steps") or ():
-            if (isinstance(s, dict) and s.get("tool") in ("add_animation", "change_animation") and s.get("ok", True)
-                    and (s.get("clip") is None or clip is None or int(s.get("clip")) == clip)):
+            if not (isinstance(s, dict) and s.get("tool") in ("add_animation", "change_animation") and s.get("ok", True)):
+                continue
+            # A step counts only for its own clip: one with no clip (or an
+            # odd one, from another caller) never lets replace_last replace
+            # another clip's layer, and never fails the call (review:anim-r2 A9).
+            try:
+                step_clip = None if s.get("clip") is None else int(s.get("clip"))
+            except (TypeError, ValueError):
+                continue
+            if step_clip == clip:
                 return True
     return False
+
+
+# Timing never changes whether an animation is refused (invisible, faint,
+# solid): a retry with only these changed is the same call (review:anim-r2 A7).
+_TIMING_ARGS = frozenset({"start", "duration", "until_end", "replace_last", "replace"})
+
+
+_GATE_REFUSAL = re.compile(r"came out (?:invisible|too faint|still)|solid background", re.IGNORECASE)
+
+
+def _gate_key(name: str, args: dict) -> str:
+    """An add_animation call without its timing: the key a gate refusal
+    (invisible, faint, still, solid) is kept under. Other refusals (a start
+    past the clip's end) may well be fixed by new timing."""
+    if name != "add_animation" or not isinstance(args, dict):
+        return ""
+    return "gate:" + _call_key(name, {k: v for k, v in args.items() if k not in _TIMING_ARGS})
 
 
 def _call_key(name: str, args: dict) -> str:
@@ -549,6 +676,8 @@ def _exchange(messages: list[dict], specs: list[dict], call_tool, ask, model_nam
     plan: dict | None = None
     nudged = checked = False
     refused: dict[str, str] = {}
+    last_user = messages[-1] if messages and messages[-1].get("role") == "user" else {}
+    wants_change = asked_for_change(str(last_user.get("content") or ""))
     for turn_no in range(1, MAX_TURNS + 1):
         t0 = _time.monotonic()
         turn = ask(messages)
@@ -567,40 +696,66 @@ def _exchange(messages: list[dict], specs: list[dict], call_tool, ask, model_nam
                 log_turn(log_dir, entry)
                 messages.append({"role": "user", "content": NUDGE_DONE if changed_something(steps) else NUDGE})
                 continue
-            if text and not checked and claims_change(text) and not changed_something(steps):
-                checked = True
-                entry["action"] = "claim_check"
-                log_turn(log_dir, entry)
-                messages.append({"role": "user", "content": CHECK_REFUSED if refused_something(steps) else CHECK})
-                continue
-            if text and checked and claims_change(text) and not changed_something(steps):
+            changed = changed_something(steps)
+            claims = bool(text) and claims_change(text)
+            if text and not checked:
+                check = None
+                if claims and not changed:
+                    check = CHECK_REFUSED if refused_something(steps) else CHECK
+                elif claims and refused_still(steps):
+                    # Something changed and something was refused: the
+                    # reply must not say all of it happened (A3).
+                    check = CHECK_PART
+                elif (wants_change and not changed and plan is None and not refused_something(steps)
+                      and not _REFUSES_OR_ASKS.search(text)):
+                    # They asked for a change, nothing ran, and the reply
+                    # neither refuses nor asks back: whatever its wording,
+                    # nothing changed (review:anim-r2 A1, his reply 4).
+                    check = CHECK_ASKED
+                if check:
+                    checked = True
+                    entry["action"] = "claim_check"
+                    log_turn(log_dir, entry)
+                    messages.append({"role": "user", "content": check})
+                    continue
+            if text and checked and claims and not changed:
                 # The line first, and the false claim taken out, so the reply
                 # never says both (check:anim M3).
                 rest = without_claims(text)
                 text = NOTHING_CHANGED_LINE + (f"\n\n{rest}" if rest else "")
                 entry["action"] = "claim_left"
+            if not text and changed:
+                # The change happened; an empty answer after it is not a
+                # failure, and "Try again" would invite a second layer (A2).
+                text = last_change(steps)
+                entry["action"] = "tool_result_reply"
             log_turn(log_dir, entry)
             # An empty box reads as the app ignoring you. Say so instead.
             return {"reply": text or NO_ANSWER, "steps": steps, "plan": plan, "model": model_name}
         log_turn(log_dir, entry)
         for name, args, call_id in calls:
-            key = _call_key(name, args)
-            if key in refused:
+            key, gate = _call_key(name, args), _gate_key(name, args)
+            seen = refused.get(key) or (refused.get(gate) if gate else None)
+            if seen:
                 # The same call, refused earlier in this reply: never a second
-                # render with the same answer (review:anim R2).
-                result, structured = SAME_REFUSED + refused[key], None
+                # render with the same answer (review:anim R2, A7).
+                result, structured = SAME_REFUSED + seen, None
             else:
                 result, structured = guarded_call(name, args, call_tool)
                 if name not in READ_ONLY and _NOTHING_CHANGED.match(str(result or "").strip()):
                     refused[key] = str(result)[:600]
+                    if gate and _GATE_REFUSAL.search(str(result)):
+                        refused[gate] = refused[key]
             if name in PLAN_TOOLS and structured:
                 plan = structured
             steps.append({"tool": name, "arguments": args, "result": result[:400]})
             messages.append(turn["tool_message"](name, call_id, result[:TOOL_OUTPUT_LIMIT]))
+    done = last_change(steps)
     return {
         "reply": (
-            "I could not finish that in a reasonable number of steps. "
-            "Try asking for one thing at a time."
+            f"{done}\n\nI stopped there: the rest took too many steps." if done else
+             "I could not finish that in a reasonable number of steps. "
+             "Try asking for one thing at a time."
         ),
         "steps": steps,
         "plan": plan,
