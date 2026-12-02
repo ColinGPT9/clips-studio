@@ -56,7 +56,7 @@ def test_the_layout_picker_tries_live_first():
     assert "live.reason === 'not_live'" in body
     assert "t('Putting the new layout in.')" in body
     for words in ("The editor is exporting. Try again when it finishes.",
-                  "Close the open window in the editor first, then try again.",
+                  "Close the editor’s open window first, then try again.",
                   "Finish moving things in the editor first, then try again.",
                   "The editor changed while this was being made. Try again."):
         assert f"t('{words}')" in source, words
@@ -102,3 +102,19 @@ def test_the_layout_picker_reads_the_editor_before_it_opens():
     click = source[source.index("ref={layoutButton}"):]
     click = click[:click.index("aria-disabled={layoutBusy}")]
     assert click.index("rereadShownProject(shownProject?.id)") < click.index("setLayoutOpen(true)")
+
+
+def test_keys_go_to_the_editor_after_a_layout_change():
+    """UX check of step KL: after Done in the Layout picker the keys were on
+    the app's page, so Ctrl+Z did nothing until a click in the editor. A
+    change that went in gives the editor the keys, unless the person put
+    them somewhere else since or the app is not the window in use."""
+    page = _read(RENDERER / "pages" / "Editor.tsx")
+    helper = page[page.index("const giveKeysAfterChange"):]
+    helper = helper[:helper.index("\n  }\n")]
+    for part in ("active === document.body", "active === layoutButton.current",
+                 "area.current?.contains(active)", "document.hasFocus()", "bridge?.focus()"):
+        assert part in helper, part
+    pick = page[page.index("const pickLayout = async"):]
+    pick = pick[:pick.index("\n  }\n")]
+    assert pick.index("clearEditorNotice()") < pick.index("giveKeysAfterChange()")
