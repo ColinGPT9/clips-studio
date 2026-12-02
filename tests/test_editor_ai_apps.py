@@ -18,6 +18,9 @@ import pytest
 import tomllib
 
 from kitty_editor import live
+
+# The routes module needs FastAPI (CI's light install has none).
+pytest.importorskip("fastapi")
 from server import ai_apps_api
 
 ROOT = Path(__file__).resolve().parent.parent
