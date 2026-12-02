@@ -859,3 +859,8 @@ def test_lengths_whole_clip_for_full_frame_own_length_for_cards():
     assert length_for(whole, "effect", 21.52, 0.0, 30, None) == (21.52, False)
     assert length_for(whole, "effect", 150.0, 0.0, None, None) == (120.0, True)
     assert length_for(None, "html", 21.52, 0.0, None, None) == (None, False)
+    # check:anim-r2 M-D: a one-beat full-frame leak keeps its 4 s when the
+    # model asks for the clip's end; an asked length still sets it.
+    leak = {"default_length": 4, "duration": 4, "full_frame": True}
+    assert length_for(leak, "effect", 21.52, 0.0, None, True) == (4.0, False)
+    assert length_for(leak, "effect", 21.52, 0.0, 10, True) == (10, False)
