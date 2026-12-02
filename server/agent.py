@@ -290,13 +290,17 @@ ATTACHED_QUEUE_DESCRIPTION = (
 )
 
 
-def box_tools(tools: list[dict], attached: bool) -> list[dict]:
+def box_tools(tools: list[dict], attached: bool, queue: bool = True, editor: bool = True) -> list[dict]:
     """The tools AI Chat offers for one message: queue_local_file only while
-    a video is attached, then without its path, plus open_attached_video."""
+    a video is attached and the words ask for clips (queue), then without its
+    path, and open_attached_video only when they ask for the editor (editor):
+    server/attachments.py asks_for_clips and asks_for_editor. A model that
+    is offered a tool calls it whatever was asked ("summarize this video"
+    started a run), so a tool not asked for is not offered."""
     out = []
     for tool in tools:
         if tool["name"] == "queue_local_file":
-            if not attached:
+            if not attached or not queue:
                 continue
             schema = tool.get("inputSchema") or {}
             props = {k: v for k, v in (schema.get("properties") or {}).items() if k != "path"}
@@ -304,7 +308,7 @@ def box_tools(tools: list[dict], attached: bool) -> list[dict]:
             tool = {**tool, "description": ATTACHED_QUEUE_DESCRIPTION,
                     "inputSchema": {**schema, "properties": props, "required": required}}
         out.append(tool)
-    if attached:
+    if attached and editor:
         out.append(OPEN_ATTACHED_TOOL)
     return out
 

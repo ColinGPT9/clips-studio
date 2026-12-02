@@ -255,6 +255,23 @@ _IMAGE_SUFFIXES = (".png", ".jpg", ".jpeg", ".webp")
 _VIDEO_SUFFIXES = _ATTACH_VIDEO_SUFFIXES
 
 
+def _local_video_id(src: Path, src_stat) -> str:
+    """The video id /videos/local gives a file: its resolved path, size and
+    modified time (picked_file's), so re-importing the same file reuses its
+    downloads/ entry. AI Chat finds an import's job by it, too.
+
+    usedforsecurity=False because this is a naming scheme, not a defence:
+    nothing trusts it, and collisions cost a duplicate import rather than
+    anything worse. Saying so explicitly keeps the security scanners from
+    reading it as a weak digest."""
+    import hashlib
+
+    return "local_" + hashlib.md5(
+        f"{src}|{src_stat.st_size}|{int(src_stat.st_mtime)}".encode(),
+        usedforsecurity=False,
+    ).hexdigest()[:12]
+
+
 class BrandingAssetIn(BaseModel):
     path: str   # image file on this computer to import as a branding asset
 
@@ -1233,7 +1250,6 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
         anywhere. The user's title/creator/platform fill the same fields a
         downloaded video would get, so it lands in the library and the
         Creators tab exactly like a processed URL."""
-        import hashlib
         import subprocess as sp
 
         # Normalised and checked before anything reads it — see picked_file().
@@ -1269,19 +1285,11 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
         except (ValueError, OSError):
             pass  # only costs a less precise estimate
 
-        # usedforsecurity=False because this is a naming scheme, not a defence:
-        # it turns a path into a stable short id so re-importing the same file
-        # reuses its downloads/ entry. Nothing trusts it, and collisions cost a
-        # duplicate import rather than anything worse. Saying so explicitly
-        # keeps the security scanners from reading it as a weak digest.
-        #
-        # src is already resolved and src_stat already taken, both by
-        # picked_file() — re-doing either here would be a second unchecked
-        # look at the same user-supplied string.
-        vid = "local_" + hashlib.md5(
-            f"{src}|{src_stat.st_size}|{int(src_stat.st_mtime)}".encode(),
-            usedforsecurity=False,
-        ).hexdigest()[:12]
+        # A stable short id for the file (_local_video_id). src is already
+        # resolved and src_stat already taken, both by picked_file() — re-doing
+        # either here would be a second unchecked look at the same
+        # user-supplied string.
+        vid = _local_video_id(src, src_stat)
         dest = data_dir / "downloads" / f"{vid}.mp4"
         dest.parent.mkdir(parents=True, exist_ok=True)
 
@@ -3593,6 +3601,10 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
                                        "seconds": 0, "reason": e.reason}}
         # What happened to it in this exchange, and the job it became.
         held: dict = {"outcome": None, "job": None, "open": None}
+        # What the model may do with it: only what the words ask (an empty
+        # message is "Clip this video"). Code routes below need no model.
+        may_queue = attached is not None and att.asks_for_clips(body.message)
+        may_open = attached is not None and att.asks_for_editor(body.message)
 
         # The plan tool's structured items go to the window, which turns them
         # into a Confirm button; the model only needs to describe the plan.
@@ -3602,6 +3614,10 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
                 # page's own "Edit a file"): the engine can't show the editor.
                 if attached is None:
                     return att.NOT_ATTACHED, None
+                # Only when the words asked for it (box_tools did not offer
+                # it otherwise; a model can still write its name).
+                if not may_open:
+                    return att.NOT_ASKED, None
                 shape = arguments.get("shape")
                 held["open"] = shape if shape in att.EDITOR_SHAPES else "source"
                 return "Opening it in Clips Kitty Editor on the Editor page.", None
@@ -3612,6 +3628,8 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
             # model wrote: no other file can be read or queued from here.
             if attached is None:
                 return att.NOT_ATTACHED, None
+            if not may_queue:
+                return att.NOT_ASKED, None
             if held["job"] is not None:
                 return att.ONCE.format(job=held["job"]), None
             arguments["path"] = str(attached.path)
@@ -3622,6 +3640,14 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
                 arguments.pop("path", None)
             text = str(text).replace(str(attached.path), attached.name)
             got = att.read_queue_result(text)
+            if got["state"] == "importing":
+                # The import ran past the wait: the engine still adds the
+                # job when it is done. Its job, when it is there already;
+                # never a second import in this reply either way.
+                got = importing_job(attached.path)
+                held["job"] = got.get("job_id", "importing")
+                held["outcome"] = got
+                return text, structured
             if got["state"] == "queued":
                 held["job"] = got["job_id"]
                 held["outcome"] = got
@@ -3632,6 +3658,24 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
             elif held["outcome"] is None or held["outcome"].get("state") == "refused":
                 held["outcome"] = got
             return text, structured
+
+        def importing_job(path: Path) -> dict:
+            """The job of a file whose import ran past AI Chat's wait: the
+            newest unfinished job of its video id, else a line that it is
+            still being added (not a refusal: nothing is to be retried)."""
+            try:
+                vid = _local_video_id(path, path.stat())
+                d = db()
+                try:
+                    rows = d.list_jobs(statuses=("queued", "running"))
+                finally:
+                    d.close()
+                for row in rows:
+                    if row["video_id"] == vid:
+                        return {"state": "queued", "job_id": int(row["id"]), "video_id": vid}
+            except Exception:
+                traceback.print_exc()
+            return {"state": "refused", "reason": att.IMPORTING_LINE}
 
         def run_tool(name: str, arguments: dict):
             tool = next((x for x in TOOLS if x["name"] == name), None)
@@ -3671,6 +3715,14 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
                 except Exception:
                     detail = ""
                 return refusal_text(detail or e.reason), None
+            except (TimeoutError, urllib.error.URLError) as e:
+                timed_out = isinstance(e, TimeoutError) or isinstance(getattr(e, "reason", None), TimeoutError)
+                if name == "queue_local_file" and timed_out:
+                    # The engine is still importing the file: not a failure,
+                    # and never queued again (call_tool finds its job).
+                    return att.IMPORTING_TEXT, None
+                traceback.print_exc()
+                return "That did not work — something failed inside the app.", None
             except Exception:  # a tool failing is news, not a crash
                 # Unlike the refusal above, this is an unexpected internal
                 # failure rather than our own API saying no. Its text can
@@ -3746,6 +3798,7 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
             # model. A plain "open it in the editor": opened by the window.
             route, arg = att.attach_route(body.message)
             if route == "clip":
+                may_queue = True
                 args: dict = {"focus": arg} if arg else {}
                 if body.attachment.force:
                     args["force"] = True
@@ -3758,10 +3811,11 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
 
         facts = "\n".join(x for x in (
             clip_facts(body.context or ""),
-            att.attached_line(attached.name, attached.seconds) if attached is not None else "",
+            att.attached_line(attached.name, attached.seconds, queue=may_queue, editor=may_open)
+            if attached is not None else "",
             earlier_video_facts(body.attached_video),
         ) if x)
-        tools = box_tools(TOOLS, attached is not None)
+        tools = box_tools(TOOLS, attached is not None, queue=may_queue, editor=may_open)
         log_dir = Path(config["paths"]["data_dir"]) / "logs"
         try:
             if cloud:

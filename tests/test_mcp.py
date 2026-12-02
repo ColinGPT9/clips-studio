@@ -193,7 +193,7 @@ def test_the_api_base_can_be_overridden(monkeypatch):
 
 def test_the_box_can_set_the_things_the_panel_has_checkboxes_for(monkeypatch):
     sent = {}
-    monkeypatch.setattr(mcp, "_request", lambda m, p, b=None: sent.update({"body": b})
+    monkeypatch.setattr(mcp, "_request", lambda m, p, b=None, **k: sent.update({"body": b})
                         or {"job_id": 7})
     mcp.handle(_request(30, "tools/call", {"name": "queue_video", "arguments": {
         "url": "https://youtu.be/x", "captions": False, "long_clips": True,
@@ -206,7 +206,7 @@ def test_the_box_can_set_the_things_the_panel_has_checkboxes_for(monkeypatch):
 def test_captions_left_alone_are_not_sent_at_all(monkeypatch):
     # The default lives in settings; sending None would override it with nothing.
     sent = {}
-    monkeypatch.setattr(mcp, "_request", lambda m, p, b=None: sent.update({"body": b})
+    monkeypatch.setattr(mcp, "_request", lambda m, p, b=None, **k: sent.update({"body": b})
                         or {"job_id": 7})
     mcp.handle(_request(31, "tools/call", {
         "name": "queue_video", "arguments": {"url": "https://youtu.be/x"}}))
@@ -215,7 +215,7 @@ def test_captions_left_alone_are_not_sent_at_all(monkeypatch):
 
 def test_longform_becomes_a_mode(monkeypatch):
     sent = {}
-    monkeypatch.setattr(mcp, "_request", lambda m, p, b=None: sent.update({"body": b})
+    monkeypatch.setattr(mcp, "_request", lambda m, p, b=None, **k: sent.update({"body": b})
                         or {"job_id": 7})
     mcp.handle(_request(32, "tools/call", {"name": "queue_video", "arguments": {
         "url": "https://youtu.be/x", "longform": "highlights"}}))
@@ -225,7 +225,7 @@ def test_longform_becomes_a_mode(monkeypatch):
 def test_a_watermark_is_looked_up_by_name(monkeypatch):
     calls = []
 
-    def fake(method, path, body=None):
+    def fake(method, path, body=None, **k):
         calls.append(path)
         if path == "/branding":
             return [{"id": 3, "name": "Main channel"}, {"id": 4, "name": "Alt"}]
@@ -239,7 +239,7 @@ def test_a_watermark_is_looked_up_by_name(monkeypatch):
 
 def test_a_watermark_that_does_not_exist_lists_the_real_ones(monkeypatch):
     # Guessing an id here would brand a whole stream with the wrong logo.
-    monkeypatch.setattr(mcp, "_request", lambda m, p, b=None: (
+    monkeypatch.setattr(mcp, "_request", lambda m, p, b=None, **k: (
         [{"id": 3, "name": "Main channel"}] if p == "/branding" else {"job_id": 7}))
     reply = mcp.handle(_request(34, "tools/call", {"name": "queue_video", "arguments": {
         "url": "https://youtu.be/x", "watermark": "nope"}}))
@@ -286,7 +286,7 @@ def test_what_was_not_asked_for_is_left_alone():
 
 def test_a_caption_request_reaches_the_job(monkeypatch):
     sent = {}
-    monkeypatch.setattr(mcp, "_request", lambda m, p, b=None: sent.update({"body": b})
+    monkeypatch.setattr(mcp, "_request", lambda m, p, b=None, **k: sent.update({"body": b})
                         or {"job_id": 7})
     mcp.handle(_request(35, "tools/call", {"name": "queue_video", "arguments": {
         "url": "https://youtu.be/x",
@@ -296,7 +296,7 @@ def test_a_caption_request_reaches_the_job(monkeypatch):
 
 def test_gaming_reaches_the_engine(monkeypatch):
     sent = []
-    monkeypatch.setattr(mcp, "_request", lambda m, p, b=None: sent.append((p, b)) or {"job_id": 7})
+    monkeypatch.setattr(mcp, "_request", lambda m, p, b=None, **k: sent.append((p, b)) or {"job_id": 7})
     mcp.handle(_request(33, "tools/call", {"name": "queue_video", "arguments": {
         "url": "https://youtu.be/x", "gaming": True}}))
     mcp.handle(_request(34, "tools/call", {"name": "queue_local_file", "arguments": {
@@ -310,7 +310,7 @@ def test_gaming_reaches_the_engine(monkeypatch):
 ])
 def test_gaming_detector_and_layout_reach_the_same_engine_options(monkeypatch, tool, path_key, endpoint):
     sent = []
-    monkeypatch.setattr(mcp, "_request", lambda m, p, b=None: sent.append((p, b)) or {"job_id": 7})
+    monkeypatch.setattr(mcp, "_request", lambda m, p, b=None, **k: sent.append((p, b)) or {"job_id": 7})
     layout = {"preset": "split", "cam": [0.7, 0.1, 0.2, 0.3]}
     options = {"gaming": True, "pipeline": {"id": "example-dev/quark-game"},
                "gaming_layout": layout, "captions": False, "max_clips": 2, "min_score": 55, "force": True}
@@ -324,7 +324,7 @@ def test_gaming_detector_and_layout_reach_the_same_engine_options(monkeypatch, t
 
 def test_vertical_live_and_an_original_link_reach_the_engine(monkeypatch):
     sent = []
-    monkeypatch.setattr(mcp, "_request", lambda m, p, b=None: sent.append((p, b)) or {"job_id": 7})
+    monkeypatch.setattr(mcp, "_request", lambda m, p, b=None, **k: sent.append((p, b)) or {"job_id": 7})
     mcp.handle(_request(31, "tools/call", {"name": "queue_video", "arguments": {
         "url": "https://youtu.be/x", "vertical_live": True}}))
     mcp.handle(_request(32, "tools/call", {"name": "queue_local_file", "arguments": {
@@ -903,7 +903,7 @@ def test_list_clips_shows_each_files_length(tmp_path, monkeypatch):
 def test_queue_local_file_passes_the_bars_switches(monkeypatch):
     sent = {}
 
-    def fake(method, path, body=None):
+    def fake(method, path, body=None, **k):
         sent.update(body or {})
         return {"job_id": 5, "video_id": "local-1"}
 
@@ -920,7 +920,7 @@ def test_queue_video_keeps_the_bars_long_form_and_branding(monkeypatch):
     link must not wrap the one again or drop the other."""
     sent = {}
 
-    def fake(method, path, body=None):
+    def fake(method, path, body=None, **k):
         sent.update(body or {})
         return {"job_id": 6, "video_id": "abc"}
 
