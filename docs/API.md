@@ -1681,6 +1681,28 @@ typed variables, and `GET /animations/effect?name=` gives one effect. `GET
 `POST /editor/projects/{id}/animations/apply` (internal, the desktop app's) puts the
 animations queued for a project in after the editor's window let go of it.
 
+**Live edits on the project the editor shows** (internal, the desktop app's own, step KL).
+While Clips Kitty Editor shows a project, a change goes into it as one undo step there,
+with no close and reopen:
+
+- `GET /editor/live/{id}`: `{live, reason}`; `reason` is `"off"`, `"not_polling"`,
+  `"no_live_editor"` or `"not_shown"` when a change would not go in live.
+- `POST /editor/live/{id}/read` (`?document=1` for the document with unsaved edits):
+  `{rev, playhead, selection, ui_micros, document?}`.
+- `POST /editor/live/{id}/apply` `{commands, rev?}`: Concat commands from an allow-list
+  (clips, titles, styles, speed, transforms, keys, tracks, fonts, media inside the
+  project's folder) as one undo step: `{rev_before, rev_after, created_id}`.
+- `POST /editor/projects/{id}/layout/apply_live`: the Layout picker's change, made with
+  `.../layout`, put in live. The old layout's video stays until the project closes in the
+  editor, so its undo still plays.
+
+A refusal is a 409 whose `detail` has `reason` and a plain `message`: `not_live` (use the
+close-and-reopen route instead), `export`, `sheet` (a window open in the editor), `drag`,
+`conflict` (with the editor's `rev`: another edit came first), `not_allowed`, `path`,
+`busy`, `timeout` or `failed`. Nothing changed then. The engine never holds the editor's
+token: the desktop app's main process carries each change to the editor
+(`/editor/live/bridge/*`, guarded by a second secret it shares with the engine only).
+
 Queueing only adds to the queue, which stays stopped until someone starts it, so
 `start_queue` is the Queue page's Start queue button (`POST /queue/resume`).
 `set_clip_text` changes one clip's title, description or hashtags through

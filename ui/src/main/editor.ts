@@ -35,6 +35,7 @@ import { GIVE_BACK_TRIES_MS, keysReturn, type AppAsk } from './editorFocus'
 import { applyShortcutDefaults, editorSettingsPath } from './editorKeys'
 import { placeEditorPlatforms } from './editorPlatforms'
 import { hasLanguagesPage, isFinal, isStatus, validAsk, validMessage, type HostAsk } from './editorLanguages'
+import { startLiveBridge, type LiveView } from './editorLive'
 
 const PROJECT_ID = /^[0-9a-f]{32}$/
 /** How long a start may take before the editor counts as not starting. */
@@ -80,7 +81,8 @@ interface HostState {
   visible: boolean
   focused: boolean
   graphics?: { software?: boolean }
-  project: { path: string; name: string; dirty: boolean } | null
+  /** rev: the editor's revision, which every edit and undo moves (step KL). */
+  project: { path: string; name: string; dirty: boolean; rev?: number } | null
   export: { running: boolean; fraction: number; stage: string }
   exports: HostExport[]
   /** The Other languages page's asks (hostApi 3); an older editor has none. */
@@ -119,12 +121,16 @@ interface Running {
   known: Map<string, { id: string; exportFolder: string }>
   timer: ReturnType<typeof setTimeout> | null
   takeIn: Promise<void>
+  /** Its last host.state: what live edits (./editorLive.ts) are told. */
+  lastState: HostState | null
 }
 
 interface Deps {
   window: () => BrowserWindow | null
   apiPort: number
   secret: string
+  /** The bridge secret shared with the engine for live edits (step KL); '' turns them off. */
+  bridgeSecret?: string
 }
 
 let deps: Deps | null = null
@@ -405,6 +411,7 @@ async function start(projectId: string, exportFolder: string): Promise<{ ok: boo
   const env: NodeJS.ProcessEnv = { ...process.env, CONCAT_EMBED_TOKEN: token }
   delete env.ELECTRON_RUN_AS_NODE
   delete env.CLIPS_KITTY_SESSION_SECRET // the engine's, not the editor's
+  delete env.CLIPS_KITTY_BRIDGE_SECRET // the engine's and this process's only (ED26)
   let child: ChildProcess
   try {
     child = spawn(
@@ -451,7 +458,8 @@ async function start(projectId: string, exportFolder: string): Promise<{ ok: boo
     lastAskSeq: 0,
     known: new Map(places ? [[folderKey(places.dir), { id: projectId, exportFolder }]] : []),
     timer: null,
-    takeIn: Promise.resolve()
+    takeIn: Promise.resolve(),
+    lastState: null
   }
   ed = target
   child.on('error', () => onExit(target, null))
@@ -665,6 +673,7 @@ async function poll(target: Running): Promise<void> {
 }
 
 function applyState(target: Running, state: HostState): void {
+  target.lastState = state
   const software = state.graphics?.software === true
   if (software && !target.software) {
     target.software = true
@@ -1017,8 +1026,36 @@ async function giveKeysBack(win: BrowserWindow): Promise<void> {
   }
 }
 
+/** What the editor shows, for live edits (./editorLive.ts): null while none
+ *  runs, starts or closes. */
+function liveView(): LiveView | null {
+  const target = ed
+  if (!target || !target.ready || target.closing || !target.projectId) return null
+  const state = target.lastState
+  const rev = state?.project?.rev
+  return {
+    projectId: target.projectId,
+    projectDir: target.projectDir,
+    live: Array.isArray(state?.features) && (state.features as unknown[]).includes('live'),
+    ready: true,
+    rev: typeof rev === 'number' ? rev : null,
+    exporting: state?.export?.running === true
+  }
+}
+
 export function setupEditor(options: Deps): void {
   deps = options
+  startLiveBridge({
+    apiPort: options.apiPort,
+    secret: options.bridgeSecret ?? '',
+    view: liveView,
+    call: (method, params, timeoutMs) => {
+      const target = ed
+      return target && target.ready && !target.closing
+        ? rpc(target, method, params, timeoutMs)
+        : Promise.resolve({ error: 'not_shown: the editor closed' })
+    }
+  })
   screen.on('display-metrics-changed', (_event, _display, changed) => {
     if (changed.includes('scaleFactor')) void checkScale()
   })
@@ -1136,6 +1173,9 @@ export function setupEditor(options: Deps): void {
   })
 
   ipcMain.handle('editor:getState', (event) => (ownFrame(event) ? pub : null))
+  // Asked fresh before a change closes the editor on purpose (the Layout
+  // picker's fallback, an animation): closing it would stop an export.
+  ipcMain.handle('editor:exporting', async (event) => (ownFrame(event) ? editorExporting() : false))
 
   // An answer or news from the page for the editor's Other languages page
   // (step "langs"). The page names the project by its id; its folder is the

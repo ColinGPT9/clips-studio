@@ -78,7 +78,7 @@ def test_every_quit_route_closes_the_editor_first():
     updater = _read(MAIN / "updater.ts")
     install = updater[updater.index("ipcMain.handle('update:install', async"):]
     assert install.index("await closeEditor(3000)") < install.index("autoUpdater.quitAndInstall(")
-    assert "setupEditor({ window: () => mainWindow, apiPort: API_PORT, secret: SESSION_SECRET })" in index
+    assert "setupEditor({ window: () => mainWindow, apiPort: API_PORT, secret: SESSION_SECRET, bridgeSecret: BRIDGE_SECRET })" in index
     assert "watchEditorWindow(win)" in index
 
 

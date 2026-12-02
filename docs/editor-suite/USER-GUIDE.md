@@ -294,6 +294,18 @@ TikTok, Instagram Reels and YouTube Shorts draw their own buttons, top bar, user
 - The editor remembers your pick. Until you pick, it starts on the app your clip's captions were made for (for example Reels when your caption style keeps clear of Reels).
 - Gaming clips work the same way: the webcam, second webcam and Game UI layers are checked too. The gameplay layer and a layer filling the whole width at an edge are meant to run under the apps, so they aren't outlined.
 
+### Change the layout without closing the editor
+
+**Layout…** at the top of the Editor page changes a clip's layout (a gaming layout, **Auto**, **Letterbox**, **Center** or **Two boxes**). With this update the new layout goes straight into the editor while it shows your clip:
+
+- The editor stays open and nothing blinks. Changes you haven't saved yet are kept.
+- It is one step in the editor's undo: **Ctrl+Z** takes the new layout back, and **Ctrl+Y** brings it again. Pick **Layout…** again afterwards and it shows the layout you have now.
+- On a gaming clip every section keeps its link to the main video, so cutting, trimming or speeding a piece still moves its webcam and game pieces with it.
+- The editor says no, and changes nothing, while it is exporting, while one of its own windows is open (Export, Settings, the project window), while you are dragging something, or if you changed the clip while the layout was being made. The bar says which, in plain words. Try again when it's done: the layout made for you is kept.
+- The video of the old layout stays in the project until you close it, so an undo can still play it. It's tidied up when the project closes.
+- If the editor can't take the layout this way (an older editor, for example), it closes and opens again with the new layout, as before. Never while it is exporting, though: then the bar says **The editor is exporting. Try again when it finishes.**, and your export goes on.
+- **Layout…** works on the clip open in the editor. To change another clip's layout, open it in the editor first.
+
 ### Animations from AI Chat
 
 With a clip open in the editor, ask **AI Chat** for an animation ("add a lower third that says GG"). It is made, then the editor closes and opens again by itself in a moment with the animation as a new layer on top. **Remove the animations** deletes those layers the same way. Undo in the editor doesn't go back past that reopen: delete the layer instead.
@@ -324,9 +336,9 @@ Once you've exported a clip from the editor, anything that makes the clip again 
 
 The old clip editor (Quick edit) had a few tools that Clips Kitty Editor doesn't have yet. They come back in later updates:
 
-- **Gaming layouts:** switching a clip's gaming or reaction layout, and **Remember for this creator**. Next, in the gaming update. Until then a gaming clip opens in the editor with the layout the AI gave it.
+- **Remember for this creator** for a gaming or reaction layout. Next, in the gaming update. (Switching a clip's gaming layout is in **Layout…**, above.)
 - **Automatic** framing for a clip. In the reframing update.
-- **Letterbox and Center** framing, and the note on a **Vertical Live** clip's framing. In the editor's own panel.
+- The note on a **Vertical Live** clip's framing. In the editor's own panel. (**Letterbox** and **Center** are in **Layout…**, above.)
 - **Word tools:** muting or cutting a single word by clicking it, censoring swear words, and tightening pauses and filler words. In the editor's own panel. Until then, split the video at the word with the split tool and mute or delete that piece by hand.
 - **Swap speakers** for the second speaker's caption colour. In the same panel update. Until then, change a caption's colour in the editor by hand.
 - **Plugin suggested edits** (Use, Take it back, Hide). In a later panel update. Plugins' notes and ratings still show on the Clips page.
