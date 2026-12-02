@@ -123,10 +123,10 @@ def test_a_claim_with_no_tool_is_checked_once_then_said_plainly(tmp_path):
     out, ran, model = _exchange([([], HIS_REPLIES[2]), ([], "I am adjusting it now. It is clip 3.")],
                                 log_dir=tmp_path)
     assert model.seen[1][-1] == {"role": "user", "content": agent.CHECK}
-    # The line leads and the false claim is gone (check:anim M3), with the
-    # sentences around it: they describe the change that didn't happen
-    # (review:anim-r2 A4). Only a question would stay.
-    assert out["reply"] == agent.NOTHING_CHANGED_LINE
+    # The line leads and the false claim is gone (check:anim M3). A plain
+    # sentence that describes no change stays, so an explanation is never
+    # wiped (review:anim-r3); one about the change goes (review:anim-r2 A4).
+    assert out["reply"] == agent.NOTHING_CHANGED_LINE + "\n\nIt is clip 3."
     lines = [json.loads(x) for x in (tmp_path / "agent.jsonl").read_text(encoding="utf-8").splitlines()]
     assert [x.get("action") for x in lines] == ["claim_check", "claim_left"]
     # The log never holds message text.
@@ -385,3 +385,99 @@ def test_added_before_counts_a_step_only_for_its_own_clip():
     assert not agent.added_before(no_clip, 5)
     odd = [{"role": "assistant", "content": "x", "steps": [{"tool": "add_animation", "ok": True, "clip": "abc"}]}]
     assert not agent.added_before(odd, 3)
+
+
+# review:anim-r3 / check:anim-r3 S3-B: messages with a change word that ask
+# for no change. CHECK_ASKED ("call it now") must not fire on these.
+NOT_ASKS = [
+    "thanks, the rain is heavier now, perfect",
+    "ok it covers the whole clip now, thank you",
+    "please explain how to add a lower third",
+    "don't change anything, just tell me which layers clip 3 has",
+    "hey can you help me make a short",
+    "make clips from my latest stream",
+    "can you tell me what the snow effect looks like",
+    "I want to know if you can make the rain longer",
+    "tell me which effects you can add to make the clip look rainy",
+    "give me a list of the rain effects",
+]
+ASKS = [
+    "make the rain heavier",
+    "add a title to this clip",
+    "ok now add snow",
+    "can you animate this video using Hyperframes to make it look like water droplets are going in the video",
+    "it should continue throughout the whole video when i drag it does nothing and i cant see it",
+    "please put a lower third that says GG WP",
+    "I want the leak to cover the whole clip",
+]
+
+
+@pytest.mark.parametrize("message", NOT_ASKS)
+def test_not_a_change_request(message):
+    assert not agent.asked_for_change(message)
+
+
+@pytest.mark.parametrize("message", ASKS)
+def test_a_change_request(message):
+    assert agent.asked_for_change(message)
+
+
+def test_make_it_longer_is_a_request_only_after_an_animation():
+    before = [{"role": "user", "content": "add rain on the lens to clip 3"},
+              {"role": "assistant", "content": "Added it."}]
+    assert agent.asked_for_change("make it longer", before)
+    assert not agent.asked_for_change("make it longer", [{"role": "user", "content": "find my best moments"}])
+
+
+def test_an_answer_with_a_change_word_is_left_alone():
+    # irl_howto: the list of effects was replaced by "I understand. Please let me know ...".
+    answer = "Rain on the lens, falling rain and a storm flash can make the clip look rainy."
+    model = Model([([], answer), ([], "unused")])
+    out = agent._exchange(agent._opening("tell me which effects you can add to make the clip look rainy", [], ""),
+                          [], lambda n, a: ("", None), model, "gemma4:e4b")
+    assert out["reply"] == answer and len(model.seen) == 1
+
+
+@pytest.mark.parametrize("text", [
+    "I've given you more options below.",
+    "You can add more drops now from the Animations page.",
+    "Full-frame effects are set to cover the whole clip unless you give a length.",
+    "The old editor was replaced by Clips Kitty Editor.",
+    "You can drag its end to make it longer now that it snaps.",
+    "Rain was removed from the list of effects that need a stronger model.",
+    "Clips are made faster now that the GPU is used.",
+    "I can make it longer, shorter, or heavier.",
+])
+def test_explanations_are_not_claims(text):
+    assert not agent.claims_change(text)
+
+
+@pytest.mark.parametrize("text", [
+    "All set: the rain fills the whole video.",
+    "I've bumped up the rain.",
+    "The rain has been intensified.",
+    "I amplified the leak.",
+])
+def test_more_claims_are_caught(text):
+    assert agent.claims_change(text)
+
+
+def test_a_closing_offer_is_not_asking_back():
+    # "All set ... Anything else?" after "make the rain heavier" passed unchecked.
+    assert not agent.asks_back("The rain fills the whole video. Anything else?")
+    assert not agent.asks_back("The drops are bigger, does that look better?")
+    assert agent.asks_back("Which clip should get the rain?")
+    assert agent.asks_back("Paste the link to your stream and I will start.")
+    model = Model([([], "The rain fills the whole video. Anything else?"), ([], "No tool can do that here.")])
+    out = agent._exchange(agent._opening("make the rain heavier", [], ""), [], lambda n, a: ("", None), model,
+                          "gemma4:e4b")
+    assert model.seen[1][-1] == {"role": "user", "content": agent.CHECK_ASKED}
+    assert out["reply"] == "No tool can do that here."
+
+
+def test_an_explanation_survives_a_caught_claim():
+    # test_explanation_wiped: only "Nothing was changed ..." was left.
+    left = agent.without_claims("I've added the rain. The old editor was replaced by Clips Kitty Editor. "
+                                "Each animation is its own layer there, and you can drag its end.")
+    assert "own layer" in left and "added" not in left
+    assert agent.without_claims("I've added the rain. It covers the whole clip now.") == ""
