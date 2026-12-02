@@ -33,7 +33,7 @@ import time
 import traceback
 from pathlib import Path
 
-from fastapi import HTTPException
+from fastapi import HTTPException, Query
 from pydantic import BaseModel
 
 
@@ -57,6 +57,9 @@ class AnimationIn(BaseModel):
     # AI Chat's id for this ask: GET /animations/progress?run= reads how far
     # the make is. Never part of the animation itself.
     progress_id: str | None = None
+    # Who asked: "page" (Animations by hand) or "chat" (AI Chat). Kept in the
+    # layer's record only to word the page's "Selected layer" band.
+    source: str | None = None
 
 
 class ChangeIn(BaseModel):
@@ -68,6 +71,7 @@ class ChangeIn(BaseModel):
     model: str | None = None
     project_id: str | None = None
     progress_id: str | None = None
+    source: str | None = None
 
 
 log = logging.getLogger(__name__)
@@ -315,7 +319,10 @@ def _probe(path: Path) -> tuple[tuple[int, int], float, float]:
     return size, fps or 30.0, duration
 
 
-def install(app, *, config, db, data_dir, broadcaster=None) -> None:
+def install(app, *, config, db, data_dir, broadcaster=None, live_bridge=None) -> None:
+    """`live_bridge`: a dict whose "bridge" is KL's live.Bridge once the
+    editor routes are up (server/api.py sets it later): with it, a change
+    goes into the editor that shows the project as one undo step."""
     from kitty_editor import animations
     from video import hyperframes as hf
 
@@ -360,7 +367,8 @@ def install(app, *, config, db, data_dir, broadcaster=None) -> None:
         if exe is None:
             return "later"
         try:
-            animations.apply(data_path, project_id, exe=exe)
+            animations.apply(data_path, project_id, exe=exe,
+                             bridge=(live_bridge or {}).get("bridge"))
         except animations.Held:
             publish({"type": "editor_animations", "project_id": project_id, "state": "pending"})
             return "held"
@@ -418,11 +426,17 @@ def install(app, *, config, db, data_dir, broadcaster=None) -> None:
 
     @app.get("/animations/catalog")
     def animations_catalog(query: str = "", block: str = "", effect: str = "", kind: str = "",
-                           page: int = 1, per_page: int = 30):
+                           page: int = 1, per_page: int = 30, every: int = Query(0, alias="all")):
         """The catalog (in-app templates, their blocks and components),
-        searched; paged for the "Animations by hand" page and the tools.
-        effect (or block) gives one effect's typed variables."""
+        searched and paged for the tools. effect (or block) gives one
+        effect's typed variables. all=1: every template and block (no
+        components), unsearched and unpaged, each with its page group, for
+        the "Animations by hand" page."""
         try:
+            if every:
+                items = hf.page_catalog(hf.catalog_all(data_dir=data_path))
+                return {"items": items, "total": len(items), "groups": list(hf.GROUPS),
+                        "version": hf.installed_version(hf.vendor_root())}
             name = effect or block
             if name:
                 item = hf.find_effect(name, data_dir=data_path)
@@ -450,6 +464,15 @@ def install(app, *, config, db, data_dir, broadcaster=None) -> None:
             return {**item, "variables": hf.effect_variables(item["name"], data_dir=data_path)}
         except hf.HyperFramesError as e:
             raise _fail(e) from e
+
+    @app.get("/animations/preview")
+    def animation_preview(name: str):
+        """One effect's preview for the page: {"poster", "frames"} (paths in
+        the data folder or the app's templates), or {"error"}: only the
+        catalog's own preview files are ever downloaded."""
+        if not name or len(name) > 80:
+            raise HTTPException(400, "Give the effect's name.")
+        return {"name": name, **hf.preview_files(name, data_path)}
 
     @app.get("/animations/record")
     def animation_record(file: str):
@@ -604,6 +627,8 @@ def install(app, *, config, db, data_dir, broadcaster=None) -> None:
         spec = body.model_dump(exclude_none=True)
         for key in ("project_id", "progress_id", "until_end", "replace"):
             spec.pop(key, None)
+        if spec.get("source") not in ("page", "chat"):
+            spec.pop("source", None)
         if spec.get("block") and not spec.get("effect"):
             spec["effect"] = spec.pop("block")
         spec.pop("block", None)
@@ -739,6 +764,9 @@ def install(app, *, config, db, data_dir, broadcaster=None) -> None:
                                                           **(body.variables or {})},
                 "start": start, "duration": round(want, 3), "kind_for_estimate": record.get("kind") or "block",
                 "under": {"path": str(path), "offset": 0.0}}
+        source = body.source if body.source in ("page", "chat") else record.get("by")
+        if source:
+            spec["source"] = source
         if record.get("fit", {}).get("mode") == "box":
             spec["fit"] = record["fit"]
         item = hf.find_effect(record["effect"], data_dir=data_path)

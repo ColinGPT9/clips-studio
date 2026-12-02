@@ -630,19 +630,129 @@ def _retime(project: dict, file: str, start, duration) -> int:
     return done
 
 
-def apply(data_dir, project_id: str, *, exe: str, open_session=None) -> dict:
+def _layer_ops(changes: list[dict]) -> list[dict]:
+    return [c for c in changes if isinstance(c.get("remove"), dict) or isinstance(c.get("replace"), dict)
+            or isinstance(c.get("retime"), dict)]
+
+
+def transform(project: dict, changes: list[dict], todo: list[dict], mint) -> dict:
+    """The queued changes made on a project document (the editor's own,
+    unsaved edits included), for the live path (step KL): a remove-all
+    takes every layer off; each planned add (`todo`: entries with "path",
+    the file linked into the project's media folder, and "add_id") goes on
+    a new lane on top of every tab, shaped as the file path shapes it; then
+    remove-some, replace and retime as the file path does them. Files stay
+    in the bin (a kittyPatch never takes one out). `mint(prefix)` gives new
+    ids. Returns the document (changed in place)."""
+    last = max((i for i, c in enumerate(changes) if c.get("remove") == "all"), default=-1)
+    if last >= 0:
+        _strip(project, set())
+    tabs = _timelines(project) or [project]
+    present = {str(c.get(ADD_KEY)) for t in tabs for c in t.get("clips") or () if isinstance(c, dict)
+               and c.get(ADD_KEY)}
+    for entry in todo:
+        if str(entry.get("add_id")) in present:
+            continue   # made already (a retry after a crash)
+        target = str(entry["path"])
+        media = next((m for m in project.get("media") or () if isinstance(m, dict)
+                      and Path(str(m.get("path") or "")).name == Path(target).name), None)
+        if media is None:
+            media = {"id": mint("m"), "path": target, "$probe": target}
+            project.setdefault("media", []).append(media)
+        for timeline in tabs:
+            lane = {"id": mint("t"), "muted": False, "visible": True}
+            timeline.setdefault("tracks", []).append(lane)
+            whole = _num(entry.get("whole"), 0.0) or _num(entry.get("duration"), MIN_SECONDS)
+            clip = {"id": mint("c"), "trackId": lane["id"], "mediaId": media["id"], "kind": "video",
+                    "start": round(max(0.0, _num(entry.get("start"), 0.0)), 6),
+                    "duration": round(max(MIN_SECONDS, whole), 6), "sourceStart": 0.0}
+            shape(clip, {k: v for k, v in entry.items() if k not in ("path", "whole")}, program_length(timeline))
+            timeline.setdefault("clips", []).append(clip)
+    for change in _layer_ops(changes[last + 1:]):
+        if isinstance(change.get("remove"), dict):
+            files = {f for f in (bare_file(x) for x in change["remove"].get("files") or ()) if f}
+            _strip(project, set(), files=files)
+        elif isinstance(change.get("replace"), dict):
+            old = bare_file(change["replace"].get("file"))
+            if old:
+                _replace(project, old, change["id"])
+        elif isinstance(change.get("retime"), dict):
+            when = change["retime"]
+            _retime(project, bare_file(when.get("file")) or "", when.get("start"), when.get("duration"))
+    return project
+
+
+def _apply_live(data_dir, project_id: str, bridge, changes: list[dict]) -> dict:
+    """The taken changes as ONE undo step in the editor that shows the
+    project (live.edit, kind "animations"). Raises live.NotShown (nothing
+    sent) or live.Refused (the editor said no; nothing changed)."""
+    import itertools
+
+    from kitty_editor import live
+    from kitty_editor import ops as live_ops
+
+    last = max((i for i, c in enumerate(changes) if c.get("remove") == "all"), default=-1)
+    home = registry.folder(data_dir, project_id)
+    todo, missing = [], False
+    for change in changes[last + 1:]:
+        entry = change.get("add")
+        if entry is None and isinstance(change.get("replace"), dict):
+            entry = change["replace"].get("add")
+        if not isinstance(entry, dict) or not bare_file(entry.get("file")):
+            continue
+        file = animations_dir(data_dir) / entry["file"]
+        if not file.is_file():
+            missing = True
+            continue
+        todo.append({**entry, "add_id": change["id"], "path": str(link_into(home / "media", file))})
+
+    def change_doc(document: dict) -> dict:
+        numbers = itertools.count(1)
+        return transform(document, changes, todo, lambda prefix: f"{live_ops.NEW}{prefix}{next(numbers)}")
+
+    names = ", ".join(layer_name(e) for e in todo) or "animation layers"
+    live.edit(bridge, data_dir, project_id, change_doc, kind="animations", label=names)
+    if missing:
+        registry.update(data_dir, project_id, lambda m: m.update(
+            notes=[*(n for n in m.get("notes") or () if n != NOTE_MISSING), NOTE_MISSING]))
+    return {"added": len(todo), "removed": 0, "changed": len(_layer_ops(changes[last + 1:])), "live": True}
+
+
+def apply(data_dir, project_id: str, *, exe: str, open_session=None, bridge=None) -> dict:
     """Make the queued changes on the saved project, under its lock: a
     remove takes every layer off; each add after the last remove is made
     with the editor's own calls on the clip's tab (an add already made is
     skipped) and copied to the other tabs. Held when the editor (or any
     other program) has the project open: nothing changes and the changes
     stay queued. Failed when anything goes wrong: the project file is put
-    back and the changes stay queued. Returns {"added", "removed"}."""
+    back and the changes stay queued. Returns {"added", "removed"}.
+
+    With a live `bridge` (step KL) and the project shown in the editor, the
+    changes go into the editor as ONE undo step instead ("live": True; no
+    close and reopen, so Ctrl+Z undoes it). NotShown on the way falls back
+    to the file path; a refusal is Failed with the editor's plain reason."""
     if open_session is None:
         from kitty_editor.build import open_session
-    from kitty_editor import automation, languages
+    from kitty_editor import automation, languages, live
 
     with registry.project_lock(project_id):
+        if live.shown(bridge, project_id):
+            changes = _take(data_dir, project_id)
+            if not changes:
+                return {"added": 0, "removed": 0}
+            try:
+                result = _apply_live(data_dir, project_id, bridge, changes)
+            except live.NotShown:
+                _put_back(data_dir, project_id, changes)
+            except live.Refused as e:
+                _put_back(data_dir, project_id, changes)
+                raise Failed(str(e) or NOT_APPLIED) from e
+            except Exception as e:
+                _put_back(data_dir, project_id, changes)
+                raise Failed(NOT_APPLIED) from e
+            else:
+                _done(data_dir, project_id)
+                return result
         changes = _take(data_dir, project_id)
         if not changes:
             return {"added": 0, "removed": 0}

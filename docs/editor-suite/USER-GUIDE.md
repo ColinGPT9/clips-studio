@@ -306,9 +306,23 @@ TikTok, Instagram Reels and YouTube Shorts draw their own buttons, top bar, user
 - If the editor can't take the layout this way (an older editor, for example), it closes and opens again with the new layout, as before. Never while it is exporting, though: then the bar says **The editor is exporting. Try again when it finishes.**, and your export goes on.
 - **Layout…** works on the clip open in the editor. To change another clip's layout, open it in the editor first.
 
+### Animations by hand
+
+Pick a ready-made animation yourself, with no AI: in the editor's **Library**, open the **Animations** tab.
+
+1. **Pick one.** The list starts with **Clips Kitty**, our own: **GG pop** first (a big "GG" that pops in over the game and out again, for a kill, a win or a clutch), then **Rain on the lens** and **Falling rain**. Then **Over the video** (snow, light leaks, flashes), **Text and cards**, and **Other blocks**. **Can't be added** lists the ones that would hide your video or have fixed words; hover one to see why. Type in the search box to look through all of them at once.
+2. **See it move.** Picking one plays its preview at the top of the page. The previews are HyperFrames' own; the first time you pick a block its preview is fetched once, then kept. **Pause** stops it.
+3. **Fill it in.** Its settings are below the preview: the words, the colours and the other choices it has (for GG pop: **Text**, **Letter colour**, **Outline colour**, **Glow colour**, **Size** and **Place**, so "GG WP" or "NICE" work too). **Reset** puts them back.
+4. **Say when.** **Start** is where the playhead is (or click **Use playhead**). **Length** is the animation's own length, never past the end of the video; **Until the end** makes it last to the end.
+5. **Add.** The bar shows how far it is and about how long is left. It lands as its own layer on top, at that time, and it is one step in the editor's undo: **Ctrl+Z** takes it away, **Ctrl+Y** brings it back.
+
+To change one later, click its layer on the timeline: the tab shows **Selected layer** with its settings filled in. Change them and click **Update**: it's made again and swapped in on the same lane, as one undo step. **Delete** takes off only that layer. A layer AI Chat wrote from scratch can't have its settings changed here (you can still move, trim or delete it); one AI Chat picked from the list opens here like your own.
+
+It works on gaming clips in every split layout and on talking clips: the animation goes over everything, and changing the layout keeps it. The export shows every animation at its time, as the editor does.
+
 ### Animations from AI Chat
 
-With a clip open in the editor, ask **AI Chat** for an animation ("add a lower third that says GG"). It is made, then the editor closes and opens again by itself in a moment with the animation as a new layer on top. **Remove the animations** deletes those layers the same way. Undo in the editor doesn't go back past that reopen: delete the layer instead.
+With a clip open in the editor, ask **AI Chat** for an animation ("add a lower third that says GG", or "say gg after the kill" for the GG pop). It is made, then it appears in the editor as a new layer on top, as one undo step (**Ctrl+Z** takes it away). **Remove the animations** deletes those layers the same way. With an older editor, the editor closes and opens again by itself instead, and undo doesn't go back past that reopen: delete the layer instead.
 
 - The clip's video gets the animation when you **Export**. Until then the clip on the Clips page is as it was.
 - Asked from the Clips page instead, the clip is made again with the animation, as before. If the clip already has an editor project, that project then says the clip changed since, and an export from it is saved beside the clip, so the new animation is never lost. **Remove the animations** from the Clips page works the same way.
