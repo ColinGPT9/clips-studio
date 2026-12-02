@@ -863,3 +863,46 @@ The owner: "can you say the languages in your native language you have the app s
 
 - `tests/test_ui_editor_languages_bridge.py` (new): the strip, the retired files, the tooltip, the offer; main's `queueAsks`, `editor:languages`, the version gate, the replay and its final statuses; the preload and the page's types; the two copies of the types; the main process's checks run under Node; the module's routes, keys, readiness, make order and model limits.
 - Rewritten: `test_ui_editor_page.py` ("Other languages is in the editor, not the strip"), `test_ui_editor_layout.py` (Layout… before Publish), `test_ui_voice.py` (the voice line and default checks now read `lib/editorLanguages.ts`), `test_ui_translatable_attributes.py` (the two deleted files out of its list).
+
+## KL (2026-11-30): live edits on the project the editor shows
+
+Until KL a change made in the app to a project open in the editor (the Layout picker, an animation from AI Chat, language tabs) closed the editor, changed `concat.json` and opened it again: the undo history was lost and the editor blinked. Now the Layout picker puts its change into the editor's window, as ONE undo step there. The design is `D:/clips_research/kitty-editor/kl/DESIGN.md`; the fork side is PATCHES.md section 16 (`host.live_read`, `host.live_apply`, `kittyPatch`).
+
+### The route a change takes
+
+renderer → engine `POST /editor/projects/{id}/layout/apply_live` → `kitty_editor/relayout.py apply_live` → `kitty_editor/live.py edit` (read the document with its unsaved edits, transform a copy with the same `relayout.transform` the file path uses, send the difference as one `kittyPatch` made against the revision it was read at; on a conflict read and transform again, up to 3 times) → the `Bridge` queue → the main process's long poll (`ui/src/main/editorLive.ts`) → the editor's `host.live_apply` with the embed token → its UI thread (`Studio::try_apply`) → the answer back through `/editor/live/bridge/done`.
+
+### Secrets (ED26)
+
+- The main process makes `CLIPS_KITTY_BRIDGE_SECRET` at each start (`ui/src/main/index.ts`), gives it to the engine in its environment, and deletes it from the editor's. It is never written, logged or sent to the page.
+- The bridge routes take it in `X-Clips-Kitty-Bridge` (`hmac.compare_digest`) and refuse any request with an `Origin` header. Without the secret they answer 404 and live edits are off.
+- The engine never holds the editor's embed token. The session secret (on disk for local scripts) does not open the bridge.
+
+### Routes (all internal)
+
+| Route | Guard | Does |
+|---|---|---|
+| `POST /editor/live/bridge/poll` `{shown: {project_id, path, rev, ready, exporting} \| null, live, hold}` | bridge | records what the editor shows; answers `{jobs}` at once when there are some, else after `hold` seconds (at most 5) |
+| `POST /editor/live/bridge/done` `{job, ok, result?, error?: {code, message, rev?}}` | bridge | the editor's answer to a job; a late one is kept for the next job's check |
+| `GET /editor/live/{id}` | session | `{live, reason}`; reason `off`, `not_polling`, `no_live_editor` or `not_shown` |
+| `POST /editor/live/{id}/read[?document=1]` | session | `{rev, playhead, selection, ui_micros[, document]}` |
+| `POST /editor/live/{id}/apply` `{commands, rev?}` | session | allow-listed Concat commands as one batch, one undo step; `kittyPatch` is never taken here |
+| `POST /editor/projects/{id}/layout/apply_live` | session | the pending layout, live; `{layout, live: true, rev}` |
+
+A refusal is a 409 with `{reason, message[, rev]}`: `not_live` (not shown with live edits: use `.../layout/apply`, which closes and reopens as before), `export`, `sheet`, `drag`, `conflict`, `not_allowed`, `path`, `busy`, `timeout` or `failed`. The pending layout is kept on every refusal.
+
+### The allow-list (`kitty_editor/ops.py`, mirrored in `editorLive.ts`)
+
+Clips (`addClip`, `addClipAtFirstFree`, `addClipsInSequence`, `moveClips`, `trimClip`, `splitClips`, `removeClips`, `freezeFrame`, `replaceClipMedia`, `matchClip`), titles and styles (`addTextClip`, `updateClip`, `styleTextRange`, `clearTextStyles`), speed (`setClipSpeed`, `setClipSpeedCurve`), transforms (`setClipTransform`, `frameClip`), keys (`set`/`clear` clip, effect and mask keys), tracks (`addTrack`, `removeTrack`, `setTrackFlag`), `addFont`, `addMedia` (by `$probe` path only) and `batch` (checked to any depth). `kittyPatch` only for the engine's own `layout` and `animations` changes. Every file a command names must be, links and junctions followed, inside the project's folder or Clips Kitty's data folder; the main process checks the list and the paths again, then that the job's project is the one shown.
+
+### The manifest's `live` block
+
+Each live structural change is recorded (`live.applied`, the last 20) with the manifest fields before and after (`layout`, `video_file`, `clock`, `base_key`, `notes`) and a fingerprint of the document (the picture lanes' roles and the main lane's file). `live.reconcile` reads an undo or redo in the editor back into those fields wherever the engine reads the layout (`GET /editor/projects/{id}`, the next layout change). The old layout's video is NOT deleted after a live change: an undo still plays it. When the main process reports that the project left the editor, `live.settle` brings the manifest in line with the saved file, takes the videos no piece plays any more out of the bin and off the disk (only in the project's own media folder), and clears the block. While the editor still holds `concat.lock`, it waits for the next close.
+
+### For the animation round (a few lines)
+
+`animations.apply` splits its middle into `transform(document, ...)`; then `if live.shown(bridge, project_id): live.edit(bridge, data_dir, project_id, lambda doc: transform(doc, ...), kind="animations", label=...)`, falling back to the file path on `live.NotShown` and putting the queued changes back on `live.Refused`. New layers come in as `new:` media (`$probe` of the linked file) and `new:` clips carrying `kittyAnimation` and `kittyBlend`.
+
+### Tests (KL)
+
+`tests/test_editor_live_bridge.py`, `test_editor_live_ops.py`, `test_editor_live_layout.py` (live equals the file path for 9 gaming presets, Letterbox, Center, Auto from the source, Two boxes and Auto as a base video, and one undo gives the document back), `test_editor_live_api.py`, `test_ui_editor_live.py`. The headless checks on the fork build are `D:/clips_research/kitty-editor/kl/check_kl.py`.

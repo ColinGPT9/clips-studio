@@ -1407,6 +1407,13 @@ export const editorApi = {
     }),
   applyLayout: (id: string) =>
     editorRequest<{ layout: EditorLayout | null }>(`/editor/projects/${id}/layout/apply`, { method: 'POST' }),
+  /** The layout put into the editor while it shows the project (step KL): one
+   *  undo step there. A 409 with reason "not_live" means use applyLayout. */
+  applyLayoutLive: (id: string) =>
+    editorRequest<{ layout: EditorLayout | null; live: boolean; rev: number | null }>(
+      `/editor/projects/${id}/layout/apply_live`,
+      { method: 'POST' }
+    ),
   /** Put in the animations queued for the project (HF-L), with the editor's window closed. */
   applyAnimations: (id: string) =>
     editorRequest<{ added: number; removed: number }>(`/editor/projects/${id}/animations/apply`, {

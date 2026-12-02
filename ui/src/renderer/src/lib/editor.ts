@@ -703,17 +703,33 @@ export async function makeLanguageTabs(
   return failed
 }
 
+/** Whether the editor exports right now: the last poll, or else asked of it
+ *  at once (an export may have started since that poll). */
+async function exportingNow(): Promise<boolean> {
+  if (store.runtime.exporting) return true
+  const ask = window.studio?.editor?.exporting
+  return ask ? await ask().catch(() => false) : false
+}
+
 /** The second half of a change made while the editor is away on purpose
  *  (the Layout picker, an animation from AI Chat): the editor saves
  *  and closes the project, `apply` puts the change in (a 409 while the
  *  window lets go of the project's lock is tried again), and the project is
- *  read again and shown. Resolves with the failure's sentence, or ''. */
+ *  read again and shown. Resolves with the failure's sentence, or ''.
+ *  Never while the editor exports: closing it would stop the export, which
+ *  only the person may do (the black-box run of 2026-12-01 lost one so).
+ *  The change then waits for the next try and the export goes on. */
 async function closeApplyReopen(
   projectId: string,
   apply: () => Promise<unknown>,
   errorText: (e: unknown) => string
 ): Promise<string> {
   const bridge = window.studio?.editor
+  if (await exportingNow()) {
+    const text = t('The editor is exporting. Try again when it finishes.')
+    showEditorNotice({ text, failure: true })
+    return text
+  }
   addingTabs = true
   let failed = ''
   try {
@@ -780,6 +796,22 @@ function layoutErrorText(e: unknown): string {
   return t('The layout could not be changed. Your project is as it was.')
 }
 
+/** Why the editor said no to a live change (step KL), in the app's words. */
+function liveRefusalText(e: EditorRouteError): string {
+  switch (e.reason) {
+    case 'export':
+      return t('The editor is exporting. Try again when it finishes.')
+    case 'sheet':
+      return t('Close the open window in the editor first, then try again.')
+    case 'drag':
+      return t('Finish moving things in the editor first, then try again.')
+    case 'conflict':
+      return t('The editor changed while this was being made. Try again.')
+    default:
+      return layoutErrorText(e)
+  }
+}
+
 /** The Layout picker (KG): the shown clip project rebuilt in another layout,
  *  its cuts and captions kept. As makeLanguageTabs: the engine makes what
  *  the layout needs while the editor stays usable, then the editor saves and
@@ -791,8 +823,6 @@ export async function changeLayout(
   body: { gaming: GamingSettings } | { crop: EditorFraming },
   onStep: (text: string) => void = () => undefined
 ): Promise<string> {
-  // The rebuild starts from the project as saved: give the autosave a moment.
-  for (let i = 0; i < 25 && store.shownId === projectId && store.runtime.dirty; i++) await sleep(200)
   let jobId: number
   try {
     jobId = (await editorApi.layout(projectId, body)).job_id
@@ -807,6 +837,24 @@ export async function changeLayout(
     if (job.status !== 'done') return job.error || t('The layout could not be changed. Your project is as it was.')
     break
   }
+  if (store.shownId !== projectId) return ''
+  // Live first (step KL): the layout goes into the editor while it shows the
+  // project, as one undo step (Ctrl+Z there takes it back), unsaved edits
+  // kept and nothing closed. An editor without live edits, or one the main
+  // process isn't polling for, answers "not_live": then the editor closes
+  // and opens again with it, as before.
+  onStep(t('Putting the new layout in.'))
+  const live = await editorApi.applyLayoutLive(projectId).catch((e: unknown) => e)
+  if (!(live instanceof Error)) {
+    await rereadShownProject(projectId)
+    return ''
+  }
+  if (!(live instanceof EditorRouteError && live.status === 409 && live.reason === 'not_live')) {
+    // Said by the picker; the layout made stays for the next try.
+    return live instanceof EditorRouteError && live.status === 409 ? liveRefusalText(live) : layoutErrorText(live)
+  }
+  // The fallback rebuilds the project as saved: give the autosave a moment.
+  for (let i = 0; i < 25 && store.shownId === projectId && store.runtime.dirty; i++) await sleep(200)
   if (store.shownId !== projectId) return ''
   // "In a moment", never a count of seconds: the editor closing and opening
   // again takes about 20 s when the PC is idle, about 40 s while a video

@@ -12,6 +12,11 @@ fixed were often broken in a way that only showed up on somebody else's machine.
 
 ### Added
 
+- **Changing a clip's layout no longer closes the editor.** Pick another layout with **Layout…** on
+  the Editor page and it goes straight into the editor as it shows your clip: no blink, unsaved
+  changes kept, and one **Ctrl+Z** takes it back. It works on gaming clips in every layout, with each
+  section still linked to the main video. If the editor is exporting or has a window open, the bar
+  says so and nothing changes.
 - **Animations are layers in the editor.** An animation added with AI Chat (a lower third,
   a subscribe button, a title card) now opens in Clips Kitty Editor as its own layer on top of the
   captions, so you can drag, trim, resize, fade or delete it like anything else, and your export

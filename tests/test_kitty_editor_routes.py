@@ -190,7 +190,12 @@ def test_the_served_editor_routes_are_exactly_these_and_all_internal(env):
             ("GET", "/editor/projects/{project_id}/languages"), ("POST", "/editor/projects/{project_id}/languages"),
             ("POST", "/editor/projects/{project_id}/languages/apply"),
             ("POST", "/editor/projects/{project_id}/layout"), ("POST", "/editor/projects/{project_id}/layout/apply"),
-            ("POST", "/editor/projects/{project_id}/animations/apply")}
+            ("POST", "/editor/projects/{project_id}/animations/apply"),
+            # Live edits on the shown project (step KL, server/editor_live_api.py).
+            ("POST", "/editor/projects/{project_id}/layout/apply_live"),
+            ("POST", "/editor/live/bridge/poll"), ("POST", "/editor/live/bridge/done"),
+            ("GET", "/editor/live/{project_id}"), ("POST", "/editor/live/{project_id}/read"),
+            ("POST", "/editor/live/{project_id}/apply")}
     assert {route for route in served if route[1].startswith("/editor/")} == mine
     for route in mine:
         assert st.label(*route) == st.INTERNAL

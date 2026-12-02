@@ -29,7 +29,18 @@ from fastapi import Depends, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, field_validator
 
 from core import in_use
-from kitty_editor import animations, automation, build, intake, languages, phone, registry, relayout, sections
+from kitty_editor import (
+    animations,
+    automation,
+    build,
+    intake,
+    languages,
+    live,
+    phone,
+    registry,
+    relayout,
+    sections,
+)
 from plugins import session
 from server.projects_api import local_origin
 
@@ -137,8 +148,11 @@ def supported() -> bool:
 
 
 def install(app, *, db, data_dir: Path, session_secret: str, broadcaster, config: dict,
-            clip_captions=None, wake_layout=None) -> None:
+            clip_captions=None, wake_layout=None, live_bridge=None) -> None:
     data_dir = Path(data_dir)
+    # Live edits on the project the editor shows (step KL,
+    # server/editor_live_api.py): None when they are off.
+    bridge = live_bridge
     # Wakes the engine's Layout worker when a Layout change is queued.
     wake_layout = wake_layout or (lambda: None)
 
@@ -238,6 +252,11 @@ def install(app, *, db, data_dir: Path, session_secret: str, broadcaster, config
         # What the Layout picker shows (KG): none for a project with no
         # layout to pick, or one made from the clip's finished file.
         # The picker's own choice (manifest["layout"]) wins over the clip's.
+        if (out.get("live") or {}).get("applied"):
+            # A live Layout change (KL) the person may have undone in the
+            # editor since: the layout as the saved file shows it.
+            out.update(_reconciled(out))
+        out.pop("live", None)       # the engine's own record
         chosen = {"layout": out.get("layout")}
         out["layout"] = None
         if (row is not None and out.get("kind") == "clip" and out.get("state") == "ready"
@@ -257,6 +276,12 @@ def install(app, *, db, data_dir: Path, session_secret: str, broadcaster, config
             # typed instead (intake keeps it).
             out["export_name"] = default_export_name(out)
         return out
+
+    def _reconciled(manifest: dict) -> dict:
+        # While the editor shows the project live, its window is read: the
+        # saved concat.json keeps the old layout until the editor saves, so
+        # right after a live change it would say the layout just left.
+        return live.current(bridge, data_dir, str(manifest.get("id") or ""), manifest) or {}
 
     def default_export_name(manifest: dict) -> str:
         stem = registry.safe_name(manifest.get("export_name") or manifest.get("name") or "Video", "Video")
@@ -1053,3 +1078,30 @@ def install(app, *, db, data_dir: Path, session_secret: str, broadcaster, config
         if changed.get("old_video"):
             _drop_old_video({**manifest, "video_file": changed["old_video"]}, Path(changed["video_file"]))
         return {"layout": changed.get("layout")}
+
+    @app.post("/editor/projects/{project_id}/layout/apply_live", dependencies=guarded)
+    def apply_layout_live(project_id: str):
+        """Put the layout made for the project into the editor while it shows
+        it (step KL): one undo step there, no close and reopen. 409 with
+        reason "not_live" when it isn't shown with live edits (then
+        .../layout/apply, with the editor closed); 409 with another reason
+        when the editor refused (an export, an open window, a drag, another
+        edit meanwhile), the layout kept for the next try. The old layout's
+        video stays until the project closes in the editor, for its undo."""
+        from server.editor_live_api import refusal
+
+        found(project_id)
+        if project_id in building:
+            raise HTTPException(409, {"message": "This project is still being made.", "reason": "building"})
+        try:
+            changed = relayout.apply_live(data_dir, project_id, bridge=bridge)
+        except (live.NotShown, live.Refused) as e:
+            raise refusal(e) from e
+        except relayout.Failed as e:
+            raise HTTPException(500, {"message": str(e)}) from e
+        return {"layout": changed.get("layout"), "live": bool(changed), "rev": changed.get("rev")}
+
+    if bridge is not None:
+        # The project left the editor: an undo there is taken into the
+        # manifest, and the videos live changes left behind go.
+        bridge.on_closed = lambda project_id: live.settle(data_dir, project_id, _drop_old_video, wait=30.0)

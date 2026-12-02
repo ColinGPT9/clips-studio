@@ -69,6 +69,7 @@ contextBridge.exposeInMainWorld('studio', {
     blur: (why?: 'pointer' | 'focus'): Promise<{ ok: boolean }> => ipcRenderer.invoke('editor:blur', why),
     close: (): Promise<{ ok: boolean }> => ipcRenderer.invoke('editor:close'),
     getState: (): Promise<Record<string, unknown> | null> => ipcRenderer.invoke('editor:getState'),
+    exporting: (): Promise<boolean> => ipcRenderer.invoke('editor:exporting'),
     setWords: (words: { message: string; keep: string; quit: string }): Promise<{ ok: boolean }> =>
       ipcRenderer.invoke('editor:words', words),
     prepare: (): Promise<{ ok: boolean }> => ipcRenderer.invoke('editor:prepare'),
