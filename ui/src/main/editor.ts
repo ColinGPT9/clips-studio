@@ -1173,6 +1173,9 @@ export function setupEditor(options: Deps): void {
   })
 
   ipcMain.handle('editor:getState', (event) => (ownFrame(event) ? pub : null))
+  // Asked fresh before a change closes the editor on purpose (the Layout
+  // picker's fallback, an animation): closing it would stop an export.
+  ipcMain.handle('editor:exporting', async (event) => (ownFrame(event) ? editorExporting() : false))
 
   // An answer or news from the page for the editor's Other languages page
   // (step "langs"). The page names the project by its id; its folder is the

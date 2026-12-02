@@ -61,3 +61,19 @@ def test_the_layout_picker_tries_live_first():
                   "The editor changed while this was being made. Try again."):
         assert f"t('{words}')" in source, words
     assert "'/editor/projects/${id}/layout/apply_live'" in _read(RENDERER / "lib" / "api.ts").replace("`", "'")
+
+
+def test_close_and_reopen_never_stops_an_export():
+    """The black-box run of 2026-12-01: a Layout change during an export
+    closed the editor through the fallback and the export was lost. The
+    fallback asks the editor afresh and refuses while it exports."""
+    source = _read(RENDERER / "lib" / "editor.ts")
+    body = source[source.index("async function closeApplyReopen"):]
+    body = body[:body.index("\n}\n")]
+    assert body.index("await exportingNow()") < body.index("bridge?.close()")
+    assert "t('The editor is exporting. Try again when it finishes.')" in body
+    assert "window.studio?.editor?.exporting" in source
+    assert "exporting: (): Promise<boolean> => ipcRenderer.invoke('editor:exporting')" in _read(
+        ROOT / "ui" / "src" / "preload" / "index.ts")
+    assert "ipcMain.handle('editor:exporting', async (event) => (ownFrame(event) ? editorExporting() : false))" in _read(
+        MAIN / "editor.ts")

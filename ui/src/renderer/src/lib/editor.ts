@@ -703,17 +703,33 @@ export async function makeLanguageTabs(
   return failed
 }
 
+/** Whether the editor exports right now: the last poll, or else asked of it
+ *  at once (an export may have started since that poll). */
+async function exportingNow(): Promise<boolean> {
+  if (store.runtime.exporting) return true
+  const ask = window.studio?.editor?.exporting
+  return ask ? await ask().catch(() => false) : false
+}
+
 /** The second half of a change made while the editor is away on purpose
  *  (the Layout picker, an animation from AI Chat): the editor saves
  *  and closes the project, `apply` puts the change in (a 409 while the
  *  window lets go of the project's lock is tried again), and the project is
- *  read again and shown. Resolves with the failure's sentence, or ''. */
+ *  read again and shown. Resolves with the failure's sentence, or ''.
+ *  Never while the editor exports: closing it would stop the export, which
+ *  only the person may do (the black-box run of 2026-12-01 lost one so).
+ *  The change then waits for the next try and the export goes on. */
 async function closeApplyReopen(
   projectId: string,
   apply: () => Promise<unknown>,
   errorText: (e: unknown) => string
 ): Promise<string> {
   const bridge = window.studio?.editor
+  if (await exportingNow()) {
+    const text = t('The editor is exporting. Try again when it finishes.')
+    showEditorNotice({ text, failure: true })
+    return text
+  }
   addingTabs = true
   let failed = ''
   try {

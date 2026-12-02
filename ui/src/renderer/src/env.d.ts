@@ -89,6 +89,8 @@ interface Window {
       blur: (why?: 'pointer' | 'focus') => Promise<{ ok: boolean }>
       close: () => Promise<{ ok: boolean }>
       getState: () => Promise<Record<string, unknown> | null>
+      /** Asked of the editor at once, not from the last poll: is it exporting? */
+      exporting?: () => Promise<boolean>
       setWords?: (words: { message: string; keep: string; quit: string }) => Promise<{ ok: boolean }>
       /** Start the editor hidden, with no project, while one is made (FL2 F1). */
       prepare?: () => Promise<{ ok: boolean }>
