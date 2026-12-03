@@ -281,3 +281,62 @@ def test_device_choice_goes_through_core_gpu():
     assert not offenders, (
         "use core.gpu.torch_device() instead — is_available() is true for a "
         f"card this build has no kernels for: {offenders}")
+
+
+# ---------------------------------------------------------------------------
+# Issue #311: an RTX 3050 laptop on driver 566.36 against the CUDA 13 build.
+# torch says "not available" and warns that the driver is too old; the user was
+# told "no CUDA GPU detected" and that an NVIDIA GPU would help.
+# ---------------------------------------------------------------------------
+class _OldDriverCuda(_FakeCuda):
+    def __init__(self, warn=True, nvml=None):
+        super().__init__(available=False)
+        self._warn = warn
+        if nvml is not None:
+            self._raw_device_count_nvml = nvml
+
+    def is_available(self):
+        if self._warn:
+            import warnings
+
+            warnings.warn(
+                "CUDA initialization: The NVIDIA driver on your system is too "
+                "old (found version 12070). Please update your GPU driver.",
+                UserWarning,
+                stacklevel=2,
+            )
+        return False
+
+
+def test_an_old_driver_is_not_reported_as_no_gpu(monkeypatch):
+    from core import preflight
+    from core.gpu import driver_too_old
+
+    _patch(monkeypatch, _OldDriverCuda())
+    usable, reason = cuda_usable()
+    assert usable is False
+    assert reason != NO_GPU
+    assert driver_too_old(reason)
+
+    check = preflight.check_gpu()
+    assert check.ok is False and check.blocking is False
+    assert "driver" in check.fix and "580" in check.fix
+    assert "An NVIDIA GPU gives" not in check.fix
+
+
+def test_old_driver_seen_by_nvml_when_the_warning_already_fired(monkeypatch):
+    """torch shows its warning once per process; NVML still sees the card."""
+    from core.gpu import driver_too_old
+
+    _patch(monkeypatch, _OldDriverCuda(warn=False, nvml=lambda: 1))
+    assert driver_too_old(cuda_usable()[1])
+
+    # NVML missing (-1), or the private probe failing, stays "no GPU".
+    _patch(monkeypatch, _OldDriverCuda(warn=False, nvml=lambda: -1))
+    assert cuda_usable() == (False, NO_GPU)
+
+    def _boom():
+        raise RuntimeError("nvml")
+
+    _patch(monkeypatch, _OldDriverCuda(warn=False, nvml=_boom))
+    assert cuda_usable() == (False, NO_GPU)
