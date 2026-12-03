@@ -341,7 +341,8 @@ class Worker(threading.Thread):
         if stage is None:
             return  # 'done', 'publish' and unknown stages do not move the figure
         base, weight, label = stage
-        within = 0.5
+        # As the app: a download with no byte figure yet is just starting.
+        within = 0.0 if event.get("stage") == "download" else 0.5
         if isinstance(event.get("fraction"), (int, float)):
             within = float(event["fraction"])
         elif isinstance(event.get("clip"), int) and event.get("total"):
