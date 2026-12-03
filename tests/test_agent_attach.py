@@ -208,6 +208,32 @@ def test_a_topic_is_the_clips_focus(app, video):
     assert _local_calls(app)[0]["focus"] == "the robberies"
 
 
+def test_a_one_word_topic_makes_a_job(app, video):
+    # fix:attach-r3: the placeholder invites one word; "robberies" got
+    # "I need a source video first" and no job.
+    r = app.chat("robberies", attachment={"path": video})
+    assert r.status_code == 200, r.text
+    assert app.asked == []
+    assert r.json()["attachment"]["state"] == "queued"
+    assert _local_calls(app)[0]["focus"] == "robberies"
+
+
+def test_a_bare_topic_the_model_reads_is_offered_the_queue_tool(app, video):
+    app.say("Which part should the clips be about?")
+    r = app.chat("car chases", attachment={"path": video})
+    assert r.status_code == 200, r.text
+    assert "queue_local_file" in _tool_names(app.asked[0])
+    assert _local_calls(app) == []
+
+
+def test_a_remark_is_never_offered_the_queue_tool(app, video):
+    app.say("Thanks! Say Clip this video when you want Shorts.")
+    r = app.chat("nice video", attachment={"path": video})
+    assert r.status_code == 200, r.text
+    assert "queue_local_file" not in _tool_names(app.asked[0])
+    assert _local_calls(app) == []
+
+
 def test_open_it_in_the_editor_is_the_windows_job(app, video):
     r = app.chat("open it in the editor vertical", attachment={"path": video})
     assert r.status_code == 200, r.text

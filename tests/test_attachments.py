@@ -211,9 +211,54 @@ def test_other_words_are_the_focus_as_they_are_at_most_300_characters():
     ("lol", ("model", "")),
     ("hmm", ("model", "")),
     ("actually the other one", ("model", "")),
-    ("robberies", ("model", "")),
     ("clip this video, oops wrong file", ("model", "")),
     ("clip this instead", ("model", "")),
+    # fix:attach-r3: a one-word topic is what the placeholder invites: queued
+    ("robberies", ("clip", "robberies")),
+    ("kills", ("clip", "kills")),
+    ("fails", ("clip", "fails")),
+    ("goals", ("clip", "goals")),
+    ("my best kills", ("clip", "my best kills")),
+    ("clip this into clips", ("clip", "")),
+    ("turn this video into shorts", ("clip", "")),
+    ("clip this, showing the kills", ("clip", "the kills")),
+    # a bare topic that doesn't start like a noun phrase: the model reads it
+    ("car chases", ("model", "")),
+    # fix:attach-r3: other verbs, formats, time words, slips and remarks
+    ("write a title", ("model", "")),
+    ("write a description for it", ("model", "")),
+    ("rate this video", ("model", "")),
+    ("score this video", ("model", "")),
+    ("review this", ("model", "")),
+    ("check this out", ("model", "")),
+    ("watch it", ("model", "")),
+    ("analyse it", ("model", "")),
+    ("create clips", ("model", "")),
+    ("generate shorts", ("model", "")),
+    ("get the kills", ("model", "")),
+    ("show me the kills", ("model", "")),
+    ("look at this", ("model", "")),
+    ("use this one", ("model", "")),
+    ("try this", ("model", "")),
+    ("let me see", ("model", "")),
+    ("turn this into a gif", ("model", "")),
+    ("cut this video into a trailer", ("model", "")),
+    ("clip this tomorrow", ("model", "")),
+    ("clip this today", ("model", "")),
+    ("clip it tonight", ("model", "")),
+    ("clip it later", ("model", "")),
+    ("the stream from yesterday", ("model", "")),
+    ("my bad", ("model", "")),
+    ("hold up", ("model", "")),
+    ("different video", ("model", "")),
+    ("other file", ("model", "")),
+    ("nice video", ("model", "")),
+    ("good job", ("model", "")),
+    ("great stream", ("model", "")),
+    ("all done", ("model", "")),
+    ("this video", ("model", "")),
+    ("wow", ("model", "")),
+    ("gg", ("model", "")),
 ])
 def test_attach_route(message, route):
     assert att.attach_route(message) == route
@@ -236,8 +281,32 @@ def test_attach_route(message, route):
     ("load it", False, True),
 ])
 def test_the_model_gets_a_tool_only_when_the_words_ask_for_it(message, clips, editor):
-    assert att.asks_for_clips(message) is clips
+    assert att.offers_queue(message) is clips
     assert att.asks_for_editor(message) is editor
+
+
+@pytest.mark.parametrize("message,offered", [
+    # a bare topic the model reads is offered the queue tool (fix:attach-r3)
+    ("car chases", True),
+    ("funniest gaming fails", True),
+    ("robberies", True),
+    # never for another verb, a slip, a remark or a time word
+    ("write a title", False),
+    ("rate this video", False),
+    ("score this video", False),
+    ("turn this into a gif", False),
+    ("my bad", False),
+    ("hold up", False),
+    ("different video", False),
+    ("other file", False),
+    ("nice video", False),
+    ("good job", False),
+    ("great stream", False),
+    ("the stream from yesterday", False),
+    ("car chases " * 7, False),
+])
+def test_a_bare_topic_offers_the_queue_tool(message, offered):
+    assert att.offers_queue(message) is offered
 
 
 # ---- what the model is told -----------------------------------------------------

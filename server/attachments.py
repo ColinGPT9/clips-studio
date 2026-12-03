@@ -11,13 +11,14 @@ on it, not the window:
   chip, POST /agent/attachment) and again inside /agent/chat, as the file may
   have changed or gone in between.
 * attach_route() decides, with no model, the two common cases: an empty
-  message, a plain clip request ("Clip this video, the robberies") or a short
-  topic of two words or more ("the robberies") is queued by code with the
-  words as the focus; a plain "open it in the editor" is opened by the
-  window. Anything else goes to the model, which can only use the attached
-  file (server/agent.py box_tools), never another path, and only for what
-  the words ask (asks_for_clips, asks_for_editor): "summarize this video"
-  or "oops wrong file" can't start a run or open the editor.
+  message, a plain clip request ("Clip this video, the robberies"), a topic
+  that starts like one ("the robberies", "best clutch plays") or a one-word
+  topic ("robberies") is queued by code with the words as the focus; a plain
+  "open it in the editor" is opened by the window. Anything else goes to the
+  model, which can only use the attached file (server/agent.py box_tools),
+  never another path, and only for what the words ask (offers_queue,
+  asks_for_editor): "summarize this video" or "oops wrong file" can't start
+  a run or open the editor.
 
 The path itself never reaches the model, the history or the logs: the model
 is told the file's name and length (attached_line), which matters for a cloud
@@ -141,7 +142,8 @@ def length_words(seconds: float) -> str:
 _LEAD = re.compile(
     r"^\s*(?:please\s+)?(?:can you\s+|could you\s+)?"
     r"(?:clip|cut|make\s+(?:shorts|clips)\s+(?:from|of|out\s+of)|make\s+(?:shorts|clips)|turn)"
-    r"\s+(?:this|my|the|it|that)?\s*(?:video|mp4|file|upload|clip|vod|stream)?\b(?:\s+(?:in)?to\s+shorts)?",
+    r"\s+(?:this|my|the|it|that)?\s*(?:video|mp4|file|upload|clip|vod|stream)?\b"
+    r"(?:\s*\b(?:in)?to\s+(?:shorts|clips))?",
     re.IGNORECASE,
 )
 _JOINER = re.compile(
@@ -183,7 +185,8 @@ _OPTION_WORDS = (
 # A "no", a "not yet", a "thanks" or a time limit is never a topic: the model
 # answers those (a negation queued as a topic would start a full GPU run).
 _STOP_WORDS = (
-    r"don[’']?t|dont|do\s+not|not|no|never|nothing|none|stop|stopped|cancel|wait|hold\s+on|later|yet|undo"
+    r"don[’']?t|dont|do\s+not|not|no|never|nothing|none|stop|stopped|cancel|wait|hold\s+(?:on|up)|yet|undo"
+    r"|later|tomorrow|today|tonight|yesterday|now|soon|asap"
     r"|thanks|thank|thx|hi|hello|hey|ok|okay|yes|yeah|yep|nope"
     r"|first|last|only|just|minutes?|mins?|seconds?|secs?|hours?|hrs?|shorter|longer|start|end|beginning"
 )
@@ -195,19 +198,40 @@ _OTHER_VERBS = re.compile(
     r"|renaming|add(?:s|ed|ing)?|make|makes|making|made|change[sd]?|changing|replace[sd]?|mute[sd]?"
     r"|speed|slow|trim(?:s|med|ming)?|crop(?:s|ped|ping)?|resize[sd]?|convert(?:s|ed|ing)?|export(?:s|ed|ing)?"
     r"|save[sd]?|download(?:s|ed|ing)?|send|share|give|find|list|transcribe[sd]?|transcript|play|fix|keep"
-    r"|skip|help|do|does|did|can|could|would|should|will|is|are|was|were|clip|clips|cut|turn)\b",
+    r"|skip|help|do|does|did|can|could|would|should|will|is|are|was|were|clip|clips|cut|turn"
+    r"|write|writes|writing|wrote|rate[sd]?|rating|score[sd]?|scoring|review(?:s|ed|ing)?|check(?:s|ed|ing)?"
+    r"|watch(?:es|ed|ing)?|analy[sz]e[sd]?|analy[sz]ing|analysis|create[sd]?|creating|generate[sd]?|generating"
+    r"|get|gets|got|getting|show|shows|showed|look|looks|looked|looking|use[sd]?|using|try|tries|tried"
+    r"|trying|let|lets|put|go|pick|choose|upload)\b",
     re.IGNORECASE,
 )
 TOPIC_WORDS_LIMIT = 12
-# A topic with no clip verb is queued by code only from two words on, and
-# never with one of these: a change of mind, a slip or a filler is not a
-# topic, and queued as one it would start a full GPU run ("oops wrong file").
+# Never a topic: a change of mind, a slip or a filler, queued as one, would
+# start a full GPU run ("oops wrong file", "my bad").
 _WAVER = re.compile(
     r"(?<![\w:])(?:wrong|oops|oop|whoops|sorry|mind|nevermind|nvm|forget|abort|quit|pause|ignore|nah|hmm+"
+    r"|my\s+bad"
     r"|lol|lmao|actually|instead|mistake|meant|test|testing|nothing|anything|whatever|idk|huh|um+|uh+)(?![\w:])",
     re.IGNORECASE,
 )
-TOPIC_MIN_WORDS = 2
+# A whole message that is a remark, not a topic: "nice video", "good job",
+# "different video", "other file", "wow".
+_CHAT_WORDS = (r"nice|good|great|cool|awesome|amazing|perfect|sick|wow|omg|wtf|bruh|bye|brb|sure|fine|alright"
+               r"|done|cheers|lit|damn|ugh|rip|bet|ready|gg|different|other|another|new|same|right|this|that|it")
+_CHAT = re.compile(
+    rf"^(?:(?:actually|so|all|a|an|the|my|this|that|very|really|such)\s+)*(?:{_CHAT_WORDS})?"
+    r"(?:\s+(?:video|videos|job|stream|one|work|clip|vod|stuff|file|mp4|upload))?[\s!.]*$",
+    re.IGNORECASE)
+# A bare topic (no clip verb) is queued by code only when it starts like a
+# noun phrase, or is one word: "the robberies", "best clutch plays", "kills".
+# Any other bare topic goes to the model, which is offered queue_local_file.
+_OPENER = re.compile(
+    r"^(?:the|a|an|my|his|her|their|our|all|every|best|funniest|funny|top|epic|biggest|craziest|wildest"
+    r"|greatest|most|those|these|some)\b",
+    re.IGNORECASE)
+# A rest after "clip this" that starts with "into" is a format ("into a gif",
+# "into a trailer"), not a topic. "into shorts" is taken by _LEAD.
+_INTO = re.compile(r"^\s*in\s*to\b", re.IGNORECASE)
 _POST_WORDS = r"post|posts|posting|publish|upload\s+(?:it|them|to)|schedule|tiktok|youtube|instagram|reels|channel"
 _QUESTION = re.compile(r"\?|^\s*(?:what|why|how|who|when|where|which)\b", re.IGNORECASE)
 _NEEDS_MODEL = re.compile(
@@ -238,12 +262,13 @@ def attach_route(message: str) -> tuple[str, str]:
     """What to do with a message that carries a video, without a model:
 
     ("clip", focus)  empty, a plain clip verb with or without a topic, or a
-                     phrase of 2 to 12 words with no verb (only a topic)
+                     bare topic of at most 12 words with no verb that starts
+                     like a noun phrase ("the robberies") or is one word
     ("edit", shape)  only "open it in the editor" (and a shape)
     ("model", "")    anything else: the model chooses, with the tools. That
                      includes every negation ("don't clip this yet"), every
                      other verb ("summarize", "translate", "make it shorter"),
-                     shapes, time limits, thanks, a one-word reply and a
+                     shapes, time words, thanks, a remark ("nice video") and a
                      change of mind ("oops wrong file", "nevermind").
     """
     words = " ".join(str(message or "").split())
@@ -254,12 +279,26 @@ def attach_route(message: str) -> tuple[str, str]:
     if _QUESTION.search(words) or _NEEDS_MODEL.search(words) or _WAVER.search(words):
         return ("model", "")
     lead = _LEAD.match(words)
-    topic = _JOINER.sub("", words[lead.end():], count=1) if lead else words
-    if _OTHER_VERBS.search(topic):
+    rest = words[lead.end():] if lead else words
+    if lead and _INTO.match(rest):
         return ("model", "")
-    if not lead and not TOPIC_MIN_WORDS <= len(topic.split()) <= TOPIC_WORDS_LIMIT:
+    topic = _JOINER.sub("", rest, count=1)
+    if _OTHER_VERBS.search(topic) or len(topic.split()) > TOPIC_WORDS_LIMIT:
+        return ("model", "")
+    if not lead and not _bare_topic_by_code(topic):
         return ("model", "")
     return ("clip", focus_from_request(words))
+
+
+def _bare_topic_by_code(topic: str) -> bool:
+    """A topic with no clip verb that code may queue: not a remark, and
+    either one word of three letters or more, or a noun-phrase start."""
+    if _CHAT.match(topic):
+        return False
+    one = topic.split()
+    if len(one) == 1:
+        return len(re.sub(r"\W", "", one[0])) >= 3
+    return bool(_OPENER.match(topic))
 
 
 # What the model may do with the attached file, from the person's words: the
@@ -279,6 +318,24 @@ def asks_for_clips(message: str) -> bool:
     message means "Clip this video"."""
     words = " ".join(str(message or "").split())
     return not words or bool(_CLIP_ASK.search(words))
+
+
+_NO_QUEUE_OFFER = re.compile(
+    rf"(?<![\w:])(?:{_EDITOR_WORDS}|{_EFFECT_WORDS}|{_POST_WORDS}|{_STOP_WORDS})(?![\w:])|#",
+    re.IGNORECASE)
+
+
+def offers_queue(message: str) -> bool:
+    """Whether the model is offered queue_local_file for this message: the
+    words ask for clips, or they are only a topic (at most 12 words, no
+    verb, no "no", no slip or remark), as the placeholder "What should the
+    clips be about?" invites ("car chases")."""
+    if asks_for_clips(message):
+        return True
+    words = " ".join(str(message or "").split())
+    return (len(words.split()) <= TOPIC_WORDS_LIMIT and not _QUESTION.search(words)
+            and not _OTHER_VERBS.search(words) and not _NO_QUEUE_OFFER.search(words)
+            and not _WAVER.search(words) and not _CHAT.match(words))
 
 
 def asks_for_editor(message: str) -> bool:
