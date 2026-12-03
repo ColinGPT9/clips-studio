@@ -316,27 +316,6 @@ With a clip open in the editor, ask **AI Chat** for an animation ("add a lower t
 - If an animation's file was deleted, the project still opens without it, and the bar says so.
 - The words inside an animation aren't translated in other language tabs.
 
-### Typed edits in AI Chat
-
-With a project open on the Editor page, tell **AI Chat** what to change and it happens in the editor at once, without the editor closing:
-
-- "add a title that says GG WP at 2 seconds", "put the title at the top", "change title 1 to say NO WAY", "make title 1 red", "remove the second title";
-- "cut the first second", "cut from 5 to 8 seconds", "cut the last 2 seconds";
-- "make the captions yellow and bigger", "move the captions to the top", "hide the captions";
-- "mute the music", "turn the music down to 30 percent", "mute the video's sound";
-- "what's in this clip?" lists its titles (by number), captions, music and sound;
-- "undo that" takes back AI Chat's last change, if you haven't changed anything since.
-
-Good to know:
-
-- Each change is one step in the editor's undo: **Ctrl+Z** in the editor takes it back.
-- On a gaming clip a cut takes every section (gameplay, webcam, game UI) and the captions with it, so they stay in sync.
-- AI Chat only changes the project open on the Editor page, never another one, and never files on your PC.
-- When it can't make a change it starts its answer with **Not done:** and says why: the editor is exporting, one of its windows is open, the time is past the end of the clip, the clip has no music, and so on. Nothing changes then.
-- AI Chat says a change is done only when the editor shows it.
-- With no project open on the Editor page, an edit gets **Not done:** and asks you to open a clip first. AI Chat never picks a clip on its own to change: to add an animation from there, name the clip by its number.
-- With more than one language tab, the change goes on the tab you're looking at.
-
 ### Edit a whole video or a file from your PC
 
 - **A whole video:** on the **Editor** page, under **Edit a whole video**, pick the video and click **Open**.

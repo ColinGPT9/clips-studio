@@ -12,10 +12,7 @@ fixed were often broken in a way that only showed up on somebody else's machine.
 
 ### Added
 
-- **Edit the open clip by typing in AI Chat, and connect your own AI apps.** With a project open
-  on the Editor page, ask AI Chat to "add a title that says GG WP at 2 seconds", "cut the first
-  second", "make the captions yellow and bigger" or "mute the music": it lands in the editor at once
-  as one undo step, and on a gaming clip every section and the captions stay together. New in
+- **Connect your own AI apps.** New in
   Settings → AI, **Connect AI apps** gives copy-ready setup lines for Claude Code, Claude Desktop,
   Codex and other apps on your PC, and a switch (off by default) that lets them edit the open
   project, each change with a notice and one **Ctrl+Z**.

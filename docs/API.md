@@ -1734,17 +1734,6 @@ The card reads and sets the switch with `GET /editor/ai-apps` and `PUT /editor/a
 (`{"on": true}`), session-guarded and internal: `{on, serving, reason, lines}`, where
 `reason` is `serving`, `no_project`, `old_editor`, `taken` or `off`.
 
-### AI Chat's editor tools
-
-The app's own AI Chat panel (not this MCP server) gets seven more tools while a project is
-open on the Editor page: `editor_summary`, `editor_add_title`, `editor_change_title`,
-`editor_cut`, `editor_captions`, `editor_volume` and `editor_undo`. They take plain
-arguments (seconds, a title's number, a colour name, "mute"), never a project, path or id:
-the engine plans Concat's own commands for the project the editor shows and sends them as
-one undo step through the live bridge. They are not in the list above and an MCP client
-doesn't see them; `POST /editor/live/shown/tool` (`{"tool", "arguments"}`, session-guarded,
-internal) runs one for the app's own checks.
-
 ## WebSocket events
 
 ```

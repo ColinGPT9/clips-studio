@@ -3444,11 +3444,7 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
         from server.agent import (
             NO_CLIP_CHOSEN,
             aim_at_open_clip,
-            asks_for_edit,
             clip_unchosen,
-            editor_page_empty,
-            editor_reply,
-            editor_tools_offered,
             refusal_text,
             run,
             run_cloud,
@@ -3472,21 +3468,7 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
 
         # The plan tool's structured items go to the window, which turns them
         # into a Confirm button; the model only needs to describe the plan.
-        # Typed edits on the project the editor shows (step K6): the editor
-        # tools are offered only while the place line says one is open.
-        from server import editor_tools
-
-        offered = editor_tools.EDITOR_TOOLS if editor_tools_offered(body.context or "") else []
-        tools = TOOLS + offered
-        if editor_page_empty(body.context or "") and asks_for_edit(body.message):
-            # A typed edit with no project open on the Editor page: said
-            # plainly, without the model, which otherwise picked a clip by
-            # itself and re-rendered it, or claimed a change it never made.
-            return {"reply": editor_tools.NOT_OPEN, "steps": [], "plan": None, "model": model or box_spec}
-
         def call_tool(name: str, arguments: dict):
-            if offered and name in editor_tools.NAMES:
-                return editor_tools.run_tool(live_bridge, data_dir, name, arguments)[0], None
             tool = next((x for x in TOOLS if x["name"] == name), None)
             if tool is None:
                 return f"There is no tool called {name}.", None
@@ -3579,18 +3561,17 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
 
                 # The app's AI settings with only the model swapped for the
                 # box's, never written back: the pipeline keeps its own.
-                result = run_cloud(body.message, body.history, tools, call_tool,
+                result = run_cloud(body.message, body.history, TOOLS, call_tool,
                                    create_backend(agent_box.backend_config(box_spec)),
                                    context=body.context)
             else:
                 result = run(
-                    body.message, body.history, tools, call_tool, agent_box.ollama_host, model,
+                    body.message, body.history, TOOLS, call_tool, agent_box.ollama_host, model,
                     # Never below 16K: the tool list alone fills most of Ollama's 4K default.
                     num_ctx=max(16384, int(config["llm"].get("num_ctx") or 0)),
                     context=body.context,
                 )
-            # A typed edit's answer says what the editor did (step K6).
-            return editor_reply(result, body.message, bool(offered), editor_tools.NAMES)
+            return result
         except Exception as e:
             from llm.providers.base import LLMError
 
