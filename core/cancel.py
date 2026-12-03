@@ -120,3 +120,35 @@ def run(cmd: list[str]) -> subprocess.CompletedProcess:
     proc.wait()
     reader.join(5)
     return subprocess.CompletedProcess(cmd, proc.returncode, b"".join(chunks), errors[0] if errors else b"")
+
+
+def run_until_done(cmd: list[str], poll: float = 0.5) -> subprocess.CompletedProcess:
+    """subprocess.run(cmd, capture_output=True, text=True) for an FFmpeg pass
+    that writes to a file, except that it stops FFmpeg and raises
+    CancelledError as soon as the video being processed is cancelled.
+
+    run() above checks between stdout chunks, but FFmpeg writing a file
+    prints nothing on stdout, so it would wait out the whole pass. The
+    one-time H.264 conversion of a long AV1 recording runs for an hour on a
+    laptop, and Cancel and pause did nothing all that time (#309, #314,
+    #332). Here the wait wakes every `poll` seconds to ask. Stderr is read
+    on a thread so a chatty FFmpeg never stalls on a full pipe."""
+    check_active()
+    proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+    errors: list[bytes] = []
+    reader = threading.Thread(target=lambda: errors.append(proc.stderr.read()), daemon=True)
+    reader.start()
+    try:
+        while True:
+            try:
+                proc.wait(timeout=poll)
+                break
+            except subprocess.TimeoutExpired:
+                check_active()
+    except CancelledError:
+        proc.kill()
+        proc.wait()
+        raise
+    reader.join(5)
+    stderr = errors[0].decode("utf-8", "replace") if errors else ""
+    return subprocess.CompletedProcess(cmd, proc.returncode, "", stderr)
