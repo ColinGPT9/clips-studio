@@ -273,24 +273,60 @@ def test_the_same_video_again_says_it_is_already_in_the_queue(tmp_path):
     assert out == {"lines": ["a $& b.mp4 is already in the queue."], "runs": 0}
 
 
-def test_stop_ends_the_run_and_says_so(tmp_path):
-    out = _run(tmp_path, """
+def _stopped(job: dict, after: str = "") -> str:
+    """A queued run of job 4, stopped once; the engine's record is `job`."""
+    return """
       chat.resetChat()
       const stopped = []
-      m.configureAttach({ fetchJob: async () => ({ status: 'queued' }),
+      let job = JOB
+      m.configureAttach({ fetchJob: async () => job,
+                          countShorts: async () => 2,
                           stopJob: async (run) => { stopped.push([run.jobId, run.status]) } })
       const sent = { path: 'C:/v/a.mp4', name: 'a.mp4', seconds: 150, width: 0, height: 0, checking: false }
       m.takeOutcome('l1', sent, { state: 'queued', name: 'a.mp4', seconds: 150, job_id: 4, video_id: 'local_x' })
       await m.stopRun(4)
-      await m.stopRun(4)
-      const run = chat.chatState().runs[0]
-      // A late end event changes nothing.
-      m.onJobEvent({ type: 'job', job_id: 4, status: 'done', clips: 2 })
+      const asked = { lines: m.runStatusLines(), finished: chat.chatState().runs[0].finished }
+    """.replace("JOB", json.dumps(job)) + after + """
       m.stopPoll()
-      return { stopped, lines: m.runStatusLines(), finished: run.finished, status: run.status }
+      const run = chat.chatState().runs[0]
+      return { stopped, asked, lines: m.runStatusLines(), finished: run.finished, status: run.status }
+    """
+
+
+def test_stop_says_stopped_only_when_the_job_ends_cancelled(tmp_path):
+    # The 200 only asks: the line waits for the job's real end.
+    out = _run(tmp_path, _stopped({"status": "running"}, """
+      job = { status: 'cancelled' }
+      await m.pollOnce()
+      m.onJobEvent({ type: 'job', job_id: 4, status: 'done', clips: 2 })  // late, changes nothing
+    """))
+    assert out["stopped"] == [[4, "queued"]]
+    assert out["asked"]["finished"] is False
+    assert "The run stopped." not in out["asked"]["lines"]
+    assert out["lines"] == ["The run stopped."] and out["finished"] is True and out["status"] == "cancelled"
+
+
+def test_a_stop_the_run_outlived_ends_with_its_normal_line(tmp_path):
+    # A run that finished anyway says what it made, never "The run stopped."
+    out = _run(tmp_path, _stopped({"status": "running"}, """
+      m.onJobEvent({ type: 'job', job_id: 4, status: 'done', clips: 2, video_id: 'local_x' })
+      await new Promise((r) => setTimeout(r, 0))
+    """))
+    assert out["lines"] == ["Made 2 Shorts from a 3-minute video."] and out["status"] == "done"
+
+
+def test_a_stop_that_took_the_job_out_of_the_queue_says_so(tmp_path):
+    out = _run(tmp_path, """
+      chat.resetChat()
+      m.configureAttach({ fetchJob: async () => { throw new Error('404 /jobs/4: no such job') },
+                          stopJob: async () => {} })
+      const sent = { path: 'C:/v/a.mp4', name: 'a.mp4', seconds: 150, width: 0, height: 0, checking: false }
+      m.takeOutcome('l1', sent, { state: 'queued', name: 'a.mp4', seconds: 150, job_id: 4, video_id: 'local_x' })
+      await m.stopRun(4)
+      m.stopPoll()
+      return { lines: m.runStatusLines(), finished: chat.chatState().runs[0].finished }
     """)
-    assert out == {"stopped": [[4, "queued"]], "lines": ["The run stopped."], "finished": True,
-                   "status": "cancelled"}
+    assert out == {"lines": ["The run stopped. The video is no longer in the queue."], "finished": True}
 
 
 def test_a_stop_that_fails_says_where_to_cancel(tmp_path):

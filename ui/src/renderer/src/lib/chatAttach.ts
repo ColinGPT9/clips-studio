@@ -371,7 +371,9 @@ async function endRun(
 }
 
 /** The Stop button on a run's line: the run's job leaves the queue (or is
- *  cancelled while it runs), and the line says "The run stopped." */
+ *  cancelled while it runs). A 200 only asks; the line keeps following the
+ *  job and says "The run stopped." once the job really ends cancelled (or
+ *  is gone), or the run's normal end line if it finished anyway. */
 export async function stopRun(jobId: number): Promise<void> {
   const run = chatState().runs.find((r) => r.jobId === jobId && !r.finished)
   if (!run || !deps?.stopJob) return
@@ -381,11 +383,8 @@ export async function stopRun(jobId: number): Promise<void> {
     sayRunStatus(run.line, tr('Could not stop the run. The Queue page can cancel it.'))
     return
   }
-  const now = chatState().runs.find((r) => r.jobId === jobId)
-  if (!now || now.finished) return
-  const ended: AttachedRun = { ...now, status: 'cancelled', finished: true, key: 'cancelled' }
-  putRun(ended)
-  sayRunStatus(now.line, runLine(ended, Date.now(), tr))
+  startPoll()
+  await pollOnce()
 }
 
 /** One WebSocket event: folded into the run it belongs to, if one is watched. */
