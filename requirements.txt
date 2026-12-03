@@ -27,6 +27,10 @@ yt-dlp-ejs==0.8.0
 # interchangeable with another MFCC implementation.
 python_speech_features>=0.6,<1
 faster-whisper>=1.2.1,<2
+# PyAV 19 removed av.open's metadata_errors argument, which faster-whisper
+# 1.2.1 still passes, so transcription fails on Python 3.12+ (#299). Drop this
+# ceiling once a faster-whisper release checks the PyAV version.
+av<19
 # faster-whisper's engine (CTranslate2) is a CUDA 12 build and needs cuBLAS 12
 # on an NVIDIA GPU; PyTorch's CUDA 13 build only has cuBLAS 13. Without this,
 # Whisper falls back to the CPU (issue #111). Windows only: that's where the
