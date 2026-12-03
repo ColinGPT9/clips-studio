@@ -3602,8 +3602,9 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
         # What happened to it in this exchange, and the job it became.
         held: dict = {"outcome": None, "job": None, "open": None}
         # What the model may do with it: only what the words ask (an empty
-        # message is "Clip this video"). Code routes below need no model.
-        may_queue = attached is not None and att.asks_for_clips(body.message)
+        # message is "Clip this video", a bare topic asks for clips about
+        # it). Code routes below need no model.
+        may_queue = attached is not None and att.offers_queue(body.message)
         may_open = attached is not None and att.asks_for_editor(body.message)
 
         # The plan tool's structured items go to the window, which turns them
