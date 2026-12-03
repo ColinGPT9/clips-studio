@@ -598,6 +598,27 @@ def test_the_box_writes_with_the_model_it_runs_on(client, monkeypatch, tmp_path)
     assert seen["model"] == "openrouter/google/gemma-4-26b-a4b-it"
 
 
+def test_the_chat_starts_the_line_only_for_an_animation_ask(client, monkeypatch, tmp_path):
+    from llm.providers import keys
+    from server import agent, agent_box
+
+    keys.save_key(tmp_path / "data", "openrouter", "sk-or-v1-" + "c0ffee00" * 8)
+    monkeypatch.setattr(agent_box.Box, "_quick_list", lambda self, spec: [])
+    seen = []
+
+    def fake_run_cloud(message, history, tools, call_tool, backend, context="", **kw):
+        seen.append(client.get("/animations/progress?run=ask-1").json())
+        return {"reply": "done", "steps": [], "plan": None, "model": backend.name}
+
+    monkeypatch.setattr(agent, "run_cloud", fake_run_cloud)
+    for message in ("make it look like rain is hitting the camera lens", "how many clips do I have?"):
+        assert client.post("/agent/chat", json={"message": message, "run": "ask-1"}).status_code == 200
+    assert seen[0]["stage"] == "start" and seen[0]["eta_s"] > 20
+    assert seen[1]["stage"] is None
+    # Gone once the reply came.
+    assert client.get("/animations/progress?run=ask-1").json()["stage"] is None
+
+
 def test_the_box_puts_an_animation_on_the_project_open_in_the_editor(client, monkeypatch, tmp_path):
     """The panel's place line names the editor project open on the Editor page
     (lib/editorPlace.ts): add_animation and remove_animations get it (HF-L)."""

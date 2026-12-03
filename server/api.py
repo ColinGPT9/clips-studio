@@ -3610,6 +3610,24 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
 
         facts = clip_facts(body.context or "")
         log_dir = Path(config["paths"]["data_dir"]) / "logs"
+        # An ask for an animation shows "Getting it ready" and the time left
+        # from now, while the model picks the effect (N7), not only once the
+        # make starts. Never for other asks; gone again when the reply comes.
+        from server import animations_api as _anim_api
+        from server.agent import asked_for_change
+
+        pick_run = _anim_api.run_id(body.run) if body.run else ""
+        anim_runs = getattr(app.state, "animation_runs", None)
+        if not (pick_run and anim_runs is not None and asked_for_change(body.message, body.history)):
+            pick_run = ""
+        if pick_run:
+            try:
+                length = re.search(r" is ([\d.]+) seconds long\.", facts)
+                anim_runs.asked(pick_run, *_anim_api.ask_estimate(
+                    float(length.group(1)) if length else None, _anim_api.read_timings(Path(data_dir))))
+            except Exception:  # only the line is lost, never the ask
+                traceback.print_exc()
+                pick_run = ""
         try:
             if cloud:
                 from llm.registry import create_backend
@@ -3642,6 +3660,9 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
             raise HTTPException(
                 500, "The assistant could not run. The backend log has the details."
             ) from e
+        finally:
+            if pick_run:
+                anim_runs.settle(pick_run)
 
     # ---- models ------------------------------------------------------------
 
