@@ -3529,7 +3529,10 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
                 # lib/editorPlace.ts) unless the person typed a clip number:
                 # the animation is a layer of that clip's project (HF-L). Left
                 # alone, a model reuses the last clip the chat named.
-                aimed = aim_at_open_clip(arguments, body.context or "", body.message)
+                from kitty_editor.animations import project_exists
+
+                aimed = aim_at_open_clip(arguments, body.context or "", body.message,
+                                         lambda pid: project_exists(data_dir, pid))
             kept_layer = ""
             if name == "add_animation" and arguments.get("replace_last") and not added_before(
                     body.history, arguments.get("clip_id")):

@@ -274,6 +274,52 @@ def test_the_same_effect_over_the_same_span_is_not_added_twice(monkeypatch):
     assert "(the whole clip)" in text
     assert not agent.changed_something([{"tool": "add_animation", "result": text}])
 
+
+def _conflict(reason, message):
+    import io
+    import json as _json
+    import urllib.error
+
+    body = _json.dumps({"detail": {"reason": reason, "message": message}}).encode()
+    return urllib.error.HTTPError("http://x", 409, "Conflict", {}, io.BytesIO(body))
+
+
+def test_an_open_clip_never_takes_the_re_render_path(monkeypatch):
+    """check:anim r4 game_rec: a mistyped project id queued a re-render and the
+    reply said to start the processing queue. Open clip: a layer or a plain no."""
+    from server import mcp
+
+    sent, rendered = [], []
+
+    def request(method, path, body=None, timeout=0):
+        sent.append((method, path, body))
+        if method == "GET":
+            return {"overlays": [{"file": "a.mov"}]}
+        return {"editor": False, "overlays": [{"file": "a.mov"}], "overlay": {"label": "rain"}}
+
+    monkeypatch.setattr(mcp, "_request", request)
+    monkeypatch.setattr(mcp, "_rerender", lambda *a: rendered.append(a) or {"job_id": 1})
+    args = {"clip_id": 3, "effect": "lens-rain", "project_id": "a" * 32, "in_editor": True}
+    assert mcp._add_animation(args) == mcp.NOT_IN_EDITOR
+    assert sent[-1][2]["in_editor"] is True
+    assert mcp._remove_animations({"clip_id": 3, "project_id": "a" * 32, "in_editor": True}) == mcp.NOT_IN_EDITOR
+    assert "in_editor=true" in sent[-1][1]
+    assert not rendered and "queue" not in mcp.NOT_IN_EDITOR
+
+
+def test_the_engines_plain_refusals_reach_the_reply(monkeypatch):
+    from server import mcp
+
+    for reason in ("unknown_project", "not_in_editor"):
+        def refuse(*a, **k):
+            raise _conflict(reason, "No editor project has that id, so nothing was changed.")
+
+        monkeypatch.setattr(mcp, "_request", refuse)
+        text = mcp._add_animation({"clip_id": 3, "effect": "lens-rain", "project_id": "b" * 32})
+        assert text.startswith("That was refused: No editor project has that id")
+        assert not agent.changed_something([{"tool": "add_animation", "result": text}])
+
+
 # review:anim-r2 A1 / check:anim-r2 S-A: claims the verb list missed.
 MISSES_R2 = [
     "I've added the rain, does that look better?",

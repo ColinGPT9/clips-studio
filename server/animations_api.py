@@ -60,6 +60,9 @@ class AnimationIn(BaseModel):
     # Who asked: "page" (Animations by hand) or "chat" (AI Chat). Kept in the
     # layer's record only to word the page's "Selected layer" band.
     source: str | None = None
+    # The clip is open on the Editor page: a layer there or a plain refusal,
+    # never a re-render of the clip's file.
+    in_editor: bool | None = None
 
 
 class ChangeIn(BaseModel):
@@ -72,10 +75,15 @@ class ChangeIn(BaseModel):
     project_id: str | None = None
     progress_id: str | None = None
     source: str | None = None
+    in_editor: bool | None = None
 
 
 log = logging.getLogger(__name__)
 
+UNKNOWN_PROJECT = ("No editor project has that id, so nothing was changed. Open the clip on the Editor page "
+                   "and ask again.")
+NOT_IN_EDITOR = ("The clip open in the editor can't take a layer right now, so nothing was changed. Close "
+                 "and reopen the clip on the Editor page, then ask again.")
 LONGEST_S = 120.0
 CAPPED = "It covers the first 120 seconds (the longest an animation can be)."
 OLD_LAYER = ("That animation was made before this version, so it can't be changed. Remove it and add it "
@@ -362,12 +370,21 @@ def install(app, *, config, db, data_dir, broadcaster=None, live_bridge=None) ->
         except Exception:
             pass        # no window is listening
 
-    def _target(row, project_id: str | None):
-        """The clip's editor project an animation goes to (or None)."""
+    def _target(row, project_id: str | None, in_editor: bool = False):
+        """The clip's editor project an animation goes to (or None for the
+        clip's own re-render). A project id that names no project is refused,
+        never quietly passed over (check:anim r4: a mistyped id skipped the
+        editor and queued a re-render). in_editor: the clip is open on the
+        Editor page, so there is no re-render to fall back to."""
+        if project_id and not animations.project_exists(data_path, project_id):
+            raise HTTPException(409, {"message": UNKNOWN_PROJECT, "reason": "unknown_project"})
         try:
-            return animations.project_for(data_path, row, project_id)
+            found = animations.project_for(data_path, row, project_id)
         except Exception:
-            return None
+            found = None
+        if found is None and in_editor:
+            raise HTTPException(409, {"message": NOT_IN_EDITOR, "reason": "not_in_editor"})
+        return found
 
     def _title(row, target) -> str:
         """What the person calls the clip: its editor project's name (the
@@ -537,12 +554,12 @@ def install(app, *, config, db, data_dir, broadcaster=None, live_bridge=None) ->
         return out
 
     @app.delete("/clips/{clip_id}/animations")
-    def remove_animations(clip_id: int, project_id: str = "", which: str = "all"):
+    def remove_animations(clip_id: int, project_id: str = "", which: str = "all", in_editor: bool = False):
         """Take animation layers off the clip's editor project: every one
         (which=all, the default), the newest (last) or one by name. Without
         a project, {"editor": false}: the caller re-renders the clip."""
         row = _clip(clip_id)
-        target = _target(row, project_id or None)
+        target = _target(row, project_id or None, in_editor)
         if target is None:
             return {"editor": False, "overlays": _overlays(row), "clip_title": _title(row, None)}
         found = animations.layers_of(target)
@@ -646,12 +663,12 @@ def install(app, *, config, db, data_dir, broadcaster=None, live_bridge=None) ->
         path = Path(row["path"]) if row["path"] else None
         if path is None or not path.exists():
             raise HTTPException(404, "The clip's video file is missing, so nothing can go on it.")
-        target = _target(row, body.project_id)
+        target = _target(row, body.project_id, bool(body.in_editor))
         if target is None and _deleted_project(row):
             # Asked before the animation is made (that can take minutes).
             raise HTTPException(409, {"message": PROJECT_DELETED, "reason": "project_deleted"})
         spec = body.model_dump(exclude_none=True)
-        for key in ("project_id", "progress_id", "until_end", "replace"):
+        for key in ("project_id", "progress_id", "until_end", "replace", "in_editor"):
             spec.pop(key, None)
         if spec.get("source") not in ("page", "chat"):
             spec.pop("source", None)
@@ -745,7 +762,7 @@ def install(app, *, config, db, data_dir, broadcaster=None, live_bridge=None) ->
         go through the same queue and Held path as an add."""
         row = _clip(clip_id)
         path = Path(row["path"]) if row["path"] else None
-        target = _target(row, body.project_id)
+        target = _target(row, body.project_id, bool(body.in_editor))
         if target is None or path is None or not path.exists():
             raise HTTPException(400, NO_EDITOR)
         found = animations.layers_of(target)
@@ -807,7 +824,8 @@ def install(app, *, config, db, data_dir, broadcaster=None, live_bridge=None) ->
         item = hf.find_effect(record["effect"], data_dir=data_path)
         if item is not None:
             spec["item"] = item
-        beat = float((record.get("loop") or {}).get("beat") or (item or {}).get("default_length") or 0)             if one_beat(item) else 0.0
+        beat = float((record.get("loop") or {}).get("beat") or (item or {}).get("default_length") or 0) \
+            if one_beat(item) else 0.0
         if beat and want > beat + frame:
             # The same rule as an add: a leak's beat repeats to the new
             # length, never one slow stretched wash (review:anim-r3 S3-A).

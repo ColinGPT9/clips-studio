@@ -656,6 +656,46 @@ def test_an_export_whose_project_is_gone_is_refused_before_it_is_made(routes):
     assert not routes.made
 
 
+def test_a_project_id_that_names_no_project_is_refused_not_re_rendered(routes):
+    """check:anim r4 game_rec: a mistyped id skipped the editor and queued a
+    re-render that would burn the animation into the clip's file."""
+    pid = routes.data.project_id
+    for wrong in (pid[:-1] + ("0" if pid[-1] != "0" else "1"), pid[:20] + pid[16:20] + pid[20:], "nope"):
+        for reply in (routes.client.post("/clips/7/animations", json={"block": "lt", "project_id": wrong}),
+                      routes.client.patch("/clips/7/animations", json={"which": "last", "project_id": wrong}),
+                      routes.client.delete(f"/clips/7/animations?project_id={wrong}")):
+            assert reply.status_code == 409, wrong
+            assert reply.json()["detail"]["reason"] == "unknown_project"
+            assert "No editor project has that id" in reply.json()["detail"]["message"]
+    assert not routes.made and not routes.applied
+
+
+def test_project_exists_tells_a_typo_from_a_real_project(routes):
+    pid = routes.data.project_id
+    assert animations.project_exists(routes.data.data_dir, pid)
+    assert not animations.project_exists(routes.data.data_dir, pid[:-1] + ("0" if pid[-1] != "0" else "1"))
+    assert not animations.project_exists(routes.data.data_dir, pid[:20] + pid[16:20] + pid[20:])
+    assert not animations.project_exists(routes.data.data_dir, None)
+
+
+def test_a_clip_open_in_the_editor_never_falls_back_to_a_re_render(routes):
+    """The open project can't take the layer (here: it is clip 7's, asked for
+    clip 8): a plain refusal before anything is made, for add, change and
+    remove."""
+    routes.rows[8] = {**routes.rows[7], "id": 8}
+    pid = routes.data.project_id
+    assert animations.project_for(routes.data.data_dir, routes.rows[8], pid) is None
+    for reply in (routes.client.post("/clips/8/animations", json={"block": "lt", "project_id": pid,
+                                                                  "in_editor": True}),
+                  routes.client.patch("/clips/8/animations", json={"project_id": pid, "in_editor": True}),
+                  routes.client.delete(f"/clips/8/animations?project_id={pid}&in_editor=true")):
+        assert reply.status_code == 409 and reply.json()["detail"]["reason"] == "not_in_editor"
+    assert not routes.made and not routes.applied
+    # Without in_editor (an outside MCP client, nothing open) the old re-render stays.
+    assert routes.client.post("/clips/8/animations", json={"block": "lt", "project_id": pid}).json()[
+        "editor"] is False
+
+
 def test_get_and_delete_with_the_project(routes):
     pid = routes.data.project_id
     doc = routes.data.doc()
