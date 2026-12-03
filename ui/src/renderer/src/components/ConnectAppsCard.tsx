@@ -148,6 +148,7 @@ export default function ConnectAppsCard(): JSX.Element {
           type="button"
           role="switch"
           aria-checked={on}
+          aria-label={t('Let AI apps edit the open project')}
           disabled={!state}
           onClick={toggle}
           title={t(

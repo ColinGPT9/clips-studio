@@ -131,6 +131,83 @@ def editor_tools_offered(context: str) -> bool:
     return context.startswith(EDITOR_PLACE) and not any(x in context for x in _NOTHING_OPEN)
 
 
+def editor_page_empty(context: str) -> bool:
+    """The place line says the Editor page shows its list of projects (or is
+    still opening one): no project there to change."""
+    context = " ".join(str(context or "").split())
+    return context.startswith(EDITOR_PLACE) and any(x in context for x in _NOTHING_OPEN)
+
+
+# A typed edit of a clip's own picture or sound (step K6's words): a verb of
+# editing, and a thing in the editor it works on. "make clips from my video"
+# names neither thing, so it is never caught.
+_EDIT_VERB = re.compile(
+    r"\b(add|put|insert|place|write|type|change|make|turn|set|cut|trim|remove|delete|drop|take out|"
+    r"mute|unmute|silence|lower|raise|boost|bigger|smaller|louder|quieter|softer|move|colou?r)\b",
+    re.IGNORECASE,
+)
+_EDIT_THING = re.compile(
+    r"\b(titles?|text|captions?|subtitles?|subs|music|sound|audio|volume|"
+    r"(?:first|last|\d+(?:\.\d+)?|one|two|three|a)\s+(?:few\s+)?seconds?|the (?:start|end|beginning|intro|outro))\b",
+    re.IGNORECASE,
+)
+
+
+def asks_for_edit(message: str) -> bool:
+    """Whether the person's message asks for a typed edit (a title, a cut,
+    the captions, the sound), as on the Editor page."""
+    text = str(message or "")
+    return bool(_EDIT_VERB.search(text) and _EDIT_THING.search(text))
+
+
+# "I have added the title", "The captions are now yellow": a reply saying
+# something changed.
+_CLAIM = re.compile(
+    r"\b(?:I(?:'ve| have)?\s+(?:just\s+)?(?:added|cut|trimmed|changed|made|muted|unmuted|removed|deleted|set|put|"
+    r"placed|moved|turned|lowered|raised|updated|applied|inserted)|(?:has|have) been\s+\w+ed|(?:is|are) now)\b",
+    re.IGNORECASE,
+)
+
+# Said when a reply claimed a change and no editor tool made one.
+NOTHING_CHANGED = "Not done: nothing in the project changed. Ask again, one change at a time."
+
+
+def editor_reply(result: dict, message: str, offered: bool, names) -> dict:
+    """AI Chat's answer after a typed edit, kept honest (step K6). When an
+    editor tool refused and none did anything, the answer is the refusal in
+    the tool's own words (it starts "Not done:" and never promises to do it
+    later). When no editor tool ran, a reply claiming a change the person
+    asked for is replaced. Any other answer is left alone."""
+    if not offered or not isinstance(result, dict):
+        return result
+    steps = [s for s in (result.get("steps") or []) if s.get("tool") in names]
+    results = [str(s.get("result") or "") for s in steps]
+    if any(r.startswith("Done") for r in results):
+        return result
+    refusals = [r for r in results if r.startswith("Not done")]
+    if refusals:
+        return {**result, "reply": refusals[-1]}
+    # No tool at all ran: another tool (an animation, say) speaks for itself.
+    if not result.get("steps") and asks_for_edit(message) and _CLAIM.search(str(result.get("reply") or "")):
+        return {**result, "reply": NOTHING_CHANGED}
+    return result
+
+
+# The tools that re-render a clip (add_animation, remove_animations): on the
+# Editor page they change the clip open there, or one the person names by
+# number, never one the model picked by itself.
+NO_CLIP_CHOSEN = ("Not done: no clip is open on the Editor page and you didn't name one. Open the clip there "
+                  "first, or say its number, like clip 12.")
+
+
+def clip_unchosen(context: str, message: str) -> bool:
+    """On the Editor page with no clip open (its list of projects, or a whole
+    video or a file), and no clip number in the person's own message."""
+    context = " ".join(str(context or "").split())
+    return (context.startswith(EDITOR_PLACE) and _OPEN_CLIP.search(context) is None
+            and not clips_named(message))
+
+
 def editor_note(context: str) -> str:
     """The system prompt's line for the editor tools, only when offered."""
     if not editor_tools_offered(context):

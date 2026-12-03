@@ -124,11 +124,16 @@ def state(bridge, on: bool) -> dict:
         return {"on": True, "serving": False, "reason": "no_project"}
     status = bridge.status()
     told = bridge.outside()
-    if not (status.get("seen") and status.get("shown")):
+    if not status.get("seen"):
         return {"on": True, "serving": False, "reason": "no_project"}
     reason = told.get("reason") if told.get("reason") in REASONS else "no_project"
+    # Main's word that the editor serves its project counts while another page
+    # (Settings, where this card is) hides the Editor page: the project is
+    # still open there and AI apps can still edit it.
     if told.get("on") and reason in ("", "serving"):
         return {"on": True, "serving": True, "reason": "serving"}
+    if not status.get("shown"):
+        return {"on": True, "serving": False, "reason": "no_project"}
     if reason in ("serving", "off"):
         reason = "no_project"
     return {"on": True, "serving": False, "reason": reason}

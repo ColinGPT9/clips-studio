@@ -334,6 +334,7 @@ Good to know:
 - AI Chat only changes the project open on the Editor page, never another one, and never files on your PC.
 - When it can't make a change it starts its answer with **Not done:** and says why: the editor is exporting, one of its windows is open, the time is past the end of the clip, the clip has no music, and so on. Nothing changes then.
 - AI Chat says a change is done only when the editor shows it.
+- With no project open on the Editor page, an edit gets **Not done:** and asks you to open a clip first. AI Chat never picks a clip on its own to change: to add an animation from there, name the clip by its number.
 - With more than one language tab, the change goes on the tab you're looking at.
 
 ### Edit a whole video or a file from your PC
@@ -398,7 +399,8 @@ Music and sound, volume and fades, colour looks and effects, titles and text, an
 ### While the switch is on
 
 - The app can change only the project open on the Editor page. It can't open other projects, export, or reach files outside the project and your clips.
-- Every change shows **An AI app changed this project. Ctrl+Z takes it back.** in the editor, and one **Ctrl+Z** takes it back.
+- Every change shows **An AI app changed this project. Ctrl+Z takes it back.** beside the project's name at the top of the editor for a few seconds, and one **Ctrl+Z** takes it back.
+- A title an AI app adds goes on a lane above the picture, so you see it.
 - On a gaming clip, a cut or a split from the app keeps every section together, as one by hand does.
 - Turn the switch off, or close Clips Kitty, and the app can't reach the editor any more.
 

@@ -76,6 +76,13 @@ def test_the_state_follows_what_main_reported():
         bridge.poll({"shown": shown, "live": True, "ai_apps": True, "outside": {"on": False, "reason": reason}},
                     hold=0)
         assert ai_apps_api.state(bridge, True) == {"on": True, "serving": False, "reason": reason}
+    # On Settings (where the card is) the Editor page is hidden, but its
+    # project is still open and served: the card says so (black-box S6).
+    bridge.poll({"shown": None, "live": True, "ai_apps": True, "outside": {"on": True, "reason": "serving"}}, hold=0)
+    assert ai_apps_api.state(bridge, True) == {"on": True, "serving": True, "reason": "serving"}
+    bridge.poll({"shown": None, "live": True, "ai_apps": True, "outside": {"on": False, "reason": "no_project"}},
+                hold=0)
+    assert ai_apps_api.state(bridge, True) == {"on": True, "serving": False, "reason": "no_project"}
 
 
 def test_the_routes_default_off_need_the_session_and_reach_the_bridge(tmp_path, monkeypatch):

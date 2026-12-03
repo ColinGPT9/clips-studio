@@ -1720,10 +1720,11 @@ other stdio MCP client. Two servers:
   `clips-kitty-editor.exe --mcp window`. It edits **only the project open on the Editor
   page**, and only while the card's switch **Let AI apps edit the open project** is on (off by
   default). With it off the editor writes no `automation.json` and `--mcp window` exits with
-  "the Concat window is not serving the API". While it is on, the editor serves its API on
+  "Clips Kitty Editor is not serving AI apps", which names the switch. While it is on, the editor serves its API on
   loopback only, with its own token, rate-limited, and refuses creating, opening or
   exporting projects, and files outside the project's folder and the clips folder. Every
-  change shows a notice in the editor and is one undo step. Turning the switch off or closing
+  change shows a notice beside the project's name in the editor and is one undo step. A
+  title added with no lane goes on a lane above the picture. Turning the switch off or closing
   the app removes the listing.
 
 The app never installs, signs in to or bundles another AI app. Web ChatGPT and claude.ai
