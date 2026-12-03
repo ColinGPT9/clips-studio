@@ -28,6 +28,7 @@ import { basename, join } from 'node:path'
 import { isInstallingUpdate, setupUpdater } from './updater'
 import { isMicrosoftStore } from './distribution'
 import { dropStalePartials } from './stalePartials'
+import { noteEngineLog, openEngineLog } from './engineLog'
 
 const API_PORT = 8765
 
@@ -383,16 +384,25 @@ function startBackend(): void {
 
   // Dev: run the repo's Python directly (repo root is one level up from ui/).
   // Packaged: run the frozen backend exe shipped in resources/backend/.
+  let engineLogDir: string | null = null
   if (app.isPackaged) {
     const exe = join(process.resourcesPath, 'backend', 'api.exe')
+    // Its stderr goes to engine.log beside ollama.log (see openEngineLog), so
+    // an engine that dies before it answers leaves the reason behind.
+    const localAppData = process.env.LOCALAPPDATA ?? join(app.getPath('home'), 'AppData', 'Local')
+    const logDir = join(localAppData, 'Clips Studio', 'data', 'logs')
+    const log = openEngineLog(logDir)
+    if (log !== null) engineLogDir = logDir
     // The backend is built as a console app so its prints have somewhere to
     // go (a windowed build gives it no stdout, and every print() then
     // throws). windowsHide keeps that console from flashing up at the user.
     backend = spawn(exe, ['serve', '--port', String(API_PORT)], {
-      stdio: 'ignore',
+      stdio: log === null ? 'ignore' : ['ignore', 'ignore', log],
       env: backendEnv,
       windowsHide: true
     })
+    // The child has its own handle on the file now.
+    if (log !== null) closeSync(log)
   } else if (process.env.BACKEND_EXTERNAL !== '1') {
     const repoRoot = join(app.getAppPath(), '..')
     backend = spawn('python', ['main.py', 'serve', '--port', String(API_PORT)], {
@@ -401,8 +411,15 @@ function startBackend(): void {
       env: backendEnv
     })
   }
+  backend?.on('error', (e) => {
+    console.error(`backend could not start: ${e.message}`)
+    if (engineLogDir !== null) noteEngineLog(engineLogDir, `Clips Kitty could not start the engine: ${e.message}`)
+  })
   backend?.on('exit', (code) => {
-    if (code !== 0 && code !== null) console.error(`backend exited with code ${code}`)
+    if (code !== 0 && code !== null) {
+      console.error(`backend exited with code ${code}`)
+      if (engineLogDir !== null) noteEngineLog(engineLogDir, `--- the engine exited with code ${code} ---`)
+    }
   })
 }
 
