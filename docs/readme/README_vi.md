@@ -931,9 +931,6 @@ Tài liệu về đóng gói và phát hành:
 - **[docs/MSSTORE.md](../../docs/MSSTORE.md)**: gói Microsoft Store, từ việc tạo tài khoản nhà
   phát triển cho đến chứng nhận
 - **[packaging/winget/](../../packaging/winget/)**: các manifest winget, trỏ tới bộ cài đặt ở trên
-- **[whop-app/](../../whop-app/)**: ứng dụng Whop, giới thiệu Clips Kitty tới thành viên các
-  cộng đồng cắt clip. Chỉ là các trang quảng bá: nó không xử lý video, không lưu trữ gì, và
-  không giao tiếp với ứng dụng máy tính
 - **[docs/DOCKER.md](../../docs/DOCKER.md)**: chạy engine mà không cần tự cài Python, FFmpeg và
   PyTorch
 - **[PRIVACY](https://colingpt9.github.io/clips-studio/privacy.html)**: ứng dụng lưu gì và những

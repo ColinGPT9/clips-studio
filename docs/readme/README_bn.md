@@ -931,9 +931,6 @@ Space-এ। দেখুন [docs/MIRRORS.md](../../docs/MIRRORS.md)। **ক�
   খোলা থেকে সার্টিফিকেশন পর্যন্ত
 - **[packaging/winget/](../../packaging/winget/)**: winget manifest-গুলো, যেগুলো ওপরের
   ইনস্টলারের দিকে নির্দেশ করে
-- **[whop-app/](../../whop-app/)**: Whop অ্যাপ, যা Clips Kitty-কে ক্লিপিং কমিউনিটির সদস্যদের
-  সামনে নিয়ে আসে। শুধু মার্কেটিং পেজ: এটা ভিডিও প্রসেস করে না, কিছু সংরক্ষণ করে না, ডেস্কটপ
-  অ্যাপের সঙ্গে কথাও বলে না
 - **[docs/DOCKER.md](../../docs/DOCKER.md)**: Python, FFmpeg আর PyTorch নিজে ইনস্টল না করে
   ইঞ্জিন চালানো
 - **[PRIVACY](https://colingpt9.github.io/clips-studio/privacy.html)**: অ্যাপ কী সংরক্ষণ করে

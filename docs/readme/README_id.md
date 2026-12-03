@@ -934,9 +934,6 @@ Dokumentasi pengemasan dan rilis:
   membuat akun developer hingga sertifikasi
 - **[packaging/winget/](../../packaging/winget/)**: manifest winget, yang mengarah ke
   installer di atas
-- **[whop-app/](../../whop-app/)**: aplikasi Whop, yang menampilkan Clips Kitty di hadapan
-  anggota komunitas pembuat klip. Hanya halaman pemasaran: tidak memproses
-  video, tidak menyimpan apa pun, dan tidak berkomunikasi dengan aplikasi desktop
 - **[docs/DOCKER.md](../../docs/DOCKER.md)**: menjalankan engine tanpa perlu memasang sendiri
   Python, FFmpeg, dan PyTorch
 - **[PRIVASI](https://colingpt9.github.io/clips-studio/privacy.html)**: apa yang
