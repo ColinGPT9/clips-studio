@@ -887,7 +887,7 @@ def page_catalog(items: list[dict]) -> list[dict]:
             "tags": list(item.get("tags") or ())[:12], "duration": item.get("duration"),
             "default_length": item.get("default_length"), "addable": bool(item.get("addable")),
             "reason": item.get("reason") or "", "text": list(item.get("text") or ()),
-            "has_preview": bool(preview.get("video") or preview.get("poster")) if item.get("kind") == "block"
+            "has_preview": any(_preview_urls(str(item.get("name") or ""), preview)) if item.get("kind") == "block"
             else (TEMPLATE_DIR / str(item.get("name")) / "frame-01.png").exists(),
             "poster": _poster_of(item) if item.get("kind") == "block" else "",
         })
@@ -902,6 +902,10 @@ PREVIEW_FRAMES = 12
 NO_PREVIEW = "No preview for this one."
 PREVIEW_FAILED = "Couldn't get the preview. Check the internet connection."
 _SAFE_NAME = re.compile(r"^[a-z0-9][a-z0-9._-]{0,80}$")
+# Where their catalog keeps every block's preview (<name>.mp4, <name>.png).
+# Most registry entries name these files; about 80 name none, yet their files
+# are there all the same, so the page reads them from the same folder.
+CATALOG_PREVIEWS = "https://static.heygen.ai/hyperframes-oss/docs/images/catalog/blocks/"
 
 
 def _preview_url(url) -> str:
@@ -913,6 +917,24 @@ def _preview_url(url) -> str:
     except ValueError:
         return ""
     return url if parsed.scheme == "https" and parsed.hostname == PREVIEW_HOST else ""
+
+
+def _preview_urls(name: str, preview: dict | None) -> tuple[str, str]:
+    """(poster URL, video URL) of a block's preview: the ones its registry
+    entry names, else the catalog's own files for that name."""
+    preview = preview if isinstance(preview, dict) else {}
+    if not (preview.get("poster") or preview.get("thumbnail") or preview.get("video")):
+        if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,80}", name or ""):
+            return "", ""
+        preview = {"poster": f"{CATALOG_PREVIEWS}{name}.png", "video": f"{CATALOG_PREVIEWS}{name}.mp4"}
+    return _preview_url(preview.get("poster") or preview.get("thumbnail")), _preview_url(preview.get("video"))
+
+
+def _missing(error: Exception) -> bool:
+    """A preview file their host doesn't have (it answers 403 or 404 then)."""
+    import urllib.error
+
+    return isinstance(error, urllib.error.HTTPError) and error.code in (403, 404, 410)
 
 
 def _download(url: str, dest: Path) -> None:
@@ -1001,29 +1023,44 @@ def preview_files(name: str, data_dir: Path, root: Path | None = None, download=
         poster = folder / "poster.png"
         return {"poster": str(poster) if poster.exists() else "",
                 "frames": [str(folder / f.name) for f in own if f.parent != TEMPLATE_DIR]}
-    poster, mp4 = folder / "poster.jpg", folder / "preview.mp4"
-    frames = sorted(folder.glob("frame-*.png"))
-    if poster.exists() and (frames or not mp4.exists()) and (folder / "done").exists():
-        return {"poster": str(poster), "frames": [str(f) for f in frames]}
-    preview = (registry_item(name, root) or {}).get("preview") or {}
-    poster_url = _preview_url(preview.get("poster") or preview.get("thumbnail"))
-    video_url = _preview_url(preview.get("video"))
+    mp4 = folder / "preview.mp4"
+    # The poster keeps its own kind (.png or .jpg): the editor reads a
+    # picture by its file name's ending.
+    poster = next((p for p in (folder / "poster.jpg", folder / "poster.png") if p.exists()), folder / "poster.jpg")
+    if (folder / "done").exists() and (poster.exists() or mp4.exists()):
+        frames = sorted(folder.glob("frame-*.png"))
+        if frames or not mp4.exists():
+            return {"poster": str(poster) if poster.exists() else "", "frames": [str(f) for f in frames]}
+    item = registry_item(name, root)
+    if not item:
+        return {"error": NO_PREVIEW}
+    poster_url, video_url = _preview_urls(name, item.get("preview"))
     if not poster_url and not video_url:
         return {"error": NO_PREVIEW}
+    if poster_url.lower().endswith(".png"):
+        poster = folder / "poster.png"
     fetch = download or _download
+    failed = False
     try:
         folder.mkdir(parents=True, exist_ok=True)
-        if poster_url and not poster.exists():
-            fetch(poster_url, poster)
-        if video_url and not mp4.exists():
-            fetch(video_url, mp4)
+        # Each file on its own: a poster their host doesn't have (some
+        # blocks have only the video) never costs the moving preview.
+        for url, dest in ((poster_url, poster), (video_url, mp4)):
+            if url and not dest.exists():
+                try:
+                    fetch(url, dest)
+                except (OSError, HyperFramesError) as e:
+                    if not _missing(e):
+                        failed = True
+                    log.warning("hyperframes: preview file %s of %s: %s", dest.name, name, e)
         frames = _frames_from(mp4, folder) if mp4.exists() else []
-        (folder / "done").write_text("1", encoding="utf-8")
+        if not failed:
+            (folder / "done").write_text("1", encoding="utf-8")
     except (OSError, HyperFramesError, subprocess.SubprocessError, ValueError) as e:
         log.warning("hyperframes: preview of %s failed: %s", name, e)
         return {"error": PREVIEW_FAILED}
     if not poster.exists() and not frames:
-        return {"error": NO_PREVIEW}
+        return {"error": PREVIEW_FAILED if failed else NO_PREVIEW}
     return {"poster": str(poster) if poster.exists() else "", "frames": [str(f) for f in frames]}
 
 
