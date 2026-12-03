@@ -268,3 +268,54 @@ def test_the_switch_is_off_by_default_and_wakes_a_held_poll():
     assert bridge.outside() == {"ai_apps": True, "on": True, "reason": "serving"}
     bridge.set_ai_apps(False)
     assert bridge.outside()["on"] is False
+
+
+# ---- black-box fix round 1: nothing open, honest answers --------------------------------------------------
+
+EMPTY = "the Editor page (Clips Kitty Editor), on its list of projects; no clip is open"
+WHOLE = 'the Editor page (Clips Kitty Editor), editing the whole video abc ("Stream"); no single clip is open'
+
+
+def test_an_edit_with_nothing_open_is_caught_and_other_asks_are_not():
+    assert agent.editor_page_empty(EMPTY)
+    assert agent.editor_page_empty("the Editor page (Clips Kitty Editor), opening a project; no clip is open yet")
+    assert not agent.editor_page_empty(PLACE) and not agent.editor_page_empty(WHOLE)
+    assert not agent.editor_page_empty("the Clips page")
+    for ask in ("add a title that says HELLO at 1 second", "cut the first second", "cut the last 2 seconds",
+                "make the captions yellow and bigger", "mute the music", "turn the volume down"):
+        assert agent.asks_for_edit(ask), ask
+    for ask in ("make clips from my newest video", "schedule my clips 5 a day", "what is in this clip?",
+                "list my videos", "add a GG pop to clip 12"):
+        assert not agent.asks_for_edit(ask), ask
+
+
+def test_a_clip_the_person_did_not_choose_is_never_changed_from_the_editor_page():
+    msg = "add a title that says HELLO at 1 second"
+    assert agent.clip_unchosen(EMPTY, msg) and agent.clip_unchosen(WHOLE, msg)
+    assert not agent.clip_unchosen(EMPTY, "add a GG pop to clip 12")
+    assert not agent.clip_unchosen(PLACE, msg)
+    assert not agent.clip_unchosen("the Clips page", msg)
+    assert agent.NO_CLIP_CHOSEN.startswith("Not done:")
+
+
+def test_the_answer_says_what_the_editor_did():
+    names = editor_tools.NAMES
+    step = lambda tool, result: {"tool": tool, "arguments": {}, "result": result}  # noqa: E731
+    done = {"reply": "Added it.", "steps": [step("editor_add_title", "Done in the editor: added the title.")]}
+    assert agent.editor_reply(done, "add a title", True, names) == done
+    # A refusal is said in the tool's own words, never "I'll do it after the export".
+    refused = {"reply": "I will do it right after the export.",
+               "steps": [step("editor_cut", "Not done: the editor is exporting. Ask again once it has finished.")]}
+    assert agent.editor_reply(refused, "cut the first second", True, names)["reply"].startswith(
+        "Not done: the editor is exporting")
+    # A change claimed with no tool at all is not a change.
+    claimed = {"reply": 'I have added the title "HELLO" starting at 1 second.', "steps": []}
+    assert agent.editor_reply(claimed, "add a title that says HELLO at 1 second", True, names)["reply"] == \
+        agent.NOTHING_CHANGED
+    # Another tool speaks for itself, a plain answer is left alone, and so is
+    # everything when the editor tools were not offered.
+    other = {"reply": "I have added the animation.", "steps": [step("add_animation", "Queued.")]}
+    assert agent.editor_reply(other, "add a title animation", True, names) == other
+    plain = {"reply": "The clip has two titles.", "steps": []}
+    assert agent.editor_reply(plain, "what titles are in it?", True, names) == plain
+    assert agent.editor_reply(claimed, "add a title that says HELLO", False, names) == claimed
