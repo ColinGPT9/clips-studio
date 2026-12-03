@@ -66,6 +66,7 @@ def test_gg_finds_the_gg_pop_first():
 
 
 def test_a_short_layer_for_the_gg_pop_is_its_own_length():
+    pytest.importorskip("fastapi")
     from server.animations_api import length_for
 
     gg = hf.templates()[0]

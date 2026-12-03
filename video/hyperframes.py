@@ -944,8 +944,10 @@ def _download(url: str, dest: Path) -> None:
                 f.write(chunk)
         os.replace(tmp, dest)
     finally:
+        from core.paths import discard
+
         socket.getaddrinfo = real
-        tmp.unlink(missing_ok=True)
+        discard(tmp)
 
 
 def _frames_from(mp4: Path, folder: Path) -> list[Path]:
