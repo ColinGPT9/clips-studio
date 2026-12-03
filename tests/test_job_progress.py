@@ -106,6 +106,44 @@ def test_an_edit_run_names_the_plugin_and_the_bar_never_goes_back(worker):
     assert worker.progress_snapshot(7)["label"] == "Suggesting edits"
 
 
+def _apply_events(tmp_path, events: list, field: str) -> list:
+    """applyEvent in jobProgress.ts, run under Node over `events` in turn from
+    an empty bar: `field` of the bar after each one."""
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("Node isn't available")
+    module = tmp_path / "jobProgress.ts"
+    module.write_text(JOB_PROGRESS.read_text(encoding="utf-8"), encoding="utf-8")
+    script = (f"const m = await import({json.dumps(module.as_uri())});"
+              f"const events = {json.dumps(events)};"
+              "let p = m.emptyProgress; const out = [];"
+              f"for (const e of events) {{ p = m.applyEvent(p, e); out.push(p[{json.dumps(field)}]); }}"
+              "console.log(JSON.stringify(out));")
+    r = subprocess.run([node, "--experimental-strip-types", "--no-warnings", "--input-type=module", "-e", script],
+                       capture_output=True, text=True, timeout=120)
+    if r.returncode != 0 and "strip-types" in r.stderr:
+        pytest.skip("this Node can't run TypeScript directly")
+    assert r.returncode == 0, r.stderr
+    return json.loads(r.stdout)
+
+
+def test_cancel_targets_the_running_job_not_the_next_download(tmp_path):
+    """The next queued video downloads in the background while this one runs
+    (core/prefetch.py). The bar's video id is what its Cancel button sends, so
+    a prefetch event must never take it over: it did, and Cancel stopped the
+    background download while the running job carried on (#315)."""
+    events = [{"type": "job", "status": "running", "job_id": 1},
+              {"type": "progress", "job_id": 1, "stage": "download", "fraction": 0.1, "video_id": "running"},
+              {"type": "progress", "job_id": None, "stage": "prefetch", "prefetch": True,
+               "fraction": 0.2, "video_id": "next"},
+              {"type": "progress", "job_id": 1, "stage": "download", "fraction": 0.3, "video_id": "running"},
+              {"type": "progress", "job_id": None, "stage": "prefetch", "prefetch": True,
+               "fraction": 0.4, "video_id": "next"}]
+    assert _apply_events(tmp_path, events, "videoId") == ["", "running", "running", "running", "running"]
+    # A prefetch heard before the job's own first event lights nothing either.
+    assert _apply_events(tmp_path, events[:1] + events[2:3], "videoId") == ["", ""]
+
+
 def test_the_app_names_the_plugin_in_the_label_too(tmp_path):
     """applyEvent in jobProgress.ts, run under Node: the same labels."""
     node = shutil.which("node")
