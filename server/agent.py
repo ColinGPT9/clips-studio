@@ -285,22 +285,26 @@ OPEN_ATTACHED_TOOL = {
     },
 }
 ATTACHED_QUEUE_DESCRIPTION = (
-    "Make clips from the video the person attached to this message. Its file is filled in for you. "
-    "Pass their words about what the clips should be about as focus."
+    "Make clips (Shorts) from the video attached to this message. Its file is filled in for you. "
+    "focus: their words about what the clips should be about; leave it out if they said nothing about that."
 )
+# Said once when a video is attached and the model answered without using a
+# tool: gemma4:e4b sometimes asked for "the video link" for a video it had.
+# A question still stands for words that are not clear (docs/API.md).
+ATTACHED_NUDGE = ("A video is attached to this message, so you have it. If they asked for something a tool "
+                  "does (clips, the editor, an animation), call that tool now. If their words are not clear, "
+                  "ask one short question and call nothing.")
 
 
-def box_tools(tools: list[dict], attached: bool, queue: bool = True, editor: bool = True) -> list[dict]:
-    """The tools AI Chat offers for one message: queue_local_file only while
-    a video is attached and the words ask for clips (queue), then without its
-    path, and open_attached_video only when they ask for the editor (editor):
-    server/attachments.py asks_for_clips and asks_for_editor. A model that
-    is offered a tool calls it whatever was asked ("summarize this video"
-    started a run), so a tool not asked for is not offered."""
+def box_tools(tools: list[dict], attached: bool) -> list[dict]:
+    """The tools AI Chat offers for one message. With a video attached, both
+    of its tools, always: queue_local_file without its path (code sets the
+    attached file's) and open_attached_video. Without one, neither: no file
+    on this PC can be queued from the chat."""
     out = []
     for tool in tools:
         if tool["name"] == "queue_local_file":
-            if not attached or not queue:
+            if not attached:
                 continue
             schema = tool.get("inputSchema") or {}
             props = {k: v for k, v in (schema.get("properties") or {}).items() if k != "path"}
@@ -308,7 +312,7 @@ def box_tools(tools: list[dict], attached: bool, queue: bool = True, editor: boo
             tool = {**tool, "description": ATTACHED_QUEUE_DESCRIPTION,
                     "inputSchema": {**schema, "properties": props, "required": required}}
         out.append(tool)
-    if attached and editor:
+    if attached:
         out.append(OPEN_ATTACHED_TOOL)
     return out
 
@@ -526,16 +530,18 @@ def _opening(message: str, history: list[dict], context: str, facts: str = "") -
     return messages
 
 
-def _exchange(messages: list[dict], specs: list[dict], call_tool, ask, model_name: str, log_dir=None) -> dict:
+def _exchange(messages: list[dict], specs: list[dict], call_tool, ask, model_name: str, log_dir=None,
+              act_nudge: str = "") -> dict:
     """The loop both run() and run_cloud() share: ask the model; run its
     tool calls; answer. One NUDGE after an empty turn (N4), one CHECK after a
     reply that claims a change no tool made (N6), each at most once an
-    exchange; a turn log line each time (no message text)."""
+    exchange; a turn log line each time (no message text). With act_nudge
+    (a video attached), one more turn when the first answer used no tool."""
     import time as _time
 
     steps: list[dict] = []
     plan: dict | None = None
-    nudged = checked = False
+    nudged = checked = acted = False
     for turn_no in range(1, MAX_TURNS + 1):
         t0 = _time.monotonic()
         turn = ask(messages)
@@ -553,6 +559,12 @@ def _exchange(messages: list[dict], specs: list[dict], call_tool, ask, model_nam
                 entry["action"] = "nudge"
                 log_turn(log_dir, entry)
                 messages.append({"role": "user", "content": NUDGE})
+                continue
+            if act_nudge and not acted and not steps:
+                acted = True
+                entry["action"] = "act_nudge"
+                log_turn(log_dir, entry)
+                messages.append({"role": "user", "content": act_nudge})
                 continue
             if text and not checked and claims_change(text) and not changed_something(steps):
                 checked = True
@@ -595,6 +607,7 @@ def run(
     context: str = "",
     facts: str = "",
     log_dir=None,
+    act_nudge: str = "",
 ) -> dict:
     """One exchange: the model calls tools until it can answer.
 
@@ -642,11 +655,11 @@ def run(
                 "thinking_len": len(reply.get("thinking") or ""),
                 "tool_message": lambda name, call_id, text: {"role": "tool", "content": text}}
 
-    return _exchange(messages, specs, call_tool, ask, model, log_dir)
+    return _exchange(messages, specs, call_tool, ask, model, log_dir, act_nudge)
 
 
 def run_cloud(message: str, history: list[dict], tools: list[dict], call_tool, backend,
-              context: str = "", facts: str = "", log_dir=None) -> dict:
+              context: str = "", facts: str = "", log_dir=None, act_nudge: str = "") -> dict:
     """The same exchange as run(), on a cloud model with the user's own key:
     the same system prompt, the same tools, the same rules about publishing,
     the same nudge and claim check, and the same answer shape, with each
@@ -667,4 +680,4 @@ def run_cloud(message: str, history: list[dict], tools: list[dict], call_tool, b
                                                          "content": text},
         }
 
-    return _exchange(messages, specs, call_tool, ask, backend.name, log_dir)
+    return _exchange(messages, specs, call_tool, ask, backend.name, log_dir, act_nudge)

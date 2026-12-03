@@ -42,7 +42,7 @@ export interface AttachCheck {
 
 /** What /agent/chat did with it (api.AttachmentOutcome). */
 export interface AttachOutcome {
-  state: 'queued' | 'already' | 'edit' | 'refused' | 'unused'
+  state: 'queued' | 'already' | 'inqueue' | 'edit' | 'refused' | 'unused'
   name: string
   seconds: number
   job_id?: number
@@ -58,6 +58,9 @@ export interface AttachDeps {
   fetchJob: (jobId: number) => Promise<{ status: string; error?: string | null; video_id?: string | null }>
   /** The Shorts a video has (its clips with a file, less 16:9 Longform ones). */
   countShorts?: (videoId: string) => Promise<number>
+  /** The Stop button: takes the run's job out of the queue, or cancels
+   *  it while it runs (the Queue page's own routes). */
+  stopJob?: (run: AttachedRun) => Promise<void>
   /** t(), for the lines. */
   tr?: Tr
 }
@@ -114,7 +117,7 @@ export function runLine(run: AttachedRun, now: number, t: Tr = same): string {
     case 'queued':
       return t('{name} is waiting in the queue.').replace('{name}', () => name)
     case 'cancelled':
-      return t('The run stopped. It was cancelled.')
+      return t('The run stopped.')
     case 'gone':
       return t('The run stopped. The video is no longer in the queue.')
     case 'failed':
@@ -256,6 +259,11 @@ export function takeOutcome(line: string, sent: AttachedVideo, out: AttachOutcom
     sayRunStatus(line, tr(out.reason || 'Clips Kitty could not use that file.'))
     return
   }
+  if (out.state === 'inqueue') {
+    // Sent again while its run waits or goes: nothing new was queued.
+    sayRunStatus(line, tr('{name} is already in the queue.').replace('{name}', () => name))
+    return
+  }
   if (out.state === 'already') {
     const n = Math.max(0, Number(out.clips) || 0)
     const text = (n === 0
@@ -360,6 +368,24 @@ async function endRun(
   if (!chatState().runs.some((r) => r.jobId === run.jobId)) return
   sayRunStatus(run.line, madeLine(n, minutesOf(run.seconds), tr), n > 0 ? { suggest: tr(EFFECT_EXAMPLE) } : {})
   if (videoId) updateChat({ lastVideo: { video_id: videoId, name: run.name } })
+}
+
+/** The Stop button on a run's line: the run's job leaves the queue (or is
+ *  cancelled while it runs), and the line says "The run stopped." */
+export async function stopRun(jobId: number): Promise<void> {
+  const run = chatState().runs.find((r) => r.jobId === jobId && !r.finished)
+  if (!run || !deps?.stopJob) return
+  try {
+    await deps.stopJob(run)
+  } catch {
+    sayRunStatus(run.line, tr('Could not stop the run. The Queue page can cancel it.'))
+    return
+  }
+  const now = chatState().runs.find((r) => r.jobId === jobId)
+  if (!now || now.finished) return
+  const ended: AttachedRun = { ...now, status: 'cancelled', finished: true, key: 'cancelled' }
+  putRun(ended)
+  sayRunStatus(now.line, runLine(ended, Date.now(), tr))
 }
 
 /** One WebSocket event: folded into the run it belongs to, if one is watched. */

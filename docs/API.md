@@ -1618,16 +1618,15 @@ its `path`. The window sends the attachment as `attachment: {path, force}` on
 `POST /agent/chat` (and `attached_video`, a video id, for "these clips" later in the chat);
 `POST /agent/attachment` (internal) checks a file with Add videos' limits when it is
 attached. The reply's `attachment` says what happened (`queued` with `job_id` and
-`video_id`, `already` with `clips`, `edit` with `shape`, `refused` with `reason`, or
-`unused`). With a video attached, code queues with no model call (the words, less the clip
-request, as its `focus`) exactly these messages: an empty one; a plain clip request ("clip
-this video", "make shorts from it", "turn it into shorts"; "turn" only with "into
-shorts/clips") whose rest is empty or a topic; or a bare topic ("car chases"). A topic is 12
-words or fewer with no other verb, question, negation, time word, slip, remark, thanks,
-pronoun, path or file name, and no editor, effect, posting or option word
-(`server/attachments.py` `_is_topic`). Code queues only what the model would also be offered
-`queue_local_file` for. "open it in the editor" is opened with no model call. Anything else
-goes to the model.
+`video_id`, `already` with `clips`, `inqueue` with `job_id` when the same file's run is still
+queued or running and nothing new was queued, `edit` with `shape`, `refused` with `reason`, or
+`unused`). With a video attached, an empty message is queued by code with no model call and
+no focus. Any other message goes to the model, which is always offered both of the attached
+video's tools and reads the words as it reads them for a link: write a clear instruction
+("clip this video about the car chases", "open it in the editor"); a vague one ("send")
+may get a question back. Posting always needs the person's click on the plan card. If the
+model fails after the video was queued, the reply still carries the `attachment` (status
+200, the failure as `reply`), so the window can follow and stop the run.
 
 ### Animations (HyperFrames)
 
