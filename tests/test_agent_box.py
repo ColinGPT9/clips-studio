@@ -328,7 +328,7 @@ def test_the_chat_tells_the_model_where_the_box_is(client, monkeypatch):
     http_client, _ = client
     seen = {}
 
-    def fake_run(message, history, tools, call_tool, host, model, num_ctx=16384, context=""):
+    def fake_run(message, history, tools, call_tool, host, model, num_ctx=16384, context="", **kw):
         seen["context"] = context
         return {"reply": "ok", "steps": [], "plan": None, "model": model}
 
@@ -392,7 +392,7 @@ def _chat_calling(monkeypatch, http_client, name, arguments, defaults=None):
 
     out = {}
 
-    def fake_run(message, history, tools, call_tool, host, model, num_ctx=16384, context=""):
+    def fake_run(message, history, tools, call_tool, host, model, num_ctx=16384, context="", **kw):
         out["text"], _ = call_tool(name, dict(arguments))
         out["host"] = host
         return {"reply": "ok", "steps": [], "plan": None, "model": model}

@@ -184,7 +184,7 @@ def test_string_arguments_are_parsed(monkeypatch):
     out, calls, _ = _run(monkeypatch, [
         {"role": "assistant",
          "tool_calls": [{"function": {"name": "list_videos", "arguments": '{"a": 1}'}}]},
-        {"role": "assistant", "content": "done"},
+        {"role": "assistant", "content": "You have one video."},
     ])
     assert calls == ["list_videos"]
     assert out["steps"][0]["arguments"] == {"a": 1}
@@ -242,8 +242,10 @@ def test_the_model_gets_room_for_the_tool_list(monkeypatch):
 
 
 def test_an_empty_answer_says_so(monkeypatch):
-    out, calls, _ = _run(monkeypatch, [{"role": "assistant", "content": ""}])
+    # N4: one nudge first; a second empty turn is said plainly.
+    out, calls, fake = _run(monkeypatch, [{"role": "assistant", "content": ""}] * 2)
     assert calls == [] and "didn't answer" in out["reply"]
+    assert {"role": "user", "content": agent.NUDGE} in fake.seen[1]["messages"]
 
 
 def test_the_box_offers_the_gemma_4_build_that_fits_the_card():
@@ -279,7 +281,8 @@ def test_the_model_is_told_to_write_plain_words_for_a_person():
 
 
 def test_where_the_box_is_reaches_the_system_prompt(monkeypatch):
-    fake = _Ollama([{"role": "assistant", "content": "ok"}])
+    # Two answers: a bare "ok" to a change nothing made gets one check (CHECK_ASKED).
+    fake = _Ollama([{"role": "assistant", "content": "ok"}, {"role": "assistant", "content": "ok"}])
     monkeypatch.setitem(__import__("sys").modules, "requests", fake)
     agent.run("add a title to this clip", [], _tools(), lambda n, a: ("", None), "http://x", "gemma4:e4b",
               context="the Clip Editor, with clip 7 open")
@@ -342,7 +345,41 @@ def test_the_open_clip_is_used_when_the_message_names_no_clip():
     assert "used clip 28, not clip 29" in note
     args = {}
     assert agent.aim_at_open_clip(args, OPEN_28, "add a title") == ""
-    assert args == {"clip_id": 28, "project_id": "a" * 32}
+    assert args == {"clip_id": 28, "project_id": "a" * 32, "in_editor": True}
+
+
+OPEN_ID = "51660ca9886948d488d48169044c11a7"
+OPEN_REAL = f"Editor page, with clip 3 of video v open (editor project {OPEN_ID})."
+
+
+def test_a_mistyped_open_project_id_still_lands_in_the_open_project():
+    """check:anim r4 game_rec: gemma4:e4b copied the open project's id with a
+    typo, so the animation skipped the editor and a re-render was queued."""
+    typos = [OPEN_ID[:-1] + "8",                               # one wrong character
+             "51660ca9886948d488d488d48169044c11a7",           # a repeated run
+             OPEN_ID[:10]]                                     # cut short
+    for tool_args in ({"clip_id": 3, "effect": "rain"}, {"clip_id": 3, "which": "last"}, {"clip_id": 3}):
+        for typo in typos:
+            args = {**tool_args, "project_id": typo}
+            assert agent.aim_at_open_clip(args, OPEN_REAL, "make it rain", lambda pid: False) == ""
+            assert args["project_id"] == OPEN_ID and args["in_editor"] is True
+    # No lookup given (an old caller): the open project still wins.
+    args = {"clip_id": 3, "project_id": OPEN_ID[:-1] + "0"}
+    agent.aim_at_open_clip(args, OPEN_REAL, "add rain")
+    assert args["project_id"] == OPEN_ID
+
+
+def test_the_models_project_is_kept_only_when_it_names_another_real_project():
+    other = "b" * 32
+    args = {"clip_id": 3, "project_id": other}
+    agent.aim_at_open_clip(args, OPEN_REAL, "add rain", lambda pid: pid == other)
+    assert args["project_id"] == other and args["in_editor"] is True
+
+
+def test_a_clip_that_is_not_open_keeps_the_models_id_for_the_engine_to_check():
+    args = {"clip_id": 29, "project_id": "c" * 32}
+    agent.aim_at_open_clip(args, OPEN_REAL, "add rain to clip 29", lambda pid: False)
+    assert args == {"clip_id": 29, "project_id": "c" * 32}
 
 
 def test_a_clip_number_the_person_typed_wins_over_the_open_clip_and_the_model():

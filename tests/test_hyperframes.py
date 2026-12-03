@@ -43,6 +43,10 @@ CHECK_OK = {"ok": True, "lint": LINT_OK, "runtime": {"findings": []},
             "layout": {"findings": [{"code": "outside_safe_zone", "severity": "warning", "message": "x"}]}}
 
 
+# What the output gate reads off a MOV that clearly shows (video/hyperframes.visibility).
+SHOWS = {"frames": 9, "shown": 9, "peak_share": 0.01, "mean_alpha": 0.05, "moved": True}
+
+
 class FakeCli:
     """Answers like their CLI, by command, and records every call."""
 
@@ -85,7 +89,7 @@ class FakeCli:
         elif name == "render":
             Path(args[args.index("-o") + 1]).write_bytes(b"mov")
         elif name == "catalog":
-            out = json.dumps(self.catalog)
+            out = json.dumps(self.catalog if args[2] == "block" else [])
         return subprocess.CompletedProcess(cmd, 0, out, "")
 
     def named(self, name):
@@ -103,8 +107,10 @@ def cli(monkeypatch, tmp_path):
     fake = FakeCli()
     monkeypatch.setattr(hf, "spawn", fake)
     monkeypatch.setattr(hf, "sleep", lambda s: None)
-    monkeypatch.setattr(hf, "alpha_cover", lambda mov, at: 0.2)
+    monkeypatch.setattr(hf, "alpha_cover", lambda mov, at, box=None: 0.2)
+    monkeypatch.setattr(hf, "visibility", lambda mov, duration, size=None: dict(SHOWS))
     hf._variables_cache.clear()
+    hf._catalog_cache.clear()
     return fake
 
 
@@ -161,12 +167,18 @@ def test_not_installed_says_how(monkeypatch, tmp_path):
 
 def test_the_catalog_without_words_is_their_over_footage_blocks(cli):
     cli.catalog = [
-        {"name": "lt-neon-border", "title": "Neon", "tags": ["lower-third", "glow"], "dimensions": {}, "duration": 4.8},
+        {"name": "lt-neon-border", "title": "Neon", "tags": ["lower-third", "glow"], "dimensions": {}, "duration": 4.8,
+         "variables": [{"id": "name", "type": "string"}]},
         {"name": "cosmic-orb", "title": "Orb", "tags": ["webgl", "background"], "dimensions": {}, "duration": 10},
     ]
-    assert [b["name"] for b in hf.catalog()] == ["lt-neon-border"]
-    assert [b["name"] for b in hf.catalog("orb")] == ["lt-neon-border", "cosmic-orb"]
-    assert cli.named("catalog")[-1] == ["catalog", "--type", "block", "--json", "orb"]
+    hf._catalog_cache.clear()
+    # The in-app templates first, then their blocks made to sit over footage.
+    assert [b["name"] for b in hf.catalog()] == ["lens-rain", "rain", "lt-neon-border"]
+    # Searched in Python over one listing: their CLI never gets search words.
+    # A background scene hides the clip: never offered, not even by a search (review:anim R1).
+    assert hf.catalog("orb") == []
+    assert [b["name"] for b in hf.catalog("neon")] == ["lt-neon-border"]
+    assert all(c[:4] == ["catalog", "--type", c[2], "--json"] and len(c) == 4 for c in cli.named("catalog"))
 
 
 def test_a_blocks_variables_come_from_what_their_add_installs(cli):
@@ -245,10 +257,11 @@ def test_a_request_goes_back_to_the_model_once_with_the_errors(cli, tmp_path, mo
 def test_a_request_that_still_fails_is_a_plain_error(cli, tmp_path, monkeypatch):
     monkeypatch.setattr(hf, "guide", lambda root=None: "g")
     cli.lint = [LINT_BAD]
-    model = FakeModel(["<html>a</html>", "<html>b</html>"])
+    model = FakeModel(["<html>a</html>", "<html>b</html>", "<html>c</html>"])
     with pytest.raises(hf.HyperFramesError) as e:
         hf.make({"request": "x"}, size=(1080, 1920), fps=30, out_dir=tmp_path, llm_factory=lambda: model)
-    assert len(model.prompts) == 2
+    # The first answer and at most 2 revisions (DESIGN 2d).
+    assert len(model.prompts) == 3
     # One fixed plain sentence, not their raw codes (the model invented causes from those).
     assert str(e.value) == hf.WRITE_FAILED
     assert "missing_timeline_registry" not in str(e.value)
@@ -257,7 +270,7 @@ def test_a_request_that_still_fails_is_a_plain_error(cli, tmp_path, monkeypatch)
 
 def test_a_request_with_no_html_after_the_retry_is_the_same_plain_sentence(cli, tmp_path, monkeypatch):
     monkeypatch.setattr(hf, "guide", lambda root=None: "g")
-    model = FakeModel(["no html here", "still none"])
+    model = FakeModel(["no html here", "still none", "none again"])
     with pytest.raises(hf.HyperFramesError) as e:
         hf.make({"request": "x"}, size=(1080, 1920), fps=30, out_dir=tmp_path, llm_factory=lambda: model)
     assert str(e.value) == hf.WRITE_FAILED
@@ -312,7 +325,7 @@ def test_check_variables_names_every_real_one():
 
 
 def test_a_solid_background_is_refused(cli, tmp_path, monkeypatch):
-    monkeypatch.setattr(hf, "alpha_cover", lambda mov, at: 1.0)
+    monkeypatch.setattr(hf, "alpha_cover", lambda mov, at, box=None: 1.0)
     with pytest.raises(hf.HyperFramesError, match="solid background"):
         hf.make({"html": GOOD_HTML}, size=(1080, 1920), fps=30, out_dir=tmp_path)
     assert not list(tmp_path.glob("*.mov"))
@@ -576,13 +589,34 @@ def test_the_box_writes_with_the_model_it_runs_on(client, monkeypatch, tmp_path)
     tool = next(t for t in mcp.TOOLS if t["name"] == "add_animation")
     monkeypatch.setitem(tool, "handler", lambda args: seen.update(args) or "ok")
 
-    def fake_run_cloud(message, history, tools, call_tool, backend, context=""):
+    def fake_run_cloud(message, history, tools, call_tool, backend, context="", **kw):
         call_tool("add_animation", {"clip_id": 5, "request": "a title", "model": "something/else"})
         return {"reply": "done", "steps": [], "plan": None, "model": backend.name}
 
     monkeypatch.setattr(agent, "run_cloud", fake_run_cloud)
     assert client.post("/agent/chat", json={"message": "add a title"}).status_code == 200
     assert seen["model"] == "openrouter/google/gemma-4-26b-a4b-it"
+
+
+def test_the_chat_starts_the_line_only_for_an_animation_ask(client, monkeypatch, tmp_path):
+    from llm.providers import keys
+    from server import agent, agent_box
+
+    keys.save_key(tmp_path / "data", "openrouter", "sk-or-v1-" + "c0ffee00" * 8)
+    monkeypatch.setattr(agent_box.Box, "_quick_list", lambda self, spec: [])
+    seen = []
+
+    def fake_run_cloud(message, history, tools, call_tool, backend, context="", **kw):
+        seen.append(client.get("/animations/progress?run=ask-1").json())
+        return {"reply": "done", "steps": [], "plan": None, "model": backend.name}
+
+    monkeypatch.setattr(agent, "run_cloud", fake_run_cloud)
+    for message in ("make it look like rain is hitting the camera lens", "how many clips do I have?"):
+        assert client.post("/agent/chat", json={"message": message, "run": "ask-1"}).status_code == 200
+    assert seen[0]["stage"] == "start" and seen[0]["eta_s"] > 20
+    assert seen[1]["stage"] is None
+    # Gone once the reply came.
+    assert client.get("/animations/progress?run=ask-1").json()["stage"] is None
 
 
 def test_the_box_puts_an_animation_on_the_project_open_in_the_editor(client, monkeypatch, tmp_path):
@@ -598,7 +632,7 @@ def test_the_box_puts_an_animation_on_the_project_open_in_the_editor(client, mon
         tool = next(t for t in mcp.TOOLS if t["name"] == name)
         monkeypatch.setitem(tool, "handler", lambda args, name=name: seen.append((name, dict(args))) or "ok")
 
-    def fake_run_cloud(message, history, tools, call_tool, backend, context=""):
+    def fake_run_cloud(message, history, tools, call_tool, backend, context="", **kw):
         call_tool("add_animation", {"clip_id": 5, "block": "x"})
         call_tool("remove_animations", {"clip_id": 5})
         return {"reply": "done", "steps": [], "plan": None, "model": backend.name}
@@ -628,7 +662,7 @@ def test_the_box_uses_the_clip_open_in_the_editor_when_the_message_names_none(cl
     monkeypatch.setitem(tool, "handler", lambda args: seen.append(dict(args)) or "Added.")
     replies = []
 
-    def fake_run_cloud(message, history, tools, call_tool, backend, context=""):
+    def fake_run_cloud(message, history, tools, call_tool, backend, context="", **kw):
         replies.append(call_tool("add_animation", {"clip_id": 29, "request": "FAST", "start": 6})[0])
         return {"reply": "done", "steps": [], "plan": None, "model": backend.name}
 
@@ -639,8 +673,10 @@ def test_the_box_uses_the_clip_open_in_the_editor_when_the_message_names_none(cl
     ask = {"message": "Add a title saying FAST at 6 seconds", "context": context}
     assert client.post("/agent/chat", json=ask).status_code == 200
     assert seen[-1]["clip_id"] == 28 and seen[-1]["project_id"] == project
-    assert replies[-1].startswith("Clip 28 is the one open in the editor, so I used clip 28, not clip 29.")
-    assert replies[-1].endswith("Added.")
+    # The tool's own words first, so a refusal still reads as one (review:anim R4).
+    assert replies[-1].startswith("Added. ")
+    assert replies[-1].endswith("Clip 28 is the one open in the editor, so I used clip 28, not clip 29. Name a "
+                                "clip number to use another clip.")
     # A clip number the person typed wins, and the open project (clip 28's) is not passed for it.
     assert client.post("/agent/chat", json={**ask, "message": "Add FAST to clip 29"}).status_code == 200
     assert seen[-1]["clip_id"] == 29 and "project_id" not in seen[-1]

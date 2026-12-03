@@ -366,6 +366,9 @@ class AgentIn(BaseModel):
     # Where the box is (the Dashboard, or the Clip Editor with clip 7 open),
     # so "add a lower third to this clip" needs no id.
     context: str = ""
+    # The panel's id for this ask: add_animation reports its progress under
+    # it (GET /animations/progress?run=), for the time-left line.
+    run: str = ""
 
 
 class AgentModelIn(BaseModel):
@@ -3437,12 +3440,52 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
             raise HTTPException(400, "Choose a model in the list.")
         return {"chosen": agent_box.choose(spec), **agent_box.check()}
 
+    def clip_facts(context: str) -> str:
+        """One system line for AI Chat when the place line names a clip (N2):
+        its length and its animation layers, so "throughout the whole video"
+        has a number and "is it there?" has an answer. Read-only; any failure
+        leaves the line out."""
+        from kitty_editor import animations as _anims
+        from server.agent import _OPEN_CLIP, _OPEN_PROJECT
+
+        try:
+            opened = _OPEN_CLIP.search(context or "")
+            if opened is None:
+                return ""
+            clip_id = int(opened.group(1))
+            shown = _OPEN_PROJECT.search(context or "")
+            d = db()
+            try:
+                row = d.get_clip(clip_id)
+            finally:
+                d.close()
+            if row is None:
+                return ""
+            target = _anims.project_for(data_dir, row, shown.group(1) if shown else None)
+            length = (_anims.length_of(target) if target else 0.0) or max(
+                0.0, float(row["end_s"] or 0) - float(row["start_s"] or 0))
+            hook = row["hook"] if "hook" in row.keys() else ""
+            title = " ".join(str((target or {}).get("name") or hook or "").split())[:80]
+            named = f'Clip {clip_id} ("{title}")' if title else f"Clip {clip_id}"
+            line = f"{named} is {round(length, 1):g} seconds long."
+            if target is None:
+                return line
+            layers = _anims.layers_of(target)
+            if not layers:
+                return line + " It has no animation layers."
+            parts = [f"{str(la['name']).removeprefix('Animation: ')} {round(la['start'], 1):g}-"
+                     f"{round(la['start'] + la['duration'], 1):g} s" for la in layers]
+            return line + " Its animation layers: " + "; ".join(parts) + "."
+        except Exception:
+            return ""
+
     @app.post("/agent/chat")
     def agent_chat(body: AgentIn):
         """One exchange with the assistant."""
         from llm.spec import is_local, parse_spec
         from server.agent import (
             NO_CLIP_CHOSEN,
+            added_before,
             aim_at_open_clip,
             clip_unchosen,
             refusal_text,
@@ -3477,26 +3520,51 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
                 # in the sentence still beats the bar above it. A file on this
                 # PC follows the bar's switches just as a link does.
                 with_defaults(arguments, body.defaults)
-            if name == "add_animation":
+            # Only the panel's own id, never one the model wrote (review:anim 13).
+            arguments.pop("progress_id", None)
+            if name in ("add_animation", "change_animation"):
                 # A request the engine writes is written by the model this box
                 # runs on, through the app's own providers (OpenRouter's
                 # attribution headers included), never a different one.
                 arguments["model"] = box_model
+                # Written html skips the frame review (review:anim R9): AI
+                # Chat's models pick an effect or send a request.
+                arguments.pop("html", None)
+                if body.run:
+                    # Not in the tool's schema: the model never sees or fills it.
+                    arguments["progress_id"] = body.run
             aimed = ""
-            if name in ("add_animation", "remove_animations") and clip_unchosen(body.context or "", body.message):
+            if name in ("add_animation", "remove_animations", "change_animation") and clip_unchosen(
+                    body.context or "", body.message):
                 # On the Editor page with no clip open and none named: never a
                 # clip the model chose by itself (it re-renders that clip).
                 return NO_CLIP_CHOSEN, None
-            if name in ("add_animation", "remove_animations"):
+            if name in ("add_animation", "remove_animations", "change_animation"):
                 # The clip open on the Editor page (its place line,
                 # lib/editorPlace.ts) unless the person typed a clip number:
                 # the animation is a layer of that clip's project (HF-L). Left
                 # alone, a model reuses the last clip the chat named.
-                aimed = aim_at_open_clip(arguments, body.context or "", body.message)
+                from kitty_editor.animations import project_exists
+
+                aimed = aim_at_open_clip(arguments, body.context or "", body.message,
+                                         lambda pid: project_exists(data_dir, pid))
+            kept_layer = ""
+            if name == "add_animation" and arguments.get("replace_last") and not added_before(
+                    body.history, arguments.get("clip_id")):
+                # gemma4:e4b set replace_last on a fresh add, which would have
+                # replaced the clip's rain with no undo (check:anim S6): only
+                # an add this chat made can be replaced this way.
+                arguments.pop("replace_last", None)
+                kept_layer = (" Its other layers were kept: this chat had added no animation to that clip "
+                              "to replace.")
             try:
                 text = tool["handler"](arguments)
-                if aimed:
-                    text = aimed + str(text)
+                if not str(text).startswith("Added"):
+                    kept_layer = ""
+                # After the tool's own words, so a refusal still reads as one
+                # (agent._NOTHING_CHANGED, the window's historyFor).
+                if aimed or kept_layer:
+                    text = f"{text}{kept_layer} {aimed}".rstrip()
             except urllib.error.HTTPError as e:
                 # Hand back WHY. "400 Bad Request" tells the model nothing and
                 # it cannot correct itself; "that time is in the past" it can.
@@ -3555,23 +3623,41 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
                     structured = None
             return text, structured
 
+        facts = clip_facts(body.context or "")
+        log_dir = Path(config["paths"]["data_dir"]) / "logs"
+        # An ask for an animation shows "Getting it ready" and the time left
+        # from now, while the model picks the effect (N7), not only once the
+        # make starts. Never for other asks; gone again when the reply comes.
+        from server import animations_api as _anim_api
+        from server.agent import asked_for_change
+
+        pick_run = _anim_api.run_id(body.run) if body.run else ""
+        anim_runs = getattr(app.state, "animation_runs", None)
+        if not (pick_run and anim_runs is not None and asked_for_change(body.message, body.history)):
+            pick_run = ""
+        if pick_run:
+            try:
+                length = re.search(r" is ([\d.]+) seconds long\.", facts)
+                anim_runs.asked(pick_run, *_anim_api.ask_estimate(
+                    float(length.group(1)) if length else None, _anim_api.read_timings(Path(data_dir))))
+            except Exception:  # only the line is lost, never the ask
+                traceback.print_exc()
+                pick_run = ""
         try:
             if cloud:
                 from llm.registry import create_backend
 
                 # The app's AI settings with only the model swapped for the
                 # box's, never written back: the pipeline keeps its own.
-                result = run_cloud(body.message, body.history, TOOLS, call_tool,
-                                   create_backend(agent_box.backend_config(box_spec)),
-                                   context=body.context)
-            else:
-                result = run(
-                    body.message, body.history, TOOLS, call_tool, agent_box.ollama_host, model,
-                    # Never below 16K: the tool list alone fills most of Ollama's 4K default.
-                    num_ctx=max(16384, int(config["llm"].get("num_ctx") or 0)),
-                    context=body.context,
-                )
-            return result
+                return run_cloud(body.message, body.history, TOOLS, call_tool,
+                                 create_backend(agent_box.backend_config(box_spec)),
+                                 context=body.context, facts=facts, log_dir=log_dir)
+            return run(
+                body.message, body.history, TOOLS, call_tool, agent_box.ollama_host, model,
+                # Never below 16K: the tool list alone fills most of Ollama's 4K default.
+                num_ctx=max(16384, int(config["llm"].get("num_ctx") or 0)),
+                context=body.context, facts=facts, log_dir=log_dir,
+            )
         except Exception as e:
             from llm.providers.base import LLMError
 
@@ -3589,6 +3675,9 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
             raise HTTPException(
                 500, "The assistant could not run. The backend log has the details."
             ) from e
+        finally:
+            if pick_run:
+                anim_runs.settle(pick_run)
 
     # ---- models ------------------------------------------------------------
 
