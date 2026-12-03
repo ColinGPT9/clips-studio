@@ -2,6 +2,7 @@ import { t } from '../lib/i18n'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, errorText } from '../lib/api'
 import { foldPullEvent, mergePulls, pullText } from '../lib/modelPull'
+import { offlineReason } from '../lib/offlineReason'
 import { speedNote } from '../lib/modelSpeed'
 import { useEvents } from '../lib/useEvents'
 import type { ModelPull, ModelsInfo } from '../lib/types'
@@ -9,7 +10,8 @@ import OpenRouterPrompt from '../components/OpenRouterPrompt'
 
 export default function Models(): JSX.Element {
   const [info, setInfo] = useState<ModelsInfo | null>(null)
-  const [offline, setOffline] = useState(false)
+  // Which one isn't answering: the engine itself, or the Ollama behind it.
+  const [offline, setOffline] = useState<'engine' | 'ollama' | null>(null)
   const [pullTag, setPullTag] = useState('')
   // Every download on screen, by tag: two can run at once, and a single line
   // showed whichever had spoken last.
@@ -45,9 +47,9 @@ export default function Models(): JSX.Element {
   const refresh = useCallback(async (): Promise<void> => {
     try {
       setInfo(await api.models())
-      setOffline(false)
+      setOffline(null)
     } catch {
-      setOffline(true)
+      setOffline(await offlineReason(api.health))
     }
   }, [])
 
@@ -144,10 +146,18 @@ export default function Models(): JSX.Element {
     return (
       <div className="p-6">
         <h2 className="text-2xl font-bold mb-4">Models</h2>
-        {cloudNote || (
+        {offline === 'engine' ? (
           <div className="card text-warn">
-            Ollama isn’t reachable. Make sure it’s installed and running, then reopen this page.
+            The Clips Kitty engine isn’t running, so nothing on this page can load. Restart Clips Kitty. If
+            this keeps happening, reinstall it, and check that your antivirus hasn’t blocked or removed
+            api.exe. The engine log (logs\engine.log in the app’s data folder) says why it stopped.
           </div>
+        ) : (
+          cloudNote || (
+            <div className="card text-warn">
+              Ollama isn’t reachable. Make sure it’s installed and running, then reopen this page.
+            </div>
+          )
         )}
       </div>
     )
