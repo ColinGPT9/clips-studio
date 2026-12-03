@@ -183,6 +183,44 @@ def test_a_failed_download_is_a_plain_line_and_is_tried_again_later(tmp_path, re
     assert not (tmp_path / "animations" / "previews" / "snow" / "done").exists()
 
 
+def test_a_block_whose_entry_names_no_preview_uses_the_catalogs_own_files(tmp_path, monkeypatch):
+    # bb round 2 (S1): about 80 registry entries (every lower third) name no
+    # preview, and the poster of some that do is missing on their host (403),
+    # which used to cost the whole preview.
+    import urllib.error
+
+    pytest.importorskip("numpy")
+    monkeypatch.setattr(hf, "registry_item", lambda name, root=None: {"name": name})
+    got = []
+
+    def fetch(url, dest):
+        got.append(url)
+        if url.endswith(".png"):
+            raise urllib.error.HTTPError(url, 403, "Forbidden", {}, None)
+        _mp4(dest)
+
+    first = hf.preview_files("lt-neon-border", tmp_path, download=fetch)
+    assert got == [hf.CATALOG_PREVIEWS + "lt-neon-border.png", hf.CATALOG_PREVIEWS + "lt-neon-border.mp4"]
+    assert first["poster"] == "" and len(first["frames"]) == 12
+    assert hf.preview_files("lt-neon-border", tmp_path, download=fetch) == first and len(got) == 2
+    assert hf.page_catalog([{"name": "lt-neon-border", "kind": "block"}])[0]["has_preview"] is True
+
+
+def test_a_png_poster_keeps_its_kind_and_a_block_with_no_files_says_so(tmp_path, monkeypatch):
+    import urllib.error
+
+    monkeypatch.setattr(hf, "registry_item", lambda name, root=None: {"name": name, "preview": {
+        "poster": f"https://static.heygen.ai/{name}.png"}})
+    shown = hf.preview_files("snow", tmp_path, download=lambda url, dest: dest.write_bytes(b"\x89PNG"))
+    assert shown == {"poster": str(tmp_path / "animations" / "previews" / "snow" / "poster.png"), "frames": []}
+
+    def missing(url, dest):
+        raise urllib.error.HTTPError(url, 404, "Not Found", {}, None)
+
+    monkeypatch.setattr(hf, "registry_item", lambda name, root=None: {"name": name})
+    assert hf.preview_files("lt-gone", tmp_path, download=missing) == {"error": hf.NO_PREVIEW}
+
+
 def test_a_download_over_the_limit_is_refused(tmp_path, monkeypatch):
     import io
     import urllib.request
