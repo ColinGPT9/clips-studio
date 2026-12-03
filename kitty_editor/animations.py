@@ -375,6 +375,18 @@ def _usable(manifest: dict, clip_id: int) -> bool:
             and clip.get("id") == int(clip_id) and _project_file(manifest).is_file())
 
 
+def project_exists(data_dir, project_id) -> bool:
+    """Whether this id names an editor project at all (any clip's, any
+    state). A mistyped id names none (check:anim r4)."""
+    if not registry.is_id(project_id):
+        return False
+    try:
+        registry.load(data_dir, project_id)
+    except registry.NotFound:
+        return False
+    return True
+
+
 def project_for(data_dir, row, project_id: str | None = None) -> dict | None:
     """The clip project an animation goes to, or None for the clip's own
     re-render (review S5): the project the request names (the one open on

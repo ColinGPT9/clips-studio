@@ -122,7 +122,7 @@ READ_ONLY = frozenset({
 })
 # A tool result that says nothing changed (a refusal, a suggestion list).
 _NOTHING_CHANGED = re.compile(
-    r"^(?:That was refused|Already tried in this reply|Not done|Nothing was added|Nothing to change|That did not work|There is no tool|"
+    r"^(?:That was refused|Already tried in this reply|Not done|Nothing was added|Nothing was changed|Nothing to change|That did not work|There is no tool|"
     r"No ready-made effect|The AI model on this PC picks|Missing argument|The engine refused|Could not reach|This clip isn't open|"
     r"That animation was)", re.IGNORECASE)
 
@@ -164,7 +164,8 @@ CHANGE_CLAIM = re.compile(
     r"extended|adjusted|removed|correctly added|lengthened|shortened|stretched|increased|decreased|boosted|"
     r"reduced|swapped|replaced|moved|retimed|resized|intensified|amplified|thickened|doubled|"
     r"made\s+(?:" + _COMPARATIVE + r")|set\s+to\s+(?:cover|run|span|last|play|fill))\b"
-    r"|\bnow (?:spans?|covers?|runs|lasts|continues|goes|plays|fills|on the (?:whole|entire|full))\b"    r"|\b(?:" + _COMPARATIVE + r") now\b"
+    r"|\bnow (?:spans?|covers?|runs|lasts|continues|goes|plays|fills|on the (?:whole|entire|full))\b"
+    r"|\b(?:" + _COMPARATIVE + r") now\b"
     r"|\b(?:is|are|looks?|seems?)\s+now\s+(?:much\s+|far\s+|a\s+(?:lot|bit|little)\s+)?(?:" + _COMPARATIVE + r")\b"
     r"|\b(?:should|will) now (?:be|show|appear|run|play)\b"
     r"|^\s*(?:all\s+)?done\b|^\s*all\s+set\b",
@@ -613,7 +614,7 @@ def clips_named(message: str) -> set[int]:
     return found
 
 
-def aim_at_open_clip(arguments: dict, context: str, message: str) -> str:
+def aim_at_open_clip(arguments: dict, context: str, message: str, project_exists=None) -> str:
     """add_animation's or remove_animations' clip and editor project, from the
     place line the panel sends (the clip open on the Editor page).
 
@@ -650,8 +651,17 @@ def aim_at_open_clip(arguments: dict, context: str, message: str) -> str:
     else:
         chosen = asked if asked is not None else open_id
     arguments["clip_id"] = chosen
-    if chosen == open_id and shown and not arguments.get("project_id"):
-        arguments["project_id"] = shown.group(1)
+    if chosen == open_id and shown:
+        # The open clip: always its open project (the place line's id), so a
+        # project id the model copied with a typo (check:anim r4, game_rec)
+        # never sends the animation past the editor. The model's own id is
+        # kept only when it names another project that exists.
+        given = arguments.get("project_id")
+        if not (given and given != shown.group(1) and project_exists and project_exists(given)):
+            arguments["project_id"] = shown.group(1)
+        # Not in the tool's schema: while the clip is open in the editor the
+        # engine never falls back to re-rendering the clip's file.
+        arguments["in_editor"] = True
     elif chosen != open_id and arguments.get("project_id") == (shown.group(1) if shown else None):
         # The open project is another clip's: never pass it for this one.
         arguments.pop("project_id", None)
