@@ -323,7 +323,7 @@ export default function Assistant({
     })
     // A video's own status line, written again in place until its run ends.
     const line = video ? newLineId() : ''
-    if (video) sayRunStatus(line, t('Getting {name} ready…').replace('{name}', video.name))
+    if (video) sayRunStatus(line, t('Getting {name} ready…').replace('{name}', () => video.name))
     // This ask's id: an animation it makes reports how far it is under it,
     // and the block above the input shows the time left (N7).
     const run = newRunId()

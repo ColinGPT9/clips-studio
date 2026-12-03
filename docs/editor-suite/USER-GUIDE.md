@@ -310,7 +310,9 @@ You can give **AI Chat** a video from your PC and tell it what to do with it.
 
 1. Click the paperclip (**Attach a video**) left of the message box and choose a video, or drag a video from File Explorer onto the AI Chat panel (a dashed box shows where it lands).
 2. The video shows above the message box with its length. It stays on your PC: nothing is uploaded. Click **×** on it to take it off.
-3. Type what the clips should be about, for example "the robberies", or nothing at all, and press **Enter** or **Ask**. Nothing typed means "Clip this video".
+3. Type what the clips should be about, for example "car chases", or nothing at all, and press **Enter** or **Ask**. Nothing typed means "Clip this video".
+
+Clips Kitty starts the run straight away, with no AI model, for exactly three kinds of message: nothing typed; a plain clip request with or without a topic ("Clip this video", "turn it into shorts", "Clip this video, the robberies"); or only a topic of 12 words or fewer ("car chases", "boss fight"). A topic has no other verb, no question, no "no" or "wait", no time word, no "oops" or "thanks", no file name or path, and no editor, animation, posting or option word (such as captions, vertical, gaming or again). Every other message, from "redo" to "nice video", goes to the AI model.
 
 - **Clip it:** the video goes into the Queue with your settings in **Make Shorts** (captions, longer clips, Gaming and the rest), as if you had added it there, and the queue starts. One line in the chat shows how far it is and ends with "Made 4 Shorts from a 12-minute video.", or says why the run failed or stopped. It keeps going if you close the panel or change page; the AI Chat button's dot pulses meanwhile.
 - **Gaming:** with **Gaming** on in Make Shorts, an attached game stream gets the gaming split with the webcam found by itself, as for a file added there with no layout chosen.

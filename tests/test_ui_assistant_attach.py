@@ -161,6 +161,25 @@ def test_the_running_line_is_written_only_when_it_says_something_new(tmp_path):
     assert out["early"].endswith(", about 1 min left") and out["late"].endswith(", almost done")
 
 
+def test_a_name_with_dollar_signs_or_braces_is_shown_as_it_is(tmp_path):
+    # fix:attach-r4: replace() read "$$" and "$&" in the name, and a name with
+    # "{pct}" was filled by the next replace.
+    name = "Stream $$$ $& {pct} part.mp4"
+    out = _run(tmp_path, """
+      chat.resetChat()
+      m.configureAttach({ fetchJob: async () => ({ status: 'running' }) })
+      const sent = { path: 'C:/v/a.mp4', name: data.name, seconds: 725, width: 0, height: 0, checking: false }
+      m.takeOutcome('attach-1', sent, { state: 'queued', name: data.name, seconds: 725, job_id: 5, video_id: 'local_a' })
+      m.stopPoll()
+      const waiting = m.runStatusLines()[0]
+      m.onJobEvent({ type: 'job', job_id: 5, status: 'running' })
+      m.onJobEvent({ type: 'progress', job_id: 5, stage: 'transcribe', fraction: 0.5 })
+      return { waiting, running: m.runStatusLines()[0] }
+    """, {"name": name})
+    assert out["waiting"] == f"{name} is waiting in the queue."
+    assert out["running"].startswith(f"Making Shorts from {name}: Transcribing speech, ")
+
+
 def test_the_engines_record_ends_a_run_whose_end_event_was_missed(tmp_path):
     out = _run(tmp_path, _watched("""
       await m.pollOnce()

@@ -218,9 +218,36 @@ def test_a_one_word_topic_makes_a_job(app, video):
     assert _local_calls(app)[0]["focus"] == "robberies"
 
 
-def test_a_bare_topic_the_model_reads_is_offered_the_queue_tool(app, video):
-    app.say("Which part should the clips be about?")
-    r = app.chat("car chases", attachment={"path": video})
+@pytest.mark.parametrize("topic", ["car chases", "boss fight"])
+def test_a_bare_topic_makes_a_job(app, video, topic):
+    # fix:attach-r4: "car chases" went to the model, which asked for a video
+    # source first and made no job.
+    r = app.chat(topic, attachment={"path": video})
+    assert r.status_code == 200, r.text
+    assert app.asked == []
+    assert r.json()["attachment"]["state"] == "queued"
+    assert _local_calls(app)[0]["focus"] == topic
+
+
+@pytest.mark.parametrize("message", ["turn it off", "turn this down", "turn this video"])
+def test_turn_without_into_shorts_makes_no_job(app, video, message):
+    app.say("What should I do with it?")
+    r = app.chat(message, attachment={"path": video})
+    assert r.status_code == 200, r.text
+    assert "queue_local_file" not in _tool_names(app.asked[0])
+    assert _local_calls(app) == []
+
+
+def test_turn_it_into_shorts_makes_a_job(app, video):
+    r = app.chat("turn it into shorts", attachment={"path": video})
+    assert r.status_code == 200, r.text
+    assert app.asked == []
+    assert r.json()["attachment"]["state"] == "queued"
+
+
+def test_a_retry_word_goes_to_the_model_with_the_queue_tool(app, video):
+    app.say("Say if you want them made again.")
+    r = app.chat("redo", attachment={"path": video})
     assert r.status_code == 200, r.text
     assert "queue_local_file" in _tool_names(app.asked[0])
     assert _local_calls(app) == []

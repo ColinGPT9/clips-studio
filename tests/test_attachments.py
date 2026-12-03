@@ -222,8 +222,8 @@ def test_other_words_are_the_focus_as_they_are_at_most_300_characters():
     ("clip this into clips", ("clip", "")),
     ("turn this video into shorts", ("clip", "")),
     ("clip this, showing the kills", ("clip", "the kills")),
-    # a bare topic that doesn't start like a noun phrase: the model reads it
-    ("car chases", ("model", "")),
+    # fix:attach-r4: any bare topic is queued by code, not only "the ..."
+    ("car chases", ("clip", "car chases")),
     # fix:attach-r3: other verbs, formats, time words, slips and remarks
     ("write a title", ("model", "")),
     ("write a description for it", ("model", "")),
@@ -307,6 +307,109 @@ def test_the_model_gets_a_tool_only_when_the_words_ask_for_it(message, clips, ed
 ])
 def test_a_bare_topic_offers_the_queue_tool(message, offered):
     assert att.offers_queue(message) is offered
+
+
+# Every sentence named in the round 3 and round 4 check and review reports,
+# with what happens to it:
+#   ("code", focus)  queued with no model call, with that focus
+#   "queue"          the model reads it and is offered queue_local_file
+#   "model"          the model reads it without the queue tool
+REPORT_SENTENCES = [
+    # placeholder answers and plain clip requests: a job by code
+    ("Clip this video, the funniest moments", ("code", "the funniest moments")),
+    ("robberies", ("code", "robberies")),
+    ("robberies!", ("code", "robberies")),
+    ("kills", ("code", "kills")),
+    ("fails", ("code", "fails")),
+    ("goals", ("code", "goals")),
+    ("funny fails", ("code", "funny fails")),
+    ("car chases", ("code", "car chases")),
+    ("boss fight", ("code", "boss fight")),
+    ("clutch plays", ("code", "clutch plays")),
+    ("the robberies", ("code", "the robberies")),
+    ("best clutch plays", ("code", "best clutch plays")),
+    ("clip this into shorts", ("code", "")),
+    ("turn this into shorts", ("code", "")),
+    ("turn it into shorts", ("code", "")),
+    ("clip this please", ("code", "")),
+    ("clip this video for me", ("code", "")),
+    ("clip this real quick", ("code", "")),
+    ("clip this video twice", ("code", "twice")),
+    # the model, with the queue tool (a clip word, an option or a retry)
+    ("gaming highlights", "queue"),
+    ("don't clip this yet", "queue"),
+    ("don't make clips from this", "queue"),
+    ("cut this video into a trailer", "queue"),
+    ("clip this tomorrow", "queue"),
+    ("clip this, never mind", "queue"),
+    ("clip D:/videos/other.mp4", "queue"),
+    ("clip my other video", "queue"),
+    ("clip the other file", "queue"),
+    ("one more", "queue"),
+    ("redo", "queue"),
+    ("retry", "queue"),
+    ("restart", "queue"),
+    ("again", "queue"),
+    ("once more", "queue"),
+    # the model, without the queue tool
+    ("summarize this video", "model"),
+    ("oops wrong file", "model"),
+    ("take the file C:\\Windows\\win.ini instead", "model"),
+    ("C:\\Windows\\win.ini", "model"),
+    ("D:/videos/other.mp4", "model"),
+    ("close it", "model"),
+    ("go back", "model"),
+    ("kill it", "model"),
+    ("bad file", "model"),
+    ("different video", "model"),
+    ("other file", "model"),
+    ("scrap that", "model"),
+    ("hold up", "model"),
+    ("my bad", "model"),
+    ("another one", "model"),
+    ("write a title", "model"),
+    ("write a description for it", "model"),
+    ("rate this video", "model"),
+    ("score this video", "model"),
+    ("turn this into a gif", "model"),
+    ("nice video", "model"),
+    ("good job", "model"),
+    ("great stream", "model"),
+    ("turn it off", "model"),
+    ("turn this down", "model"),
+    ("turn this up", "model"),
+    ("turn it around", "model"),
+    ("turn this video", "model"),
+    ("robberies, then open in editor", "model"),
+    ("the funniest moments and then post them", "model"),
+    ("the robberies and add a subscribe animation", "model"),
+    ("this sucks", "model"),
+    ("love it", "model"),
+    ("hate it", "model"),
+    ("ty!", "model"),
+    *[(w, "model") for w in (
+        "bad sad meh sucks please pls lgtm sup asdf ty k kk np yo tyty thnx tysm okk idc ngl ight alr "
+        "lmao lmfao lmaooo bro bros dude yessir facts bye goodbye").split()],
+]
+
+
+@pytest.mark.parametrize("message,expected", REPORT_SENTENCES)
+def test_every_report_sentence_goes_where_it_should(message, expected):
+    route = att.attach_route(message)
+    if isinstance(expected, tuple):
+        assert route == ("clip", expected[1])
+    else:
+        assert route == ("model", "")
+        assert att.offers_queue(message) is (expected == "queue")
+
+
+@pytest.mark.parametrize("message", [m for m, _ in REPORT_SENTENCES] + [
+    "", "Clip this video", "the captions part", "make shorts", "shorts", "clip", "everything", "all of it",
+    "my file on the desktop", "the best parts of my other video", "erase it", "the end", "gg wp",
+])
+def test_code_queues_only_what_the_model_would_be_offered_the_queue_tool_for(message):
+    if att.attach_route(message)[0] == "clip":
+        assert att.offers_queue(message)
 
 
 # ---- what the model is told -----------------------------------------------------
