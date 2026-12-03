@@ -120,79 +120,6 @@ def where_note(context: str) -> str:
 
 # The Editor page's place line (ui/src/renderer/src/lib/editorPlace.ts).
 EDITOR_PLACE = "the Editor page (Clips Kitty Editor)"
-_NOTHING_OPEN = ("no clip is open", "opening a project", "on its list of projects")
-
-
-def editor_tools_offered(context: str) -> bool:
-    """Whether AI Chat gets the editor tools (server/editor_tools.py): the
-    place line says a project is open on the Editor page. Only whether they
-    are offered: which project they change is the one the editor shows."""
-    context = " ".join(str(context or "").split())
-    return context.startswith(EDITOR_PLACE) and not any(x in context for x in _NOTHING_OPEN)
-
-
-def editor_page_empty(context: str) -> bool:
-    """The place line says the Editor page shows its list of projects (or is
-    still opening one): no project there to change."""
-    context = " ".join(str(context or "").split())
-    return context.startswith(EDITOR_PLACE) and any(x in context for x in _NOTHING_OPEN)
-
-
-# A typed edit of a clip's own picture or sound (step K6's words): a verb of
-# editing, and a thing in the editor it works on. "make clips from my video"
-# names neither thing, so it is never caught.
-_EDIT_VERB = re.compile(
-    r"\b(add|put|insert|place|write|type|change|make|turn|set|cut|trim|remove|delete|drop|take out|"
-    r"mute|unmute|silence|lower|raise|boost|bigger|smaller|louder|quieter|softer|move|colou?r)\b",
-    re.IGNORECASE,
-)
-_EDIT_THING = re.compile(
-    r"\b(titles?|text|captions?|subtitles?|subs|music|sound|audio|volume|"
-    r"(?:first|last|\d+(?:\.\d+)?|one|two|three|a)\s+(?:few\s+)?seconds?|the (?:start|end|beginning|intro|outro))\b",
-    re.IGNORECASE,
-)
-
-
-def asks_for_edit(message: str) -> bool:
-    """Whether the person's message asks for a typed edit (a title, a cut,
-    the captions, the sound), as on the Editor page."""
-    text = str(message or "")
-    return bool(_EDIT_VERB.search(text) and _EDIT_THING.search(text))
-
-
-# "I have added the title", "The captions are now yellow": a reply saying
-# something changed.
-_CLAIM = re.compile(
-    r"\b(?:I(?:'ve| have)?\s+(?:just\s+)?(?:added|cut|trimmed|changed|made|muted|unmuted|removed|deleted|set|put|"
-    r"placed|moved|turned|lowered|raised|updated|applied|inserted)|(?:has|have) been\s+\w+ed|(?:is|are) now)\b",
-    re.IGNORECASE,
-)
-
-# Said when a reply claimed a change and no editor tool made one.
-NOTHING_CHANGED = "Not done: nothing in the project changed. Ask again, one change at a time."
-
-
-def editor_reply(result: dict, message: str, offered: bool, names) -> dict:
-    """AI Chat's answer after a typed edit, kept honest (step K6). When an
-    editor tool refused and none did anything, the answer is the refusal in
-    the tool's own words (it starts "Not done:" and never promises to do it
-    later). When no editor tool ran, a reply claiming a change the person
-    asked for is replaced. Any other answer is left alone."""
-    if not offered or not isinstance(result, dict):
-        return result
-    steps = [s for s in (result.get("steps") or []) if s.get("tool") in names]
-    results = [str(s.get("result") or "") for s in steps]
-    if any(r.startswith("Done") for r in results):
-        return result
-    refusals = [r for r in results if r.startswith("Not done")]
-    if refusals:
-        return {**result, "reply": refusals[-1]}
-    # No tool at all ran: another tool (an animation, say) speaks for itself.
-    if not result.get("steps") and asks_for_edit(message) and _CLAIM.search(str(result.get("reply") or "")):
-        return {**result, "reply": NOTHING_CHANGED}
-    return result
-
-
 # The tools that re-render a clip (add_animation, remove_animations): on the
 # Editor page they change the clip open there, or one the person names by
 # number, never one the model picked by itself.
@@ -206,18 +133,6 @@ def clip_unchosen(context: str, message: str) -> bool:
     context = " ".join(str(context or "").split())
     return (context.startswith(EDITOR_PLACE) and _OPEN_CLIP.search(context) is None
             and not clips_named(message))
-
-
-def editor_note(context: str) -> str:
-    """The system prompt's line for the editor tools, only when offered."""
-    if not editor_tools_offered(context):
-        return ""
-    return (
-        "A project is open in Clips Kitty Editor. To change it, use the editor tools; call editor_summary first "
-        "when you need to know what is in it. Times are seconds from the start of the clip. A change lands in "
-        "the editor at once and Ctrl+Z there takes it back. Never say something changed unless a tool's answer "
-        "says Done."
-    )
 
 
 def tool_specs(tools: list[dict]) -> list[dict]:
@@ -455,7 +370,7 @@ def run(
         "Work out any 'tomorrow' or 'tonight' from that, and always pass times "
         "in RFC 3339 WITH the offset, like 2026-09-18T12:00:00-05:00."
     )
-    messages = [{"role": "system", "content": chr(10).join(x for x in (SYSTEM, when, where_note(context), editor_note(context)) if x)}]
+    messages = [{"role": "system", "content": chr(10).join(x for x in (SYSTEM, when, where_note(context)) if x)}]
     messages += [m for m in history if m.get("role") in ("user", "assistant")]
     messages.append({"role": "user", "content": message})
 
@@ -534,7 +449,7 @@ def run_cloud(message: str, history: list[dict], tools: list[dict], call_tool, b
         "Work out any 'tomorrow' or 'tonight' from that, and always pass times "
         "in RFC 3339 WITH the offset, like 2026-09-18T12:00:00-05:00."
     )
-    messages = [{"role": "system", "content": chr(10).join(x for x in (SYSTEM, when, where_note(context), editor_note(context)) if x)}]
+    messages = [{"role": "system", "content": chr(10).join(x for x in (SYSTEM, when, where_note(context)) if x)}]
     messages += [{"role": m["role"], "content": str(m.get("content") or "")}
                  for m in history if m.get("role") in ("user", "assistant")]
     messages.append({"role": "user", "content": message})

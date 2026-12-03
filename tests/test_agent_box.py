@@ -448,21 +448,6 @@ def test_a_posting_refusal_reaches_the_model_as_the_next_step(client, monkeypatc
     assert out["host"].startswith("http://127.0.0.1")
 
 
-def test_an_edit_with_no_project_open_is_answered_without_the_model(client, monkeypatch):
-    # Black-box X1/X2 (K6): the model picked a clip by itself and re-rendered
-    # it, or claimed a title it never added.
-    from server import agent, editor_tools
-
-    http_client, _ = client
-    ran = []
-    monkeypatch.setattr(agent, "run", lambda *a, **k: ran.append(1) or {"reply": "x", "steps": [], "plan": None})
-    empty = "the Editor page (Clips Kitty Editor), on its list of projects; no clip is open"
-    r = http_client.post("/agent/chat", json={"message": "add a title that says HELLO at 1 second",
-                                              "model": "ollama/gemma4:e4b", "context": empty})
-    assert r.status_code == 200, r.text
-    assert r.json()["reply"] == editor_tools.NOT_OPEN and r.json()["steps"] == [] and not ran
-
-
 def test_an_animation_on_a_clip_nobody_chose_is_refused_on_the_editor_page(client, monkeypatch):
     from server import agent, mcp
 
