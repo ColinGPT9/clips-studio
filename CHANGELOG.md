@@ -13,11 +13,12 @@ fixed were often broken in a way that only showed up on somebody else's machine.
 ### Added
 
 - **Attach a video to AI Chat.** Click the paperclip, or drag a video from File Explorer onto
-  the AI Chat panel, then say what the clips should be about (or nothing) and send. It is
-  clipped with your Make Shorts settings, Gaming included, and one line in the chat follows it
-  to "Made 4 Shorts from a 12-minute video." Say "open it in the editor" to open it in Clips
-  Kitty Editor instead, or ask for an animation on its Shorts once they are made. The video
-  stays on your PC, nothing is uploaded, and AI Chat can only use the file you attached.
+  the AI Chat panel, then send it with nothing typed to clip it, or write a clear instruction
+  ("clip this video about the car chases", "open it in the editor"). It is clipped with your
+  Make Shorts settings, Gaming included, and one line in the chat follows it to "Made 4 Shorts
+  from a 12-minute video.", with a Stop button while it runs. Ask for an animation on its
+  Shorts once they are made. Posting still needs your click on the plan card. The video stays
+  on your PC, nothing is uploaded, and AI Chat can only use the file you attached.
 - **Animations are layers in the editor.** An animation added with AI Chat (a lower third,
   a subscribe button, a title card) now opens in Clips Kitty Editor as its own layer on top of the
   captions, so you can drag, trim, resize, fade or delete it like anything else, and your export

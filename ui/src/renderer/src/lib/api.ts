@@ -1367,7 +1367,8 @@ export interface AttachmentCheck {
 
 /** What /agent/chat did with an attached video (server/attachments.py). */
 export interface AttachmentOutcome {
-  state: 'queued' | 'already' | 'edit' | 'refused' | 'unused'
+  /** inqueue: sent again while its run is waiting or going; nothing queued. */
+  state: 'queued' | 'already' | 'inqueue' | 'edit' | 'refused' | 'unused'
   name: string
   seconds: number
   job_id?: number

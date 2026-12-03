@@ -3560,6 +3560,7 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
         from llm.spec import is_local, parse_spec
         from server import attachments as att
         from server.agent import (
+            ATTACHED_NUDGE,
             OPEN_ATTACHED,
             aim_at_open_clip,
             box_tools,
@@ -3601,11 +3602,6 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
                                        "seconds": 0, "reason": e.reason}}
         # What happened to it in this exchange, and the job it became.
         held: dict = {"outcome": None, "job": None, "open": None}
-        # What the model may do with it: only what the words ask (an empty
-        # message is "Clip this video", a bare topic asks for clips about
-        # it). Code routes below need no model.
-        may_queue = attached is not None and att.offers_queue(body.message)
-        may_open = attached is not None and att.asks_for_editor(body.message)
 
         # The plan tool's structured items go to the window, which turns them
         # into a Confirm button; the model only needs to describe the plan.
@@ -3615,10 +3611,6 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
                 # page's own "Edit a file"): the engine can't show the editor.
                 if attached is None:
                     return att.NOT_ATTACHED, None
-                # Only when the words asked for it (box_tools did not offer
-                # it otherwise; a model can still write its name).
-                if not may_open:
-                    return att.NOT_ASKED, None
                 shape = arguments.get("shape")
                 held["open"] = shape if shape in att.EDITOR_SHAPES else "source"
                 return "Opening it in Clips Kitty Editor on the Editor page.", None
@@ -3629,10 +3621,15 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
             # model wrote: no other file can be read or queued from here.
             if attached is None:
                 return att.NOT_ATTACHED, None
-            if not may_queue:
-                return att.NOT_ASKED, None
             if held["job"] is not None:
                 return att.ONCE.format(job=held["job"]), None
+            # The same file sent again while its run is waiting or going:
+            # nothing is queued, the line says it is in the queue.
+            waiting = unfinished_job(attached.path)
+            if waiting is not None:
+                held["job"] = waiting["job_id"]
+                held["outcome"] = {"state": "inqueue", **waiting}
+                return att.IN_QUEUE.format(job=waiting["job_id"]), None
             arguments["path"] = str(attached.path)
             try:
                 text, structured = run_tool(name, arguments)
@@ -3660,10 +3657,9 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
                 held["outcome"] = got
             return text, structured
 
-        def importing_job(path: Path) -> dict:
-            """The job of a file whose import ran past AI Chat's wait: the
-            newest unfinished job of its video id, else a line that it is
-            still being added (not a refusal: nothing is to be retried)."""
+        def unfinished_job(path: Path) -> dict | None:
+            """The newest queued or running job of this file's video id (the
+            id /videos/local gives it, as /jobs lists it), or None."""
             try:
                 vid = _local_video_id(path, path.stat())
                 d = db()
@@ -3673,9 +3669,18 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
                     d.close()
                 for row in rows:
                     if row["video_id"] == vid:
-                        return {"state": "queued", "job_id": int(row["id"]), "video_id": vid}
+                        return {"job_id": int(row["id"]), "video_id": vid}
             except Exception:
                 traceback.print_exc()
+            return None
+
+        def importing_job(path: Path) -> dict:
+            """The job of a file whose import ran past AI Chat's wait: the
+            newest unfinished job of its video id, else a line that it is
+            still being added (not a refusal: nothing is to be retried)."""
+            found = unfinished_job(path)
+            if found is not None:
+                return {"state": "queued", **found}
             return {"state": "refused", "reason": att.IMPORTING_LINE}
 
         def run_tool(name: str, arguments: dict):
@@ -3794,29 +3799,22 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
             answer["attachment"] = {**outcome, "name": attached.name, "seconds": round(attached.seconds, 2)}
             return answer
 
-        if attached is not None:
-            # Empty, a plain clip request or only a topic: queued by code, no
-            # model. A plain "open it in the editor": opened by the window.
-            route, arg = att.attach_route(body.message)
-            if route == "clip":
-                may_queue = True
-                args: dict = {"focus": arg} if arg else {}
-                if body.attachment.force:
-                    args["force"] = True
-                text, _ = guarded_call("queue_local_file", args, call_tool)
-                return finish({"reply": "", "plan": None, "model": box_spec,
-                               "steps": [{"tool": "queue_local_file", "arguments": args, "result": text[:400]}]})
-            if route == "edit":
-                held["outcome"] = {"state": "edit", "shape": arg}
-                return finish({"reply": "", "steps": [], "plan": None, "model": box_spec})
+        if attached is not None and not body.message.strip():
+            # Nothing typed: "Clip this video", by code, with no model and no
+            # focus. Every other message goes to the model, as a link does.
+            args: dict = {"force": True} if body.attachment.force else {}
+            text, _ = guarded_call("queue_local_file", args, call_tool)
+            return finish({"reply": "", "plan": None, "model": box_spec,
+                           "steps": [{"tool": "queue_local_file", "arguments": args, "result": text[:400]}]})
 
         facts = "\n".join(x for x in (
             clip_facts(body.context or ""),
-            att.attached_line(attached.name, attached.seconds, queue=may_queue, editor=may_open)
+            att.attached_line(attached.name, attached.seconds)
             if attached is not None else "",
             earlier_video_facts(body.attached_video),
         ) if x)
-        tools = box_tools(TOOLS, attached is not None, queue=may_queue, editor=may_open)
+        tools = box_tools(TOOLS, attached is not None)
+        act_nudge = ATTACHED_NUDGE if attached is not None else ""
         log_dir = Path(config["paths"]["data_dir"]) / "logs"
         try:
             if cloud:
@@ -3826,12 +3824,13 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
                 # box's, never written back: the pipeline keeps its own.
                 return finish(run_cloud(body.message, body.history, tools, call_tool,
                                         create_backend(agent_box.backend_config(box_spec)),
-                                        context=body.context, facts=facts, log_dir=log_dir))
+                                        context=body.context, facts=facts, log_dir=log_dir,
+                                        act_nudge=act_nudge))
             return finish(run(
                 body.message, body.history, tools, call_tool, agent_box.ollama_host, model,
                 # Never below 16K: the tool list alone fills most of Ollama's 4K default.
                 num_ctx=max(16384, int(config["llm"].get("num_ctx") or 0)),
-                context=body.context, facts=facts, log_dir=log_dir,
+                context=body.context, facts=facts, log_dir=log_dir, act_nudge=act_nudge,
             ))
         except Exception as e:
             from llm.providers.base import LLMError
@@ -3839,17 +3838,26 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
             if isinstance(e, LLMError):
                 # A provider's failure is already in plain words and carries
                 # no key: say it, rather than "see the log".
-                raise HTTPException(400, e.message) from e
-            # The detail goes to the backend console rather than the reply.
-            # The renderer prints whatever comes back straight into the chat,
-            # and an exception's text can carry absolute paths and internals.
-            # The case worth naming — no usable model — is already reported
-            # by /agent/status, which is what the panel checks before it will
-            # let you type.
-            traceback.print_exc()
-            raise HTTPException(
-                500, "The assistant could not run. The backend log has the details."
-            ) from e
+                why, status = e.message, 400
+            else:
+                # The detail goes to the backend console rather than the reply.
+                # The renderer prints whatever comes back straight into the chat,
+                # and an exception's text can carry absolute paths and internals.
+                # The case worth naming — no usable model — is already reported
+                # by /agent/status, which is what the panel checks before it will
+                # let you type.
+                traceback.print_exc()
+                why, status = "The assistant could not run. The backend log has the details.", 500
+            if attached is not None and (held["outcome"] is not None or held["open"]):
+                # The attached video was already queued (or opened) before the
+                # model failed: the answer still carries it, so the panel shows
+                # the run's line and its Stop button, and a resend finds the
+                # job instead of queueing a second one.
+                steps = ([{"tool": "queue_local_file", "arguments": {},
+                           "result": f"Queued as job {held['job']}."}]
+                         if isinstance(held["job"], int) else [])
+                return finish({"reply": why, "steps": steps, "plan": None, "model": box_spec})
+            raise HTTPException(status, why) from e
 
     # ---- models ------------------------------------------------------------
 

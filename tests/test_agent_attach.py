@@ -90,6 +90,8 @@ def app(tmp_path, monkeypatch):
             engine_waits.append(timeout)
             if isinstance(engine_answer[0], BaseException):
                 raise engine_answer[0]
+            if callable(engine_answer[0]):
+                return engine_answer[0]()
             return engine_answer[0]
         return {}
 
@@ -177,7 +179,7 @@ def test_an_empty_message_still_needs_words_without_an_attachment(app, video):
     assert app.chat("", attachment={"path": video}).status_code == 200
 
 
-# ---- the plain cases: decided by code, no model ---------------------------------------
+# ---- nothing typed: clipped by code, no model ---------------------------------------
 
 
 def test_an_empty_message_with_a_video_clips_it_with_no_model_and_the_bars_defaults(app, video):
@@ -199,73 +201,6 @@ def test_an_empty_message_with_a_video_clips_it_with_no_model_and_the_bars_defau
     assert out["steps"][0]["tool"] == "queue_local_file"
     assert "path" not in out["steps"][0]["arguments"]
     assert video not in r.text and str(Path(video).resolve()) not in r.text
-
-
-def test_a_topic_is_the_clips_focus(app, video):
-    r = app.chat("Clip this video, the robberies", attachment={"path": video})
-    assert r.status_code == 200, r.text
-    assert app.asked == []
-    assert _local_calls(app)[0]["focus"] == "the robberies"
-
-
-def test_a_one_word_topic_makes_a_job(app, video):
-    # fix:attach-r3: the placeholder invites one word; "robberies" got
-    # "I need a source video first" and no job.
-    r = app.chat("robberies", attachment={"path": video})
-    assert r.status_code == 200, r.text
-    assert app.asked == []
-    assert r.json()["attachment"]["state"] == "queued"
-    assert _local_calls(app)[0]["focus"] == "robberies"
-
-
-@pytest.mark.parametrize("topic", ["car chases", "boss fight"])
-def test_a_bare_topic_makes_a_job(app, video, topic):
-    # fix:attach-r4: "car chases" went to the model, which asked for a video
-    # source first and made no job.
-    r = app.chat(topic, attachment={"path": video})
-    assert r.status_code == 200, r.text
-    assert app.asked == []
-    assert r.json()["attachment"]["state"] == "queued"
-    assert _local_calls(app)[0]["focus"] == topic
-
-
-@pytest.mark.parametrize("message", ["turn it off", "turn this down", "turn this video"])
-def test_turn_without_into_shorts_makes_no_job(app, video, message):
-    app.say("What should I do with it?")
-    r = app.chat(message, attachment={"path": video})
-    assert r.status_code == 200, r.text
-    assert "queue_local_file" not in _tool_names(app.asked[0])
-    assert _local_calls(app) == []
-
-
-def test_turn_it_into_shorts_makes_a_job(app, video):
-    r = app.chat("turn it into shorts", attachment={"path": video})
-    assert r.status_code == 200, r.text
-    assert app.asked == []
-    assert r.json()["attachment"]["state"] == "queued"
-
-
-def test_a_retry_word_goes_to_the_model_with_the_queue_tool(app, video):
-    app.say("Say if you want them made again.")
-    r = app.chat("redo", attachment={"path": video})
-    assert r.status_code == 200, r.text
-    assert "queue_local_file" in _tool_names(app.asked[0])
-    assert _local_calls(app) == []
-
-
-def test_a_remark_is_never_offered_the_queue_tool(app, video):
-    app.say("Thanks! Say Clip this video when you want Shorts.")
-    r = app.chat("nice video", attachment={"path": video})
-    assert r.status_code == 200, r.text
-    assert "queue_local_file" not in _tool_names(app.asked[0])
-    assert _local_calls(app) == []
-
-
-def test_open_it_in_the_editor_is_the_windows_job(app, video):
-    r = app.chat("open it in the editor vertical", attachment={"path": video})
-    assert r.status_code == 200, r.text
-    assert app.asked == [] and _local_calls(app) == []
-    assert r.json()["attachment"]["state"] == "edit" and r.json()["attachment"]["shape"] == "9:16"
 
 
 def test_a_file_that_is_not_a_video_is_refused_in_plain_words(app, tmp_path):
@@ -292,8 +227,8 @@ def test_the_model_can_only_queue_the_attached_file(app, video, tmp_path):
     tools = {t["function"]["name"]: t["function"] for t in app.asked[0]["tools"]}
     assert "path" not in tools["queue_local_file"]["parameters"]["properties"]
     assert "path" not in (tools["queue_local_file"]["parameters"].get("required") or [])
-    # The editor was not asked for, so it is not offered (fix:attach-r2).
-    assert "open_attached_video" not in tools
+    # Both of the attached video's tools are always offered (fix:attach-r5).
+    assert "open_attached_video" in tools
     [body] = _local_calls(app)
     assert body["path"] == str(Path(video).resolve()) and body["captions"] is False
     assert "focus" not in body  # the model said something of its own
@@ -417,39 +352,6 @@ def test_outside_mcp_clients_keep_queue_local_file_with_its_path():
     assert names["queue_local_file"]["inputSchema"]["required"] == ["path"]
 
 
-# ---- only what the words ask (fix:attach-r2) ----------------------------------------------
-
-
-@pytest.mark.parametrize("message", ["summarize this video", "oops wrong file", "nevermind", "wrong video"])
-def test_words_that_ask_for_no_clips_make_no_job(app, video, message):
-    # gemma4:e4b called both tools for "summarize this video" when they were
-    # offered: neither is offered now, and either one written anyway is refused.
-    app.say([("open_attached_video", {}), ("queue_local_file", {"focus": "key moments and summary"})],
-            "I can't watch videos. Say \"Clip this video\" for Shorts.")
-    r = app.chat(message, attachment={"path": video})
-    assert r.status_code == 200, r.text
-    assert app.asked, "the model answers these"
-    names = _tool_names(app.asked[0])
-    assert "queue_local_file" not in names and "open_attached_video" not in names
-    seen = json.dumps(app.asked[0]["messages"])
-    assert "call queue_local_file" not in seen and "call open_attached_video" not in seen
-    assert _local_calls(app) == []
-    assert all(s["result"] == attachments.NOT_ASKED for s in r.json()["steps"])
-    # Nothing was done: the chip goes back for the next message.
-    assert r.json()["attachment"]["state"] == "unused"
-    assert not agent.changed_something(r.json()["steps"])
-
-
-def test_asking_for_the_editor_offers_only_the_editor(app, video):
-    app.say([("queue_local_file", {}), ("open_attached_video", {"shape": "source"})], "Opened.")
-    r = app.chat("open it in the editor, is it long?", attachment={"path": video})
-    assert r.status_code == 200, r.text
-    names = _tool_names(app.asked[0])
-    assert "open_attached_video" in names and "queue_local_file" not in names
-    assert _local_calls(app) == []
-    assert r.json()["attachment"]["state"] == "edit"
-
-
 # ---- a long import (fix:attach-r2) ------------------------------------------------------------
 
 
@@ -463,13 +365,18 @@ def test_an_import_past_the_wait_finds_its_job_and_is_never_queued_twice(app, vi
 
     src = Path(video).resolve()
     vid = _local_video_id(src, src.stat())
-    d = app.db()
-    try:
-        d.upsert_video(vid, title="stream")
-        job = d.add_job("process", "{}", video_id=vid, title="stream")
-    finally:
-        d.conn.close()
-    app.answer(TimeoutError("timed out"))
+    made = []
+
+    def engine_adds_the_job_then_the_wait_ends():
+        d = app.db()
+        try:
+            d.upsert_video(vid, title="stream")
+            made.append(d.add_job("process", "{}", video_id=vid, title="stream"))
+        finally:
+            d.conn.close()
+        raise TimeoutError("timed out")
+
+    app.answer(engine_adds_the_job_then_the_wait_ends)
     app.say([("queue_local_file", {}), ("queue_local_file", {"force": True})], "It is being added.")
     r = app.chat("clip it with captions off", attachment={"path": video})
     assert r.status_code == 200, r.text
@@ -479,7 +386,7 @@ def test_an_import_past_the_wait_finds_its_job_and_is_never_queued_twice(app, vi
     assert "something failed" not in steps[0]["result"]
     assert steps[1]["result"].startswith("Not done: this video was already queued")
     got = r.json()["attachment"]
-    assert got["state"] == "queued" and got["job_id"] == job and got["video_id"] == vid
+    assert got["state"] == "queued" and got["job_id"] == made[0] and got["video_id"] == vid
 
 
 def test_an_import_past_the_wait_with_no_job_yet_says_it_is_still_adding(app, video):
@@ -499,3 +406,126 @@ def test_clipped_and_opened_in_one_reply(app, video):
     assert r.status_code == 200, r.text
     got = r.json()["attachment"]
     assert got["state"] == "queued" and got["open"] == "9:16"
+
+
+# ---- the model reads every typed message (fix:attach-r5) --------------------------------------
+#
+# No word list decides what typed words mean: with a video attached they go to
+# the model, which is always offered the attached video's two tools.
+
+
+@pytest.mark.parametrize("message", ["car chases", "kills only", "send", "summarize this video",
+                                     "open it in the editor", "clip this video and publish it to my accounts"])
+def test_every_typed_message_goes_to_the_model_with_both_tools(app, video, message):
+    app.say("What should I do with it?")
+    r = app.chat(message, attachment={"path": video})
+    assert r.status_code == 200, r.text
+    assert app.asked, "the model reads it"
+    names = _tool_names(app.asked[0])
+    assert "queue_local_file" in names and "open_attached_video" in names
+    seen = app.asked[0]["messages"][0]["content"]
+    assert "A video file IS attached" in seen and '"stream.mp4"' in seen
+    # A question back starts nothing, and the chip comes back.
+    assert _local_calls(app) == []
+    assert r.json()["attachment"]["state"] == "unused"
+
+
+def test_the_focus_is_the_models_argument(app, video):
+    app.say([("queue_local_file", {"focus": "the car chases"})], "Queued. The Queue page shows it.")
+    r = app.chat("clip this video about the car chases", attachment={"path": video},
+                 defaults={"gaming": True})
+    assert r.status_code == 200, r.text
+    [body] = _local_calls(app)
+    assert body["focus"] == "the car chases" and body["gaming"] is True
+    assert body["path"] == str(Path(video).resolve())
+    assert r.json()["attachment"]["state"] == "queued"
+
+
+def test_a_model_that_never_posts_from_the_queue_tool(app, video):
+    # "clip this and publish it": the job never carries a publish step from
+    # the model; posting waits for the plan card's click.
+    app.say([("queue_local_file", {"publish_when_done": ["youtube"]})], "Queued. Ask me to plan the posts later.")
+    r = app.chat("clip this video and publish it to my accounts using woopsocial", attachment={"path": video})
+    assert r.status_code == 200, r.text
+    [body] = _local_calls(app)
+    assert "then" not in body and "publish_when_done" not in body
+
+
+def test_an_answer_with_no_tool_gets_one_nudge(app, video):
+    app.say("Please send me the video link.", [("queue_local_file", {})], "Queued it.")
+    r = app.chat("make shorts from this video", attachment={"path": video})
+    assert r.status_code == 200, r.text
+    assert len(app.asked) == 3
+    nudges = [m for m in app.asked[1]["messages"] if m == {"role": "user", "content": agent.ATTACHED_NUDGE}]
+    assert len(nudges) == 1
+    assert r.json()["attachment"]["state"] == "queued"
+
+
+def test_the_nudge_is_said_once_and_a_question_stands(app, video):
+    app.say("What would you like to send?", "What would you like to send?")
+    r = app.chat("send", attachment={"path": video})
+    assert r.status_code == 200, r.text
+    assert len(app.asked) == 2
+    assert r.json()["reply"] == "What would you like to send?"
+    assert _local_calls(app) == []
+
+
+def test_no_nudge_without_an_attachment(app):
+    app.say("Which video?")
+    r = app.chat("make shorts")
+    assert r.status_code == 200, r.text
+    assert len(app.asked) == 1
+
+
+def test_the_same_video_sent_again_while_its_run_waits_queues_nothing(app, video):
+    from server.api import _local_video_id
+
+    src = Path(video).resolve()
+    vid = _local_video_id(src, src.stat())
+    d = app.db()
+    try:
+        d.upsert_video(vid, title="stream")
+        job = d.add_job("process", "{}", video_id=vid, title="stream")
+    finally:
+        d.conn.close()
+    r = app.chat("", attachment={"path": video})
+    assert r.status_code == 200, r.text
+    assert _local_calls(app) == []
+    got = r.json()["attachment"]
+    assert got["state"] == "inqueue" and got["job_id"] == job and got["name"] == "stream.mp4"
+    # The Make clips again button (force) can't start a second run either.
+    assert app.chat("", attachment={"path": video, "force": True}).json()["attachment"]["state"] == "inqueue"
+    # Through the model too.
+    app.say([("queue_local_file", {})], "It is already in the queue.")
+    via = app.chat("clip this video", attachment={"path": video})
+    assert via.json()["attachment"]["state"] == "inqueue" and _local_calls(app) == []
+    assert via.json()["steps"][0]["result"].startswith("Not queued: this video is already in the queue")
+
+
+def test_a_model_failure_after_the_queue_still_shows_the_run(app, video, monkeypatch):
+    real = agent.guarded_call
+
+    def queue_then_fail(name, args, call_tool):
+        out = real(name, args, call_tool)
+        if name == "queue_local_file":
+            raise RuntimeError("the model went away")
+        return out
+
+    monkeypatch.setattr(agent, "guarded_call", queue_then_fail)
+    app.say([("queue_local_file", {})])
+    r = app.chat("make shorts from this video", attachment={"path": video})
+    assert r.status_code == 200, r.text
+    out = r.json()
+    assert out["attachment"]["state"] == "queued" and out["attachment"]["job_id"] == 7
+    assert "could not run" in out["reply"]
+    assert out["steps"][0]["tool"] == "queue_local_file"
+
+
+def test_a_model_failure_with_nothing_done_is_still_an_error(app, video, monkeypatch):
+    def fail(*a, **k):
+        raise RuntimeError("the model went away")
+
+    monkeypatch.setattr(agent, "_exchange", fail)
+    r = app.chat("make shorts from this video", attachment={"path": video})
+    assert r.status_code == 500
+    assert _local_calls(app) == []

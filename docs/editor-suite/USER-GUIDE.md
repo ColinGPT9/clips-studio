@@ -310,14 +310,15 @@ You can give **AI Chat** a video from your PC and tell it what to do with it.
 
 1. Click the paperclip (**Attach a video**) left of the message box and choose a video, or drag a video from File Explorer onto the AI Chat panel (a dashed box shows where it lands).
 2. The video shows above the message box with its length. It stays on your PC: nothing is uploaded. Click **×** on it to take it off.
-3. Type what the clips should be about, for example "car chases", or nothing at all, and press **Enter** or **Ask**. Nothing typed means "Clip this video".
+3. Write what you want done with it, or nothing at all, and press **Enter** or **Ask**. Nothing typed means "Clip this video": Clips Kitty starts the run straight away, with no AI model.
 
-Clips Kitty starts the run straight away, with no AI model, for exactly three kinds of message: nothing typed; a plain clip request with or without a topic ("Clip this video", "turn it into shorts", "Clip this video, the robberies"); or only a topic of 12 words or fewer ("car chases", "boss fight"). A topic has no other verb, no question, no "no" or "wait", no time word, no "oops" or "thanks", no file name or path, and no editor, animation, posting or option word (such as captions, vertical, gaming or again). Every other message, from "redo" to "nice video", goes to the AI model.
+Anything you type goes to the AI model, as a message about a link does. Write a clear instruction, for example "clip this video about the car chases", "make shorts from this video", "open it in the editor", or "clip this video and publish it to my accounts using WoopSocial". A vague message such as "send" may get a question back. Posting always needs your click on the plan card: AI Chat never posts by itself.
 
 - **Clip it:** the video goes into the Queue with your settings in **Make Shorts** (captions, longer clips, Gaming and the rest), as if you had added it there, and the queue starts. One line in the chat shows how far it is and ends with "Made 4 Shorts from a 12-minute video.", or says why the run failed or stopped. It keeps going if you close the panel or change page; the AI Chat button's dot pulses meanwhile.
 - **Gaming:** with **Gaming** on in Make Shorts, an attached game stream gets the gaming split with the webcam found by itself, as for a file added there with no layout chosen.
-- **Open it in the editor:** type "open it in the editor" (or "edit it vertical"). Clips Kitty Editor opens it on the Editor page, as **Edit a file from your PC** does. No clips are made.
-- **Other requests** ("clip it with captions off", "clip it and add a subscribe animation") go to the AI model, which can only use the video you attached.
+- **Stop:** each run's line has a **Stop** button. It takes the video out of the Queue, or cancels it if it has started, and the line says "The run stopped." Sending the same video again while its run waits or goes starts nothing new: the line says it is already in the queue.
+- **Open it in the editor:** write "open it in the editor" (or "open it in the editor, vertical"). Clips Kitty Editor opens it on the Editor page, as **Edit a file from your PC** does. No clips are made.
+- **Other requests** ("clip it with captions off") go the same way. AI Chat can only use the video you attached.
 - **Animations on its clips:** once the Shorts are made, click the example under the line ("Add a HyperFrames animation to these clips"), change it if you like, and send it. "These clips" means the Shorts made from the video you attached.
 - **Made before:** if Clips Kitty already made Shorts from that file, the line says so, with **Make clips again**.
 - One video per message. Dropping several attaches the first. **+** (New chat) or **Ctrl+L** takes the video off and clears the lines; a video already in the Queue keeps going there.

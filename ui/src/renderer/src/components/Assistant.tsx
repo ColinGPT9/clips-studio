@@ -21,6 +21,7 @@ import {
   lengthLabel,
   newLineId,
   openEditorLine,
+  stopRun,
   removeAttached,
   sayRunStatus,
   takeOutcome
@@ -74,7 +75,7 @@ export default function Assistant({
   // The conversation is shared by every page's box (lib/assistantChat), so
   // it carries over when you change page; only the half-typed input is this
   // copy's own.
-  const { turns, busy, plan, planNote, schedule, progress, attached, attachNote } = useSyncExternalStore(
+  const { turns, busy, plan, planNote, schedule, progress, attached, attachNote, runs } = useSyncExternalStore(
     subscribeChat,
     chatState
   )
@@ -561,6 +562,21 @@ export default function Assistant({
                 <p className="text-sm text-muted" data-testid="chat-run-status" role="status">
                   {turn.text}
                 </p>
+                {(() => {
+                  // Every run the chat started can be stopped from its line.
+                  const live = runs.find((r) => r.line === turn.runStatus && !r.finished)
+                  return live ? (
+                    <button
+                      type="button"
+                      className="btn-ghost !px-2 !py-0.5 text-xs mt-1"
+                      title={t('Stops making Shorts from this video. Nothing is posted.')}
+                      aria-label={t('Stop the run for {name}').replace('{name}', () => live.name)}
+                      onClick={() => void stopRun(live.jobId)}
+                    >
+                      {t('Stop')}
+                    </button>
+                  ) : null
+                })()}
                 {turn.action?.kind === 'remake' && (
                   <button
                     type="button"
@@ -746,7 +762,7 @@ ${t('It stays on your PC. Nothing is uploaded.')}`}
             ready === null
               ? t('Checking…')
               : attached
-                ? t('What should the clips be about? (optional)')
+                ? t('Say what to do with it, or press Send to clip it')
                 : t('Ask for something…')
           }
           onChange={(e) => setInput(e.target.value)}

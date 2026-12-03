@@ -128,7 +128,7 @@ def test_a_failed_or_cancelled_run_says_so(tmp_path):
       await new Promise((r) => setTimeout(r, 10))
       return m.runStatusLines()
     """))
-    assert cancelled == ["The run stopped. It was cancelled."]
+    assert cancelled == ["The run stopped."]
     bare = _run(tmp_path, _watched("""
       m.onJobEvent({ type: 'job', job_id: 5, status: 'failed' })
       await new Promise((r) => setTimeout(r, 10))
@@ -263,6 +263,61 @@ def test_the_engines_other_answers(tmp_path):
     assert out["attached"] == "C:/v/a.mp4"
 
 
+def test_the_same_video_again_says_it_is_already_in_the_queue(tmp_path):
+    out = _run(tmp_path, """
+      chat.resetChat()
+      const sent = { path: 'C:/v/a.mp4', name: 'a $& b.mp4', seconds: 150, width: 0, height: 0, checking: false }
+      m.takeOutcome('l1', sent, { state: 'inqueue', name: 'a $& b.mp4', seconds: 150, job_id: 4, video_id: 'local_x' })
+      return { lines: m.runStatusLines(), runs: chat.chatState().runs.length }
+    """)
+    assert out == {"lines": ["a $& b.mp4 is already in the queue."], "runs": 0}
+
+
+def test_stop_ends_the_run_and_says_so(tmp_path):
+    out = _run(tmp_path, """
+      chat.resetChat()
+      const stopped = []
+      m.configureAttach({ fetchJob: async () => ({ status: 'queued' }),
+                          stopJob: async (run) => { stopped.push([run.jobId, run.status]) } })
+      const sent = { path: 'C:/v/a.mp4', name: 'a.mp4', seconds: 150, width: 0, height: 0, checking: false }
+      m.takeOutcome('l1', sent, { state: 'queued', name: 'a.mp4', seconds: 150, job_id: 4, video_id: 'local_x' })
+      await m.stopRun(4)
+      await m.stopRun(4)
+      const run = chat.chatState().runs[0]
+      // A late end event changes nothing.
+      m.onJobEvent({ type: 'job', job_id: 4, status: 'done', clips: 2 })
+      m.stopPoll()
+      return { stopped, lines: m.runStatusLines(), finished: run.finished, status: run.status }
+    """)
+    assert out == {"stopped": [[4, "queued"]], "lines": ["The run stopped."], "finished": True,
+                   "status": "cancelled"}
+
+
+def test_a_stop_that_fails_says_where_to_cancel(tmp_path):
+    out = _run(tmp_path, """
+      chat.resetChat()
+      m.configureAttach({ fetchJob: async () => ({ status: 'running' }),
+                          stopJob: async () => { throw new Error('500 /cancel: boom') } })
+      const sent = { path: 'C:/v/a.mp4', name: 'a.mp4', seconds: 150, width: 0, height: 0, checking: false }
+      m.takeOutcome('l1', sent, { state: 'queued', name: 'a.mp4', seconds: 150, job_id: 4, video_id: 'local_x' })
+      await m.stopRun(4)
+      m.stopPoll()
+      return { lines: m.runStatusLines(), finished: chat.chatState().runs[0].finished }
+    """)
+    assert out == {"lines": ["Could not stop the run. The Queue page can cancel it."], "finished": False}
+
+
+def test_every_unfinished_run_line_has_a_stop_button():
+    src = _src(COMPONENTS / "Assistant.tsx")
+    at = src.index("{t('Stop')}")
+    block = src[src.rindex("<button", 0, at):at]
+    assert "aria-label={t('Stop the run for {name}')" in block
+    assert "stopRun(live.jobId)" in block and 'type="button"' in block
+    assert "!r.finished" in src[src.rindex("const live", 0, at):at]
+    panel = _src(COMPONENTS / "AssistantPanel.tsx")
+    assert "api.deleteJob(run.jobId)" in panel and "api.cancelProcessing(run.videoId)" in panel
+
+
 def test_opening_in_the_editor_says_how_it_went(tmp_path):
     out = _run(tmp_path, """
       chat.resetChat()
@@ -283,7 +338,7 @@ def test_the_input_row_has_fire_kittys_labels():
         "title={t('Attach a video')}",
         "aria-label={t('Attached video')}",
         "aria-label={t('Remove the attached video')}",
-        "t('What should the clips be about? (optional)')",
+        "t('Say what to do with it, or press Send to clip it')",
         'data-testid="chat-run-status" role="status"',
         "t('Clip this video')",
         "t('It stays on your PC. Nothing is uploaded.')",
