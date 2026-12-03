@@ -1172,6 +1172,11 @@ _GONE = {"applied": " It is gone from the preview now.", "held": " It goes from 
 _CHANGED = {"applied": " The preview shows the change now.", "held": " The preview shows the change in a "
             "moment, when the editor reopens.", "later": " The change shows the next time the project opens."}
 
+# The clip is open in the editor but its project can't take a layer: said
+# plainly, never a re-render of the clip's file (check:anim r4).
+NOT_IN_EDITOR = ("Nothing was changed: the clip open in the editor can't take a layer right now. Close and "
+                 "reopen the clip on the Editor page, then ask again.")
+
 # What a model on this PC gets for a request: it picks, it doesn't write.
 SUGGEST = ("The AI model on this PC picks ready-made effects and does not write new ones. Nothing was added "
            "yet. Effects that match \"{words}\": {names}. Call add_animation again with effect set to the best "
@@ -1202,7 +1207,7 @@ def _add_animation(args: dict) -> str:
     if args.get("block") and not args.get("effect"):
         args = {**args, "effect": args["block"]}
     body = {k: args[k] for k in ("html", "effect", "variables", "request", "start", "duration", "until_end",
-                                 "model", "project_id", "progress_id")
+                                 "model", "project_id", "progress_id", "in_editor")
             if args.get(k) not in (None, "", {})}
     if args.get("replace_last"):
         body["replace"] = "last"
@@ -1213,9 +1218,17 @@ def _add_animation(args: dict) -> str:
     try:
         made = _request("POST", f"/clips/{clip_id}/animations", body, timeout=1800)
     except urllib.error.HTTPError as e:
-        detail = _refused_detail(e) if e.code == 409 else {}
+        if e.code != 409:
+            raise
+        # The body is read here, so every 409 is answered here: a deleted
+        # project, an id that names no project, or a clip open in the editor
+        # that can't take a layer (never a silent re-render, check:anim r4).
+        detail = _refused_detail(e)
         if detail.get("reason") == "project_deleted":
             return str(detail.get("message"))
+        if detail.get("message"):
+            # As change_animation's and remove_animations' refusals read.
+            return f"That was refused: {detail['message']}"
         raise
     if "suggest" in made:
         words = " ".join(str(made.get("request") or args.get("request") or "").split())[:80]
@@ -1242,6 +1255,10 @@ def _add_animation(args: dict) -> str:
         where = " in its place" if made.get("replaced") else " as its own layer on the Editor page"
         return (f"{verb} {_clip_named(clip_id, made)}{where}, {_span(made, overlay)}.{capped}"
                 f"{_SHOWS.get(made.get('applied'), '')}{took}{_layers_line(made.get('layers'))}")
+    if args.get("in_editor"):
+        # The clip is open in the editor: a layer there or nothing, never a
+        # re-render of its file (the engine refuses first; this is the guard).
+        return NOT_IN_EDITOR
     words = (f'Added "{title}" to {_clip_named(clip_id, made)} {_span(made, overlay)}.{capped}')
     job = _rerender(clip_id, made["overlays"])
     if job is None:
@@ -1252,7 +1269,7 @@ def _add_animation(args: dict) -> str:
 def _change_animation(args: dict) -> str:
     clip_id = int(args["clip_id"])
     body = {k: args[k] for k in ("which", "start", "duration", "until_end", "variables", "model", "project_id",
-                                 "progress_id")
+                                 "progress_id", "in_editor")
             if args.get(k) not in (None, "", {})}
     made = _request("PATCH", f"/clips/{clip_id}/animations", body, timeout=1800)
     name = str(made.get("layer") or "the animation").removeprefix("Animation: ")
@@ -1282,9 +1299,12 @@ def _remove_animations(args: dict) -> str:
     clip_id = int(args["clip_id"])
     named = str(args.get("project_id") or "")
     which = str(args.get("which") or "all")
-    params = {k: v for k, v in (("project_id", named), ("which", which if which != "all" else "")) if v}
+    params = {k: v for k, v in (("project_id", named), ("which", which if which != "all" else ""),
+                                ("in_editor", "true" if args.get("in_editor") else "")) if v}
     query = "?" + urllib.parse.urlencode(params) if params else ""
     editor = _request("DELETE", f"/clips/{clip_id}/animations{query}", timeout=600)
+    if not editor.get("editor") and args.get("in_editor"):
+        return NOT_IN_EDITOR
     if editor.get("editor"):
         count = int(editor.get("count") or 0)
         if count:
