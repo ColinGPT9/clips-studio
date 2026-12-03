@@ -514,6 +514,22 @@ function ProjectView({
 
   // Layout (KG): there for a clip project with a layout to pick.
   const layout = shownProject?.layout ?? null
+  // After a layout change went in, the keys go to the editor, so Ctrl+Z
+  // there takes it back at once, with no click first (UX check of step KL:
+  // after Done the keys were on the app's page and Ctrl+Z did nothing).
+  // Only when the person has not put them somewhere since (AI Chat's box,
+  // a button of the app) and the app is the window in use: their choice
+  // wins, and another program is never interrupted.
+  const giveKeysAfterChange = (): void => {
+    const active = document.activeElement
+    const unchosen =
+      !active ||
+      active === document.body ||
+      active === layoutButton.current ||
+      (area.current?.contains(active) ?? false)
+    if (unchosen && document.hasFocus()) void bridge?.focus()
+  }
+
   const pickLayout = async (
     body: { gaming: GamingSettings } | { crop: EditorFraming },
     remember = false
@@ -536,7 +552,10 @@ function ProjectView({
       // list Layout changes (core/queue.py HIDDEN_TYPES).
       if (editorStore().shownId === id) {
         if (failed) showEditorNotice({ text: failed, failure: true })
-        else clearEditorNotice()
+        else {
+          clearEditorNotice()
+          giveKeysAfterChange()
+        }
       }
     } finally {
       setLayoutBusy(false)
@@ -643,37 +662,6 @@ function ProjectView({
             </button>
           </span>
         )}
-        {/* The notice's live regions are always there, so a notice that
-            appears (an export taken in) is read out: role="status", or
-            role="alert" when something went wrong. They are also what shows
-            it, so its words are there once (F1 U-5). */}
-        <span role="status" className="text-accent truncate min-w-0 shrink-[100] empty:hidden" title={store.notice?.tooltip}>
-          {store.notice && !store.notice.failure ? store.notice.text : ''}
-        </span>
-        <span role="alert" className="text-amber-400 truncate min-w-0 shrink-[100] empty:hidden" title={store.notice?.tooltip}>
-          {store.notice?.failure ? store.notice.text : ''}
-        </span>
-        {store.notice && (
-          <span className="shrink-0 whitespace-nowrap">
-            {store.notice.revealProject && (
-              <button
-                type="button"
-                className="ml-2 underline"
-                onClick={() => void window.studio.editor?.reveal(store.notice?.revealProject ?? '', -1)}
-              >
-                {t('Show in folder')}
-              </button>
-            )}{' '}
-            <button
-              type="button"
-              className="underline text-muted"
-              onClick={clearEditorNotice}
-              aria-label={t('Dismiss: {notice}').replace('{notice}', store.notice.text)}
-            >
-              ✕
-            </button>
-          </span>
-        )}
         {/* Only with a project shown: during an open the cards themselves are
             up (App.tsx draws them while no project is shown). */}
         {store.shownId && approvals > 0 && (
@@ -732,6 +720,49 @@ function ProjectView({
         <span className="sr-only" aria-live="polite">
           {announced}
         </span>
+      </div>
+      {/* The notice on its own row under the strip: it wraps, never cut
+          off, so the person can always read why a change did or did not go
+          in (UX check of step KL). Its live regions are always there, so a
+          notice that appears (an export taken in) is read out: role="status",
+          or role="alert" when something went wrong. They are also what shows
+          it, so its words are there once (F1 U-5). Without a notice the row
+          takes no room. */}
+      <div
+        className={
+          store.notice
+            ? 'shrink-0 flex items-start gap-2 px-3 py-1 border-b border-raised/60 bg-surface text-sm'
+            : 'shrink-0 flex'
+        }
+      >
+        <span role="status" className="text-accent min-w-0 break-words empty:hidden" title={store.notice?.tooltip ?? store.notice?.text}>
+          {store.notice && !store.notice.failure ? store.notice.text : ''}
+        </span>
+        <span role="alert" className="text-amber-400 min-w-0 break-words empty:hidden" title={store.notice?.tooltip ?? store.notice?.text}>
+          {store.notice?.failure ? store.notice.text : ''}
+        </span>
+        {store.notice && (
+          <span className="shrink-0 whitespace-nowrap">
+            {store.notice.revealProject && (
+              <button
+                type="button"
+                className="ml-2 underline"
+                onClick={() => void window.studio.editor?.reveal(store.notice?.revealProject ?? '', -1)}
+              >
+                {t('Show in folder')}
+              </button>
+            )}{' '}
+            <button
+              type="button"
+              className="underline text-muted"
+              onClick={clearEditorNotice}
+              title={t('Dismiss')}
+              aria-label={t('Dismiss: {notice}').replace('{notice}', store.notice.text)}
+            >
+              ✕
+            </button>
+          </span>
+        )}
       </div>
       <div
         ref={area}

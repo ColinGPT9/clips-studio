@@ -91,7 +91,7 @@ def test_the_editor_page_says_a_layout_change_failed():
     block = page[page.index("const failed = await changeLayout("):]
     block = block[:block.index("} finally {")]
     assert "if (failed) showEditorNotice({ text: failed, failure: true })" in block
-    assert "else clearEditorNotice()" in block
+    assert block.index("else {") < block.index("clearEditorNotice()") < block.index("giveKeysAfterChange()")
 
 
 def test_the_layout_notice_does_not_promise_a_few_seconds():
