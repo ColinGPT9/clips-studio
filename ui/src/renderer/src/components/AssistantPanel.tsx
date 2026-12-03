@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
-import { chatState, newChat, subscribeChat } from '../lib/assistantChat'
+import { chatState, newChat, progressView, subscribeChat } from '../lib/assistantChat'
 import {
   dragWidth,
   isNewChatShortcut,
@@ -50,6 +50,9 @@ export const NEW_CHAT_WAIT_TIP = 'New chat. Wait for AI Chat to answer first.'
 export function PanelToggle({ className = '' }: { className?: string }): JSX.Element {
   const { mode } = useSyncExternalStore(subscribePanel, panelState)
   const busy = useSyncExternalStore(subscribeChat, () => chatState().busy)
+  // While an animation is made, the dot's tip says the time left (N7).
+  const progress = useSyncExternalStore(subscribeChat, () => chatState().progress)
+  const making = progressView(progress, Date.now(), t)
   const open = mode === 'open'
   return (
     <button
@@ -67,7 +70,7 @@ export function PanelToggle({ className = '' }: { className?: string }): JSX.Ele
       <Sparkle size={15} />
       <span>{t(AI_CHAT)}</span>
       {!open && busy && (
-        <span className="size-2 rounded-full bg-accent animate-pulse" title={t('Working…')} />
+        <span className="size-2 rounded-full bg-accent animate-pulse" title={making ? making.time : t('Working…')} />
       )}
     </button>
   )

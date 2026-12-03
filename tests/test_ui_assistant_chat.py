@@ -88,7 +88,8 @@ def test_new_chat_clears_it_but_never_while_a_request_runs(tmp_path):
     """
     assert _run(tmp_path, body) == {
         "cleared": True,
-        "after": {"turns": [], "busy": False, "plan": None, "planNote": "", "schedule": None},
+        "after": {"turns": [], "busy": False, "plan": None, "planNote": "", "schedule": None,
+                  "run": None, "progress": None},
         "refused": False,
         "turns": 1,
         "busy": True,
@@ -101,7 +102,7 @@ def test_the_box_keeps_its_conversation_in_the_shared_store():
     # No page-local copy of the conversation is left behind.
     assert not re.search(r"useState<\s*Turn", src) and "setTurns" not in src
     assert "plainReply(res.reply)" in src
-    assert "api.agentChat(text, history, seedOptions(), model, where)" in src
+    assert "api.agentChat(text, history, seedOptions(), model, where, run)" in src
 
 
 def test_the_box_is_no_longer_embedded_in_the_pages():
@@ -117,3 +118,86 @@ def test_the_box_is_no_longer_embedded_in_the_pages():
     assert "with clip ${openClip.id}" in studio
     # With no clip selected it says so, or the model answers about the first card.
     assert "'the Clips page, no clip is selected'" in studio
+
+
+# ---- N7: the time left while an animation is made; N6: steps in the history -----------
+
+def test_the_progress_block_counts_down_and_names_the_stage(tmp_path):
+    body = """
+    const base = { attempt: 1, pct: null, done: null, total: null, finished: false, error: null, at: 1000 };
+    const v = (p, now) => m.progressView({ ...base, ...p }, now);
+    return [
+      v({ stage: 'start', eta_s: null, elapsed_s: 0 }, 1000),
+      v({ stage: 'start', eta_s: 80, elapsed_s: 0 }, 1000),
+      v({ stage: 'render', eta_s: 42, elapsed_s: 10 }, 1000),
+      v({ stage: 'render', eta_s: 42, elapsed_s: 10, pct: 40.6 }, 1000),
+      v({ stage: 'render', eta_s: 42, elapsed_s: 10, pct: 40.6 }, 11000),
+      v({ stage: 'write', eta_s: 200, elapsed_s: 0 }, 1000),
+      v({ stage: 'write', attempt: 2, eta_s: 3, elapsed_s: 60 }, 10000),
+      v({ stage: 'gate', eta_s: 4, elapsed_s: 60 }, 1000),
+      v({ stage: 'review', eta_s: 20, elapsed_s: 60 }, 1000),
+      v({ stage: 'render', eta_s: 5, elapsed_s: 60, finished: true }, 1000),
+      v({ stage: 'done', eta_s: 0, elapsed_s: 60 }, 1000),
+      m.progressView(null, 0),
+    ];
+    """
+    out = _run(tmp_path, body)
+    assert out[0] == {"time": "Making the animation…", "stage": "Getting it ready", "fraction": None}
+    # From the moment of the ask, while the model picks: the time and "Getting it ready".
+    extra = [out.pop(1), out.pop(1)]
+    assert extra[0]["time"] == "Making the animation: about 80 s left" and extra[0]["stage"] == "Getting it ready"
+    assert extra[1]["stage"] == "Rendering it"
+    assert out[1]["time"] == "Making the animation: about 45 s left"
+    # One percent over every render pass, never a frame count that starts over.
+    assert out[1]["stage"] == "Rendering it: 40 %"
+    # Ten seconds on, with no new report, the line has counted down.
+    assert out[2]["time"] == "Making the animation: about 35 s left"
+    assert out[2]["fraction"] > out[1]["fraction"]
+    assert out[3]["time"] == "Making the animation: about 4 min left" and out[3]["stage"] == "Writing it"
+    assert out[4] == {"time": "Making the animation: almost done…",
+                      "stage": "Writing it again (the first try had mistakes)", "fraction": 0.99}
+    assert out[5]["stage"] == "Checking that it shows" and out[6]["stage"] == "Looking over the frames"
+    assert out[7] is None and out[8] is None and out[9] is None
+
+
+def test_the_history_carries_each_replys_steps_never_their_results(tmp_path):
+    turns = [
+        {"role": "user", "text": "add rain"},
+        {"role": "assistant", "text": "Added.", "steps": [
+            {"tool": "hyperframes_catalog", "result": "lens-rain ..."},
+            {"tool": "add_animation", "result": 'Added "Rain on the lens" to clip 3', "clip": 3}]},
+        {"role": "assistant", "text": "Pick one.", "steps": [
+            {"tool": "add_animation", "result": "The AI model on this PC picks ready-made effects ..."}]},
+        {"role": "assistant", "text": "I am adjusting it.", "steps": []},
+        {"role": "assistant", "text": "Uploading 2."},
+    ]
+    out = _run(tmp_path, "return m.historyFor(data)", turns)
+    assert out[0] == {"role": "user", "content": "add rain"}
+    assert out[1]["steps"] == [{"tool": "hyperframes_catalog", "ok": True},
+                               {"tool": "add_animation", "ok": True, "clip": 3}]
+    assert out[2]["steps"] == [{"tool": "add_animation", "ok": False}]
+    assert out[3]["steps"] == []
+    # A turn the window wrote itself (a plan's confirm) has no steps key.
+    assert out[4] == {"role": "assistant", "content": "Uploading 2."}
+    assert "result" not in json.dumps(out)
+
+
+def test_stop_progress_clears_the_run(tmp_path):
+    body = """
+    m.updateChat({ run: 'r1', progress: { stage: 'render', eta_s: 4, at: 0 } });
+    m.stopProgress();
+    const s = m.chatState();
+    return { run: s.run, progress: s.progress, id: /^[A-Za-z0-9-]{8,64}$/.test(m.newRunId()) };
+    """
+    assert _run(tmp_path, body) == {"run": None, "progress": None, "id": True}
+
+
+def test_the_box_polls_progress_for_each_ask_and_stops_after_it():
+    src = (UI / "components" / "Assistant.tsx").read_text(encoding="utf-8")
+    send = src[src.index("const send = async"):src.index("const confirmPlan")]
+    assert "watchProgress(run, (id) => api.animationProgress(id))" in send
+    assert "api.agentChat(text, history, seedOptions(), model, where, run)" in send
+    assert "historyFor(prior)" in send
+    finally_part = send[send.index("} finally {"):]
+    assert "stopProgress()" in finally_part
+    assert "data-anim-progress" in src and 'role="progressbar"' in src

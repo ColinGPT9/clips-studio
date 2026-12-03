@@ -1,0 +1,165 @@
+<!doctype html>
+<!--
+  lens-rain: an in-app Clips Kitty template (catalog-first, 2026-11-30).
+
+  Rain hitting the camera's lens: drops land at random places over the WHOLE
+  frame, some slide down and leave a trail, all fade slowly, and new drops
+  keep landing until the end of the host's data-duration (any length works).
+  Each drop has a light body, a darker rim, a white highlight and a short
+  shadow, so it reads on bright and dark footage alike. An overlay can't bend
+  or blur the picture under it (that is in HF-GAPS.md); this one looks like
+  drops on glass without distorting the picture.
+
+  Rules every template keeps: a seeded mulberry32 (never Math.random); only
+  the root timeline is paused (no paused child timelines); every position is
+  a function of time, so seeking is exact; drawn relative to the canvas, so
+  one file works at 1080x1920, 1920x1080 and 1080x1080.
+
+  Variables:
+    - amount (light | medium | heavy, default medium): about 40 / 70 / 110 drops on screen.
+    - size (small | medium | large, default medium): drop size.
+    - streaks (boolean, default true): some drops run down and leave a trail.
+    - tint (color, default #cfe6ff): the colour of the water.
+-->
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <script src="https://cdn.jsdelivr.net/npm/gsap@3.14.2/dist/gsap.min.js"></script>
+    <style>
+      *, *::before, *::after { box-sizing: border-box; }
+      html, body { width: 1080px; height: 1920px; margin: 0; overflow: hidden; background: transparent; }
+      #lr-field { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+      #lr-field .lr-drop {
+        position: absolute; top: 0; left: 0; border-radius: 50% 50% 48% 48%;
+        border: 2px solid rgba(0, 0, 0, 0.35);
+        box-shadow: 0 4px 5px rgba(0, 0, 0, 0.35), inset 0 -4px 6px rgba(255, 255, 255, 0.35);
+        opacity: 0; will-change: transform, opacity;
+      }
+      #lr-field .lr-trail {
+        position: absolute; top: 0; left: 0; border-radius: 40%;
+        border-left: 1px solid rgba(0, 0, 0, 0.25); border-right: 1px solid rgba(0, 0, 0, 0.25);
+        opacity: 0; will-change: transform, opacity;
+      }
+    </style>
+  </head>
+  <body>
+    <div
+      id="lens-rain"
+      data-composition-id="lens-rain"
+      data-start="0"
+      data-duration="6"
+      data-width="1080"
+      data-height="1920"
+      data-composition-variables='[
+        { "id": "amount", "type": "enum", "role": "style", "label": "Amount", "description": "How many drops are on the lens.", "default": "medium", "options": [{ "value": "light", "label": "Light" }, { "value": "medium", "label": "Medium" }, { "value": "heavy", "label": "Heavy" }] },
+        { "id": "size", "type": "enum", "role": "style", "label": "Drop size", "description": "How big the drops are.", "default": "medium", "options": [{ "value": "small", "label": "Small" }, { "value": "medium", "label": "Medium" }, { "value": "large", "label": "Large" }] },
+        { "id": "streaks", "type": "boolean", "role": "style", "label": "Running drops", "description": "Some drops run down the glass and leave a trail.", "default": true },
+        { "id": "tint", "type": "color", "role": "style", "label": "Water colour", "description": "The colour of the water.", "default": "#cfe6ff" }
+      ]'
+    >
+      <div id="lr-field" aria-hidden="true" data-layout-allow-overflow=""></div>
+    </div>
+
+    <script>
+      window.__timelines = window.__timelines || {};
+
+      (function () {
+        var field = document.getElementById("lr-field");
+        var host = field.closest("[data-composition-id]");
+        var vars = window.__hyperframes && window.__hyperframes.getVariables ? window.__hyperframes.getVariables() : {};
+        var W = Number(host.getAttribute("data-width")) || 1080;
+        var H = Number(host.getAttribute("data-height")) || 1920;
+        var duration = Number(host.getAttribute("data-duration")) || 6;
+        var unit = Math.min(W, H) / 1080;
+
+        var ON_SCREEN = { light: 40, medium: 70, heavy: 110 }[vars.amount] || 70;
+        var SIZE = { small: [18, 40], medium: [28, 60], large: [40, 80] }[vars.size] || [28, 60];
+        var streaks = vars.streaks !== false && vars.streaks !== "false";
+        var tint = /^#[0-9a-fA-F]{6}$/.test(vars.tint || "") ? vars.tint : "#cfe6ff";
+        var tr = parseInt(tint.slice(1, 3), 16), tg = parseInt(tint.slice(3, 5), 16), tb = parseInt(tint.slice(5, 7), 16);
+        function rgba(a) { return "rgba(" + tr + "," + tg + "," + tb + "," + a + ")"; }
+
+        // mulberry32: the same drops on every render and every seek.
+        var seed = 20261130;
+        function rnd() {
+          seed |= 0; seed = (seed + 0x6d2b79f5) | 0;
+          var t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+          t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+          return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+        }
+
+        var LIFE = [3.2, 6.0];
+        var meanLife = (LIFE[0] + LIFE[1]) / 2;
+        var rate = ON_SCREEN / meanLife;           // drops landing per second
+        // Landings from one life before the start, so frame 0 already has drops,
+        // until the very end.
+        var from = -LIFE[1];
+        var count = Math.ceil(rate * (duration - from));
+        var drops = [];
+        var fragment = document.createDocumentFragment();
+        for (var i = 0; i < count; i++) {
+          var size = (SIZE[0] + rnd() * (SIZE[1] - SIZE[0])) * unit;
+          var d = {
+            at: from + rnd() * (duration - from),
+            life: LIFE[0] + rnd() * (LIFE[1] - LIFE[0]),
+            x: rnd() * W, y: rnd() * H, w: size, h: size * (1.08 + rnd() * 0.14),
+            body: 0.35 + rnd() * 0.15,
+            slides: streaks && rnd() < 0.3,
+            wait: 0.4 + rnd() * 1.4,
+            speed: (90 + rnd() * 220) * unit,
+          };
+          d.el = document.createElement("div");
+          d.el.className = "lr-drop";
+          d.el.style.width = d.w + "px";
+          d.el.style.height = d.h + "px";
+          d.el.style.background =
+            "radial-gradient(circle at 36% 30%, rgba(255,255,255,0.95) 0, rgba(255,255,255,0.95) 9%, " +
+            rgba(d.body + 0.1) + " 20%, " + rgba(d.body) + " 62%, rgba(0,0,0,0.28) 100%)";
+          fragment.appendChild(d.el);
+          if (d.slides) {
+            d.trail = document.createElement("div");
+            d.trail.className = "lr-trail";
+            d.trail.style.width = Math.max(3, d.w * 0.32) + "px";
+            d.trail.style.background = "linear-gradient(" + rgba(0.05) + ", " + rgba(0.42) + ")";
+            fragment.appendChild(d.trail);
+          }
+          drops.push(d);
+        }
+        field.appendChild(fragment);
+
+        var state = { t: 0 };
+        function render() {
+          var t = state.t;
+          for (var i = 0; i < drops.length; i++) {
+            var d = drops[i];
+            var age = t - d.at;
+            if (age < 0 || age > d.life) {
+              d.el.style.opacity = 0;
+              if (d.trail) d.trail.style.opacity = 0;
+              continue;
+            }
+            var pop = Math.min(1, age / 0.12);
+            var fade = age < d.life * 0.6 ? 1 : 1 - (age - d.life * 0.6) / (d.life * 0.4);
+            var slid = d.slides && age > d.wait ? d.speed * Math.pow(age - d.wait, 1.25) : 0;
+            var scale = 0.6 + 0.4 * pop;
+            d.el.style.opacity = (pop * fade).toFixed(3);
+            d.el.style.transform =
+              "translate(" + (d.x - d.w / 2).toFixed(1) + "px, " + (d.y + slid - d.h / 2).toFixed(1) + "px) scale(" + scale.toFixed(3) + ")";
+            if (d.trail) {
+              var len = Math.max(0, slid);
+              d.trail.style.opacity = len > 2 ? (fade * 0.9).toFixed(3) : 0;
+              d.trail.style.height = len + "px";
+              d.trail.style.transform =
+                "translate(" + (d.x - Math.max(3, d.w * 0.32) / 2).toFixed(1) + "px, " + d.y.toFixed(1) + "px)";
+            }
+          }
+        }
+
+        var tl = gsap.timeline({ paused: true });
+        tl.to(state, { t: duration, duration: duration, ease: "none", onUpdate: render }, 0);
+        render();
+        window.__timelines["lens-rain"] = tl;
+      })();
+    </script>
+  </body>
+</html>

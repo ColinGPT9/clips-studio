@@ -1599,14 +1599,14 @@ Installed builds ship the engine as `api.exe` in the app's `resources\backend` f
 the command there is `api.exe mcp`. `CLIPS_STUDIO_API` overrides the address if the engine
 is on another port.
 
-Twenty-six tools. Processing: `queue_video`, `queue_local_file`, `start_queue`,
+Twenty-seven tools. Processing: `queue_video`, `queue_local_file`, `start_queue`,
 `job_status`, `queue_status`, `list_videos`, `list_clips`, `clip_captions`,
 `set_clip_text`, `export_clip`, `engine_status`. Scheduling through WoopSocial: `woopsocial_status`,
 `schedule_clips_plan`, `schedule_clips_execute`. Several platforms through Upload-Post:
 `uploadpost_status`, `uploadpost_publish`, `uploadpost_result`. YouTube: `youtube_status`,
 `publish_plan`, `publish_plan_execute`, `publish_status`. Where a clip went, any provider:
 `clip_posts`. Animations with HyperFrames: `hyperframes_catalog`, `hyperframes_guide`,
-`add_animation`, `remove_animations`.
+`add_animation`, `change_animation`, `remove_animations`.
 
 ### Animations (HyperFrames)
 
@@ -1616,12 +1616,27 @@ blocks and their own `lint`, `check` and `render`. `python scripts/fetch_hyperfr
 installs the pinned package and their pinned headless Chrome into `vendor/hyperframes/`;
 it needs Node 22 or newer. `GET /animations/status` says whether it is set up.
 
-`add_animation` takes exactly one of: a catalog `block` with its `variables`
-(`hyperframes_catalog` lists both), a whole composition as `html` (`hyperframes_guide` says
-how, from their docs), or a `request` in plain words, which the app's own AI writes (the
-model the "AI Chat" panel runs on, or the one chosen in Settings → AI: Ollama,
-OpenRouter or a direct provider, so OpenRouter requests carry the app's attribution
-headers). The engine makes a transparent ProRes 4444 MOV at the clip's size and frame rate
+`add_animation` takes exactly one of: a ready-made `effect` with its `variables`
+(`hyperframes_catalog` lists both; `block` is the older name for it), a whole composition as
+`html` (`hyperframes_guide` says how, from their docs), or a `request` in plain words.
+Ready-made effects are Clips Kitty's own templates (`lens-rain`, `rain`, in
+`video/hf_templates/`) and HyperFrames' catalog blocks; their components are listed but are
+snippets, not layers. The variables are checked against the effect's own types (an enum by
+value or label, a colour as a code or a plain word, a number clamped). A `request` is written
+only by a cloud model (OpenRouter or a direct provider on the user's own key, through the
+app's providers, so OpenRouter requests carry the attribution headers), then checked,
+rendered, measured and reviewed over the clip's frames, at most 2 revisions. With a model on
+this PC the engine writes nothing and answers `{"suggest": [up to 3 effects]}` instead.
+Leave `duration` out: an effect that covers the frame (`[whole clip]` in the listing) and a
+request last the whole clip (at most 120 s; `capped` says when it was cut), a card keeps its
+own length; `until_end` runs it to the clip's end. Every finished MOV passes a measured
+visibility check or is refused in a plain sentence (invisible, too faint, still), and a
+record (`anim-<id>.json`: effect, variables, length, fit, blend, the check's numbers) and the
+composition (`anim-<id>.html`) are kept next to it (`GET /animations/record?file=`).
+On 9:16 a 16:9 effect that fills the frame covers it (sides cropped); a 16:9 card is fitted by
+what it shows into the platforms' safe band. A light leak keeps its `blend` (screen), as the
+layer's own blend in the editor and in the burn. The engine makes a transparent ProRes 4444 MOV
+at the clip's size and frame rate
 (`POST /clips/{id}/animations`). Where it goes then:
 
 - **The clip's Clips Kitty Editor project, as a layer of its own**, when the request names
@@ -1632,8 +1647,8 @@ headers). The engine makes a transparent ProRes 4444 MOV at the clip's size and 
   any other layer. Nothing re-renders: the reply has `editor: true`, `project_id` and
   `applied`: `"applied"`; `"held"` when the editor's window has the project open (it then
   closes and opens again with it); or `"later"` when no editor is installed (it goes in when
-  the project next opens). The clip's video gets the animation at the next export from the
-  editor. That export writes the layers back to
+  the project next opens). The layer shows in the editor's preview at once; the clip's video
+  file gets it at the next export from the editor. That export writes the layers back to
   `render_opts.overlays`, each with `in` (seconds of the file skipped), `speed` and `editor`
   (its size, place, opacity and fades as left in the editor).
 - **Otherwise the clip itself:** the tool re-renders the clip through
@@ -1642,16 +1657,26 @@ headers). The engine makes a transparent ProRes 4444 MOV at the clip's size and 
   `in` or `speed` is trimmed to what the editor showed. The source video is never touched,
   and the clip gets a new id.
 
-`remove_animations` calls `DELETE /clips/{id}/animations` (optional `?project_id=`): with
-an editor project, its animation layers are deleted there (`editor: true`, `count`);
-without one (`editor: false`), the tool re-renders the clip with no overlays.
+`remove_animations` calls `DELETE /clips/{id}/animations` (optional `?project_id=` and
+`?which=`: `all`, the default, `last` or a layer's name): with an editor project, those
+animation layers and their lanes are deleted there (`editor: true`, `count`, `names`, and the
+`layers` left); without one (`editor: false`), the tool re-renders the clip with no overlays.
+`change_animation` calls `PATCH /clips/{id}/animations` (`which`, `start`, `duration`,
+`until_end`, `variables`): a length that fits in the layer's file is a retime; a longer one or
+new settings make it again from its record and replace it on the same lane. Both go through
+the same queue as an add, so a project the editor's window holds is changed when it lets go.
+`add_animation` with `replace_last` makes a new one and puts it in the last one's place.
 `GET /clips/{id}/animations` lists what a clip has, plus `editor` (`project_id`, `mode`,
-`layers`) when the clip has such a project. A clip without overlays renders exactly as
+`layers`, `length`) when the clip has such a project. A clip without overlays renders exactly as
 before. A clip whose file is an editor export whose project was deleted is refused before
 anything is made (409, `reason: "project_deleted"`): `add_animation` says to open the clip
 in the Editor first, then ask again. Its re-render is refused as before (409,
 `reason: "project_export"`, since that would undo the editor's changes), in one plain
 sentence.
+
+`GET /animations/catalog?query=&kind=&page=&per_page=` pages the catalog with previews and
+typed variables, and `GET /animations/effect?name=` gives one effect. `GET
+/animations/progress?run=` reads how far AI Chat's make is (stage, frames, the seconds left).
 
 `POST /editor/projects/{id}/animations/apply` (internal, the desktop app's) puts the
 animations queued for a project in after the editor's window let go of it.

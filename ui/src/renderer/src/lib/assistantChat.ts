@@ -10,10 +10,32 @@
  */
 import type { PublishPlanItem } from './types'
 
+export interface ChatStep {
+  tool: string
+  result: string
+  /** The clip it acted on, when the tool named one. */
+  clip?: number
+}
+
 export interface ChatTurn {
   role: 'user' | 'assistant'
   text: string
-  steps?: { tool: string; result: string }[]
+  steps?: ChatStep[]
+}
+
+/** How far an animation make is (GET /animations/progress), with the local
+ *  time it arrived (`at`, ms) so the time left counts down between polls. */
+export interface AnimProgress {
+  stage: string | null
+  attempt?: number
+  pct: number | null
+  done: number | null
+  total: number | null
+  eta_s: number | null
+  elapsed_s: number | null
+  finished: boolean
+  error: string | null
+  at: number
 }
 
 /** A social-platform schedule is a different plan from a YouTube one:
@@ -35,9 +57,21 @@ export interface ChatState {
   plan: PublishPlanItem[] | null
   planNote: string
   schedule: ChatSchedule | null
+  /** This ask's id, sent with it so the engine can say how far a make is. */
+  run: string | null
+  /** The latest progress of an animation this ask is making (N7). */
+  progress: AnimProgress | null
 }
 
-const EMPTY: ChatState = { turns: [], busy: false, plan: null, planNote: '', schedule: null }
+const EMPTY: ChatState = {
+  turns: [],
+  busy: false,
+  plan: null,
+  planNote: '',
+  schedule: null,
+  run: null,
+  progress: null
+}
 
 let state: ChatState = EMPTY
 const listeners = new Set<() => void>()
@@ -96,4 +130,144 @@ export function plainReply(text: string): string {
       return out
     })
     .join('\n')
+}
+
+/** A tool result that says nothing changed: a refusal or a list of effects
+ *  to pick from. Mirrors server/agent.py _NOTHING_CHANGED. */
+const NOTHING_CHANGED =
+  /^(?:That was refused|Already tried in this reply|Not done|Nothing was added|Nothing to change|That did not work|There is no tool|No ready-made effect|The AI model on this PC picks|Missing argument|The engine refused|Could not reach|This clip isn't open|That animation was)/i
+
+/** The earlier turns as the engine wants them: the words, and for each
+ *  reply from the model its tool steps (name, whether it did something, the
+ *  clip), so AI Chat knows what really changed (N6). Never the raw results. */
+export function historyFor(
+  turns: ChatTurn[]
+): { role: string; content: string; steps?: { tool: string; ok: boolean; clip?: number }[] }[] {
+  return turns.map((turn) => {
+    if (turn.role !== 'assistant' || !turn.steps) return { role: turn.role, content: turn.text }
+    return {
+      role: turn.role,
+      content: turn.text,
+      steps: turn.steps.map((s) => ({
+        tool: s.tool,
+        ok: !NOTHING_CHANGED.test(String(s.result ?? '').trim()),
+        ...(typeof s.clip === 'number' ? { clip: s.clip } : {})
+      }))
+    }
+  })
+}
+
+/** A plain id for one ask (letters, digits and dashes, as the engine takes). */
+export function newRunId(): string {
+  const c = (globalThis as { crypto?: { randomUUID?: () => string } }).crypto
+  if (c?.randomUUID) return c.randomUUID()
+  return `run-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`
+}
+
+const POLL_MS = 1000
+const POLL_LIMIT_MS = 30 * 60 * 1000
+let poll: ReturnType<typeof setInterval> | null = null
+
+/** Start the one progress poll for this ask. It lives here, not in a page,
+ *  so the panel moving between pages never starts a second one. Errors are
+ *  ignored; it stops with stopProgress() or after 30 minutes. */
+export function watchProgress(
+  run: string,
+  fetchProgress: (run: string) => Promise<Partial<AnimProgress> & { stage?: string | null }>,
+  every = POLL_MS,
+  limit = POLL_LIMIT_MS
+): void {
+  stopProgress()
+  updateChat({ run, progress: null })
+  const began = Date.now()
+  let asking = false
+  poll = setInterval(() => {
+    if (Date.now() - began > limit || state.run !== run) {
+      stopProgress()
+      return
+    }
+    if (asking) return
+    asking = true
+    fetchProgress(run)
+      .then((p) => {
+        if (state.run !== run || !p) return
+        updateChat({
+          progress: p.stage
+            ? {
+                stage: p.stage ?? null,
+                attempt: p.attempt,
+                pct: p.pct ?? null,
+                done: p.done ?? null,
+                total: p.total ?? null,
+                eta_s: p.eta_s ?? null,
+                elapsed_s: p.elapsed_s ?? null,
+                finished: Boolean(p.finished),
+                error: p.error ?? null,
+                at: Date.now()
+              }
+            : null
+        })
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        asking = false
+      })
+  }, every)
+}
+
+export function stopProgress(): void {
+  if (poll !== null) clearInterval(poll)
+  poll = null
+  if (state.run !== null || state.progress !== null) updateChat({ run: null, progress: null })
+}
+
+export interface ProgressView {
+  /** "Making the animation: about 40 s left" */
+  time: string
+  /** "Rendering it: 40 %" */
+  stage: string
+  /** 0 to 0.99, for the bar; null while there is no estimate yet. */
+  fraction: number | null
+}
+
+/** What the progress block shows at `now` (ms): the time line counted down
+ *  from the last report, the stage line and the bar. Null when nothing is
+ *  being made. `tr` is t() (English when left out). */
+export function progressView(
+  p: AnimProgress | null,
+  now: number,
+  tr: (s: string) => string = (s) => s
+): ProgressView | null {
+  if (!p || !p.stage || p.finished || p.stage === 'done') return null
+  const stages: Record<string, string> = {
+    start: tr('Getting it ready'),
+    write: p.attempt && p.attempt > 1 ? tr('Writing it again (the first try had mistakes)') : tr('Writing it'),
+    check: tr('Checking it'),
+    gate: tr('Checking that it shows'),
+    review: tr('Looking over the frames')
+  }
+  let stage = stages[p.stage] ?? tr('Getting it ready')
+  if (p.stage === 'render') {
+    // One percent over all of HyperFrames' passes: their frame count
+    // started over for each pass, which read as a restart (N7).
+    stage =
+      p.pct !== null && p.pct !== undefined
+        ? tr('Rendering it: {n} %').replace('{n}', String(Math.min(99, Math.floor(p.pct))))
+        : tr('Rendering it')
+  }
+  if (p.eta_s === null || p.eta_s === undefined) {
+    return { time: tr('Making the animation…'), stage, fraction: null }
+  }
+  const left = Math.max(0, p.eta_s - (now - p.at) / 1000)
+  const elapsed = Math.max(0, (p.elapsed_s ?? 0) + (now - p.at) / 1000)
+  let time: string
+  if (left > 90) {
+    time = tr('Making the animation: about {n} min left').replace('{n}', String(Math.ceil(left / 60)))
+  } else if (left > 0) {
+    time = tr('Making the animation: about {n} s left').replace('{n}', String(Math.ceil(left / 5) * 5))
+  } else {
+    time = tr('Making the animation: almost done…')
+  }
+  const fraction = Math.min(0.99, elapsed + left > 0 ? elapsed / (elapsed + left) : 0)
+  return { time, stage, fraction }
 }

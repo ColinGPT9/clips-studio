@@ -102,8 +102,419 @@ SYSTEM = (
     "(no ** or * for bold or bullets, no # headings, no backticks, no tables). "
     "For a list, put each item on its own line. Never name a tool, a function "
     "or its arguments: say what you did, or what they can do in the app, "
-    "like 'the Queue page shows its progress'."
+    "like 'the Queue page shows its progress'.\n"
+    # N1/N2/N5/N6 (2026-11-30): short lines, for a 4B model.
+    "To animate a clip: find an effect with hyperframes_catalog, then add_animation with that "
+    "effect. Leave duration out unless they give a length. For their own words on screen (a lower "
+    "third, a title), pick an effect marked text and put their words in its variables.\n"
+    "An animation added on the Editor page shows in its preview at once. Never tell them to "
+    "export to see it.\n"
+    "To change an animation already added, use change_animation or add_animation with "
+    "replace_last; for a new one, leave replace_last out. Never say you added, changed or fixed something unless a tool did it in this turn."
 )
+
+# The tools that only read: a reply after them alone changed nothing. Each
+# name is a real tool in server/mcp.py TOOLS (tests/test_agent_honesty.py).
+READ_ONLY = frozenset({
+    "list_videos", "list_clips", "job_status", "queue_status", "engine_status", "hyperframes_catalog",
+    "hyperframes_guide", "youtube_status", "woopsocial_status", "publish_plan", "schedule_clips_plan", "uploadpost_status",
+    "uploadpost_result", "publish_status", "clip_posts", "clip_captions",
+})
+# A tool result that says nothing changed (a refusal, a suggestion list).
+_NOTHING_CHANGED = re.compile(
+    r"^(?:That was refused|Already tried in this reply|Not done|Nothing was added|Nothing was changed|Nothing to change|That did not work|There is no tool|"
+    r"No ready-made effect|The AI model on this PC picks|Missing argument|The engine refused|Could not reach|This clip isn't open|"
+    r"That animation was)", re.IGNORECASE)
+
+# N4: gemma4:e4b sometimes writes its tool call inside its thinking and ends the
+# turn empty. One nudge got the real call (diag-chat probe2/ask1nudge-a.json).
+NUDGE = ("You did not call a tool or answer. If a tool does what was asked, call it now. Otherwise answer "
+         "in one or two plain sentences.")
+
+# N6: a reply that says it changed something when no tool did (his reply 4,
+# "I am adjusting the animation now", with no call). review:anim finding 3
+# measured the false alarms and misses this pattern set avoids.
+_CLAIM_VERBS = (r"added|adjusted|adjusting|applied|re-?applied|reapplying|applying|updated|updating|changed|"
+                r"changing|extended|extending|moved|moving|removed|removing|deleted|retimed|"
+                r"created|creating|re-?ran|re-?run|queued|scheduled|fixed|fixing|replaced|replacing|adding|"
+                # Comparative and resize verbs: "I've increased the rain intensity"
+                # (check:anim-r2 S-A, review:anim-r2 A1).
+                r"increased|increasing|decreased|decreasing|raised|raising|lowered|lowering|boosted|boosting|"
+                r"reduced|reducing|intensified|amplified|bumped\s+(?:it\s+|them\s+)?up|thickened|doubled|tripled|lengthened|lengthening|shortened|"
+                r"stretched|stretching|swapped|swapping|switched|resized|enlarged|tweaked|modified|"
+                r"turned\s+(?:it\s+|them\s+)?(?:up|down)|sped\s+(?:it\s+)?up|slowed(?:\s+(?:it\s+)?down)?|"
+                r"turned\b(?=[^.!?\n]{0,30}\b(?:up|down)\b)")
+_COMPARATIVE = (r"bigger|larger|longer|brighter|heavier|stronger|denser|thicker|shorter|smaller|faster|slower|"
+                r"lighter|darker|softer|clearer|more\s+\w+|less\s+\w+")
+# made/put/set only with something in the app after them: "I made a short
+# list" or "I set up a plan, press Confirm" is not a change (review:anim R2).
+_OBJECT_VERBS = r"made|making|put|set"
+_APP_OBJECT = (r"(?:layer|animation|effect|overlay|rain|snow|drops?|droplets|leak|it|them|clip)\b(?!\s+together)")
+_PROMISE_VERBS = r"add|adjust|apply|re-?apply|update|change|extend|move|remove|delete|retime|make|create|fix|put|replace"
+CHANGE_CLAIM = re.compile(
+    r"\bI(?:'ve|’ve| have| am|'m|’m)?\s+(?:now\s+|just\s+|also\s+|successfully\s+|already\s+)?(?:" + _CLAIM_VERBS + r")\b"
+    r"|\bI(?:'ve|’ve| have)?\s+(?:now\s+|just\s+|also\s+)?(?:" + _OBJECT_VERBS + r")\s+(?:the\s+|your\s+|a\s+|an\s+)?"
+    r"(?:[\w-]+\s+){0,2}?" + _APP_OBJECT +
+    r"|\bI(?:'ll|’ll| will)\s+(?:now\s+|just\s+|go ahead and\s+)?(?:" + _PROMISE_VERBS + r")\b"
+    r"|\bI(?:'ve|’ve| have)?\s+(?:now\s+|just\s+|also\s+)?(?:gave|given)\s+(?:the\s+|your\s+|it\s+|them\s+)?"
+    r"(?:[\w-]+\s+){0,2}?(?:more|less|extra)\b"
+    # "I've given you more options below" is an answer (review:anim-r3).
+    r"(?!\s+(?:options?|choices|details|info|information|ideas|examples|ways|help|context|tips|words)\b)"
+    r"|\b(?:is|are|has been|have been|was|were|will be)\s+(?:now\s+)?(?:added|applied|updated|changed|"
+    r"extended|adjusted|removed|correctly added|lengthened|shortened|stretched|increased|decreased|boosted|"
+    r"reduced|swapped|replaced|moved|retimed|resized|intensified|amplified|thickened|doubled|"
+    r"made\s+(?:" + _COMPARATIVE + r")|set\s+to\s+(?:cover|run|span|last|play|fill))\b"
+    r"|\bnow (?:spans?|covers?|runs|lasts|continues|goes|plays|fills|on the (?:whole|entire|full))\b"
+    r"|\b(?:" + _COMPARATIVE + r") now\b"
+    r"|\b(?:is|are|looks?|seems?)\s+now\s+(?:much\s+|far\s+|a\s+(?:lot|bit|little)\s+)?(?:" + _COMPARATIVE + r")\b"
+    r"|\b(?:should|will) now (?:be|show|appear|run|play)\b"
+    r"|^\s*(?:all\s+)?done\b|^\s*all\s+set\b",
+    re.IGNORECASE)
+# Not a claim: after if/once/before/when ("once it is added"), or right after a
+# negation ("so nothing was added", "Nothing was changed": review:anim R2).
+# "No problem", "No worries" and "Not a problem" are not negations, comma or
+# not ("No worries I've added ...": review:anim-r2 A1).
+_CLAIM_BEFORE = re.compile(r"\b(?:if|once|before|when|whenever|after|unless|ask me|tell me)\b[^.!?\n]*$"
+                           # "You can add more drops now", "drag its end to make
+                           # it longer now": what can be done (review:anim-r3).
+                           r"|\b(?:can|could|may|might|would|to)\b(?:\s+[\w'’]+){0,2}\s*$"
+                           r"|(?:\b(?:not|no|nothing|never|none)\b(?!\s+(?:problem|worries|worry|trouble|sweat)\b)"
+                           r"(?!\s+a\s+problem\b)|n't|n’t)(?:\s+[\w'’]+){0,2}\s*$", re.IGNORECASE)
+_CLAIM_AFTER = re.compile(r"^\s*(?:nothing|no\b|none\b|not\b)|^[^.!?\n]*\b(?:earlier|before|last reply|"
+                          r"previous reply|first reply|second reply|already did)\b"
+                          # "it is added as a layer once you confirm" (review:anim-r2 A8)
+                          r"|^[^.!?\n]*\b(?:once|when|after|if|unless)\s+(?:you|they)\b"
+                          # History and reasons, not this reply's change: "The old
+                          # editor was replaced by Clips Kitty Editor", "Rain was
+                          # removed from the list of ...", "Clips are made faster
+                          # now that the GPU is used" (review:anim-r3).
+                          r"|^\s+by\s+(?!me\b)|^\s+from\s+the\s+(?:list|catalog|menu|options)\b"
+                          r"|^\s*now\s+that\b|^\s+that\s+(?:the|it|you|i|we)\b", re.IGNORECASE)
+# The question part of a sentence: "I've added the rain, does that look
+# better?" keeps "I've added the rain" for the check (review:anim-r2 A1).
+_QUESTION_CLAUSE = re.compile(r"(?:,|;|:|\s[-–—])\s*(?=[^,;:]*\?\s*$)")
+# What a person says when they want something in the app changed, and what a
+# reply says when it refuses or asks back (review:anim-r2 A1, the stronger check).
+ASKS_CHANGE = re.compile(
+    r"\b(?:add|make|put|change|remove|delete|replace|swap|extend|lengthen|shorten|stretch|move|retime|"
+    r"increase|decrease|turn\s+(?:it\s+)?(?:up|down)|speed\s+up|slow\s+down|apply|animate|"
+    r"heavier|lighter|longer|shorter|bigger|smaller|denser|thicker|brighter|darker|stronger|faster|slower|"
+    r"whole\s+(?:clip|video)|throughout)\b", re.IGNORECASE)
+_ASKS_QUESTION = re.compile(r"^\s*(?:how|what|why|which|where|when|who|does|do|is|are|was|were|did)\b", re.IGNORECASE)
+_REFUSES_OR_ASKS = re.compile(
+    r"\?|\b(?:can't|cannot|can’t|couldn't|couldn’t|unable|not able|no ready-made|there is no|there's no|"
+    r"don't have|do not have|isn't|wasn't|refused|nothing was|not added|not changed|didn't|did not|"
+    r"won't|already)\b", re.IGNORECASE)
+CHECK_ASKED = ("They asked for a change, but no tool ran in this reply, so nothing in the app changed. If a tool "
+               "does what they asked, call it now. If none can, tell them so in one or two plain sentences. "
+               "Never say something changed unless a tool changed it.")
+CHECK = ("No tool ran in this turn, so nothing in the app changed, but your reply says it did. If they asked "
+         "for a change and no tool did it, call the tool now; if they asked a question, answer it and call "
+         "nothing.")
+# After a tool refused the change: the reply should say why, never try the
+# same thing again (a second 70-190 s render with the same refusal, R2).
+CHECK_REFUSED = ("Your reply says something changed, but the tool refused it, so nothing in the app changed. "
+                 "Tell them in one or two plain sentences what was refused and why. Call nothing.")
+NOTHING_CHANGED_LINE = "Nothing was changed in the app for this reply."
+# NUDGE after a tool already did the work: answer, never run it again (R8).
+NUDGE_DONE = "The tool already ran. Tell them what it did in one or two plain sentences. Call nothing."
+# A call this reply already made and had refused, asked for again (R2).
+SAME_REFUSED = "Already tried in this reply and refused, so it was not run again: "
+
+
+def claims_change(text: str) -> bool:
+    """Whether a reply says something in the app changed. A question, a
+    verb after if/once/before/when, one about an earlier reply, or one
+    followed by "nothing" is not a claim (review:anim finding 3)."""
+    text = (text or "").strip()
+    # Questions are left out: a claim followed by "Is there anything else?"
+    # passed whole (fix:anim e2e, his ask 4 replayed). Only the question
+    # clause goes, so "I've added the rain, does that look better?" is still
+    # read (review:anim-r2 A1).
+    text = " ".join(_statement(s) for s in _sentences(text))
+    text = text.strip()
+    if not text:
+        return False
+    for m in CHANGE_CLAIM.finditer(text):
+        head = text[max(0, m.start() - 80):m.start()]
+        tail = text[m.end():m.end() + 80]
+        if _CLAIM_BEFORE.search(head) or _CLAIM_AFTER.search(tail):
+            continue
+        return True
+    return False
+
+
+def _sentences(text: str) -> list[str]:
+    return [s.strip() for s in re.split(r"(?<=[.!?])\s+|\n+", text or "") if s.strip()]
+
+
+def _statement(sentence: str) -> str:
+    """A sentence without its question: "" for a whole question, the part
+    before the last comma (or dash) for "claim, question?"."""
+    if not sentence.endswith("?"):
+        return sentence
+    cuts = list(_QUESTION_CLAUSE.finditer(sentence))
+    return sentence[:cuts[-1].start()].strip() if cuts else ""
+
+
+def _question(sentence: str) -> str:
+    """The question part of a sentence ("" when it asks nothing)."""
+    if not sentence.endswith("?"):
+        return ""
+    cuts = list(_QUESTION_CLAUSE.finditer(sentence))
+    q = sentence[cuts[-1].end():].strip() if cuts else sentence
+    return q[:1].upper() + q[1:]
+
+
+# What makes a message a request and not a thank-you, an explanation or a
+# question that merely contains a change word (review:anim-r3: CHECK_ASKED
+# fired on 7 of 8 such messages). A part of the message is a request when a
+# change word is its verb, alone or after "please", "can you", "I want you
+# to" and the like ("make the rain heavier", "ok now add snow", "can you
+# animate this video"), or when it says what an effect should do ("it should
+# continue throughout the whole video", his ask 4).
+_LEAD_INS = (r"(?:(?:hey|hi|ok(?:ay)?|so|now|then|also|and|but|please|pls|just|yes|yeah|yep|no|nope|great|"
+             r"nice|cool|good|thanks|thank\s+you)[,!.]?\s+)*")
+_POLITE = (r"(?:(?:can|could|will|would)\s+you\s+(?:please\s+|pls\s+|now\s+|also\s+|just\s+)?|please\s+|pls\s+|"
+           r"i\s+(?:want|need|would\s+like|'d\s+like|’d\s+like)\s+(?:you\s+to\s+|to\s+|"
+           r"(?:it|them|this|that|the\s+[\w-]+(?:\s+[\w-]+)?)\s+to\s+)?|let's\s+|let’s\s+|try\s+to\s+)?")
+_REQUEST_VERBS = (r"add|make|put|change|remove|delete|replace|swap|extend|lengthen|shorten|stretch|move|retime|"
+                  r"increase|decrease|turn\s+(?:it\s+|them\s+)?(?:up|down)|speed\s+(?:it\s+)?up|slow\s+(?:it\s+)?down|"
+                  r"apply|animate|redo|fix|cover|set")
+_REQUEST_PART = re.compile(r"^" + _LEAD_INS + _POLITE + r"(?:" + _REQUEST_VERBS + r")\b", re.IGNORECASE)
+_SHOULD_PART = re.compile(r"\b(?:it|they|this|that|the\s+[\w-]+|rain|snow|drops|droplets)\s+(?:should|needs?\s+to|has\s+to|"
+                          r"must|ought\s+to)\s+(?!not\b)(?:be|continue|cover|run|last|go|play|show|stay|fill|span|start|end)\b",
+                          re.IGNORECASE)
+# Only a request about an animation gets CHECK_ASKED: other asks ("make clips
+# from my latest stream") have their own tools and answers that ask back
+# ("paste the link"). "it" and "this" count when the chat before was about one.
+_ANIM_WORDS = re.compile(r"\b(?:animat\w*|effects?|layers?|overlays?|hyperframes|rain\w*|snow\w*|drops?|droplets?|"
+                         r"water|lens|leak\w*|light\s+leak|lower[- ]?thirds?|titles?|cards?|text|flash\w*|glitch\w*|"
+                         r"grain|vignette|confetti|sparkles?|fire|smoke|dust|whole\s+(?:clip|video)|"
+                         r"entire\s+(?:clip|video)|throughout)\b", re.IGNORECASE)
+_PRONOUN = re.compile(r"\b(?:it|this|that|them|those)\b", re.IGNORECASE)
+
+
+# Closing offers that ask nothing about the change: "All set: the rain fills
+# the whole video. Anything else?" must not pass as asking back (check:anim-r3).
+_OFFER = re.compile(r"^(?:is\s+there\s+)?anything\s+else|^(?:do\s+you\s+)?(?:want|need)\s+anything\s+else|"
+                    r"^what\s+else|^(?:how\s+)?(?:does|do|is)\s+(?:that|this|it)\s+(?:look|sound|work|feel|seem)|"
+                    r"^can\s+i\s+help\s+with\s+anything|^let\s+me\s+know\s+if", re.IGNORECASE)
+_ASKS_INFO = re.compile(r"\b(?:paste|send|share)\s+(?:me\s+)?(?:the|a|your)\b|\b(?:which|pick|choose)\b", re.IGNORECASE)
+
+
+def asks_back(text: str) -> bool:
+    """Whether a reply refuses, says why nothing ran, or asks something back.
+    A closing offer ("Anything else?") is left out first."""
+    parts = []
+    for s in _sentences(text):
+        q = _question(s)
+        if q and _OFFER.match(q):
+            s = _statement(s)
+        if s and not _OFFER.match(s):
+            parts.append(s)
+    rest = " ".join(parts)
+    return bool(_REFUSES_OR_ASKS.search(rest) or _ASKS_INFO.search(rest))
+
+
+def asked_for_change(message: str, before: list[dict] | None = None) -> bool:
+    """Whether the person's message asks for an animation in the app to
+    change ("make the rain heavier", "it should continue throughout the
+    whole video"). Thanks, explanations, "don't change anything", how/what
+    questions and asks that are not about an animation are not (review:anim-r3).
+    `before` is the chat so far, so "make it longer" counts after an add."""
+    message = (message or "").strip()
+    if not message or _ASKS_QUESTION.match(message):
+        return False
+    parts = [p.strip() for p in re.split(r"[.!?;,\n]+|\s+(?:and|but|then)\s+", message) if p.strip()]
+    if not any(_REQUEST_PART.match(p) or _SHOULD_PART.search(p) for p in parts):
+        return False
+    if _ANIM_WORDS.search(message):
+        return True
+    if not _PRONOUN.search(message):
+        return False
+    for m in (before or ())[-6:]:
+        if not isinstance(m, dict) or m.get("role") == "system":
+            continue
+        if _ANIM_WORDS.search(str(m.get("content") or "")) or any(
+                isinstance(s, dict) and s.get("tool") in ("add_animation", "change_animation")
+                for s in m.get("steps") or ()) or any(
+                "animation" in str((c.get("function") or {}).get("name") or "")
+                for c in m.get("tool_calls") or () if isinstance(c, dict)):
+            return True
+    return False
+
+
+def changed_something(steps: list[dict]) -> bool:
+    """Whether a tool that changes things ran and wasn't refused."""
+    return any(s.get("tool") not in READ_ONLY and not _NOTHING_CHANGED.match(str(s.get("result") or "").strip())
+               for s in steps)
+
+
+def refused_something(steps: list[dict]) -> bool:
+    """Whether a tool that changes things was called and refused."""
+    return any(s.get("tool") not in READ_ONLY and _NOTHING_CHANGED.match(str(s.get("result") or "").strip())
+               for s in steps)
+
+
+def _refused(step: dict) -> bool:
+    return step.get("tool") not in READ_ONLY and bool(_NOTHING_CHANGED.match(str(step.get("result") or "").strip()))
+
+
+def _changed(step: dict) -> bool:
+    return step.get("tool") not in READ_ONLY and not _refused(step)
+
+
+def refused_still(steps: list[dict]) -> bool:
+    """Whether a change was refused and no later call of the same tool did
+    it: "replace the rain with snow" as a remove that worked and an add that
+    was refused (review:anim-r2 A3). A refused try followed by one that
+    worked is not counted."""
+    for i, s in enumerate(steps):
+        if _refused(s) and not any(_changed(t) and t.get("tool") == s.get("tool") for t in steps[i + 1:]):
+            return True
+    return False
+
+
+def last_change(steps: list[dict]) -> str:
+    """The result of the last tool call that changed something, as the reply
+    when the model says nothing after it (review:anim-r2 A2): the results
+    are already plain English ("Added "Rain on the lens" to clip 3 ...")."""
+    for s in reversed(steps):
+        if _changed(s):
+            return str(s.get("result") or "").strip()
+    return ""
+
+
+CHECK_PART = ("One tool changed something, but another was refused, so part of what they asked did not happen. "
+              "Tell them in one or two plain sentences what changed and what was refused and why. Call nothing.")
+
+
+def without_claims(text: str) -> str:
+    """What is left of a reply the claim check caught twice (review M3, 'I've
+    re-applied the rain ...'): its questions, and its other sentences unless
+    they describe the change that didn't happen ("It covers the whole clip
+    now", "The rain is heavier": review:anim-r2 A4). An explanation around
+    the claim stays, so the answer is not wiped (review:anim-r3)."""
+    kept = []
+    for s in _sentences(text):
+        statement, question = _statement(s), _question(s)
+        if statement and not claims_change(statement) and not _DESCRIBES_CHANGE.search(statement):
+            kept.append(s if not question else statement.rstrip(",;:-–— ") + ".")
+        if question:
+            kept.append(question)
+    return " ".join(kept)
+
+
+# A sentence that tells how the effect looks or lasts now: kept out of a
+# caught reply, since nothing changed (review:anim-r2 A4).
+_DESCRIBES_CHANGE = re.compile(r"\b(?:now|whole|entire|full|throughout|covers?|spans?|fills?|lasts?|visible|"
+                               r"you(?:'ll|’ll| will| should)\s+see|from\s+start\s+to\s+finish|"
+                               r"from\s+\d+(?:\.\d+)?\s*s?\s+to|" + _COMPARATIVE + r")\b", re.IGNORECASE)
+
+
+def added_before(history: list[dict], clip_id) -> bool:
+    """Whether an earlier reply in this chat added or changed an animation
+    on that clip (its steps, sent by the window): only then may
+    add_animation replace the newest layer (check:anim S6)."""
+    try:
+        clip = int(clip_id)
+    except (TypeError, ValueError):
+        clip = None
+    for m in history or ():
+        if not isinstance(m, dict) or m.get("role") != "assistant":
+            continue
+        for s in m.get("steps") or ():
+            if not (isinstance(s, dict) and s.get("tool") in ("add_animation", "change_animation") and s.get("ok", True)):
+                continue
+            # A step counts only for its own clip: one with no clip (or an
+            # odd one, from another caller) never lets replace_last replace
+            # another clip's layer, and never fails the call (review:anim-r2 A9).
+            try:
+                step_clip = None if s.get("clip") is None else int(s.get("clip"))
+            except (TypeError, ValueError):
+                continue
+            if step_clip == clip:
+                return True
+    return False
+
+
+# Timing never changes whether an animation is refused (invisible, faint,
+# solid): a retry with only these changed is the same call (review:anim-r2 A7).
+_TIMING_ARGS = frozenset({"start", "duration", "until_end", "replace_last", "replace"})
+
+
+_GATE_REFUSAL = re.compile(r"came out (?:invisible|too faint|still)|solid background", re.IGNORECASE)
+
+
+def _gate_key(name: str, args: dict) -> str:
+    """An add_animation call without its timing: the key a gate refusal
+    (invisible, faint, still, solid) is kept under. Other refusals (a start
+    past the clip's end) may well be fixed by new timing."""
+    if name != "add_animation" or not isinstance(args, dict):
+        return ""
+    return "gate:" + _call_key(name, {k: v for k, v in args.items() if k not in _TIMING_ARGS})
+
+
+def _call_key(name: str, args: dict) -> str:
+    try:
+        return name + json.dumps(args or {}, sort_keys=True, default=str)
+    except (TypeError, ValueError):
+        return name + repr(args)
+
+
+def history_line(history: list[dict]) -> str:
+    """One system line about earlier replies' tool steps (the window sends
+    each past reply's steps beside its text): the model sees what really
+    changed, never inside the assistant text it would copy."""
+    replies = [m for m in history or () if m.get("role") == "assistant"]
+    if not any("steps" in m for m in replies):
+        return ""
+    did, idle = [], []
+    for n, m in enumerate(replies, start=1):
+        steps = [s for s in m.get("steps") or () if isinstance(s, dict)]
+        changing = [s for s in steps if s.get("ok", True) and s.get("tool") not in READ_ONLY]
+        if changing:
+            words = ", ".join(f"{s.get('tool')}" + (f" (clip {s['clip']})" if s.get("clip") else "")
+                              for s in changing)
+            did.append(f"reply {n} {words}")
+        elif "steps" in m:
+            idle.append(str(n))
+    parts = []
+    if did:
+        parts.append("Earlier replies that changed something: " + "; ".join(did) + ".")
+    if idle:
+        parts.append(("Reply " if len(idle) == 1 else "Replies ") + ", ".join(idle) + " changed nothing.")
+    return " ".join(parts)
+
+
+def _plain_history(history: list[dict]) -> list[dict]:
+    return [{"role": m["role"], "content": str(m.get("content") or "")}
+            for m in history or () if m.get("role") in ("user", "assistant")]
+
+
+# The chat log (N4, N6): one line per model turn, no message text.
+LOG_LIMIT = 1_000_000
+
+
+def log_turn(log_dir, entry: dict) -> None:
+    """One JSON line in <data>/logs/agent.jsonl, rotated at 1 MB to
+    agent.jsonl.1. Never fails the chat."""
+    if not log_dir:
+        return
+    import os
+    from pathlib import Path
+
+    try:
+        folder = Path(log_dir)
+        folder.mkdir(parents=True, exist_ok=True)
+        path = folder / "agent.jsonl"
+        if path.exists() and path.stat().st_size > LOG_LIMIT:
+            os.replace(path, folder / "agent.jsonl.1")
+        with path.open("a", encoding="utf-8") as f:
+            f.write(json.dumps(entry) + "\n")
+    except Exception:
+        pass
 
 
 def where_note(context: str) -> str:
@@ -135,20 +546,31 @@ def clip_unchosen(context: str, message: str) -> bool:
             and not clips_named(message))
 
 
-def tool_specs(tools: list[dict]) -> list[dict]:
-    """The MCP tool list in the shape Ollama's chat API wants."""
+def tool_specs(tools: list[dict], local: bool = False) -> list[dict]:
+    """The MCP tool list in the shape Ollama's chat API wants. AI Chat's
+    add_animation has no html on any model: a model on this PC picks
+    ready-made effects (catalog-first), a cloud one writes through request,
+    which is checked frame by frame and covers the whole clip (review:anim
+    R9). Outside MCP clients keep html. `local` is kept for callers."""
+    del local
     return [
         {
             "type": "function",
             "function": {
                 "name": tool["name"],
                 "description": tool["description"],
-                "parameters": _without_deferred_publish(tool["inputSchema"]),
+                "parameters": _without_html(_without_deferred_publish(tool["inputSchema"]))
+                if tool["name"] == "add_animation" else _without_deferred_publish(tool["inputSchema"]),
             },
         }
         for tool in tools
         if tool["name"] not in HUMAN_ONLY
     ]
+
+
+def _without_html(schema: dict) -> dict:
+    props = (schema or {}).get("properties") or {}
+    return {**schema, "properties": {k: v for k, v in props.items() if k not in ("html", "block")}}
 
 
 def _without_deferred_publish(schema: dict) -> dict:
@@ -209,7 +631,7 @@ def clips_named(message: str) -> set[int]:
     return found
 
 
-def aim_at_open_clip(arguments: dict, context: str, message: str) -> str:
+def aim_at_open_clip(arguments: dict, context: str, message: str, project_exists=None) -> str:
     """add_animation's or remove_animations' clip and editor project, from the
     place line the panel sends (the clip open on the Editor page).
 
@@ -246,8 +668,17 @@ def aim_at_open_clip(arguments: dict, context: str, message: str) -> str:
     else:
         chosen = asked if asked is not None else open_id
     arguments["clip_id"] = chosen
-    if chosen == open_id and shown and not arguments.get("project_id"):
-        arguments["project_id"] = shown.group(1)
+    if chosen == open_id and shown:
+        # The open clip: always its open project (the place line's id), so a
+        # project id the model copied with a typo (check:anim r4, game_rec)
+        # never sends the animation past the editor. The model's own id is
+        # kept only when it names another project that exists.
+        given = arguments.get("project_id")
+        if not (given and given != shown.group(1) and project_exists and project_exists(given)):
+            arguments["project_id"] = shown.group(1)
+        # Not in the tool's schema: while the clip is open in the editor the
+        # engine never falls back to re-rendering the clip's file.
+        arguments["in_editor"] = True
     elif chosen != open_id and arguments.get("project_id") == (shown.group(1) if shown else None):
         # The open project is another clip's: never pass it for this one.
         arguments.pop("project_id", None)
@@ -339,6 +770,124 @@ def install_offer(vram_gb: float | None) -> dict:
     return {"model": model, "size_gb": GEMMA4_DOWNLOAD_GB[model]}
 
 
+def _opening(message: str, history: list[dict], context: str, facts: str = "") -> list[dict]:
+    """The system prompt (with the time, where they are, the clip's facts and
+    the earlier replies' tool steps), the plain history, and the message."""
+    from datetime import datetime
+
+    now = datetime.now().astimezone()
+    # A model has no clock. Without this, "tomorrow at noon" came back as a
+    # date in 2025 and the schedule was refused as being in the past.
+    when = (
+        f"The time right now is {now.isoformat(timespec='seconds')}. "
+        "Work out any 'tomorrow' or 'tonight' from that, and always pass times "
+        "in RFC 3339 WITH the offset, like 2026-09-18T12:00:00-05:00."
+    )
+    lines = (SYSTEM, when, where_note(context), facts, history_line(history))
+    messages = [{"role": "system", "content": chr(10).join(x for x in lines if x)}]
+    messages += _plain_history(history)
+    messages.append({"role": "user", "content": message})
+    return messages
+
+
+def _exchange(messages: list[dict], specs: list[dict], call_tool, ask, model_name: str, log_dir=None) -> dict:
+    """The loop both run() and run_cloud() share: ask the model; run its
+    tool calls; answer. One NUDGE after an empty turn (N4), one CHECK after a
+    reply that claims a change no tool made (N6), each at most once an
+    exchange; a turn log line each time (no message text)."""
+    import time as _time
+
+    steps: list[dict] = []
+    plan: dict | None = None
+    nudged = checked = False
+    refused: dict[str, str] = {}
+    last_user = messages[-1] if messages and messages[-1].get("role") == "user" else {}
+    wants_change = asked_for_change(str(last_user.get("content") or ""), messages[:-1])
+    for turn_no in range(1, MAX_TURNS + 1):
+        t0 = _time.monotonic()
+        turn = ask(messages)
+        calls, text = turn["calls"], (turn["text"] or "").strip()
+        entry = {"t": int(_time.time()), "model": model_name, "turn": turn_no,
+                 "done_reason": turn.get("done_reason"), "eval_count": turn.get("eval_count"),
+                 "prompt_eval_count": turn.get("prompt_eval_count"), "content_len": len(text),
+                 "thinking_len": turn.get("thinking_len", 0), "tool_calls": [c[0] for c in calls],
+                 "nudged": nudged, "claim_checked": checked,
+                 "seconds": round(_time.monotonic() - t0, 1)}
+        messages.append(turn["message"])
+        if not calls:
+            if not text and not nudged:
+                nudged = True
+                entry["action"] = "nudge"
+                log_turn(log_dir, entry)
+                messages.append({"role": "user", "content": NUDGE_DONE if changed_something(steps) else NUDGE})
+                continue
+            changed = changed_something(steps)
+            claims = bool(text) and claims_change(text)
+            if text and not checked:
+                check = None
+                if claims and not changed:
+                    check = CHECK_REFUSED if refused_something(steps) else CHECK
+                elif claims and refused_still(steps):
+                    # Something changed and something was refused: the
+                    # reply must not say all of it happened (A3).
+                    check = CHECK_PART
+                elif (wants_change and not changed and plan is None and not refused_something(steps)
+                      and not asks_back(text)):
+                    # They asked for a change, nothing ran, and the reply
+                    # neither refuses nor asks back: whatever its wording,
+                    # nothing changed (review:anim-r2 A1, his reply 4).
+                    check = CHECK_ASKED
+                if check:
+                    checked = True
+                    entry["action"] = "claim_check"
+                    log_turn(log_dir, entry)
+                    messages.append({"role": "user", "content": check})
+                    continue
+            if text and checked and claims and not changed:
+                # The line first, and the false claim taken out, so the reply
+                # never says both (check:anim M3).
+                rest = without_claims(text)
+                text = NOTHING_CHANGED_LINE + (f"\n\n{rest}" if rest else "")
+                entry["action"] = "claim_left"
+            if not text and changed:
+                # The change happened; an empty answer after it is not a
+                # failure, and "Try again" would invite a second layer (A2).
+                text = last_change(steps)
+                entry["action"] = "tool_result_reply"
+            log_turn(log_dir, entry)
+            # An empty box reads as the app ignoring you. Say so instead.
+            return {"reply": text or NO_ANSWER, "steps": steps, "plan": plan, "model": model_name}
+        log_turn(log_dir, entry)
+        for name, args, call_id in calls:
+            key, gate = _call_key(name, args), _gate_key(name, args)
+            seen = refused.get(key) or (refused.get(gate) if gate else None)
+            if seen:
+                # The same call, refused earlier in this reply: never a second
+                # render with the same answer (review:anim R2, A7).
+                result, structured = SAME_REFUSED + seen, None
+            else:
+                result, structured = guarded_call(name, args, call_tool)
+                if name not in READ_ONLY and _NOTHING_CHANGED.match(str(result or "").strip()):
+                    refused[key] = str(result)[:600]
+                    if gate and _GATE_REFUSAL.search(str(result)):
+                        refused[gate] = refused[key]
+            if name in PLAN_TOOLS and structured:
+                plan = structured
+            steps.append({"tool": name, "arguments": args, "result": result[:400]})
+            messages.append(turn["tool_message"](name, call_id, result[:TOOL_OUTPUT_LIMIT]))
+    done = last_change(steps)
+    return {
+        "reply": (
+            f"{done}\n\nI stopped there: the rest took too many steps." if done else
+             "I could not finish that in a reasonable number of steps. "
+             "Try asking for one thing at a time."
+        ),
+        "steps": steps,
+        "plan": plan,
+        "model": model_name,
+    }
+
+
 def run(
     message: str,
     history: list[dict],
@@ -348,6 +897,8 @@ def run(
     model: str,
     num_ctx: int = 16384,
     context: str = "",
+    facts: str = "",
+    log_dir=None,
 ) -> dict:
     """One exchange: the model calls tools until it can answer.
 
@@ -358,31 +909,16 @@ def run(
     the most recent publishing plan, which the window turns into a Confirm
     button.
     """
-    # A model has no clock. Without this, "tomorrow at noon" came back as a
-    # date in 2025 and the schedule was refused as being in the past.
-    from datetime import datetime
-
     import requests
 
-    now = datetime.now().astimezone()
-    when = (
-        f"The time right now is {now.isoformat(timespec='seconds')}. "
-        "Work out any 'tomorrow' or 'tonight' from that, and always pass times "
-        "in RFC 3339 WITH the offset, like 2026-09-18T12:00:00-05:00."
-    )
-    messages = [{"role": "system", "content": chr(10).join(x for x in (SYSTEM, when, where_note(context)) if x)}]
-    messages += [m for m in history if m.get("role") in ("user", "assistant")]
-    messages.append({"role": "user", "content": message})
+    messages = _opening(message, history, context, facts)
+    specs = tool_specs(tools, local=True)
 
-    specs = tool_specs(tools)
-    steps: list[dict] = []
-    plan: dict | None = None
-
-    for _ in range(MAX_TURNS):
+    def ask(msgs):
         r = requests.post(
             f"{host}/api/chat",
             json={
-                "model": model, "messages": messages, "tools": specs, "stream": False,
+                "model": model, "messages": msgs, "tools": specs, "stream": False,
                 # The system prompt and the tool list alone are ~3,700 tokens.
                 # In Ollama's default 4,096 a thinking model (Gemma 4) ran out
                 # of room mid-thought about one time in three, and answered
@@ -392,100 +928,47 @@ def run(
             timeout=600,
         )
         r.raise_for_status()
-        reply = r.json().get("message") or {}
-        messages.append(reply)
-
-        calls = reply.get("tool_calls") or []
-        if not calls:
-            text = (reply.get("content") or "").strip()
-            return {
-                # An empty box reads as the app ignoring you. Say so instead.
-                "reply": text or NO_ANSWER,
-                "steps": steps,
-                "plan": plan,
-                "model": model,
-            }
-
-        for call in calls:
+        data = r.json()
+        reply = data.get("message") or {}
+        calls = []
+        for call in reply.get("tool_calls") or []:
             fn = call.get("function") or {}
-            name = fn.get("name") or ""
             args = fn.get("arguments") or {}
             if isinstance(args, str):
                 try:
                     args = json.loads(args)
                 except ValueError:
                     args = {}
-            text, structured = guarded_call(name, args, call_tool)
-            if name in PLAN_TOOLS and structured:
-                plan = structured
-            steps.append({"tool": name, "arguments": args, "result": text[:400]})
-            messages.append({"role": "tool", "content": text[:TOOL_OUTPUT_LIMIT]})
+            calls.append((fn.get("name") or "", args if isinstance(args, dict) else {}, None))
+        return {"message": reply, "calls": calls, "text": reply.get("content") or "",
+                "done_reason": data.get("done_reason"), "eval_count": data.get("eval_count"),
+                "prompt_eval_count": data.get("prompt_eval_count"),
+                "thinking_len": len(reply.get("thinking") or ""),
+                "tool_message": lambda name, call_id, text: {"role": "tool", "content": text}}
 
-    return {
-        "reply": (
-            "I could not finish that in a reasonable number of steps. "
-            "Try asking for one thing at a time."
-        ),
-        "steps": steps,
-        "plan": plan,
-        "model": model,
-    }
+    return _exchange(messages, specs, call_tool, ask, model, log_dir)
 
 
 def run_cloud(message: str, history: list[dict], tools: list[dict], call_tool, backend,
-              context: str = "") -> dict:
-    """The same exchange as run(), on a cloud model with the user's own key.
-
-    run() is the local path and is left exactly as it is. This is its twin for
-    a CloudBackend: the same system prompt, the same tools, the same rules
-    about publishing, and the same answer shape, with each provider's own
-    message format handled inside its adapter (backend.chat).
+              context: str = "", facts: str = "", log_dir=None) -> dict:
+    """The same exchange as run(), on a cloud model with the user's own key:
+    the same system prompt, the same tools, the same rules about publishing,
+    the same nudge and claim check, and the same answer shape, with each
+    provider's own message format handled inside its adapter (backend.chat).
     """
-    from datetime import datetime
-
-    now = datetime.now().astimezone()
-    when = (
-        f"The time right now is {now.isoformat(timespec='seconds')}. "
-        "Work out any 'tomorrow' or 'tonight' from that, and always pass times "
-        "in RFC 3339 WITH the offset, like 2026-09-18T12:00:00-05:00."
-    )
-    messages = [{"role": "system", "content": chr(10).join(x for x in (SYSTEM, when, where_note(context)) if x)}]
-    messages += [{"role": m["role"], "content": str(m.get("content") or "")}
-                 for m in history if m.get("role") in ("user", "assistant")]
-    messages.append({"role": "user", "content": message})
-
+    messages = _opening(message, history, context, facts)
     specs = tool_specs(tools)
-    steps: list[dict] = []
-    plan: dict | None = None
 
-    for _ in range(MAX_TURNS):
-        turn = backend.chat(messages, specs)
-        messages.append({
-            "role": "assistant",
-            "content": turn.text,
-            "tool_calls": [{"id": c.id, "name": c.name, "arguments": c.arguments} for c in turn.tool_calls],
-            "raw": turn.raw,
-        })
-        if not turn.tool_calls:
-            # As run(): an empty box reads as the app ignoring you.
-            return {"reply": turn.text.strip() or NO_ANSWER, "steps": steps, "plan": plan,
-                    "model": backend.name}
+    def ask(msgs):
+        turn = backend.chat(msgs, specs)
+        return {
+            "message": {"role": "assistant", "content": turn.text,
+                        "tool_calls": [{"id": c.id, "name": c.name, "arguments": c.arguments}
+                                       for c in turn.tool_calls], "raw": turn.raw},
+            "calls": [(c.name, dict(c.arguments or {}), c.id) for c in turn.tool_calls],
+            "text": turn.text or "",
+            "tool_message": lambda name, call_id, text: {"role": "tool", "tool_call_id": call_id, "name": name,
+                                                         "content": text},
+        }
 
-        for call in turn.tool_calls:
-            args = dict(call.arguments or {})
-            text, structured = guarded_call(call.name, args, call_tool)
-            if call.name in PLAN_TOOLS and structured:
-                plan = structured
-            steps.append({"tool": call.name, "arguments": args, "result": text[:400]})
-            messages.append({"role": "tool", "tool_call_id": call.id, "name": call.name,
-                             "content": text[:TOOL_OUTPUT_LIMIT]})
-
-    return {
-        "reply": (
-            "I could not finish that in a reasonable number of steps. "
-            "Try asking for one thing at a time."
-        ),
-        "steps": steps,
-        "plan": plan,
-        "model": backend.name,
-    }
+    return _exchange(messages, specs, call_tool, ask, backend.name, log_dir)
