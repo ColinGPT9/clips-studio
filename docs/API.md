@@ -1619,8 +1619,15 @@ its `path`. The window sends the attachment as `attachment: {path, force}` on
 `POST /agent/attachment` (internal) checks a file with Add videos' limits when it is
 attached. The reply's `attachment` says what happened (`queued` with `job_id` and
 `video_id`, `already` with `clips`, `edit` with `shape`, `refused` with `reason`, or
-`unused`). An empty message with a video attached, or only a topic, is queued with no model
-call, the words as its `focus`; "open it in the editor" is opened with no model call.
+`unused`). With a video attached, code queues with no model call (the words, less the clip
+request, as its `focus`) exactly these messages: an empty one; a plain clip request ("clip
+this video", "make shorts from it", "turn it into shorts"; "turn" only with "into
+shorts/clips") whose rest is empty or a topic; or a bare topic ("car chases"). A topic is 12
+words or fewer with no other verb, question, negation, time word, slip, remark, thanks,
+pronoun, path or file name, and no editor, effect, posting or option word
+(`server/attachments.py` `_is_topic`). Code queues only what the model would also be offered
+`queue_local_file` for. "open it in the editor" is opened with no model call. Anything else
+goes to the model.
 
 ### Animations (HyperFrames)
 

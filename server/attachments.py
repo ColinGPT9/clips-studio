@@ -141,9 +141,12 @@ def length_words(seconds: float) -> str:
 
 _LEAD = re.compile(
     r"^\s*(?:please\s+)?(?:can you\s+|could you\s+)?"
-    r"(?:clip|cut|make\s+(?:shorts|clips)\s+(?:from|of|out\s+of)|make\s+(?:shorts|clips)|turn)"
-    r"\s+(?:this|my|the|it|that)?\s*(?:video|mp4|file|upload|clip|vod|stream)?\b"
-    r"(?:\s*\b(?:in)?to\s+(?:shorts|clips))?",
+    r"(?:(?:clip|cut|make\s+(?:shorts|clips)\s+(?:from|of|out\s+of)|make\s+(?:shorts|clips))"
+    r"(?:\s+(?:this|my|the|it|that))?\s*(?:video|mp4|file|upload|clip|vod|stream)?\b"
+    r"(?:\s*\b(?:in)?to\s+(?:shorts|clips))?"
+    # "turn" is a clip request only with "into shorts/clips": "turn it off" is not.
+    r"|turn\s+(?:(?:this|my|the|it|that)\s+)?(?:(?:video|mp4|file|upload|clip|vod|stream)\s+)?"
+    r"(?:in)?to\s+(?:shorts|clips)\b)",
     re.IGNORECASE,
 )
 _JOINER = re.compile(
@@ -151,6 +154,9 @@ _JOINER = re.compile(
     re.IGNORECASE,
 )
 FOCUS_LIMIT = 300
+# A polite ending is not part of the focus ("clip this please", "the kills for me").
+_POLITE_END = re.compile(r"(?:[\s,]+(?:please|pls|plz|for\s+me|for\s+us|real\s+quick|quickly))+[\s.!]*$",
+                         re.IGNORECASE)
 
 
 def focus_from_request(text: str) -> str:
@@ -160,10 +166,11 @@ def focus_from_request(text: str) -> str:
     if not words:
         return ""
     lead = _LEAD.match(words)
-    if not lead:
-        return words[:FOCUS_LIMIT]
-    rest = _JOINER.sub("", words[lead.end():], count=1)
+    rest = _POLITE_END.sub("", " " + (words[lead.end():] if lead else words))
+    rest = _JOINER.sub("", rest, count=1) if lead else rest
     rest = re.sub(r"[\s.!]+$", "", rest).strip()
+    if re.fullmatch(r"(?:some\s+)?(?:shorts?|clips?)", rest, re.IGNORECASE):
+        return ""  # "shorts" alone asks for clips; it is not what they are about
     return rest[:FOCUS_LIMIT]
 
 
@@ -180,7 +187,7 @@ _OPTION_WORDS = (
     r"|caption\s+(?:style|look|size|colou?r|position)|longer|long\s+clips|longform|long\s+form|16:9|horizontal"
     r"|landscape|podcast|vertical|gaming|split|sports?|soccer|football|basketball|watermark|logo|hashtags?"
     r"|max(?:imum)?|at\s+most|only\s+\d+|\d+\s*(?:clips|shorts)|\d+\s*(?:minutes?|mins?|seconds?|secs?)\s+(?:long|clips?)"
-    r"|again|force|9:16|portrait|square|1:1|4:5|widescreen|shape|aspect"
+    r"|again|redo|retry|restart|once\s+more|one\s+more|force|9:16|portrait|square|1:1|4:5|widescreen|shape|aspect"
 )
 # A "no", a "not yet", a "thanks" or a time limit is never a topic: the model
 # answers those (a negation queued as a topic would start a full GPU run).
@@ -210,25 +217,30 @@ TOPIC_WORDS_LIMIT = 12
 # start a full GPU run ("oops wrong file", "my bad").
 _WAVER = re.compile(
     r"(?<![\w:])(?:wrong|oops|oop|whoops|sorry|mind|nevermind|nvm|forget|abort|quit|pause|ignore|nah|hmm+"
-    r"|my\s+bad"
-    r"|lol|lmao|actually|instead|mistake|meant|test|testing|nothing|anything|whatever|idk|huh|um+|uh+)(?![\w:])",
+    r"|my\s+bad|scrap"
+    r"|lol+|lmf?ao+|actually|instead|mistake|meant|test|testing|nothing|anything|whatever|idk|huh|um+|uh+)(?![\w:])",
     re.IGNORECASE,
 )
 # A whole message that is a remark, not a topic: "nice video", "good job",
 # "different video", "other file", "wow".
-_CHAT_WORDS = (r"nice|good|great|cool|awesome|amazing|perfect|sick|wow|omg|wtf|bruh|bye|brb|sure|fine|alright"
-               r"|done|cheers|lit|damn|ugh|rip|bet|ready|gg|different|other|another|new|same|right|this|that|it")
+_CHAT_WORDS = (r"nice|good|great|cool|awesome|amazing|perfect|sick|wow|omg|wtf|bruh|bye|goodbye|brb|sure|fine"
+               r"|alright|done|cheers|lit|damn|ugh|rip|bet|ready|gg|different|other|another|new|same|right"
+               r"|bad|sad|meh|sucks|love|hate|please|pls|plz|lgtm|sup|yo|np|k+|okk+|ty|tyty|tysm|thnx|idc|ngl"
+               r"|ight|alr|bro|bros|dude|yessir|facts|asdf|wp|this|that|it")
 _CHAT = re.compile(
     rf"^(?:(?:actually|so|all|a|an|the|my|this|that|very|really|such)\s+)*(?:{_CHAT_WORDS})?"
-    r"(?:\s+(?:video|videos|job|stream|one|work|clip|vod|stuff|file|mp4|upload))?[\s!.]*$",
+    rf"(?:\s+(?:{_CHAT_WORDS}))*"
+    r"(?:\s+(?:video|videos|job|stream|one|work|clip|vod|stuff|file|mp4|upload|it|this|that))?[\s!.]*$",
     re.IGNORECASE)
-# A bare topic (no clip verb) is queued by code only when it starts like a
-# noun phrase, or is one word: "the robberies", "best clutch plays", "kills".
-# Any other bare topic goes to the model, which is offered queue_local_file.
-_OPENER = re.compile(
-    r"^(?:the|a|an|my|his|her|their|our|all|every|best|funniest|funny|top|epic|biggest|craziest|wildest"
-    r"|greatest|most|those|these|some)\b",
-    re.IGNORECASE)
+# A topic never holds "it", "them" or "me": "erase it" and "kill it" are asks.
+_PRONOUN = re.compile(r"(?<!of )\b(?:it|them|me|us|you)\b", re.IGNORECASE)
+# A topic never names a file: "my other video", "the file in downloads" mean
+# another file, which only the paperclip can attach.
+_A_FILE = re.compile(
+    r"\b(?:other|another|different|same|wrong|new)\s+(?:\w+\s+)?(?:video|videos|vod|stream|mp4|upload|one)\b"
+    r"|\b(?:file|files|folder|desktop|downloads)\b", re.IGNORECASE)
+# A typed path or file name means another file: the model answers that.
+_PATHISH = re.compile(r"[A-Za-z]:[\\/]|\\\\|\w[\\/]\w|\w\.[A-Za-z][A-Za-z0-9]{1,3}\b")
 # A rest after "clip this" that starts with "into" is a format ("into a gif",
 # "into a trailer"), not a topic. "into shorts" is taken by _LEAD.
 _INTO = re.compile(r"^\s*in\s*to\b", re.IGNORECASE)
@@ -261,44 +273,55 @@ def shape_from(text: str) -> str:
 def attach_route(message: str) -> tuple[str, str]:
     """What to do with a message that carries a video, without a model:
 
-    ("clip", focus)  empty, a plain clip verb with or without a topic, or a
-                     bare topic of at most 12 words with no verb that starts
-                     like a noun phrase ("the robberies") or is one word
+    ("clip", focus)  only: an empty message; a plain clip request ("Clip this
+                     video", "turn it into shorts") whose rest is empty or a
+                     topic; or a bare topic ("car chases"). A topic is what
+                     _is_topic accepts: 12 words or fewer, no verb, question,
+                     "no", time word, slip, remark, thanks, path, pronoun,
+                     option, editor, effect or posting word.
     ("edit", shape)  only "open it in the editor" (and a shape)
     ("model", "")    anything else: the model chooses, with the tools. That
                      includes every negation ("don't clip this yet"), every
-                     other verb ("summarize", "translate", "make it shorter"),
-                     shapes, time words, thanks, a remark ("nice video") and a
-                     change of mind ("oops wrong file", "nevermind").
+                     other verb ("summarize", "turn it off"), shapes, time
+                     words, thanks, a remark ("nice video"), a retry ("redo")
+                     and a change of mind ("oops wrong file").
+
+    Invariant: "clip" only when offers_queue(message) is true too, so code
+    never starts a run the model would not even be offered.
     """
     words = " ".join(str(message or "").split())
     if not words:
         return ("clip", "")
     if _EDIT_START.search(words) and _EDIT_NAMED.search(words) and not _NOT_EDIT.search(words):
         return ("edit", shape_from(words))
-    if _QUESTION.search(words) or _NEEDS_MODEL.search(words) or _WAVER.search(words):
-        return ("model", "")
-    lead = _LEAD.match(words)
-    rest = words[lead.end():] if lead else words
-    if lead and _INTO.match(rest):
-        return ("model", "")
-    topic = _JOINER.sub("", rest, count=1)
-    if _OTHER_VERBS.search(topic) or len(topic.split()) > TOPIC_WORDS_LIMIT:
-        return ("model", "")
-    if not lead and not _bare_topic_by_code(topic):
-        return ("model", "")
-    return ("clip", focus_from_request(words))
+    if _clips_by_code(words) and offers_queue(words):
+        return ("clip", focus_from_request(words))
+    return ("model", "")
 
 
-def _bare_topic_by_code(topic: str) -> bool:
-    """A topic with no clip verb that code may queue: not a remark, and
-    either one word of three letters or more, or a noun-phrase start."""
-    if _CHAT.match(topic):
+def _clips_by_code(words: str) -> bool:
+    if _QUESTION.search(words) or _NEEDS_MODEL.search(words) or _WAVER.search(words) or _PATHISH.search(words):
         return False
-    one = topic.split()
-    if len(one) == 1:
-        return len(re.sub(r"\W", "", one[0])) >= 3
-    return bool(_OPENER.match(topic))
+    lead = _LEAD.match(words)
+    if not lead:
+        one = words.split()
+        if len(one) == 1 and len(re.sub(r"\W", "", one[0])) < 3:
+            return False
+        return _is_topic(words)
+    rest = words[lead.end():]
+    if _INTO.match(rest):
+        return False
+    topic = _JOINER.sub("", _POLITE_END.sub("", " " + rest), count=1).strip(" ,.!")
+    return not topic or _is_topic(topic)
+
+
+def _is_topic(words: str) -> bool:
+    """What the clips should be about, and nothing else: the one rule both
+    attach_route (code queues it) and offers_queue (the model may) use."""
+    return (len(words.split()) <= TOPIC_WORDS_LIMIT and not _QUESTION.search(words)
+            and not _OTHER_VERBS.search(words) and not _NO_QUEUE_OFFER.search(words)
+            and not _WAVER.search(words) and not _CHAT.match(words)
+            and not _PRONOUN.search(words) and not _PATHISH.search(words) and not _A_FILE.search(words))
 
 
 # What the model may do with the attached file, from the person's words: the
@@ -332,10 +355,7 @@ def offers_queue(message: str) -> bool:
     clips be about?" invites ("car chases")."""
     if asks_for_clips(message):
         return True
-    words = " ".join(str(message or "").split())
-    return (len(words.split()) <= TOPIC_WORDS_LIMIT and not _QUESTION.search(words)
-            and not _OTHER_VERBS.search(words) and not _NO_QUEUE_OFFER.search(words)
-            and not _WAVER.search(words) and not _CHAT.match(words))
+    return _is_topic(" ".join(str(message or "").split()))
 
 
 def asks_for_editor(message: str) -> bool:

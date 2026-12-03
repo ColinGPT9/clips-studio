@@ -112,7 +112,7 @@ export function runLine(run: AttachedRun, now: number, t: Tr = same): string {
   const name = run.name
   switch (run.status) {
     case 'queued':
-      return t('{name} is waiting in the queue.').replace('{name}', name)
+      return t('{name} is waiting in the queue.').replace('{name}', () => name)
     case 'cancelled':
       return t('The run stopped. It was cancelled.')
     case 'gone':
@@ -125,9 +125,9 @@ export function runLine(run: AttachedRun, now: number, t: Tr = same): string {
   const p = run.progress
   const pct = Math.floor(Math.min(0.99, Math.max(0, p.fraction)) * 100)
   let line = t('Making Shorts from {name}: {stage}, {pct}%')
-    .replace('{name}', name)
-    .replace('{stage}', t(p.label || 'Starting…'))
+    .replace('{stage}', () => t(p.label || 'Starting…'))
     .replace('{pct}', String(pct))
+    .replace('{name}', () => name)
   const left = minutesLeft(p, now)
   if (left === 0) line += t(', almost done')
   else if (left !== null) line += t(', about {n} min left').replace('{n}', String(left))
@@ -299,7 +299,7 @@ export async function openEditorLine(
   name: string,
   open: () => Promise<string>
 ): Promise<void> {
-  sayRunStatus(line, tr('Opening {name} in Clips Kitty Editor…').replace('{name}', name))
+  sayRunStatus(line, tr('Opening {name} in Clips Kitty Editor…').replace('{name}', () => name))
   let why = ''
   try {
     why = await open()
@@ -310,7 +310,7 @@ export async function openEditorLine(
     line,
     why
       ? `${tr('Could not open it in the editor.')} ${why}`.trim()
-      : tr('Opened {name} in Clips Kitty Editor.').replace('{name}', name)
+      : tr('Opened {name} in Clips Kitty Editor.').replace('{name}', () => name)
   )
 }
 
