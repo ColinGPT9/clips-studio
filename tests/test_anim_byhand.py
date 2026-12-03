@@ -411,3 +411,69 @@ def test_an_empty_text_line_from_the_page_is_worded_for_a_person():
     assert "set role in variables" in str(e.value)        # AI Chat's wording stays
     assert hf.check_pick("lt-neon-border", {"name": "A", "role": "B"}, declared, page=True) == {"name": "A",
                                                                                                 "role": "B"}
+
+
+# ---- black-box fix round 1 ----------------------------------------------------------------------
+
+def test_a_withdrawn_change_never_lands_later(tmp_path):
+    """X1: an add the person was told failed is taken back out of the queue,
+    so the next close or open does not add it as a hidden copy."""
+    data = Data(tmp_path)
+    data.animation()
+    kept = animations.queue(data.data_dir, data.project_id, {"add": entry()})
+    told = animations.queue(data.data_dir, data.project_id, {"add": entry(file="anim-bbbbbbbbbbbb.mov")})
+    animations.withdraw(data.data_dir, data.project_id, told["id"])
+    animations.withdraw(data.data_dir, data.project_id, "not-there")
+    assert animations.has_pending(data.data_dir, data.project_id)
+    animations.withdraw(data.data_dir, data.project_id, kept["id"])
+    assert not animations.has_pending(data.data_dir, data.project_id)
+
+
+def test_a_refused_change_is_put_back_and_the_routes_withdraw_it(tmp_path):
+    """X1: apply keeps a refused change queued (its own contract), and every
+    route that queues one hands it to _put_in, which withdraws it on a
+    failure, so the person's "failed" is the truth."""
+    data = Data(tmp_path)
+    data.animation()
+    queued = animations.queue(data.data_dir, data.project_id, {"add": entry()})
+    editor, bridge = _live(data)
+    editor.refuse = ["drag"]
+    with pytest.raises(animations.Failed):
+        animations.apply(data.data_dir, data.project_id, exe="x", bridge=bridge)
+    animations.withdraw(data.data_dir, data.project_id, queued["id"])
+    assert not animations.has_pending(data.data_dir, data.project_id) and not editor.undos
+    source = (Path(__file__).resolve().parents[1] / "server" / "animations_api.py").read_text(encoding="utf-8")
+    assert source.count("animations.queue(") == source.count("queued = animations.queue(") == 5
+    assert source.count('_put_in(target["id"], queued)') == 4
+    assert "animations.withdraw(data_path, project_id, change[\"id\"])" in source
+
+
+def test_a_save_made_while_the_add_waited_is_kept(tmp_path):
+    """S7: the desktop editor saves the project as it closes, after the
+    file path first read it. The add builds on that save, and a failure
+    before anything is written never puts the older file back."""
+    data = Data(tmp_path)
+    data.animation()
+    path = data.project_dir / "concat.json"
+
+    class SavedMeanwhile(FakeSession):
+        def tool(self, name, **args):
+            if name == "project_open":
+                doc = json.loads(path.read_text(encoding="utf-8"))
+                doc["savedOnClose"] = True
+                path.write_text(json.dumps(doc), encoding="utf-8")
+            return super().tool(name, **args)
+
+    animations.queue(data.data_dir, data.project_id, {"add": entry()})
+    animations.apply(data.data_dir, data.project_id, exe="x", open_session=SavedMeanwhile())
+    doc = data.doc()
+    assert doc.get("savedOnClose") is True and len(layers_on(doc, "tl1")) == 1
+
+    data2 = Data(tmp_path / "b")
+    data2.animation()
+    path = data2.project_dir / "concat.json"
+    animations.queue(data2.data_dir, data2.project_id, {"add": entry()})
+    with pytest.raises(animations.Failed):
+        animations.apply(data2.data_dir, data2.project_id, exe="x",
+                         open_session=type("Fails", (SavedMeanwhile,), {})(fail="media_import"))
+    assert json.loads(path.read_text(encoding="utf-8")).get("savedOnClose") is True
