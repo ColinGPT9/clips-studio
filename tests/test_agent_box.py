@@ -456,7 +456,7 @@ def test_an_animation_on_a_clip_nobody_chose_is_refused_on_the_editor_page(clien
     tool = next(t for t in mcp.TOOLS if t["name"] == "add_animation")
     monkeypatch.setitem(tool, "handler", lambda args: out.setdefault("ran", args) and "Queued.")
 
-    def fake_run(message, history, tools, call_tool, host, model, num_ctx=16384, context=""):
+    def fake_run(message, history, tools, call_tool, host, model, num_ctx=16384, context="", **_):
         out["text"], _ = call_tool("add_animation", {"clip_id": 34, "request": "HELLO"})
         return {"reply": "ok", "steps": [], "plan": None, "model": model}
 
