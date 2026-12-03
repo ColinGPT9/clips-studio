@@ -73,7 +73,9 @@ export function applyEvent(p: JobProgress, e: StudioEvent): JobProgress {
   const stage = STAGES[e.stage ?? '']
   if (!stage) return { ...p, active: true, startedAt, title, videoId }
 
-  let within = 0.5
+  // A download with no byte figure yet is just starting: a placeholder half
+  // would hold the bar at 8% (it never moves backwards) and hide the real bytes.
+  let within = e.stage === 'download' ? 0 : 0.5
   if (typeof e.fraction === 'number') within = e.fraction
   else if (typeof e.clip === 'number' && e.total) within = (e.clip - 1) / e.total
   else if (typeof e.current === 'number' && e.total) within = Math.max(0, e.current - 1) / e.total
