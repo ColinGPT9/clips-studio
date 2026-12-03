@@ -241,8 +241,12 @@ def test_notices_and_exports_reach_a_screen_reader():
     are there once (F1 U-5), and each close button names its notice."""
     page = _read(PAGE)
     assert page.count('role="status" className="sr-only"') == 0
-    assert 'role="status" className="text-accent truncate min-w-0 shrink-[100] empty:hidden"' in page
-    assert 'role="alert" className="text-amber-400 truncate min-w-0 shrink-[100] empty:hidden"' in page
+    # On its own row under the strip, wrapped, never cut off, with the
+    # whole notice as its tooltip when it has none of its own (UX check, KL).
+    assert 'role="status" className="text-accent min-w-0 break-words empty:hidden"' in page
+    assert 'role="alert" className="text-amber-400 min-w-0 break-words empty:hidden"' in page
+    assert page.count("title={store.notice?.tooltip ?? store.notice?.text}") == 2
+    assert page.index('role="alert" className="text-amber-400 min-w-0') > page.index("ref={layoutButton}")
     assert "aria-hidden=\"true\">{store.notice.text}" not in page
     assert "aria-label={t('Dismiss')}" not in page
     assert page.count("t('Dismiss: {notice}')") == 2
@@ -575,12 +579,14 @@ def test_the_clips_pages_schedule_follows_a_newly_connected_account():
 def test_the_strip_keeps_projects_on_one_line_and_the_notice_gives_way_first():
     """At 1440x900 with Ask Clips Kitty's panel open the strip is narrow:
     "Projects" never wraps, and the notices shrink before the clip's title
-    (shrink-[100] against the title's 1, which keeps a few letters)."""
+    (shrink-[100] against the title's 1, which keeps a few letters). The
+    editor's notice has its own row under the strip, so it is never cut
+    off (UX check of step KL)."""
     page = _read(PAGE)
     start = page.index("ref={projectsButton}")
     assert "shrink-0 whitespace-nowrap" in page[start:start + 200]
     assert 'className="font-medium truncate min-w-[3rem] max-w-[16rem]"' in page
-    assert page.count("shrink-[100]") >= 4          # both notices, the notes, an open error
+    assert page.count("shrink-[100]") >= 2          # the notes, an open error
     assert ("<span className=\"truncate\">{t('Some things from the clip are not carried over.')}</span>"
             in page)
     assert '<span className="text-muted whitespace-nowrap">{status}</span>' in page
