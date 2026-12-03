@@ -116,6 +116,7 @@ browser; the desktop app scales it to 1080×1920.
 ## For contributors
 
 `core/modes.py` is the one definition (what counts as 9:16, the refusal, the
-output size). `web/lib/vertical.ts` mirrors it, and
-`tests/test_web_vertical_sync.py` fails if they drift. Downloads are in
+output size). Clips Kitty Web (its own repo, ColinGPT9/clips-kitty-web) mirrors
+it in `web/lib/vertical.ts`, and that repo's `scripts/check_sync.py` fails if
+they drift. Downloads are in
 `sources/vertical.py`; the render branch is in `core/pipeline._render_files`.

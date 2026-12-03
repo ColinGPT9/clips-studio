@@ -51,7 +51,7 @@ Engine packages (sizes are lines of `*.py`, measured; purposes from `ARCHITECTUR
 | `tests/` (105 files, 26,427 lines) | pytest, deterministic, no network or model downloads (`tests/README.md`) |
 | `ui/` | Electron app; `src/main` (3 files), `src/preload`, `src/renderer` (90 TS/TSX files) |
 | `scripts/`, `clips-studio.spec`, `packaging/winget/` | build, fetch, sign, Store and winget tooling (not packaged) |
-| `web/`, `whop-app/`, `site/`, `feedback-relay/`, `twitch-proxy/` | browser taster, marketing pages, website, two Cloudflare Workers; none talk to the engine's internals |
+| `site/`, `feedback-relay/`, `twitch-proxy/` | website, two Cloudflare Workers; none talk to the engine's internals (the browser taster, Clips Kitty Web, is in its own repo, ColinGPT9/clips-kitty-web) |
 | `models/`, `vendor/`, `data/`, `build/`, `release/` | gitignored build inputs and runtime state (`.gitignore`) |
 
 Detail: [01-structure-config-packaging.md §2](repo-map/01-structure-config-packaging.md).

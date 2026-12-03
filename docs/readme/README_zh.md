@@ -622,7 +622,6 @@ claude mcp add clips-kitty -- python main.py mcp
 - **[docs/RELEASING.md](../../docs/RELEASING.md)**：构建和发布 Windows 安装程序，这是主要的发布渠道
 - **[docs/MSSTORE.md](../../docs/MSSTORE.md)**：Microsoft Store 安装包，从创建开发者账户一直到认证
 - **[packaging/winget/](../../packaging/winget/)**：winget 清单，指向上面的安装程序
-- **[whop-app/](../../whop-app/)**：Whop 应用，把 Clips Kitty 展示给剪辑社区的成员。只有营销页面：它不处理视频，不存储任何东西，也不与桌面应用通信
 - **[docs/DOCKER.md](../../docs/DOCKER.md)**：不用自己安装 Python、FFmpeg 和 PyTorch 就能运行引擎
 - **[隐私](https://colingpt9.github.io/clips-studio/privacy.html)**：应用存储什么，以及什么可能离开你的机器（简短回答：什么都不会，除非你提交错误报告）
 

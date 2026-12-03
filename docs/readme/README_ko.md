@@ -622,7 +622,6 @@ claude mcp add clips-kitty -- python main.py mcp
 - **[docs/RELEASING.md](../../docs/RELEASING.md)**: 주 배포 채널인 Windows 설치 프로그램을 빌드하고 게시하는 방법
 - **[docs/MSSTORE.md](../../docs/MSSTORE.md)**: 개발자 계정 만들기부터 인증까지, Microsoft Store 패키지
 - **[packaging/winget/](../../packaging/winget/)**: 위 설치 프로그램을 가리키는 winget 매니페스트
-- **[whop-app/](../../whop-app/)**: 클리핑 커뮤니티 회원들에게 Clips Kitty를 알리는 Whop 앱. 마케팅 페이지일 뿐이며, 영상을 처리하거나, 무언가를 저장하거나, 데스크톱 앱과 통신하지 않습니다
 - **[docs/DOCKER.md](../../docs/DOCKER.md)**: Python, FFmpeg, PyTorch를 직접 설치하지 않고 엔진 실행하기
 - **[PRIVACY](https://colingpt9.github.io/clips-studio/privacy.html)**: 앱이 저장하는 것과 내 컴퓨터 밖으로 나갈 수 있는 것(짧게 답하면: 버그 신고를 제출하지 않는 한 아무것도 없습니다)
 

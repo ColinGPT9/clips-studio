@@ -925,9 +925,6 @@ issues چھوٹے اور واضح دائرے والے ہیں۔
   لے کر سرٹیفکیشن تک
 - **[packaging/winget/](../../packaging/winget/)**: winget مینی فیسٹس، جو اوپر والے انسٹالر کی
   طرف اشارہ کرتے ہیں
-- **[whop-app/](../../whop-app/)**: Whop ایپ، جو Clips Kitty کو کلپنگ کمیونٹیز کے ممبرز کے سامنے
-  لاتی ہے۔ صرف مارکیٹنگ کے صفحات: یہ نہ ویڈیو پروسیس کرتی ہے، نہ کچھ محفوظ کرتی ہے، اور نہ
-  ڈیسک ٹاپ ایپ سے بات کرتی ہے
 - **[docs/DOCKER.md](../../docs/DOCKER.md)**: Python، FFmpeg اور PyTorch خود انسٹال کیے بغیر انجن
   چلانا
 - **[PRIVACY](https://colingpt9.github.io/clips-studio/privacy.html)**: ایپ کیا محفوظ کرتی ہے

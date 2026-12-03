@@ -903,8 +903,6 @@ skill) للعملاء الذين يدعمونها في [skills/clips-kitty/](../
   الاعتماد
 - **[packaging/winget/](../../packaging/winget/)**: ملفات بيان winget، التي تشير إلى المثبّت
   المذكور أعلاه
-- **[whop-app/](../../whop-app/)**: تطبيق Whop، الذي يعرض Clips Kitty على أعضاء مجتمعات صناعة
-  المقاطع. صفحات تسويقية فقط: لا يعالج الفيديو، ولا يخزّن أي شيء، ولا يتواصل مع تطبيق سطح المكتب
 - **[docs/DOCKER.md](../../docs/DOCKER.md)**: تشغيل المحرّك دون تثبيت Python وFFmpeg وPyTorch
   بنفسك
 - **[الخصوصية](https://colingpt9.github.io/clips-studio/privacy.html)**: ما يخزّنه التطبيق وما

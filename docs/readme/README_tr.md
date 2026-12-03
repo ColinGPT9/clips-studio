@@ -974,9 +974,6 @@ Paketleme ve sürüm belgeleri:
   sertifikasyona kadar Microsoft Store paketi
 - **[packaging/winget/](../../packaging/winget/)**: yukarıdaki kurulum programını işaret
   eden winget manifestleri
-- **[whop-app/](../../whop-app/)**: Clips Kitty'yi klip topluluklarının üyelerine tanıtan
-  Whop uygulaması. Yalnızca pazarlama sayfalarıdır: video işlemez, hiçbir şey saklamaz ve
-  masaüstü uygulamasıyla konuşmaz
 - **[docs/DOCKER.md](../../docs/DOCKER.md)**: Python, FFmpeg ve PyTorch'u kendiniz
   kurmadan motoru çalıştırma
 - **[PRIVACY](https://colingpt9.github.io/clips-studio/privacy.html)**: uygulamanın neleri
