@@ -201,6 +201,13 @@ def suggestion(request: str, items: list[dict]) -> list[dict]:
 
 # A finished make's record stays readable this long, for a late poll.
 PROGRESS_KEEP_S = 600
+# From an ask that may make an animation until the make starts, the model
+# picks the effect: 8-22 s on gemma4:e4b (ux-anim-round-2). The make after it
+# is guessed for the open clip's whole length (ASK_GUESS_S with none), at
+# ASK_GUESS_FPS: more than most makes, so the time left starts high, not low.
+PICK_S = 20.0
+ASK_GUESS_S = 10.0
+ASK_GUESS_FPS = 30
 # The makes timings.json keeps, for the estimate (hf.estimate).
 TIMINGS_KEPT = 20
 _RUN_ID = re.compile(r"^[A-Za-z0-9-]{1,64}$")
@@ -253,13 +260,38 @@ class Runs:
         for key in old:
             del self.runs[key]
 
-    def start(self, run: str, kind: str) -> None:
+    def asked(self, run: str, eta_s: float, later_s: float) -> None:
+        """An ask that may make an animation: "Getting it ready" with the time
+        left (eta_s) from the moment it is sent, while the model picks the
+        effect. The time left counts down to later_s (the make's guess) and
+        waits there until the make starts or the reply comes (settle)."""
         now = self.clock()
         with self.lock:
             self._expire(now)
             self.runs[run] = {"run": run, "stage": "start", "attempt": 1, "pct": None, "done": None,
-                              "total": None, "eta_s": None, "elapsed_s": 0.0, "kind": kind,
-                              "finished": False, "error": None, "updated": now}
+                              "total": None, "eta_s": round(eta_s, 1), "elapsed_s": 0.0, "kind": "",
+                              "finished": False, "error": None, "updated": now, "asked": now,
+                              "later": later_s}
+
+    def settle(self, run: str) -> None:
+        """The reply came: an ask that made nothing leaves no line behind."""
+        with self.lock:
+            record = self.runs.get(run)
+            if record is not None and record["stage"] == "start" and record.get("later") is not None:
+                del self.runs[run]
+
+    def start(self, run: str, kind: str) -> None:
+        now = self.clock()
+        with self.lock:
+            self._expire(now)
+            before = self.runs.get(run)
+            # The seconds since the ask, so the bar and the time go on from
+            # where "Getting it ready" left them.
+            asked = before.get("asked", now) if before and not before["finished"] else now
+            self.runs[run] = {"run": run, "stage": "start", "attempt": 1, "pct": None, "done": None,
+                              "total": None, "eta_s": None, "elapsed_s": round(now - asked, 1), "kind": kind,
+                              "finished": False, "error": None, "updated": now, "asked": asked,
+                              "offset": now - asked}
 
     def update(self, run: str, change: dict) -> None:
         now = self.clock()
@@ -274,6 +306,9 @@ class Runs:
             for key in ("pct", "done", "total", "eta_s", "elapsed_s", "finished", "error"):
                 if key in change:
                     record[key] = change[key]
+            if change.get("elapsed_s") is not None:
+                record["elapsed_s"] = round(change["elapsed_s"] + record.get("offset", 0.0), 1)
+            record.pop("later", None)
             record["stage"] = stage
             record["updated"] = now
 
@@ -284,14 +319,25 @@ class Runs:
             record = self.runs.get(run)
             if record is None:
                 return {"run": run, "stage": None}
-            out = {k: v for k, v in record.items() if k != "updated"}
+            out = {k: v for k, v in record.items() if k not in ("updated", "asked", "offset", "later")}
             if not record["finished"] and record["eta_s"] is not None:
                 # Counted down from the last report, so a long write stage
                 # (one report) still shows the time going.
                 since = now - record["updated"]
-                out["eta_s"] = round(max(0.0, record["eta_s"] - since), 1)
+                out["eta_s"] = round(max(record.get("later") or 0.0, record["eta_s"] - since), 1)
                 out["elapsed_s"] = round((record["elapsed_s"] or 0) + since, 1)
             return out
+
+
+def ask_estimate(length_s: float | None, history=None) -> tuple[float, float]:
+    """The time left to show while the model picks an effect: (PICK_S plus
+    the make, the make alone), the make guessed for the open clip's length."""
+    from video import hyperframes as hf
+
+    seconds = float(length_s) if length_s and length_s > 0 else ASK_GUESS_S
+    frames = int(round(seconds * ASK_GUESS_FPS))
+    make = sum(hf.estimate("template", frames, seconds, history=history).values())
+    return PICK_S + make, make
 
 
 # A clip whose file came from Clips Kitty Editor, with that project deleted:
@@ -362,6 +408,8 @@ def install(app, *, config, db, data_dir, broadcaster=None, live_bridge=None) ->
 
     data_path = Path(data_dir)
     runs = Runs()
+    # AI Chat's ask (server/api.py agent_chat) starts the line before a make.
+    app.state.animation_runs = runs
 
     def publish(event: dict) -> None:
         try:

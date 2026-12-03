@@ -1876,17 +1876,43 @@ def estimate(kind: str, frames: int, seconds: float, model: str = "", history=No
             "gate": round(gate, 1), "review": round(review, 1)}
 
 
-# Their render pct is trusted for the time left once it has moved this much,
-# and a new estimate never raises the time left by more than RISE_S for each
-# second gone by (so a slower render than planned shows it, gently).
-PCT_TRUSTED = 10.0
-RISE_S = 1.5
+# Their render runs in passes, all in one pct (chunk-GUB3SLZA.js): set-up to
+# 25, the frames captured 25-80, encoded 80-90, the MOV assembled 90-99. The
+# passes take very different time per point (rain, 658 frames: 26 s for the
+# 55 capture points, 19 s for the 10 encode ones), so their pct is turned into
+# the plan's own seconds first: RENDER_SETUP_S of set-up (_render_default),
+# then each pass's share of the per-frame part.
+RENDER_SETUP_S = 9.0
+RENDER_PASSES = ((25.0, 80.0, 0.55), (80.0, 90.0, 0.40), (90.0, 99.0, 0.05))
+# How far the measured speed may move the plan (x0.5 to x4). It moves it in
+# step with how much of the render is done, so an early, noisy rate barely
+# counts and the plan is never replaced at once (ux-anim-round-2 N7).
+SPEED_CLAMP = (0.5, 4.0)
+# The time left shown never falls faster than the clock, and rises by at most
+# (RISE_S - 1) for each second gone by: a make slower than planned holds the
+# number almost still rather than climbing back up.
+RISE_S = 1.25
+
+
+def render_share(pct: float | None) -> float:
+    """Their render pct as the share (0 to 1) of the per-frame work done,
+    weighted by how long each pass takes."""
+    if pct is None:
+        return 0.0
+    done = 0.0
+    for low, high, share in RENDER_PASSES:
+        done += share * min(1.0, max(0.0, (float(pct) - low) / (high - low)))
+    return done
 
 
 class _Progress:
     """What make() tells `on_progress`: the stage, the seconds left in it and
     the ones after it (eta_s, from estimate()) and the seconds so far. A
-    failing callback is logged and never stops a make."""
+    failing callback is logged and never stops a make.
+
+    One time left for the whole make: it counts down once across the stages
+    and their render's passes, and the render reports one percent for all of
+    its passes (no frame count that starts over)."""
 
     def __init__(self, callback, t0: float):
         self.callback = callback
@@ -1897,19 +1923,31 @@ class _Progress:
         self.stage: str | None = None
         self.since = t0
         self.pct: float | None = None
-        # Their first pct in this render and when it came: the rate is
-        # measured from there (it starts at 25 after a few seconds of set-up,
-        # so pct / time from the stage's start ran far too low, then high).
-        self.pct0: tuple[float, float] | None = None
-        # The last eta reported in this stage and when, so a new rate never
-        # makes the time left jump up (at most RISE_S each report).
+        # The last eta reported and when, for the whole make, so a stage
+        # change or a new rate never makes the shown time jump.
         self.last: tuple[float, float] | None = None
-        self.jumped = False
 
     def plan(self, frames: int, est: dict) -> None:
         self.frames = frames
         self.est = dict(est)
         self.planned = dict(est)
+
+    def _render_left(self, spent: float) -> float:
+        total = self.est.get("render", 0.0) if self.est else 0.0
+        if total <= 0:
+            return 0.0
+        setup = min(total, RENDER_SETUP_S * total / _render_default(self.frames))
+        if self.pct is None or self.pct < RENDER_PASSES[0][0]:
+            done = min(spent, setup)
+        else:
+            done = setup + (total - setup) * render_share(self.pct)
+        done = min(done, total)
+        if done <= 0:
+            return total
+        low, high = SPEED_CLAMP
+        speed = min(high, max(low, spent / done)) if spent > 0 else 1.0
+        speed = 1.0 + (speed - 1.0) * done / total
+        return (total - done) * speed
 
     def left(self, now: float) -> float | None:
         if self.stage == "done":
@@ -1918,12 +1956,8 @@ class _Progress:
             return None
         i = STAGES.index(self.stage)
         spent = now - self.since
-        moved = (self.pct - self.pct0[0]) if self.pct is not None and self.pct0 is not None else 0.0
-        if self.stage == "render" and moved >= PCT_TRUSTED:
-            # Their own progress, once it means something: on a busy PC
-            # (a video processing beside it) the wall-time guess ran to
-            # "almost done" at 30 % (review:anim finding 5).
-            here = (now - self.pct0[1]) * (100 - min(100.0, self.pct)) / moved
+        if self.stage == "render":
+            here = self._render_left(spent)
         else:
             here = max(0.0, self.est.get(self.stage, 0.0) - spent)
         return here + sum(self.est.get(s, 0.0) for s in STAGES[i + 1:])
@@ -1941,33 +1975,26 @@ class _Progress:
         now = time.monotonic()
         if stage != self.stage:
             self.stage, self.since = stage, now
-            self.pct = self.pct0 = self.last = None
-            self.jumped = False
-        if stage == "render" and extra.get("pct") is not None:
+            self.pct = None
+        if stage == "render":
             try:
-                self.pct = float(extra["pct"])
-                if self.pct0 is None:
-                    self.pct0 = (self.pct, now)
+                pct = float(extra["pct"]) if extra.get("pct") is not None else None
             except (TypeError, ValueError):
-                pass
+                pct = None
+            if pct is not None:
+                self.pct = max(self.pct or 0.0, pct)
+            # One percent for all of their passes; their per-pass frame
+            # counts went 658 of 658, then 30 of 658 (ux-anim-round-2 N7).
+            extra = {k: v for k, v in extra.items() if k not in ("pct", "done", "total")}
+            extra.update(pct=None if self.pct is None else round(100 * render_share(self.pct), 1),
+                         done=None, total=None)
         if self.callback is None:
             return
         left = self.left(now)
-        late = (stage == "render" and self.pct is not None and self.pct0 is not None
-                and self.pct - self.pct0[0] >= PCT_TRUSTED and self.est is not None
-                and now - self.since >= self.est.get("render", 0.0))
-        if late and not self.jumped:
-            # Past the planned render time, their own progress replaces the
-            # plan in one step: on a slow PC a gentle climb went 22 s up to
-            # 50 s over a minute (review:anim-r2 A5). Before that, an early
-            # rate is noise (set-up), so the gentle limit stays.
-            self.jumped = True
-        elif left is not None and self.last is not None:
-            # At most RISE_S more for each second gone by, whatever the
-            # reports' spacing: 1 s apart on a busy PC it stuck, 2 s apart it
-            # ran to "1 s left" and sat there (review:anim R6).
+        if left is not None and self.last is not None and stage != "done":
             dt = max(0.0, now - self.last[1])
-            left = min(left, max(0.0, self.last[0] - dt) + RISE_S * dt)
+            fallen = max(0.0, self.last[0] - dt)
+            left = min(max(left, fallen), fallen + RISE_S * dt)
         if left is not None:
             self.last = (left, now)
         try:

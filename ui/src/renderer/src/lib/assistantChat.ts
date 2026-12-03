@@ -224,7 +224,7 @@ export function stopProgress(): void {
 export interface ProgressView {
   /** "Making the animation: about 40 s left" */
   time: string
-  /** "Rendering frame 300 of 1291" */
+  /** "Rendering it: 40 %" */
   stage: string
   /** 0 to 0.99, for the bar; null while there is no estimate yet. */
   fraction: number | null
@@ -248,11 +248,11 @@ export function progressView(
   }
   let stage = stages[p.stage] ?? tr('Getting it ready')
   if (p.stage === 'render') {
+    // One percent over all of HyperFrames' passes: their frame count
+    // started over for each pass, which read as a restart (N7).
     stage =
-      p.total && p.done !== null
-        ? tr('Rendering frame {done} of {total}')
-            .replace('{done}', String(p.done))
-            .replace('{total}', String(p.total))
+      p.pct !== null && p.pct !== undefined
+        ? tr('Rendering it: {n} %').replace('{n}', String(Math.min(99, Math.floor(p.pct))))
         : tr('Rendering it')
   }
   if (p.eta_s === null || p.eta_s === undefined) {
