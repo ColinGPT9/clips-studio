@@ -211,8 +211,10 @@ def test_a_block_make_reports_check_render_done(fake_cli, tmp_path):
     assert stages[0] in ("start", "check") and stages[-1] == "done"
     assert "check" in stages and "render" in stages and "write" not in stages
     assert made["frames"] == 240
-    renders = [e for e in events if e["stage"] == "render" and e.get("total")]
-    assert [e["done"] for e in renders] == [60, 240]
+    # One percent for the whole render, never their per-pass frame counts.
+    renders = [e for e in events if e["stage"] == "render" and e.get("pct") is not None]
+    assert renders and all(e["done"] is None and e["total"] is None for e in renders)
+    assert [e["pct"] for e in renders] == sorted(e["pct"] for e in renders)
 
 
 def test_html_make_reports_check_render_done(fake_cli, tmp_path):
@@ -375,10 +377,10 @@ def test_the_render_time_left_follows_their_pct_without_jumping_up(monkeypatch):
     # Never up by more than (RISE_S - 1) for each second gone by.
     assert all(b <= a + (hf.RISE_S - 1) * (t2 - t1) + 0.1
                for a, b, t1, t2 in zip(etas, etas[1:], times, times[1:]))
-    # At 70 % after 35.5 s of measured progress: their pct says about 24 s of
-    # render left, plus the gate's 7.
+    # At their 70 % (in the capture pass, so most of the encode is still to
+    # come): about 24 s of render left plus the gate's 7, never far below.
     at70 = seen[7]["eta_s"]
-    assert 15 <= at70 <= 32
+    assert 24 <= at70 <= 40
 
 
 def test_a_slow_render_raises_the_time_left_bit_by_bit(monkeypatch):
@@ -422,10 +424,11 @@ def test_the_time_left_on_a_busy_pc_neither_sticks_nor_runs_to_one_second(monkey
             assert max(window) - min(window) > 1, (gap, s)
 
 
-def test_past_the_planned_render_time_the_time_left_jumps_once_to_their_figure(monkeypatch):
-    # review:anim-r2 A5: a 130 s render planned at 44.5 s climbed 0.5 s every
-    # second for a minute. Past the planned render time, one step up to the
-    # figure their pct gives; then it counts down.
+def test_a_slow_render_never_jumps_back_up(monkeypatch):
+    # review:anim-r2 A5 wanted a slow render's time left to catch up; his
+    # N7 (ux-anim-round-2) wants it never to climb back by more than a few
+    # seconds. A 130 s render planned at 44.5 s: it holds nearly still, and
+    # never falls faster than the clock.
     clock = [0.0]
     monkeypatch.setattr(hf.time, "monotonic", lambda: clock[0])
     seen = []
@@ -435,9 +438,105 @@ def test_past_the_planned_render_time_the_time_left_jumps_once_to_their_figure(m
     for t in range(1, 128):
         clock[0] = float(t)
         p.report("render", pct=min(99.0, 100 * t / 130))
-        seen[-1]["t"] = t
     etas = [s["eta_s"] for s in seen]
-    rises = sum(1 for a, b in zip(etas, etas[1:]) if b > a + 0.01)
-    assert rises < 0.3 * len(etas)       # was about half; the rest climb before the planned time
-    at60 = next(s for s in seen if s.get("t") == 60)
-    assert 60 <= at60["eta_s"] <= 80     # about 70 s really left
+    assert all(b >= a - 1.05 for a, b in zip(etas, etas[1:]))
+    assert all(b <= a + (hf.RISE_S - 1) + 0.05 for a, b in zip(etas, etas[1:]))
+    assert etas[-1] > 0
+
+
+# ---- N7 replays: the two makes ux-anim-round-2 timed (seconds since the make began) ------
+
+
+def _rain_make():
+    """The rain ask: 21.9 s, 658 frames; capture, encode and assemble passes."""
+    ev = [(0.0, "check", None), (10.5, "render", None)]
+    capture = [(18, 5), (20, 52), (22, 109), (24, 163), (26, 224), (28, 278), (30, 340), (32, 393),
+               (34, 450), (36, 503), (38, 562), (40, 615), (42, 657), (44, 658)]
+    ev += [(t, "render", 25 + 55 * d / 658) for t, d in capture]
+    encode = [(48, 30), (50, 114), (52, 195), (54, 281), (56, 364), (58, 426), (61, 507), (63, 588), (64.5, 658)]
+    ev += [(t, "render", 80 + 10 * d / 658) for t, d in encode]
+    ev += [(65, "render", 99.0), (65.8, "gate", None), (70.3, "done", None)]
+    return 658, 21.9, ev
+
+
+def _leak_make():
+    """The light leak ask: 5 s, 150 frames."""
+    ev = [(0.0, "check", None), (6.5, "render", None)]
+    ev += [(t, "render", 25 + 55 * d / 150) for t, d in [(13, 1), (16, 18), (18, 94), (20, 142), (22, 150)]]
+    ev += [(24, "render", 80 + 10 * 63 / 150), (25.5, "render", 90.0), (26, "render", 99.0),
+           (26.5, "gate", None), (29.5, "done", None)]
+    return 150, 5.0, ev
+
+
+def _replay(monkeypatch, frames, seconds, events):
+    """What the panel shows each half second: (t, shown, really left, pct)."""
+    clock = [0.0]
+    monkeypatch.setattr(hf.time, "monotonic", lambda: clock[0])
+    seen = []
+    p = hf._Progress(lambda e: seen.append((clock[0], e)), 0.0)
+    p.plan(frames, hf.estimate("template", frames, seconds))
+    for t, stage, pct in events:
+        clock[0] = t
+        p.report(stage, **({} if pct is None else {"pct": pct}))
+    end = events[-1][0]
+    out = []
+    for i in range(int(end * 2)):
+        t = i / 2
+        at, last = [x for x in seen if x[0] <= t][-1]
+        out.append((t, max(0.0, last["eta_s"] - (t - at)), end - t, last.get("pct")))
+    return out
+
+
+@pytest.mark.parametrize("make", [_rain_make, _leak_make])
+def test_the_time_left_is_honest_from_start_to_end(monkeypatch, make):
+    shown = _replay(monkeypatch, *make())
+    for i, (t, value, really, _) in enumerate(shown):
+        # Never more than 25 % below the real time left (3 s for the last
+        # few seconds, which the panel shows as "about 5 s" anyway).
+        assert value >= min(0.75 * really, really - 3), (t, value, really)
+        # Never back up by more than a few seconds over any number shown before.
+        if i:
+            assert value <= min(v for _, v, _, _ in shown[:i]) + 5, (t, value)
+
+
+@pytest.mark.parametrize("make", [_rain_make, _leak_make])
+def test_one_count_across_every_render_pass(monkeypatch, make):
+    pcts = [pct for _, _, _, pct in _replay(monkeypatch, *make()) if pct is not None]
+    assert pcts == sorted(pcts) and pcts[-1] >= 99
+
+
+# ---- N7: "Getting it ready" and the time left from the moment of the ask ---------------
+
+
+def test_an_ask_shows_the_time_left_while_the_model_picks():
+    pytest.importorskip("fastapi")
+    from server.animations_api import Runs, ask_estimate
+
+    total, make = ask_estimate(21.9)
+    assert total > make > 40          # the rain make on this PC took about 70 s
+    now = [0.0]
+    runs = Runs(clock=lambda: now[0])
+    runs.asked("r", total, make)
+    got = runs.get("r")
+    assert got["stage"] == "start" and got["eta_s"] == round(total, 1)
+    assert not {"asked", "later", "offset"} & set(got)
+    now[0] = 60.0                     # a slow pick waits at the make's guess
+    assert runs.get("r")["eta_s"] == round(make, 1)
+    # The make goes on from the ask: the seconds so far count the pick.
+    now[0] = 22.0
+    runs.start("r", "template")
+    runs.update("r", {"stage": "check", "eta_s": 60.0, "elapsed_s": 0.0})
+    assert runs.get("r")["elapsed_s"] == 22.0 and runs.get("r")["eta_s"] == 60.0
+    runs.settle("r")                  # a make under way is kept
+    assert runs.get("r")["stage"] == "check"
+
+
+def test_an_ask_that_made_nothing_leaves_no_line():
+    pytest.importorskip("fastapi")
+    from server.animations_api import Runs, ask_estimate
+
+    runs = Runs()
+    runs.asked("r", *ask_estimate(None))
+    runs.settle("r")
+    assert runs.get("r") == {"run": "r", "stage": None}
+

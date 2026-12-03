@@ -128,8 +128,10 @@ def test_the_progress_block_counts_down_and_names_the_stage(tmp_path):
     const v = (p, now) => m.progressView({ ...base, ...p }, now);
     return [
       v({ stage: 'start', eta_s: null, elapsed_s: 0 }, 1000),
-      v({ stage: 'render', eta_s: 42, elapsed_s: 10, done: 300, total: 1291 }, 1000),
-      v({ stage: 'render', eta_s: 42, elapsed_s: 10, done: 300, total: 1291 }, 11000),
+      v({ stage: 'start', eta_s: 80, elapsed_s: 0 }, 1000),
+      v({ stage: 'render', eta_s: 42, elapsed_s: 10 }, 1000),
+      v({ stage: 'render', eta_s: 42, elapsed_s: 10, pct: 40.6 }, 1000),
+      v({ stage: 'render', eta_s: 42, elapsed_s: 10, pct: 40.6 }, 11000),
       v({ stage: 'write', eta_s: 200, elapsed_s: 0 }, 1000),
       v({ stage: 'write', attempt: 2, eta_s: 3, elapsed_s: 60 }, 10000),
       v({ stage: 'gate', eta_s: 4, elapsed_s: 60 }, 1000),
@@ -141,8 +143,13 @@ def test_the_progress_block_counts_down_and_names_the_stage(tmp_path):
     """
     out = _run(tmp_path, body)
     assert out[0] == {"time": "Making the animation…", "stage": "Getting it ready", "fraction": None}
+    # From the moment of the ask, while the model picks: the time and "Getting it ready".
+    extra = [out.pop(1), out.pop(1)]
+    assert extra[0]["time"] == "Making the animation: about 80 s left" and extra[0]["stage"] == "Getting it ready"
+    assert extra[1]["stage"] == "Rendering it"
     assert out[1]["time"] == "Making the animation: about 45 s left"
-    assert out[1]["stage"] == "Rendering frame 300 of 1291"
+    # One percent over every render pass, never a frame count that starts over.
+    assert out[1]["stage"] == "Rendering it: 40 %"
     # Ten seconds on, with no new report, the line has counted down.
     assert out[2]["time"] == "Making the animation: about 35 s left"
     assert out[2]["fraction"] > out[1]["fraction"]
