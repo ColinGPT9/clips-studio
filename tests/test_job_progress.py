@@ -70,7 +70,7 @@ def test_stage_tables_match_the_app():
     table = source[source.index("const STAGES"):]
     table = table[:table.index("\n}\n")]
     app = {name: (float(base), float(weight), label) for name, base, weight, label in re.findall(
-        r"^  (\w+): \{ base: ([\d.]+), weight: ([\d.]+), label: '([^']*)' \}", table, re.MULTILINE)}
+        r"^  '?([\w .]+?)'?: \{ base: ([\d.]+), weight: ([\d.]+), label: '([^']*)' \}", table, re.MULTILINE)}
     assert list(app) == list(_STAGES)
     assert app == {name: (float(base), float(weight), label) for name, (base, weight, label) in _STAGES.items()}
     assert _STAGES["understand"] == (0.65, 0.05, "Understanding the moments")
@@ -131,3 +131,13 @@ def test_the_app_names_the_plugin_in_the_label_too(tmp_path):
                                     "Understanding moments with Quarkbloom Notes",
                                     "Ranking the best moments", "Finding the best moments",
                                     "Suggesting edits with Quarkbloom Trimmer", "Suggesting edits"]
+
+
+def test_the_one_time_conversion_has_its_own_label(worker):
+    """A long AV1 file's up-front H.264 conversion used to leave the bar on
+    'Downloaded' (or 'Starting') with nothing to say what was happening
+    (#309, #314, #332)."""
+    worker._record_progress(7, {"stage": "converting source to H.264"})
+    snap = worker.progress_snapshot(7)
+    assert snap["label"] == "Converting video to H.264 (one time)"
+    assert snap["percent"] == 15

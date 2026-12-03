@@ -17,6 +17,8 @@ export interface JobProgress {
 const STAGES: Record<string, { base: number; weight: number; label: string }> = {
   download: { base: 0.0, weight: 0.15, label: 'Downloading video' },
   downloaded: { base: 0.15, weight: 0.0, label: 'Downloaded' },
+  // The one-time H.264 conversion of an AV1/VP9/H.265 file (core/pipeline.py).
+  'converting source to H.264': { base: 0.15, weight: 0.0, label: 'Converting video to H.264 (one time)' },
   transcribe: { base: 0.15, weight: 0.25, label: 'Transcribing speech' },
   signals: { base: 0.4, weight: 0.05, label: 'Analyzing audio & visuals' },
   analyze: { base: 0.45, weight: 0.2, label: 'Finding the best moments' },
