@@ -400,10 +400,12 @@ def install(app, *, config, db, data_dir, broadcaster=None, live_bridge=None) ->
 
         return bool(row["path"]) and in_project_exports(row["path"], data_path)
 
-    def _put_in(project_id: str) -> str:
+    def _put_in(project_id: str, change: dict | None = None) -> str:
         """Apply the queued change now: "applied", "held" (the editor's
         window has the project: the app closes, applies and reopens it on
-        the event) or "later" (no editor here: the next open does it)."""
+        the event) or "later" (no editor here: the next open does it). On a
+        failure `change` (what queue() returned) is taken back out: the
+        person is told it failed, so it never lands later on its own."""
         from core.binaries import editor_exe
 
         exe = editor_exe()
@@ -416,6 +418,8 @@ def install(app, *, config, db, data_dir, broadcaster=None, live_bridge=None) ->
             publish({"type": "editor_animations", "project_id": project_id, "state": "pending"})
             return "held"
         except animations.Failed as e:
+            if change and change.get("id"):
+                animations.withdraw(data_path, project_id, change["id"])
             raise HTTPException(500, {"message": str(e)}) from e
         publish({"type": "editor_animations", "project_id": project_id, "state": "applied"})
         return "applied"
@@ -576,10 +580,10 @@ def install(app, *, config, db, data_dir, broadcaster=None, live_bridge=None) ->
         out["count"] = len(chosen)
         out["names"] = [c["name"] for c in chosen]
         if (which or "all").lower() == "all":
-            animations.queue(data_path, target["id"], {"remove": "all"})
+            queued = animations.queue(data_path, target["id"], {"remove": "all"})
         else:
-            animations.queue(data_path, target["id"], {"remove": {"files": [c["file"] for c in chosen]}})
-        out["applied"] = _put_in(target["id"])
+            queued = animations.queue(data_path, target["id"], {"remove": {"files": [c["file"] for c in chosen]}})
+        out["applied"] = _put_in(target["id"], queued)
         out["layers"] = [la for la in found if la["file"] not in {c["file"] for c in chosen}]
         return out
 
@@ -747,8 +751,8 @@ def install(app, *, config, db, data_dir, broadcaster=None, live_bridge=None) ->
             # clip's record and file are left alone until the next export (HF-L).
             change = ({"replace": {"file": old["file"], "add": overlay}} if old is not None else {"add": overlay})
             before = _layers_now(target)
-            animations.queue(data_path, target["id"], change)
-            applied = _put_in(target["id"])
+            queued = animations.queue(data_path, target["id"], change)
+            applied = _put_in(target["id"], queued)
             return {**out, "editor": True, "project_id": target["id"], "applied": applied,
                     "replaced": old["name"] if old else None, "layers": _layers_then(target, applied, before, change)}
         return {**out, "editor": False, "overlays": [*_overlays(row), overlay]}
@@ -804,8 +808,8 @@ def install(app, *, config, db, data_dir, broadcaster=None, live_bridge=None) ->
             if abs(want - layer["duration"]) < frame and abs(start - layer["start"]) < frame:
                 return {**out, "mode": "same", "applied": "applied", "layers": found}
             change = {"retime": {"file": layer["file"], "start": start, "duration": want}}
-            animations.queue(data_path, target["id"], change)
-            applied = _put_in(target["id"])
+            queued = animations.queue(data_path, target["id"], change)
+            applied = _put_in(target["id"], queued)
             return {**out, "mode": "retime", "applied": applied,
                     "layers": _layers_then(target, applied, found, change)}
         if record is None:
@@ -836,7 +840,7 @@ def install(app, *, config, db, data_dir, broadcaster=None, live_bridge=None) ->
         if made.get("blend") and made["blend"] != "normal":
             overlay["blend"] = made["blend"]
         change = {"replace": {"file": layer["file"], "add": overlay}}
-        animations.queue(data_path, target["id"], change)
-        applied = _put_in(target["id"])
+        queued = animations.queue(data_path, target["id"], change)
+        applied = _put_in(target["id"], queued)
         return {**out, "mode": "remake", "overlay": overlay, "total_s": made.get("total_s"), "loop": made.get("loop"),
                 "applied": applied, "layers": _layers_then(target, applied, found, change)}
