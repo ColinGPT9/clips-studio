@@ -447,6 +447,23 @@ def install(app, *, config, db, data_dir, broadcaster=None) -> None:
         the event) or "later" (no editor here: the next open does it)."""
         from core.binaries import editor_exe
 
+        # The editor shows the project with live edits (step KL): the change
+        # goes into its window as one undo step, nothing closes (KL's
+        # DESIGN section 4, black-box S3). Not shown, or refused (an export,
+        # an open window, a drag): the changes stay queued for today's path.
+        from kitty_editor import live
+
+        bridge = getattr(app.state, "live_bridge", None)
+        if live.shown(bridge, project_id):
+            try:
+                animations.apply_live(data_path, project_id, bridge=bridge)
+            except (live.NotShown, live.Refused):
+                pass
+            except animations.Failed as e:
+                raise HTTPException(500, {"message": str(e)}) from e
+            else:
+                publish({"type": "editor_animations", "project_id": project_id, "state": "applied"})
+                return "applied"
         exe = editor_exe()
         if exe is None:
             return "later"
@@ -504,8 +521,12 @@ def install(app, *, config, db, data_dir, broadcaster=None) -> None:
 
     def _layers_then(target, applied: str, before: list[dict], change: dict) -> list[dict]:
         """The layers after a change: read back when it went in now, else
-        as they will be once the editor takes it (held or later)."""
-        return _layers_now(target) if applied == "applied" else layers_after(before, change)
+        as they will be once the editor takes it (held or later). Put in
+        live, the saved file lags until the editor's autosave: as planned."""
+        from kitty_editor import live
+
+        shown = target is not None and live.shown(getattr(app.state, "live_bridge", None), target["id"])
+        return _layers_now(target) if applied == "applied" and not shown else layers_after(before, change)
 
     @app.get("/animations/catalog")
     def animations_catalog(query: str = "", block: str = "", effect: str = "", kind: str = "",

@@ -767,6 +767,132 @@ def apply(data_dir, project_id: str, *, exe: str, open_session=None) -> dict:
         return {"added": len(made), "removed": removed, "changed": changed}
 
 
+def apply_live(data_dir, project_id: str, *, bridge) -> dict:
+    """The queued changes put into the editor's window while it shows the
+    project (step KL's hook, its DESIGN section 4; KL black-box S3): the same
+    adds, removes, replaces and retimes as apply, made on the document as
+    the editor has it (unsaved edits kept) and sent as ONE kittyPatch, so
+    one Ctrl+Z there takes them back and nothing closes. An animation file
+    stays in the editor's bin after a remove (a live change never takes a
+    file out of it). Raises live.NotShown (use apply then; the changes stay
+    queued), live.Refused (the plain reason; the changes stay queued for
+    the next try) or Failed. Returns {"added", "removed", "changed",
+    "live": True, "rev"}."""
+    import itertools
+
+    from kitty_editor import live
+
+    with registry.project_lock(project_id):
+        if not live.shown(bridge, project_id):
+            raise live.NotShown(project_id)
+        changes = _take(data_dir, project_id)
+        if not changes:
+            return {"added": 0, "removed": 0, "changed": 0, "live": True, "rev": None}
+        try:
+            manifest = registry.load(data_dir, project_id)
+            home = registry.folder(data_dir, project_id)
+            last = max((i for i, c in enumerate(changes) if c.get("remove") == "all"), default=-1)
+            removing = last >= 0
+            ops = [c for c in changes[last + 1:]
+                   if isinstance(c.get("remove"), dict) or isinstance(c.get("replace"), dict)
+                   or isinstance(c.get("retime"), dict)]
+            planned, missing = [], False
+            for change in changes[last + 1:]:
+                entry = change.get("add")
+                if entry is None and isinstance(change.get("replace"), dict):
+                    entry = change["replace"].get("add")
+                if not isinstance(entry, dict) or not bare_file(entry.get("file")):
+                    continue
+                file = animations_dir(data_dir) / entry["file"]
+                if not file.is_file():
+                    missing = True
+                    continue
+                path = link_into(home / "media", file)
+                seconds = registry.probe_seconds(path)
+                if seconds <= 0:
+                    # The file's length can't be told here: the editor's own
+                    # import (the file path) reads it.
+                    raise live.NotShown(project_id)
+                planned.append({**entry, "add_id": change["id"], "path": str(path), "seconds": seconds})
+        except live.NotShown:
+            _put_back(data_dir, project_id, changes)
+            raise
+        except Exception as e:
+            _put_back(data_dir, project_id, changes)
+            raise Failed(NOT_APPLIED) from e
+        counts: dict = {}
+
+        def transform(document: dict) -> dict:
+            # A pure function of the document: live.edit runs it again after
+            # a conflict.
+            source = source_tab(document, manifest)
+            if source is None:
+                raise ValueError("no clip tab")
+            present = {str(c.get(ADD_KEY)) for c in source.get("clips") or ()
+                       if isinstance(c, dict) and c.get(ADD_KEY)}
+            numbers = itertools.count(1)
+
+            def mint(prefix: str) -> str:
+                return f"new:{prefix}{next(numbers)}"
+
+            made: list[tuple[str, dict]] = []
+            for entry in planned:
+                if entry["add_id"] in present:
+                    continue
+                # As add_layers: the file in the bin (once), a lane on top,
+                # the whole file at its start; shaped by tag() below.
+                media = next((str(m.get("id")) for m in document.get("media") or () if isinstance(m, dict)
+                              and registry.same_path(str(m.get("path") or m.get("$probe") or ""), entry["path"])),
+                             None)
+                if media is None:
+                    media = mint("m")
+                    document.setdefault("media", []).append({"id": media, "path": entry["path"],
+                                                             "$probe": entry["path"]})
+                lane = {"id": mint("t"), "muted": False, "visible": True}
+                source.setdefault("tracks", []).append(lane)
+                clip = {"id": mint("c"), "kind": "video", "mediaId": media, "trackId": lane["id"],
+                        "start": max(0.0, _num(entry.get("start"), 0.0)), "duration": entry["seconds"],
+                        "sourceStart": 0.0, "speed": 1.0, "volume": 1.0, "scale": 1.0, "offsetX": 0.0,
+                        "offsetY": 0.0, "rotation": 0.0, "opacity": 1.0, "fadeIn": 0.0, "fadeOut": 0.0,
+                        "name": Path(entry["path"]).name}
+                source.setdefault("clips", []).append(clip)
+                made.append((clip["id"], {k: v for k, v in entry.items() if k not in ("path", "seconds")}))
+            ids = [clip_id for clip_id, _ in made]
+            tag(document, made)
+            removed = _strip(document, set(ids)) if removing else 0
+            _copy_to_tabs(document, source, ids, mint)
+            changed = 0
+            for change in ops:
+                if isinstance(change.get("remove"), dict):
+                    files = {f for f in (bare_file(x) for x in change["remove"].get("files") or ()) if f}
+                    removed += _strip(document, set(), files=files)
+                elif isinstance(change.get("replace"), dict):
+                    old = bare_file(change["replace"].get("file"))
+                    if old and _replace(document, old, change["id"]):
+                        changed += 1
+                elif isinstance(change.get("retime"), dict):
+                    when = change["retime"]
+                    changed += _retime(document, bare_file(when.get("file")) or "", when.get("start"),
+                                       when.get("duration")) and 1
+            counts.update(added=len(made), removed=removed, changed=changed)
+            return document
+
+        try:
+            done = live.edit(bridge, data_dir, project_id, transform, kind="animations", label="the animation")
+        except (live.NotShown, live.Refused):
+            _put_back(data_dir, project_id, changes)
+            raise
+        except Exception as e:
+            _put_back(data_dir, project_id, changes)
+            raise Failed(NOT_APPLIED) from e
+        if missing:
+            registry.update(data_dir, project_id, lambda m: m.update(
+                notes=[*(n for n in m.get("notes") or () if n != NOTE_MISSING), NOTE_MISSING]))
+        _done(data_dir, project_id)
+        return {"added": counts.get("added", 0), "removed": counts.get("removed", 0),
+                "changed": counts.get("changed", 0), "live": True, "rev": done.rev_after}
+
+
 def check_files(data_dir, project_id: str) -> int:
     """Before a project opens: an animation layer whose file is gone from
     the project's media folder is linked again from the animations folder by

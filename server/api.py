@@ -979,6 +979,8 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
     # Live edits on the project the editor shows (step KL): a bridge to the
     # desktop app's main process, off without its secret.
     live_bridge = editor_live_api.install(app, data_dir=data_dir, session_secret=desktop_session)
+    # AI Chat's animations go in through it too (server/animations_api.py _put_in).
+    app.state.live_bridge = live_bridge
     kitty_editor_api.install(app, db=db, data_dir=data_dir, session_secret=desktop_session,
                              broadcaster=broadcaster, config=config,
                              clip_captions=lambda row: _clip_captions(row, as_burned=True),
