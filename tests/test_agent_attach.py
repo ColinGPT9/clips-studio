@@ -461,6 +461,36 @@ def test_an_answer_with_no_tool_gets_one_nudge(app, video):
     assert r.json()["attachment"]["state"] == "queued"
 
 
+def test_an_answer_after_only_reading_tools_gets_the_nudge(app, video):
+    # Black-box X1: the model checked the queue and said a run was going
+    # when nothing was queued. The reminder still goes, once.
+    app.say([("queue_status", {})], "I already started making shorts. The job is currently running.",
+            [("queue_local_file", {})], "Queued it.")
+    r = app.chat("make shorts from this video", attachment={"path": video})
+    assert r.status_code == 200, r.text
+    assert len(app.asked) == 4
+    nudges = [m for m in app.asked[2]["messages"] if m == {"role": "user", "content": agent.ATTACHED_NUDGE}]
+    assert len(nudges) == 1
+    assert len(_local_calls(app)) == 1 and r.json()["attachment"]["state"] == "queued"
+
+
+def test_no_nudge_after_the_attached_videos_own_tool(app, video):
+    from server.api import _local_video_id
+
+    src = Path(video).resolve()
+    vid = _local_video_id(src, src.stat())
+    d = app.db()
+    try:
+        d.upsert_video(vid, title="stream")
+        d.add_job("process", "{}", video_id=vid, title="stream")
+    finally:
+        d.conn.close()
+    app.say([("queue_local_file", {})], "It is already in the queue.")
+    r = app.chat("make shorts from this video", attachment={"path": video})
+    assert r.status_code == 200, r.text
+    assert len(app.asked) == 2 and r.json()["attachment"]["state"] == "inqueue"
+
+
 def test_the_nudge_is_said_once_and_a_question_stands(app, video):
     app.say("What would you like to send?", "What would you like to send?")
     r = app.chat("send", attachment={"path": video})
