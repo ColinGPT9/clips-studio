@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from '
 import { openAISetup } from '../lib/aiSetup'
 import { api, type AgentModelList, type EditorShape } from '../lib/api'
 import {
+  afterStoppedRun,
   chatState,
   historyFor,
   newRunId,
@@ -336,7 +337,8 @@ export default function Assistant({
       // its own answers, and every result again would fill the context. The
       // names let it see that a reply which said "I'm adjusting it" changed
       // nothing (N6).
-      const history = historyFor(prior)
+      // With a video attached, a stopped run's ask and reply stay out (bb X1).
+      const history = historyFor(video ? afterStoppedRun(prior, now.runs) : prior)
       // The Generate bar's settings travel with the message. Without
       // them a job asked for in the chat ignored every toggle above it:
       // captions came back burned in however often the box was unticked,
