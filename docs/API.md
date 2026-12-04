@@ -1678,6 +1678,18 @@ sentence.
 typed variables, and `GET /animations/effect?name=` gives one effect. `GET
 /animations/progress?run=` reads how far AI Chat's make is (stage, frames, the seconds left).
 
+For the editor's Library > Animations page ("Animations by hand", no AI):
+`GET /animations/catalog?all=1` lists every template and block (no components), unsearched and
+unpaged, each with its page `group` ("Clips Kitty", "Over the video", "Text and cards", "Other
+blocks", "Can't be added"), `addable`/`reason`, `has_preview` and `poster`, plus `groups` and the
+HyperFrames `version`. `GET /animations/preview?name=` gives one effect's preview as pictures in
+the data folder (`{name, poster, frames}`, 12 frames 360 px wide, or `{name, error}`): only the
+poster and MP4 the catalog itself names are fetched (https on `static.heygen.ai`, at most 25 MB,
+once), and the in-app templates' come with the app. A make may say `source: "page"` or `"chat"`;
+the layer's record (`GET /animations/record`) then has `by`, with `hyperframes` (the version that
+made it) and, for a template, `template_rev`. While the editor shows the project, an add, a change
+and a delete each go in as one undo step there (the live edits below); otherwise as before.
+
 `POST /editor/projects/{id}/animations/apply` (internal, the desktop app's) puts the
 animations queued for a project in after the editor's window let go of it.
 

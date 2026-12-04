@@ -923,6 +923,8 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
     # tools; laying one on a clip is the re-render (render_opts overlays).
     from server import animations_api
 
+    # KL's live bridge (app.state.live_bridge) is set once the editor routes
+    # are installed below.
     animations_api.install(app, config=config, db=db, data_dir=data_dir, broadcaster=broadcaster)
 
     # Plugins: install, turn on and off, roll back and remove community
@@ -979,7 +981,8 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
     # Live edits on the project the editor shows (step KL): a bridge to the
     # desktop app's main process, off without its secret.
     live_bridge = editor_live_api.install(app, data_dir=data_dir, session_secret=desktop_session)
-    # AI Chat's animations go in through it too (server/animations_api.py _put_in).
+    # AI Chat's and the by-hand page's animations go in through it too
+    # (server/animations_api.py _put_in).
     app.state.live_bridge = live_bridge
     kitty_editor_api.install(app, db=db, data_dir=data_dir, session_secret=desktop_session,
                              broadcaster=broadcaster, config=config,

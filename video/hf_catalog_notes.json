@@ -1,0 +1,427 @@
+{
+ "hyperframes": "0.9.94",
+ "measured": "2026-12-01",
+ "how": "snapshot at 50 % of the block's length at its own size; share = pixels with alpha >= 250; covers = share > 0.9",
+ "blocks": {
+  "ai-answer-rank": {
+   "covers": true,
+   "share": 1.0
+  },
+  "ai-chat-reveal": {
+   "covers": true,
+   "share": 1.0
+  },
+  "app-showcase": {
+   "covers": true,
+   "share": 1.0
+  },
+  "apple-money-count": {
+   "covers": true,
+   "share": 1.0
+  },
+  "bar-chart-race": {
+   "covers": true,
+   "share": 1.0
+  },
+  "blue-sweater-intro-video": {
+   "covers": true,
+   "share": 1.0
+  },
+  "camera-dolly-zoom": {
+   "covers": true,
+   "share": 1.0
+  },
+  "carousel-circle-1": {
+   "covers": true,
+   "share": 1.0
+  },
+  "carousel-circle-2": {
+   "covers": true,
+   "share": 1.0
+  },
+  "carousel-circle-3": {
+   "covers": true,
+   "share": 1.0
+  },
+  "carousel-circle-4": {
+   "covers": true,
+   "share": 1.0
+  },
+  "carousel-circle-5": {
+   "covers": true,
+   "share": 1.0
+  },
+  "carousel-orbit-1": {
+   "covers": true,
+   "share": 1.0
+  },
+  "carousel-orbit-2": {
+   "covers": true,
+   "share": 1.0
+  },
+  "carousel-orbit-3": {
+   "covers": true,
+   "share": 1.0
+  },
+  "carousel-orbit-4": {
+   "covers": true,
+   "share": 1.0
+  },
+  "carousel-orbit-5": {
+   "covers": true,
+   "share": 1.0
+  },
+  "carousel-path-1": {
+   "covers": true,
+   "share": 1.0
+  },
+  "carousel-path-2": {
+   "covers": true,
+   "share": 1.0
+  },
+  "carousel-path-3": {
+   "covers": true,
+   "share": 1.0
+  },
+  "carousel-path-4": {
+   "covers": true,
+   "share": 1.0
+  },
+  "carousel-path-5": {
+   "covers": true,
+   "share": 1.0
+  },
+  "carousel-text-circle-1": {
+   "covers": true,
+   "share": 1.0
+  },
+  "carousel-text-circle-2": {
+   "covers": true,
+   "share": 1.0
+  },
+  "carousel-text-circle-3": {
+   "covers": true,
+   "share": 1.0
+  },
+  "carousel-text-circle-4": {
+   "covers": true,
+   "share": 1.0
+  },
+  "carousel-text-circle-5": {
+   "covers": true,
+   "share": 1.0
+  },
+  "carousel-vision-1": {
+   "covers": true,
+   "share": 1.0
+  },
+  "carousel-vision-2": {
+   "covers": true,
+   "share": 1.0
+  },
+  "carousel-vision-3": {
+   "covers": true,
+   "share": 1.0
+  },
+  "carousel-vision-4": {
+   "covers": true,
+   "share": 1.0
+  },
+  "carousel-vision-5": {
+   "covers": true,
+   "share": 1.0
+  },
+  "chatgpt-exchange": {
+   "covers": true,
+   "share": 1.0
+  },
+  "chrome-orb": {
+   "covers": true,
+   "share": 1.0
+  },
+  "cinemagraph": {
+   "covers": true,
+   "share": 1.0
+  },
+  "claude-exchange": {
+   "covers": true,
+   "share": 1.0
+  },
+  "code-3d-extrude": {
+   "covers": true,
+   "share": 1.0
+  },
+  "code-diff": {
+   "covers": true,
+   "share": 1.0
+  },
+  "code-highlight": {
+   "covers": true,
+   "share": 1.0
+  },
+  "code-morph": {
+   "covers": true,
+   "share": 1.0
+  },
+  "code-particle-assemble": {
+   "covers": true,
+   "share": 1.0
+  },
+  "code-scroll": {
+   "covers": true,
+   "share": 1.0
+  },
+  "code-shader-dissolve": {
+   "covers": true,
+   "share": 1.0
+  },
+  "code-snippet-apple-terminal-pro": {
+   "covers": true,
+   "share": 1.0
+  },
+  "code-snippet-dark-2026": {
+   "covers": true,
+   "share": 1.0
+  },
+  "code-snippet-dark-modern": {
+   "covers": true,
+   "share": 1.0
+  },
+  "code-typing": {
+   "covers": true,
+   "share": 1.0
+  },
+  "cuboid-carousel": {
+   "covers": false,
+   "share": 0.0
+  },
+  "data-chart": {
+   "covers": true,
+   "share": 1.0
+  },
+  "exploded-stack": {
+   "covers": true,
+   "share": 1.0
+  },
+  "flowchart": {
+   "covers": true,
+   "share": 1.0
+  },
+  "frost": {
+   "covers": true,
+   "share": 1.0
+  },
+  "frost-sequence-camera-orbit": {
+   "covers": false,
+   "share": 0.0
+  },
+  "goo": {
+   "covers": true,
+   "share": 1.0
+  },
+  "gooey-split": {
+   "covers": true,
+   "share": 1.0
+  },
+  "heatmap": {
+   "covers": true,
+   "share": 1.0
+  },
+  "heygen-avatar-promo-card": {
+   "covers": true,
+   "share": 1.0
+  },
+  "hologram": {
+   "covers": true,
+   "share": 1.0
+  },
+  "holographic": {
+   "covers": true,
+   "share": 1.0
+  },
+  "ios26-liquid-glass": {
+   "covers": true,
+   "share": 1.0
+  },
+  "light-edge": {
+   "covers": true,
+   "share": 1.0
+  },
+  "liquid-glass-notification": {
+   "covers": true,
+   "share": 1.0
+  },
+  "liquid-glass-widgets": {
+   "covers": true,
+   "share": 1.0
+  },
+  "liquid-metal": {
+   "covers": true,
+   "share": 1.0
+  },
+  "logo-outro": {
+   "covers": true,
+   "share": 1.0
+  },
+  "lottie-character-walk": {
+   "covers": false,
+   "share": 0.0
+  },
+  "macos-tahoe-liquid-glass": {
+   "covers": true,
+   "share": 1.0
+  },
+  "message-thread-reveal": {
+   "covers": true,
+   "share": 1.0
+  },
+  "mk-line-graph": {
+   "covers": false,
+   "share": 0.002
+  },
+  "mk-placeholder-grid": {
+   "covers": false,
+   "share": 0.636
+  },
+  "mk-progress-stat": {
+   "covers": false,
+   "share": 0.005
+  },
+  "mk-specs-list": {
+   "covers": false,
+   "share": 0.001
+  },
+  "nebula": {
+   "covers": true,
+   "share": 1.0
+  },
+  "north-korea-locked-down": {
+   "covers": true,
+   "share": 1.0
+  },
+  "notes-reveal": {
+   "covers": true,
+   "share": 1.0
+  },
+  "notification-cascade": {
+   "covers": true,
+   "share": 1.0
+  },
+  "nyc-paris-flight": {
+   "covers": true,
+   "share": 1.0
+  },
+  "obsidian": {
+   "covers": true,
+   "share": 1.0
+  },
+  "orbit-card": {
+   "covers": false,
+   "share": 0.0
+  },
+  "oscilloscope-trace": {
+   "covers": true,
+   "share": 1.0
+  },
+  "plastic": {
+   "covers": true,
+   "share": 1.0
+  },
+  "product-turntable": {
+   "covers": true,
+   "share": 1.0
+  },
+  "rack-focus": {
+   "covers": true,
+   "share": 1.0
+  },
+  "share-sheet-carousel": {
+   "covers": true,
+   "share": 1.0
+  },
+  "slack-notification-ad": {
+   "covers": true,
+   "share": 1.0
+  },
+  "spain-map": {
+   "covers": true,
+   "share": 1.0
+  },
+  "split-flap-board": {
+   "covers": true,
+   "share": 1.0
+  },
+  "thin-film": {
+   "covers": true,
+   "share": 1.0
+  },
+  "ui-3d-reveal": {
+   "covers": true,
+   "share": 1.0
+  },
+  "us-map": {
+   "covers": true,
+   "share": 1.0
+  },
+  "us-map-bubble": {
+   "covers": true,
+   "share": 1.0
+  },
+  "us-map-flow": {
+   "covers": true,
+   "share": 1.0
+  },
+  "us-map-hex": {
+   "covers": true,
+   "share": 1.0
+  },
+  "vfx-iphone-device": {
+   "covers": true,
+   "share": 1.0
+  },
+  "vfx-liquid-glass": {
+   "covers": true,
+   "share": 1.0
+  },
+  "vfx-magnetic": {
+   "covers": true,
+   "share": 1.0
+  },
+  "vfx-portal": {
+   "covers": true,
+   "share": 1.0
+  },
+  "vfx-text-cursor": {
+   "covers": true,
+   "share": 1.0
+  },
+  "vpn-youtube-spot": {
+   "covers": true,
+   "share": 1.0
+  },
+  "water": {
+   "covers": true,
+   "share": 1.0
+  },
+  "waveform": {
+   "covers": true,
+   "share": 1.0
+  },
+  "weight-wave": {
+   "covers": true,
+   "share": 1.0
+  },
+  "world-map": {
+   "covers": true,
+   "share": 1.0
+  },
+  "yt-logo-intro": {
+   "covers": true,
+   "share": 1.0
+  },
+  "yt-vertical-fill": {
+   "covers": true,
+   "share": 1.0
+  }
+ }
+}

@@ -595,7 +595,7 @@ def routes(tmp_path, monkeypatch):
     monkeypatch.setattr(hf, "make", make)
     monkeypatch.setattr(animations_api, "_probe", lambda path: ((1080, 1920), 30.0, 10.0))
     applied = []
-    monkeypatch.setattr(animations, "apply", lambda d, pid, exe: applied.append(pid) or {"added": 1})
+    monkeypatch.setattr(animations, "apply", lambda d, pid, exe, bridge=None: applied.append(pid) or {"added": 1})
     from core import binaries
 
     monkeypatch.setattr(binaries, "editor_exe", lambda: "the-editor")

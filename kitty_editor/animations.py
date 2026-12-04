@@ -532,6 +532,27 @@ def _put_back(data_dir, project_id: str, changes: list[dict]) -> None:
             pass
 
 
+def withdraw(data_dir, project_id: str, change_id: str) -> None:
+    """Take one queued change back out (by its id), wherever it waits: the
+    person was told it failed, so it must not land later on its own (at the
+    next close or open) as a copy they never saw (black-box X1)."""
+    with _QUEUE_GUARD:
+        home = folder(data_dir, project_id)
+        for name in (PENDING, APPLYING):
+            path = home / name
+            found = _read_list(path)
+            kept = [c for c in found if c.get("id") != change_id]
+            if len(kept) == len(found):
+                continue
+            if kept:
+                _write_json(path, kept)
+            else:
+                try:
+                    path.unlink()
+                except OSError:
+                    pass
+
+
 def _done(data_dir, project_id: str) -> None:
     try:
         (folder(data_dir, project_id) / APPLYING).unlink()
@@ -649,7 +670,10 @@ def apply(data_dir, project_id: str, *, exe: str, open_session=None) -> dict:
     skipped) and copied to the other tabs. Held when the editor (or any
     other program) has the project open: nothing changes and the changes
     stay queued. Failed when anything goes wrong: the project file is put
-    back and the changes stay queued. Returns {"added", "removed"}."""
+    back and the changes stay queued. Returns {"added", "removed"}.
+
+    The project shown in the editor with live edits goes through apply_live
+    instead (server/animations_api._put_in decides): one undo step there."""
     if open_session is None:
         from kitty_editor.build import open_session
     from kitty_editor import automation, languages
@@ -697,6 +721,12 @@ def apply(data_dir, project_id: str, *, exe: str, open_session=None) -> dict:
         project_dir = str(path.parent)
         backup = path.with_name(BACKUP)
         made: list[tuple[str, dict]] = []
+        # Whether this apply has written the project file yet (the editor's
+        # save or ours). Only then is a failure undone by writing `original`
+        # back: before that, the file may hold a newer save by another
+        # program (the desktop editor's own save as it closes), which must
+        # not be thrown away (black-box S7).
+        wrote = False
         try:
             backup.write_bytes(original)
             with open_session(exe, home, [home / "media", animations_dir(data_dir)]) as editor:
@@ -704,10 +734,22 @@ def apply(data_dir, project_id: str, *, exe: str, open_session=None) -> dict:
                     editor.tool("project_open", path=project_dir)
                 except automation.EditorError as e:
                     raise Held(HELD) from e
+                # Read again now that this session holds the file: another
+                # program (the desktop editor closing) may have saved it
+                # since the first read, and that save is what we build on.
+                fresh = path.read_bytes()
+                if fresh != original:
+                    original = fresh
+                    project = json.loads(fresh.decode("utf-8"))
+                    source = source_tab(project, manifest)
+                    if source is None:
+                        raise ValueError("no clip tab")
+                    backup.write_bytes(original)
                 if todo:
                     editor.tool("edit_apply", path=project_dir,
                                 command={"op": "selectTimeline", "timelineId": source.get("id")})
                     made = add_layers(editor, project_dir, todo)
+                    wrote = True
                     editor.tool("project_save", path=project_dir)
                     editor.tool("project_close", path=project_dir, save=True)
                 else:
@@ -749,6 +791,7 @@ def apply(data_dir, project_id: str, *, exe: str, open_session=None) -> dict:
             if before and any(t.get("id") == before for t in _timelines(project)):
                 project["activeTimelineId"] = before
             _mirror(project)
+            wrote = True
             _write_json(path, project)
             if missing:
                 registry.update(data_dir, project_id, lambda m: m.update(
@@ -757,10 +800,11 @@ def apply(data_dir, project_id: str, *, exe: str, open_session=None) -> dict:
             _put_back(data_dir, project_id, changes)
             raise
         except Exception as e:
-            try:
-                path.write_bytes(original)
-            except OSError:
-                pass
+            if wrote:
+                try:
+                    path.write_bytes(original)
+                except OSError:
+                    pass
             _put_back(data_dir, project_id, changes)
             raise Failed(NOT_APPLIED) from e
         _done(data_dir, project_id)
@@ -878,7 +922,8 @@ def apply_live(data_dir, project_id: str, *, bridge) -> dict:
             return document
 
         try:
-            done = live.edit(bridge, data_dir, project_id, transform, kind="animations", label="the animation")
+            done = live.edit(bridge, data_dir, project_id, transform, kind="animations",
+                             label=", ".join(layer_name(e) for e in planned) or "the animation")
         except (live.NotShown, live.Refused):
             _put_back(data_dir, project_id, changes)
             raise

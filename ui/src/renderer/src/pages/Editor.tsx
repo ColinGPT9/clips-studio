@@ -41,6 +41,7 @@ import { subscribePanel } from '../lib/assistantPanel'
 import { areaToPhysical, throttled } from '../lib/editorBounds'
 import { useEditorCover, useEditorCoverHolds } from '../lib/editorCover'
 import { editorWhere } from '../lib/editorPlace'
+import { sendAnimationsOffer } from '../lib/editorAnimations'
 import { offerFor, sendOffer } from '../lib/editorLanguages'
 import { publishState } from '../lib/editorOpening'
 import { t } from '../lib/i18n'
@@ -510,6 +511,10 @@ function ProjectView({
   const languagesOffered = offerFor(shownProject)
   useEffect(() => {
     sendOffer()
+  }, [store.shownId, languagesOffered])
+  // Library > Animations (Animations by hand) is offered for the same projects.
+  useEffect(() => {
+    void sendAnimationsOffer().catch(() => undefined)
   }, [store.shownId, languagesOffered])
 
   // Layout (KG): there for a clip project with a layout to pick.

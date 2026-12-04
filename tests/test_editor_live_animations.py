@@ -113,3 +113,18 @@ def test_the_route_keeps_todays_path_for_a_project_not_shown(routes):
     answer = routes.client.post("/clips/7/animations", json={"block": "lt", "start": 1.0, "project_id": pid}).json()
     assert answer["applied"] == "applied" and routes.applied == [pid]
 
+
+
+def test_the_route_reports_a_refusal_and_takes_the_change_back(routes):
+    """KL DESIGN section 4 step 2 (review:int-anim 1, the by-hand merge): a
+    refused live put-in is the editor's plain reason, never a silent
+    close-and-reopen, and the change never lands later on its own."""
+    pid = routes.data.project_id
+    routes.data.animation("anim-new000000000.mov")
+    editor = FakeEditor(routes.data.doc())
+    editor.refuse = ["export"]
+    routes.client.app.state.live_bridge = FakeBridge(editor, pid)
+    answer = routes.client.post("/clips/7/animations", json={"block": "lt", "start": 1.0, "project_id": pid})
+    assert answer.status_code == 500 and answer.json()["detail"]["message"] == live.MESSAGES["export"]
+    assert routes.applied == [] and editor.undos == []
+    assert not animations.has_pending(routes.data.data_dir, pid)

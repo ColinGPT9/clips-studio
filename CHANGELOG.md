@@ -16,6 +16,12 @@ fixed were often broken in a way that only showed up on somebody else's machine.
   Settings → AI, **Connect AI apps** gives copy-ready setup lines for Claude Code, Claude Desktop,
   Codex and other apps on your PC, and a switch (off by default) that lets them edit the open
   project, each change with a notice and one **Ctrl+Z**.
+- **Animations by hand, and a GG pop for gaming clips.** The editor's Library has a new
+  **Animations** tab: browse HyperFrames' ready-made animations with their previews, fill in the
+  words and colours, pick the time and click **Add**, with no AI. It lands as its own layer and one
+  **Ctrl+Z** takes it away; click it later to change its settings or delete just that one. First in
+  the list is our own **GG pop**: a big "GG" (or "GG WP", "NICE") that pops in over the game after a
+  kill, readable over any game, in every split layout. AI Chat can pick it too.
 - **Changing a clip's layout no longer closes the editor.** Pick another layout with **Layout…** on
   the Editor page and it goes straight into the editor as it shows your clip: no blink, unsaved
   changes kept, and one **Ctrl+Z** takes it back. It works on gaming clips in every layout, with each

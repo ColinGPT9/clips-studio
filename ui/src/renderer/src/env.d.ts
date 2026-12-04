@@ -111,6 +111,9 @@ interface Window {
        *  for it, and its asks. Absent in a preload older than the renderer. */
       languages?: (projectId: string, message: Record<string, unknown>) => Promise<{ ok: boolean; delivered: boolean }>
       onLanguagesAsk?: (fn: (ask: Record<string, unknown>) => void) => () => void
+      /** The editor's Library > Animations page (Animations by hand). */
+      animations?: (projectId: string, message: Record<string, unknown>) => Promise<{ ok: boolean; delivered: boolean }>
+      onAnimationsAsk?: (fn: (ask: Record<string, unknown>) => void) => () => void
     }
     update: {
       check: () => Promise<{ ok: boolean; reason?: string }>
