@@ -33,7 +33,7 @@ import time
 import traceback
 from pathlib import Path
 
-from fastapi import HTTPException
+from fastapi import HTTPException, Query
 from pydantic import BaseModel
 
 
@@ -57,6 +57,9 @@ class AnimationIn(BaseModel):
     # AI Chat's id for this ask: GET /animations/progress?run= reads how far
     # the make is. Never part of the animation itself.
     progress_id: str | None = None
+    # Who asked: "page" (Animations by hand) or "chat" (AI Chat). Kept in the
+    # layer's record only to word the page's "Selected layer" band.
+    source: str | None = None
     # The clip is open on the Editor page: a layer there or a plain refusal,
     # never a re-render of the clip's file.
     in_editor: bool | None = None
@@ -71,6 +74,7 @@ class ChangeIn(BaseModel):
     model: str | None = None
     project_id: str | None = None
     progress_id: str | None = None
+    source: str | None = None
     in_editor: bool | None = None
 
 
@@ -396,6 +400,9 @@ def _probe(path: Path) -> tuple[tuple[int, int], float, float]:
 
 
 def install(app, *, config, db, data_dir, broadcaster=None) -> None:
+    """KL's live.Bridge is app.state.live_bridge once the editor routes are
+    up (server/api.py sets it later): with it, a change goes into the editor
+    that shows the project as one undo step (_put_in)."""
     from kitty_editor import animations
     from video import hyperframes as hf
 
@@ -441,38 +448,43 @@ def install(app, *, config, db, data_dir, broadcaster=None) -> None:
 
         return bool(row["path"]) and in_project_exports(row["path"], data_path)
 
-    def _put_in(project_id: str) -> str:
+    def _put_in(project_id: str, change: dict | None = None) -> str:
         """Apply the queued change now: "applied", "held" (the editor's
         window has the project: the app closes, applies and reopens it on
-        the event) or "later" (no editor here: the next open does it)."""
+        the event) or "later" (no editor here: the next open does it). On a
+        failure `change` (what queue() returned) is taken back out: the
+        person is told it failed, so it never lands later on its own."""
         from core.binaries import editor_exe
-
-        # The editor shows the project with live edits (step KL): the change
-        # goes into its window as one undo step, nothing closes (KL's
-        # DESIGN section 4, black-box S3). Not shown, or refused (an export,
-        # an open window, a drag): the changes stay queued for today's path.
         from kitty_editor import live
 
-        bridge = getattr(app.state, "live_bridge", None)
-        if live.shown(bridge, project_id):
-            try:
-                animations.apply_live(data_path, project_id, bridge=bridge)
-            except (live.NotShown, live.Refused):
-                pass
-            except animations.Failed as e:
-                raise HTTPException(500, {"message": str(e)}) from e
-            else:
-                publish({"type": "editor_animations", "project_id": project_id, "state": "applied"})
-                return "applied"
-        exe = editor_exe()
-        if exe is None:
-            return "later"
         try:
+            # The editor shows the project with live edits (step KL): the
+            # change goes into its window as ONE undo step, nothing closes
+            # (KL's DESIGN section 4, black-box S3, the by-hand page). Not
+            # shown: today's queued path. Refused (an export, an open window,
+            # a drag): the editor's plain reason is the failure (KL DESIGN
+            # section 4 step 2), and the change is taken back out.
+            bridge = getattr(app.state, "live_bridge", None)
+            if live.shown(bridge, project_id):
+                try:
+                    animations.apply_live(data_path, project_id, bridge=bridge)
+                except live.NotShown:
+                    pass
+                except live.Refused as e:
+                    raise animations.Failed(str(e) or animations.NOT_APPLIED) from e
+                else:
+                    publish({"type": "editor_animations", "project_id": project_id, "state": "applied"})
+                    return "applied"
+            exe = editor_exe()
+            if exe is None:
+                return "later"
             animations.apply(data_path, project_id, exe=exe)
         except animations.Held:
             publish({"type": "editor_animations", "project_id": project_id, "state": "pending"})
             return "held"
         except animations.Failed as e:
+            if change and change.get("id"):
+                animations.withdraw(data_path, project_id, change["id"])
             raise HTTPException(500, {"message": str(e)}) from e
         publish({"type": "editor_animations", "project_id": project_id, "state": "applied"})
         return "applied"
@@ -530,11 +542,17 @@ def install(app, *, config, db, data_dir, broadcaster=None) -> None:
 
     @app.get("/animations/catalog")
     def animations_catalog(query: str = "", block: str = "", effect: str = "", kind: str = "",
-                           page: int = 1, per_page: int = 30):
+                           page: int = 1, per_page: int = 30, every: int = Query(0, alias="all")):
         """The catalog (in-app templates, their blocks and components),
-        searched; paged for the "Animations by hand" page and the tools.
-        effect (or block) gives one effect's typed variables."""
+        searched and paged for the tools. effect (or block) gives one
+        effect's typed variables. all=1: every template and block (no
+        components), unsearched and unpaged, each with its page group, for
+        the "Animations by hand" page."""
         try:
+            if every:
+                items = hf.page_catalog(hf.catalog_all(data_dir=data_path))
+                return {"items": items, "total": len(items), "groups": list(hf.GROUPS),
+                        "version": hf.installed_version(hf.vendor_root())}
             name = effect or block
             if name:
                 item = hf.find_effect(name, data_dir=data_path)
@@ -562,6 +580,15 @@ def install(app, *, config, db, data_dir, broadcaster=None) -> None:
             return {**item, "variables": hf.effect_variables(item["name"], data_dir=data_path)}
         except hf.HyperFramesError as e:
             raise _fail(e) from e
+
+    @app.get("/animations/preview")
+    def animation_preview(name: str):
+        """One effect's preview for the page: {"poster", "frames"} (paths in
+        the data folder or the app's templates), or {"error"}: only the
+        catalog's own preview files are ever downloaded."""
+        if not name or len(name) > 80:
+            raise HTTPException(400, "Give the effect's name.")
+        return {"name": name, **hf.preview_files(name, data_path)}
 
     @app.get("/animations/record")
     def animation_record(file: str):
@@ -622,10 +649,10 @@ def install(app, *, config, db, data_dir, broadcaster=None) -> None:
         out["count"] = len(chosen)
         out["names"] = [c["name"] for c in chosen]
         if (which or "all").lower() == "all":
-            animations.queue(data_path, target["id"], {"remove": "all"})
+            queued = animations.queue(data_path, target["id"], {"remove": "all"})
         else:
-            animations.queue(data_path, target["id"], {"remove": {"files": [c["file"] for c in chosen]}})
-        out["applied"] = _put_in(target["id"])
+            queued = animations.queue(data_path, target["id"], {"remove": {"files": [c["file"] for c in chosen]}})
+        out["applied"] = _put_in(target["id"], queued)
         out["layers"] = [la for la in found if la["file"] not in {c["file"] for c in chosen}]
         return out
 
@@ -716,6 +743,8 @@ def install(app, *, config, db, data_dir, broadcaster=None) -> None:
         spec = body.model_dump(exclude_none=True)
         for key in ("project_id", "progress_id", "until_end", "replace", "in_editor"):
             spec.pop(key, None)
+        if spec.get("source") not in ("page", "chat"):
+            spec.pop("source", None)
         if spec.get("block") and not spec.get("effect"):
             spec["effect"] = spec.pop("block")
         spec.pop("block", None)
@@ -791,8 +820,8 @@ def install(app, *, config, db, data_dir, broadcaster=None) -> None:
             # clip's record and file are left alone until the next export (HF-L).
             change = ({"replace": {"file": old["file"], "add": overlay}} if old is not None else {"add": overlay})
             before = _layers_now(target)
-            animations.queue(data_path, target["id"], change)
-            applied = _put_in(target["id"])
+            queued = animations.queue(data_path, target["id"], change)
+            applied = _put_in(target["id"], queued)
             return {**out, "editor": True, "project_id": target["id"], "applied": applied,
                     "replaced": old["name"] if old else None, "layers": _layers_then(target, applied, before, change)}
         return {**out, "editor": False, "overlays": [*_overlays(row), overlay]}
@@ -848,8 +877,8 @@ def install(app, *, config, db, data_dir, broadcaster=None) -> None:
             if abs(want - layer["duration"]) < frame and abs(start - layer["start"]) < frame:
                 return {**out, "mode": "same", "applied": "applied", "layers": found}
             change = {"retime": {"file": layer["file"], "start": start, "duration": want}}
-            animations.queue(data_path, target["id"], change)
-            applied = _put_in(target["id"])
+            queued = animations.queue(data_path, target["id"], change)
+            applied = _put_in(target["id"], queued)
             return {**out, "mode": "retime", "applied": applied,
                     "layers": _layers_then(target, applied, found, change)}
         if record is None:
@@ -860,6 +889,9 @@ def install(app, *, config, db, data_dir, broadcaster=None) -> None:
                                                           **(given or {})},
                 "start": start, "duration": round(want, 3), "kind_for_estimate": record.get("kind") or "block",
                 "under": {"path": str(path), "offset": 0.0}}
+        source = body.source if body.source in ("page", "chat") else record.get("by")
+        if source:
+            spec["source"] = source
         if record.get("fit", {}).get("mode") == "box":
             spec["fit"] = record["fit"]
         item = hf.find_effect(record["effect"], data_dir=data_path)
@@ -877,7 +909,7 @@ def install(app, *, config, db, data_dir, broadcaster=None) -> None:
         if made.get("blend") and made["blend"] != "normal":
             overlay["blend"] = made["blend"]
         change = {"replace": {"file": layer["file"], "add": overlay}}
-        animations.queue(data_path, target["id"], change)
-        applied = _put_in(target["id"])
+        queued = animations.queue(data_path, target["id"], change)
+        applied = _put_in(target["id"], queued)
         return {**out, "mode": "remake", "overlay": overlay, "total_s": made.get("total_s"), "loop": made.get("loop"),
                 "applied": applied, "layers": _layers_then(target, applied, found, change)}

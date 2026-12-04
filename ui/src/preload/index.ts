@@ -106,6 +106,14 @@ contextBridge.exposeInMainWorld('studio', {
       const handler = (_e: unknown, ask: Record<string, unknown>): void => fn(ask)
       ipcRenderer.on('editor:languages-ask', handler)
       return () => ipcRenderer.removeListener('editor:languages-ask', handler)
+    },
+    // The editor's Library > Animations page (Animations by hand), the same way.
+    animations: (projectId: string, message: Record<string, unknown>): Promise<{ ok: boolean; delivered: boolean }> =>
+      ipcRenderer.invoke('editor:animations', projectId, message),
+    onAnimationsAsk: (fn: (ask: Record<string, unknown>) => void): (() => void) => {
+      const handler = (_e: unknown, ask: Record<string, unknown>): void => fn(ask)
+      ipcRenderer.on('editor:animations-ask', handler)
+      return () => ipcRenderer.removeListener('editor:animations-ask', handler)
     }
   },
 

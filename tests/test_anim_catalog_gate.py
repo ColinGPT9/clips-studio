@@ -77,8 +77,10 @@ def test_pages_stay_under_the_tool_cap():
 
 
 def test_a_template_line_says_whole_clip():
-    line = hf.page_lines(hf.templates(), 1)[0][0]
-    assert line.startswith("lens-rain [template, whole clip]: Rain on the lens")
+    lines = hf.page_lines(hf.templates(), 1)[0]
+    assert lines[1].startswith("lens-rain [template, whole clip]: Rain on the lens")
+    # The GG pop is a card with its own length, listed first (Animations by hand).
+    assert lines[0].startswith("gg-pop [template, 1.6 s, text: text]: GG pop")
 
 
 def test_a_cli_failure_blames_the_network_only_when_it_was_the_network():
@@ -106,7 +108,7 @@ def test_typed_variables_come_from_the_registry_cache(tmp_path):
 
 def test_the_templates_declare_typed_variables():
     names = {t["name"]: t for t in hf.templates()}
-    assert set(names) == {"lens-rain", "rain"}
+    assert set(names) == {"gg-pop", "lens-rain", "rain"}
     lens = {v["id"]: v for v in names["lens-rain"]["variables"]}
     assert {"amount", "size", "streaks", "tint"} <= set(lens)
     assert lens["amount"]["type"] == "enum"
@@ -437,9 +439,11 @@ def test_a_word_effect_needs_the_words_and_never_shows_a_sample_name():
                 {"id": "role", "type": "string", "default": "Host"}]
     with pytest.raises(hf.HyperFramesError, match="shows words: set name and role"):
         hf.check_pick("lt-neon-border", {}, declared)
-    # Every line: an empty one showed lower-third-bild's sample "Sonderbericht".
-    with pytest.raises(hf.HyperFramesError, match="set role in variables"):
-        hf.check_pick("lt-neon-border", {"name": "GG WP"}, declared)
+    # One line of their words ("a lower third that says GG WP", his
+    # click-through of 2026-12-03): the other line is blank, never empty (an
+    # empty one showed lower-third-bild's sample "Sonderbericht").
+    assert hf.check_pick("lt-neon-border", {"name": "GG WP"}, declared) == {"name": "GG WP",
+                                                                          "role": hf.BLANK_LINE}
     assert hf.check_pick("lt-neon-border", {"name": "GG WP", "role": "Raid"}, declared) == {"name": "GG WP",
                                                                                           "role": "Raid"}
 

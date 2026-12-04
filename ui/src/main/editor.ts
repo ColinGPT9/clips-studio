@@ -35,6 +35,7 @@ import { GIVE_BACK_TRIES_MS, keysReturn, type AppAsk } from './editorFocus'
 import { applyShortcutDefaults, editorSettingsPath } from './editorKeys'
 import { placeEditorPlatforms } from './editorPlatforms'
 import { hasLanguagesPage, isFinal, isStatus, validAsk, validMessage, type HostAsk } from './editorLanguages'
+import { hasAnimationsPage, isAnimStatus, validAnimAsk, validAnimMessage, type AnimHostAsk } from './editorAnimations'
 import { dropOutsideListing, hasOutside, startLiveBridge, type LiveView } from './editorLive'
 
 const PROJECT_ID = /^[0-9a-f]{32}$/
@@ -114,6 +115,8 @@ interface Running {
   /** Its host API, and whether it has the Other languages page (step "langs"). */
   hostApi: number
   languagesPage: boolean
+  /** Whether it has the Library > Animations page (Animations by hand). */
+  animationsPage: boolean
   /** The last ask of its Other languages page handed to the page. */
   lastAskSeq: number
   /** Every project this process has had open, by its folder (normalised):
@@ -455,6 +458,7 @@ async function start(projectId: string, exportFolder: string): Promise<{ ok: boo
     lastSeq: 0,
     hostApi: 0,
     languagesPage: false,
+    animationsPage: false,
     lastAskSeq: 0,
     known: new Map(places ? [[folderKey(places.dir), { id: projectId, exportFolder }]] : []),
     timer: null,
@@ -494,6 +498,7 @@ async function start(projectId: string, exportFolder: string): Promise<{ ok: boo
   target.lastSeq = Math.max(0, ...(state.exports ?? []).map((e) => e.seq))
   target.hostApi = state.hostApi
   target.languagesPage = hasLanguagesPage(state.hostApi, state.features)
+  target.animationsPage = hasAnimationsPage(state.hostApi, state.features)
   target.software = state.graphics?.software === true
   if (target.software) {
     // It cannot draw on the graphics card here: it stays hidden and the page
@@ -510,6 +515,7 @@ async function start(projectId: string, exportFolder: string): Promise<{ ok: boo
   // Its Other languages page is told whether it is offered for this project,
   // and how a make for it stands (step "langs").
   if (!prepared) await replayLanguages(target, projectId)
+  if (!prepared) await replayAnimations(target, projectId)
   return { ok: true }
 }
 
@@ -584,6 +590,7 @@ async function switchTo(target: Running, projectId: string, exportFolder: string
     if (wantVisible) await rpc(target, 'host.set_visible', { visible: true })
   }
   await replayLanguages(target, projectId)
+  await replayAnimations(target, projectId)
   return { ok: true }
 }
 
@@ -763,7 +770,10 @@ let saidNoLanguagesPage = false
  *  to the page once each, in order, with its project's id (matched by the
  *  folder the editor reports, as an export is). */
 function queueAsks(target: Running, state: HostState): void {
-  const asks = (Array.isArray(state.asks) ? state.asks : [])
+  const raw = Array.isArray(state.asks) ? state.asks : []
+  // The Animations page's asks share the list ("animations." kinds).
+  const anims = raw.map(validAnimAsk).filter((a): a is AnimHostAsk => a !== null && a.seq > target.lastAskSeq)
+  const asks = raw
     .map(validAsk)
     .filter((a): a is HostAsk => a !== null && a.seq > target.lastAskSeq)
     .sort((a, b) => a.seq - b.seq)
@@ -775,6 +785,57 @@ function queueAsks(target: Running, state: HostState): void {
       continue
     }
     send('editor:languages-ask', { project_id: project.id, seq: ask.seq, kind: ask.kind, params: ask.params })
+  }
+  queueAnimationAsks(target, anims)
+}
+
+/** The Animations page's asks, handed to the page once each, in order, by
+ *  project id (Animations by hand). */
+function queueAnimationAsks(target: Running, asks: AnimHostAsk[]): void {
+  for (const ask of asks.sort((a, b) => a.seq - b.seq)) {
+    target.lastAskSeq = Math.max(target.lastAskSeq, ask.seq)
+    const project = target.known.get(folderKey(ask.project))
+    if (!project) {
+      console.warn(`an ask of a project this window did not open was ignored (#${ask.seq})`)
+      continue
+    }
+    send('editor:animations-ask', { project_id: project.id, seq: ask.seq, kind: ask.kind, params: ask.params })
+  }
+}
+
+// ---- Library > Animations (Animations by hand) ----------------------------
+
+/** Per project: the last offer and the last status of a make, told again to
+ *  an editor started or switched to that project (as for Other languages). */
+const anims = new Map<string, { offer?: Record<string, unknown>; status?: Record<string, unknown> }>()
+let saidNoAnimationsPage = false
+
+/** One message to the editor's Animations page, when the editor has that
+ *  project open and has the page. True when the editor took it. */
+async function tellAnimations(
+  target: Running | null,
+  projectId: string,
+  message: Record<string, unknown>
+): Promise<boolean> {
+  if (!target || !target.ready || target.closing || target.projectId !== projectId || !target.projectDir) return false
+  if (!target.animationsPage) {
+    if (!saidNoAnimationsPage) {
+      saidNoAnimationsPage = true
+      console.warn('this editor has no Animations page')
+    }
+    return false
+  }
+  const answer = await rpc(target, 'host.animations', { ...message, project: target.projectDir }, 4000)
+  return !answer.error
+}
+
+async function replayAnimations(target: Running, projectId: string): Promise<void> {
+  const kept = anims.get(projectId)
+  if (!kept) return
+  if (kept.offer) await tellAnimations(target, projectId, kept.offer)
+  const status = kept.status
+  if (status && (await tellAnimations(target, projectId, status)) && isFinal(status) && kept.status === status) {
+    delete kept.status
   }
 }
 
@@ -1198,6 +1259,24 @@ export function setupEditor(options: Deps): void {
     if (clean.kind === 'offer') kept.offer = clean
     if (isStatus(clean)) kept.status = clean
     const delivered = await tellLanguages(ed, projectId, clean)
+    if (delivered && isFinal(clean) && kept.status === clean) delete kept.status
+    return { ok: true, delivered }
+  })
+
+  // An answer or news from the page for the editor's Animations page
+  // (Animations by hand), as editor:languages above.
+  ipcMain.handle('editor:animations', async (event, projectId: unknown, message: unknown) => {
+    if (!ownFrame(event)) return { ok: false, delivered: false }
+    if (typeof projectId !== 'string' || !PROJECT_ID.test(projectId)) return { ok: false, delivered: false }
+    const checked = validAnimMessage(message)
+    if (!checked) return { ok: false, delivered: false }
+    const clean: Record<string, unknown> = { ...checked }
+    delete clean.project
+    const kept = anims.get(projectId) ?? {}
+    anims.set(projectId, kept)
+    if (clean.kind === 'offer') kept.offer = clean
+    if (isAnimStatus(clean)) kept.status = clean
+    const delivered = await tellAnimations(ed, projectId, clean)
     if (delivered && isFinal(clean) && kept.status === clean) delete kept.status
     return { ok: true, delivered }
   })
