@@ -304,6 +304,8 @@ Kitty after you change it.
 
 ### Fixed
 
+  takes just your words and leaves its other line blank, instead of refusing or showing the
+  block's sample words.
 - **Captions clear in the quiet parts of a clip** (#228). A caption used to stay on
   screen through a pause when the words either side of it were in the same caption. Now
   a pause of more than 0.8 seconds ends the caption and the next word starts a new one,
