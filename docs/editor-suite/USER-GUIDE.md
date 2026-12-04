@@ -318,7 +318,7 @@ Anything you type goes to the AI model, as a message about a link does. Write a 
 - **Gaming:** with **Gaming** on in Make Shorts, an attached game stream gets the gaming split with the webcam found by itself, as for a file added there with no layout chosen.
 - **Stop:** each run's line has a **Stop** button. It takes the video out of the Queue, or cancels it if it has started; once the run has really ended, the line says "The run stopped." Sending the same video again while its run waits or goes starts nothing new: the line says it is already in the queue.
 - **Open it in the editor:** write "open it in the editor" (or "open it in the editor, vertical"). Clips Kitty Editor opens it on the Editor page, as **Edit a file from your PC** does. No clips are made.
-- **Other requests** ("clip it with captions off") go the same way. AI Chat can only use the video you attached.
+- **Other requests** ("clip it with captions off") go the same way. AI Chat can only use the video you attached. If the AI only answered and started nothing, the line says "No run was started for" the video, whatever the AI wrote, and the video stays attached for your next message.
 - **Animations on its clips:** once the Shorts are made, click the example under the line ("Add a HyperFrames animation to these clips"), change it if you like, and send it. "These clips" means the Shorts made from the video you attached.
 - **Made before:** if Clips Kitty already made Shorts from that file, the line says so, with **Make clips again**.
 - One video per message. Dropping several attaches the first. **+** (New chat) or **Ctrl+L** takes the video off and clears the lines; a video already in the Queue keeps going there.

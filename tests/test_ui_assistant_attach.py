@@ -256,7 +256,9 @@ def test_the_engines_other_answers(tmp_path):
     """)
     assert out["lines"] == ["Clips Kitty made 3 Shorts from this video before. They are in the Library.",
                             "Clips Kitty went through this video before and found no Shorts in it.",
-                            "The queue is full (5 videos), let one finish or remove one first."]
+                            "The queue is full (5 videos), let one finish or remove one first.",
+                            # The model only answered: the line says no run started (bb X1).
+                            "No run was started for a.mp4."]
     assert out["action"] == {"kind": "remake", "path": "C:/v/a.mp4", "name": "a.mp4"}
     assert out["lastVideo"] == {"video_id": "local_x", "name": "a.mp4"}
     # The model only answered: the chip is back for the next message.
@@ -416,3 +418,26 @@ def test_a_file_dropped_elsewhere_never_replaces_the_app():
     assert "if (e.defaultPrevented ||" in entry
     main = _src(UI / "main" / "index.ts")
     assert "win.webContents.on('will-navigate', (e, url) => {\n    if (url !== win.webContents.getURL()) e.preventDefault()" in main
+
+
+def test_the_run_line_goes_under_the_reply_that_came_with_it(tmp_path):
+    """bb X1: "The run stopped." sat above "I'll let you know when it's done",
+    which then read as the newest word. The line is moved under the reply."""
+    out = _run(tmp_path, """
+      chat.resetChat()
+      const add = (turn) => chat.updateChat((now) => ({ turns: [...now.turns, turn] }))
+      add({ role: 'user', text: 'make shorts (a.mp4)' })
+      m.sayRunStatus('l1', 'Getting a.mp4 ready…')
+      add({ role: 'assistant', text: 'Queued as job 8.' })
+      m.runStatusLast('l1')
+      m.runStatusLast('l1')
+      m.runStatusLast('missing')
+      return chat.chatState().turns.map((t) => t.text)
+    """)
+    assert out == ["make shorts (a.mp4)", "Queued as job 8.", "Getting a.mp4 ready…"]
+
+
+def test_the_panel_moves_the_line_under_the_reply():
+    src = _src(COMPONENTS / "Assistant.tsx")
+    at = src.index("addTurn({ role: 'assistant', text: plainReply(res.reply)")
+    assert "if (video) runStatusLast(line)" in src[at:at + 200]

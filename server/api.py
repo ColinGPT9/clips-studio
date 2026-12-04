@@ -3811,6 +3811,8 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
             clip_facts(body.context or ""),
             att.attached_line(attached.name, attached.seconds)
             if attached is not None else "",
+            att.queue_now_line((unfinished_job(attached.path) or {}).get("job_id"))
+            if attached is not None else "",
             earlier_video_facts(body.attached_video),
         ) if x)
         tools = box_tools(TOOLS, attached is not None)

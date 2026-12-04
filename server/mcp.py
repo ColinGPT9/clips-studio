@@ -438,7 +438,9 @@ def _start_queue(_args: dict) -> str:
     running = len(queue.get("processing") or [])
     waiting = len(queue.get("queued") or [])
     if not running and not waiting:
-        return "The queue is running, but nothing is waiting. Queue a video first."
+        # "Nothing to change" (server/agent.py _NOTHING_CHANGED): the chat must
+        # not read this as a run that started (bb X1: "send" got "I've started").
+        return "Nothing to change: nothing is waiting in the queue, so no run started. Queue a video first."
     if running:
         return (
             f"The queue is running: {running} processing now, {waiting} waiting. "

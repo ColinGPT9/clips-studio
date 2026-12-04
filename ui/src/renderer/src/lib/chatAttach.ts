@@ -171,6 +171,19 @@ export function sayRunStatus(id: string, text: string, extra: Partial<ChatTurn> 
   })
 }
 
+/** A video's status line moved under the reply that came with it: the line
+ *  is the newest word on the run, so a reply's "I'll let you know" never sits
+ *  under "The run stopped." (bb X1). The model reads the turns in this order. */
+export function runStatusLast(id: string): void {
+  updateChat((now) => {
+    const at = now.turns.findIndex((turn) => turn.runStatus === id)
+    if (at < 0 || at === now.turns.length - 1) return {}
+    const turns = now.turns.slice()
+    const [line] = turns.splice(at, 1)
+    return { turns: [...turns, line] }
+  })
+}
+
 /** A status line taken away (the ask failed before the engine answered). */
 export function dropRunStatus(id: string): void {
   updateChat((now) => ({ turns: now.turns.filter((turn) => turn.runStatus !== id) }))
@@ -250,8 +263,11 @@ export function takeOutcome(line: string, sent: AttachedVideo, out: AttachOutcom
   const name = out?.name || sent.name
   const seconds = Number(out?.seconds) || sent.seconds
   if (!out || out.state === 'unused') {
-    dropRunStatus(line)
-    // The model only answered: the next message still carries the video.
+    // The model only answered. The line says that no run started, so a reply
+    // that says one did is not the last word (bb X1: gemma4:e4b wrote "This
+    // job is running" with nothing queued). The next message still carries
+    // the video.
+    sayRunStatus(line, tr('No run was started for {name}.').replace('{name}', () => name))
     if (!chatState().attached) updateChat({ attached: { ...sent, checking: false } })
     return
   }
