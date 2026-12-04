@@ -559,3 +559,24 @@ def test_a_model_failure_with_nothing_done_is_still_an_error(app, video, monkeyp
     r = app.chat("make shorts from this video", attachment={"path": video})
     assert r.status_code == 500
     assert _local_calls(app) == []
+
+
+def test_the_model_is_told_whether_the_attached_video_is_in_the_queue_now(app, video):
+    """bb X1: after Stop, earlier replies still said "job 8 is running", and
+    the model repeated it. The queue's own answer goes with every message."""
+    from server.api import _local_video_id
+
+    app.say("ok")
+    app.chat("what is this?", attachment={"path": video})
+    assert "no run of this video is waiting or going" in json.dumps(app.asked[-1]["messages"])
+    src = Path(video).resolve()
+    vid = _local_video_id(src, src.stat())
+    d = app.db()
+    try:
+        d.upsert_video(vid, title="stream")
+        job = d.add_job("process", "{}", video_id=vid, title="stream")
+    finally:
+        d.conn.close()
+    app.say("ok")
+    app.chat("what is this?", attachment={"path": video})
+    assert f"Right now job {job} of this video is in the queue." in json.dumps(app.asked[-1]["messages"])

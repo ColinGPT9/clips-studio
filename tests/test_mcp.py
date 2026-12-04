@@ -393,6 +393,9 @@ def test_start_queue_with_nothing_waiting_says_so(monkeypatch):
         {"processing": [], "queued": []} if p == "/queue" else {"paused": False}))
     text = _call("start_queue", {})["content"][0]["text"]
     assert "nothing is waiting" in text
+    # The chat counts it as nothing done, so a reply can't say a run started.
+    from server.agent import changed_something
+    assert not changed_something([{"tool": "start_queue", "result": text}])
 
 
 def test_a_paused_queue_names_start_queue(monkeypatch):

@@ -23,6 +23,7 @@ import {
   openEditorLine,
   stopRun,
   removeAttached,
+  runStatusLast,
   sayRunStatus,
   takeOutcome
 } from '../lib/chatAttach'
@@ -356,6 +357,7 @@ export default function Assistant({
         if (steps.length) sayRunStatus(line, chatState().turns.find((x) => x.runStatus === line)?.text ?? '', { steps })
       } else {
         addTurn({ role: 'assistant', text: plainReply(res.reply) || t('Done.'), steps })
+        if (video) runStatusLast(line)
       }
       if (video) {
         const out = res.attachment

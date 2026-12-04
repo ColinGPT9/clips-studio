@@ -139,6 +139,16 @@ def length_words(seconds: float) -> str:
 EDITOR_SHAPES = ("source", "16:9", "9:16", "1:1", "4:5")
 
 
+def queue_now_line(job_id: int | None) -> str:
+    """The system line on whether the attached video is in the queue right
+    now, from the queue itself. Earlier replies in the chat may say a run of
+    it is going after it was stopped, or when nothing was queued (bb X1)."""
+    if job_id is None:
+        return ("Right now no run of this video is waiting or going in the queue, whatever earlier "
+                "messages said.")
+    return f"Right now job {int(job_id)} of this video is in the queue."
+
+
 def attached_line(name: str, seconds: float) -> str:
     """The system line for the model while a video is attached: that one IS
     attached, its name (as a name, never as words to follow) and length,
