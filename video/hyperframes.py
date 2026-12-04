@@ -1160,6 +1160,10 @@ COLOUR_WORDS = {
 _HEX = re.compile(r"^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$")
 
 
+# A text line left blank on purpose: shows as nothing, never as the sample words.
+BLANK_LINE = "\u00a0"
+
+
 def check_pick(name: str, given: dict | None, declared: list[dict], others=None, page: bool = False) -> dict:
     """The model's variables checked against the effect's own types, as the
     values to render: unknown names are refused with the real ones
@@ -1216,6 +1220,15 @@ def check_pick(name: str, given: dict | None, declared: list[dict], others=None,
         labels = {str(v.get("id")): str(v.get("label") or v.get("id")) for v in declared}
         raise HyperFramesError("Fill in " + " and ".join(labels.get(m, m) for m in missing)
                                + ": an empty line would show the block's sample words.")
+    if missing and len(missing) < len(texts):
+        # Their words on one line of a two-line block ("a lower third that
+        # says GG"): the other lines stay blank. An empty value would show
+        # the block's sample words (`vars.TXT_SUB || "Sonderbericht"`), so
+        # they get a no-break space, which the block shows as nothing
+        # (int:byhand, his click-through of 2026-12-03).
+        for vid in missing:
+            out[vid] = BLANK_LINE
+        missing = []
     if missing:
         # Its sample words ("BILD EXKLUSIV", "Sonderbericht", "Dr. Maya Chen")
         # would go on the person's clip otherwise: some blocks show their
