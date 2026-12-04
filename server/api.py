@@ -2477,7 +2477,10 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
     def _export(clip_ids: list[int], folder: Path) -> list[str]:
         from core.state import _now
 
-        folder.mkdir(parents=True, exist_ok=True)
+        try:
+            folder.mkdir(parents=True, exist_ok=True)
+        except OSError as e:
+            raise HTTPException(400, _cant_save_message(e)) from e
         d = db()
         exported = []
         try:
@@ -2487,7 +2490,17 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
                     continue
                 name = _slugify(row["title"] or row["hook"] or Path(row["path"]).stem)
                 target = _unique_path(folder, name)
-                shutil.copy2(row["path"], target)
+                try:
+                    shutil.copy2(row["path"], target)
+                except OSError as e:
+                    # Windows refused the write (Controlled folder access, an
+                    # antivirus, the folder's permissions): say why, not a bare
+                    # 500, and leave no partial file. The name was new.
+                    try:
+                        target.unlink(missing_ok=True)
+                    except OSError:
+                        pass
+                    raise HTTPException(400, _cant_save_message(e)) from e
                 exported.append(str(target))
                 d.set_clip(cid, exported_at=_now())  # Export all skips it from now on
                 _log_feedback(d, row, "exported")  # exports = strongest "keep" signal
@@ -3420,6 +3433,14 @@ def _slugify(text: str) -> str:
     slug = re.sub(r"[^\w\s-]", "", text.lower()).strip()
     slug = re.sub(r"[\s_]+", "-", slug)[:60].strip("-")
     return slug or "clip"
+
+
+def _cant_save_message(e: OSError) -> str:
+    reason = e.strerror or str(e)
+    return (
+        f"Clips Kitty can't save into that folder: {reason}. If Windows Security's"
+        " Controlled folder access is on, allow Clips Kitty there or pick another folder."
+    )
 
 
 def _unique_path(folder: Path, name: str) -> Path:
