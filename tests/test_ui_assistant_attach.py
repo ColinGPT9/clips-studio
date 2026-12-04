@@ -353,7 +353,11 @@ def test_every_unfinished_run_line_has_a_stop_button():
     assert "stopRun(live.jobId)" in block and 'type="button"' in block
     assert "!r.finished" in src[src.rindex("const live", 0, at):at]
     panel = _src(COMPONENTS / "AssistantPanel.tsx")
-    assert "api.deleteJob(run.jobId)" in panel and "api.cancelProcessing(run.videoId)" in panel
+    stop = panel[panel.index("stopJob:"):panel.index("tr: t")]
+    # The line can still say "waiting" after the worker took the job: a
+    # refused removal (409) goes on to Cancel instead of being lost.
+    assert "api.deleteJob(run.jobId).then(" in stop and "() => false" in stop
+    assert "api.cancelProcessing(run.videoId" in stop and "throw" not in stop
 
 
 def test_opening_in_the_editor_says_how_it_went(tmp_path):
