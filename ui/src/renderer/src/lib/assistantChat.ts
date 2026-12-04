@@ -207,6 +207,19 @@ export function historyFor(
   })
 }
 
+/** The turns to send with a new attached-video ask: those after the last
+ *  run this chat started that was stopped. A stopped run's ask and its reply
+ *  ("I have started making your Shorts") made the model treat a new clear
+ *  ask as already done (bb X1); a fresh chat queues it every time. */
+export function afterStoppedRun(turns: ChatTurn[], runs: AttachedRun[]): ChatTurn[] {
+  const stopped = new Set(runs.filter((r) => r.status === 'cancelled').map((r) => r.line))
+  let cut = -1
+  turns.forEach((turn, i) => {
+    if (turn.runStatus && stopped.has(turn.runStatus)) cut = i
+  })
+  return turns.slice(cut + 1)
+}
+
 /** A plain id for one ask (letters, digits and dashes, as the engine takes). */
 export function newRunId(): string {
   const c = (globalThis as { crypto?: { randomUUID?: () => string } }).crypto
