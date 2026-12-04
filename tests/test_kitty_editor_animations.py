@@ -863,6 +863,33 @@ def test_delete_which_and_patch_routes(routes, monkeypatch):
     assert queued[-1]["replace"]["file"] == "anim-aaaaaaaaaaaa.mov"
 
 
+def test_the_page_can_re_make_an_ai_chat_gg_lower_third(routes):
+    """AI Chat's "a lower third that says GG" saves its empty second line as
+    a no-break space; a page edit sends it back (or an empty field) and the
+    re-make keeps it blank instead of asking to fill it in (fix:int-byhand)."""
+    from video import hyperframes as hf
+
+    pid = routes.data.project_id
+    doc = routes.data.doc()
+    doc["timelines"][0]["tracks"].append({"id": "t50", "muted": False, "visible": True})
+    doc["timelines"][0]["clips"].append(layer("c50", "t50", name="Animation: lower third", start=0.0, duration=4.0))
+    routes.data.write(doc)
+    hf.save_record(hf.animations_dir(routes.data.data_dir),
+                   {"file": "anim-aaaaaaaaaaaa.mov", "duration": 4.0, "effect": "lower-third-bild", "kind": "block",
+                    "variables": {"TXT_MAIN_1_Line": "GG", "TXT_SUB": hf.BLANK_LINE}, "by": "chat"})
+    declared = [{"id": "TXT_MAIN_1_Line", "type": "string", "label": "Main line"},
+                {"id": "TXT_SUB", "type": "string", "label": "Second line"}]
+    for sent in ({"TXT_MAIN_1_Line": "GG WP", "TXT_SUB": hf.BLANK_LINE}, {"TXT_MAIN_1_Line": "GG WP", "TXT_SUB": ""},
+                 {"TXT_MAIN_1_Line": "GG WP"}):
+        reply = routes.client.patch("/clips/7/animations", json={"which": "lower third", "variables": sent,
+                                                                 "source": "page", "project_id": pid})
+        assert reply.status_code == 200 and reply.json()["mode"] == "remake"
+        spec = routes.made[-1]
+        assert spec["source"] == "page"
+        values = hf.check_pick(spec["effect"], spec["variables"], declared, page=True)
+        assert values == {"TXT_MAIN_1_Line": "GG WP", "TXT_SUB": hf.BLANK_LINE}
+
+
 def test_an_old_layer_without_a_record_cant_be_remade(routes):
     pid = routes.data.project_id
     doc = routes.data.doc()
