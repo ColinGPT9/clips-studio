@@ -678,9 +678,23 @@ def test_add_animation_renders_then_re_renders_and_gives_the_new_id(monkeypatch)
 
 def test_add_animation_takes_exactly_one_kind(monkeypatch):
     monkeypatch.setattr(mcp, "_request", _Engine({}))
-    for args in ({"clip_id": 5}, {"clip_id": 5, "block": "x", "request": "y"}):
+    for args in ({"clip_id": 5}, {"clip_id": 5, "block": "x", "html": "<div></div>"}):
         result = _call("add_animation", args)
         assert result["isError"] is True and "exactly one" in result["content"][0]["text"]
+
+
+def test_an_effect_sent_with_the_request_is_the_pick(monkeypatch):
+    # fix:s4: gemma4:e4b sent effect AND request for "a lower third that says
+    # GG" and was refused. The effect is made; the request is not sent on.
+    engine = _Engine({**ASKED, ("POST", "/clips/5/animations"): MADE, ("POST", "/clips/5/render"): {"job_id": 9},
+                      ("GET", "/jobs/9"): {"status": "done"},
+                      ("GET", "/videos/v1/clips"): [{"id": 12, "start_s": 10.0, "end_s": 40.0}]})
+    monkeypatch.setattr(mcp, "_request", engine)
+    result = _call("add_animation", {"clip_id": 5, "effect": "lower-third-bild", "request": "a lower third saying GG",
+                                     "variables": {"TXT_MAIN_1_Line": "GG"}})
+    assert result["isError"] is False
+    made_body = next(b for m, p, b in engine.sent if (m, p) == ("POST", "/clips/5/animations"))
+    assert made_body == {"effect": "lower-third-bild", "variables": {"TXT_MAIN_1_Line": "GG"}}
 
 
 def test_a_stopped_queue_is_said_instead_of_waiting(monkeypatch):

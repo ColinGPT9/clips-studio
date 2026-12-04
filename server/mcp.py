@@ -1211,6 +1211,11 @@ def _add_animation(args: dict) -> str:
             if args.get(k) not in (None, "", {})}
     if args.get("replace_last"):
         body["replace"] = "last"
+    if "request" in body and ("effect" in body or "html" in body):
+        # An effect sent with the person's words as request (fix:s4,
+        # gemma4:e4b on "a lower third that says GG"): the effect is the
+        # pick, the words go in its variables, which its checks ask for.
+        del body["request"]
     given = [k for k in ("html", "effect", "request") if k in body]
     if len(given) != 1:
         raise ToolError("Give exactly one of: effect (from hyperframes_catalog), html (a HyperFrames "
