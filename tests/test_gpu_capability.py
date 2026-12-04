@@ -101,6 +101,9 @@ def _patch(monkeypatch, fake):
     torch = pytest.importorskip("torch", reason="torch is not installed on CI")
 
     monkeypatch.setattr(torch, "cuda", fake)
+    from core import gpu
+
+    monkeypatch.setattr(gpu, "_OLD_DRIVER_SEEN", False)
 
 
 def test_reports_no_gpu_distinctly(monkeypatch):
@@ -340,3 +343,32 @@ def test_old_driver_seen_by_nvml_when_the_warning_already_fired(monkeypatch):
 
     _patch(monkeypatch, _OldDriverCuda(warn=False, nvml=_boom))
     assert cuda_usable() == (False, NO_GPU)
+
+
+def test_old_driver_verdict_survives_the_warning_firing_only_once(monkeypatch):
+    """The review's case: torch warns on the first is_available() only, and on
+    Windows its NVML probe raises (it loads libnvidia-ml.so.1). Settings and
+    feedback diagnostics call cuda_usable() again later in the same process."""
+    from core import preflight
+    from core.gpu import driver_too_old
+
+    def _linux_only_nvml():
+        raise FileNotFoundError("libnvidia-ml.so.1")
+
+    fake = _OldDriverCuda(nvml=_linux_only_nvml)
+    calls = {"n": 0}
+    first = fake.is_available
+
+    def once():
+        calls["n"] += 1
+        if calls["n"] == 1:
+            return first()
+        return False
+
+    fake.is_available = once
+    _patch(monkeypatch, fake)
+
+    assert driver_too_old(cuda_usable()[1])
+    assert driver_too_old(cuda_usable()[1])
+    assert "An NVIDIA GPU gives" not in preflight.check_gpu().fix
+    assert calls["n"] == 3
