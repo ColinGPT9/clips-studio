@@ -685,6 +685,13 @@ def _quiet_connection_resets(loop, context: dict) -> None:
     loop.default_exception_handler(context)
 
 
+# How long a model download may sit on the same "pulling" line before it
+# counts as stuck. Ollama's last part can stall while it keeps sending the
+# same progress line, so the read timeout never fires and the download sat
+# at 99% until the app was closed (#229). Any movement resets the clock.
+PULL_STALL_SECONDS = 600
+
+
 def create_app(config: dict, settings_path: Path) -> FastAPI:
     from server import feedback as feedback_mod
 
@@ -3133,6 +3140,7 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
 
         def _pull():
             last = ""
+            moved, moved_at = None, time.monotonic()
             try:
                 try:
                     with _requests.post(
@@ -3158,6 +3166,17 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
                                     "total": info.get("total"),
                                 }
                             )
+                            now = time.monotonic()
+                            if (info.get("status"), info.get("completed")) != moved:
+                                moved, moved_at = (info.get("status"), info.get("completed")), now
+                            elif str(moved[0] or "").startswith("pulling") and now - moved_at > PULL_STALL_SECONDS:
+                                done, total = info.get("completed"), info.get("total")
+                                where = f" at {int(done * 100 / total)}%" if done and total else ""
+                                raise RuntimeError(
+                                    f"The download stopped moving{where} for "
+                                    f"{max(1, round(PULL_STALL_SECONDS / 60))} minutes. Try again; it carries "
+                                    "on where it stopped. If it stops again, close and reopen Clips Kitty first."
+                                )
                 except _requests.exceptions.RequestException as e:
                     # Ollama quitting or crashing part-way (while it checks a
                     # big download, say), or the connection dropping, cuts the
