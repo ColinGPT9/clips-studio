@@ -1608,6 +1608,26 @@ Twenty-seven tools. Processing: `queue_video`, `queue_local_file`, `start_queue`
 `clip_posts`. Animations with HyperFrames: `hyperframes_catalog`, `hyperframes_guide`,
 `add_animation`, `change_animation`, `remove_animations`.
 
+The app's own AI Chat box uses the same tools with one difference for files on the PC: there
+`queue_local_file` is offered only while the person has attached a video to the message
+(the paperclip, or a drop on the panel), without a `path` argument, and the engine sets the
+attached file's path itself; without an attachment the box refuses it and says to attach the
+file. A box-only `open_attached_video` (`shape`) opens the attached video in Clips Kitty
+Editor through the window. Outside MCP clients see neither change: `queue_local_file` keeps
+its `path`. The window sends the attachment as `attachment: {path, force}` on
+`POST /agent/chat` (and `attached_video`, a video id, for "these clips" later in the chat);
+`POST /agent/attachment` (internal) checks a file with Add videos' limits when it is
+attached. The reply's `attachment` says what happened (`queued` with `job_id` and
+`video_id`, `already` with `clips`, `inqueue` with `job_id` when the same file's run is still
+queued or running and nothing new was queued, `edit` with `shape`, `refused` with `reason`, or
+`unused`). With a video attached, an empty message is queued by code with no model call and
+no focus. Any other message goes to the model, which is always offered both of the attached
+video's tools and reads the words as it reads them for a link: write a clear instruction
+("clip this video about the car chases", "open it in the editor"); a vague one ("send")
+may get a question back. Posting always needs the person's click on the plan card. If the
+model fails after the video was queued, the reply still carries the `attachment` (status
+200, the failure as `reply`), so the window can follow and stop the run.
+
 ### Animations (HyperFrames)
 
 Clips Kitty uses [HyperFrames](https://github.com/heygen-com/hyperframes) (HeyGen,

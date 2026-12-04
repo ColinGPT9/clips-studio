@@ -492,17 +492,42 @@ export const api = {
     /** Where the box is: the page, and on the Clip Editor the open clip. */
     context = '',
     /** This ask's id: an animation it makes reports its progress under it. */
-    run = ''
+    run = '',
+    /** AI Chat's "Attach a video": the attached file (a path on this PC,
+     *  never uploaded; `force` only from Make clips again), and the video
+     *  attached earlier in the chat, for "these clips". */
+    extra: { attachment?: { path: string; force?: boolean }; attached_video?: string } = {}
   ) =>
     request<{
       reply: string
       model: string
       steps: { tool: string; arguments: Record<string, unknown>; result: string }[]
       plan: { items: PublishPlanItem[]; warnings: string[] } | null
+      /** What happened to the attached video; absent when none was sent. */
+      attachment?: AttachmentOutcome
     }>('/agent/chat', {
       method: 'POST',
-      body: JSON.stringify({ message, history, defaults, model, context, run })
+      body: JSON.stringify({ message, history, defaults, model, context, run, ...extra })
     }),
+  /** AI Chat's attached video, checked by the engine with Add videos'
+   *  limits. A refusal throws an Error whose text is the engine's plain
+   *  sentence ("That file doesn't look like a video."). */
+  checkAttachment: async (path: string): Promise<AttachmentCheck> => {
+    const res = await fetch(`${API_BASE}/agent/attachment`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ path })
+    })
+    if (!res.ok) {
+      const body = (await res.json().catch(() => ({}))) as { detail?: unknown }
+      // No sentence from the engine: an empty message, and the panel says it in its own words.
+      throw new Error(typeof body.detail === 'string' ? body.detail : '')
+    }
+    return res.json() as Promise<AttachmentCheck>
+  },
+  /** One job's row, for AI Chat's watch of an attached video's run (404: gone). */
+  job: (jobId: number) =>
+    request<{ id: number; status: string; error: string | null; video_id: string | null }>(`/jobs/${jobId}`),
   /** How far the animation an ask is making is, and the time left (N7).
    *  An id the engine doesn't know gives stage null. */
   animationProgress: (run: string) =>
@@ -1351,6 +1376,33 @@ export interface EditorTakeIn {
 
 /** 'source' is "Same as the video": the video's own picture size (FL3). */
 export type EditorShape = 'source' | '16:9' | '9:16' | '1:1' | '4:5'
+
+/** POST /agent/attachment: AI Chat's attached video, as the engine read it. */
+export interface AttachmentCheck {
+  name: string
+  seconds: number
+  width: number
+  height: number
+  orientation: string
+}
+
+/** What /agent/chat did with an attached video (server/attachments.py). */
+export interface AttachmentOutcome {
+  /** inqueue: sent again while its run is waiting or going; nothing queued. */
+  state: 'queued' | 'already' | 'inqueue' | 'edit' | 'refused' | 'unused'
+  name: string
+  seconds: number
+  job_id?: number
+  video_id?: string
+  /** already: the Shorts it has. */
+  clips?: number
+  /** edit: the editor's shape. */
+  shape?: EditorShape
+  /** Also opened in the editor in the same reply (with a run or a refusal). */
+  open?: EditorShape
+  /** refused: why, in plain words. */
+  reason?: string
+}
 
 export type EditorOpenRequest =
   | { kind: 'clip'; clip_id: number; fresh?: boolean }

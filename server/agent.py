@@ -122,7 +122,7 @@ READ_ONLY = frozenset({
 })
 # A tool result that says nothing changed (a refusal, a suggestion list).
 _NOTHING_CHANGED = re.compile(
-    r"^(?:That was refused|Already tried in this reply|Not done|Nothing was added|Nothing was changed|Nothing to change|That did not work|There is no tool|"
+    r"^(?:That was refused|Already tried in this reply|Not done|Not queued|Nothing was added|Nothing was changed|Nothing to change|That did not work|There is no tool|"
     r"No ready-made effect|The AI model on this PC picks|Missing argument|The engine refused|Could not reach|This clip isn't open|"
     r"That animation was)", re.IGNORECASE)
 
@@ -568,6 +568,66 @@ def tool_specs(tools: list[dict], local: bool = False) -> list[dict]:
     ]
 
 
+# AI Chat's "Attach a video" (server/attachments.py). In the box, a file on
+# this PC is clipped or opened only when the person attached it: without an
+# attachment queue_local_file is not offered (and refused if called), with one
+# it has no path (code sets the attached file's). open_attached_video is the
+# box's own: outside MCP clients keep queue_local_file as it is and never see
+# it.
+OPEN_ATTACHED = "open_attached_video"
+OPEN_ATTACHED_TOOL = {
+    "name": OPEN_ATTACHED,
+    "title": "Open the attached video in the editor",
+    "description": (
+        "Open the video the person attached to this message in Clips Kitty Editor, on the Editor "
+        "page. Makes no clips. shape: the editor's frame, 'source' (the video's own) unless they ask "
+        "for vertical (9:16), 16:9, square (1:1) or 4:5."
+    ),
+    "inputSchema": {
+        "type": "object",
+        "properties": {
+            "shape": {"type": "string", "enum": ["source", "16:9", "9:16", "1:1", "4:5"]},
+        },
+    },
+}
+ATTACHED_QUEUE_DESCRIPTION = (
+    "Make clips (Shorts) from the video attached to this message. Its file is filled in for you. "
+    "focus: their words about what the clips should be about; leave it out if they said nothing about that."
+)
+# Said once when a video is attached and the model answered without using a
+# tool: gemma4:e4b sometimes asked for "the video link" for a video it had.
+# A question still stands for words that are not clear (docs/API.md).
+ATTACHED_NUDGE = ("A video is attached to this message, so you have it. If they asked for something a tool "
+                  "does (clips, the editor, an animation), call that tool now. If their words are not clear, "
+                  "ask one short question and call nothing.")
+
+
+def _attached_tried(steps: list[dict]) -> bool:
+    """Whether the model used one of the attached video's tools in this answer."""
+    return any(s.get("tool") in ("queue_local_file", OPEN_ATTACHED) for s in steps)
+
+
+def box_tools(tools: list[dict], attached: bool) -> list[dict]:
+    """The tools AI Chat offers for one message. With a video attached, both
+    of its tools, always: queue_local_file without its path (code sets the
+    attached file's) and open_attached_video. Without one, neither: no file
+    on this PC can be queued from the chat."""
+    out = []
+    for tool in tools:
+        if tool["name"] == "queue_local_file":
+            if not attached:
+                continue
+            schema = tool.get("inputSchema") or {}
+            props = {k: v for k, v in (schema.get("properties") or {}).items() if k != "path"}
+            required = [r for r in schema.get("required") or () if r != "path"]
+            tool = {**tool, "description": ATTACHED_QUEUE_DESCRIPTION,
+                    "inputSchema": {**schema, "properties": props, "required": required}}
+        out.append(tool)
+    if attached:
+        out.append(OPEN_ATTACHED_TOOL)
+    return out
+
+
 def _without_html(schema: dict) -> dict:
     props = (schema or {}).get("properties") or {}
     return {**schema, "properties": {k: v for k, v in props.items() if k not in ("html", "block")}}
@@ -790,16 +850,19 @@ def _opening(message: str, history: list[dict], context: str, facts: str = "") -
     return messages
 
 
-def _exchange(messages: list[dict], specs: list[dict], call_tool, ask, model_name: str, log_dir=None) -> dict:
+def _exchange(messages: list[dict], specs: list[dict], call_tool, ask, model_name: str, log_dir=None,
+              act_nudge: str = "") -> dict:
     """The loop both run() and run_cloud() share: ask the model; run its
     tool calls; answer. One NUDGE after an empty turn (N4), one CHECK after a
     reply that claims a change no tool made (N6), each at most once an
-    exchange; a turn log line each time (no message text)."""
+    exchange; a turn log line each time (no message text). With act_nudge
+    (a video attached), one more turn when the first answer changed nothing
+    and used none of the attached video's tools."""
     import time as _time
 
     steps: list[dict] = []
     plan: dict | None = None
-    nudged = checked = False
+    nudged = checked = acted = False
     refused: dict[str, str] = {}
     last_user = messages[-1] if messages and messages[-1].get("role") == "user" else {}
     wants_change = asked_for_change(str(last_user.get("content") or ""), messages[:-1])
@@ -823,6 +886,16 @@ def _exchange(messages: list[dict], specs: list[dict], call_tool, ask, model_nam
                 continue
             changed = changed_something(steps)
             claims = bool(text) and claims_change(text)
+            # Also after tools that only read (bb X1: gemma4:e4b called
+            # queue_status for "make shorts from this video", then said a run
+            # was going): none of the attached video's tools ran and nothing
+            # changed, so the one reminder still goes.
+            if act_nudge and not acted and not _attached_tried(steps) and not changed:
+                acted = True
+                entry["action"] = "act_nudge"
+                log_turn(log_dir, entry)
+                messages.append({"role": "user", "content": act_nudge})
+                continue
             if text and not checked:
                 check = None
                 if claims and not changed:
@@ -899,6 +972,7 @@ def run(
     context: str = "",
     facts: str = "",
     log_dir=None,
+    act_nudge: str = "",
 ) -> dict:
     """One exchange: the model calls tools until it can answer.
 
@@ -946,11 +1020,11 @@ def run(
                 "thinking_len": len(reply.get("thinking") or ""),
                 "tool_message": lambda name, call_id, text: {"role": "tool", "content": text}}
 
-    return _exchange(messages, specs, call_tool, ask, model, log_dir)
+    return _exchange(messages, specs, call_tool, ask, model, log_dir, act_nudge)
 
 
 def run_cloud(message: str, history: list[dict], tools: list[dict], call_tool, backend,
-              context: str = "", facts: str = "", log_dir=None) -> dict:
+              context: str = "", facts: str = "", log_dir=None, act_nudge: str = "") -> dict:
     """The same exchange as run(), on a cloud model with the user's own key:
     the same system prompt, the same tools, the same rules about publishing,
     the same nudge and claim check, and the same answer shape, with each
@@ -971,4 +1045,4 @@ def run_cloud(message: str, history: list[dict], tools: list[dict], call_tool, b
                                                          "content": text},
         }
 
-    return _exchange(messages, specs, call_tool, ask, backend.name, log_dir)
+    return _exchange(messages, specs, call_tool, ask, backend.name, log_dir, act_nudge)

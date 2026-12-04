@@ -488,6 +488,13 @@ function createWindow(): void {
     return { action: 'deny' }
   })
 
+  // The app's page never navigates away from itself: a file dropped on the
+  // window used to replace the app with that file (the renderer guards drops
+  // too, in main.tsx). Reloads, dev included, are not navigations.
+  win.webContents.on('will-navigate', (e, url) => {
+    if (url !== win.webContents.getURL()) e.preventDefault()
+  })
+
   // Electron ships no right-click menu at all — text boxes need one.
   win.webContents.on('context-menu', (_event, params) => {
     if (params.isEditable) {
