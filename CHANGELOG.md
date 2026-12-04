@@ -304,6 +304,7 @@ Kitty after you change it.
 
 ### Fixed
 
+- **"Add a lower third that says GG" works in AI Chat.** A lower third with two lines now
   takes just your words and leaves its other line blank, instead of refusing or showing the
   block's sample words.
 - **Captions clear in the quiet parts of a clip** (#228). A caption used to stay on
