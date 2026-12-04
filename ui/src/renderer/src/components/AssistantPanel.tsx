@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { api } from '../lib/api'
 import { chatState, newChat, progressView, subscribeChat } from '../lib/assistantChat'
+import { attachPath, configureAttach, onJobEvent, runningLine } from '../lib/chatAttach'
 import {
   dragWidth,
   isNewChatShortcut,
@@ -19,6 +21,7 @@ import {
   togglePanel
 } from '../lib/assistantPanel'
 import { t } from '../lib/i18n'
+import { useEvents } from '../lib/useEvents'
 import Assistant from './Assistant'
 import { Close, Plus, Sparkle } from './icons'
 
@@ -53,6 +56,8 @@ export function PanelToggle({ className = '' }: { className?: string }): JSX.Ele
   // While an animation is made, the dot's tip says the time left (N7).
   const progress = useSyncExternalStore(subscribeChat, () => chatState().progress)
   const making = progressView(progress, Date.now(), t)
+  // A video attached in the chat still being made: its line is the tip.
+  const clipping = useSyncExternalStore(subscribeChat, runningLine)
   const open = mode === 'open'
   return (
     <button
@@ -69,8 +74,11 @@ export function PanelToggle({ className = '' }: { className?: string }): JSX.Ele
     >
       <Sparkle size={15} />
       <span>{t(AI_CHAT)}</span>
-      {!open && busy && (
-        <span className="size-2 rounded-full bg-accent animate-pulse" title={making ? making.time : t('Working…')} />
+      {!open && (busy || clipping !== null) && (
+        <span
+          className="size-2 rounded-full bg-accent animate-pulse"
+          title={busy ? (making ? making.time : t('Working…')) : clipping || t('Working…')}
+        />
       )}
     </button>
   )
@@ -141,6 +149,53 @@ export default function AssistantPanel({ pageWhere }: { pageWhere: string }): JS
   // New chat waits while a request runs: its reply would land in the new
   // chat.
   const busy = useSyncExternalStore(subscribeChat, () => chatState().busy)
+  // A file dragged over the panel: the drop box shows inside it. Counted,
+  // as entering a child element leaves its parent first.
+  const [dropping, setDropping] = useState(false)
+  const dragDepth = useRef(0)
+
+  // An attached video's run, watched here (mounted once, in App) so one
+  // socket feeds it whichever page is shown and whether the panel is open.
+  useEffect(() => {
+    configureAttach({
+      fetchJob: (id) => api.job(id),
+      countShorts: async (videoId) =>
+        (await api.clips(videoId)).filter(
+          (c) => c.path && !(c.render_opts as { profile?: unknown } | undefined)?.profile
+        ).length,
+      // A waiting job leaves the queue; one that has started is cancelled,
+      // as the Queue page's own buttons do. The line can still say
+      // "waiting" after the worker took the job, so a refused removal (409:
+      // it runs now) goes on to Cancel.
+      stopJob: async (run) => {
+        if (run.status === 'queued') {
+          const removed = await api.deleteJob(run.jobId).then(
+            () => true,
+            () => false
+          )
+          if (removed) return
+        }
+        await api.cancelProcessing(run.videoId || (await api.job(run.jobId)).video_id || '')
+      },
+      tr: t
+    })
+    return () => configureAttach(null)
+  }, [])
+  useEvents(onJobEvent)
+
+  // A drag that ends anywhere (dropped elsewhere, or Esc) hides the box.
+  useEffect(() => {
+    const end = (): void => {
+      dragDepth.current = 0
+      setDropping(false)
+    }
+    window.addEventListener('dragend', end)
+    window.addEventListener('drop', end)
+    return () => {
+      window.removeEventListener('dragend', end)
+      window.removeEventListener('drop', end)
+    }
+  }, [])
 
   useEffect(() => {
     const onResize = (): void => setWindowW(window.innerWidth)
@@ -176,6 +231,27 @@ export default function AssistantPanel({ pageWhere }: { pageWhere: string }): JS
   // New chat, from the + or Ctrl+L: the cursor goes back to the message box.
   const startNewChat = (): void => {
     if (newChat()) focusFirst(document.getElementById(PANEL_ID), [PANEL_FOCUS_ORDER[0]])
+  }
+
+  const carriesFiles = (e: React.DragEvent): boolean => Array.from(e.dataTransfer?.types ?? []).includes('Files')
+  // The box takes a video only when it could be sent: not while AI Chat is
+  // answering, and not before a model is ready (its message box is enabled).
+  const canAttach = (): boolean => {
+    const box = panelRef.current?.querySelector<HTMLInputElement>('[data-assistant-input]')
+    return Boolean(box) && !box?.disabled && !chatState().busy
+  }
+  const onFileDrop = (e: React.DragEvent): void => {
+    if (!carriesFiles(e)) return
+    e.preventDefault()
+    dragDepth.current = 0
+    setDropping(false)
+    if (!canAttach()) return
+    const files = Array.from(e.dataTransfer.files)
+    const paths = files.map((f) => window.studio.pathForFile?.(f) ?? '').filter(Boolean)
+    if (paths.length === 0) return
+    const note = files.length > 1 ? { text: t('One video per message. The first one is attached.'), warn: false } : null
+    void attachPath(paths[0], (p) => api.checkAttachment(p), note)
+    focusFirst(panelRef.current, [PANEL_FOCUS_ORDER[0]])
   }
 
   const shown = panelWidth(dragW ?? width, windowW)
@@ -223,6 +299,27 @@ export default function AssistantPanel({ pageWhere }: { pageWhere: string }): JS
         e.preventDefault()
         startNewChat()
       }}
+      // AI Chat's "Attach a video" by drag and drop: a video from Explorer
+      // dropped anywhere on the panel is attached (its path; nothing is
+      // uploaded). The paperclip is the keyboard's way to do the same.
+      onDragEnter={(e) => {
+        if (!carriesFiles(e)) return
+        e.preventDefault()
+        dragDepth.current += 1
+        setDropping(true)
+      }}
+      onDragOver={(e) => {
+        if (!carriesFiles(e)) return
+        e.preventDefault()
+        e.dataTransfer.dropEffect = canAttach() ? 'copy' : 'none'
+        if (!dropping) setDropping(true)
+      }}
+      onDragLeave={(e) => {
+        if (!carriesFiles(e)) return
+        dragDepth.current = Math.max(0, dragDepth.current - 1)
+        if (dragDepth.current === 0) setDropping(false)
+      }}
+      onDrop={onFileDrop}
       className={`shrink-0 h-full ${closed ? 'hidden' : 'flex'} bg-surface border-raised/60 relative ${
         left ? 'order-1 border-r' : 'order-3 border-l'
       }`}
@@ -285,6 +382,19 @@ export default function AssistantPanel({ pageWhere }: { pageWhere: string }): JS
           <Assistant where={place?.where || pageWhere} onAnswered={place?.onAnswered} />
         </div>
       </div>
+      {dropping && (
+        /* The drop box, inside the panel's own box: on the Editor page
+           nothing of the panel may reach past its inner edge (the editor's
+           native window covers the page). Pointer-only by nature, so hidden
+           from screen readers: the paperclip is the accessible way. */
+        <div
+          data-chat-drop-target
+          aria-hidden
+          className="pointer-events-none absolute inset-2 z-20 rounded-lg border-2 border-dashed border-accent bg-surface/90 flex items-center justify-center p-4 text-center text-sm"
+        >
+          {busy ? t('Wait for AI Chat to answer first.') : t('Drop a video to attach it')}
+        </div>
+      )}
     </aside>
   )
 }

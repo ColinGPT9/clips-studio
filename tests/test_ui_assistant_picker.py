@@ -176,7 +176,7 @@ def test_the_picker_is_a_source_then_that_sources_models():
 def test_the_box_sends_its_model_and_never_switches_the_apps():
     box = (UI / "components" / "Assistant.tsx").read_text(encoding="utf-8")
     picker = (UI / "components" / "AssistantModelPicker.tsx").read_text(encoding="utf-8")
-    assert "api.agentChat(text, history, seedOptions(), model, where, run)" in box
+    assert "api.agentChat(text, history, seedOptions(), model, where, run, {" in box
     assert "api.chooseAgentModel(spec)" in box
     assert "<AssistantModelPicker" in box
     # Its picker is in both the ready box and the not-ready one, so a model
@@ -218,7 +218,7 @@ def test_choosing_a_model_says_checking_until_the_engine_answers():
     assert choose.index("setReady(null)") < choose.index("await api.chooseAgentModel(spec)")
     # A slower answer for an earlier pick never overrides the latest one.
     assert choose.count("seq === pickSeq.current") + choose.count("seq !== pickSeq.current") == 2
-    assert "placeholder={ready === null ? t('Checking…')" in box
+    assert re.search(r"placeholder=\{\s*ready === null\s*\? t\('Checking…'\)", box)
 
 
 # ---- source first, then that source's models (like Settings → AI) -----------

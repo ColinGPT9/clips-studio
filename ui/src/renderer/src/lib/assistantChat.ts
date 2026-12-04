@@ -8,6 +8,7 @@
  *
  *  No imports beyond types, so tests run it under Node as it is.
  */
+import type { JobProgress } from './jobProgress'
 import type { PublishPlanItem } from './types'
 
 export interface ChatStep {
@@ -21,6 +22,40 @@ export interface ChatTurn {
   role: 'user' | 'assistant'
   text: string
   steps?: ChatStep[]
+  /** A status line of an attached video (lib/chatAttach), under this id:
+   *  written again in place, never one line per update. */
+  runStatus?: string
+  /** Under a status line: Make clips again for a video made before. */
+  action?: { kind: 'remake'; path: string; name: string }
+  /** Under a status line: an example that fills the message box. */
+  suggest?: string
+}
+
+/** The video attached to the next message (a path on this PC: nothing is
+ *  uploaded), as the engine read it. `checking` while it is being read. */
+export interface AttachedVideo {
+  path: string
+  name: string
+  seconds: number
+  width: number
+  height: number
+  checking: boolean
+}
+
+/** A clipping run started from AI Chat, watched until it ends. */
+export interface AttachedRun {
+  /** The status line it writes (ChatTurn.runStatus). */
+  line: string
+  jobId: number
+  videoId: string
+  name: string
+  seconds: number
+  status: 'queued' | 'running' | 'done' | 'failed' | 'cancelled' | 'gone'
+  finished: boolean
+  progress: JobProgress
+  /** What the running line last said, so it is written again only when the
+   *  stage, the 10% step or the minutes left change. */
+  key: string
 }
 
 /** How far an animation make is (GET /animations/progress), with the local
@@ -61,8 +96,19 @@ export interface ChatState {
   run: string | null
   /** The latest progress of an animation this ask is making (N7). */
   progress: AnimProgress | null
+  /** The video attached to the next message (the chip). */
+  attached: AttachedVideo | null
+  /** Under the chip: why a file was refused (`warn`), or a note. */
+  attachNote: { text: string; warn: boolean } | null
+  /** The runs started from this chat, watched until they end. */
+  runs: AttachedRun[]
+  /** The latest attached video that has (or is getting) clips: later asks
+   *  say "these clips" about it. */
+  lastVideo: { video_id: string; name: string } | null
 }
 
+// New chat (resetChat) clears all of it at once: the chip, its note, the
+// watched runs and the last video.
 const EMPTY: ChatState = {
   turns: [],
   busy: false,
@@ -70,7 +116,11 @@ const EMPTY: ChatState = {
   planNote: '',
   schedule: null,
   run: null,
-  progress: null
+  progress: null,
+  attached: null,
+  attachNote: null,
+  runs: [],
+  lastVideo: null
 }
 
 let state: ChatState = EMPTY
@@ -135,7 +185,7 @@ export function plainReply(text: string): string {
 /** A tool result that says nothing changed: a refusal or a list of effects
  *  to pick from. Mirrors server/agent.py _NOTHING_CHANGED. */
 const NOTHING_CHANGED =
-  /^(?:That was refused|Already tried in this reply|Not done|Nothing was added|Nothing to change|That did not work|There is no tool|No ready-made effect|The AI model on this PC picks|Missing argument|The engine refused|Could not reach|This clip isn't open|That animation was)/i
+  /^(?:That was refused|Already tried in this reply|Not done|Not queued|Nothing was added|Nothing to change|That did not work|There is no tool|No ready-made effect|The AI model on this PC picks|Missing argument|The engine refused|Could not reach|This clip isn't open|That animation was)/i
 
 /** The earlier turns as the engine wants them: the words, and for each
  *  reply from the model its tool steps (name, whether it did something, the
@@ -155,6 +205,19 @@ export function historyFor(
       }))
     }
   })
+}
+
+/** The turns to send with a new attached-video ask: those after the last
+ *  run this chat started that was stopped. A stopped run's ask and its reply
+ *  ("I have started making your Shorts") made the model treat a new clear
+ *  ask as already done (bb X1); a fresh chat queues it every time. */
+export function afterStoppedRun(turns: ChatTurn[], runs: AttachedRun[]): ChatTurn[] {
+  const stopped = new Set(runs.filter((r) => r.status === 'cancelled').map((r) => r.line))
+  let cut = -1
+  turns.forEach((turn, i) => {
+    if (turn.runStatus && stopped.has(turn.runStatus)) cut = i
+  })
+  return turns.slice(cut + 1)
 }
 
 /** A plain id for one ask (letters, digits and dashes, as the engine takes). */

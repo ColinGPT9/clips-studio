@@ -89,7 +89,8 @@ def test_new_chat_clears_it_but_never_while_a_request_runs(tmp_path):
     assert _run(tmp_path, body) == {
         "cleared": True,
         "after": {"turns": [], "busy": False, "plan": None, "planNote": "", "schedule": None,
-                  "run": None, "progress": None},
+                  "run": None, "progress": None, "attached": None, "attachNote": None, "runs": [],
+                  "lastVideo": None},
         "refused": False,
         "turns": 1,
         "busy": True,
@@ -98,11 +99,11 @@ def test_new_chat_clears_it_but_never_while_a_request_runs(tmp_path):
 
 def test_the_box_keeps_its_conversation_in_the_shared_store():
     src = (UI / "components" / "Assistant.tsx").read_text(encoding="utf-8")
-    assert "useSyncExternalStore(subscribeChat, chatState)" in src
+    assert re.search(r"useSyncExternalStore\(\s*subscribeChat,\s*chatState\s*\)", src)
     # No page-local copy of the conversation is left behind.
     assert not re.search(r"useState<\s*Turn", src) and "setTurns" not in src
     assert "plainReply(res.reply)" in src
-    assert "api.agentChat(text, history, seedOptions(), model, where, run)" in src
+    assert "api.agentChat(text, history, seedOptions(), model, where, run, {" in src
 
 
 def test_the_box_is_no_longer_embedded_in_the_pages():
@@ -182,6 +183,31 @@ def test_the_history_carries_each_replys_steps_never_their_results(tmp_path):
     assert "result" not in json.dumps(out)
 
 
+def test_a_stopped_runs_ask_and_reply_stay_out_of_an_attached_ask(tmp_path):
+    # bb X1: queue, Stop, "send", then a clear ask in the same chat.
+    data = {
+        "turns": [
+            {"role": "user", "text": "hello"},
+            {"role": "assistant", "text": "Hi."},
+            {"role": "user", "text": "make shorts from this video (a.mp4)"},
+            {"role": "assistant", "text": "I have started making your shorts.", "steps": []},
+            {"role": "assistant", "text": "The run stopped.", "runStatus": "l1"},
+            {"role": "user", "text": "send (a.mp4)"},
+            {"role": "assistant", "text": "What would you like to do?", "steps": []},
+            {"role": "assistant", "text": "Made 2 Shorts from a 3-minute video.", "runStatus": "l2"},
+        ],
+        "runs": [{"line": "l1", "status": "cancelled"}, {"line": "l2", "status": "done"}],
+    }
+    out = _run(tmp_path, "return [m.afterStoppedRun(data.turns, data.runs), "
+                         "m.afterStoppedRun(data.turns, [data.runs[1]])]", data)
+    assert [t["text"] for t in out[0]] == ["send (a.mp4)", "What would you like to do?",
+                                           "Made 2 Shorts from a 3-minute video."]
+    # No stopped run: every turn goes.
+    assert len(out[1]) == len(data["turns"])
+    send = (UI / "components" / "Assistant.tsx").read_text(encoding="utf-8")
+    assert "historyFor(video ? afterStoppedRun(prior, now.runs) : prior)" in send
+
+
 def test_stop_progress_clears_the_run(tmp_path):
     body = """
     m.updateChat({ run: 'r1', progress: { stage: 'render', eta_s: 4, at: 0 } });
@@ -196,8 +222,8 @@ def test_the_box_polls_progress_for_each_ask_and_stops_after_it():
     src = (UI / "components" / "Assistant.tsx").read_text(encoding="utf-8")
     send = src[src.index("const send = async"):src.index("const confirmPlan")]
     assert "watchProgress(run, (id) => api.animationProgress(id))" in send
-    assert "api.agentChat(text, history, seedOptions(), model, where, run)" in send
-    assert "historyFor(prior)" in send
+    assert "api.agentChat(text, history, seedOptions(), model, where, run, {" in send
+    assert "historyFor(video ? afterStoppedRun(prior, now.runs) : prior)" in send
     finally_part = send[send.index("} finally {"):]
     assert "stopProgress()" in finally_part
     assert "data-anim-progress" in src and 'role="progressbar"' in src

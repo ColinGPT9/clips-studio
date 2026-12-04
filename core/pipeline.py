@@ -310,7 +310,12 @@ def process_video(url: str, config: dict, db: StateDB, force: bool = False) -> l
             print(f"      Sports: {width}×{height} is already vertical, keeping its composition")
             config = {**config, "clips": {**config["clips"], "vertical_live": True}}
 
-    cancel.clear(video.video_id)  # fresh start; any stale flag from a prior run gone
+    # Fresh start: any stale flag from a prior run gone. The queue's worker
+    # already did this when it claimed the job (server/jobs.py), so a flag
+    # set since then is a real Cancel of this run, pressed before the
+    # pipeline got here: it is kept, and the run stops at the next check.
+    if cancel.active_video() != video.video_id:
+        cancel.clear(video.video_id)
     # Source length is stored too: the queue's time estimate scales its history
     # by it, so a long VOD isn't predicted to cost the same as a short upload.
     db.upsert_video(
