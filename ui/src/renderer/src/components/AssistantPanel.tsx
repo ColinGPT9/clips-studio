@@ -163,18 +163,19 @@ export default function AssistantPanel({ pageWhere }: { pageWhere: string }): JS
         (await api.clips(videoId)).filter(
           (c) => c.path && !(c.render_opts as { profile?: unknown } | undefined)?.profile
         ).length,
-      // A waiting job leaves the queue; one that has started (or starts
-      // meanwhile: 409) is cancelled, as the Queue page's own buttons do.
+      // A waiting job leaves the queue; one that has started is cancelled,
+      // as the Queue page's own buttons do. The line can still say
+      // "waiting" after the worker took the job, so a refused removal (409:
+      // it runs now) goes on to Cancel.
       stopJob: async (run) => {
         if (run.status === 'queued') {
-          try {
-            await api.deleteJob(run.jobId)
-            return
-          } catch (e) {
-            if (!/^409/.test(e instanceof Error ? e.message : String(e))) throw e
-          }
+          const removed = await api.deleteJob(run.jobId).then(
+            () => true,
+            () => false
+          )
+          if (removed) return
         }
-        await api.cancelProcessing(run.videoId)
+        await api.cancelProcessing(run.videoId || (await api.job(run.jobId)).video_id || '')
       },
       tr: t
     })
