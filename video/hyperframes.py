@@ -1213,9 +1213,14 @@ def check_pick(name: str, given: dict | None, declared: list[dict], others=None,
             out[vid] = int(number) if number == int(number) else number
         elif kind == "boolean":
             out[vid] = value if isinstance(value, bool) else str(value).strip().lower() in ("true", "yes", "1", "on")
+        elif value == BLANK_LINE:
+            # A line blanked on purpose (below) and sent back unchanged, as
+            # the Animations page does on an edit: it stays blank, so the
+            # page can re-make an AI Chat "GG" lower third (fix:int-byhand).
+            out[vid] = BLANK_LINE
         else:
             out[vid] = " ".join(str(value).split())[:120]
-    missing = [t for t in texts if not str(out.get(t) or "").strip()]
+    missing = [t for t in texts if out.get(t) != BLANK_LINE and not str(out.get(t) or "").strip()]
     if missing and page:
         labels = {str(v.get("id")): str(v.get("label") or v.get("id")) for v in declared}
         raise HyperFramesError("Fill in " + " and ".join(labels.get(m, m) for m in missing)

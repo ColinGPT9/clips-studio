@@ -458,6 +458,11 @@ def test_an_empty_text_line_from_the_page_is_worded_for_a_person():
     assert hf.check_pick("lt-neon-border", {"name": "KITTY"}, declared)["role"] == hf.BLANK_LINE
     assert hf.check_pick("lt-neon-border", {"name": "A", "role": "B"}, declared, page=True) == {"name": "A",
                                                                                                 "role": "B"}
+    # The page sends that blank line back on an edit: it stays blank (fix:int-byhand).
+    assert hf.check_pick("lt-neon-border", {"name": "GG", "role": hf.BLANK_LINE}, declared, page=True) == {
+        "name": "GG", "role": hf.BLANK_LINE}
+    with pytest.raises(hf.HyperFramesError):         # every line blank is still refused
+        hf.check_pick("lt-neon-border", {"name": "", "role": hf.BLANK_LINE}, declared, page=True)
 
 
 # ---- black-box fix round 1 ----------------------------------------------------------------------
