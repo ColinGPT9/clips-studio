@@ -311,8 +311,8 @@ def test_the_engines_plain_refusals_reach_the_reply(monkeypatch):
     from server import mcp
 
     for reason in ("unknown_project", "not_in_editor"):
-        def refuse(*a, **k):
-            raise _conflict(reason, "No editor project has that id, so nothing was changed.")
+        def refuse(*a, _reason=reason, **k):
+            raise _conflict(_reason, "No editor project has that id, so nothing was changed.")
 
         monkeypatch.setattr(mcp, "_request", refuse)
         text = mcp._add_animation({"clip_id": 3, "effect": "lens-rain", "project_id": "b" * 32})
