@@ -1,5 +1,5 @@
-"""The free music and sound effects that ship with the app (assets/library/,
-video/audio_library.py; editor suite step 4).
+"""The free sound effects that ship with the app (assets/library/,
+video/audio_library.py; editor suite step 4). The app ships no music.
 
 - The manifest: every file it lists is there with its sha256 and size; ids
   are unique, lowercase letters, digits and dashes; everything is CC0 1.0 and
@@ -8,10 +8,10 @@ video/audio_library.py; editor suite step 4).
   is at most 25 MB.
 - resolve(): a file only for an id the manifest lists whose file is present
   and unchanged; otherwise None and one plain line for the job log.
-- A clip's music can name a free track by its id (EditList), and the editor's
-  pass plays the bundled file; an unknown id or a damaged file makes the clip
-  without music, never fails it. A clip with the person's own file, and one
-  with no music, are read exactly as before.
+- A clip from an older version can name one of the free music tracks the
+  app no longer ships (EditList keeps it): the clip is made without music,
+  with one line in the job log, and never fails. A clip with the person's
+  own file, and one with no music, are read exactly as before.
 """
 
 import hashlib
@@ -58,9 +58,9 @@ def test_ids_are_unique_and_well_formed_and_so_are_file_names():
 
 def test_every_item_says_what_it_is_and_where_it_came_from():
     for e in ITEMS:
-        assert e["kind"] in ("music", "sfx"), e["id"]
+        assert e["kind"] == "sfx", e["id"]
         assert e["title"].strip() and e["author"].strip(), e["id"]
-        assert (e.get("mood") if e["kind"] == "music" else e.get("category")), e["id"]
+        assert e.get("category"), e["id"]
         assert isinstance(e["seconds"], (int, float)) and e["seconds"] > 0, e["id"]
         assert e["source_url"].startswith("https://"), e["id"]
         assert e["licence"] == "CC0-1.0", e["id"]
@@ -68,18 +68,15 @@ def test_every_item_says_what_it_is_and_where_it_came_from():
         assert licence.is_file(), e["id"]
         text = licence.read_text(encoding="utf-8", errors="replace")
         assert "creativecommons.org/publicdomain/zero/1.0" in text, e["licence_file"]
-        if e["kind"] == "music":
-            # Cut and encoded for the app: the manifest and the licence file both say how.
-            assert e.get("changes") and e["changes"] in text and e["source_url"] in text, e["id"]
     assert MANIFEST["licence"] == "CC0-1.0"
 
 
-def test_there_is_music_in_several_moods_and_a_good_set_of_sound_effects():
-    music = [e for e in ITEMS if e["kind"] == "music"]
-    sfx = [e for e in ITEMS if e["kind"] == "sfx"]
-    assert 6 <= len(music) <= 10 and 40 <= len(sfx) <= 60
-    assert {e["mood"] for e in music} >= {"upbeat", "chill", "tense", "funny"}
-    assert all(e["seconds"] <= 95 for e in music) and all(e["seconds"] <= 5 for e in sfx)
+def test_there_is_no_music_and_a_good_set_of_sound_effects():
+    """The app offers no music of its own: people add their own file."""
+    assert not (LIBRARY / "music").exists()
+    assert len(ITEMS) == 56 and all(e["seconds"] <= 5 for e in ITEMS)
+    assert "music" not in audio_library.KINDS and audio_library.items("music") == []
+    assert all(e["kind"] == "sfx" for e in audio_library.listing())
 
 
 def test_the_folder_holds_only_listed_files_and_their_licences_and_stays_small():
@@ -95,6 +92,7 @@ def test_notice_names_the_sources_and_the_packaged_app_gets_the_folder():
     assert "assets/library/" in notice and "CC0 1.0" in notice
     for author in {e["author"] for e in ITEMS}:
         assert author in notice, author
+    assert "Holizna" not in notice and "Free Music Archive" not in notice
     for site in {re.match(r"https://([^/]+)/", e["source_url"]).group(1) for e in ITEMS}:
         assert site in notice, site
     spec = (ROOT / "clips-studio.spec").read_text(encoding="utf-8")
@@ -107,9 +105,9 @@ def test_notice_names_the_sources_and_the_packaged_app_gets_the_folder():
 
 @pytest.fixture
 def copy(tmp_path, monkeypatch):
-    """A copy of the library with one track and one sound effect, to break."""
+    """A copy of the library with two sound effects, to break."""
     root = tmp_path / "library"
-    keep = [next(e for e in ITEMS if e["id"] == "music-roof-tops"), next(e for e in ITEMS if e["kind"] == "sfx")]
+    keep = ITEMS[:2]
     for e in keep:
         (root / e["file"]).parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(LIBRARY / e["file"], root / e["file"])
@@ -124,14 +122,14 @@ def copy(tmp_path, monkeypatch):
 def test_the_listing_is_what_the_picker_shows():
     listing = audio_library.listing()
     assert [e["id"] for e in listing] == [e["id"] for e in ITEMS]
-    track = next(e for e in listing if e["id"] == "music-roof-tops")
-    assert track == {"id": "music-roof-tops", "kind": "music", "title": "Roof Tops", "mood": "chill",
-                     "seconds": 75.0, "file": "roof-tops.ogg", "licence": "CC0-1.0"}
-    sound = next(e for e in listing if e["kind"] == "sfx")
-    assert sound["mood"] == ITEMS[0]["category"] and set(sound) == set(track)
-    assert [e["id"] for e in audio_library.items("music")] == [e["id"] for e in ITEMS if e["kind"] == "music"]
-    assert audio_library.is_item("music-roof-tops", "music") and not audio_library.is_item("music-roof-tops", "sfx")
-    assert not audio_library.is_item("Holizna-Roof-Tops") and not audio_library.is_item(None)
+    first = ITEMS[0]
+    assert listing[0] == {"id": first["id"], "kind": "sfx", "title": first["title"], "mood": first["category"],
+                          "seconds": float(first["seconds"]), "file": Path(first["file"]).name,
+                          "licence": "CC0-1.0"}
+    assert [e["id"] for e in audio_library.items("sfx")] == [e["id"] for e in ITEMS]
+    assert audio_library.is_item(first["id"], "sfx") and not audio_library.is_item(first["id"], "music")
+    for gone in ("music-roof-tops", "music-doodles", None):
+        assert not audio_library.is_item(gone) and audio_library.entry(gone) is None
 
 
 def test_resolve_gives_the_file_for_a_good_id():
@@ -142,12 +140,12 @@ def test_resolve_gives_the_file_for_a_good_id():
 
 
 def test_resolve_refuses_an_unknown_id_in_plain_words():
-    for unknown in ("no-such-track", "", None, "../manifest", "music/roof-tops.ogg", "HOLIZNA-ROOF-TOPS", 7):
+    for unknown in ("no-such-track", "", None, "../manifest", "music/roof-tops.ogg", "music-roof-tops", 7):
         said: list = []
         assert audio_library.resolve(unknown, log=said.append) is None
         assert len(said) == 1 and said[0].endswith("isn't in this copy of the app"), unknown
     assert audio_library.resolve("no-such-track") is None          # no log given: nothing raised
-    assert audio_library.why_not("x" * 500).count("x") == 60        # a long id is cut in the log
+    assert audio_library.music_gone("x" * 500).count("x") == 60     # a long id is cut in the log
 
 
 def test_resolve_refuses_a_missing_file_and_a_changed_one(copy):
@@ -158,7 +156,7 @@ def test_resolve_refuses_a_missing_file_and_a_changed_one(copy):
         f.write(b"\x00")
     said: list = []
     assert audio_library.resolve(track["id"], log=said.append) is None
-    assert said == ['The free music "Roof Tops" is missing or damaged in this copy of the app']
+    assert said == [f'The sound "{track["title"]}" is missing or damaged in this copy of the app']
     assert audio_library.file_named(Path(track["file"]).name) is None
     (root / track["file"]).unlink()                     # missing
     said.clear()
@@ -172,8 +170,9 @@ def test_a_manifest_can_never_point_outside_the_folder(tmp_path, monkeypatch):
     secret = tmp_path / "secret.ogg"
     secret.write_bytes(b"not a track")
     sha = hashlib.sha256(b"not a track").hexdigest()
-    items = [{"id": "escape", "kind": "music", "file": "../secret.ogg", "sha256": sha},
-             {"id": "Bad Id", "kind": "music", "file": "a.ogg", "sha256": sha},
+    items = [{"id": "escape", "kind": "sfx", "file": "../secret.ogg", "sha256": sha},
+             {"id": "Bad Id", "kind": "sfx", "file": "a.ogg", "sha256": sha},
+             {"id": "music-old", "kind": "music", "file": "a.ogg", "sha256": sha},
              {"id": "other-kind", "kind": "video", "file": "a.ogg", "sha256": sha}]
     (root / "manifest.json").write_text(json.dumps({"items": items}), encoding="utf-8")
     monkeypatch.setattr(audio_library, "_roots", lambda: [root])
@@ -191,7 +190,7 @@ def test_a_copy_of_the_app_with_no_library_has_none(tmp_path, monkeypatch):
     audio_library.reload()
     try:
         assert audio_library.folder() is None and audio_library.listing() == []
-        assert audio_library.resolve("music-roof-tops") is None
+        assert audio_library.resolve(ITEMS[0]["id"]) is None
     finally:
         monkeypatch.undo()
         audio_library.reload()
@@ -200,17 +199,8 @@ def test_a_copy_of_the_app_with_no_library_has_none(tmp_path, monkeypatch):
 # ---- a clip's music --------------------------------------------------------------------------
 
 
-def test_the_music_is_all_about_as_loud():
-    """Every track was set to one loudness when it was encoded, so the volume
-    slider means the same for each: the manifest says by how much."""
-    for e in ITEMS:
-        if e["kind"] == "music":
-            assert re.search(r"turned (down|up) by [0-9.]+ dB so every track is about as loud \(-18 LUFS\)",
-                             e["changes"]), e["id"]
-            assert e["changes"] in (LIBRARY / e["licence_file"]).read_text(encoding="utf-8"), e["id"]
-
-
-def test_a_clips_music_can_be_a_free_track():
+def test_an_old_clip_keeps_its_free_track_setting():
+    """Read as before, so the clip's saved settings stay as they were."""
     edit = EditList.from_dict({"music": {"library": " music-roof-tops ", "volume": 0.4, "duck": False}}, duration=20)
     assert edit is not None and edit.music == {"library": "music-roof-tops", "volume": 0.4, "duck": False}
     assert not edit.is_noop()
@@ -239,18 +229,16 @@ def test_a_saved_edit_keeps_its_free_track_through_a_moved_window():
     assert made_seconds(saved, 20) == 15
 
 
-def test_the_render_plays_the_bundled_file_or_goes_without(capsys):
+def test_an_old_free_track_renders_without_music_and_one_log_line(capsys):
     track = EditList.from_dict({"music": {"library": "music-roof-tops"}}, 20).music
-    assert export._music_file(track) == LIBRARY / "music" / "roof-tops.ogg"
-    assert capsys.readouterr().out == ""
-    assert export._music_file({"library": "no-such-track", "volume": 0.3, "duck": True}) is None
-    assert capsys.readouterr().out == ('      The free music "no-such-track" isn\'t in this copy of the app, '
+    assert export._music_file(track) is None
+    assert capsys.readouterr().out == ('      The free music "music-roof-tops" no longer comes with Clips Kitty, '
                                        "so this clip has no music\n")
     # A sound effect is not music: it would loop under the whole clip.
-    effect = next(e["id"] for e in ITEMS if e["kind"] == "sfx")
+    effect = ITEMS[0]["id"]
     assert audio_library.resolve(effect) is not None and audio_library.resolve(effect, kind="sfx") is not None
     assert export._music_file({"library": effect, "volume": 0.3, "duck": True}) is None
-    assert capsys.readouterr().out == (f'      The free music "{effect}" isn\'t in this copy of the app, '
+    assert capsys.readouterr().out == (f'      The free music "{effect}" no longer comes with Clips Kitty, '
                                        "so this clip has no music\n")
     assert export._music_file(None) is None
     assert export._music_file({"path": str(ROOT / "no" / "such" / "song.mp3")}) is None       # as before: silently

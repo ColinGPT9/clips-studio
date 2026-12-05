@@ -2,9 +2,8 @@
 
 The app has no React test harness, so the parts that live in the pages are
 checked in their source: that the box is there, talks to the route the
-engine has, and keeps the promises the user guide makes. The Free music
-picker was in Quick edit, which is gone since step KC; music is imported in
-the editor, and the free library comes back there in K4.
+engine has, and keeps the promises the user guide makes. The app ships no
+music: people import their own music file in the editor.
 """
 
 import re

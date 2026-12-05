@@ -73,21 +73,23 @@ def _assets(render_opts: dict | None, config: dict) -> dict:
 
 
 def _needs_this_pc(render_opts: dict | None) -> bool:
-    """Whether a clip needs a file only this PC has: the person's own music
+    """Whether a clip is made on this PC: one with the person's own music
     file added in the editor (edit.music.path), which a render PC can't
-    fetch and would leave out (video_editor/export.py). Music from the app's
-    free library (edit.music.library) goes out: the render PC has the same
-    file, and checks it against the same sha256."""
+    fetch and would leave out (video_editor/export.py), and one from an
+    older version that names a free track the app no longer ships
+    (edit.music.library): it is made here without that music, so a render
+    PC on an older version never adds it."""
     edit = (render_opts or {}).get("edit")
     music = edit.get("music") if isinstance(edit, dict) else None
-    return isinstance(music, dict) and bool(str(music.get("path") or "").strip())
+    return isinstance(music, dict) and (bool(str(music.get("path") or "").strip())
+                                        or bool(str(music.get("library") or "").strip()))
 
 
 def _music_handed_back(job: dict) -> bool:
     """A render PC that lacks the clip's free track hands the clip back
-    (remote_render/worker.py) with the line video/audio_library.py's why_not
-    writes. That clip is made here, where the track is, also when one render
-    PC was chosen by name."""
+    (remote_render/worker.py) with a line that starts "The free music "
+    (video/audio_library.py's music_gone, and older versions' why_not). That
+    clip is made here, also when one render PC was chosen by name."""
     return str(job.get("error") or "").startswith("The free music ")
 
 

@@ -1,5 +1,14 @@
 # Step 4 API: "About this creator", and the free music and sound-effect library
 
+> **The app no longer ships music.** Since the release after 2.1.0,
+> `assets/library/` holds only the 56 sound effects, `GET /assets/library`
+> lists only items of `kind` `"sfx"`, and people add their own music file in
+> the editor. A clip saved with `edit.music.library` (an old free track) still
+> renders and opens, without that music, and the job log says so in one line:
+> `The free music "<id>" no longer comes with Clips Kitty, so this clip has no
+> music`. Such a clip is always made on the main PC, never on a render PC. The
+> rest of this page is the history of step 4.
+
 The engine side of step 4 (#174 creator notes, #155 library), as the desktop
 app uses it. Every route here is on `http://127.0.0.1:8765`. The three new
 routes are internal (`server/api_stability.py` lists none of them), so their

@@ -585,7 +585,7 @@ export const api = {
   /** The caption fonts that ship with the app (assets/fonts), with the URLs
    *  of their files on the engine, so the preview draws with what burns. */
   bundledFonts: () => request<{ fonts: BundledFont[] }>('/fonts'),
-  /** The free music and sound effects that ship with the app (assets/library). */
+  /** The free sound effects that ship with the app (assets/library). It ships no music. */
   audioLibrary: () => request<{ items: LibrarySound[] }>('/assets/library'),
   /** Where the engine serves one of them, for an audio player. */
   audioLibraryUrl: (sound: LibrarySound) => `${API_BASE}${sound.url}`,

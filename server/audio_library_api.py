@@ -1,8 +1,9 @@
-"""The bundled free music and sound effects, for the UI.
+"""The bundled free sound effects, for the UI.
 
 - GET /assets/library lists what ships with the app (video/audio_library.py):
-  each item's id, kind ("music" or "sfx"), title, mood, length in seconds and
-  the URL of its file.
+  each item's id, kind ("sfx"), title, mood (its category), length in
+  seconds and the URL of its file. The app ships no music of its own: people
+  add their own music file in the editor.
 - GET /assets/library/{file} serves one of those files, so the editor plays
   the very file the render mixes in. Only a bare file name the manifest
   lists, present and matching its sha256; anything else, a path, the

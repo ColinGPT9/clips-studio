@@ -12,8 +12,10 @@ in the clip's ORIGINAL timeline):
     "fade_in":     0.0,          # seconds
     "fade_out":    0.0,
     "music":       {"path": "C:/.../song.mp3", "volume": 0.25, "duck": true}
-                   # the person's own file, or one of the app's free tracks:
-                   # {"library": "<id>", "volume": 0.25, "duck": true}
+                   # the person's own file. A clip from an older version can
+                   # name a free track the app no longer ships:
+                   # {"library": "<id>", "volume": 0.25, "duck": true}; it is
+                   # made without music (video_editor/export.py)
   }
 """
 
@@ -95,8 +97,9 @@ class EditList:
                 "duck": bool(m.get("duck", True)),
             }
         elif isinstance(m, dict) and isinstance(m.get("library"), str) and m["library"].strip():
-            # One of the app's own free tracks, named by its id
-            # (video/audio_library.py); the render finds the file.
+            # A free track older versions shipped, named by its id. Kept so
+            # an old clip keeps its settings; the app ships no music now, so
+            # the render makes it without music (video_editor/export.py).
             try:
                 level = float(m.get("volume", 0.25) or 0.25)
             except (TypeError, ValueError):

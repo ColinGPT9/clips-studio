@@ -20,6 +20,8 @@ import socket
 # same sha256 (video/audio_library.py). A worker on an older app has no
 # library and would make the clip without its music, so it too is told to
 # update.
+# The app ships no music now: such a job is made on the main PC and never
+# sent (remote_render/dispatch.py), and the number stays.
 PROTOCOL = 3
 
 # The config sections a render reads (core/pipeline._render_files and what it

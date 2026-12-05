@@ -138,7 +138,7 @@ SPECS: dict[str, tuple[str, dict]] = {
     "add_media": ("Add a video, a sound or a picture the project may use. Exactly one of the three names it.", {
         "video_id": ("str", False, "a video in the library"),
         "asset": ("str", False, "the sha256 of an imported file"),
-        "library": ("str", False, "the id of a free track or sound effect"),
+        "library": ("str", False, "the id of one of the app's sound effects"),
     }),
     "insert_clip": ("Put a stretch of a video (or a picture) on a video track.", {
         "media_id": ("id", True, "the media to take it from"),

@@ -120,8 +120,9 @@ def test_media_is_named_by_id_and_looked_up_here(db, tmp_path):
     found = env.media({"library": entry["id"]})
     assert found["kind"] == "audio" and found["source"] == {"type": "library", "id": entry["id"]}
     assert found["duration_us"] == model.us(entry["seconds"])
-    with pytest.raises(ValueError, match="free tracks"):
-        env.media({"library": "no-such-track"})
+    for gone in ("no-such-track", "music-roof-tops"):      # the app ships no music now
+        with pytest.raises(ValueError, match="sound effects"):
+            env.media({"library": gone})
 
     sound = tmp_path / "sound.wav"
     sound.write_bytes(b"RIFF" * 50)

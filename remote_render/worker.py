@@ -356,11 +356,11 @@ class Worker:
 
 
 def _music_not_here(render_opts) -> str:
-    """Why this PC can't put the clip's free music under it ("" when it can,
-    or the clip has none): its copy of the track is missing, damaged or not
-    one this version has. A local render makes such a clip without music; a
-    render PC hands it back instead, so the main PC, which has the track,
-    makes it, and nobody gets a silent clip that says it has music."""
+    """Why this PC can't put the clip's free music under it ("" when the
+    clip names none): the app ships no music now, so a clip that names one
+    of the free tracks older versions shipped (sent by a main PC on an older
+    version, which still has it) is handed back, and that PC makes it with
+    its music. Nobody gets a silent clip that says it has music."""
     if isinstance(render_opts, str):
         try:
             render_opts = json.loads(render_opts)
@@ -372,9 +372,7 @@ def _music_not_here(render_opts) -> str:
         return ""
     from video import audio_library
 
-    if audio_library.resolve(music["library"], kind="music") is not None:
-        return ""
-    return audio_library.why_not(music["library"], "music") + " on the render PC"
+    return audio_library.music_gone(music["library"]) + " on the render PC"
 
 
 def run_job(job_dir: Path) -> int:
