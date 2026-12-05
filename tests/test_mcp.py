@@ -548,7 +548,7 @@ def test_a_youtube_upload_past_its_time_is_not_called_scheduled(monkeypatch):
         "Clip 7:",
         "  youtube (youtube): private on YouTube (not public, so there is no link to share)",
         "  youtube (youtube): its time has passed; checking whether it went live"
-        " (check again in a few minutes)",
+        + " (check again in a few minutes)",
         "  youtube (youtube): scheduled for 2026-11-30 15:00 UTC",
     ])
 
