@@ -148,9 +148,7 @@ export default function Models(): JSX.Element {
         <h2 className="text-2xl font-bold mb-4">Models</h2>
         {offline === 'engine' ? (
           <div className="card text-warn">
-            The Clips Kitty engine isn’t running, so nothing on this page can load. Restart Clips Kitty. If
-            this keeps happening, reinstall it, and check that your antivirus hasn’t blocked or removed
-            api.exe. The engine log (logs\engine.log in the app’s data folder) says why it stopped.
+            {t('The Clips Kitty engine isn’t running, so nothing on this page can load. Restart Clips Kitty. If this keeps happening, reinstall it, and check that your antivirus hasn’t blocked or removed api.exe. The engine log (logs\\engine.log in the app’s data folder) says why it stopped.')}
           </div>
         ) : (
           cloudNote || (
