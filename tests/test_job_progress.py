@@ -131,3 +131,42 @@ def test_the_app_names_the_plugin_in_the_label_too(tmp_path):
                                     "Understanding moments with Quarkbloom Notes",
                                     "Ranking the best moments", "Finding the best moments",
                                     "Suggesting edits with Quarkbloom Trimmer", "Suggesting edits"]
+
+
+def test_a_download_without_a_fraction_starts_at_zero(worker):
+    """'Downloading video' with no byte figure yet is the start of the job, not
+    halfway through the download: a placeholder 8% hid the real byte progress
+    (the bar never moves backwards) and made the time left climb."""
+    worker._record_progress(7, {"stage": "download"})
+    assert worker.progress_snapshot(7)["percent"] == 0
+    worker._record_progress(7, {"stage": "download", "fraction": 0.2})
+    assert worker.progress_snapshot(7)["percent"] == 3
+    # Other stages without a figure still sit in the middle of their span.
+    worker._record_progress(7, {"stage": "transcribe"})
+    assert worker.progress_snapshot(7)["percent"] == round((0.15 + 0.25 * 0.5) * 100)
+
+
+def test_the_app_starts_a_download_at_zero_too(tmp_path):
+    """applyEvent in jobProgress.ts, run under Node: the real download bytes
+    move the bar from the first event."""
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("Node isn't available")
+    module = tmp_path / "jobProgress.ts"
+    module.write_text(JOB_PROGRESS.read_text(encoding="utf-8"), encoding="utf-8")
+    events = [{"type": "progress", "stage": "download"},
+              {"type": "progress", "stage": "download", "fraction": 0.2},
+              {"type": "progress", "stage": "transcribe"}]
+    script = (f"const m = await import({json.dumps(module.as_uri())});"
+              f"let p = m.emptyProgress; const out = [];"
+              f"for (const e of {json.dumps(events)}) {{ p = m.applyEvent(p, e); out.push(p.fraction); }}"
+              "console.log(JSON.stringify(out));")
+    r = subprocess.run([node, "--experimental-strip-types", "--no-warnings", "--input-type=module", "-e", script],
+                       capture_output=True, text=True, timeout=120)
+    if r.returncode != 0 and "strip-types" in r.stderr:
+        pytest.skip("this Node can't run TypeScript directly")
+    assert r.returncode == 0, r.stderr
+    fractions = json.loads(r.stdout)
+    assert fractions[0] == 0
+    assert fractions[1] == pytest.approx(0.15 * 0.2)
+    assert fractions[2] == pytest.approx(0.15 + 0.25 * 0.5)
