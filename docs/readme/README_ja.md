@@ -29,6 +29,8 @@
 [![ColinGPT9/clips-studio MCP server](https://glama.ai/mcp/servers/ColinGPT9/clips-studio/badges/score.svg)](https://glama.ai/mcp/servers/ColinGPT9/clips-studio)
 [![Last commit](https://img.shields.io/github/last-commit/ColinGPT9/clips-studio)](https://github.com/ColinGPT9/clips-studio/commits/main)
 
+<a href="https://youtu.be/BVlAzSWb-d8"><img src="../demo/clips-kitty-gta6-setup-guide.gif" alt="YouTube で Clips Kitty のセットアップガイドを見る：ゲーム配信を字幕付きの縦型クリップにする" width="100%"></a>
+
 <a href="https://youtu.be/g1dMqrq-YaI"><img src="https://github.com/user-attachments/assets/2a1bdd85-723e-46d6-b74b-00579c71b6a7" alt="Clips Kitty turning an NBA broadcast into a 9:16 clip that follows the ball" width="100%"></a>
 
 <a id="star-and-share-clips-kitty--goal-825"></a>
@@ -57,6 +59,10 @@
      alt="Clips Kitty のダッシュボード。YouTube、Twitch、Kick の URL を貼り付け、字幕と形式のオプションを選ぶ画面。処理済みの動画の行には 19 分 38 秒で 38 本のクリップが作られたと表示され、その横に CPU、RAM、GPU、ストレージのリアルタイム表示があります。">
 
 <sub>1 本の動画から 19 分で 38 本のクリップ。PC 1 台で、何もアップロードしていません。</sub>
+
+<a href="../GAMING.md"><img src="../store-screenshots/gaming-layout.png" width="100%" alt="Clips Kitty の Gaming / Reaction レイアウト選択画面。Webカメラとゲームの枠を調整でき、レイアウトのプリセットと縦型クリップのプレビューがあります"></a>
+
+<sub>Webカメラとゲームの枠を合わせて、作成する前に縦型クリップをプレビューできます。</sub>
 
 ---
 
@@ -104,7 +110,7 @@ Clips Kitty は、クラウド型切り抜きツールのオープンソース�
 
 | ツール | 料金（月払い） | 無料プラン | クリップを自動で見つける | ウォーターマーク | 動画をアップロードする | オープンソース |
 | ---- | --------------------- | --------- | ----------------------- | --------- | ------------------ | ----------- |
-| **Clips Kitty** | 無料、有料プランなし | アプリ全体 | はい | 一切なし | いいえ、自分の PC で動作 | はい、AGPL-3.0 |
+| **Clips Kitty** | 無料、有料プランなし | アプリ全体 | はい | 一切なし | いいえ、自分の PC で動作 | はい、Apache-2.0 |
 | Opus Clip | Starter $15、Pro $29 | 1080p、ウォーターマーク付き、3 日で期限切れ | はい | 無料プランで付く | はい | いいえ |
 | Klap | Pro $29、Basic は年払いで $14 | 動画 1 本 | はい | 記載なし | はい | いいえ |
 | Vizard | Creator $29、年払いで $14.50 | 月 60 クレジット、720p | はい | 無料プランで付く | はい | いいえ |
@@ -656,7 +662,7 @@ MCP サーバーは `127.0.0.1:8765` で動いているエンジンと通信す�
 
 ## ライセンス
 
-**GNU AGPL-3.0-or-later** です。[LICENSE](../../LICENSE) と、それが実際に何を意味するか、インストーラーに何が同梱されているかを説明した [NOTICE](../../NOTICE) をご覧ください。
+**Apache License 2.0**（Apache-2.0）です。[LICENSE](../../LICENSE) と、それが実際に何を意味するか、インストーラーに何が同梱されているかを説明した [NOTICE](../../NOTICE) をご覧ください。
 
 バスケットボールのボール、リング、選手の検出には、[E-BARD](https://github.com/GabrieleGiudic/E-BARD) 検出モデル（YOLOv8n）を、改変せずに CC BY 4.0 のもとで使っています。オープンに公開してくださったことに感謝します。そのほかの同梱コンポーネントとそのライセンスはすべて [NOTICE](../../NOTICE) に載っています。
 
@@ -664,16 +670,16 @@ Clips Kitty を土台にした開発が手軽なままであるよう、3 つの
 
 | 部分 | ライセンス |
 |---|---|
-| Clips Kitty（アプリ、エンジン、このリポジトリ） | AGPL-3.0-or-later |
+| Clips Kitty（アプリ、エンジン、このリポジトリ） | Apache-2.0 |
 | プラグイン SDK、[`sdk/python/`](../../sdk/python/) | MIT（[sdk/python/LICENSE](../../sdk/python/LICENSE)） |
 | サンプルプラグイン、[`examples/pipelines/scene-cut-highlights/`](../../examples/pipelines/scene-cut-highlights/) と [`examples/pipelines/keyword-rater/`](../../examples/pipelines/keyword-rater/) | MIT |
 | アプリに同梱されている Awesome Clips Kitty 一覧のコピー、`plugins/catalog_index.json`（一覧自体は[独立したリポジトリ](https://github.com/ColinGPT9/awesome-clips-kitty)です） | CC0-1.0 |
 
-他の人が作ったプラグイン、パイプライン、アプリには、作者が選んだライセンスがそのまま適用されます。Marketplace ではすべての掲載項目にそのライセンスが表示されます。SDK を使ったからといって、プラグインが AGPL の対象になることはありません。
+他の人が作ったプラグイン、パイプライン、アプリには、作者が選んだライセンスがそのまま適用されます。Marketplace ではすべての掲載項目にそのライセンスが表示されます。
 
-**アプリを使うだけなら、何も変わりません。** インストールして、配信を切り抜いて、クリップを投稿して、収益を得てください。AGPL が縛るのは、ソフトウェアを*配布する*人や、*改変した*コピーをネットワークサービスとして運用する人であって、使う人ではありません。あなたの映像もクリップも、あなたのものです。
+**アプリを使うだけなら、何も変わりません。** インストールして、配信を切り抜いて、クリップを投稿して、収益を得てください。あなたの映像もクリップも、あなたのものです。
 
-**改変して共有する場合は、** その変更も同じライセンスで公開されます。それこそが狙いです。クリエイターのためのツールへの改良は、そのクリエイターたちが使えるままであり続けます。
+**これを土台に何かを作りたいなら、** フォークして、改変して、配布してください。商用利用もできます。コピーには LICENSE と NOTICE のファイルを含め、どのファイルを変更したかを明記してください。
 
 それでも改変しやすいように作ってあります。モデルを入れ替え、プロンプトを調整し、プラットフォームを追加してください。
 

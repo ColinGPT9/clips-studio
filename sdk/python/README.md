@@ -2,7 +2,7 @@
 
 A small Python package for writing [Clips Kitty](https://github.com/ColinGPT9/clips-studio) plugins: read the job, report progress, find moments or rate and describe the moments found, and check a plugin's manifest. It uses the Python standard library only (reading a YAML manifest also needs PyYAML).
 
-**Licence: MIT** ([LICENSE](https://github.com/ColinGPT9/clips-studio/blob/main/sdk/python/LICENSE)). Clips Kitty itself is AGPL-3.0-or-later; the SDK is MIT so that a plugin, app or tool built on it can use any licence its author chooses, open or closed. Using the SDK does not put your code under the AGPL.
+**Licence: MIT** ([LICENSE](https://github.com/ColinGPT9/clips-studio/blob/main/sdk/python/LICENSE)). Clips Kitty itself is Apache-2.0; the SDK is MIT so that a plugin, app or tool built on it can use any licence its author chooses, open or closed.
 
 ## Install
 

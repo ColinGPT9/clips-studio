@@ -50,6 +50,9 @@ fixed were often broken in a way that only showed up on somebody else's machine.
 
 ### Changed
 
+- **Clips Kitty is now Apache-2.0.** It was AGPL-3.0-or-later. Fork it, change it and
+  ship it, commercial use included; keep LICENSE and NOTICE with your copy.
+
 - **The Clips Kitty end card is now off by default.** Clips no longer end with the
   2.9-second card unless you want it. If it was on, this update switches it off once.
   To add it again, tick **Add the Clips Kitty end card to every clip** in Settings ›

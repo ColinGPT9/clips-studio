@@ -146,7 +146,7 @@ jobs:
             echo "not accept a submission without the URL."
             exit 1
           }
-          grep -q "AGPL" site/privacy.html || {
+          grep -q "Apache-2.0" site/privacy.html || {
             echo "privacy.html no longer names the licence correctly"
             exit 1
           }

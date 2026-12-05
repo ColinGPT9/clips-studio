@@ -217,13 +217,12 @@ export default function App(): JSX.Element {
           >
             <span className="font-semibold">{t('Open source')}</span> — {t('view & modify on GitHub')} ↗
           </a>
-          {/* The AGPL expects anyone running the program to be able to find
-              its source. The link above is that offer, so it names the
-              licence rather than leaving "open source" to mean anything. */}
+          {/* Names the licence beside the source link, so "open source"
+              means something specific. */}
           <p className="text-[10px] text-muted/60 mt-1.5">
             {cloudAI
-              ? `AGPL-3.0 · ${t('cloud AI on your key')} (${cloudAI})`
-              : t('AGPL-3.0 · 100% local · no cloud AI')}
+              ? `Apache-2.0 · ${t('cloud AI on your key')} (${cloudAI})`
+              : t('Apache-2.0 · 100% local · no cloud AI')}
           </p>
         </div>
       </aside>

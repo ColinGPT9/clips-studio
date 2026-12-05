@@ -5,7 +5,7 @@
 > Paste a Twitch VOD, Kick VOD or YouTube link and it finds the moments worth
 > posting, crops them to vertical with the speaker kept in frame, burns in
 > word-synced captions and writes the titles. No uploads, no subscription, no
-> per-clip fee. AGPL-3.0.
+> per-clip fee. Apache-2.0.
 
 Clips Kitty is a desktop application, not a web service. Everything (the
 transcription, the clip selection, the subject tracking and the language model)
@@ -24,7 +24,7 @@ themselves.
 
 ## How it compares to Opus Clip
 
-- **Price:** free, AGPL-3.0, no paid tier. Opus Clip has a free tier plus
+- **Price:** free, Apache-2.0, no paid tier. Opus Clip has a free tier plus
   $15/mo and $29/mo plans (checked 12 September 2026).
 - **Uploads:** none. The video is read where it sits. Opus Clip uploads the
   whole video to its servers before processing.

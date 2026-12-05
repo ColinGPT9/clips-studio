@@ -29,6 +29,8 @@
 [![ColinGPT9/clips-studio MCP server](https://glama.ai/mcp/servers/ColinGPT9/clips-studio/badges/score.svg)](https://glama.ai/mcp/servers/ColinGPT9/clips-studio)
 [![Last commit](https://img.shields.io/github/last-commit/ColinGPT9/clips-studio)](https://github.com/ColinGPT9/clips-studio/commits/main)
 
+<a href="https://youtu.be/BVlAzSWb-d8"><img src="../demo/clips-kitty-gta6-setup-guide.gif" alt="ดูคู่มือการตั้งค่า Clips Kitty บน YouTube: เปลี่ยนสตรีมเกมให้เป็นคลิปแนวตั้งพร้อมคำบรรยาย" width="100%"></a>
+
 <a href="https://youtu.be/g1dMqrq-YaI"><img src="https://github.com/user-attachments/assets/2a1bdd85-723e-46d6-b74b-00579c71b6a7" alt="Clips Kitty turning an NBA broadcast into a 9:16 clip that follows the ball" width="100%"></a>
 
 <a id="star-and-share-clips-kitty--goal-825"></a>
@@ -57,6 +59,10 @@
      alt="แดชบอร์ดของ Clips Kitty: วาง URL ของ YouTube, Twitch หรือ Kick เลือกตัวเลือกซับไตเติลและรูปแบบ พร้อมแถววิดีโอที่เสร็จแล้วซึ่งแสดงว่าได้ 38 คลิปใน 19 นาที 38 วินาที และมีค่า CPU, RAM, GPU และพื้นที่จัดเก็บแบบสดอยู่ข้าง ๆ">
 
 <sub>38 คลิปจากวิดีโอเดียวใน 19 นาที บนพีซีเครื่องเดียว โดยไม่มีอะไรถูกอัปโหลด</sub>
+
+<a href="../GAMING.md"><img src="../store-screenshots/gaming-layout.png" width="100%" alt="ตัวเลือกเลย์เอาต์ Gaming / Reaction ของ Clips Kitty พร้อมกรอบเว็บแคมและเกมที่ปรับได้ เลย์เอาต์สำเร็จรูป และตัวอย่างคลิปแนวตั้ง"></a>
+
+<sub>จัดกรอบเว็บแคมและเกมของคุณ แล้วดูตัวอย่างคลิปแนวตั้งก่อนสร้าง</sub>
 
 ---
 
@@ -104,7 +110,7 @@ Clips Kitty คือทางเลือกโอเพนซอร์สแ�
 
 | เครื่องมือ | ราคา (รายเดือน) | แพ็กเกจฟรี | หาคลิปให้คุณ | ลายน้ำ | อัปโหลดวิดีโอของคุณ | โอเพนซอร์ส |
 | ---- | --------------------- | --------- | ----------------------- | --------- | ------------------ | ----------- |
-| **Clips Kitty** | ฟรี ไม่มีแพ็กเกจเสียเงิน | ทั้งแอป | ใช่ | ไม่มีเลย | ไม่ รันบนพีซีของคุณ | ใช่, AGPL-3.0 |
+| **Clips Kitty** | ฟรี ไม่มีแพ็กเกจเสียเงิน | ทั้งแอป | ใช่ | ไม่มีเลย | ไม่ รันบนพีซีของคุณ | ใช่, Apache-2.0 |
 | Opus Clip | $15 Starter, $29 Pro | 1080p มีลายน้ำ หมดอายุใน 3 วัน | ใช่ | ในแพ็กเกจฟรี | ใช่ | ไม่ |
 | Klap | $29 Pro, $14 Basic เมื่อจ่ายรายปี | หนึ่งวิดีโอ | ใช่ | ไม่ได้ระบุ | ใช่ | ไม่ |
 | Vizard | $29 Creator, $14.50 เมื่อจ่ายรายปี | 60 เครดิตต่อเดือน, 720p | ใช่ | ในแพ็กเกจฟรี | ใช่ | ไม่ |
@@ -656,7 +662,7 @@ claude mcp add clips-kitty -- python main.py mcp
 
 ## สัญญาอนุญาต
 
-**GNU AGPL-3.0-or-later** ดู [LICENSE](../../LICENSE) และ [NOTICE](../../NOTICE) ว่าในทางปฏิบัติหมายความว่าอย่างไร และตัวติดตั้งรวมอะไรไว้บ้าง
+**Apache License 2.0** (Apache-2.0) ดู [LICENSE](../../LICENSE) และ [NOTICE](../../NOTICE) ว่าในทางปฏิบัติหมายความว่าอย่างไร และตัวติดตั้งรวมอะไรไว้บ้าง
 
 การตรวจจับลูกบอล ห่วง และผู้เล่นของบาสเกตบอลใช้โมเดลตรวจจับ [E-BARD](https://github.com/GabrieleGiudic/E-BARD) (YOLOv8n) โดยไม่ได้แก้ไข ภายใต้ CC BY 4.0 ขอบคุณที่เผยแพร่อย่างเปิดกว้าง ส่วนประกอบอื่นทุกตัวที่รวมมาและสัญญาอนุญาตของแต่ละตัวอยู่ใน [NOTICE](../../NOTICE)
 
@@ -664,16 +670,16 @@ claude mcp add clips-kitty -- python main.py mcp
 
 | ส่วน | สัญญาอนุญาต |
 |---|---|
-| Clips Kitty (ตัวแอป เอนจิน และ repository นี้) | AGPL-3.0-or-later |
+| Clips Kitty (ตัวแอป เอนจิน และ repository นี้) | Apache-2.0 |
 | SDK ปลั๊กอิน [`sdk/python/`](../../sdk/python/) | MIT ([sdk/python/LICENSE](../../sdk/python/LICENSE)) |
 | ปลั๊กอินตัวอย่าง [`examples/pipelines/scene-cut-highlights/`](../../examples/pipelines/scene-cut-highlights/) และ [`examples/pipelines/keyword-rater/`](../../examples/pipelines/keyword-rater/) | MIT |
 | สำเนาของรายการ Awesome Clips Kitty ที่มากับแอป `plugins/catalog_index.json` (ตัวรายการเป็น [repository ของตัวเอง](https://github.com/ColinGPT9/awesome-clips-kitty)) | CC0-1.0 |
 
-ปลั๊กอิน ไปป์ไลน์ และแอปที่คนอื่นสร้าง ใช้สัญญาอนุญาตตามที่ผู้สร้างเลือก โดย Marketplace จะแสดงไว้ในทุกรายการ การใช้ SDK ไม่ได้ทำให้ปลั๊กอินต้องอยู่ภายใต้ AGPL
+ปลั๊กอิน ไปป์ไลน์ และแอปที่คนอื่นสร้าง ใช้สัญญาอนุญาตตามที่ผู้สร้างเลือก โดย Marketplace จะแสดงไว้ในทุกรายการ
 
-**ถ้าคุณใช้แอป สิ่งนี้ไม่เปลี่ยนอะไรสำหรับคุณเลย** ติดตั้ง ทำคลิปจากสตรีม โพสต์คลิป และหารายได้จากมันได้เลย AGPL ผูกมัดคนที่ *แจกจ่าย* ซอฟต์แวร์ หรือรันสำเนาที่ *ดัดแปลงแล้ว* เป็นบริการบนเครือข่าย ไม่ใช่คนที่ใช้งาน ฟุตเทจและคลิปของคุณเป็นของคุณ
+**ถ้าคุณใช้แอป สิ่งนี้ไม่เปลี่ยนอะไรสำหรับคุณเลย** ติดตั้ง ทำคลิปจากสตรีม โพสต์คลิป และหารายได้จากมันได้เลย ฟุตเทจและคลิปของคุณเป็นของคุณ
 
-**ถ้าคุณดัดแปลงและแชร์ต่อ** การเปลี่ยนแปลงของคุณต้องออกภายใต้สัญญาอนุญาตเดียวกัน นั่นแหละคือจุดประสงค์: การปรับปรุงเครื่องมือที่สร้างมาเพื่อครีเอเตอร์จะยังเปิดให้ครีเอเตอร์เหล่านั้นใช้ได้ต่อไป
+**ถ้าคุณอยากต่อยอดจากมัน** ก็ fork ไปแก้ไขและเผยแพร่ต่อได้ รวมถึงใช้ในเชิงพาณิชย์ด้วย เพียงเก็บไฟล์ LICENSE และ NOTICE ไว้กับสำเนาของคุณ และระบุว่าคุณแก้ไขไฟล์ใดบ้าง
 
 และยังคงสร้างมาให้ดัดแปลงได้: สลับโมเดล ปรับพรอมต์ เพิ่มแพลตฟอร์ม
 
