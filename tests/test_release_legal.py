@@ -218,8 +218,10 @@ def test_the_file_carries_every_licence_text(fake_site, tmp_path):
     assert text.index("alpha 1.0\n") < text.index("beta-lib 2.0\n") < text.index("ctranslate2 4.8.2\n")
 
 
-def test_the_by_hand_texts_cover_the_three_packages_without_one():
-    for name in ("ctranslate2", "onnxruntime", "rapidocr", "rapidocr-onnxruntime"):
+def test_the_by_hand_texts_cover_the_packages_without_one():
+    for name in ("ctranslate2", "onnxruntime", "rapidocr", "rapidocr-onnxruntime",
+                 "espeakng-loader", "flatbuffers", "nvidia-ml-py",
+                 "python-speech-features", "tokenizers"):
         assert (ROOT / "licences" / tpl.BY_HAND[name]).is_file(), name
 
 

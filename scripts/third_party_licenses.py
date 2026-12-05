@@ -33,10 +33,15 @@ LICENCES = ROOT / "licences"
 # licences/python/ and copied from each project's own repository.
 BY_HAND = {
     "ctranslate2": "python/ctranslate2-MIT.txt",
+    "espeakng-loader": "python/espeakng-loader-MIT.txt",
+    "flatbuffers": "python/flatbuffers-Apache-2.0.txt",
+    "nvidia-ml-py": "python/nvidia-ml-py-BSD-3-Clause.txt",
     "onnxruntime": "python/onnxruntime-MIT.txt",
     "onnxruntime-gpu": "python/onnxruntime-MIT.txt",
     "rapidocr": "python/rapidocr-Apache-2.0.txt",
     "rapidocr-onnxruntime": "python/rapidocr-Apache-2.0.txt",
+    "python-speech-features": "python/python_speech_features-MIT.txt",
+    "tokenizers": "python/tokenizers-Apache-2.0.txt",
 }
 
 _LICENCE_FILE = re.compile(r"^(licen[cs]e|copying|notice|authors)", re.IGNORECASE)
