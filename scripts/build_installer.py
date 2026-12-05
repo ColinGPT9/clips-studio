@@ -5,11 +5,14 @@
 Runs the whole chain in order and stops at the first failure with an
 explanation rather than a stack trace:
 
+    0. check the build Python and its packages against requirements.txt
+       (scripts/check_release_deps.py; writes build/BUILD-VERSIONS.txt)
     1. check the build tools are present
     2. fetch FFmpeg, Ollama and the Whisper weights if they aren't vendored yet
     3. freeze the Python engine to build/dist/backend/api.exe
-    4. build the Electron front end
-    5. wrap both in an NSIS installer -> release/
+    4. build the Electron front end (npm ci, then the renderer)
+    5. wrap both in an NSIS installer -> release/, then check that the
+       licence files are in it (scripts/release_legal.py)
 
 The result is release/ClipsStudio-Setup-<version>.exe, which installs the app,
 the Python engine, FFmpeg, the Ollama runtime, and the YOLO, TalkNet and
@@ -25,7 +28,9 @@ Flags:
 """
 
 import argparse
+import os
 import shutil
+import stat
 import subprocess
 import sys
 import time
@@ -35,6 +40,14 @@ ROOT = Path(__file__).resolve().parent.parent
 UI = ROOT / "ui"
 BACKEND_OUT = ROOT / "build" / "dist" / "backend"
 SDK = ROOT / "sdk" / "python"
+
+sys.path.insert(0, str(ROOT / "scripts"))
+import check_release_deps  # noqa: E402
+import release_legal  # noqa: E402
+
+# The YOLO weights have no fetch script: they sit in the repo root on the build
+# PC. Without them an installed copy downloads them at its first clip.
+YOLO_WEIGHTS = ("yolov8n.pt", "yolov8n-pose.pt")
 
 
 def say(step: str, message: str) -> None:
@@ -83,6 +96,22 @@ def python_problem(version_info) -> str | None:
     return (f"This build uses Python {have[0]}.{have[1]}, but Clips Kitty's plugins are promised Python "
             f"{promised[0]}.{promised[1]} (APP_PYTHON in sdk/python/clipskitty_sdk/host.py). Build with "
             f"{promised[0]}.{promised[1]}, or change APP_PYTHON and the docs that name it.")
+
+
+def check_release_python() -> None:
+    """The build Python and its packages against requirements.txt and
+    requirements-build.txt (scripts/check_release_deps.py). Writes
+    build/BUILD-VERSIONS.txt either way."""
+    say("0/5", "checking the build Python against the requirements")
+    failure = check_release_deps.run()
+    print(f"    wrote {check_release_deps.VERSIONS_FILE.relative_to(ROOT)}")
+    if failure:
+        sys.exit(f"\n{failure}")
+    print("    every package meets the requirements")
+
+
+def missing_yolo_weights(root: Path = ROOT) -> list[str]:
+    return [name for name in YOLO_WEIGHTS if not (root / name).is_file()]
 
 
 def check_tools(skip_ui: bool) -> None:
@@ -143,6 +172,12 @@ def ensure_vendored() -> None:
     rebuild costs a few seconds rather than re-downloading gigabytes.
     """
     say("2/5", "checking bundled dependencies")
+
+    missing = missing_yolo_weights()
+    if missing:
+        sys.exit(f"\n{' and '.join(missing)} missing from {ROOT}. Every installer carries both YOLO "
+                 "weights, or an installed copy downloads them at its first clip. Put them back, "
+                 "then build again.")
 
     # (label, marker that proves it is already there, fetch script)
     wanted = [
@@ -249,11 +284,46 @@ def smoke_test_script_mode(exe: Path) -> None:
     print(f"    pipelines run on the bundled Python ({took:.1f} s to run the check)")
 
 
+def is_link(path: Path) -> bool:
+    """A symlink or a Windows junction. Python 3.11's Path has no
+    is_junction(), so the reparse-point attribute is read directly."""
+    try:
+        info = os.lstat(path)
+    except OSError:
+        return False
+    if stat.S_ISLNK(info.st_mode):
+        return True
+    return bool(getattr(info, "st_file_attributes", 0) & getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400))
+
+
 def build_ui() -> None:
     say("4/5", "building the desktop front end")
-    if not (UI / "node_modules").exists():
-        run(["npm", "install"], UI, "npm install")
+    # npm ci, not npm install: it installs exactly what package-lock.json
+    # says and fails if package.json and the lock disagree, so a release
+    # never ships whatever versions were newest on the day.
+    if is_link(UI / "node_modules"):
+        # npm ci empties node_modules first. Through a link that would empty
+        # the folder it points at, which other checkouts share.
+        sys.exit("\nui/node_modules is a link to a shared folder, and npm ci would empty it. "
+                 "Build the release from a checkout with its own ui/node_modules.")
+    run(["npm", "ci"], UI, "npm ci")
     run(["npm", "run", "build"], UI, "Renderer build")
+
+
+def stage_legal() -> None:
+    """LICENSE, NOTICE and licences/ into build/legal, which the extraResources
+    entry in ui/electron-builder.yml packs as resources/legal."""
+    written = release_legal.stage_legal()
+    print(f"    licence files staged: {len(written)} in {release_legal.STAGE.relative_to(ROOT)}")
+
+
+def check_packed_legal(release: Path) -> None:
+    """After packing: the licence files are really in win-unpacked."""
+    unpacked = release / "win-unpacked"
+    problem = release_legal.problem_text("release/win-unpacked", release_legal.check_unpacked(unpacked))
+    if problem:
+        sys.exit(f"\n{problem}")
+    print("    licence files: present in win-unpacked")
 
 
 def _refresh_sandbox_test(release: Path) -> None:
@@ -287,11 +357,15 @@ def _refresh_sandbox_test(release: Path) -> None:
 
 def package_installer() -> None:
     say("5/5", "packaging the installer")
+    stage_legal()
     run(["npx", "electron-builder", "--win", "--config", "electron-builder.yml"],
         UI, "electron-builder")
     release = ROOT / "release"
     if not release.exists():
         sys.exit("\nelectron-builder reported success but produced no release/ folder")
+    check_packed_legal(release)
+    if check_release_deps.VERSIONS_FILE.is_file():
+        shutil.copy2(check_release_deps.VERSIONS_FILE, release / check_release_deps.VERSIONS_FILE.name)
 
     # The web setup is small on purpose: it fetches the .7z payload from the
     # url in electron-builder.yml's publish block at install time. Both have to
@@ -343,6 +417,7 @@ def main() -> None:
         problem = python_problem(sys.version_info)
         if problem:
             sys.exit(f"\n{problem}")
+        check_release_python()
     check_tools(args.skip_ui)
     ensure_vendored()
 
