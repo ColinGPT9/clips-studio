@@ -66,6 +66,8 @@ def clip_lock(clip_id) -> threading.Lock:
 _STAGES = {
     "download": (0.0, 0.15, "Downloading video"),
     "downloaded": (0.15, 0.0, "Downloaded"),
+    # The one-time H.264 conversion of an AV1/VP9/H.265 file (core/pipeline.py).
+    "converting source to H.264": (0.15, 0.0, "Converting video to H.264 (one time)"),
     "transcribe": (0.15, 0.25, "Transcribing speech"),
     "signals": (0.40, 0.05, "Analyzing audio & visuals"),
     "analyze": (0.45, 0.20, "Finding the best moments"),
