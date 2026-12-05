@@ -78,6 +78,9 @@ Expect PEGI 3 / ESRB Everyone.
 
 Upload: **`release\ClipsStudio-1.1.2-x64.appx`** (7.60 GB)
 
+The next package, with Clips Kitty Editor inside, is about **7.5-8 GB**
+(2.1.0's was 7.52 GB; the editor adds about 0.16 GB). The Store's limit is 25 GB.
+
 The unsigned one in `release/`, not the signed copy in `build/msix-signing/`.
 Microsoft re-signs after certification; the local signature exists only so the
 package could be installed for testing.
@@ -150,7 +153,7 @@ fits. Paste exactly:
 ```
 Clips Kitty is a Win32 desktop app packaged with the Desktop Bridge, so runFullTrust is required and is the only capability declared.
 
-It launches three child processes bundled in the package: a frozen Python engine for analysis, FFmpeg for encoding, and Ollama hosting the AI model on the user's own hardware. AppContainer cannot launch these.
+It launches four child processes bundled in the package: a frozen Python engine for analysis, FFmpeg for encoding, Ollama hosting the AI model locally, and Clips Kitty Editor. AppContainer cannot launch these.
 
 It reads and writes only video files the user picks. No telemetry. Optional YouTube publishing is off by default and needs the user's own Google key.
 ```
@@ -160,14 +163,15 @@ If even that is rejected as too long, this says the same in 384:
 ```
 Clips Kitty is a Win32 desktop app packaged with the Desktop Bridge, so runFullTrust is required for it to run, and it is the only capability declared.
 
-It launches three child processes bundled in the package: a frozen Python engine for analysis, FFmpeg for encoding, and Ollama hosting the AI model locally. AppContainer cannot do this.
+It launches four child processes bundled in the package: a Python engine, FFmpeg, Ollama for the local AI model, and its video editor. AppContainer cannot do this.
 
 No telemetry. Optional YouTube publishing is off by default and uses the user's own Google API key.
 ```
 
 Every claim there is verifiable in the package: `resources/backend/api.exe`,
 `_internal/ffmpeg/ffmpeg.exe` and `_internal/ollama/ollama.exe` are all
-spawned by `ui/src/main/index.ts`, and `runFullTrust` is the only entry under
+spawned by `ui/src/main/index.ts`, `resources/editor/clips-kitty-editor.exe`
+(Clips Kitty Editor, shown inside the app window) by `ui/src/main/editor.ts`, and `runFullTrust` is the only entry under
 `<Capabilities>` in the manifest.
 
 ### Notes for certification
@@ -198,6 +202,14 @@ upload goes directly from the device to YouTube; no data reaches us.
 
 The donate button opens PayPal in the system browser (third-party purchase
 API, declared in Product declarations).
+
+Optional plugins (policy 10.2.2): the user can add plugins from the in-app
+Marketplace. They are scripts run by the app's own engine with the Python
+standard library and the Clips Kitty SDK only; no other software is installed.
+The app works fully without them, and none is installed by default.
+
+Uninstalling the app deletes its data folder: videos, clips, projects and
+AI models.
 ```
 
 Then **Submit to the Store**.

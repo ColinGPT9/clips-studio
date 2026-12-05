@@ -338,9 +338,11 @@ belum ada build untuk Mac dan pengelola proyek tidak punya Mac untuk mengujinya.
 
 Menjalankan dari kode sumber membutuhkan hal-hal yang biasanya sudah dibundel oleh installer untukmu:
 
-- **Python 3.10+** dan **Node.js 18+**
-- **[FFmpeg](https://ffmpeg.org/download.html)** di PATH kamu
+- **Python 3.11** (3.10, serta 3.13 atau yang lebih baru, tidak bisa memasang semua library) dan **Node.js 22 LTS**. Pasang Python 3.11 dengan `winget install Python.Python.3.11`.
+- **[FFmpeg](https://ffmpeg.org/download.html) 5.1 atau yang lebih baru**, atau `python scripts/fetch_ffmpeg.py` untuk versi 8.1.2 yang sudah diuji
 - **[Ollama](https://ollama.com)** dengan model yang sudah diunduh: `ollama pull gemma:7b`
+- **Windows 10 22H2 atau 11, x64**, dan CPU dengan **AVX2**
+- Untuk GPU: **driver NVIDIA 580 atau yang lebih baru** dan PyTorch cu130 dari langkah di bawah
 
 <a id="install-and-run"></a>
 
@@ -373,15 +375,29 @@ klik ganda, satu bilah progres. Setelah itu aplikasi berjalan secara offline.
 
 ### Dari kode sumber
 
-```bash
-git clone https://github.com/ColinGPT9/clips-studio
-cd clips-studio
-pip install -r requirements.txt
+Jalankan setiap baris di jendela PowerShell yang sama: aplikasi menjalankan `python` milik jendela itu. Kalau PC-mu tidak punya kartu grafis NVIDIA, lewati baris NVIDIA.
+
+```powershell
+git clone https://github.com/ColinGPT9/clips-studio C:\clips-studio
+cd C:\clips-studio
+py -3.11 -m venv .venv
+Set-ExecutionPolicy -Scope Process Bypass -Force    # mengizinkan jendela ini menjalankan Activate.ps1 dan npm
+.venv\Scripts\Activate.ps1
+# Hanya untuk kartu grafis NVIDIA: PyTorch versi GPU, sebelum yang lain (lewati tanpa NVIDIA)
+py -m pip install torch==2.13.0 torchvision==0.28.0 --index-url https://download.pytorch.org/whl/cu130
+py -m pip install -r requirements.txt
+py scripts/fetch_ffmpeg.py        # FFmpeg 8.1.2, kecuali punyamu sudah 5.1 atau lebih baru
 
 cd ui
 npm install
-npm run dev        # opens the Clips Kitty desktop app
+$env:CLIPS_KITTY_EDITOR_DIR = "C:\clips-kitty-editor"    # editor yang sudah diekstrak, lihat di bawah
+npm run dev        # membuka aplikasi desktop Clips Kitty
 ```
+
+- **Clips Kitty Editor:** unduh `clips-kitty-editor-windows-x86_64.zip` dari [Releases](https://github.com/ColinGPT9/clips-studio/releases) lalu ekstrak. `CLIPS_KITTY_EDITOR_DIR` adalah folder itu, yang berisi `clips-kitty-editor.exe`.
+- Gunakan folder dengan path pendek dan di luar OneDrive, seperti `C:\clips-studio`.
+- Antivirus atau Smart App Control bisa memblokir `api.exe`, `ollama.exe`, atau editor. Kalau ada bagian yang tidak mau jalan, izinkan di sana.
+- Lain kali, buka PowerShell di `C:\clips-studio`, jalankan lagi baris `Set-ExecutionPolicy`, `Activate.ps1`, dan `$env:CLIPS_KITTY_EDITOR_DIR`, lalu `cd ui` dan `npm run dev`.
 
 Aplikasi memulai engine Python-nya sendiri secara otomatis. Tempel tautan di **Dashboard**,
 tekan *Generate clips*, dan pantau progresnya secara langsung.
