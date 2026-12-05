@@ -167,7 +167,13 @@ def _session(folder: Path, threads: int, seed: int | None = None):
     options.inter_op_num_threads = 1
     session = rt.InferenceSession(str(folder / kokoro_files.MODEL_FILE), sess_options=options,
                                   providers=["CPUExecutionProvider"])
-    return Kokoro.from_session(session, str(folder / kokoro_files.VOICES_FILE))
+    # espeak-ng cannot open its data under a path with non-English letters
+    # and would end the engine: voice/espeak_data.py passes an English-path
+    # copy then, and None (the package default) everywhere else.
+    from voice import espeak_data
+
+    return Kokoro.from_session(session, str(folder / kokoro_files.VOICES_FILE),
+                               espeak_config=espeak_data.kokoro_config())
 
 
 def _shared(folder: Path):

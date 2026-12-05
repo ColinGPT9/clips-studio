@@ -30,6 +30,11 @@ NO_GPU = "no CUDA GPU detected"
 # Neither "no GPU" nor anything a release fixes: the remedy is a driver update.
 _DRIVER_TOO_OLD = "NVIDIA driver is too old"
 
+# torch itself was built without CUDA: what a plain `pip install torch` gives
+# on Windows (issue #281: an RTX 4070 with torch 2.15.0+cpu). The card and its
+# driver are fine; only the PyTorch install is wrong.
+CPU_ONLY = "CPU-only PyTorch build"
+
 _DEVICE: str | None = None
 
 # torch shows its old-driver warning only once per process (c10 caches the
@@ -38,6 +43,19 @@ _DEVICE: str | None = None
 # without this every later check (Settings, feedback diagnostics) would say
 # "no CUDA GPU detected" again.
 _OLD_DRIVER_SEEN = False
+
+
+def cpu_only_torch(reason: str) -> bool:
+    """Whether `reason` says an NVIDIA card is there but PyTorch has no CUDA."""
+    return CPU_ONLY in reason
+
+
+def _nvidia_driver_present() -> bool:
+    """Whether the NVIDIA driver's own tool is installed. It comes with every
+    NVIDIA driver, on Windows and Linux, and needs nothing from torch."""
+    import shutil
+
+    return shutil.which("nvidia-smi") is not None
 
 
 def driver_too_old(reason: str) -> bool:
@@ -220,6 +238,13 @@ def cuda_usable() -> tuple[bool, str]:
             warnings.simplefilter("always")
             available = torch.cuda.is_available()
         if not available:
+            # A build without CUDA cannot use any card, whatever the driver,
+            # so this comes before the driver question. Without an NVIDIA
+            # driver it is simply "no GPU", as before.
+            if getattr(getattr(torch, "version", None), "cuda", None) is None:
+                if _nvidia_driver_present():
+                    return False, f"NVIDIA GPU found, but this is a {CPU_ONLY}"
+                return False, NO_GPU
             if _old_driver_warning(caught) or _card_present(torch):
                 _OLD_DRIVER_SEEN = True
             if _OLD_DRIVER_SEEN:
@@ -238,7 +263,7 @@ def cuda_usable() -> tuple[bool, str]:
         # what a plain `pip install torch` gives you. Worth naming precisely,
         # because the GPU is real and the driver is fine.
         if not archs:
-            return False, f"{name} found, but this is a CPU-only PyTorch build"
+            return False, f"{name} found, but this is a {CPU_ONLY}"
 
         if any(_runs_on(a, device) for a in archs):
             return True, name

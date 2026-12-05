@@ -11,8 +11,9 @@ Per platform:
            uploads playlist through yt-dlp, which lists the same videos.
   Twitch   the channel's past broadcasts, newest first, through yt-dlp. First
            page only: paging with cursors trips Twitch's integrity check.
-  Kick     Kick's own channel videos endpoint. yt-dlp has no extractor that
-           lists a Kick channel. The endpoint is unofficial, but it is the same
+  Kick     Kick's own channel videos endpoint (web.kick.com/api/v1, by the
+           channel's number, which gives the video ids Kick's site uses).
+           yt-dlp has no extractor that lists a Kick channel. The endpoint is unofficial, but it is the same
            API, behind the same Cloudflare impersonation, that downloading a
            Kick VOD already depends on; if it stops answering, Kick downloads
            have most likely stopped too, and the watch says so.
@@ -24,7 +25,7 @@ never do.
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime
 
 PLATFORMS = ("youtube", "twitch", "kick")
 
@@ -36,6 +37,8 @@ _YOUTUBE_ID = re.compile(r"^UC[0-9A-Za-z_-]{22}$")
 # Kick slugs are letters, digits, underscore and hyphen. Refused before they
 # are placed into a URL.
 _KICK_SLUG = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+# A Kick video id from its newer API, checked before it goes into a link.
+_KICK_VIDEO_ID = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
 
 # The longest a YouTube Short can be. The uploads playlist links a Short as
 # /watch?v= like any other video, so its length is how it is recognised there.
@@ -206,27 +209,32 @@ def _youtube_latest(channel_key, extract, rss) -> list[NewSourceVideo]:
 
 
 def _kick_latest(slug, get_json) -> list[NewSourceVideo]:
+    """Kick's newer video API, by the channel's number.
+
+    kick.com/api/v2/channels/<slug>/videos still answers, but with Kick's old
+    video ids, which Kick's newer API (and so yt-dlp) now answers 404 for:
+    every video a watch found that way waited a week and was set aside. The
+    newer listing gives the ids Kick's own site links to.
+    """
     if not _KICK_SLUG.match(slug or ""):
         raise ValueError(f"not a Kick channel: {slug!r}")
-    data = get_json(f"https://kick.com/api/v2/channels/{slug}/videos")
-    if not isinstance(data, list):
+    channel = get_json(f"https://kick.com/api/v2/channels/{slug}")
+    number = channel.get("id") if isinstance(channel, dict) else None
+    if isinstance(number, bool) or not isinstance(number, int):
+        raise ValueError("Kick didn't say which channel this is.")
+    data = get_json(f"https://web.kick.com/api/v1/channels/{number}/videos")
+    entries = data.get("data") if isinstance(data, dict) else None
+    if not isinstance(entries, list):
         raise ValueError("Kick returned something other than a list of videos.")
     found = []
-    for entry in data:
-        uuid = ((entry or {}).get("video") or {}).get("uuid")
-        if not uuid:
+    for entry in entries:
+        vid = (entry or {}).get("id") if isinstance(entry, dict) else None
+        if not isinstance(vid, str) or not _KICK_VIDEO_ID.match(vid):
             continue
-        found.append((
-            _kick_time(entry.get("start_time") or entry.get("created_at") or ""),
-            _video("kick", slug, f"https://kick.com/{slug}/videos/{uuid}",
-                   entry.get("session_title") or "", 0.0),
-        ))
-    found.sort(key=lambda pair: pair[0], reverse=True)
-    out = []
-    for when, video in found[:LISTING_SIZE]:
-        video.published_at = when
-        out.append(video)
-    return out
+        found.append(_video("kick", slug, f"https://kick.com/{slug}/videos/{vid}",
+                            entry.get("title") or "", _iso_seconds(entry.get("start_time") or "")))
+    found.sort(key=lambda video: video.published_at, reverse=True)
+    return found[:LISTING_SIZE]
 
 
 def _from_listing(platform: str, channel_key: str, listing: dict) -> list[NewSourceVideo]:
@@ -338,16 +346,6 @@ def _get_json(url: str) -> object:
 def _iso_seconds(text: str) -> float:
     try:
         return datetime.fromisoformat(text.replace("Z", "+00:00")).timestamp()
-    except ValueError:
-        return 0.0
-
-
-def _kick_time(text: str) -> float:
-    """Kick's "2026-09-23 18:40:48", which is UTC."""
-    try:
-        return datetime.strptime(text[:19], "%Y-%m-%d %H:%M:%S").replace(
-            tzinfo=timezone.utc
-        ).timestamp()
     except ValueError:
         return 0.0
 

@@ -73,6 +73,12 @@ DELIVERY_RETRY_DELAYS = (6 * 60 * 60, 24 * 60 * 60)
 
 _MISSED = "Posted while Clips Kitty wasn't watching."
 _BASELINE = "Posted before you started watching this channel."
+_KICK_SEEN = "Already seen before Kick changed its video links."
+_KICK_RELINKED = "Kick changed this video's link. The new link is checked instead."
+# The old and new Kick listings give one stream about the same start time, but
+# nobody has compared them on a real watch's rows. Streams on one channel start
+# hours apart, so half an hour of slack still tells them apart.
+_KICK_SAME_START = 30 * 60
 
 _JOB_STATES = {
     "queued": "queued",
@@ -709,6 +715,9 @@ class ChannelWatcher(threading.Thread):
                 fresh.append(video)
                 seen.add(video.video_id)
 
+        if watch["platform"] == "kick" and watch["last_ok_poll_at"]:
+            fresh = self._kick_relinked(d, watch, fresh, now)
+
         if not watch["last_ok_poll_at"] and not (watch["platform"] == "twitch_clips" and watch["backfill"]):
             # The first look records what is already there, so adding a channel
             # never queues its back catalogue. Listed, so any of it can still be
@@ -744,6 +753,46 @@ class ChannelWatcher(threading.Thread):
                     last_error="")
         if fresh:
             self._broadcaster.publish({"type": "automation"})
+
+    def _kick_relinked(self, d: StateDB, watch, fresh: list, now: float) -> list:
+        """Kick gave every video a new id (December 2026), and the listing now
+        reads the new ones. Without this a Kick watch would take its whole
+        listing for new videos and clip its last 15 streams at once.
+
+        A found video is matched to what the watch already has by stream start
+        time. Already seen: kept as "earlier", like a first look. Still waiting
+        under its old link (which Kick no longer answers for): the old row is
+        set aside and the new link carries on. Anything else older than the
+        newest video seen before the change is also kept as "earlier"; only
+        what started after it is new. Once the watch has written a new id, the
+        move is done and this returns at once.
+        """
+        latest = d.watch_items(watch_id=watch["id"], limit=1)
+        if not latest or not _kick_old_id(latest[0]["video_id"]):
+            # No rows yet, or the watch already wrote a new id: the move is done.
+            return fresh
+        old = [r for r in d.watch_items(watch_id=watch["id"], limit=1000)
+               if _kick_old_id(r["video_id"])]
+        if not old:
+            return fresh
+        newest = max((r["published_at"] or 0) for r in old)
+        keep = []
+        for video in fresh:
+            if _kick_old_id(video.video_id):
+                keep.append(video)
+                continue
+            near = [r for r in old if video.published_at and r["published_at"]
+                    and abs(r["published_at"] - video.published_at) <= _KICK_SAME_START]
+            twin = min(near, key=lambda r: abs(r["published_at"] - video.published_at), default=None)
+            if twin is not None and twin["state"] in ("new", "not_ready"):
+                d.set_watch_item(twin["id"], state="skipped", reason=_KICK_RELINKED)
+                keep.append(video)
+            elif twin is not None or (video.published_at
+                                      and video.published_at <= newest + _KICK_SAME_START):
+                self._insert(d, watch, video, now, "baseline", _KICK_SEEN)
+            else:
+                keep.append(video)
+        return keep
 
     def _insert(self, d: StateDB, watch, video, now: float, state: str, reason: str, *, backfilled: bool = False) -> None:
         d.insert_watch_item(
@@ -1231,6 +1280,13 @@ def woopsocial_publisher(data_dir) -> Callable[..., dict]:
 _OPEN, _CLOSE, _MORE = "\u201c", "\u201d", "\u2026"
 
 PLATFORM_LABELS = {"youtube": "YouTube", "tiktok": "TikTok", "linkedin": "LinkedIn"}
+
+
+def _kick_old_id(video_id: str) -> bool:
+    """A Kick id from before Kick changed them: kick_<uuid> with a version 4
+    uuid. The new ids are version 7."""
+    return (isinstance(video_id, str) and video_id.startswith("kick_")
+            and len(video_id) == 41 and video_id[19] == "4")
 
 
 def _label(platform: str) -> str:

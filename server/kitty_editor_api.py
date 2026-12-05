@@ -19,6 +19,7 @@ import json
 import os
 import queue
 import shutil
+import sys
 import threading
 import time
 import traceback
@@ -49,6 +50,23 @@ MESSAGES = {
     "not_ours": "The editor found on this PC is not Clips Kitty Editor.",
     "windows_only": "The editor runs on Windows only.",
 }
+# A run from source has no editor until one is put there on purpose: the
+# installed app carries it, a checkout does not. Said where a developer looks
+# (the status route, and once in the engine's output), not in the app's own
+# words, which are for the installed copy.
+SOURCE_MISSING = (
+    "Clips Kitty Editor is not set up for this copy run from source. Download the "
+    "Clips Kitty Editor zip (clips-kitty-editor-windows-x86_64.zip) from the release "
+    "page, unzip it, and set CLIPS_KITTY_EDITOR_DIR to that folder before npm run dev."
+)
+
+
+def missing_message() -> str:
+    """The "missing" words for this copy: the installed app's own, or how to
+    set the editor up for a run from source."""
+    return MESSAGES["missing"] if getattr(sys, "frozen", False) else SOURCE_MISSING
+
+
 UNFINISHED = "This project was not finished. Open it again to make it."
 # The shape a whole video or a file starts in unless another is picked: the
 # video's own (FL3: a 9:16 video no longer opens in a 16:9 frame).
@@ -174,6 +192,7 @@ def install(app, *, db, data_dir: Path, session_secret: str, broadcaster, config
     # ---- where the editor is (E1) ----------------------------------------
 
     versions: dict[str, str | None] = {}        # the --version run, once per program file
+    told_source: list[bool] = []                # SOURCE_MISSING printed once per engine
 
     def status() -> dict:
         from core.binaries import editor_exe
@@ -182,7 +201,11 @@ def install(app, *, db, data_dir: Path, session_secret: str, broadcaster, config
             return {"found": False, "version": "", "message": MESSAGES["windows_only"], "reason": "windows_only"}
         exe = editor_exe()
         if exe is None:
-            return {"found": False, "version": "", "message": MESSAGES["missing"], "reason": "missing"}
+            message = missing_message()
+            if message == SOURCE_MISSING and not told_source:
+                told_source.append(True)
+                print(f"Clips Kitty Editor: {SOURCE_MISSING}", flush=True)
+            return {"found": False, "version": "", "message": message, "reason": "missing"}
         if exe not in versions:
             versions[exe] = automation.version_of(exe)
         if versions[exe] is None:
