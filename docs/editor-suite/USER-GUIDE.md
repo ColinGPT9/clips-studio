@@ -236,20 +236,20 @@ In the editor:
 
 The editor saves by itself as you work. **← Projects** at the top saves and closes the project.
 
-### Export
+### Save and Export
 
-Click **Export** in the editor (top right), then **Export**.
+For a clip, the button in the editor (top right) is **Save**: click **Save**, then **Save**. For a whole video or a file it's **Export**: click **Export**, then **Export**.
 
-- **A clip:** the export becomes that clip's video in your Library. The bar says **Saved as this clip's video.** If you changed the words of your captions, they're saved with the clip too (**…with your caption words**), so subtitles in other languages use them. That works while each caption stays where it was. If you moved, cut or deleted captions, Clips Kitty can't match them to the clip's own caption lines, so the bar says **Other languages keep the old caption words.** and the clip keeps its words from before. A clip that was already cut or sped up before you opened it (by the AI or the old clip editor) has captions that can't be matched either: it keeps its words from before, and the bar says nothing about them.
+- **A clip:** what you save becomes that clip's video in your Library. The bar says **Saved as this clip's video.** If you changed the words of your captions, they're saved with the clip too (**…with your caption words**), so subtitles in other languages use them. That works while each caption stays where it was. If you moved, cut or deleted captions, Clips Kitty can't match them to the clip's own caption lines, so the bar says **Other languages keep the old caption words.** and the clip keeps its words from before. A clip that was already cut or sped up before you opened it (by the AI or the old clip editor) has captions that can't be matched either: it keeps its words from before, and the bar says nothing about them.
 - **A whole video or a file:** it's saved to your export folder (the one in Settings). If you haven't chosen one, it goes to your Downloads folder, the same place the app's other Export buttons use. The name box starts as "project name - date"; change it if you like, and that is the file's name. The bar says where, with **Show in folder**.
 
-The Export window says under the name where your video will go: **Replaces this clip in the Library**, or the export folder. If you deleted the clip from your Library meanwhile, it goes to the export folder, and the Export window says so.
+The Save or Export window says under the name where your video will go: **Replaces this clip in the Library**, or the export folder. If you deleted the clip from your Library meanwhile, it goes to the export folder, and the window says so.
 
-No end card is added to what you export from the editor.
+No end card is added to what you save or export from the editor.
 
 ### Publish
 
-When a clip's export is saved as the clip's video, click **Publish** at the top of the Editor page. It opens the same **Publish this clip** window as the clip's **Publish** on the Clips page, so you pick your platforms and send it the same way. The editor steps aside while the window is open.
+When a clip is saved as the clip's video, click **Publish** at the top of the Editor page. It opens the same **Publish this clip** window as the clip's **Publish** on the Clips page, so you pick your platforms and send it the same way. The editor steps aside while the window is open.
 
 The window has, besides the platforms:
 
@@ -258,9 +258,9 @@ The window has, besides the platforms:
 
 With only YouTube's direct upload turned on, **Publish** works too and the window shows just that.
 
-- **Publish** sends the clip in your Library, so it turns on after you **Export**. Before that, point at it to read **Export first: Publish sends the clip in your Library.**
-- It sends the clip as you last exported it. Export again after more changes.
-- If the clip was changed meanwhile (made again, for example), your export is saved next to the clip instead, and **Publish** stays off: point at it to read why.
+- **Publish** sends the clip in your Library, so it turns on after you **Save**. Before that, point at it to read **Save first: Publish sends the clip in your Library.**
+- It sends the clip as you last saved it. Save again after more changes.
+- If the clip was changed meanwhile (made again, for example), your save is kept next to the clip instead, and **Publish** stays off: point at it to read why.
 - Publish is there for clips. It works the same as on the Clips page: the window opens even with nothing set up yet. To send the clip, set up WoopSocial, Upload-Post or YouTube's direct upload in Settings.
 - In the window, **Esc** is **Cancel**, and **Tab** stays inside it.
 
@@ -321,7 +321,7 @@ It works on gaming clips in every split layout and on talking clips: the animati
 
 With a clip open in the editor, ask **AI Chat** for an animation ("add a lower third that says GG", or "say gg after the kill" for the GG pop). It is made, then it appears in the editor as a new layer on top, as one undo step (**Ctrl+Z** takes it away). **Remove the animations** deletes those layers the same way. With an older editor, the editor closes and opens again by itself instead, and undo doesn't go back past that reopen: delete the layer instead.
 
-- The clip's video gets the animation when you **Export**. Until then the clip on the Clips page is as it was.
+- The clip's video gets the animation when you **Save** in the editor. Until then the clip on the Clips page is as it was.
 - Asked from the Clips page instead, the clip is made again with the animation, as before. If the clip already has an editor project, that project then says the clip changed since, and an export from it is saved beside the clip, so the new animation is never lost. **Remove the animations** from the Clips page works the same way.
 - A clip whose video came from an editor export always gets the animation as a layer in that project, whichever page you ask from.
 - If an animation's file was deleted, the project still opens without it, and the bar says so.

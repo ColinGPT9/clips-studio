@@ -288,13 +288,24 @@ function ProjectLists(): JSX.Element {
   )
 }
 
-/** The state at the strip's right: "Saved", "Saving…", "Exporting 42%". */
+/** Whether the shown project is a clip's: the editor's Export is its Save
+ *  then (it saves the edit into the clip in Clips), so the app's own words
+ *  say Save too (fix-1205). A whole video or a file keeps Export: it makes a
+ *  new file in the export folder. */
+function clipShown(store: ReturnType<typeof editorStore>): boolean {
+  return !!store.shownId && store.project?.id === store.shownId && store.project?.kind === 'clip'
+}
+
+/** The state at the strip's right: "Saved", "Saving…", "Exporting 42%"
+ *  ("Saving the clip 42%" for a clip project). */
 function stateText(store: ReturnType<typeof editorStore>): string {
   const rt = store.runtime
   // Nothing shown yet (a project being opened): what the editor said of an
   // earlier project is not this one's (F1 U-2).
   if (!rt.running || !store.shownId) return ''
-  if (rt.exporting) return `${t('Exporting')} ${Math.round(rt.exporting.fraction * 100)}%`
+  if (rt.exporting) {
+    return `${clipShown(store) ? t('Saving the clip') : t('Exporting')} ${Math.round(rt.exporting.fraction * 100)}%`
+  }
   return rt.dirty ? t('Saving…') : t('Saved')
 }
 
@@ -304,7 +315,7 @@ export function exportAnnouncement(store: ReturnType<typeof editorStore>): strin
   const exporting = store.runtime.running ? store.runtime.exporting : null
   if (!exporting) return ''
   const quarter = Math.min(3, Math.floor(Math.max(0, exporting.fraction) * 4)) * 25
-  return `${t('Exporting')} ${quarter}%`
+  return `${clipShown(store) ? t('Saving the clip') : t('Exporting')} ${quarter}%`
 }
 
 /** A project shown: the strip and the area the editor covers. */
@@ -452,18 +463,19 @@ function ProjectView({
   // so a deleted clip or a changed Publish state shows.
   useAssistantPlace(editorWhere(shownProject, !!store.shownId), () => void refreshShownProject())
   // Why Publish is off, or null when it is on. Off only for the clip's own
-  // state: the publishing setup is read when it is clicked.
+  // state: the publishing setup is read when it is clicked. Publish is only
+  // ever on a clip project, where the editor's button says Save (fix-1205).
   const exportWhy: string | null = rt.exporting
-    ? t('Wait for the export to finish.')
+    ? t('Wait for the save to finish.')
     : publish === 'export_first'
-      ? t('Export first: Publish sends the clip in your Library.')
+      ? t('Save first: Publish sends the clip in your Library.')
       : publish === 'kept_beside'
         ? t(
-            'Your last export was saved next to this clip, not as its video, because the clip was changed meanwhile. Publish would send the other video, so it is off.'
+            'Your last save was kept next to this clip, not as its video, because the clip was changed meanwhile. Publish would send the other video, so it is off.'
           )
         : publish === 'clip_changed'
           ? t(
-              'This clip was changed after your export, so its video in your Library is not your edit. Publish would send that video, so it is off.'
+              'This clip was changed after you last saved, so its video in your Library is not your edit. Publish would send that video, so it is off.'
             )
           : null
   const publishOff = exportWhy
@@ -711,7 +723,7 @@ function ProjectView({
               className="px-2 py-0.5 rounded-md bg-accent/20 text-accent hover:bg-accent/30 aria-disabled:opacity-50 aria-disabled:cursor-not-allowed"
               onClick={() => void openPublish()}
               aria-disabled={publishOff !== null}
-              title={publishOff || t('Send this clip to your social accounts, as you last exported it.')}
+              title={publishOff || t('Send this clip to your social accounts, as you last saved it.')}
             >
               ↗ {t('Publish')}
             </button>

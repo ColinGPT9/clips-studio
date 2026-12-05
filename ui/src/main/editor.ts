@@ -339,6 +339,19 @@ interface ProjectPlaces {
   dir: string
   exportDir: string
   exportName: string
+  /** A clip whose export saves the edits into the clip in Clips: the
+   *  editor's sheet and top bar say Save (host.open_project save). A whole
+   *  video, an own file or a deleted clip goes to the export folder and
+   *  keeps Export. */
+  save: boolean
+}
+
+/** Whether an editor can say Save for a clip (host.state.features "save").
+ *  An older one has no --export-save and refuses the unknown flag, so the
+ *  start never passes it: Save is given with host.open_project instead,
+ *  which an older editor reads without it. */
+export function hasSave(features: unknown): boolean {
+  return Array.isArray(features) && features.includes('save')
 }
 
 /** The line each project's Export sheet shows under the name (the page's
@@ -358,7 +371,12 @@ async function projectPlaces(projectId: string): Promise<ProjectPlaces | null> {
   const exportDir = body.export_dir
   const exportName = body.export_name
   if (typeof dir !== 'string' || typeof exportDir !== 'string' || !dir || !exportDir) return null
-  return { dir, exportDir, exportName: typeof exportName === 'string' ? exportName : '' }
+  return {
+    dir,
+    exportDir,
+    exportName: typeof exportName === 'string' ? exportName : '',
+    save: body.kind === 'clip' && body.clip_gone !== true
+  }
 }
 
 /** Clips Kitty's Ctrl chords laid into the editor's own settings before it
@@ -500,6 +518,9 @@ async function start(projectId: string, exportFolder: string): Promise<{ ok: boo
   target.languagesPage = hasLanguagesPage(state.hostApi, state.features)
   target.animationsPage = hasAnimationsPage(state.hostApi, state.features)
   target.software = state.graphics?.software === true
+  // A clip's sheet says Save (the start cannot pass --export-save: an older
+  // editor refuses it). Told before it is shown, so Export never shows first.
+  if (places?.save && hasSave(state.features)) await retell(target, projectId)
   if (target.software) {
     // It cannot draw on the graphics card here: it stays hidden and the page
     // says so (7.6).
@@ -567,7 +588,13 @@ async function switchTo(target: Running, projectId: string, exportFolder: string
   const answer = await rpc(
     target,
     'host.open_project',
-    { path: places.dir, exportDir: places.exportDir, exportName: places.exportName, destination: destinationOf(projectId) },
+    {
+      path: places.dir,
+      exportDir: places.exportDir,
+      exportName: places.exportName,
+      destination: destinationOf(projectId),
+      save: places.save
+    },
     30000
   )
   if (answer.error?.startsWith('busy:')) return { ok: false, error: 'exporting' }
@@ -606,7 +633,7 @@ async function retell(target: Running, projectId: string): Promise<void> {
   const answer = await rpc(
     target,
     'host.open_project',
-    { path: target.projectDir, exportDir: places.exportDir, exportName: places.exportName, destination },
+    { path: target.projectDir, exportDir: places.exportDir, exportName: places.exportName, destination, save: places.save },
     10000
   )
   if (!answer.error) target.destination = destination

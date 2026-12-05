@@ -1066,8 +1066,13 @@ def _render(fmt: dict, dst: Path) -> None:
 def enabled(config: dict) -> bool:
     """Absent means OFF: the end card is something a creator turns on. An
     install whose settings.yaml still says `outro: true` from when it was on
-    by default is switched off once (core.paths.end_card_off_once)."""
-    return bool(config.get("clips", {}).get("outro", False))
+    by default is switched off once (core.paths.end_card_off_once).
+
+    Only a real true counts (fix-1205): a hand-typed `outro: "false"` or
+    `"no"` is a non-empty string, which bool() read as on; a quoted value,
+    0, a blank or a missing key are all off."""
+    clips = config.get("clips") if isinstance(config, dict) else None
+    return isinstance(clips, dict) and clips.get("outro") is True
 
 
 # How long to keep trying the atomic rename before writing in place instead.

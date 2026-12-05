@@ -63,6 +63,15 @@ MESSAGES = {
 }
 
 
+# What the editor's window refuses a change for (an export running, one of its
+# windows open, a drag), asked before a change is made (Bridge.ready).
+WINDOW_REFUSALS = ("export", "sheet", "drag")
+# Bridge.ready's change: empty, made for a revision the editor never reaches
+# (2**53 - 1, the largest whole number the desktop app's JSON keeps exact).
+PROBE = {"op": "kittyPatch", "media": [], "timelines": []}
+PROBE_REV = 2 ** 53 - 1
+
+
 class NotShown(Exception):
     """The project is not the one on screen, or live edits are off (no
     bridge secret, an editor without them, the main process not polling)."""
@@ -276,6 +285,41 @@ class Bridge:
             return Applied(rev_before=int(got.get("rev_before", rev)), rev_after=int(got.get("rev_after", rev + 1)),
                            created_id=got.get("created_id"), ui_micros=got.get("ui_micros"))
 
+    def ready(self, project_id: str, path: str, *, timeout: float = 5.0) -> None:
+        """Whether the editor would take a change now, asked before anything
+        slow is made for it (fix-1205: AI Chat made an animation for a
+        minute, then the open Export window refused it). Raises Refused
+        "export", "sheet" or "drag" when it would not; anything else (not
+        shown, busy, no answer) is left for the change itself to meet.
+
+        The editor's apply checks the window (an export, a sheet, a drag)
+        before the revision, so an empty kittyPatch made for a revision the
+        editor can't be at is refused either for the window or as a
+        conflict, and nothing is ever applied (fork kitty_live.rs). As with
+        any change, words still being typed in a field land first."""
+        lock = self._lock(project_id)
+        if not lock.acquire(timeout=timeout):
+            return
+        try:
+            with self._cv:
+                before = self._unknown.get(project_id)
+            try:
+                self._call(project_id, path, "host.live_apply", {"rev": PROBE_REV, "command": PROBE}, timeout)
+            except Refused as e:
+                if e.code in WINDOW_REFUSALS:
+                    raise
+            except NotShown:
+                pass
+            finally:
+                # A probe that timed out applied nothing: never "a change
+                # that timed out" for the next apply to look into.
+                with self._cv:
+                    if before is None:
+                        self._unknown.pop(project_id, None)
+                    else:
+                        self._unknown[project_id] = before
+        finally:
+            lock.release()
 
     def undo(self, project_id: str, path: str, *, rev: int, timeout: float = 15.0) -> Applied:
         """The editor's own undo of its last step, only while it is still at
@@ -302,6 +346,15 @@ def roots_of(data_dir, project_id: str) -> list[Path]:
 
 def shown(bridge: Bridge | None, project_id: str) -> bool:
     return bridge is not None and bridge.shown(project_id)
+
+
+def ready(bridge: Bridge | None, data_dir, project_id: str) -> None:
+    """Raise Refused ("export", "sheet" or "drag", with its plain sentence)
+    when the editor shows this project and would refuse a change to it now.
+    Nothing when it is not shown: the change then takes the file path."""
+    if bridge is None or not bridge.shown(project_id):
+        return
+    bridge.ready(project_id, project_dir(data_dir, project_id))
 
 
 def edit(bridge: Bridge | None, data_dir, project_id: str, transform, *, kind: str, label: str = "",

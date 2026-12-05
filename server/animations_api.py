@@ -489,6 +489,24 @@ def install(app, *, config, db, data_dir, broadcaster=None) -> None:
         publish({"type": "editor_animations", "project_id": project_id, "state": "applied"})
         return "applied"
 
+    def _editor_ready(target) -> None:
+        """Before an animation is made for a project the editor shows: a
+        409 with the editor's plain sentence when it would refuse the change
+        now (an export running, one of its windows open, a drag). Asked
+        first, since making it takes a minute or more (fix-1205: the Export
+        window refused it only after the make)."""
+        from kitty_editor import live
+
+        if target is None:
+            return
+        try:
+            live.ready(getattr(app.state, "live_bridge", None), data_path, target["id"])
+        except live.Refused as e:
+            raise HTTPException(409, {"message": str(e) or live.MESSAGES[e.code],
+                                      "reason": f"editor_{e.code}"}) from e
+        except Exception:  # a probe that fails never stops the make: the put-in still checks
+            traceback.print_exc()
+
     def _fail(e: Exception) -> HTTPException:
         return HTTPException(400, str(getattr(e, "message", None) or e)[:600])
 
@@ -803,6 +821,7 @@ def install(app, *, config, db, data_dir, broadcaster=None) -> None:
                     "layers": _layers_now(target)}
         if item is not None:
             spec["item"] = item
+        _editor_ready(target)
         spec["under"] = {"path": str(path), "offset": 0.0}
         spec["kind_for_estimate"] = "request" if kind == "request" else kind
         run, on_progress = _run(body.progress_id, "template" if (item or {}).get("kind") == "template"
@@ -903,6 +922,7 @@ def install(app, *, config, db, data_dir, broadcaster=None) -> None:
             # The same rule as an add: a leak's beat repeats to the new
             # length, never one slow stretched wash (review:anim-r3 S3-A).
             spec["duration"], spec["loop_to"] = round(beat, 3), round(want, 3)
+        _editor_ready(target)
         run, on_progress = _run(body.progress_id, record.get("kind") or "block")
         made = _make(spec, size, fps, body.model, run, on_progress)
         overlay = {k: made[k] for k in ("file", "start", "duration", "kind", "label")}
