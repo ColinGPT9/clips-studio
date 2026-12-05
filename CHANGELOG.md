@@ -93,7 +93,7 @@ fixed were often broken in a way that only showed up on somebody else's machine.
   YouTube upload and your published links are in the Publish window. Publish and Publish all
   are always on the Clips page; with no account connected, the window says how to connect one.
   The Clips page's "Make clips again…" button is gone. A few of the old editor's
-  tools come back in later updates: the word tools, Swap speakers, plugin suggestions, the free music picker with Duck under voice
+  tools come back in later updates: the word tools, Swap speakers, plugin suggestions, Duck under voice
   and the AI edit chat. Sharpen is in the editor as the Sharpen effect. For now the Publish window sends a clip with its own title and
   description to every platform, without a first comment.
 - **A full editor, inside Clips Kitty (when the editor is installed).** The new Editor page
@@ -186,20 +186,9 @@ fixed were often broken in a way that only showed up on somebody else's machine.
   hashtags, from the first video on. It adds no points by itself, wiping a creator's
   learned memory keeps it, and left empty nothing changes. With cloud AI on your own key
   it is sent to that provider with the rest of the request, like what was learned.
-- **Free music** (#155). 8 music tracks (chill, upbeat, funny and tense) now come with
-  Clips Kitty, all about as loud as each other, ready for Clips Kitty Editor: picking them
-  there, with Duck under voice (the music dips while someone talks), comes in a later
-  update. Until then, import any music file in the editor. The tracks are public domain
-  (CC0): free to use, also in monetised videos, with no credit needed.
 - **Free sound effects, ready for the new editor** (#155). 56 short sound effects
-  (clicks, dings, hits, risers, zaps), also public domain (CC0), now come with Clips
+  (clicks, dings, hits, risers, zaps), public domain (CC0), now come with Clips
   Kitty. Placing them on a clip arrives with the new editor.
-- **Remote rendering: clips with free music can go to your render PC** (#155). A clip
-  with one of the built-in tracks is made on the render PC like any other; a clip with
-  your own music file is still made on this PC. Update Clips Kitty on the render PC too:
-  an older one says it needs an update and takes no clips. If the render PC's copy of a
-  track is missing or damaged, the clip is made on this PC instead, so it never comes
-  back without its music.
 - **Ask Clips Kitty is a chat panel at the right of the window, on every page.** Like a
   chat extension in VS Code, it stays docked beside whatever page you are on, and the
   page makes room for it instead of being covered. Your conversation carries on as you
@@ -269,10 +258,6 @@ fixed were often broken in a way that only showed up on somebody else's machine.
 
 ### Changed
 
-- **Clips Kitty no longer comes with music.** The 8 free music tracks are gone, so the download
-  is about 8 MB smaller. Add your own music file in the editor instead. The 56 free sound
-  effects stay. A clip that used one of the old tracks is still made and still opens, without
-  that music, and its progress notes say so.
 - **The Clips Kitty end card is now off by default.** Clips no longer end with the
   2.9-second card unless you want it. If it was on, this update switches it off once.
   To add it again, tick **Add the Clips Kitty end card to every clip** in Settings ›

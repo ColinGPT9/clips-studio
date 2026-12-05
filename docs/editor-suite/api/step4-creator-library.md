@@ -1,9 +1,10 @@
 # Step 4 API: "About this creator", and the free music and sound-effect library
 
-> **The app no longer ships music.** Since the release after 2.1.0,
+> **The app ships no music.** The music tracks were only ever in
+> development builds, never in a release. Now
 > `assets/library/` holds only the 56 sound effects, `GET /assets/library`
 > lists only items of `kind` `"sfx"`, and people add their own music file in
-> the editor. A clip saved with `edit.music.library` (an old free track) still
+> the editor. A clip saved with `edit.music.library` (a development build's track) still
 > renders and opens, without that music, and the job log says so in one line:
 > `The free music "<id>" no longer comes with Clips Kitty, so this clip has no
 > music`. Such a clip is always made on the main PC, never on a render PC. The

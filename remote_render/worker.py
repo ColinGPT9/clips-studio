@@ -358,8 +358,8 @@ class Worker:
 def _music_not_here(render_opts) -> str:
     """Why this PC can't put the clip's free music under it ("" when the
     clip names none): the app ships no music now, so a clip that names one
-    of the free tracks older versions shipped (sent by a main PC on an older
-    version, which still has it) is handed back, and that PC makes it with
+    of the free tracks development builds shipped (sent by a main PC on such a
+    build, which still has it) is handed back, and that PC makes it with
     its music. Nobody gets a silent clip that says it has music."""
     if isinstance(render_opts, str):
         try:

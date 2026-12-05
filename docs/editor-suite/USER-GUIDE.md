@@ -160,15 +160,13 @@ Your note stays on this PC. The one exception: if you turned on cloud AI with yo
 
 Clips Kitty doesn't come with music. To put music under a clip, import your own music file in the editor and place it there.
 
-Earlier versions came with 8 free music tracks. A clip that used one of them is still made and still opens in the editor, without that music, and the video's progress notes say so.
-
 ### Sound effects
 
 56 short sound effects (clicks, dings, hits, risers, zaps, an error sound and a scratch), also free to use anywhere, now come with Clips Kitty. You'll be able to drop them onto a clip in the new editor, which arrives in a later update. There's nowhere to place them yet.
 
 ### Good to know
 
-- A clip with your own music file is made on this PC, where the file is, even when a second PC renders clips (Settings → Advanced settings → Remote rendering). So is a clip that used one of the old free tracks.
+- A clip with your own music file is made on this PC, where the file is, even when a second PC renders clips (Settings → Advanced settings → Remote rendering).
 
 ## AI voices
 
