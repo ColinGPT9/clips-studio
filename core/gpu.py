@@ -80,6 +80,64 @@ def gpu_too_old(reason: str) -> bool:
     return "older than" in reason
 
 
+# How cuda_usable() begins its reason when `import torch` itself failed. That
+# is not a GPU question at all: transcription and tracking need PyTorch too,
+# so the app cannot fall back to the CPU, and "wait for a newer build" is the
+# wrong advice. The copy on disk is incomplete or damaged (an interrupted
+# install, or antivirus taking a DLL), and only a reinstall brings it back.
+TORCH_NOT_LOADED = "PyTorch did not load"
+
+REINSTALL_HINT = (
+    "Clips Kitty's copy of PyTorch is damaged or incomplete on this PC, so "
+    "transcription and tracking cannot run. Reinstall Clips Kitty with the "
+    "latest installer, and if your antivirus removed or blocked a file, allow "
+    "Clips Kitty's folder there first. Running from source: reinstall with "
+    "pip install -r requirements.txt in a fresh virtual environment.")
+
+# What a damaged PyTorch copy raises on Windows: a missing DLL ("DLL load
+# failed", WinError 126) or a truncated one (WinError 193, "not a valid Win32
+# application"). The text alone is not enough, since ctranslate2 or OpenCV can
+# fail the same way, so damaged_torch() also needs PyTorch named somewhere.
+_DLL_FAILURE_MARKERS = ("dll load failed", "winerror 126", "winerror 193",
+                        "error loading", "not a valid win32 application")
+
+
+def _names_torch(exc: BaseException) -> bool:
+    text = str(exc).lower().replace("/", "\\")
+    if "torch\\lib" in text or "torch._c" in text or "torch_python" in text:
+        return True
+    if (getattr(exc, "name", None) or "").split(".")[0] == "torch":
+        return True
+    # "DLL load failed while importing _C" names no package; the frame that
+    # raised it does (...\torch\__init__.py).
+    tb = exc.__traceback__
+    while tb is not None:
+        path = tb.tb_frame.f_code.co_filename.lower().replace("/", "\\")
+        if "\\torch\\" in path:
+            return True
+        tb = tb.tb_next
+    return False
+
+
+def damaged_torch(exc: BaseException | None) -> bool:
+    """Whether `exc` (or what caused it) is PyTorch failing to load its DLLs.
+
+    Never raises: it runs inside a job's failure handler.
+    """
+    try:
+        seen: set[int] = set()
+        while exc is not None and id(exc) not in seen:
+            seen.add(id(exc))
+            if (isinstance(exc, (OSError, ImportError))
+                    and any(m in str(exc).lower() for m in _DLL_FAILURE_MARKERS)
+                    and _names_torch(exc)):
+                return True
+            exc = exc.__cause__ or exc.__context__
+    except Exception:
+        return False
+    return False
+
+
 def _parse_arch(arch: str) -> tuple[int, int] | None:
     """`"sm_86"` -> `(8, 6)`. The last digit is the minor version and
     everything before it is the major, which is the only reading that gets
