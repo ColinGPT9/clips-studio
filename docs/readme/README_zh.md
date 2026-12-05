@@ -226,9 +226,11 @@ flowchart TD
 
 从源码运行，需要安装程序原本会帮你打包好的那些东西：
 
-- **Python 3.10+** 和 **Node.js 18+**
-- PATH 中可用的 **[FFmpeg](https://ffmpeg.org/download.html)**
+- **Python 3.11**（3.10 以及 3.13 或更新版本无法安装全部库）和 **Node.js 22 LTS**
+- **[FFmpeg](https://ffmpeg.org/download.html) 5.1 或更新版本**，或者用 `python scripts/fetch_ffmpeg.py` 获取经过测试的 8.1.2
 - 已经拉取了模型的 **[Ollama](https://ollama.com)**：`ollama pull gemma:7b`
+- **Windows 10 22H2 或 11，x64**，以及支持 **AVX2** 的 CPU
+- 使用 GPU：**NVIDIA 驱动 580 或更新版本**，以及下面步骤里的 cu130 版 PyTorch
 
 <a id="install-and-run"></a>
 
@@ -248,15 +250,27 @@ flowchart TD
 
 ### 从源码运行
 
-```bash
-git clone https://github.com/ColinGPT9/clips-studio
-cd clips-studio
-pip install -r requirements.txt
+每一行都在同一个 PowerShell 窗口里运行：应用会启动这个窗口里的 `python`。
+
+```powershell
+git clone https://github.com/ColinGPT9/clips-studio C:\clips-studio
+cd C:\clips-studio
+py -3.11 -m venv .venv
+.venv\Scripts\Activate.ps1
+# NVIDIA graphics card: the GPU build of PyTorch, before the rest
+py -m pip install torch torchvision --index-url https://download.pytorch.org/whl/cu130
+py -m pip install -r requirements.txt
+py scripts/fetch_ffmpeg.py        # FFmpeg 8.1.2, unless yours is 5.1 or newer
 
 cd ui
 npm install
+$env:CLIPS_KITTY_EDITOR_DIR = "C:\clips-kitty-editor"    # the unzipped editor, below
 npm run dev        # opens the Clips Kitty desktop app
 ```
+
+- **Clips Kitty Editor：**从 [Releases](https://github.com/ColinGPT9/clips-studio/releases) 下载 `clips-kitty-editor-windows-x86_64.zip` 并解压。`CLIPS_KITTY_EDITOR_DIR` 就是这个文件夹，也就是放着 `clips-kitty-editor.exe` 的那个。
+- 文件夹路径要短，并且不要放在 OneDrive 里，例如 `C:\clips-studio`。
+- 杀毒软件或智能应用控制（Smart App Control）可能会拦截 `api.exe`、`ollama.exe` 或编辑器。如果某个部分启动不了，请在那里允许它。
 
 应用会自动启动它自己的 Python 引擎。在 **Dashboard**（仪表板）中粘贴链接，点击 *Generate clips*（生成片段），就能实时看到进度。
 

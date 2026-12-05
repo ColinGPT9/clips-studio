@@ -226,9 +226,11 @@ flowchart TD
 
 소스에서 실행하려면, 원래 설치 프로그램이 함께 묶어 주는 것들이 필요합니다.
 
-- **Python 3.10+** 및 **Node.js 18+**
-- PATH에 등록된 **[FFmpeg](https://ffmpeg.org/download.html)**
+- **Python 3.11**(3.10과 3.13 이상에서는 일부 라이브러리를 설치할 수 없습니다) 및 **Node.js 22 LTS**
+- **[FFmpeg](https://ffmpeg.org/download.html) 5.1 이상**, 또는 테스트를 거친 8.1.2를 받는 `python scripts/fetch_ffmpeg.py`
 - 모델을 받아 둔 **[Ollama](https://ollama.com)**: `ollama pull gemma:7b`
+- **Windows 10 22H2 또는 11, x64**, 그리고 **AVX2**를 지원하는 CPU
+- GPU용: **NVIDIA 드라이버 580 이상**, 그리고 아래 단계의 cu130 PyTorch
 
 <a id="install-and-run"></a>
 
@@ -248,15 +250,27 @@ flowchart TD
 
 ### 소스에서 설치
 
-```bash
-git clone https://github.com/ColinGPT9/clips-studio
-cd clips-studio
-pip install -r requirements.txt
+모든 줄을 같은 PowerShell 창에서 실행하세요. 앱은 그 창의 `python`을 실행합니다.
+
+```powershell
+git clone https://github.com/ColinGPT9/clips-studio C:\clips-studio
+cd C:\clips-studio
+py -3.11 -m venv .venv
+.venv\Scripts\Activate.ps1
+# NVIDIA graphics card: the GPU build of PyTorch, before the rest
+py -m pip install torch torchvision --index-url https://download.pytorch.org/whl/cu130
+py -m pip install -r requirements.txt
+py scripts/fetch_ffmpeg.py        # FFmpeg 8.1.2, unless yours is 5.1 or newer
 
 cd ui
 npm install
+$env:CLIPS_KITTY_EDITOR_DIR = "C:\clips-kitty-editor"    # the unzipped editor, below
 npm run dev        # opens the Clips Kitty desktop app
 ```
+
+- **Clips Kitty Editor:** [Releases](https://github.com/ColinGPT9/clips-studio/releases)에서 `clips-kitty-editor-windows-x86_64.zip`을 내려받아 압축을 푸세요. `CLIPS_KITTY_EDITOR_DIR`은 그 폴더, 즉 `clips-kitty-editor.exe`가 있는 폴더입니다.
+- 폴더 경로는 짧게, OneDrive 밖에 두세요. 예: `C:\clips-studio`.
+- 백신 프로그램이나 스마트 앱 컨트롤이 `api.exe`, `ollama.exe` 또는 편집기를 차단할 수 있습니다. 시작되지 않는 부분이 있으면 그곳에서 허용하세요.
 
 앱이 자체 Python 엔진을 자동으로 시작합니다. **Dashboard**(대시보드)에 링크를 붙여 넣고 *Generate clips*(클립 생성)를 누른 뒤 진행 상황을 실시간으로 지켜보세요.
 

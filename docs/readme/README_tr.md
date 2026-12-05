@@ -361,9 +361,11 @@ varsa ve yardım etmek istiyorsanız
 Kaynaktan çalıştırmak için, kurulum programının normalde sizin için paketlediği şeyler
 gerekir:
 
-- **Python 3.10+** ve **Node.js 18+**
-- PATH'inizde **[FFmpeg](https://ffmpeg.org/download.html)**
+- **Python 3.11** (3.10 ile 3.13 ve sonrası her kütüphaneyi kuramaz) ve **Node.js 22 LTS**
+- **[FFmpeg](https://ffmpeg.org/download.html) 5.1 veya daha yenisi**, ya da test edilmiş 8.1.2 için `python scripts/fetch_ffmpeg.py`
 - Bir model indirilmiş **[Ollama](https://ollama.com)**: `ollama pull gemma:7b`
+- **Windows 10 22H2 veya 11, x64** ve **AVX2** destekli bir işlemci
+- GPU için: **NVIDIA sürücüsü 580 veya daha yenisi** ve aşağıdaki adımlardaki cu130 PyTorch
 
 <a id="install-and-run"></a>
 
@@ -397,15 +399,27 @@ ilerleme çubuğu. Sonrasında çevrimdışı çalışır.
 
 ### Kaynaktan
 
-```bash
-git clone https://github.com/ColinGPT9/clips-studio
-cd clips-studio
-pip install -r requirements.txt
+Her satırı aynı PowerShell penceresinde çalıştırın: uygulama o pencerenin `python`'ını başlatır.
+
+```powershell
+git clone https://github.com/ColinGPT9/clips-studio C:\clips-studio
+cd C:\clips-studio
+py -3.11 -m venv .venv
+.venv\Scripts\Activate.ps1
+# NVIDIA graphics card: the GPU build of PyTorch, before the rest
+py -m pip install torch torchvision --index-url https://download.pytorch.org/whl/cu130
+py -m pip install -r requirements.txt
+py scripts/fetch_ffmpeg.py        # FFmpeg 8.1.2, unless yours is 5.1 or newer
 
 cd ui
 npm install
+$env:CLIPS_KITTY_EDITOR_DIR = "C:\clips-kitty-editor"    # the unzipped editor, below
 npm run dev        # opens the Clips Kitty desktop app
 ```
+
+- **Clips Kitty Editor:** [Releases](https://github.com/ColinGPT9/clips-studio/releases) sayfasından `clips-kitty-editor-windows-x86_64.zip` dosyasını indirip açın. `CLIPS_KITTY_EDITOR_DIR` o klasördür, yani `clips-kitty-editor.exe` dosyasının olduğu klasör.
+- Klasör yolunu kısa ve OneDrive dışında tutun, örneğin `C:\clips-studio`.
+- Antivirüs veya Akıllı Uygulama Denetimi (Smart App Control) `api.exe`, `ollama.exe` ya da editörü engelleyebilir. Bir parça başlamazsa ona orada izin verin.
 
 Uygulama kendi Python motorunu otomatik olarak başlatır. **Dashboard** (Panel) ekranına bir bağlantı yapıştırın, *Generate clips* (Klip oluştur) düğmesine
 basın ve ilerlemeyi canlı izleyin.
