@@ -100,6 +100,22 @@ def check_ollama(host: str, model: str) -> list[Check]:
         r = requests.get(f"{host.rstrip('/')}/api/tags", timeout=5)
         r.raise_for_status()
         installed = [m.get("name", "") for m in (r.json().get("models") or [])]
+    except requests.exceptions.ReadTimeout as e:
+        # The connection was accepted, so the runtime is running but not
+        # answering yet. The bundled one spends its first seconds looking at
+        # the graphics card before it serves anything (longer after a driver
+        # update); the setup window checks again by itself (#280).
+        bundled = has_bundled_ollama()
+        return [Check(
+            name="ollama",
+            ok=False,
+            detail="starting up" if bundled else f"not answering at {host} ({type(e).__name__})",
+            fix="The AI runtime is still starting: it checks your graphics card first, "
+                "which can take a minute. This page checks again by itself."
+                if bundled else
+                "Ollama is running but did not answer in time. Give it a moment and "
+                f"check again. {_CLOUD_HINT}",
+        )]
     except Exception as e:
         return [Check(
             name="ollama",
