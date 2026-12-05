@@ -356,9 +356,11 @@ probarla. Consulta [#62](https://github.com/ColinGPT9/clips-studio/issues/62) si
 
 Ejecutarlo desde el código fuente requiere lo que, si no, el instalador incluye por ti:
 
-- **Python 3.10+** y **Node.js 18+**
-- **[FFmpeg](https://ffmpeg.org/download.html)** en tu PATH
+- **Python 3.11** (con 3.10, o con 3.13 y posteriores, no se instalan todas las bibliotecas) y **Node.js 22 LTS**. Instala Python 3.11 con `winget install Python.Python.3.11`.
+- **[FFmpeg](https://ffmpeg.org/download.html) 5.1 o posterior**, o `python scripts/fetch_ffmpeg.py` para la versión probada 8.1.2
 - **[Ollama](https://ollama.com)** con un modelo descargado: `ollama pull gemma:7b`
+- **Windows 10 22H2 u 11, x64**, y una CPU con **AVX2**
+- Para la GPU: **controlador de NVIDIA 580 o posterior** y el PyTorch cu130 de los pasos de abajo
 
 <a id="install-and-run"></a>
 
@@ -393,15 +395,29 @@ Es decir: una descarga, un doble clic, una barra de progreso. Después funciona 
 
 ### Desde el código fuente
 
-```bash
-git clone https://github.com/ColinGPT9/clips-studio
-cd clips-studio
-pip install -r requirements.txt
+Ejecuta cada línea en la misma ventana de PowerShell: la app inicia el `python` de esa ventana. Si tu PC no tiene una tarjeta gráfica NVIDIA, omite la línea de NVIDIA.
+
+```powershell
+git clone https://github.com/ColinGPT9/clips-studio C:\clips-studio
+cd C:\clips-studio
+py -3.11 -m venv .venv
+Set-ExecutionPolicy -Scope Process Bypass -Force    # permite que esta ventana ejecute Activate.ps1 y npm
+.venv\Scripts\Activate.ps1
+# Solo con tarjeta gráfica NVIDIA: la versión de PyTorch para GPU, antes que el resto (omítela sin NVIDIA)
+py -m pip install torch==2.13.0 torchvision==0.28.0 --index-url https://download.pytorch.org/whl/cu130
+py -m pip install -r requirements.txt
+py scripts/fetch_ffmpeg.py        # FFmpeg 8.1.2, salvo que el tuyo sea 5.1 o más nuevo
 
 cd ui
 npm install
-npm run dev        # opens the Clips Kitty desktop app
+$env:CLIPS_KITTY_EDITOR_DIR = "C:\clips-kitty-editor"    # el editor descomprimido, ver abajo
+npm run dev        # abre la app de escritorio Clips Kitty
 ```
+
+- **Clips Kitty Editor:** descarga `clips-kitty-editor-windows-x86_64.zip` desde [Releases](https://github.com/ColinGPT9/clips-studio/releases) y descomprímelo. `CLIPS_KITTY_EDITOR_DIR` es esa carpeta, la que tiene `clips-kitty-editor.exe`.
+- Usa una carpeta con una ruta corta y fuera de OneDrive, como `C:\clips-studio`.
+- El antivirus o el Control inteligente de aplicaciones (Smart App Control) pueden bloquear `api.exe`, `ollama.exe` o el editor. Si una parte no arranca, permítela ahí.
+- La próxima vez, abre PowerShell en `C:\clips-studio`, vuelve a ejecutar las líneas `Set-ExecutionPolicy`, `Activate.ps1` y `$env:CLIPS_KITTY_EDITOR_DIR`, y luego `cd ui` y `npm run dev`.
 
 La app inicia su propio motor en Python automáticamente. Pega un enlace en el **Dashboard** (Panel),
 pulsa *Generate clips* (Generar clips) y sigue el progreso en vivo.

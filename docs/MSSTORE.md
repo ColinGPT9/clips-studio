@@ -147,7 +147,7 @@ package for testing requires it as well.
 `--skip-backend` reuses the frozen Python engine from a previous build, which
 saves several minutes when you are only changing packaging.
 
-The result is `release/Clips Kitty-<version>-x64.appx`, around 6 GB.
+The result is `release/Clips Kitty-<version>-x64.appx`, around 7.5-8 GB.
 
 ### About the version number
 
@@ -390,11 +390,12 @@ reality:
 | Donate button | PayPal in a locked-down in-app window | PayPal in the system browser |
 
 Everything else (the engine, the models, the pipeline, the data directory) is
-identical.
+identical, with one difference: uninstalling the Store app deletes the data
+folder, so its videos, clips, projects and AI models go too.
 
 ## Known gaps
 
-- **The package is around 6 GB**, mostly CUDA PyTorch. Under the Store's 25 GB
+- **The package is around 7.5-8 GB**, mostly CUDA PyTorch. Under the Store's 25 GB
   cap, but every release means re-uploading it.
 - **It cannot be built in CI.** A GitHub-hosted runner has 14 GB of disk; the
   unpacked app alone is larger than that. Building the Store package is a local

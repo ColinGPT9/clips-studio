@@ -361,9 +361,11 @@ varsa ve yardım etmek istiyorsanız
 Kaynaktan çalıştırmak için, kurulum programının normalde sizin için paketlediği şeyler
 gerekir:
 
-- **Python 3.10+** ve **Node.js 18+**
-- PATH'inizde **[FFmpeg](https://ffmpeg.org/download.html)**
+- **Python 3.11** (3.10 ile 3.13 ve sonrası her kütüphaneyi kuramaz) ve **Node.js 22 LTS**. Python 3.11'i `winget install Python.Python.3.11` ile kurabilirsiniz.
+- **[FFmpeg](https://ffmpeg.org/download.html) 5.1 veya daha yenisi**, ya da test edilmiş 8.1.2 için `python scripts/fetch_ffmpeg.py`
 - Bir model indirilmiş **[Ollama](https://ollama.com)**: `ollama pull gemma:7b`
+- **Windows 10 22H2 veya 11, x64** ve **AVX2** destekli bir işlemci
+- GPU için: **NVIDIA sürücüsü 580 veya daha yenisi** ve aşağıdaki adımlardaki cu130 PyTorch
 
 <a id="install-and-run"></a>
 
@@ -397,15 +399,29 @@ ilerleme çubuğu. Sonrasında çevrimdışı çalışır.
 
 ### Kaynaktan
 
-```bash
-git clone https://github.com/ColinGPT9/clips-studio
-cd clips-studio
-pip install -r requirements.txt
+Her satırı aynı PowerShell penceresinde çalıştırın: uygulama o pencerenin `python`'ını başlatır. Bilgisayarınızda NVIDIA ekran kartı yoksa NVIDIA satırını atlayın.
+
+```powershell
+git clone https://github.com/ColinGPT9/clips-studio C:\clips-studio
+cd C:\clips-studio
+py -3.11 -m venv .venv
+Set-ExecutionPolicy -Scope Process Bypass -Force    # bu pencerenin Activate.ps1 ve npm çalıştırmasına izin verir
+.venv\Scripts\Activate.ps1
+# Yalnızca NVIDIA ekran kartı: PyTorch'un GPU sürümü, diğerlerinden önce (NVIDIA yoksa atlayın)
+py -m pip install torch==2.13.0 torchvision==0.28.0 --index-url https://download.pytorch.org/whl/cu130
+py -m pip install -r requirements.txt
+py scripts/fetch_ffmpeg.py        # FFmpeg 8.1.2, sizinki 5.1 veya daha yeni değilse
 
 cd ui
 npm install
-npm run dev        # opens the Clips Kitty desktop app
+$env:CLIPS_KITTY_EDITOR_DIR = "C:\clips-kitty-editor"    # açılmış editör, aşağıya bakın
+npm run dev        # Clips Kitty masaüstü uygulamasını açar
 ```
+
+- **Clips Kitty Editor:** [Releases](https://github.com/ColinGPT9/clips-studio/releases) sayfasından `clips-kitty-editor-windows-x86_64.zip` dosyasını indirip açın. `CLIPS_KITTY_EDITOR_DIR` o klasördür, yani `clips-kitty-editor.exe` dosyasının olduğu klasör.
+- Klasör yolunu kısa ve OneDrive dışında tutun, örneğin `C:\clips-studio`.
+- Antivirüs veya Akıllı Uygulama Denetimi (Smart App Control) `api.exe`, `ollama.exe` ya da editörü engelleyebilir. Bir parça başlamazsa ona orada izin verin.
+- Sonraki seferde PowerShell'i `C:\clips-studio` içinde açın, `Set-ExecutionPolicy`, `Activate.ps1` ve `$env:CLIPS_KITTY_EDITOR_DIR` satırlarını yeniden çalıştırın, ardından `cd ui` ve `npm run dev`.
 
 Uygulama kendi Python motorunu otomatik olarak başlatır. **Dashboard** (Panel) ekranına bir bağlantı yapıştırın, *Generate clips* (Klip oluştur) düğmesine
 basın ve ilerlemeyi canlı izleyin.

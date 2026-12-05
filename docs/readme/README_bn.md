@@ -346,9 +346,11 @@ GPU-তে LLM।
 
 সোর্স থেকে চালাতে সেই জিনিসগুলো লাগবে, যেগুলো নইলে ইনস্টলার আপনার জন্য সঙ্গে নিয়ে আসত:
 
-- **Python 3.10+** আর **Node.js 18+**
-- আপনার PATH-এ **[FFmpeg](https://ffmpeg.org/download.html)**
+- **Python 3.11** (3.10-এ, আর 3.13 বা নতুনটায় সব লাইব্রেরি ইনস্টল হয় না) আর **Node.js 22 LTS**। `winget install Python.Python.3.11` দিয়ে Python 3.11 ইনস্টল করুন।
+- **[FFmpeg](https://ffmpeg.org/download.html) 5.1 বা নতুন**, অথবা পরীক্ষা করা 8.1.2 পেতে `python scripts/fetch_ffmpeg.py`
 - **[Ollama](https://ollama.com)**, তাতে একটা মডেল pull করা: `ollama pull gemma:7b`
+- **Windows 10 22H2 বা 11, x64**, আর **AVX2** সহ একটা CPU
+- GPU-র জন্য: **NVIDIA ড্রাইভার 580 বা নতুন**, আর নিচের ধাপগুলোর cu130 PyTorch
 
 <a id="install-and-run"></a>
 
@@ -381,15 +383,29 @@ Web Setup ইনস্টল করে।
 
 ### সোর্স থেকে
 
-```bash
-git clone https://github.com/ColinGPT9/clips-studio
-cd clips-studio
-pip install -r requirements.txt
+প্রতিটা লাইন একই PowerShell উইন্ডোতে চালান: অ্যাপ সেই উইন্ডোর `python` চালু করে। PC-তে NVIDIA গ্রাফিক্স কার্ড না থাকলে NVIDIA-র লাইনটা বাদ দিন।
+
+```powershell
+git clone https://github.com/ColinGPT9/clips-studio C:\clips-studio
+cd C:\clips-studio
+py -3.11 -m venv .venv
+Set-ExecutionPolicy -Scope Process Bypass -Force    # এই উইন্ডোকে Activate.ps1 আর npm চালাতে দেয়
+.venv\Scripts\Activate.ps1
+# শুধু NVIDIA গ্রাফিক্স কার্ডের জন্য: PyTorch-এর GPU বিল্ড, বাকিগুলোর আগে (NVIDIA না থাকলে বাদ দিন)
+py -m pip install torch==2.13.0 torchvision==0.28.0 --index-url https://download.pytorch.org/whl/cu130
+py -m pip install -r requirements.txt
+py scripts/fetch_ffmpeg.py        # FFmpeg 8.1.2, যদি না আপনারটা 5.1 বা নতুন হয়
 
 cd ui
 npm install
-npm run dev        # opens the Clips Kitty desktop app
+$env:CLIPS_KITTY_EDITOR_DIR = "C:\clips-kitty-editor"    # আনজিপ করা এডিটর, নিচে দেখুন
+npm run dev        # Clips Kitty ডেস্কটপ অ্যাপ খোলে
 ```
+
+- **Clips Kitty Editor:** [Releases](https://github.com/ColinGPT9/clips-studio/releases) থেকে `clips-kitty-editor-windows-x86_64.zip` ডাউনলোড করে আনজিপ করুন। `CLIPS_KITTY_EDITOR_DIR` হলো সেই ফোল্ডার, যেটায় `clips-kitty-editor.exe` আছে।
+- ফোল্ডারের পাথ ছোট রাখুন, আর OneDrive-এর বাইরে রাখুন, যেমন `C:\clips-studio`।
+- অ্যান্টিভাইরাস বা Smart App Control `api.exe`, `ollama.exe` বা এডিটর আটকে দিতে পারে। কোনো অংশ চালু না হলে সেখানে সেটাকে অনুমতি দিন।
+- পরের বার `C:\clips-studio`-এ PowerShell খুলুন, `Set-ExecutionPolicy`, `Activate.ps1` আর `$env:CLIPS_KITTY_EDITOR_DIR` লাইনগুলো আবার চালান, তারপর `cd ui` আর `npm run dev`।
 
 অ্যাপটি নিজের Python ইঞ্জিন নিজে থেকেই চালু করে। **Dashboard** (ড্যাশবোর্ড)-এ একটা লিংক পেস্ট করুন,
 *Generate clips* চাপুন, আর লাইভ অগ্রগতি দেখুন।
