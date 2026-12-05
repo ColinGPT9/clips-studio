@@ -10,7 +10,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 ROW = ROOT / "ui" / "src" / "renderer" / "src" / "components" / "queue" / "AddVideos.tsx"
-API = ROOT / "server" / "api.py"
+# server/api.py takes its _VIDEO_SUFFIXES from here (server/attachments.py).
+API = ROOT / "server" / "attachments.py"
 
 
 def _source() -> str:
@@ -26,7 +27,7 @@ def _function(text: str, start: str) -> str:
 
 
 def test_the_row_accepts_exactly_the_extensions_the_engine_opens():
-    engine = re.search(r"_VIDEO_SUFFIXES = \(([^)]*)\)", API.read_text(encoding="utf-8"))
+    engine = re.search(r"^VIDEO_SUFFIXES = \(([^)]*)\)", API.read_text(encoding="utf-8"), re.M)
     assert engine
     engine_exts = {e.lstrip(".") for e in re.findall(r"\"([^\"]+)\"", engine.group(1))}
     row = re.search(r"const VIDEO_EXTS = \[([^\]]*)\]", _source())
