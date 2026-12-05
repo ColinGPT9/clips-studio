@@ -150,3 +150,61 @@ def test_any_other_failure_is_stored_as_before(tmp_path, monkeypatch):
     job = _run_failing_job(tmp_path, monkeypatch, RuntimeError("ffmpeg exited with 1"))
     assert job["status"] == "failed"
     assert job["error"] == "ffmpeg exited with 1"
+
+
+# --- out of memory, not damaged (WinError 1455) ---------------------------------
+
+CUDNN = r"C:\Program Files\Clips Kitty\python\Lib\site-packages\torch\lib\cudnn_cnn_infer64_8.dll"
+
+
+def _paging_file_error() -> OSError:
+    return OSError(f"[WinError 1455] The paging file is too small for this operation "
+                   f"to complete. Error loading \"{CUDNN}\" or one of its dependencies.")
+
+
+def test_a_paging_file_error_is_not_damaged_torch():
+    # The files are fine: Windows ran short of memory. A reinstall won't help.
+    err = _paging_file_error()
+    assert not damaged_torch(err)
+    assert gpu.torch_short_of_memory(err)
+
+
+def test_a_damaged_copy_is_not_short_of_memory():
+    err = OSError(f"[WinError 193] %1 is not a valid Win32 application. "
+                  f"Error loading \"{SHM}\" or one of its dependencies.")
+    assert not gpu.torch_short_of_memory(err)
+    assert not gpu.torch_short_of_memory(RuntimeError("ffmpeg exited with 1"))
+    assert not gpu.torch_short_of_memory(None)
+
+
+def test_preflight_says_memory_for_a_paging_file_error(monkeypatch):
+    monkeypatch.setattr(gpu, "cuda_usable",
+                        lambda: (False, f"{TORCH_NOT_LOADED} (Windows ran out of memory)"))
+    check = preflight.check_gpu()
+    assert not check.ok and not check.blocking
+    assert check.fix == gpu.LOW_MEMORY_HINT
+    assert "incomplete" not in check.detail
+
+
+def test_cuda_usable_names_memory_when_torch_import_runs_out(monkeypatch):
+    import builtins
+
+    real_import = builtins.__import__
+
+    def fake_import(name, *args, **kwargs):
+        if name == "torch":
+            raise _paging_file_error()
+        return real_import(name, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "__import__", fake_import)
+    usable, reason = gpu.cuda_usable()
+    assert not usable
+    assert reason == f"{TORCH_NOT_LOADED} (Windows ran out of memory)"
+
+
+def test_a_job_failing_short_of_memory_says_so(tmp_path, monkeypatch):
+    job = _run_failing_job(tmp_path, monkeypatch, _paging_file_error())
+    assert job["status"] == "failed"
+    assert job["error"].startswith(gpu.LOW_MEMORY_HINT)
+    assert REINSTALL_HINT not in job["error"]
+    assert "WinError 1455" in job["error"]
