@@ -172,14 +172,19 @@ def _load_voice(model: Path):
 
     espeak_data_dir is left at its default, which Piper derives from its own
     package directory — that resolves correctly both in a checkout and inside
-    the frozen bundle, where the data ships alongside the module.
+    the frozen bundle, where the data ships alongside the module. The one
+    exception is a folder path with non-English letters, which espeak-ng
+    cannot open: voice/espeak_data.py then hands over an English-path copy.
     """
     key = str(model)
     voice = _voices.get(key)
     if voice is None:
         from piper import PiperVoice
 
-        voice = PiperVoice.load(model)
+        from voice import espeak_data
+
+        data = espeak_data.piper_dir()
+        voice = PiperVoice.load(model) if data is None else PiperVoice.load(model, espeak_data_dir=data)
         _voices[key] = voice
     return voice
 
