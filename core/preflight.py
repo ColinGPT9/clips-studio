@@ -126,6 +126,21 @@ def check_ffmpeg() -> list[Check]:
     return checks
 
 
+def _ollama_unreachable(host: str, e: Exception) -> list[Check]:
+    return [Check(
+        name="ollama",
+        ok=False,
+        detail=f"not reachable at {host} ({type(e).__name__})",
+        fix="The AI runtime that ships with Clips Kitty did not start. "
+            "Restarting the app usually fixes it. If it keeps happening, "
+            f"please report it — this one is not your fault. {_CLOUD_HINT}"
+            if has_bundled_ollama() else
+            "Install Ollama from https://ollama.com and let it run in the "
+            "background. Clips Kitty uses it for the AI that picks and "
+            f"titles clips. {_CLOUD_HINT}",
+    )]
+
+
 def check_ollama(host: str, model: str) -> list[Check]:
     """Ollama serves the LLM.
 
@@ -142,7 +157,11 @@ def check_ollama(host: str, model: str) -> list[Check]:
         r = requests.get(f"{host.rstrip('/')}/api/tags", timeout=5)
         r.raise_for_status()
         installed = [m.get("name", "") for m in (r.json().get("models") or [])]
-    except requests.exceptions.ReadTimeout as e:
+    except Exception as e:
+        if type(e).__name__ != "ReadTimeout":
+            return _ollama_unreachable(host, e)
+        # requests' ReadTimeout, matched by name: requests itself may be the
+        # import that failed, so its exception classes can't be named here.
         # The connection was accepted, so the runtime is running but not
         # answering yet. The bundled one spends its first seconds looking at
         # the graphics card before it serves anything (longer after a driver
@@ -157,19 +176,6 @@ def check_ollama(host: str, model: str) -> list[Check]:
                 if bundled else
                 "Ollama is running but did not answer in time. Give it a moment and "
                 f"check again. {_CLOUD_HINT}",
-        )]
-    except Exception as e:
-        return [Check(
-            name="ollama",
-            ok=False,
-            detail=f"not reachable at {host} ({type(e).__name__})",
-            fix="The AI runtime that ships with Clips Kitty did not start. "
-                "Restarting the app usually fixes it. If it keeps happening, "
-                f"please report it — this one is not your fault. {_CLOUD_HINT}"
-                if has_bundled_ollama() else
-                "Install Ollama from https://ollama.com and let it run in the "
-                "background. Clips Kitty uses it for the AI that picks and "
-                f"titles clips. {_CLOUD_HINT}",
         )]
 
     checks = [Check(name="ollama", ok=True,
