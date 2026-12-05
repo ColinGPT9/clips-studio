@@ -258,9 +258,12 @@ except Exception:
 
 # YOLO weights. Ultralytics would otherwise download them on first use, which
 # means a creator's first video stalls on a silent network fetch.
+# Required: a build without them stops here (build_installer.py checks first).
 for weights in ("yolov8n-pose.pt", "yolov8n.pt"):
-    if (ROOT / weights).exists():
-        datas += [(str(ROOT / weights), ".")]
+    if not (ROOT / weights).is_file():
+        raise SystemExit(f"{weights} is missing from {ROOT}. Every installer must carry it, "
+                         "or the first clip waits on a download. Put it back, then build again.")
+    datas += [(str(ROOT / weights), ".")]
 
 # Active-speaker weights (TalkNet). Same reasoning as the YOLO ones: bundled
 # so an installed copy never fetches anything at runtime. Absent from a fresh
@@ -391,6 +394,19 @@ a = Analysis(
     excludes=excludes,
     noarchive=False,
 )
+
+# THIRD-PARTY-LICENSES.txt: every bundled Python package's licence, read from
+# the packages themselves (scripts/third_party_licenses.py, standard library
+# only). Written once the analysis knows what is bundled, and shipped at the
+# top of _internal/. resources/legal/ holds the rest of the licence texts.
+sys.path.insert(0, str(ROOT / "scripts"))
+from third_party_licenses import write_for_analysis  # noqa: E402
+
+_licences = Path(workpath) / "THIRD-PARTY-LICENSES.txt"
+_without = write_for_analysis(_licences, a.pure, a.binaries, a.datas)
+if _without:
+    print("THIRD-PARTY-LICENSES.txt: no licence text in " + ", ".join(sorted(_without)))
+a.datas += [("THIRD-PARTY-LICENSES.txt", str(_licences), "DATA")]
 
 pyz = PYZ(a.pure)
 

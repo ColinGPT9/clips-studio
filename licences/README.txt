@@ -1,0 +1,38 @@
+Licence texts that travel with Clips Kitty
+==========================================
+
+Clips Kitty itself is AGPL-3.0-or-later: see LICENSE beside this folder.
+NOTICE, also beside this folder, names every part under another licence.
+
+This folder holds the full licence texts of the parts whose licences ask for
+their text to travel with every copy. Each file is the project's own licence
+file, copied unchanged from its repository.
+
+  MIT-OpenShorts.txt       OpenShorts, github.com/mutonby/openshorts (LICENSE)
+                           code in kitty_editor/reframe.py
+  MIT-TalkNet-ASD.txt      TalkNet-ASD, github.com/TaoRuijie/TalkNet-ASD
+                           (LICENSE.md): the active-speaker model code in
+                           third_party/talknet/ and its released weights
+                           (pretrain_TalkSet.model)
+  MIT-PANNs.txt            PANNs, github.com/qiuqiangkong/audioset_tagging_cnn
+                           (LICENSE.MIT): the MobileNetV1 network adapted in
+                           analysis/panns.py
+  MIT-pyannote.txt         pyannote.audio, github.com/pyannote/pyannote-audio
+                           (LICENSE): the segmentation-3.0 model behind the
+                           second speaker's caption colour
+  Apache-2.0-Kokoro.txt    Kokoro, github.com/hexgrad/kokoro (LICENSE): the
+                           Kokoro-82M model and voice pack of the built-in voice
+  Icons-NOTICE.md          Material Icons (Apache-2.0) and Lucide (ISC), copied
+                           from third_party/icons/NOTICE.md
+
+python/ holds the licences of three bundled Python packages whose installed
+copies carry no licence file:
+
+  python/ctranslate2-MIT.txt       github.com/OpenNMT/CTranslate2 (LICENSE)
+  python/onnxruntime-MIT.txt       github.com/microsoft/onnxruntime (LICENSE,
+                                   as the onnxruntime wheel ships it)
+  python/rapidocr-Apache-2.0.txt   github.com/RapidAI/RapidOCR (LICENSE)
+
+Every bundled Python package's licence is in THIRD-PARTY-LICENSES.txt, which
+the build writes from the packages' own metadata. In an installed copy it is
+in resources/backend/_internal/, beside the engine those packages are part of.

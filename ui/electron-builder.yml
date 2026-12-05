@@ -54,6 +54,15 @@ extraResources:
     to: backend
     filter:
       - "**/*"
+  # Clips Kitty's LICENSE and NOTICE, and the third-party licence texts that
+  # must travel with every copy (licences/README.txt). Top level, so the web
+  # installer, the zip and the Store package all get it. build/legal is filled
+  # by scripts/release_legal.py stage_legal(), and both build scripts check
+  # after packing that resources/legal/ arrived.
+  - from: ../build/legal
+    to: legal
+    filter:
+      - "**/*"
 
 win:
   # nsis-web, not plain nsis. makensis.exe is a 32-bit program: it memory-maps
