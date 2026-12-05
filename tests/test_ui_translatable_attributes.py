@@ -27,6 +27,10 @@ FILES = (
     "components/EditSuggestions.tsx",
     "components/TranslationReview.tsx",
     "components/EditorModal.tsx",
+    "components/Assistant.tsx",
+    "components/AssistantModelPicker.tsx",
+    "components/AssistantPanel.tsx",
+    "App.tsx",
 )
 
 ATTRIBUTE = re.compile(r"""\b(?:placeholder|title|aria-label)\s*=\s*(['"])(.*?)\1""", re.DOTALL)
