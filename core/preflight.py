@@ -294,7 +294,15 @@ def check_voice() -> Check:
 def check_gpu() -> Check:
     """Not blocking: the app works on CPU, just slowly. Worth saying so
     plainly rather than letting someone conclude it's broken."""
-    from core.gpu import NO_GPU, REINSTALL_HINT, TORCH_NOT_LOADED, cuda_usable, driver_too_old, gpu_too_old
+    from core.gpu import (
+        LOW_MEMORY_HINT,
+        NO_GPU,
+        REINSTALL_HINT,
+        TORCH_NOT_LOADED,
+        cuda_usable,
+        driver_too_old,
+        gpu_too_old,
+    )
 
     usable, reason = cuda_usable()
 
@@ -302,6 +310,9 @@ def check_gpu() -> Check:
     # transcription and tracking need it too. Telling someone to wait for a
     # newer CUDA build (issue #223) leaves them waiting on a damaged install.
     if not usable and reason.startswith(TORCH_NOT_LOADED):
+        if "out of memory" in reason:
+            return Check(name="gpu", ok=False, blocking=False,
+                         detail=reason, fix=LOW_MEMORY_HINT)
         return Check(name="gpu", ok=False, blocking=False,
                      detail=f"{reason}, so the install is incomplete",
                      fix=REINSTALL_HINT)

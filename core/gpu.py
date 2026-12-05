@@ -101,6 +101,29 @@ REINSTALL_HINT = (
 _DLL_FAILURE_MARKERS = ("dll load failed", "winerror 126", "winerror 193",
                         "error loading", "not a valid win32 application")
 
+# WinError 1455 ("The paging file is too small for this operation to
+# complete. Error loading ...torch\lib\cudnn*.dll") reads like a damaged
+# copy, but the files are fine: Windows ran short of memory while loading
+# them, which is common on low-RAM laptops. A reinstall does not help.
+_LOW_MEMORY_MARKERS = ("winerror 1455", "paging file")
+
+LOW_MEMORY_HINT = (
+    "Windows ran out of memory loading PyTorch. Close other apps or make "
+    "the Windows page file bigger, then try again.")
+
+
+def _chain(exc: BaseException | None):
+    seen: set[int] = set()
+    while exc is not None and id(exc) not in seen:
+        seen.add(id(exc))
+        yield exc
+        exc = exc.__cause__ or exc.__context__
+
+
+def _short_of_memory(exc: BaseException) -> bool:
+    text = str(exc).lower()
+    return any(m in text for m in _LOW_MEMORY_MARKERS)
+
 
 def _names_torch(exc: BaseException) -> bool:
     text = str(exc).lower().replace("/", "\\")
@@ -125,17 +148,28 @@ def damaged_torch(exc: BaseException | None) -> bool:
     Never raises: it runs inside a job's failure handler.
     """
     try:
-        seen: set[int] = set()
-        while exc is not None and id(exc) not in seen:
-            seen.add(id(exc))
-            if (isinstance(exc, (OSError, ImportError))
-                    and any(m in str(exc).lower() for m in _DLL_FAILURE_MARKERS)
-                    and _names_torch(exc)):
+        for e in _chain(exc):
+            if (isinstance(e, (OSError, ImportError))
+                    and any(m in str(e).lower() for m in _DLL_FAILURE_MARKERS)
+                    and not _short_of_memory(e)
+                    and _names_torch(e)):
                 return True
-            exc = exc.__cause__ or exc.__context__
     except Exception:
         return False
     return False
+
+
+def torch_short_of_memory(exc: BaseException | None) -> bool:
+    """Whether `exc` (or what caused it) is PyTorch failing to load because
+    Windows ran out of memory (WinError 1455), not because a file is broken.
+
+    Never raises: it runs inside a job's failure handler.
+    """
+    try:
+        return any(isinstance(e, (OSError, ImportError)) and _short_of_memory(e)
+                   and _names_torch(e) for e in _chain(exc))
+    except Exception:
+        return False
 
 
 def _parse_arch(arch: str) -> tuple[int, int] | None:
@@ -174,7 +208,9 @@ def cuda_usable() -> tuple[bool, str]:
     try:
         import torch
     except Exception as e:
-        return False, f"PyTorch did not load ({type(e).__name__})"
+        if torch_short_of_memory(e):
+            return False, f"{TORCH_NOT_LOADED} (Windows ran out of memory)"
+        return False, f"{TORCH_NOT_LOADED} ({type(e).__name__})"
 
     global _OLD_DRIVER_SEEN
     try:

@@ -255,19 +255,30 @@ export default function SetupWizard({ onClose }: { onClose: () => void }): JSX.E
   // before it answers. One look as the window opens can land inside that, so
   // keep looking while this step is open, for about three minutes; once it
   // answers, the download above starts by itself (#280).
+  // A cloud AI has no ollama check, so there is nothing to wait for. Each
+  // look runs the whole preflight, which can take longer than 5 s on a slow
+  // laptop, so the next look waits for the last one to finish.
+  const waitForOllama = pre === null || (check('ollama') !== undefined && !ollamaOk)
   useEffect(() => {
-    if (step !== 1 || ollamaOk) return
+    if (step !== 1 || !waitForOllama) return
     let tries = 0
-    const id = window.setInterval(() => {
-      tries += 1
-      if (tries > 36) {
-        window.clearInterval(id)
-        return
-      }
-      void refresh()
-    }, 5000)
-    return () => window.clearInterval(id)
-  }, [step, ollamaOk, refresh])
+    let stopped = false
+    let timer: number | undefined
+    const next = (): void => {
+      timer = window.setTimeout(() => {
+        tries += 1
+        if (stopped || tries > 36) return
+        void refresh().finally(() => {
+          if (!stopped) next()
+        })
+      }, 5000)
+    }
+    next()
+    return () => {
+      stopped = true
+      window.clearTimeout(timer)
+    }
+  }, [step, waitForOllama, refresh])
 
   useEffect(() => {
     if (step !== 1 || !ollamaOk || !rec || modelOk || autoStarted.current) return
