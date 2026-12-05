@@ -347,7 +347,7 @@ def check_gpu() -> Check:
     # newer CUDA build (issue #223) leaves them waiting on a damaged install.
     if not usable and reason.startswith(TORCH_NOT_LOADED):
         return Check(name="gpu", ok=False, blocking=False,
-                     detail=f"{reason} — the install is incomplete",
+                     detail=f"{reason}: the install is incomplete",
                      fix=TORCH_FROM_SOURCE if source else REINSTALL_HINT)
 
     if usable:
