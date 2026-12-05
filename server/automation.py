@@ -75,9 +75,10 @@ _MISSED = "Posted while Clips Kitty wasn't watching."
 _BASELINE = "Posted before you started watching this channel."
 _KICK_SEEN = "Already seen before Kick changed its video links."
 _KICK_RELINKED = "Kick changed this video's link. The new link is checked instead."
-# Two listings of one Kick stream give the same start time to the second; a
-# little slack keeps a rounding difference from splitting them.
-_KICK_SAME_START = 120
+# The old and new Kick listings give one stream about the same start time, but
+# nobody has compared them on a real watch's rows. Streams on one channel start
+# hours apart, so half an hour of slack still tells them apart.
+_KICK_SAME_START = 30 * 60
 
 _JOB_STATES = {
     "queued": "queued",
@@ -763,8 +764,13 @@ class ChannelWatcher(threading.Thread):
         under its old link (which Kick no longer answers for): the old row is
         set aside and the new link carries on. Anything else older than the
         newest video seen before the change is also kept as "earlier"; only
-        what started after it is new.
+        what started after it is new. Once the watch has written a new id, the
+        move is done and this returns at once.
         """
+        latest = d.watch_items(watch_id=watch["id"], limit=1)
+        if not latest or not _kick_old_id(latest[0]["video_id"]):
+            # No rows yet, or the watch already wrote a new id: the move is done.
+            return fresh
         old = [r for r in d.watch_items(watch_id=watch["id"], limit=1000)
                if _kick_old_id(r["video_id"])]
         if not old:
@@ -775,12 +781,14 @@ class ChannelWatcher(threading.Thread):
             if _kick_old_id(video.video_id):
                 keep.append(video)
                 continue
-            twin = next((r for r in old if video.published_at and r["published_at"]
-                         and abs(r["published_at"] - video.published_at) <= _KICK_SAME_START), None)
+            near = [r for r in old if video.published_at and r["published_at"]
+                    and abs(r["published_at"] - video.published_at) <= _KICK_SAME_START]
+            twin = min(near, key=lambda r: abs(r["published_at"] - video.published_at), default=None)
             if twin is not None and twin["state"] in ("new", "not_ready"):
                 d.set_watch_item(twin["id"], state="skipped", reason=_KICK_RELINKED)
                 keep.append(video)
-            elif twin is not None or (video.published_at and video.published_at <= newest):
+            elif twin is not None or (video.published_at
+                                      and video.published_at <= newest + _KICK_SAME_START):
                 self._insert(d, watch, video, now, "baseline", _KICK_SEEN)
             else:
                 keep.append(video)

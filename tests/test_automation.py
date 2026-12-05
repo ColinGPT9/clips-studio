@@ -2063,6 +2063,24 @@ def test_kick_new_ids_do_not_queue_what_the_watch_already_saw(env):
     assert len(env.jobs()) == 3
 
 
+def test_a_kick_stream_whose_start_time_moved_a_little_is_not_clipped_twice(env):
+    # The two listings may not agree to the second on when a stream started.
+    env.feed.listings["streamer"] = [kick(OLD_A, -300)]
+    env.add("streamer", platform="kick")
+    env.watcher.tick()
+    old_b = kick(OLD_B, -100)
+    env.feed.ready[old_b.url] = Readiness("not_yet", "HTTP Error 405: Method Not Allowed")
+    env.feed.listings["streamer"] = [old_b, kick(OLD_A, -300)]
+    env.later()
+    assert env.item(f"kick_{OLD_B}")["status"] == "waiting_for_video"
+
+    env.feed.listings["streamer"] = [kick(NEW_B, -100 + 10 / 60), kick(NEW_A, -300 - 5 / 60)]
+    env.later()
+    assert [j["video_id"] for j in env.jobs()] == [f"kick_{NEW_B}"]
+    assert env.item(f"kick_{NEW_A}")["status"] == "earlier"
+    assert env.item(f"kick_{OLD_B}")["reason"] == automation._KICK_RELINKED
+
+
 def test_a_kick_watch_with_only_new_ids_is_unchanged(env):
     env.feed.listings["streamer"] = [kick(NEW_B, -200), kick(NEW_A, -300)]
     env.add("streamer", platform="kick")
