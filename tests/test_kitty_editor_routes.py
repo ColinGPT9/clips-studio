@@ -221,9 +221,15 @@ def test_status_says_in_plain_words_when_the_editor_is_missing(env, monkeypatch,
     monkeypatch.setattr(kitty_editor_api, "supported", lambda: True)
 
     monkeypatch.setenv("CLIPS_KITTY_EDITOR_DIR", str(tmp_path / "nothing here"))
+    monkeypatch.setattr(sys, "frozen", True, raising=False)          # the installed app
     status = env.get("/editor/status").json()
     assert status == {"found": False, "version": "", "reason": "missing",
                       "message": "The editor is not installed with this copy of Clips Kitty."}
+    monkeypatch.delattr(sys, "frozen", raising=False)                # a run from source
+    status = env.get("/editor/status").json()
+    assert status["reason"] == "missing" and status["message"] == kitty_editor_api.SOURCE_MISSING
+    for words in ("zip", "release page", "unzip", "CLIPS_KITTY_EDITOR_DIR", "npm run dev"):
+        assert words in status["message"]
     r = env.get("/editor/launch")
     assert r.status_code == 503 and r.json()["detail"] == {"message": status["message"], "reason": "missing"}
     r = env.post("/editor/projects/open", {"kind": "clip", "clip_id": env.clip()})
