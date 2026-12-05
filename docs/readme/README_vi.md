@@ -139,7 +139,7 @@ lên, nên chẳng có gì để đo đếm và chẳng có gì để tính ti�
 
 | Công cụ | Giá, trả theo tháng | Gói miễn phí | Tự tìm clip cho bạn | Watermark | Tải video của bạn lên | Mã nguồn mở |
 | ---- | --------------------- | --------- | ----------------------- | --------- | ------------------ | ----------- |
-| **Clips Kitty** | Miễn phí, không có gói trả phí | Toàn bộ ứng dụng | Có | Không bao giờ | Không, chạy trên PC của bạn | Có, AGPL-3.0 |
+| **Clips Kitty** | Miễn phí, không có gói trả phí | Toàn bộ ứng dụng | Có | Không bao giờ | Không, chạy trên PC của bạn | Có, Apache-2.0 |
 | Opus Clip | $15 Starter, $29 Pro | 1080p, có watermark, hết hạn sau 3 ngày | Có | Ở gói miễn phí | Có | Không |
 | Klap | $29 Pro, $14 Basic khi trả theo năm | Một video | Có | Không nêu rõ | Có | Không |
 | Vizard | $29 Creator, $14.50 khi trả theo năm | 60 credit mỗi tháng, 720p | Có | Ở gói miễn phí | Có | Không |
@@ -985,7 +985,7 @@ Bản ngắn gọn có trong [ROADMAP.md](../../ROADMAP.md). Lý do đằng sau 
 
 ## Giấy phép
 
-**GNU AGPL-3.0-or-later**. Xem [LICENSE](../../LICENSE), và [NOTICE](../../NOTICE) để biết điều
+**Apache License 2.0** (Apache-2.0). Xem [LICENSE](../../LICENSE), và [NOTICE](../../NOTICE) để biết điều
 đó có ý nghĩa gì trong thực tế và bộ cài đặt đóng gói những gì.
 
 Phần nhận diện bóng, rổ và cầu thủ của bóng rổ là mô hình nhận diện
@@ -998,22 +998,20 @@ Ba phần được cấp phép riêng, để việc xây dựng dựa trên Clip
 
 | Phần | Giấy phép |
 |---|---|
-| Clips Kitty (ứng dụng, engine của nó, repository này) | AGPL-3.0-or-later |
+| Clips Kitty (ứng dụng, engine của nó, repository này) | Apache-2.0 |
 | SDK plugin, [`sdk/python/`](../../sdk/python/) | MIT ([sdk/python/LICENSE](../../sdk/python/LICENSE)) |
 | Các plugin mẫu, [`examples/pipelines/scene-cut-highlights/`](../../examples/pipelines/scene-cut-highlights/) và [`examples/pipelines/keyword-rater/`](../../examples/pipelines/keyword-rater/) | MIT |
 | Bản sao danh sách Awesome Clips Kitty đi kèm ứng dụng, `plugins/catalog_index.json` (danh sách này là [một repository riêng](https://github.com/ColinGPT9/awesome-clips-kitty)) | CC0-1.0 |
 
 Plugin, pipeline và ứng dụng do người khác làm giữ nguyên giấy phép mà tác giả của chúng đã
-chọn; Marketplace hiển thị giấy phép đó trên mọi mục. Dùng SDK không khiến plugin phải theo AGPL.
+chọn; Marketplace hiển thị giấy phép đó trên mọi mục.
 
 **Nếu bạn chỉ dùng ứng dụng, điều này không thay đổi gì với bạn.** Cài nó, cắt clip các buổi
-stream, đăng clip, kiếm tiền từ chúng. AGPL ràng buộc những người *phân phối* phần mềm hoặc chạy
-một bản *đã chỉnh sửa* như một dịch vụ mạng, chứ không phải người dùng nó. Video và clip của bạn
-là của bạn.
+stream, đăng clip, kiếm tiền từ chúng. Video và clip của bạn là của bạn.
 
-**Nếu bạn chỉnh sửa và chia sẻ nó,** các thay đổi của bạn sẽ được phát hành theo cùng giấy phép.
-Đó chính là mục đích: những cải tiến cho một công cụ làm ra cho nhà sáng tạo sẽ luôn đến được
-với chính những nhà sáng tạo đó.
+**Nếu bạn muốn xây dựng dựa trên nó,** hãy fork, chỉnh sửa và phát hành lại, kể cả cho mục đích
+thương mại. Hãy giữ các tệp LICENSE và NOTICE trong bản sao của bạn và ghi rõ những tệp bạn
+đã thay đổi.
 
 Và nó vẫn được làm ra để chỉnh sửa: đổi mô hình, tinh chỉnh prompt, thêm nền tảng.
 

@@ -91,7 +91,7 @@ The language model runs through Ollama, on your machine, and you pick it. A smal
 
 FREE AND OPEN SOURCE
 
-The whole thing is on GitHub under the AGPL-3.0 licence. You can read exactly what it does, including every line that touches the network. Bug reports, translations and pull requests are welcome.
+The whole thing is on GitHub under the Apache-2.0 licence. You can read exactly what it does, including every line that touches the network. Bug reports, translations and pull requests are welcome.
 
 WHAT YOU NEED
 
@@ -174,7 +174,7 @@ auto subtitle generator
 ## Copyright
 
 ```
-Copyright (c) 2026 ColinGPT9. AGPL-3.0.
+Copyright (c) 2026 ColinGPT9. Apache-2.0.
 ```
 
 ---

@@ -144,7 +144,7 @@ ang video mo, kaya walang susukatin at walang sisingilin.
 
 | Tool | Presyo, buwanang singil | Libreng tier | Ito ang naghahanap ng clips para sa iyo | Watermark | Ina-upload ang video mo | Open source |
 | ---- | --------------------- | --------- | ----------------------- | --------- | ------------------ | ----------- |
-| **Clips Kitty** | Libre, walang bayad na tier | Ang buong app | Oo | Hindi kailanman | Hindi, tumatakbo sa PC mo | Oo, AGPL-3.0 |
+| **Clips Kitty** | Libre, walang bayad na tier | Ang buong app | Oo | Hindi kailanman | Hindi, tumatakbo sa PC mo | Oo, Apache-2.0 |
 | Opus Clip | $15 Starter, $29 Pro | 1080p, may watermark, nag-e-expire sa loob ng 3 araw | Oo | Sa libreng tier | Oo | Hindi |
 | Klap | $29 Pro, $14 Basic kung taunan ang singil | Isang video | Oo | Hindi nakasaad | Oo | Hindi |
 | Vizard | $29 Creator, $14.50 kung taunan ang singil | 60 credit kada buwan, 720p | Oo | Sa libreng tier | Oo | Hindi |
@@ -1028,7 +1028,7 @@ sa "hindi pa".
 
 ## Lisensya
 
-**GNU AGPL-3.0-or-later**. Tingnan ang [LICENSE](../../LICENSE), at ang [NOTICE](../../NOTICE)
+**Apache License 2.0** (Apache-2.0). Tingnan ang [LICENSE](../../LICENSE), at ang [NOTICE](../../NOTICE)
 para sa kahulugan nito sa praktika at kung ano ang kasama sa installer.
 
 Ang pag-detect ng bola, ring at mga player sa Basketball ay ang
@@ -1042,23 +1042,20 @@ Clips Kitty:
 
 | Bahagi | Lisensya |
 |---|---|
-| Clips Kitty (ang app, ang engine nito, ang repository na ito) | AGPL-3.0-or-later |
+| Clips Kitty (ang app, ang engine nito, ang repository na ito) | Apache-2.0 |
 | Ang plugin SDK, [`sdk/python/`](../../sdk/python/) | MIT ([sdk/python/LICENSE](../../sdk/python/LICENSE)) |
 | Ang mga halimbawang plugin, [`examples/pipelines/scene-cut-highlights/`](../../examples/pipelines/scene-cut-highlights/) at [`examples/pipelines/keyword-rater/`](../../examples/pipelines/keyword-rater/) | MIT |
 | Ang kopya ng listahang Awesome Clips Kitty na kasama sa app, `plugins/catalog_index.json` (ang listahan ay [sarili nitong repository](https://github.com/ColinGPT9/awesome-clips-kitty)) | CC0-1.0 |
 
 Ang mga plugin, pipeline at app na ginawa ng ibang tao ay nananatili sa kahit anong lisensyang
-pinili ng mga gumawa; ipinapakita ito ng Marketplace sa bawat listing. Ang paggamit ng SDK ay
-hindi naglalagay sa isang plugin sa ilalim ng AGPL.
+pinili ng mga gumawa; ipinapakita ito ng Marketplace sa bawat listing.
 
 **Kung ginagamit mo lang ang app, wala itong binabago para sa iyo.** I-install ito, i-clip ang
-mga stream mo, i-post ang clips, kumita mula sa mga ito. Ang AGPL ay nagbubuklod sa mga taong
-*nagpapamahagi* ng software o nagpapatakbo ng *binagong* kopya bilang network service, hindi sa
-mga taong gumagamit nito. Iyo ang footage mo at ang clips mo.
+mga stream mo, i-post ang clips, kumita mula sa mga ito. Iyo ang footage mo at ang clips mo.
 
-**Kung babaguhin mo ito at ibabahagi,** lalabas ang mga pagbabago mo sa ilalim ng parehong
-lisensya. Iyon ang punto: ang mga pagpapabuti sa tool na ginawa para sa mga creator ay
-nananatiling available sa mga creator na iyon.
+**Kung gusto mong bumuo sa ibabaw nito,** i-fork ito, baguhin ito at ipamahagi ito, kasama ang
+paggamit na pangkomersyo. Panatilihin ang mga file na LICENSE at NOTICE kasama ng kopya mo at
+sabihin kung aling mga file ang binago mo.
 
 Ginawa pa rin para baguhin: magpalit ng model, i-tune ang mga prompt, magdagdag ng platform.
 

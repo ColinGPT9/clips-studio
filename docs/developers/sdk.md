@@ -7,7 +7,7 @@ The Clips Kitty plugin SDK is a small Python package, `clipskitty_sdk`, in [`sdk
 | SDK version | `clipskitty_sdk.__version__` = `1.3.0` (`python -m clipskitty_sdk --version`; [changelog](../../sdk/python/CHANGELOG.md)) |
 | Plugin contract | `clipskitty_sdk.PLUGIN_API_VERSION` = `1` (see [Versioning](versioning.md)) |
 | Python | 3.10 or newer. Clips Kitty runs plugins on its own Python 3.11 (`clipskitty_sdk.host.APP_PYTHON`), so test on 3.11. |
-| Licence | MIT ([`sdk/python/LICENSE`](../../sdk/python/LICENSE)). Clips Kitty itself is AGPL-3.0-or-later; the SDK is MIT so that a plugin, app or tool built on it can use any licence its author chooses, open or closed. Using the SDK does not put your code under the AGPL. |
+| Licence | MIT ([`sdk/python/LICENSE`](../../sdk/python/LICENSE)). Clips Kitty itself is Apache-2.0; the SDK is MIT so that a plugin, app or tool built on it can use any licence its author chooses, open or closed. |
 | Package | `clipskitty-sdk` ([`sdk/python/pyproject.toml`](../../sdk/python/pyproject.toml)); not published to PyPI. See "Getting the SDK" below. |
 
 ## Getting the SDK

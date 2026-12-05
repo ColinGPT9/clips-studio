@@ -39,7 +39,7 @@ REPO = "https://github.com/ColinGPT9/clips-studio"
 DRAFT_LINE = ("**DRAFT. Nothing here is posted, published or created. Each item needs Colin's approval "
               "(see the SDK plan's approval list).**")
 LICENCE_SENTENCE = ("Contributions to `sdk/python/` and the MIT examples are under MIT; everything else is "
-                    "AGPL-3.0-or-later.")
+                    "Apache-2.0.")
 
 # Pages outside this repository that the drafts may link, each fetched (HTTP 200) and read on 2026-10-08.
 CONFIRMED = {
@@ -280,18 +280,18 @@ def test_no_action_version_is_unsourced():
     assert set(re.findall(r"\b[0-9a-f]{40}\b", text())) <= pinned
 
 
-def test_the_licence_sentence_says_or_later():
+def test_the_licence_sentence_says_apache():
     assert f"> {LICENCE_SENTENCE}" in text()
-    assert "AGPL-3.0-or-later" in LICENCE_SENTENCE
+    assert "Apache-2.0" in LICENCE_SENTENCE
     # It waits for Colin: CONTRIBUTING.md's Licence section isn't changed.
     contributing = (ROOT / "CONTRIBUTING.md").read_text(encoding="utf-8")
     assert LICENCE_SENTENCE not in contributing
-    assert "Clips Kitty is **AGPL-3.0**, and contributions are accepted under the same" in contributing
-    # What "or-later" rests on.
-    assert "or (at your\noption) any later version" in (ROOT / "NOTICE").read_text(encoding="utf-8")
+    assert "Clips Kitty is **Apache-2.0**, and contributions are accepted under the same" in contributing
+    # What it rests on.
+    assert "Licensed under the Apache License, Version 2.0" in (ROOT / "NOTICE").read_text(encoding="utf-8")
     # The MIT examples it names are MIT, and the one it says isn't, isn't.
     for name, licence in (("scene-cut-highlights", "MIT"), ("keyword-rater", "MIT"),
-                          ("transcript-highlights", "AGPL-3.0-or-later")):
+                          ("transcript-highlights", "Apache-2.0")):
         manifest = yaml.safe_load((ROOT / "examples" / "pipelines" / name / "clipskitty.yaml").read_text(encoding="utf-8"))
         assert manifest["license"] == licence, name
         assert f"`examples/pipelines/{name}`" in section("The CONTRIBUTING licence sentence")

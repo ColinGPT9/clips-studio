@@ -137,7 +137,7 @@ diukur dan tidak ada yang perlu ditagih.
 
 | Alat | Harga, ditagih bulanan | Paket gratis | Menemukan klip untukmu | Watermark | Mengunggah videomu | Open source |
 | ---- | --------------------- | --------- | ----------------------- | --------- | ------------------ | ----------- |
-| **Clips Kitty** | Gratis, tanpa paket berbayar | Seluruh aplikasi | Ya | Tidak pernah | Tidak, berjalan di PC kamu | Ya, AGPL-3.0 |
+| **Clips Kitty** | Gratis, tanpa paket berbayar | Seluruh aplikasi | Ya | Tidak pernah | Tidak, berjalan di PC kamu | Ya, Apache-2.0 |
 | Opus Clip | $15 Starter, $29 Pro | 1080p, ber-watermark, kedaluwarsa dalam 3 hari | Ya | Di paket gratis | Ya | Tidak |
 | Klap | $29 Pro, $14 Basic ditagih tahunan | Satu video | Ya | Tidak disebutkan | Ya | Tidak |
 | Vizard | $29 Creator, $14.50 ditagih tahunan | 60 kredit per bulan, 720p | Ya | Di paket gratis | Ya | Tidak |
@@ -989,7 +989,7 @@ yang lebih sulit ada di bawah, karena "kenapa belum" biasanya lebih berguna dari
 
 ## Lisensi
 
-**GNU AGPL-3.0-or-later**. Lihat [LICENSE](../../LICENSE), dan [NOTICE](../../NOTICE) untuk apa artinya
+**Apache License 2.0** (Apache-2.0). Lihat [LICENSE](../../LICENSE), dan [NOTICE](../../NOTICE) untuk apa artinya
 dalam praktik dan apa saja yang dibundel oleh installer.
 
 Deteksi bola, ring, dan pemain untuk Bola basket memakai model deteksi
@@ -1001,22 +1001,19 @@ Tiga bagian dilisensikan secara terpisah, agar membangun di atas Clips Kitty tet
 
 | Bagian | Lisensi |
 |---|---|
-| Clips Kitty (aplikasinya, engine-nya, repositori ini) | AGPL-3.0-or-later |
+| Clips Kitty (aplikasinya, engine-nya, repositori ini) | Apache-2.0 |
 | SDK plugin, [`sdk/python/`](../../sdk/python/) | MIT ([sdk/python/LICENSE](../../sdk/python/LICENSE)) |
 | Contoh plugin, [`examples/pipelines/scene-cut-highlights/`](../../examples/pipelines/scene-cut-highlights/) dan [`examples/pipelines/keyword-rater/`](../../examples/pipelines/keyword-rater/) | MIT |
 | Salinan daftar Awesome Clips Kitty yang disertakan bersama aplikasi, `plugins/catalog_index.json` (daftarnya adalah [repositori tersendiri](https://github.com/ColinGPT9/awesome-clips-kitty)) | CC0-1.0 |
 
 Plugin, pipeline, dan aplikasi yang dibuat orang lain tetap memakai lisensi apa pun yang dipilih
-pembuatnya; Marketplace menampilkannya di setiap listing. Memakai SDK tidak membuat sebuah
-plugin berada di bawah AGPL.
+pembuatnya; Marketplace menampilkannya di setiap listing.
 
 **Jika kamu memakai aplikasinya, ini tidak mengubah apa pun bagimu.** Pasang, buat klip dari stream-mu,
-unggah klipnya, hasilkan uang darinya. AGPL mengikat orang yang *mendistribusikan* perangkat lunak ini atau
-menjalankan salinan yang *dimodifikasi* sebagai layanan jaringan, bukan orang yang memakainya. Rekaman dan
-klipmu adalah milikmu.
+unggah klipnya, hasilkan uang darinya. Rekaman dan klipmu adalah milikmu.
 
-**Jika kamu memodifikasi dan membagikannya,** perubahanmu dirilis di bawah lisensi yang sama. Itulah
-intinya: perbaikan pada alat yang dibuat untuk kreator tetap tersedia bagi para kreator itu.
+**Jika kamu ingin membangun di atasnya,** fork, ubah, dan rilis ulang, termasuk untuk penggunaan komersial.
+Sertakan file LICENSE dan NOTICE bersama salinanmu dan sebutkan file mana saja yang kamu ubah.
 
 Tetap dibuat untuk dimodifikasi: ganti model, setel prompt, tambahkan platform.
 

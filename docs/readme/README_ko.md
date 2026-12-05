@@ -104,7 +104,7 @@ Clips Kitty는 클라우드 클리핑 도구의 오픈 소스 대안입니다. �
 
 | 도구 | 가격(월 결제 기준) | 무료 플랜 | 클립을 대신 찾아 줌 | 워터마크 | 영상을 업로드함 | 오픈 소스 |
 | ---- | --------------------- | --------- | ----------------------- | --------- | ------------------ | ----------- |
-| **Clips Kitty** | 무료, 유료 플랜 없음 | 앱 전체 | 예 | 절대 없음 | 아니요, 내 PC에서 실행 | 예, AGPL-3.0 |
+| **Clips Kitty** | 무료, 유료 플랜 없음 | 앱 전체 | 예 | 절대 없음 | 아니요, 내 PC에서 실행 | 예, Apache-2.0 |
 | Opus Clip | Starter $15, Pro $29 | 1080p, 워터마크, 3일 후 만료 | 예 | 무료 플랜에서 | 예 | 아니요 |
 | Klap | Pro $29, Basic $14(연 결제) | 영상 1개 | 예 | 명시 안 됨 | 예 | 아니요 |
 | Vizard | Creator $29, 연 결제 시 $14.50 | 월 60크레딧, 720p | 예 | 무료 플랜에서 | 예 | 아니요 |
@@ -656,7 +656,7 @@ claude mcp add clips-kitty -- python main.py mcp
 
 ## 라이선스
 
-**GNU AGPL-3.0-or-later**입니다. [LICENSE](../../LICENSE)를 참고하시고, 실제로 무엇을 뜻하는지와 설치 프로그램에 무엇이 포함되는지는 [NOTICE](../../NOTICE)를 참고하세요.
+**Apache License 2.0**(Apache-2.0)입니다. [LICENSE](../../LICENSE)를 참고하시고, 실제로 무엇을 뜻하는지와 설치 프로그램에 무엇이 포함되는지는 [NOTICE](../../NOTICE)를 참고하세요.
 
 농구의 공, 골대, 선수 감지에는 [E-BARD](https://github.com/GabrieleGiudic/E-BARD) 감지 모델(YOLOv8n)을 수정 없이 CC BY 4.0에 따라 사용합니다. 공개적으로 배포해 주셔서 감사합니다. 그 밖에 포함된 모든 구성 요소와 각각의 라이선스는 [NOTICE](../../NOTICE)에 있습니다.
 
@@ -664,16 +664,16 @@ Clips Kitty 위에 무언가를 만들기 쉽도록, 세 부분은 따로 라이
 
 | 구성 요소 | 라이선스 |
 |---|---|
-| Clips Kitty (앱, 엔진, 이 저장소) | AGPL-3.0-or-later |
+| Clips Kitty (앱, 엔진, 이 저장소) | Apache-2.0 |
 | 플러그인 SDK, [`sdk/python/`](../../sdk/python/) | MIT ([sdk/python/LICENSE](../../sdk/python/LICENSE)) |
 | 예제 플러그인, [`examples/pipelines/scene-cut-highlights/`](../../examples/pipelines/scene-cut-highlights/) 및 [`examples/pipelines/keyword-rater/`](../../examples/pipelines/keyword-rater/) | MIT |
 | 앱에 포함된 Awesome Clips Kitty 목록 사본, `plugins/catalog_index.json` (목록 자체는 [별도 저장소](https://github.com/ColinGPT9/awesome-clips-kitty)에 있음) | CC0-1.0 |
 
-다른 사람이 만든 플러그인, 파이프라인, 앱은 작성자가 고른 라이선스를 그대로 따르며, Marketplace의 모든 항목에 그 라이선스가 표시됩니다. SDK를 사용한다고 해서 플러그인이 AGPL 적용을 받게 되지는 않습니다.
+다른 사람이 만든 플러그인, 파이프라인, 앱은 작성자가 고른 라이선스를 그대로 따르며, Marketplace의 모든 항목에 그 라이선스가 표시됩니다.
 
-**앱을 사용하기만 한다면 달라지는 것은 없습니다.** 설치하고, 방송을 클립으로 만들고, 클립을 올리고, 수익을 내세요. AGPL은 소프트웨어를 *배포*하거나 *수정한* 사본을 네트워크 서비스로 운영하는 사람에게 적용되며, 사용하는 사람에게는 적용되지 않습니다. 내 영상과 클립은 내 것입니다.
+**앱을 사용하기만 한다면 달라지는 것은 없습니다.** 설치하고, 방송을 클립으로 만들고, 클립을 올리고, 수익을 내세요. 내 영상과 클립은 내 것입니다.
 
-**수정해서 공유한다면,** 변경 사항도 같은 라이선스로 공개됩니다. 그게 핵심입니다. 크리에이터를 위해 만든 도구의 개선 사항은 그 크리에이터들이 계속 쓸 수 있어야 하니까요.
+**이를 바탕으로 무언가를 만들고 싶다면,** 포크하고, 수정하고, 배포하세요. 상업적 이용도 가능합니다. 사본에 LICENSE와 NOTICE 파일을 함께 두고, 어떤 파일을 바꿨는지 밝혀 주세요.
 
 그래도 수정하기 좋게 만들었습니다. 모델을 바꾸고, 프롬프트를 조정하고, 플랫폼을 추가해 보세요.
 

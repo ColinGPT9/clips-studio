@@ -104,7 +104,7 @@ Clips Kitty 是云端剪辑工具的开源替代品。真正重要的区别在�
 
 | 工具 | 价格（按月计费） | 免费版 | 自动帮你找片段 | 水印 | 上传你的视频 | 开源 |
 | ---- | --------------------- | --------- | ----------------------- | --------- | ------------------ | ----------- |
-| **Clips Kitty** | 免费，没有付费版 | 整个应用 | 是 | 从不 | 否，在你的电脑上运行 | 是，AGPL-3.0 |
+| **Clips Kitty** | 免费，没有付费版 | 整个应用 | 是 | 从不 | 否，在你的电脑上运行 | 是，Apache-2.0 |
 | Opus Clip | Starter $15，Pro $29 | 1080p，带水印，3 天后过期 | 是 | 免费版有 | 是 | 否 |
 | Klap | Pro $29，Basic 按年计费 $14 | 一个视频 | 是 | 未说明 | 是 | 否 |
 | Vizard | Creator $29，按年计费 $14.50 | 每月 60 点数，720p | 是 | 免费版有 | 是 | 否 |
@@ -656,7 +656,7 @@ claude mcp add clips-kitty -- python main.py mcp
 
 ## 许可证
 
-**GNU AGPL-3.0-or-later**。参见 [LICENSE](../../LICENSE)，以及 [NOTICE](../../NOTICE)，后者说明了这在实践中意味着什么，以及安装程序打包了哪些东西。
+**Apache License 2.0**（Apache-2.0）。参见 [LICENSE](../../LICENSE)，以及 [NOTICE](../../NOTICE)，后者说明了这在实践中意味着什么，以及安装程序打包了哪些东西。
 
 篮球的球、篮筐和球员检测使用的是 [E-BARD](https://github.com/GabrieleGiudic/E-BARD) 检测模型（YOLOv8n），未经修改，按 CC BY 4.0 使用。感谢作者将它公开发布。其他所有打包的组件及其许可证都列在 [NOTICE](../../NOTICE) 中。
 
@@ -664,16 +664,16 @@ claude mcp add clips-kitty -- python main.py mcp
 
 | 部分 | 许可证 |
 |---|---|
-| Clips Kitty（应用、它的引擎、本仓库） | AGPL-3.0-or-later |
+| Clips Kitty（应用、它的引擎、本仓库） | Apache-2.0 |
 | 插件 SDK，[`sdk/python/`](../../sdk/python/) | MIT（[sdk/python/LICENSE](../../sdk/python/LICENSE)） |
 | 示例插件，[`examples/pipelines/scene-cut-highlights/`](../../examples/pipelines/scene-cut-highlights/) 和 [`examples/pipelines/keyword-rater/`](../../examples/pipelines/keyword-rater/) | MIT |
 | 随应用附带的 Awesome Clips Kitty 清单副本，`plugins/catalog_index.json`（该清单是[一个独立的仓库](https://github.com/ColinGPT9/awesome-clips-kitty)） | CC0-1.0 |
 
-其他人制作的插件、管线和应用，保留其作者选择的许可证；Marketplace 会在每个条目上显示它。使用 SDK 并不会让插件受 AGPL 约束。
+其他人制作的插件、管线和应用，保留其作者选择的许可证；Marketplace 会在每个条目上显示它。
 
-**如果你只是使用这个应用，这对你没有任何影响。** 安装它，剪你的直播，发布片段，靠它们赚钱。AGPL 约束的是*分发*这个软件、或者把*修改过的*副本作为网络服务运行的人，而不是使用它的人。你的素材和片段都归你所有。
+**如果你只是使用这个应用，这对你没有任何影响。** 安装它，剪你的直播，发布片段，靠它们赚钱。你的素材和片段都归你所有。
 
-**如果你修改并分享它，** 你的修改要以同样的许可证发布。这正是用意所在：对一款为创作者打造的工具所做的改进，会继续留给这些创作者使用。
+**如果你想在它的基础上构建，** 可以 fork、修改并发布它，包括商业用途。请在你的副本中保留 LICENSE 和 NOTICE 文件，并注明你修改了哪些文件。
 
 它依然是为了被修改而打造的：更换模型、调整提示词、添加平台。
 

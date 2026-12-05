@@ -141,7 +141,7 @@ işin nerede yapıldığıdır: videonuz hiçbir zaman yüklenmez, bu yüzden ö
 
 | Araç | Fiyat, aylık faturalandırma | Ücretsiz plan | Klipleri sizin için bulur | Filigran | Videonuzu yükler | Açık kaynak |
 | ---- | --------------------- | --------- | ----------------------- | --------- | ------------------ | ----------- |
-| **Clips Kitty** | Ücretsiz, ücretli plan yok | Uygulamanın tamamı | Evet | Asla | Hayır, bilgisayarınızda çalışır | Evet, AGPL-3.0 |
+| **Clips Kitty** | Ücretsiz, ücretli plan yok | Uygulamanın tamamı | Evet | Asla | Hayır, bilgisayarınızda çalışır | Evet, Apache-2.0 |
 | Opus Clip | Starter $15, Pro $29 | 1080p, filigranlı, 3 gün sonra sona erer | Evet | Ücretsiz planda | Evet | Hayır |
 | Klap | Pro $29, yıllık faturalandırmada Basic $14 | Bir video | Evet | Belirtilmemiş | Evet | Hayır |
 | Vizard | Creator $29, yıllık faturalandırmada $14.50 | Ayda 60 kredi, 720p | Evet | Ücretsiz planda | Evet | Hayır |
@@ -1030,7 +1030,7 @@ aşağıda, çünkü "neden henüz değil" genellikle "henüz değil"den daha fa
 
 ## Lisans
 
-**GNU AGPL-3.0-or-later**. Bkz. [LICENSE](../../LICENSE); bunun pratikte ne anlama
+**Apache License 2.0** (Apache-2.0). Bkz. [LICENSE](../../LICENSE); bunun pratikte ne anlama
 geldiği ve kurulum programının neleri paketlediği için de [NOTICE](../../NOTICE).
 
 Basketbolda top, pota ve oyuncu algılama, [E-BARD](https://github.com/GabrieleGiudic/E-BARD)
@@ -1044,23 +1044,20 @@ Clips Kitty üzerine inşa etmek kolay kalsın diye üç parça ayrı lisanslanm
 
 | Parça | Lisans |
 |---|---|
-| Clips Kitty (uygulama, motoru, bu depo) | AGPL-3.0-or-later |
+| Clips Kitty (uygulama, motoru, bu depo) | Apache-2.0 |
 | Eklenti SDK'sı, [`sdk/python/`](../../sdk/python/) | MIT ([sdk/python/LICENSE](../../sdk/python/LICENSE)) |
 | Örnek eklentiler, [`examples/pipelines/scene-cut-highlights/`](../../examples/pipelines/scene-cut-highlights/) ve [`examples/pipelines/keyword-rater/`](../../examples/pipelines/keyword-rater/) | MIT |
 | Uygulamayla birlikte gelen Awesome Clips Kitty listesinin kopyası, `plugins/catalog_index.json` (liste [kendi deposunda](https://github.com/ColinGPT9/awesome-clips-kitty)) | CC0-1.0 |
 
 Başkalarının yaptığı eklentiler, işlem hatları ve uygulamalar, yazarlarının seçtiği lisansı
-korur; Marketplace bunu her listelemede gösterir. SDK'yı kullanmak bir eklentiyi AGPL
-kapsamına sokmaz.
+korur; Marketplace bunu her listelemede gösterir.
 
 **Uygulamayı kullanıyorsanız bu sizin için hiçbir şeyi değiştirmez.** Kurun, yayınlarınızdan
-klip çıkarın, klipleri paylaşın, onlardan para kazanın. AGPL, yazılımı kullananları değil,
-onu *dağıtanları* ya da *değiştirilmiş* bir kopyasını ağ hizmeti olarak çalıştıranları
-bağlar. Görüntüleriniz ve klipleriniz sizindir.
+klip çıkarın, klipleri paylaşın, onlardan para kazanın. Görüntüleriniz ve klipleriniz sizindir.
 
-**Değiştirip paylaşırsanız**, değişiklikleriniz aynı lisansla yayılır. Mesele de bu:
-içerik üreticileri için yapılmış bir aracın iyileştirmeleri o içerik üreticilerinin
-kullanımına açık kalır.
+**Üzerine bir şey inşa etmek istiyorsanız,** fork'layın, değiştirin ve dağıtın; ticari kullanım
+da buna dahildir. Kopyanızda LICENSE ve NOTICE dosyalarını tutun ve hangi dosyaları
+değiştirdiğinizi belirtin.
 
 Yine de değiştirilmek üzere tasarlandı: modelleri değiştirin, istemleri ayarlayın,
 platform ekleyin.

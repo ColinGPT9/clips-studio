@@ -54,7 +54,7 @@ HN's submit form needs an account, so how long a title it takes wasn't checked. 
 - **Which steps.** Find, understand, rate and edit are built. One plugin can find a video's moments, replacing Clips Kitty's own finding. Up to 3 can understand (their notes go to the AI that writes each clip's title, description and hashtags), and up to 3 can rate (their scores decide which clips are made). Edit plugins suggest edits that wait for the creator in the editor: up to 3 can suggest cuts, mutes, a hook title and more for each clip, and Clips Kitty doesn't put a suggestion into a clip until the creator uses it there and applies their edits. Posting isn't a plugin step: Clips Kitty posts clips itself, and through WoopSocial it can post to many sites at once on the creator's own account. `kind: publisher` is refused: plugins don't post.
 - **Trying it.** `new` makes a plugin from one of six templates, and `run --sample` runs it the way Clips Kitty would, on a 40-second test video the SDK makes with FFmpeg. The `game-events` template finds a red banner and a loud sound in that video. It is set up for Quarkbloom Arena, a made-up game.
 - **What it runs on.** Clips Kitty runs plugins on its own Python 3.11, with the standard library (minus a few modules the app leaves out) and the SDK. It can't install other packages yet.
-- **Licences.** The SDK is MIT, so a plugin can use any licence. Clips Kitty itself is AGPL-3.0-or-later.
+- **Licences.** The SDK is MIT, so a plugin can use any licence. Clips Kitty itself is Apache-2.0.
 - **Not sandboxed.** Every plugin runs on the creator's PC with their rights, like any program; Clips Kitty doesn't sandbox it. The install screen says what it declares.
 - **Which release.** Clips Kitty 2.1.0 is the first release that runs plugins, and it comes with SDK 1.3.0.
 
@@ -152,7 +152,7 @@ The test video has a red banner from 22 to 27 seconds and a loud sound at the sa
 
 ## Licence
 
-The SDK is MIT, so your plugin can use any licence, open or closed. Clips Kitty itself is AGPL-3.0-or-later. Getting listed in the Marketplace costs nothing, and Clips Kitty takes no share.
+The SDK is MIT, so your plugin can use any licence, open or closed. Clips Kitty itself is Apache-2.0. Getting listed in the Marketplace costs nothing, and Clips Kitty takes no share.
 
 Start with [the SDK's README](https://github.com/ColinGPT9/clips-studio/blob/main/sdk/python/README.md), then [Your first game pipeline](https://github.com/ColinGPT9/clips-studio/blob/main/docs/developers/first-game-pipeline.md). Questions and ideas are welcome in [Discussions](https://github.com/ColinGPT9/clips-studio/discussions).
 
@@ -304,11 +304,11 @@ It applies D20 (in `docs/platform/DECISIONS.md`) to contributions. [`CONTRIBUTIN
 
 The sentence:
 
-> Contributions to `sdk/python/` and the MIT examples are under MIT; everything else is AGPL-3.0-or-later.
+> Contributions to `sdk/python/` and the MIT examples are under MIT; everything else is Apache-2.0.
 
-- The MIT examples are `examples/pipelines/scene-cut-highlights` and `examples/pipelines/keyword-rater`. `examples/pipelines/transcript-highlights` is AGPL-3.0-or-later.
-- "or-later" matches [`NOTICE`](../../NOTICE), which says "either version 3 of the License, or (at your option) any later version", and the root [`CHANGELOG.md`](../../CHANGELOG.md), which says the app stays AGPL-3.0-or-later. The Licence section today says only "AGPL-3.0".
-- Where it would go: in place of the section's first paragraph, "Clips Kitty is **AGPL-3.0**, and contributions are accepted under the same terms: opening a PR means you are licensing your change that way."
+- The MIT examples are `examples/pipelines/scene-cut-highlights` and `examples/pipelines/keyword-rater`. `examples/pipelines/transcript-highlights` is Apache-2.0.
+- "Apache-2.0" matches [`LICENSE`](../../LICENSE) and [`NOTICE`](../../NOTICE), and the Licence section, which says "Apache-2.0".
+- Where it would go: in place of the section's first paragraph, "Clips Kitty is **Apache-2.0**, and contributions are accepted under the same terms: opening a PR means you are licensing your change that way."
 
 ## A PyPI release workflow
 

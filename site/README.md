@@ -6,7 +6,7 @@ colorTo: indigo
 sdk: static
 app_file: index.html
 pinned: true
-license: agpl-3.0
+license: apache-2.0
 short_description: Free open-source Opus Clip alternative that runs on your PC
 tags:
   - gemma
