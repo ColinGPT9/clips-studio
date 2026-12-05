@@ -249,6 +249,26 @@ export default function SetupWizard({ onClose }: { onClose: () => void }): JSX.E
   // Once only: after a failure the next try is the Try again button, or a
   // download that keeps failing would start itself again on every check.
   const autoStarted = useRef(false)
+
+  // The bundled AI runtime starts with the window and spends its first
+  // seconds (longer after a driver update) looking at the graphics card
+  // before it answers. One look as the window opens can land inside that, so
+  // keep looking while this step is open, for about three minutes; once it
+  // answers, the download above starts by itself (#280).
+  useEffect(() => {
+    if (step !== 1 || ollamaOk) return
+    let tries = 0
+    const id = window.setInterval(() => {
+      tries += 1
+      if (tries > 36) {
+        window.clearInterval(id)
+        return
+      }
+      void refresh()
+    }, 5000)
+    return () => window.clearInterval(id)
+  }, [step, ollamaOk, refresh])
+
   useEffect(() => {
     if (step !== 1 || !ollamaOk || !rec || modelOk || autoStarted.current) return
     autoStarted.current = true
