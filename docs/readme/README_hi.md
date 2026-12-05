@@ -940,9 +940,6 @@ Studio dock जो आपकी स्ट्रीम ख़त्म होन�
   से लेकर सर्टिफ़िकेशन तक
 - **[packaging/winget/](../../packaging/winget/)**: winget manifests, जो ऊपर वाले इंस्टॉलर की
   ओर इशारा करते हैं
-- **[whop-app/](../../whop-app/)**: Whop ऐप, जो Clips Kitty को क्लिपिंग कम्युनिटी के सदस्यों
-  के सामने लाता है। सिर्फ़ मार्केटिंग पेज: यह न वीडियो प्रोसेस करता है, न कुछ स्टोर करता है,
-  और न डेस्कटॉप ऐप से बात करता है
 - **[docs/DOCKER.md](../../docs/DOCKER.md)**: Python, FFmpeg और PyTorch ख़ुद इंस्टॉल किए बिना
   इंजन चलाना
 - **[PRIVACY](https://colingpt9.github.io/clips-studio/privacy.html)**: ऐप क्या स्टोर करता है

@@ -937,9 +937,6 @@ Dokumentation zu Paketierung und Release:
   Anlegen eines Entwicklerkontos bis zur Zertifizierung
 - **[packaging/winget/](../../packaging/winget/)**: die winget-Manifeste, die auf
   den Installer oben verweisen
-- **[whop-app/](../../whop-app/)**: die Whop-App, die Clips Kitty den Mitgliedern von
-  Clipping-Communitys zeigt. Nur Marketingseiten: Sie verarbeitet kein
-  Video, speichert nichts und spricht nicht mit der Desktop-App
 - **[docs/DOCKER.md](../../docs/DOCKER.md)**: die Engine betreiben, ohne Python,
   FFmpeg und PyTorch selbst zu installieren
 - **[PRIVACY](https://colingpt9.github.io/clips-studio/privacy.html)**: was die

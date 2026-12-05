@@ -952,9 +952,6 @@ claude mcp add clips-kitty -- python main.py mcp
   аккаунта разработчика до сертификации
 - **[packaging/winget/](../../packaging/winget/)**: манифесты winget, указывающие на
   установщик выше
-- **[whop-app/](../../whop-app/)**: приложение для Whop, которое показывает Clips Kitty
-  участникам сообществ по нарезке клипов. Только маркетинговые страницы: оно не обрабатывает
-  видео, ничего не хранит и не общается с настольным приложением
 - **[docs/DOCKER.md](../../docs/DOCKER.md)**: запуск движка без самостоятельной установки
   Python, FFmpeg и PyTorch
 - **[PRIVACY](https://colingpt9.github.io/clips-studio/privacy.html)**: что приложение
