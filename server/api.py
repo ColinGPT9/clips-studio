@@ -943,8 +943,8 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
 
     fonts_api.install(app)
 
-    # The free music and sound effects that ship with the app, for the
-    # editor's music picker (server/audio_library_api.py). Read-only.
+    # The free sound effects that ship with the app, for the editor
+    # (server/audio_library_api.py). Read-only. The app ships no music.
     from server import audio_library_api
 
     audio_library_api.install(app)

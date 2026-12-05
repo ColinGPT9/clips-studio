@@ -64,7 +64,8 @@ Back on the main PC, **Render clips on**:
   without you choosing it.
 - A clip with music you added in the editor renders on this computer
   whichever you choose: the music is a file here, and a render PC can't
-  fetch it.
+  fetch it. Clips Kitty doesn't come with music of its own; a clip that used
+  one of the free tracks older versions had renders here too, without it.
 
 The progress bar says where each clip is: "Rendering clip 3/10 · on Gaming PC ·
 uploading 62%".

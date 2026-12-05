@@ -1,19 +1,16 @@
-"""The free music and sound effects that ship with the app (assets/library/).
+"""The free sound effects that ship with the app (assets/library/).
 
 Everything in the folder is CC0 1.0 (the authors and sources are in NOTICE
 and in the folder), each with its licence file beside it, listed in
-assets/library/manifest.json with an id, a kind ("music" or "sfx"), a title,
-a mood or category, the length, the sha256 and the source. Standard library
-only: the /assets/library routes read it too.
+assets/library/manifest.json with an id, a kind ("sfx"), a title, a
+category, the length, the sha256 and the source. Standard library only: the
+/assets/library routes read it too.
 
-A clip's music can name one of them by id (render_opts.edit.music =
-{"library": "<id>", ...}, video_editor/timeline.py). The render asks
-resolve() for the file, and so does a render PC, against its own copy: the id
-means the same bytes everywhere, because resolve() gives a file only when it
-is present and matches the manifest's sha256. Otherwise the clip is made
-without music and the job log says so; a render never fails over it. (A
-render PC hands such a clip back instead, so the main PC makes it:
-remote_render/worker.py.)
+The app ships no music of its own: people add their own music file in the
+editor. Older versions shipped 8 free tracks, and a clip made then can still
+name one by id (render_opts.edit.music = {"library": "<id>", ...},
+video_editor/timeline.py). Such a clip renders and opens without that music,
+and the job log says so in one line (music_gone); it never fails over it.
 """
 
 from __future__ import annotations
@@ -25,7 +22,7 @@ import sys
 from functools import lru_cache
 from pathlib import Path
 
-KINDS = ("music", "sfx")
+KINDS = ("sfx",)
 _ID = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
 
 _CHECKED: dict[tuple, bool] = {}     # (path, size, mtime, sha256) -> matches
@@ -128,19 +125,19 @@ def _matches(path: Path, sha256: str) -> bool:
     return _CHECKED[key]
 
 
-def why_not(item_id, kind: str | None = None) -> str:
-    """One plain line for the job log: why resolve() has no file for this id."""
-    e = entry(item_id)
-    if e is None or (kind is not None and e["kind"] != kind):
-        return f"The free music \"{str(item_id or '')[:60]}\" isn't in this copy of the app"
-    return f"The free music \"{e.get('title') or e['id']}\" is missing or damaged in this copy of the app"
+def music_gone(item_id) -> str:
+    """One plain line for the job log: the clip names one of the free music
+    tracks older versions shipped, and this version has none. A render PC
+    hands such a clip back with this line (remote_render/worker.py); older
+    main PCs know a line that starts "The free music "."""
+    return f"The free music \"{str(item_id or '')[:60]}\" no longer comes with Clips Kitty"
 
 
 def resolve(item_id, log=None, kind: str | None = None) -> Path | None:
     """The bundled file for an id (of this kind, when given), only when it is
-    present and matches its sha256. Anything else (an unknown id, a sound
-    effect asked for as music, a missing or changed file): None, and `log`,
-    when given, is called with one plain line saying why."""
+    present and matches its sha256. Anything else (an unknown id, another
+    kind, a missing or changed file): None, and `log`, when given, is called
+    with one plain line saying why."""
     root = folder()
     e = entry(item_id)
     if e is not None and kind is not None and e["kind"] != kind:
@@ -149,14 +146,17 @@ def resolve(item_id, log=None, kind: str | None = None) -> Path | None:
     if path is not None and _matches(path, e["sha256"]):
         return path
     if log is not None:
-        log(why_not(item_id, kind))
+        if e is None:
+            log(f"The sound \"{str(item_id or '')[:60]}\" isn't in this copy of the app")
+        else:
+            log(f"The sound \"{e.get('title') or e['id']}\" is missing or damaged in this copy of the app")
     return None
 
 
 def listing() -> list[dict]:
     """The items for the UI: id, kind, title, mood, seconds and file name
-    (the /assets/library routes serve them). "mood" is the manifest's mood
-    for music and its category for a sound effect."""
+    (the /assets/library routes serve them). "mood" is a sound effect's
+    category."""
     out = []
     for e in _loaded()[1]:
         seconds = e.get("seconds")

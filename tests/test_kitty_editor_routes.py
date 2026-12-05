@@ -1351,3 +1351,18 @@ def test_a_language_make_keeps_the_tab_names_the_editor_showed(env):
         assert env.post(url, {"languages": ["es"], "names": bad}).status_code == 422, bad
     # An editor that sends no names still makes tabs.
     assert env.post(url, {"languages": ["it"]}).status_code == 200
+
+
+def test_a_clip_with_an_old_free_track_opens_without_music(env, capsys):
+    """The app ships no music now. A clip from an older version that names
+    one of the free tracks opens in the editor without that music: one line
+    in the log, the usual note, and no music file in the project."""
+    clip_id = env.clip({"edit": {"keep": [[0.0, 10.0]],
+                                 "music": {"library": "music-roof-tops", "volume": 0.3, "duck": True}}})
+    project = env.open({"kind": "clip", "clip_id": clip_id})
+    assert "music_missing" in project["notes"]
+    home = env.data_dir / "editor" / "projects" / project["id"] / "media"
+    assert not any(p.stem == "music" for p in home.iterdir())
+    said = [line for line in capsys.readouterr().out.splitlines() if "free music" in line]
+    assert said == ['Kitty editor: The free music "music-roof-tops" no longer comes with Clips Kitty, '
+                    "so the project has no music"]

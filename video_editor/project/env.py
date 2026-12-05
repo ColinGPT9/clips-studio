@@ -51,7 +51,7 @@ class AppEnv(Env):
 
         entry = audio_library.entry(item_id)
         if entry is None:
-            raise ValueError("is not one of the app's free tracks or sound effects")
+            raise ValueError("is not one of the app's sound effects")
         return {"kind": "audio", "source": {"type": "library", "id": entry["id"]},
                 "duration_us": model.us(entry.get("seconds") or 0), "width": 0, "height": 0, "fps": None,
                 "has_audio": True, "name": str(entry.get("title") or entry["id"])}

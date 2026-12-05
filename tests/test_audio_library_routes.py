@@ -40,11 +40,12 @@ def test_the_list_names_every_item_and_its_url(client):
     assert r.status_code == 200
     listed = r.json()["items"]
     assert [i["id"] for i in listed] == [e["id"] for e in ITEMS]
-    track = next(i for i in listed if i["id"] == "music-roof-tops")
-    assert track == {"id": "music-roof-tops", "kind": "music", "title": "Roof Tops", "mood": "chill",
-                     "seconds": 75.0, "file": "roof-tops.ogg", "url": "/assets/library/roof-tops.ogg",
-                     "licence": "CC0-1.0"}
-    assert {i["kind"] for i in listed} == {"music", "sfx"}
+    first = ITEMS[0]
+    name = Path(first["file"]).name
+    assert listed[0] == {"id": first["id"], "kind": "sfx", "title": first["title"], "mood": first["category"],
+                         "seconds": float(first["seconds"]), "file": name, "url": f"/assets/library/{name}",
+                         "licence": "CC0-1.0"}
+    assert {i["kind"] for i in listed} == {"sfx"}           # the app ships no music
     assert all(i["url"] == f"/assets/library/{i['file']}" and i["mood"] and i["seconds"] > 0 for i in listed)
     # Nothing about where the files are on this PC.
     assert "sha256" not in r.text and str(ROOT.name) not in r.text
@@ -61,8 +62,10 @@ def test_a_listed_file_is_served_as_it_ships_with_a_long_cache(client):
 
 
 def test_a_player_can_ask_for_part_of_a_file(client):
-    data = (LIBRARY / "music" / "roof-tops.ogg").read_bytes()
-    r = client.get("/assets/library/roof-tops.ogg", headers={"Range": "bytes=1000-1999"})
+    longest = max(ITEMS, key=lambda e: e["bytes"])
+    data = (LIBRARY / longest["file"]).read_bytes()
+    assert len(data) > 2000
+    r = client.get(f"/assets/library/{Path(longest['file']).name}", headers={"Range": "bytes=1000-1999"})
     assert r.status_code == 206 and r.content == data[1000:2000]
     assert r.headers["content-range"] == f"bytes 1000-1999/{len(data)}"
 
@@ -70,7 +73,7 @@ def test_a_player_can_ask_for_part_of_a_file(client):
 @pytest.mark.parametrize("name", [
     "manifest.json", "LICENSE.txt", "roof-tops.LICENSE.txt", "no-such.ogg", "music%2Froof-tops.ogg",
     "..%2Fmanifest.json", "..%2F..%2F..%2Fconfig%2Fsettings.yaml", "..%5C..%5Cconfig%5Csettings.yaml", "%2E%2E",
-    "Roof-Tops.ogg", "roof-tops.ogg%00.txt",
+    "Roof-Tops.ogg", "roof-tops.ogg", "roof-tops.ogg%00.txt",
 ])
 def test_anything_else_is_refused(client, name):
     r = client.get(f"/assets/library/{name}")
@@ -88,7 +91,7 @@ def test_a_damaged_file_is_not_served(client, monkeypatch):
     from video import audio_library
 
     monkeypatch.setattr(audio_library, "_matches", lambda path, sha: False)
-    assert client.get("/assets/library/roof-tops.ogg").status_code == 404
+    assert client.get(f"/assets/library/{Path(ITEMS[0]['file']).name}").status_code == 404
 
 
 def test_the_engine_installs_the_routes():

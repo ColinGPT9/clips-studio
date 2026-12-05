@@ -269,6 +269,10 @@ fixed were often broken in a way that only showed up on somebody else's machine.
 
 ### Changed
 
+- **Clips Kitty no longer comes with music.** The 8 free music tracks are gone, so the download
+  is about 8 MB smaller. Add your own music file in the editor instead. The 56 free sound
+  effects stay. A clip that used one of the old tracks is still made and still opens, without
+  that music, and its progress notes say so.
 - **The Clips Kitty end card is now off by default.** Clips no longer end with the
   2.9-second card unless you want it. If it was on, this update switches it off once.
   To add it again, tick **Add the Clips Kitty end card to every clip** in Settings ›

@@ -434,9 +434,9 @@ export interface EditData {
   fade_out: number
   speed: number
   hook: { text: string; seconds: number } | null
-  /** Background music: the person's own file (`path`) or one of the free
-   *  tracks that ship with the app (`library`, an id from GET /assets/library).
-   *  One or the other. */
+  /** Background music: the person's own file (`path`). A clip from an older
+   *  version can name a free track the app no longer ships (`library`, an
+   *  id): it renders and opens without music. */
   music: { path?: string; library?: string; volume: number; duck: boolean } | null
 }
 
@@ -444,7 +444,7 @@ export interface EditData {
  *  prefix with the engine's address; `mood` is a sound effect's category. */
 export interface LibrarySound {
   id: string
-  kind: 'music' | 'sfx'
+  kind: 'sfx'
   title: string
   mood: string
   seconds: number

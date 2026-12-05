@@ -11,7 +11,8 @@ render_opts}; for a project nobody changed, exactly the ones it came from.
   edit.volume, edit.mute_all          A1's volume and mute
   edit.fade_in, edit.fade_out         the first item's fade in, the last one's fade out
   edit.mutes, edit.muted_words        captions.mutes / muted_words, in source time
-  edit.music (a file or a free track) media + one looped item on A2
+  edit.music (a file, or an old free   media + one looped item on A2
+    track the app no longer ships)
   edit.hook                           a text item (role "hook") on T1
   crop, gaming                        each V1 item's framing, verbatim
   filter, adjust                      each V1 item's color, verbatim

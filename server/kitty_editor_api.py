@@ -662,12 +662,12 @@ def install(app, *, db, data_dir: Path, session_secret: str, broadcaster, config
         if isinstance(music.get("path"), str) and music["path"].strip():
             found = Path(music["path"].strip())
         elif isinstance(music.get("library"), str) and music["library"].strip():
-            try:
-                from video import audio_library
+            # One of the free tracks older versions shipped: the app has no
+            # music of its own now, so the project opens without it.
+            from video import audio_library
 
-                found = audio_library.resolve(music["library"].strip(), kind="music")
-            except Exception:
-                found = None
+            print(f"Kitty editor: {audio_library.music_gone(music['library'].strip())}, so the project has no music")
+            found = None
         else:
             found = None
         return found if found is not None and found.is_file() else None

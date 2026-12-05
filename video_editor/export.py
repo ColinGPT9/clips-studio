@@ -18,31 +18,25 @@ from video_editor.cuts import concat_graph
 from video_editor.timeline import EditList
 
 # "Duck under voice": how far the music dips while the clip's own sound is loud.
-# _DUCK_OWN is what the person's own music file has always had. On a clip
-# whose sound never goes quiet (a street, a crowd, game sound) it holds the
-# music about 20 dB down for the whole clip: at the editor's volumes that is
-# 35 dB or more under the voice, which nobody hears. It stays as it is for
-# their own file so that those clips render exactly as before.
-# _DUCK_FREE is for the app's free tracks (new in editor suite step 4): a dip
-# of about 7 dB under a normal voice, so the music stays in the clip.
+# On a clip whose sound never goes quiet (a street, a crowd, game sound) it
+# holds the music about 20 dB down for the whole clip. It stays as it has
+# always been, so clips with the person's own music render exactly as before.
 _DUCK_OWN = "threshold=0.02:ratio=12:attack=15:release=400"
-_DUCK_FREE = "threshold=0.05:ratio=2:attack=15:release=400"
 
 
 def _music_file(music: dict | None) -> Path | None:
     """The file a clip's music plays: the person's own (music["path"]), when
-    it exists, or one of the app's free tracks (music["library"], an id),
-    when this copy of the app has it unchanged (video/audio_library.py; a
-    render PC finds its own copy the same way). None: the clip is made
-    without music, and for a free track the job log says why."""
+    it exists. None: the clip is made without music. A clip from an older
+    version can name one of the free tracks the app no longer ships
+    (music["library"], an id): it too is made without music, and the job log
+    says so in one line (video/audio_library.py's music_gone)."""
     if music is None:
         return None
     if music.get("library"):
         from video import audio_library
 
-        # kind: a sound effect is not music (it would loop under the whole clip).
-        return audio_library.resolve(music["library"], kind="music",
-                                     log=lambda line: print(f"      {line}, so this clip has no music"))
+        print(f"      {audio_library.music_gone(music['library'])}, so this clip has no music")
+        return None
     path = Path(music["path"])
     return path if path.exists() else None
 
@@ -105,7 +99,7 @@ def apply_edits(
         if edit.music.get("duck", True):
             graph_parts.append("[avoice]asplit=2[av1][av2]")
             graph_parts.append(
-                f"[mus][av2]sidechaincompress={_DUCK_FREE if edit.music.get('library') else _DUCK_OWN}[musd]"
+                f"[mus][av2]sidechaincompress={_DUCK_OWN}[musd]"
             )
             graph_parts.append("[av1][musd]amix=inputs=2:duration=first:normalize=0[aout]")
         else:

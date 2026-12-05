@@ -130,9 +130,9 @@ The 12 new fonts are made for languages written in the English alphabet. Some co
 - Exports (Settings → Export) keep the captions exactly as they are in your clip.
 - Captions clear in the quiet parts of a clip: a caption goes when its last word has been said, and after a pause of more than 0.8 seconds the next word starts a new caption, even if the one before had fewer words than you set. Captions you edited yourself keep their times.
 
-## Creator notes for the AI, and free music and sound effects
+## Creator notes for the AI, and free sound effects
 
-You can now tell the AI who a creator is in your own words, and put free music under a clip without hunting for a song. Nothing changes until you write something or pick a track.
+You can now tell the AI who a creator is in your own words. Nothing changes until you write something.
 
 ### Tell the AI about a creator
 
@@ -156,11 +156,11 @@ Say who they are, what their videos are about, and which moments matter most. Fo
 
 Your note stays on this PC. The one exception: if you turned on cloud AI with your own key (Settings → AI), the note is sent to that provider with the rest of the request, the same way what Clips Kitty learned about the creator already is. It's sent nowhere else.
 
-### Free music
+### Music
 
-Clips Kitty comes with 8 music tracks you can put under any clip. Their picker was in the old clip editor (Quick edit), which is gone: the tracks come to Clips Kitty Editor's sound shelf in a later update. Until then, import any music file in the editor and put it under your clip there. A clip that already has a free track keeps it, and opening it in the editor brings the music along.
+Clips Kitty doesn't come with music. To put music under a clip, import your own music file in the editor and place it there.
 
-**The music is free to use, also in monetised videos.** Every track was released into the public domain (CC0) by its author. You don't need to credit anyone or ask permission. The tracks are all about as loud as each other, so the volume slider means the same for each.
+Earlier versions came with 8 free music tracks. A clip that used one of them is still made and still opens in the editor, without that music, and the video's progress notes say so.
 
 ### Sound effects
 
@@ -168,8 +168,7 @@ Clips Kitty comes with 8 music tracks you can put under any clip. Their picker w
 
 ### Good to know
 
-- A clip with free music can be made on a second PC (Settings → Advanced settings → Remote rendering), because that PC has the same tracks. Update Clips Kitty on that PC too: until you do, it says it needs an update and takes no clips. A clip with your own music file is still made on this PC, where the file is. If the second PC's copy of a track is missing or damaged, that clip is made on this PC instead, and the video's progress notes say why.
-- If a track is ever missing from your copy of Clips Kitty, the clip is still made, without music, and the video's progress notes say which track was missing.
+- A clip with your own music file is made on this PC, where the file is, even when a second PC renders clips (Settings → Advanced settings → Remote rendering). So is a clip that used one of the old free tracks.
 
 ## AI voices
 
@@ -376,7 +375,7 @@ The old clip editor (Quick edit) had a few tools that Clips Kitty Editor doesn't
 - **Word tools:** muting or cutting a single word by clicking it, censoring swear words, and tightening pauses and filler words. In the editor's own panel. Until then, split the video at the word with the split tool and mute or delete that piece by hand.
 - **Swap speakers** for the second speaker's caption colour. In the same panel update. Until then, change a caption's colour in the editor by hand.
 - **Plugin suggested edits** (Use, Take it back, Hide). In a later panel update. Plugins' notes and ratings still show on the Clips page.
-- **The free music picker** and **Duck under voice** (music getting quieter while someone talks). In a later panel update. Until then, import any music file and set its volume by hand.
+- **Duck under voice** (music getting quieter while someone talks). In a later panel update. Until then, import your own music file and set its volume by hand.
 
 - **The AI edit chat.** It comes back with typed edits in the editor.
 - **The old Publish tab's extras:** a different title and description for each platform, a first comment, each platform's status with refresh and retry, and the **Through** switch for choosing Upload-Post when both WoopSocial and Upload-Post are on. The **Publish** window sends with the clip's own title and description (through WoopSocial when both are on), and **Schedule** shows each post.

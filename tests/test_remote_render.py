@@ -516,35 +516,30 @@ def test_a_clip_with_music_from_this_pc_renders_here(dispatching, capsys):
     assert q.jobs_for("v-all") == [] and "sending" not in capsys.readouterr().out
 
 
-def test_a_clip_with_music_from_the_free_library_goes_out(dispatching, capsys):
-    """One of the app's free tracks is named by its id, and the render PC has
-    the same file: the clip is sent like any other, its music with it."""
+def test_a_clip_with_an_old_free_track_is_made_here_without_it(dispatching, capsys):
+    """The app ships no music now. A clip from an older version that names
+    one of the free tracks is made on this PC, without that music, so a
+    render PC on an older version never adds it."""
     dispatch, gw, tmp = dispatching
     q = gw.queue
     wid, _s = _paired(q)
     q.heartbeat(wid, {}, False, 1, [])
-    free = {"edit": {"music": {"library": "music-roof-tops", "volume": 0.4, "duck": True}}}
-    assert not dispatch._needs_this_pc(free)
-    # The person's own file still keeps a clip here, whatever else it names.
+    old = {"edit": {"music": {"library": "music-roof-tops", "volume": 0.4, "duck": True}}}
+    assert dispatch._needs_this_pc(old)
     assert dispatch._needs_this_pc({"edit": {"music": {"path": "song.mp3", "library": "music-roof-tops"}}})
-    specs: list = []
-    t = _completing(q, wid, tmp, specs, 2)
+    assert not dispatch._needs_this_pc({"edit": {"music": {"library": " "}}})
     calls = []
     got = [c.start for c, _m, _get in dispatch.RemoteRenderer(gw, "auto", tmp).render_all(
         "v-free", tmp / "s.mp4", _items(), [], tmp / "clips", CONFIG, None, "en", 2, local=_local(calls),
-        opts_for=lambda _c, _m: free)]
-    t.join(5)
-    assert calls == [] and sorted(got) == [10.0, 50.0]
-    assert [s["render_opts"] for s in specs] == [free, free]
-    assert all(s["protocol"] == 3 for s in specs)
-    out = capsys.readouterr().out
-    assert "Remote rendering: sending 2 clip(s) to a render worker\n" in out and "renders here" not in out
+        opts_for=lambda _c, _m: old)]
+    assert sorted(calls) == [10.0, 50.0] and sorted(got) == [10.0, 50.0]
+    assert q.jobs_for("v-free") == [] and "sending" not in capsys.readouterr().out
 
 
 def test_a_clip_a_render_pc_hands_back_for_its_music_is_made_here(dispatching, capsys):
-    """A render PC whose copy of the free track is missing or damaged hands
-    the clip back (worker.run_job) instead of making it without music. It is
-    then made on this PC, which has the track, also when that render PC was
+    """A render PC hands back a clip that names a free track (worker.run_job)
+    instead of making it without music: a main PC on an older version still
+    has the track. It is then made on this PC, also when that render PC was
     chosen by name; any other failure there still fails the clip."""
     from remote_render.queue import MAX_ATTEMPTS
 
@@ -552,8 +547,12 @@ def test_a_clip_a_render_pc_hands_back_for_its_music_is_made_here(dispatching, c
     q = gw.queue
     wid, _s = _paired(q)
     q.heartbeat(wid, {}, False, 1, [])
-    free = {"edit": {"music": {"library": "music-roof-tops", "volume": 0.4, "duck": True}}}
-    handed_back = 'The free music "Roof Tops" is missing or damaged in this copy of the app on the render PC'
+    # Only the reason counts: this PC never sends a clip with a free track,
+    # and an older main PC that does gets the same answer.
+    plain = {"edit": {"fade_in": 0.5}}
+    handed_back = 'The free music "music-roof-tops" no longer comes with Clips Kitty on the render PC'
+    older = 'The free music "Roof Tops" is missing or damaged in this copy of the app on the render PC'
+    assert dispatch._music_handed_back({"error": older})                 # a render PC on an older version
     assert dispatch._music_handed_back({"error": handed_back})
     assert not dispatch._music_handed_back({"error": "the render process exited with code 1"})
     assert not dispatch._music_handed_back({"error": ""}) and not dispatch._music_handed_back({})
@@ -577,7 +576,7 @@ def test_a_clip_a_render_pc_hands_back_for_its_music_is_made_here(dispatching, c
         outcomes = []
         for _c, _m, get in dispatch.RemoteRenderer(gw, f"worker:{wid}", tmp).render_all(
                 f"v-back-{here}", tmp / "s.mp4", _items()[:1], [], tmp / "clips", CONFIG, None, "en", 2,
-                local=_local(calls), opts_for=lambda _c, _m: free):
+                local=_local(calls), opts_for=lambda _c, _m: plain):
             try:
                 get()
                 outcomes.append("made")
@@ -591,28 +590,25 @@ def test_a_clip_a_render_pc_hands_back_for_its_music_is_made_here(dispatching, c
             assert calls == [] and "exited with code 1" in outcomes[0]
 
 
-def test_a_render_pc_without_the_free_track_hands_the_clip_back(tmp_path, monkeypatch, capsys):
-    """run_job, before any rendering: a free track this PC can't play (not
-    listed, a sound effect, missing or changed) ends the job with the plain
-    reason, so no clip that only says it has music is sent back. A track it
-    has, the person's own file and no music at all go on to the render."""
+def test_a_render_pc_hands_back_a_clip_with_a_free_track(tmp_path, monkeypatch, capsys):
+    """run_job, before any rendering: the app ships no music, so a clip that
+    names one of the free tracks (sent by a main PC on an older version,
+    which still has it) ends the job with the plain reason, and no clip that
+    only says it has music is sent back. The person's own file and no music
+    at all go on to the render."""
     from remote_render import worker
-    from video import audio_library
 
     def opts(music):
         return {"edit": {"music": music}}
 
     good = opts({"library": "music-roof-tops", "volume": 0.4, "duck": True})
     for fine in (None, {}, {"crop": "center"}, {"edit": None}, opts(None), opts({"path": "song.mp3"}),
-                 opts({"path": "song.mp3", "library": "no-such-track"}), good, json.dumps(good), "not json"):
+                 opts({"path": "song.mp3", "library": "no-such-track"}), "not json"):
         assert worker._music_not_here(fine) == "", fine
-    effect = next(e["id"] for e in audio_library.items("sfx"))
-    for missing in ("no-such-track", effect):
-        assert worker._music_not_here(opts({"library": missing})) == (
-            f'The free music "{missing}" isn\'t in this copy of the app on the render PC')
-
-    monkeypatch.setattr(audio_library, "_matches", lambda path, sha256: False)       # this PC's file is damaged
-    reason = 'The free music "Roof Tops" is missing or damaged in this copy of the app on the render PC'
+    for named in ("no-such-track", "music-doodles"):
+        assert worker._music_not_here(opts({"library": named})) == (
+            f'The free music "{named}" no longer comes with Clips Kitty on the render PC')
+    reason = 'The free music "music-roof-tops" no longer comes with Clips Kitty on the render PC'
     assert worker._music_not_here(good) == reason and worker._music_not_here(json.dumps(good)) == reason
     job_dir = tmp_path / "job"
     job_dir.mkdir()
