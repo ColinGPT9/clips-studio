@@ -339,9 +339,11 @@ OpenRouter، آپ کے اکاؤنٹ سے سائن ان، اور پبلشنگ، �
 
 سورس سے چلانے کے لیے وہ چیزیں چاہییں جو ورنہ انسٹالر آپ کے لیے ساتھ لاتا:
 
-- **Python 3.10+** اور **Node.js 18+**
-- آپ کے PATH پر **[FFmpeg](https://ffmpeg.org/download.html)**
+- **Python 3.11** (3.10 پر، اور 3.13 یا نئے پر، ہر لائبریری انسٹال نہیں ہوتی) اور **Node.js 22 LTS**
+- **[FFmpeg](https://ffmpeg.org/download.html) 5.1 یا نیا**، یا ٹیسٹ کیا ہوا 8.1.2 لینے کے لیے `python scripts/fetch_ffmpeg.py`
 - **[Ollama](https://ollama.com)** اور اس میں ایک ماڈل: `ollama pull gemma:7b`
+- **Windows 10 22H2 یا 11، x64**، اور **AVX2** والا CPU
+- GPU کے لیے: **NVIDIA ڈرائیور 580 یا نیا**، اور نیچے کے مراحل والا cu130 PyTorch
 
 <a id="install-and-run"></a>
 
@@ -374,15 +376,27 @@ Kitty کا صفحہ کھولیں اور **Update** دبائیں۔
 
 ### سورس سے
 
-```bash
-git clone https://github.com/ColinGPT9/clips-studio
-cd clips-studio
-pip install -r requirements.txt
+ہر لائن ایک ہی PowerShell ونڈو میں چلائیں: ایپ اسی ونڈو کا `python` شروع کرتی ہے۔
+
+```powershell
+git clone https://github.com/ColinGPT9/clips-studio C:\clips-studio
+cd C:\clips-studio
+py -3.11 -m venv .venv
+.venv\Scripts\Activate.ps1
+# NVIDIA graphics card: the GPU build of PyTorch, before the rest
+py -m pip install torch torchvision --index-url https://download.pytorch.org/whl/cu130
+py -m pip install -r requirements.txt
+py scripts/fetch_ffmpeg.py        # FFmpeg 8.1.2, unless yours is 5.1 or newer
 
 cd ui
 npm install
+$env:CLIPS_KITTY_EDITOR_DIR = "C:\clips-kitty-editor"    # the unzipped editor, below
 npm run dev        # opens the Clips Kitty desktop app
 ```
+
+- **Clips Kitty Editor:** [Releases](https://github.com/ColinGPT9/clips-studio/releases) سے `clips-kitty-editor-windows-x86_64.zip` ڈاؤن لوڈ کر کے ان زپ کریں۔ `CLIPS_KITTY_EDITOR_DIR` وہی فولڈر ہے جس میں `clips-kitty-editor.exe` ہے۔
+- فولڈر کا پاتھ چھوٹا رکھیں اور OneDrive سے باہر رکھیں، جیسے `C:\clips-studio`۔
+- اینٹی وائرس یا Smart App Control `api.exe`، `ollama.exe` یا ایڈیٹر کو بلاک کر سکتے ہیں۔ اگر کوئی حصہ شروع نہ ہو تو اسے وہیں اجازت دیں۔
 
 ایپ اپنا Python انجن خود بخود شروع کرتی ہے۔ **Dashboard** (ڈیش بورڈ) میں لنک پیسٹ کریں، *Generate
 clips* دبائیں، اور پیش رفت لائیو دیکھیں۔

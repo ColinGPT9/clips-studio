@@ -338,9 +338,11 @@ belum ada build untuk Mac dan pengelola proyek tidak punya Mac untuk mengujinya.
 
 Menjalankan dari kode sumber membutuhkan hal-hal yang biasanya sudah dibundel oleh installer untukmu:
 
-- **Python 3.10+** dan **Node.js 18+**
-- **[FFmpeg](https://ffmpeg.org/download.html)** di PATH kamu
+- **Python 3.11** (3.10, serta 3.13 atau yang lebih baru, tidak bisa memasang semua library) dan **Node.js 22 LTS**
+- **[FFmpeg](https://ffmpeg.org/download.html) 5.1 atau yang lebih baru**, atau `python scripts/fetch_ffmpeg.py` untuk versi 8.1.2 yang sudah diuji
 - **[Ollama](https://ollama.com)** dengan model yang sudah diunduh: `ollama pull gemma:7b`
+- **Windows 10 22H2 atau 11, x64**, dan CPU dengan **AVX2**
+- Untuk GPU: **driver NVIDIA 580 atau yang lebih baru** dan PyTorch cu130 dari langkah di bawah
 
 <a id="install-and-run"></a>
 
@@ -373,15 +375,27 @@ klik ganda, satu bilah progres. Setelah itu aplikasi berjalan secara offline.
 
 ### Dari kode sumber
 
-```bash
-git clone https://github.com/ColinGPT9/clips-studio
-cd clips-studio
-pip install -r requirements.txt
+Jalankan setiap baris di jendela PowerShell yang sama: aplikasi menjalankan `python` milik jendela itu.
+
+```powershell
+git clone https://github.com/ColinGPT9/clips-studio C:\clips-studio
+cd C:\clips-studio
+py -3.11 -m venv .venv
+.venv\Scripts\Activate.ps1
+# NVIDIA graphics card: the GPU build of PyTorch, before the rest
+py -m pip install torch torchvision --index-url https://download.pytorch.org/whl/cu130
+py -m pip install -r requirements.txt
+py scripts/fetch_ffmpeg.py        # FFmpeg 8.1.2, unless yours is 5.1 or newer
 
 cd ui
 npm install
+$env:CLIPS_KITTY_EDITOR_DIR = "C:\clips-kitty-editor"    # the unzipped editor, below
 npm run dev        # opens the Clips Kitty desktop app
 ```
+
+- **Clips Kitty Editor:** unduh `clips-kitty-editor-windows-x86_64.zip` dari [Releases](https://github.com/ColinGPT9/clips-studio/releases) lalu ekstrak. `CLIPS_KITTY_EDITOR_DIR` adalah folder itu, yang berisi `clips-kitty-editor.exe`.
+- Gunakan folder dengan path pendek dan di luar OneDrive, seperti `C:\clips-studio`.
+- Antivirus atau Smart App Control bisa memblokir `api.exe`, `ollama.exe`, atau editor. Kalau ada bagian yang tidak mau jalan, izinkan di sana.
 
 Aplikasi memulai engine Python-nya sendiri secara otomatis. Tempel tautan di **Dashboard**,
 tekan *Generate clips*, dan pantau progresnya secara langsung.

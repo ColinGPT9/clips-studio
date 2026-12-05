@@ -348,9 +348,11 @@ flowchart TD
 
 सोर्स से चलाने के लिए वे चीज़ें चाहिए जो वरना इंस्टॉलर आपके लिए साथ लाता:
 
-- **Python 3.10+** और **Node.js 18+**
-- आपके PATH पर **[FFmpeg](https://ffmpeg.org/download.html)**
+- **Python 3.11** (3.10 पर, और 3.13 या नए पर, हर लाइब्रेरी इंस्टॉल नहीं होती) और **Node.js 22 LTS**
+- **[FFmpeg](https://ffmpeg.org/download.html) 5.1 या नया**, या टेस्ट किया हुआ 8.1.2 पाने के लिए `python scripts/fetch_ffmpeg.py`
 - **[Ollama](https://ollama.com)**, जिसमें एक मॉडल pull किया हुआ हो: `ollama pull gemma:7b`
+- **Windows 10 22H2 या 11, x64**, और **AVX2** वाला CPU
+- GPU के लिए: **NVIDIA ड्राइवर 580 या नया**, और नीचे के स्टेप्स वाला cu130 PyTorch
 
 <a id="install-and-run"></a>
 
@@ -383,15 +385,27 @@ Microsoft Store में Clips Kitty का पेज खोलें और **
 
 ### सोर्स से
 
-```bash
-git clone https://github.com/ColinGPT9/clips-studio
-cd clips-studio
-pip install -r requirements.txt
+हर लाइन एक ही PowerShell विंडो में चलाएँ: ऐप उसी विंडो का `python` शुरू करता है।
+
+```powershell
+git clone https://github.com/ColinGPT9/clips-studio C:\clips-studio
+cd C:\clips-studio
+py -3.11 -m venv .venv
+.venv\Scripts\Activate.ps1
+# NVIDIA graphics card: the GPU build of PyTorch, before the rest
+py -m pip install torch torchvision --index-url https://download.pytorch.org/whl/cu130
+py -m pip install -r requirements.txt
+py scripts/fetch_ffmpeg.py        # FFmpeg 8.1.2, unless yours is 5.1 or newer
 
 cd ui
 npm install
+$env:CLIPS_KITTY_EDITOR_DIR = "C:\clips-kitty-editor"    # the unzipped editor, below
 npm run dev        # opens the Clips Kitty desktop app
 ```
+
+- **Clips Kitty Editor:** [Releases](https://github.com/ColinGPT9/clips-studio/releases) से `clips-kitty-editor-windows-x86_64.zip` डाउनलोड करके अनज़िप करें। `CLIPS_KITTY_EDITOR_DIR` वही फ़ोल्डर है, जिसमें `clips-kitty-editor.exe` है।
+- फ़ोल्डर का पाथ छोटा रखें और OneDrive के बाहर रखें, जैसे `C:\clips-studio`।
+- एंटीवायरस या Smart App Control `api.exe`, `ollama.exe` या एडिटर को ब्लॉक कर सकते हैं। अगर कोई हिस्सा शुरू न हो, तो उसे वहीं अनुमति दें।
 
 ऐप अपना Python इंजन अपने-आप शुरू कर देता है। **Dashboard** (डैशबोर्ड) में लिंक पेस्ट करें,
 *Generate clips* दबाएँ, और प्रोग्रेस लाइव देखें।

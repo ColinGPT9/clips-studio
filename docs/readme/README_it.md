@@ -337,9 +337,11 @@ non esiste una build per Mac e il manutentore non ha un Mac su cui testarla. Ved
 
 Eseguirlo dal sorgente richiede le cose che altrimenti l'installer includerebbe per te:
 
-- **Python 3.10+** e **Node.js 18+**
-- **[FFmpeg](https://ffmpeg.org/download.html)** nel tuo PATH
+- **Python 3.11** (con 3.10, o con 3.13 e successivi, non si installano tutte le librerie) e **Node.js 22 LTS**
+- **[FFmpeg](https://ffmpeg.org/download.html) 5.1 o successivo**, oppure `python scripts/fetch_ffmpeg.py` per la versione testata 8.1.2
 - **[Ollama](https://ollama.com)** con un modello scaricato: `ollama pull gemma:7b`
+- **Windows 10 22H2 o 11, x64**, e una CPU con **AVX2**
+- Per la GPU: **driver NVIDIA 580 o successivo** e il PyTorch cu130 dei passaggi qui sotto
 
 <a id="install-and-run"></a>
 
@@ -372,15 +374,27 @@ doppio clic, una barra di avanzamento. Dopodiché funziona offline.
 
 ### Dal sorgente
 
-```bash
-git clone https://github.com/ColinGPT9/clips-studio
-cd clips-studio
-pip install -r requirements.txt
+Esegui ogni riga nella stessa finestra di PowerShell: l'app avvia il `python` di quella finestra.
+
+```powershell
+git clone https://github.com/ColinGPT9/clips-studio C:\clips-studio
+cd C:\clips-studio
+py -3.11 -m venv .venv
+.venv\Scripts\Activate.ps1
+# NVIDIA graphics card: the GPU build of PyTorch, before the rest
+py -m pip install torch torchvision --index-url https://download.pytorch.org/whl/cu130
+py -m pip install -r requirements.txt
+py scripts/fetch_ffmpeg.py        # FFmpeg 8.1.2, unless yours is 5.1 or newer
 
 cd ui
 npm install
+$env:CLIPS_KITTY_EDITOR_DIR = "C:\clips-kitty-editor"    # the unzipped editor, below
 npm run dev        # opens the Clips Kitty desktop app
 ```
+
+- **Clips Kitty Editor:** scarica `clips-kitty-editor-windows-x86_64.zip` da [Releases](https://github.com/ColinGPT9/clips-studio/releases) ed estrailo. `CLIPS_KITTY_EDITOR_DIR` è quella cartella, quella con `clips-kitty-editor.exe`.
+- Tieni il percorso della cartella corto e fuori da OneDrive, come `C:\clips-studio`.
+- L'antivirus o Smart App Control possono bloccare `api.exe`, `ollama.exe` o l'editor. Se una parte non si avvia, consentila lì.
 
 L'app avvia automaticamente il proprio motore Python. Incolla un link nella **Dashboard**,
 premi *Generate clips* e segui l'avanzamento in tempo reale.

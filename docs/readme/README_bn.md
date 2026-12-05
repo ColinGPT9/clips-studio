@@ -346,9 +346,11 @@ GPU-তে LLM।
 
 সোর্স থেকে চালাতে সেই জিনিসগুলো লাগবে, যেগুলো নইলে ইনস্টলার আপনার জন্য সঙ্গে নিয়ে আসত:
 
-- **Python 3.10+** আর **Node.js 18+**
-- আপনার PATH-এ **[FFmpeg](https://ffmpeg.org/download.html)**
+- **Python 3.11** (3.10-এ, আর 3.13 বা নতুনটায় সব লাইব্রেরি ইনস্টল হয় না) আর **Node.js 22 LTS**
+- **[FFmpeg](https://ffmpeg.org/download.html) 5.1 বা নতুন**, অথবা পরীক্ষা করা 8.1.2 পেতে `python scripts/fetch_ffmpeg.py`
 - **[Ollama](https://ollama.com)**, তাতে একটা মডেল pull করা: `ollama pull gemma:7b`
+- **Windows 10 22H2 বা 11, x64**, আর **AVX2** সহ একটা CPU
+- GPU-র জন্য: **NVIDIA ড্রাইভার 580 বা নতুন**, আর নিচের ধাপগুলোর cu130 PyTorch
 
 <a id="install-and-run"></a>
 
@@ -381,15 +383,27 @@ Web Setup ইনস্টল করে।
 
 ### সোর্স থেকে
 
-```bash
-git clone https://github.com/ColinGPT9/clips-studio
-cd clips-studio
-pip install -r requirements.txt
+প্রতিটা লাইন একই PowerShell উইন্ডোতে চালান: অ্যাপ সেই উইন্ডোর `python` চালু করে।
+
+```powershell
+git clone https://github.com/ColinGPT9/clips-studio C:\clips-studio
+cd C:\clips-studio
+py -3.11 -m venv .venv
+.venv\Scripts\Activate.ps1
+# NVIDIA graphics card: the GPU build of PyTorch, before the rest
+py -m pip install torch torchvision --index-url https://download.pytorch.org/whl/cu130
+py -m pip install -r requirements.txt
+py scripts/fetch_ffmpeg.py        # FFmpeg 8.1.2, unless yours is 5.1 or newer
 
 cd ui
 npm install
+$env:CLIPS_KITTY_EDITOR_DIR = "C:\clips-kitty-editor"    # the unzipped editor, below
 npm run dev        # opens the Clips Kitty desktop app
 ```
+
+- **Clips Kitty Editor:** [Releases](https://github.com/ColinGPT9/clips-studio/releases) থেকে `clips-kitty-editor-windows-x86_64.zip` ডাউনলোড করে আনজিপ করুন। `CLIPS_KITTY_EDITOR_DIR` হলো সেই ফোল্ডার, যেটায় `clips-kitty-editor.exe` আছে।
+- ফোল্ডারের পাথ ছোট রাখুন, আর OneDrive-এর বাইরে রাখুন, যেমন `C:\clips-studio`।
+- অ্যান্টিভাইরাস বা Smart App Control `api.exe`, `ollama.exe` বা এডিটর আটকে দিতে পারে। কোনো অংশ চালু না হলে সেখানে সেটাকে অনুমতি দিন।
 
 অ্যাপটি নিজের Python ইঞ্জিন নিজে থেকেই চালু করে। **Dashboard** (ড্যাশবোর্ড)-এ একটা লিংক পেস্ট করুন,
 *Generate clips* চাপুন, আর লাইভ অগ্রগতি দেখুন।

@@ -371,6 +371,46 @@ Kitty after you change it.
   jumps as the fade completes. A fast pan is no longer taken for a cut, which made the
   crop jump and start looking for the ball again. Each shot also opens on the play,
   where it could open beside it and slide over during its first seconds.
+- **Fixes from testing this release and from your bug reports:**
+  - In the editor, a clip's **Export** button now says **Save**, because it saves your edits
+    into the clip on the Clips page. A whole video or your own file keeps **Export**, which
+    makes a new file in your export folder.
+  - **Tab** works on the editor's **Animations** page.
+  - AI Chat no longer says it made an edit it didn't make, and its error messages say more
+    plainly what went wrong.
+  - Animations no longer fail when the PC is busy.
+  - The end card stays off unless you tick it.
+  - Voices and dubbing no longer close Clips Kitty when your Windows user name (and so the
+    install folder) has letters outside English, like José.
+  - Kick channel watch finds new videos again. Kick changed its video links; a watch made
+    before the change keeps what it already saw, so old videos aren't queued again.
+  - The installer now carries Clips Kitty's licence and notice, and the licence texts of the
+    open-source parts it ships. It is built only from library versions that meet
+    requirements.txt, with newer certificates and HTTPS fixes.
+  - Downloads no longer sit at 8% until half the video has arrived (#219, #285, #331, #333,
+    #338).
+  - Converting an AV1 video shows "Converting video to H.264 (one time)", and Cancel stops
+    it (#309, #314, #332). With more than one video queued, Cancel stops the running one,
+    not the next download (#315).
+  - A damaged PyTorch install is named as such, with how to fix it, instead of "running on
+    CPU, nothing to do" (#223, #244, #263).
+  - An NVIDIA driver older than 580 is reported as "update your driver", not "no GPU"
+    (#280, #311, #317).
+  - Setup waits for the built-in AI runtime to finish starting instead of showing
+    "not reachable", and one broken Windows certificate no longer stops online features
+    (#280).
+  - A model download that stops moving ends with an error after 10 minutes, and Try again
+    works, instead of waiting at 99% forever (#229).
+  - When the engine doesn't start, Clips Kitty keeps a `logs\engine.log` and says the
+    engine is down, instead of blaming Ollama (#272, #341).
+  - An export Windows refuses to write says why, instead of a bare error 500 (#255).
+  - A file that isn't a video can no longer get into the video list (#266).
+  - At 150% zoom the sidebar scrolls on its own, with no second scrollbar (#321).
+  - Running from the source code: transcription works on Python 3.12 again (#299); an
+    FFmpeg older than 5.1 is stopped with the command to get the tested one; an NVIDIA PC
+    with a CPU-only PyTorch is told which command installs the GPU build (#281); and the
+    README now asks for Python 3.11 and Node.js 22 LTS and explains the cu130 PyTorch,
+    the NVIDIA driver and the Clips Kitty Editor download.
 
 ---
 

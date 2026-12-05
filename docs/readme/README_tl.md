@@ -362,9 +362,11 @@ Mac build at walang Mac ang maintainer para i-test ito. Tingnan ang
 Kapag pinatakbo mula sa source, kailangan mo ang mga bagay na kung hindi ay kasama na sa
 installer:
 
-- **Python 3.10+** at **Node.js 18+**
-- **[FFmpeg](https://ffmpeg.org/download.html)** sa PATH mo
+- **Python 3.11** (hindi ma-install ang lahat ng library sa 3.10, at sa 3.13 o mas bago) at **Node.js 22 LTS**
+- **[FFmpeg](https://ffmpeg.org/download.html) 5.1 o mas bago**, o `python scripts/fetch_ffmpeg.py` para sa na-test na 8.1.2
 - **[Ollama](https://ollama.com)** na may na-pull na model: `ollama pull gemma:7b`
+- **Windows 10 22H2 o 11, x64**, at CPU na may **AVX2**
+- Para sa GPU: **NVIDIA driver 580 o mas bago** at ang cu130 na PyTorch sa mga hakbang sa ibaba
 
 <a id="install-and-run"></a>
 
@@ -399,15 +401,27 @@ progress bar. Pagkatapos noon, tumatakbo na ito offline.
 
 ### Mula sa source
 
-```bash
-git clone https://github.com/ColinGPT9/clips-studio
-cd clips-studio
-pip install -r requirements.txt
+Patakbuhin ang bawat linya sa iisang PowerShell window: sinisimulan ng app ang `python` ng window na iyon.
+
+```powershell
+git clone https://github.com/ColinGPT9/clips-studio C:\clips-studio
+cd C:\clips-studio
+py -3.11 -m venv .venv
+.venv\Scripts\Activate.ps1
+# NVIDIA graphics card: the GPU build of PyTorch, before the rest
+py -m pip install torch torchvision --index-url https://download.pytorch.org/whl/cu130
+py -m pip install -r requirements.txt
+py scripts/fetch_ffmpeg.py        # FFmpeg 8.1.2, unless yours is 5.1 or newer
 
 cd ui
 npm install
+$env:CLIPS_KITTY_EDITOR_DIR = "C:\clips-kitty-editor"    # the unzipped editor, below
 npm run dev        # opens the Clips Kitty desktop app
 ```
+
+- **Clips Kitty Editor:** i-download ang `clips-kitty-editor-windows-x86_64.zip` mula sa [Releases](https://github.com/ColinGPT9/clips-studio/releases) at i-unzip ito. Ang `CLIPS_KITTY_EDITOR_DIR` ay ang folder na iyon, ang may `clips-kitty-editor.exe`.
+- Panatilihing maikli ang path ng folder at nasa labas ng OneDrive, gaya ng `C:\clips-studio`.
+- Puwedeng harangin ng antivirus o ng Smart App Control ang `api.exe`, `ollama.exe` o ang editor. Kung may bahaging ayaw magsimula, payagan ito roon.
 
 Kusang sinisimulan ng app ang sarili nitong Python engine. Mag-paste ng link sa
 **Dashboard**, pindutin ang *Generate clips*, at panoorin nang live ang progress.

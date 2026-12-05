@@ -345,9 +345,11 @@ chưa có bản dựng cho Mac và người duy trì dự án không có máy Ma
 
 Chạy từ mã nguồn cần những thứ mà bộ cài đặt lẽ ra đã gói sẵn cho bạn:
 
-- **Python 3.10+** và **Node.js 18+**
-- **[FFmpeg](https://ffmpeg.org/download.html)** trong PATH
+- **Python 3.11** (3.10, và 3.13 trở lên, không cài được mọi thư viện) và **Node.js 22 LTS**
+- **[FFmpeg](https://ffmpeg.org/download.html) 5.1 trở lên**, hoặc `python scripts/fetch_ffmpeg.py` để lấy bản 8.1.2 đã được kiểm thử
 - **[Ollama](https://ollama.com)** đã tải một mô hình: `ollama pull gemma:7b`
+- **Windows 10 22H2 hoặc 11, x64**, và CPU có **AVX2**
+- Cho GPU: **driver NVIDIA 580 trở lên** và PyTorch cu130 ở các bước bên dưới
 
 <a id="install-and-run"></a>
 
@@ -381,15 +383,27 @@ offline.
 
 ### Từ mã nguồn
 
-```bash
-git clone https://github.com/ColinGPT9/clips-studio
-cd clips-studio
-pip install -r requirements.txt
+Chạy mọi dòng trong cùng một cửa sổ PowerShell: ứng dụng khởi động `python` của cửa sổ đó.
+
+```powershell
+git clone https://github.com/ColinGPT9/clips-studio C:\clips-studio
+cd C:\clips-studio
+py -3.11 -m venv .venv
+.venv\Scripts\Activate.ps1
+# NVIDIA graphics card: the GPU build of PyTorch, before the rest
+py -m pip install torch torchvision --index-url https://download.pytorch.org/whl/cu130
+py -m pip install -r requirements.txt
+py scripts/fetch_ffmpeg.py        # FFmpeg 8.1.2, unless yours is 5.1 or newer
 
 cd ui
 npm install
+$env:CLIPS_KITTY_EDITOR_DIR = "C:\clips-kitty-editor"    # the unzipped editor, below
 npm run dev        # opens the Clips Kitty desktop app
 ```
+
+- **Clips Kitty Editor:** tải `clips-kitty-editor-windows-x86_64.zip` từ [Releases](https://github.com/ColinGPT9/clips-studio/releases) rồi giải nén. `CLIPS_KITTY_EDITOR_DIR` là thư mục đó, thư mục có `clips-kitty-editor.exe`.
+- Giữ đường dẫn thư mục ngắn và nằm ngoài OneDrive, ví dụ `C:\clips-studio`.
+- Phần mềm diệt virus hoặc Smart App Control có thể chặn `api.exe`, `ollama.exe` hoặc trình chỉnh sửa. Nếu một phần không khởi động được, hãy cho phép nó ở đó.
 
 Ứng dụng tự khởi động engine Python của nó. Dán một đường link vào **Dashboard** (Bảng điều khiển), nhấn *Generate clips* (Tạo clip), và theo dõi tiến trình trực tiếp.
 
