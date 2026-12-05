@@ -308,3 +308,12 @@ def test_source_installs_keep_pyav_below_19():
     allowed = specifiers.SpecifierSet(pinned.group(1).strip())
     assert "19.0.0" not in allowed
     assert "17.1.0" in allowed and "18.1.1" in allowed
+
+
+def test_yt_dlp_floor_has_the_new_kick_vod_api():
+    # Kick moved its VOD metadata API; yt-dlp before 2026.11.23 fails every Kick
+    # VOD with "Unable to download JSON metadata" (HTTP 404/405) before downloading.
+    requirements = (ROOT / "requirements.txt").read_text(encoding="utf-8")
+    floor = re.search(r"^yt-dlp>=(\d+)\.(\d+)\.(\d+)\s*$", requirements, re.M)
+    assert floor, "yt-dlp no longer has a >= floor"
+    assert tuple(int(part) for part in floor.groups()) >= (2026, 11, 23)
