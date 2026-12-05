@@ -115,9 +115,17 @@ class FakeBridge:
         self.editor, self.project_id = editor, project_id
         self.calls: list = []
         self.busy = False
+        # What the editor's window is doing when asked before a make
+        # (Bridge.ready, fix-1205): "" (ready), "export", "sheet" or "drag".
+        self.window = ""
 
     def shown(self, project_id):
         return self.editor is not None and project_id == self.project_id
+
+    def ready(self, project_id, path, timeout=5.0):
+        self.calls.append("ready")
+        if self.window:
+            raise live.Refused(self.window)
 
     def read(self, project_id, path, document=True, timeout=5.0, wait=None):
         self.calls.append("read")

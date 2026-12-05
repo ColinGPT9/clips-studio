@@ -165,7 +165,7 @@ def test_the_export_sheet_gets_the_destination_line():
     and with host.open_project (destination), checked and kept short."""
     source = _read(EDITOR)
     assert "'--export-note', destinationOf(projectId)" in source
-    assert "destination: destinationOf(projectId) }" in source
+    assert "destination: destinationOf(projectId),\n      save: places.save" in source
     assert ".slice(0, 400)" in source
 
 

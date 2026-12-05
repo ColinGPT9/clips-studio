@@ -31,8 +31,13 @@ class _Ollama:
         self.seen = []
 
     def post(self, url, json=None, timeout=None):
-        self.seen.append(json)
-        reply = self.replies.pop(0)
+        if json and json.get("format") == agent.JUDGE_FORMAT:
+            # The claim check's second look (fix-1205): no claim, and not
+            # one of the scripted turns.
+            reply = {"role": "assistant", "content": '{"did": false}'}
+        else:
+            self.seen.append(json)
+            reply = self.replies.pop(0)
 
         class Response:
             status_code = 200

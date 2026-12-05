@@ -1490,6 +1490,7 @@ def validate(project: Path, root: Path | None = None, warn_codes=(), extra=()) -
     errors = _errors_in(_json_out(lint.stdout)) if (lint.stdout or "").strip() else []
     if errors:
         return errors
+    passed_over = False
     for attempt in range(2):
         check = run_cli(["check", "--json", *extra], cwd=project, root=root, timeout=600)
         if not (check.stdout or "").strip():
@@ -1498,14 +1499,50 @@ def validate(project: Path, root: Path | None = None, warn_codes=(), extra=()) -
             return [f"check failed: {_tail(check)}"] if check.returncode != 0 else []
         report = _json_out(check.stdout)
         errors = _errors_in(report, warn_codes)
-        # Their headless browser can fail to close on Windows ("kill EPERM"):
-        # a hiccup of the check, not of the animation. Once more (check:anim M5).
-        if attempt == 0 and errors and all("EPERM" in e for e in errors):
-            continue
+        # Their headless browser can fail to close on Windows ("kill EPERM"),
+        # most of all with the PC busy: a hiccup of the check, not of the
+        # animation. Once more (check:anim M5); if only such failures are
+        # left, the animation goes on (the render and its gate still measure
+        # what it shows), with a warning in the log (fix-1205).
+        content = [e for e in errors if not process_end_failure(e)]
+        if errors and not content:
+            if attempt == 0:
+                continue
+            log.warning("HyperFrames' check could not end its own processes (%s); the animation goes on.",
+                        " | ".join(errors[:3]))
+            print("      HyperFrames' check could not end its own processes; the animation goes on.")
+            errors, passed_over = [], True
+        else:
+            # A real failure stops it, in its own words only.
+            errors = content
         break
-    if not errors and report.get("ok") is False and check.returncode != 0:
+    if not errors and not passed_over and report.get("ok") is False and check.returncode != 0:
         errors = [f"check failed: {_tail(check)}"]
     return errors
+
+
+# A part of a check failure that is only about ending a process: Node's
+# "kill EPERM" (or ESRCH, EACCES) when their headless browser or its helpers
+# can't be stopped. check_cleanup_failure is their code for closing the
+# browser after the check went through.
+_KILL_FAILED = re.compile(r"^kill E[A-Z]+$")
+PROCESS_END_CODES = ("check_cleanup_failure",)
+
+
+def process_end_failure(error: str) -> bool:
+    """Whether one of validate's errors ("code: message[ Fix: hint]") is
+    only about ending HyperFrames' own processes, not about the animation:
+    check_cleanup_failure, or a check_runtime_failure whose every part is a
+    failed kill."""
+    code, _, message = str(error or "").partition(":")
+    code = code.strip()
+    message = message.split(" Fix: ", 1)[0].strip()
+    if code in PROCESS_END_CODES:
+        return True
+    if code != "check_runtime_failure":
+        return False
+    parts = [p.strip() for p in message.split(";") if p.strip()]
+    return bool(parts) and all(_KILL_FAILED.match(p) for p in parts)
 
 
 def render(project: Path, out: Path, fps: float = 30, root: Path | None = None, timeout: float = 1800,

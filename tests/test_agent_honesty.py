@@ -189,7 +189,7 @@ def test_the_local_model_never_sees_html_or_block():
 
 
 def test_the_system_prompt_says_the_preview_shows_it_now():
-    assert "Never tell them to export to see it" in agent.SYSTEM
+    assert "Never tell them to save or export to see it" in agent.SYSTEM
     assert "change_animation" in agent.SYSTEM
 
 
