@@ -32,11 +32,11 @@
 
 <a href="https://youtu.be/g1dMqrq-YaI"><img src="https://github.com/user-attachments/assets/2a1bdd85-723e-46d6-b74b-00579c71b6a7" alt="Clips Kitty turning an NBA broadcast into a 9:16 clip that follows the ball" width="100%"></a>
 
-<a id="star-and-share-clips-kitty--goal-700"></a>
+<a id="star-and-share-clips-kitty--goal-800"></a>
 
-### Clips Kitty को स्टार करें और शेयर करें ⭐ लक्ष्य: 700
+### Clips Kitty को स्टार करें और शेयर करें ⭐ लक्ष्य: 800
 
-[![Stars so far](https://badgen.net/github/stars/ColinGPT9/clips-studio?label=stars%20so%20far&color=0969da&scale=1.6)](https://github.com/ColinGPT9/clips-studio/stargazers) **700 में से**
+[![Stars so far](https://badgen.net/github/stars/ColinGPT9/clips-studio?label=stars%20so%20far&color=0969da&scale=1.6)](https://github.com/ColinGPT9/clips-studio/stargazers) **800 में से**
 
 **कृपया repo को स्टार करें और शेयर करें।** इसमें आपका कुछ भी खर्च नहीं होता, और इसके पीछे
 कोई मार्केटिंग बजट नहीं है, इसलिए अगले छोटे YouTuber या स्ट्रीमर तक यह ख़बर पहुँचने का
@@ -940,9 +940,6 @@ Studio dock जो आपकी स्ट्रीम ख़त्म होन�
   से लेकर सर्टिफ़िकेशन तक
 - **[packaging/winget/](../../packaging/winget/)**: winget manifests, जो ऊपर वाले इंस्टॉलर की
   ओर इशारा करते हैं
-- **[whop-app/](../../whop-app/)**: Whop ऐप, जो Clips Kitty को क्लिपिंग कम्युनिटी के सदस्यों
-  के सामने लाता है। सिर्फ़ मार्केटिंग पेज: यह न वीडियो प्रोसेस करता है, न कुछ स्टोर करता है,
-  और न डेस्कटॉप ऐप से बात करता है
 - **[docs/DOCKER.md](../../docs/DOCKER.md)**: Python, FFmpeg और PyTorch ख़ुद इंस्टॉल किए बिना
   इंजन चलाना
 - **[PRIVACY](https://colingpt9.github.io/clips-studio/privacy.html)**: ऐप क्या स्टोर करता है

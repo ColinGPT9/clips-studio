@@ -139,11 +139,13 @@ have to be bumped with the version**. The CI website job checks that internal
 paths resolve; it cannot tell that an external GitHub URL now points at a
 release that does not exist.
 
-The two pages hosted on Vercel carry the version as well: `VERSION` in
-`whop-app/lib/content.ts` (the Whop page) and in `web/lib/content.ts` (Clips
-Kitty Web, the browser version). Each builds its download link from that value.
-**Bump both together, and only after the payload is on Hugging Face.** Nothing
-checks them: the browser version stayed on 1.1.3 through 1.1.4, 1.2.0 and 2.0.0.
+Clips Kitty Web, the browser version, carries the version as well. It lives in
+its own repo, ColinGPT9/clips-kitty-web (moved out of this one on 2026-12-02),
+and builds its download link from `VERSION` in `web/lib/content.ts` there.
+**Bump it only after the payload is on Hugging Face**, then run that repo's
+`scripts/check_sync.py`: it checks that its copies of the scoring prompt and the
+Vertical Live numbers still match this repo. Nothing else checks them: the
+browser version once stayed on 1.1.3 through 1.1.4, 1.2.0 and 2.0.0.
 
 The version-free `releases/latest/download/...` form would avoid this, but
 GitHub's "latest" **skips pre-releases**, while the project ships alphas, that
@@ -155,7 +157,8 @@ Check after publishing:
       GitHub release
 - [ ] Nothing over 2 GiB was attached to the GitHub release
 - [ ] Tag matches `ui/package.json`
-- [ ] `VERSION` bumped in `whop-app/lib/content.ts` and `web/lib/content.ts`
+- [ ] `VERSION` bumped in ColinGPT9/clips-kitty-web (`web/lib/content.ts`), and
+      its `scripts/check_sync.py` passes
 - [ ] Feed file uploaded **last**, after the payload finished
 - [ ] Named `alpha.yml` / `beta.yml` if stable users should not get it
 - [ ] Release notes mention the SmartScreen warning (see below)

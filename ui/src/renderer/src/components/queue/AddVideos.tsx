@@ -35,6 +35,15 @@ import { t } from '../../lib/i18n'
 
 const DRAFT_KEY = 'queue-draft'
 
+/** The file types the engine opens (server/api.py _VIDEO_SUFFIXES). The picker
+ *  also offers "All files", and anything else is refused with a 400 (#266). */
+const VIDEO_EXTS = ['mp4', 'mov', 'mkv', 'webm', 'm4v', 'avi', 'flv', 'ts', 'mpg', 'mpeg', 'wmv', 'm2ts', 'mts']
+
+export function isVideoPath(path: string): boolean {
+  const ext = /\.([^.\\/]+)$/.exec(path)?.[1]
+  return !!ext && VIDEO_EXTS.includes(ext.toLowerCase())
+}
+
 const REASONS: Record<string, string> = {
   already_processed: 'already processed',
   already_queued: 'already in the queue',
@@ -383,7 +392,10 @@ function loadDraft(): Slot[] {
   try {
     const raw = JSON.parse(localStorage.getItem(DRAFT_KEY) ?? 'null')
     if (Array.isArray(raw) && raw.length > 0) {
-      return raw.map((s: Slot) => ({ ...s, key: newKey(), error: undefined }))
+      // A file that is not a video (saved by an older version) would be sent
+      // again on every Generate and refused every time: drop it.
+      const rows = raw.filter((s: Slot) => !s.path || isVideoPath(s.path))
+      if (rows.length > 0) return rows.map((s: Slot) => ({ ...s, key: newKey(), error: undefined }))
     }
   } catch {
     /* a corrupt draft is not worth failing over — start clean */
@@ -845,8 +857,15 @@ export default function AddVideos({ onAdded }: { onAdded?: () => void }): JSX.El
     setSlots((prev) => [...prev, emptySlot(prev[prev.length - 1]?.options)])
 
   const addFiles = async (): Promise<void> => {
-    const picked = await window.studio.pickVideoFiles()
-    if (!picked || picked.length === 0) return
+    const chosen = await window.studio.pickVideoFiles()
+    if (!chosen || chosen.length === 0) return
+    const picked = chosen.filter(isVideoPath)
+    const skipped = chosen.filter((p) => !isVideoPath(p))
+    if (skipped.length > 0) {
+      const names = skipped.map((p) => p.split(/[\\/]/).pop() ?? p).join(', ')
+      setError(`${t('Not a video file, so it was not added:')} ${names}`)
+    }
+    if (picked.length === 0) return
     setSlots((prev) => {
       const known = new Set(prev.map((s) => s.path))
       const base = prev[prev.length - 1]?.options

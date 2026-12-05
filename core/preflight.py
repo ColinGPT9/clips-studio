@@ -100,6 +100,22 @@ def check_ollama(host: str, model: str) -> list[Check]:
         r = requests.get(f"{host.rstrip('/')}/api/tags", timeout=5)
         r.raise_for_status()
         installed = [m.get("name", "") for m in (r.json().get("models") or [])]
+    except requests.exceptions.ReadTimeout as e:
+        # The connection was accepted, so the runtime is running but not
+        # answering yet. The bundled one spends its first seconds looking at
+        # the graphics card before it serves anything (longer after a driver
+        # update); the setup window checks again by itself (#280).
+        bundled = has_bundled_ollama()
+        return [Check(
+            name="ollama",
+            ok=False,
+            detail="starting up" if bundled else f"not answering at {host} ({type(e).__name__})",
+            fix="The AI runtime is still starting: it checks your graphics card first, "
+                "which can take a minute. This page checks again by itself."
+                if bundled else
+                "Ollama is running but did not answer in time. Give it a moment and "
+                f"check again. {_CLOUD_HINT}",
+        )]
     except Exception as e:
         return [Check(
             name="ollama",
@@ -278,9 +294,28 @@ def check_voice() -> Check:
 def check_gpu() -> Check:
     """Not blocking: the app works on CPU, just slowly. Worth saying so
     plainly rather than letting someone conclude it's broken."""
-    from core.gpu import NO_GPU, cuda_usable, gpu_too_old
+    from core.gpu import (
+        LOW_MEMORY_HINT,
+        NO_GPU,
+        REINSTALL_HINT,
+        TORCH_NOT_LOADED,
+        cuda_usable,
+        driver_too_old,
+        gpu_too_old,
+    )
 
     usable, reason = cuda_usable()
+
+    # PyTorch not loading is not a GPU problem and has no CPU fallback:
+    # transcription and tracking need it too. Telling someone to wait for a
+    # newer CUDA build (issue #223) leaves them waiting on a damaged install.
+    if not usable and reason.startswith(TORCH_NOT_LOADED):
+        if "out of memory" in reason:
+            return Check(name="gpu", ok=False, blocking=False,
+                         detail=reason, fix=LOW_MEMORY_HINT)
+        return Check(name="gpu", ok=False, blocking=False,
+                     detail=f"{reason}, so the install is incomplete",
+                     fix=REINSTALL_HINT)
 
     if usable:
         try:
@@ -301,6 +336,10 @@ def check_gpu() -> Check:
     if reason == NO_GPU:
         fix = ("Clips Kitty works without a GPU, but processing is much "
                "slower. An NVIDIA GPU gives the biggest speed-up.")
+    elif driver_too_old(reason):
+        fix = ("Processing will run on the CPU, which works but is slower. "
+               "Update your NVIDIA graphics driver (580 or newer) and restart "
+               "Clips Kitty to use the GPU.")
     elif gpu_too_old(reason):
         # Told to wait for a newer build, a GTX 10-series owner would be
         # waiting for the release that removes their card: the CUDA that adds

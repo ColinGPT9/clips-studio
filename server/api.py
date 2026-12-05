@@ -798,6 +798,13 @@ def _quiet_connection_resets(loop, context: dict) -> None:
     loop.default_exception_handler(context)
 
 
+# How long a model download may sit on the same "pulling" line before it
+# counts as stuck. Ollama's last part can stall while it keeps sending the
+# same progress line, so the read timeout never fires and the download sat
+# at 99% until the app was closed (#229). Any movement resets the clock.
+PULL_STALL_SECONDS = 600
+
+
 def create_app(config: dict, settings_path: Path) -> FastAPI:
     from server import feedback as feedback_mod
 
@@ -3039,7 +3046,10 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
         return job
 
     def _export(clip_ids: list[int], folder: Path) -> list[str]:
-        folder.mkdir(parents=True, exist_ok=True)
+        try:
+            folder.mkdir(parents=True, exist_ok=True)
+        except OSError as e:
+            raise HTTPException(400, _cant_save_message(e)) from e
         exported = []
         # Held from before they're read until each copy is marked exported:
         # Make clips again can't delete one mid-copy (core/in_use.py).
@@ -3052,7 +3062,17 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
                         continue
                     name = _slugify(row["title"] or row["hook"] or Path(row["path"]).stem)
                     target = _unique_path(folder, name)
-                    shutil.copy2(row["path"], target)
+                    try:
+                        shutil.copy2(row["path"], target)
+                    except OSError as e:
+                        # Windows refused the write (Controlled folder access, an
+                        # antivirus, the folder's permissions): say why, not a bare
+                        # 500, and leave no partial file. The name was new.
+                        try:
+                            target.unlink(missing_ok=True)
+                        except OSError:
+                            pass
+                        raise HTTPException(400, _cant_save_message(e)) from e
                     exported.append(str(target))
                     # Export all skips it from now on, and Make clips again keeps it,
                     # the star cleared or the learning erased since (StateDB.mark_exported).
@@ -4025,6 +4045,7 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
 
         def _pull():
             last = ""
+            moved, moved_at = None, time.monotonic()
             try:
                 try:
                     with _requests.post(
@@ -4050,6 +4071,17 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
                                     "total": info.get("total"),
                                 }
                             )
+                            now = time.monotonic()
+                            if (info.get("status"), info.get("completed")) != moved:
+                                moved, moved_at = (info.get("status"), info.get("completed")), now
+                            elif str(moved[0] or "").startswith("pulling") and now - moved_at > PULL_STALL_SECONDS:
+                                done, total = info.get("completed"), info.get("total")
+                                where = f" at {int(done * 100 / total)}%" if done and total else ""
+                                raise RuntimeError(
+                                    f"The download stopped moving{where} for "
+                                    f"{max(1, round(PULL_STALL_SECONDS / 60))} minutes. Try again; it carries "
+                                    "on where it stopped. If it stops again, close and reopen Clips Kitty first."
+                                )
                 except _requests.exceptions.RequestException as e:
                     # Ollama quitting or crashing part-way (while it checks a
                     # big download, say), or the connection dropping, cuts the
@@ -4449,6 +4481,14 @@ def _slugify(text: str) -> str:
     slug = re.sub(r"[^\w\s-]", "", text.lower()).strip()
     slug = re.sub(r"[\s_]+", "-", slug)[:60].strip("-")
     return slug or "clip"
+
+
+def _cant_save_message(e: OSError) -> str:
+    reason = e.strerror or str(e)
+    return (
+        f"Clips Kitty can't save into that folder: {reason}. If Windows Security's"
+        " Controlled folder access is on, allow Clips Kitty there or pick another folder."
+    )
 
 
 def _unique_path(folder: Path, name: str) -> Path:

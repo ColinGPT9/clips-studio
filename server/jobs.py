@@ -66,6 +66,8 @@ def clip_lock(clip_id) -> threading.Lock:
 _STAGES = {
     "download": (0.0, 0.15, "Downloading video"),
     "downloaded": (0.15, 0.0, "Downloaded"),
+    # The one-time H.264 conversion of an AV1/VP9/H.265 file (core/pipeline.py).
+    "converting source to H.264": (0.15, 0.0, "Converting video to H.264 (one time)"),
     "transcribe": (0.15, 0.25, "Transcribing speech"),
     "signals": (0.40, 0.05, "Analyzing audio & visuals"),
     "analyze": (0.45, 0.20, "Finding the best moments"),
@@ -428,6 +430,17 @@ class Worker(threading.Thread):
                 # An AI failure is already in words a creator can act on, so
                 # its message is stored as it is, as /agent/chat shows it.
                 message = redact_secrets(e.message if isinstance(e, LLMError) else str(e))
+                if not isinstance(e, LLMError):
+                    from core.gpu import LOW_MEMORY_HINT, REINSTALL_HINT, damaged_torch, torch_short_of_memory
+
+                    # A raw "DLL load failed" or WinError 193 says nothing a
+                    # creator can act on; a damaged PyTorch copy needs a
+                    # reinstall, and one Windows had no memory to load needs
+                    # memory freed. The hint goes first so the cuts keep it.
+                    if damaged_torch(e):
+                        message = f"{REINSTALL_HINT}\n\n{message}"
+                    elif torch_short_of_memory(e):
+                        message = f"{LOW_MEMORY_HINT}\n\n{message}"
                 db.finish_job(job["id"], "failed", message[:2000])
                 self._announce(db, job, "failed", message[:500])
             finally:
@@ -559,7 +572,8 @@ class Worker(threading.Thread):
         if stage is None:
             return  # 'done', 'publish' and unknown stages do not move the figure
         base, weight, label = stage
-        within = 0.5
+        # As the app: a download with no byte figure yet is just starting.
+        within = 0.0 if event.get("stage") == "download" else 0.5
         if isinstance(event.get("fraction"), (int, float)):
             within = float(event["fraction"])
         elif isinstance(event.get("clip"), int) and event.get("total"):

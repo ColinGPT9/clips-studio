@@ -34,11 +34,11 @@
 
 <a href="https://youtu.be/g1dMqrq-YaI"><img src="https://github.com/user-attachments/assets/2a1bdd85-723e-46d6-b74b-00579c71b6a7" alt="Clips Kitty turning an NBA broadcast into a 9:16 clip that follows the ball" width="100%"></a>
 
-<a id="star-and-share-clips-kitty--goal-700"></a>
+<a id="star-and-share-clips-kitty--goal-800"></a>
 
-### Clips Kitty کو اسٹار کریں اور شیئر کریں ⭐ ہدف: 700
+### Clips Kitty کو اسٹار کریں اور شیئر کریں ⭐ ہدف: 800
 
-[![Stars so far](https://badgen.net/github/stars/ColinGPT9/clips-studio?label=stars%20so%20far&color=0969da&scale=1.6)](https://github.com/ColinGPT9/clips-studio/stargazers) **700 میں سے**
+[![Stars so far](https://badgen.net/github/stars/ColinGPT9/clips-studio?label=stars%20so%20far&color=0969da&scale=1.6)](https://github.com/ColinGPT9/clips-studio/stargazers) **800 میں سے**
 
 **براہِ کرم ریپو کو اسٹار کریں اور اسے شیئر کریں۔** اس پر آپ کا کچھ خرچ نہیں ہوتا، اور
 اس کے پیچھے کوئی مارکیٹنگ بجٹ نہیں ہے، اس لیے زبانی بات ہی وہ واحد راستہ ہے جس سے اگلے
@@ -925,9 +925,6 @@ issues چھوٹے اور واضح دائرے والے ہیں۔
   لے کر سرٹیفکیشن تک
 - **[packaging/winget/](../../packaging/winget/)**: winget مینی فیسٹس، جو اوپر والے انسٹالر کی
   طرف اشارہ کرتے ہیں
-- **[whop-app/](../../whop-app/)**: Whop ایپ، جو Clips Kitty کو کلپنگ کمیونٹیز کے ممبرز کے سامنے
-  لاتی ہے۔ صرف مارکیٹنگ کے صفحات: یہ نہ ویڈیو پروسیس کرتی ہے، نہ کچھ محفوظ کرتی ہے، اور نہ
-  ڈیسک ٹاپ ایپ سے بات کرتی ہے
 - **[docs/DOCKER.md](../../docs/DOCKER.md)**: Python، FFmpeg اور PyTorch خود انسٹال کیے بغیر انجن
   چلانا
 - **[PRIVACY](https://colingpt9.github.io/clips-studio/privacy.html)**: ایپ کیا محفوظ کرتی ہے
