@@ -3,6 +3,7 @@ import { openAISetup } from '../lib/aiSetup'
 import { api, type AgentModelList, type EditorShape } from '../lib/api'
 import {
   afterStoppedRun,
+  animationNotice,
   chatState,
   historyFor,
   newRunId,
@@ -358,7 +359,9 @@ export default function Assistant({
         // the steps so the history knows something changed.
         if (steps.length) sayRunStatus(line, chatState().turns.find((x) => x.runStatus === line)?.text ?? '', { steps })
       } else {
-        addTurn({ role: 'assistant', text: plainReply(res.reply) || t('Done.'), steps })
+        // An animation that wasn't made: the app's own line under the reply.
+        const notice = animationNotice(res.animation_failed, t)
+        addTurn({ role: 'assistant', text: plainReply(res.reply) || t('Done.'), steps, ...(notice ? { notice } : {}) })
         if (video) runStatusLast(line)
       }
       if (video) {
@@ -620,6 +623,11 @@ export default function Assistant({
               >
                 {turn.text}
               </p>
+              {turn.notice && (
+                <p className="text-xs text-muted mt-1" role="status" data-testid="chat-anim-notice">
+                  {turn.notice}
+                </p>
+              )}
               {turn.steps && turn.steps.length > 0 && (
                 <ul className="mt-1 space-y-0.5">
                   {turn.steps.map((step, j) => (

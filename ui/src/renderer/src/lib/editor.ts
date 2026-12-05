@@ -153,7 +153,7 @@ export function exportNotice(answer: EditorTakeIn): EditorNotice | null {
       return { text: t('Saved as this clip’s video.') }
     case 'kept_beside':
       return {
-        text: t('This clip was changed meanwhile, so the export was saved next to it.'),
+        text: t('This clip was changed meanwhile, so your save was kept next to it.'),
         tooltip: answer.path,
         revealProject: answer.project_id
       }

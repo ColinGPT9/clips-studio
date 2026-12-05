@@ -50,6 +50,7 @@ class ScriptedOllama:
     def __init__(self, script=()):
         self.script = list(script)
         self.asked = []
+        self.judged = []
 
     def get(self, url, timeout=None):
         return Resp(200, {"models": [{"name": "gemma4:e4b", "modified_at": "2026-11-01"}]})
@@ -57,6 +58,11 @@ class ScriptedOllama:
     def post(self, url, json=None, timeout=None):
         if url.endswith("/api/show"):
             return Resp(200, {"capabilities": ["completion", "tools"]})
+        if json and json.get("format") == agent.JUDGE_FORMAT:
+            # The claim check's second look (fix-1205): no claim, and not
+            # one of the chat's own turns.
+            self.judged.append(json)
+            return Resp(200, {"message": {"role": "assistant", "content": '{"did": false}'}})
         self.asked.append(json)
         step = self.script.pop(0) if self.script else "All done."
         if isinstance(step, str):
@@ -580,3 +586,30 @@ def test_the_model_is_told_whether_the_attached_video_is_in_the_queue_now(app, v
     app.say("ok")
     app.chat("what is this?", attachment={"path": video})
     assert f"Right now job {job} of this video is in the queue." in json.dumps(app.asked[-1]["messages"])
+
+
+# ---- fix-1205: the app's own line when an animation wasn't made ------------------
+
+def test_a_failed_animation_comes_back_with_the_apps_reason(app, monkeypatch):
+    import io
+    import urllib.error
+
+    from kitty_editor import live
+
+    def refuse(method, path, body=None, timeout=60.0):
+        if path.endswith("/animations"):
+            detail = {"detail": {"message": live.MESSAGES["sheet"], "reason": "editor_sheet"}}
+            raise urllib.error.HTTPError(path, 409, "Conflict", {}, io.BytesIO(json.dumps(detail).encode()))
+        return {}
+
+    monkeypatch.setattr(mcp, "_request", refuse)
+    app.say([("add_animation", {"clip_id": 3, "effect": "snow"})], "Try refreshing the page and ask again.")
+    r = app.chat("add snow to clip 3")
+    assert r.status_code == 200, r.text
+    assert r.json()["animation_failed"] == {"tool": "add_animation", "reason": live.MESSAGES["sheet"]}
+
+
+def test_no_failure_line_without_an_animation_ask(app):
+    app.say("You have 3 clips.")
+    r = app.chat("how many clips do I have?")
+    assert r.status_code == 200 and "animation_failed" not in r.json()

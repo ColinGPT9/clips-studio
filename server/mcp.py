@@ -1165,13 +1165,14 @@ def _layers_line(layers) -> str:
     return " Layers now: " + "; ".join(parts) + "."
 
 
-# Shows now (N5): an editor layer is in the preview at once; export is only
-# for a file to post. Held: the window reopens with it. Later: no editor here.
+# Shows now (N5): an editor layer is in the preview at once; the editor's Save
+# (its Export, for a clip project: fix-1205) is only for the clip's video, to
+# post it. Held: the window reopens with it. Later: no editor here.
 _SHOWS = {
     "applied": " It shows in the editor's preview now: press play or move the playhead into that time. "
-               "Exporting is only needed for a video file to post.",
-    "held": " It shows in the preview in a moment, when the editor reopens with it. Exporting is only "
-            "needed for a video file to post.",
+               "Saving in the editor is only needed to update the clip's video for posting.",
+    "held": " It shows in the preview in a moment, when the editor reopens with it. Saving in the editor "
+            "is only needed to update the clip's video for posting.",
     "later": " It shows the next time the project opens on the Editor page.",
 }
 _GONE = {"applied": " It is gone from the preview now.", "held": " It goes from the preview in a moment, "
@@ -1324,7 +1325,7 @@ def _remove_animations(args: dict) -> str:
             what = (f'"{names[0]}"' if len(names) == 1 and which != "all" else f"{count} animation(s)")
             return (f"Removed {what} from the editor project of {_clip_named(clip_id, editor)}."
                     f"{_GONE.get(editor.get('applied'), '')} The clip's video loses it the next time you "
-                    f"export from the editor.{_layers_line(editor.get('layers'))}")
+                    f"save in the editor.{_layers_line(editor.get('layers'))}")
         if editor.get("in_picture"):
             return ("The animations in this clip came with its video from an earlier export, so they can't "
                     "be taken off here. Delete them in a new project from the clip's original, or ask to "
@@ -1934,7 +1935,7 @@ TOOLS: list[dict] = [
             "hyperframes_catalog and set only the variables it lists. Leave duration out: full-frame "
             "effects cover the whole clip, cards keep their own length. start is seconds into the clip. "
             "Set replace_last to change the animation you added last instead of adding another. The "
-            "layer shows in the editor's preview right away; no export is needed to see it. html (a "
+            "layer shows in the editor's preview right away; no save or export is needed to see it. html (a "
             "full HyperFrames composition) or request (plain words, written only by a cloud model) "
             "instead of effect. Making it takes a minute or more."
         ),

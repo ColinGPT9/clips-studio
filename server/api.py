@@ -3578,6 +3578,7 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
             OPEN_ATTACHED,
             added_before,
             aim_at_open_clip,
+            animation_failure,
             box_tools,
             clip_unchosen,
             guarded_call,
@@ -3768,7 +3769,7 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
                     # and never queued again (call_tool finds its job).
                     return att.IMPORTING_TEXT, None
                 traceback.print_exc()
-                return "That did not work — something failed inside the app.", None
+                return "That did not work: something failed inside the app.", None
             except Exception:  # a tool failing is news, not a crash
                 # Unlike the refusal above, this is an unexpected internal
                 # failure rather than our own API saying no. Its text can
@@ -3776,7 +3777,7 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
                 # steps the window shows, and the model cannot correct itself
                 # from it anyway. The console gets the whole thing.
                 traceback.print_exc()
-                return "That did not work — something failed inside the app.", None
+                return "That did not work: something failed inside the app.", None
             structured = None
             if name == "schedule_clips_plan":
                 # The same call the tool just made, for the items rather than
@@ -3822,7 +3823,12 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
         def finish(answer: dict) -> dict:
             """The answer, with what happened to the attached video (none
             sent: unchanged), and a stopped queue started for it, as Add
-            videos does right after adding."""
+            videos does right after adding. An animation that was asked for
+            and not made carries the app's own reason (`animation_failed`),
+            which the window shows under the reply."""
+            failed = animation_failure(answer.get("steps") or [])
+            if failed:
+                answer["animation_failed"] = failed
             for step in answer.get("steps") or ():
                 if step.get("tool") == "queue_local_file" and isinstance(step.get("arguments"), dict):
                     step["arguments"].pop("path", None)
@@ -4150,6 +4156,8 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
 
     @app.get("/settings")
     def get_settings():
+        from video.outro import enabled as outro_enabled
+
         return {
             "model": config["llm"]["backend"].split("/", 1)[-1],
             "channel": config.get("channel", ""),
@@ -4159,7 +4167,7 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
             "translation_model": config.get("llm", {}).get("translation_model", ""),
             # Absent counts as OFF, matching how the pipeline reads it
             # (video.outro.enabled), so the toggle shows what clips will get.
-            "outro": config.get("clips", {}).get("outro", False),
+            "outro": outro_enabled(config),
             "min_score": int(config.get("clips", {}).get("min_score", 55)),
             "youtube_cookies": ytdlp_common.cookies(),  # as the engine uses it: "", "firefox" or "file"
             # Settings → Export: the preset the Export button uses (Original

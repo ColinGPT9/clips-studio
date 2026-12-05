@@ -29,6 +29,9 @@ export interface ChatTurn {
   action?: { kind: 'remake'; path: string; name: string }
   /** Under a status line: an example that fills the message box. */
   suggest?: string
+  /** Under a reply: the app's own line when an animation it asked for was
+   *  not made, with the reason (never sent back to the model). */
+  notice?: string
 }
 
 /** The video attached to the next message (a path on this PC: nothing is
@@ -180,6 +183,19 @@ export function plainReply(text: string): string {
       return out
     })
     .join('\n')
+}
+
+/** The line under a reply when an animation was asked for and not made or
+ *  changed: the app's own words and the engine's reason, so the person
+ *  never has only the model's account of it ("try refreshing the page"). */
+export function animationNotice(
+  failed: { tool?: string; reason?: string } | null | undefined,
+  tr: (s: string) => string
+): string {
+  const reason = String(failed?.reason ?? '').trim()
+  if (!reason) return ''
+  const lead = failed?.tool === 'change_animation' ? tr('The animation wasn’t changed:') : tr('The animation wasn’t made:')
+  return `${lead} ${tr(reason)}`
 }
 
 /** A tool result that says nothing changed: a refusal or a list of effects

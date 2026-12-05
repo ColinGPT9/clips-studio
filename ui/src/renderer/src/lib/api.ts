@@ -505,6 +505,9 @@ export const api = {
       plan: { items: PublishPlanItem[]; warnings: string[] } | null
       /** What happened to the attached video; absent when none was sent. */
       attachment?: AttachmentOutcome
+      /** An animation asked for in this reply and not made or changed: the
+       *  app's own reason (server/agent.py animation_failure). */
+      animation_failed?: { tool: string; reason: string }
     }>('/agent/chat', {
       method: 'POST',
       body: JSON.stringify({ message, history, defaults, model, context, run, ...extra })

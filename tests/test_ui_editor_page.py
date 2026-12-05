@@ -383,13 +383,15 @@ def test_publish_is_the_clips_pages_one_clip_window():
     # Off stays reachable by Tab (its reason is read out), the click ignored (F1 U-6).
     assert "{publish !== 'none' && (" in view and "aria-disabled={publishOff !== null}" in view
     assert " disabled={publishOff" not in view and "if (publishOff !== null) return" in view
-    for words in ("Export first: Publish sends the clip in your Library.",
-                  "Wait for the export to finish."):
+    # A clip project's editor button is Save (fix-1205), so the reasons say Save.
+    for words in ("Save first: Publish sends the clip in your Library.",
+                  "Wait for the save to finish."):
         assert f"t('{words}')" in view, words
     # On under the Clips page's rule: whether or not a provider is set up;
     # the window says what is (F1 U-4, bb F-2).
     assert "set up WoopSocial or Upload-Post" not in view and "const publishOff = exportWhy" in view
-    assert "Your last export was saved next to this clip, not as its video" in view
+    assert "Your last save was kept next to this clip, not as its video" in view
+    assert "Export first" not in view and "after your export" not in view
     # Read again before it opens: the clip may have changed meanwhile.
     opener = view[view.index("const openPublish = async"):]
     opener = opener[:opener.index("\n  }\n")]

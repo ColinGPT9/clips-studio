@@ -775,8 +775,8 @@ def test_add_animation_to_the_open_editor_project_is_a_layer_and_never_re_render
     text = _call("add_animation", {"clip_id": 5, "block": "lt-neon-border", "start": 2,
                                    "project_id": "a" * 32})["content"][0]["text"]
     assert text == ('Added "lt-neon-border" to clip 5 as its own layer on the Editor page, from 2 s to 6.8 s. '
-                    "It shows in the preview in a moment, when the editor reopens with it. Exporting is only "
-                    "needed for a video file to post.")
+                    "It shows in the preview in a moment, when the editor reopens with it. Saving in the "
+                    "editor is only needed to update the clip's video for posting.")
     # N5: never "see it after you export".
     assert "next time you export" not in text
     body = next(b for m, p, b in engine.sent if (m, p) == ("POST", "/clips/5/animations"))
@@ -978,7 +978,8 @@ def test_a_whole_clip_layer_says_it_shows_now_and_lists_the_layers(monkeypatch):
     text = _call("add_animation", {"clip_id": 3, "effect": "lens-rain", "until_end": True})["content"][0]["text"]
     assert text == ('Added "Rain on the lens" to clip 3 ("Flash Flood Escape") as its own layer on the Editor '
                     "page, from 0 s to 21.5 s (the whole clip). It shows in the editor's preview now: press play "
-                    "or move the playhead into that time. Exporting is only needed for a video file to post. "
+                    "or move the playhead into that time. Saving in the editor is only needed to update the "
+                    "clip's video for posting. "
                     "It took about 71 seconds to make. Layers now: Rain on the lens 0-21.5 s.")
     assert engine.sent[0][2] == {"effect": "lens-rain", "until_end": True}
 

@@ -108,7 +108,7 @@ SYSTEM = (
     "effect. Leave duration out unless they give a length. For their own words on screen (a lower "
     "third, a title), pick an effect marked text and put their words in its variables.\n"
     "An animation added on the Editor page shows in its preview at once. Never tell them to "
-    "export to see it.\n"
+    "save or export to see it.\n"
     "To change an animation already added, use change_animation or add_animation with "
     "replace_last; for a new one, leave replace_last out. Never say you added, changed or fixed something unless a tool did it in this turn."
 )
@@ -216,6 +216,45 @@ CHECK = ("No tool ran in this turn, so nothing in the app changed, but your repl
 CHECK_REFUSED = ("Your reply says something changed, but the tool refused it, so nothing in the app changed. "
                  "Tell them in one or two plain sentences what was refused and why. Call nothing.")
 NOTHING_CHANGED_LINE = "Nothing was changed in the app for this reply."
+# The second look at a reply after which nothing changed (fix-1205, his
+# click-through on Dec 5: after two failed animation tries, "cut the first two
+# seconds of this clip" got "I've trimmed the beginning of the clip." with no
+# tool call). The patterns above know only the words seen before; this asks
+# the model itself, in a short call of its own with no tools and no thinking,
+# whether the reply says something was done. Asked only when the turn's own
+# structure says nothing changed (no tool that changes things ran, or each was
+# refused, and no plan card), so a real change is never second-guessed.
+JUDGE_SYSTEM = (
+    "You check one reply from the assistant of a video app. Nothing in the app was changed while that "
+    "reply was written: no clip, video, animation, job or post. Answer did=true when the reply tells the "
+    "person that the assistant did, made or changed something in the app in this reply, or that it is "
+    "doing it now. Answer did=false when it only answers a question, explains, describes what the "
+    "person can do, asks something back, says it can't or didn't do it, or tells what an earlier reply "
+    "did."
+)
+JUDGE_FORMAT = {"type": "object", "properties": {"did": {"type": "boolean"}}, "required": ["did"]}
+# How long the second look may take before the reply goes out unchecked by it.
+JUDGE_TIMEOUT = 20
+
+
+def judge_prompt(message: str, reply: str) -> list[dict]:
+    """The second look's own short chat: the person's words and the reply."""
+    return [{"role": "system", "content": JUDGE_SYSTEM},
+            {"role": "user", "content": f"The person wrote:\n{str(message or '')[:1500]}\n\n"
+                                        f"The assistant replied:\n{str(reply or '')[:1500]}"}]
+
+
+def judge_answer(content: str) -> bool | None:
+    """The second look's answer: True (the reply claims a change), False, or
+    None when it can't be read (the reply then goes out as it is)."""
+    try:
+        got = json.loads(content or "")
+    except ValueError:
+        return None
+    did = got.get("did") if isinstance(got, dict) else None
+    return did if isinstance(did, bool) else None
+
+
 # NUDGE after a tool already did the work: answer, never run it again (R8).
 NUDGE_DONE = "The tool already ran. Tell them what it did in one or two plain sentences. Call nothing."
 # A call this reply already made and had refused, asked for again (R2).
@@ -386,6 +425,33 @@ def last_change(steps: list[dict]) -> str:
     return ""
 
 
+# The tools that make or change an animation, and the app's own lead-ins of a
+# result that says it failed (the engine's refusals, server/api.py run_tool's
+# failures, server/mcp.py NOT_IN_EDITOR and NO_CLIP_CHOSEN). A list of
+# effects to pick from is an answer, not a failure.
+ANIMATION_TOOLS = ("add_animation", "change_animation")
+_FAILED = re.compile(r"^(?:That was refused|That did not work|Not done|Nothing was changed)\s*:\s*", re.IGNORECASE)
+
+
+def animation_failure(steps: list[dict]) -> dict | None:
+    """The app's own sentence when an animation was asked of a tool in this
+    reply and none was made or changed: {"tool", "reason"} from the last
+    failed call, so the window can say it under the reply in its own words
+    (fix-1205: the model told the person to "try refreshing the page").
+    None when one worked, or none failed."""
+    tried = [s for s in steps or () if isinstance(s, dict) and s.get("tool") in ANIMATION_TOOLS]
+    if not tried or any(_changed(s) for s in tried):
+        return None
+    for s in reversed(tried):
+        result = str(s.get("result") or "").strip()
+        if result.startswith(SAME_REFUSED):
+            result = result[len(SAME_REFUSED):].strip()
+        m = _FAILED.match(result)
+        if m and result[m.end():].strip():
+            return {"tool": s["tool"], "reason": result[m.end():].strip()}
+    return None
+
+
 CHECK_PART = ("One tool changed something, but another was refused, so part of what they asked did not happen. "
               "Tell them in one or two plain sentences what changed and what was refused and why. Call nothing.")
 
@@ -404,6 +470,11 @@ def without_claims(text: str) -> str:
         if question:
             kept.append(question)
     return " ".join(kept)
+
+
+def questions_of(text: str) -> str:
+    """Only the questions of a reply ("" when it asks nothing)."""
+    return " ".join(q for q in (_question(s) for s in _sentences(text)) if q)
 
 
 # A sentence that tells how the effect looks or lasts now: kept out of a
@@ -851,18 +922,24 @@ def _opening(message: str, history: list[dict], context: str, facts: str = "") -
 
 
 def _exchange(messages: list[dict], specs: list[dict], call_tool, ask, model_name: str, log_dir=None,
-              act_nudge: str = "") -> dict:
+              act_nudge: str = "", judge=None) -> dict:
     """The loop both run() and run_cloud() share: ask the model; run its
     tool calls; answer. One NUDGE after an empty turn (N4), one CHECK after a
     reply that claims a change no tool made (N6), each at most once an
     exchange; a turn log line each time (no message text). With act_nudge
     (a video attached), one more turn when the first answer changed nothing
-    and used none of the attached video's tools."""
+    and used none of the attached video's tools.
+
+    `judge(message, reply)` (optional) is the second look: True when a reply
+    after which nothing changed still says something was done. It is asked
+    only when nothing changed, no plan card was made and the patterns saw no
+    claim; None (it failed) leaves the reply as it is."""
     import time as _time
 
     steps: list[dict] = []
     plan: dict | None = None
     nudged = checked = acted = False
+    judged = False
     refused: dict[str, str] = {}
     last_user = messages[-1] if messages and messages[-1].get("role") == "user" else {}
     wants_change = asked_for_change(str(last_user.get("content") or ""), messages[:-1])
@@ -896,6 +973,18 @@ def _exchange(messages: list[dict], specs: list[dict], call_tool, ask, model_nam
                 log_turn(log_dir, entry)
                 messages.append({"role": "user", "content": act_nudge})
                 continue
+            judged = False
+            if text and not claims and not changed and plan is None and judge is not None:
+                # The structure of the turn says nothing changed: the model
+                # itself is asked whether the reply says otherwise.
+                t1 = _time.monotonic()
+                try:
+                    verdict = judge(str(last_user.get("content") or ""), text)
+                except Exception:
+                    verdict = None
+                entry["judge"] = verdict
+                entry["judge_seconds"] = round(_time.monotonic() - t1, 2)
+                judged = claims = verdict is True
             if text and not checked:
                 check = None
                 if claims and not changed:
@@ -919,7 +1008,9 @@ def _exchange(messages: list[dict], specs: list[dict], call_tool, ask, model_nam
             if text and checked and claims and not changed:
                 # The line first, and the false claim taken out, so the reply
                 # never says both (check:anim M3).
-                rest = without_claims(text)
+                # Caught only by the second look: the patterns can't tell
+                # which sentence claims it, so only its questions stay.
+                rest = without_claims(text) if not judged else questions_of(text)
                 text = NOTHING_CHANGED_LINE + (f"\n\n{rest}" if rest else "")
                 entry["action"] = "claim_left"
             if not text and changed:
@@ -1020,7 +1111,20 @@ def run(
                 "thinking_len": len(reply.get("thinking") or ""),
                 "tool_message": lambda name, call_id, text: {"role": "tool", "content": text}}
 
-    return _exchange(messages, specs, call_tool, ask, model, log_dir, act_nudge)
+    def judge(message_text, reply_text):
+        # The same model and context size as the chat, so Ollama keeps the
+        # model loaded as it is; no tools, no thinking, a one-field answer.
+        r = requests.post(
+            f"{host}/api/chat",
+            json={"model": model, "messages": judge_prompt(message_text, reply_text), "stream": False,
+                  "think": False, "format": JUDGE_FORMAT,
+                  "options": {"num_ctx": num_ctx, "temperature": 0, "num_predict": 16}},
+            timeout=JUDGE_TIMEOUT,
+        )
+        r.raise_for_status()
+        return judge_answer((r.json().get("message") or {}).get("content") or "")
+
+    return _exchange(messages, specs, call_tool, ask, model, log_dir, act_nudge, judge=judge)
 
 
 def run_cloud(message: str, history: list[dict], tools: list[dict], call_tool, backend,
