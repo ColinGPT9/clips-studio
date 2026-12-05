@@ -488,3 +488,95 @@ def test_every_recommendation_explains_itself():
     for vram in (None, 0, 6, 12, 24):
         rec = recommend_for(vram)
         assert rec["model"] and rec["reason"]
+
+
+# ---- FFmpeg's minimum version on a run from source ----------------------------
+
+
+@pytest.mark.parametrize("line, release", [
+    ("8.1.2-essentials_build-www.gyan.dev Copyright (c) 2000-2026", ((8, 1), "8.1.2")),
+    ("4.4.2-0ubuntu0.22.04.1 Copyright (c) 2000-2021", ((4, 4), "4.4.2")),
+    ("n5.0.1-8-g1234 Copyright", ((5, 0), "5.0.1")),
+    ("5.1 Copyright", ((5, 1), "5.1")),
+    ("N-124941-g54749da98a-20260610 Copyright", None),
+    ("2026-06-10-git-54749da98a-full_build", None),
+    ("", None),
+])
+def test_ffmpeg_release_is_read_from_the_version_line(line, release):
+    assert preflight.ffmpeg_release(line) == release
+
+
+def _ffmpeg_on_path(monkeypatch, line, frozen=False):
+    monkeypatch.setattr(preflight, "ffmpeg", lambda: "C:/tools/ffmpeg.exe")
+    monkeypatch.setattr(preflight, "ffprobe", lambda: "C:/tools/ffprobe.exe")
+    monkeypatch.setattr(preflight, "_binary_version", lambda path, label: line)
+    if frozen:
+        monkeypatch.setattr(preflight.sys, "frozen", True, raising=False)
+    else:
+        monkeypatch.delattr(preflight.sys, "frozen", raising=False)
+    return {c.name: c for c in preflight.check_ffmpeg()}
+
+
+def test_an_old_ffmpeg_stops_a_run_from_source(monkeypatch):
+    checks = _ffmpeg_on_path(monkeypatch, "4.4.2-0ubuntu0.22.04.1 Copyright (c) 2000-2021")
+    ffmpeg, ffprobe = checks["ffmpeg"], checks["ffprobe"]
+    assert ffmpeg.ok is False and ffmpeg.blocking is True
+    assert ffmpeg.fix.startswith("This FFmpeg (4.4.2) is too old: Clips Kitty needs FFmpeg 5.1 or newer.")
+    assert "python scripts/fetch_ffmpeg.py" in ffmpeg.fix
+    assert ffprobe.ok is False and ffprobe.fix.startswith("This FFprobe (4.4.2) is too old")
+    assert "\u2014" not in ffmpeg.fix
+    assert preflight.Preflight(checks=list(checks.values())).ready is False
+
+
+@pytest.mark.parametrize("line", [
+    "n5.0.3 Copyright", "5.0.1-full_build Copyright",
+])
+def test_ffmpeg_5_0_is_too_old_with_or_without_the_n(monkeypatch, line):
+    assert _ffmpeg_on_path(monkeypatch, line)["ffmpeg"].ok is False
+
+
+@pytest.mark.parametrize("line", [
+    "8.1.2-essentials_build-www.gyan.dev Copyright",  # what the installer bundles
+    "n5.1.6 Copyright",
+    "5.1 Copyright",
+    "9.1-full_build Copyright",                        # no "too new"
+    "N-124941-g54749da98a-20260610 Copyright",         # a git build
+])
+def test_ffmpeg_5_1_and_newer_pass(monkeypatch, line):
+    checks = _ffmpeg_on_path(monkeypatch, line)
+    assert checks["ffmpeg"].ok and checks["ffprobe"].ok
+    assert checks["ffmpeg"].detail == line and checks["ffmpeg"].fix == ""
+
+
+def test_the_installed_app_is_never_stopped_for_a_version(monkeypatch):
+    checks = _ffmpeg_on_path(monkeypatch, "4.4.2 Copyright", frozen=True)
+    assert checks["ffmpeg"].ok and checks["ffprobe"].ok
+
+
+def test_no_ffmpeg_from_source_says_how_to_get_it(monkeypatch):
+    checks = _ffmpeg_on_path(monkeypatch, "")
+    fix = checks["ffmpeg"].fix
+    assert checks["ffmpeg"].ok is False and checks["ffmpeg"].detail == "not found"
+    assert "python scripts/fetch_ffmpeg.py" in fix
+    assert "5.1" in fix and "libx264" in fix and "libass" in fix
+
+
+def test_no_ffmpeg_in_the_installed_app_keeps_its_message(monkeypatch):
+    fix = _ffmpeg_on_path(monkeypatch, "", frozen=True)["ffmpeg"].fix
+    assert fix.startswith("This should ship with Clips Kitty. Reinstall the app")
+    assert "fetch_ffmpeg" not in fix
+
+
+def test_ollama_check_survives_requests_not_importing(monkeypatch):
+    import builtins
+
+    real = builtins.__import__
+
+    def no_requests(name, *a, **k):
+        if name == "requests":
+            raise ImportError("no requests")
+        return real(name, *a, **k)
+
+    monkeypatch.setattr(builtins, "__import__", no_requests)
+    check = preflight.check_ollama("http://localhost:11434", "gemma:7b")[0]
+    assert check.ok is False and "ImportError" in check.detail

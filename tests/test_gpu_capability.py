@@ -372,3 +372,66 @@ def test_old_driver_verdict_survives_the_warning_firing_only_once(monkeypatch):
     assert driver_too_old(cuda_usable()[1])
     assert "An NVIDIA GPU gives" not in preflight.check_gpu().fix
     assert calls["n"] == 3
+
+
+# --- a CPU-only PyTorch on an NVIDIA PC (#281) ----------------------------------
+
+
+def _cpu_only_torch(monkeypatch, nvidia_smi):
+    _patch(monkeypatch, _FakeCuda(available=False))
+    import torch
+
+    from core import gpu
+
+    monkeypatch.setattr(torch.version, "cuda", None)
+    monkeypatch.setattr(gpu, "_nvidia_driver_present", lambda: nvidia_smi)
+
+
+def test_a_cpu_only_torch_on_an_nvidia_pc_says_so(monkeypatch):
+    from core import preflight
+    from core.gpu import cpu_only_torch, driver_too_old
+
+    _cpu_only_torch(monkeypatch, nvidia_smi=True)
+    usable, reason = cuda_usable()
+    assert usable is False and reason != NO_GPU
+    assert cpu_only_torch(reason) and not driver_too_old(reason)
+
+    monkeypatch.delattr(preflight.sys, "frozen", raising=False)
+    check = preflight.check_gpu()
+    assert check.ok is False and check.blocking is False
+    assert "CPU-only PyTorch build" in check.detail
+    assert "--index-url https://download.pytorch.org/whl/cu130" in check.fix
+    assert "pip uninstall -y torch torchvision" in check.fix
+    assert "An NVIDIA GPU gives" not in check.fix
+
+
+def test_a_cpu_only_torch_without_nvidia_keeps_todays_text(monkeypatch):
+    from core import preflight
+
+    _cpu_only_torch(monkeypatch, nvidia_smi=False)
+    assert cuda_usable() == (False, NO_GPU)
+    monkeypatch.delattr(preflight.sys, "frozen", raising=False)
+    check = preflight.check_gpu()
+    assert check.detail == f"{NO_GPU} — running on CPU"
+    assert "An NVIDIA GPU gives" in check.fix
+
+
+def test_a_cpu_only_torch_is_never_called_an_old_driver(monkeypatch):
+    """NVML can see the card on Linux even with a CPU build; the build is the
+    problem, not the driver."""
+    from core.gpu import cpu_only_torch, driver_too_old
+
+    _cpu_only_torch(monkeypatch, nvidia_smi=True)
+    import torch
+
+    monkeypatch.setattr(torch.cuda, "_raw_device_count_nvml", lambda: 1, raising=False)
+    reason = cuda_usable()[1]
+    assert cpu_only_torch(reason) and not driver_too_old(reason)
+
+
+def test_the_installed_app_is_not_sent_to_pip_for_a_cpu_only_build(monkeypatch):
+    from core import preflight
+
+    _cpu_only_torch(monkeypatch, nvidia_smi=True)
+    monkeypatch.setattr(preflight.sys, "frozen", True, raising=False)
+    assert "pip" not in preflight.check_gpu().fix

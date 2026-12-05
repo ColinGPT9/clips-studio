@@ -13,6 +13,7 @@ something looks broken.
 Nothing here raises — a check that itself fails is reported as a failed check.
 """
 
+import re
 import shutil
 import subprocess
 import sys
@@ -69,20 +70,59 @@ def _binary_version(path: str, label: str) -> str:
         return ""
 
 
+# The oldest FFmpeg the pipeline runs on: it passes -fps_mode, which FFmpeg
+# 5.1 added (#286). An older one passes -version, so without this the setup
+# screen said "ready" and every clip then failed. The installed app ships
+# 8.1.2, so only a run from source can meet an older one.
+FFMPEG_MIN = (5, 1)
+FETCH_FFMPEG = "python scripts/fetch_ffmpeg.py"
+
+# "4.4.2-0ubuntu0.22.04.1", "n5.0.1-...", "8.1.2-essentials_build-...". A git
+# build ("N-124941-g54749da98a-20260610") has no release number and matches
+# nothing, which is right: it is newer than any release.
+_FFMPEG_RELEASE = re.compile(r"^n?(\d+)\.(\d+)((?:\.\d+)*)")
+
+
+def ffmpeg_release(version: str) -> tuple[tuple[int, int], str] | None:
+    """`((major, minor), "4.4.2")` from a `-version` line, or None when it
+    names no release (a git build, or something unexpected)."""
+    m = _FFMPEG_RELEASE.match((version or "").strip())
+    if not m:
+        return None
+    return (int(m.group(1)), int(m.group(2))), f"{m.group(1)}.{m.group(2)}{m.group(3)}"
+
+
 def check_ffmpeg() -> list[Check]:
+    # A run from source finds whatever FFmpeg is on PATH, and has a command
+    # line to fetch the tested one. The installed app carries its own, so it
+    # is never sent to a command line and never stopped for a version.
+    source = not getattr(sys, "frozen", False)
+    minimum = ".".join(map(str, FFMPEG_MIN))
     checks = []
     for label, path in (("ffmpeg", ffmpeg()), ("ffprobe", ffprobe())):
         # A bare name means nothing resolved it — not bundled, not on PATH.
         resolved = path != label or shutil.which(label) is not None
         version = _binary_version(path, label) if resolved else ""
-        checks.append(Check(
-            name=label,
-            ok=bool(version),
-            detail=version or "not found",
-            fix="" if version else
-                "This should ship with Clips Kitty. Reinstall the app, or "
-                "install FFmpeg and put it on your PATH.",
-        ))
+        if not version:
+            checks.append(Check(
+                name=label, ok=False, detail="not found",
+                fix=f"Run {FETCH_FFMPEG}, or install FFmpeg {minimum} or newer "
+                    "with libx264 and libass and put it on your PATH." if source else
+                    "This should ship with Clips Kitty. Reinstall the app, or "
+                    "install FFmpeg and put it on your PATH.",
+            ))
+            continue
+        release = ffmpeg_release(version)
+        if source and release is not None and release[0] < FFMPEG_MIN:
+            name = "FFmpeg" if label == "ffmpeg" else "FFprobe"
+            checks.append(Check(
+                name=label, ok=False, detail=version,
+                fix=f"This {name} ({release[1]}) is too old: Clips Kitty needs FFmpeg "
+                    f"{minimum} or newer. Run {FETCH_FFMPEG} to get the tested version, "
+                    f"or install FFmpeg {minimum} or newer with libx264 and libass.",
+            ))
+            continue
+        checks.append(Check(name=label, ok=True, detail=version))
     return checks
 
 
@@ -94,9 +134,11 @@ def check_ollama(host: str, model: str) -> list[Check]:
     developer runs, where it means the familiar thing — so the advice given
     depends on which of the two this is.
     """
-    import requests
-
     try:
+        # Inside the try: a copy whose requests will not import is a failed
+        # check like any other, not a crashed setup screen.
+        import requests
+
         r = requests.get(f"{host.rstrip('/')}/api/tags", timeout=5)
         r.raise_for_status()
         installed = [m.get("name", "") for m in (r.json().get("models") or [])]
@@ -275,6 +317,15 @@ def check_voice() -> Check:
     return Check(name="voice", ok=True, detail="Built-in voice ready")
 
 
+# For a run from source on an NVIDIA PC with the CPU-only PyTorch: the CUDA 13
+# build the installed app ships. Uninstalled first, because pip takes the
+# CPU build as already satisfying "torch" and would change nothing.
+TORCH_CUDA_COMMAND = ("pip uninstall -y torch torchvision, then pip install torch torchvision "
+                      "--index-url https://download.pytorch.org/whl/cu130")
+TORCH_FROM_SOURCE = ("PyTorch did not load, so transcription and tracking cannot run. "
+                     "Run: pip install -r requirements.txt")
+
+
 def check_gpu() -> Check:
     """Not blocking: the app works on CPU, just slowly. Worth saying so
     plainly rather than letting someone conclude it's broken."""
@@ -282,12 +333,14 @@ def check_gpu() -> Check:
         NO_GPU,
         REINSTALL_HINT,
         TORCH_NOT_LOADED,
+        cpu_only_torch,
         cuda_usable,
         driver_too_old,
         gpu_too_old,
     )
 
     usable, reason = cuda_usable()
+    source = not getattr(sys, "frozen", False)
 
     # PyTorch not loading is not a GPU problem and has no CPU fallback:
     # transcription and tracking need it too. Telling someone to wait for a
@@ -295,7 +348,7 @@ def check_gpu() -> Check:
     if not usable and reason.startswith(TORCH_NOT_LOADED):
         return Check(name="gpu", ok=False, blocking=False,
                      detail=f"{reason} — the install is incomplete",
-                     fix=REINSTALL_HINT)
+                     fix=TORCH_FROM_SOURCE if source else REINSTALL_HINT)
 
     if usable:
         try:
@@ -313,7 +366,12 @@ def check_gpu() -> Check:
     # was fine right up until the job crashed on it. It is still not blocking —
     # CPU genuinely works — but it is not "fine", and the two cases share no
     # remedy at all.
-    if reason == NO_GPU:
+    if source and cpu_only_torch(reason):
+        # From source, `pip install -r requirements.txt` takes the CPU-only
+        # torch on Windows (#281). The card is fine; the install says why not.
+        fix = ("Processing will run on the CPU, which works but is slower. This "
+               f"PyTorch was installed without CUDA. To use the GPU, run: {TORCH_CUDA_COMMAND}")
+    elif reason == NO_GPU:
         fix = ("Clips Kitty works without a GPU, but processing is much "
                "slower. An NVIDIA GPU gives the biggest speed-up.")
     elif driver_too_old(reason):
