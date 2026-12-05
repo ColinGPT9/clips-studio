@@ -25,7 +25,47 @@ crash halfway through their video.
 # by identity rather than by matching on prose, which would rot.
 NO_GPU = "no CUDA GPU detected"
 
+# A card is there but the installed driver is older than the CUDA this build
+# of PyTorch was made with (issue #311: driver 566.36 against a CUDA 13 build).
+# Neither "no GPU" nor anything a release fixes: the remedy is a driver update.
+_DRIVER_TOO_OLD = "NVIDIA driver is too old"
+
 _DEVICE: str | None = None
+
+# torch shows its old-driver warning only once per process (c10 caches the
+# failed device count), and its NVML fallback below is Linux-only. So the
+# first verdict is remembered: the driver cannot change while we run, and
+# without this every later check (Settings, feedback diagnostics) would say
+# "no CUDA GPU detected" again.
+_OLD_DRIVER_SEEN = False
+
+
+def driver_too_old(reason: str) -> bool:
+    """Whether `reason` says the card is fine but its driver is too old."""
+    return _DRIVER_TOO_OLD in reason
+
+
+def _old_driver_warning(caught) -> bool:
+    for w in caught:
+        text = str(w.message).lower()
+        if "driver" in text and ("too old" in text or "insufficient" in text):
+            return True
+    return False
+
+
+def _card_present(torch) -> bool:
+    """Whether NVML sees an NVIDIA card even though CUDA would not start.
+
+    Only consulted after torch.cuda.is_available() said no, for when torch has
+    already shown its old-driver warning once in this process. The probe is a
+    private torch function, so anything odd about it means "no card": -1 is
+    NVML missing, and a raise or a missing attribute is an older torch.
+    """
+    try:
+        probe = getattr(torch.cuda, "_raw_device_count_nvml", None)
+        return probe is not None and int(probe()) > 0
+    except Exception:
+        return False
 
 
 def gpu_too_old(reason: str) -> bool:
@@ -78,8 +118,22 @@ def cuda_usable() -> tuple[bool, str]:
     except Exception as e:
         return False, f"PyTorch did not load ({type(e).__name__})"
 
+    global _OLD_DRIVER_SEEN
     try:
-        if not torch.cuda.is_available():
+        import warnings
+
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            available = torch.cuda.is_available()
+        if not available:
+            if _old_driver_warning(caught) or _card_present(torch):
+                _OLD_DRIVER_SEEN = True
+            if _OLD_DRIVER_SEEN:
+                cuda = getattr(getattr(torch, "version", None), "cuda", None) or "?"
+                return False, (
+                    f"NVIDIA GPU found, but the {_DRIVER_TOO_OLD} for this "
+                    f"PyTorch build (CUDA {cuda})"
+                )
             return False, NO_GPU
 
         name = torch.cuda.get_device_name(0)

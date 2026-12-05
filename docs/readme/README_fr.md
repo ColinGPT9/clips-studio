@@ -32,11 +32,11 @@
 
 <a href="https://youtu.be/g1dMqrq-YaI"><img src="https://github.com/user-attachments/assets/2a1bdd85-723e-46d6-b74b-00579c71b6a7" alt="Clips Kitty turning an NBA broadcast into a 9:16 clip that follows the ball" width="100%"></a>
 
-<a id="star-and-share-clips-kitty--goal-700"></a>
+<a id="star-and-share-clips-kitty--goal-800"></a>
 
-### Mettez une étoile à Clips Kitty et partagez-le ⭐ Objectif : 700
+### Mettez une étoile à Clips Kitty et partagez-le ⭐ Objectif : 800
 
-[![Stars so far](https://badgen.net/github/stars/ColinGPT9/clips-studio?label=stars%20so%20far&color=0969da&scale=1.6)](https://github.com/ColinGPT9/clips-studio/stargazers) **sur 700**
+[![Stars so far](https://badgen.net/github/stars/ColinGPT9/clips-studio?label=stars%20so%20far&color=0969da&scale=1.6)](https://github.com/ColinGPT9/clips-studio/stargazers) **sur 800**
 
 **Merci de mettre une étoile au dépôt et de le partager.** Cela ne vous coûte rien, et il
 n'y a aucun budget marketing derrière ce projet : le bouche-à-oreille est donc le seul
@@ -992,9 +992,6 @@ Documentation sur l'empaquetage et la publication des versions :
   création d'un compte développeur jusqu'à la certification
 - **[packaging/winget/](../../packaging/winget/)** : les manifestes winget, qui pointent vers
   l'installateur ci-dessus
-- **[whop-app/](../../whop-app/)** : l'application Whop, qui présente Clips Kitty aux membres
-  des communautés de clippeurs. Uniquement des pages marketing : elle ne traite aucune
-  vidéo, ne stocke rien et ne communique pas avec l'application de bureau
 - **[docs/DOCKER.md](../../docs/DOCKER.md)** : faire tourner le moteur sans installer
   vous-même Python, FFmpeg et PyTorch
 - **[PRIVACY](https://colingpt9.github.io/clips-studio/privacy.html)** : ce que

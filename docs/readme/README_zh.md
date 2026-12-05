@@ -31,11 +31,11 @@
 
 <a href="https://youtu.be/g1dMqrq-YaI"><img src="https://github.com/user-attachments/assets/2a1bdd85-723e-46d6-b74b-00579c71b6a7" alt="Clips Kitty turning an NBA broadcast into a 9:16 clip that follows the ball" width="100%"></a>
 
-<a id="star-and-share-clips-kitty--goal-700"></a>
+<a id="star-and-share-clips-kitty--goal-800"></a>
 
-### 为 Clips Kitty 点星并分享 ⭐ 目标：700
+### 为 Clips Kitty 点星并分享 ⭐ 目标：800
 
-[![Stars so far](https://badgen.net/github/stars/ColinGPT9/clips-studio?label=stars%20so%20far&color=0969da&scale=1.6)](https://github.com/ColinGPT9/clips-studio/stargazers) **/ 目标 700**
+[![Stars so far](https://badgen.net/github/stars/ColinGPT9/clips-studio?label=stars%20so%20far&color=0969da&scale=1.6)](https://github.com/ColinGPT9/clips-studio/stargazers) **/ 目标 800**
 
 **请给仓库点个星，并分享出去。** 这不花你一分钱。这个项目背后没有任何营销预算，口口相传是让下一位小 YouTuber 或主播知道还有免费选择的唯一途径。
 
@@ -622,7 +622,6 @@ claude mcp add clips-kitty -- python main.py mcp
 - **[docs/RELEASING.md](../../docs/RELEASING.md)**：构建和发布 Windows 安装程序，这是主要的发布渠道
 - **[docs/MSSTORE.md](../../docs/MSSTORE.md)**：Microsoft Store 安装包，从创建开发者账户一直到认证
 - **[packaging/winget/](../../packaging/winget/)**：winget 清单，指向上面的安装程序
-- **[whop-app/](../../whop-app/)**：Whop 应用，把 Clips Kitty 展示给剪辑社区的成员。只有营销页面：它不处理视频，不存储任何东西，也不与桌面应用通信
 - **[docs/DOCKER.md](../../docs/DOCKER.md)**：不用自己安装 Python、FFmpeg 和 PyTorch 就能运行引擎
 - **[隐私](https://colingpt9.github.io/clips-studio/privacy.html)**：应用存储什么，以及什么可能离开你的机器（简短回答：什么都不会，除非你提交错误报告）
 

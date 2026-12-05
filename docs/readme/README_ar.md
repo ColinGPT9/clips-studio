@@ -34,11 +34,11 @@
 
 <a href="https://youtu.be/g1dMqrq-YaI"><img src="https://github.com/user-attachments/assets/2a1bdd85-723e-46d6-b74b-00579c71b6a7" alt="Clips Kitty turning an NBA broadcast into a 9:16 clip that follows the ball" width="100%"></a>
 
-<a id="star-and-share-clips-kitty--goal-700"></a>
+<a id="star-and-share-clips-kitty--goal-800"></a>
 
-### امنح Clips Kitty نجمة وشاركه ⭐ الهدف: 700
+### امنح Clips Kitty نجمة وشاركه ⭐ الهدف: 800
 
-[![Stars so far](https://badgen.net/github/stars/ColinGPT9/clips-studio?label=stars%20so%20far&color=0969da&scale=1.6)](https://github.com/ColinGPT9/clips-studio/stargazers) **من 700**
+[![Stars so far](https://badgen.net/github/stars/ColinGPT9/clips-studio?label=stars%20so%20far&color=0969da&scale=1.6)](https://github.com/ColinGPT9/clips-studio/stargazers) **من 800**
 
 **أرجوك امنح المستودع نجمة وشاركه.** لن يكلّفك ذلك شيئًا، ولا توجد ميزانية تسويق
 خلف هذا المشروع، لذا فإن التوصية الشفهية هي الطريقة الوحيدة التي سيعرف بها صانع
@@ -901,8 +901,6 @@ skill) للعملاء الذين يدعمونها في [skills/clips-kitty/](../
   الاعتماد
 - **[packaging/winget/](../../packaging/winget/)**: ملفات بيان winget، التي تشير إلى المثبّت
   المذكور أعلاه
-- **[whop-app/](../../whop-app/)**: تطبيق Whop، الذي يعرض Clips Kitty على أعضاء مجتمعات صناعة
-  المقاطع. صفحات تسويقية فقط: لا يعالج الفيديو، ولا يخزّن أي شيء، ولا يتواصل مع تطبيق سطح المكتب
 - **[docs/DOCKER.md](../../docs/DOCKER.md)**: تشغيل المحرّك دون تثبيت Python وFFmpeg وPyTorch
   بنفسك
 - **[الخصوصية](https://colingpt9.github.io/clips-studio/privacy.html)**: ما يخزّنه التطبيق وما
