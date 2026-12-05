@@ -71,6 +71,10 @@ export function applyEvent(p: JobProgress, e: StudioEvent): JobProgress {
   // branch below would set active:true and light up the global processing bar
   // with a stale label for the duration of every publish.
   if (e.stage === 'publish') return p
+  // Nor is the background download of the NEXT queued video. Taking its video
+  // id sent Cancel to that download instead of the running job, which then
+  // carried on while the bar said "Cancelling..." until it ended.
+  if (e.stage === 'prefetch') return p
 
   const startedAt = p.active && p.startedAt ? p.startedAt : Date.now()
   const title = e.title || p.title
