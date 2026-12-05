@@ -517,9 +517,9 @@ def test_a_clip_with_music_from_this_pc_renders_here(dispatching, capsys):
 
 
 def test_a_clip_with_an_old_free_track_is_made_here_without_it(dispatching, capsys):
-    """The app ships no music now. A clip from an older version that names
+    """The app ships no music. A clip from a development build that names
     one of the free tracks is made on this PC, without that music, so a
-    render PC on an older version never adds it."""
+    render PC on such a build never adds it."""
     dispatch, gw, tmp = dispatching
     q = gw.queue
     wid, _s = _paired(q)
@@ -533,7 +533,10 @@ def test_a_clip_with_an_old_free_track_is_made_here_without_it(dispatching, caps
         "v-free", tmp / "s.mp4", _items(), [], tmp / "clips", CONFIG, None, "en", 2, local=_local(calls),
         opts_for=lambda _c, _m: old)]
     assert sorted(calls) == [10.0, 50.0] and sorted(got) == [10.0, 50.0]
-    assert q.jobs_for("v-free") == [] and "sending" not in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert q.jobs_for("v-free") == [] and "sending" not in out
+    # No claim that the music is a file here: it names no file.
+    assert "10s-30s renders here\n" in out and "a file on this computer" not in out
 
 
 def test_a_clip_a_render_pc_hands_back_for_its_music_is_made_here(dispatching, capsys):

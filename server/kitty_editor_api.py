@@ -662,7 +662,7 @@ def install(app, *, db, data_dir: Path, session_secret: str, broadcaster, config
         if isinstance(music.get("path"), str) and music["path"].strip():
             found = Path(music["path"].strip())
         elif isinstance(music.get("library"), str) and music["library"].strip():
-            # One of the free tracks older versions shipped: the app has no
+            # One of the free tracks development builds shipped: the app has no
             # music of its own now, so the project opens without it.
             from video import audio_library
 
