@@ -321,7 +321,7 @@ no Mac build exists and the maintainer has no Mac to test one on. See
 
 Running from source needs the things the installer would otherwise bundle for you:
 
-- **Python 3.11** (3.10, and 3.13 or newer, can't install every library) and **Node.js 22 LTS**
+- **Python 3.11** (3.10, and 3.13 or newer, can't install every library) and **Node.js 22 LTS**. Get Python 3.11 with `winget install Python.Python.3.11`.
 - **[FFmpeg](https://ffmpeg.org/download.html) 5.1 or newer**, or `python scripts/fetch_ffmpeg.py` for the tested 8.1.2
 - **[Ollama](https://ollama.com)** with a model pulled: `ollama pull gemma:7b`
 - **Windows 10 22H2 or 11, x64**, and a CPU with **AVX2**
@@ -354,15 +354,16 @@ double-click, one progress bar. After that it runs offline.
 
 ### From source
 
-Run every line in the same PowerShell window: the app starts that window's `python`.
+Run every line in the same PowerShell window: the app starts that window's `python`. Skip the NVIDIA line if your PC has no NVIDIA graphics card.
 
 ```powershell
 git clone https://github.com/ColinGPT9/clips-studio C:\clips-studio
 cd C:\clips-studio
 py -3.11 -m venv .venv
+Set-ExecutionPolicy -Scope Process Bypass -Force    # lets this window run Activate.ps1 and npm
 .venv\Scripts\Activate.ps1
-# NVIDIA graphics card: the GPU build of PyTorch, before the rest
-py -m pip install torch torchvision --index-url https://download.pytorch.org/whl/cu130
+# NVIDIA graphics card only: the GPU build of PyTorch, before the rest (skip it without NVIDIA)
+py -m pip install torch==2.13.0 torchvision==0.28.0 --index-url https://download.pytorch.org/whl/cu130
 py -m pip install -r requirements.txt
 py scripts/fetch_ffmpeg.py        # FFmpeg 8.1.2, unless yours is 5.1 or newer
 
@@ -375,6 +376,7 @@ npm run dev        # opens the Clips Kitty desktop app
 - **Clips Kitty Editor:** download `clips-kitty-editor-windows-x86_64.zip` from [Releases](../../releases) and unzip it. `CLIPS_KITTY_EDITOR_DIR` is that folder, the one with `clips-kitty-editor.exe`.
 - Keep the folder short and outside OneDrive, like `C:\clips-studio`.
 - Antivirus or Smart App Control may block `api.exe`, `ollama.exe` or the editor. If a part won't start, allow it there.
+- Next time, open PowerShell in `C:\clips-studio`, run the `Set-ExecutionPolicy`, `Activate.ps1` and `$env:CLIPS_KITTY_EDITOR_DIR` lines again, then `cd ui` and `npm run dev`.
 
 The app starts its own Python engine automatically. Paste a link on the **Dashboard**,
 press *Generate clips*, and watch the progress live.

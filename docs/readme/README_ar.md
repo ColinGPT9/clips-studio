@@ -336,7 +336,7 @@ Twitch مقيسة بعدد المشاركين الفريدين، وخريطة "�
 
 التشغيل من الشيفرة المصدرية يحتاج إلى ما كان المثبّت سيجلبه لك:
 
-- **Python 3.11** (لا تُثبَّت كل المكتبات على 3.10، ولا على 3.13 فما بعد) و<strong>Node.js 22 LTS</strong>
+- **Python 3.11** (لا تُثبَّت كل المكتبات على 3.10، ولا على 3.13 فما بعد) و<strong>Node.js 22 LTS</strong>. ثبّت Python 3.11 بالأمر `winget install Python.Python.3.11`.
 - **[FFmpeg](https://ffmpeg.org/download.html) 5.1 أو أحدث**، أو `python scripts/fetch_ffmpeg.py` لتنزيل الإصدار 8.1.2 المختبَر
 - **[Ollama](https://ollama.com)** مع نموذج منزَّل: `ollama pull gemma:7b`
 - **Windows 10 22H2 أو 11، x64**، ومعالج يدعم **AVX2**
@@ -372,27 +372,29 @@ Python، ولا PATH، ولا طرفية، ولا برنامج ثانٍ للتث
 
 ### من الشيفرة المصدرية
 
-شغّل كل سطر في نافذة PowerShell نفسها: التطبيق يشغّل `python` الخاص بتلك النافذة.
+شغّل كل سطر في نافذة PowerShell نفسها: التطبيق يشغّل `python` الخاص بتلك النافذة. إن لم تكن في حاسوبك بطاقة رسوميات NVIDIA، فتخطَّ سطر NVIDIA.
 
 ```powershell
 git clone https://github.com/ColinGPT9/clips-studio C:\clips-studio
 cd C:\clips-studio
 py -3.11 -m venv .venv
+Set-ExecutionPolicy -Scope Process Bypass -Force    # يسمح لهذه النافذة بتشغيل Activate.ps1 وnpm
 .venv\Scripts\Activate.ps1
-# NVIDIA graphics card: the GPU build of PyTorch, before the rest
-py -m pip install torch torchvision --index-url https://download.pytorch.org/whl/cu130
+# لبطاقة رسوميات NVIDIA فقط: نسخة PyTorch للـ GPU، قبل الباقي (تخطَّه دون NVIDIA)
+py -m pip install torch==2.13.0 torchvision==0.28.0 --index-url https://download.pytorch.org/whl/cu130
 py -m pip install -r requirements.txt
-py scripts/fetch_ffmpeg.py        # FFmpeg 8.1.2, unless yours is 5.1 or newer
+py scripts/fetch_ffmpeg.py        # FFmpeg 8.1.2، إلا إذا كان لديك 5.1 أو أحدث
 
 cd ui
 npm install
-$env:CLIPS_KITTY_EDITOR_DIR = "C:\clips-kitty-editor"    # the unzipped editor, below
-npm run dev        # opens the Clips Kitty desktop app
+$env:CLIPS_KITTY_EDITOR_DIR = "C:\clips-kitty-editor"    # المحرر بعد فك ضغطه، انظر أدناه
+npm run dev        # يفتح تطبيق Clips Kitty لسطح المكتب
 ```
 
 - **Clips Kitty Editor:** نزّل `clips-kitty-editor-windows-x86_64.zip` من [Releases](https://github.com/ColinGPT9/clips-studio/releases) وفُكّ ضغطه. `CLIPS_KITTY_EDITOR_DIR` هو ذلك المجلد، المجلد الذي فيه `clips-kitty-editor.exe`.
 - اجعل مسار المجلد قصيرًا وخارج OneDrive، مثل `C:\clips-studio`.
 - قد يحظر برنامج مكافحة الفيروسات أو Smart App Control الملفات `api.exe` أو `ollama.exe` أو المحرر. إن لم يبدأ جزء ما، فاسمح له هناك.
+- في المرة التالية، افتح PowerShell في `C:\clips-studio`، وأعد تشغيل أسطر `Set-ExecutionPolicy` و`Activate.ps1` و`$env:CLIPS_KITTY_EDITOR_DIR`، ثم `cd ui` و`npm run dev`.
 
 يشغّل التطبيق محرّك Python الخاص به تلقائيًا. الصق رابطًا في **Dashboard** (لوحة التحكم)، واضغط *Generate clips* (توليد المقاطع)، وتابع التقدّم مباشرةً.
 
