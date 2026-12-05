@@ -27,6 +27,13 @@ yt-dlp-ejs==0.8.0
 # interchangeable with another MFCC implementation.
 python_speech_features>=0.6,<1
 faster-whisper>=1.2.1,<2
+# faster-whisper pulls in PyAV as a transitive dependency with no ceiling of
+# its own. PyAV 19 breaks audio decode under faster-whisper on Python 3.12+
+# when running from source (issue #299): raises `open() got an unexpected
+# keyword argument 'metadata_errors'`. The installer is unaffected — it
+# bundles a working PyAV build — this floor only matters for anyone running
+# `pip install -r requirements.txt` directly.
+av<19
 # faster-whisper's engine (CTranslate2) is a CUDA 12 build and needs cuBLAS 12
 # on an NVIDIA GPU; PyTorch's CUDA 13 build only has cuBLAS 13. Without this,
 # Whisper falls back to the CPU (issue #111). Windows only: that's where the
