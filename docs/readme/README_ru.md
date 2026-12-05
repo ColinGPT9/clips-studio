@@ -30,6 +30,8 @@
 [![ColinGPT9/clips-studio MCP server](https://glama.ai/mcp/servers/ColinGPT9/clips-studio/badges/score.svg)](https://glama.ai/mcp/servers/ColinGPT9/clips-studio)
 [![Last commit](https://img.shields.io/github/last-commit/ColinGPT9/clips-studio)](https://github.com/ColinGPT9/clips-studio/commits/main)
 
+<a href="https://youtu.be/BVlAzSWb-d8"><img src="../demo/clips-kitty-gta6-setup-guide.gif" alt="Смотрите руководство по настройке Clips Kitty на YouTube: превратите игровой стрим в вертикальный клип с субтитрами" width="100%"></a>
+
 <a href="https://youtu.be/g1dMqrq-YaI"><img src="https://github.com/user-attachments/assets/2a1bdd85-723e-46d6-b74b-00579c71b6a7" alt="Clips Kitty turning an NBA broadcast into a 9:16 clip that follows the ball" width="100%"></a>
 
 <a id="star-and-share-clips-kitty--goal-825"></a>
@@ -90,6 +92,10 @@ OpenAI, Claude, Gemini, xAI, Meta, DeepSeek и Qwen тоже работают н
 
 <sub>38 клипов из одного видео за 19 минут на одном ПК, без единой загрузки в сеть.</sub>
 
+<a href="../GAMING.md"><img src="../store-screenshots/gaming-layout.png" width="100%" alt="Выбор макета Gaming / Reaction в Clips Kitty: настраиваемые области веб-камеры и игры, готовые макеты и предпросмотр вертикального клипа"></a>
+
+<sub>Настройте кадр веб-камеры и игры, а затем посмотрите вертикальный клип до того, как создать его.</sub>
+
 ---
 
 <a id="contents"></a>
@@ -142,7 +148,7 @@ Clips Kitty — альтернатива облачным сервисам на�
 
 | Сервис | Цена при помесячной оплате | Бесплатный тариф | Сам находит клипы | Водяной знак | Загружает ваше видео | Открытый код |
 | ---- | --------------------- | --------- | ----------------------- | --------- | ------------------ | ----------- |
-| **Clips Kitty** | Бесплатно, платного тарифа нет | Всё приложение | Да | Никогда | Нет, работает на вашем ПК | Да, AGPL-3.0 |
+| **Clips Kitty** | Бесплатно, платного тарифа нет | Всё приложение | Да | Никогда | Нет, работает на вашем ПК | Да, Apache-2.0 |
 | Opus Clip | $15 Starter, $29 Pro | 1080p, с водяным знаком, хранится 3 дня | Да | На бесплатном тарифе | Да | Нет |
 | Klap | $29 Pro, $14 Basic при годовой оплате | Одно видео | Да | Не указано | Да | Нет |
 | Vizard | $29 Creator, $14.50 при годовой оплате | 60 кредитов в месяц, 720p | Да | На бесплатном тарифе | Да | Нет |
@@ -1008,7 +1014,7 @@ claude mcp add clips-kitty -- python main.py mcp
 
 ## Лицензия
 
-**GNU AGPL-3.0-or-later**. См. [LICENSE](../../LICENSE), а в [NOTICE](../../NOTICE) — что это
+**Apache License 2.0** (Apache-2.0). См. [LICENSE](../../LICENSE), а в [NOTICE](../../NOTICE) — что это
 означает на практике и что включено в установщик.
 
 Распознавание мяча, кольца и игроков в баскетболе выполняет
@@ -1021,23 +1027,21 @@ claude mcp add clips-kitty -- python main.py mcp
 
 | Часть | Лицензия |
 |---|---|
-| Clips Kitty (приложение, его движок, этот репозиторий) | AGPL-3.0-or-later |
+| Clips Kitty (приложение, его движок, этот репозиторий) | Apache-2.0 |
 | SDK для плагинов, [`sdk/python/`](../../sdk/python/) | MIT ([sdk/python/LICENSE](../../sdk/python/LICENSE)) |
 | Примеры плагинов, [`examples/pipelines/scene-cut-highlights/`](../../examples/pipelines/scene-cut-highlights/) и [`examples/pipelines/keyword-rater/`](../../examples/pipelines/keyword-rater/) | MIT |
 | Копия списка Awesome Clips Kitty, поставляемая с приложением, `plugins/catalog_index.json` (сам список — [отдельный репозиторий](https://github.com/ColinGPT9/awesome-clips-kitty)) | CC0-1.0 |
 
 Плагины, конвейеры и приложения, созданные другими людьми, сохраняют ту лицензию, которую
-выбрали их авторы; Marketplace показывает её в каждой карточке. Использование SDK не
-переводит плагин под AGPL.
+выбрали их авторы; Marketplace показывает её в каждой карточке.
 
 **Если вы пользуетесь приложением, для вас это ничего не меняет.** Устанавливайте его,
-нарезайте свои стримы, публикуйте клипы, зарабатывайте на них. AGPL обязывает тех, кто
-*распространяет* программу или запускает *изменённую* копию как сетевой сервис, а не тех,
-кто ею пользуется. Ваши записи и ваши клипы принадлежат вам.
+нарезайте свои стримы, публикуйте клипы, зарабатывайте на них. Ваши записи и ваши клипы
+принадлежат вам.
 
-**Если вы изменяете его и делитесь им,** ваши изменения распространяются под той же
-лицензией. В этом и смысл: улучшения инструмента, созданного для авторов, остаются
-доступными этим авторам.
+**Если вы хотите строить на его основе,** делайте форк, изменяйте и распространяйте его,
+в том числе в коммерческих целях. Сохраняйте файлы LICENSE и NOTICE в своей копии и
+указывайте, какие файлы вы изменили.
 
 И всё же он создан для того, чтобы его меняли: меняйте модели, настраивайте промпты,
 добавляйте платформы.

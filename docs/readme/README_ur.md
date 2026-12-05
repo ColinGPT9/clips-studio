@@ -32,6 +32,8 @@
 [![ColinGPT9/clips-studio MCP server](https://glama.ai/mcp/servers/ColinGPT9/clips-studio/badges/score.svg)](https://glama.ai/mcp/servers/ColinGPT9/clips-studio)
 [![Last commit](https://img.shields.io/github/last-commit/ColinGPT9/clips-studio)](https://github.com/ColinGPT9/clips-studio/commits/main)
 
+<a href="https://youtu.be/BVlAzSWb-d8"><img src="../demo/clips-kitty-gta6-setup-guide.gif" alt="YouTube پر Clips Kitty کی سیٹ اپ گائیڈ دیکھیں: گیمنگ اسٹریم کو کیپشن والی عمودی کلپ میں بدلیں" width="100%"></a>
+
 <a href="https://youtu.be/g1dMqrq-YaI"><img src="https://github.com/user-attachments/assets/2a1bdd85-723e-46d6-b74b-00579c71b6a7" alt="Clips Kitty turning an NBA broadcast into a 9:16 clip that follows the ball" width="100%"></a>
 
 <a id="star-and-share-clips-kitty--goal-825"></a>
@@ -88,6 +90,10 @@ API key پر۔
 
 <sub>ایک ویڈیو سے 19 منٹ میں 38 کلپس، ایک ہی PC پر، کچھ بھی اپ لوڈ کیے بغیر۔</sub>
 
+<a href="../GAMING.md"><img src="../store-screenshots/gaming-layout.png" width="100%" alt="Clips Kitty کا Gaming / Reaction لے آؤٹ پِکر، جس میں ویب کیم اور گیم کے خانے ایڈجسٹ کیے جا سکتے ہیں، لے آؤٹ پری سیٹس ہیں، اور عمودی کلپ کا پیش منظر ہے"></a>
+
+<sub>اپنے ویب کیم اور گیم کو فریم کریں، پھر بنانے سے پہلے عمودی کلپ کا پیش منظر دیکھیں۔</sub>
+
 ---
 
 <a id="contents"></a>
@@ -139,7 +145,7 @@ Clips Kitty کلاؤڈ کلپنگ ٹولز کا ایک اوپن سورس متب�
 
 | ٹول | قیمت، ماہانہ بل | مفت درجہ | آپ کے لیے کلپس ڈھونڈتا ہے | واٹر مارک | آپ کی ویڈیو اپ لوڈ کرتا ہے | اوپن سورس |
 | ---- | --------------------- | --------- | ----------------------- | --------- | ------------------ | ----------- |
-| **Clips Kitty** | مفت، کوئی ادا شدہ درجہ نہیں | پوری ایپ | ہاں | کبھی نہیں | نہیں، آپ کے PC پر چلتا ہے | ہاں، AGPL-3.0 |
+| **Clips Kitty** | مفت، کوئی ادا شدہ درجہ نہیں | پوری ایپ | ہاں | کبھی نہیں | نہیں، آپ کے PC پر چلتا ہے | ہاں، Apache-2.0 |
 | Opus Clip | $15 Starter، $29 Pro | 1080p، واٹر مارک کے ساتھ، 3 دن میں ختم | ہاں | مفت درجے پر | ہاں | نہیں |
 | Klap | $29 Pro، $14 Basic سالانہ بل پر | ایک ویڈیو | ہاں | واضح نہیں | ہاں | نہیں |
 | Vizard | $29 Creator، $14.50 سالانہ بل پر | ماہانہ 60 کریڈٹس، 720p | ہاں | مفت درجے پر | ہاں | نہیں |
@@ -978,7 +984,7 @@ issues چھوٹے اور واضح دائرے والے ہیں۔
 
 ## لائسنس
 
-**GNU AGPL-3.0-or-later**۔ دیکھیں [LICENSE](../../LICENSE)، اور [NOTICE](../../NOTICE) کہ عملی طور
+**Apache License 2.0** (Apache-2.0)۔ دیکھیں [LICENSE](../../LICENSE)، اور [NOTICE](../../NOTICE) کہ عملی طور
 پر اس کا کیا مطلب ہے اور انسٹالر میں کیا شامل ہے۔
 
 Basketball میں گیند، ہوپ اور کھلاڑیوں کی پہچان
@@ -990,22 +996,19 @@ Basketball میں گیند، ہوپ اور کھلاڑیوں کی پہچان
 
 | حصہ | لائسنس |
 |---|---|
-| Clips Kitty (ایپ، اس کا انجن، یہ ریپوزٹری) | AGPL-3.0-or-later |
+| Clips Kitty (ایپ، اس کا انجن، یہ ریپوزٹری) | Apache-2.0 |
 | پلگ اِن SDK، [`sdk/python/`](../../sdk/python/) | MIT ([sdk/python/LICENSE](../../sdk/python/LICENSE)) |
 | مثالی پلگ اِنز، [`examples/pipelines/scene-cut-highlights/`](../../examples/pipelines/scene-cut-highlights/) اور [`examples/pipelines/keyword-rater/`](../../examples/pipelines/keyword-rater/) | MIT |
 | Awesome Clips Kitty فہرست کی وہ کاپی جو ایپ کے ساتھ آتی ہے، `plugins/catalog_index.json` (فہرست [اپنی الگ ریپوزٹری](https://github.com/ColinGPT9/awesome-clips-kitty) ہے) | CC0-1.0 |
 
 دوسرے لوگوں کے بنائے ہوئے پلگ اِنز، پائپ لائنز اور ایپس وہی لائسنس رکھتے ہیں جو ان کے بنانے
-والوں نے چنا؛ Marketplace ہر لسٹنگ پر اسے دکھاتا ہے۔ SDK استعمال کرنے سے کوئی پلگ اِن AGPL کے
-تحت نہیں آتا۔
+والوں نے چنا؛ Marketplace ہر لسٹنگ پر اسے دکھاتا ہے۔
 
 **اگر آپ ایپ استعمال کرتے ہیں تو آپ کے لیے اس سے کچھ نہیں بدلتا۔** اسے انسٹال کریں، اپنی
-اسٹریمز کے کلپس بنائیں، کلپس پوسٹ کریں، ان سے کمائیں۔ AGPL ان لوگوں پر لاگو ہوتا ہے جو سافٹ
-ویئر *تقسیم* کرتے ہیں یا اس کی *تبدیل شدہ* کاپی کو نیٹ ورک سروس کے طور پر چلاتے ہیں، استعمال
-کرنے والوں پر نہیں۔ آپ کی فوٹیج اور آپ کے کلپس آپ کے ہیں۔
+اسٹریمز کے کلپس بنائیں، کلپس پوسٹ کریں، ان سے کمائیں۔ آپ کی فوٹیج اور آپ کے کلپس آپ کے ہیں۔
 
-**اگر آپ اسے تبدیل کر کے شیئر کرتے ہیں،** تو آپ کی تبدیلیاں اسی لائسنس کے تحت جاتی ہیں۔ یہی
-مقصد ہے: کری ایٹرز کے لیے بنے ٹول میں بہتریاں انہی کری ایٹرز کے لیے دستیاب رہیں۔
+**اگر آپ اس پر کچھ بنانا چاہتے ہیں،** تو اسے فورک کریں، بدلیں اور آگے تقسیم کریں، تجارتی استعمال سمیت۔
+اپنی کاپی کے ساتھ LICENSE اور NOTICE فائلیں رکھیں اور بتائیں کہ آپ نے کون سی فائلیں بدلی ہیں۔
 
 پھر بھی یہ تبدیل کیے جانے کے لیے بنا ہے: ماڈلز بدلیں، پرامپٹس ٹیون کریں، پلیٹ فارمز شامل کریں۔
 

@@ -1,5 +1,5 @@
 ---
-license: agpl-3.0
+license: apache-2.0
 tags:
   # Both names on purpose. The app is Clips Kitty from 1.1.3; the old tag
   # stays so anything already pointing at it keeps resolving.
@@ -73,5 +73,5 @@ Source, issues and contributing guide: **<https://github.com/ColinGPT9/clips-stu
 - [Engine container image](https://github.com/ColinGPT9/clips-studio/blob/main/docs/DOCKER.md): work on the Python engine without installing PyTorch locally
 - Website: <https://colingpt9.github.io/clips-studio/> · Space: <https://huggingface.co/spaces/ColinGPT9/Clips-Studio>
 
-Licensed AGPL-3.0. The bundled components keep their own licences; see
+Licensed Apache-2.0. The bundled components keep their own licences; see
 [NOTICE](https://github.com/ColinGPT9/clips-studio/blob/main/NOTICE).

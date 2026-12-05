@@ -1,35 +1,34 @@
-Clips Studio
-Copyright (C) 2026 ColinGPT9
+Clips Kitty (formerly Clips Studio)
+Copyright 2026 ColinGPT9
 
-This program is free software: you can redistribute it and/or modify it
-under the terms of the GNU Affero General Public License as published by the
-Free Software Foundation, either version 3 of the License, or (at your
-option) any later version.
+Licensed under the Apache License, Version 2.0 (the "License"); you may not
+use this software except in compliance with the License. You may obtain a
+copy of the License at
 
-This program is distributed in the hope that it will be useful, but WITHOUT
-ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or
-FITNESS FOR A PARTICULAR PURPOSE. See the GNU Affero General Public License
-for more details.
+    http://www.apache.org/licenses/LICENSE-2.0
 
-You should have received a copy of the GNU Affero General Public License
-along with this program. If not, see <https://www.gnu.org/licenses/>.
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS, WITHOUT
+WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the
+License for the specific language governing permissions and limitations
+under the License.
 
 The full text is in LICENSE.
 
 
 -------------------------------------------------------------------------------
-What this means if you are just using the app
+What this means
 -------------------------------------------------------------------------------
 
-Nothing changes for you. Download it, install it, clip your streams, post the
-clips, make money from them. The AGPL places obligations on people who
-DISTRIBUTE the software or run a MODIFIED version as a network service — not
-on people who use it. Your videos and your clips are yours; the licence has
-nothing to say about them.
+Download it, install it, clip your streams, post the clips, make money from
+them. Your videos and your clips are yours; the licence has nothing to say
+about them.
 
-If you modify Clips Studio and give that modified version to someone else, or
-run it as a service other people use over a network, you have to offer them
-the source of your modified version under this same licence.
+You may also copy, change and redistribute Clips Kitty's own source code,
+in a fork or in your own product, open or closed. Keep the copyright notice,
+the LICENSE file and this NOTICE file with it, and say which files you
+changed. The parts listed below keep their own licences, and some of them
+are copyleft; they still apply when you ship those parts.
 
 
 -------------------------------------------------------------------------------
@@ -42,16 +41,32 @@ sdk/python/LICENSE and travels with it. The example plugins in
 examples/pipelines/scene-cut-highlights/ and examples/pipelines/keyword-rater/
 are MIT as well, and the copy of the Awesome Clips Kitty list in
 plugins/catalog_index.json is CC0-1.0, as is the list itself
-(github.com/ColinGPT9/awesome-clips-kitty). Plugins, pipelines and apps made by other people keep their own
-licences; installing one does not change it, and nothing here changes theirs.
+(github.com/ColinGPT9/awesome-clips-kitty). Plugins, pipelines and apps made
+by other people keep their own licences; installing one does not change it,
+and nothing here changes theirs.
+
 
 -------------------------------------------------------------------------------
-Why a copyleft licence
+Copyleft components
 -------------------------------------------------------------------------------
 
-It keeps improvements to the tool available to the creators it was written
-for, rather than allowing a closed fork of the same work to be sold back to
-them.
+Clips Kitty's own code is Apache-2.0, but the Windows installer bundles or
+fetches some components that keep a copyleft licence. Anyone who
+redistributes the installer, or a build that includes them, must follow
+those licences for those parts:
+
+  ultralytics (YOLOv8) and its model weights    AGPL-3.0
+  E-BARD detection weights (trained with         CC BY 4.0, with the
+    ultralytics)                                 AGPL-3.0 terms of the
+                                                 YOLOv8 weights
+  FFmpeg (the gyan.dev essentials build)         GPL-3.0-or-later
+  PyAV's bundled FFmpeg libraries, which         GPL (libx264, libx265)
+    include the GPL codecs libx264 and libx265
+  Piper (piper-tts)                              GPL-3.0-or-later
+  eSpeak NG (its library and language data,      GPL-3.0-or-later
+    inside Piper)
+
+Each is described below.
 
 
 -------------------------------------------------------------------------------
@@ -59,7 +74,8 @@ Third-party components
 -------------------------------------------------------------------------------
 
 The Windows installer bundles the Python engine and its dependencies. The
-significant ones, with their licences:
+significant ones, with their licences, are below; each keeps its own licence,
+which Clips Kitty's Apache-2.0 licence does not change:
 
   ultralytics (YOLOv8)      AGPL-3.0     pose/face tracking + model weights
   TalkNet-ASD               MIT          active speaker detection; the model
@@ -105,6 +121,19 @@ significant ones, with their licences:
                                          fetched by scripts/fetch_whisper.py
                                          and are MIT (Systran/faster-whisper,
                                          converted from OpenAI Whisper)
+  PyAV (av)                 BSD-3-Clause audio decoding for faster-whisper; its
+                                         wheel bundles FFmpeg libraries built
+                                         with GPL codecs (libx264, libx265),
+                                         so those libraries are GPL
+  Piper (piper-tts)         GPL-3.0-or-  the dubbing voices (multilingual/
+                            later        dub.py); its voices are downloaded
+                                         one at a time when first used, and
+                                         each carries its own licence
+  eSpeak NG                 GPL-3.0-or-  the library (espeakbridge) and
+                            later        language data inside piper-tts that
+                                         turn text into sounds
+  ONNX Runtime              MIT          runs Piper's voices and the OCR and
+                                         voice models
   keyring                   MIT          OS-protected Connected Accounts tokens
                                          on Linux and macOS only; Windows uses
                                          DPAPI, and keyring isn't installed there
@@ -122,6 +151,9 @@ significant ones, with their licences:
                                          scripts/fetch_quickjs.py
   FFmpeg                    see below    all encoding, decoding and muxing
   FastAPI / Uvicorn         MIT          the local API the desktop app talks to
+  PyInstaller               GPL-2.0 with packs the Python engine; its bootloader
+                            bootloader   exception lets the packed program
+                            exception    carry any licence
   Electron                  MIT          the desktop shell
   React                     MIT          the interface
   Material Icons            Apache-2.0   a few icon shapes in the layout
@@ -146,7 +178,8 @@ FFmpeg is fetched at build time by scripts/fetch_ffmpeg.py rather than kept
 in this repository. The script is pinned to one release (FFmpeg 8.1.2, the
 gyan.dev essentials build) and checks the download's SHA-256 before using it.
 That build is GPL-3.0-or-later because it includes GPL-licensed components
-(libx264); the exact terms and the offer of FFmpeg's source ship with the
+(libx264). Clips Kitty runs it as a separate program and does not link
+against it; the exact terms and the offer of FFmpeg's source ship with the
 binary in the installer as README-FFMPEG.txt.
 
 Ollama is fetched at build time by scripts/fetch_ollama.py rather than kept in
@@ -158,12 +191,3 @@ needs on first launch, and each carries its own licence — Gemma, for example,
 is covered by the Gemma Terms of Use rather than by anything here. That is
 also why they are downloaded rather than shipped: redistributing them would
 mean accepting those terms on every user's behalf.
-
-
--------------------------------------------------------------------------------
-Commercial licensing
--------------------------------------------------------------------------------
-
-If the AGPL does not suit your use, ask. The copyright is held by one person,
-which means a different arrangement is possible without collecting agreements
-from a hundred contributors.

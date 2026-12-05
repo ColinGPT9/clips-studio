@@ -11,7 +11,7 @@
    "discussions_url": "https://github.com/ColinGPT9/clips-studio/discussions",
    "id": "integrations/clips-kitty-mcp-server",
    "kind": "integration",
-   "license": "AGPL-3.0-or-later",
+   "license": "Apache-2.0",
    "metrics": {
     "github": {
      "archived": false,

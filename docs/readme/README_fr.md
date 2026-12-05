@@ -30,6 +30,8 @@
 [![ColinGPT9/clips-studio MCP server](https://glama.ai/mcp/servers/ColinGPT9/clips-studio/badges/score.svg)](https://glama.ai/mcp/servers/ColinGPT9/clips-studio)
 [![Last commit](https://img.shields.io/github/last-commit/ColinGPT9/clips-studio)](https://github.com/ColinGPT9/clips-studio/commits/main)
 
+<a href="https://youtu.be/BVlAzSWb-d8"><img src="../demo/clips-kitty-gta6-setup-guide.gif" alt="Regardez le guide de configuration de Clips Kitty sur YouTube : transformez un live de jeu vidéo en clip vertical sous-titré" width="100%"></a>
+
 <a href="https://youtu.be/g1dMqrq-YaI"><img src="https://github.com/user-attachments/assets/2a1bdd85-723e-46d6-b74b-00579c71b6a7" alt="Clips Kitty turning an NBA broadcast into a 9:16 clip that follows the ball" width="100%"></a>
 
 <a id="star-and-share-clips-kitty--goal-825"></a>
@@ -92,6 +94,10 @@ coûte donc rien, et il n'y a aucune limite au nombre de clips que vous créez.
 
 <sub>38 clips tirés d'une seule vidéo en 19 minutes, sur un seul PC, sans rien envoyer en ligne.</sub>
 
+<a href="../GAMING.md"><img src="../store-screenshots/gaming-layout.png" width="100%" alt="Le sélecteur de mise en page Gaming / Reaction de Clips Kitty, avec des cadres Webcam et Jeu réglables, des préréglages de mise en page et un aperçu du clip vertical"></a>
+
+<sub>Cadrez votre webcam et votre jeu, puis prévisualisez le clip vertical avant de le générer.</sub>
+
 ---
 
 <a id="contents"></a>
@@ -145,7 +151,7 @@ envoyée en ligne, il n'y a donc rien à mesurer et rien à facturer.
 
 | Outil | Prix, facturation mensuelle | Offre gratuite | Trouve les clips pour vous | Filigrane | Envoie votre vidéo en ligne | Open source |
 | ---- | --------------------- | --------- | ----------------------- | --------- | ------------------ | ----------- |
-| **Clips Kitty** | Gratuit, aucune offre payante | L'application entière | Oui | Jamais | Non, tourne sur votre PC | Oui, AGPL-3.0 |
+| **Clips Kitty** | Gratuit, aucune offre payante | L'application entière | Oui | Jamais | Non, tourne sur votre PC | Oui, Apache-2.0 |
 | Opus Clip | 15 $ Starter, 29 $ Pro | 1080p, avec filigrane, expire au bout de 3 jours | Oui | Sur l'offre gratuite | Oui | Non |
 | Klap | 29 $ Pro, 14 $ Basic en facturation annuelle | Une vidéo | Oui | Non précisé | Oui | Non |
 | Vizard | 29 $ Creator, 14,50 $ en facturation annuelle | 60 crédits par mois, 720p | Oui | Sur l'offre gratuite | Oui | Non |
@@ -1051,7 +1057,7 @@ généralement plus utile que « pas encore ».
 
 ## Licence
 
-**GNU AGPL-3.0-or-later**. Voir [LICENSE](../../LICENSE), et [NOTICE](../../NOTICE) pour ce que
+**Apache License 2.0** (Apache-2.0). Voir [LICENSE](../../LICENSE), et [NOTICE](../../NOTICE) pour ce que
 cela signifie en pratique et ce que l'installateur inclut.
 
 La détection du ballon, du panier et des joueurs au basket est le
@@ -1064,23 +1070,20 @@ Trois parties sont sous une licence distincte, pour qu'il reste facile de bâtir
 
 | Partie | Licence |
 |---|---|
-| Clips Kitty (l'application, son moteur, ce dépôt) | AGPL-3.0-or-later |
+| Clips Kitty (l'application, son moteur, ce dépôt) | Apache-2.0 |
 | Le SDK de plugins, [`sdk/python/`](../../sdk/python/) | MIT ([sdk/python/LICENSE](../../sdk/python/LICENSE)) |
 | Les plugins d'exemple, [`examples/pipelines/scene-cut-highlights/`](../../examples/pipelines/scene-cut-highlights/) et [`examples/pipelines/keyword-rater/`](../../examples/pipelines/keyword-rater/) | MIT |
 | La copie de la liste Awesome Clips Kitty fournie avec l'application, `plugins/catalog_index.json` (la liste est [son propre dépôt](https://github.com/ColinGPT9/awesome-clips-kitty)) | CC0-1.0 |
 
 Les plugins, pipelines et applications créés par d'autres personnes conservent la licence
-choisie par leurs auteurs ; la Marketplace l'affiche sur chaque fiche. Utiliser le SDK ne
-place pas un plugin sous l'AGPL.
+choisie par leurs auteurs ; la Marketplace l'affiche sur chaque fiche.
 
 **Si vous utilisez l'application, cela ne change rien pour vous.** Installez-la, découpez
-vos streams, publiez les clips, gagnez de l'argent avec. L'AGPL engage les personnes qui
-*distribuent* le logiciel ou qui exploitent une copie *modifiée* en tant que service
-réseau, pas celles qui l'utilisent. Vos images et vos clips vous appartiennent.
+vos streams, publiez les clips, gagnez de l'argent avec. Vos images et vos clips vous appartiennent.
 
-**Si vous le modifiez et le partagez,** vos modifications sont diffusées sous la même
-licence. C'est tout l'intérêt : les améliorations d'un outil conçu pour les créateurs
-restent accessibles à ces créateurs.
+**Si vous voulez bâtir dessus,** forkez-le, modifiez-le et distribuez-le, y compris pour un usage
+commercial. Gardez les fichiers LICENSE et NOTICE avec votre copie et indiquez les fichiers
+que vous avez modifiés.
 
 Et il reste conçu pour être modifié : changez de modèles, ajustez les prompts, ajoutez des
 plateformes.

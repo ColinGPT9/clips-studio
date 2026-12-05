@@ -32,6 +32,8 @@
 [![ColinGPT9/clips-studio MCP server](https://glama.ai/mcp/servers/ColinGPT9/clips-studio/badges/score.svg)](https://glama.ai/mcp/servers/ColinGPT9/clips-studio)
 [![Last commit](https://img.shields.io/github/last-commit/ColinGPT9/clips-studio)](https://github.com/ColinGPT9/clips-studio/commits/main)
 
+<a href="https://youtu.be/BVlAzSWb-d8"><img src="../demo/clips-kitty-gta6-setup-guide.gif" alt="شاهد دليل إعداد Clips Kitty على YouTube: حوّل بثّ ألعاب إلى مقطع عمودي مع ترجمة نصية" width="100%"></a>
+
 <a href="https://youtu.be/g1dMqrq-YaI"><img src="https://github.com/user-attachments/assets/2a1bdd85-723e-46d6-b74b-00579c71b6a7" alt="Clips Kitty turning an NBA broadcast into a 9:16 clip that follows the ball" width="100%"></a>
 
 <a id="star-and-share-clips-kitty--goal-825"></a>
@@ -88,6 +90,10 @@
 
 <sub>38 مقطعًا من فيديو واحد في 19 دقيقة، على حاسوب واحد، دون رفع أي شيء.</sub>
 
+<a href="../GAMING.md"><img src="../store-screenshots/gaming-layout.png" width="100%" alt="أداة اختيار تخطيط الألعاب / ردود الفعل في Clips Kitty، مع مربعي كاميرا الويب واللعبة القابلين للتعديل، وقوالب تخطيط جاهزة، ومعاينة للمقطع العمودي"></a>
+
+<sub>اضبط إطار كاميرا الويب واللعبة، ثم عاين المقطع العمودي قبل إنشائه.</sub>
+
 ---
 
 <a id="contents"></a>
@@ -138,7 +144,7 @@ Clips Kitty بديل مفتوح المصدر لأدوات المقاطع الس�
 
 | الأداة | السعر، بفوترة شهرية | الخطة المجانية | يجد المقاطع نيابةً عنك | العلامة المائية | يرفع فيديوك | مفتوح المصدر |
 | ---- | --------------------- | --------- | ----------------------- | --------- | ------------------ | ----------- |
-| **Clips Kitty** | مجاني، بلا خطة مدفوعة | التطبيق بأكمله | نعم | أبدًا | لا، يعمل على حاسوبك | نعم، AGPL-3.0 |
+| **Clips Kitty** | مجاني، بلا خطة مدفوعة | التطبيق بأكمله | نعم | أبدًا | لا، يعمل على حاسوبك | نعم، Apache-2.0 |
 | Opus Clip | 15$ لخطة Starter، و29$ لخطة Pro | 1080p، بعلامة مائية، تنتهي صلاحيتها خلال 3 أيام | نعم | في الخطة المجانية | نعم | لا |
 | Klap | 29$ لخطة Pro، و14$ لخطة Basic بفوترة سنوية | فيديو واحد | نعم | غير مذكور | نعم | لا |
 | Vizard | 29$ لخطة Creator، و14.50$ بفوترة سنوية | 60 رصيدًا شهريًا، 720p | نعم | في الخطة المجانية | نعم | لا |
@@ -953,7 +959,7 @@ skill) للعملاء الذين يدعمونها في [skills/clips-kitty/](../
 
 ## الترخيص
 
-**GNU AGPL-3.0-or-later**. راجع [LICENSE](../../LICENSE)، و[NOTICE](../../NOTICE) لمعرفة ما يعنيه
+**Apache License 2.0** (Apache-2.0). راجع [LICENSE](../../LICENSE)، و[NOTICE](../../NOTICE) لمعرفة ما يعنيه
 ذلك عمليًا وما يتضمنه المثبّت.
 
 كشف الكرة والحلقة واللاعبين في كرة السلة يقوم به
@@ -965,20 +971,19 @@ skill) للعملاء الذين يدعمونها في [skills/clips-kitty/](../
 
 | الجزء | الترخيص |
 |---|---|
-| Clips Kitty (التطبيق، ومحرّكه، وهذا المستودع) | AGPL-3.0-or-later |
+| Clips Kitty (التطبيق، ومحرّكه، وهذا المستودع) | Apache-2.0 |
 | حزمة SDK للإضافات، [`sdk/python/`](../../sdk/python/) | MIT ([sdk/python/LICENSE](../../sdk/python/LICENSE)) |
 | الإضافات النموذجية، [`examples/pipelines/scene-cut-highlights/`](../../examples/pipelines/scene-cut-highlights/) و[`examples/pipelines/keyword-rater/`](../../examples/pipelines/keyword-rater/) | MIT |
 | نسخة قائمة Awesome Clips Kitty المرفقة بالتطبيق، `plugins/catalog_index.json` (القائمة [مستودع مستقل](https://github.com/ColinGPT9/awesome-clips-kitty)) | CC0-1.0 |
 
 تحتفظ الإضافات ومسارات المعالجة والتطبيقات التي يصنعها آخرون بالترخيص الذي اختاره مؤلفوها؛
-ويعرضه متجر الإضافات (Marketplace) في كل إدراج. واستخدام حزمة SDK لا يضع الإضافة تحت AGPL.
+ويعرضه متجر الإضافات (Marketplace) في كل إدراج.
 
 **إذا كنت تستخدم التطبيق، فهذا لا يغيّر شيئًا بالنسبة إليك.** ثبّته، واصنع مقاطع من بثوثك،
-وانشرها، واربح منها. تُلزم AGPL من *يوزّع* البرنامج أو يشغّل نسخة *معدّلة* منه كخدمة شبكية،
-لا من يستخدمه. لقطاتك ومقاطعك ملك لك.
+وانشرها، واربح منها. لقطاتك ومقاطعك ملك لك.
 
-**إذا عدّلته وشاركته،** تُنشر تعديلاتك بالترخيص نفسه. وهذا هو المقصود: التحسينات على أداة
-مصنوعة لصنّاع المحتوى تبقى متاحة لأولئك الصنّاع.
+**إذا أردت البناء عليه،** فانسخه (fork) وعدّله وانشره، بما في ذلك الاستخدام التجاري.
+أبقِ ملفَّي LICENSE وNOTICE مع نسختك، واذكر الملفات التي غيّرتها.
 
 ومع ذلك فهو مصمّم ليُعدَّل: بدّل النماذج، واضبط الموجّهات، وأضف منصات.
 

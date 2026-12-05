@@ -30,6 +30,8 @@
 [![ColinGPT9/clips-studio MCP server](https://glama.ai/mcp/servers/ColinGPT9/clips-studio/badges/score.svg)](https://glama.ai/mcp/servers/ColinGPT9/clips-studio)
 [![Last commit](https://img.shields.io/github/last-commit/ColinGPT9/clips-studio)](https://github.com/ColinGPT9/clips-studio/commits/main)
 
+<a href="https://youtu.be/BVlAzSWb-d8"><img src="../demo/clips-kitty-gta6-setup-guide.gif" alt="Sieh dir die Einrichtungsanleitung von Clips Kitty auf YouTube an: Mach aus einem Gaming-Stream einen vertikalen Clip mit Untertiteln" width="100%"></a>
+
 <a href="https://youtu.be/g1dMqrq-YaI"><img src="https://github.com/user-attachments/assets/2a1bdd85-723e-46d6-b74b-00579c71b6a7" alt="Clips Kitty turning an NBA broadcast into a 9:16 clip that follows the ball" width="100%"></a>
 
 <a id="star-and-share-clips-kitty--goal-825"></a>
@@ -86,6 +88,10 @@ also kostet die Nutzung nichts, und es gibt keine Obergrenze, wie viele Clips du
 
 <sub>38 Clips aus einem Video in 19 Minuten, auf einem PC, ohne dass etwas hochgeladen wurde.</sub>
 
+<a href="../GAMING.md"><img src="../store-screenshots/gaming-layout.png" width="100%" alt="Die Layout-Auswahl für Gaming / Reaction in Clips Kitty, mit verstellbaren Boxen für Webcam und Spiel, Layout-Vorlagen und einer Vorschau des vertikalen Clips"></a>
+
+<sub>Webcam und Spiel ausrichten, dann den vertikalen Clip vor dem Erstellen in der Vorschau ansehen.</sub>
+
 ---
 
 <a id="contents"></a>
@@ -137,7 +143,7 @@ messen und nichts zu berechnen.
 
 | Tool | Preis bei monatlicher Abrechnung | Kostenlose Stufe | Findet die Clips für dich | Wasserzeichen | Lädt dein Video hoch | Open Source |
 | ---- | --------------------- | --------- | ----------------------- | --------- | ------------------ | ----------- |
-| **Clips Kitty** | Kostenlos, keine bezahlte Stufe | Die ganze App | Ja | Nie | Nein, läuft auf deinem PC | Ja, AGPL-3.0 |
+| **Clips Kitty** | Kostenlos, keine bezahlte Stufe | Die ganze App | Ja | Nie | Nein, läuft auf deinem PC | Ja, Apache-2.0 |
 | Opus Clip | $15 Starter, $29 Pro | 1080p, mit Wasserzeichen, läuft nach 3 Tagen ab | Ja | In der kostenlosen Stufe | Ja | Nein |
 | Klap | $29 Pro, $14 Basic bei jährlicher Abrechnung | Ein Video | Ja | Keine Angabe | Ja | Nein |
 | Vizard | $29 Creator, $14.50 bei jährlicher Abrechnung | 60 Credits pro Monat, 720p | Ja | In der kostenlosen Stufe | Ja | Nein |
@@ -989,7 +995,7 @@ Entscheidungen steht unten, weil „warum noch nicht“ meistens nützlicher ist
 
 ## Lizenz
 
-**GNU AGPL-3.0-or-later**. Siehe [LICENSE](../../LICENSE) und [NOTICE](../../NOTICE) dazu, was das
+**Apache License 2.0** (Apache-2.0). Siehe [LICENSE](../../LICENSE) und [NOTICE](../../NOTICE) dazu, was das
 in der Praxis bedeutet und was der Installer mitbringt.
 
 Die Ball-, Korb- und Spielererkennung im Basketball ist das
@@ -1001,22 +1007,19 @@ Drei Teile sind separat lizenziert, damit das Aufbauen auf Clips Kitty einfach b
 
 | Teil | Lizenz |
 |---|---|
-| Clips Kitty (die App, ihre Engine, dieses Repository) | AGPL-3.0-or-later |
+| Clips Kitty (die App, ihre Engine, dieses Repository) | Apache-2.0 |
 | Das Plugin-SDK, [`sdk/python/`](../../sdk/python/) | MIT ([sdk/python/LICENSE](../../sdk/python/LICENSE)) |
 | Die Beispiel-Plugins, [`examples/pipelines/scene-cut-highlights/`](../../examples/pipelines/scene-cut-highlights/) und [`examples/pipelines/keyword-rater/`](../../examples/pipelines/keyword-rater/) | MIT |
 | Die Kopie der Liste Awesome Clips Kitty, die mit der App ausgeliefert wird, `plugins/catalog_index.json` (die Liste ist [ein eigenes Repository](https://github.com/ColinGPT9/awesome-clips-kitty)) | CC0-1.0 |
 
 Plugins, Pipelines und Apps von anderen Leuten behalten die Lizenz, die ihre Autoren
-gewählt haben; der Marketplace zeigt sie bei jedem Eintrag an. Die Nutzung des SDK stellt ein
-Plugin nicht unter die AGPL.
+gewählt haben; der Marketplace zeigt sie bei jedem Eintrag an.
 
 **Wenn du die App nutzt, ändert sich dadurch nichts für dich.** Installier sie, clippe deine Streams,
-poste die Clips, verdien damit Geld. Die AGPL bindet Leute, die die Software *verbreiten* oder
-eine *veränderte* Kopie als Netzwerkdienst betreiben, nicht Leute, die sie nutzen. Dein Material und
-deine Clips gehören dir.
+poste die Clips, verdien damit Geld. Dein Material und deine Clips gehören dir.
 
-**Wenn du sie veränderst und weitergibst,** gehen deine Änderungen unter derselben Lizenz raus. Genau
-darum geht es: Verbesserungen an einem Tool, das für Creator gebaut wurde, bleiben für diese Creator verfügbar.
+**Wenn du darauf aufbauen willst,** forke sie, ändere sie und gib sie weiter, auch kommerziell.
+Lege LICENSE und NOTICE deiner Kopie bei und nenne die Dateien, die du geändert hast.
 
 Trotzdem dafür gemacht, verändert zu werden: Modelle tauschen, Prompts anpassen, Plattformen hinzufügen.
 

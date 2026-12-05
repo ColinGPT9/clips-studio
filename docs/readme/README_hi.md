@@ -30,6 +30,8 @@
 [![ColinGPT9/clips-studio MCP server](https://glama.ai/mcp/servers/ColinGPT9/clips-studio/badges/score.svg)](https://glama.ai/mcp/servers/ColinGPT9/clips-studio)
 [![Last commit](https://img.shields.io/github/last-commit/ColinGPT9/clips-studio)](https://github.com/ColinGPT9/clips-studio/commits/main)
 
+<a href="https://youtu.be/BVlAzSWb-d8"><img src="../demo/clips-kitty-gta6-setup-guide.gif" alt="YouTube पर Clips Kitty की सेटअप गाइड देखें: किसी गेमिंग स्ट्रीम को कैप्शन वाली वर्टिकल क्लिप में बदलें" width="100%"></a>
+
 <a href="https://youtu.be/g1dMqrq-YaI"><img src="https://github.com/user-attachments/assets/2a1bdd85-723e-46d6-b74b-00579c71b6a7" alt="Clips Kitty turning an NBA broadcast into a 9:16 clip that follows the ball" width="100%"></a>
 
 <a id="star-and-share-clips-kitty--goal-825"></a>
@@ -88,6 +90,10 @@ OpenAI, Claude, Gemini, xAI, Meta, DeepSeek और Qwen भी सीधे आ�
 
 <sub>एक वीडियो से 19 मिनट में 38 क्लिप, एक ही PC पर, बिना कुछ अपलोड किए।</sub>
 
+<a href="../GAMING.md"><img src="../store-screenshots/gaming-layout.png" width="100%" alt="Clips Kitty का Gaming / Reaction लेआउट पिकर, जिसमें वेबकैम और गेम के बॉक्स एडजस्ट किए जा सकते हैं, लेआउट प्रीसेट हैं, और वर्टिकल क्लिप का प्रीव्यू है"></a>
+
+<sub>अपना वेबकैम और गेम फ़्रेम करें, फिर बनाने से पहले वर्टिकल क्लिप का प्रीव्यू देखें।</sub>
+
 ---
 
 <a id="contents"></a>
@@ -140,7 +146,7 @@ Clips Kitty क्लाउड क्लिपिंग टूल्स का �
 
 | टूल | कीमत, मासिक बिलिंग | मुफ़्त टियर | आपके लिए क्लिप ढूँढता है | वॉटरमार्क | आपका वीडियो अपलोड करता है | ओपन सोर्स |
 | ---- | --------------------- | --------- | ----------------------- | --------- | ------------------ | ----------- |
-| **Clips Kitty** | मुफ़्त, कोई पेड टियर नहीं | पूरा ऐप | हाँ | कभी नहीं | नहीं, आपके PC पर चलता है | हाँ, AGPL-3.0 |
+| **Clips Kitty** | मुफ़्त, कोई पेड टियर नहीं | पूरा ऐप | हाँ | कभी नहीं | नहीं, आपके PC पर चलता है | हाँ, Apache-2.0 |
 | Opus Clip | $15 Starter, $29 Pro | 1080p, वॉटरमार्क के साथ, 3 दिन में एक्सपायर | हाँ | मुफ़्त टियर पर | हाँ | नहीं |
 | Klap | $29 Pro, सालाना बिलिंग पर $14 Basic | एक वीडियो | हाँ | बताया नहीं गया | हाँ | नहीं |
 | Vizard | $29 Creator, सालाना बिलिंग पर $14.50 | महीने में 60 क्रेडिट, 720p | हाँ | मुफ़्त टियर पर | हाँ | नहीं |
@@ -993,7 +999,7 @@ Studio dock जो आपकी स्ट्रीम ख़त्म होन�
 
 ## लाइसेंस
 
-**GNU AGPL-3.0-or-later**। देखें [LICENSE](../../LICENSE), और व्यवहार में इसका क्या मतलब है
+**Apache License 2.0** (Apache-2.0)। देखें [LICENSE](../../LICENSE), और व्यवहार में इसका क्या मतलब है
 और इंस्टॉलर में क्या-क्या शामिल है, इसके लिए [NOTICE](../../NOTICE)।
 
 Basketball में गेंद, हूप और खिलाड़ियों की पहचान
@@ -1005,23 +1011,19 @@ Basketball में गेंद, हूप और खिलाड़ियो�
 
 | हिस्सा | लाइसेंस |
 |---|---|
-| Clips Kitty (ऐप, उसका इंजन, यह रिपॉज़िटरी) | AGPL-3.0-or-later |
+| Clips Kitty (ऐप, उसका इंजन, यह रिपॉज़िटरी) | Apache-2.0 |
 | प्लगइन SDK, [`sdk/python/`](../../sdk/python/) | MIT ([sdk/python/LICENSE](../../sdk/python/LICENSE)) |
 | उदाहरण प्लगइन, [`examples/pipelines/scene-cut-highlights/`](../../examples/pipelines/scene-cut-highlights/) और [`examples/pipelines/keyword-rater/`](../../examples/pipelines/keyword-rater/) | MIT |
 | Awesome Clips Kitty सूची की वह कॉपी जो ऐप के साथ आती है, `plugins/catalog_index.json` (यह सूची [अपनी अलग रिपॉज़िटरी](https://github.com/ColinGPT9/awesome-clips-kitty) है) | CC0-1.0 |
 
 दूसरे लोगों के बनाए प्लगइन, पाइपलाइन और ऐप वही लाइसेंस रखते हैं जो उनके लेखकों ने चुना;
-Marketplace हर लिस्टिंग पर उसे दिखाता है। SDK इस्तेमाल करने से कोई प्लगइन AGPL के तहत नहीं
-आ जाता।
+Marketplace हर लिस्टिंग पर उसे दिखाता है।
 
 **अगर आप ऐप इस्तेमाल करते हैं, तो आपके लिए इससे कुछ नहीं बदलता।** इसे इंस्टॉल करें, अपनी
-स्ट्रीम की क्लिप बनाएँ, क्लिप पोस्ट करें, उनसे कमाई करें। AGPL उन लोगों पर लागू होता है जो
-सॉफ़्टवेयर को *आगे बाँटते* हैं या उसकी *बदली हुई* कॉपी को नेटवर्क सर्विस के रूप में चलाते
-हैं, इस्तेमाल करने वालों पर नहीं। आपकी फ़ुटेज और आपकी क्लिप्स आपकी हैं।
+स्ट्रीम की क्लिप बनाएँ, क्लिप पोस्ट करें, उनसे कमाई करें। आपकी फ़ुटेज और आपकी क्लिप्स आपकी हैं।
 
-**अगर आप इसे बदलकर दूसरों के साथ शेयर करते हैं,** तो आपके बदलाव भी उसी लाइसेंस के तहत
-जाते हैं। मक़सद यही है: क्रिएटर्स के लिए बने टूल में हुए सुधार उन्हीं क्रिएटर्स के लिए
-उपलब्ध रहें।
+**अगर आप इस पर कुछ बनाना चाहते हैं,** तो इसे फ़ोर्क करें, बदलें और आगे बाँटें, व्यावसायिक इस्तेमाल भी।
+अपनी कॉपी के साथ LICENSE और NOTICE फ़ाइलें रखें और बताएँ कि आपने कौन-सी फ़ाइलें बदली हैं।
 
 फिर भी इसे बदले जाने के लिए ही बनाया गया है: मॉडल बदलें, प्रॉम्प्ट ट्यून करें, प्लेटफ़ॉर्म जोड़ें।
 

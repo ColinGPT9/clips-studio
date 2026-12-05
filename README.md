@@ -128,7 +128,7 @@ meter and nothing to charge for.
 
 | Tool | Price, billed monthly | Free tier | Finds the clips for you | Watermark | Uploads your video | Open source |
 | ---- | --------------------- | --------- | ----------------------- | --------- | ------------------ | ----------- |
-| **Clips Kitty** | Free, no paid tier | The whole app | Yes | Never | No, runs on your PC | Yes, AGPL-3.0 |
+| **Clips Kitty** | Free, no paid tier | The whole app | Yes | Never | No, runs on your PC | Yes, Apache-2.0 |
 | Opus Clip | $15 Starter, $29 Pro | 1080p, watermarked, expires in 3 days | Yes | On the free tier | Yes | No |
 | Klap | $29 Pro, $14 Basic billed yearly | One video | Yes | Not stated | Yes | No |
 | Vizard | $29 Creator, $14.50 billed yearly | 60 credits a month, 720p | Yes | On the free tier | Yes | No |
@@ -916,8 +916,8 @@ calls is below, because "why not yet" is usually more useful than "not yet".
 
 ## License
 
-**GNU AGPL-3.0-or-later**. See [LICENSE](LICENSE), and [NOTICE](NOTICE) for what that means
-in practice and what the installer bundles.
+**Apache License 2.0** (Apache-2.0). See [LICENSE](LICENSE), and [NOTICE](NOTICE) for the notices that
+travel with it and what the installer bundles.
 
 Basketball's ball, hoop and player detection is the
 [E-BARD](https://github.com/GabrieleGiudic/E-BARD) detection model (YOLOv8n), used unmodified
@@ -928,22 +928,19 @@ Three parts are licensed separately, so that building on Clips Kitty stays easy:
 
 | Part | Licence |
 |---|---|
-| Clips Kitty (the app, its engine, this repository) | AGPL-3.0-or-later |
+| Clips Kitty (the app, its engine, this repository) | Apache-2.0 |
 | The plugin SDK, [`sdk/python/`](sdk/python/) | MIT ([sdk/python/LICENSE](sdk/python/LICENSE)) |
 | The example plugins, [`examples/pipelines/scene-cut-highlights/`](examples/pipelines/scene-cut-highlights/) and [`examples/pipelines/keyword-rater/`](examples/pipelines/keyword-rater/) | MIT |
 | The copy of the Awesome Clips Kitty list that ships with the app, `plugins/catalog_index.json` (the list is [its own repository](https://github.com/ColinGPT9/awesome-clips-kitty)) | CC0-1.0 |
 
 Plugins, pipelines and apps made by other people keep whatever licence their authors
-chose; the Marketplace shows it on every listing. Using the SDK does not put a
-plugin under the AGPL.
+chose; the Marketplace shows it on every listing.
 
 **If you use the app, this changes nothing for you.** Install it, clip your streams,
-post the clips, earn from them. The AGPL binds people who *distribute* the software or
-run a *modified* copy as a network service, not people who use it. Your footage and
-your clips are yours.
+post the clips, earn from them. Your footage and your clips are yours.
 
-**If you modify and share it,** your changes go out under the same licence. That is the
-point: improvements to a tool built for creators stay available to those creators.
+**If you want to build on it,** fork it, change it and ship it, commercial use included.
+Keep the LICENSE and NOTICE files with your copy and say which files you changed.
 
 Still built to be modified: swap models, tune prompts, add platforms.
 

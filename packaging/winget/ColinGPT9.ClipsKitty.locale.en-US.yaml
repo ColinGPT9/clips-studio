@@ -8,7 +8,7 @@ PrivacyUrl: https://colingpt9.github.io/clips-studio/privacy.html
 Author: ColinGPT9
 PackageName: Clips Kitty
 PackageUrl: https://colingpt9.github.io/clips-studio/
-License: AGPL-3.0-or-later
+License: Apache-2.0
 LicenseUrl: https://github.com/ColinGPT9/clips-studio/blob/main/LICENSE
 Copyright: Copyright (c) 2026 ColinGPT9
 ShortDescription: Turn long videos into vertical clips using AI that runs on your own PC.
