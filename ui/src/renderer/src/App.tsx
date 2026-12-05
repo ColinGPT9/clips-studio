@@ -271,7 +271,7 @@ function Shell(): JSX.Element {
         rightOffset={rightEdgeTakes(assistant, assistantSide, window.innerWidth)}
       />
       <ProjectExportPrompt />
-      <aside className="w-52 shrink-0 bg-surface border-r border-raised/60 flex flex-col">
+      <aside className="w-52 shrink-0 bg-surface border-r border-raised/60 flex flex-col overflow-y-auto">
         {/* Same lockup as the website header: Clippy, then the name and
             tagline stacked beside him. `min-w-0` on the text column so a
             longer translated tagline wraps instead of pushing Clippy out of
