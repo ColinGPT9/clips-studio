@@ -115,7 +115,7 @@ jobs:
         run: >-
           pip install --quiet pytest requests httpx numpy pillow
           "PyYAML>=6.0.3,<7" "fastapi>=0.141.1,<1" "opencv-python-headless>=4.14.0.94,<5"
-          "yt-dlp>=2026.8.19" "defusedxml>=0.7.1,<1"
+          "yt-dlp>=2026.11.23" "defusedxml>=0.7.1,<1"
           "keyring>=25.6,<26" "websockets>=14,<17"
 
       - name: FFmpeg, for the example pipeline's end-to-end test and the compatibility check

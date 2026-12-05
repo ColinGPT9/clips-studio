@@ -29,6 +29,27 @@ def test_a_failing_check_never_raises(monkeypatch):
     assert checks[0].fix, "a failed check must tell the user what to do"
 
 
+def test_a_runtime_still_starting_up_is_not_reported_as_a_crash(monkeypatch):
+    """#280: the bundled runtime accepts connections before it answers (it
+    looks at the graphics card first). A read timeout then means "starting",
+    not "did not start, please report it"."""
+    import requests
+
+    def slow(*a, **k):
+        raise requests.exceptions.ReadTimeout("read timed out")
+
+    monkeypatch.setattr(requests, "get", slow)
+    monkeypatch.setattr(preflight, "has_bundled_ollama", lambda: True)
+    check = preflight.check_ollama("http://localhost:11435", "gemma:7b")[0]
+
+    assert check.ok is False
+    assert check.detail == "starting up"
+    assert "report" not in check.fix.lower()
+    assert "again by itself" in check.fix.lower()
+    assert "install" not in check.fix.lower()
+    assert "ollama.com" not in check.fix.lower()
+
+
 def test_the_fix_text_is_written_for_a_creator(monkeypatch):
     """A checkout borrows the developer's own Ollama, so the advice is the
     familiar one: go and install it."""

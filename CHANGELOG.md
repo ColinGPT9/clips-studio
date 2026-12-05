@@ -320,6 +320,9 @@ Kitty after you change it.
   encode video, and the rest followed it only after one of those two had run. It now
   applies to every render from the start, and a forced encoder that doesn't work on this
   PC is tested once rather than before every encode. `auto`, the default, is unchanged.
+- **Kick VODs download again** (#264, #325). Kick changed how it serves VOD details, so
+  every Kick VOD failed with "Unable to download JSON metadata" before downloading.
+  Clips Kitty now needs yt-dlp 2026.11.23 or newer, which reads the new API.
 - **Clips are made again with FFmpeg 9, and a run whose clips all fail now says so** (#281).
   FFmpeg 9 dropped a setting Clips Kitty used on every clip, so on a PC running Clips Kitty
   from the source code with its own, newer FFmpeg, every clip failed, and the app said

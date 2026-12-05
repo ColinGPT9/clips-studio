@@ -473,14 +473,20 @@ def ensure_h264_source(path, config: dict | None = None) -> bool:
     base = [ffmpeg(), "-y", "-v", "error", *hwaccel_input_args(), "-i", str(p),
             *video_encoder_args(config), "-pix_fmt", "yuv420p"]
     # Copy audio when the container allows it; re-encode as the fallback.
+    # Cancel stops FFmpeg and unwinds the job (#309, #314, #332); the
+    # original is kept, so the next run converts it again.
+    from core.cancel import CancelledError, run_until_done
+
     for audio in (["-c:a", "copy"], ["-c:a", "aac", "-b:a", "192k"]):
         try:
-            r = subprocess.run([*base, *audio, "-movflags", "+faststart", str(tmp)],
-                               capture_output=True, text=True)
+            r = run_until_done([*base, *audio, "-movflags", "+faststart", str(tmp)])
             if r.returncode == 0 and tmp.exists() and tmp.stat().st_size > 0:
                 tmp.replace(p)
                 print("      Converted to H.264 — all later stages decode at full speed")
                 return True
+        except CancelledError:
+            discard(tmp)
+            raise
         except Exception as e:
             # Not fatal: the source is still usable, just slow to decode.
             # But silence here is how "why does this video take twice as

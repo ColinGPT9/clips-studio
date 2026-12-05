@@ -295,3 +295,25 @@ def test_the_spec_bundles_quickjs_and_the_youtube_solver_scripts():
         if expected.exists():
             version = re.search(r"VERSION = '([^']+)'", expected.read_text(encoding="utf-8")).group(1)
             assert pinned.group(1) == version, f"yt-dlp {version} expects yt-dlp-ejs {version}"
+
+
+def test_source_installs_keep_pyav_below_19():
+    # PyAV 19 dropped av.open's metadata_errors argument, which faster-whisper
+    # 1.2.1 still passes, so every transcription failed on a source install on
+    # Python 3.12+ (#299). The installer's Python 3.11 cannot get PyAV 19.
+    requirements = (ROOT / "requirements.txt").read_text(encoding="utf-8")
+    pinned = re.search(r"^av\s*([<>=!~][^#\n;]*)", requirements, re.M)
+    assert pinned, "requirements.txt no longer limits PyAV (av<19, #299)"
+    specifiers = pytest.importorskip("packaging.specifiers")
+    allowed = specifiers.SpecifierSet(pinned.group(1).strip())
+    assert "19.0.0" not in allowed
+    assert "17.1.0" in allowed and "18.1.1" in allowed
+
+
+def test_yt_dlp_floor_has_the_new_kick_vod_api():
+    # Kick moved its VOD metadata API; yt-dlp before 2026.11.23 fails every Kick
+    # VOD with "Unable to download JSON metadata" (HTTP 404/405) before downloading.
+    requirements = (ROOT / "requirements.txt").read_text(encoding="utf-8")
+    floor = re.search(r"^yt-dlp>=(\d+)\.(\d+)\.(\d+)\s*$", requirements, re.M)
+    assert floor, "yt-dlp no longer has a >= floor"
+    assert tuple(int(part) for part in floor.groups()) >= (2026, 11, 23)
