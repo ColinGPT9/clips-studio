@@ -124,7 +124,7 @@
   "I understand this pipeline sends data off this PC, as the warnings above say.": "Mir ist klar, dass diese Pipeline Daten von diesem PC nach außen sendet, wie die Warnungen oben sagen.",
   "I understand it needs an account with a service outside Clips Kitty.": "Mir ist klar, dass sie ein Konto bei einem Dienst außerhalb von Clips Kitty braucht.",
   "I trust this model. I understand its files can run programs on this PC when the pipeline opens them.": "Ich vertraue diesem Modell. Mir ist klar, dass seine Dateien Programme auf diesem PC ausführen können, wenn die Pipeline sie öffnet.",
-  "files of a kind that can run hidden programs when they’re opened.": "Dateien einer Art, die beim Öffnen versteckte Programme ausführen kann.",
+  "files of a kind that can run hidden programs when they’re opened.": "Dateien eines Typs, die beim Öffnen versteckte Programme ausführen können.",
   "Downloaded models go in one folder shared by every pipeline, so a file two pipelines use is stored once. Clips Kitty checks each download is complete and unchanged, and never opens a pipeline’s model itself.": "Heruntergeladene Modelle liegen in einem Ordner, den sich alle Pipelines teilen, sodass eine Datei, die zwei Pipelines nutzen, nur einmal gespeichert wird. Clips Kitty prüft, dass jeder Download vollständig und unverändert ist, und öffnet das Modell einer Pipeline nie selbst.",
   "Its code is on GitHub at": "Ihr Code liegt auf GitHub unter",
   "Its developer gives their name as": "Ihr Entwickler gibt als Namen an:",
