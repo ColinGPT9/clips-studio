@@ -77,12 +77,22 @@ def test_other_errors_are_not_damaged_torch(err):
 
 def test_preflight_names_a_damaged_install_instead_of_a_cpu_fallback(monkeypatch):
     monkeypatch.setattr(gpu, "cuda_usable", lambda: (False, f"{TORCH_NOT_LOADED} (OSError)"))
+    monkeypatch.setattr(preflight.sys, "frozen", True, raising=False)
     check = preflight.check_gpu()
     assert check.ok is False
     assert check.blocking is False
     assert "running on CPU" not in check.detail
     assert "Nothing to do on your end" not in check.fix
     assert check.fix == REINSTALL_HINT
+
+
+def test_preflight_from_source_says_to_install_the_requirements(monkeypatch):
+    monkeypatch.setattr(gpu, "cuda_usable", lambda: (False, f"{TORCH_NOT_LOADED} (ImportError)"))
+    monkeypatch.delattr(preflight.sys, "frozen", raising=False)
+    check = preflight.check_gpu()
+    assert check.ok is False and check.blocking is False
+    assert check.fix == preflight.TORCH_FROM_SOURCE
+    assert "pip install -r requirements.txt" in check.fix
 
 
 @pytest.mark.parametrize("reason", [
