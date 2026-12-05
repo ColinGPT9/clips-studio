@@ -283,7 +283,7 @@ def test_no_action_version_is_unsourced():
 def test_the_licence_sentence_says_apache():
     assert f"> {LICENCE_SENTENCE}" in text()
     assert "Apache-2.0" in LICENCE_SENTENCE
-    # It waits for Colin: CONTRIBUTING.md's Licence section isn't changed.
+    # CONTRIBUTING.md states the licence in its own words, not this sentence.
     contributing = (ROOT / "CONTRIBUTING.md").read_text(encoding="utf-8")
     assert LICENCE_SENTENCE not in contributing
     assert "Clips Kitty is **Apache-2.0**, and contributions are accepted under the same" in contributing

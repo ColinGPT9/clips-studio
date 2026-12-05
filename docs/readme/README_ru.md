@@ -92,6 +92,10 @@ OpenAI, Claude, Gemini, xAI, Meta, DeepSeek и Qwen тоже работают н
 
 <sub>38 клипов из одного видео за 19 минут на одном ПК, без единой загрузки в сеть.</sub>
 
+<a href="../GAMING.md"><img src="../store-screenshots/gaming-layout.png" width="100%" alt="Выбор макета Gaming / Reaction в Clips Kitty: настраиваемые области веб-камеры и игры, готовые макеты и предпросмотр вертикального клипа"></a>
+
+<sub>Настройте кадр веб-камеры и игры, а затем посмотрите вертикальный клип до того, как создать его.</sub>
+
 ---
 
 <a id="contents"></a>

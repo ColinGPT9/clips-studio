@@ -93,6 +93,10 @@ gamitin ito at walang limit kung ilang clip ang gagawin mo.
 
 <sub>38 clip mula sa isang video sa loob ng 19 minuto, sa iisang PC, nang walang ina-upload.</sub>
 
+<a href="../GAMING.md"><img src="../store-screenshots/gaming-layout.png" width="100%" alt="Ang Gaming / Reaction layout picker ng Clips Kitty, may naaayos na kahon para sa Webcam at Game, mga layout preset, at preview ng vertical na clip"></a>
+
+<sub>I-frame ang webcam at ang laro mo, saka i-preview ang vertical na clip bago ito gawin.</sub>
+
 ---
 
 <a id="contents"></a>

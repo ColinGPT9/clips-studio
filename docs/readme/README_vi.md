@@ -89,6 +89,10 @@ gì và không giới hạn số clip bạn tạo.
 
 <sub>38 clip từ một video trong 19 phút, trên một PC, không tải lên bất cứ thứ gì.</sub>
 
+<a href="../GAMING.md"><img src="../store-screenshots/gaming-layout.png" width="100%" alt="Bộ chọn bố cục Gaming / Reaction của Clips Kitty, với khung Webcam và Game có thể điều chỉnh, các bố cục dựng sẵn và bản xem trước clip dọc"></a>
+
+<sub>Căn khung webcam và game của bạn, rồi xem trước clip dọc trước khi tạo.</sub>
+
 ---
 
 <a id="contents"></a>

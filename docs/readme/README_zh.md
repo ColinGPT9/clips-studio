@@ -60,6 +60,10 @@
 
 <sub>一个视频、一台电脑、19 分钟，生成 38 个片段，什么都没有上传。</sub>
 
+<a href="../GAMING.md"><img src="../store-screenshots/gaming-layout.png" width="100%" alt="Clips Kitty 的 Gaming / Reaction 布局选择器，可调整摄像头和游戏画面框，提供布局预设，并可预览竖屏片段"></a>
+
+<sub>框好你的摄像头和游戏画面，然后在生成之前预览竖屏片段。</sub>
+
 ---
 
 <a id="contents"></a>

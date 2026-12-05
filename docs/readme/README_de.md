@@ -88,6 +88,10 @@ also kostet die Nutzung nichts, und es gibt keine Obergrenze, wie viele Clips du
 
 <sub>38 Clips aus einem Video in 19 Minuten, auf einem PC, ohne dass etwas hochgeladen wurde.</sub>
 
+<a href="../GAMING.md"><img src="../store-screenshots/gaming-layout.png" width="100%" alt="Die Layout-Auswahl für Gaming / Reaction in Clips Kitty, mit verstellbaren Boxen für Webcam und Spiel, Layout-Vorlagen und einer Vorschau des vertikalen Clips"></a>
+
+<sub>Webcam und Spiel ausrichten, dann den vertikalen Clip vor dem Erstellen in der Vorschau ansehen.</sub>
+
 ---
 
 <a id="contents"></a>

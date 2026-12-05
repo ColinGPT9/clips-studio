@@ -60,6 +60,10 @@
 
 <sub>1 本の動画から 19 分で 38 本のクリップ。PC 1 台で、何もアップロードしていません。</sub>
 
+<a href="../GAMING.md"><img src="../store-screenshots/gaming-layout.png" width="100%" alt="Clips Kitty の Gaming / Reaction レイアウト選択画面。Webカメラとゲームの枠を調整でき、レイアウトのプリセットと縦型クリップのプレビューがあります"></a>
+
+<sub>Webカメラとゲームの枠を合わせて、作成する前に縦型クリップをプレビューできます。</sub>
+
 ---
 
 <a id="contents"></a>

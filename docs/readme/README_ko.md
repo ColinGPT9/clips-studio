@@ -60,6 +60,10 @@
 
 <sub>영상 하나에서 19분 만에 클립 38개. PC 한 대로, 아무것도 업로드하지 않고.</sub>
 
+<a href="../GAMING.md"><img src="../store-screenshots/gaming-layout.png" width="100%" alt="Clips Kitty의 Gaming / Reaction 레이아웃 선택 화면: 웹캠과 게임 영역을 조절할 수 있고, 레이아웃 프리셋과 세로 클립 미리보기가 있습니다"></a>
+
+<sub>웹캠과 게임 화면을 맞춘 다음, 만들기 전에 세로 클립을 미리 확인하세요.</sub>
+
 ---
 
 <a id="contents"></a>

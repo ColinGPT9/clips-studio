@@ -88,6 +88,10 @@ tidak ada batas berapa banyak klip yang kamu buat.
 
 <sub>38 klip dari satu video dalam 19 menit, di satu PC, tanpa ada yang diunggah.</sub>
 
+<a href="../GAMING.md"><img src="../store-screenshots/gaming-layout.png" width="100%" alt="Pemilih tata letak Gaming / Reaction di Clips Kitty, dengan kotak Webcam dan Game yang bisa diatur, preset tata letak, dan pratinjau klip vertikal"></a>
+
+<sub>Atur bingkai webcam dan game Anda, lalu pratinjau klip vertikal sebelum membuatnya.</sub>
+
 ---
 
 <a id="contents"></a>

@@ -92,6 +92,10 @@ clips puedes hacer.
 
 <sub>38 clips de un solo video en 19 minutos, en una sola PC, sin subir nada.</sub>
 
+<a href="../GAMING.md"><img src="../store-screenshots/gaming-layout.png" width="100%" alt="El selector de diseños Gaming / Reaction de Clips Kitty, con cuadros ajustables para la webcam y el juego, diseños predefinidos y una vista previa del clip vertical"></a>
+
+<sub>Encuadra tu webcam y el juego, y luego previsualiza el clip vertical antes de generarlo.</sub>
+
 ---
 
 <a id="contents"></a>

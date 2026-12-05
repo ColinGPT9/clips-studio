@@ -94,6 +94,10 @@ coûte donc rien, et il n'y a aucune limite au nombre de clips que vous créez.
 
 <sub>38 clips tirés d'une seule vidéo en 19 minutes, sur un seul PC, sans rien envoyer en ligne.</sub>
 
+<a href="../GAMING.md"><img src="../store-screenshots/gaming-layout.png" width="100%" alt="Le sélecteur de mise en page Gaming / Reaction de Clips Kitty, avec des cadres Webcam et Jeu réglables, des préréglages de mise en page et un aperçu du clip vertical"></a>
+
+<sub>Cadrez votre webcam et votre jeu, puis prévisualisez le clip vertical avant de le générer.</sub>
+
 ---
 
 <a id="contents"></a>

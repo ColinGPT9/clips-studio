@@ -88,6 +88,10 @@ non c'è limite al numero di clip che crei.
 
 <sub>38 clip da un solo video in 19 minuti, su un solo PC, senza caricare nulla.</sub>
 
+<a href="../GAMING.md"><img src="../store-screenshots/gaming-layout.png" width="100%" alt="Il selettore di layout Gaming / Reaction di Clips Kitty, con riquadri Webcam e Gioco regolabili, layout predefiniti e un'anteprima della clip verticale"></a>
+
+<sub>Inquadra webcam e gioco, poi guarda l'anteprima della clip verticale prima di generarla.</sub>
+
 ---
 
 <a id="contents"></a>

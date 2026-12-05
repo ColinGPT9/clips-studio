@@ -90,6 +90,10 @@ OpenAI, Claude, Gemini, xAI, Meta, DeepSeek और Qwen भी सीधे आ�
 
 <sub>एक वीडियो से 19 मिनट में 38 क्लिप, एक ही PC पर, बिना कुछ अपलोड किए।</sub>
 
+<a href="../GAMING.md"><img src="../store-screenshots/gaming-layout.png" width="100%" alt="Clips Kitty का Gaming / Reaction लेआउट पिकर, जिसमें वेबकैम और गेम के बॉक्स एडजस्ट किए जा सकते हैं, लेआउट प्रीसेट हैं, और वर्टिकल क्लिप का प्रीव्यू है"></a>
+
+<sub>अपना वेबकैम और गेम फ़्रेम करें, फिर बनाने से पहले वर्टिकल क्लिप का प्रीव्यू देखें।</sub>
+
 ---
 
 <a id="contents"></a>

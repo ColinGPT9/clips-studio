@@ -90,6 +90,10 @@ size hiçbir şeye mal olmaz ve kaç klip yapacağınıza dair bir sınır yoktu
 
 <sub>Tek bir videodan 19 dakikada 38 klip, tek bir bilgisayarda, hiçbir şey yüklenmeden.</sub>
 
+<a href="../GAMING.md"><img src="../store-screenshots/gaming-layout.png" width="100%" alt="Clips Kitty'nin Gaming / Reaction düzen seçicisi: ayarlanabilir Webcam ve Oyun kutuları, hazır düzenler ve dikey klip önizlemesi"></a>
+
+<sub>Webcam'ini ve oyunu çerçevele, ardından oluşturmadan önce dikey klibi önizle.</sub>
+
 ---
 
 <a id="contents"></a>
