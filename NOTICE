@@ -71,7 +71,12 @@ significant ones, with their licences:
                                          code is vendored unmodified under
                                          third_party/talknet/ (c) 2021 Tao
                                          Ruijie, and its pretrained weights
-                                         are fetched by scripts/fetch_asd_model.py
+                                         are fetched by scripts/fetch_asd_model.py.
+                                         The weights are the
+                                         pretrain_TalkSet.model TalkNet-ASD
+                                         released (MIT, github.com/TaoRuijie/
+                                         TalkNet-ASD), unmodified, fetched
+                                         from a Hugging Face mirror
   PANNs (Qiuqiang Kong)     MIT          game sounds; the MobileNetV1 network
                                          is adapted in analysis/panns.py
                                          (c) 2018-2020 Qiuqiang Kong, and its
@@ -149,7 +154,27 @@ significant ones, with their licences:
                                          unmodified and fetched at build time
                                          by scripts/fetch_ollama.py
   PyTorch                   BSD-3-Clause tensor runtime, CUDA libraries
-  OpenCV (opencv-python)    Apache-2.0   frame decoding and analysis
+  OpenCV (opencv-python)    Apache-2.0   frame decoding and analysis. Its
+                                         video plugin (cv2/opencv_videoio_
+                                         ffmpeg*.dll) is an FFmpeg build under
+                                         the LGPL (LGPL-2.1-or-later), loaded
+                                         as a separate library; OpenCV's
+                                         LICENSE-3RD-PARTY.txt names it, and
+                                         its source is at github.com/opencv/
+                                         opencv_3rdparty (ffmpeg branch) and
+                                         https://ffmpeg.org/download.html
+  PyAV (av)                 BSD-3-Clause reads audio for transcription. Its
+                                         wheel carries FFmpeg libraries
+                                         (av.libs) built with libx264 and
+                                         libx265, which are GPL-2.0-or-later,
+                                         so that FFmpeg build is under the GPL.
+                                         Source: github.com/PyAV-Org/PyAV at
+                                         the bundled version's tag, with
+                                         https://ffmpeg.org/download.html,
+                                         https://code.videolan.org/videolan/
+                                         x264 and https://bitbucket.org/
+                                         multicoreware/x265_git; GPL text at
+                                         https://www.gnu.org/licenses/
   yt-dlp                    Unlicense    downloading source videos
   yt-dlp-ejs                Unlicense,   YouTube player solver scripts, for the
                             MIT, ISC     YouTube cookies fallback only
@@ -165,6 +190,15 @@ significant ones, with their licences:
   Lucide                    ISC          a few icon shapes in the same preview;
                                          both notices are in
                                          third_party/icons/NOTICE.md
+
+Where the licence texts are. An installed copy carries this NOTICE, LICENSE
+and the licences/ folder in resources/legal/: the full MIT texts of
+OpenShorts, TalkNet-ASD, PANNs and pyannote, and Kokoro's Apache-2.0 licence.
+Every bundled Python package's own licence files are gathered at build time
+into THIRD-PARTY-LICENSES.txt, in resources/backend/_internal/. Three of
+them, ctranslate2 (MIT), onnxruntime (MIT) and rapidocr (Apache-2.0), carry
+no licence file in their packages, so their texts are kept in
+licences/python/, copied from each project's repository.
 
 The E-BARD detection model (https://github.com/GabrieleGiudic/E-BARD) is licensed under
 Creative Commons Attribution 4.0 International (CC BY 4.0,

@@ -35,7 +35,12 @@ av<19
 # on an NVIDIA GPU; PyTorch's CUDA 13 build only has cuBLAS 13. Without this,
 # Whisper falls back to the CPU (issue #111). Windows only: that's where the
 # app ships, and the Linux image runs on the CPU.
-nvidia-cublas-cu12>=12.4,<13 ; sys_platform == "win32"
+# 12.8 is the CUDA 12 toolkit CTranslate2 4.8+ is built with.
+nvidia-cublas-cu12>=12.8,<13 ; sys_platform == "win32"
+# 4.8.2 loads torch only when converting, so a damaged torch no longer stops transcription (#263).
+ctranslate2>=4.8.2,<5
+# python_speech_features (TalkNet's MFCCs, video/asd.py) imports scipy but does not declare it.
+scipy>=1.11,<2
 ultralytics>=8.4.116,<9
 # <5 matters. opencv-python 5.0 is out and pip takes it without this.
 opencv-python>=4.14.0.94,<5
@@ -55,6 +60,12 @@ uvicorn[standard]>=0.52.4,<1
 
 # ---- everything else -------------------------------------------------------
 requests>=2.34.2,<3
+# Every HTTPS download and upload trusts this: 2026.10.19 drops the compromised emSign roots.
+certifi>=2026.10.19
+# Used directly too (campaigns/discord_http.py, remote_render/tls.py); 2.8 fixes high-severity advisories.
+urllib3>=2.8,<3
+# Imported directly (video/outro.py, video/thumbnail.py, video/mascot_art.py); 9.x carries known advisories.
+pillow>=10.1,<14
 # Connected Accounts uses the OS keychain outside Windows. On Windows it goes
 # through core/secrets (DPAPI), so keyring is neither installed nor bundled
 # there (clips-studio.spec excludes it). Fails closed without an unlocked
@@ -88,7 +99,8 @@ nvidia-ml-py>=12.575.51,<14
 #
 # Voices are NOT bundled: ~60 MB each across 15 languages, downloaded on
 # demand into data/voices/ the first time a language is dubbed.
-piper-tts>=1.5.0,<2
+# <1.9: 1.9 renames the package to piper_tts; move this with the spec's collect_all("piper").
+piper-tts>=1.5.0,<1.9
 # ---- The built-in voice ------------------------------------------------
 # Kokoro, inside the engine, on the CPU (voice/engines/kokoro.py): the voice
 # Settings → Voice calls "Built-in". Runs on the onnxruntime above; brings

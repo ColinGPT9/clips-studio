@@ -5,10 +5,42 @@ How to turn a commit into something a creator can install.
 ## Build
 
 ```
-pip install -r requirements-build.txt
 pip install torch torchvision --index-url https://download.pytorch.org/whl/cu130
+pip install -r requirements.txt -r requirements-build.txt
+pip install -U yt-dlp
 python scripts/build_installer.py
 ```
+
+**The torch line goes first.** Installed after `requirements.txt`, it does
+nothing: ultralytics has already pulled the CPU-only torch from PyPI, and pip
+calls that "already satisfied". If that has happened, remove it first with
+`pip uninstall -y torch torchvision`, then run the torch line again.
+
+**The build Python is checked before anything is frozen.** PyInstaller packs
+whatever that Python has installed, so `scripts/check_release_deps.py` (run by
+both build scripts) stops the build when the Python is not 3.11 or when an
+installed package is outside what `requirements.txt` and
+`requirements-build.txt` allow, with one plain line per problem:
+
+```
+yt-dlp is 2026.8.19; requirements.txt wants >=2026.11.23
+```
+
+It also writes `build/BUILD-VERSIONS.txt`: the Python and every installed
+package with its version. The installer build copies it into `release/`. Run
+the check on its own with `python scripts/check_release_deps.py`.
+
+**Never `pip install -U -r requirements.txt`.** That upgrades every package to
+the newest version the ranges allow, versions nobody has run the app on.
+Install the files as above, which raises only what is below a floor, and
+upgrade yt-dlp on its own: it is the one package that should always be newest,
+because sites change.
+
+The front end is installed with `npm ci`, exactly as `ui/package-lock.json`
+says. After packing, the build checks that `resources/legal/` (LICENSE,
+NOTICE and the licence texts in `licences/`) and the engine's
+`THIRD-PARTY-LICENSES.txt` are in `release/win-unpacked`, and in the `.appx`
+for the Store build. It stops if any is missing.
 
 **The torch line is not optional and not in `requirements.txt`.** It cannot be:
 the Windows wheel on PyPI is CPU-only, so the CUDA build is chosen by the index
@@ -16,7 +48,7 @@ you install from, and whichever one this machine happens to have is the one
 that ships. Building on the default wheel produces an installer that works and
 has no GPU support whatsoever. The build refuses to start in that case, and
 warns if the CUDA is too old for current cards, but the reliable fix is to run
-the line above.
+the torch line first, as above.
 
 One command, and it stops at the first failure with an explanation. Expect
 **about two and a half hours**: 149 minutes at 0.1.0, nearly all of it
@@ -30,7 +62,7 @@ one deliberately, run its script with `--force`:
 
 ```
 python scripts/fetch_ffmpeg.py --force     # pinned version + SHA-256; bump both on purpose
-python scripts/fetch_ollama.py --force     # also re-run after bumping OLLAMA_VERSION
+python scripts/fetch_ollama.py --force     # pinned version + SHA-256; bump both together
 python scripts/fetch_whisper.py --force
 ```
 
