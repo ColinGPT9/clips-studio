@@ -294,7 +294,7 @@ def check_voice() -> Check:
 def check_gpu() -> Check:
     """Not blocking: the app works on CPU, just slowly. Worth saying so
     plainly rather than letting someone conclude it's broken."""
-    from core.gpu import NO_GPU, REINSTALL_HINT, TORCH_NOT_LOADED, cuda_usable, gpu_too_old
+    from core.gpu import NO_GPU, REINSTALL_HINT, TORCH_NOT_LOADED, cuda_usable, driver_too_old, gpu_too_old
 
     usable, reason = cuda_usable()
 
@@ -325,6 +325,10 @@ def check_gpu() -> Check:
     if reason == NO_GPU:
         fix = ("Clips Kitty works without a GPU, but processing is much "
                "slower. An NVIDIA GPU gives the biggest speed-up.")
+    elif driver_too_old(reason):
+        fix = ("Processing will run on the CPU, which works but is slower. "
+               "Update your NVIDIA graphics driver (580 or newer) and restart "
+               "Clips Kitty to use the GPU.")
     elif gpu_too_old(reason):
         # Told to wait for a newer build, a GTX 10-series owner would be
         # waiting for the release that removes their card: the CUDA that adds
