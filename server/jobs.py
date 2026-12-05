@@ -430,6 +430,14 @@ class Worker(threading.Thread):
                 # An AI failure is already in words a creator can act on, so
                 # its message is stored as it is, as /agent/chat shows it.
                 message = redact_secrets(e.message if isinstance(e, LLMError) else str(e))
+                if not isinstance(e, LLMError):
+                    from core.gpu import REINSTALL_HINT, damaged_torch
+
+                    # A raw "DLL load failed" or WinError 193 says nothing a
+                    # creator can act on; a damaged PyTorch copy needs a
+                    # reinstall. The hint goes first so the cuts keep it.
+                    if damaged_torch(e):
+                        message = f"{REINSTALL_HINT}\n\n{message}"
                 db.finish_job(job["id"], "failed", message[:2000])
                 self._announce(db, job, "failed", message[:500])
             finally:

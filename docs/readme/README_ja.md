@@ -622,7 +622,6 @@ MCP サーバーは `127.0.0.1:8765` で動いているエンジンと通信す�
 - **[docs/RELEASING.md](../../docs/RELEASING.md)**：主要な配布経路である Windows インストーラーのビルドと公開
 - **[docs/MSSTORE.md](../../docs/MSSTORE.md)**：Microsoft Store のパッケージ。開発者アカウントの作成から認証まで
 - **[packaging/winget/](../../packaging/winget/)**：上記のインストーラーを指す winget マニフェスト
-- **[whop-app/](../../whop-app/)**：切り抜きコミュニティのメンバーに Clips Kitty を紹介する Whop アプリ。マーケティング用のページのみで、動画の処理、データの保存、デスクトップアプリとの通信は一切しません
 - **[docs/DOCKER.md](../../docs/DOCKER.md)**：Python、FFmpeg、PyTorch を自分でインストールせずにエンジンを動かす方法
 - **[プライバシー](https://colingpt9.github.io/clips-studio/privacy.html)**：アプリが保存するもの、そしてマシンの外に出る可能性があるもの（簡単に言うと、バグ報告を送らない限り何も出ません）
 
