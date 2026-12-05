@@ -32,11 +32,11 @@
 
 <a href="https://youtu.be/g1dMqrq-YaI"><img src="https://github.com/user-attachments/assets/2a1bdd85-723e-46d6-b74b-00579c71b6a7" alt="Clips Kitty turning an NBA broadcast into a 9:16 clip that follows the ball" width="100%"></a>
 
-<a id="star-and-share-clips-kitty--goal-700"></a>
+<a id="star-and-share-clips-kitty--goal-800"></a>
 
-### Gib Clips Kitty einen Stern und teile es ⭐ Ziel: 700
+### Gib Clips Kitty einen Stern und teile es ⭐ Ziel: 800
 
-[![Stars so far](https://badgen.net/github/stars/ColinGPT9/clips-studio?label=stars%20so%20far&color=0969da&scale=1.6)](https://github.com/ColinGPT9/clips-studio/stargazers) **von 700**
+[![Stars so far](https://badgen.net/github/stars/ColinGPT9/clips-studio?label=stars%20so%20far&color=0969da&scale=1.6)](https://github.com/ColinGPT9/clips-studio/stargazers) **von 800**
 
 **Bitte gib dem Repo einen Stern und teile es.** Es kostet dich nichts, und hinter
 dem Projekt steht kein Marketingbudget. Mundpropaganda ist also der einzige Weg,
@@ -937,9 +937,6 @@ Dokumentation zu Paketierung und Release:
   Anlegen eines Entwicklerkontos bis zur Zertifizierung
 - **[packaging/winget/](../../packaging/winget/)**: die winget-Manifeste, die auf
   den Installer oben verweisen
-- **[whop-app/](../../whop-app/)**: die Whop-App, die Clips Kitty den Mitgliedern von
-  Clipping-Communitys zeigt. Nur Marketingseiten: Sie verarbeitet kein
-  Video, speichert nichts und spricht nicht mit der Desktop-App
 - **[docs/DOCKER.md](../../docs/DOCKER.md)**: die Engine betreiben, ohne Python,
   FFmpeg und PyTorch selbst zu installieren
 - **[PRIVACY](https://colingpt9.github.io/clips-studio/privacy.html)**: was die

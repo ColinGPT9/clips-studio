@@ -32,11 +32,11 @@
 
 <a href="https://youtu.be/g1dMqrq-YaI"><img src="https://github.com/user-attachments/assets/2a1bdd85-723e-46d6-b74b-00579c71b6a7" alt="Clips Kitty turning an NBA broadcast into a 9:16 clip that follows the ball" width="100%"></a>
 
-<a id="star-and-share-clips-kitty--goal-700"></a>
+<a id="star-and-share-clips-kitty--goal-800"></a>
 
-### Gắn sao và chia sẻ Clips Kitty ⭐ Mục tiêu: 700
+### Gắn sao và chia sẻ Clips Kitty ⭐ Mục tiêu: 800
 
-[![Stars so far](https://badgen.net/github/stars/ColinGPT9/clips-studio?label=stars%20so%20far&color=0969da&scale=1.6)](https://github.com/ColinGPT9/clips-studio/stargazers) **trên 700**
+[![Stars so far](https://badgen.net/github/stars/ColinGPT9/clips-studio?label=stars%20so%20far&color=0969da&scale=1.6)](https://github.com/ColinGPT9/clips-studio/stargazers) **trên 800**
 
 **Hãy gắn sao cho repo và chia sẻ nó.** Bạn không mất gì cả, và dự án này không có
 ngân sách quảng cáo nào, nên truyền miệng là cách duy nhất để những YouTuber hay
@@ -931,9 +931,6 @@ Tài liệu về đóng gói và phát hành:
 - **[docs/MSSTORE.md](../../docs/MSSTORE.md)**: gói Microsoft Store, từ việc tạo tài khoản nhà
   phát triển cho đến chứng nhận
 - **[packaging/winget/](../../packaging/winget/)**: các manifest winget, trỏ tới bộ cài đặt ở trên
-- **[whop-app/](../../whop-app/)**: ứng dụng Whop, giới thiệu Clips Kitty tới thành viên các
-  cộng đồng cắt clip. Chỉ là các trang quảng bá: nó không xử lý video, không lưu trữ gì, và
-  không giao tiếp với ứng dụng máy tính
 - **[docs/DOCKER.md](../../docs/DOCKER.md)**: chạy engine mà không cần tự cài Python, FFmpeg và
   PyTorch
 - **[PRIVACY](https://colingpt9.github.io/clips-studio/privacy.html)**: ứng dụng lưu gì và những

@@ -27,9 +27,9 @@
 
 <a href="https://youtu.be/g1dMqrq-YaI"><img src="https://github.com/user-attachments/assets/2a1bdd85-723e-46d6-b74b-00579c71b6a7" alt="Clips Kitty turning an NBA broadcast into a 9:16 clip that follows the ball" width="100%"></a>
 
-### Star and share Clips Kitty ⭐ Goal: 700
+### Star and share Clips Kitty ⭐ Goal: 800
 
-[![Stars so far](https://badgen.net/github/stars/ColinGPT9/clips-studio?label=stars%20so%20far&color=0969da&scale=1.6)](https://github.com/ColinGPT9/clips-studio/stargazers) **of 700**
+[![Stars so far](https://badgen.net/github/stars/ColinGPT9/clips-studio?label=stars%20so%20far&color=0969da&scale=1.6)](https://github.com/ColinGPT9/clips-studio/stargazers) **of 800**
 
 **Please star the repo and share it.** It costs you nothing, and there is no
 marketing budget behind this, so word of mouth is the only way the next small
@@ -871,9 +871,6 @@ Packaging and release documentation:
   creating a developer account through to certification
 - **[packaging/winget/](packaging/winget/)**: the winget manifests, which point at
   the installer above
-- **[whop-app/](whop-app/)**: the Whop app, which puts Clips Kitty in front of
-  members of clipping communities. Marketing pages only: it does not process
-  video, store anything, or talk to the desktop app
 - **[docs/DOCKER.md](docs/DOCKER.md)**: running the engine without installing
   Python, FFmpeg and PyTorch yourself
 - **[PRIVACY](https://colingpt9.github.io/clips-studio/privacy.html)**: what the

@@ -32,11 +32,11 @@
 
 <a href="https://youtu.be/g1dMqrq-YaI"><img src="https://github.com/user-attachments/assets/2a1bdd85-723e-46d6-b74b-00579c71b6a7" alt="Clips Kitty turning an NBA broadcast into a 9:16 clip that follows the ball" width="100%"></a>
 
-<a id="star-and-share-clips-kitty--goal-700"></a>
+<a id="star-and-share-clips-kitty--goal-800"></a>
 
-### Dê uma estrela e compartilhe o Clips Kitty ⭐ Meta: 700
+### Dê uma estrela e compartilhe o Clips Kitty ⭐ Meta: 800
 
-[![Stars so far](https://badgen.net/github/stars/ColinGPT9/clips-studio?label=stars%20so%20far&color=0969da&scale=1.6)](https://github.com/ColinGPT9/clips-studio/stargazers) **de 700**
+[![Stars so far](https://badgen.net/github/stars/ColinGPT9/clips-studio?label=stars%20so%20far&color=0969da&scale=1.6)](https://github.com/ColinGPT9/clips-studio/stargazers) **de 800**
 
 **Por favor, dê uma estrela no repositório e compartilhe.** Não custa nada, e não
 existe orçamento de marketing por trás disso, então o boca a boca é a única forma
@@ -932,9 +932,6 @@ Documentação de empacotamento e lançamento:
   uma conta de desenvolvedor até a certificação
 - **[packaging/winget/](../../packaging/winget/)**: os manifestos do winget, que apontam para o
   instalador acima
-- **[whop-app/](../../whop-app/)**: o app do Whop, que apresenta o Clips Kitty aos membros de
-  comunidades de clipes. Só páginas de divulgação: ele não processa vídeo, não guarda nada e não
-  se comunica com o app de desktop
 - **[docs/DOCKER.md](../../docs/DOCKER.md)**: rodar o motor sem instalar você mesmo Python, FFmpeg
   e PyTorch
 - **[PRIVACIDADE](https://colingpt9.github.io/clips-studio/privacy.html)**: o que o app guarda e o
