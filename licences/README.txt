@@ -25,13 +25,27 @@ file, copied unchanged from its repository.
   Icons-NOTICE.md          Material Icons (Apache-2.0) and Lucide (ISC), copied
                            from third_party/icons/NOTICE.md
 
-python/ holds the licences of three bundled Python packages whose installed
+python/ holds the licences of eight bundled Python packages whose installed
 copies carry no licence file:
 
   python/ctranslate2-MIT.txt       github.com/OpenNMT/CTranslate2 (LICENSE)
   python/onnxruntime-MIT.txt       github.com/microsoft/onnxruntime (LICENSE,
                                    as the onnxruntime wheel ships it)
   python/rapidocr-Apache-2.0.txt   github.com/RapidAI/RapidOCR (LICENSE)
+  python/espeakng-loader-MIT.txt   github.com/thewh1teagle/espeakng-loader
+                                   (MIT). The eSpeak NG library inside it is
+                                   GPL-3.0: see NOTICE
+  python/flatbuffers-Apache-2.0.txt
+                                   github.com/google/flatbuffers (Apache-2.0,
+                                   copyright line from the package's sources)
+  python/nvidia-ml-py-BSD-3-Clause.txt
+                                   nvidia-ml-py (pynvml): the BSD licence at
+                                   the top of the package's own pynvml.py
+  python/python_speech_features-MIT.txt
+                                   github.com/jameslyons/python_speech_features
+                                   (MIT, as its metadata names it)
+  python/tokenizers-Apache-2.0.txt github.com/huggingface/tokenizers
+                                   (Apache-2.0)
 
 Every bundled Python package's licence is in THIRD-PARTY-LICENSES.txt, which
 the build writes from the packages' own metadata. In an installed copy it is

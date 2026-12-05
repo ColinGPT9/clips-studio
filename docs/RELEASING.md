@@ -5,11 +5,16 @@ How to turn a commit into something a creator can install.
 ## Build
 
 ```
+pip install torch torchvision --index-url https://download.pytorch.org/whl/cu130
 pip install -r requirements.txt -r requirements-build.txt
 pip install -U yt-dlp
-pip install torch torchvision --index-url https://download.pytorch.org/whl/cu130
 python scripts/build_installer.py
 ```
+
+**The torch line goes first.** Installed after `requirements.txt`, it does
+nothing: ultralytics has already pulled the CPU-only torch from PyPI, and pip
+calls that "already satisfied". If that has happened, remove it first with
+`pip uninstall -y torch torchvision`, then run the torch line again.
 
 **The build Python is checked before anything is frozen.** PyInstaller packs
 whatever that Python has installed, so `scripts/check_release_deps.py` (run by
@@ -43,7 +48,7 @@ you install from, and whichever one this machine happens to have is the one
 that ships. Building on the default wheel produces an installer that works and
 has no GPU support whatsoever. The build refuses to start in that case, and
 warns if the CUDA is too old for current cards, but the reliable fix is to run
-the line above.
+the torch line first, as above.
 
 One command, and it stops at the first failure with an explanation. Expect
 **about two and a half hours**: 149 minutes at 0.1.0, nearly all of it

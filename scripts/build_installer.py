@@ -138,7 +138,8 @@ def check_tools(skip_ui: bool) -> None:
             missing.append(
                 "CUDA PyTorch — this environment has the CPU-only build, so "
                 "the installer would ship with no GPU support. Run: pip "
-                "install torch torchvision --index-url "
+                "uninstall -y torch torchvision, then pip install torch "
+                "torchvision --index-url "
                 "https://download.pytorch.org/whl/cu130"
             )
         else:
