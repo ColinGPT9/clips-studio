@@ -23,10 +23,10 @@ import release_legal  # noqa: E402
 EDITOR = release_bundles.BUNDLES[0]
 
 
-def _bundles(stage: Path):
+def _bundles(stage: Path, expected_pin=None):
     return [release_bundles.Bundle(name=EDITOR.name, stage_dir=stage, resource_dir=EDITOR.resource_dir,
                                    marker=EDITOR.marker, licence_files=EDITOR.licence_files,
-                                   fix=EDITOR.fix)]
+                                   fix=EDITOR.fix, expected_pin=expected_pin)]
 
 
 def _staged(tmp_path) -> Path:
@@ -90,6 +90,34 @@ def test_staged_problems_refuses_an_unchecked_or_changed_copy(tmp_path):
     assert "has no PIN.json" in release_bundles.staged_problems(_bundles(stage))
 
 
+def test_every_bundle_is_held_to_its_fetch_scripts_pin():
+    import fetch_editor
+    import fetch_hyperframes
+    import fetch_node
+
+    pins = {b.name: b.expected_pin() for b in release_bundles.BUNDLES}
+    assert pins == {"Clips Kitty Editor": fetch_editor.PIN, "Node.js": fetch_node.PIN,
+                    "HyperFrames": fetch_hyperframes.stage_pin()}
+
+
+def test_staged_problems_refuses_a_stale_editor_with_its_own_matching_pin(tmp_path):
+    """build/editor left from the old build after fetch_editor.PIN moved on: the
+    copy matches its own PIN.json, but it is not the build the script pins."""
+    stage = _staged(tmp_path)
+    own = bundle_tree.read_pin(stage)
+    assert release_bundles.staged_problems(_bundles(stage, lambda: {"tree_sha256": own["tree_sha256"],
+                                                                      "files": own["files"]})) is None
+
+    new_build = {"version": "0.2.13", "tree_sha256": "0" * 64, "files": own["files"]}
+    text = release_bundles.staged_problems(_bundles(stage, lambda: new_build))
+    assert "is not the build the fetch script pins (0.2.13)" in text and "left from another build" in text
+    assert "fetch_editor.py --from-dir" in text and "Nothing was packaged" in text
+
+    # Same tree, different file count in the pin: refused too.
+    text = release_bundles.staged_problems(_bundles(stage, lambda: dict(own, files=own["files"] + 1)))
+    assert "is not the build the fetch script pins" in text
+
+
 # ---- after packing ---------------------------------------------------------------
 
 def _unpacked(tmp_path, stage: Path) -> Path:
@@ -113,6 +141,22 @@ def test_check_unpacked_passes_then_names_a_dropped_file(tmp_path):
     assert "Nothing was published" in text and release_bundles.problem_text("x", []) is None
 
     assert "PIN.json is missing" in release_bundles.check_unpacked(tmp_path / "nothing", bundles)[0]
+
+
+def test_check_unpacked_and_appx_refuse_a_packed_copy_of_another_build(tmp_path):
+    stage = _staged(tmp_path)
+    unpacked = _unpacked(tmp_path, stage)
+    new_build = lambda: {"version": "0.2.13", "tree_sha256": "f" * 64, "files": 5}  # noqa: E731
+    problems = release_bundles.check_unpacked(unpacked, _bundles(stage, new_build))
+    assert len(problems) == 1 and "is not the build the fetch script pins (0.2.13)" in problems[0]
+
+    appx = tmp_path / "old.appx"
+    with zipfile.ZipFile(appx, "w") as z:
+        for path in (unpacked / "resources").rglob("*"):
+            if path.is_file():
+                z.write(path, "app/resources/" + path.relative_to(unpacked / "resources").as_posix())
+    problems = release_bundles.check_appx(appx, _bundles(stage, new_build))
+    assert len(problems) == 1 and "is not the build the fetch script pins" in problems[0]
 
 
 def test_check_appx_reads_the_package(tmp_path):

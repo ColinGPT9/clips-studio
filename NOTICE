@@ -252,8 +252,9 @@ the fork. Its complete corresponding source is at that commit:
 https://github.com/ColinGPT9/clips-kitty-editor/tree/f63089d6be40aca12c6e322ddfee0a9684a24e9f
 
 Its folder carries its own LICENSE (the AGPL-3.0 text), THIRD_PARTY_NOTICES.md
-and PATCHES.md, which travel with it wherever it is shipped. In short, it
-includes:
+and PATCHES.md, which travel with it wherever it is shipped. The LGPL-3.0 and
+GPL-3.0 texts its FFmpeg libraries and Slint are under are in
+legal/licences/LGPL-3.0.txt and GPL-3.0.txt. In short, it includes:
 
   FFmpeg libraries          LGPL         decoding, encoding and muxing in the
                                          editor: BtbN's lgpl-shared build of
@@ -376,7 +377,10 @@ with its notices beside it. Nothing of theirs is downloaded after install.
                           own licence file where it has one.
                           resources/hyperframes/THIRD-PARTY-NPM.txt lists
                           every package, its version, licence and licence
-                          file.
+                          file. The four MIT ones that ship no licence file
+                          (@esbuild/win32-x64, brotli, dfa, fontkit) have
+                          their MIT text and copyright line in
+                          legal/licences/MIT-<name>.txt.
 
   GSAP 3.14.2 and 3.15.0  Inside HyperFrames' own package (gsap.min.js and
                           its plugins), under the GSAP Standard License
@@ -384,9 +388,21 @@ with its notices beside it. Nothing of theirs is downloaded after install.
                           their headers.
 
   sharp 0.35.5            Apache-2.0. Its Windows build (@img/sharp-win32-x64)
-                          includes libvips-42.dll, LGPL-3.0-or-later, loaded
-                          as a separate, replaceable library. Source:
-                          https://github.com/lovell/sharp-libvips
+                          includes libvips 8.18.7 (libvips-42.dll and
+                          libvips-cpp-8.18.7.dll), LGPL-3.0-or-later, loaded
+                          as separate, replaceable libraries. The LGPL-3.0
+                          text and the GPL-3.0 text it builds on are in
+                          legal/licences/LGPL-3.0.txt and GPL-3.0.txt.
+                          libvips-42.dll has these libraries built in, at the
+                          versions its versions.json lists: aom, libarchive,
+                          cairo, cgif, libexif, expat, libffi, fontconfig,
+                          freetype, fribidi, glib, harfbuzz, libheif, highway,
+                          libimagequant, lcms, mozjpeg, pango, pixman, libpng,
+                          proxy-libintl, librsvg, libtiff, libultrahdr,
+                          libwebp, libxml2 and zlib-ng; their licences are in
+                          THIRD-PARTY-NOTICES.md of the sharp-libvips release.
+                          Source, with those notices:
+                          https://github.com/lovell/sharp-libvips/tree/v8.18.7
 
   Node.js 22.23.5         MIT, with the licences of everything built into
                           node.exe (V8, ICU, OpenSSL, libuv and others) in

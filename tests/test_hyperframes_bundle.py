@@ -293,3 +293,39 @@ def test_stage_animations_runs_both_stage_steps(monkeypatch):
     monkeypatch.setattr(build_installer, "run", failing)
     with pytest.raises(SystemExit, match=r"Node.js staging failed"):
         build_installer.stage_animations()
+
+
+# ---- no warm-check process left behind ----------------------------------------------
+
+def test_only_check_runs_with_ci_set_so_no_warm_check_outlives_it(tmp_path, monkeypatch):
+    """Their check, piped and without CI, starts a detached warmCheck.js node that
+    holds resources/node/node.exe for up to 5 minutes (warmCheckClient.js)."""
+    seen = {}
+    monkeypatch.setattr(hf, "_ready_script", lambda root: tmp_path / "cli.js")
+    monkeypatch.setattr(hf, "node_or_error", lambda: "node.exe")
+
+    def fake_spawn(cmd, **kw):
+        seen[cmd[2]] = kw["env"]
+        return type("R", (), {"returncode": 0, "stdout": "", "stderr": ""})()
+
+    monkeypatch.setattr(hf, "spawn", fake_spawn)
+    monkeypatch.delenv("CI", raising=False)
+    for command in ("check", "lint", "render"):
+        hf.run_cli([command, "--json"], cwd=tmp_path, root=tmp_path)
+    assert seen["check"]["CI"] == "1"
+    assert "CI" not in seen["lint"] and "CI" not in seen["render"]
+    assert "CI" not in hf.env(tmp_path, base={})
+
+
+def test_their_warm_check_is_off_when_ci_is_set():
+    """Reads their own warmCheckEligible, so a HyperFrames update that drops the
+    CI rule fails here instead of leaving node.exe locked."""
+    roots = [ROOT / "build" / "hyperframes", ROOT / "vendor" / "hyperframes"]
+    client = next((r / "node_modules" / "hyperframes" / "dist" / "warmCheckClient.js" for r in roots
+                   if (r / "node_modules" / "hyperframes" / "dist" / "warmCheckClient.js").is_file()), None)
+    if client is None:
+        pytest.skip("HyperFrames is not fetched here")
+    text = client.read_text(encoding="utf-8")
+    start = text.index("function warmCheckEligible(")
+    body = text[start:text.index("}", start)]
+    assert 'argv[2] === "check"' in body and "!env.CI" in body
