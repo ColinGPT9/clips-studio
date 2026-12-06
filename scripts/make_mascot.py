@@ -1,6 +1,7 @@
 """Write the Clips Kitty mascot PNGs and the Windows icon.
 
-    python scripts/make_mascot.py
+    python scripts/make_mascot.py              # into the repo (below)
+    python scripts/make_mascot.py --out DIR    # all three files into DIR instead
 
 Outputs:
     docs/brand/mascot.png        full body — README, website, merch base
@@ -13,6 +14,7 @@ frozen build, and `video/outro.py` needs the same geometry at runtime to
 animate Clippy for the end card. One source, three consumers.
 """
 
+import argparse
 import sys
 from pathlib import Path
 
@@ -23,22 +25,31 @@ from video.mascot_art import render_full, render_head  # noqa: E402
 
 BRAND = ROOT / "docs" / "brand"
 UI_BUILD = ROOT / "ui" / "build"
+ICON_SIZES = [(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)]
 
 
-def main() -> None:
-    BRAND.mkdir(parents=True, exist_ok=True)
-    UI_BUILD.mkdir(parents=True, exist_ok=True)
-
-    render_full().save(BRAND / "mascot.png")
-    print(f"  wrote {BRAND / 'mascot.png'}")
-
+def write(brand: Path = BRAND, ui_build: Path = UI_BUILD) -> dict[str, Path]:
+    """Draw the three files into brand/ and ui_build/; returns where each went."""
+    brand, ui_build = Path(brand), Path(ui_build)
+    brand.mkdir(parents=True, exist_ok=True)
+    ui_build.mkdir(parents=True, exist_ok=True)
+    out = {"mascot.png": brand / "mascot.png",
+           "mascot-head.png": brand / "mascot-head.png",
+           "icon.ico": ui_build / "icon.ico"}
+    render_full().save(out["mascot.png"])
     head = render_head()
-    head.save(BRAND / "mascot-head.png")
-    print(f"  wrote {BRAND / 'mascot-head.png'}")
+    head.save(out["mascot-head.png"])
+    head.save(out["icon.ico"], format="ICO", sizes=ICON_SIZES)
+    return out
 
-    sizes = [(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)]
-    head.save(UI_BUILD / "icon.ico", format="ICO", sizes=sizes)
-    print(f"  wrote {UI_BUILD / 'icon.ico'}  {[w for w, _ in sizes]}")
+
+def main(argv=None) -> None:
+    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    parser.add_argument("--out", type=Path, help="write all three files into this folder instead")
+    args = parser.parse_args(argv)
+    out = write(args.out, args.out) if args.out else write()
+    for path in out.values():
+        print(f"  wrote {path}")
 
 
 if __name__ == "__main__":

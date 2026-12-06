@@ -188,7 +188,7 @@ NOTICE_FILE = "NOTICE-HYPERFRAMES.txt"
 
 # The staged folder, every file (scripts/bundle_tree.py). Moving to a new
 # HyperFrames or Chrome: install it, run --print-pin, paste the two values.
-TREE_SHA256 = "d0a2352744dbe40bebcaa891bf70bf8f873a059841ba1e9ec0207cab5b833b40"
+TREE_SHA256 = "7a41b7c63788cea4df6691cccd5e7b5d07c218b187f0c700c0e04063afb8c93b"
 TREE_FILES = 5797
 
 
@@ -215,6 +215,39 @@ def _licence_file(folder: Path) -> Path | None:
         if path.is_file() and path.name.upper().startswith(("LICENSE", "LICENCE", "COPYING")):
             return path
     return None
+
+
+GSAP_LICENCE_URL = "https://gsap.com/standard-license"
+GSAP_VENDOR = "node_modules/hyperframes/dist/vendor/npm"
+
+
+def gsap_copies(root: Path) -> list[tuple[str, list[str]]]:
+    """The GSAP builds vendored inside HyperFrames' own package: (version, files).
+
+    They are not npm packages of their own (no package.json, no licence file),
+    so the package scan below does not see them; each file's header names its
+    licence, the GSAP Standard License."""
+    vendor = Path(root) / GSAP_VENDOR
+    found = []
+    for folder in sorted(vendor.glob("gsap@*")) if vendor.is_dir() else []:
+        files = sorted(p.relative_to(root).as_posix() for p in folder.rglob("*.js") if p.is_file())
+        if files:
+            found.append((folder.name.split("@", 1)[1], files))
+    return found
+
+
+def gsap_text(root: Path) -> str:
+    copies = gsap_copies(root)
+    if not copies:
+        return ""
+    lines = ["\nGSAP, vendored inside the hyperframes package (not an npm package of its own):\n"]
+    for version, files in copies:
+        lines.append(f"GSAP {version}\n  licence: GSAP Standard License, {GSAP_LICENCE_URL}\n"
+                     "  licence file: none in the package; each file's header names the licence\n"
+                     + "".join(f"  file: {f}\n" for f in files))
+    lines.append("GSAP is free to use, including commercially, but it is not open source.\n"
+                 "Copyright GreenSock (Webflow). The files are unmodified, with their headers.\n")
+    return "\n".join(lines)
 
 
 def third_party_text(root: Path) -> str:
@@ -245,7 +278,7 @@ def third_party_text(root: Path) -> str:
             "applies; for the Apache-2.0 ones the full text is in\n"
             "legal/licences/Apache-2.0-HyperFrames.txt:\n"
             + "".join(f"  {line}\n" for line in without)) if without else ""
-    return head + "\n".join(rows) + tail
+    return head + "\n".join(rows) + tail + gsap_text(root)
 
 
 class StageError(Exception):

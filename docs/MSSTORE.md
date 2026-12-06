@@ -396,10 +396,15 @@ folder, so its videos, clips, projects and AI models go too.
 Both carry the animations whole: Node.js 22 (`resources/node`, node.exe only)
 and HyperFrames with its pinned chrome-headless-shell (`resources/hyperframes`),
 staged and checked by `scripts/fetch_node.py --stage` and
-`scripts/fetch_hyperframes.py --stage`. Nothing executable is downloaded after
-install; HyperFrames' writable cache (catalog blocks, fonts, renders) is per
-user in `%LOCALAPPDATA%\Clips Studio\hyperframes-cache`, because the package
-folder is read-only. If the bundled Chrome is missing the app says to
+`scripts/fetch_hyperframes.py --stage`. The app's own code and these programs
+are never downloaded, and the built-in animations need no download. Only when
+the person picks an animation from HyperFrames' online catalog does the app
+download that animation's HTML and JS (with its CSS and a short preview video)
+and render it in the bundled headless Chrome. The submission sheet's
+certification note declares this (policy 10.2.2). HyperFrames' writable cache
+(catalog blocks, fonts, renders) is per user in
+`%LOCALAPPDATA%\Clips Studio\hyperframes-cache` (under the data folder when
+`CLIPS_STUDIO_DATA_DIR` is set), because the package folder is read-only. If the bundled Chrome is missing the app says to
 reinstall instead of letting HyperFrames download one.
 
 ## Known gaps
