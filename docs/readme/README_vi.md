@@ -224,7 +224,7 @@ chỉ cộng thêm, có giới hạn và có thể tắt đi.
 **Trình chỉnh sửa video.** Clips Kitty Editor, xây trên trình chỉnh sửa mã nguồn mở Concat,
 mở từng clip trên một dòng thời gian: cắt, tắt tiếng, âm lượng, fade, tốc độ, phụ đề, nhạc,
 màu sắc, tiêu đề và hình ảnh trên video. Phụ đề và lồng tiếng sang ngôn ngữ khác cũng có ở
-đó. Chat chỉnh sửa bằng AI sẽ quay lại trong một bản cập nhật sau.
+đó. Chat chỉnh sửa bằng AI sẽ quay lại trong một bản cập nhật sau. Hoạt ảnh, dù thêm bằng tay hay bằng AI Chat, đều nằm trên cùng dòng thời gian như những lớp riêng.
 
 **Xử lý video dài.** Một nhánh 16:9 tùy chọn dùng cùng phân tích đó: clip ngang, đoạn cắt độ
 dài cho X/Twitter, video tổng hợp khoảnh khắc hay nhất, hoặc toàn bộ buổi stream đã bỏ các
@@ -242,6 +242,8 @@ bằng phần cứng qua NVENC/AMF/QSV (tự phát hiện, có dự phòng CPU),
 
 ## Tính năng
 
+- **Clips Kitty Editor**: trình chỉnh sửa video đầy đủ ngay trong ứng dụng, xây dựng trên trình chỉnh sửa mã nguồn mở Concat. Bấm Chỉnh sửa trên bất kỳ clip nào, clip sẽ mở ra với khung hình do AI chọn, các đoạn cắt và phụ đề sẵn sàng để thay đổi; cả một video hay tệp của riêng bạn cũng mở theo cách đó. Nó đi kèm trình cài đặt, nên không cần tải thêm gì.
+- **Hoạt ảnh**: thanh tên, nút đăng ký, thẻ tiêu đề và nhiều hơn nữa, làm bằng HyperFrames. Nhờ AI Chat thêm một cái, hoặc tự chọn trong thẻ Hoạt ảnh của trình chỉnh sửa. Mỗi hoạt ảnh là một lớp riêng mà bạn có thể di chuyển, cắt ngắn hoặc xóa, và clip game có hiệu ứng GG bật lên, đọc rõ trên mọi trò chơi.
 - **Phát hiện clip đa phương thức**: các khoảnh khắc được chấm điểm 0–100 bằng cách kết hợp
   lời nói, độ hào hứng trong âm thanh, hoạt động hình ảnh, phản ứng trên màn hình và sức mạnh
   của phần mở đầu/cao trào. Mọi clip vượt ngưỡng chất lượng đều được giữ lại, không có giới
@@ -279,10 +281,10 @@ bằng phần cứng qua NVENC/AMF/QSV (tự phát hiện, có dự phòng CPU),
   từng dòng trước khi xuất. Khi có hai người nói, phụ đề của người thứ hai có thể dùng màu
   khác, và câu nào bị gán sai có thể đổi bằng tay.
 - **Chat chỉnh sửa bằng AI** (sẽ quay lại trong một bản cập nhật sau): mô tả chỗ chưa ổn bằng lời thường và nó sẽ dựng lại.
-- **Ask Clips Kitty** (Hỏi Clips Kitty): ô văn bản ở cuối bảng điều khiển. Nói điều bạn muốn
+- **AI Chat** (trước đây là Ask Clips Kitty): bảng trò chuyện nằm bên cạnh mọi trang, giống một tiện ích trò chuyện trong VS Code (đóng nó lại thì nút AI Chat ở góc trên bên phải hoặc Ctrl+Alt+I sẽ mở lại). Nói điều bạn muốn
   trong một câu, chẳng hạn *"cắt clip buổi stream này, nhớ có đoạn tôi chết dưới tay boss, phụ
   đề to màu vàng"*, và nó sẽ đưa video vào hàng đợi, chỉ cho bộ chọn clip biết cần tìm gì và
-  đặt các tùy chọn bạn nêu. **Nó cần một mô hình Gemma 4**: xem
+  đặt các tùy chọn bạn nêu. Đính kèm một video bằng nút kẹp giấy và nó sẽ cắt clip cho bạn, hoặc nhờ nó thêm hoạt ảnh vào một clip. **Nó cần một mô hình Gemma 4**: xem
   [Ô văn bản ở cuối cần Gemma 4](#the-text-box-at-the-bottom-needs-gemma-4).
 - **Tiêu đề, mô tả và hashtag bằng AI**, tất cả đều chỉnh sửa được trước khi xuất.
 - **Hồ sơ nhà sáng tạo**: theo thời gian, ứng dụng học về từng nhà sáng tạo để chọn clip và
