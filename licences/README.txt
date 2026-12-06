@@ -65,6 +65,18 @@ beside them, and one text here:
                            and credits)
   resources/node/LICENSE   Node.js's own LICENSE file (MIT, and the licences
                            of everything built into node.exe)
+  sharp-libvips-1.3.4-THIRD-PARTY-NOTICES.md
+                           the licences of the libraries built into libvips
+                           8.18.7 (libvips-42.dll, inside sharp), as
+                           sharp-libvips 1.3.4 publishes them
+                           (github.com/lovell/sharp-libvips, tag v1.3.4,
+                           THIRD-PARTY-NOTICES.md, unchanged)
+
+GSAP 3.14.2 and 3.15.0, inside HyperFrames' own package, are under the GSAP
+Standard License (https://gsap.com/standard-license): free, including
+commercially, but not open source. GSAP ships no licence file; each file's
+header names the terms, and NOTICE ("Animations") and
+resources/hyperframes/THIRD-PARTY-NPM.txt name every file.
 
 Four MIT npm packages HyperFrames installs ship no licence file of their
 own; their MIT text, with the copyright holder their package names, is here:

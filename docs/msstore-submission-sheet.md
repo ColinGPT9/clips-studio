@@ -89,8 +89,12 @@ The Store's limit is 25 GB.
 Node.js (`node.exe`, signed by the OpenJS Foundation) and chrome-headless-shell
 (Chromium, from Chrome for Testing, not code-signed, nor are esbuild.exe and
 sharp's libvips DLLs) are separate programs inside the package, with their
-licences beside them (NOTICE, "Animations"). Nothing executable is downloaded
-after install.
+licences beside them (NOTICE, "Animations"). The app's own code and these
+programs are never downloaded, and the built-in animations need no download.
+Only when the person picks an animation from HyperFrames' online catalog does
+the app download that animation's HTML and JS (with its CSS and a short preview
+video) and render it in the bundled headless Chrome. Nothing is installed. The
+certification note below declares this (policy 10.2.2).
 
 Clips Kitty Editor is a second program inside the package: its own exe with
 its own licence (AGPL-3.0-or-later, its LICENSE, THIRD_PARTY_NOTICES.md and
@@ -230,15 +234,15 @@ Marketplace. They are scripts run by the app's own engine with the Python
 standard library and the Clips Kitty SDK only; no other software is installed.
 The app works fully without them, and none is installed by default.
 
-Animations: the app renders animations on clips on the device with
-HyperFrames, run by Node.js and a headless Chromium (chrome-headless-shell)
-that are both inside the package; no program is downloaded after install.
-The built-in animations need no internet. Optionally (policy 10.2.2) the user
-can pick a ready-made block from HyperFrames' public catalog on the Animations
-page: the app then fetches that block's HTML template (with its CSS and
-script) and a short preview video, and films it with the bundled renderer, in
-a page that cannot reach the PC or its local network. Nothing is installed
-and no other software runs.
+Animations (policy 10.2.2): the app renders animations on clips on the
+device with HyperFrames, run by Node.js and a headless Chromium
+(chrome-headless-shell) that are both inside the package. The app's own code
+and these programs are never downloaded, and the built-in animations need no
+download. Only when the person picks an animation from HyperFrames' online
+catalog (on the Animations page, or when AI Chat uses one) does the app
+download that animation's HTML and JS (with its CSS and a short preview video)
+and render it in the bundled headless Chrome, in a page that cannot reach the
+PC or its local network. Nothing is installed and no other software runs.
 
 Uninstalling the app deletes its data folder: videos, clips, projects and
 AI models.

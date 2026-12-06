@@ -336,5 +336,57 @@ def test_the_gnu_texts_and_the_npm_mit_texts_ship_in_every_copy():
         assert f"legal/licences/{name}" in wanted, name
 
     notice = (ROOT / "NOTICE").read_text(encoding="utf-8")
-    assert "https://github.com/lovell/sharp-libvips/tree/v8.18.7" in notice
+    assert "https://github.com/lovell/sharp-libvips/tree/v1.3.4" in notice
     assert notice.count("legal/licences/LGPL-3.0.txt and GPL-3.0.txt") == 2
+
+
+# ---- libvips's bundled libraries, GSAP, and what the animations download ---------
+
+def test_libvips_notices_ship_as_a_file_not_a_link():
+    """sharp-libvips 1.3.4 is the release that builds libvips 8.18.7 for sharp
+    0.35.5. Its THIRD-PARTY-NOTICES.md names the licence of every library
+    built into libvips-42.dll; it ships in legal/licences, unchanged."""
+    name = "sharp-libvips-1.3.4-THIRD-PARTY-NOTICES.md"
+    path = ROOT / "licences" / name
+    assert tpl_sha256(path) == "6f0d5086e3bcbee12bcdacf5878b31d1104002aeecaeb241d3fff466108082fe"
+    text = path.read_text(encoding="utf-8")
+    for library in ("libvips", "glib", "librsvg", "pango", "mozjpeg", "zlib-ng"):
+        assert f"| {library} " in text, library
+    assert f"legal/licences/{name}" in release_legal.expected_files()
+    notice = (ROOT / "NOTICE").read_text(encoding="utf-8")
+    assert f"legal/licences/{name}" in notice
+    assert "sharp-libvips/tree/v8.18.7" not in notice  # that tag does not exist
+    assert name in (ROOT / "licences" / "README.txt").read_text(encoding="utf-8")
+
+
+def tpl_sha256(path):
+    import hashlib
+
+    # Hash the text with LF endings, so a CRLF checkout gives the same answer.
+    return hashlib.sha256(path.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
+
+
+def test_gsap_and_its_licence_are_named():
+    notice = " ".join((ROOT / "NOTICE").read_text(encoding="utf-8").split())
+    readme = " ".join((ROOT / "licences" / "README.txt").read_text(encoding="utf-8").split())
+    for text in (notice, readme):
+        assert "GSAP 3.14.2 and 3.15.0" in text
+        assert "GSAP Standard License" in text and "https://gsap.com/standard-license" in text
+        assert "not open source" in text
+
+
+def test_notice_and_the_store_sheets_say_the_same_about_downloads():
+    """The bundling review's M1: NOTICE said nothing is downloaded while the
+    Store sheet's own 10.2.2 note says a catalog block's code is. Both now say
+    exactly what is downloaded, and when."""
+    def flat(name):
+        return " ".join((ROOT / name).read_text(encoding="utf-8").split())
+
+    said = ("the built-in animations need no download. Only when the person picks an animation "
+            "from HyperFrames' online catalog does the app download that animation's HTML and JS "
+            "(with its CSS and a short preview video) and render it in the bundled headless Chrome.")
+    for name in ("NOTICE", "docs/msstore-submission-sheet.md", "docs/MSSTORE.md"):
+        text = flat(name)
+        assert said in text, name
+        assert "Nothing executable is downloaded" not in text and "Nothing of theirs is downloaded" not in text
+    assert flat("docs/msstore-submission-sheet.md").count("10.2.2") >= 2
