@@ -82,10 +82,43 @@ class Refused(Exception):
     REFUSALS, the message is plain English, `rev` the editor's current
     revision when it gave one (a conflict)."""
 
-    def __init__(self, code: str, message: str = "", rev: int | None = None):
+    def __init__(self, code: str, message: str = "", rev: int | None = None, detail: str = ""):
         self.code = code if code in REFUSALS else "failed"
         super().__init__(message or MESSAGES[self.code])
         self.rev = rev
+        # The editor's own words (fork kitty_live.rs), for the engine only.
+        self.detail = detail
+
+
+# An animation asked while one of the editor's windows is open (fix-1205b,
+# desktop T4): the window named, as the editor names it. A clip project's
+# window says Save; a whole video's or an own file's says Export.
+WINDOW_NAMED = "Close the {name} window in the editor first, then ask again."
+# The editor said only "a window is open" (it doesn't say which): the Save or
+# Export window is the one meant almost always, and the others still count.
+WINDOW_ANY = "Close the {name} window or any other open window in the editor first, then ask again."
+_NAMES_EXPORT = ("export", "save")
+
+
+def window_name(data_dir, project_id: str) -> str:
+    """What the editor's Export window is called for this project: "Save"
+    for a clip project, "Export" for a whole video or an own file."""
+    try:
+        kind = registry.load(data_dir, project_id).get("kind")
+    except Exception:
+        kind = None
+    return "Save" if kind == "clip" else "Export"
+
+
+def window_sentence(error: Refused, data_dir, project_id: str) -> str:
+    """The plain sentence for a refusal of an animation: an open window is
+    named (Save for a clip, Export otherwise); any other refusal keeps its own."""
+    if error.code != "sheet":
+        return str(error) or MESSAGES[error.code]
+    name = window_name(data_dir, project_id)
+    detail = (error.detail or "").lower()
+    named = any(word in detail for word in _NAMES_EXPORT)
+    return (WINDOW_NAMED if named else WINDOW_ANY).format(name=name)
 
 
 @dataclass
@@ -242,7 +275,8 @@ class Bridge:
         if code == "not_shown":
             raise NotShown(project_id)
         rev = error.get("rev")
-        raise Refused(code, MESSAGES.get(code, ""), rev if isinstance(rev, int) else None)
+        raise Refused(code, MESSAGES.get(code, ""), rev if isinstance(rev, int) else None,
+                      detail=str(error.get("message") or ""))
 
     def read(self, project_id: str, path: str, *, document: bool = True, timeout: float = 5.0,
              wait: float | None = None) -> Snapshot:
@@ -351,10 +385,16 @@ def shown(bridge: Bridge | None, project_id: str) -> bool:
 def ready(bridge: Bridge | None, data_dir, project_id: str) -> None:
     """Raise Refused ("export", "sheet" or "drag", with its plain sentence)
     when the editor shows this project and would refuse a change to it now.
-    Nothing when it is not shown: the change then takes the file path."""
+    Nothing when it is not shown: the change then takes the file path. An
+    open window is named (window_sentence)."""
     if bridge is None or not bridge.shown(project_id):
         return
-    bridge.ready(project_id, project_dir(data_dir, project_id))
+    try:
+        bridge.ready(project_id, project_dir(data_dir, project_id))
+    except Refused as e:
+        if e.code != "sheet":
+            raise
+        raise Refused(e.code, window_sentence(e, data_dir, project_id), e.rev, detail=e.detail) from e
 
 
 def edit(bridge: Bridge | None, data_dir, project_id: str, transform, *, kind: str, label: str = "",
