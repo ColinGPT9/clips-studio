@@ -529,9 +529,9 @@ def install(app, *, config, db, data_dir, broadcaster=None) -> None:
         root = hf.vendor_root()
         node = hf.find_node()
         if node is None or node[1] < hf.NODE_MIN:
-            return {"ready": False, "message": hf.NODE_MESSAGE}
+            return {"ready": False, "message": hf.node_message()}
         if not hf.cli_script(root).exists():
-            return {"ready": False, "message": hf.NOT_INSTALLED}
+            return {"ready": False, "message": hf.not_installed_message()}
         return {"ready": True, "version": hf.installed_version(root), "node": node[1]}
 
     def _busy() -> bool:

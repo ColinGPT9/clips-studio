@@ -246,6 +246,41 @@ def editor_exe() -> str | None:
     return str(_editor_file(folder)) if folder is not None else None
 
 
+def _resources() -> Path | None:
+    """The installed app's resources/ folder (this program runs from
+    resources/backend when frozen), or None in a checkout."""
+    if getattr(sys, "frozen", False):
+        return Path(sys.executable).parent.parent
+    return None
+
+
+def node_exe() -> str | None:
+    """The Node.js that runs HyperFrames: CLIPS_STUDIO_NODE, else the one the
+    installed app carries in resources/node (scripts/fetch_node.py), else None
+    (a checkout uses the Node on PATH, video/hyperframes.find_node)."""
+    override = os.environ.get("CLIPS_STUDIO_NODE")
+    if override:
+        return override
+    resources = _resources()
+    if resources is not None:
+        candidate = resources / "node" / ("node.exe" if os.name == "nt" else "node")
+        if candidate.is_file():
+            return str(candidate)
+    return None
+
+
+def hyperframes_dir() -> Path | None:
+    """The HyperFrames folder the installed app carries in resources/hyperframes
+    (scripts/fetch_hyperframes.py --stage) when it holds their CLI, else None."""
+    resources = _resources()
+    if resources is None:
+        return None
+    root = resources / "hyperframes"
+    if (root / "node_modules" / "hyperframes" / "bin" / "hyperframes.mjs").is_file():
+        return root
+    return None
+
+
 def haar_cascade(filename: str) -> str | None:
     """An absolute path to a bundled OpenCV Haar cascade, or None.
 

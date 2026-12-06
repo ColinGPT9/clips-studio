@@ -81,6 +81,17 @@ packed copy file by file afterwards. To move to a new editor build, run
 paste the dict it prints over `PIN`, and update the version and commit in the
 "Clips Kitty Editor" section of NOTICE.
 
+The animations need nothing by hand. Step 2 fetches the pinned Node.js 22
+(`scripts/fetch_node.py`: the win-x64 zip and its SHASUMS256.txt from
+nodejs.org, node.exe and LICENSE only) and HyperFrames with its pinned Chrome
+(`scripts/fetch_hyperframes.py`, which needs a system Node 22 and npm on the
+build PC), and both build scripts stage them with `--stage` into `build/node`
+and `build/hyperframes` just before packing, checked against their pins. They
+ship as `resources/node` and `resources/hyperframes`. To move to a newer Node
+22, edit `PIN` in `scripts/fetch_node.py`; to a new HyperFrames or Chrome,
+install it, run `python scripts/fetch_hyperframes.py --print-pin` and paste the
+two lines it prints, then update the "Animations" section of NOTICE.
+
 `--skip-backend` and `--skip-ui` reuse the previous run's output. Use them
 when only the icon or the packaging config changed, but **never** when
 Python code changed, or you will ship a stale engine.
