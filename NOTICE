@@ -46,10 +46,10 @@ by other people keep their own licences; installing one does not change it,
 and nothing here changes theirs.
 
 
-kitty_editor/reframe.py holds code from OpenShorts (MIT, Copyright (c) 2024
-OpenShorts, github.com/mutonby/openshorts, commit 60e77143): the merging of
-short camera shots (_merge_short_scenes) and the crop of each of the two
-boxes (split_geometry). Its licence is in third_party/openshorts/LICENSE.
+kitty_editor/reframe.py holds two small MIT-licensed helper functions: the
+merging of short camera shots (_merge_short_scenes) and the crop of each of
+the two boxes (split_geometry). Their licence text is in
+licences/MIT-reframe-helpers.txt.
 
 -------------------------------------------------------------------------------
 Copyleft components
@@ -219,7 +219,7 @@ which Clips Kitty's Apache-2.0 licence does not change:
 
 Where the licence texts are. An installed copy carries this NOTICE, LICENSE
 and the licences/ folder in resources/legal/: the full MIT texts of
-OpenShorts, TalkNet-ASD, PANNs and pyannote, and Kokoro's Apache-2.0 licence.
+the reframe helpers, TalkNet-ASD, PANNs and pyannote, and Kokoro's Apache-2.0 licence.
 Every bundled Python package's own licence files are gathered at build time
 into THIRD-PARTY-LICENSES.txt, in resources/backend/_internal/. Three of
 them, ctranslate2 (MIT), onnxruntime (MIT) and rapidocr (Apache-2.0), carry

@@ -1,6 +1,6 @@
 /** "Layout" on the Editor page for a clip that is not a gaming clip (step
  *  KG): Auto, Letterbox or Center, the same three the old clip editor had,
- *  and Two boxes (step RF: two crops stacked, after OpenShorts' split).
+ *  and Two boxes (step RF: two crops stacked).
  *  Picking one rebuilds the editor's project in that framing (its cuts and
  *  captions kept); the editor is hidden while this window is open (the page
  *  holds the cover). */

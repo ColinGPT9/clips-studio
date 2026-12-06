@@ -77,7 +77,7 @@ def test_placement_fills_the_height_or_shows_the_face_safe_picture():
 
 def test_shots_are_where_the_crop_snaps():
     assert reframe.shots_from_keys(_keys(), 600, W, "60/1") == [[0, 240], [240, 420], [420, 600]]
-    # A 0.2 s shot joins the one before it; a short first shot joins the next (OpenShorts' rule).
+    # A 0.2 s shot joins the one before it; a short first shot joins the next.
     keys = [[0, 100.0], [100, 100.0], [101, 900.0], [112, 900.0], [113, 100.0], [300, 100.0]]
     assert reframe.shots_from_keys(keys, 400, W, "60/1") == [[0, 113], [113, 400]]
     keys = [[0, 100.0], [10, 100.0], [11, 900.0], [300, 900.0]]
@@ -260,7 +260,7 @@ def test_two_boxes_take_the_left_person_on_top_and_slide_on_their_own():
                                 "right": round(1 - (x + w) / W, 6), "bottom": round(1 - (y + h) / H, 6)}
     w, h, x, y, _half = reframe.split_geometry(W, H, 1080, 1920, (0.72 * W, 0.31 * H))
     assert boxes["picture2"]["left"] == round(x / W, 6)
-    # One person: 0.2 of the width either side of them (OpenShorts' toggleSplit).
+    # One person: 0.2 of the width either side of them.
     one = reframe.boxes_for(people[:1], W, H)
     assert one["picture"] == reframe.box_crop(W, H, ((0.72 - 0.2) * W, 0.31 * H))
     assert one["picture2"] == reframe.box_crop(W, H, ((0.72 + 0.2) * W, 0.31 * H))
