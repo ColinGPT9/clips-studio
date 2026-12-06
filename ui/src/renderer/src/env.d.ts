@@ -30,6 +30,7 @@ interface UpdateState {
   total?: number
   bytesPerSecond?: number
   message?: string
+  action?: 'check' | 'download'
 }
 
 interface Window {
