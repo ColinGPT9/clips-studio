@@ -235,29 +235,43 @@ def check_whisper(configured: str) -> Check:
 def check_gpu() -> Check:
     """Not blocking: the app works on CPU, just slowly. Worth saying so
     plainly rather than letting someone conclude it's broken."""
-    from core.gpu import NO_GPU, cuda_usable, gpu_too_old
+    from core.gpu import (
+        NO_GPU,
+        gpu_status,
+        gpu_too_old,
+        intel_gpu_name,
+        total_vram_gb,
+    )
 
-    usable, reason = cuda_usable()
+    device, reason = gpu_status()
 
-    if usable:
-        try:
-            import torch
-
-            vram = torch.cuda.get_device_properties(0).total_memory / 1e9
-            return Check(name="gpu", ok=True, detail=f"{reason} ({vram:.0f} GB)",
-                         blocking=False)
-        except Exception:
-            # The GPU works; only the size lookup failed. Not worth a warning.
-            return Check(name="gpu", ok=True, detail=reason, blocking=False)
+    if device != "cpu":
+        vram = total_vram_gb(device)
+        detail = f"{reason} ({vram:.0f} GB)" if vram else reason
+        return Check(name="gpu", ok=True, detail=detail, blocking=False)
 
     # A GPU that is present but unusable used to be reported here as ok=True,
     # so someone with a card newer than the bundled PyTorch was told their GPU
     # was fine right up until the job crashed on it. It is still not blocking —
     # CPU genuinely works — but it is not "fine", and the two cases share no
     # remedy at all.
-    if reason == NO_GPU:
+    # Only ask Windows when the reason leaves room for Intel: spawning
+    # PowerShell on every CPU fallback would slow preflight for AMD and
+    # old-NVIDIA users, whose problem is not an Intel adapter.
+    intel = (intel_gpu_name() if reason == NO_GPU or "Intel" in reason or "XPU" in reason
+             else None)
+    if intel:
+        fix = ("Tracking, reactions and pose detection can use an Intel GPU "
+               "only in a Clips Kitty build made with Intel's PyTorch (XPU) "
+               "backend. Transcription stays on the CPU because its engine "
+               "(CTranslate2) has no Intel GPU path.")
+        detail = (f"{reason} — running on CPU" if intel.lower() in reason.lower()
+                  else f"{intel} found, but {reason} — running on CPU")
+    elif reason == NO_GPU:
         fix = ("Clips Kitty works without a GPU, but processing is much "
-               "slower. An NVIDIA GPU gives the biggest speed-up.")
+               "slower. An NVIDIA GPU (CUDA) or a supported Intel GPU (XPU) "
+               "gives the biggest speed-up.")
+        detail = f"{reason} — running on CPU"
     elif gpu_too_old(reason):
         # Told to wait for a newer build, a GTX 10-series owner would be
         # waiting for the release that removes their card: the CUDA that adds
@@ -267,13 +281,20 @@ def check_gpu() -> Check:
                "This is permanent for this graphics card — the CUDA versions "
                "that support newer cards dropped support for this one, so a "
                "future release will not change it.")
+        detail = f"{reason} — running on CPU"
+    elif "Intel" in reason or "XPU" in reason:
+        fix = ("The Intel card is present, so this is a driver or PyTorch "
+               "build issue rather than missing hardware. Update the Intel "
+               "graphics driver and use a Clips Kitty build with the XPU "
+               "backend. Transcription remains on the CPU either way.")
+        detail = f"{reason} — running on CPU"
     else:
         fix = ("Processing will run on the CPU, which works but is slower. "
                "Nothing to do on your end: this needs a Clips Kitty build "
                "made against a newer CUDA, which a future release will carry.")
+        detail = f"{reason} — running on CPU"
 
-    return Check(name="gpu", ok=False, blocking=False,
-                 detail=f"{reason} — running on CPU", fix=fix)
+    return Check(name="gpu", ok=False, blocking=False, detail=detail, fix=fix)
 
 
 def check_disk(data_dir: Path) -> Check:

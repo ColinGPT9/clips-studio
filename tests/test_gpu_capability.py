@@ -22,7 +22,7 @@ crash.
 
 import pytest
 
-from core.gpu import NO_GPU, _parse_arch, _runs_on, cuda_usable
+from core.gpu import NO_GPU, NO_XPU, _parse_arch, _runs_on, cuda_usable, xpu_usable
 
 # Real architecture lists, measured from the wheels themselves rather than
 # written from memory.
@@ -220,6 +220,131 @@ def test_torch_device_follows_usability(monkeypatch):
 
 
 # ---------------------------------------------------------------------------
+# Intel XPU (issue #227). Detection has the same trap as CUDA: an available
+# device is not a working kernel. These use a fake torch.xpu because CI has no
+# Intel GPU; the probe itself is patched only where the branch is under test.
+# ---------------------------------------------------------------------------
+class _FakeXpu:
+    def __init__(self, available=True, name="Intel(R) Arc(TM) B580 Graphics"):
+        self._available, self._name = available, name
+
+    def is_available(self):
+        return self._available
+
+    def device_count(self):
+        return 1 if self._available else 0
+
+    def get_device_name(self, _i=0):
+        return self._name
+
+
+def _patch_xpu(monkeypatch, fake, probe_error=None):
+    torch = pytest.importorskip("torch", reason="torch is not installed on CI")
+    from core import gpu
+
+    monkeypatch.setattr(torch, "xpu", fake)
+    monkeypatch.setattr(gpu, "_DEVICE", None)
+    monkeypatch.setattr(gpu, "_REASON", None)
+
+    def probe():
+        if probe_error:
+            raise probe_error
+
+    monkeypatch.setattr(gpu, "_xpu_probe", probe)
+
+
+def test_an_intel_gpu_is_detected_and_named(monkeypatch):
+    _patch(monkeypatch, _FakeCuda(available=False))
+    _patch_xpu(monkeypatch, _FakeXpu())
+
+    usable, reason = xpu_usable()
+    assert usable is True
+    assert "Arc" in reason and "B580" in reason
+
+
+def test_no_intel_gpu_has_its_own_sentinel(monkeypatch):
+    _patch(monkeypatch, _FakeCuda(available=False))
+    _patch_xpu(monkeypatch, _FakeXpu(available=False))
+
+    assert xpu_usable() == (False, NO_XPU)
+
+
+def test_an_xpu_that_cannot_run_a_kernel_falls_back_to_cpu(monkeypatch):
+    """`is_available()` alone would claim the Arc works and then die at the
+    first tracked frame. The probe is what turns that into a CPU fallback."""
+    from core import gpu
+
+    _patch(monkeypatch, _FakeCuda(available=False))
+    _patch_xpu(monkeypatch, _FakeXpu(), probe_error=RuntimeError("no kernel"))
+
+    usable, reason = gpu.xpu_usable()
+    assert usable is False
+    assert "B580" in reason and "test inference failed" in reason
+    assert gpu.torch_device() == "cpu"
+
+
+def test_torch_device_selects_xpu_when_cuda_is_absent(monkeypatch):
+    from core import gpu
+
+    _patch(monkeypatch, _FakeCuda(available=False))
+    _patch_xpu(monkeypatch, _FakeXpu())
+
+    assert gpu.torch_device() == "xpu"
+
+
+def test_working_cuda_is_preferred_over_xpu(monkeypatch):
+    from core import gpu
+
+    _patch(monkeypatch, _FakeCuda(available=True, archs=SHIPPED, capability=(8, 6)))
+    _patch_xpu(monkeypatch, _FakeXpu())
+
+    assert gpu.torch_device() == "cuda"
+
+
+def test_a_model_that_fails_on_the_gpu_pins_the_process_to_cpu(monkeypatch):
+    """The tracker's Ultralytics smoke test can fail after the generic probe
+    passed. The cache must follow the model back to the CPU."""
+    from core import gpu
+
+    _patch(monkeypatch, _FakeCuda(available=False))
+    _patch_xpu(monkeypatch, _FakeXpu())
+    assert gpu.torch_device() == "xpu"
+
+    gpu.mark_gpu_unusable("tracking model could not run on xpu")
+    assert gpu.torch_device() == "cpu"
+
+
+class _Adapters:
+    def __init__(self, text):
+        self.stdout = text
+
+
+def _fake_adapters(monkeypatch, text):
+    from core import gpu
+
+    monkeypatch.setattr(gpu.subprocess, "run", lambda *a, **k: _Adapters(text))
+    monkeypatch.setattr("platform.system", lambda: "Windows")
+
+
+def test_an_intel_adapter_with_no_nvidia_card_is_named(monkeypatch):
+    """Issue #227's machine: the Arc is the only GPU, so it is the one to
+    name when explaining a CPU fallback."""
+    from core import gpu
+
+    _fake_adapters(monkeypatch, "Intel(R) Arc(TM) B580 Graphics\n")
+    assert gpu.intel_gpu_name() == "Intel(R) Arc(TM) B580 Graphics"
+
+
+def test_a_hybrid_laptop_does_not_blame_the_intel_igpu(monkeypatch):
+    """An old NVIDIA card next to an Intel iGPU must keep the CUDA reason:
+    pointing at the iGPU would send the owner to the wrong device."""
+    from core import gpu
+
+    _fake_adapters(monkeypatch, "Intel(R) UHD Graphics\nNVIDIA GeForce GTX 1060\n")
+    assert gpu.intel_gpu_name() is None
+
+
+# ---------------------------------------------------------------------------
 # The two guards that would have caught the crash. Both defects were a single
 # missing argument, invisible to every other test in the suite.
 # ---------------------------------------------------------------------------
@@ -281,3 +406,26 @@ def test_device_choice_goes_through_core_gpu():
     assert not offenders, (
         "use core.gpu.torch_device() instead — is_available() is true for a "
         f"card this build has no kernels for: {offenders}")
+
+
+def test_no_engine_hardcodes_cuda_for_models():
+    """Moving a model with `.to("cuda")` or predicting with `device="cuda"`
+    bypasses the device choice: an Intel XPU machine would load an XPU build,
+    then send the model to a device it does not have. Whisper's CUDA path is
+    separate and legitimately CUDA-only."""
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parent.parent
+    offenders = []
+    for pkg in ("core", "video", "analysis", "sports"):
+        for path in (root / pkg).rglob("*.py"):
+            if path.name == "gpu.py" or "third_party" in path.parts:
+                continue
+            for i, line in enumerate(path.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
+                if line.lstrip().startswith("#"):
+                    continue
+                if '.to("cuda")' in line or 'device="cuda"' in line:
+                    offenders.append(f"{path.name}:{i}")
+    assert not offenders, (
+        "use the device from core.gpu.torch_device()/gpu_status(); hardcoded "
+        f"CUDA breaks CUDA-free machines: {offenders}")

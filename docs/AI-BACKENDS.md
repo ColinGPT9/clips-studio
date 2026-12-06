@@ -33,7 +33,10 @@ anywhere, and there is nothing to pay. On a computer with a capable graphics
 card this is the best fit for Clips Kitty, and it stays the default.
 
 The Models page lists the local models, recommends one for your graphics card,
-and warns you when a model is too big for it.
+and warns you when a model is too big for it. VRAM is read from NVIDIA CUDA or
+Intel XPU. Ollama can use NVIDIA, AMD and Intel cards (Intel through Vulkan);
+the tracking models use CUDA or Intel XPU. Local Whisper is the exception: its
+engine has no Intel or AMD GPU path, so transcription stays on the CPU there.
 
 ## 2. OpenRouter: recommended cloud AI
 
