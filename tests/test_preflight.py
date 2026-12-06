@@ -8,6 +8,8 @@ Nothing in preflight may raise — a check that fails to run is reported as a
 failed check, because a crashing health check is worse than no health check.
 """
 
+import sys
+
 import pytest
 
 from core import preflight
@@ -429,6 +431,38 @@ def test_no_text_points_at_a_clips_kitty_xpu_build(monkeypatch):
     for check in (arc, broken):
         assert "Clips Kitty build" not in check.fix
         assert "from source" in check.fix or "reinstall Intel's PyTorch" in check.fix
+
+
+@pytest.mark.parametrize("frozen", [False, True])
+@pytest.mark.parametrize("device", ["cuda", "xpu"])
+def test_a_session_pinned_to_the_cpu_says_restart_and_never_blames_the_build(monkeypatch, device, frozen):
+    """mark_gpu_unusable() pins the process after the card failed mid-session.
+    The card worked at start-up, so the advice is a restart, not "wait for a
+    newer build" or "reinstall PyTorch"."""
+    from core import gpu
+
+    monkeypatch.setattr(gpu, "_DEVICE", device)
+    monkeypatch.setattr(gpu, "_REASON", "test card")
+    monkeypatch.setattr(gpu, "_PINNED_REASON", None)
+    monkeypatch.setattr(sys, "frozen", frozen, raising=False)
+    monkeypatch.setattr(gpu, "intel_gpu_name", lambda: "Intel(R) Arc(TM) B580 Graphics")
+    gpu.mark_gpu_unusable(f"tracking model could not run on {device.upper()}")
+
+    check = preflight.check_gpu()
+    assert check.ok is False and check.blocking is False
+    assert check.detail == f"tracking model could not run on {device.upper()} — running on CPU"
+    assert "Restart Clips Kitty" in check.fix
+    for blame in ("build", "PyTorch", "driver", "newer CUDA"):
+        assert blame not in check.fix
+
+
+def test_the_same_reason_without_a_pin_keeps_the_old_text(monkeypatch):
+    from core import gpu
+
+    monkeypatch.setattr(gpu, "_PINNED_REASON", None)
+    monkeypatch.setattr("core.gpu.gpu_status",
+                        lambda: ("cpu", "tracking model could not run on CUDA"))
+    assert "Restart" not in preflight.check_gpu().fix
 
 
 def test_disk_is_not_blocking(tmp_path):

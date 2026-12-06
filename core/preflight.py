@@ -238,6 +238,7 @@ def check_gpu() -> Check:
     plainly rather than letting someone conclude it's broken."""
     from core.gpu import (
         NO_GPU,
+        gpu_pinned,
         gpu_status,
         gpu_too_old,
         intel_gpu_name,
@@ -252,6 +253,17 @@ def check_gpu() -> Check:
         vram = total_vram_gb(device)
         detail = f"{reason} ({vram:.0f} GB)" if vram else reason
         return Check(name="gpu", ok=True, detail=detail, blocking=False)
+
+    if gpu_pinned(reason):
+        # The card passed at start-up and a model then failed on it, so the
+        # rest of this session runs on the CPU. Nothing about the build or
+        # the card is known to be wrong, so the advice is only to restart.
+        return Check(name="gpu", ok=False, blocking=False,
+                     detail=f"{reason} — running on CPU",
+                     fix=("The graphics card stopped working during this "
+                          "session, so Clips Kitty switched to the CPU, which "
+                          "works but is slower. Restart Clips Kitty to use "
+                          "the graphics card again."))
 
     # A GPU that is present but unusable used to be reported here as ok=True,
     # so someone with a card newer than the bundled PyTorch was told their GPU

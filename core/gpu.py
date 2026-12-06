@@ -35,6 +35,10 @@ NO_XPU = "no Intel GPU (XPU) detected"
 
 _DEVICE: str | None = None
 _REASON: str | None = None
+# The reason mark_gpu_unusable() pinned the process with, so preflight can
+# tell "the card stopped working in this session" from a build that cannot
+# use it. Compared with the current reason, so a reset cache is never pinned.
+_PINNED_REASON: str | None = None
 
 
 def gpu_too_old(reason: str) -> bool:
@@ -221,8 +225,15 @@ def mark_gpu_unusable(reason: str) -> None:
     cache would keep handing `"cuda"`/`"xpu"` to the next frame and put the
     model back on the device that just failed.
     """
-    global _DEVICE, _REASON
-    _DEVICE, _REASON = "cpu", reason
+    global _DEVICE, _REASON, _PINNED_REASON
+    _DEVICE, _REASON, _PINNED_REASON = "cpu", reason, reason
+
+
+def gpu_pinned(reason: str) -> bool:
+    """Whether `reason` is a mark_gpu_unusable() pin from earlier in this
+    process: the GPU worked at start-up and then failed, so a restart is
+    the remedy, not a different build."""
+    return _PINNED_REASON is not None and reason == _PINNED_REASON
 
 
 def total_vram_gb(device: str | None = None) -> float | None:

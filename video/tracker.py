@@ -99,13 +99,30 @@ _thread_local = threading.local()
 
 # Errors that come from the CUDA device or its libraries rather than from one
 # model's code. Any of these would hit the next model on the card too.
-_DEVICE_FAULTS = ("cuda error", "cuda out of memory", "no kernel image",
+# "CUDA out of memory" is deliberately not one: memory is often held for a
+# while by something else (Ollama keeps its model loaded for minutes), and
+# pinning would keep every later job in the session on the CPU for it.
+_DEVICE_FAULTS = ("cuda error", "no kernel image",
                   "cudnn_status", "cublas_status", "cuda driver")
 
 
 def _device_fault(e: Exception) -> bool:
     text = str(e).lower()
     return any(f in text for f in _DEVICE_FAULTS)
+
+
+def model_device() -> str:
+    """The device the shared tracker model runs on, for every caller that
+    predicts with the model _get_model returns.
+
+    Usually core.gpu.torch_device(), but "cpu" when the model failed its smoke
+    test on the GPU while the rest of the process stayed there. Passing
+    torch_device() instead would make ultralytics move the model back to the
+    card it just failed on.
+    """
+    from core.gpu import torch_device
+
+    return _model_device or torch_device()
 
 
 def _get_model(model_name: str):
@@ -1409,14 +1426,12 @@ def _detect(model, frame, min_confidence) -> list[tuple]:
     head is (head_cx_px, head_cy_px, head_w_px) from the nose/eye/ear keypoints — the most
     reliable "where is the head" signal there is (needs no visible face). With
     a plain detection model, head is None and the Haar face box fills in."""
-    from core.gpu import torch_device
-
     with _infer_lock:
         # device= is not optional. Without it ultralytics calls
         # select_device(''), which auto-selects the first available GPU and
         # silently undoes the CPU decision _get_model just made.
         results = model.predict(frame, classes=[0], conf=min_confidence,
-                                device=_model_device or torch_device(), verbose=False)
+                                device=model_device(), verbose=False)
     out = []
     for r in results:
         kp = getattr(r, "keypoints", None)

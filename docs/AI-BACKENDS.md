@@ -35,8 +35,9 @@ card this is the best fit for Clips Kitty, and it stays the default.
 The Models page lists the local models, recommends one for your graphics card,
 and warns you when a model is too big for it. VRAM is read from NVIDIA CUDA, or
 from Intel XPU when running from source with Intel's PyTorch. Ollama can use
-NVIDIA, AMD and Intel cards (Intel through Vulkan); the tracking models use
-CUDA, or Intel XPU from source only (the installed app ships CUDA PyTorch). Local Whisper is the exception: its
+NVIDIA and AMD cards, and Intel cards only through its experimental Vulkan
+backend when that is turned on (otherwise Ollama runs on the CPU there); the
+tracking models use CUDA, or Intel XPU from source only (the installed app ships CUDA PyTorch). Local Whisper is the exception: its
 engine has no Intel or AMD GPU path, so transcription stays on the CPU there.
 
 ## 2. OpenRouter: recommended cloud AI

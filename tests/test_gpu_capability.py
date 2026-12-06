@@ -245,6 +245,7 @@ def _patch_xpu(monkeypatch, fake, probe_error=None):
     monkeypatch.setattr(torch, "xpu", fake)
     monkeypatch.setattr(gpu, "_DEVICE", None)
     monkeypatch.setattr(gpu, "_REASON", None)
+    monkeypatch.setattr(gpu, "_PINNED_REASON", None)
 
     def probe():
         if probe_error:
@@ -483,6 +484,7 @@ def _load_tracker(monkeypatch, device, error):
     monkeypatch.setattr("core.binaries.yolo_weights", lambda name: name)
     monkeypatch.setattr(gpu, "_DEVICE", device)
     monkeypatch.setattr(gpu, "_REASON", "test card")
+    monkeypatch.setattr(gpu, "_PINNED_REASON", None)
     monkeypatch.setattr(tracker, "_model", None)
     monkeypatch.setattr(tracker, "_model_device", None)
     model = tracker._get_model("yolo.pt")
@@ -524,3 +526,59 @@ def test_any_xpu_failure_pins_the_process_to_cpu(monkeypatch):
 
     assert tracker._model_device == "cpu"
     assert gpu.torch_device() == "cpu"
+
+
+def test_the_reactions_stage_follows_the_tracker_model_to_the_cpu(monkeypatch):
+    """The reactions stage reuses the tracker's cached model. After a
+    model-only failure on CUDA the process stays on "cuda", so predicting with
+    torch_device() would put the model back on the card it just failed on:
+    the torchvision-on-CPU / torch-on-CUDA mismatch gives exactly this error,
+    and it is not a device fault."""
+    import contextlib
+
+    error = RuntimeError("Could not run 'torchvision::nms' with arguments from the 'CUDA' backend")
+    gpu, tracker, model = _load_tracker(monkeypatch, "cuda", error)
+    assert gpu.torch_device() == "cuda"
+    assert tracker._model_device == "cpu"
+
+    np = pytest.importorskip("numpy")
+    from analysis import visual_features
+
+    class _Cap:
+        def get(self, _prop):
+            return 30.0
+
+        def set(self, *_a):
+            return True
+
+        def read(self):
+            return True, np.zeros((36, 64, 3), np.uint8)
+
+    @contextlib.contextmanager
+    def capture(_path, required=True):
+        yield _Cap()
+
+    monkeypatch.setattr(visual_features, "video_capture", capture)
+    seen = []
+    real_predict = model.predict
+
+    def predict(*a, device=None, **k):
+        seen.append(device)
+        return real_predict(*a, device=device, **k)
+
+    monkeypatch.setattr(model, "predict", predict)
+    score = visual_features.reaction_for_window("clip.mp4", 0.0, 3.0, 0.5)
+
+    assert score == 0.0
+    assert seen and set(seen) == {"cpu"}
+    assert gpu.torch_device() == "cuda"
+
+
+def test_cuda_out_of_memory_does_not_pin_the_session(monkeypatch):
+    """Out of memory is temporary (another program can be holding the card
+    for a few minutes), so it moves only the tracker, never every later job."""
+    gpu, tracker, _ = _load_tracker(
+        monkeypatch, "cuda", RuntimeError("CUDA out of memory. Tried to allocate 20.00 MiB"))
+
+    assert tracker._model_device == "cpu"
+    assert gpu.torch_device() == "cuda"
