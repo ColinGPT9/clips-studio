@@ -10,3 +10,12 @@ vendor/** linguist-vendored
 *.model binary
 *.mp4  binary
 *.png  binary
+# The bundled caption fonts are checked byte for byte against their sha256 in
+# assets/fonts/manifest.json.
+*.ttf  binary
+# So are the bundled free sound effects, against
+# assets/library/manifest.json.
+*.ogg  binary
+# Clips Kitty Editor keeps a byte copy of this file (its phone_fixture.json),
+# checked byte for byte: always LF, on every checkout.
+tests/fixtures/editor_platforms.json text eol=lf

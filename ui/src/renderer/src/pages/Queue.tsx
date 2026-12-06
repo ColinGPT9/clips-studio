@@ -155,7 +155,12 @@ export default function Queue({
                 job={job}
                 index={opts?.numbered ? i + 1 : 0}
                 total={jobs.length}
-                live={job.status === 'running' ? live : undefined}
+                live={
+                  // The live bar is the video's. A Layout change, which runs
+                  // beside it on its own worker, is never listed here
+                  // (core/queue.py HIDDEN_TYPES): the Editor page follows it.
+                  job.status === 'running' ? live : undefined
+                }
                 now={now}
                 onChanged={refresh}
                 onOpenInStudio={onOpenInStudio}

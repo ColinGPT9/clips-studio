@@ -247,7 +247,7 @@ values in `config/settings.yaml`:
 | `max_clips` | int | cap clips from this video |
 | `min_score` | int | quality bar, 0–100 |
 | `captions` | bool | burn captions in (default true) |
-| `caption_style` | object | font, size, colour, position, `words_per_caption`; `second_speaker` (bool) with `second_speaker_color` burns anyone but the main speaker in another colour |
+| `caption_style` | object | font, size, colour, position, `words_per_caption`; `second_speaker` (bool) with `second_speaker_color` burns anyone but the main speaker in another colour; `animation` (`none`, `pop`, `fade`, `bounce`, `karaoke`, `slide`) and `safe_zone` (`off`, `tiktok`, `reels`, `shorts`), both off unless set. The font can be one of the fonts the app ships (`GET /fonts`). See [editor-suite/api/step3-captions.md](editor-suite/api/step3-captions.md) |
 | `long_clips` | bool | 61–180s clips, for TikTok monetisation |
 | `podcast` | bool | multi-camera: each shot gets a steady crop on whoever is talking |
 | `longform` | object | `{"mode": ...}`: `short_clips`, `clips_140`, `highlights` or `edited_stream`; add `"shorts": true` to make the 9:16 Shorts in the same job |
@@ -287,7 +287,7 @@ inputs and edits in outputs`. Each suggestion is kept in the clip's
 `scores.plugin_edits` ([below](#get-videosvideo_idclips)); the clip itself is
 made exactly as it would be without `edit`, and the edit step never writes a
 clip's `render_opts` (what a run writes to a clip it makes again is under
-**Clips the video already has**, below). Clips Kitty doesn’t put a suggestion into a clip until you use it in the editor and apply your edits (Apply edits, or Apply edits & upload).
+**Clips the video already has**, below). Clips Kitty doesn’t put a suggestion into a clip by itself. Using one in the editor comes in a later update.
 An edit plugin that couldn't run holds nothing back: its suggestions change
 no clip, so watched channels and `then` publish as they would without it.
 `{"clear": ["edit"]}` on `PATCH /jobs/{id}` drops it. The word means three
@@ -521,7 +521,13 @@ one:
 
 Job objects here are **richer than in `GET /jobs`**. They add `log_path`,
 `display_title`, `channel`, `url`, `source_seconds`, `video_status` and the
-`settings` snapshot.
+`settings` snapshot. A finished **Make clips again** (the app's own, queued by
+an internal route) also has `result`, what it did, such as
+`{"made": 3, "new": 3, "again": 0, "removed": 2, "replaced": 2, "kept": 1, "unchanged": 1}`;
+no other job has the key. Its `job` event with `"status": "done"` carries the
+same `result`, and `GET /jobs` shows the column as stored (JSON text, `""`
+for every other job). Details:
+[docs/editor-suite/api/step2-remake.md](editor-suite/api/step2-remake.md).
 
 `estimate.confident` is false below three samples, because a 3-hour stream and
 a 20-minute upload do not cost the same and two data points cannot tell you
@@ -792,11 +798,35 @@ exist**. Check the array, not the status.
 
 `POST /export/batch` takes `{"clip_ids": [...], "folder": "..."}`.
 
+Both take an optional `preset`. Without one (or with `null` or `"original"`)
+the clip is copied exactly as above. `"default"` is the preset saved in
+Settings → Export, and an object is a preset of its own: a size, shape,
+quality, codec, frame rate, sound and an optional size limit. Anything but
+Original is encoded in the background instead of copied: the answer is
+`{"exported": [], "jobs": [...], "skipped": [...]}` at once, the file appears
+when its job is done, and progress arrives as `export` events on `/ws`. A
+preset needs the `X-Clips-Kitty-Session` header (see Plugins). The preset's
+fields, the job routes and the events are internal for now:
+[docs/editor-suite/api/step1-export.md](editor-suite/api/step1-export.md).
+
 Every clip that is copied out gets `exported_at` set to the time of the export.
 Clip JSON from `GET /videos/{video_id}/clips` carries `exported_at`, an ISO
 timestamp or `""`. Set or clear it by hand with `PATCH /clips/{clip_id}` and
 `{"exported": true}` or `{"exported": false}`. Marking a clip that is already
 marked keeps its original time.
+
+Clip JSON also carries `edited_at`, an ISO timestamp or `""`: when a person
+last changed the clip's title, description or hashtags (`PATCH /clips/{clip_id}`
+with a different value), or asked for it to be rendered again (set as the
+render is queued, so one that fails leaves it set too). The app's **Make clips
+again** keeps such a clip; its routes are internal for now:
+[docs/editor-suite/api/step2-remake.md](editor-suite/api/step2-remake.md).
+
+And `media_version`, a short string that changes whenever the clip's file
+does (`""` when it has none). A clip's id can stay the same while its file is
+written again in place (Make clips again, an end card added later), so put
+it on the video URL to show the file as it is now:
+`/media/{clip_id}?v={media_version}`. The engine ignores the `v`.
 
 ## Publishing to YouTube
 
@@ -1569,16 +1599,154 @@ Installed builds ship the engine as `api.exe` in the app's `resources\backend` f
 the command there is `api.exe mcp`. `CLIPS_STUDIO_API` overrides the address if the engine
 is on another port.
 
-Twenty-one tools. Processing: `queue_video`, `queue_local_file`, `start_queue`,
+Twenty-seven tools. Processing: `queue_video`, `queue_local_file`, `start_queue`,
 `job_status`, `queue_status`, `list_videos`, `list_clips`, `clip_captions`,
-`export_clip`, `engine_status`. Scheduling through WoopSocial: `woopsocial_status`,
+`set_clip_text`, `export_clip`, `engine_status`. Scheduling through WoopSocial: `woopsocial_status`,
 `schedule_clips_plan`, `schedule_clips_execute`. Several platforms through Upload-Post:
 `uploadpost_status`, `uploadpost_publish`, `uploadpost_result`. YouTube: `youtube_status`,
 `publish_plan`, `publish_plan_execute`, `publish_status`. Where a clip went, any provider:
-`clip_posts`.
+`clip_posts`. Animations with HyperFrames: `hyperframes_catalog`, `hyperframes_guide`,
+`add_animation`, `change_animation`, `remove_animations`.
+
+The app's own AI Chat box uses the same tools with one difference for files on the PC: there
+`queue_local_file` is offered only while the person has attached a video to the message
+(the paperclip, or a drop on the panel), without a `path` argument, and the engine sets the
+attached file's path itself; without an attachment the box refuses it and says to attach the
+file. A box-only `open_attached_video` (`shape`) opens the attached video in Clips Kitty
+Editor through the window. Outside MCP clients see neither change: `queue_local_file` keeps
+its `path`. The window sends the attachment as `attachment: {path, force}` on
+`POST /agent/chat` (and `attached_video`, a video id, for "these clips" later in the chat);
+`POST /agent/attachment` (internal) checks a file with Add videos' limits when it is
+attached. The reply's `attachment` says what happened (`queued` with `job_id` and
+`video_id`, `already` with `clips`, `inqueue` with `job_id` when the same file's run is still
+queued or running and nothing new was queued, `edit` with `shape`, `refused` with `reason`, or
+`unused`). With a video attached, an empty message is queued by code with no model call and
+no focus. Any other message goes to the model, which is always offered both of the attached
+video's tools and reads the words as it reads them for a link: write a clear instruction
+("clip this video about the car chases", "open it in the editor"); a vague one ("send")
+may get a question back. Posting always needs the person's click on the plan card. If the
+model fails after the video was queued, the reply still carries the `attachment` (status
+200, the failure as `reply`), so the window can follow and stop the run.
+
+### Animations (HyperFrames)
+
+Clips Kitty uses [HyperFrames](https://github.com/heygen-com/hyperframes) (HeyGen,
+Apache-2.0) as published: their npm package, their composition format, their catalog
+blocks and their own `lint`, `check` and `render`. `python scripts/fetch_hyperframes.py`
+installs the pinned package and their pinned headless Chrome into `vendor/hyperframes/`;
+it needs Node 22 or newer. That is the checkout's setup. An installed copy carries all of
+it: Node.js in `resources/node` and HyperFrames with its Chrome in `resources/hyperframes`
+(`scripts/fetch_node.py` and `scripts/fetch_hyperframes.py --stage` at build time), with
+its cache per user in `%LOCALAPPDATA%\Clips Studio\hyperframes-cache`.
+`GET /animations/status` says whether it is set up.
+
+`add_animation` takes exactly one of: a ready-made `effect` with its `variables`
+(`hyperframes_catalog` lists both; `block` is the older name for it), a whole composition as
+`html` (`hyperframes_guide` says how, from their docs), or a `request` in plain words.
+Ready-made effects are Clips Kitty's own templates (`lens-rain`, `rain`, in
+`video/hf_templates/`) and HyperFrames' catalog blocks; their components are listed but are
+snippets, not layers. The variables are checked against the effect's own types (an enum by
+value or label, a colour as a code or a plain word, a number clamped). A `request` is written
+only by a cloud model (OpenRouter or a direct provider on the user's own key, through the
+app's providers, so OpenRouter requests carry the attribution headers), then checked,
+rendered, measured and reviewed over the clip's frames, at most 2 revisions. With a model on
+this PC the engine writes nothing and answers `{"suggest": [up to 3 effects]}` instead.
+Leave `duration` out: an effect that covers the frame (`[whole clip]` in the listing) and a
+request last the whole clip (at most 120 s; `capped` says when it was cut), a card keeps its
+own length; `until_end` runs it to the clip's end. Every finished MOV passes a measured
+visibility check or is refused in a plain sentence (invisible, too faint, still), and a
+record (`anim-<id>.json`: effect, variables, length, fit, blend, the check's numbers) and the
+composition (`anim-<id>.html`) are kept next to it (`GET /animations/record?file=`).
+On 9:16 a 16:9 effect that fills the frame covers it (sides cropped); a 16:9 card is fitted by
+what it shows into the platforms' safe band. A light leak keeps its `blend` (screen), as the
+layer's own blend in the editor and in the burn. The engine makes a transparent ProRes 4444 MOV
+at the clip's size and frame rate
+(`POST /clips/{id}/animations`). Where it goes then:
+
+- **The clip's Clips Kitty Editor project, as a layer of its own**, when the request names
+  the project open on the Editor page (`project_id`; the "AI Chat" box fills it in
+  from the page it is on) or the clip's file is an export of an editor project that still
+  exists. The animation is one clip on a lane of its own, on top of the captions and the
+  logo, named "Animation: ...", that can be moved, trimmed, resized, faded and deleted like
+  any other layer. Nothing re-renders: the reply has `editor: true`, `project_id` and
+  `applied`: `"applied"`; `"held"` when the editor's window has the project open (it then
+  closes and opens again with it); or `"later"` when no editor is installed (it goes in when
+  the project next opens). The layer shows in the editor's preview at once; the clip's video
+  file gets it at the next export from the editor. That export writes the layers back to
+  `render_opts.overlays`, each with `in` (seconds of the file skipped), `speed` and `editor`
+  (its size, place, opacity and fades as left in the editor).
+- **Otherwise the clip itself:** the tool re-renders the clip through
+  `POST /clips/{id}/render` with `render_opts.overlays` (the reply's `overlays`). Each
+  overlay is laid on after the image watermark from its `start`, alpha kept; an entry with
+  `in` or `speed` is trimmed to what the editor showed. The source video is never touched,
+  and the clip gets a new id.
+
+`remove_animations` calls `DELETE /clips/{id}/animations` (optional `?project_id=` and
+`?which=`: `all`, the default, `last` or a layer's name): with an editor project, those
+animation layers and their lanes are deleted there (`editor: true`, `count`, `names`, and the
+`layers` left); without one (`editor: false`), the tool re-renders the clip with no overlays.
+`change_animation` calls `PATCH /clips/{id}/animations` (`which`, `start`, `duration`,
+`until_end`, `variables`): a length that fits in the layer's file is a retime; a longer one or
+new settings make it again from its record and replace it on the same lane. Both go through
+the same queue as an add, so a project the editor's window holds is changed when it lets go.
+`add_animation` with `replace_last` makes a new one and puts it in the last one's place.
+`GET /clips/{id}/animations` lists what a clip has, plus `editor` (`project_id`, `mode`,
+`layers`, `length`) when the clip has such a project. A clip without overlays renders exactly as
+before. A clip whose file is an editor export whose project was deleted is refused before
+anything is made (409, `reason: "project_deleted"`): `add_animation` says to open the clip
+in the Editor first, then ask again. Its re-render is refused as before (409,
+`reason: "project_export"`, since that would undo the editor's changes), in one plain
+sentence.
+
+`GET /animations/catalog?query=&kind=&page=&per_page=` pages the catalog with previews and
+typed variables, and `GET /animations/effect?name=` gives one effect. `GET
+/animations/progress?run=` reads how far AI Chat's make is (stage, frames, the seconds left).
+
+For the editor's Library > Animations page ("Animations by hand", no AI):
+`GET /animations/catalog?all=1` lists every template and block (no components), unsearched and
+unpaged, each with its page `group` ("Clips Kitty", "Over the video", "Text and cards", "Other
+blocks", "Can't be added"), `addable`/`reason`, `has_preview` and `poster`, plus `groups` and the
+HyperFrames `version`. `GET /animations/preview?name=` gives one effect's preview as pictures in
+the data folder (`{name, poster, frames}`, 12 frames 360 px wide, or `{name, error}`): only the
+poster and MP4 the catalog itself names are fetched (https on `static.heygen.ai`, at most 25 MB,
+once), and the in-app templates' come with the app. A make may say `source: "page"` or `"chat"`;
+the layer's record (`GET /animations/record`) then has `by`, with `hyperframes` (the version that
+made it) and, for a template, `template_rev`. While the editor shows the project, an add, a change
+and a delete each go in as one undo step there (the live edits below); otherwise as before.
+
+`POST /editor/projects/{id}/animations/apply` (internal, the desktop app's) puts the
+animations queued for a project in after the editor's window let go of it.
+
+**Live edits on the project the editor shows** (internal, the desktop app's own, step KL).
+While Clips Kitty Editor shows a project, a change goes into it as one undo step there,
+with no close and reopen:
+
+- `GET /editor/live/{id}`: `{live, reason}`; `reason` is `"off"`, `"not_polling"`,
+  `"no_live_editor"` or `"not_shown"` when a change would not go in live.
+- `POST /editor/live/{id}/read` (`?document=1` for the document with unsaved edits):
+  `{rev, playhead, selection, ui_micros, document?}`.
+- `POST /editor/live/{id}/apply` `{commands, rev?}`: Concat commands from an allow-list
+  (clips, titles, styles, speed, transforms, keys, tracks, fonts, media inside the
+  project's folder) as one undo step: `{rev_before, rev_after, created_id}`.
+- `POST /editor/projects/{id}/layout/apply_live`: the Layout picker's change, made with
+  `.../layout`, put in live. The old layout's video stays until the project closes in the
+  editor, so its undo still plays. Refused for a reason other than `not_live`, the layout
+  made is dropped: the person was told to try again, so it never goes in at the next open.
+- `DELETE /editor/projects/{id}/layout`: drop the layout made with `.../layout` (the app
+  says it could not go in, for example while the editor exports).
+
+A refusal is a 409 whose `detail` has `reason` and a plain `message`: `not_live` (use the
+close-and-reopen route instead), `export`, `sheet` (a window open in the editor), `drag`,
+`conflict` (with the editor's `rev`: another edit came first), `not_allowed`, `path`,
+`busy`, `timeout` or `failed`. Nothing changed then. The engine never holds the editor's
+token: the desktop app's main process carries each change to the editor
+(`/editor/live/bridge/*`, guarded by a second secret it shares with the engine only).
 
 Queueing only adds to the queue, which stays stopped until someone starts it, so
 `start_queue` is the Queue page's Start queue button (`POST /queue/resume`).
+`set_clip_text` changes one clip's title, description or hashtags through
+`PATCH /clips/{id}`, the call the clip editor's text boxes make; only the fields passed
+change, and it never posts anything.
 `clip_posts` is read-only (`GET /clips/{id}/posts`, or every clip of a video): one line
 per post, LIVE with its link, scheduled, failed with the reason, or published with the
 link not known yet, which is normal for a few minutes after a post goes out.
@@ -1598,6 +1766,34 @@ The tools carry the traps in their own output, since an agent reads nothing else
 empty clip list rather than a 404, and a paused queue looks exactly like a stalled app.
 
 An agent skill for clients that support them is in [`skills/clips-kitty/`](../skills/clips-kitty/).
+
+### Connect AI apps (Settings → AI)
+
+The app's **Connect AI apps** card shows these setup lines, already filled with the real
+paths on that PC: `claude mcp add` lines for Claude Code, the `mcpServers` JSON for Claude
+Desktop, `[mcp_servers.*]` tables for Codex's `config.toml`, and plain command lines for any
+other stdio MCP client. Two servers:
+
+- `clips-kitty`: this MCP server (`api.exe mcp` in an install, `python main.py mcp` in a
+  checkout, with `CLIPS_STUDIO_API` added when the engine is not on 8765). It works whenever
+  the app runs, as above.
+- `clips-kitty-editor`: Clips Kitty Editor's own MCP (Concat's), started as
+  `clips-kitty-editor.exe --mcp window`. It edits **only the project open on the Editor
+  page**, and only while the card's switch **Let AI apps edit the open project** is on (off by
+  default). With it off the editor writes no `automation.json` and `--mcp window` exits with
+  "Clips Kitty Editor is not serving AI apps", which names the switch. While it is on, the editor serves its API on
+  loopback only, with its own token, rate-limited, and refuses creating, opening or
+  exporting projects, and files outside the project's folder and the clips folder. Every
+  change shows a notice beside the project's name in the editor and is one undo step. A
+  title added with no lane goes on a lane above the picture. Turning the switch off or closing
+  the app removes the listing.
+
+The app never installs, signs in to or bundles another AI app. Web ChatGPT and claude.ai
+can't reach an app on the PC.
+
+The card reads and sets the switch with `GET /editor/ai-apps` and `PUT /editor/ai-apps`
+(`{"on": true}`), session-guarded and internal: `{on, serving, reason, lines}`, where
+`reason` is `serving`, `no_project`, `old_editor`, `taken` or `off`.
 
 ## WebSocket events
 

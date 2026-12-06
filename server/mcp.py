@@ -30,6 +30,7 @@ import io
 import json
 import os
 import sys
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -67,7 +68,7 @@ def _app_version() -> str:
         return "unknown"
 
 
-def _request(method: str, path: str, body: dict | None = None, timeout: float = 60.0):
+def _request(method: str, path: str, body: dict | None = None, timeout: float | None = 60.0):
     """One call to the local API. Raises urllib errors; callers turn those into
     tool errors rather than protocol errors, because a stopped engine is a
     situation to explain, not a malformed request."""
@@ -88,46 +89,34 @@ def _request(method: str, path: str, body: dict | None = None, timeout: float = 
 # ever sees these words. docs/API.md documents the same traps for humans.
 
 
-# Kept in step with video/captions.py FONTS and CaptionStyleControls.tsx: the
-# name is written into the ASS header, and anything else silently renders as
-# something else entirely. mcp.py stays stdlib-only, so this is a copy rather
-# than an import of the render path.
-CAPTION_FONTS = [
-    "Arial", "Arial Black", "Impact", "Verdana", "Tahoma",
-    "Trebuchet MS", "Segoe UI", "Georgia", "Comic Sans MS", "Courier New",
-]
+def _caption_presets() -> list[tuple[str, str]]:
+    """(id, name) of every caption look: Clips Kitty Editor's text presets,
+    config/caption_presets.json (video/caption_presets.py). Read here with
+    the standard library, as mcp.py stays stdlib-only."""
+    import json
+    from pathlib import Path
 
+    try:
+        data = json.loads((Path(__file__).resolve().parent.parent / "config" / "caption_presets.json")
+                          .read_text(encoding="utf-8"))
+        found = [(str(p["id"]), str(p.get("name") or p["id"])) for p in data.get("presets") or ()
+                 if isinstance(p, dict) and p.get("id")]
+    except (OSError, ValueError, AttributeError, KeyError):
+        found = []
+    return found or [("concat.bold-caption", "Bold caption")]
+
+
+CAPTION_PRESETS = _caption_presets()
+CAPTION_SIZES = ("small", "medium", "large")
 CAPTION_POSITIONS = ("bottom", "middle", "top")
-
-# People say "yellow", not "#FFE600". Refusing a colour name would make the
-# obvious phrasing the wrong one.
-COLOUR_NAMES = {
-    "black": "#000000", "white": "#FFFFFF", "red": "#FF0000",
-    "orange": "#FF8A00", "yellow": "#FFE600", "gold": "#FFD700",
-    "green": "#22C55E", "lime": "#A3E635", "blue": "#3B82F6",
-    "cyan": "#22D3EE", "purple": "#A855F7", "pink": "#EC4899",
-    "magenta": "#FF00FF", "grey": "#9CA3AF", "gray": "#9CA3AF",
-}
-
-
-def _colour(value: str, field: str) -> str:
-    """A hex colour from a hex colour or an ordinary colour word."""
-    text = str(value).strip()
-    if text.startswith("#") and len(text) == 7:
-        return text.upper()
-    named = COLOUR_NAMES.get(text.casefold())
-    if named:
-        return named
-    raise ValueError(
-        f"{field}: {value!r} is not a colour I can use. Give a hex value like "
-        f"#FFE600, or one of: {', '.join(sorted(COLOUR_NAMES))}."
-    )
+# Kept in step with video/caption_presets.py SAFE_ZONE_CHOICES.
+CAPTION_SAFE_ZONES = ("off", "tiktok", "reels", "shorts")
 
 
 def _caption_style(raw: dict) -> dict:
     """Validate what the model asked for against what the renderer accepts.
 
-    Wrong values here are not obvious later: an unknown font falls back
+    Wrong values here are not obvious later: an unknown look falls back
     silently, so every clip of a stream renders in the wrong one. Saying no now
     lets the model correct itself, which it cannot do once the clips exist.
     """
@@ -135,17 +124,21 @@ def _caption_style(raw: dict) -> dict:
         raise ValueError("caption_style must be an object.")
     style: dict = {}
 
-    if raw.get("font") is not None:
-        wanted = str(raw["font"]).strip().casefold()
-        match = next((f for f in CAPTION_FONTS if f.casefold() == wanted), None)
-        if match is None:
-            match = next((f for f in CAPTION_FONTS if wanted and wanted in f.casefold()), None)
+    if raw.get("preset") is not None:
+        wanted = str(raw["preset"]).strip().casefold()
+        match = next((i for i, n in CAPTION_PRESETS if wanted in (i.casefold(), n.casefold())), None)
         if match is None:
             raise ValueError(
-                f"No font called {raw['font']!r}. Choose one of: "
-                f"{', '.join(CAPTION_FONTS)}."
+                f"No caption look called {raw['preset']!r}. Choose one of: "
+                f"{', '.join(i for i, _ in CAPTION_PRESETS)}."
             )
-        style["font"] = match
+        style["preset"] = match
+
+    if raw.get("size") is not None:
+        size = str(raw["size"]).strip().casefold()
+        if size not in CAPTION_SIZES:
+            raise ValueError(f"Caption size {raw['size']!r} is not one of: {', '.join(CAPTION_SIZES)}.")
+        style["size"] = size
 
     if raw.get("position") is not None:
         pos = str(raw["position"]).strip().casefold()
@@ -157,17 +150,25 @@ def _caption_style(raw: dict) -> dict:
             )
         style["position"] = pos
 
-    for field in ("color", "highlight_color"):
-        if raw.get(field) is not None:
-            style[field] = _colour(raw[field], field)
-
-    if raw.get("font_size") is not None:
-        style["font_size"] = max(24, min(160, int(raw["font_size"])))
     if raw.get("words_per_caption") is not None:
         style["words_per_caption"] = max(1, min(6, int(raw["words_per_caption"])))
-    for flag in ("uppercase", "highlight"):
-        if raw.get(flag) is not None:
-            style[flag] = bool(raw[flag])
+
+    for key in ("x", "y"):
+        if raw.get(key) is not None:
+            value = raw[key]
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or not 0 <= value <= 1:
+                raise ValueError(f"Caption {key} {value!r} is not a number from 0 to 1.")
+            style[key] = round(float(value), 4)
+
+    if raw.get("safe_zone") is not None:
+        zone = str(raw["safe_zone"]).strip().casefold()
+        zone = {"none": "off", "youtube": "shorts", "instagram": "reels"}.get(zone, zone)
+        if zone not in CAPTION_SAFE_ZONES:
+            raise ValueError(
+                f"Caption safe zone {raw['safe_zone']!r} is not one of: "
+                f"{', '.join(CAPTION_SAFE_ZONES)}."
+            )
+        style["safe_zone"] = zone
     return style
 
 
@@ -304,12 +305,18 @@ GAMING_LAYOUT_PARAM = {
 def _queue_video(args: dict) -> str:
     body: dict = {"url": args["url"]}
     for key in ("force", "min_score", "max_clips", "podcast", "vertical_live", "gaming", "long_clips",
-                "captions", "focus", "sport", "pipeline", "gaming_layout"):
+                "captions", "focus", "sport", "pipeline", "gaming_layout", "gaming_scoring"):
         if args.get(key) is not None:
             body[key] = args[key]
     if args.get("watermark"):
         body["watermark_profile_id"] = _branding_id(args["watermark"])
-    if args.get("longform"):
+    elif args.get("watermark_profile_id"):
+        # The Generate bar's branding (the box fills it in, agent.with_defaults).
+        body["watermark_profile_id"] = int(args["watermark_profile_id"])
+    # The model names a mode; the bar sends {"mode": ..., "shorts": ...} as is.
+    if isinstance(args.get("longform"), dict):
+        body["longform"] = args["longform"]
+    elif args.get("longform"):
         body["longform"] = {"mode": args["longform"]}
     if args.get("caption_style"):
         body["caption_style"] = _caption_style(args["caption_style"])
@@ -345,9 +352,20 @@ def _queue_video(args: dict) -> str:
 
 def _queue_local_file(args: dict) -> str:
     body = {"path": args["path"]}
-    for key in ("force", "min_score", "max_clips", "captions", "pipeline", "gaming_layout"):
+    # podcast, long_clips and gaming_scoring come from the app's Generate bar
+    # (the box fills them in, server/agent.py with_defaults), as with a link.
+    for key in ("force", "min_score", "max_clips", "captions", "pipeline", "gaming_layout",
+                "podcast", "long_clips", "gaming_scoring"):
         if args.get(key) is not None:
             body[key] = args[key]
+    if args.get("caption_style"):
+        body["caption_style"] = _caption_style(args["caption_style"])
+    if isinstance(args.get("longform"), dict):
+        body["longform"] = args["longform"]
+    elif args.get("longform"):
+        body["longform"] = {"mode": args["longform"]}
+    if args.get("watermark_profile_id"):
+        body["watermark_profile_id"] = int(args["watermark_profile_id"])
     if args.get("title"):
         body["title"] = args["title"]
     # Worth passing: creator profiles key off the channel, so an empty one means
@@ -365,7 +383,12 @@ def _queue_local_file(args: dict) -> str:
     # Where the file came from (a downloaded live's page), only when known.
     if args.get("source_url"):
         body["source_url"] = args["source_url"]
-    out = _request("POST", "/videos/local", body)
+    # No timeout, as Add videos has none: /videos/local imports the whole
+    # file inside the request (a remux, or a full convert for WMV, ProRes,
+    # MPEG-2 and old AVI), which takes minutes on a multi-GB VOD. Cut off at
+    # 60 s, the engine still finished the import and added the job, but the
+    # caller was told it failed, and a retry queued a second full run.
+    out = _request("POST", "/videos/local", body, timeout=None)
     if out.get("job_id") is None:
         return f"Not queued: {json.dumps(out)}"
     return f"Queued as job {out['job_id']} (video {out.get('video_id')})."
@@ -415,7 +438,9 @@ def _start_queue(_args: dict) -> str:
     running = len(queue.get("processing") or [])
     waiting = len(queue.get("queued") or [])
     if not running and not waiting:
-        return "The queue is running, but nothing is waiting. Queue a video first."
+        # "Nothing to change" (server/agent.py _NOTHING_CHANGED): the chat must
+        # not read this as a run that started (bb X1: "send" got "I've started").
+        return "Nothing to change: nothing is waiting in the queue, so no run started. Queue a video first."
     if running:
         return (
             f"The queue is running: {running} processing now, {waiting} waiting. "
@@ -560,6 +585,59 @@ def _list_videos(_args: dict) -> str:
     return "\n".join(lines)
 
 
+def _mp4_seconds(path) -> float | None:
+    """A clip file's length from its MP4 header (moov/mvhd), or None.
+
+    Read rather than run through FFprobe: list_clips can show a dozen clips,
+    and this costs a few small reads each. The file includes the end card, so
+    it can be longer than the clip's window in the video.
+    """
+    try:
+        with open(path, "rb") as f:
+            f.seek(0, 2)
+            end = f.tell()
+            return _box_seconds(f, 0, end, inside_moov=False)
+    except (OSError, TypeError, ValueError):
+        return None
+
+
+def _box_seconds(f, start: int, end: int, inside_moov: bool) -> float | None:
+    pos = start
+    while pos + 8 <= end:
+        f.seek(pos)
+        header = f.read(8)
+        if len(header) < 8:
+            return None
+        size, kind = int.from_bytes(header[:4], "big"), header[4:8]
+        body = pos + 8
+        if size == 1:
+            size = int.from_bytes(f.read(8), "big")
+            body = pos + 16
+        elif size == 0:
+            size = end - pos
+        if size < 8:
+            return None
+        if not inside_moov and kind == b"moov":
+            return _box_seconds(f, body, pos + size, inside_moov=True)
+        if inside_moov and kind == b"mvhd":
+            f.seek(body)
+            version = f.read(1)
+            if not version:
+                return None
+            f.read(3)  # flags
+            if version[0] == 1:
+                f.read(16)  # creation and modification times
+                scale = int.from_bytes(f.read(4), "big")
+                length = int.from_bytes(f.read(8), "big")
+            else:
+                f.read(8)
+                scale = int.from_bytes(f.read(4), "big")
+                length = int.from_bytes(f.read(4), "big")
+            return length / scale if scale else None
+        pos += size
+    return None
+
+
 def _list_clips(args: dict) -> str:
     video_id = str(args["video_id"])
     clips = _request("GET", f"/videos/{video_id}/clips")
@@ -575,9 +653,12 @@ def _list_clips(args: dict) -> str:
         start_minutes, start_seconds = divmod(round(start), 60)
         end_minutes, end_seconds = divmod(round(end), 60)
         exported = " (exported)" if clip.get("exported_at") else ""
+        # The file's own length, so "the last 3 seconds" can be worked out.
+        seconds = _mp4_seconds(clip["path"]) if clip.get("path") else None
+        length = f"file {seconds:.1f}s  " if seconds else ""
         lines.append(
             f"[{clip['id']}] score {clip.get('score', 0):>3}  "
-            f"{start_minutes}m{start_seconds:02d}s-{end_minutes}m{end_seconds:02d}s  "
+            f"{start_minutes}m{start_seconds:02d}s-{end_minutes}m{end_seconds:02d}s  {length}"
             f"{(clip.get('title') or clip.get('hook') or '').strip()[:70]}{exported}"
         )
     return "\n".join(lines)
@@ -589,6 +670,39 @@ def _clip_captions(args: dict) -> str:
     if not lines:
         return "No captions for that clip."
     return "\n".join(f"{ln['start']:>6.2f}  {ln['text']}" for ln in lines)
+
+
+def _set_clip_text(args: dict) -> str:
+    """A clip's title, description and hashtags, through PATCH /clips/{id}:
+    the same call the Clips page's text boxes make. Only what was passed is
+    sent, so a new title leaves the description alone."""
+    clip_id = int(args["clip_id"])
+    body: dict = {}
+    for key in ("title", "description"):
+        if args.get(key) is not None:
+            body[key] = str(args[key])
+    if args.get("hashtags") is not None:
+        raw = args["hashtags"]
+        if isinstance(raw, str):
+            raw = raw.replace(",", " ").split()
+        body["hashtags"] = [str(h).strip() for h in raw if str(h).strip()]
+    if not body:
+        return "Nothing changed: pass a title, a description or hashtags."
+    try:
+        clip = _request("PATCH", f"/clips/{clip_id}", body)
+    except urllib.error.HTTPError as e:
+        if e.code == 404:
+            return f"There is no clip {clip_id}. list_clips shows the ids that exist."
+        raise
+    tags = " ".join(f"#{str(h).lstrip('#')}" for h in clip.get("hashtags") or [])
+    lines = [f"Clip {clip_id} updated."]
+    if "title" in body:
+        lines.append(f"Title: {clip.get('title', '')}")
+    if "description" in body:
+        lines.append(f"Description: {clip.get('description', '')}")
+    if "hashtags" in body:
+        lines.append(f"Hashtags: {tags or '(none)'}")
+    return "\n".join(lines)
 
 
 def _export_clip(args: dict) -> str:
@@ -882,6 +996,349 @@ def _publish_status(args: dict) -> str:
         f"({r.get('actual_privacy') or r.get('privacy')})"
         for r in rows[:20]
     )
+
+
+# ---- animations (HyperFrames, video/hyperframes.py) ----------------------------
+
+# How long add_animation and remove_animations wait for the re-render, which
+# runs in the engine's queue, before answering with the job id instead.
+RENDER_WAIT_SECONDS = 240
+RENDER_POLL_SECONDS = 3
+_sleep = time.sleep  # replaced in tests
+
+
+def _effect_length(item: dict | None) -> str:
+    if not item:
+        return ""
+    if item.get("default_length") == "whole":
+        return "Default length: the whole clip."
+    if isinstance(item.get("duration"), (int, float)):
+        return f"Default length: {float(item['duration']):g} s."
+    return ""
+
+
+def _hyperframes_catalog(args: dict) -> str:
+    from video.hyperframes import PAGE_CHARS, page_lines
+
+    name = str(args.get("effect") or args.get("block") or "").strip()
+    if name:
+        out = _request("GET", "/animations/catalog?" + urllib.parse.urlencode({"effect": name}), timeout=300)
+        variables = out.get("variables") or []
+        length = _effect_length(out.get("effect"))
+        if out.get("effect") and out["effect"].get("addable") is False:
+            return f"{name} can't go on a clip as a layer: it is {out['effect'].get('reason')}."
+        if not variables:
+            return (f"{name} has no settings: it plays as designed. {length} Use add_animation with "
+                    f"effect {name!r}.").replace("  ", " ")
+        lines = [f"{name} settings (pass them as add_animation's variables). {length}".strip()]
+        for v in variables:
+            extra = ""
+            if v.get("options"):
+                extra = " one of " + ", ".join(str(o.get("value")) for o in v["options"] if isinstance(o, dict))
+            elif v.get("type") == "number" and (v.get("min") is not None or v.get("max") is not None):
+                extra = f" {v.get('min')} to {v.get('max')}"
+            lines.append(f"  {v.get('id')} ({v.get('type', 'string')}{extra}): {v.get('label') or ''}, "
+                         f"default {v.get('default')!r}")
+        return "\n".join(lines)
+    query = str(args.get("query") or "").strip()
+    try:
+        page = int(args.get("page") or 1)
+    except (TypeError, ValueError):
+        page = 1
+    # Every match in one listing; the page is cut here to fit AI Chat's tool
+    # limit (server/agent.py TOOL_OUTPUT_LIMIT), previews left out.
+    path = "/animations/catalog?" + urllib.parse.urlencode({"query": query, "per_page": 100})
+    items = _request("GET", path, timeout=120).get("items") or []
+    lines, pages = page_lines(items, page, PAGE_CHARS - 200)
+    if not lines:
+        return (f'No ready-made effect matches "{query}". Try other words, or ask without words for the '
+                "list.")
+    page = max(1, min(page, pages))
+    tail = (f"Page {page} of {pages}. Ask with page {page + 1} for more. " if page < pages else
+            f"Page {page} of {pages}. " if pages > 1 else "")
+    return "\n".join([*lines, tail + "Give effect to see one effect's settings."])
+
+
+def _hyperframes_guide(_args: dict) -> str:
+    return _request("GET", "/animations/guide", timeout=60).get("guide") or ""
+
+
+def _after_render(job_id: int, made: dict, done_words: str) -> str:
+    """Wait a while for the re-render, then say where the clip is now. A
+    re-rendered clip gets a new id; the old one is gone."""
+    waited = 0.0
+    while waited < RENDER_WAIT_SECONDS:
+        job = _request("GET", f"/jobs/{job_id}", timeout=30)
+        status = job.get("status")
+        if status == "done":
+            clips = _request("GET", f"/videos/{made['video_id']}/clips", timeout=30) or []
+            new = next((c for c in clips if abs(float(c.get("start_s", -1)) - float(made["start_s"])) < 0.01
+                        and abs(float(c.get("end_s", -1)) - float(made["end_s"])) < 0.01), None)
+            if new:
+                return f"{done_words} The clip's new id is {new['id']} (the old id is gone)."
+            return f"{done_words} list_clips on video {made['video_id']} shows its new id."
+        if status in ("failed", "cancelled"):
+            raise ToolError(f"The re-render (job {job_id}) {status}: {job.get('error') or 'no reason given'}")
+        if status == "queued" and _request("GET", "/queue", timeout=30).get("paused"):
+            return (f"Queued as job {job_id}, but the queue is stopped: start it with start_queue. "
+                    f"The clip gets a new id when the job is done (list_clips on video {made['video_id']}).")
+        _sleep(RENDER_POLL_SECONDS)
+        waited += RENDER_POLL_SECONDS
+    return (f"Still rendering as job {job_id}. Follow it with job_status; the clip gets a new id when "
+            f"it is done (list_clips on video {made['video_id']}).")
+
+
+# What the animation tools say when the clip's file is an export of Clips
+# Kitty Editor: a re-render starts again from the clip as the AI made it, so
+# the engine refuses it (409, reason "project_export") rather than undo the
+# editor's changes. One plain sentence instead of the engine's JSON, for the
+# app's box and for outside agents alike (server/agent.py refusal_text).
+EDITOR_EXPORT_KEPT = ("This clip was changed in Clips Kitty Editor, so it was not made again: that "
+                      "would undo the editor's changes. Open it in the Editor to change it there.")
+
+
+def _project_export_refusal(e: urllib.error.HTTPError) -> bool:
+    """Whether this HTTP error is the engine keeping an editor export."""
+    if e.code != 409:
+        return False
+    try:
+        detail = json.loads(e.read() or b"{}").get("detail")
+    except (ValueError, AttributeError):
+        return False
+    return isinstance(detail, dict) and detail.get("reason") == "project_export"
+
+
+def _rerender(clip_id: int, overlays: list) -> dict | None:
+    """Queue the clip's re-render with these overlays; None when the engine
+    refused because the clip's file is an editor export."""
+    try:
+        return _request("POST", f"/clips/{clip_id}/render", {"render_opts": {"overlays": overlays}})
+    except urllib.error.HTTPError as e:
+        if _project_export_refusal(e):
+            return None
+        raise
+
+
+# What the tools say when the clip's file came from Clips Kitty Editor and
+# that project was deleted (the engine's 409, reason "project_deleted").
+def _refused_detail(e: urllib.error.HTTPError) -> dict:
+    try:
+        detail = json.loads(e.read() or b"{}").get("detail")
+    except (ValueError, AttributeError):
+        return {}
+    return detail if isinstance(detail, dict) else {}
+
+
+# The editor reopens the project to put a change in while its window holds it.
+_IN_EDITOR = {
+    "applied": "",
+    "held": " The editor reopens with it in a moment.",
+    "later": " It goes in the next time the project opens in the Editor.",
+}
+
+
+def _clip_named(clip_id: int, reply: dict) -> str:
+    """A clip as the person knows it: 'clip 28 ("Agony Debate")'."""
+    title = str(reply.get("clip_title") or "").strip()
+    return f'clip {clip_id} ("{title}")' if title else f"clip {clip_id}"
+
+
+def _seconds(value) -> str:
+    try:
+        return f"{round(float(value), 1):g}"
+    except (TypeError, ValueError):
+        return "0"
+
+
+def _layers_line(layers) -> str:
+    """ "Layers now: Rain on the lens 0-21.5 s." from the engine's layers, so
+    the next turn knows what the clip has."""
+    if not isinstance(layers, list):
+        return ""
+    if not layers:
+        return " Layers now: none."
+    parts = []
+    for layer in layers:
+        name = str(layer.get("name") or "Animation").removeprefix("Animation: ")
+        start = float(layer.get("start") or 0)
+        parts.append(f"{name} {_seconds(start)}-{_seconds(start + float(layer.get('duration') or 0))} s")
+    return " Layers now: " + "; ".join(parts) + "."
+
+
+# Shows now (N5): an editor layer is in the preview at once; the editor's Save
+# (its Export, for a clip project: fix-1205) is only for the clip's video, to
+# post it. Held: the window reopens with it. Later: no editor here.
+_SHOWS = {
+    "applied": " It shows in the editor's preview now: press play or move the playhead into that time. "
+               "Saving in the editor is only needed to update the clip's video for posting.",
+    "held": " It shows in the preview in a moment, when the editor reopens with it. Saving in the editor "
+            "is only needed to update the clip's video for posting.",
+    "later": " It shows the next time the project opens on the Editor page.",
+}
+_GONE = {"applied": " It is gone from the preview now.", "held": " It goes from the preview in a moment, "
+         "when the editor reopens.", "later": " It goes the next time the project opens on the Editor page."}
+_CHANGED = {"applied": " The preview shows the change now.", "held": " The preview shows the change in a "
+            "moment, when the editor reopens.", "later": " The change shows the next time the project opens."}
+
+# The clip is open in the editor but its project can't take a layer: said
+# plainly, never a re-render of the clip's file (check:anim r4).
+NOT_IN_EDITOR = ("Nothing was changed: the clip open in the editor can't take a layer right now. Close and "
+                 "reopen the clip on the Editor page, then ask again.")
+
+# What a model on this PC gets for a request: it picks, it doesn't write.
+SUGGEST = ("The AI model on this PC picks ready-made effects and does not write new ones. Nothing was added "
+           "yet. Effects that match \"{words}\": {names}. Call add_animation again with effect set to the best "
+           "one.")
+NO_MATCH = ("Nothing was added. No ready-made effect matches \"{words}\". Ask with other words, or choose a "
+            "stronger model in AI Chat's model list to have a new one written.")
+
+
+def _span(made: dict, overlay: dict) -> str:
+    start = float(overlay.get("start") or 0)
+    end = start + float(overlay.get("duration") or 0)
+    whole = made.get("length") and start < 0.05 and abs(end - float(made["length"])) < 0.05
+    return f"from {_seconds(start)} s to {_seconds(end)} s" + (" (the whole clip)" if whole else "")
+
+
+def _looped(made: dict) -> str:
+    """The plain line for a one-beat effect played again and again."""
+    beat = (made.get("loop") or {}).get("beat")
+    return (f" It is a {_seconds(float(beat))} s effect, so it plays again and again over that span."
+            if beat else "")
+
+
+def _add_animation(args: dict) -> str:
+    clip_id = int(args["clip_id"])
+    # progress_id: AI Chat's id for its time-left line (server/api.py
+    # call_tool fills it in). Not in the tool's inputSchema, and dropped from
+    # what an outside MCP client sends (_call_tool).
+    if args.get("block") and not args.get("effect"):
+        args = {**args, "effect": args["block"]}
+    body = {k: args[k] for k in ("html", "effect", "variables", "request", "start", "duration", "until_end",
+                                 "model", "project_id", "progress_id", "in_editor")
+            if args.get(k) not in (None, "", {})}
+    if args.get("replace_last"):
+        body["replace"] = "last"
+    if "request" in body and ("effect" in body or "html" in body):
+        # An effect sent with the person's words as request (fix:s4,
+        # gemma4:e4b on "a lower third that says GG"): the effect is the
+        # pick, the words go in its variables, which its checks ask for.
+        del body["request"]
+    given = [k for k in ("html", "effect", "request") if k in body]
+    if len(given) != 1:
+        raise ToolError("Give exactly one of: effect (from hyperframes_catalog), html (a HyperFrames "
+                        "composition), or request (what the animation should be).")
+    try:
+        made = _request("POST", f"/clips/{clip_id}/animations", body, timeout=1800)
+    except urllib.error.HTTPError as e:
+        if e.code != 409:
+            raise
+        # The body is read here, so every 409 is answered here: a deleted
+        # project, an id that names no project, or a clip open in the editor
+        # that can't take a layer (never a silent re-render, check:anim r4).
+        detail = _refused_detail(e)
+        if detail.get("reason") == "project_deleted":
+            return str(detail.get("message"))
+        if detail.get("message"):
+            # As change_animation's and remove_animations' refusals read.
+            return f"That was refused: {detail['message']}"
+        raise
+    if "suggest" in made:
+        words = " ".join(str(made.get("request") or args.get("request") or "").split())[:80]
+        found = made.get("suggest") or []
+        if not found:
+            return NO_MATCH.format(words=words)
+        names = ", ".join(f"{s['name']} ({s.get('title') or s['name']})" for s in found)
+        return SUGGEST.format(words=words, names=names)
+    if made.get("mode") == "same":
+        name = str(made.get("layer") or "the animation").removeprefix("Animation: ")
+        return (f'Nothing to change: "{name}" on {_clip_named(clip_id, made)} already runs {_span(made, made)}, '
+                "so no second one was added. It shows in the editor's preview now; to change it, use "
+                f"change_animation.{_layers_line(made.get('layers'))}")
+    overlay = made.get("overlay") or {}
+    title = made.get("title") or overlay.get("label")
+    # The real time, so a reply repeats a true number instead of a guess.
+    took = _took(made.get("total_s"))
+    capped = " It covers the first 120 seconds (the longest an animation can be)." if made.get("capped") else ""
+    capped += _looped(made)
+    if made.get("editor"):
+        # A layer of the clip's editor project (step HF-L): nothing re-renders.
+        verb = (f'Replaced "{str(made["replaced"]).removeprefix("Animation: ")}" with "{title}" on'
+                if made.get("replaced") else f'Added "{title}" to')
+        where = " in its place" if made.get("replaced") else " as its own layer on the Editor page"
+        return (f"{verb} {_clip_named(clip_id, made)}{where}, {_span(made, overlay)}.{capped}"
+                f"{_SHOWS.get(made.get('applied'), '')}{took}{_layers_line(made.get('layers'))}")
+    if args.get("in_editor"):
+        # The clip is open in the editor: a layer there or nothing, never a
+        # re-render of its file (the engine refuses first; this is the guard).
+        return NOT_IN_EDITOR
+    words = (f'Added "{title}" to {_clip_named(clip_id, made)} {_span(made, overlay)}.{capped}')
+    job = _rerender(clip_id, made["overlays"])
+    if job is None:
+        return EDITOR_EXPORT_KEPT
+    return _after_render(int(job["job_id"]), made, words + took)
+
+
+def _change_animation(args: dict) -> str:
+    clip_id = int(args["clip_id"])
+    body = {k: args[k] for k in ("which", "start", "duration", "until_end", "variables", "model", "project_id",
+                                 "progress_id", "in_editor")
+            if args.get(k) not in (None, "", {})}
+    made = _request("PATCH", f"/clips/{clip_id}/animations", body, timeout=1800)
+    name = str(made.get("layer") or "the animation").removeprefix("Animation: ")
+    span = _span(made, made)
+    layers = _layers_line(made.get("layers"))
+    if made.get("mode") == "same":
+        return f'Nothing to change: "{name}" on {_clip_named(clip_id, made)} already runs {span}.{layers}'
+    capped = " It covers the first 120 seconds (the longest an animation can be)." if made.get("capped") else ""
+    capped += _looped(made)
+    how = "made it again" if made.get("mode") == "remake" else "changed it"
+    return (f'Changed "{name}" on {_clip_named(clip_id, made)}: it runs {span}, still one layer ({how}).'
+            f"{capped}{_CHANGED.get(made.get('applied'), '')}{_took(made.get('total_s'))}{layers}")
+
+
+def _took(total_s) -> str:
+    """The line that says how long the make took, from the engine's total (none without one)."""
+    try:
+        seconds = float(total_s)
+    except (TypeError, ValueError):
+        return ""
+    if seconds <= 0:
+        return ""
+    return f" It took about {max(1, round(seconds))} seconds to make."
+
+
+def _remove_animations(args: dict) -> str:
+    clip_id = int(args["clip_id"])
+    named = str(args.get("project_id") or "")
+    which = str(args.get("which") or "all")
+    params = {k: v for k, v in (("project_id", named), ("which", which if which != "all" else ""),
+                                ("in_editor", "true" if args.get("in_editor") else "")) if v}
+    query = "?" + urllib.parse.urlencode(params) if params else ""
+    editor = _request("DELETE", f"/clips/{clip_id}/animations{query}", timeout=600)
+    if not editor.get("editor") and args.get("in_editor"):
+        return NOT_IN_EDITOR
+    if editor.get("editor"):
+        count = int(editor.get("count") or 0)
+        if count:
+            names = [str(n).removeprefix("Animation: ") for n in editor.get("names") or ()]
+            what = (f'"{names[0]}"' if len(names) == 1 and which != "all" else f"{count} animation(s)")
+            return (f"Removed {what} from the editor project of {_clip_named(clip_id, editor)}."
+                    f"{_GONE.get(editor.get('applied'), '')} The clip's video loses it the next time you "
+                    f"save in the editor.{_layers_line(editor.get('layers'))}")
+        if editor.get("in_picture"):
+            return ("The animations in this clip came with its video from an earlier export, so they can't "
+                    "be taken off here. Delete them in a new project from the clip's original, or ask to "
+                    "make the clip again.")
+        return f"Clip {clip_id} has no animations."
+    now = _request("GET", f"/clips/{clip_id}/animations", timeout=30)
+    if not now.get("overlays"):
+        return f"Clip {clip_id} has no animations."
+    job = _rerender(clip_id, [])
+    if job is None:
+        return EDITOR_EXPORT_KEPT
+    return _after_render(int(job["job_id"]), now,
+                         f"Removed {len(now['overlays'])} animation(s) from {_clip_named(clip_id, now)}.")
 
 
 TOOLS: list[dict] = [
@@ -1216,28 +1673,41 @@ TOOLS: list[dict] = [
                         "for; anything left out keeps the saved setting."
                     ),
                     "properties": {
-                        "font": {"type": "string", "enum": CAPTION_FONTS},
-                        "font_size": {
-                            "type": "integer",
-                            "description": "24-160. 84 is the default.",
-                        },
-                        "color": {
+                        "preset": {
                             "type": "string",
-                            "description": "Hex like #FFFFFF, or a colour word.",
+                            "enum": [i for i, _ in CAPTION_PRESETS],
+                            "description": (
+                                "The caption look: one of Clips Kitty Editor's text presets. "
+                                "concat.bold-caption is the default."
+                            ),
                         },
+                        "size": {"type": "string", "enum": list(CAPTION_SIZES),
+                                 "description": "medium is the default."},
                         "position": {"type": "string", "enum": list(CAPTION_POSITIONS)},
+                        "x": {
+                            "type": "number", "minimum": 0, "maximum": 1,
+                            "description": (
+                                "Where the captions' centre sits across the frame, 0 (left edge) to "
+                                "1 (right edge). Leave out for the middle."
+                            ),
+                        },
+                        "y": {
+                            "type": "number", "minimum": 0, "maximum": 1,
+                            "description": (
+                                "Where the captions' centre sits down the frame, 0 (top) to 1 (bottom). "
+                                "Takes the place of position. Kept clear of the safe zone."
+                            ),
+                        },
                         "words_per_caption": {
                             "type": "integer",
                             "description": "1-6 words on screen at once. 3 is default.",
                         },
-                        "uppercase": {"type": "boolean"},
-                        "highlight": {
-                            "type": "boolean",
-                            "description": "Light each word up as it is spoken",
-                        },
-                        "highlight_color": {
+                        "safe_zone": {
                             "type": "string",
-                            "description": "Hex, or a colour word. Default #FFE600.",
+                            "enum": list(CAPTION_SAFE_ZONES),
+                            "description": (
+                                "Keep captions clear of that app's own buttons and text. off is the default."
+                            ),
                         },
                     },
                 },
@@ -1354,7 +1824,9 @@ TOOLS: list[dict] = [
         "name": "list_clips",
         "title": "List a video's clips",
         "description": (
-            "The clips from one video: id, score, timestamps and title. Scores are the "
+            "The clips from one video: id, score, timestamps in the video, the clip "
+            "file's length in seconds (it includes the end card, so it can be longer than "
+            "the timestamps; use it for 'the last 3 seconds') and title. Scores are the "
             "model's ranking, 0-100."
         ),
         "inputSchema": {
@@ -1376,6 +1848,31 @@ TOOLS: list[dict] = [
         "handler": _clip_captions,
     },
     {
+        "name": "set_clip_text",
+        "title": "Set a clip's title, description or hashtags",
+        "description": (
+            "Change the title, description or hashtags of one clip, as the clip "
+            "editor's text boxes do. Only what you pass changes. Titles are cut "
+            "at 100 characters. Hashtags replace the clip's current list. This "
+            "never posts anything."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "clip_id": {"type": "integer", "description": "One clip, from list_clips"},
+                "title": {"type": "string"},
+                "description": {"type": "string"},
+                "hashtags": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "The clip's whole hashtag list, e.g. [\"gaming\", \"gta6\"]",
+                },
+            },
+            "required": ["clip_id"],
+        },
+        "handler": _set_clip_text,
+    },
+    {
         "name": "export_clip",
         "title": "Export a clip to a folder",
         "description": "Copy a finished clip out to a folder, with its final filename.",
@@ -1395,6 +1892,118 @@ TOOLS: list[dict] = [
         "description": "Whether the engine is up, and which version it is.",
         "inputSchema": {"type": "object", "properties": {}},
         "handler": _engine_status,
+    },
+    {
+        "name": "hyperframes_catalog",
+        "title": "Animation effects",
+        "description": (
+            "The ready-made animation effects: Clips Kitty's own (rain on the lens, falling rain) and "
+            "HyperFrames' catalog (weather, light leaks, lower thirds, follow and subscribe cards, "
+            "titles). With no arguments: the ones made to sit over a video. query searches them "
+            "all. effect gives one effect's settings, the text, colours and amounts add_animation "
+            "can set. [whole clip] marks effects that cover the whole clip by default; [text: ...] marks "
+            "the ones that show the person's own words, set in those variables."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "query": {"type": "string", "description": "Search words, e.g. 'rain' or 'lower third'."},
+                "effect": {"type": "string", "description": "One effect's name, for its settings."},
+                "block": {"type": "string", "description": "The same as effect (older name)."},
+                "page": {"type": "integer", "description": "The page of the list, from 1."},
+            },
+        },
+        "handler": _hyperframes_catalog,
+    },
+    {
+        "name": "hyperframes_guide",
+        "title": "How to write an animation",
+        "description": (
+            "A short guide, from HyperFrames' own docs, to writing an animation as HTML in "
+            "their format: the root, a transparent background, one paused GSAP timeline. "
+            "Read it before passing html to add_animation."
+        ),
+        "inputSchema": {"type": "object", "properties": {}},
+        "handler": _hyperframes_guide,
+    },
+    {
+        "name": "add_animation",
+        "title": "Add an animation to a clip",
+        "description": (
+            "Put an animation on a clip as its own layer on the Editor page (or re-render the clip when "
+            "it has no editor project; a re-rendered clip gets a NEW id). Pick effect from "
+            "hyperframes_catalog and set only the variables it lists. Leave duration out: full-frame "
+            "effects cover the whole clip, cards keep their own length. start is seconds into the clip. "
+            "Set replace_last to change the animation you added last instead of adding another. The "
+            "layer shows in the editor's preview right away; no save or export is needed to see it. html (a "
+            "full HyperFrames composition) or request (plain words, written only by a cloud model) "
+            "instead of effect. Making it takes a minute or more."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "clip_id": {"type": "integer", "description": "From list_clips"},
+                "effect": {"type": "string", "description": "An effect name from hyperframes_catalog"},
+                "block": {"type": "string", "description": "The same as effect (older name)"},
+                "variables": {"type": "object", "description": "The effect's settings, named exactly as "
+                              "hyperframes_catalog with effect lists them, e.g. {\"amount\": \"heavy\"}"},
+                "html": {"type": "string", "description": "A complete HyperFrames index.html"},
+                "request": {"type": "string", "description": "What the animation should be, in plain words"},
+                "start": {"type": "number", "description": "Seconds into the clip. Default 0."},
+                "duration": {"type": "number", "description": "Seconds. Leave it out for the default length."},
+                "until_end": {"type": "boolean", "description": "Run from start to the clip's end."},
+                "replace_last": {"type": "boolean", "description": "Replace the animation added last "
+                                 "(same lane) instead of adding another."},
+                "project_id": {"type": "string", "description": "The Clips Kitty Editor project open on "
+                               "the Editor page, if any: the animation becomes a layer there"},
+            },
+            "required": ["clip_id"],
+        },
+        "handler": _add_animation,
+    },
+    {
+        "name": "change_animation",
+        "title": "Change an animation on a clip",
+        "description": (
+            "Change an animation already on the clip: its start, its length (until_end for the rest "
+            "of the clip) or its settings. A longer length or new settings make it again, which takes "
+            "a minute or more; it stays one layer."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "clip_id": {"type": "integer", "description": "From list_clips"},
+                "which": {"type": "string", "description": "\"last\" (default), or the layer's name"},
+                "start": {"type": "number", "description": "New start, seconds into the clip"},
+                "duration": {"type": "number", "description": "New length in seconds"},
+                "until_end": {"type": "boolean", "description": "Run from its start to the clip's end"},
+                "variables": {"type": "object", "description": "New settings, e.g. {\"amount\": \"heavy\"}"},
+                "project_id": {"type": "string", "description": "The Clips Kitty Editor project open on "
+                               "the Editor page, if any"},
+            },
+            "required": ["clip_id"],
+        },
+        "handler": _change_animation,
+    },
+    {
+        "name": "remove_animations",
+        "title": "Remove a clip's animations",
+        "description": (
+            "Take animations off a clip: every one (which \"all\", the default), the newest (\"last\") or "
+            "one by its name. On the Editor page their layers go from the preview at once; without an "
+            "editor project the clip is re-rendered without them and gets a NEW id when it is done."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "clip_id": {"type": "integer", "description": "From list_clips"},
+                "which": {"type": "string", "description": "\"all\" (default), \"last\" or a layer's name"},
+                "project_id": {"type": "string", "description": "The Clips Kitty Editor project open on "
+                               "the Editor page, if any"},
+            },
+            "required": ["clip_id"],
+        },
+        "handler": _remove_animations,
     },
 ]
 
@@ -1428,7 +2037,9 @@ def _call_tool(params: dict) -> dict:
     tool = next((t for t in TOOLS if t["name"] == name), None)
     if tool is None:
         return _tool_text(f"Unknown tool: {name}", is_error=True)
-    args = params.get("arguments") or {}
+    # progress_id is AI Chat's own (server/api.py call_tool sets it): never
+    # taken from an outside client, which could name another run's id.
+    args = {k: v for k, v in (params.get("arguments") or {}).items() if k != "progress_id"}
     try:
         return _tool_text(tool["handler"](args))
     except KeyError as e:

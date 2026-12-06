@@ -46,6 +46,11 @@ by other people keep their own licences; installing one does not change it,
 and nothing here changes theirs.
 
 
+kitty_editor/reframe.py holds code from OpenShorts (MIT, Copyright (c) 2024
+OpenShorts, github.com/mutonby/openshorts, commit 60e77143): the merging of
+short camera shots (_merge_short_scenes) and the crop of each of the two
+boxes (split_geometry). Its licence is in third_party/openshorts/LICENSE.
+
 -------------------------------------------------------------------------------
 Copyleft components
 -------------------------------------------------------------------------------
@@ -64,7 +69,12 @@ those licences for those parts:
     include the GPL codecs libx264 and libx265
   Piper (piper-tts)                              GPL-3.0-or-later
   eSpeak NG (its library and language data,      GPL-3.0-or-later
-    inside Piper)
+    inside Piper and espeakng-loader)
+  phonemizer (the built-in voice's text to       GPL-3.0
+    sounds)
+  Clips Kitty Editor, a separate program based   AGPL-3.0-or-later
+    on Concat, with its Slint toolkit            (Slint GPL-3.0-only,
+    and FFmpeg libraries                         FFmpeg LGPL-3.0-or-later)
 
 Each is described below.
 
@@ -82,7 +92,12 @@ which Clips Kitty's Apache-2.0 licence does not change:
                                          code is vendored unmodified under
                                          third_party/talknet/ (c) 2021 Tao
                                          Ruijie, and its pretrained weights
-                                         are fetched by scripts/fetch_asd_model.py
+                                         are fetched by scripts/fetch_asd_model.py.
+                                         The weights are the
+                                         pretrain_TalkSet.model TalkNet-ASD
+                                         released (MIT, github.com/TaoRuijie/
+                                         TalkNet-ASD), unmodified, fetched
+                                         from a Hugging Face mirror
   PANNs (Qiuqiang Kong)     MIT          game sounds; the MobileNetV1 network
                                          is adapted in analysis/panns.py
                                          (c) 2018-2020 Qiuqiang Kong, and its
@@ -121,19 +136,39 @@ which Clips Kitty's Apache-2.0 licence does not change:
                                          fetched by scripts/fetch_whisper.py
                                          and are MIT (Systran/faster-whisper,
                                          converted from OpenAI Whisper)
-  PyAV (av)                 BSD-3-Clause audio decoding for faster-whisper; its
-                                         wheel bundles FFmpeg libraries built
-                                         with GPL codecs (libx264, libx265),
-                                         so those libraries are GPL
-  Piper (piper-tts)         GPL-3.0-or-  the dubbing voices (multilingual/
-                            later        dub.py); its voices are downloaded
-                                         one at a time when first used, and
-                                         each carries its own licence
-  eSpeak NG                 GPL-3.0-or-  the library (espeakbridge) and
-                            later        language data inside piper-tts that
-                                         turn text into sounds
-  ONNX Runtime              MIT          runs Piper's voices and the OCR and
-                                         voice models
+  Kokoro-82M                Apache-2.0   the built-in voice (voice/engines/
+                                         kokoro.py); the model and its voice
+                                         pack (huggingface.co/hexgrad/
+                                         Kokoro-82M) as the kokoro-onnx project
+                                         released them for ONNX Runtime
+                                         (release model-files-v1.1),
+                                         unmodified, fetched by
+                                         scripts/fetch_kokoro.py. The voice
+                                         pack's French voice (ff_siwis) was
+                                         trained on the SIWIS French speech
+                                         data (CC BY 4.0), and its Japanese
+                                         voices (in the pack, not offered by
+                                         the app) on Koniwa (CC BY 3.0)
+  kokoro-onnx               MIT          runs that model (github.com/
+                                         thewh1teagle/kokoro-onnx)
+  phonemizer                GPL-3.0      turns text into sounds for the
+                                         built-in voice (github.com/bootphon/
+                                         phonemizer); brings attrs (MIT),
+                                         dlinfo (MIT) and joblib (BSD-3-Clause,
+                                         which scikit-learn already brought)
+  eSpeak NG                 GPL-3.0-or-  the library and language data behind
+                            later        phonemizer and Piper (github.com/
+                                         espeak-ng/espeak-ng); arrives inside
+                                         espeakng-loader (MIT, github.com/
+                                         thewh1teagle/espeakng-loader) and
+                                         inside piper-tts
+  Piper (piper-tts)         GPL-3.0-or-  the dubbing voices for the languages
+                            later        the built-in voice does not speak;
+                                         its voices are downloaded one at a
+                                         time when first used, and each
+                                         carries its own licence
+  ONNX Runtime              MIT          runs the built-in voice, Piper's
+                                         voices and the OCR and voice models
   keyring                   MIT          OS-protected Connected Accounts tokens
                                          on Linux and macOS only; Windows uses
                                          DPAPI, and keyring isn't installed there
@@ -142,7 +177,27 @@ which Clips Kitty's Apache-2.0 licence does not change:
                                          unmodified and fetched at build time
                                          by scripts/fetch_ollama.py
   PyTorch                   BSD-3-Clause tensor runtime, CUDA libraries
-  OpenCV (opencv-python)    Apache-2.0   frame decoding and analysis
+  OpenCV (opencv-python)    Apache-2.0   frame decoding and analysis. Its
+                                         video plugin (cv2/opencv_videoio_
+                                         ffmpeg*.dll) is an FFmpeg build under
+                                         the LGPL (LGPL-2.1-or-later), loaded
+                                         as a separate library; OpenCV's
+                                         LICENSE-3RD-PARTY.txt names it, and
+                                         its source is at github.com/opencv/
+                                         opencv_3rdparty (ffmpeg branch) and
+                                         https://ffmpeg.org/download.html
+  PyAV (av)                 BSD-3-Clause reads audio for transcription. Its
+                                         wheel carries FFmpeg libraries
+                                         (av.libs) built with libx264 and
+                                         libx265, which are GPL-2.0-or-later,
+                                         so that FFmpeg build is under the GPL.
+                                         Source: github.com/PyAV-Org/PyAV at
+                                         the bundled version's tag, with
+                                         https://ffmpeg.org/download.html,
+                                         https://code.videolan.org/videolan/
+                                         x264 and https://bitbucket.org/
+                                         multicoreware/x265_git; GPL text at
+                                         https://www.gnu.org/licenses/
   yt-dlp                    Unlicense    downloading source videos
   yt-dlp-ejs                Unlicense,   YouTube player solver scripts, for the
                             MIT, ISC     YouTube cookies fallback only
@@ -161,6 +216,15 @@ which Clips Kitty's Apache-2.0 licence does not change:
   Lucide                    ISC          a few icon shapes in the same preview;
                                          both notices are in
                                          third_party/icons/NOTICE.md
+
+Where the licence texts are. An installed copy carries this NOTICE, LICENSE
+and the licences/ folder in resources/legal/: the full MIT texts of
+OpenShorts, TalkNet-ASD, PANNs and pyannote, and Kokoro's Apache-2.0 licence.
+Every bundled Python package's own licence files are gathered at build time
+into THIRD-PARTY-LICENSES.txt, in resources/backend/_internal/. Three of
+them, ctranslate2 (MIT), onnxruntime (MIT) and rapidocr (Apache-2.0), carry
+no licence file in their packages, so their texts are kept in
+licences/python/, copied from each project's repository.
 
 The E-BARD detection model (https://github.com/GabrieleGiudic/E-BARD) is licensed under
 Creative Commons Attribution 4.0 International (CC BY 4.0,
@@ -191,3 +255,191 @@ needs on first launch, and each carries its own licence — Gemma, for example,
 is covered by the Gemma Terms of Use rather than by anything here. That is
 also why they are downloaded rather than shipped: redistributing them would
 mean accepting those terms on every user's behalf.
+
+
+-------------------------------------------------------------------------------
+Clips Kitty Editor
+-------------------------------------------------------------------------------
+
+The Editor page shows Clips Kitty Editor, a separate program kept in its own
+repository (https://github.com/ColinGPT9/clips-kitty-editor). It is based on
+Concat (https://github.com/jub0t/Concat), Copyright its authors, and is
+licensed under the GNU Affero General Public License, version 3 or later
+(AGPL-3.0-or-later), the licence Concat is published under. Concat's name is
+used only to say what the editor is based on; Clips Kitty Editor is a
+modified build and is not Concat. What it changes, and why, is listed in
+PATCHES.md at the top of its repository, with its complete source.
+
+The installer and the Store package carry it, unmodified from its own
+build, as a separate program in resources/editor, next to Clips Kitty rather
+than inside it: Clips Kitty starts it as its own process. The build shipped
+is pinned in scripts/fetch_editor.py: Clips Kitty Editor 0.2.12, based on
+Concat 0.2.12, built from commit a7ae71414ce347f7395bd22d402016f2e2fbe419 of
+the fork. Its complete corresponding source is at that commit:
+https://github.com/ColinGPT9/clips-kitty-editor/tree/a7ae71414ce347f7395bd22d402016f2e2fbe419
+
+Its folder carries its own LICENSE (the AGPL-3.0 text), THIRD_PARTY_NOTICES.md
+and PATCHES.md, which travel with it wherever it is shipped. The LGPL-3.0 and
+GPL-3.0 texts its FFmpeg libraries and Slint are under are in
+legal/licences/LGPL-3.0.txt and GPL-3.0.txt. In short, it includes:
+
+  FFmpeg libraries          LGPL         decoding, encoding and muxing in the
+                                         editor: BtbN's lgpl-shared build of
+                                         FFmpeg 8.1 for Windows
+                                         (LGPL-3.0-or-later), as DLLs beside
+                                         the program, with nothing GPL-only or
+                                         non-free in it. Source:
+                                         https://ffmpeg.org/download.html
+  Slint                     GPL-3.0-only its interface toolkit, used under the
+                                         GPL
+  whisper.cpp and ggml      MIT          the editor's own captions from speech
+  ONNX Runtime              MIT          the editor's sound and picture models
+  Microsoft Visual C++      Microsoft    runtime DLLs beside the program
+  runtime                   terms
+  Hanken Grotesk and its    see its      the editor's caption and title fonts
+  other fonts               notices
+
+The models, voices and sounds the editor can download are not bundled; each
+is fetched only when a person asks for it there, and its licence is named in
+the editor's THIRD_PARTY_NOTICES.md.
+
+
+-------------------------------------------------------------------------------
+Fonts
+-------------------------------------------------------------------------------
+
+The caption fonts in assets/fonts/ are Clips Kitty Editor's own fonts,
+copied byte for byte from our Concat fork (concat-text/fonts at commit
+94aa48ffac8a983e1fde6f305f3788cb424f7850) by scripts/sync_editor_presets.py.
+Each has its licence file beside it, which carries its copyright notice;
+assets/fonts/manifest.json lists every file with its sha256. The six
+"-Concat" Noto files are the editor's subsets of the Noto fonts, shipped
+as the editor ships them. They ship inside the app to burn captions and
+are not sold on their own.
+
+config/caption_presets.json, the built-in caption and text styles, is
+generated from Clips Kitty Editor's own presets by
+scripts/sync_editor_presets.py, so captions burned by Clips Kitty look the
+same as in the editor.
+
+  Font                    Licence                     Licence file
+  Abril Fatface           SIL Open Font License 1.1   LICENSE-AbrilFatface.txt
+  Anton                   SIL Open Font License 1.1   LICENSE-Anton.txt
+  Archivo Black           SIL Open Font License 1.1   LICENSE-ArchivoBlack.txt
+  Atomic Age              SIL Open Font License 1.1   LICENSE-AtomicAge.txt
+  Bangers                 SIL Open Font License 1.1   LICENSE-Bangers.txt
+  Bebas Neue              SIL Open Font License 1.1   LICENSE-BebasNeue.txt
+  Black Ops One           SIL Open Font License 1.1   LICENSE-BlackOpsOne.txt
+  Bungee Hairline         SIL Open Font License 1.1   LICENSE-BungeeHairline.txt
+  Caveat Brush            SIL Open Font License 1.1   LICENSE-CaveatBrush.txt
+  DM Serif Display        SIL Open Font License 1.1   LICENSE-DMSerifDisplay.txt
+  Emilys Candy            SIL Open Font License 1.1   LICENSE-EmilysCandy.txt
+  Frijole                 SIL Open Font License 1.1   LICENSE-Frijole.txt
+  Germania One            SIL Open Font License 1.1   LICENSE-GermaniaOne.txt
+  Google Sans Code        SIL Open Font License 1.1   LICENSE-GoogleSansCode.txt
+  Hammersmith One         SIL Open Font License 1.1   LICENSE-HammersmithOne.txt
+  Hanken Grotesk          SIL Open Font License 1.1   LICENSE-HankenGrotesk.txt
+  Inter                   SIL Open Font License 1.1   LICENSE-Inter.txt
+  Kosugi Maru             Apache License 2.0          LICENSE-KosugiMaru.txt
+  Lobster                 SIL Open Font License 1.1   LICENSE-Lobster.txt
+  Londrina Solid          SIL Open Font License 1.1   LICENSE-LondrinaSolid.txt
+  Montserrat              SIL Open Font License 1.1   LICENSE-Montserrat.txt
+  Mystery Quest           SIL Open Font License 1.1   LICENSE-MysteryQuest.txt
+  Noto Sans Arabic UI     SIL Open Font License 1.1   LICENSE-NotoSansArabicUI.txt
+  Noto Sans Bengali       SIL Open Font License 1.1   LICENSE-NotoSansBengali.txt
+  Noto Sans CJK SC        SIL Open Font License 1.1   LICENSE-NotoSansCJK.txt
+  Noto Sans Devanagari    SIL Open Font License 1.1   LICENSE-NotoSansDevanagari.txt
+  Noto Sans Hebrew        SIL Open Font License 1.1   LICENSE-NotoSansHebrew.txt
+  Noto Sans Thai          SIL Open Font License 1.1   LICENSE-NotoSansThai.txt
+  Pacifico                SIL Open Font License 1.1   LICENSE-Pacifico.txt
+  Permanent Marker        Apache License 2.0          LICENSE-PermanentMarker.txt
+  Pixelify Sans           SIL Open Font License 1.1   LICENSE-PixelifySans.txt
+  Rubik Scribble          SIL Open Font License 1.1   LICENSE-RubikScribble.txt
+  Secular One             SIL Open Font License 1.1   LICENSE-SecularOne.txt
+  Shadows Into Light Two  SIL Open Font License 1.1   LICENSE-ShadowsIntoLightTwo.txt
+  Space Grotesk           SIL Open Font License 1.1   LICENSE-SpaceGrotesk.txt
+  Staatliches             SIL Open Font License 1.1   LICENSE-Staatliches.txt
+  Zen Tokyo Zoo           SIL Open Font License 1.1   LICENSE-ZenTokyoZoo.txt
+
+
+-------------------------------------------------------------------------------
+Free sound effects
+-------------------------------------------------------------------------------
+
+The sound effects in assets/library/ are dedicated to the public
+domain under CC0 1.0 (https://creativecommons.org/publicdomain/zero/1.0/):
+free to use, also in monetised videos, with no credit needed. Each has its
+licence file beside it, and assets/library/manifest.json lists every file
+with its sha256, author and source page. CC0 asks for no credit; these are
+named as a thank-you.
+
+  Sound effects      Kenney (https://kenney.nl), from the packs Interface
+                     Sounds, UI Audio, Impact Sounds and Digital Audio
+                     (kenney.nl/assets), unmodified.
+
+
+-------------------------------------------------------------------------------
+Animations: HyperFrames, Node.js and chrome-headless-shell
+-------------------------------------------------------------------------------
+
+The animations on clips are rendered by three separate programs that every
+installed copy carries unmodified, each in its own folder under resources/,
+with its notices beside it. Nothing of theirs is downloaded after install.
+
+  HyperFrames 0.9.94      by HeyGen, Apache License 2.0, unmodified, as
+                          published on npm ("hyperframes@0.9.94").
+                          Source: https://github.com/heygen-com/hyperframes
+                          In resources/hyperframes/. Its npm package ships no
+                          LICENSE file, so the full Apache-2.0 text is in
+                          legal/licences/Apache-2.0-HyperFrames.txt;
+                          NOTICE-HYPERFRAMES.txt sits beside it.
+
+  npm packages            The packages HyperFrames installs (MIT, ISC,
+                          BSD-3-Clause, Apache-2.0, 0BSD and CC0-1.0), in
+                          resources/hyperframes/node_modules/, each with its
+                          own licence file where it has one.
+                          resources/hyperframes/THIRD-PARTY-NPM.txt lists
+                          every package, its version, licence and licence
+                          file. The four MIT ones that ship no licence file
+                          (@esbuild/win32-x64, brotli, dfa, fontkit) have
+                          their MIT text and copyright line in
+                          legal/licences/MIT-<name>.txt.
+
+  GSAP 3.14.2 and 3.15.0  Inside HyperFrames' own package (gsap.min.js and
+                          its plugins), under the GSAP Standard License
+                          (https://gsap.com/standard-license), unmodified with
+                          their headers.
+
+  sharp 0.35.5            Apache-2.0. Its Windows build (@img/sharp-win32-x64)
+                          includes libvips 8.18.7 (libvips-42.dll and
+                          libvips-cpp-8.18.7.dll), LGPL-3.0-or-later, loaded
+                          as separate, replaceable libraries. The LGPL-3.0
+                          text and the GPL-3.0 text it builds on are in
+                          legal/licences/LGPL-3.0.txt and GPL-3.0.txt.
+                          libvips-42.dll has these libraries built in, at the
+                          versions its versions.json lists: aom, libarchive,
+                          cairo, cgif, libexif, expat, libffi, fontconfig,
+                          freetype, fribidi, glib, harfbuzz, libheif, highway,
+                          libimagequant, lcms, mozjpeg, pango, pixman, libpng,
+                          proxy-libintl, librsvg, libtiff, libultrahdr,
+                          libwebp, libxml2 and zlib-ng; their licences are in
+                          THIRD-PARTY-NOTICES.md of the sharp-libvips release.
+                          Source, with those notices:
+                          https://github.com/lovell/sharp-libvips/tree/v8.18.7
+
+  Node.js 22.23.5         MIT, with the licences of everything built into
+                          node.exe (V8, ICU, OpenSSL, libuv and others) in
+                          resources/node/LICENSE, Node's own LICENSE file.
+                          Only node.exe ships, from the official Windows x64
+                          release (https://nodejs.org/dist/v22.23.5/),
+                          checked against its published SHA-256.
+                          Source: https://github.com/nodejs/node
+
+  chrome-headless-shell   The Chromium build HyperFrames pins (Chrome for
+  158.0.8127.88           Testing), unmodified, in
+                          resources/hyperframes/chrome/. Chromium's
+                          BSD-3-Clause licence and the credits of its
+                          third-party parts are in
+                          chrome/LICENSE.headless_shell.
+                          Source: https://chromium.googlesource.com/chromium/src
+                          at 158.0.8127.88

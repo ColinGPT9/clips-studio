@@ -239,7 +239,8 @@ export interface CaptionLine {
   end: number
   text: string
   /** Set on a line someone other than the main speaker says, when the
-   *  caption style colours them (lib/speakerTurns.ts). */
+   *  caption style colours them (the engine marks it, video/captions.py
+   *  tag_lines). */
   speaker?: number
 }
 
@@ -287,19 +288,81 @@ export interface LiveOverlay {
   burnedHook?: { seconds: number } | null
 }
 
+/** A clip's caption style: one of Clips Kitty Editor's text presets, at the
+ *  size and place the editor's Captions sheet offers (video/caption_presets.py). */
 export interface CaptionStyle {
-  font?: string
-  font_size?: number
-  color?: string
+  /** The editor's preset id, e.g. "concat.bold-caption". */
+  preset?: string
+  size?: CaptionSize
   position?: 'bottom' | 'middle' | 'top'
   words_per_caption?: number
-  uppercase?: boolean
-  /** Light up each word as it is spoken (the short-form caption look). */
-  highlight?: boolean
-  highlight_color?: string
   /** Another colour for whoever isn't the main speaker (#126). */
   second_speaker?: boolean
   second_speaker_color?: string
+  /** Keep captions clear of an app's own buttons and text. "off" keeps the
+   *  editor's place. */
+  safe_zone?: CaptionSafeZone
+}
+
+/** Where a caption dragged on the preview sits: its block's centre, as
+ *  shares of the frame's width and height (0 to 1). Kept apart from
+ *  CaptionStyle because a style without them is the plain one (the named
+ *  position, in the middle across); null or absent puts the named place back. */
+export interface CaptionSpot {
+  x?: number | null
+  y?: number | null
+}
+
+export type CaptionSize = 'small' | 'medium' | 'large'
+
+export type CaptionSafeZone = 'off' | 'tiktok' | 'reels' | 'shorts'
+
+/** One font file of the app's (the editor's own fonts), from GET /fonts. */
+export interface BundledFace {
+  file: string
+  weight: number
+  italic: boolean
+}
+
+/** One family of the app's fonts, from GET /fonts, named as the editor's
+ *  presets name it. `urls` are engine paths, one per face, in `faces` order. */
+export interface BundledFont {
+  family: string
+  weight: number | null
+  scripts: string[]
+  files: string[]
+  faces?: BundledFace[]
+  urls: string[]
+  licence: string
+}
+
+/** A preset's whole look, as the editor resolves it (concat/src/presets.rs).
+ *  Sizes are shares of the frame's height. */
+export interface PresetLook {
+  fontFamily: string
+  fontSize: number
+  fontWeight: number
+  italic: boolean
+  color: string
+  opacity: number
+  strokeWidth: number
+  strokeColor: string
+  shadow: boolean
+  background: string
+  backgroundRadius: number
+  backgroundPaddingX: number
+  backgroundPaddingY: number
+  lineHeight: number
+  tracking: number
+}
+
+/** One of the editor's text presets, from GET /caption-presets. */
+export interface CaptionPreset {
+  id: string
+  name: string
+  language: string
+  sample: string
+  style: PresetLook
 }
 
 export type FilterName =
@@ -371,7 +434,23 @@ export interface EditData {
   fade_out: number
   speed: number
   hook: { text: string; seconds: number } | null
-  music: { path: string; volume: number; duck: boolean } | null
+  /** Background music: the person's own file (`path`). A clip from an older
+   *  version can name a free track the app no longer ships (`library`, an
+   *  id): it renders and opens without music. */
+  music: { path?: string; library?: string; volume: number; duck: boolean } | null
+}
+
+/** One bundled sound from GET /assets/library. `url` is an engine path to
+ *  prefix with the engine's address; `mood` is a sound effect's category. */
+export interface LibrarySound {
+  id: string
+  kind: 'sfx'
+  title: string
+  mood: string
+  seconds: number
+  file: string
+  url: string
+  licence: string
 }
 
 export interface Word {
@@ -467,6 +546,17 @@ export interface Clip {
   created_at: string
   /** When the clip was exported, '' if never. Exporting sets it, and so does its star. */
   exported_at: string
+  /** When a person last changed it, '' if never: its title, description or
+   *  hashtags, or a re-render they asked for. Make clips again keeps it. */
+  edited_at: string
+  /** Changes whenever its video file does ('' with none): passed to
+   *  api.mediaUrl, so a player shows the file as it is now (a clip Make clips
+   *  again made again in place keeps its id). */
+  media_version?: string
+  /** Only for a clip whose file is a Clips Kitty Editor export (editor suite
+   *  K2): the file's real length, and the project it came from ('' when
+   *  that project is gone). */
+  editor_export?: { seconds: number; project_id: string }
 }
 
 export interface Job {
@@ -574,7 +664,7 @@ export interface SportChoice {
  *  from the videos table, so it is empty until the download names the video. */
 export interface QueueJob {
   id: number
-  type: 'process' | 'render' | 'translate'
+  type: 'process' | 'render' | 'translate' | 'editor_layout'
   status: 'queued' | 'running' | 'done' | 'failed' | 'cancelled'
   error: string
   position: number
@@ -591,6 +681,8 @@ export interface QueueJob {
   created_at: string
   updated_at: string
   log_path: string
+  /** What a finished Make clips again did; absent for every other job. */
+  result?: RemakeResult
 }
 
 export interface QueueEstimate {
@@ -615,6 +707,70 @@ export interface QueueSnapshot {
   max_active: number
 }
 
+/** Why Make clips again keeps a clip (core/remake.py REASONS), in that order. */
+export type RemakeReason =
+  | 'longform'
+  | 'story_reel'
+  | 'edited'
+  | 'published'
+  | 'scheduled'
+  | 'exported'
+  | 'translated'
+  | 'submitted'
+  | 'chosen'
+  | 'busy'
+  | 'older'
+  | 'unsure'
+
+/** What Make clips again takes: a process job's options, less the link,
+ *  force (the run is forced) and Longform (it makes the 9:16 clips again). */
+export type RemakeOptions = Omit<JobOptions, 'force' | 'longform'> & { hashtags?: string[] }
+
+/** GET /videos/{video_id}/remake: what the Library's Make clips again starts
+ *  from (docs/editor-suite/api/step2-remake.md). */
+export interface RemakePreview {
+  video_id: string
+  /** The last 9:16 run's options; {} when no run is left to read them from. */
+  options: RemakeOptions
+  from_job: number | null
+  source: { kind: 'file' | 'link'; downloaded: boolean; link: string; usable: boolean }
+  counts: {
+    total: number
+    replaced: number
+    kept: number
+    /** Each kept clip once, under its first reason. */
+    kept_because: Partial<Record<RemakeReason, number>>
+  }
+  clips: { id: number; start_s: number; end_s: number; replace: boolean; reasons: RemakeReason[] }[]
+  /** A process job for this video that is waiting or running. */
+  queued_job: { job_id: number; status: 'queued' | 'running' } | null
+  /** Why it can't be used right now; null when it can. 'busy': one of its
+   *  clips is being published, exported or edited. */
+  blocked: 'running' | 'queued' | 'source_gone' | 'busy' | 'queue_full' | null
+}
+
+/** What a finished Make clips again did (core/remake.py summary): on its
+ *  queue row (QueueJob.result) and its "done" event (StudioEvent.result). */
+export interface RemakeResult {
+  /** The 9:16 clips the run made, and how many of them are new clips. */
+  made?: number
+  new?: number
+  /** Clips from before made again in place with the new settings. */
+  again?: number
+  /** Clips from before deleted. */
+  removed: number
+  /** As the dialog counted them: a clip from before this update that was
+   *  made again counts as kept. */
+  replaced?: number
+  kept?: number
+  /** Clips from before left as they were; absent when replacing stopped partway. */
+  unchanged?: number
+  /** Clips the run couldn't make, when any: then nothing was replaced. */
+  renders_failed?: number
+  /** Replacing stopped partway: the clips from before not yet replaced are kept. */
+  error?: boolean
+}
+
 export interface InstalledModel {
   name: string
   size_gb: number
@@ -635,6 +791,62 @@ export interface Preflight {
   /** True when nothing BLOCKING is wrong — the app can make a clip. */
   ready: boolean
   checks: PreflightCheck[]
+}
+
+/** One of the four choices in Settings → Voice (GET /voice): the built-in
+ *  voice, or a voice app the person runs on this PC. */
+export interface VoiceEngine {
+  id: 'builtin' | 'voicebox' | 'voicestudio' | 'custom'
+  /** English; shown through t(). */
+  name: string
+  optional: boolean
+  /** Whether it can speak right now. `message` says what to do when not. */
+  ready: boolean
+  code: string
+  message: string
+  address: string
+  version: string
+  languages: string[]
+  /** Who answers for a voice's licence; for the engine's tooltip. */
+  licence_note: string
+  kokoro?: { ready: boolean; message: string; languages: string[] }
+  piper?: { ready: boolean; languages: string[] }
+}
+
+export interface VoiceStatus {
+  engine: VoiceEngine['id']
+  engines: VoiceEngine[]
+  settings: {
+    engine: VoiceEngine['id']
+    voices: Record<string, string>
+    custom_address: string
+    custom_model: string
+    fallback_to_builtin: boolean
+  }
+}
+
+/** A voice to choose. The id says which engine speaks it. */
+export interface VoiceOption {
+  id: string
+  name: string
+  country: string
+  quality: string
+  language?: string
+  engine?: string
+  /** true = cleared for videos that earn money, false = not cleared (show
+   *  the "not for monetised videos" tag), null = not known (show nothing). */
+  commercial_ok?: boolean | null
+  /** Voicebox only: false = Voicebox has not downloaded this voice's model. */
+  ready?: boolean
+}
+
+/** GET /voice/voices. A closed voice app is an empty list and a `message`. */
+export interface VoiceList {
+  engine: string
+  voices: VoiceOption[]
+  default: string | null
+  message: string
+  code: string
 }
 
 /** One entry in Settings → AI: this PC (local, first) or a cloud provider on
@@ -804,6 +1016,191 @@ export interface Settings {
   outro: boolean // append the Clips Kitty end card to each clip (clips.outro)
   min_score: number // clips.min_score: clips scoring below it are dropped (0-100)
   youtube_cookies: '' | 'firefox' | 'file' // 'file': the cookies.txt kept in the data folder (#136)
+  /** Settings → Export: the preset the Export buttons use (Original until one
+   *  is saved). Kept in the engine's database, and changed only through
+   *  api.saveExportDefault, which sends the session header it needs. */
+  export?: ExportPreset
+}
+
+// ---- Export presets (video/export_presets.py, docs/editor-suite/api/step1-export.md) ----
+
+export type ExportResolution = 'same' | '720p' | '1080p' | '1440p' | '2160p' | 'custom'
+export type ExportAspect = 'same' | '9:16' | '16:9' | '1:1' | '4:5' | 'custom'
+export type ExportCodec = 'h264' | 'hevc' | 'av1'
+
+/** What an exported clip comes out as. `kind: 'original'` is the clip's own
+ *  file, copied byte for byte, and the rest is kept but not used. */
+export interface ExportPreset {
+  kind: 'original' | 'custom'
+  /** Counts the SHORT side: 720p is 720x1280 at 9:16, 1280x720 at 16:9. */
+  resolution: ExportResolution
+  /** resolution 'custom' only (720-4096, even; under 720 is refused); the
+   *  shape then comes from them. */
+  width: number
+  height: number
+  aspect: ExportAspect
+  /** aspect 'custom' only (1-32). */
+  aspect_w: number
+  aspect_h: number
+  fill: 'crop' | 'blur' | 'bars'
+  /** fill 'bars' only: #RRGGBB. */
+  bar_color: string
+  quality: 'smallest' | 'balanced' | 'high' | 'custom'
+  /** quality 'custom' only: a CRF (`crf`, 1-51) or a bitrate (`bitrate_kbps`). */
+  rate: 'crf' | 'bitrate'
+  crf: number
+  bitrate_kbps: number
+  codec: ExportCodec
+  encoder: 'auto' | 'cpu' | 'gpu'
+  /** Never above the clip's own rate. */
+  fps: 'same' | 24 | 25 | 30 | 50 | 60
+  audio_kbps: number
+  /** "Keep under N MB" (decimal, 5-4000), or null for no limit. */
+  max_mb: number | null
+}
+
+/** GET /export/presets: the saved default, Original, the starting values of
+ *  a custom preset, and every value the engine allows. */
+export interface ExportPresetsInfo {
+  default: ExportPreset
+  original: ExportPreset
+  custom: ExportPreset
+  choices: {
+    kind: string[]
+    resolution: string[]
+    aspect: string[]
+    fill: string[]
+    bar_color: string[]
+    quality: string[]
+    rate: string[]
+    codec: string[]
+    encoder: string[]
+    fps: (string | number)[]
+    audio_kbps: number[]
+  }
+  limits: Record<string, [number, number]>
+}
+
+/** GET /export/codecs: a codec this PC can encode, with FFmpeg's encoder on
+ *  the processor and on the graphics card (null where there is none). */
+export interface ExportCodecInfo {
+  codec: ExportCodec
+  cpu: string | null
+  gpu: string | null
+}
+
+/** POST /export/estimate. `kind` 'range': show low-high (it depends on the
+ *  footage); 'close': show bytes; 'copy': Original with a clip, its size. */
+export interface ExportEstimate {
+  kind: 'range' | 'close' | 'copy'
+  bytes: number
+  low: number
+  high: number
+  per_minute: { bytes: number; low: number; high: number }
+  seconds: number
+  width: number
+  height: number
+  fps: number
+  codec: string
+  encoder: string | null
+  hardware: boolean
+  /** The export is bigger than the clip: it can look no sharper than the clip. */
+  upscale: boolean
+  mode: 'copy' | 'quality' | 'bitrate' | 'target' | null
+  video_kbps: number | null
+  audio_kbps: number | null
+  crf: number | null
+  passes: number
+  target_bytes: number | null
+  /** false: the size limit is too small for this clip to look good. It goes
+   *  no lower than the floor (floor_kbps), and the figures are about that
+   *  size, over the limit. */
+  target_reachable: boolean | null
+  /** With a size limit: true when the clip may fit under it anyway (even
+   *  the low end of its estimate is under it). null without a limit, as are
+   *  the next three. */
+  fits_anyway: boolean | null
+  /** true when its size without the limit is known well enough beforehand
+   *  to hold a clip that won't fit to the limit from the start. A clip that
+   *  may fit, or one this is false for (a graphics card, colour bars or a
+   *  blurred background, a very calm clip), is first made just as without
+   *  the limit, and made again only if it came out over. */
+  sure: boolean | null
+  /** The lowest video bitrate (kbps) a size limit is met with at this size,
+   *  frame rate and codec: below it the picture breaks up. */
+  floor_kbps: number | null
+  /** The longest clip, in seconds, that still looks good under the size
+   *  limit at this size, shape, frame rate, codec and sound. */
+  longest_watchable_s: number | null
+  /** false: this PC can't encode the preset's codec. */
+  available: boolean
+  clip_id: number | null
+}
+
+/** A finished export's file. */
+export interface ExportResult {
+  bytes: number
+  width: number
+  height: number
+  fps: number
+  codec: string
+  encoder: string
+  hardware: boolean
+  duration: number
+  mode: 'quality' | 'bitrate' | 'target'
+  video_kbps: number | null
+  crf: number | null
+  audio_kbps: number
+  upscale: boolean
+  target_bytes: number | null
+  /** Over the size limit, after it was made again where it could be. */
+  over_target: boolean
+  /** Why it is over (null when it isn't): 'too_small', the limit is too
+   *  small for this clip to look good, so it went no lower than the floor;
+   *  'missed', over all the same after it was made again. */
+  over_reason: 'too_small' | 'missed' | null
+  /** The floor the size limit was held to (kbps), or null without a limit. */
+  floor_kbps: number | null
+  /** It came out over the size limit, and this file is one made again, smaller.
+   *  false when the file made just as without the limit was kept, because
+   *  making it again gave nothing smaller. */
+  retried: boolean
+  /** The graphics card refused, so it was made on the processor. */
+  fell_back_to_cpu: boolean
+  path: string
+  file: string
+}
+
+/** An export on the editor lane (server/editor_lane.py): any preset but
+ *  Original. Kept in the engine's memory only, numbered from 1 at each
+ *  engine start. */
+export interface ExportJob {
+  export_id: number
+  kind: 'export'
+  clip_id: number | null
+  status: 'queued' | 'running' | 'done' | 'failed' | 'cancelled'
+  /** A cancel was asked for and FFmpeg is being stopped. */
+  cancelling: boolean
+  /** 0-1 over every pass; never goes back. 1 only when done. */
+  fraction: number
+  pass: number | null
+  passes: number | null
+  encoder: string | null
+  /** It came out over the size limit and is being made again, smaller (and
+   *  stays true once done). `fraction` has used up the bar by then, so show
+   *  `attempt_fraction`. */
+  smaller: boolean
+  /** 0-1: how far along the current try is, from 0 again when it is made
+   *  again smaller. null until the export starts. */
+  attempt_fraction: number | null
+  folder: string
+  name: string
+  preset: ExportPreset
+  result: ExportResult | null
+  error: string | null
+  created_at: string
+  started_at: string | null
+  finished_at: string | null
 }
 
 /** Events arriving over the WebSocket. */
@@ -812,14 +1209,31 @@ export interface StudioEvent {
    *  'publish' is a YouTube upload. It is deliberately NOT 'job': jobProgress
    *  resets the global processing bar on any 'job' event, and an upload has
    *  nothing to do with the video pipeline's progress.
-   *  'clip_replaced' is a re-render done: the clip is back under a new id. */
-  type: 'progress' | 'job' | 'model_pull' | 'queue' | 'publish' | 'automation' | 'clip_replaced'
+   *  'clip_replaced' is a re-render done: the clip is back under a new id.
+   *  'export' is an export on the editor lane, with the job in `export`; the
+   *  processing bar ignores it, as it has nothing to do with the queue. */
+  type: 'progress' | 'job' | 'model_pull' | 'queue' | 'publish' | 'automation' | 'clip_replaced' | 'export'
+  /** export only: the export job as it is now. */
+  export?: ExportJob
+  // Clips Kitty Editor (editor suite K2) also sends 'editor_project' (a
+  // project being made), 'clip_file_replaced' (an export taken in as a clip's
+  // video), 'editor_export' (an export saved to a folder) and
+  // 'editor_animations' (an animation from AI Chat queued for or put
+  // in a project, `state` "pending" or "applied"); `type` is read as a
+  // string for those (lib/editor.ts, App.tsx, ClipStudio.tsx).
+  /** editor_project only: the project's id and how far it is (0 to 1). */
+  id?: string
+  progress?: number
+  /** clip_file_replaced, editor_export and editor_animations: the editor project. */
+  project_id?: string
   /** clip_replaced only: the clip's id before the re-render, and after it. */
   old?: number
   new?: number
   job_id?: number
   /** Present on 'job' events: lets the queue ignore re-renders. */
-  job_type?: 'process' | 'render' | 'translate'
+  job_type?: 'process' | 'render' | 'translate' | 'editor_layout'
+  /** 'job' events of a Make clips again that finished: what it did. */
+  result?: RemakeResult
   /** Publish events only. */
   publish_job?: number
   clip_id?: number
@@ -912,6 +1326,8 @@ export interface CreatorDetail {
   display_name: string
   aliases: string[]
   learning_enabled: number
+  /** "About this creator": what the person wrote for the AI, '' if nothing. */
+  description: string
   default_branding_id: number | null
   accounts: CreatorAccount[]
   knowledge: CreatorKnowledgeItem[]

@@ -310,7 +310,12 @@ def process_video(url: str, config: dict, db: StateDB, force: bool = False) -> l
             print(f"      Sports: {width}×{height} is already vertical, keeping its composition")
             config = {**config, "clips": {**config["clips"], "vertical_live": True}}
 
-    cancel.clear(video.video_id)  # fresh start; any stale flag from a prior run gone
+    # Fresh start: any stale flag from a prior run gone. The queue's worker
+    # already did this when it claimed the job (server/jobs.py), so a flag
+    # set since then is a real Cancel of this run, pressed before the
+    # pipeline got here: it is kept, and the run stops at the next check.
+    if cancel.active_video() != video.video_id:
+        cancel.clear(video.video_id)
     # Source length is stored too: the queue's time estimate scales its history
     # by it, so a long VOD isn't predicted to cost the same as a short upload.
     db.upsert_video(
@@ -923,6 +928,11 @@ def _sport_reels(db: StateDB, video_id: str, profile, clips: list, clip_dir: Pat
             row = before.get((reel.kind, reel.subject, (opts or {}).get("profile")))
             # Its own length, not the source's span: the card shows it.
             end = _free_end(db, video_id, start, start + sum(lengths), row["id"] if row else None)
+            if row is not None and _keeps_project_export(db, row["id"]):
+                # The reel's file is an editor export (K2, E5): kept, as a
+                # clip's is (_register_clip). The join just made is unused.
+                print(f"      {label}: kept the editor's export of it")
+                continue
             if row is not None:
                 # Made again: its title is kept (it may have been edited),
                 # its chapters are this join's.
@@ -940,6 +950,26 @@ def _sport_reels(db: StateDB, video_id: str, profile, clips: list, clip_dir: Pat
     except Exception as e:
         print(f"      (story reels not made: {e})")
     return reel_clips
+
+
+def _keeps_project_export(db, clip_id) -> bool:
+    """Whether a run that made this clip's window (or story reel) again
+    leaves the clip on its file, because that file is an export of Clips
+    Kitty Editor (StateDB.project_export_of; editor suite step K2, E5). A
+    run re-points an existing clip at its fresh render; over an export that
+    would lose the editor's changes without a word, so the export is kept,
+    as Make clips again keeps every edited clip. False for every other clip,
+    so a run changes them exactly as before, and for a database that can't
+    tell."""
+    import sqlite3
+
+    export_of = getattr(db, "project_export_of", None)
+    if export_of is None:
+        return False
+    try:
+        return export_of(int(clip_id)) is not None
+    except (sqlite3.Error, TypeError, ValueError):
+        return False
 
 
 def _reel_rows(db: StateDB, video_id: str) -> dict:
@@ -1597,13 +1627,25 @@ def _render_files(
     ass_path = None
     # Per-clip style wins; otherwise the job/config default chosen at generate time.
     caption_style = _plain_caption_style(opts.get("caption_style") or config["clips"].get("caption_style"))
+    if caption_style:
+        # One of the editor's presets, an old saved style mapped to one.
+        from video.caption_presets import normalize
+
+        caption_style = normalize(caption_style)
     # Where someone other than the main speaker talks, when the caption style
     # asks for them in a second colour (#126). Empty for every other clip.
     turns: list = []
     if captions_on(config, opts):
         lines = opts.get("caption_lines")  # user-corrected caption text, if any
         if _wants_second_speaker(config, opts):
-            from video.captions import DEFAULT_STYLE, build_caption_lines, paint_turns, tag_lines, words_of
+            from video.captions import (
+                DEFAULT_STYLE,
+                build_caption_lines,
+                line_fit,
+                paint_turns,
+                tag_lines,
+                words_of,
+            )
 
             turns = _speaker_turns(source, candidate, segments, config, opts)
             # What was heard, with what a person said in the editor laid over
@@ -1618,16 +1660,18 @@ def _render_files(
                 lines = tag_lines(lines, said, words_of(segments, candidate))
             elif said:
                 wpc = {**DEFAULT_STYLE, **(caption_style or {})}["words_per_caption"]
-                lines = build_caption_lines(segments, candidate, wpc, said)
+                lines = build_caption_lines(segments, candidate, wpc, said,
+                                            fit=line_fit(caption_style, canvas, content_language))
         if edit is not None and (edit.keep is not None or abs(edit.speed - 1) >= 0.01):
             # Sections were cut out and/or the clip was sped up: every
             # surviving caption shifts to its new time on the edited timeline.
-            from video.captions import DEFAULT_STYLE, build_caption_lines
+            from video.captions import DEFAULT_STYLE, build_caption_lines, line_fit
             from video_editor.captions import remap_lines
 
             if lines is None:
                 wpc = {**DEFAULT_STYLE, **(caption_style or {})}["words_per_caption"]
-                lines = build_caption_lines(segments, candidate, wpc)
+                lines = build_caption_lines(segments, candidate, wpc,
+                                            fit=line_fit(caption_style, canvas, content_language))
             lines = remap_lines(lines, edit)
         ass_path = build_captions(
             segments, candidate, clip_dir / f"{stem}.ass",
@@ -1811,10 +1855,23 @@ def _render_files(
 
     if ass_path is not None:
         discard(ass_path)
+        # A bundled caption font's files were copied beside it for the burn:
+        # gone once no clip in this folder still has captions to burn.
+        from video.fonts import release
+
+        release(ass_path.parent)
 
     # Image watermark: one overlay pass on the finished clip (only when set).
     if wm_cfg and _wm.has_image(wm_cfg, wm_assets):
         _wm.apply_image(render_path, wm_cfg, canvas, wm_assets)
+
+    # Animations (HyperFrames, video/hyperframes.py): one more overlay pass,
+    # each laid from its start with its alpha, only when the clip has any.
+    if opts.get("overlays"):
+        from video import hyperframes as _hf
+
+        _hf.apply_overlays(render_path, opts["overlays"],
+                           _hf.animations_dir(Path(config["paths"]["data_dir"])))
 
     # Writes final_path complete, with the card. Never raises and never loses
     # the clip: if the card cannot be made it still writes final_path without
@@ -2032,6 +2089,12 @@ def _register_clip(
             "SELECT id FROM clips WHERE video_id = ? AND start_s = ? AND end_s = ?",
             (video_id, round(candidate.start, 2), round(candidate.end, 2)),
         ).fetchone()
+        if row and _keeps_project_export(db, row["id"]):
+            # Its file is an editor export (K2, E5): the row keeps it. The
+            # fresh render stays on disk for this run (a story reel may join
+            # it) and Storage frees it with the other unused clip files.
+            print(f"      Kept the editor's export of the clip at {candidate.start:.0f}s-{candidate.end:.0f}s")
+            return None
         if row:
             fresh = {"path": str(final_path), "scores": json.dumps(candidate.subscores or {})}
             rendered = json.loads(render_opts_json) if render_opts_json else {}
@@ -2078,6 +2141,14 @@ def _register_clip(
                 # was rendered with, or the editor starts from a stale one.
                 kept = {**kept, "gaming": rendered["gaming"]}
                 fresh["render_opts"] = json.dumps(kept)
+            for key in ("captions", "caption_style"):
+                # The caption look this file was burned with: the row must
+                # carry it, or the editor opens the clip in the old style.
+                if rendered.get(key) != kept.get(key):
+                    kept = {k: v for k, v in kept.items() if k != key}
+                    if key in rendered:
+                        kept[key] = rendered[key]
+                    fresh["render_opts"] = json.dumps(kept)
             for key in ("sport_moment", "framing"):
                 # A basketball clip's play and how sure its framing was: this
                 # file's, so a re-render plans around the same play.

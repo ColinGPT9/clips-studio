@@ -9,10 +9,12 @@ same source: only the wrapper and two runtime behaviours differ, and those are
 decided at runtime in ui/src/main/distribution.ts rather than by compiling
 something different.
 
-    1. check the build tools, and Developer Mode
+    1. check the build Python and its packages, the build tools, and
+       Developer Mode
     2. freeze the Python engine (or reuse it with --skip-backend)
     3. build the Electron front end
-    4. wrap both in an appx package -> release/
+    4. wrap both in an appx package -> release/, then check that the
+       licence files are inside it
 
 Flags:
     --skip-backend    reuse the frozen backend from a previous run
@@ -44,14 +46,23 @@ PACKAGE_JSON = UI / "package.json"
 RELEASE = ROOT / "release"
 
 sys.path.insert(0, str(ROOT / "scripts"))
+import release_bundles  # noqa: E402
+import release_legal  # noqa: E402
 from build_installer import (  # noqa: E402
     build_ui,
+    check_packed_bundles,
+    check_packed_legal,
+    check_release_python,
+    check_staged_bundles,
     check_tools,
     ensure_vendored,
     freeze_backend,
+    python_problem,
     run,
     say,
     smoke_test_backend,
+    stage_animations,
+    stage_legal,
 )
 
 
@@ -216,6 +227,12 @@ def main() -> int:
     package_version = store_version(app_version)
 
     say("1/4", "checking build tools and Store identity")
+    if not args.skip_backend:
+        # The same checks as the installer, before anything is frozen.
+        problem = python_problem(sys.version_info)
+        if problem:
+            sys.exit(f"\n{problem}")
+        check_release_python()
     check_tools(args.skip_ui)
     check_identity()
     if not developer_mode_on():
@@ -269,6 +286,11 @@ def main() -> int:
         print("\n=== 3/4: reusing the previously built renderer")
 
     say("4/4", "packaging for the Microsoft Store")
+    # Node.js and HyperFrames into build/, checked (it may reuse a backend, so
+    # it stages here too, not only in the installer build).
+    stage_animations()
+    stage_legal()
+    check_staged_bundles()
     # extraMetadata.version is what electron-builder reads to compute the
     # package version, so the Store's numbering is applied here rather than by
     # editing package.json -- the repo keeps saying 0.1.2.
@@ -286,6 +308,13 @@ def main() -> int:
     )
 
     packages = sorted(RELEASE.glob("*.appx"), key=lambda p: p.stat().st_mtime, reverse=True)
+    if packages:
+        check_packed_legal(RELEASE)
+        problem = release_legal.problem_text(packages[0].name, release_legal.check_appx(packages[0]))
+        if problem:
+            sys.exit(f"\n{problem}")
+        print(f"    licence files: present in {packages[0].name}")
+        check_packed_bundles(packages[0].name, release_bundles.check_appx(packages[0]))
     print("\nDone.")
     if packages:
         built = packages[0]

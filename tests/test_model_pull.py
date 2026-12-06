@@ -309,6 +309,65 @@ def test_asking_again_while_it_downloads_starts_nothing(api):
     assert fake.pulls == [TAG, TAG]
 
 
+STUCK = {"status": "pulling 0123abcd", "digest": "sha256:0123abcd", "total": 3_300_000_000, "completed": 3_290_000_000}
+
+
+class Stalled:
+    """Ollama's last part stalled (#229): it keeps sending the same "pulling"
+    line, so the stream never goes quiet. Capped, so a pull that is never cut
+    off still ends (as a plain "didn't finish") instead of running on."""
+
+    def __iter__(self):
+        yield {"status": "pulling manifest"}
+        for _ in range(300):
+            yield STUCK
+            time.sleep(0.01)
+
+
+def test_a_download_stuck_on_the_same_line_ends_as_an_error_and_can_be_tried_again(api, monkeypatch):
+    from server import api as server_api
+
+    monkeypatch.setattr(server_api, "PULL_STALL_SECONDS", 0.3)
+    client, config, settings, events, ollama = api
+    fake = ollama(Stalled(), listed=[TAG])
+    _pull(client)
+    state = _finished(client)
+    assert state["status"] == "error"
+    assert state["error"].startswith("The download stopped moving at 99% for ")
+    assert "Try again; it carries on where it stopped." in state["error"]
+    assert not any(e["status"] == "done" for e in events)
+    # It no longer counts as running, so a second click starts a new download.
+    fake.lines = FINISHED
+    assert _pull(client) == {"started": TAG}
+    assert _finished(client)["status"] == "done"
+    assert fake.pulls == [TAG, TAG]
+
+
+class Slow:
+    """A slow download that keeps moving, and checking steps that take a while."""
+
+    def __iter__(self):
+        yield {"status": "pulling manifest"}
+        for i in range(1, 21):
+            yield {"status": "pulling 0123abcd", "digest": "sha256:0123abcd", "total": 3_300_000_000, "completed": i * 1000}
+            time.sleep(0.05)
+        yield {"status": "verifying sha256 digest"}
+        time.sleep(0.5)
+        yield {"status": "writing manifest"}
+        yield {"status": "success"}
+
+
+def test_a_slow_download_that_keeps_moving_is_not_cut_off(api, monkeypatch):
+    from server import api as server_api
+
+    monkeypatch.setattr(server_api, "PULL_STALL_SECONDS", 0.3)
+    client, config, settings, events, ollama = api
+    ollama(Slow(), listed=[TAG])
+    _pull(client)
+    state = _finished(client)
+    assert state["status"] == "done" and state["error"] is None
+
+
 # ---- what the window shows (ui/src/renderer/src/lib/modelPull.ts, under Node) ----------
 
 

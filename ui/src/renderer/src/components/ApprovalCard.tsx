@@ -117,19 +117,45 @@ function ApprovalCard({item, onOpen}: {item: PendingApproval; onOpen: (videoId: 
     <p className="text-xs text-muted">{item.platforms.map(platform => woopTargetLabel(platform, accounts)).join(', ')}{item.first_slot && ` · First slot: ${new Date(item.first_slot).toLocaleString()}`}</p>
     {item.answer ? <p role="status">{item.state_text || (item.answer === 'approve' ? `✅ Approved ${place}…` : `⛔ Denied ${place}. The clips stay in your library.`)}</p>
       : <ApprovalActions itemId={item.item_id} showDMCA={status?.show_dmca ?? item.show_dmca} onChanged={() => void refresh()} />}
-    <button className="text-xs text-accent underline" onClick={() => onOpen(item.video_id)}>Open in editor</button>
+    <button className="text-xs text-accent underline" onClick={() => onOpen(item.video_id)}>{t('Open in Clips')}</button>
   </article>
 }
 
-export function ApprovalCards({onOpen}: {onOpen: (videoId: string) => void}): JSX.Element | null {
+/** How many clip approvals are waiting (0 when Clip updates is off). */
+export function usePendingApprovals(): number {
   const {status, pending} = useClipUpdates()
+  return status?.enabled ? pending.length : 0
+}
+
+/** The cards at the bottom right. While Clips Kitty Editor is shown they
+ *  would be drawn under it (lib/editorCover.ts), so the Editor page's strip
+ *  shows "Clip approvals" instead: `hidden` until it is pressed, then shown
+ *  with a Close button (`onClose`). `onRequestShow`: a notification was
+ *  clicked while they are hidden. */
+export function ApprovalCards({onOpen, hidden = false, onClose, onRequestShow, rightOffset = 0}: {
+  onOpen: (videoId: string) => void
+  hidden?: boolean
+  /** Pixels the AI Chat panel takes at the window's right edge, so
+   *  the cards sit beside it, not over its message box. */
+  rightOffset?: number
+  onClose?: () => void
+  onRequestShow?: () => void
+}): JSX.Element | null {
+  const {status, pending} = useClipUpdates()
+  const show = useRef(onRequestShow)
+  show.current = hidden ? onRequestShow : undefined
   useEffect(() => window.studio?.onClipApproval?.(() => {
+    if (show.current) {
+      show.current()
+      return
+    }
     const card = document.querySelector<HTMLElement>('[data-clip-approval]')
     card?.scrollIntoView({block:'nearest'})
     card?.focus()
   }), [])
-  if (!status?.enabled || !pending.length) return null
-  return <section aria-label={t("Clip approvals")} className="fixed right-5 bottom-5 z-50 w-96 max-w-[90vw] max-h-[80vh] overflow-y-auto space-y-3">
+  if (!status?.enabled || !pending.length || hidden) return null
+  return <section aria-label={t("Clip approvals")} className="fixed right-5 bottom-5 z-50 w-96 max-w-[90vw] max-h-[80vh] overflow-y-auto space-y-3" style={rightOffset ? {right: 20 + rightOffset} : undefined}>
+    {onClose && <div className="flex justify-end"><button className="btn-ghost !py-1 text-sm" onClick={onClose}>{t('Close')}</button></div>}
     {pending.map(item => <ApprovalCard key={item.item_id} item={item} onOpen={onOpen} />)}
   </section>
 }

@@ -1,22 +1,28 @@
 import { t } from '../lib/i18n'
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { useAssistantPlace } from '../components/AssistantPanel'
 import NoClipsExplanation from '../components/NoClipsExplanation'
 import ClipDirectionNote from '../components/ClipDirectionNote'
 import PluginStepsNote from '../components/PluginStepsNote'
 import SportsNote from '../components/SportsNote'
 import ClipCard from '../components/ClipCard'
 import ClipEditor from '../components/ClipEditor'
-import EditorView from '../components/EditorModal'
 import ProcessingBar from '../components/ProcessingBar'
 import PublishAllDialog from '../components/PublishAllDialog'
 import ScheduleView from '../components/ScheduleView'
+import ExportProgress from '../components/ExportProgress'
 import { api } from '../lib/api'
 import type { Provider } from '../lib/uploadpost'
 import { getExportFolder } from '../lib/exportFolder'
+import { isActive } from '../lib/exportJobs'
 import { useEvents } from '../lib/useEvents'
+import { useExportJobs } from '../lib/useExportJobs'
 import { useJobWatch } from '../lib/useJobWatch'
+import { openInEditor } from '../lib/editor'
+import { readPublishSetup, type PublishSetup } from '../lib/publishSetup'
+import { useEditorFound } from '../lib/editorStatus'
 import type { StudioTarget } from '../App'
-import type { Clip, StudioEvent, Video } from '../lib/types'
+import type { Clip, ExportJob, StudioEvent, Video } from '../lib/types'
 
 /** Browse and edit the clips of processed videos. New videos are started from
  *  the Dashboard; clicking a clip there navigates here with it selected. */
@@ -36,13 +42,30 @@ export default function ClipStudio({
   // do not need a second implementation.
   const [publishOne, setPublishOne] = useState<Clip | null>(null)
   const [showSchedule, setShowSchedule] = useState(false)
-  const [editingClipId, setEditingClipId] = useState<number | null>(null)
+  // Clips Kitty Editor: every Edit opens it (Quick edit is gone, KC). While
+  // it is not found, Edit is off and says why.
+  const editorFound = useEditorFound()
   const [videoSearch, setVideoSearch] = useState('')
-  // Publishing is only offered once Upload-Post is switched on AND a key
-  // is stored — the same rule the editor tab follows.
-  const [publishReady, setPublishReady] = useState(false)
+  // Publishing (lib/publishSetup.ts), as the Editor page's Publish: Publish
+  // and Publish all are always there, and the setup is read again when one
+  // is clicked. With nothing set up, the window says how to connect an
+  // account (and holds YouTube's direct upload for one clip when it is on).
+  const [publishSetup, setPublishSetup] = useState<PublishSetup>({
+    ready: false,
+    provider: 'woopsocial',
+    youtube: false
+  })
+  const publishReady = publishSetup.ready
   // Which provider a batch goes through. WoopSocial when it is set up.
-  const [publishProvider, setPublishProvider] = useState<Provider>('woopsocial')
+  const publishProvider: Provider = publishSetup.provider
+  const openPublish = async (open: () => void): Promise<void> => {
+    try {
+      setPublishSetup(await readPublishSetup())
+    } catch {
+      /* not read: the window says how to set one up */
+    }
+    open()
+  }
   const [publishing, setPublishing] = useState(false)
   const [clipType, setClipType] = useState<'all' | 'shorts' | 'longform'>('all')
   const [exportingAll, setExportingAll] = useState(false)
@@ -88,17 +111,14 @@ export default function ClipStudio({
     try {
       const c = await api.clips(videoId)
       setClips(c)
-      // A re-rendered clip (clip_replaced, below): the open editor and the
-      // selected card move to its new id with the list that has it, in the
-      // same update. Every refresh does it, as the job's own 'done' can
-      // bring that list before the one clip_replaced asked for; moved by
-      // that one alone, the editor looked for its clip by the old id in
-      // the new list and closed until it came.
+      // A re-rendered clip (clip_replaced, below): the selected card moves
+      // to its new id with the list that has it, in the same update. Every
+      // refresh does it, as the job's own 'done' can bring that list before
+      // the one clip_replaced asked for.
       const follow = (id: number | null): number | null => {
         const to = id === null ? undefined : moved.current.get(id)
         return to !== undefined && c.some((x) => x.id === to) ? to : id
       }
-      setEditingClipId(follow)
       setSelectedClip(follow)
       if (pendingClip.current !== null) {
         if (c.some((x) => x.id === pendingClip.current)) setSelectedClip(pendingClip.current)
@@ -110,17 +130,31 @@ export default function ClipStudio({
   }
 
   useEffect(() => {
-    // Either provider makes batch publishing available.
-    Promise.allSettled([api.woopSocialStatus(), api.uploadPostStatus()]).then(
-      ([woop, up]) => {
-        const wsReady =
-          woop.status === 'fulfilled' && Boolean(woop.value.enabled && woop.value.has_key)
-        const upReady =
-          up.status === 'fulfilled' && Boolean(up.value.enabled && up.value.has_key)
-        setPublishReady(wsReady || upReady)
-        setPublishProvider(wsReady ? 'woopsocial' : 'uploadpost')
-      }
-    )
+    // Which provider the windows send through (lib/publishSetup.ts): read
+    // when the page is shown, again when the app window regains focus or
+    // becomes visible (an account connected in Settings, or in the browser
+    // for WoopSocial, then shows Schedule at once), and on each click.
+    let gone = false
+    const read = (): void => {
+      readPublishSetup()
+        .then((setup) => {
+          if (!gone) setPublishSetup(setup)
+        })
+        .catch(() => {
+          /* not read: kept as it was */
+        })
+    }
+    const onVisible = (): void => {
+      if (document.visibilityState === 'visible') read()
+    }
+    read()
+    window.addEventListener('focus', read)
+    document.addEventListener('visibilitychange', onVisible)
+    return () => {
+      gone = true
+      window.removeEventListener('focus', read)
+      document.removeEventListener('visibilitychange', onVisible)
+    }
   }, [])
 
   useEffect(() => {
@@ -135,10 +169,22 @@ export default function ClipStudio({
     onTargetConsumed()
   }, [target])
 
+  // Exports made in the background (Settings → Export set to anything but
+  // Original). The engine stars a clip as its file is made, so the list is
+  // read again as each one is done.
+  const exports = useExportJobs((job) => {
+    if (job.status === 'done' && activeVideo) void refreshClips(activeVideo)
+  })
+  const batchJobs = (exports.batch?.keys ?? [])
+    .map((key) => exports.jobs.get(key))
+    .filter((job): job is ExportJob => job !== undefined)
+  const batchRunning = batchJobs.some(isActive)
+
   useEffect(() => {
     if (activeVideo) refreshClips(activeVideo)
     if (pendingClip.current === null) setSelectedClip(null)
     setExportNotice(null)
+    exports.clearFinishedBatch()
   }, [activeVideo])
 
   useEvents((e: StudioEvent) => {
@@ -151,13 +197,13 @@ export default function ClipStudio({
       }
     }
     if (e.type === 'job' && e.status === 'done' && activeVideo) refreshClips(activeVideo)
+    // Clips Kitty Editor's export taken in as a clip's video: its card and
+    // player show the new file.
+    if ((e.type as string) === 'clip_file_replaced' && activeVideo) refreshClips(activeVideo)
     // A re-render puts the clip back under a new id (server/jobs.py
-    // _rerender_clip). The open editor and the selected card follow it:
-    // looked for by the old one, the editor lost its clip as soon as the
-    // list was read again (#147). The move is noted at once: the event
-    // comes ahead of the job's 'done', so whichever refresh brings the new
-    // list first moves them with it (refreshClips). Moved here, before any
-    // list has the new id, the editor would close until one did.
+    // _rerender_clip). The selected card follows it (#147). The move is
+    // noted at once: the event comes ahead of the job's 'done', so
+    // whichever refresh brings the new list first moves it (refreshClips).
     if (e.type === 'clip_replaced') {
       if (e.old === undefined || e.new === undefined) return
       moved.current.set(e.old, e.new)
@@ -184,10 +230,6 @@ export default function ClipStudio({
   const activeMatch = videos.find((v) => v.video_id === activeVideo)?.outcome?.sport ?? null
   // Rate & understand: what the Marketplace plugins chosen for it did.
   const activeOutcome = videos.find((v) => v.video_id === activeVideo)?.outcome ?? null
-  const editingClip = useMemo(
-    () => clips.find((c) => c.id === editingClipId) ?? null,
-    [clips, editingClipId]
-  )
 
   const shownVideos = useMemo(() => {
     const q = videoSearch.trim().toLowerCase()
@@ -255,6 +297,12 @@ export default function ClipStudio({
         toExport.map((c) => c.id),
         folder
       )
+      if (res.jobs?.length) {
+        // Settings → Export chose a size or quality of its own: each clip is
+        // made in the background, and the bar below follows them.
+        exports.start(res.jobs, { folder, starred: skipped, missing: res.skipped?.length ?? 0 })
+        return
+      }
       const n = res.exported.length
       const missing = toExport.length - n
       setExportNotice(
@@ -270,21 +318,25 @@ export default function ClipStudio({
     }
   }
 
-  if (editingClip) {
-    return (
-      <div className="p-6">
-        <EditorView
-          clip={editingClip}
-          onClose={() => setEditingClipId(null)}
-          onChanged={() => activeVideo && refreshClips(activeVideo)}
-        />
-      </div>
-    )
-  }
+  // AI Chat (the panel at the right edge) is told which clip is
+  // selected, so "add a lower third to this clip" needs no id, and the clips
+  // are read again when it has done something. With none selected it says
+  // so, or the model answers about the first card.
+  const openClip = current
+  const activeTitle = videos.find((v) => v.video_id === activeVideo)?.title
+  const boxWhere = openClip
+    ? `the Clips page, with clip ${openClip.id} ("${(openClip.title || openClip.hook || '').slice(0, 80)}") of video ${openClip.video_id} selected`
+    : activeVideo
+      ? `the Clips page, looking at the clips of video ${activeVideo}${activeTitle ? ` ("${activeTitle.slice(0, 80)}")` : ''}, no clip is selected`
+      : 'the Clips page, no clip is selected'
+  useAssistantPlace(boxWhere, () => {
+    void refreshVideos()
+    if (activeVideo) void refreshClips(activeVideo)
+  })
 
   return (
     <div className="p-6 space-y-5">
-      <h2 className="text-2xl font-bold">Clip Editor</h2>
+      <h2 className="text-2xl font-bold">{t('Clips')}</h2>
 
       <ProcessingBar />
 
@@ -355,9 +407,14 @@ export default function ClipStudio({
         </div>
       )}
 
+      {/* Columns by the page's own width (a container query), not the
+          window's: AI Chat's panel takes its share of the window.
+          The container wraps only the grid, so the page's dialogs (fixed to
+          the window) are not inside it. */}
       {videos.length > 0 && (
-        <div className="grid grid-cols-1 xl:grid-cols-5 gap-5 items-start">
-          <div className="xl:col-span-3 space-y-3">
+        <div className="@container">
+        <div className="grid grid-cols-1 @5xl:grid-cols-5 gap-5 items-start">
+          <div className="@5xl:col-span-3 space-y-3">
             <div className="flex flex-wrap items-center gap-2">
               <div className="flex gap-1.5" role="group" aria-label={t("Filter clips by format")}>
                 {(
@@ -383,29 +440,28 @@ export default function ClipStudio({
               <button
                 className="btn-accent !py-1 !px-3 text-xs ml-auto"
                 onClick={exportAll}
-                disabled={exportingAll || toExport.length === 0}
+                disabled={exportingAll || batchRunning || toExport.length === 0}
                 title={
                   toExport.length === 0
                     ? 'Every clip here is already starred as exported'
                     : `Export the ${toExport.length} clip${toExport.length === 1 ? '' : 's'} here that are not starred yet`
                 }
               >
-                {exportingAll ? 'Exporting…' : `Export all (${toExport.length})`}
+                {exportingAll || batchRunning ? 'Exporting…' : `Export all (${toExport.length})`}
               </button>
               {/* Deliberately not styled as a twin of Export beside it.
                   Export writes files you can delete; this posts publicly and
                   cannot be undone, so it is quieter to look at and opens a
                   confirm rather than acting on the click. */}
+              <button
+                className="btn-ghost !py-1 !px-3 text-xs"
+                onClick={() => void openPublish(() => setPublishing(true))}
+                disabled={shownClips.length === 0}
+                title={`Publish the ${shownClips.length} clip${shownClips.length === 1 ? '' : 's'} shown here to your social accounts`}
+              >
+                {`Publish all (${shownClips.length}) ↗`}
+              </button>
               {publishReady && (
-                <>
-                <button
-                  className="btn-ghost !py-1 !px-3 text-xs"
-                  onClick={() => setPublishing(true)}
-                  disabled={shownClips.length === 0}
-                  title={`Publish the ${shownClips.length} clip${shownClips.length === 1 ? '' : 's'} shown here to your social accounts`}
-                >
-                  {`Publish all (${shownClips.length}) ↗`}
-                </button>
                 <button
                   className="btn-ghost !py-1 !px-3 text-xs"
                   onClick={() => setShowSchedule(true)}
@@ -413,14 +469,16 @@ export default function ClipStudio({
                 >
                   Schedule
                 </button>
-                </>
               )}
             </div>
             {exportNotice && <p className="text-sm text-accent">{exportNotice}</p>}
+            {exports.batch && batchJobs.length > 0 && (
+              <ExportProgress jobs={batchJobs} onCancel={exports.cancel} batch={exports.batch} />
+            )}
             {activeMatch && <SportsNote report={activeMatch} />}
             {activeDirection && <ClipDirectionNote direction={activeDirection} />}
             {activeOutcome?.steps?.length ? <PluginStepsNote outcome={activeOutcome} /> : null}
-            <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
+            <div className="grid grid-cols-2 @xl:grid-cols-3 gap-4">
               {shownClips.map((clip) => (
                 <ClipCard
                   key={clip.id}
@@ -429,7 +487,9 @@ export default function ClipStudio({
                   onClick={() => setSelectedClip(clip.id)}
                   onDelete={() => deleteClip(clip.id)}
                   onToggleExported={() => toggleExported(clip)}
-                  onPublish={() => setPublishOne(clip)}
+                  onPublish={() => void openPublish(() => setPublishOne(clip))}
+                  onEdit={() => void openInEditor({ kind: 'clip', clip_id: clip.id })}
+                  editReady={editorFound}
                 />
               ))}
               {clips.length === 0 && (
@@ -445,18 +505,21 @@ export default function ClipStudio({
               clip grid scrolls; its containing block is the tall grid, giving
               it room to travel (an inner sticky can't — the cell is only as
               tall as its content). */}
-          <div className="xl:col-span-2 self-start xl:sticky xl:top-6 xl:max-h-[calc(100vh-3rem)] xl:overflow-y-auto">
+          <div className="@5xl:col-span-2 self-start @5xl:sticky @5xl:top-6 @5xl:max-h-[calc(100vh-5.25rem)] @5xl:overflow-y-auto">
             {current ? (
               <ClipEditor
                 clip={current}
                 onChanged={() => activeVideo && refreshClips(activeVideo)}
-                onOpenEditor={() => setEditingClipId(current.id)}
-                onPublish={publishReady ? () => setPublishOne(current) : undefined}
+                onEdit={() => void openInEditor({ kind: 'clip', clip_id: current.id })}
+                editReady={editorFound}
+                onPublish={() => void openPublish(() => setPublishOne(current))}
+                exports={exports}
               />
             ) : (
               <div className="card text-muted text-sm">Select a clip to preview and edit it.</div>
             )}
           </div>
+        </div>
         </div>
       )}
 
@@ -466,6 +529,8 @@ export default function ClipStudio({
         <PublishAllDialog
           clips={[publishOne]}
           provider={publishProvider}
+          providerReady={publishReady}
+          youtube={publishSetup.youtube}
           onClose={() => {
             setPublishOne(null)
             if (activeVideo) refreshClips(activeVideo)
@@ -477,6 +542,7 @@ export default function ClipStudio({
         <PublishAllDialog
           clips={shownClips}
           provider={publishProvider}
+          providerReady={publishReady}
           onClose={() => {
             setPublishing(false)
             if (activeVideo) refreshClips(activeVideo)
