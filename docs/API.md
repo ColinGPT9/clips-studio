@@ -1742,6 +1742,42 @@ close-and-reopen route instead), `export`, `sheet` (a window open in the editor)
 token: the desktop app's main process carries each change to the editor
 (`/editor/live/bridge/*`, guarded by a second secret it shares with the engine only).
 
+#### Keeping HyperFrames up to date
+
+Clips Kitty pins one HyperFrames version (`VERSION` in `video/hyperframes.py`) and the
+sha512 integrity npm published for it (`INTEGRITY` in `scripts/fetch_hyperframes.py`).
+`.github/workflows/hyperframes-update.yml` watches for a newer one, the way the Clips Kitty
+Editor's weekly check watches Concat. It runs on Mondays at 06:41 UTC, by hand, and on a
+pull request that changes it. It has a read-only token and no secrets, and it pushes and
+opens nothing.
+
+- It asks the npm registry for HyperFrames' newest version (`--check`).
+- On every run it installs the pinned version in a temp folder and renders one live catalog
+  block with it. Their catalog comes from their main branch, so it can change under a
+  pinned version; if that render breaks, the run is red and says so.
+- When a newer version is out, it installs that one in a temp folder too and makes the same
+  animation through the app's own code: a catalog block with words in its variables, their
+  lint and check, a MOV with alpha from `make()`, and a look that the alpha isn't empty.
+  Then the run ends red, so GitHub sends its failed-run notice. Its summary names the new
+  version, shows each step's result and lists the update steps.
+
+The update itself is made on a PC:
+
+1. `python scripts/update_hyperframes.py --apply X` writes the new version and its
+   registry integrity into the two pins. It installs nothing.
+2. `python scripts/fetch_hyperframes.py --force` installs it into `vendor/hyperframes/`.
+3. `python -m pytest tests/test_hyperframes.py tests/test_update_hyperframes.py`, then add
+   one animation to a clip in the app.
+4. For the installer and the Store package: if their pinned Chrome changed, set
+   `CHROME_VERSION` in `scripts/fetch_hyperframes.py`; run
+   `python scripts/fetch_hyperframes.py --print-pin` and paste its `TREE_SHA256` and
+   `TREE_FILES` lines there; and change the HyperFrames and Chrome versions in `NOTICE`.
+5. Open a pull request with the changed files.
+
+`python scripts/update_hyperframes.py --check` and `--try X` do on a PC what the workflow
+does. `--try` uses its own temp folder and never touches `vendor/hyperframes/`. Nothing
+from a downloaded package runs before its integrity matches.
+
 Queueing only adds to the queue, which stays stopped until someone starts it, so
 `start_queue` is the Queue page's Start queue button (`POST /queue/resume`).
 `set_clip_text` changes one clip's title, description or hashtags through

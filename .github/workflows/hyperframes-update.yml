@@ -1,0 +1,122 @@
+# HyperFrames: the weekly look for a new version, and by hand.
+#
+# Like the Clips Kitty Editor's weekly look at Concat. It runs with the job's
+# own read-only token, needs no secret, pushes nothing and opens nothing:
+#
+# 1. Asks the npm registry for HyperFrames' newest version
+#    (scripts/update_hyperframes.py --check).
+# 2. Every run: installs the PINNED version in a temp folder and renders one
+#    live catalog block with it. Their catalog comes from their main branch,
+#    so it can change under a pinned CLI; if that breaks, the run is red.
+# 3. If a newer version is out: installs that one in a temp folder too and
+#    renders the same block (their lint and check, a MOV with alpha). Either
+#    way the run ends red ("HyperFrames X is waiting"), so GitHub sends its
+#    failed-run notice. The summary names the version, the results and the
+#    exact update steps. The update itself is made on a PC (--apply, then
+#    fetch_hyperframes.py --force, the tests, a pull request).
+#
+# GitHub runs a `schedule` only from the default branch's copy of this file.
+name: HyperFrames update check
+
+on:
+  schedule:
+    - cron: "41 6 * * 1" # Mondays, 06:41 UTC
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/hyperframes-update.yml
+      - scripts/update_hyperframes.py
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hyperframes-update-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: HyperFrames' newest version against the pin
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: '22'
+
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: '3.11'
+
+      - name: FFmpeg for their render and the alpha check
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends ffmpeg
+
+      - name: Ask the npm registry
+        id: look
+        run: python scripts/update_hyperframes.py --check
+
+      - name: The pinned version still renders a live catalog block
+        id: pinned
+        continue-on-error: true
+        env:
+          PINNED: ${{ steps.look.outputs.pinned }}
+        run: python scripts/update_hyperframes.py --try "$PINNED" --label "pinned, live catalog"
+
+      - name: Try the new version
+        id: newer
+        if: steps.look.outputs.update == 'true'
+        continue-on-error: true
+        env:
+          LATEST: ${{ steps.look.outputs.latest }}
+        run: python scripts/update_hyperframes.py --try "$LATEST" --label "the update"
+
+      - name: Say what to do
+        if: always()
+        shell: bash
+        env:
+          LOOK: ${{ steps.look.outcome }}
+          PINNED: ${{ steps.look.outputs.pinned }}
+          LATEST: ${{ steps.look.outputs.latest }}
+          UPDATE: ${{ steps.look.outputs.update }}
+          PROBLEMS: ${{ steps.look.outputs.problems }}
+          PINNED_TRY: ${{ steps.pinned.outcome }}
+          NEWER_TRY: ${{ steps.newer.outcome }}
+        run: |
+          red=0
+          say() { echo "$*" >> "$GITHUB_STEP_SUMMARY"; }
+          say "## What to do"
+          say ""
+          if [ "$LOOK" != "success" ]; then
+            say "The npm registry couldn't be read, so nothing was checked. Run this again later."
+            echo "::error title=HyperFrames check failed::the npm registry couldn't be read"
+            exit 1
+          fi
+          if [ "$PINNED_TRY" != "success" ]; then
+            say "- The pinned HyperFrames $PINNED no longer renders a live catalog block. Their catalog comes from their main branch and may have changed under the pinned version. See \"Tried HyperFrames $PINNED\" above."
+            echo "::error title=HyperFrames $PINNED no longer renders a catalog block::see this run's summary"
+            red=1
+          fi
+          if [ "$PROBLEMS" = "true" ]; then
+            say "- The pins don't match the registry. See \"Problem\" above."
+            echo "::error title=HyperFrames pins don't match the registry::see this run's summary"
+            red=1
+          fi
+          if [ "$UPDATE" = "true" ]; then
+            if [ "$NEWER_TRY" = "success" ]; then
+              say "- HyperFrames $LATEST is waiting, and it renders. Update with the steps above."
+            else
+              say "- HyperFrames $LATEST is waiting, but it did not pass every step (see \"Tried HyperFrames $LATEST\" above). Look at what failed before updating."
+            fi
+            echo "::error title=HyperFrames $LATEST is waiting::see this run's summary"
+            red=1
+          fi
+          if [ "$red" = "0" ]; then
+            say "HyperFrames $PINNED is the newest, and it still renders a live catalog block. Nothing to do."
+          fi
+          exit "$red"
