@@ -159,7 +159,7 @@ flowchart TD
 
 **크리에이터 프로필.** 앱은 크리에이터별로 여러 영상에 걸친 지식 베이스를 만듭니다. 자주 나오는 주제, 시리즈, 함께하는 사람들, 반복되는 농담, 이어지는 스토리라인 같은 것들입니다. 이 맥락은 정확한 제목을 쓰고 예전 내용을 다시 꺼내는 순간(콜백)을 알아차리는 데 도움이 됩니다. 일부러 보수적으로 설계했습니다. 유행어는 실제로 반복되어야 인정되고, 더 이상 언급되지 않는 지식은 휴면 상태가 되며, 여기서 나오는 점수 기여는 모두 더하기 방식이고 상한이 있으며 끌 수 있습니다.
 
-**동영상 편집기.** 비파괴 방식입니다. 트림, 중간 컷, 음소거, 단어 음소거, 볼륨, 페이드, 속도, 훅 텍스트, 음악, 워터마크는 작업 목록으로 저장되었다가 렌더링할 때 적용됩니다. AI 편집 채팅도 있습니다(*"5초 더 길게 해 줘"*, *"자막에 gost라고 나오는데 ghost가 맞아"*). 모델이 제안하고, 검증된 코드가 적용합니다.
+**동영상 편집기.** 오픈 소스 Concat 편집기를 바탕으로 만든 Clips Kitty Editor가 각 클립을 타임라인으로 엽니다. 컷, 음소거, 볼륨, 페이드, 속도, 자막, 음악, 색감, 제목, 영상 위 이미지를 다룰 수 있습니다. 다른 언어 자막과 더빙도 여기에 있습니다. AI 편집 채팅은 이후 업데이트에서 다시 돌아옵니다.
 
 **롱폼 처리.** 같은 분석을 쓰는 선택형 16:9 경로입니다. 가로 클립, X/Twitter 길이의 컷, 베스트 하이라이트 릴, 또는 공백 구간을 뺀 방송 전체를 만들 수 있습니다.
 
@@ -181,7 +181,7 @@ flowchart TD
 
   [docs/SPORTS.md](../../docs/SPORTS.md)를 참고하세요.
 - **편집 가능한 하드 자막**: 단어 단위로 싱크되며 원하는 스타일로 꾸밀 수 있습니다(색상, 크기, 위치, 줄당 단어 수, 대소문자, 또는 끄기). 내보내기 전에 받아쓰기 실수를 한 줄씩 고칠 수 있습니다. 두 사람이 대화할 때는 두 번째 화자의 자막을 다른 색으로 표시할 수 있고, 화자를 잘못 잡은 자막은 직접 바꿀 수 있습니다.
-- **AI 편집 채팅**: 무엇이 잘못됐는지 평소 말로 설명하면 다시 편집합니다.
+- **AI 편집 채팅**(이후 업데이트에서 돌아옴): 무엇이 잘못됐는지 평소 말로 설명하면 다시 편집합니다.
 - **Ask Clips Kitty**: 대시보드 맨 아래에 있는 텍스트 상자입니다. 원하는 것을 한 문장으로 말하면 됩니다. 예를 들어 *"이 방송 클립 만들어 줘, 내가 보스한테 죽은 장면은 꼭 넣고, 자막은 크고 노랗게"* 라고 쓰면, 영상을 대기열에 넣고, 클립 선택기에 무엇을 찾아야 하는지 알려 주고, 말한 옵션을 설정합니다. **Gemma 4 모델이 필요합니다**. [하단 텍스트 상자에는 Gemma 4가 필요합니다](#the-text-box-at-the-bottom-needs-gemma-4)를 참고하세요.
 - **AI 제목, 설명, 해시태그**, 모두 내보내기 전에 편집할 수 있습니다.
 - **크리에이터 프로필**: 앱이 시간이 지나면서 크리에이터 한 명 한 명을 학습해 클립을 더 잘 고르고 제목도 더 잘 붙입니다. 모든 정보는 내 컴퓨터에 남고, 직접 확인하고 고치거나 지울 수 있습니다.
@@ -190,7 +190,7 @@ flowchart TD
 - **롱폼 내보내기**: 16:9 클립, 하이라이트 릴, 또는 중복을 뺀 방송 편집본. 하이라이트 릴의 설명에는 **챕터 타임스탬프**가 들어가므로, 시청자가 YouTube에서 순간과 순간 사이를 건너뛸 수 있습니다.
 - **워터마크와 브랜딩 프로필**: 크리에이터별 기본값이 자동으로 적용됩니다.
 - **모델 관리자**: 앱 안에서 AI 두뇌를 바꿉니다. 터미널 없이 진행 막대를 보며 모델을 다운로드하고, 삭제하고, 전환할 수 있습니다.
-- **편집기에서 바로 YouTube에 게시**: 제목, 설명, 태그, 썸네일, 재생목록, 시청자층, 공개 범위를 정한 뒤 바로 업로드하거나 예약합니다. 선택 사항이고 기본적으로 꺼져 있으며, 내 Google API 키를 사용합니다.
+- **Publish 창에서 YouTube에 게시**: 제목, 설명, 태그, 썸네일, 재생목록, 시청자층, 공개 범위를 정한 뒤 바로 업로드하거나 예약합니다. 선택 사항이고 기본적으로 꺼져 있으며, 내 Google API 키를 사용합니다.
 - **앱 내 피드백**: 진단 정보를 자동으로 모아 주는 버그 신고, 계정이 필요 없습니다.
 - **접근성 있는 UI**: 키보드 포커스, 동작 줄이기 지원, 글꼴과 크기 조절.
 
@@ -232,9 +232,11 @@ flowchart TD
 
 소스에서 실행하려면, 원래 설치 프로그램이 함께 묶어 주는 것들이 필요합니다.
 
-- **Python 3.10+** 및 **Node.js 18+**
-- PATH에 등록된 **[FFmpeg](https://ffmpeg.org/download.html)**
+- **Python 3.11**(3.10과 3.13 이상에서는 일부 라이브러리를 설치할 수 없습니다) 및 **Node.js 22 LTS**. Python 3.11은 `winget install Python.Python.3.11`로 설치할 수 있습니다.
+- **[FFmpeg](https://ffmpeg.org/download.html) 5.1 이상**, 또는 테스트를 거친 8.1.2를 받는 `python scripts/fetch_ffmpeg.py`
 - 모델을 받아 둔 **[Ollama](https://ollama.com)**: `ollama pull gemma:7b`
+- **Windows 10 22H2 또는 11, x64**, 그리고 **AVX2**를 지원하는 CPU
+- GPU용: **NVIDIA 드라이버 580 이상**, 그리고 아래 단계의 cu130 PyTorch
 
 <a id="install-and-run"></a>
 
@@ -254,17 +256,31 @@ flowchart TD
 
 ### 소스에서 설치
 
-```bash
-git clone https://github.com/ColinGPT9/clips-studio
-cd clips-studio
-pip install -r requirements.txt
+모든 줄을 같은 PowerShell 창에서 실행하세요. 앱은 그 창의 `python`을 실행합니다. NVIDIA 그래픽 카드가 없는 PC라면 NVIDIA 줄은 건너뛰세요.
+
+```powershell
+git clone https://github.com/ColinGPT9/clips-studio C:\clips-studio
+cd C:\clips-studio
+py -3.11 -m venv .venv
+Set-ExecutionPolicy -Scope Process Bypass -Force    # 이 창에서 Activate.ps1과 npm을 실행할 수 있게 합니다
+.venv\Scripts\Activate.ps1
+# NVIDIA 그래픽 카드만: GPU용 PyTorch를 먼저 설치합니다(NVIDIA가 없으면 건너뛰세요)
+py -m pip install torch==2.13.0 torchvision==0.28.0 --index-url https://download.pytorch.org/whl/cu130
+py -m pip install -r requirements.txt
+py scripts/fetch_ffmpeg.py        # FFmpeg 8.1.2, 가지고 있는 버전이 5.1 이상이면 필요 없습니다
 
 cd ui
 npm install
-npm run dev        # opens the Clips Kitty desktop app
+$env:CLIPS_KITTY_EDITOR_DIR = "C:\clips-kitty-editor"    # 압축을 푼 편집기, 아래 참고
+npm run dev        # Clips Kitty 데스크톱 앱을 엽니다
 ```
 
-앱이 자체 Python 엔진을 자동으로 시작합니다. **Clip Editor**(클립 편집기)에 링크를 붙여 넣고 *Generate clips*(클립 생성)를 누른 뒤 진행 상황을 실시간으로 지켜보세요.
+- **Clips Kitty Editor:** [Releases](https://github.com/ColinGPT9/clips-studio/releases)에서 `clips-kitty-editor-windows-x86_64.zip`을 내려받아 압축을 푸세요. `CLIPS_KITTY_EDITOR_DIR`은 그 폴더, 즉 `clips-kitty-editor.exe`가 있는 폴더입니다.
+- 폴더 경로는 짧게, OneDrive 밖에 두세요. 예: `C:\clips-studio`.
+- 백신 프로그램이나 스마트 앱 컨트롤이 `api.exe`, `ollama.exe` 또는 편집기를 차단할 수 있습니다. 시작되지 않는 부분이 있으면 그곳에서 허용하세요.
+- 다음부터는 `C:\clips-studio`에서 PowerShell을 열고 `Set-ExecutionPolicy`, `Activate.ps1`, `$env:CLIPS_KITTY_EDITOR_DIR` 줄을 다시 실행한 다음 `cd ui`와 `npm run dev`를 실행하세요.
+
+앱이 자체 Python 엔진을 자동으로 시작합니다. **Dashboard**(대시보드)에 링크를 붙여 넣고 *Generate clips*(클립 생성)를 누른 뒤 진행 상황을 실시간으로 지켜보세요.
 
 설치 프로그램을 직접 빌드하는 것도 명령 하나면 됩니다. [CONTRIBUTING.md](../../CONTRIBUTING.md#building-the-windows-installer)를 참고하세요.
 
@@ -394,7 +410,7 @@ Clips Kitty는 매일 이 컴퓨터에서 개발하고 테스트하므로, 내 �
 
 ## YouTube에 게시하기
 
-기본적으로 꺼져 있습니다. **Settings → Publish to YouTube**(설정 → YouTube에 게시)에서 켜면 편집기에 **YouTube** 탭이 나타납니다. 제목, 설명, 태그, 썸네일, 재생목록, 시청자층, 공개 범위를 채운 뒤 **Upload now**(지금 업로드)를 누르세요. 저장하지 않은 편집이 있으면 Clips Kitty가 클립을 렌더링한 뒤 내 채널에 바로 업로드합니다. 내보내기 단계도, 별도의 게시 페이지도 없습니다. 편집기를 떠날 일이 없습니다.
+기본적으로 꺼져 있습니다. **Settings → Publish to YouTube**(설정 → YouTube에 게시)에서 켜면 클립의 **Publish**(게시) 창(Clips 페이지 또는 편집기)에 **YouTube (direct upload)**(YouTube 직접 업로드) 섹션이 생깁니다. 제목, 설명, 태그, 썸네일, 재생목록, 시청자층, 공개 범위를 채운 뒤 **Upload now**(지금 업로드)를 누르세요. Clips Kitty가 클립을 내 채널에 바로 업로드합니다. 내보내기 단계도, 별도의 게시 페이지도 없습니다.
 
 꺼 둔 채로 두면 앱 어디에서도 달라지는 것이 없습니다.
 
@@ -446,7 +462,7 @@ Shorts에는 특별한 것이 필요 없습니다. 별도 모드도, `#Shorts` �
 
 ## 모든 플랫폼에 한 번에 게시하기
 
-이것도 기본적으로 꺼져 있습니다. **Settings → Publish through WoopSocial**(설정 → WoopSocial로 게시)에서 켜면 편집기에 **Publish**(게시) 탭이 나타납니다. 플랫폼을 고르거나 **Everywhere**(모든 곳)를 누르고, 제목과 설명을 한 번만 쓰면, 업로드 한 번으로 YouTube, TikTok, Instagram, Facebook, X, Threads, LinkedIn, Pinterest, Bluesky에 함께 올라갑니다. Clip Editor의 **Publish all**(모두 게시)은 한 묶음 전체를 처리하며, 클립 열두 개가 같은 순간에 올라가지 않도록 간격을 둡니다.
+이것도 기본적으로 꺼져 있습니다. **Settings → Publish through WoopSocial**(설정 → WoopSocial로 게시)에서 켜면 클립의 **Publish**(게시) 창(Clips 페이지 또는 편집기)에서 플랫폼을 고르거나 **Everywhere**(모든 곳)를 누르면, 업로드 한 번으로 YouTube, TikTok, Instagram, Facebook, X, Threads, LinkedIn, Pinterest, Bluesky에 함께 올라갑니다. Clips 페이지의 **Publish all**(모두 게시)은 한 묶음 전체를 처리하며, 클립 열두 개가 같은 순간에 올라가지 않도록 간격을 둡니다.
 
 이 기능은 **로컬이 아닙니다**. 클립과 세부 정보는 게시 서비스로 전송되고, 그 서비스가 클립을 전달하며 내 소셜 계정과의 연결을 보관합니다. 그래서 Clips Kitty는 소셜 계정 비밀번호를 절대 묻지 않습니다. 앱의 나머지 기능은 여전히 내 PC에서 실행됩니다.
 

@@ -41,6 +41,8 @@ export function installBrowserShim(): void {
       unavailable('Choosing video files')
       return []
     },
+    // A browser gives no file paths: a drop attaches nothing here.
+    pathForFile: () => '',
     pickThumbnailImage: async () => null,
     // No warning: this one is polled speculatively after a signup link is
     // opened, so a browser contributor would get console noise for a

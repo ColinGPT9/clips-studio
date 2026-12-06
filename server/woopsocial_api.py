@@ -19,6 +19,7 @@ from fastapi import HTTPException
 from pydantic import BaseModel, Field
 
 from campaigns import post_links
+from core import in_use
 from publish.errors import PublishError
 from publish.woopsocial import FROM_PLATFORM
 from server import posts
@@ -35,6 +36,8 @@ class SettingsIn(BaseModel):
     platforms: list[str] | None = None
     common_description: str | None = None
     affiliate_url: str | None = None
+    # Send a clip over 100 MB as a smaller copy (off unless chosen).
+    smaller_copy: bool | None = None
 
 
 class ConnectIn(BaseModel):
@@ -218,6 +221,12 @@ def install(app, *, config, db, data_dir, publish_worker=None) -> None:
 
     @app.post("/woopsocial/clips/{clip_id}/publish")
     def publish_clip(clip_id: int, body: PublishIn):
+        # Held until its post is recorded, which is only once the upload is
+        # done: Make clips again can't delete the clip meanwhile.
+        with in_use.holding([clip_id]):
+            return _publish_clip(clip_id, body)
+
+    def _publish_clip(clip_id: int, body: PublishIn):
         from publish.uploadpost import validate_schedule
         from publish.woopsocial import WoopSocialPublisher
 
@@ -250,7 +259,9 @@ def install(app, *, config, db, data_dir, publish_worker=None) -> None:
                 raise _fail(e) from e
 
             client = _client()
-            publisher = WoopSocialPublisher(client, _project(d, client))
+            # The smaller copy only for a creator who turned it on.
+            shrink = {"smaller_copy": True} if settings.get("smaller_copy") else {}
+            publisher = WoopSocialPublisher(client, _project(d, client), **shrink)
             try:
                 post_links.prepare(d, destination_id=body.discord_destination_id, clip_id=clip_id,
                                    platforms=body.platforms, provider="woopsocial", title=body.title.strip())
@@ -355,6 +366,9 @@ def install(app, *, config, db, data_dir, publish_worker=None) -> None:
                 "every_hours": body.every_hours,
                 "per_day": body.per_day,
                 "gap_hours": body.gap_hours,
+                # Handed back so the confirm sends it: without it a plan made
+                # for "tomorrow at 9" was scheduled from now instead.
+                "start_at": body.start_at,
                 "hashtags": [h.lstrip("#").strip() for h in body.hashtags if h.strip()],
                 "items": items,
                 "warnings": warnings,

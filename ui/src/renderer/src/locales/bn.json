@@ -1,5 +1,4 @@
 {
-  "Clip Editor": "ক্লিপ এডিটর",
   "Creators": "ক্রিয়েটররা",
   "Models": "মডেল",
   "Settings": "সেটিংস",
@@ -105,7 +104,6 @@
   "Links / screenshots of that feature (optional)": "সেই ফিচারের লিংক / স্ক্রিনশট (ঐচ্ছিক)",
   "Which part of the app is this about? (optional)": "এটি অ্যাপের কোন অংশ সম্পর্কে? (ঐচ্ছিক)",
   "The app’s look & controls": "অ্যাপের চেহারা ও নিয়ন্ত্রণ",
-  "The clip editor": "ক্লিপ এডিটর",
   "AI results (clips picked, captions, titles)": "AI-এর ফলাফল (নির্বাচিত ক্লিপ, ক্যাপশন, শিরোনাম)",
   "Speed / freezes": "গতি / ফ্রিজ",
   "YouTube videos": "YouTube ভিডিও",
@@ -331,5 +329,8 @@
   "Connecting…": "সংযোগ হচ্ছে…",
   "Another way to post to your socials, if you already have an Upload-Post account or want Bluesky, custom thumbnails, first comments or a posting queue. Otherwise WoopSocial above covers most of this on a free plan.": "আপনার যদি আগে থেকেই Upload-Post অ্যাকাউন্ট থাকে, অথবা Bluesky, নিজের থাম্বনেইল, প্রথম মন্তব্য বা পোস্টের কিউ চান, তাহলে সোশ্যাল মিডিয়ায় পোস্ট করার এটি আরেকটি উপায়। নইলে ওপরের WoopSocial-ই ফ্রি প্ল্যানে এর বেশিরভাগ কাজ করে দেয়।",
   "When a channel posts, Clips Kitty clips the new video and publishes the clips the way you set it up.": "কোনো চ্যানেল পোস্ট করলে Clips Kitty নতুন ভিডিওর ক্লিপ বানায় এবং আপনার ঠিক করা নিয়মে ক্লিপগুলো প্রকাশ করে।",
-  "Off. Nothing is checked, queued or published until you switch it on.": "বন্ধ। আপনি চালু না করা পর্যন্ত কিছুই চেক করা, কিউতে যোগ করা বা প্রকাশ করা হবে না।"
+  "Off. Nothing is checked, queued or published until you switch it on.": "বন্ধ। আপনি চালু না করা পর্যন্ত কিছুই চেক করা, কিউতে যোগ করা বা প্রকাশ করা হবে না।",
+  "System (Windows) language": "সিস্টেম (Windows) ভাষা",
+  "Not set": "সেট করা নেই",
+  "Translating into {language}": "অনুবাদ হচ্ছে: {language}"
 }

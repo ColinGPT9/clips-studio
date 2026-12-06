@@ -4,7 +4,7 @@ An option in the caption style, off unless ticked. What it promises:
 - off, or absent, a clip's captions are written exactly as before, even when
   its saved lines still carry a speaker from an earlier render;
 - on, a line ends where the speaker changes and the other speaker's lines
-  burn in the second colour, with the word highlight still working on top;
+  burn in the second colour;
 - lines the user saved keep their text and their grouping.
 
 Who is talking comes from analysis/voice_turns.py as turns, [[start, end,
@@ -65,7 +65,7 @@ def test_a_speaker_left_on_saved_lines_never_colours_a_plain_clip(tmp_path):
     assert any("speaker" in line for line in tagged)
 
     assert _burn(tmp_path, lines=tagged) == _burn(tmp_path, lines=plain)
-    assert _burn(tmp_path, {"highlight": True}, tagged) == _burn(tmp_path, {"highlight": True}, plain)
+    assert _burn(tmp_path, {"preset": "concat.comic"}, tagged) == _burn(tmp_path, {"preset": "concat.comic"}, plain)
 
 
 def test_the_option_alone_changes_nothing_in_a_clip_with_one_voice(tmp_path):
@@ -100,9 +100,9 @@ def test_the_other_speakers_lines_burn_in_the_second_colour(tmp_path):
     for line, event in zip(lines, events):
         text = event.split(",,", 2)[-1]
         if line.get("speaker"):
-            assert text == f"{{\\1c{SECOND}}}{line['text'].upper()}"
+            assert text.endswith(f"\\1c{SECOND}}}{line['text']}")
         else:
-            assert text == line["text"].upper()
+            assert "\\1c" not in text and text.endswith(f"}}{line['text']}")
 
 
 def test_the_second_colour_is_the_one_chosen(tmp_path):
@@ -110,24 +110,7 @@ def test_the_second_colour_is_the_one_chosen(tmp_path):
 
     ass = _burn(tmp_path, {"second_speaker": True, "second_speaker_color": "#FF8800"}, lines)
 
-    assert "{\\1c&H0088FF&}" in ass and SECOND not in ass
-
-
-def test_the_word_highlight_runs_over_the_second_colour(tmp_path):
-    lines = build_caption_lines(_segments(), CLIP, 3, TURNS)
-    style = {"second_speaker": True, "highlight": True, "highlight_color": "#FFE600"}
-
-    ass = _burn(tmp_path, style, lines)
-
-    hot, white = "&H00E6FF&", "&HFFFFFF&"
-    theirs = [e for e in ass.splitlines() if "W24" in e]
-    assert len(theirs) == 3                     # one event per word of the line
-    for event in theirs:
-        assert f"{{\\1c{SECOND}}}" in event and hot in event and white not in event
-    ours = [e for e in ass.splitlines() if "W20" in e]
-    assert all(white in e and SECOND not in e for e in ours)
-    # A line of one word has nothing to move a highlight across: still theirs.
-    assert any(e.endswith(f"{{\\1c{SECOND}}}W27") for e in ass.splitlines())
+    assert "\\1c&H0088FF&}" in ass and SECOND not in ass
 
 
 # ---- lines the user saved -----------------------------------------------------------
@@ -222,7 +205,7 @@ def test_hand_fixes_alone_colour_a_clip_nobody_else_was_heard_in(tmp_path):
     assert [(_said(line), line.get("speaker")) for line in lines[:5]] == [
         ([20, 21, 22], None), ([23], None), ([24, 25, 26], 1), ([27], 1), ([28, 29, 30], None),
     ]
-    assert f"{{\\1c{SECOND}}}W24 W25 W26" in _burn(tmp_path, {"second_speaker": True}, lines)
+    assert f"\\1c{SECOND}}}w24 w25 w26" in _burn(tmp_path, {"second_speaker": True}, lines)
 
 
 def test_saved_lines_go_by_what_was_said_about_them_over_what_was_heard():
@@ -245,9 +228,11 @@ def test_nothing_heard_and_nothing_said_takes_a_stale_mark_off_a_saved_line():
 
 
 def test_a_saved_line_goes_by_who_says_its_words_not_by_the_pause_inside_it():
-    """ "yeah" (fixed by hand) and "right exactly" (heard) are one caption
-    with two seconds of silence in the middle. By the clock the other speaker
-    has 1.1 s of its 2.8 s; by the words, all of it."""
+    """ "yeah" (fixed by hand) and "right exactly" (heard) are one saved
+    caption with two seconds of silence in the middle (a line made from the
+    transcript ends at such a pause, #228; one a person saved can still span
+    it). By the clock the other speaker has 1.1 s of its 2.8 s; by the words,
+    all of it."""
     from video.captions import clip_words, paint_turns
 
     words = [
@@ -261,12 +246,14 @@ def test_a_saved_line_goes_by_who_says_its_words_not_by_the_pause_inside_it():
 
     built = build_caption_lines(segments, clip, 3, said)
     assert [(line["text"], line.get("speaker")) for line in built] == [
-        ("so then", None), ("yeah right exactly", 1), ("ok", None),
+        ("so then", None), ("yeah", 1), ("right exactly", 1), ("ok", None),
     ]
-    # The same lines, saved (the editor sends them when a word is muted or
-    # retyped, without their marks), are marked the same again.
-    saved = [{k: v for k, v in line.items() if k != "speaker"} for line in built]
-    assert tag_lines(saved, said, clip_words(words, 0.0, 4.5)) == built
+    # The lines as they were made before captions ended at a pause, saved
+    # (the editor sends them when a word is muted or retyped, without their
+    # marks): the one with the pause in it is still marked whole.
+    saved = [{"start": 0.0, "end": 1.0, "text": "so then"}, {"start": 1.0, "end": 3.8, "text": "yeah right exactly"},
+             {"start": 4.0, "end": 4.5, "text": "ok"}]
+    assert tag_lines(saved, said, clip_words(words, 0.0, 4.5)) == [saved[0], {**saved[1], "speaker": 1}, saved[2]]
     assert "speaker" not in tag_lines(saved, said)[1]       # by the clock alone it was lost
 
 

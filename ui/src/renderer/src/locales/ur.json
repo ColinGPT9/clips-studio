@@ -1,5 +1,4 @@
 {
-  "Clip Editor": "کلپ ایڈیٹر",
   "Creators": "تخلیق کار",
   "Models": "ماڈلز",
   "Settings": "ترتیبات",
@@ -145,7 +144,6 @@
   "Links / screenshots of that feature (optional)": "اس خصوصیت کے لنکس / اسکرین شاٹس (اختیاری)",
   "Which part of the app is this about? (optional)": "یہ ایپ کے کس حصے کے بارے میں ہے؟ (اختیاری)",
   "The app’s look & controls": "ایپ کا انداز اور کنٹرولز",
-  "The clip editor": "کلپ ایڈیٹر",
   "AI results (clips picked, captions, titles)": "اے آئی کے نتائج (منتخب کردہ کلپس، سب ٹائٹلز، عنوانات)",
   "Speed / freezes": "رفتار / ایپ کا رک جانا",
   "YouTube videos": "یوٹیوب ویڈیوز",
@@ -158,5 +156,8 @@
   "Hide what will be shared": "شیئر ہونے والی تفصیلات چھپائیں",
   "Sending…": "بھیجا جا رہا ہے…",
   "Still needed:": "ابھی بھی درکار ہے:",
-  "Sent - thank you! Your report went straight to the developers.": "بھیج دیا گیا — شکریہ! آپ کی رپورٹ براہِ راست ڈویلپرز کو موصول ہو گئی ہے۔"
+  "Sent - thank you! Your report went straight to the developers.": "بھیج دیا گیا — شکریہ! آپ کی رپورٹ براہِ راست ڈویلپرز کو موصول ہو گئی ہے۔",
+  "System (Windows) language": "سسٹم (Windows) کی زبان",
+  "Not set": "مقرر نہیں",
+  "Translating into {language}": "{language} میں ترجمہ ہو رہا ہے"
 }

@@ -16,7 +16,7 @@ import importlib.util
 import sys
 from pathlib import Path
 
-from PyInstaller.utils.hooks import collect_all, collect_submodules
+from PyInstaller.utils.hooks import collect_all, collect_submodules, copy_metadata
 
 ROOT = Path(SPECPATH)
 
@@ -39,13 +39,31 @@ hiddenimports = []
 #   nvidia.cublas — cuBLAS 12 (cublas64_12.dll), loaded by name by
 #                  CTranslate2 at its first GPU run; PyTorch's CUDA 13 build
 #                  only has cuBLAS 13 (transcription/transcriber.py, #111)
+#   kokoro_onnx  — the built-in voice's runtime (voice/engines/kokoro.py),
+#                  imported only when something speaks; its config.json is
+#                  read from its own package directory
+#   espeakng_loader — the espeak-ng library and its phoneme data (18 MB),
+#                  found by kokoro_onnx through this package's own directory
+#   phonemizer   — the espeak bridge kokoro_onnx calls, imported by name
 for package in ("yt_dlp", "yt_dlp_ejs", "ultralytics", "faster_whisper", "ctranslate2",
                 "curl_cffi", "piper", "onnxruntime", "rapidocr_onnxruntime",
-                "shapely", "pyclipper", "nvidia.cublas"):
+                "shapely", "pyclipper", "nvidia.cublas",
+                "kokoro_onnx", "espeakng_loader", "phonemizer"):
     pkg_datas, pkg_binaries, pkg_hidden = collect_all(package)
     datas += pkg_datas
     binaries += pkg_binaries
     hiddenimports += pkg_hidden
+
+# kokoro_onnx asks for its own version number when it starts
+# (importlib.metadata.version("kokoro-onnx")), which fails in a frozen build
+# unless the package's metadata ships: the built-in voice would work on a
+# development machine and in no installed copy.
+try:
+    datas += copy_metadata("kokoro-onnx")
+except Exception:
+    # A build machine without kokoro-onnx: the voice layer then reports the
+    # built-in voice as not installed and dubbing keeps Piper.
+    pass
 
 # uvicorn picks its event loop, HTTP parser and websocket implementation at
 # startup by importing strings, so every backend has to be pulled in.
@@ -62,6 +80,13 @@ hiddenimports += collect_submodules("stream_workflows")
 hiddenimports += collect_submodules("websockets")
 # Clipping campaigns (campaigns/): every import of it sits inside a function.
 hiddenimports += collect_submodules("campaigns")
+# The voice layer (voice/): every import of it sits inside a function, and
+# its engines are imported only when something speaks.
+hiddenimports += collect_submodules("voice")
+# Clips Kitty Editor's projects and exports (kitty_editor/): the app asks it
+# things inside functions (server/api.py, server/jobs.py). The editor's own
+# program is not part of this build: bundling it is a later step.
+hiddenimports += collect_submodules("kitty_editor")
 # Cloud AI adapters (llm/providers/adapters/): adapter_for imports each by the
 # name its provider spec gives, which the analyser can't follow. 2.0.0 shipped
 # without them and saving any cloud key failed with a 500 (#135).
@@ -168,6 +193,9 @@ datas += [
     # (plugins/registry.py bundled_path): the Marketplace's listings and the
     # block list before the app has been online, and the copy it trusts.
     (str(ROOT / "plugins" / "catalog_index.json"), "plugins"),
+    # The in-app animation templates (rain on the lens, falling rain) and their
+    # posters (video/hyperframes.py TEMPLATE_DIR): AI Chat picks them by name.
+    (str(ROOT / "video" / "hf_templates"), "video/hf_templates"),
     # The sound tagger's 527 class names, in its output order (analysis/panns.py).
     (str(ROOT / "config" / "audioset_labels.txt"), "config"),
     # The three-second clip a voice model is checked with before it is used
@@ -186,6 +214,18 @@ datas += [
     # and video/mascot_art.py is imported rather than scripts/, which is not
     # packaged at all.
     (str(ROOT / "assets" / "outro"), "assets/outro"),
+    # The caption fonts that ship with the app: twelve static TTFs, each with
+    # its OFL.txt, and manifest.json with their sha256 (video/fonts.py finds
+    # the folder the same way as the end cards). The engine serves them to
+    # the caption preview too (GET /fonts), so electron-builder needs nothing.
+    (str(ROOT / "assets" / "fonts"), "assets/fonts"),
+    # The free sound effects (CC0): the audio files, each with its licence
+    # file, and manifest.json with their sha256 (video/audio_library.py finds
+    # the folder the same way). The engine serves them to the editor too
+    # (GET /assets/library). The app ships no music.
+    (str(ROOT / "assets" / "library"), "assets/library"),
+    # The caption presets the caption controls offer (GET /caption-presets).
+    (str(ROOT / "config" / "caption_presets.json"), "config"),
     # Gaming / Reaction's layouts and platform safe zones, read beside
     # gaming/framing.py at runtime (the editor has its own checked copy).
     (str(ROOT / "gaming" / "layouts.json"), "gaming"),
@@ -218,9 +258,12 @@ except Exception:
 
 # YOLO weights. Ultralytics would otherwise download them on first use, which
 # means a creator's first video stalls on a silent network fetch.
+# Required: a build without them stops here (build_installer.py checks first).
 for weights in ("yolov8n-pose.pt", "yolov8n.pt"):
-    if (ROOT / weights).exists():
-        datas += [(str(ROOT / weights), ".")]
+    if not (ROOT / weights).is_file():
+        raise SystemExit(f"{weights} is missing from {ROOT}. Every installer must carry it, "
+                         "or the first clip waits on a download. Put it back, then build again.")
+    datas += [(str(ROOT / weights), ".")]
 
 # Active-speaker weights (TalkNet). Same reasoning as the YOLO ones: bundled
 # so an installed copy never fetches anything at runtime. Absent from a fresh
@@ -250,6 +293,17 @@ if _panns.exists():
 for _voice in ("pyannote_segmentation_3.onnx", "wespeaker_resnet34_lm.onnx"):
     if (ROOT / "models" / _voice).exists():
         datas += [(str(ROOT / "models" / _voice), ".")]
+
+# The built-in voice's two files (Kokoro-82M for ONNX Runtime, 310 MB, and
+# its voice pack, 27 MB), fetched by scripts/fetch_kokoro.py, for
+# voice/engines/kokoro.py. core.binaries.kokoro_dir() looks for a kokoro/
+# folder next to the executable. Without both, an installed copy says the
+# voice files are missing and dubbing keeps Piper; nothing is ever downloaded
+# while the app runs.
+_kokoro = ROOT / "models" / "kokoro"
+for _file in ("kokoro-v1.0.onnx", "voices-v1.0.bin"):
+    if (_kokoro / _file).exists():
+        datas += [(str(_kokoro / _file), "kokoro")]
 
 # FFmpeg, fetched by scripts/fetch_ffmpeg.py. core.binaries looks for an
 # ffmpeg/ folder next to the executable.
@@ -340,6 +394,19 @@ a = Analysis(
     excludes=excludes,
     noarchive=False,
 )
+
+# THIRD-PARTY-LICENSES.txt: every bundled Python package's licence, read from
+# the packages themselves (scripts/third_party_licenses.py, standard library
+# only). Written once the analysis knows what is bundled, and shipped at the
+# top of _internal/. resources/legal/ holds the rest of the licence texts.
+sys.path.insert(0, str(ROOT / "scripts"))
+from third_party_licenses import write_for_analysis  # noqa: E402
+
+_licences = Path(workpath) / "THIRD-PARTY-LICENSES.txt"
+_without = write_for_analysis(_licences, a.pure, a.binaries, a.datas)
+if _without:
+    print("THIRD-PARTY-LICENSES.txt: no licence text in " + ", ".join(sorted(_without)))
+a.datas += [("THIRD-PARTY-LICENSES.txt", str(_licences), "DATA")]
 
 pyz = PYZ(a.pure)
 

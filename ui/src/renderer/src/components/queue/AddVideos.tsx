@@ -35,6 +35,15 @@ import { t } from '../../lib/i18n'
 
 const DRAFT_KEY = 'queue-draft'
 
+/** The file types the engine opens (server/api.py _VIDEO_SUFFIXES). The picker
+ *  also offers "All files", and anything else is refused with a 400 (#266). */
+const VIDEO_EXTS = ['mp4', 'mov', 'mkv', 'webm', 'm4v', 'avi', 'flv', 'ts', 'mpg', 'mpeg', 'wmv', 'm2ts', 'mts']
+
+export function isVideoPath(path: string): boolean {
+  const ext = /\.([^.\\/]+)$/.exec(path)?.[1]
+  return !!ext && VIDEO_EXTS.includes(ext.toLowerCase())
+}
+
 const REASONS: Record<string, string> = {
   already_processed: 'already processed',
   already_queued: 'already in the queue',
@@ -116,7 +125,7 @@ const TOGGLES: { key: ToggleKey; label: string; hint: string; title: string }[] 
     label: 'Gaming / Reaction',
     hint: '(split-screen)',
     title:
-      'For game streams and reaction videos: the streamer’s webcam in the top half, the game (or the video they’re reacting to) in the bottom half. With no webcam, the game fills the screen. The streamer is whoever is talking, never the biggest face. Fix a clip in the editor by drawing the webcam and game area.'
+      'For game streams and reaction videos: the streamer’s webcam in the top half, the game (or the video they’re reacting to) in the bottom half. With no webcam, the game fills the screen. The streamer is whoever is talking, never the biggest face. Drawing the webcam and game areas yourself in the editor comes in a later update.'
   },
   {
     key: 'sport',
@@ -144,7 +153,7 @@ const TOGGLES: { key: ToggleKey; label: string; hint: string; title: string }[] 
     label: 'Suggest edits',
     hint: '(Marketplace)',
     title:
-      'Plugins you installed from the Marketplace look at each clip Clips Kitty is about to make and suggest edits: cuts, mutes, fades, speed, a hook title or the layout. Suggestions wait for you in the editor. Clips Kitty doesn’t put a suggestion into a clip until you use it in the editor and apply your edits (Apply edits, or Apply edits & upload). Not with Longform.'
+      'Plugins you installed from the Marketplace look at each clip Clips Kitty is about to make and suggest edits: cuts, mutes, fades, speed, a hook title or the layout. Suggestions are kept with each clip. Clips Kitty doesn’t put a suggestion into a clip by itself. Using one in the editor comes in a later update. Not with Longform.'
   },
   {
     key: 'watermark',
@@ -383,7 +392,10 @@ function loadDraft(): Slot[] {
   try {
     const raw = JSON.parse(localStorage.getItem(DRAFT_KEY) ?? 'null')
     if (Array.isArray(raw) && raw.length > 0) {
-      return raw.map((s: Slot) => ({ ...s, key: newKey(), error: undefined }))
+      // A file that is not a video (saved by an older version) would be sent
+      // again on every Generate and refused every time: drop it.
+      const rows = raw.filter((s: Slot) => !s.path || isVideoPath(s.path))
+      if (rows.length > 0) return rows.map((s: Slot) => ({ ...s, key: newKey(), error: undefined }))
     }
   } catch {
     /* a corrupt draft is not worth failing over — start clean */
@@ -618,18 +630,19 @@ export default function AddVideos({ onAdded }: { onAdded?: () => void }): JSX.El
     ...DEFAULT_CAPTION_STYLE,
     ...(slot.options.caption_style ?? {})
   })
+  const putSlotStyle = (slot: Slot, style: Required<CaptionStyle>): void => {
+    // Remembered for the next video, which starts from it (#138).
+    try {
+      localStorage.setItem(PREF.caption_style, JSON.stringify(style))
+    } catch {
+      // Not remembered for next time; this video still gets it.
+    }
+    patchOptions(slot.key, { caption_style: style })
+  }
   const setSlotStyle =
     (slot: Slot) =>
-    <K extends keyof CaptionStyle>(k: K, v: CaptionStyle[K]): void => {
-      // Remembered for the next video, which starts from it (#138).
-      const style = { ...slotStyle(slot), [k]: v }
-      try {
-        localStorage.setItem(PREF.caption_style, JSON.stringify(style))
-      } catch {
-        // Not remembered for next time; this video still gets it.
-      }
-      patchOptions(slot.key, { caption_style: style })
-    }
+    <K extends keyof CaptionStyle>(k: K, v: CaptionStyle[K]): void =>
+      putSlotStyle(slot, { ...slotStyle(slot), [k]: v })
 
   /** REPLACE this video's options wholesale.
    *
@@ -844,8 +857,15 @@ export default function AddVideos({ onAdded }: { onAdded?: () => void }): JSX.El
     setSlots((prev) => [...prev, emptySlot(prev[prev.length - 1]?.options)])
 
   const addFiles = async (): Promise<void> => {
-    const picked = await window.studio.pickVideoFiles()
-    if (!picked || picked.length === 0) return
+    const chosen = await window.studio.pickVideoFiles()
+    if (!chosen || chosen.length === 0) return
+    const picked = chosen.filter(isVideoPath)
+    const skipped = chosen.filter((p) => !isVideoPath(p))
+    if (skipped.length > 0) {
+      const names = skipped.map((p) => p.split(/[\\/]/).pop() ?? p).join(', ')
+      setError(`${t('Not a video file, so it was not added:')} ${names}`)
+    }
+    if (picked.length === 0) return
     setSlots((prev) => {
       const known = new Set(prev.map((s) => s.path))
       const base = prev[prev.length - 1]?.options
@@ -1233,6 +1253,7 @@ export default function AddVideos({ onAdded }: { onAdded?: () => void }): JSX.El
                   idPrefix={`slot-${slot.key}`}
                   style={slotStyle(slot)}
                   onChange={setSlotStyle(slot)}
+                  onPick={(style) => putSlotStyle(slot, style)}
                 />
               </div>
             )}

@@ -1,5 +1,4 @@
 {
-  "Clip Editor": "剪辑编辑器",
   "Creators": "创作者",
   "Models": "模型",
   "Settings": "设置",
@@ -105,7 +104,6 @@
   "Links / screenshots of that feature (optional)": "该功能的链接 / 截图（可选）",
   "Which part of the app is this about? (optional)": "这是关于应用哪个部分的？（可选）",
   "The app’s look & controls": "应用的外观与控件",
-  "The clip editor": "剪辑编辑器",
   "AI results (clips picked, captions, titles)": "AI 结果（挑出的片段、字幕、标题）",
   "Speed / freezes": "速度 / 卡顿",
   "YouTube videos": "YouTube 视频",
@@ -127,7 +125,7 @@
   "Loading…": "正在加载…",
   "Remove": "移除",
   "Retry": "重试",
-  "Ask Clips Kitty": "问问 Clips Kitty",
+  "AI Chat": "AI 聊天",
   "Checking…": "正在检查…",
   "No model available.": "没有可用的模型。",
   "Choose the video…": "请选择视频…",
@@ -143,7 +141,6 @@
   "about 4.7 GB, one time, stays on your PC": "约 4.7 GB，只需装一次，留在你的电脑上",
   "Applies to every language you export. Non-Latin scripts switch to a font that has the glyphs automatically.": "适用于你导出的每一种语言。非拉丁字母会自动换成包含所需字形的字体。",
   "default voice": "默认声音",
-  "Dubbing needs one extra local package (Piper). Install it with: pip install piper-tts - then restart the app. Voices download per language, about 60 MB each, and stay on your PC.": "配音需要额外安装一个本地包（Piper）。用这条命令安装：pip install piper-tts，然后重启应用。声音按语言分别下载，每个约 60 MB，下载后留在你的电脑上。",
   "Each language gives you": "每种语言都会生成",
   "Export": "导出",
   "Install & use": "安装并使用",
@@ -327,5 +324,8 @@
   "It needs a key. Add it under Installed.": "它需要一个密钥。请在 Installed 中添加。",
   "Some of its AI models may not be on this PC yet. Installed shows which ones, and whether Clips Kitty can download them.": "它的部分 AI 模型可能还不在这台电脑上。Installed 会显示是哪些，以及 Clips Kitty 能否下载它们。",
   "Some of its files were in use and are still in Clips Kitty’s “plugins” folder; delete them once Clips Kitty is closed.": "它的部分文件正在使用中，仍留在 Clips Kitty 的“plugins”文件夹里；请在关闭 Clips Kitty 后删除它们。",
-  "Technical details": "技术细节"
+  "Technical details": "技术细节",
+  "System (Windows) language": "系统 (Windows) 语言",
+  "Not set": "未设置",
+  "Translating into {language}": "正在翻译成{language}"
 }

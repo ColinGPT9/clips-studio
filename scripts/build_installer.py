@@ -5,11 +5,19 @@
 Runs the whole chain in order and stops at the first failure with an
 explanation rather than a stack trace:
 
+    0. check the build Python and its packages against requirements.txt
+       (scripts/check_release_deps.py; writes build/BUILD-VERSIONS.txt)
     1. check the build tools are present
     2. fetch FFmpeg, Ollama and the Whisper weights if they aren't vendored yet
     3. freeze the Python engine to build/dist/backend/api.exe
-    4. build the Electron front end
-    5. wrap both in an NSIS installer -> release/
+    4. build the Electron front end (npm ci, then the renderer)
+    5. wrap both in an NSIS installer -> release/, then check that the
+       licence files are in it (scripts/release_legal.py) and that the
+       bundled programs arrived intact (scripts/release_bundles.py). Clips
+       Kitty Editor must be staged first: scripts/fetch_editor.py. Node.js
+       and HyperFrames (the animations) are fetched in step 2 and staged into
+       build/ just before packing (fetch_node.py and fetch_hyperframes.py
+       with --stage), each checked against its pin.
 
 The result is release/ClipsStudio-Setup-<version>.exe, which installs the app,
 the Python engine, FFmpeg, the Ollama runtime, and the YOLO, TalkNet and
@@ -25,7 +33,9 @@ Flags:
 """
 
 import argparse
+import os
 import shutil
+import stat
 import subprocess
 import sys
 import time
@@ -35,6 +45,15 @@ ROOT = Path(__file__).resolve().parent.parent
 UI = ROOT / "ui"
 BACKEND_OUT = ROOT / "build" / "dist" / "backend"
 SDK = ROOT / "sdk" / "python"
+
+sys.path.insert(0, str(ROOT / "scripts"))
+import check_release_deps  # noqa: E402
+import release_bundles  # noqa: E402
+import release_legal  # noqa: E402
+
+# The YOLO weights have no fetch script: they sit in the repo root on the build
+# PC. Without them an installed copy downloads them at its first clip.
+YOLO_WEIGHTS = ("yolov8n.pt", "yolov8n-pose.pt")
 
 
 def say(step: str, message: str) -> None:
@@ -85,6 +104,22 @@ def python_problem(version_info) -> str | None:
             f"{promised[0]}.{promised[1]}, or change APP_PYTHON and the docs that name it.")
 
 
+def check_release_python() -> None:
+    """The build Python and its packages against requirements.txt and
+    requirements-build.txt (scripts/check_release_deps.py). Writes
+    build/BUILD-VERSIONS.txt either way."""
+    say("0/5", "checking the build Python against the requirements")
+    failure = check_release_deps.run()
+    print(f"    wrote {check_release_deps.VERSIONS_FILE.relative_to(ROOT)}")
+    if failure:
+        sys.exit(f"\n{failure}")
+    print("    every package meets the requirements")
+
+
+def missing_yolo_weights(root: Path = ROOT) -> list[str]:
+    return [name for name in YOLO_WEIGHTS if not (root / name).is_file()]
+
+
 def check_tools(skip_ui: bool) -> None:
     say("1/5", "checking build tools")
     missing = []
@@ -109,7 +144,8 @@ def check_tools(skip_ui: bool) -> None:
             missing.append(
                 "CUDA PyTorch — this environment has the CPU-only build, so "
                 "the installer would ship with no GPU support. Run: pip "
-                "install torch torchvision --index-url "
+                "uninstall -y torch torchvision, then pip install torch "
+                "torchvision --index-url "
                 "https://download.pytorch.org/whl/cu130"
             )
         else:
@@ -144,6 +180,12 @@ def ensure_vendored() -> None:
     """
     say("2/5", "checking bundled dependencies")
 
+    missing = missing_yolo_weights()
+    if missing:
+        sys.exit(f"\n{' and '.join(missing)} missing from {ROOT}. Every installer carries both YOLO "
+                 "weights, or an installed copy downloads them at its first clip. Put them back, "
+                 "then build again.")
+
     # (label, marker that proves it is already there, fetch script)
     wanted = [
         ("FFmpeg", ROOT / "vendor" / "ffmpeg" / "ffprobe.exe", "fetch_ffmpeg.py"),
@@ -154,6 +196,14 @@ def ensure_vendored() -> None:
         ("Basketball detector", ROOT / "models" / "BODD_yolov8n_0001.pt", "fetch_basketball_model.py"),
         # The marker is the second of the two it fetches: there when both are.
         ("Voice models", ROOT / "models" / "pyannote_segmentation_3.onnx", "fetch_voice_model.py"),
+        # The built-in voice (voice/engines/kokoro.py). The marker is the
+        # second of the two files it fetches: there when both are.
+        ("Built-in voice", ROOT / "models" / "kokoro" / "voices-v1.0.bin", "fetch_kokoro.py"),
+        # The animations: the pinned Node 22 that runs HyperFrames, and
+        # HyperFrames with its pinned headless Chrome (stage_animations()).
+        ("Node.js", ROOT / "vendor" / "node" / "node.exe", "fetch_node.py"),
+        ("HyperFrames", ROOT / "vendor" / "hyperframes" / "node_modules" / "hyperframes" / "bin" / "hyperframes.mjs",
+         "fetch_hyperframes.py"),
     ]
     for label, marker, script in wanted:
         if marker.exists():
@@ -161,6 +211,24 @@ def ensure_vendored() -> None:
             continue
         print(f"    {label}: not vendored yet — fetching")
         run([sys.executable, str(ROOT / "scripts" / script)], ROOT, f"{label} download")
+
+
+# The animations' folders, copied from vendor/ into build/ in the installed
+# layout and checked against their pins; release_bundles then refuses to pack
+# without them. (label, fetch script run with --stage)
+ANIMATION_STAGES = [
+    ("Node.js", "fetch_node.py"),
+    ("HyperFrames", "fetch_hyperframes.py"),
+]
+
+
+def stage_animations() -> None:
+    """vendor/node and vendor/hyperframes -> build/node and build/hyperframes.
+
+    Each script checks its copy against its pin and stops with a plain message
+    on any difference, so nothing unchecked reaches the installer."""
+    for label, script in ANIMATION_STAGES:
+        run([sys.executable, str(ROOT / "scripts" / script), "--stage"], ROOT, f"{label} staging")
 
 
 def freeze_backend() -> None:
@@ -246,11 +314,63 @@ def smoke_test_script_mode(exe: Path) -> None:
     print(f"    pipelines run on the bundled Python ({took:.1f} s to run the check)")
 
 
+def is_link(path: Path) -> bool:
+    """A symlink or a Windows junction. Python 3.11's Path has no
+    is_junction(), so the reparse-point attribute is read directly."""
+    try:
+        info = os.lstat(path)
+    except OSError:
+        return False
+    if stat.S_ISLNK(info.st_mode):
+        return True
+    return bool(getattr(info, "st_file_attributes", 0) & getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400))
+
+
 def build_ui() -> None:
     say("4/5", "building the desktop front end")
-    if not (UI / "node_modules").exists():
-        run(["npm", "install"], UI, "npm install")
+    # npm ci, not npm install: it installs exactly what package-lock.json
+    # says and fails if package.json and the lock disagree, so a release
+    # never ships whatever versions were newest on the day.
+    if is_link(UI / "node_modules"):
+        # npm ci empties node_modules first. Through a link that would empty
+        # the folder it points at, which other checkouts share.
+        sys.exit("\nui/node_modules is a link to a shared folder, and npm ci would empty it. "
+                 "Build the release from a checkout with its own ui/node_modules.")
+    run(["npm", "ci"], UI, "npm ci")
     run(["npm", "run", "build"], UI, "Renderer build")
+
+
+def stage_legal() -> None:
+    """LICENSE, NOTICE and licences/ into build/legal, which the extraResources
+    entry in ui/electron-builder.yml packs as resources/legal."""
+    written = release_legal.stage_legal()
+    print(f"    licence files staged: {len(written)} in {release_legal.STAGE.relative_to(ROOT)}")
+
+
+def check_staged_bundles() -> None:
+    """Before packing: Clips Kitty Editor (and every other bundled program)
+    is staged in build/ and still matches its pin."""
+    problem = release_bundles.staged_problems()
+    if problem:
+        sys.exit(f"\n{problem}")
+    print("    bundled programs: staged and checked")
+
+
+def check_packed_bundles(where: str, problems: list[str]) -> None:
+    """After packing: the bundled programs arrived file for file."""
+    problem = release_bundles.problem_text(where, problems)
+    if problem:
+        sys.exit(f"\n{problem}")
+    print(f"    bundled programs: intact in {where}")
+
+
+def check_packed_legal(release: Path) -> None:
+    """After packing: the licence files are really in win-unpacked."""
+    unpacked = release / "win-unpacked"
+    problem = release_legal.problem_text("release/win-unpacked", release_legal.check_unpacked(unpacked))
+    if problem:
+        sys.exit(f"\n{problem}")
+    print("    licence files: present in win-unpacked")
 
 
 def _refresh_sandbox_test(release: Path) -> None:
@@ -284,11 +404,17 @@ def _refresh_sandbox_test(release: Path) -> None:
 
 def package_installer() -> None:
     say("5/5", "packaging the installer")
+    stage_legal()
+    check_staged_bundles()
     run(["npx", "electron-builder", "--win", "--config", "electron-builder.yml"],
         UI, "electron-builder")
     release = ROOT / "release"
     if not release.exists():
         sys.exit("\nelectron-builder reported success but produced no release/ folder")
+    check_packed_legal(release)
+    check_packed_bundles("release/win-unpacked", release_bundles.check_unpacked(release / "win-unpacked"))
+    if check_release_deps.VERSIONS_FILE.is_file():
+        shutil.copy2(check_release_deps.VERSIONS_FILE, release / check_release_deps.VERSIONS_FILE.name)
 
     # The web setup is small on purpose: it fetches the .7z payload from the
     # url in electron-builder.yml's publish block at install time. Both have to
@@ -340,6 +466,7 @@ def main() -> None:
         problem = python_problem(sys.version_info)
         if problem:
             sys.exit(f"\n{problem}")
+        check_release_python()
     check_tools(args.skip_ui)
     ensure_vendored()
 
@@ -360,6 +487,7 @@ def main() -> None:
     else:
         build_ui()
 
+    stage_animations()
     package_installer()
     print(f"\nBuild finished in {(time.time() - started) / 60:.1f} minutes.")
 

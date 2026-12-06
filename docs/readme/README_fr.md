@@ -231,11 +231,11 @@ réellement se répéter pour compter, une connaissance qui n'est plus mentionn�
 sommeil, et toute contribution à la note qui en découle est additive, plafonnée et
 désactivable.
 
-**Éditeur vidéo.** Non destructif : coupes, coupes internes, passages muets, mots coupés,
-volume, fondus, vitesse, texte d'accroche, musique et filigrane sont enregistrés comme des
-opérations et appliqués au rendu. Il y a aussi un chat de montage par IA (*« rallonge-le de
-5 secondes »*, *« le sous-titre dit fantme, il faut fantôme »*), où le modèle propose et du
-code validé applique.
+**Éditeur vidéo.** Clips Kitty Editor, basé sur l'éditeur open source Concat, ouvre chaque
+clip sur une timeline : coupes, passages muets, volume, fondus, vitesse, sous-titres,
+musique, looks de couleur, titres et images par-dessus la vidéo. Les sous-titres et le
+doublage dans d'autres langues y sont aussi. Le chat de montage par IA revient dans une
+prochaine mise à jour.
 
 **Traitement en format long.** Un mode 16:9 optionnel qui utilise la même analyse : clips
 horizontaux, coupes à la durée de X/Twitter, un best-of, ou le stream complet sans les
@@ -296,7 +296,7 @@ le GPU via Ollama.
   erreur de transcription ligne par ligne avant l'export. Quand deux personnes parlent, les
   sous-titres de la deuxième peuvent prendre une autre couleur, et une réplique mal
   attribuée peut être réassignée à la main.
-- **Chat de montage par IA** : décrivez ce qui ne va pas avec vos mots, et il refait le montage.
+- **Chat de montage par IA** (de retour dans une prochaine mise à jour) : décrivez ce qui ne va pas avec vos mots, et il refait le montage.
 - **Ask Clips Kitty** : la zone de texte en bas du tableau de bord. Dites ce que vous
   voulez en une phrase, par exemple *« fais des clips de ce stream, n'oublie pas le moment
   où le boss m'a tué, avec de gros sous-titres jaunes »*, et il met la vidéo en file
@@ -316,7 +316,7 @@ le GPU via Ollama.
   créateur, appliqués automatiquement.
 - **Gestionnaire de modèles** : changez le cerveau de l'IA depuis l'application ;
   téléchargez, supprimez et changez de modèle avec des barres de progression et sans terminal.
-- **Publier sur YouTube depuis l'éditeur** : titre, description, tags, miniature,
+- **Publier sur YouTube depuis la fenêtre Publish** : titre, description, tags, miniature,
   playlist, public cible et visibilité, puis mise en ligne immédiate ou programmée.
   Optionnel, désactivé par défaut, et utilise votre propre clé d'API Google.
 - **Retours depuis l'application** : rapports de bug avec diagnostics collectés
@@ -375,9 +375,11 @@ tester une. Voir [#62](https://github.com/ColinGPT9/clips-studio/issues/62) si v
 
 Lancer depuis les sources nécessite ce que l'installateur inclurait autrement pour vous :
 
-- **Python 3.10+** et **Node.js 18+**
-- **[FFmpeg](https://ffmpeg.org/download.html)** dans votre PATH
+- **Python 3.11** (3.10, ainsi que 3.13 et plus récent, ne peuvent pas installer toutes les bibliothèques) et **Node.js 22 LTS**. Installez Python 3.11 avec `winget install Python.Python.3.11`.
+- **[FFmpeg](https://ffmpeg.org/download.html) 5.1 ou plus récent**, ou `python scripts/fetch_ffmpeg.py` pour la version testée 8.1.2
 - **[Ollama](https://ollama.com)** avec un modèle téléchargé : `ollama pull gemma:7b`
+- **Windows 10 22H2 ou 11, x64**, et un processeur avec **AVX2**
+- Pour le GPU : **pilote NVIDIA 580 ou plus récent**, et le PyTorch cu130 des étapes ci-dessous
 
 <a id="install-and-run"></a>
 
@@ -414,18 +416,32 @@ progression. Ensuite, tout fonctionne hors ligne.
 
 ### Depuis les sources
 
-```bash
-git clone https://github.com/ColinGPT9/clips-studio
-cd clips-studio
-pip install -r requirements.txt
+Lancez chaque ligne dans la même fenêtre PowerShell : l'app démarre le `python` de cette fenêtre. Sans carte graphique NVIDIA, sautez la ligne NVIDIA.
+
+```powershell
+git clone https://github.com/ColinGPT9/clips-studio C:\clips-studio
+cd C:\clips-studio
+py -3.11 -m venv .venv
+Set-ExecutionPolicy -Scope Process Bypass -Force    # permet à cette fenêtre de lancer Activate.ps1 et npm
+.venv\Scripts\Activate.ps1
+# Carte graphique NVIDIA uniquement : la version GPU de PyTorch, avant le reste (à sauter sans NVIDIA)
+py -m pip install torch==2.13.0 torchvision==0.28.0 --index-url https://download.pytorch.org/whl/cu130
+py -m pip install -r requirements.txt
+py scripts/fetch_ffmpeg.py        # FFmpeg 8.1.2, sauf si le vôtre est en 5.1 ou plus récent
 
 cd ui
 npm install
-npm run dev        # opens the Clips Kitty desktop app
+$env:CLIPS_KITTY_EDITOR_DIR = "C:\clips-kitty-editor"    # l'éditeur décompressé, voir plus bas
+npm run dev        # ouvre l'application de bureau Clips Kitty
 ```
 
-L'application démarre automatiquement son propre moteur Python. Collez un lien dans
-**Clip Editor**, cliquez sur *Generate clips* (Générer les clips) et suivez la progression
+- **Clips Kitty Editor :** téléchargez `clips-kitty-editor-windows-x86_64.zip` depuis [Releases](https://github.com/ColinGPT9/clips-studio/releases) et décompressez-le. `CLIPS_KITTY_EDITOR_DIR` désigne ce dossier, celui qui contient `clips-kitty-editor.exe`.
+- Gardez un chemin de dossier court et hors de OneDrive, comme `C:\clips-studio`.
+- Un antivirus ou le Contrôle intelligent des applications (Smart App Control) peut bloquer `api.exe`, `ollama.exe` ou l'éditeur. Si une partie ne démarre pas, autorisez-la à cet endroit.
+- La fois suivante, ouvrez PowerShell dans `C:\clips-studio`, relancez les lignes `Set-ExecutionPolicy`, `Activate.ps1` et `$env:CLIPS_KITTY_EDITOR_DIR`, puis `cd ui` et `npm run dev`.
+
+L'application démarre automatiquement son propre moteur Python. Collez un lien dans le
+**Dashboard** (Tableau de bord), cliquez sur *Generate clips* (Générer les clips) et suivez la progression
 en direct.
 
 Compiler l'installateur vous-même tient en une commande. Voir
@@ -617,12 +633,12 @@ Vous voulez une langue qui n'est pas dans la liste ? [#61](https://github.com/Co
 ## Publier sur YouTube
 
 Désactivé par défaut. Activez-le dans **Settings → Publish to YouTube** (Paramètres →
-Publier sur YouTube) et un onglet **YouTube** apparaît dans l'éditeur : renseignez le
-titre, la description, les tags, la miniature, la playlist, le public cible et la
-visibilité, puis cliquez sur **Upload now** (Mettre en ligne). Clips Kitty effectue le rendu
-du clip si vous avez des modifications non enregistrées et le met en ligne directement sur
-votre chaîne. Pas d'étape d'export, pas de page de publication à part. Vous ne quittez
-jamais l'éditeur.
+Publier sur YouTube) et la fenêtre **Publish** (Publier) d'un clip (dans la page Clips ou
+dans l'éditeur) gagne une section **YouTube (direct upload)** (YouTube, mise en ligne
+directe) : renseignez le titre, la description, les tags, la miniature, la playlist, le
+public cible et la visibilité, puis cliquez sur **Upload now** (Mettre en ligne). Clips
+Kitty met le clip en ligne directement sur votre chaîne. Pas d'étape d'export, pas de page
+de publication à part.
 
 Si vous le laissez désactivé, rien ne change nulle part dans l'application.
 
@@ -707,12 +723,12 @@ classe de lui-même une vidéo comme Short d'après son format et sa durée.
 ## Publier sur toutes les plateformes à la fois
 
 Également désactivé par défaut. Activez-le dans **Settings → Publish through WoopSocial**
-(Paramètres → Publier via WoopSocial) et un onglet **Publish** (Publier) apparaît dans
-l'éditeur : choisissez vos plateformes — ou cliquez sur **Everywhere** (Partout) —,
-rédigez le titre et la description une seule fois, et une seule mise en ligne part vers
-YouTube, TikTok, Instagram, Facebook, X, Threads, LinkedIn, Pinterest et Bluesky en même
-temps. **Publish all** (Tout publier) dans le Clip Editor traite un lot entier, en espaçant
-les publications pour qu'une douzaine de clips ne tombent pas à la même seconde.
+(Paramètres → Publier via WoopSocial) et, dans la fenêtre **Publish** (Publier) d'un clip
+(dans la page Clips ou dans l'éditeur), choisissez vos plateformes — ou cliquez sur
+**Everywhere** (Partout) — et une seule mise en ligne part vers YouTube, TikTok, Instagram,
+Facebook, X, Threads, LinkedIn, Pinterest et Bluesky en même temps. **Publish all** (Tout
+publier) dans la page Clips traite un lot entier, en espaçant les publications pour qu'une
+douzaine de clips ne tombent pas à la même seconde.
 
 Cette fonction n'est **pas locale**. Le clip et ses informations sont envoyés à un service
 de publication, qui les diffuse et détient les connexions à vos comptes sociaux : Clips

@@ -174,6 +174,113 @@ def yolo_weights(name: str) -> str:
     return name
 
 
+# The built-in voice's two files. Named here, not imported from
+# voice/kokoro_files.py (which holds their checksums): this module is loaded
+# by every clipping run, and a clipping run loads nothing of the voice layer.
+# tests/test_voice_kokoro_real.py keeps the two lists the same.
+KOKORO_FILES = ("kokoro-v1.0.onnx", "voices-v1.0.bin")
+
+
+def kokoro_dir() -> Path | None:
+    """The folder holding the built-in voice's two files, or None.
+
+    The same reasoning as whisper_model(): the installed app carries them
+    (clips-studio.spec puts them in kokoro/) so nothing is downloaded while
+    it runs, and a checkout keeps them in models/kokoro/, where
+    scripts/fetch_kokoro.py puts them. CLIPS_STUDIO_KOKORO_DIR names another
+    folder. Only says where the files are: voice/kokoro_files.py checks each
+    against its SHA-256 before the voice loads it.
+    """
+    roots: list[Path] = []
+    override = os.environ.get("CLIPS_STUDIO_KOKORO_DIR")
+    if override:
+        roots.append(Path(override))
+    roots += _search_roots("kokoro")
+    roots.append(Path(__file__).resolve().parent.parent / "models" / "kokoro")
+    for root in roots:
+        try:
+            if all((root / name).is_file() for name in KOKORO_FILES):
+                return root
+        except OSError:
+            continue
+    return None
+
+
+# Clips Kitty Editor (the editor behind the Editor page, editor suite step
+# K2): its program file, in the folder it ships in with its own DLLs.
+EDITOR_BINARY = "clips-kitty-editor"
+
+
+def _editor_file(folder: Path) -> Path:
+    return folder / (f"{EDITOR_BINARY}.exe" if os.name == "nt" else EDITOR_BINARY)
+
+
+def editor_dir() -> Path | None:
+    """The folder holding Clips Kitty Editor, or None.
+
+    Found only where it was put on purpose: CLIPS_KITTY_EDITOR_DIR names the
+    folder, else the installed app carries it in resources/editor (beside
+    resources/backend, where this program runs from when frozen; packed by
+    scripts/fetch_editor.py and ui/electron-builder.yml). No PATH
+    lookup and no repo vendor folder: another program of the same name is
+    never taken for it, and a checkout without the variable has no editor.
+    """
+    roots: list[Path] = []
+    override = os.environ.get("CLIPS_KITTY_EDITOR_DIR")
+    if override:
+        roots.append(Path(override))
+    elif getattr(sys, "frozen", False):
+        roots.append(Path(sys.executable).parent.parent / "editor")
+    for root in roots:
+        try:
+            if _editor_file(root).is_file():
+                return root
+        except OSError:
+            continue
+    return None
+
+
+def editor_exe() -> str | None:
+    """Clips Kitty Editor's program file (editor_dir), or None."""
+    folder = editor_dir()
+    return str(_editor_file(folder)) if folder is not None else None
+
+
+def _resources() -> Path | None:
+    """The installed app's resources/ folder (this program runs from
+    resources/backend when frozen), or None in a checkout."""
+    if getattr(sys, "frozen", False):
+        return Path(sys.executable).parent.parent
+    return None
+
+
+def node_exe() -> str | None:
+    """The Node.js that runs HyperFrames: CLIPS_STUDIO_NODE, else the one the
+    installed app carries in resources/node (scripts/fetch_node.py), else None
+    (a checkout uses the Node on PATH, video/hyperframes.find_node)."""
+    override = os.environ.get("CLIPS_STUDIO_NODE")
+    if override:
+        return override
+    resources = _resources()
+    if resources is not None:
+        candidate = resources / "node" / ("node.exe" if os.name == "nt" else "node")
+        if candidate.is_file():
+            return str(candidate)
+    return None
+
+
+def hyperframes_dir() -> Path | None:
+    """The HyperFrames folder the installed app carries in resources/hyperframes
+    (scripts/fetch_hyperframes.py --stage) when it holds their CLI, else None."""
+    resources = _resources()
+    if resources is None:
+        return None
+    root = resources / "hyperframes"
+    if (root / "node_modules" / "hyperframes" / "bin" / "hyperframes.mjs").is_file():
+        return root
+    return None
+
+
 def haar_cascade(filename: str) -> str | None:
     """An absolute path to a bundled OpenCV Haar cascade, or None.
 

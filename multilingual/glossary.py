@@ -131,7 +131,19 @@ def build(db, creator_id: int | None, video_title: str = "", limit: int = 25) ->
     except Exception:
         pass  # glossary is a bonus, never a blocker
 
-    # Titles are Title Case: only unmistakable names from them.
-    for t in _candidate_terms(video_title, strict=True):
-        add(t)
+    # Titles are Title Case: only unmistakable names from them. A file's
+    # name is not a title (an added file is titled by it, "real_150s"):
+    # nothing from it.
+    if not looks_like_file_name(video_title):
+        for t in _candidate_terms(video_title, strict=True):
+            if "_" not in t:          # a name with underscores is a file's
+                add(t)
     return terms[:limit]
+
+
+def looks_like_file_name(title: str) -> bool:
+    """Whether a video's title is a file's name rather than words: one
+    run with no spaces that has an underscore, a dot or a digit in it
+    ("real_150s", "IMG-2034", "stream.part1")."""
+    title = (title or "").strip()
+    return bool(title) and not re.search(r"\s", title) and bool(re.search(r"[_.\d]", title))

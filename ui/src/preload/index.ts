@@ -1,15 +1,25 @@
 // The renderer talks to the local API over HTTP; only narrow native
 // affordances are exposed here, so the renderer never gains Node access.
-import { contextBridge, ipcRenderer } from 'electron'
+import { contextBridge, ipcRenderer, webUtils } from 'electron'
 
 contextBridge.exposeInMainWorld('studio', {
   platform: process.platform,
   // Native audio-file picker (editor's background-music field).
   pickAudioFile: (): Promise<string | null> => ipcRenderer.invoke('pick-audio-file'),
   // Native video-file picker (Dashboard "upload a video file").
-  pickVideoFile: (): Promise<string | null> => ipcRenderer.invoke('pick-video-file'),
+  pickVideoFile: (title?: string): Promise<string | null> => ipcRenderer.invoke('pick-video-file', title),
   // Multi-select variant, for queueing a batch of local files at once.
   pickVideoFiles: (): Promise<string[]> => ipcRenderer.invoke('pick-video-files'),
+  // The path of a file dropped on the window (AI Chat's "Attach a video").
+  // '' for a File with no file on disk behind it. Electron's own way since
+  // File.path went away; the engine checks the path before using it.
+  pathForFile: (file: File): string => {
+    try {
+      return webUtils.getPathForFile(file)
+    } catch {
+      return ''
+    }
+  },
   // Native image-file picker (watermark logo upload).
   pickImageFile: (): Promise<string | null> => ipcRenderer.invoke('pick-image-file'),
   /** A thumbnail as base64 data rather than a path — the backend never sees a
@@ -54,6 +64,67 @@ contextBridge.exposeInMainWorld('studio', {
   tray: {
     get: (): Promise<{ keepInTray: boolean }> => ipcRenderer.invoke('tray:get'),
     set: (on: boolean): Promise<{ keepInTray: boolean }> => ipcRenderer.invoke('tray:set', on)
+  },
+
+  // Clips Kitty Editor inside this window (ui/src/main/editor.ts). The page
+  // names a project by its id only; where the editor and the project are
+  // comes from the engine, in the main process.
+  editor: {
+    show: (projectId: string, opts: { exportFolder: string; destination?: string }): Promise<{ ok: boolean; error?: string }> =>
+      ipcRenderer.invoke('editor:show', projectId, opts),
+    setBounds: (rect: { x: number; y: number; width: number; height: number }): Promise<{ ok: boolean }> =>
+      ipcRenderer.invoke('editor:setBounds', rect),
+    setVisible: (visible: boolean): Promise<{ ok: boolean }> => ipcRenderer.invoke('editor:setVisible', visible),
+    focus: (): Promise<{ ok: boolean }> => ipcRenderer.invoke('editor:focus'),
+    blur: (why?: 'pointer' | 'focus'): Promise<{ ok: boolean }> => ipcRenderer.invoke('editor:blur', why),
+    close: (): Promise<{ ok: boolean }> => ipcRenderer.invoke('editor:close'),
+    getState: (): Promise<Record<string, unknown> | null> => ipcRenderer.invoke('editor:getState'),
+    exporting: (): Promise<boolean> => ipcRenderer.invoke('editor:exporting'),
+    setWords: (words: { message: string; keep: string; quit: string }): Promise<{ ok: boolean }> =>
+      ipcRenderer.invoke('editor:words', words),
+    prepare: (): Promise<{ ok: boolean }> => ipcRenderer.invoke('editor:prepare'),
+    unprepare: (): Promise<{ ok: boolean }> => ipcRenderer.invoke('editor:unprepare'),
+    reveal: (projectId: string, index: number): Promise<boolean> =>
+      ipcRenderer.invoke('editor:reveal', projectId, index),
+    ask: (question: {
+      message: string
+      detail?: string
+      buttons: string[]
+      defaultId?: number
+      cancelId?: number
+    }): Promise<number> => ipcRenderer.invoke('editor:ask', question),
+    onState: (fn: (s: Record<string, unknown>) => void): (() => void) => {
+      const handler = (_e: unknown, s: Record<string, unknown>): void => fn(s)
+      ipcRenderer.on('editor:state', handler)
+      return () => ipcRenderer.removeListener('editor:state', handler)
+    },
+    onExport: (fn: (answer: Record<string, unknown>) => void): (() => void) => {
+      const handler = (_e: unknown, answer: Record<string, unknown>): void => fn(answer)
+      ipcRenderer.on('editor:export', handler)
+      return () => ipcRenderer.removeListener('editor:export', handler)
+    },
+    onMeasure: (fn: () => void): (() => void) => {
+      const handler = (): void => fn()
+      ipcRenderer.on('editor:measure', handler)
+      return () => ipcRenderer.removeListener('editor:measure', handler)
+    },
+    // The editor's Text & Captions > Other languages page (step "langs"):
+    // its asks come in by project id; the page's answers go back the same way.
+    languages: (projectId: string, message: Record<string, unknown>): Promise<{ ok: boolean; delivered: boolean }> =>
+      ipcRenderer.invoke('editor:languages', projectId, message),
+    onLanguagesAsk: (fn: (ask: Record<string, unknown>) => void): (() => void) => {
+      const handler = (_e: unknown, ask: Record<string, unknown>): void => fn(ask)
+      ipcRenderer.on('editor:languages-ask', handler)
+      return () => ipcRenderer.removeListener('editor:languages-ask', handler)
+    },
+    // The editor's Library > Animations page (Animations by hand), the same way.
+    animations: (projectId: string, message: Record<string, unknown>): Promise<{ ok: boolean; delivered: boolean }> =>
+      ipcRenderer.invoke('editor:animations', projectId, message),
+    onAnimationsAsk: (fn: (ask: Record<string, unknown>) => void): (() => void) => {
+      const handler = (_e: unknown, ask: Record<string, unknown>): void => fn(ask)
+      ipcRenderer.on('editor:animations-ask', handler)
+      return () => ipcRenderer.removeListener('editor:animations-ask', handler)
+    }
   },
 
   // Updates. The renderer never touches electron-updater directly; it asks

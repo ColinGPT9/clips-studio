@@ -221,10 +221,10 @@ diễn ra. Bối cảnh đó giúp nó viết tiêu đề chính xác và nhận
 thức không còn được nhắc đến sẽ chuyển sang trạng thái ngủ, và mọi phần điểm nó đóng góp đều
 chỉ cộng thêm, có giới hạn và có thể tắt đi.
 
-**Trình chỉnh sửa video.** Không phá hủy: cắt đầu đuôi, cắt giữa, tắt tiếng, tắt tiếng từng
-từ, âm lượng, fade, tốc độ, chữ mở đầu (hook), nhạc và watermark được lưu dưới dạng thao tác
-và áp dụng lúc render. Còn có cả khung chat chỉnh sửa bằng AI (*"làm dài thêm 5 giây"*,
-*"phụ đề ghi gost, phải là ghost"*), trong đó mô hình đề xuất và mã đã được kiểm tra sẽ áp dụng.
+**Trình chỉnh sửa video.** Clips Kitty Editor, xây trên trình chỉnh sửa mã nguồn mở Concat,
+mở từng clip trên một dòng thời gian: cắt, tắt tiếng, âm lượng, fade, tốc độ, phụ đề, nhạc,
+màu sắc, tiêu đề và hình ảnh trên video. Phụ đề và lồng tiếng sang ngôn ngữ khác cũng có ở
+đó. Chat chỉnh sửa bằng AI sẽ quay lại trong một bản cập nhật sau.
 
 **Xử lý video dài.** Một nhánh 16:9 tùy chọn dùng cùng phân tích đó: clip ngang, đoạn cắt độ
 dài cho X/Twitter, video tổng hợp khoảnh khắc hay nhất, hoặc toàn bộ buổi stream đã bỏ các
@@ -278,7 +278,7 @@ bằng phần cứng qua NVENC/AMF/QSV (tự phát hiện, có dự phòng CPU),
   vị trí, số từ mỗi dòng, chữ hoa/thường, hoặc tắt). Sửa lỗi chuyển giọng nói thành văn bản
   từng dòng trước khi xuất. Khi có hai người nói, phụ đề của người thứ hai có thể dùng màu
   khác, và câu nào bị gán sai có thể đổi bằng tay.
-- **Chat chỉnh sửa bằng AI**: mô tả chỗ chưa ổn bằng lời thường và nó sẽ dựng lại.
+- **Chat chỉnh sửa bằng AI** (sẽ quay lại trong một bản cập nhật sau): mô tả chỗ chưa ổn bằng lời thường và nó sẽ dựng lại.
 - **Ask Clips Kitty** (Hỏi Clips Kitty): ô văn bản ở cuối bảng điều khiển. Nói điều bạn muốn
   trong một câu, chẳng hạn *"cắt clip buổi stream này, nhớ có đoạn tôi chết dưới tay boss, phụ
   đề to màu vàng"*, và nó sẽ đưa video vào hàng đợi, chỉ cho bộ chọn clip biết cần tìm gì và
@@ -296,7 +296,7 @@ bằng phần cứng qua NVENC/AMF/QSV (tự phát hiện, có dự phòng CPU),
   tự động.
 - **Trình quản lý mô hình**: đổi "bộ não" AI ngay trong ứng dụng; tải về, gỡ bỏ và chuyển đổi
   mô hình với thanh tiến trình, không cần terminal.
-- **Đăng lên YouTube từ trình chỉnh sửa**: tiêu đề, mô tả, thẻ, ảnh thu nhỏ, danh sách phát,
+- **Đăng lên YouTube từ cửa sổ Publish**: tiêu đề, mô tả, thẻ, ảnh thu nhỏ, danh sách phát,
   đối tượng người xem và chế độ hiển thị, rồi tải lên ngay hoặc lên lịch. Tùy chọn, mặc định
   tắt, và dùng khóa Google API của chính bạn.
 - **Phản hồi trong ứng dụng**: báo lỗi kèm thông tin chẩn đoán tự thu thập, không cần tài khoản.
@@ -351,9 +351,11 @@ chưa có bản dựng cho Mac và người duy trì dự án không có máy Ma
 
 Chạy từ mã nguồn cần những thứ mà bộ cài đặt lẽ ra đã gói sẵn cho bạn:
 
-- **Python 3.10+** và **Node.js 18+**
-- **[FFmpeg](https://ffmpeg.org/download.html)** trong PATH
+- **Python 3.11** (3.10, và 3.13 trở lên, không cài được mọi thư viện) và **Node.js 22 LTS**. Cài Python 3.11 bằng `winget install Python.Python.3.11`.
+- **[FFmpeg](https://ffmpeg.org/download.html) 5.1 trở lên**, hoặc `python scripts/fetch_ffmpeg.py` để lấy bản 8.1.2 đã được kiểm thử
 - **[Ollama](https://ollama.com)** đã tải một mô hình: `ollama pull gemma:7b`
+- **Windows 10 22H2 hoặc 11, x64**, và CPU có **AVX2**
+- Cho GPU: **driver NVIDIA 580 trở lên** và PyTorch cu130 ở các bước bên dưới
 
 <a id="install-and-run"></a>
 
@@ -387,18 +389,31 @@ offline.
 
 ### Từ mã nguồn
 
-```bash
-git clone https://github.com/ColinGPT9/clips-studio
-cd clips-studio
-pip install -r requirements.txt
+Chạy mọi dòng trong cùng một cửa sổ PowerShell: ứng dụng khởi động `python` của cửa sổ đó. Nếu máy không có card đồ họa NVIDIA, hãy bỏ qua dòng NVIDIA.
+
+```powershell
+git clone https://github.com/ColinGPT9/clips-studio C:\clips-studio
+cd C:\clips-studio
+py -3.11 -m venv .venv
+Set-ExecutionPolicy -Scope Process Bypass -Force    # cho phép cửa sổ này chạy Activate.ps1 và npm
+.venv\Scripts\Activate.ps1
+# Chỉ khi có card đồ họa NVIDIA: bản PyTorch cho GPU, cài trước phần còn lại (không có NVIDIA thì bỏ qua)
+py -m pip install torch==2.13.0 torchvision==0.28.0 --index-url https://download.pytorch.org/whl/cu130
+py -m pip install -r requirements.txt
+py scripts/fetch_ffmpeg.py        # FFmpeg 8.1.2, trừ khi bản của bạn là 5.1 trở lên
 
 cd ui
 npm install
-npm run dev        # opens the Clips Kitty desktop app
+$env:CLIPS_KITTY_EDITOR_DIR = "C:\clips-kitty-editor"    # trình chỉnh sửa đã giải nén, xem bên dưới
+npm run dev        # mở ứng dụng Clips Kitty trên máy tính
 ```
 
-Ứng dụng tự khởi động engine Python của nó. Dán một đường link vào **Clip Editor** (Trình
-chỉnh sửa clip), nhấn *Generate clips* (Tạo clip), và theo dõi tiến trình trực tiếp.
+- **Clips Kitty Editor:** tải `clips-kitty-editor-windows-x86_64.zip` từ [Releases](https://github.com/ColinGPT9/clips-studio/releases) rồi giải nén. `CLIPS_KITTY_EDITOR_DIR` là thư mục đó, thư mục có `clips-kitty-editor.exe`.
+- Giữ đường dẫn thư mục ngắn và nằm ngoài OneDrive, ví dụ `C:\clips-studio`.
+- Phần mềm diệt virus hoặc Smart App Control có thể chặn `api.exe`, `ollama.exe` hoặc trình chỉnh sửa. Nếu một phần không khởi động được, hãy cho phép nó ở đó.
+- Lần sau, mở PowerShell trong `C:\clips-studio`, chạy lại các dòng `Set-ExecutionPolicy`, `Activate.ps1` và `$env:CLIPS_KITTY_EDITOR_DIR`, rồi chạy `cd ui` và `npm run dev`.
+
+Ứng dụng tự khởi động engine Python của nó. Dán một đường link vào **Dashboard** (Bảng điều khiển), nhấn *Generate clips* (Tạo clip), và theo dõi tiến trình trực tiếp.
 
 Tự build bộ cài đặt chỉ cần một lệnh. Xem
 [CONTRIBUTING.md](../../CONTRIBUTING.md#building-the-windows-installer).
@@ -585,10 +600,11 @@ Muốn một ngôn ngữ chưa có ở đây? [#61](https://github.com/ColinGPT9
 ## Đăng lên YouTube
 
 Mặc định tắt. Bật nó trong **Settings → Publish to YouTube** (Cài đặt → Đăng lên YouTube) và
-một tab **YouTube** sẽ xuất hiện trong trình chỉnh sửa: điền tiêu đề, mô tả, thẻ, ảnh thu nhỏ,
-danh sách phát, đối tượng người xem và chế độ hiển thị, rồi nhấn **Upload now** (Tải lên ngay).
-Clips Kitty sẽ render clip nếu bạn có chỉnh sửa chưa lưu và tải thẳng lên kênh của bạn. Không
-có bước xuất, không có trang đăng bài riêng. Bạn không cần rời trình chỉnh sửa.
+cửa sổ **Publish** (Đăng) của một clip (ở trang Clips hoặc trong trình chỉnh sửa) sẽ có mục
+**YouTube (direct upload)** (YouTube, tải lên trực tiếp): điền tiêu đề, mô tả, thẻ, ảnh thu
+nhỏ, danh sách phát, đối tượng người xem và chế độ hiển thị, rồi nhấn **Upload now** (Tải
+lên ngay). Clips Kitty tải clip thẳng lên kênh của bạn. Không có bước xuất, không có trang
+đăng bài riêng.
 
 Nếu bạn để tắt, không có gì thay đổi ở bất cứ đâu trong ứng dụng.
 
@@ -665,12 +681,12 @@ phân loại video là Short dựa trên tỉ lệ khung hình và độ dài.
 
 ## Đăng lên mọi nền tảng cùng lúc
 
-Cũng tắt theo mặc định. Bật nó trong **Settings → Publish through WoopSocial** (Cài đặt → Đăng
-qua WoopSocial) và một tab **Publish** (Đăng) sẽ xuất hiện trong trình chỉnh sửa: chọn các nền
-tảng — hoặc nhấn **Everywhere** (Mọi nơi) — viết tiêu đề và mô tả một lần, và một lần tải lên
-sẽ đến YouTube, TikTok, Instagram, Facebook, X, Threads, LinkedIn, Pinterest và Bluesky cùng
-lúc. **Publish all** (Đăng tất cả) trong Clip Editor xử lý cả một loạt, giãn cách ra để cả chục
-clip không lên cùng một giây.
+Cũng tắt theo mặc định. Bật nó trong **Settings → Publish through WoopSocial** (Cài đặt →
+Đăng qua WoopSocial) và trong cửa sổ **Publish** (Đăng) của một clip (ở trang Clips hoặc
+trong trình chỉnh sửa), chọn các nền tảng — hoặc nhấn **Everywhere** (Mọi nơi) — và một lần
+tải lên sẽ đến YouTube, TikTok, Instagram, Facebook, X, Threads, LinkedIn, Pinterest và
+Bluesky cùng lúc. **Publish all** (Đăng tất cả) ở trang Clips xử lý cả một loạt, giãn cách
+ra để cả chục clip không lên cùng một giây.
 
 Tính năng này **không chạy cục bộ**. Clip và thông tin của nó được gửi tới một dịch vụ đăng
 bài, dịch vụ này phân phối chúng và giữ kết nối tới các tài khoản mạng xã hội của bạn, nên

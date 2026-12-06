@@ -12,6 +12,220 @@ fixed were often broken in a way that only showed up on somebody else's machine.
 
 ### Added
 
+- **The editor comes with the app.** Clips Kitty Editor is now inside the installer and the
+  Microsoft Store package, so the Editor page works straight after installing, with nothing else to
+  download or unzip.
+- **Animations work straight after installing.** The installer and the Microsoft Store package now
+  carry everything the animations need (Node.js, HyperFrames and its headless Chrome), so there is
+  no Node to install and no browser download before your first animation.
+- **Connect your own AI apps.** New in
+  Settings → AI, **Connect AI apps** gives copy-ready setup lines for Claude Code, Claude Desktop,
+  Codex and other apps on your PC, and a switch (off by default) that lets them edit the open
+  project, each change with a notice and one **Ctrl+Z**.
+- **Animations by hand, and a GG pop for gaming clips.** The editor's Library has a new
+  **Animations** tab: browse HyperFrames' ready-made animations with their previews, fill in the
+  words and colours, pick the time and click **Add**, with no AI. It lands as its own layer and one
+  **Ctrl+Z** takes it away; click it later to change its settings or delete just that one. First in
+  the list is our own **GG pop**: a big "GG" (or "GG WP", "NICE") that pops in over the game after a
+  kill, readable over any game, in every split layout. AI Chat can pick it too.
+- **Changing a clip's layout no longer closes the editor.** Pick another layout with **Layout…** on
+  the Editor page and it goes straight into the editor as it shows your clip: no blink, unsaved
+  changes kept, and one **Ctrl+Z** takes it back. It works on gaming clips in every layout, with each
+  section still linked to the main video. If the editor is exporting or has a window open, the bar
+  says so and nothing changes.
+- **Attach a video to AI Chat.** Click the paperclip, or drag a video from File Explorer onto
+  the AI Chat panel, then send it with nothing typed to clip it, or write a clear instruction
+  ("clip this video about the car chases", "open it in the editor"). It is clipped with your
+  Make Shorts settings, Gaming included, and one line in the chat follows it to "Made 4 Shorts
+  from a 12-minute video.", with a Stop button while it runs. Ask for an animation on its
+  Shorts once they are made. Posting still needs your click on the plan card. The video stays
+  on your PC, nothing is uploaded, and AI Chat can only use the file you attached.
+- **Animations are layers in the editor.** An animation added with AI Chat (a lower third,
+  a subscribe button, a title card) now opens in Clips Kitty Editor as its own layer on top of the
+  captions, so you can drag, trim, resize, fade or delete it like anything else, and your export
+  shows it exactly as the editor does. Ask for one while the clip is open in the editor and it
+  appears there as a new layer. It works the same on gaming clips in every layout.
+- **Ask Clips Kitty is now AI Chat, and it is easier to find and to set up.** The chat panel has
+  a new name and a sparkle icon, and hovering it says what it does and that Claude and other AI
+  apps can use the same MCP server. An AI Chat button at the top right of every page (the
+  Editor page too) brings it back after you close it, and the + in its header (or Ctrl+L)
+  starts a new chat, as in VS Code. Its model picker works like Settings → AI:
+  choose Ollama, OpenRouter or Provider key, then pick from that source's models only. In
+  Settings → Appearance you can dock it on the left instead of the right, which helps with more
+  than one monitor. Scrollbars and menus now use the app's navy colours instead of grey, and the
+  chat's examples suggest a HyperFrames animation and posting Shorts.
+- **Languages are now listed in your own language, with their own name in brackets.** In
+  Settings, the Voice card, the YouTube form and the editor's Other languages, a language reads
+  "Chinese (中文)" when the app is in English and "英语 (English)" when it is in Chinese, so you
+  can always find your way back after choosing the wrong one. Language tabs in the editor are
+  named the same way, "Translating into Spanish (Español)" names the language instead of its
+  code, and "Dub the voice" is remembered like the languages you picked.
+- **Subtitles and dubbing moved into the editor.** They are now in Clips Kitty Editor's own
+  Text & Captions page, under Other languages, next to its captions. The button at the top of
+  the Editor page is gone, and nothing covers the editor while you pick languages, voices and
+  words to keep.
+- **Phone preview in the editor.** Pick TikTok, Instagram Reels or YouTube Shorts under Clips Kitty
+  Editor's preview to see that app's buttons and text over your 9:16 clip. Captions, titles, webcams
+  and Game UI under them get an amber outline with a tooltip, the app's safe area edges become snap
+  lines, and it is never in your export. The editor remembers your pick, and starts on the app your
+  clip's captions were made for.
+- **See and move what the crop cut off.** The editor now opens a clip as the original wide
+  video, with the cut-off sides shown faded around the frame, and you slide each shot left or
+  right. Each shot starts where the AI framed it; right-click a shot and pick Automatic framing
+  to put it back. Layout… has a new Two boxes choice: two crops of the video, one above the
+  other, each sliding on its own. In a gaming clip, the webcam and the other parts slide the
+  same way inside their boxes.
+- **Captions use the editor's looks.** The Caption style on the Dashboard and in a video's
+  settings now offers Clips Kitty Editor's 45 text presets, in their own fonts, with Small,
+  Medium or Large and Bottom, Middle or Top, as the editor's Captions sheet has them, and a
+  live preview. A clip's captions look the same burned in as they do when you open it in the
+  editor. The old caption fonts, colours, all caps, word highlight and animations are gone; a
+  style you saved before becomes the nearest preset.
+- **Gaming clips open in the editor as layers, and captions stay on one line.** A gaming
+  clip opens in Clips Kitty Editor with its gameplay, webcam and game UI as their own layers,
+  placed as the clip had them, so you can move or resize each one. Layout… at the top of the
+  Editor page switches between the 11 gaming layouts and keeps your cuts and captions; it can
+  remember the layout for that creator's next videos. Other clips get Automatic, Letterbox and
+  Center there. The layers of a gaming clip are tied together: cut, delete, trim, split or
+  speed up one and the others do the same. Captions now fit on one line: up to 3 words (your
+  words per caption), fewer when they don't fit, so a caption no longer shows two words with
+  one below. In the editor, stretching, moving or resizing one caption changes them all, and
+  each keeps its own words. A Layout change starts right away, even while a video is being
+  processed.
+- **One editor, and "Clip Editor" is now "Clips".** Clips Kitty Editor is the only editor: the
+  old small editor (Edit this clip) is gone, and every Edit opens the clip in Clips Kitty Editor.
+  Subtitles and dubbing in 19 languages are under "Other languages…" at the top of the Editor
+  page, and the words you change on your captions there go to your translations once you export.
+  YouTube upload and your published links are in the Publish window. Publish and Publish all
+  are always on the Clips page; with no account connected, the window says how to connect one.
+  The Clips page's "Make clips again…" button is gone. A few of the old editor's
+  tools come back in later updates: the word tools, Swap speakers, plugin suggestions, Duck under voice
+  and the AI edit chat. Sharpen is in the editor as the Sharpen effect. For now the Publish window sends a clip with its own title and
+  description to every platform, without a first comment.
+- **A full editor, inside Clips Kitty (when the editor is installed).** The new Editor page
+  holds Clips Kitty Editor, a full timeline editor with tracks, captions, sound and export,
+  based on Concat. "Edit" on a clip opens that clip in it with the AI's framing kept, its
+  cuts as pieces you can drag back, and its captions as text you can change. "Edit a whole
+  video" on the Editor page opens a Library video whole, in its own shape or in 16:9, 9:16, 1:1 or 4:5, and you can open a file
+  from your PC the same way with no AI run. When you export a clip there, it becomes that
+  clip's video in the Library; a whole video or a file is saved to your export folder under
+  the name you give it in the Export window (it starts as "name - date"). If the clip was changed meanwhile (made again, for example), the export is saved next
+  to it instead and nothing is replaced. After that, anything that would make the clip
+  again from the AI's version (Re-render in the clip's panel, burned-in subtitles and
+  dubbing in other languages) asks you first, and Make clips again and Storage clean-up leave it alone. No
+  end card is added to what the editor exports. Without the editor installed, Clips Kitty
+  looks and works as before.
+- **Publish from the editor, and the editor opens straight on your clip.** "Edit"
+  now goes straight to the clip with its name and progress at the top, instead of showing your
+  projects first. A Publish button at the top of the Editor page opens the same publish window
+  as the clip's Publish on the Clips page, once your export is saved as the clip's video.
+  A whole video or a file now starts in its own shape ("Same as the video"), so a 9:16 video
+  stays 9:16, and "Edit whole video" is no longer on the Clips page.
+- **A built-in voice, and your own voice apps.** Clips Kitty now has its own voice for
+  English, Spanish, French, Hindi, Italian and Portuguese. It runs on your PC with no
+  account and no internet, and its voices may be used in videos that earn money. Dubbing
+  uses it for those languages unless you pick another voice; the other dubbing languages
+  keep the voices they had. In Settings → Voice you can instead use your own Voicebox,
+  VoiceStudio or another voice app running on this PC, for more voices or a copy of your
+  own voice. Clips Kitty doesn't install or start those apps, and only ever talks to
+  this PC. If your voice app is closed, a dub stops and says so instead of using a voice
+  you didn't pick. A voice that may not be used in videos that earn money carries a
+  "not for monetised videos" tag.
+- **A dub that wasn't made no longer says "Exported".** If the voice you picked can't speak,
+  the dub ends as failed and tells you why. The same if it stops part-way or sends silence:
+  you never get a dub that goes quiet after the first sentences.
+- **Export in other sizes, qualities and formats** (#177, #203). Settings → Export sets
+  what the Export button makes. Original, the default, still saves each clip exactly
+  as Clips Kitty made it. Custom makes a new file from 720p to 2160p, in another shape
+  (filled by cropping, a blurred background or colour bars), at Smallest file, Balanced,
+  High or your own quality, as H.264, HEVC or (with a graphics card that makes it) AV1,
+  with its frame rate and sound, and optionally kept under a size you set (a tick box,
+  off by default). The card shows about how big a minute comes out, and warns when your
+  choices would enlarge a tall clip's picture or your size limit is too small for long
+  clips.
+  Custom exports are made in the background, beside the processing queue rather than
+  behind it, with a progress bar, Cancel, and the file's size and resolution when done.
+- **Make clips again** (#190). Clips made with settings you didn't want, such as 60+
+  second clips, can be made again from the Clips page with other settings, without
+  adding the video again. Clips you edited, published, scheduled, exported or starred,
+  translated or exported in other languages, or sent to a campaign are kept exactly as
+  they were, video file included, as are clips still being published or exported, 16:9
+  Longform clips and match reels; a new title, description or hashtags you gave a clip in
+  another version of Clips Kitty counts too, an edit you applied counts even if making it
+  failed, and an export counts even after you take the star off or wipe a creator's
+  learned memory. Clips made before this update, or in another
+  version, are kept too, unless the new settings find exactly the same moment again: then
+  that clip is made again with them and keeps its title. The others are replaced only
+  once every new clip is made, and one made again shows its new video straight away.
+  If it fails, can't make one of the new clips, or you cancel it before it starts
+  replacing, the clips from before stay exactly as they were. If Clips Kitty is closed
+  while it works, every clip it was keeping has its own video back the next time it
+  starts. It waits while one of the video's clips is being published or exported.
+  When it's done, the Clips page and the queue say what changed, or that no new clips
+  were found. A video made into one whole clip, like a watched channel's Twitch clips,
+  shows that as a Whole video switch you can untick to let the AI pick moments instead.
+- **WoopSocial: make a smaller copy when a clip is over 100 MB** (off unless you tick
+  it). A clip WoopSocial would refuse is sent as a copy under about 95 MB, which is
+  deleted once it's sent.
+- **12 new caption fonts** (#174): Anton, Archivo Black, Bangers, Barlow ExtraBold, Bebas
+  Neue, Bowlby One, Kanit ExtraBold, Lilita One, Passion One Black, Poppins ExtraBold,
+  Russo One and Titan One, built into the app (SIL Open Font License), so clips look the
+  same on any PC. A language whose letters a font doesn't all have still gets a Windows
+  font that has them.
+- **Animated captions** (#174): captions can pop, fade, bounce or slide in, or fill word
+  by word like karaoke. None, the default, keeps captions as they were.
+- **Caption safe zones** (#174): keep captions clear of TikTok's, Reels' or Shorts' own
+  buttons and text. A caption with one word too long to fit between the buttons is made
+  a little smaller, and so is a Chinese, Japanese or Thai caption (written without
+  spaces) that is too long. Off by default.
+- **Caption looks** (#174): Classic, Bold pop, Clean fade, Karaoke, Bounce and Slide up
+  fill in every caption setting with one click. Classic is the look captions always had.
+- **Caption previews show the new looks** (#174): the caption example plays the animation,
+  shades what the chosen app covers and puts the caption where it will sit, and the Clip
+  Editor's caption preview uses the new fonts.
+- **Remote rendering: update both PCs** (#174). A render PC on an older Clips Kitty now
+  says it needs an update and takes no clips, instead of making clips with the new caption
+  looks in plain Arial.
+- **About this creator** (#174). On the Creators page you can write up to 600 characters
+  about a creator: who they are, what their videos are about, which moments matter. The
+  AI reads it as background when it picks clips and writes titles, descriptions and
+  hashtags, from the first video on. It adds no points by itself, wiping a creator's
+  learned memory keeps it, and left empty nothing changes. With cloud AI on your own key
+  it is sent to that provider with the rest of the request, like what was learned.
+- **Free sound effects, ready for the new editor** (#155). 56 short sound effects
+  (clicks, dings, hits, risers, zaps), public domain (CC0), now come with Clips
+  Kitty. Placing them on a clip arrives with the new editor.
+- **Ask Clips Kitty is a chat panel at the right of the window, on every page.** Like a
+  chat extension in VS Code, it stays docked beside whatever page you are on, and the
+  page makes room for it instead of being covered. Your conversation carries on as you
+  change pages, and it still knows which page you are on and which clip you have open.
+  Close it with its X and bring it back with the Ask Clips Kitty button in the
+  sidebar or Ctrl+Alt+I. Drag its left edge to make it wider
+  or narrower. It remembers whether it was open and how wide it was. It replaces the box
+  at the bottom of the dashboard and the one on the Clips page. On the Editor page, Clips
+  Kitty Editor makes room for it too: the editor's window follows the page as the panel
+  opens, closes or is dragged, and the panel knows which clip is open in the
+  editor (gaming clips included). While you are typing in the editor, Ctrl+Alt+I goes to
+  the editor: click the sidebar's Ask Clips Kitty button, or press Ctrl+F6 first. A clip
+  with animations added by Ask Clips Kitty says, when you open it in the editor, that
+  they are not carried there and an export from the editor leaves them out.
+
+- **Choose the model for Ask Clips Kitty in the panel itself.** Three dropdowns, in this
+  order: Ollama (the models on your PC), OpenRouter, and Provider key (only the providers
+  you added your own key for or signed in to; with none, it says "Add a provider key in
+  Settings"). The one holding the model in use shows it, highlighted. Each model says
+  whether it can use tools, which the panel needs. Choosing here only changes the panel:
+  your clips are still picked by the model in the sidebar. The panel never moves to a
+  paid cloud model on its own. On OpenRouter, it only goes to providers that support
+  tools, and says so plainly when a model has none.
+
+- **The box plans posts and you press the button.** Ask Clips Kitty no longer posts or
+  schedules by itself: it shows the plan as a card, and nothing goes out until you press
+  Upload these or Schedule these.
+
+- **A new tool for AI agents (MCP): `set_clip_text`.** It changes a clip's title,
+  description or hashtags, as editing them in the app does, and never posts anything.
+
 - **Two new tools for AI agents (MCP).** `start_queue` presses the Queue page's Start
   queue button, so a video an agent queued starts processing, and `clip_posts` tells
   where each clip was posted and gives the link once a post is live. The MCP server
@@ -104,6 +318,29 @@ Kitty after you change it.
   from source on an Arc or Core Ultra GPU without the XPU build, preflight names the card and
   says how to install it. If the tracking model fails its first test on the GPU, only tracking
   moves to the CPU, unless the error says the card itself failed.
+- **"Add a lower third that says GG" works in AI Chat.** A lower third with two lines now
+  takes just your words and leaves its other line blank, instead of refusing or showing the
+  block's sample words.
+- **Captions clear in the quiet parts of a clip** (#228). A caption used to stay on
+  screen through a pause when the words either side of it were in the same caption. Now
+  a pause of more than 0.8 seconds ends the caption and the next word starts a new one,
+  and no single word keeps a caption up for more than 1.2 seconds. Captions you edited
+  yourself keep their times.
+- **A clip's cuts and mutes stay on the same moments when you change its start or
+  end** in its details or with the AI chat. They used to move by as much as the start
+  did, so a cut word could come back and a moment you kept could be cut. A clip you make
+  longer now plays the part you added.
+- **Deleting a clip no longer deletes another clip's video.** When Process again finds a
+  moment that starts and ends in the same seconds as an older clip, the two share one
+  file; deleting either one used to delete it, and the other clip had nothing to play.
+- **A forced encoder setting now applies everywhere.** Setting `video.encoder` in
+  settings.yaml (`cpu`, `nvenc`, `amf`, `qsv`) used to reach only two of the places that
+  encode video, and the rest followed it only after one of those two had run. It now
+  applies to every render from the start, and a forced encoder that doesn't work on this
+  PC is tested once rather than before every encode. `auto`, the default, is unchanged.
+- **Kick VODs download again** (#264, #325). Kick changed how it serves VOD details, so
+  every Kick VOD failed with "Unable to download JSON metadata" before downloading.
+  Clips Kitty now needs yt-dlp 2026.11.23 or newer, which reads the new API.
 - **Clips are made again with FFmpeg 9, and a run whose clips all fail now says so** (#281).
   FFmpeg 9 dropped a setting Clips Kitty used on every clip, so on a PC running Clips Kitty
   from the source code with its own, newer FFmpeg, every clip failed, and the app said
@@ -144,6 +381,46 @@ Kitty after you change it.
   jumps as the fade completes. A fast pan is no longer taken for a cut, which made the
   crop jump and start looking for the ball again. Each shot also opens on the play,
   where it could open beside it and slide over during its first seconds.
+- **Fixes from testing this release and from your bug reports:**
+  - In the editor, a clip's **Export** button now says **Save**, because it saves your edits
+    into the clip on the Clips page. A whole video or your own file keeps **Export**, which
+    makes a new file in your export folder.
+  - **Tab** works on the editor's **Animations** page.
+  - AI Chat no longer says it made an edit it didn't make, and its error messages say more
+    plainly what went wrong.
+  - Animations no longer fail when the PC is busy.
+  - The end card stays off unless you tick it.
+  - Voices and dubbing no longer close Clips Kitty when your Windows user name (and so the
+    install folder) has letters outside English, like José.
+  - Kick channel watch finds new videos again. Kick changed its video links; a watch made
+    before the change keeps what it already saw, so old videos aren't queued again.
+  - The installer now carries Clips Kitty's licence and notice, and the licence texts of the
+    open-source parts it ships. It is built only from library versions that meet
+    requirements.txt, with newer certificates and HTTPS fixes.
+  - Downloads no longer sit at 8% until half the video has arrived (#219, #285, #331, #333,
+    #338).
+  - Converting an AV1 video shows "Converting video to H.264 (one time)", and Cancel stops
+    it (#309, #314, #332). With more than one video queued, Cancel stops the running one,
+    not the next download (#315).
+  - A damaged PyTorch install is named as such, with how to fix it, instead of "running on
+    CPU, nothing to do" (#223, #244, #263).
+  - An NVIDIA driver older than 580 is reported as "update your driver", not "no GPU"
+    (#280, #311, #317).
+  - Setup waits for the built-in AI runtime to finish starting instead of showing
+    "not reachable", and one broken Windows certificate no longer stops online features
+    (#280).
+  - A model download that stops moving ends with an error after 10 minutes, and Try again
+    works, instead of waiting at 99% forever (#229).
+  - When the engine doesn't start, Clips Kitty keeps a `logs\engine.log` and says the
+    engine is down, instead of blaming Ollama (#272, #341).
+  - An export Windows refuses to write says why, instead of a bare error 500 (#255).
+  - A file that isn't a video can no longer get into the video list (#266).
+  - At 150% zoom the sidebar scrolls on its own, with no second scrollbar (#321).
+  - Running from the source code: transcription works on Python 3.12 again (#299); an
+    FFmpeg older than 5.1 is stopped with the command to get the tested one; an NVIDIA PC
+    with a CPU-only PyTorch is told which command installs the GPU build (#281); and the
+    README now asks for Python 3.11 and Node.js 22 LTS and explains the cu130 PyTorch,
+    the NVIDIA driver and the Clips Kitty Editor download.
 
 ---
 

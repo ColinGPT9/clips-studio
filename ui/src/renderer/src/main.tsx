@@ -13,6 +13,20 @@ installBrowserShim()
 
 applyAppearance(loadAppearance())
 
+// A file dropped anywhere in the window outside AI Chat's panel does nothing.
+// Without this, Electron opened a dropped video in place of the whole app.
+// Only preventDefault, never stopPropagation: the panel's own drop handler
+// (AssistantPanel, React's listeners on the root) has already run by now,
+// and what it took (defaultPrevented) is left as it said. Elsewhere the
+// pointer shows that a drop does nothing.
+for (const type of ['dragover', 'drop'] as const) {
+  window.addEventListener(type, (e: DragEvent) => {
+    if (e.defaultPrevented || !e.dataTransfer || !Array.from(e.dataTransfer.types).includes('Files')) return
+    e.preventDefault()
+    if (type === 'dragover') e.dataTransfer.dropEffect = 'none'
+  })
+}
+
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
     {/* Outside App on purpose: a crash in App's own render has to be caught
