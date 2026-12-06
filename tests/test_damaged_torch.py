@@ -112,6 +112,9 @@ def test_preflight_from_source_says_to_install_the_requirements(monkeypatch):
 ])
 def test_preflight_reads_as_before_for_a_gpu_reason(monkeypatch, reason):
     monkeypatch.setattr(gpu, "cuda_usable", lambda: (False, reason))
+    # gpu_status() also asks about an Intel GPU (#330); without torch (CI's
+    # light install) that answer would read as a damaged install.
+    monkeypatch.setattr(gpu, "xpu_usable", lambda: (False, gpu.NO_XPU))
     check = preflight.check_gpu()
     assert check.detail == f"{reason} — running on CPU"
     assert check.fix != REINSTALL_HINT
