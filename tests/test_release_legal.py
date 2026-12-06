@@ -21,6 +21,7 @@ SCRIPTS = ROOT / "scripts"
 if str(SCRIPTS) not in sys.path:
     sys.path.insert(0, str(SCRIPTS))
 
+import release_bundles  # noqa: E402
 import release_legal  # noqa: E402
 import third_party_licenses as tpl  # noqa: E402
 
@@ -98,6 +99,10 @@ def _fake_unpacked(tmp_path):
     internal = unpacked / "resources" / "backend" / "_internal"
     internal.mkdir(parents=True)
     (internal / "THIRD-PARTY-LICENSES.txt").write_text("licences", encoding="utf-8")
+    # The bundled programs' own licence files (scripts/release_bundles.py).
+    for name in release_bundles.licence_files():
+        (unpacked / "resources" / name).parent.mkdir(parents=True, exist_ok=True)
+        (unpacked / "resources" / name).write_text("licence", encoding="utf-8")
     return unpacked
 
 

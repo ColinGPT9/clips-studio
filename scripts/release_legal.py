@@ -24,6 +24,10 @@ import shutil
 import zipfile
 from pathlib import Path
 
+# Bundled programs (Clips Kitty Editor, ...) carry their own licence files in
+# their folders under resources/; release_bundles lists them.
+import release_bundles
+
 ROOT = Path(__file__).resolve().parent.parent
 STAGE = ROOT / "build" / "legal"
 LICENCES = ROOT / "licences"
@@ -49,6 +53,7 @@ def expected_files(licences: Path = LICENCES) -> list[str]:
         if path.is_file():
             wanted.append(f"{LEGAL_DIR}/licences/{path.relative_to(licences).as_posix()}")
     wanted.append(PYTHON_LICENCES)
+    wanted.extend(release_bundles.licence_files())
     return wanted
 
 

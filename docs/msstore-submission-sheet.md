@@ -78,8 +78,17 @@ Expect PEGI 3 / ESRB Everyone.
 
 Upload: **`release\ClipsStudio-1.1.2-x64.appx`** (7.60 GB)
 
-The next package, with Clips Kitty Editor inside, is about **7.5-8 GB**
-(2.1.0's was 7.52 GB; the editor adds about 0.16 GB). The Store's limit is 25 GB.
+The next package, with Clips Kitty Editor inside, is about **7.7 GB**
+(2.1.0's was 7.52 GB). The editor was measured from its pinned folder: 404 MB
+installed, about 0.16 GB compressed into the package (30 files in
+`resources/editor`). The Store's limit is 25 GB.
+
+Clips Kitty Editor is a second program inside the package: its own exe with
+its own licence (AGPL-3.0-or-later, its LICENSE, THIRD_PARTY_NOTICES.md and
+PATCHES.md beside it), started by the app as a child process. Its exe and its
+FFmpeg, ggml and whisper DLLs are not code-signed; the Microsoft runtime and
+ONNX Runtime DLLs carry Microsoft's signatures. The Store re-signs the
+package as a whole.
 
 The unsigned one in `release/`, not the signed copy in `build/msix-signing/`.
 Microsoft re-signs after certification; the local signature exists only so the

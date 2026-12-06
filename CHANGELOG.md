@@ -12,6 +12,9 @@ fixed were often broken in a way that only showed up on somebody else's machine.
 
 ### Added
 
+- **The editor comes with the app.** Clips Kitty Editor is now inside the installer and the
+  Microsoft Store package, so the Editor page works straight after installing, with nothing else to
+  download or unzip.
 - **Connect your own AI apps.** New in
   Settings → AI, **Connect AI apps** gives copy-ready setup lines for Claude Code, Claude Desktop,
   Codex and other apps on your PC, and a switch (off by default) that lets them edit the open

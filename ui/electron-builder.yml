@@ -63,6 +63,16 @@ extraResources:
     to: legal
     filter:
       - "**/*"
+  # Clips Kitty Editor, a separate program (AGPL-3.0-or-later, based on
+  # Concat) with its own LICENSE, THIRD_PARTY_NOTICES.md and PATCHES.md
+  # beside it. core.binaries.editor_dir() finds it in resources/editor.
+  # build/editor is filled by scripts/fetch_editor.py, checked against its
+  # pin, and both build scripts check the packed copy file by file
+  # (scripts/release_bundles.py).
+  - from: ../build/editor
+    to: editor
+    filter:
+      - "**/*"
 
 win:
   # nsis-web, not plain nsis. makensis.exe is a 32-bit program: it memory-maps
