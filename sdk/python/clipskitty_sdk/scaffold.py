@@ -52,7 +52,7 @@ TEMPLATES = {
 # is the newest release in CHANGELOG.md when this was last checked;
 # tests/test_plugin_sdk_new.py fails when a newer release is added there.
 TEMPLATE_REQUIRES = ">=2.0"
-FLOOR_REVIEWED_AT = "2.1.0"
+FLOOR_REVIEWED_AT = "3.0.0"
 
 # What a plugin made where nobody can be asked gets.
 DEFAULT_PUBLISHER = "your-github-name"

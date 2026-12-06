@@ -201,7 +201,7 @@ capped, and can be switched off.
 **Video editor.** Clips Kitty Editor, built on the open-source Concat editor, opens each
 clip on a timeline: cuts, mutes, volume, fades, speed, captions, music, colour looks,
 titles and images over the video. Subtitles and dubbing in other languages are there too.
-The AI edit chat comes back in a later update.
+The AI edit chat comes back in a later update. Animations, added by hand or with AI Chat, sit on the same timeline as their own layers.
 
 **Long-form processing.** An opt-in 16:9 path using the same analysis: horizontal
 clips, X/Twitter-length cuts, a best-of highlight reel, or the full stream with dead
@@ -218,6 +218,13 @@ through Ollama.
 
 ## Features
 
+- **Clips Kitty Editor**: a full video editor inside the app, built on the open-source Concat
+  editor. Edit on any clip opens it with the AI's framing, cuts and captions ready to change,
+  and a whole video or your own file opens the same way. It comes with the installer, so there
+  is nothing else to download.
+- **Animations**: lower thirds, subscribe buttons, title cards and more, made with HyperFrames.
+  Ask AI Chat for one, or pick one by hand in the editor's Animations tab. Each lands as its own
+  layer you can move, trim or delete, and gaming clips get a GG pop that reads over any game.
 - **Multimodal clip detection**: moments scored 0–100 by fusing what's said, audio
   excitement, visual activity, on-screen reactions, and hook/payoff strength. Every
   clip clearing the quality bar is kept, with no arbitrary cap.
@@ -254,11 +261,12 @@ through Ollama.
   another colour, and one it gets wrong can be switched by hand.
 - **AI edit chat** (coming back in a later update): describe what's wrong in plain
   language and it re-edits.
-- **Ask Clips Kitty**: the chat panel at the right of the window, on every page, like a
-  chat extension in VS Code (close it, and the sidebar button or Ctrl+Alt+I
+- **AI Chat** (formerly Ask Clips Kitty): the chat panel beside every page, like a chat
+  extension in VS Code (close it, and the AI Chat button at the top right or Ctrl+Alt+I
   brings it back). Say what you want in a sentence, such as *"clip this stream, make sure you include when I died to the boss,
   with big yellow captions"*, and it queues the video, tells the clip picker what to look
-  for and sets the options you named. **It needs a Gemma 4 model**: see
+  for and sets the options you named. Attach a video with the paperclip and it clips it,
+  or ask for an animation on a clip. **It needs a Gemma 4 model**: see
   [Ask Clips Kitty needs a model that can use tools](#ask-clips-kitty-needs-a-model-that-can-use-tools).
 - **AI titles, descriptions, and hashtags**, all editable before export.
 - **Creator Profiles**: the app learns each creator over time to pick and title clips

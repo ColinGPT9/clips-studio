@@ -225,7 +225,7 @@ para a pontuação é somada, tem limite e pode ser desligada.
 **Editor de vídeo.** O Clips Kitty Editor, baseado no editor de código aberto Concat, abre
 cada clipe numa linha do tempo: cortes, silenciamentos, volume, fades, velocidade, legendas,
 música, looks de cor, títulos e imagens sobre o vídeo. As legendas e a dublagem em outros
-idiomas também estão lá. O chat de edição com IA volta numa atualização futura.
+idiomas também estão lá. O chat de edição com IA volta numa atualização futura. As animações, colocadas à mão ou pelo AI Chat, ficam na mesma linha do tempo como camadas próprias.
 
 **Processamento de formato longo.** Um caminho 16:9 opcional que usa a mesma análise: clipes
 horizontais, cortes no tamanho do X/Twitter, um compilado com os melhores momentos ou a live
@@ -244,6 +244,8 @@ GPU através do Ollama.
 
 ## Recursos
 
+- **Clips Kitty Editor**: um editor de vídeo completo dentro do app, feito sobre o editor de código aberto Concat. Editar abre qualquer clipe com o enquadramento da IA, os cortes e as legendas prontos para mudar, e um vídeo inteiro ou um arquivo seu abre do mesmo jeito. Ele vem com o instalador, então não tem mais nada para baixar.
+- **Animações**: tarjas com nome, botões de inscrever-se, cartelas de título e mais, feitas com HyperFrames. Peça uma ao AI Chat ou escolha uma à mão na aba Animações do editor. Cada uma entra como uma camada própria, que você pode mover, aparar ou apagar, e os clipes de games ganham um GG que pula na tela e dá para ler em cima de qualquer jogo.
 - **Detecção multimodal de clipes**: momentos pontuados de 0 a 100 combinando o que é dito, a
   empolgação no áudio, a atividade visual, as reações na tela e a força do gancho/desfecho.
   Todo clipe que passa da barra de qualidade é mantido, sem limite arbitrário.
@@ -281,10 +283,10 @@ GPU através do Ollama.
   legendas do segundo falante podem ter outra cor, e uma que ele atribuir errado pode ser trocada
   à mão.
 - **Chat de edição com IA** (volta numa atualização futura): descreva o que está errado em linguagem simples e ele edita de novo.
-- **Ask Clips Kitty**: a caixa de texto na parte de baixo do painel. Diga o que você quer numa
+- **AI Chat** (antes Ask Clips Kitty): o painel de chat ao lado de todas as páginas, como uma extensão de chat no VS Code (feche e o botão AI Chat no canto superior direito ou Ctrl+Alt+I traz ele de volta). Diga o que você quer numa
   frase, como *"clipa esta live, não deixa de incluir quando eu morri pro chefão, com legendas
   grandes e amarelas"*, e ele coloca o vídeo na fila, diz ao seletor de clipes o que procurar e
-  ajusta as opções que você citou. **Ela precisa de um modelo Gemma 4**: veja
+  ajusta as opções que você citou. Anexe um vídeo pelo botão de anexar e ele faz os clipes, ou peça uma animação em um clipe. **Ela precisa de um modelo Gemma 4**: veja
   [A caixa de texto na parte de baixo precisa do Gemma 4](#the-text-box-at-the-bottom-needs-gemma-4).
 - **Títulos, descrições e hashtags com IA**, todos editáveis antes de exportar.
 - **Perfis de Criador**: o app aprende sobre cada criador com o tempo para escolher e dar títulos

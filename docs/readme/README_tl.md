@@ -231,7 +231,7 @@ score ay dagdag lang, may limit, at puwedeng i-off.
 **Video editor.** Binubuksan ng Clips Kitty Editor, na gawa sa open-source na Concat editor,
 ang bawat clip sa isang timeline: mga cut, mute, volume, fade, bilis, caption, musika, mga
 color look, title at mga larawan sa ibabaw ng video. Nandoon din ang subtitles at dubbing sa
-ibang wika. Babalik ang AI edit chat sa isang susunod na update.
+ibang wika. Babalik ang AI edit chat sa isang susunod na update. Ang mga animation, idinagdag man nang mano-mano o sa AI Chat, ay nasa parehong timeline bilang sarili nilang mga layer.
 
 **Long-form na pagproseso.** Isang opsyonal na 16:9 na daan na gumagamit ng parehong
 pagsusuri: horizontal na clip, cut na kasinghaba ng pang-X/Twitter, isang best-of
@@ -251,6 +251,8 @@ GPU sa pamamagitan ng Ollama.
 
 ## Mga feature
 
+- **Clips Kitty Editor**: isang buong video editor sa loob ng app, gawa sa open-source na editor na Concat. Binubuksan ng Edit ang kahit anong clip nang handa nang baguhin ang framing ng AI, ang mga cut at ang captions, at ganoon din bumubukas ang buong video o sarili mong file. Kasama na ito sa installer, kaya wala ka nang ibang kailangang i-download.
+- **Animations**: lower thirds, subscribe button, title card at iba pa, gawa sa HyperFrames. Humingi ng isa sa AI Chat, o pumili ka mismo sa Animations tab ng editor. Bawat isa ay pumapasok bilang sarili nitong layer na puwede mong ilipat, i-trim o burahin, at may GG pop ang mga gaming clip na nababasa sa ibabaw ng kahit anong laro.
 - **Multimodal na paghahanap ng clip**: binibigyan ng score na 0–100 ang mga moment sa
   pagsasama ng sinasabi, sigla ng audio, galaw sa video, mga reaksyon sa screen, at lakas
   ng hook/payoff. Itinatago ang bawat clip na pumasa sa quality bar, nang walang basta-basta
@@ -293,11 +295,11 @@ GPU sa pamamagitan ng Ollama.
   nag-uusap, puwedeng ibang kulay ang captions ng pangalawang nagsasalita, at ang maling
   natukoy nito ay puwedeng palitan nang mano-mano.
 - **AI edit chat** (babalik sa isang susunod na update): ilarawan ang mali sa simpleng salita at ie-edit nito ulit.
-- **Ask Clips Kitty**: ang text box sa ibaba ng dashboard. Sabihin sa isang pangungusap
+- **AI Chat** (dating Ask Clips Kitty): ang chat panel sa tabi ng bawat page, gaya ng chat extension sa VS Code (kapag isinara mo, ibabalik ito ng AI Chat button sa kanang itaas o ng Ctrl+Alt+I). Sabihin sa isang pangungusap
   ang gusto mo, gaya ng *"i-clip mo itong stream, siguraduhin mong kasama yung namatay ako
   sa boss, na may malaking dilaw na captions"*, at ipipila nito ang video, sasabihin sa
   pumipili ng clip kung ano ang hahanapin, at itatakda ang mga opsyong binanggit mo.
-  **Kailangan nito ng Gemma 4 na model**: tingnan ang
+  Mag-attach ng video gamit ang paperclip at gagawan nito ng clips, o humingi ng animation sa isang clip. **Kailangan nito ng Gemma 4 na model**: tingnan ang
   [Kailangan ng text box sa ibaba ang Gemma 4](#the-text-box-at-the-bottom-needs-gemma-4).
 - **AI na title, description at hashtag**, lahat nae-edit bago mag-export.
 - **Creator Profiles**: natututunan ng app ang bawat creator sa paglipas ng panahon para

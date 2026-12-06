@@ -8,7 +8,13 @@ fixed were often broken in a way that only showed up on somebody else's machine.
 
 ---
 
-## Unreleased
+## 3.0.0 (2026-12-06): the Clips Kitty Editor, animations and AI Chat
+
+A full video editor now comes inside the app: Edit on any clip opens it in Clips Kitty
+Editor, with its cuts, captions and framing ready to change. Animations can be added from
+AI Chat or by hand, AI Chat can clip a video you attach, and the editor and animations
+work straight after installing. This release also fixes 13 problems reported on GitHub,
+takes in fixes from seven contributors, and moves Clips Kitty to the Apache-2.0 licence.
 
 ### Added
 
@@ -322,7 +328,7 @@ Kitty after you change it.
   PyTorch and still run on the CPU on Intel graphics, with the same message as before. Running
   from source on an Arc or Core Ultra GPU without the XPU build, preflight names the card and
   says how to install it. If the tracking model fails its first test on the GPU, only tracking
-  moves to the CPU, unless the error says the card itself failed.
+  moves to the CPU, unless the error says the card itself failed. Thanks to [@ZunulNoor](https://github.com/ZunulNoor) (#330).
 - **"Add a lower third that says GG" works in AI Chat.** A lower third with two lines now
   takes just your words and leaves its other line blank, instead of refusing or showing the
   block's sample words.
@@ -426,6 +432,15 @@ Kitty after you change it.
     with a CPU-only PyTorch is told which command installs the GPU build (#281); and the
     README now asks for Python 3.11 and Node.js 22 LTS and explains the cu130 PyTorch,
     the NVIDIA driver and the Clips Kitty Editor download.
+- **Fixes from contributors, thank you:**
+  - German reads more naturally across the app, by [@nl-code-max](https://github.com/nl-code-max) (#339).
+  - 173 more Bengali strings are translated, by [@khavjhav](https://github.com/khavjhav) (#260).
+  - The setup window no longer cuts off its buttons on a short screen, by [@jjchann03](https://github.com/jjchann03) (#271).
+  - The pass that looks at a video's frames now shows its progress instead of running
+    silently, by [@Seyamalam](https://github.com/Seyamalam) (#268).
+  - xAI transcription sends the language, so its requests are accepted, by [@thestoicsage](https://github.com/thestoicsage) (#282).
+  - PyAV stays below 19, so transcription works from the source code on Python 3.12, by
+    [@AhsAhyan](https://github.com/AhsAhyan) (#329).
 
 ---
 

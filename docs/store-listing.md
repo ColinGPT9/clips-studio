@@ -40,26 +40,27 @@ Turn long videos into vertical clips using AI that runs on your own PC. Paste a 
 
 ## What's new in this version (1,500 max)
 
-Shown on the listing for the current release. No other companies' names in new copy: the names below that stay (Windows, NVIDIA, GitHub, Ollama) passed review before. 2.0:
+Shown on the listing for the current release. No other companies' names in new copy: the names below that stay (Windows, NVIDIA, GitHub, Ollama) passed review before, and this text adds none. 3.0:
 
 ```
-Version 2.0
+Version 3.0
 
-Videos no longer get stuck at "Transcribing" when your graphics card does the transcription: the libraries it needs now come with the app, and if they can't be loaded it carries on with the processor instead of failing.
+A full video editor now comes inside the app. Open any clip to change its cuts, captions and framing, with nothing else to install.
 
 New:
-• Sports, starting with soccer: tick Sports for a match and get its goals, saves and cards as clips, with a match recap and team or player reels if you want them.
-• Game streams and reaction videos: the streamer's webcam and the game together, in eleven layouts.
-• Watched channels: Clips Kitty clips a channel's new videos by itself, and can post them for you.
-• Cloud AI when your PC is too old for a model of its own: sign in with your own account at a cloud AI service.
-• 16:9 and 9:16 clips of the same video in one go.
-• Tell it what the clips should be about, in a sentence.
+• Animations: ask the AI Chat panel for one, or pick one by hand in the editor. Each is its own layer you can move, trim or delete, and game clips get a "GG" pop.
+• AI Chat stays beside every page. Attach a video and it makes the clips for you.
+• In the editor, a clip's button now says Save: it saves your changes into that clip.
+• Subtitles and dubbing in other languages are now in the editor, with a built-in voice for six languages that runs on your PC.
+• Clips Kitty is now under the Apache-2.0 licence.
 
 Fixed:
-• 16:9 clips no longer fail with error 404 when the AI model in settings isn't downloaded.
-• Cancel stops a long video while it's being analysed.
-• One odd answer from the AI model no longer fails a whole video.
-• The minimum clip score can be changed in Settings, under Advanced settings.
+• Downloads no longer sit at 8%, and converting a video can be cancelled.
+• Model downloads no longer wait at 99% forever.
+• An old graphics driver is reported as "update your driver", not "no graphics card".
+• When the engine doesn't start, Clips Kitty says so and keeps a log.
+• An export that can't be written says why.
+• Plus more fixes sent in by the people who use it.
 ```
 
 ## Description (10,000 max)
@@ -69,7 +70,7 @@ Clips Kitty finds the best moments in a long video and cuts them into vertical c
 
 Everything runs on your computer.
 
-That is the part that makes it different. Most AI clipping tools upload your video to a server, charge a monthly fee, and cap how many clips you get. Clips Kitty does the transcription, the scoring, the speaker tracking, the subtitles and the rendering locally, on your own hardware. Your footage never leaves your computer unless you tell it to publish, or choose cloud AI. There is no subscription, no clip limit, and no account to create.
+That is the part that makes it different. Most AI clipping tools upload your video to a server, charge a monthly fee, and cap how many clips you get. Clips Kitty does the transcription, the scoring, the speaker tracking, the subtitles and the rendering locally, on your own hardware. Your footage never leaves your computer unless you tell it to publish, or choose cloud AI. There is no subscription, 0 usage fees, no clip limit, and no account to create.
 
 WHAT IT DOES
 
@@ -83,7 +84,8 @@ WHAT IT DOES
 • Speaks 19 languages: translate, subtitle and dub clips into any of them
 • Learns a creator: recurring jokes, catchphrases and running bits feed into how their moments are scored
 • Longer edits too: assemble a long-form cut, not only short clips
-• Edit before you publish: adjust the crop, the captions, the music and the branding
+• A full video editor inside the app: change a clip's cuts, captions, crop and branding before you publish
+• Animations: add one by hand in the editor, or ask the AI Chat panel for it
 
 YOUR CHOICE OF AI MODEL
 
@@ -102,18 +104,18 @@ WHAT YOU NEED
 
 ABOUT THIS RELEASE
 
-Clips Kitty is a stable release, version 2. The known issues are listed openly in the repository, and there is a feedback button in the app that files a report for you without needing a GitHub account.
+Clips Kitty is a stable release, version 3. The known issues are listed openly in the repository, and there is a feedback button in the app that files a report for you without needing a GitHub account.
 
 It was built for IRL, just-chatting and talking-head content, which is what it is tested on most. It also clips game streams and reaction videos, and soccer matches. VTubers are not supported.
 ```
 
 ## App features (200 chars each, 20 max)
 
-Displayed as a bulleted list, so short lines beat complete sentences. Eleven
+Displayed as a bulleted list, so short lines beat complete sentences. Twelve
 rather than the maximum twenty: a reader skims the first few and stops, and a
 long list buries the two that actually sell it (runs on your PC, no
 subscription). 2.0 added the three for soccer, game streams and watched
-channels.
+channels, and 3.0 the editor and animations.
 
 ```
 Runs on your PC. Nothing uploaded unless you publish or choose cloud AI
@@ -124,6 +126,7 @@ Clips soccer matches: goals, saves and cards
 Webcam and game together for game streams
 Clips a followed channel's new videos by itself
 Burns in word-timed subtitles
+A full video editor and animations, inside the app
 Translates and dubs into 19 languages
 Pick the local AI model that suits your hardware, or use cloud AI
 No subscription, no account, no clip limit

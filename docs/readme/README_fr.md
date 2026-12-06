@@ -235,7 +235,7 @@ désactivable.
 clip sur une timeline : coupes, passages muets, volume, fondus, vitesse, sous-titres,
 musique, looks de couleur, titres et images par-dessus la vidéo. Les sous-titres et le
 doublage dans d'autres langues y sont aussi. Le chat de montage par IA revient dans une
-prochaine mise à jour.
+prochaine mise à jour. Les animations, ajoutées à la main ou avec AI Chat, se placent sur la même timeline, chacune sur son propre calque.
 
 **Traitement en format long.** Un mode 16:9 optionnel qui utilise la même analyse : clips
 horizontaux, coupes à la durée de X/Twitter, un best-of, ou le stream complet sans les
@@ -255,6 +255,8 @@ le GPU via Ollama.
 
 ## Fonctionnalités
 
+- **Clips Kitty Editor** : un éditeur vidéo complet dans l'application, basé sur l'éditeur open source Concat. Modifier ouvre n'importe quel clip avec le cadrage de l'IA, ses coupes et ses sous-titres prêts à être changés, et une vidéo entière ou votre propre fichier s'ouvre de la même façon. Il est fourni avec l'installateur, il n'y a donc rien d'autre à télécharger.
+- **Animations** : bandeaux de nom, boutons d'abonnement, cartons de titre et plus, faits avec HyperFrames. Demandez-en une à AI Chat ou choisissez-la à la main dans l'onglet Animations de l'éditeur. Chacune arrive comme un calque à part, que vous pouvez déplacer, raccourcir ou supprimer, et les clips de jeu ont un « GG » qui surgit, lisible sur n'importe quel jeu.
 - **Détection multimodale des clips** : les moments sont notés de 0 à 100 en combinant ce
   qui est dit, l'intensité de l'audio, l'activité à l'image, les réactions à l'écran et la
   force de l'accroche et de la chute. Tous les clips qui passent la barre de qualité sont
@@ -297,11 +299,11 @@ le GPU via Ollama.
   sous-titres de la deuxième peuvent prendre une autre couleur, et une réplique mal
   attribuée peut être réassignée à la main.
 - **Chat de montage par IA** (de retour dans une prochaine mise à jour) : décrivez ce qui ne va pas avec vos mots, et il refait le montage.
-- **Ask Clips Kitty** : la zone de texte en bas du tableau de bord. Dites ce que vous
+- **AI Chat** (anciennement Ask Clips Kitty) : le panneau de discussion à côté de chaque page, comme une extension de chat dans VS Code (fermez-le, et le bouton AI Chat en haut à droite ou Ctrl+Alt+I le fait revenir). Dites ce que vous
   voulez en une phrase, par exemple *« fais des clips de ce stream, n'oublie pas le moment
   où le boss m'a tué, avec de gros sous-titres jaunes »*, et il met la vidéo en file
   d'attente, indique au sélecteur de clips quoi chercher et règle les options que vous avez
-  citées. **Il a besoin d'un modèle Gemma 4** : voir
+  citées. Joignez une vidéo avec le trombone et il en fait des clips, ou demandez une animation sur un clip. **Il a besoin d'un modèle Gemma 4** : voir
   [La zone de texte du bas a besoin de Gemma 4](#the-text-box-at-the-bottom-needs-gemma-4).
 - **Titres, descriptions et hashtags par IA**, tous modifiables avant l'export.
 - **Profils de créateur** : l'application apprend à connaître chaque créateur au fil du

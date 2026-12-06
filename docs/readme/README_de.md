@@ -222,7 +222,7 @@ abschalten.
 Clip auf einer Zeitleiste: Schnitte, Stummschaltungen, Lautstärke, Blenden, Geschwindigkeit,
 Untertitel, Musik, Farblooks, Titel und Bilder über dem Video. Untertitel und
 Synchronisation in anderen Sprachen gibt es dort auch. Der KI-Bearbeitungschat kommt in
-einem späteren Update zurück.
+einem späteren Update zurück. Animationen, von Hand oder mit AI Chat hinzugefügt, liegen als eigene Ebenen auf derselben Zeitleiste.
 
 **Verarbeitung im Langformat.** Ein optionaler 16:9-Weg mit derselben Analyse: horizontale
 Clips, Schnitte in X/Twitter-Länge, ein Best-of-Highlight-Reel oder der komplette Stream ohne
@@ -241,6 +241,8 @@ solange das noch geht. Ein Glossar schützt Kanalnamen, Sponsoren und Insider-Wi
 
 ## Funktionen
 
+- **Clips Kitty Editor**: ein vollständiger Videoeditor in der App, gebaut auf dem Open-Source-Editor Concat. „Bearbeiten“ öffnet jeden Clip mit dem Bildausschnitt der KI, seinen Schnitten und Untertiteln, bereit zum Ändern, und ein ganzes Video oder eine eigene Datei öffnet sich genauso. Er kommt mit dem Installationsprogramm, es gibt also nichts weiter herunterzuladen.
+- **Animationen**: Bauchbinden, Abonnieren-Buttons, Titelkarten und mehr, gemacht mit HyperFrames. Bitte AI Chat um eine oder wähle sie von Hand im Animationen-Tab des Editors. Jede landet als eigene Ebene, die du verschieben, kürzen oder löschen kannst, und Gaming-Clips bekommen einen GG-Pop, der über jedem Spiel lesbar ist.
 - **Multimodale Clip-Erkennung**: Momente werden von 0–100 bewertet, indem das Gesagte, die Aufregung im
   Ton, die Aktivität im Bild, Reaktionen auf dem Bildschirm und die Stärke von Hook/Pointe zusammengeführt werden.
   Jeder Clip, der die Qualitätsschwelle überschreitet, bleibt erhalten, ohne willkürliche Obergrenze.
@@ -274,10 +276,10 @@ solange das noch geht. Ein Glossar schützt Kanalnamen, Sponsoren und Insider-Wi
   Zeile vor dem Export. Wenn zwei Leute reden, können die Untertitel der zweiten Person eine andere Farbe
   bekommen, und eine falsche Zuordnung lässt sich von Hand umstellen.
 - **KI-Bearbeitungschat** (kommt in einem späteren Update zurück): Beschreib in einfachen Worten, was nicht passt, und er bearbeitet neu.
-- **Ask Clips Kitty**: das Textfeld unten im Dashboard. Sag in einem Satz, was du willst, etwa
+- **AI Chat** (früher Ask Clips Kitty): das Chat-Panel neben jeder Seite, wie eine Chat-Erweiterung in VS Code (schließt du es, holt es der AI-Chat-Button oben rechts oder Strg+Alt+I zurück). Sag in einem Satz, was du willst, etwa
   *„clippe diesen Stream, nimm auf jeden Fall rein, wie ich gegen den Boss gestorben bin,
   mit großen gelben Untertiteln“*, und es stellt das Video in die Warteschlange, sagt der Clip-Auswahl, worauf sie
-  achten soll, und setzt die Optionen, die du genannt hast. **Es braucht ein Gemma-4-Modell**: siehe
+  achten soll, und setzt die Optionen, die du genannt hast. Häng mit der Büroklammer ein Video an, und es macht Clips daraus, oder bitte um eine Animation auf einem Clip. **Es braucht ein Gemma-4-Modell**: siehe
   [Das Textfeld unten braucht Gemma 4](#the-text-box-at-the-bottom-needs-gemma-4).
 - **KI-Titel, -Beschreibungen und -Hashtags**, alle vor dem Export bearbeitbar.
 - **Creator-Profile**: Die App lernt jeden Creator mit der Zeit kennen, um Clips besser auszuwählen

@@ -228,7 +228,7 @@ ve kapatılabilir.
 Editor, her klibi bir zaman çizelgesinde açar: kesimler, sessize almalar, ses seviyesi,
 geçişler (fade), hız, altyazılar, müzik, renk görünümleri, başlıklar ve videonun üzerine
 resimler. Başka dillerde altyazı ve seslendirme de orada. Yapay zekâ ile düzenleme sohbeti
-sonraki bir güncellemede geri geliyor.
+sonraki bir güncellemede geri geliyor. Elle ya da AI Chat ile eklenen animasyonlar, aynı zaman çizelgesinde kendi katmanları olarak durur.
 
 **Uzun format işleme.** Aynı analizi kullanan, isteğe bağlı bir 16:9 yolu: yatay klipler,
 X/Twitter uzunluğunda kesitler, en iyi anlardan oluşan bir derleme ya da ölü anları
@@ -248,6 +248,8 @@ donanımsal video kodlama (otomatik algılanır, CPU yedeğiyle) ve Ollama üzer
 
 ## Özellikler
 
+- **Clips Kitty Editor**: uygulamanın içinde, açık kaynak Concat düzenleyicisi üzerine kurulu tam bir video düzenleyici. Herhangi bir klipte Düzenle'ye bastığınızda klip, yapay zekânın kadrajı, kesimleri ve altyazılarıyla değiştirilmeye hazır açılır; videonun tamamı veya kendi dosyanız da aynı şekilde açılır. Kurulum programıyla birlikte gelir, yani başka bir şey indirmeniz gerekmez.
+- **Animasyonlar**: alt bantlar, abone ol düğmeleri, başlık kartları ve daha fazlası, HyperFrames ile yapılır. AI Chat'ten isteyin ya da düzenleyicinin Animasyonlar sekmesinden elle seçin. Her biri taşıyabileceğiniz, kırpabileceğiniz veya silebileceğiniz ayrı bir katman olarak eklenir; oyun kliplerinde her oyunun üstünde okunabilen bir GG patlaması da var.
 - **Çok kipli klip tespiti**: anlar; söylenenler, sesteki heyecan, görsel hareketlilik,
   ekrandaki tepkiler ve kanca/doruk gücü birleştirilerek 0–100 arasında puanlanır. Kalite
   çıtasını geçen her klip tutulur; keyfi bir üst sınır yoktur.
@@ -287,10 +289,10 @@ donanımsal video kodlama (otomatik algılanır, CPU yedeğiyle) ve Ollama üzer
   değiştirilebilir.
 - **Yapay zekâ ile düzenleme sohbeti** (sonraki bir güncellemede geri geliyor): neyin yanlış olduğunu günlük dille anlatın, o
   yeniden düzenlesin.
-- **Ask Clips Kitty**: kontrol panelinin altındaki metin kutusu. Ne istediğinizi tek
+- **AI Chat** (eski adı Ask Clips Kitty): VS Code'daki bir sohbet eklentisi gibi her sayfanın yanında duran sohbet paneli (kapatırsanız sağ üstteki AI Chat düğmesi veya Ctrl+Alt+I onu geri getirir). Ne istediğinizi tek
   cümleyle söyleyin, örneğin *"bu yayından klip çıkar, boss'a öldüğüm anı mutlaka ekle,
   altyazılar büyük ve sarı olsun"*; videoyu sıraya alır, klip seçiciye neye bakması
-  gerektiğini söyler ve belirttiğiniz seçenekleri ayarlar. **Bir Gemma 4 modeli
+  gerektiğini söyler ve belirttiğiniz seçenekleri ayarlar. Ataş düğmesiyle bir video ekleyin, ondan klipler çıkarsın; ya da bir klibe animasyon eklemesini isteyin. **Bir Gemma 4 modeli
   gerekir**: bkz.
   [Alttaki metin kutusu Gemma 4 gerektirir](#the-text-box-at-the-bottom-needs-gemma-4).
 - **Yapay zekâ ile başlıklar, açıklamalar ve hashtag'ler**; hepsi dışa aktarmadan önce

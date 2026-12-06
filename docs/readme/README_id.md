@@ -220,7 +220,7 @@ dibatasi, dan bisa dimatikan.
 **Editor video.** Clips Kitty Editor, yang dibangun di atas editor open source Concat,
 membuka setiap klip di timeline: potongan, pembisuan, volume, fade, kecepatan, caption,
 musik, tampilan warna, judul, dan gambar di atas video. Subtitle dan sulih suara dalam
-bahasa lain juga ada di sana. Chat edit AI kembali di pembaruan berikutnya.
+bahasa lain juga ada di sana. Chat edit AI kembali di pembaruan berikutnya. Animasi, ditambahkan sendiri atau lewat AI Chat, ada di timeline yang sama sebagai layer sendiri.
 
 **Pemrosesan format panjang.** Jalur 16:9 opsional yang memakai analisis yang sama: klip
 horizontal, potongan seukuran X/Twitter, highlight reel berisi momen terbaik, atau stream lengkap dengan
@@ -239,6 +239,8 @@ melalui Ollama.
 
 ## Fitur
 
+- **Clips Kitty Editor**: editor video lengkap di dalam aplikasi, dibangun di atas editor open source Concat. Edit di klip mana pun membukanya dengan framing dari AI, potongan, dan caption yang siap diubah, dan video utuh atau file milikmu sendiri terbuka dengan cara yang sama. Editor ini ikut di installer, jadi tidak ada lagi yang perlu diunduh.
+- **Animasi**: lower third, tombol subscribe, kartu judul, dan lainnya, dibuat dengan HyperFrames. Minta satu ke AI Chat, atau pilih sendiri di tab Animasi pada editor. Masing-masing masuk sebagai layer sendiri yang bisa kamu pindahkan, potong, atau hapus, dan klip gaming punya efek GG yang muncul dan terbaca di atas game apa pun.
 - **Deteksi klip multimodal**: momen dinilai 0–100 dengan menggabungkan apa yang diucapkan, keseruan
   audio, aktivitas visual, reaksi di layar, dan kekuatan hook/payoff. Setiap
   klip yang lolos standar kualitas disimpan, tanpa batas jumlah yang sembarangan.
@@ -274,10 +276,10 @@ melalui Ollama.
   sebelum ekspor. Saat dua orang berbicara, caption pembicara kedua bisa memakai
   warna lain, dan caption yang salah dikenali bisa ditukar secara manual.
 - **Chat edit AI** (kembali di pembaruan berikutnya): jelaskan apa yang salah dengan bahasa sehari-hari dan aplikasi ini mengedit ulang.
-- **Ask Clips Kitty**: kotak teks di bagian bawah dasbor. Katakan apa yang kamu mau dalam
+- **AI Chat** (dulu Ask Clips Kitty): panel chat di samping setiap halaman, seperti ekstensi chat di VS Code (kalau ditutup, tombol AI Chat di kanan atas atau Ctrl+Alt+I memunculkannya lagi). Katakan apa yang kamu mau dalam
   satu kalimat, misalnya *"klip stream ini, pastikan kamu menyertakan saat aku mati melawan bos,
   dengan caption kuning besar"*, dan aplikasi ini memasukkan video ke antrean, memberi tahu pemilih klip apa yang harus
-  dicari, dan mengatur opsi yang kamu sebutkan. **Fitur ini membutuhkan model Gemma 4**: lihat
+  dicari, dan mengatur opsi yang kamu sebutkan. Lampirkan video dengan tombol penjepit kertas dan aplikasi ini membuat klipnya, atau minta animasi di sebuah klip. **Fitur ini membutuhkan model Gemma 4**: lihat
   [Kotak teks di bagian bawah membutuhkan Gemma 4](#the-text-box-at-the-bottom-needs-gemma-4).
 - **Judul, deskripsi, dan tagar dari AI**, semuanya bisa diedit sebelum ekspor.
 - **Profil Kreator**: aplikasi ini mempelajari setiap kreator dari waktu ke waktu agar makin pandai memilih dan memberi judul
