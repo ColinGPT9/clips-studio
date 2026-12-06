@@ -471,7 +471,9 @@ def install(app, *, config, db, data_dir, broadcaster=None) -> None:
                 except live.NotShown:
                     pass
                 except live.Refused as e:
-                    raise animations.Failed(str(e) or animations.NOT_APPLIED) from e
+                    # An open window is named, Save for a clip (fix-1205b T4).
+                    raise animations.Failed(live.window_sentence(e, data_path, project_id)
+                                            or animations.NOT_APPLIED) from e
                 else:
                     publish({"type": "editor_animations", "project_id": project_id, "state": "applied"})
                     return "applied"
@@ -789,6 +791,9 @@ def install(app, *, config, db, data_dir, broadcaster=None) -> None:
         if length and start >= length:
             raise HTTPException(400, f"The clip is {length:.1f} seconds long, so an animation can't start at "
                                      f"{start:g} seconds.")
+        # The editor asked first, before the effect is looked up or anything
+        # is made (fix-1205b T4): an open window is refused at once, named.
+        _editor_ready(target)
         # A title or loose words find the effect the model meant ("Snow",
         # check:anim S1). Unknown with no listing here (offline) is not
         # refused: their `add` says whether it exists.
@@ -821,7 +826,6 @@ def install(app, *, config, db, data_dir, broadcaster=None) -> None:
                     "layers": _layers_now(target)}
         if item is not None:
             spec["item"] = item
-        _editor_ready(target)
         spec["under"] = {"path": str(path), "offset": 0.0}
         spec["kind_for_estimate"] = "request" if kind == "request" else kind
         run, on_progress = _run(body.progress_id, "template" if (item or {}).get("kind") == "template"
