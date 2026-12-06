@@ -8,12 +8,19 @@ finds it. This script puts exactly the pinned build into build/editor/
 
     python scripts/fetch_editor.py --from-dir <bundle folder>   # a local Actions bundle
     python scripts/fetch_editor.py --from-zip <artifact.zip>    # the Actions artifact zip
-    python scripts/fetch_editor.py                              # download PIN["zip_url"]
+    python scripts/fetch_editor.py                              # keep a matching build/editor, else download
     python scripts/fetch_editor.py --print-pin <bundle folder> [--zip <artifact.zip>]
 
 Every file is checked: the folder's tree digest (scripts/bundle_tree.py) must
 equal PIN["tree_sha256"], and a zip must also match PIN["zip_sha256"]. Any
 mismatch stops with the first files that differ, and nothing is written.
+
+With no option, a build/editor/ that already matches the pin is kept and
+nothing is downloaded. Otherwise the zip comes from PIN["zip_url"]: a release
+asset on the fork, next to its source code, which the owner publishes at
+packaging (docs/RELEASING.md, "Publish the editor zip"). Until it is published
+the download stops with a message saying so; --from-dir and --from-zip never
+need the network.
 
 Re-pinning to a new editor build is one edit: run --print-pin on the new
 bundle and paste the dict it prints over PIN below.
@@ -25,6 +32,7 @@ import argparse
 import shutil
 import sys
 import tempfile
+import urllib.error
 import urllib.request
 import zipfile
 from pathlib import Path
@@ -43,7 +51,9 @@ PIN = {
     "fork": "ColinGPT9/clips-kitty-editor",
     "commit": "a7ae71414ce347f7395bd22d402016f2e2fbe419",
     "actions_run": 47586852079,
-    "zip_url": None,
+    "release_tag": "clips-kitty-editor-0.2.12-a7ae7141",
+    "asset": "clips-kitty-editor-windows-x86_64.zip",
+    "zip_url": "https://github.com/ColinGPT9/clips-kitty-editor/releases/download/clips-kitty-editor-0.2.12-a7ae7141/clips-kitty-editor-windows-x86_64.zip",
     "zip_sha256": "80e94be9f1e7e609b525d39040bd21fd02f489d746e0b6a233c93d63b669f5b8",
     "tree_sha256": "f72bb180a85d5b468877efda3af577339b5b3d495c26bdbc00c54682139d8819",
     "files": 30,
@@ -55,6 +65,11 @@ LICENCE_FILES = ("LICENSE", "THIRD_PARTY_NOTICES.md", "PATCHES.md")
 
 def source_url(pin: dict = PIN) -> str:
     return f"https://github.com/{pin['fork']}/tree/{pin['commit']}"
+
+
+def release_url(pin: dict = PIN) -> str:
+    """Where the pinned zip is published: a release on the fork, tagged for the pinned commit."""
+    return f"https://github.com/{pin['fork']}/releases/download/{pin['release_tag']}/{pin['asset']}"
 
 
 class FetchError(Exception):
@@ -96,7 +111,26 @@ def stage_from_zip(zip_path: Path, dest: Path = DEST, pin: dict = PIN) -> dict[s
         return stage_from_dir(Path(tmp), dest, pin)
 
 
-def download(dest: Path = DEST, pin: dict = PIN) -> dict[str, str]:
+def already_staged(dest: Path = DEST, pin: dict = PIN) -> dict[str, str] | None:
+    """dest's manifest when it already holds exactly the pinned build, else None."""
+    dest = Path(dest)
+    if not (dest / MARKER).is_file():
+        return None
+    try:
+        return bundle_tree.check(dest, pin)
+    except bundle_tree.PinMismatch:
+        return None
+
+
+def not_published_message(pin: dict = PIN) -> str:
+    return (f"The editor zip is not published yet: nothing was found at\n  {pin['zip_url']}\n"
+            f"The owner needs to publish it first: {pin.get('asset', 'the zip')} as an asset of the release "
+            f"{pin.get('release_tag', '?')} on {pin['fork']}\n"
+            "(docs/RELEASING.md, \"Publish the editor zip\"). Until then, use --from-zip with the fork's "
+            "Actions artifact zip, or --from-dir with the unzipped bundle.")
+
+
+def download(dest: Path = DEST, pin: dict = PIN, opener=urllib.request.urlopen) -> dict[str, str]:
     url = pin.get("zip_url")
     if not url:
         raise FetchError(
@@ -107,8 +141,17 @@ def download(dest: Path = DEST, pin: dict = PIN) -> dict[str, str]:
     Path(dest).parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=Path(dest).parent, prefix="editor-dl-") as tmp:
         target = Path(tmp) / "editor.zip"
-        with urllib.request.urlopen(url, timeout=60) as response, open(target, "wb") as out:
-            shutil.copyfileobj(response, out)
+        try:
+            with opener(url, timeout=60) as response, open(target, "wb") as out:
+                shutil.copyfileobj(response, out)
+        except urllib.error.HTTPError as exc:
+            if exc.code == 404:
+                raise FetchError(not_published_message(pin)) from None
+            raise FetchError(f"Downloading the editor zip failed: HTTP {exc.code} from {url}.\n"
+                             "Try again, or use --from-zip or --from-dir.") from None
+        except OSError as exc:  # URLError is an OSError: no connection, DNS, timeout
+            raise FetchError(f"Could not download {url}\n  ({exc})\n"
+                             "Check the connection, or use --from-zip or --from-dir.") from None
         return stage_from_zip(target, dest, pin)
 
 
@@ -145,8 +188,10 @@ def main(argv=None) -> int:
             files = stage_from_dir(args.from_dir, args.dest)
         elif args.from_zip:
             files = stage_from_zip(args.from_zip, args.dest)
+        elif (files := already_staged(args.dest, PIN)) is not None:
+            print(f"{args.dest} already holds the pinned build; nothing was downloaded.")
         else:
-            files = download(args.dest)
+            files = download(args.dest, PIN)
     except FetchError as exc:
         print(f"\n{exc}", file=sys.stderr)
         return 1

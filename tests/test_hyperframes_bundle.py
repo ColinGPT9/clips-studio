@@ -45,6 +45,9 @@ def _vendor(tmp_path) -> Path:
     _write(nm / "hyperframes" / "package.json",
            json.dumps({"name": "hyperframes", "version": hf.VERSION, "license": "Apache-2.0"}))
     _write(nm / "hyperframes" / "bin" / "hyperframes.mjs", "// cli")
+    for version in ("3.14.2", "3.15.0"):
+        _write(nm / "hyperframes" / "dist" / "vendor" / "npm" / f"gsap@{version}" / "dist" / "gsap.min.js",
+               f"/*! GSAP {version} Subject to the terms at https://gsap.com/standard-license. */")
     _write(nm / "left-pad" / "package.json", json.dumps({"name": "left-pad", "version": "1.0.0", "license": "MIT"}))
     _write(nm / "left-pad" / "LICENSE", "MIT")
     _write(nm / "@img" / "sharp-win32-x64" / "package.json",
@@ -101,6 +104,13 @@ def test_stage_writes_the_installed_layout_and_drops_the_rest(tmp_path):
     assert "sharp-wasm32" not in listing
     tail = listing[listing.index("ship no licence file"):]
     assert "hyperframes 0.9.94 (Apache-2.0)" in tail and "left-pad" not in tail
+    # GSAP is vendored inside the hyperframes package, not an npm package of its
+    # own, so it is listed by itself with its licence: free, not open source.
+    gsap = listing[listing.index("GSAP, vendored inside the hyperframes package"):]
+    for version in ("3.14.2", "3.15.0"):
+        assert f"GSAP {version}\n  licence: GSAP Standard License, https://gsap.com/standard-license\n" in gsap
+        assert f"file: node_modules/hyperframes/dist/vendor/npm/gsap@{version}/dist/gsap.min.js" in gsap
+    assert "not open source" in gsap
     record = bundle_tree.read_pin(dest)
     assert record["chrome_version"] == "158.0.8127.88" and set(record["manifest"]) == set(files)
     # The staged copy passes the before-packing check the build scripts run.
@@ -162,7 +172,7 @@ def installed(tmp_path, monkeypatch):
     _write(res / "hyperframes" / "node_modules" / "hyperframes" / "bin" / "hyperframes.mjs", "// cli")
     _write(res / "hyperframes" / "chrome" / EXE, "MZ")
     for name in ("CLIPS_STUDIO_NODE", "CLIPS_STUDIO_HYPERFRAMES", "CLIPS_STUDIO_HYPERFRAMES_CACHE",
-                 "HYPERFRAMES_BROWSER_PATH"):
+                 "HYPERFRAMES_BROWSER_PATH", "CLIPS_STUDIO_DATA_DIR"):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "LocalAppData"))
     monkeypatch.setattr(sys, "frozen", True, raising=False)
@@ -203,6 +213,38 @@ def test_frozen_cache_is_per_user_and_writable(installed, tmp_path):
     assert env["HYPERFRAMES_CACHE_DIR"] == str(cache)
     assert env["HYPERFRAMES_BROWSER_PATH"] == str(installed / "hyperframes" / "chrome" / EXE)
     assert env["PRODUCER_RENDERS_DIR"] == str(cache / "renders")
+
+
+def test_frozen_cache_follows_the_data_dir_override(installed, tmp_path, monkeypatch):
+    """The bundling review's M3: a copy run with its own data folder
+    (CLIPS_STUDIO_DATA_DIR, as the desktop tests do) kept writing HyperFrames'
+    cache into the real %LOCALAPPDATA%. It now moves with the data folder, and
+    CLIPS_STUDIO_HYPERFRAMES_CACHE still wins over both."""
+    from core.paths import resolve_data_dir
+
+    root = hf.vendor_root()
+    data = tmp_path / "own-data"
+    monkeypatch.setenv("CLIPS_STUDIO_DATA_DIR", str(data))
+    cache = hf.cache_dir(root)
+    assert cache == resolve_data_dir({"paths": {"data_dir": str(data)}}) / "hyperframes-cache"
+    assert cache == data / "hyperframes-cache"
+    assert tmp_path / "LocalAppData" not in cache.parents
+    assert hf.env(root, base={})["HYPERFRAMES_CACHE_DIR"] == str(cache)
+
+    # A relative data folder resolves the way core/paths.py resolves it.
+    monkeypatch.setenv("CLIPS_STUDIO_DATA_DIR", "data")
+    assert hf.cache_dir(root) == tmp_path / "LocalAppData" / "Clips Studio" / "data" / "hyperframes-cache"
+
+    monkeypatch.setenv("CLIPS_STUDIO_HYPERFRAMES_CACHE", str(tmp_path / "explicit"))
+    assert hf.cache_dir(root) == tmp_path / "explicit"
+
+
+def test_a_checkout_keeps_its_cache_beside_the_package_whatever_the_data_dir(tmp_path, monkeypatch):
+    monkeypatch.setattr(sys, "frozen", False, raising=False)
+    monkeypatch.delenv("CLIPS_STUDIO_HYPERFRAMES_CACHE", raising=False)
+    monkeypatch.setenv("CLIPS_STUDIO_DATA_DIR", str(tmp_path / "own-data"))
+    root = tmp_path / "vendor" / "hyperframes"
+    assert hf.cache_dir(root) == root / "cache"
 
 
 def test_frozen_without_the_bundled_chrome_says_reinstall_and_never_runs(installed, monkeypatch):
