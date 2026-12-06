@@ -129,7 +129,7 @@ Burns in word-timed subtitles
 A full video editor and animations, inside the app
 Translates and dubs into 19 languages
 Pick the local AI model that suits your hardware, or use cloud AI
-No subscription, no account, no clip limit
+0 usage fees: no subscription, no account, no clip limit
 ```
 
 ## Search terms (7 max, 40 chars each, 21 unique words total)
