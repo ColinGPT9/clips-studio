@@ -660,11 +660,12 @@ pip uninstall torch torchvision -y
 pip install torch torchvision --index-url https://download.pytorch.org/whl/xpu
 ```
 
-The Windows installer currently bundles the CUDA PyTorch build, so Intel
-acceleration applies to a checkout or a build made with the XPU wheels above,
-not to the stock installer yet. If XPU support is missing, the app names the
-Intel card in preflight and falls back to the CPU instead of reporting that no
-GPU exists. NVIDIA is preferred when both backends are usable.
+This works only when running from source. The installed app bundles CUDA
+PyTorch and the Microsoft Store app CPU PyTorch, so on Intel graphics both run
+on the CPU. Running from source on an Arc or Core Ultra GPU without the XPU
+build, preflight names the card and points here. Older integrated graphics
+(UHD, Iris Xe) are not supported by Intel's PyTorch. NVIDIA is preferred when
+both backends are usable.
 
 **Intel GPU transcription is not supported.** Whisper's engine (CTranslate2)
 has CUDA and CPU paths but no XPU path, so `whisper.model: auto` picks the

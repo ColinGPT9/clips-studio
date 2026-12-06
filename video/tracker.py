@@ -82,6 +82,10 @@ from video.framing import HoldMove, is_cut, small_gray, stable_target
 _CUT_DIFF_SAMPLED = 55.0
 
 _model = None  # loaded once per process; YOLO init is expensive
+# Where _model actually runs. Usually core.gpu.torch_device(), but "cpu" after
+# its smoke test failed on the GPU: _detect must follow the model, not the
+# process-wide answer the other stages still use.
+_model_device: str | None = None
 # The single YOLO instance is shared across parallel render threads, and
 # ultralytics inference is NOT thread-safe on one model. This serializes the
 # GPU inference (the GPU runs one at a time anyway) while FFmpeg encodes —
@@ -93,8 +97,36 @@ _infer_lock = threading.Lock()
 _thread_local = threading.local()
 
 
+# Errors that come from the CUDA device or its libraries rather than from one
+# model's code. Any of these would hit the next model on the card too.
+# "CUDA out of memory" is deliberately not one: memory is often held for a
+# while by something else (Ollama keeps its model loaded for minutes), and
+# pinning would keep every later job in the session on the CPU for it.
+_DEVICE_FAULTS = ("cuda error", "no kernel image",
+                  "cudnn_status", "cublas_status", "cuda driver")
+
+
+def _device_fault(e: Exception) -> bool:
+    text = str(e).lower()
+    return any(f in text for f in _DEVICE_FAULTS)
+
+
+def model_device() -> str:
+    """The device the shared tracker model runs on, for every caller that
+    predicts with the model _get_model returns.
+
+    Usually core.gpu.torch_device(), but "cpu" when the model failed its smoke
+    test on the GPU while the rest of the process stayed there. Passing
+    torch_device() instead would make ultralytics move the model back to the
+    card it just failed on.
+    """
+    from core.gpu import torch_device
+
+    return _model_device or torch_device()
+
+
 def _get_model(model_name: str):
-    global _model
+    global _model, _model_device
     with _infer_lock:
         if _model is None:
             from ultralytics import YOLO  # lazy: heavy import, pulls in torch
@@ -110,6 +142,7 @@ def _get_model(model_name: str):
             _model = YOLO(yolo_weights(model_name))
 
             device, reason = gpu_status()
+            _model_device = device
             if device == "cpu":
                 print(f"  Tracking: using CPU — {reason}")
             else:
@@ -130,7 +163,16 @@ def _get_model(model_name: str):
                                    device=device, verbose=False)
                 except Exception as e:
                     _model.to("cpu")
-                    mark_gpu_unusable(f"tracking model could not run on {device.upper()}")
+                    _model_device = "cpu"
+                    # The whole process goes to the CPU only when the error
+                    # says the device itself failed. A CUDA card that
+                    # cuda_usable() accepted keeps TalkNet, game sound and
+                    # the other detectors on it when just this model trips
+                    # (Whisper never reads this cache either way). XPU is
+                    # new, untested on hardware, and its other models have
+                    # no CPU fallback of their own, so any failure pins it.
+                    if device == "xpu" or _device_fault(e):
+                        mark_gpu_unusable(f"tracking model could not run on {device.upper()}")
                     print(f"  Tracking: GPU unusable ({str(e)[:90]}) — using CPU")
                 else:
                     print(f"  Tracking: GPU ({device.upper()}) active — {reason}")
@@ -1384,14 +1426,12 @@ def _detect(model, frame, min_confidence) -> list[tuple]:
     head is (head_cx_px, head_cy_px, head_w_px) from the nose/eye/ear keypoints — the most
     reliable "where is the head" signal there is (needs no visible face). With
     a plain detection model, head is None and the Haar face box fills in."""
-    from core.gpu import torch_device
-
     with _infer_lock:
         # device= is not optional. Without it ultralytics calls
         # select_device(''), which auto-selects the first available GPU and
         # silently undoes the CPU decision _get_model just made.
         results = model.predict(frame, classes=[0], conf=min_confidence,
-                                device=torch_device(), verbose=False)
+                                device=model_device(), verbose=False)
     out = []
     for r in results:
         kp = getattr(r, "keypoints", None)
