@@ -240,6 +240,28 @@ def total_vram_gb(device: str | None = None) -> float | None:
         return None
 
 
+def xpu_class(adapter_name: str) -> bool:
+    """Whether an Intel adapter name is a GPU that Intel's PyTorch (XPU) runs on.
+
+    Arc cards and the Arc graphics in Core Ultra chips report "Arc" in the
+    name Windows gives them. Older integrated graphics (UHD, Iris Xe) are not
+    XPU devices, and telling their owners to install XPU PyTorch would send
+    them after a speed-up they cannot get.
+    """
+    name = adapter_name.lower()
+    return "intel" in name and ("arc" in name or "core ultra" in name)
+
+
+def xpu_torch_installed() -> bool:
+    """Whether the installed PyTorch is Intel's XPU build (cheap: no device query)."""
+    try:
+        import torch
+
+        return bool(getattr(torch.version, "xpu", None))
+    except Exception:
+        return False
+
+
 def intel_gpu_name() -> str | None:
     """The Intel display adapter Windows reports, or None.
 

@@ -15,6 +15,7 @@ Nothing here raises — a check that itself fails is reported as a failed check.
 
 import shutil
 import subprocess
+import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -241,6 +242,8 @@ def check_gpu() -> Check:
         gpu_too_old,
         intel_gpu_name,
         total_vram_gb,
+        xpu_class,
+        xpu_torch_installed,
     )
 
     device, reason = gpu_status()
@@ -255,22 +258,29 @@ def check_gpu() -> Check:
     # was fine right up until the job crashed on it. It is still not blocking —
     # CPU genuinely works — but it is not "fine", and the two cases share no
     # remedy at all.
-    # Only ask Windows when the reason leaves room for Intel: spawning
-    # PowerShell on every CPU fallback would slow preflight for AMD and
-    # old-NVIDIA users, whose problem is not an Intel adapter.
-    intel = (intel_gpu_name() if reason == NO_GPU or "Intel" in reason or "XPU" in reason
-             else None)
+    # The Intel explanation is for someone who can act on it: running from
+    # source, where installing Intel's PyTorch (XPU) is the remedy. The
+    # installed and Store apps ship CUDA or CPU PyTorch, so there it would
+    # point at a build that does not exist, and an ordinary Intel iGPU (UHD
+    # 630 and the like) is not an XPU device at all. Those keep the plain
+    # no-GPU text. Checking frozen first also keeps PowerShell out of the
+    # installed app's preflight.
+    intel = None
+    if not getattr(sys, "frozen", False):
+        if "Intel" in reason or "XPU" in reason or reason == NO_GPU:
+            name = intel_gpu_name()
+            if name and (xpu_class(name) or xpu_torch_installed()):
+                intel = name
     if intel:
-        fix = ("Tracking, reactions and pose detection can use an Intel GPU "
-               "only in a Clips Kitty build made with Intel's PyTorch (XPU) "
-               "backend. Transcription stays on the CPU because its engine "
-               "(CTranslate2) has no Intel GPU path.")
+        fix = ("Tracking, reactions and pose detection can use this Intel GPU "
+               "when Clips Kitty runs from source with Intel's PyTorch (XPU) "
+               "build installed (see the README). Transcription stays on the "
+               "CPU because its engine (CTranslate2) has no Intel GPU path.")
         detail = (f"{reason} — running on CPU" if intel.lower() in reason.lower()
                   else f"{intel} found, but {reason} — running on CPU")
     elif reason == NO_GPU:
         fix = ("Clips Kitty works without a GPU, but processing is much "
-               "slower. An NVIDIA GPU (CUDA) or a supported Intel GPU (XPU) "
-               "gives the biggest speed-up.")
+               "slower. An NVIDIA GPU gives the biggest speed-up.")
         detail = f"{reason} — running on CPU"
     elif gpu_too_old(reason):
         # Told to wait for a newer build, a GTX 10-series owner would be
@@ -285,8 +295,8 @@ def check_gpu() -> Check:
     elif "Intel" in reason or "XPU" in reason:
         fix = ("The Intel card is present, so this is a driver or PyTorch "
                "build issue rather than missing hardware. Update the Intel "
-               "graphics driver and use a Clips Kitty build with the XPU "
-               "backend. Transcription remains on the CPU either way.")
+               "graphics driver and reinstall Intel's PyTorch (XPU) build. "
+               "Transcription remains on the CPU either way.")
         detail = f"{reason} — running on CPU"
     else:
         fix = ("Processing will run on the CPU, which works but is slower. "

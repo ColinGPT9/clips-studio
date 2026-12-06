@@ -361,6 +361,76 @@ def test_intel_hardware_without_xpu_says_so_instead_of_no_gpu(monkeypatch):
     assert "CTranslate2" in check.fix, "transcription's limit must not be implied away"
 
 
+def _cpu_with_adapter(monkeypatch, adapter, *, frozen=False, xpu_torch=False):
+    from core.gpu import NO_GPU
+
+    asked = []
+
+    def name():
+        asked.append(True)
+        return adapter
+
+    monkeypatch.setattr("core.gpu.gpu_status", lambda: ("cpu", NO_GPU))
+    monkeypatch.setattr("core.gpu.intel_gpu_name", name)
+    monkeypatch.setattr("core.gpu.xpu_torch_installed", lambda: xpu_torch)
+    monkeypatch.setattr(preflight.sys, "frozen", frozen, raising=False)
+    return asked
+
+
+_PLAIN_NO_GPU = ("Clips Kitty works without a GPU, but processing is much "
+                 "slower. An NVIDIA GPU gives the biggest speed-up.")
+
+
+@pytest.mark.parametrize("adapter", ["Intel(R) UHD Graphics 630",
+                                     "Intel(R) Arc(TM) B580 Graphics"])
+def test_the_installed_app_keeps_the_plain_no_gpu_text(monkeypatch, adapter):
+    """The installer ships CUDA PyTorch and the Store app CPU PyTorch; no
+    installed build can use an Intel GPU. Pointing its owner at an XPU build
+    would send them after one that does not exist, so the text stays the
+    original, and Windows is not even asked."""
+    asked = _cpu_with_adapter(monkeypatch, adapter, frozen=True)
+
+    check = preflight.check_gpu()
+    assert check.fix == _PLAIN_NO_GPU
+    assert "Intel" not in check.detail
+    assert not asked, "the installed app's preflight must not start PowerShell"
+
+
+def test_an_ordinary_intel_igpu_from_source_keeps_the_plain_text(monkeypatch):
+    """A UHD 630 (the minimum-spec i3-9100) is not an XPU device: Intel's
+    PyTorch does not run on it, so naming it would promise a speed-up it
+    cannot give."""
+    _cpu_with_adapter(monkeypatch, "Intel(R) UHD Graphics 630")
+
+    check = preflight.check_gpu()
+    assert check.fix == _PLAIN_NO_GPU
+    assert "UHD" not in check.detail
+
+
+def test_xpu_pytorch_from_source_names_any_intel_adapter(monkeypatch):
+    """Someone who installed Intel's PyTorch has chosen that path, so the
+    card it found nothing on is worth naming whatever its family."""
+    _cpu_with_adapter(monkeypatch, "Intel(R) Iris(R) Xe Graphics", xpu_torch=True)
+
+    check = preflight.check_gpu()
+    assert "Iris" in check.detail
+    assert "from source" in check.fix
+
+
+def test_no_text_points_at_a_clips_kitty_xpu_build(monkeypatch):
+    """No such build exists. Every Intel branch must say "from source"."""
+    _cpu_with_adapter(monkeypatch, "Intel(R) Arc(TM) B580 Graphics")
+    arc = preflight.check_gpu()
+    monkeypatch.setattr("core.gpu.gpu_status",
+                        lambda: ("cpu", "Intel(R) Arc(TM) B580 Graphics found, "
+                                        "but an XPU test inference failed (RuntimeError)"))
+    broken = preflight.check_gpu()
+
+    for check in (arc, broken):
+        assert "Clips Kitty build" not in check.fix
+        assert "from source" in check.fix or "reinstall Intel's PyTorch" in check.fix
+
+
 def test_disk_is_not_blocking(tmp_path):
     check = preflight.check_disk(tmp_path)
     assert check.blocking is False
