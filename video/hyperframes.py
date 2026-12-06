@@ -42,6 +42,11 @@ NODE_MESSAGE = (
 NOT_INSTALLED = (
     "Animations aren't set up on this PC yet. Run: python scripts/fetch_hyperframes.py"
 )
+# The installed app carries Node, HyperFrames and its Chrome (resources/node and
+# resources/hyperframes), so a missing piece there means a damaged install.
+FROZEN_MISSING = (
+    "Animations are missing a part of Clips Kitty. Reinstall Clips Kitty, then try again."
+)
 
 # Their Windows issue #4058: spawning Chrome or FFmpeg can fail with EBUSY while
 # a just-written file is still held. Waiting a moment and running it again works.
@@ -61,11 +66,31 @@ class HyperFramesError(Exception):
 # ---- where things are ----------------------------------------------------------
 
 
+def _frozen() -> bool:
+    import sys
+
+    return bool(getattr(sys, "frozen", False))
+
+
+def node_message() -> str:
+    return FROZEN_MISSING if _frozen() else NODE_MESSAGE
+
+
+def not_installed_message() -> str:
+    return FROZEN_MISSING if _frozen() else NOT_INSTALLED
+
+
 def _roots() -> list[Path]:
-    from core.binaries import _search_roots
+    """CLIPS_STUDIO_HYPERFRAMES, then (installed app) resources/hyperframes,
+    then the usual places (core.binaries._search_roots, vendor/ in a checkout)."""
+    from core.binaries import _search_roots, hyperframes_dir
 
     override = os.environ.get("CLIPS_STUDIO_HYPERFRAMES")
     roots = [Path(override)] if override else []
+    if _frozen():
+        bundled = hyperframes_dir()
+        if bundled is not None:
+            roots.append(bundled)
     return roots + _search_roots("hyperframes")
 
 
@@ -96,9 +121,42 @@ def installed_version(root: Path) -> str:
 
 
 def cache_dir(root: Path) -> Path:
-    """HYPERFRAMES_CACHE_DIR: their pinned Chrome lives here, beside the package."""
+    """HYPERFRAMES_CACHE_DIR: their registry, fonts and history (and, in a
+    checkout, their pinned Chrome) live here.
+
+    A checkout keeps it beside the package (vendor/hyperframes/cache). The
+    installed app's resources are read-only (Program Files, WindowsApps), so
+    there it is per user: %LOCALAPPDATA%/Clips Studio/hyperframes-cache, the same
+    base core/paths.py uses for the app's data."""
     override = os.environ.get("CLIPS_STUDIO_HYPERFRAMES_CACHE")
-    return Path(override) if override else Path(root) / "cache"
+    if override:
+        return Path(override)
+    if _frozen():
+        base = Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local")
+        return base / "Clips Studio" / "hyperframes-cache"
+    return Path(root) / "cache"
+
+
+def browser_path(root: Path) -> Path | None:
+    """The chrome-headless-shell carried in root/chrome (the installed layout,
+    scripts/fetch_hyperframes.py --stage), or None (a checkout's vendor folder
+    keeps it in its cache, where their CLI finds it itself)."""
+    exe = Path(root) / "chrome" / ("chrome-headless-shell.exe" if os.name == "nt" else "chrome-headless-shell")
+    return exe if exe.is_file() else None
+
+
+def _ready_script(root: Path) -> Path:
+    """Their CLI script under root, or HyperFramesError saying what is missing.
+
+    The installed app never lets HyperFrames download a Chrome of its own
+    (nothing is fetched as code after install): without the bundled one it
+    stops here and says to reinstall."""
+    script = cli_script(root)
+    if not script.exists():
+        raise HyperFramesError(not_installed_message())
+    if _frozen() and browser_path(root) is None and not os.environ.get("HYPERFRAMES_BROWSER_PATH"):
+        raise HyperFramesError(FROZEN_MISSING)
+    return script
 
 
 def _version_of(text: str) -> int:
@@ -107,11 +165,14 @@ def _version_of(text: str) -> int:
 
 
 def find_node() -> tuple[str, int] | None:
-    """(path, major version) of the Node this PC has, or None.
+    """(path, major version) of the Node to run their CLI with, or None.
 
     `CLIPS_STUDIO_NODE` names one explicitly, like the other CLIPS_STUDIO_*
-    overrides in core/binaries.py; else PATH."""
-    path = os.environ.get("CLIPS_STUDIO_NODE") or shutil.which("node")
+    overrides in core/binaries.py; else the one the installed app carries
+    (resources/node, core.binaries.node_exe); else PATH."""
+    from core.binaries import node_exe
+
+    path = node_exe() or shutil.which("node")
     if not path:
         return None
     try:
@@ -124,7 +185,7 @@ def find_node() -> tuple[str, int] | None:
 def node_or_error() -> str:
     found = find_node()
     if found is None or found[1] < NODE_MIN:
-        raise HyperFramesError(NODE_MESSAGE)
+        raise HyperFramesError(node_message())
     return found[0]
 
 
@@ -165,6 +226,29 @@ def env(root: Path | None = None, base: dict | None = None) -> dict:
         "HYPERFRAMES_CACHE_DIR": str(cache_dir(root)),
         "PRODUCER_RESTRICT_PAGE_NETWORK": "true",
     })
+    browser = browser_path(root)
+    if browser is not None:
+        # The installed layout: their pinned Chrome, carried in root/chrome.
+        out["HYPERFRAMES_BROWSER_PATH"] = str(browser)
+    if browser is not None or _frozen():
+        # Their default renders folder is node_modules/renders, inside the
+        # read-only install; keep it (and their .debug beside it) per user.
+        out["PRODUCER_RENDERS_DIR"] = str(cache_dir(root) / "renders")
+    return out
+
+
+def cli_env(args: list[str], root: Path | None = None) -> dict:
+    """env() for one CLI command. For `check`, CI=1 as well: when check's
+    output is piped and CI is unset, their CLI starts a detached warm-check
+    node (dist/warmCheckClient.js, warmCheckEligible) that lives on for up to
+    5 minutes after check returns, holding resources/node/node.exe and the
+    project folder in use, so an update or uninstall soon after an animation
+    meets a locked file. For check, CI only turns that off, plus colours,
+    update notices and desktop hints, which agent mode already silences.
+    Every other command gets env() unchanged."""
+    out = env(root)
+    if args and args[0] == "check":
+        out["CI"] = "1"
     return out
 
 
@@ -176,15 +260,13 @@ def _ebusy(result) -> bool:
 def run_cli(args: list[str], cwd: Path, root: Path | None = None, timeout: float = 600):
     """Run their CLI once (again on EBUSY, #4058). Returns the CompletedProcess."""
     root = Path(root) if root is not None else vendor_root()
-    script = cli_script(root)
-    if not script.exists():
-        raise HyperFramesError(NOT_INSTALLED)
+    script = _ready_script(root)
     node = node_or_error()
     cmd = [node, str(script), *args]
     result = None
     for attempt in range(1, EBUSY_ATTEMPTS + 1):
         try:
-            result = spawn(cmd, cwd=str(cwd), env=env(root), capture_output=True, text=True,
+            result = spawn(cmd, cwd=str(cwd), env=cli_env(args, root), capture_output=True, text=True,
                            encoding="utf-8", errors="replace", timeout=timeout)
         except subprocess.TimeoutExpired as e:
             raise HyperFramesError(f"HyperFrames took longer than {int(timeout)} seconds and was stopped.") from e
@@ -231,15 +313,13 @@ def run_cli_live(args: list[str], cwd: Path, root: Path | None = None, timeout: 
     import threading
 
     root = Path(root) if root is not None else vendor_root()
-    script = cli_script(root)
-    if not script.exists():
-        raise HyperFramesError(NOT_INSTALLED)
+    script = _ready_script(root)
     node = node_or_error()
     cmd = [node, str(script), *args]
     result = None
     for attempt in range(1, EBUSY_ATTEMPTS + 1):
         tail: collections.deque = collections.deque(maxlen=LIVE_TAIL)
-        proc = popen(cmd, cwd=str(cwd), env=env(root), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+        proc = popen(cmd, cwd=str(cwd), env=cli_env(args, root), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                      text=True, encoding="utf-8", errors="replace")
 
         def read(stream=proc.stdout, kept=tail):
@@ -1429,7 +1509,7 @@ def guide(root: Path | None = None) -> str:
     overlays = _read(root, "skills/hyperframes/references/overlays.md")
     comps = _read(root, "docs/compositions.md")
     if not skill:
-        raise HyperFramesError(NOT_INSTALLED)
+        raise HyperFramesError(not_installed_message())
     parts = [
         "HyperFrames animation on a Clips Kitty clip, from HyperFrames' own guide.",
         "Write ONE complete index.html. The root element is "

@@ -50,3 +50,40 @@ copies carry no licence file:
 Every bundled Python package's licence is in THIRD-PARTY-LICENSES.txt, which
 the build writes from the packages' own metadata. In an installed copy it is
 in resources/backend/_internal/, beside the engine those packages are part of.
+
+The animations carry their own folders under resources/, with their notices
+beside them, and one text here:
+
+  Apache-2.0-HyperFrames.txt
+                           HyperFrames, github.com/heygen-com/hyperframes
+                           (Apache-2.0; their npm package ships no LICENSE
+                           file, so this is the standard Apache-2.0 text).
+                           resources/hyperframes/ also holds
+                           NOTICE-HYPERFRAMES.txt, THIRD-PARTY-NPM.txt (every
+                           npm package and its licence file) and
+                           chrome/LICENSE.headless_shell (Chromium's licence
+                           and credits)
+  resources/node/LICENSE   Node.js's own LICENSE file (MIT, and the licences
+                           of everything built into node.exe)
+
+Four MIT npm packages HyperFrames installs ship no licence file of their
+own; their MIT text, with the copyright holder their package names, is here:
+
+  MIT-esbuild.txt          @esbuild/win32-x64 (esbuild.exe), github.com/evanw/esbuild
+                           (LICENSE.md, as the esbuild package beside it ships it)
+  MIT-brotli.txt           brotli, github.com/devongovett/brotli.js
+  MIT-dfa.txt              dfa, github.com/devongovett/dfa
+  MIT-fontkit.txt          fontkit, github.com/foliojs/fontkit
+
+The GNU licences, as the Free Software Foundation publishes them
+(gnu.org/licenses/lgpl-3.0.txt and gpl-3.0.txt, unchanged):
+
+  LGPL-3.0.txt             the GNU Lesser General Public License, version 3:
+                           libvips (libvips-42.dll, libvips-cpp-8.18.7.dll in
+                           resources/hyperframes/node_modules/@img/
+                           sharp-win32-x64/lib) and the FFmpeg DLLs of Clips
+                           Kitty Editor (resources/editor) are under it
+  GPL-3.0.txt              the GNU General Public License, version 3, which
+                           the LGPL-3.0 builds on and which must travel with
+                           it; Slint, the editor's interface toolkit, is under
+                           GPL-3.0-only (see NOTICE)

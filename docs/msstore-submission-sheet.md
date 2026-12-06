@@ -78,8 +78,26 @@ Expect PEGI 3 / ESRB Everyone.
 
 Upload: **`release\ClipsStudio-1.1.2-x64.appx`** (7.60 GB)
 
-The next package, with Clips Kitty Editor inside, is about **7.5-8 GB**
-(2.1.0's was 7.52 GB; the editor adds about 0.16 GB). The Store's limit is 25 GB.
+The next package, with Clips Kitty Editor and the animations inside, is about
+**7.9 GB** (2.1.0's was 7.52 GB). The editor was measured from its pinned folder: 404 MB
+installed, about 0.16 GB compressed into the package (30 files in
+`resources/editor`). The animations, measured from their staged folders: Node.js
+87 MB installed (about 0.03 GB compressed, `resources/node`) and HyperFrames with
+its headless Chrome 401 MB (about 0.16 GB, 5,797 files in `resources/hyperframes`).
+The Store's limit is 25 GB.
+
+Node.js (`node.exe`, signed by the OpenJS Foundation) and chrome-headless-shell
+(Chromium, from Chrome for Testing, not code-signed, nor are esbuild.exe and
+sharp's libvips DLLs) are separate programs inside the package, with their
+licences beside them (NOTICE, "Animations"). Nothing executable is downloaded
+after install.
+
+Clips Kitty Editor is a second program inside the package: its own exe with
+its own licence (AGPL-3.0-or-later, its LICENSE, THIRD_PARTY_NOTICES.md and
+PATCHES.md beside it), started by the app as a child process. Its exe and its
+FFmpeg, ggml and whisper DLLs are not code-signed; the Microsoft runtime and
+ONNX Runtime DLLs carry Microsoft's signatures. The Store re-signs the
+package as a whole.
 
 The unsigned one in `release/`, not the signed copy in `build/msix-signing/`.
 Microsoft re-signs after certification; the local signature exists only so the
@@ -153,17 +171,17 @@ fits. Paste exactly:
 ```
 Clips Kitty is a Win32 desktop app packaged with the Desktop Bridge, so runFullTrust is required and is the only capability declared.
 
-It launches four child processes bundled in the package: a frozen Python engine for analysis, FFmpeg for encoding, Ollama hosting the AI model locally, and Clips Kitty Editor. AppContainer cannot launch these.
+It launches child processes bundled in the package: a Python engine, FFmpeg, Ollama for the local AI model, Clips Kitty Editor, and Node.js with headless Chromium for animations. AppContainer cannot launch these.
 
 It reads and writes only video files the user picks. No telemetry. Optional YouTube publishing is off by default and needs the user's own Google key.
 ```
 
-If even that is rejected as too long, this says the same in 384:
+If even that is rejected as too long, this says the same in 459:
 
 ```
 Clips Kitty is a Win32 desktop app packaged with the Desktop Bridge, so runFullTrust is required for it to run, and it is the only capability declared.
 
-It launches four child processes bundled in the package: a Python engine, FFmpeg, Ollama for the local AI model, and its video editor. AppContainer cannot do this.
+It launches child processes bundled in the package: a Python engine, FFmpeg, Ollama for the local AI model, its video editor, and Node.js with headless Chromium for animations. AppContainer cannot do this.
 
 No telemetry. Optional YouTube publishing is off by default and uses the user's own Google API key.
 ```
@@ -171,7 +189,11 @@ No telemetry. Optional YouTube publishing is off by default and uses the user's 
 Every claim there is verifiable in the package: `resources/backend/api.exe`,
 `_internal/ffmpeg/ffmpeg.exe` and `_internal/ollama/ollama.exe` are all
 spawned by `ui/src/main/index.ts`, `resources/editor/clips-kitty-editor.exe`
-(Clips Kitty Editor, shown inside the app window) by `ui/src/main/editor.ts`, and `runFullTrust` is the only entry under
+(Clips Kitty Editor, shown inside the app window) by `ui/src/main/editor.ts`,
+`resources/node/node.exe` by the engine (`video/hyperframes.py`, to run
+HyperFrames from `resources/hyperframes`), which starts
+`resources/hyperframes/chrome/chrome-headless-shell.exe` to film an animation,
+and `runFullTrust` is the only entry under
 `<Capabilities>` in the manifest.
 
 ### Notes for certification
@@ -207,6 +229,16 @@ Optional plugins (policy 10.2.2): the user can add plugins from the in-app
 Marketplace. They are scripts run by the app's own engine with the Python
 standard library and the Clips Kitty SDK only; no other software is installed.
 The app works fully without them, and none is installed by default.
+
+Animations: the app renders animations on clips on the device with
+HyperFrames, run by Node.js and a headless Chromium (chrome-headless-shell)
+that are both inside the package; no program is downloaded after install.
+The built-in animations need no internet. Optionally (policy 10.2.2) the user
+can pick a ready-made block from HyperFrames' public catalog on the Animations
+page: the app then fetches that block's HTML template (with its CSS and
+script) and a short preview video, and films it with the bundled renderer, in
+a page that cannot reach the PC or its local network. Nothing is installed
+and no other software runs.
 
 Uninstalling the app deletes its data folder: videos, clips, projects and
 AI models.

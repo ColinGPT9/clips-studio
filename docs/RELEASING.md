@@ -66,6 +66,32 @@ python scripts/fetch_ollama.py --force     # pinned version + SHA-256; bump both
 python scripts/fetch_whisper.py --force
 ```
 
+Clips Kitty Editor is staged by hand before every build, from the fork's
+Windows Actions build (`build-windows.yml` in ColinGPT9/clips-kitty-editor):
+
+```
+python scripts/fetch_editor.py --from-zip <artifact.zip>    # or --from-dir <unzipped bundle>
+```
+
+It checks the zip and every file against the pin in `scripts/fetch_editor.py`
+and fills `build/editor/`, which ships as `resources/editor`. Both build
+scripts stop with a plain message when it is missing or changed, and check the
+packed copy file by file afterwards. To move to a new editor build, run
+`python scripts/fetch_editor.py --print-pin <bundle> --zip <artifact.zip>`,
+paste the dict it prints over `PIN`, and update the version and commit in the
+"Clips Kitty Editor" section of NOTICE.
+
+The animations need nothing by hand. Step 2 fetches the pinned Node.js 22
+(`scripts/fetch_node.py`: the win-x64 zip and its SHASUMS256.txt from
+nodejs.org, node.exe and LICENSE only) and HyperFrames with its pinned Chrome
+(`scripts/fetch_hyperframes.py`, which needs a system Node 22 and npm on the
+build PC), and both build scripts stage them with `--stage` into `build/node`
+and `build/hyperframes` just before packing, checked against their pins. They
+ship as `resources/node` and `resources/hyperframes`. To move to a newer Node
+22, edit `PIN` in `scripts/fetch_node.py`; to a new HyperFrames or Chrome,
+install it, run `python scripts/fetch_hyperframes.py --print-pin` and paste the
+two lines it prints, then update the "Animations" section of NOTICE.
+
 `--skip-backend` and `--skip-ui` reuse the previous run's output. Use them
 when only the icon or the packaging config changed, but **never** when
 Python code changed, or you will ship a stale engine.
@@ -253,8 +279,9 @@ untested.
 ## What the installer does and does not carry
 
 **Included:** the Electron app, the frozen Python engine, every Python
-dependency, CUDA PyTorch, FFmpeg, the Ollama runtime, and the YOLO, TalkNet
-and Whisper weights. No Python install, no second installer, no PATH edits,
+dependency, CUDA PyTorch, FFmpeg, the Ollama runtime, the YOLO, TalkNet
+and Whisper weights, and Clips Kitty Editor (`resources/editor`, a separate
+AGPL-3.0-or-later program with its own licence files; about 404 MB installed). No Python install, no second installer, no PATH edits,
 no terminal. A creator installs Clips Kitty and nothing else.
 
 The bundled Ollama listens on **127.0.0.1:11435**, not its default 11434, so

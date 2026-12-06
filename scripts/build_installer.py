@@ -12,7 +12,12 @@ explanation rather than a stack trace:
     3. freeze the Python engine to build/dist/backend/api.exe
     4. build the Electron front end (npm ci, then the renderer)
     5. wrap both in an NSIS installer -> release/, then check that the
-       licence files are in it (scripts/release_legal.py)
+       licence files are in it (scripts/release_legal.py) and that the
+       bundled programs arrived intact (scripts/release_bundles.py). Clips
+       Kitty Editor must be staged first: scripts/fetch_editor.py. Node.js
+       and HyperFrames (the animations) are fetched in step 2 and staged into
+       build/ just before packing (fetch_node.py and fetch_hyperframes.py
+       with --stage), each checked against its pin.
 
 The result is release/ClipsStudio-Setup-<version>.exe, which installs the app,
 the Python engine, FFmpeg, the Ollama runtime, and the YOLO, TalkNet and
@@ -43,6 +48,7 @@ SDK = ROOT / "sdk" / "python"
 
 sys.path.insert(0, str(ROOT / "scripts"))
 import check_release_deps  # noqa: E402
+import release_bundles  # noqa: E402
 import release_legal  # noqa: E402
 
 # The YOLO weights have no fetch script: they sit in the repo root on the build
@@ -193,6 +199,11 @@ def ensure_vendored() -> None:
         # The built-in voice (voice/engines/kokoro.py). The marker is the
         # second of the two files it fetches: there when both are.
         ("Built-in voice", ROOT / "models" / "kokoro" / "voices-v1.0.bin", "fetch_kokoro.py"),
+        # The animations: the pinned Node 22 that runs HyperFrames, and
+        # HyperFrames with its pinned headless Chrome (stage_animations()).
+        ("Node.js", ROOT / "vendor" / "node" / "node.exe", "fetch_node.py"),
+        ("HyperFrames", ROOT / "vendor" / "hyperframes" / "node_modules" / "hyperframes" / "bin" / "hyperframes.mjs",
+         "fetch_hyperframes.py"),
     ]
     for label, marker, script in wanted:
         if marker.exists():
@@ -200,6 +211,24 @@ def ensure_vendored() -> None:
             continue
         print(f"    {label}: not vendored yet — fetching")
         run([sys.executable, str(ROOT / "scripts" / script)], ROOT, f"{label} download")
+
+
+# The animations' folders, copied from vendor/ into build/ in the installed
+# layout and checked against their pins; release_bundles then refuses to pack
+# without them. (label, fetch script run with --stage)
+ANIMATION_STAGES = [
+    ("Node.js", "fetch_node.py"),
+    ("HyperFrames", "fetch_hyperframes.py"),
+]
+
+
+def stage_animations() -> None:
+    """vendor/node and vendor/hyperframes -> build/node and build/hyperframes.
+
+    Each script checks its copy against its pin and stops with a plain message
+    on any difference, so nothing unchecked reaches the installer."""
+    for label, script in ANIMATION_STAGES:
+        run([sys.executable, str(ROOT / "scripts" / script), "--stage"], ROOT, f"{label} staging")
 
 
 def freeze_backend() -> None:
@@ -318,6 +347,23 @@ def stage_legal() -> None:
     print(f"    licence files staged: {len(written)} in {release_legal.STAGE.relative_to(ROOT)}")
 
 
+def check_staged_bundles() -> None:
+    """Before packing: Clips Kitty Editor (and every other bundled program)
+    is staged in build/ and still matches its pin."""
+    problem = release_bundles.staged_problems()
+    if problem:
+        sys.exit(f"\n{problem}")
+    print("    bundled programs: staged and checked")
+
+
+def check_packed_bundles(where: str, problems: list[str]) -> None:
+    """After packing: the bundled programs arrived file for file."""
+    problem = release_bundles.problem_text(where, problems)
+    if problem:
+        sys.exit(f"\n{problem}")
+    print(f"    bundled programs: intact in {where}")
+
+
 def check_packed_legal(release: Path) -> None:
     """After packing: the licence files are really in win-unpacked."""
     unpacked = release / "win-unpacked"
@@ -359,12 +405,14 @@ def _refresh_sandbox_test(release: Path) -> None:
 def package_installer() -> None:
     say("5/5", "packaging the installer")
     stage_legal()
+    check_staged_bundles()
     run(["npx", "electron-builder", "--win", "--config", "electron-builder.yml"],
         UI, "electron-builder")
     release = ROOT / "release"
     if not release.exists():
         sys.exit("\nelectron-builder reported success but produced no release/ folder")
     check_packed_legal(release)
+    check_packed_bundles("release/win-unpacked", release_bundles.check_unpacked(release / "win-unpacked"))
     if check_release_deps.VERSIONS_FILE.is_file():
         shutil.copy2(check_release_deps.VERSIONS_FILE, release / check_release_deps.VERSIONS_FILE.name)
 
@@ -439,6 +487,7 @@ def main() -> None:
     else:
         build_ui()
 
+    stage_animations()
     package_installer()
     print(f"\nBuild finished in {(time.time() - started) / 60:.1f} minutes.")
 
