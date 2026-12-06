@@ -20,6 +20,16 @@ import pytest
 from core import gpu, preflight
 from core.gpu import REINSTALL_HINT, TORCH_NOT_LOADED, damaged_torch
 
+
+@pytest.fixture(autouse=True)
+def _fresh_device_choice(monkeypatch):
+    """check_gpu() reads gpu_status(), which caches its answer for the
+    process. Each test fakes cuda_usable() and must not see an earlier
+    test's cached device."""
+    monkeypatch.setattr(gpu, "_DEVICE", None)
+    monkeypatch.setattr(gpu, "_REASON", None)
+    monkeypatch.setattr(gpu, "_PINNED_REASON", None)
+
 SHM = r"C:\Program Files\Clips Kitty\python\Lib\site-packages\torch\lib\shm.dll"
 
 
