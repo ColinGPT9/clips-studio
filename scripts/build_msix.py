@@ -61,6 +61,7 @@ from build_installer import (  # noqa: E402
     run,
     say,
     smoke_test_backend,
+    stage_animations,
     stage_legal,
 )
 
@@ -285,6 +286,9 @@ def main() -> int:
         print("\n=== 3/4: reusing the previously built renderer")
 
     say("4/4", "packaging for the Microsoft Store")
+    # Node.js and HyperFrames into build/, checked (it may reuse a backend, so
+    # it stages here too, not only in the installer build).
+    stage_animations()
     stage_legal()
     check_staged_bundles()
     # extraMetadata.version is what electron-builder reads to compute the

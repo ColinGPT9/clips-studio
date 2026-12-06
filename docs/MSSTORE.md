@@ -393,6 +393,15 @@ Everything else (the engine, the models, the pipeline, the data directory) is
 identical, with one difference: uninstalling the Store app deletes the data
 folder, so its videos, clips, projects and AI models go too.
 
+Both carry the animations whole: Node.js 22 (`resources/node`, node.exe only)
+and HyperFrames with its pinned chrome-headless-shell (`resources/hyperframes`),
+staged and checked by `scripts/fetch_node.py --stage` and
+`scripts/fetch_hyperframes.py --stage`. Nothing executable is downloaded after
+install; HyperFrames' writable cache (catalog blocks, fonts, renders) is per
+user in `%LOCALAPPDATA%\Clips Studio\hyperframes-cache`, because the package
+folder is read-only. If the bundled Chrome is missing the app says to
+reinstall instead of letting HyperFrames download one.
+
 ## Known gaps
 
 - **The package is around 7.5-8 GB**, mostly CUDA PyTorch. Under the Store's 25 GB

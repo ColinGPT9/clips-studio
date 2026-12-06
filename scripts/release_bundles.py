@@ -49,6 +49,25 @@ BUNDLES = [
         fix="python scripts/fetch_editor.py --from-dir <the fork's Actions bundle>  "
             "(or --from-zip <artifact.zip>)",
     ),
+    # The animations: the Node that runs HyperFrames' CLI, and HyperFrames
+    # with its pinned chrome-headless-shell (video/hyperframes.py).
+    Bundle(
+        name="Node.js",
+        stage_dir=ROOT / "build" / "node",
+        resource_dir="node",
+        marker="node.exe",
+        licence_files=("node/LICENSE",),
+        fix="python scripts/fetch_node.py, then python scripts/fetch_node.py --stage",
+    ),
+    Bundle(
+        name="HyperFrames",
+        stage_dir=ROOT / "build" / "hyperframes",
+        resource_dir="hyperframes",
+        marker="node_modules/hyperframes/bin/hyperframes.mjs",
+        licence_files=("hyperframes/NOTICE-HYPERFRAMES.txt", "hyperframes/THIRD-PARTY-NPM.txt",
+                       "hyperframes/chrome/LICENSE.headless_shell"),
+        fix="python scripts/fetch_hyperframes.py, then python scripts/fetch_hyperframes.py --stage",
+    ),
 ]
 
 

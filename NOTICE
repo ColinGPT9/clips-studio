@@ -352,3 +352,55 @@ Commercial licensing
 If the AGPL does not suit your use, ask. The copyright is held by one person,
 which means a different arrangement is possible without collecting agreements
 from a hundred contributors.
+
+
+-------------------------------------------------------------------------------
+Animations: HyperFrames, Node.js and chrome-headless-shell
+-------------------------------------------------------------------------------
+
+The animations on clips are rendered by three separate programs that every
+installed copy carries unmodified, each in its own folder under resources/,
+with its notices beside it. Nothing of theirs is downloaded after install.
+
+  HyperFrames 0.9.94      by HeyGen, Apache License 2.0, unmodified, as
+                          published on npm ("hyperframes@0.9.94").
+                          Source: https://github.com/heygen-com/hyperframes
+                          In resources/hyperframes/. Its npm package ships no
+                          LICENSE file, so the full Apache-2.0 text is in
+                          legal/licences/Apache-2.0-HyperFrames.txt;
+                          NOTICE-HYPERFRAMES.txt sits beside it.
+
+  npm packages            The packages HyperFrames installs (MIT, ISC,
+                          BSD-3-Clause, Apache-2.0, 0BSD and CC0-1.0), in
+                          resources/hyperframes/node_modules/, each with its
+                          own licence file where it has one.
+                          resources/hyperframes/THIRD-PARTY-NPM.txt lists
+                          every package, its version, licence and licence
+                          file.
+
+  GSAP 3.14.2 and 3.15.0  Inside HyperFrames' own package (gsap.min.js and
+                          its plugins), under the GSAP Standard License
+                          (https://gsap.com/standard-license), unmodified with
+                          their headers.
+
+  sharp 0.35.5            Apache-2.0. Its Windows build (@img/sharp-win32-x64)
+                          includes libvips-42.dll, LGPL-3.0-or-later, loaded
+                          as a separate, replaceable library. Source:
+                          https://github.com/lovell/sharp-libvips
+
+  Node.js 22.23.5         MIT, with the licences of everything built into
+                          node.exe (V8, ICU, OpenSSL, libuv and others) in
+                          resources/node/LICENSE, Node's own LICENSE file.
+                          Only node.exe ships, from the official Windows x64
+                          release (https://nodejs.org/dist/v22.23.5/),
+                          checked against its published SHA-256.
+                          Source: https://github.com/nodejs/node
+
+  chrome-headless-shell   The Chromium build HyperFrames pins (Chrome for
+  158.0.8127.88           Testing), unmodified, in
+                          resources/hyperframes/chrome/. Chromium's
+                          BSD-3-Clause licence and the credits of its
+                          third-party parts are in
+                          chrome/LICENSE.headless_shell.
+                          Source: https://chromium.googlesource.com/chromium/src
+                          at 158.0.8127.88
