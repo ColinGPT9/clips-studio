@@ -762,6 +762,35 @@ def clips_named(message: str) -> set[int]:
     return found
 
 
+def open_clip_project(context: str, message: str) -> tuple[int, str] | None:
+    """The clip open on the Editor page and its editor project (the place
+    line), when an animation asked now would go on it: the person's message
+    names no other clip. None otherwise."""
+    context = " ".join(str(context or "").split())
+    opened, shown = _OPEN_CLIP.search(context), _OPEN_PROJECT.search(context)
+    if opened is None or shown is None:
+        return None
+    clip = int(opened.group(1))
+    named = clips_named(message)
+    if named and named != {clip}:
+        return None
+    return clip, shown.group(1)
+
+
+_ADDS = re.compile(r"\b(?:add|adds|adding|put|insert|place|give|throw|stick|overlay|drop)\b", re.IGNORECASE)
+NOTHING_CHANGED = "Nothing was changed."
+
+
+def window_refused(message: str, clip: int, sentence: str) -> dict:
+    """AI Chat's answer when the editor has a window open and an animation
+    was asked (fix-1205b T4): at once, before the model or any make. The
+    step reads as a refusal (animation_failure gives the window its line),
+    so the next turn's history knows nothing changed."""
+    tool = "add_animation" if _ADDS.search(message or "") else "change_animation"
+    return {"reply": NOTHING_CHANGED, "plan": None,
+            "steps": [{"tool": tool, "arguments": {"clip_id": clip}, "result": f"That was refused: {sentence}"}]}
+
+
 def aim_at_open_clip(arguments: dict, context: str, message: str, project_exists=None) -> str:
     """add_animation's or remove_animations' clip and editor project, from the
     place line the panel sends (the clip open on the Editor page).
