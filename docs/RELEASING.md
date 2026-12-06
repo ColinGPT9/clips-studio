@@ -79,7 +79,41 @@ scripts stop with a plain message when it is missing or changed, and check the
 packed copy file by file afterwards. To move to a new editor build, run
 `python scripts/fetch_editor.py --print-pin <bundle> --zip <artifact.zip>`,
 paste the dict it prints over `PIN`, and update the version and commit in the
-"Clips Kitty Editor" section of NOTICE.
+"Clips Kitty Editor" section of NOTICE. Then set `release_tag` to
+`clips-kitty-editor-<version>-<first 8 of the commit>` and `zip_url` to match,
+and publish the new zip as below.
+
+With no option, `python scripts/fetch_editor.py` keeps a `build/editor/` that
+already matches the pin (no network), and otherwise downloads the zip from
+`PIN["zip_url"]`, a release asset on the fork. `--from-zip` and `--from-dir`
+never use the network. Until the asset is published, the download stops with
+"The editor zip is not published yet ... The owner needs to publish it first".
+
+### Publish the editor zip (at packaging, only on the owner's go)
+
+The editor's zip is published as a release on its own fork, next to the
+source code it was built from. Nothing does this automatically, and it is not
+done before the owner says to package and publish. For the pinned build:
+
+| | |
+|---|---|
+| Repository | `ColinGPT9/clips-kitty-editor` |
+| Tag (new, on commit `a7ae71414ce347f7395bd22d402016f2e2fbe419`) | `clips-kitty-editor-0.2.12-a7ae7141` |
+| Release title | `Clips Kitty Editor 0.2.12 (a7ae7141)` |
+| Asset name | `clips-kitty-editor-windows-x86_64.zip` |
+| The file | the artifact `clips-kitty-editor-windows-x86_64` of the fork's `build-windows.yml` run 47586852079, as GitHub's "download artifact" gives it (164,826,545 bytes) |
+| Its SHA-256 | `80e94be9f1e7e609b525d39040bd21fd02f489d746e0b6a233c93d63b669f5b8` |
+
+1. Check the zip first: `certutil -hashfile <zip> SHA256` must print the
+   SHA-256 above. A different number means a different file: stop.
+2. On GitHub, open the fork's Releases, "Draft a new release", create the tag
+   above on the commit above (not on the default branch's tip), use the title
+   above, and attach the zip renamed to the asset name above. Say in the notes
+   that it is built from that commit, under AGPL-3.0-or-later, and that its
+   source is the tagged commit.
+3. Publish it as a normal release (not a pre-release or a draft).
+4. Check: `python scripts/fetch_editor.py --dest <empty folder>` downloads it
+   and reports the 30 files checked.
 
 The animations need nothing by hand. Step 2 fetches the pinned Node.js 22
 (`scripts/fetch_node.py`: the win-x64 zip and its SHASUMS256.txt from
