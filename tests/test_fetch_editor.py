@@ -6,9 +6,11 @@ the real stand-in build when it is on this PC (CLIPS_KITTY_EDITOR_BUNDLE).
 """
 
 import ast
+import io
 import json
 import os
 import sys
+import urllib.error
 import zipfile
 from pathlib import Path
 
@@ -185,3 +187,88 @@ def test_the_pin_is_the_fix_round_build_with_the_narrow_animations_panel():
 def test_the_real_pinned_zip_matches(tmp_path):
     files = fetch_editor.stage_from_zip(Path(os.environ["CLIPS_KITTY_EDITOR_ZIP"]), tmp_path / "editor")
     assert len(files) == fetch_editor.PIN["files"]
+
+
+# ------------------------------------------------- the published download
+def test_the_download_is_the_release_asset_on_the_fork_for_the_pinned_commit():
+    """The real build downloads the zip from a release on the fork, next to its
+    source code, tagged for the pinned commit. The owner publishes it at
+    packaging; docs/RELEASING.md says exactly what to upload where."""
+    pin = fetch_editor.PIN
+    assert pin["zip_url"] == fetch_editor.release_url(pin)
+    assert pin["zip_url"].startswith(f"https://github.com/{pin['fork']}/releases/download/")
+    assert pin["version"] in pin["release_tag"] and pin["commit"][:8] in pin["release_tag"]
+    assert pin["asset"] == "clips-kitty-editor-windows-x86_64.zip"  # build-windows.yml's artifact name
+    releasing = (ROOT / "docs" / "RELEASING.md").read_text(encoding="utf-8")
+    assert "Publish the editor zip" in releasing
+    for text in (pin["release_tag"], pin["asset"], pin["zip_sha256"], str(pin["actions_run"])):
+        assert text in releasing
+
+
+def _fail_with(exc):
+    def opener(url, timeout=None):
+        raise exc
+    return opener
+
+
+def test_a_missing_asset_says_the_owner_must_publish_it_first(tmp_path):
+    pin = fetch_editor.PIN
+    gone = urllib.error.HTTPError(pin["zip_url"], 404, "Not Found", {}, io.BytesIO(b""))
+    with pytest.raises(fetch_editor.FetchError) as err:
+        fetch_editor.download(tmp_path / "build" / "editor", pin, opener=_fail_with(gone))
+    text = str(err.value)
+    assert "not published yet" in text and "owner needs to publish it first" in text
+    assert pin["release_tag"] in text and pin["asset"] in text and "--from-zip" in text
+    assert "Traceback" not in text
+    assert not (tmp_path / "build" / "editor").exists()
+    assert not list((tmp_path / "build").glob("editor-dl-*"))
+
+
+def test_no_connection_is_a_plain_message_too(tmp_path):
+    offline = urllib.error.URLError("getaddrinfo failed")
+    with pytest.raises(fetch_editor.FetchError, match="--from-zip or --from-dir"):
+        fetch_editor.download(tmp_path / "editor", fetch_editor.PIN, opener=_fail_with(offline))
+    assert not (tmp_path / "editor").exists()
+
+
+def test_a_published_zip_is_downloaded_and_checked(tmp_path):
+    src = _bundle(tmp_path / "bundle")
+    archive = _zip(src, tmp_path / "artifact.zip")
+    pin = dict(_pin_for(src, archive), zip_url="https://example.invalid/editor.zip")
+    seen = []
+
+    def opener(url, timeout=None):
+        seen.append(url)
+        return io.BytesIO(archive.read_bytes())
+
+    dest = tmp_path / "build" / "editor"
+    assert len(fetch_editor.download(dest, pin, opener=opener)) == 6
+    assert seen == [pin["zip_url"]] and (dest / "PIN.json").is_file()
+
+
+def test_main_keeps_an_already_staged_build_without_the_network(tmp_path, monkeypatch, capsys):
+    src = _bundle(tmp_path / "bundle")
+    pin = _pin_for(src)
+    dest = tmp_path / "build" / "editor"
+    fetch_editor.stage_from_dir(src, dest, pin)
+    monkeypatch.setattr(fetch_editor, "PIN", pin)
+
+    def no_network(*args, **kwargs):
+        raise AssertionError("the network was used")
+
+    monkeypatch.setattr(fetch_editor, "download", no_network)
+    assert fetch_editor.main(["--dest", str(dest)]) == 0
+    assert "nothing was downloaded" in capsys.readouterr().out
+
+    (dest / "avcodec-62.dll").write_bytes(b"changed")  # a stale copy is not kept
+    assert fetch_editor.already_staged(dest, pin) is None
+
+
+def test_main_reports_an_unpublished_asset_plainly(tmp_path, monkeypatch, capsys):
+    def unpublished(dest, pin):
+        raise fetch_editor.FetchError(fetch_editor.not_published_message(pin))
+
+    monkeypatch.setattr(fetch_editor, "download", unpublished)
+    assert fetch_editor.main(["--dest", str(tmp_path / "editor")]) == 1
+    err = capsys.readouterr().err
+    assert "owner needs to publish it first" in err and "Traceback" not in err

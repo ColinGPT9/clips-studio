@@ -124,14 +124,23 @@ def cache_dir(root: Path) -> Path:
     """HYPERFRAMES_CACHE_DIR: their registry, fonts and history (and, in a
     checkout, their pinned Chrome) live here.
 
-    A checkout keeps it beside the package (vendor/hyperframes/cache). The
-    installed app's resources are read-only (Program Files, WindowsApps), so
-    there it is per user: %LOCALAPPDATA%/Clips Studio/hyperframes-cache, the same
-    base core/paths.py uses for the app's data."""
+    CLIPS_STUDIO_HYPERFRAMES_CACHE wins when set. A checkout keeps it beside
+    the package (vendor/hyperframes/cache). The installed app's resources are
+    read-only (Program Files, WindowsApps), so there it is per user:
+    %LOCALAPPDATA%/Clips Studio/hyperframes-cache, the same base core/paths.py
+    uses for the app's data. When CLIPS_STUDIO_DATA_DIR moves the data folder
+    (main.py's override, resolved the way core/paths.py resolves it), the cache
+    moves with it, into <data>/hyperframes-cache, so a copy run with its own
+    data folder never writes into the real user's."""
     override = os.environ.get("CLIPS_STUDIO_HYPERFRAMES_CACHE")
     if override:
         return Path(override)
     if _frozen():
+        data_dir = os.environ.get("CLIPS_STUDIO_DATA_DIR")
+        if data_dir:
+            from core.paths import resolve_data_dir
+
+            return resolve_data_dir({"paths": {"data_dir": data_dir}}) / "hyperframes-cache"
         base = Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local")
         return base / "Clips Studio" / "hyperframes-cache"
     return Path(root) / "cache"
