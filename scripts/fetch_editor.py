@@ -41,11 +41,11 @@ PIN = {
     "version": "0.2.12",
     "based_on": "Concat 0.2.12",
     "fork": "ColinGPT9/clips-kitty-editor",
-    "commit": "f63089d6be40aca12c6e322ddfee0a9684a24e9f",
-    "actions_run": 47488226880,
+    "commit": "a7ae71414ce347f7395bd22d402016f2e2fbe419",
+    "actions_run": 47586852079,
     "zip_url": None,
-    "zip_sha256": "38cee64b055f8c386306345327168e7a3c41b35e05133368ca1362f6b7d3a0d2",
-    "tree_sha256": "c832ceb2da76335fd1c7ec9b7e3f4af2d8ad2a6c512f03d553b89e57e5454e7a",
+    "zip_sha256": "80e94be9f1e7e609b525d39040bd21fd02f489d746e0b6a233c93d63b669f5b8",
+    "tree_sha256": "f72bb180a85d5b468877efda3af577339b5b3d495c26bdbc00c54682139d8819",
     "files": 30,
 }
 

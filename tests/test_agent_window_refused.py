@@ -124,8 +124,8 @@ def chat(tmp_path, monkeypatch, kind):
 
     from fastapi.testclient import TestClient
 
-    from main import BUNDLED_CONFIG, load_config
     from llm.signin import catalog as signin
+    from main import BUNDLED_CONFIG, load_config
     from server.api import create_app
 
     root = Path(__file__).resolve().parent.parent

@@ -169,3 +169,19 @@ def test_the_pin_is_complete_and_named_in_notice():
 def test_the_real_pinned_bundle_matches(tmp_path):
     files = fetch_editor.stage_from_dir(Path(os.environ["CLIPS_KITTY_EDITOR_BUNDLE"]), tmp_path / "editor")
     assert len(files) == fetch_editor.PIN["files"]
+
+
+def test_the_pin_is_the_fix_round_build_with_the_narrow_animations_panel():
+    """The release ships the build with the narrow Animations panel and Tab fix
+    (fork commit a7ae7141, Actions run 47586852079), not the earlier f63089d6."""
+    pin = fetch_editor.PIN
+    assert pin["commit"].startswith("a7ae7141") and pin["actions_run"] == 47586852079
+    assert pin["zip_sha256"] == "80e94be9f1e7e609b525d39040bd21fd02f489d746e0b6a233c93d63b669f5b8"
+    assert "f63089d6" not in (ROOT / "NOTICE").read_text(encoding="utf-8")
+
+
+@pytest.mark.skipif(not os.environ.get("CLIPS_KITTY_EDITOR_ZIP"),
+                    reason="set CLIPS_KITTY_EDITOR_ZIP to the pinned Actions artifact zip")
+def test_the_real_pinned_zip_matches(tmp_path):
+    files = fetch_editor.stage_from_zip(Path(os.environ["CLIPS_KITTY_EDITOR_ZIP"]), tmp_path / "editor")
+    assert len(files) == fetch_editor.PIN["files"]
