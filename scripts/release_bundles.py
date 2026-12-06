@@ -23,9 +23,9 @@ from __future__ import annotations
 import hashlib
 import json
 import zipfile
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable, Optional
 
 import bundle_tree
 
@@ -43,7 +43,7 @@ class Bundle:
     # The pin in the fetch script, read when checked. A staged or packed copy
     # must match it as well as its own PIN.json, so a folder left from an
     # older build (or made by hand) never ships after the script is re-pinned.
-    expected_pin: Optional[Callable[[], dict]] = None
+    expected_pin: Callable[[], dict] | None = None
 
 
 def _editor_pin() -> dict:
@@ -110,7 +110,7 @@ def _not_the_pinned_build(b: Bundle, pin: dict) -> str | None:
     if have_tree == want_tree and (want_files is None or have_files == want_files):
         return None
     label = want.get("version")
-    return (f"is not the build the fetch script pins"
+    return ("is not the build the fetch script pins"
             + (f" ({label})" if label else "")
             + f": expected tree {want_tree} ({want_files} files), "
               f"found tree {have_tree} ({have_files} files)"
