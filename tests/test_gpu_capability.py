@@ -245,6 +245,7 @@ def _patch_xpu(monkeypatch, fake, probe_error=None):
     monkeypatch.setattr(torch, "xpu", fake)
     monkeypatch.setattr(gpu, "_DEVICE", None)
     monkeypatch.setattr(gpu, "_REASON", None)
+    monkeypatch.setattr(gpu, "_PINNED_REASON", None)
 
     def probe():
         if probe_error:
@@ -429,3 +430,155 @@ def test_no_engine_hardcodes_cuda_for_models():
     assert not offenders, (
         "use the device from core.gpu.torch_device()/gpu_status(); hardcoded "
         f"CUDA breaks CUDA-free machines: {offenders}")
+
+
+@pytest.mark.parametrize("name, expected", [
+    ("Intel(R) Arc(TM) B580 Graphics", True),
+    ("Intel(R) Arc(TM) A770 Graphics", True),
+    ("Intel(R) Arc(TM) Graphics", True),          # Core Ultra (Meteor Lake)
+    ("Intel(R) UHD Graphics 630", False),         # minimum-spec i3-9100
+    ("Intel(R) Iris(R) Xe Graphics", False),
+    ("AMD Radeon RX 6600", False),
+])
+def test_only_arc_class_adapters_count_as_xpu(name, expected):
+    from core.gpu import xpu_class
+
+    assert xpu_class(name) is expected
+
+
+# ---------------------------------------------------------------------------
+# The tracker's own smoke test. A failure moves the tracker to the CPU; only a
+# device-level failure (or any failure on XPU) moves the whole process.
+# ---------------------------------------------------------------------------
+class _FailingYolo:
+    error: Exception = RuntimeError("boom")
+
+    def __init__(self, _weights):
+        self.devices = []
+
+    def to(self, device):
+        self.devices.append(device)
+        return self
+
+    def predict(self, *_a, device=None, **_k):
+        if device != "cpu":
+            raise type(self).error
+        return []
+
+
+def _load_tracker(monkeypatch, device, error):
+    import sys
+    import types
+
+    pytest.importorskip("numpy", reason="CI's light install has no numpy")
+    pytest.importorskip("cv2", reason="CI's light install has no OpenCV")
+
+    from core import gpu
+    from video import tracker
+
+    class Yolo(_FailingYolo):
+        pass
+
+    Yolo.error = error
+    monkeypatch.setitem(sys.modules, "ultralytics", types.SimpleNamespace(YOLO=Yolo))
+    monkeypatch.setattr("core.binaries.yolo_weights", lambda name: name)
+    monkeypatch.setattr(gpu, "_DEVICE", device)
+    monkeypatch.setattr(gpu, "_REASON", "test card")
+    monkeypatch.setattr(gpu, "_PINNED_REASON", None)
+    monkeypatch.setattr(tracker, "_model", None)
+    monkeypatch.setattr(tracker, "_model_device", None)
+    model = tracker._get_model("yolo.pt")
+    return gpu, tracker, model
+
+
+def test_a_model_only_failure_on_cuda_keeps_the_other_stages_on_the_gpu(monkeypatch):
+    """TalkNet, game sound and the other detectors read torch_device(). One
+    Ultralytics model tripping on a card cuda_usable() accepted is not proof
+    the card is unusable, so only the tracker moves."""
+    gpu, tracker, model = _load_tracker(monkeypatch, "cuda", RuntimeError("unexpected shape"))
+
+    assert model.devices[-1] == "cpu"
+    assert tracker._model_device == "cpu"
+    assert gpu.torch_device() == "cuda"
+    # _detect must follow the model, or ultralytics puts it back on the card.
+    seen = {}
+
+    def predict(*_a, device=None, **_k):
+        seen["d"] = device
+        return []
+
+    monkeypatch.setattr(model, "predict", predict)
+    tracker._detect(model, None, 0.5)
+    assert seen["d"] == "cpu"
+
+
+def test_a_cuda_device_fault_pins_the_process_to_cpu(monkeypatch):
+    gpu, tracker, _ = _load_tracker(
+        monkeypatch, "cuda",
+        RuntimeError("CUDA error: no kernel image is available for execution on the device"))
+
+    assert tracker._model_device == "cpu"
+    assert gpu.torch_device() == "cpu"
+
+
+def test_any_xpu_failure_pins_the_process_to_cpu(monkeypatch):
+    gpu, tracker, _ = _load_tracker(monkeypatch, "xpu", RuntimeError("unexpected shape"))
+
+    assert tracker._model_device == "cpu"
+    assert gpu.torch_device() == "cpu"
+
+
+def test_the_reactions_stage_follows_the_tracker_model_to_the_cpu(monkeypatch):
+    """The reactions stage reuses the tracker's cached model. After a
+    model-only failure on CUDA the process stays on "cuda", so predicting with
+    torch_device() would put the model back on the card it just failed on:
+    the torchvision-on-CPU / torch-on-CUDA mismatch gives exactly this error,
+    and it is not a device fault."""
+    import contextlib
+
+    error = RuntimeError("Could not run 'torchvision::nms' with arguments from the 'CUDA' backend")
+    gpu, tracker, model = _load_tracker(monkeypatch, "cuda", error)
+    assert gpu.torch_device() == "cuda"
+    assert tracker._model_device == "cpu"
+
+    np = pytest.importorskip("numpy")
+    from analysis import visual_features
+
+    class _Cap:
+        def get(self, _prop):
+            return 30.0
+
+        def set(self, *_a):
+            return True
+
+        def read(self):
+            return True, np.zeros((36, 64, 3), np.uint8)
+
+    @contextlib.contextmanager
+    def capture(_path, required=True):
+        yield _Cap()
+
+    monkeypatch.setattr(visual_features, "video_capture", capture)
+    seen = []
+    real_predict = model.predict
+
+    def predict(*a, device=None, **k):
+        seen.append(device)
+        return real_predict(*a, device=device, **k)
+
+    monkeypatch.setattr(model, "predict", predict)
+    score = visual_features.reaction_for_window("clip.mp4", 0.0, 3.0, 0.5)
+
+    assert score == 0.0
+    assert seen and set(seen) == {"cpu"}
+    assert gpu.torch_device() == "cuda"
+
+
+def test_cuda_out_of_memory_does_not_pin_the_session(monkeypatch):
+    """Out of memory is temporary (another program can be holding the card
+    for a few minutes), so it moves only the tracker, never every later job."""
+    gpu, tracker, _ = _load_tracker(
+        monkeypatch, "cuda", RuntimeError("CUDA out of memory. Tried to allocate 20.00 MiB"))
+
+    assert tracker._model_device == "cpu"
+    assert gpu.torch_device() == "cuda"

@@ -35,6 +35,10 @@ NO_XPU = "no Intel GPU (XPU) detected"
 
 _DEVICE: str | None = None
 _REASON: str | None = None
+# The reason mark_gpu_unusable() pinned the process with, so preflight can
+# tell "the card stopped working in this session" from a build that cannot
+# use it. Compared with the current reason, so a reset cache is never pinned.
+_PINNED_REASON: str | None = None
 
 
 def gpu_too_old(reason: str) -> bool:
@@ -221,8 +225,15 @@ def mark_gpu_unusable(reason: str) -> None:
     cache would keep handing `"cuda"`/`"xpu"` to the next frame and put the
     model back on the device that just failed.
     """
-    global _DEVICE, _REASON
-    _DEVICE, _REASON = "cpu", reason
+    global _DEVICE, _REASON, _PINNED_REASON
+    _DEVICE, _REASON, _PINNED_REASON = "cpu", reason, reason
+
+
+def gpu_pinned(reason: str) -> bool:
+    """Whether `reason` is a mark_gpu_unusable() pin from earlier in this
+    process: the GPU worked at start-up and then failed, so a restart is
+    the remedy, not a different build."""
+    return _PINNED_REASON is not None and reason == _PINNED_REASON
 
 
 def total_vram_gb(device: str | None = None) -> float | None:
@@ -238,6 +249,28 @@ def total_vram_gb(device: str | None = None) -> float | None:
         return None
     except Exception:
         return None
+
+
+def xpu_class(adapter_name: str) -> bool:
+    """Whether an Intel adapter name is a GPU that Intel's PyTorch (XPU) runs on.
+
+    Arc cards and the Arc graphics in Core Ultra chips report "Arc" in the
+    name Windows gives them. Older integrated graphics (UHD, Iris Xe) are not
+    XPU devices, and telling their owners to install XPU PyTorch would send
+    them after a speed-up they cannot get.
+    """
+    name = adapter_name.lower()
+    return "intel" in name and ("arc" in name or "core ultra" in name)
+
+
+def xpu_torch_installed() -> bool:
+    """Whether the installed PyTorch is Intel's XPU build (cheap: no device query)."""
+    try:
+        import torch
+
+        return bool(getattr(torch.version, "xpu", None))
+    except Exception:
+        return False
 
 
 def intel_gpu_name() -> str | None:
