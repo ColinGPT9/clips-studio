@@ -6,10 +6,12 @@ packed by its own extraResources entry in ui/electron-builder.yml into the
 app's resources/. Both build scripts:
 
   * before packing, call staged_problems(): a missing or unchecked bundle stops
-    the build with a plain message saying how to fetch it;
+    the build with a plain message saying how to fetch it, and so does one
+    whose PIN.json is not the pin in its fetch script (a folder left from an
+    older build after a re-pin, or one made by hand);
   * after packing, call check_unpacked() (release/win-unpacked) and
     check_appx() (the Store package): the packed copy is digested again
-    against its PIN.json, so a file an electron-builder filter dropped or
+    against its PIN.json, which must again be the fetch script's pin, so a file an electron-builder filter dropped or
     changed stops the build instead of shipping.
 
 The bundles' own licence files are part of the folder; release_legal.py adds
@@ -23,6 +25,7 @@ import json
 import zipfile
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Callable, Optional
 
 import bundle_tree
 
@@ -37,6 +40,25 @@ class Bundle:
     marker: str          # a file that must be in it, relative to the folder
     licence_files: tuple[str, ...]  # relative to resources/
     fix: str             # the command that stages it
+    # The pin in the fetch script, read when checked. A staged or packed copy
+    # must match it as well as its own PIN.json, so a folder left from an
+    # older build (or made by hand) never ships after the script is re-pinned.
+    expected_pin: Optional[Callable[[], dict]] = None
+
+
+def _editor_pin() -> dict:
+    import fetch_editor
+    return fetch_editor.PIN
+
+
+def _node_pin() -> dict:
+    import fetch_node
+    return fetch_node.PIN
+
+
+def _hyperframes_pin() -> dict:
+    import fetch_hyperframes
+    return fetch_hyperframes.stage_pin()
 
 
 BUNDLES = [
@@ -48,6 +70,7 @@ BUNDLES = [
         licence_files=("editor/LICENSE", "editor/THIRD_PARTY_NOTICES.md", "editor/PATCHES.md"),
         fix="python scripts/fetch_editor.py --from-dir <the fork's Actions bundle>  "
             "(or --from-zip <artifact.zip>)",
+        expected_pin=_editor_pin,
     ),
     # The animations: the Node that runs HyperFrames' CLI, and HyperFrames
     # with its pinned chrome-headless-shell (video/hyperframes.py).
@@ -58,6 +81,7 @@ BUNDLES = [
         marker="node.exe",
         licence_files=("node/LICENSE",),
         fix="python scripts/fetch_node.py, then python scripts/fetch_node.py --stage",
+        expected_pin=_node_pin,
     ),
     Bundle(
         name="HyperFrames",
@@ -67,12 +91,30 @@ BUNDLES = [
         licence_files=("hyperframes/NOTICE-HYPERFRAMES.txt", "hyperframes/THIRD-PARTY-NPM.txt",
                        "hyperframes/chrome/LICENSE.headless_shell"),
         fix="python scripts/fetch_hyperframes.py, then python scripts/fetch_hyperframes.py --stage",
+        expected_pin=_hyperframes_pin,
     ),
 ]
 
 
 def licence_files(bundles=None) -> list[str]:
     return [name for b in (BUNDLES if bundles is None else bundles) for name in b.licence_files]
+
+
+def _not_the_pinned_build(b: Bundle, pin: dict) -> str | None:
+    """How a copy's own PIN.json differs from the fetch script's pin, or None."""
+    if b.expected_pin is None:
+        return None
+    want = b.expected_pin()
+    have_tree, want_tree = pin.get("tree_sha256"), want.get("tree_sha256")
+    have_files, want_files = pin.get("files"), want.get("files")
+    if have_tree == want_tree and (want_files is None or have_files == want_files):
+        return None
+    label = want.get("version")
+    return (f"is not the build the fetch script pins"
+            + (f" ({label})" if label else "")
+            + f": expected tree {want_tree} ({want_files} files), "
+              f"found tree {have_tree} ({have_files} files)"
+            + (f", version {pin['version']}" if pin.get("version") else ""))
 
 
 def staged_problems(bundles=None) -> str | None:
@@ -89,6 +131,11 @@ def staged_problems(bundles=None) -> str | None:
             problems.append(f"{b.name} in build/{b.stage_dir.name} has no {bundle_tree.PIN_FILE}, "
                             f"so it was not checked.\n    Run: {b.fix}")
             continue
+        stale = _not_the_pinned_build(b, pin)
+        if stale:
+            problems.append(f"{b.name} in build/{b.stage_dir.name} {stale}. It is left from "
+                            f"another build.\n    Run: {b.fix}")
+            continue
         try:
             bundle_tree.check(b.stage_dir, pin)
         except bundle_tree.PinMismatch as exc:
@@ -102,6 +149,9 @@ def staged_problems(bundles=None) -> str | None:
 def _packed_problem(b: Bundle, files: dict[str, str], pin: dict | None) -> str | None:
     if pin is None:
         return f"{b.name}: resources/{b.resource_dir}/{bundle_tree.PIN_FILE} is missing"
+    stale = _not_the_pinned_build(b, pin)
+    if stale:
+        return f"{b.name}: resources/{b.resource_dir} {stale}"
     got = bundle_tree.digest_of(files)
     if got == pin.get("tree_sha256"):
         return None

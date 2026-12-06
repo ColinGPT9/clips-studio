@@ -237,6 +237,21 @@ def env(root: Path | None = None, base: dict | None = None) -> dict:
     return out
 
 
+def cli_env(args: list[str], root: Path | None = None) -> dict:
+    """env() for one CLI command. For `check`, CI=1 as well: when check's
+    output is piped and CI is unset, their CLI starts a detached warm-check
+    node (dist/warmCheckClient.js, warmCheckEligible) that lives on for up to
+    5 minutes after check returns, holding resources/node/node.exe and the
+    project folder in use, so an update or uninstall soon after an animation
+    meets a locked file. For check, CI only turns that off, plus colours,
+    update notices and desktop hints, which agent mode already silences.
+    Every other command gets env() unchanged."""
+    out = env(root)
+    if args and args[0] == "check":
+        out["CI"] = "1"
+    return out
+
+
 def _ebusy(result) -> bool:
     text = f"{getattr(result, 'stderr', '') or ''}\n{getattr(result, 'stdout', '') or ''}"
     return "EBUSY" in text
@@ -251,7 +266,7 @@ def run_cli(args: list[str], cwd: Path, root: Path | None = None, timeout: float
     result = None
     for attempt in range(1, EBUSY_ATTEMPTS + 1):
         try:
-            result = spawn(cmd, cwd=str(cwd), env=env(root), capture_output=True, text=True,
+            result = spawn(cmd, cwd=str(cwd), env=cli_env(args, root), capture_output=True, text=True,
                            encoding="utf-8", errors="replace", timeout=timeout)
         except subprocess.TimeoutExpired as e:
             raise HyperFramesError(f"HyperFrames took longer than {int(timeout)} seconds and was stopped.") from e
@@ -304,7 +319,7 @@ def run_cli_live(args: list[str], cwd: Path, root: Path | None = None, timeout: 
     result = None
     for attempt in range(1, EBUSY_ATTEMPTS + 1):
         tail: collections.deque = collections.deque(maxlen=LIVE_TAIL)
-        proc = popen(cmd, cwd=str(cwd), env=env(root), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+        proc = popen(cmd, cwd=str(cwd), env=cli_env(args, root), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                      text=True, encoding="utf-8", errors="replace")
 
         def read(stream=proc.stdout, kept=tail):

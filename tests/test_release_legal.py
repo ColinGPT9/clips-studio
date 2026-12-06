@@ -311,3 +311,30 @@ def test_a_wrong_ollama_download_is_never_extracted(tmp_path, monkeypatch, fetch
     monkeypatch.setattr(fetch_ollama.check_archive, "__defaults__", (hashlib.sha256(blob).hexdigest(),))
     assert fetch_ollama.fetch() == 0
     assert (tmp_path / "ollama" / "ollama.exe").is_file()
+
+
+# ---- the LGPL-3.0 libraries and the MIT npm packages without a licence file ------
+
+def test_the_gnu_texts_and_the_npm_mit_texts_ship_in_every_copy():
+    """libvips (inside sharp) and the editor's FFmpeg DLLs are LGPL-3.0, whose
+    section 4 needs the LGPL-3.0 and GPL-3.0 texts with every copy."""
+    folder = ROOT / "licences"
+    wanted = release_legal.expected_files()
+    lgpl = (folder / "LGPL-3.0.txt").read_text(encoding="utf-8")
+    gpl = (folder / "GPL-3.0.txt").read_text(encoding="utf-8")
+    assert "GNU LESSER GENERAL PUBLIC LICENSE" in lgpl and "Version 3, 29 June 2007" in lgpl
+    assert "6. Revised Versions of the GNU Lesser General Public License." in lgpl
+    assert gpl.lstrip().startswith("GNU GENERAL PUBLIC LICENSE") and "Version 3, 29 June 2007" in gpl
+    assert "END OF TERMS AND CONDITIONS" in gpl
+    owners = {"esbuild": "Evan Wallace", "brotli": "Devon Govett", "dfa": "Devon Govett",
+              "fontkit": "Devon Govett"}
+    for name, owner in owners.items():
+        text = (folder / f"MIT-{name}.txt").read_text(encoding="utf-8")
+        assert "Permission is hereby granted, free of charge" in text and "Copyright (c)" in text
+        assert owner in text, name
+    for name in ["LGPL-3.0.txt", "GPL-3.0.txt"] + [f"MIT-{n}.txt" for n in owners]:
+        assert f"legal/licences/{name}" in wanted, name
+
+    notice = (ROOT / "NOTICE").read_text(encoding="utf-8")
+    assert "https://github.com/lovell/sharp-libvips/tree/v8.18.7" in notice
+    assert notice.count("legal/licences/LGPL-3.0.txt and GPL-3.0.txt") == 2
