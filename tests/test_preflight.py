@@ -328,6 +328,39 @@ def test_gpu_absence_is_not_blocking():
     assert check.blocking is False
 
 
+def test_an_intel_gpu_is_reported_as_usable(monkeypatch):
+    """Issue #227: an Arc B580 was reported as "no GPU" and silently ran on
+    CPU. A working XPU build must show the card and its VRAM."""
+    monkeypatch.setattr("core.gpu.gpu_status",
+                        lambda: ("xpu", "Intel(R) Arc(TM) B580 Graphics"))
+    monkeypatch.setattr("core.gpu.total_vram_gb", lambda device=None: 12.0)
+
+    check = preflight.check_gpu()
+    assert check.ok is True
+    assert check.blocking is False
+    assert "Intel" in check.detail and "B580" in check.detail
+    assert "12 GB" in check.detail
+
+
+def test_intel_hardware_without_xpu_says_so_instead_of_no_gpu(monkeypatch):
+    """Detecting the card is not the same as having a backend for it. The
+    installed CUDA build has no XPU support, and saying "no GPU detected"
+    sends the owner looking for a hardware fault that is not there."""
+    from core.gpu import NO_GPU
+
+    monkeypatch.setattr("core.gpu.gpu_status", lambda: ("cpu", NO_GPU))
+    monkeypatch.setattr("core.gpu.intel_gpu_name",
+                        lambda: "Intel(R) Arc(TM) B580 Graphics")
+
+    check = preflight.check_gpu()
+    assert check.ok is False
+    assert check.blocking is False
+    assert "Intel" in check.detail and "B580" in check.detail
+    assert "CPU" in check.detail
+    assert "XPU" in check.fix
+    assert "CTranslate2" in check.fix, "transcription's limit must not be implied away"
+
+
 def test_disk_is_not_blocking(tmp_path):
     check = preflight.check_disk(tmp_path)
     assert check.blocking is False
