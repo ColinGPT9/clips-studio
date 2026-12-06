@@ -105,9 +105,26 @@ def test_an_add_is_refused_before_anything_is_made(routes, window):
     routes.client.app.state.live_bridge = bridge
     answer = routes.client.post("/clips/7/animations", json={"block": "lt", "start": 1.0, "project_id": pid})
     assert answer.status_code == 409
-    assert answer.json()["detail"] == {"message": live.MESSAGES[window], "reason": f"editor_{window}"}
+    # An open window is named: Save, for a clip project (fix-1205b T4).
+    said = live.WINDOW_ANY.format(name="Save") if window == "sheet" else live.MESSAGES[window]
+    assert answer.json()["detail"] == {"message": said, "reason": f"editor_{window}"}
     assert routes.made == [] and editor.undos == [] and bridge.calls == ["ready"]
     assert not animations.has_pending(routes.data.data_dir, pid)
+
+
+def test_an_add_is_refused_before_the_effect_is_even_looked_up(routes, monkeypatch):
+    """fix-1205b T4: the editor is asked first, before the effect's lookup
+    (which may fetch the catalog) and before anything is made."""
+    from video import hyperframes as hf
+
+    looked = []
+    monkeypatch.setattr(hf, "find_effect", lambda *a, **k: looked.append(a) or None)
+    pid = routes.data.project_id
+    bridge = FakeBridge(FakeEditor(routes.data.doc()), pid)
+    bridge.window = "sheet"
+    routes.client.app.state.live_bridge = bridge
+    answer = routes.client.post("/clips/7/animations", json={"effect": "snow", "start": 1.0, "project_id": pid})
+    assert answer.status_code == 409 and looked == [] and routes.made == []
 
 
 def test_a_ready_editor_takes_the_add_as_before(routes):

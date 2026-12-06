@@ -3890,9 +3890,27 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
         from server import animations_api as _anim_api
         from server.agent import asked_for_change
 
+        animation_ask = asked_for_change(body.message, body.history)
+        if animation_ask and attached is None:
+            # The editor shows the open clip with one of its windows open
+            # (Save, Settings ...): said at once, the window named, before
+            # the model picks anything (fix-1205b, desktop T4: it took about
+            # 15 s of "Getting it ready" to hear it). The tool checks again.
+            from kitty_editor import live
+            from server.agent import open_clip_project, window_refused
+
+            aimed_at = open_clip_project(body.context or "", body.message)
+            if aimed_at is not None:
+                try:
+                    live.ready(getattr(app.state, "live_bridge", None), data_dir, aimed_at[1])
+                except live.Refused as e:
+                    if e.code in live.WINDOW_REFUSALS:
+                        return finish({**window_refused(body.message, aimed_at[0], str(e)), "model": box_spec})
+                except Exception:  # the probe failing never stops the ask
+                    traceback.print_exc()
         pick_run = _anim_api.run_id(body.run) if body.run else ""
         anim_runs = getattr(app.state, "animation_runs", None)
-        if not (pick_run and anim_runs is not None and asked_for_change(body.message, body.history)):
+        if not (pick_run and anim_runs is not None and animation_ask):
             pick_run = ""
         if pick_run:
             try:
