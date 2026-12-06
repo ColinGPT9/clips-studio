@@ -1,0 +1,567 @@
+{
+  "about": "A clip cut in the Shorts editor: two sections kept (render_opts.edit.keep), captions on. The editor's pass cuts the staging file before the tracker sees it, and the captions move to the edited timeline.",
+  "cpu": {
+    "commands": [
+      {
+        "argv": [
+          "ffmpeg",
+          "-y",
+          "-hwaccel",
+          "auto",
+          "-ss",
+          "10.00",
+          "-i",
+          "<SRC>",
+          "-t",
+          "10.40",
+          "-fps_mode",
+          "cfr",
+          "-af",
+          "aresample=async=1",
+          "-c:v",
+          "libx264",
+          "-preset",
+          "veryfast",
+          "-crf",
+          "20",
+          "-c:a",
+          "aac",
+          "-b:a",
+          "128k",
+          "-movflags",
+          "+faststart",
+          "<TMP>/clips/clip_00010-00020.source.mp4"
+        ],
+        "via": "run"
+      },
+      {
+        "argv": [
+          "ffmpeg",
+          "-y",
+          "-i",
+          "<TMP>/clips/clip_00010-00020.source.mp4",
+          "-filter_complex",
+          "[0:v]trim=start=0.000:end=3.200,setpts=PTS-STARTPTS[v0];[0:a]atrim=start=0.000:end=3.200,asetpts=PTS-STARTPTS[a0];[0:v]trim=start=4.600:end=10.000,setpts=PTS-STARTPTS[v1];[0:a]atrim=start=4.600:end=10.000,asetpts=PTS-STARTPTS[a1];[v0][a0][v1][a1]concat=n=2:v=1:a=1[vcut][acut];[acut]aresample=async=1[aout]",
+          "-map",
+          "[vcut]",
+          "-map",
+          "[aout]",
+          "-c:v",
+          "libx264",
+          "-preset",
+          "veryfast",
+          "-crf",
+          "20",
+          "-c:a",
+          "aac",
+          "-b:a",
+          "128k",
+          "-fps_mode",
+          "cfr",
+          "-movflags",
+          "+faststart",
+          "<TMP>/clips/clip_00010-00020.edited.mp4"
+        ],
+        "via": "run"
+      },
+      {
+        "argv": [
+          "ffmpeg",
+          "-y",
+          "-f",
+          "rawvideo",
+          "-pix_fmt",
+          "bgr24",
+          "-s",
+          "606x1080",
+          "-r",
+          "30.0",
+          "-i",
+          "pipe:0",
+          "-i",
+          "<TMP>/clips/clip_00010-00020.edited.mp4",
+          "-map",
+          "0:v:0",
+          "-map",
+          "1:a:0?",
+          "-vf",
+          "scale=1080:1920:flags=lanczos,setsar=1,subtitles=clip_00010-00020.ass:fontsdir=fonts",
+          "-c:v",
+          "libx264",
+          "-preset",
+          "veryfast",
+          "-crf",
+          "20",
+          "-pix_fmt",
+          "yuv420p",
+          "-c:a",
+          "aac",
+          "-b:a",
+          "128k",
+          "-af",
+          "aresample=async=1,loudnorm=I=-14:TP=-1.5:LRA=11",
+          "-fps_mode",
+          "cfr",
+          "-movflags",
+          "+faststart+negative_cts_offsets",
+          "-shortest",
+          "<TMP>/clips/clip_00010-00020.pre-card.mp4"
+        ],
+        "via": "Popen",
+        "pipes": [
+          "stdin"
+        ],
+        "cwd": "<TMP>/clips",
+        "ass": {
+          "clip_00010-00020.ass": [
+            "[Script Info]",
+            "ScriptType: v4.00+",
+            "PlayResX: 1080",
+            "PlayResY: 1920",
+            "WrapStyle: 0",
+            "",
+            "[V4+ Styles]",
+            "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
+            "Style: Default,Montserrat Black,150,&H00FFFFFF,&H00FFFFFF,&H00000000,&H69000000,0,0,0,0,100,100,0,0,1,11.52,0,5,208,208,0,1",
+            "",
+            "[Events]",
+            "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text",
+            "Dialogue: 0,0:00:00.02,0:00:00.55,Default,,0,0,0,,{\\an5\\pos(540,1422)\\xshad4.8\\yshad6.72}so this is",
+            "Dialogue: 0,0:00:00.58,0:00:01.02,Default,,0,0,0,,{\\an5\\pos(540,1422)\\xshad4.8\\yshad6.72}the part",
+            "Dialogue: 0,0:00:01.08,0:00:01.70,Default,,0,0,0,,{\\an5\\pos(540,1422)\\xshad4.8\\yshad6.72}where it all",
+            "Dialogue: 0,0:00:01.76,0:00:02.62,Default,,0,0,0,,{\\an5\\pos(540,1422)\\xshad4.8\\yshad6.72}goes wrong",
+            "Dialogue: 0,0:00:03.12,0:00:03.20,Default,,0,0,0,,{\\an5\\pos(540,1422)\\xshad4.8\\yshad6.72}watch the",
+            "Dialogue: 0,0:00:03.40,0:00:04.22,Default,,0,0,0,,{\\an5\\pos(540,1422)\\xshad4.8\\yshad6.72}right there.",
+            "Dialogue: 0,0:00:05.00,0:00:05.92,Default,,0,0,0,,{\\an5\\pos(540,1422)\\xshad4.8\\yshad6.72}no way that",
+            "Dialogue: 0,0:00:05.96,0:00:06.24,Default,,0,0,0,,{\\an5\\pos(540,1422)\\xshad4.8\\yshad6.72}just",
+            "Dialogue: 0,0:00:06.30,0:00:06.95,Default,,0,0,0,,{\\an5\\pos(540,1422)\\xshad4.8\\yshad6.72}happened!",
+            "Dialogue: 0,0:00:07.52,0:00:08.30,Default,,0,0,0,,{\\an5\\pos(540,1422)\\xshad4.8\\yshad6.72}chat did you",
+            "Dialogue: 0,0:00:08.35,0:00:08.58,Default,,0,0,0,,{\\an5\\pos(540,1422)\\xshad4.8\\yshad6.72}see"
+          ]
+        },
+        "stdin_bytes": 5890320
+      },
+      {
+        "argv": [
+          "ffmpeg",
+          "-v",
+          "error",
+          "-hwaccel",
+          "auto",
+          "-i",
+          "<TMP>/clips/clip_00010-00020.edited.mp4",
+          "-vf",
+          "select='not(mod(n\\,1))'",
+          "-fps_mode",
+          "passthrough",
+          "-pix_fmt",
+          "bgr24",
+          "-f",
+          "rawvideo",
+          "-"
+        ],
+        "via": "Popen",
+        "pipes": [
+          "stdout"
+        ]
+      },
+      {
+        "argv": [
+          "ffprobe",
+          "-v",
+          "error",
+          "-show_streams",
+          "-of",
+          "json",
+          "<TMP>/clips/clip_00010-00020.pre-card.mp4"
+        ],
+        "via": "run"
+      },
+      {
+        "argv": [
+          "ffmpeg",
+          "-y",
+          "-v",
+          "error",
+          "-f",
+          "concat",
+          "-safe",
+          "0",
+          "-i",
+          "<TMP>/clips/clip_00010-00020.pre-card.cardlist.txt",
+          "-copyts",
+          "-c",
+          "copy",
+          "-movflags",
+          "+faststart+negative_cts_offsets",
+          "<TMP>/clips/clip_00010-00020.mp4"
+        ],
+        "via": "run",
+        "listing": {
+          "<TMP>/clips/clip_00010-00020.pre-card.cardlist.txt": [
+            "file '<TMP>/clips/clip_00010-00020.pre-card.mp4'",
+            "file '<TMP>/data/outro/outro2_1080x1920_30_yuv420p_48000_2.mp4'"
+          ]
+        }
+      },
+      {
+        "argv": [
+          "ffprobe",
+          "-v",
+          "error",
+          "-select_streams",
+          "v:0",
+          "-read_intervals",
+          "%+#5",
+          "-show_entries",
+          "frame=pts_time",
+          "-of",
+          "csv=p=0",
+          "<TMP>/clips/clip_00010-00020.mp4"
+        ],
+        "via": "run"
+      },
+      {
+        "argv": [
+          "ffprobe",
+          "-v",
+          "error",
+          "-ignore_editlist",
+          "1",
+          "-select_streams",
+          "v:0",
+          "-read_intervals",
+          "%+#5",
+          "-show_entries",
+          "frame=pts_time",
+          "-of",
+          "csv=p=0",
+          "<TMP>/clips/clip_00010-00020.mp4"
+        ],
+        "via": "run"
+      }
+    ],
+    "calls": [
+      {
+        "tracker.compute_tracking": {
+          "args": [
+            "<TMP>/clips/clip_00010-00020.edited.mp4"
+          ],
+          "model_name": "yolov8n-pose.pt",
+          "sample_fps": 8,
+          "force_fit_blur": false,
+          "shot_aware": true,
+          "no_subject": "center"
+        }
+      }
+    ],
+    "returned": "<TMP>/clips/clip_00010-00020.mp4",
+    "render_opts": {
+      "edit": {
+        "keep": [
+          [
+            0.0,
+            3.2
+          ],
+          [
+            4.6,
+            10.0
+          ]
+        ]
+      }
+    },
+    "files": [
+      "clips/clip_00010-00020.mp4",
+      "data/outro/outro2_1080x1920_30_yuv420p_48000_2.mp4",
+      "source.mp4"
+    ]
+  },
+  "nvenc": {
+    "commands": [
+      {
+        "argv": [
+          "ffmpeg",
+          "-y",
+          "-hwaccel",
+          "auto",
+          "-ss",
+          "10.00",
+          "-i",
+          "<SRC>",
+          "-t",
+          "10.40",
+          "-fps_mode",
+          "cfr",
+          "-af",
+          "aresample=async=1",
+          "-c:v",
+          "h264_nvenc",
+          "-preset",
+          "p5",
+          "-rc",
+          "vbr",
+          "-cq",
+          "23",
+          "-b:v",
+          "0",
+          "-c:a",
+          "aac",
+          "-b:a",
+          "128k",
+          "-movflags",
+          "+faststart",
+          "<TMP>/clips/clip_00010-00020.source.mp4"
+        ],
+        "via": "run"
+      },
+      {
+        "argv": [
+          "ffmpeg",
+          "-y",
+          "-i",
+          "<TMP>/clips/clip_00010-00020.source.mp4",
+          "-filter_complex",
+          "[0:v]trim=start=0.000:end=3.200,setpts=PTS-STARTPTS[v0];[0:a]atrim=start=0.000:end=3.200,asetpts=PTS-STARTPTS[a0];[0:v]trim=start=4.600:end=10.000,setpts=PTS-STARTPTS[v1];[0:a]atrim=start=4.600:end=10.000,asetpts=PTS-STARTPTS[a1];[v0][a0][v1][a1]concat=n=2:v=1:a=1[vcut][acut];[acut]aresample=async=1[aout]",
+          "-map",
+          "[vcut]",
+          "-map",
+          "[aout]",
+          "-c:v",
+          "h264_nvenc",
+          "-preset",
+          "p5",
+          "-rc",
+          "vbr",
+          "-cq",
+          "23",
+          "-b:v",
+          "0",
+          "-c:a",
+          "aac",
+          "-b:a",
+          "128k",
+          "-fps_mode",
+          "cfr",
+          "-movflags",
+          "+faststart",
+          "<TMP>/clips/clip_00010-00020.edited.mp4"
+        ],
+        "via": "run"
+      },
+      {
+        "argv": [
+          "ffmpeg",
+          "-y",
+          "-f",
+          "rawvideo",
+          "-pix_fmt",
+          "bgr24",
+          "-s",
+          "606x1080",
+          "-r",
+          "30.0",
+          "-i",
+          "pipe:0",
+          "-i",
+          "<TMP>/clips/clip_00010-00020.edited.mp4",
+          "-map",
+          "0:v:0",
+          "-map",
+          "1:a:0?",
+          "-vf",
+          "scale=1080:1920:flags=lanczos,setsar=1,subtitles=clip_00010-00020.ass:fontsdir=fonts",
+          "-c:v",
+          "h264_nvenc",
+          "-preset",
+          "p5",
+          "-rc",
+          "vbr",
+          "-cq",
+          "23",
+          "-b:v",
+          "0",
+          "-pix_fmt",
+          "yuv420p",
+          "-c:a",
+          "aac",
+          "-b:a",
+          "128k",
+          "-af",
+          "aresample=async=1,loudnorm=I=-14:TP=-1.5:LRA=11",
+          "-fps_mode",
+          "cfr",
+          "-movflags",
+          "+faststart+negative_cts_offsets",
+          "-shortest",
+          "<TMP>/clips/clip_00010-00020.pre-card.mp4"
+        ],
+        "via": "Popen",
+        "pipes": [
+          "stdin"
+        ],
+        "cwd": "<TMP>/clips",
+        "ass": {
+          "clip_00010-00020.ass": [
+            "[Script Info]",
+            "ScriptType: v4.00+",
+            "PlayResX: 1080",
+            "PlayResY: 1920",
+            "WrapStyle: 0",
+            "",
+            "[V4+ Styles]",
+            "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
+            "Style: Default,Montserrat Black,150,&H00FFFFFF,&H00FFFFFF,&H00000000,&H69000000,0,0,0,0,100,100,0,0,1,11.52,0,5,208,208,0,1",
+            "",
+            "[Events]",
+            "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text",
+            "Dialogue: 0,0:00:00.02,0:00:00.55,Default,,0,0,0,,{\\an5\\pos(540,1422)\\xshad4.8\\yshad6.72}so this is",
+            "Dialogue: 0,0:00:00.58,0:00:01.02,Default,,0,0,0,,{\\an5\\pos(540,1422)\\xshad4.8\\yshad6.72}the part",
+            "Dialogue: 0,0:00:01.08,0:00:01.70,Default,,0,0,0,,{\\an5\\pos(540,1422)\\xshad4.8\\yshad6.72}where it all",
+            "Dialogue: 0,0:00:01.76,0:00:02.62,Default,,0,0,0,,{\\an5\\pos(540,1422)\\xshad4.8\\yshad6.72}goes wrong",
+            "Dialogue: 0,0:00:03.12,0:00:03.20,Default,,0,0,0,,{\\an5\\pos(540,1422)\\xshad4.8\\yshad6.72}watch the",
+            "Dialogue: 0,0:00:03.40,0:00:04.22,Default,,0,0,0,,{\\an5\\pos(540,1422)\\xshad4.8\\yshad6.72}right there.",
+            "Dialogue: 0,0:00:05.00,0:00:05.92,Default,,0,0,0,,{\\an5\\pos(540,1422)\\xshad4.8\\yshad6.72}no way that",
+            "Dialogue: 0,0:00:05.96,0:00:06.24,Default,,0,0,0,,{\\an5\\pos(540,1422)\\xshad4.8\\yshad6.72}just",
+            "Dialogue: 0,0:00:06.30,0:00:06.95,Default,,0,0,0,,{\\an5\\pos(540,1422)\\xshad4.8\\yshad6.72}happened!",
+            "Dialogue: 0,0:00:07.52,0:00:08.30,Default,,0,0,0,,{\\an5\\pos(540,1422)\\xshad4.8\\yshad6.72}chat did you",
+            "Dialogue: 0,0:00:08.35,0:00:08.58,Default,,0,0,0,,{\\an5\\pos(540,1422)\\xshad4.8\\yshad6.72}see"
+          ]
+        },
+        "stdin_bytes": 5890320
+      },
+      {
+        "argv": [
+          "ffmpeg",
+          "-v",
+          "error",
+          "-hwaccel",
+          "auto",
+          "-i",
+          "<TMP>/clips/clip_00010-00020.edited.mp4",
+          "-vf",
+          "select='not(mod(n\\,1))'",
+          "-fps_mode",
+          "passthrough",
+          "-pix_fmt",
+          "bgr24",
+          "-f",
+          "rawvideo",
+          "-"
+        ],
+        "via": "Popen",
+        "pipes": [
+          "stdout"
+        ]
+      },
+      {
+        "argv": [
+          "ffprobe",
+          "-v",
+          "error",
+          "-show_streams",
+          "-of",
+          "json",
+          "<TMP>/clips/clip_00010-00020.pre-card.mp4"
+        ],
+        "via": "run"
+      },
+      {
+        "argv": [
+          "ffmpeg",
+          "-y",
+          "-v",
+          "error",
+          "-f",
+          "concat",
+          "-safe",
+          "0",
+          "-i",
+          "<TMP>/clips/clip_00010-00020.pre-card.cardlist.txt",
+          "-copyts",
+          "-c",
+          "copy",
+          "-movflags",
+          "+faststart+negative_cts_offsets",
+          "<TMP>/clips/clip_00010-00020.mp4"
+        ],
+        "via": "run",
+        "listing": {
+          "<TMP>/clips/clip_00010-00020.pre-card.cardlist.txt": [
+            "file '<TMP>/clips/clip_00010-00020.pre-card.mp4'",
+            "file '<TMP>/data/outro/outro2_1080x1920_30_yuv420p_48000_2.mp4'"
+          ]
+        }
+      },
+      {
+        "argv": [
+          "ffprobe",
+          "-v",
+          "error",
+          "-select_streams",
+          "v:0",
+          "-read_intervals",
+          "%+#5",
+          "-show_entries",
+          "frame=pts_time",
+          "-of",
+          "csv=p=0",
+          "<TMP>/clips/clip_00010-00020.mp4"
+        ],
+        "via": "run"
+      },
+      {
+        "argv": [
+          "ffprobe",
+          "-v",
+          "error",
+          "-ignore_editlist",
+          "1",
+          "-select_streams",
+          "v:0",
+          "-read_intervals",
+          "%+#5",
+          "-show_entries",
+          "frame=pts_time",
+          "-of",
+          "csv=p=0",
+          "<TMP>/clips/clip_00010-00020.mp4"
+        ],
+        "via": "run"
+      }
+    ],
+    "calls": [
+      {
+        "tracker.compute_tracking": {
+          "args": [
+            "<TMP>/clips/clip_00010-00020.edited.mp4"
+          ],
+          "model_name": "yolov8n-pose.pt",
+          "sample_fps": 8,
+          "force_fit_blur": false,
+          "shot_aware": true,
+          "no_subject": "center"
+        }
+      }
+    ],
+    "returned": "<TMP>/clips/clip_00010-00020.mp4",
+    "render_opts": {
+      "edit": {
+        "keep": [
+          [
+            0.0,
+            3.2
+          ],
+          [
+            4.6,
+            10.0
+          ]
+        ]
+      }
+    },
+    "files": [
+      "clips/clip_00010-00020.mp4",
+      "data/outro/outro2_1080x1920_30_yuv420p_48000_2.mp4",
+      "source.mp4"
+    ]
+  }
+}

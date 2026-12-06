@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, errorText } from '../lib/api'
 import { isChecking, pullPercent, pullStep } from '../lib/modelPull'
 import { useEvents } from '../lib/useEvents'
+import { useEditorCover } from '../lib/editorCover'
 import type { ModelPull, Preflight, PreflightCheck, SystemStats } from '../lib/types'
 import OpenRouterPrompt from './OpenRouterPrompt'
 
@@ -28,7 +29,8 @@ const LABEL: Record<string, string> = {
   whisper: 'Transcription',
   transcription: 'Transcription',
   gpu: 'Graphics card',
-  disk: 'Free space'
+  disk: 'Free space',
+  voice: 'Voice'
 }
 
 function CheckRow({ check }: { check: PreflightCheck }): JSX.Element {
@@ -69,6 +71,9 @@ function CheckRow({ check }: { check: PreflightCheck }): JSX.Element {
  *  asks for nothing and installs nothing. It starts that one download by
  *  itself and shows how far along it is. */
 export default function SetupWizard({ onClose }: { onClose: () => void }): JSX.Element {
+  // Settings can open it while Clips Kitty Editor is shown: the editor is
+  // hidden while it is open, or it would be drawn over the wizard.
+  useEditorCover(true)
   const [step, setStep] = useState(0)
   const [pre, setPre] = useState<Preflight | null>(null)
   const [stats, setStats] = useState<SystemStats | null>(null)
@@ -244,6 +249,37 @@ export default function SetupWizard({ onClose }: { onClose: () => void }): JSX.E
   // Once only: after a failure the next try is the Try again button, or a
   // download that keeps failing would start itself again on every check.
   const autoStarted = useRef(false)
+
+  // The bundled AI runtime starts with the window and spends its first
+  // seconds (longer after a driver update) looking at the graphics card
+  // before it answers. One look as the window opens can land inside that, so
+  // keep looking while this step is open, for about three minutes; once it
+  // answers, the download above starts by itself (#280).
+  // A cloud AI has no ollama check, so there is nothing to wait for. Each
+  // look runs the whole preflight, which can take longer than 5 s on a slow
+  // laptop, so the next look waits for the last one to finish.
+  const waitForOllama = pre === null || (check('ollama') !== undefined && !ollamaOk)
+  useEffect(() => {
+    if (step !== 1 || !waitForOllama) return
+    let tries = 0
+    let stopped = false
+    let timer: number | undefined
+    const next = (): void => {
+      timer = window.setTimeout(() => {
+        tries += 1
+        if (stopped || tries > 36) return
+        void refresh().finally(() => {
+          if (!stopped) next()
+        })
+      }, 5000)
+    }
+    next()
+    return () => {
+      stopped = true
+      window.clearTimeout(timer)
+    }
+  }, [step, waitForOllama, refresh])
+
   useEffect(() => {
     if (step !== 1 || !ollamaOk || !rec || modelOk || autoStarted.current) return
     autoStarted.current = true
@@ -402,7 +438,7 @@ export default function SetupWizard({ onClose }: { onClose: () => void }): JSX.E
               {pre?.ready ? (
                 <>
                   <p className="text-sm text-muted mt-3 leading-relaxed">
-                    Everything is installed. Paste a video link on the Clip Editor page and
+                    Everything is installed. Paste a video link on the Dashboard and
                     press <b>Generate clips</b>.
                   </p>
                   <p className="text-sm text-muted mt-3 leading-relaxed">

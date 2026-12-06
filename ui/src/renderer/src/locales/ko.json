@@ -1,5 +1,4 @@
 {
-  "Clip Editor": "하이라이트 영상 편집기",
   "Creators": "크리에이터",
   "Models": "모델",
   "Settings": "설정",
@@ -105,7 +104,6 @@
   "Links / screenshots of that feature (optional)": "해당 기능의 링크 / 스크린샷 (선택)",
   "Which part of the app is this about? (optional)": "앱의 어느 부분에 대한 내용인가요? (선택)",
   "The app’s look & controls": "화면 디자인 및 조작",
-  "The clip editor": "하이라이트 영상 편집기",
   "AI results (clips picked, captions, titles)": "AI 결과(선택된 하이라이트 영상, 자막, 제목)",
   "Speed / freezes": "속도 / 멈춤 현상",
   "YouTube videos": "YouTube 영상",
@@ -158,5 +156,8 @@
   "It needs a key. Add it under Installed.": "키가 필요합니다. Installed에서 추가하세요.",
   "Some of its AI models may not be on this PC yet. Installed shows which ones, and whether Clips Kitty can download them.": "일부 AI 모델이 아직 이 PC에 없을 수 있습니다. 어떤 모델인지, Clips Kitty가 내려받을 수 있는지는 Installed에서 볼 수 있습니다.",
   "Some of its files were in use and are still in Clips Kitty’s “plugins” folder; delete them once Clips Kitty is closed.": "일부 파일이 사용 중이어서 Clips Kitty의 “plugins” 폴더에 남아 있습니다. Clips Kitty를 닫은 뒤 삭제하세요.",
-  "Technical details": "기술 세부 정보"
+  "Technical details": "기술 세부 정보",
+  "System (Windows) language": "시스템(Windows) 언어",
+  "Not set": "설정 안 함",
+  "Translating into {language}": "번역 중: {language}"
 }

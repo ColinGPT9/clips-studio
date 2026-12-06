@@ -70,7 +70,7 @@ def test_stage_tables_match_the_app():
     table = source[source.index("const STAGES"):]
     table = table[:table.index("\n}\n")]
     app = {name: (float(base), float(weight), label) for name, base, weight, label in re.findall(
-        r"^  (\w+): \{ base: ([\d.]+), weight: ([\d.]+), label: '([^']*)' \}", table, re.MULTILINE)}
+        r"^  '?([\w .]+?)'?: \{ base: ([\d.]+), weight: ([\d.]+), label: '([^']*)' \}", table, re.MULTILINE)}
     assert list(app) == list(_STAGES)
     assert app == {name: (float(base), float(weight), label) for name, (base, weight, label) in _STAGES.items()}
     assert _STAGES["understand"] == (0.65, 0.05, "Understanding the moments")
@@ -106,6 +106,44 @@ def test_an_edit_run_names_the_plugin_and_the_bar_never_goes_back(worker):
     assert worker.progress_snapshot(7)["label"] == "Suggesting edits"
 
 
+def _apply_events(tmp_path, events: list, field: str) -> list:
+    """applyEvent in jobProgress.ts, run under Node over `events` in turn from
+    an empty bar: `field` of the bar after each one."""
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("Node isn't available")
+    module = tmp_path / "jobProgress.ts"
+    module.write_text(JOB_PROGRESS.read_text(encoding="utf-8"), encoding="utf-8")
+    script = (f"const m = await import({json.dumps(module.as_uri())});"
+              f"const events = {json.dumps(events)};"
+              "let p = m.emptyProgress; const out = [];"
+              f"for (const e of events) {{ p = m.applyEvent(p, e); out.push(p[{json.dumps(field)}]); }}"
+              "console.log(JSON.stringify(out));")
+    r = subprocess.run([node, "--experimental-strip-types", "--no-warnings", "--input-type=module", "-e", script],
+                       capture_output=True, text=True, timeout=120)
+    if r.returncode != 0 and "strip-types" in r.stderr:
+        pytest.skip("this Node can't run TypeScript directly")
+    assert r.returncode == 0, r.stderr
+    return json.loads(r.stdout)
+
+
+def test_cancel_targets_the_running_job_not_the_next_download(tmp_path):
+    """The next queued video downloads in the background while this one runs
+    (core/prefetch.py). The bar's video id is what its Cancel button sends, so
+    a prefetch event must never take it over: it did, and Cancel stopped the
+    background download while the running job carried on (#315)."""
+    events = [{"type": "job", "status": "running", "job_id": 1},
+              {"type": "progress", "job_id": 1, "stage": "download", "fraction": 0.1, "video_id": "running"},
+              {"type": "progress", "job_id": None, "stage": "prefetch", "prefetch": True,
+               "fraction": 0.2, "video_id": "next"},
+              {"type": "progress", "job_id": 1, "stage": "download", "fraction": 0.3, "video_id": "running"},
+              {"type": "progress", "job_id": None, "stage": "prefetch", "prefetch": True,
+               "fraction": 0.4, "video_id": "next"}]
+    assert _apply_events(tmp_path, events, "videoId") == ["", "running", "running", "running", "running"]
+    # A prefetch heard before the job's own first event lights nothing either.
+    assert _apply_events(tmp_path, events[:1] + events[2:3], "videoId") == ["", ""]
+
+
 def test_the_app_names_the_plugin_in_the_label_too(tmp_path):
     """applyEvent in jobProgress.ts, run under Node: the same labels."""
     node = shutil.which("node")
@@ -131,3 +169,52 @@ def test_the_app_names_the_plugin_in_the_label_too(tmp_path):
                                     "Understanding moments with Quarkbloom Notes",
                                     "Ranking the best moments", "Finding the best moments",
                                     "Suggesting edits with Quarkbloom Trimmer", "Suggesting edits"]
+
+
+def test_a_download_without_a_fraction_starts_at_zero(worker):
+    """'Downloading video' with no byte figure yet is the start of the job, not
+    halfway through the download: a placeholder 8% hid the real byte progress
+    (the bar never moves backwards) and made the time left climb."""
+    worker._record_progress(7, {"stage": "download"})
+    assert worker.progress_snapshot(7)["percent"] == 0
+    worker._record_progress(7, {"stage": "download", "fraction": 0.2})
+    assert worker.progress_snapshot(7)["percent"] == 3
+    # Other stages without a figure still sit in the middle of their span.
+    worker._record_progress(7, {"stage": "transcribe"})
+    assert worker.progress_snapshot(7)["percent"] == round((0.15 + 0.25 * 0.5) * 100)
+
+
+def test_the_app_starts_a_download_at_zero_too(tmp_path):
+    """applyEvent in jobProgress.ts, run under Node: the real download bytes
+    move the bar from the first event."""
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("Node isn't available")
+    module = tmp_path / "jobProgress.ts"
+    module.write_text(JOB_PROGRESS.read_text(encoding="utf-8"), encoding="utf-8")
+    events = [{"type": "progress", "stage": "download"},
+              {"type": "progress", "stage": "download", "fraction": 0.2},
+              {"type": "progress", "stage": "transcribe"}]
+    script = (f"const m = await import({json.dumps(module.as_uri())});"
+              f"let p = m.emptyProgress; const out = [];"
+              f"for (const e of {json.dumps(events)}) {{ p = m.applyEvent(p, e); out.push(p.fraction); }}"
+              "console.log(JSON.stringify(out));")
+    r = subprocess.run([node, "--experimental-strip-types", "--no-warnings", "--input-type=module", "-e", script],
+                       capture_output=True, text=True, timeout=120)
+    if r.returncode != 0 and "strip-types" in r.stderr:
+        pytest.skip("this Node can't run TypeScript directly")
+    assert r.returncode == 0, r.stderr
+    fractions = json.loads(r.stdout)
+    assert fractions[0] == 0
+    assert fractions[1] == pytest.approx(0.15 * 0.2)
+    assert fractions[2] == pytest.approx(0.15 + 0.25 * 0.5)
+
+
+def test_the_one_time_conversion_has_its_own_label(worker):
+    """A long AV1 file's up-front H.264 conversion used to leave the bar on
+    'Downloaded' (or 'Starting') with nothing to say what was happening
+    (#309, #314, #332)."""
+    worker._record_progress(7, {"stage": "converting source to H.264"})
+    snap = worker.progress_snapshot(7)
+    assert snap["label"] == "Converting video to H.264 (one time)"
+    assert snap["percent"] == 15

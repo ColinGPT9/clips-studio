@@ -1,9 +1,16 @@
-"""Single background worker processing the SQLite job queue.
+"""Background workers processing the SQLite job queue.
 
 One worker, sequential jobs: video processing saturates the GPU/CPU anyway,
 so parallel jobs on consumer hardware only make everything slower. The queue
 lives in SQLite, so it survives restarts; jobs left 'running' by a crash are
 re-queued at startup, and the pipeline resumes from its last completed stage.
+
+The one exception is a Layout change in the editor (LAYOUT_JOBS): the
+person's own click, waited for with the editor open, seconds to a minute of
+work. It has a thread of its own beside the pipeline worker, one change at
+a time, so it never waits behind a video being processed nor for a paused
+queue. Same jobs table, rows, events and start-up recovery; the pipeline
+worker never claims one.
 
 Job types:
   process - {"url": ...}                       full pipeline for one video
@@ -30,6 +37,28 @@ from server.events import broadcaster
 # retries; older ones are pruned so the folder can't grow without limit.
 _KEEP_LOGS = 50
 
+# The editor's Layout changes (kitty_editor/relayout.py): run by the Layout
+# worker beside the pipeline worker, never by the pipeline worker itself.
+LAYOUT_JOBS = ("editor_layout",)
+
+# One re-render of a clip at a time, and never while Clips Kitty Editor's
+# export is being taken in as that clip's file (kitty_editor/intake.py,
+# editor suite step K2): both take the clip's lock.
+_CLIP_LOCKS: dict[int, threading.Lock] = {}
+_CLIP_LOCKS_GUARD = threading.Lock()
+
+# A render job that would go over an editor export the person never chose to
+# replace (E5): the job fails with this, and the export stays.
+PROJECT_EXPORT_KEPT = ("This clip was changed in the editor since this was asked for, so nothing was "
+                       "applied: applying it would replace the video you exported from the editor. "
+                       "Apply your changes again to choose.")
+
+
+def clip_lock(clip_id) -> threading.Lock:
+    """The lock a re-render of this clip holds while it runs."""
+    with _CLIP_LOCKS_GUARD:
+        return _CLIP_LOCKS.setdefault(int(clip_id), threading.Lock())
+
 # (base, weight, label) per pipeline stage, folded into one overall progress
 # figure. Kept identical to the UI's STAGES in ui/src/renderer/src/lib/
 # jobProgress.ts, so the app and an integration's dock never show different
@@ -37,6 +66,8 @@ _KEEP_LOGS = 50
 _STAGES = {
     "download": (0.0, 0.15, "Downloading video"),
     "downloaded": (0.15, 0.0, "Downloaded"),
+    # The one-time H.264 conversion of an AV1/VP9/H.265 file (core/pipeline.py).
+    "converting source to H.264": (0.15, 0.0, "Converting video to H.264 (one time)"),
     "transcribe": (0.15, 0.25, "Transcribing speech"),
     "signals": (0.40, 0.05, "Analyzing audio & visuals"),
     "analyze": (0.45, 0.20, "Finding the best moments"),
@@ -63,21 +94,52 @@ class Worker(threading.Thread):
             self.db_path, Path(config["paths"]["data_dir"]) / "downloads"
         )
         self._wake = threading.Event()
-        self._stop = threading.Event()
+        # Not "_stop": that is threading.Thread's own, and join() calls it.
+        self._halt = threading.Event()
+        # The Layout worker (run_layouts): its own wake-up, and it starts
+        # claiming only once run() has put back the jobs a crash left
+        # running, so it never takes one that is then queued again.
+        self._layout_wake = threading.Event()
+        self._recovered = threading.Event()
+        self._layout_thread: threading.Thread | None = None
+        # The job the pipeline worker is running, for its progress events;
+        # the Layout worker's job is known per thread (_on_progress).
+        self._main_job: int | None = None
+        self._here = threading.local()
         # Latest progress per running job, for a client that was not connected
         # to /ws when the events went out, such as a dock opened mid-run.
         self._progress: dict[int, dict] = {}
         self._progress_lock = threading.Lock()
+        # The clips an export on the editor lane is making, or is about to:
+        # Make clips again keeps them. The app sets it (server/api.py); the
+        # lane's jobs live only in its memory. The clips a request is
+        # publishing, copying or otherwise working with (core/in_use.py) are
+        # kept too: core/remake.py adds them itself.
+        self.clips_in_use = lambda: ()
+
+    def start(self) -> None:
+        """The pipeline worker, and the Layout worker beside it."""
+        super().start()
+        self._layout_thread = threading.Thread(target=self.run_layouts, daemon=True,
+                                               name="editor-layout-worker")
+        self._layout_thread.start()
 
     def notify(self) -> None:
         """Called by the API when a job is enqueued, or when the queue is
         resumed — so resuming starts the next video at once instead of waiting
         out the idle poll."""
         self._wake.set()
+        self._layout_wake.set()
+
+    def notify_layout(self) -> None:
+        """A Layout change was queued: the Layout worker takes it now."""
+        self._layout_wake.set()
 
     def stop(self) -> None:
-        self._stop.set()
+        """Both workers finish the job they are on and claim nothing more."""
+        self._halt.set()
         self._wake.set()
+        self._layout_wake.set()
 
     def _prune_logs(self) -> None:
         try:
@@ -91,14 +153,26 @@ class Worker(threading.Thread):
 
     def run(self) -> None:
         db = StateDB(self.db_path)  # sqlite: one connection per thread
-        requeued = db.recover_interrupted_jobs()
-        if requeued:
-            print(f"Re-queued {requeued} interrupted job(s)")
-        # Videos orphaned mid-pipeline by a crash/force-close get marked failed
-        # so they're never permanently "stuck" and can be deleted or retried.
-        recovered = db.recover_stuck_videos()
-        if recovered:
-            print(f"Recovered {recovered} interrupted video(s) (marked failed)")
+        # A Make clips again the app was closed in the middle of: every clip
+        # from before gets its own file back where its row says, before any
+        # job runs (core/remake.py). Nothing to do, and nothing done, after
+        # any other run.
+        from core import remake
+
+        try:
+            remake.recover(db, Path(self.config["paths"]["data_dir"]), busy=self.clips_in_use)
+            requeued = db.recover_interrupted_jobs()
+            if requeued:
+                print(f"Re-queued {requeued} interrupted job(s)")
+            # Videos orphaned mid-pipeline by a crash/force-close get marked failed
+            # so they're never permanently "stuck" and can be deleted or retried.
+            recovered = db.recover_stuck_videos()
+            if recovered:
+                print(f"Recovered {recovered} interrupted video(s) (marked failed)")
+        finally:
+            # A Layout change left running is queued again now: the Layout
+            # worker may start.
+            self._recovered.set()
         # One-time catch-up: organize the existing library into creator
         # profiles (no-op once every video is tagged).
         try:
@@ -112,24 +186,9 @@ class Worker(threading.Thread):
 
         # Pipeline progress events get tagged with the active job and fanned
         # out to UI clients.
-        current_job_id: list[int | None] = [None]
+        progress.set_handler(self._on_progress)
 
-        def on_progress(event: dict) -> None:
-            # Prefetch downloads belong to a FUTURE job, not the one running
-            # now — never attribute them to it.
-            job_id = None if event.get("prefetch") else current_job_id[0]
-            if job_id is not None:
-                span = self._span(job_id)
-                if span is not None:
-                    # A job making both formats: the app draws this pass on
-                    # its part of the bar, as the worker's own figure does.
-                    event = {**event, "span": list(span)}
-                self._record_progress(job_id, event)
-            broadcaster.publish({"type": "progress", "job_id": job_id, **event})
-
-        progress.set_handler(on_progress)
-
-        while not self._stop.is_set():
+        while not self._halt.is_set():
             # Paused means "claim nothing new". The video already running is
             # left alone — throwing away an hour of finished GPU work because
             # someone wants the queue to stop after this one would be its own
@@ -138,13 +197,13 @@ class Worker(threading.Thread):
                 self._wake.wait(timeout=2.0)
                 self._wake.clear()
                 continue
-            job = db.claim_next_job()
+            job = db.claim_next_job(skip=LAYOUT_JOBS)   # the Layout worker's (run_layouts)
             if job is None:
                 self._wake.wait(timeout=2.0)
                 self._wake.clear()
                 continue
 
-            current_job_id[0] = job["id"]
+            self._main_job = job["id"]
             with self._progress_lock:
                 self._progress[job["id"]] = {
                     "started": time.time(), "fraction": 0.0, "stage": "", "label": "Starting",
@@ -168,6 +227,10 @@ class Worker(threading.Thread):
                 if vid and not job["video_id"]:
                     db.set_job(job["id"], video_id=vid)
                 cancel.set_active(vid)  # mark which video is genuinely running
+                # How many Cancels the video had before this job: a Make clips
+                # again counts any after it (core/remake.py), which the
+                # pipeline's own fresh start can't clear.
+                cancels_before = cancel.times_requested(vid)
                 # Start every run from a clean slate. A cancel flag is sticky
                 # (deleting a video, or an actual cancel, calls request_cancel
                 # and nothing clears it), so a stale flag would make THIS fresh
@@ -180,9 +243,17 @@ class Worker(threading.Thread):
                 # queued video's download starts beside it at once. A process
                 # job starts it only once it has passed its checks (below).
                 self.prefetch.maybe_start(db)
+            remake = None  # a Make clips again job's run (below)
             try:
                 if job["type"] == "process":
                     from core.pipeline import process_video
+
+                    # Make clips again (core/remake.py): only a job that asks
+                    # for it, and before any check, so a job that stops at one
+                    # says too that nothing was replaced. It puts the old
+                    # clips' files out of the run's way. Every other job is
+                    # given the worker's own database, as always.
+                    remake = self._remake(db, vid, payload, cancels_before)
 
                     # ALWAYS a private copy. The worker holds one config dict
                     # for the life of the process, so any mutation below would
@@ -290,27 +361,58 @@ class Worker(threading.Thread):
                         row = db.get_branding(int(payload["watermark_profile_id"]))
                         if row:
                             cfg["clips"]["watermark"] = json.loads(row["config"])
+                    run_db = db if remake is None else remake.db
+                    if remake is not None:
+                        # A Cancel pressed while the checks above ran.
+                        remake.check_cancelled()
                     if (payload.get("longform") or {}).get("shorts"):
                         # "Also make 9:16 Shorts": both formats in one job.
-                        self._both_formats(db, job["id"], vid, payload, cfg)
+                        self._both_formats(run_db, job["id"], vid, payload, cfg)
                     elif payload.get("longform"):
                         # Separate longform system (1920x1080 horizontal),
                         # built on the same stages — Shorts path untouched.
                         from longform.process import process_longform
 
-                        process_longform(payload["url"], cfg, db, payload["longform"])
+                        process_longform(payload["url"], cfg, run_db, payload["longform"])
                     else:
-                        process_video(payload["url"], cfg, db, force=payload.get("force", False))
+                        process_video(payload["url"], cfg, run_db, force=payload.get("force", False))
+                    if remake is not None:
+                        # Reached only when the run finished: a failure or a
+                        # cancel raised past it, and a run the app closed
+                        # halfway starts again from the queue. A Cancel the
+                        # run never acted on still counts: one pressed after
+                        # its last clip (while the creator's learning or the
+                        # story reels finish), and one its own fresh start
+                        # cleared (pressed before its download step was
+                        # done). The job ends cancelled and nothing is
+                        # replaced.
+                        remake.check_cancelled()
+                        self._note_remake(db, job["id"], remake.finish())
                 elif job["type"] == "render":
-                    self._rerender_clip(db, payload)
+                    # A render queued from the clip's own settings never
+                    # goes over an editor export unless the person chose so
+                    # (K2, E5): one queued before the export landed, or
+                    # retried after it, is refused like the routes are.
+                    self._rerender_clip(db, payload,
+                                        keep_project_export=not payload.get("replace_project_edits"))
                 elif job["type"] == "translate":
-                    self._translate_clips(db, payload)
+                    try:
+                        self._translate_clips(db, payload)
+                    finally:
+                        _release_voice()
+                elif job["type"] == "editor_languages":
+                    try:
+                        self._editor_languages(db, payload)
+                    finally:
+                        _release_voice()
                 else:
                     raise ValueError(f"Unknown job type {job['type']!r}")
                 db.finish_job(job["id"], "done")
                 self._run_follow_up(db, job, payload)
                 self._announce(db, job, "done")
             except CancelledError:
+                if remake is not None:
+                    remake.stopped("was cancelled")
                 db.finish_job(job["id"], "cancelled", "Cancelled by user")
                 self._announce(db, job, "cancelled")
                 print(f"Job {job['id']} cancelled by user")
@@ -320,6 +422,8 @@ class Worker(threading.Thread):
                 # batch left running overnight must not stop at the first bad
                 # URL and waste the remaining hours.
                 traceback.print_exc()
+                if remake is not None:
+                    remake.stopped("failed")
                 # Stored and shown, so anything key-shaped is taken out first.
                 # A cloud provider's error is already written without the key;
                 # this is the net for anything else that might echo one.
@@ -329,22 +433,150 @@ class Worker(threading.Thread):
                 # An AI failure is already in words a creator can act on, so
                 # its message is stored as it is, as /agent/chat shows it.
                 message = redact_secrets(e.message if isinstance(e, LLMError) else str(e))
+                if not isinstance(e, LLMError):
+                    from core.gpu import LOW_MEMORY_HINT, REINSTALL_HINT, damaged_torch, torch_short_of_memory
+
+                    # A raw "DLL load failed" or WinError 193 says nothing a
+                    # creator can act on; a damaged PyTorch copy needs a
+                    # reinstall, and one Windows had no memory to load needs
+                    # memory freed. The hint goes first so the cuts keep it.
+                    if damaged_torch(e):
+                        message = f"{REINSTALL_HINT}\n\n{message}"
+                    elif torch_short_of_memory(e):
+                        message = f"{LOW_MEMORY_HINT}\n\n{message}"
                 db.finish_job(job["id"], "failed", message[:2000])
                 self._announce(db, job, "failed", message[:500])
             finally:
-                current_job_id[0] = None
+                self._main_job = None
                 with self._progress_lock:
                     self._progress.pop(job["id"], None)
                 cancel.set_active(None)
                 feedback.close_job_log()
                 self._prune_logs()
 
+    def _on_progress(self, event: dict) -> None:
+        """A progress event, tagged with its job and fanned out to the app:
+        the Layout worker's job for an event from its thread, the pipeline
+        worker's otherwise."""
+        # Prefetch downloads belong to a FUTURE job, not the one running
+        # now — never attribute them to it.
+        if event.get("prefetch"):
+            job_id = None
+        else:
+            layout_job = getattr(self._here, "job_id", None)
+            job_id = layout_job or self._main_job
+            if layout_job is not None:
+                # The Layout worker's event: tagged, so the app's processing
+                # bar (jobProgress.applyEvent) leaves the video's progress be.
+                event = {**event, "job_type": "editor_layout"}
+        if job_id is not None:
+            span = self._span(job_id)
+            if span is not None:
+                # A job making both formats: the app draws this pass on
+                # its part of the bar, as the worker's own figure does.
+                event = {**event, "span": list(span)}
+            self._record_progress(job_id, event)
+        broadcaster.publish({"type": "progress", "job_id": job_id, **event})
+
+    def run_layouts(self) -> None:
+        """The Layout worker: the editor's Layout changes (LAYOUT_JOBS), one
+        at a time, as soon as they are queued, while a video is being
+        processed and while the queue is paused (each is a person's own
+        click in the editor). Its own database connection; a Cancel of the
+        video being processed never stops its work (core/cancel.py)."""
+        while not self._recovered.wait(timeout=1.0):
+            if self._halt.is_set():
+                return
+        cancel.ignore_active_video_here()
+        progress.set_handler(self._on_progress)
+        db = StateDB(self.db_path)  # sqlite: one connection per thread
+        try:
+            while not self._halt.is_set():
+                try:
+                    job = db.claim_next_job(only=LAYOUT_JOBS)
+                except Exception as e:   # the database busy for long: try again shortly
+                    print(f"Layout worker: could not read the queue: {e}")
+                    job = None
+                if job is None:
+                    self._layout_wake.wait(timeout=1.0)
+                    self._layout_wake.clear()
+                    continue
+                self._run_layout(db, job)
+        finally:
+            db.close()
+
+    def _run_layout(self, db: StateDB, job) -> None:
+        """One Layout change, ending as every job does: done, cancelled or
+        failed with its sentence, announced to the app."""
+        self._here.job_id = job["id"]
+        with self._progress_lock:
+            self._progress[job["id"]] = {
+                "started": time.time(), "fraction": 0.0, "stage": "", "label": "Starting",
+            }
+        # Tagged with its type: it runs beside a video, and the app's
+        # processing bar (jobProgress.applyEvent) must not take it for the
+        # video's start.
+        broadcaster.publish({"type": "job", "job_id": job["id"], "job_type": job["type"],
+                             "status": "running"})
+        broadcaster.publish({"type": "queue"})
+        try:
+            self._editor_layout(db, json.loads(job["payload"]))
+            db.finish_job(job["id"], "done")
+            self._announce(db, job, "done")
+        except CancelledError:
+            db.finish_job(job["id"], "cancelled", "Cancelled by user")
+            self._announce(db, job, "cancelled")
+            print(f"Job {job['id']} cancelled by user")
+        except Exception as e:
+            traceback.print_exc()
+            from core.scrub import redact_secrets
+
+            message = redact_secrets(str(e))
+            try:
+                db.finish_job(job["id"], "failed", message[:2000])
+                self._announce(db, job, "failed", message[:500])
+            except Exception as again:   # the worker must outlive one job
+                print(f"Layout worker: job {job['id']} could not be marked failed: {again}")
+        finally:
+            self._here.job_id = None
+            with self._progress_lock:
+                self._progress.pop(job["id"], None)
+
+    def _remake(self, db: StateDB, vid: str | None, payload: dict, cancels: int = 0):
+        """A Make clips again job's run (core/remake.py), or None for every
+        other job: one without `replace_untouched`, Process again included.
+        `cancels` is how many times the video had been cancelled before the
+        job started. It first waits, a little, for the video's clips to be
+        free (a publish or an export of one under way), and ends with nothing
+        changed if they aren't."""
+        if not payload.get("replace_untouched") or not vid:
+            return None
+        from core import remake
+
+        return remake.Run(db, vid, Path(self.config["paths"]["data_dir"]), busy=self.clips_in_use,
+                          cancels=cancels, url=str(payload.get("url") or ""), wait=remake.START_WAIT)
+
+    @staticmethod
+    def _note_remake(db: StateDB, job_id: int, out: dict) -> None:
+        """What a Make clips again did, on its job's row (jobs.result): the
+        Queue page shows it under the job, and the job's "done" event carries
+        it to the Library (_announce). A run that made no clips says so
+        there, where its clips from before would otherwise look as if
+        nothing happened. Never raises: the run is done either way."""
+        from core.remake import summary
+
+        try:
+            db.set_job(job_id, result=json.dumps(summary(out)))
+        except Exception as e:
+            print(f"      (Make clips again: what it did couldn't be noted on its job: {e})")
+
     def _record_progress(self, job_id: int, event: dict) -> None:
         stage = _STAGES.get(event.get("stage") or "")
         if stage is None:
             return  # 'done', 'publish' and unknown stages do not move the figure
         base, weight, label = stage
-        within = 0.5
+        # As the app: a download with no byte figure yet is just starting.
+        within = 0.0 if event.get("stage") == "download" else 0.5
         if isinstance(event.get("fraction"), (int, float)):
             within = float(event["fraction"])
         elif isinstance(event.get("clip"), int) and event.get("total"):
@@ -420,6 +652,13 @@ class Worker(threading.Thread):
             event["clips"] = db.conn.execute(
                 "SELECT COUNT(*) FROM clips WHERE video_id = ?", (video_id,)
             ).fetchone()[0]
+        # What a Make clips again did (_note_remake): the Library says it.
+        # Other jobs have none, and their event is as it always was.
+        if status == "done" and row is not None and "result" in row.keys() and row["result"]:
+            try:
+                event["result"] = json.loads(row["result"])
+            except (TypeError, ValueError):
+                pass
         if error:
             event["error"] = error
         broadcaster.publish(event)
@@ -454,28 +693,38 @@ class Worker(threading.Thread):
         writes new files. A failure here can never damage a clip."""
         import json as _json
 
-        from core.pipeline import _safe_name, _with_usable_model
-        from llm.registry import create_backend
+        from core.pipeline import _safe_name
         from multilingual import glossary, publish
 
         data_dir = Path(self.config["paths"]["data_dir"])
         stage = payload.get("stage", "export")
         folder = Path(payload.get("folder") or data_dir)
         languages = payload["languages"]
-        # Translation may run on its own local model (see llm.translation_model).
-        # With a cloud model chosen, translation uses it too: everything the
-        # local model would have done runs on the user's own key instead.
-        from llm.spec import is_local
+        if (stage != "translate" and (payload.get("burn") or payload.get("dub") or payload.get("subtitles"))
+                and not payload.get("without_project_edits")):
+            # Asked again when the job runs (K2, E5), as a render job is: a
+            # clip whose file became an editor export after the job was
+            # queued is never translated from its old window without the
+            # person's word. Before anything is written. Subtitle files
+            # alone go ahead for a clip whose last editor export kept every
+            # caption in place (KC, kitty_editor.intake.subtitles_follow).
+            changed = db.project_export_clips(payload["clip_ids"])
+            if changed and not (payload.get("burn") or payload.get("dub")):
+                from kitty_editor.intake import captions_moved
 
-        llm_cfg = dict(self.config["llm"])
-        tm = str(llm_cfg.get("translation_model") or "").strip()
-        if tm and is_local(llm_cfg.get("backend") or ""):
-            llm_cfg["backend"] = tm if "/" in tm else f"ollama/{tm}"
-            print(f"      Translating with {tm}")
-        llm = create_backend(_with_usable_model(llm_cfg))  # one that's installed (#118)
+                changed = captions_moved(db, changed)
+            if changed:
+                raise RuntimeError(
+                    "A clip in this export was changed in the editor after the export was started, so "
+                    "nothing was made. Start the export again to choose whether to make it without those "
+                    "changes.")
+        llm = self._translation_llm()
         written: list[str] = []
 
         n_clips = len(payload["clip_ids"])
+        voice_checked = False
+        dub_problems: list[str] = []
+        stale: list[str] = []       # clips whose caption words changed while they were translating
 
         def reporter(index: int):
             """Per-clip progress folded into one 0..1 bar across the batch, so
@@ -536,6 +785,16 @@ class Worker(threading.Thread):
                     terms=terms, source_language=src_lang, post=post, keep=keep,
                     on_progress=on_progress,
                 )
+                # Read again just before saving: an editor export taken in
+                # meanwhile may have given the clip new caption words (KC,
+                # kitty_editor.intake.follow_captions). Translations of the
+                # old words are then not saved (review r5).
+                now = db.get_clip(int(clip_id))
+                now_opts = _json.loads(now["render_opts"]) if now is not None and now["render_opts"] else {}
+                if now is None or now_opts.get("caption_lines") != opts.get("caption_lines"):
+                    stale.append(str(clip["title"] or clip["hook"] or f"clip {clip_id}"))
+                    print(f"      Clip {clip_id}'s captions changed while it was translating: not saved")
+                    continue
                 for code, entry in results.items():
                     db.save_translation(
                         int(clip_id), code,
@@ -555,6 +814,23 @@ class Worker(threading.Thread):
                 }
                 for r in db.translations_for(int(clip_id))
             }
+            # Marked before its files are written, which go only into the
+            # person's folder: Make clips again keeps a clip exported in
+            # other languages (core/remake.py). Nothing else reads the mark.
+            from core.remake import note_language_export
+
+            if payload.get("dub") and not voice_checked:
+                # Once per job, before anything is written: when the person
+                # chose their own voice app (Settings → Voice) and it is not
+                # running, the job stops here and says why, rather than
+                # dubbing in a voice nobody picked. With the built-in voice
+                # chosen this contacts nothing.
+                from voice import check_dub
+
+                for note in check_dub(data_dir, languages, payload.get("voices") or {}):
+                    print(f"      {note}")
+                voice_checked = True
+            note_language_export(db, clip, languages)
             written += publish.publish(
                 lines, languages, folder, stem, llm,
                 terms=terms,
@@ -573,9 +849,106 @@ class Worker(threading.Thread):
                 pre_translated=pre,
                 style=payload.get("style") or None,
                 on_progress=on_progress,
+                problems=dub_problems,
             )
         if stage != "translate":
             print(f"      Multilingual publish complete: {len(written)} file(s) in {folder}")
+        if stale:
+            # The other clips' translations are saved; the job says which
+            # were not, so the person translates them again from the new words.
+            names = ", ".join(f'"{name}"' for name in stale)
+            raise RuntimeError(
+                f"The captions of {names} were changed in the editor while translating, so those "
+                "translations were not saved. Translate again to use the new words.")
+        if dub_problems:
+            # A voice the person picked could not speak (their voice app was
+            # closed during the job, say). The other files are written; the
+            # job says what is missing rather than finishing as if all was
+            # made.
+            raise RuntimeError(" ".join(dict.fromkeys(dub_problems)))
+
+    def _translation_llm(self):
+        """The model translations use. Translation may run on its own local
+        model (see llm.translation_model). With a cloud model chosen,
+        translation uses it too: everything the local model would have done
+        runs on the user's own key instead."""
+        from core.pipeline import _with_usable_model
+        from llm.registry import create_backend
+        from llm.spec import is_local
+
+        llm_cfg = dict(self.config["llm"])
+        tm = str(llm_cfg.get("translation_model") or "").strip()
+        if tm and is_local(llm_cfg.get("backend") or ""):
+            llm_cfg["backend"] = tm if "/" in tm else f"ollama/{tm}"
+            print(f"      Translating with {tm}")
+        return create_backend(_with_usable_model(llm_cfg))  # one that's installed (#118)
+
+    def _editor_languages(self, db: StateDB, payload: dict) -> None:
+        """Other languages as editor tabs (step KF): the captions of the
+        project's own tab translated (and spoken) per language, kept for the
+        app to add as tabs (kitty_editor.languages). The project itself is
+        not changed here: the editor may have it open."""
+        from kitty_editor import languages, registry
+        from multilingual import glossary
+        from multilingual.dub import dub
+        from multilingual.translate import translate_lines
+
+        data_dir = Path(self.config["paths"]["data_dir"])
+        project_id = str(payload["project_id"])
+        manifest = registry.load(data_dir, project_id)
+        video_id = (manifest.get("clip") or {}).get("video_id") or manifest.get("video_id")
+        vrow = db.conn.execute("SELECT creator_id, title FROM videos WHERE video_id = ?",
+                               (video_id,)).fetchone() if video_id else None
+        terms = glossary.build(db, vrow["creator_id"] if vrow else None, vrow["title"] if vrow else "")
+        llm = self._translation_llm()
+        voices = payload.get("voices") or {}
+        problems: list[str] = []
+        work = languages.folder(data_dir, project_id) / "work"
+
+        def report(label: str, done: int, total: int) -> None:
+            progress.emit(stage="multilingual", message=label,
+                          fraction=min(0.999, done / max(1, total)), project_id=project_id)
+
+        def speak(lines, code, out):
+            return dub(lines, code, None, out, data_dir / "voices", work, voice_id=voices.get(code) or None,
+                       data_dir=data_dir, problems=problems, voice_only=True)
+
+        if payload.get("dub"):
+            from voice import check_dub
+
+            for note in check_dub(data_dir, payload["languages"], voices):
+                print(f"      {note}")
+        languages.prepare(data_dir, project_id, payload["languages"],
+                          translate=lambda lines, code: translate_lines(lines, code, llm, terms=terms),
+                          speak=speak if payload.get("dub") else None, progress=report,
+                          names=payload.get("names") or None)
+        if problems:
+            raise RuntimeError(" ".join(dict.fromkeys(problems)))
+
+    def _editor_layout(self, db: StateDB, payload: dict) -> None:
+        """The Layout picker (step KG): the new layout's lanes for a clip's
+        editor project, and what they need (the heads in the webcams, or
+        Auto's framed video), kept for the app to put in
+        (kitty_editor.relayout). The project itself is not changed here:
+        the editor may have it open."""
+        from kitty_editor import registry, relayout
+
+        data_dir = Path(self.config["paths"]["data_dir"])
+        project_id = str(payload["project_id"])
+        manifest = registry.load(data_dir, project_id)
+        row = db.get_clip(int((manifest.get("clip") or {}).get("id") or 0))
+        if row is None:
+            raise RuntimeError("This clip isn't in Clips Kitty any more.")
+
+        def report(label: str, done: int, total: int) -> None:
+            progress.emit(stage="editor_layout", message=label,
+                          fraction=min(0.999, done / max(1, total)), project_id=project_id)
+
+        try:
+            relayout.prepare(data_dir, project_id, {k: payload.get(k) for k in ("gaming", "crop")},
+                             row=row, config=self.config, progress=report)
+        except ValueError as e:
+            raise RuntimeError(str(e)) from e
 
     def _source_language(self, video_id: str, data_dir: Path) -> str:
         try:
@@ -592,7 +965,7 @@ class Worker(threading.Thread):
             import json as _json
 
             from core.models import ClipCandidate, Segment
-            from video.captions import DEFAULT_STYLE, build_caption_lines
+            from video.captions import DEFAULT_STYLE, build_caption_lines, line_fit
 
             tpath = data_dir / "transcripts" / f"{clip['video_id']}.json"
             if not tpath.exists():
@@ -604,7 +977,11 @@ class Worker(threading.Thread):
             cand = ClipCandidate(
                 start=clip["start_s"], end=clip["end_s"], score=clip["score"] or 0
             )
-            return build_caption_lines(segments, cand, wpc)
+            # One line per caption, in the box the burn draws it in.
+            style = opts.get("caption_style") or (self.config.get("clips") or {}).get("caption_style")
+            canvas = (1920, 1080) if opts.get("profile") else (1080, 1920)
+            fit = line_fit(style, canvas, self._source_language(clip["video_id"], data_dir))
+            return build_caption_lines(segments, cand, wpc, fit=fit)
         except Exception as e:
             print(f"      (could not rebuild captions: {e})")
             return []
@@ -805,7 +1182,21 @@ class Worker(threading.Thread):
                 f"The 16:9 output was made; the 9:16 Shorts failed: {shorts_failed}"
             ) from shorts_failed
 
-    def _rerender_clip(self, db: StateDB, payload: dict) -> None:
+    def _rerender_clip(self, db: StateDB, payload: dict, keep_project_export: bool = False) -> None:
+        """_rerender_clip_now holding the clip's lock (clip_lock): never two
+        re-renders of one clip at once, and never one while an editor export
+        is being taken in as the clip's file.
+
+        `keep_project_export` (the job queue's render jobs): refuse, under
+        the lock, when the clip's file is an editor export
+        (StateDB.project_export_of), as the routes that queue the job do."""
+        with clip_lock(payload["clip_id"]):
+            if keep_project_export and db.project_export_of(payload["clip_id"]) is not None:
+                raise ValueError(PROJECT_EXPORT_KEPT)
+            # Called on the class: tests pass an owner that is not a Worker.
+            Worker._rerender_clip_now(self, db, payload)
+
+    def _rerender_clip_now(self, db: StateDB, payload: dict) -> None:
         """Re-render one clip from the original source video, with optionally
         edited timestamps and/or render options (crop mode, caption style).
         The clip's user-visible metadata survives the re-render."""
@@ -856,15 +1247,31 @@ class Worker(threading.Thread):
         # A clip saved with the removed Highlights post style is made, and
         # saved, without it.
         render_opts = _drop_post_style(render_opts)
+        old_window = (float(clip["start_s"]), float(clip["end_s"]))
+        if isinstance(render_opts.get("edit"), dict) and (start, end) != old_window:
+            # The timeline editor's cuts and mutes count from the clip's start
+            # too, in the clip as saved: an edit sent with the new start or
+            # end was made on that clip as well. Carried, so each stays on the
+            # same moment of the video, and what the clip gained plays.
+            from video_editor.timeline import shift_edit
+
+            had_cuts = bool(render_opts["edit"].get("keep"))
+            render_opts["edit"] = shift_edit(render_opts["edit"], *old_window, start, end)
+            if had_cuts and not render_opts["edit"].get("keep"):
+                print("      None of this clip's kept parts are inside its new start and end, "
+                      "so the whole clip plays")
         if render_opts.get("caption_lines"):
             # Saved caption text is timed for the clip as it was saved: carried
             # to the clip as it is now, and the seconds it gained captioned (#120).
-            from video.captions import DEFAULT_STYLE, refit_caption_lines
+            from transcription.transcriber import detected_language
+            from video.captions import DEFAULT_STYLE, line_fit, refit_caption_lines
 
             style = render_opts.get("caption_style") or (self.config.get("clips") or {}).get("caption_style")
+            canvas = (1920, 1080) if render_opts.get("profile") else (1080, 1920)
             render_opts["caption_lines"] = refit_caption_lines(
                 render_opts["caption_lines"], segments, float(clip["start_s"]), start, end,
                 {**DEFAULT_STYLE, **(style or {})}["words_per_caption"],
+                fit=line_fit(style, canvas, detected_language(video_id, data_dir / "transcripts")),
             )
         if render_opts.get("speaker_edits"):
             # Who a person said is talking where (the editor's Fix speakers) is
@@ -924,6 +1331,8 @@ class Worker(threading.Thread):
             "description": clip["description"],
             "hashtags": clip["hashtags"],
             "status": clip["status"],
+            # That the clip was exported, for Make clips again (StateDB.mark_exported).
+            "first_exported_at": clip["first_exported_at"],
         }
         old_path = Path(clip["path"]) if clip["path"] else None
 
@@ -979,13 +1388,30 @@ class Worker(threading.Thread):
             (video_id, round(start, 2), round(end, 2)),
         ).fetchone()
         if new_row:
+            from core.state import _now
+
             restore = {k: v for k, v in keep.items() if v}
             restore["render_opts"] = _json.dumps(render_opts)
+            # Every render job is one a person asked for (Apply, a caption
+            # fix, a new start or end, the AI chat, a render before
+            # publishing): Make clips again keeps this clip (core/remake.py).
+            restore["edited_at"] = _now()
+            # Its row was inserted with the clip's words as they were, which
+            # may be a person's: it keeps no fingerprint of what a run made
+            # (core/state.py as_made).
+            restore["as_made"] = ""
             db.set_clip(new_row["id"], **restore)
             db.reattach_clip_rows(new_row["id"], detached)
             # Its posts on other platforms follow it too, so "Where it went"
             # still shows them after the edits are applied.
             db.follow_clip_id(clip["id"], new_row["id"])
+            # And Clips Kitty Editor's projects of this clip (kitty_editor/,
+            # K2): each then says the clip was changed here since, instead
+            # of taking it for deleted. Reads a folder that is only there
+            # once the editor was used.
+            from kitty_editor import registry as _editor_projects
+
+            _editor_projects.follow_clip_id(data_dir, clip["id"], new_row["id"])
             # A watched video's first publish kept the windows it chose
             # (server/automation.py publish): a trimmed clip is still one of them.
             db.follow_chosen_clip(video_id, (clip["start_s"], clip["end_s"]), (start, end))
@@ -1004,6 +1430,20 @@ class Worker(threading.Thread):
             # follows the clip instead of losing it (#147).
             broadcaster.publish({"type": "clip_replaced", "old": clip["id"], "new": new_row["id"],
                                  "video_id": video_id})
+
+
+def _release_voice() -> None:
+    """Let the built-in voice's model go when a translate job ends (about
+    400 MB), so later clipping runs do not carry it. Only when a dub loaded
+    it: a job that never spoke imports nothing here. Never raises."""
+    import sys
+
+    kokoro = sys.modules.get("voice.engines.kokoro")
+    if kokoro is not None:
+        try:
+            kokoro.unload()
+        except Exception:
+            pass
 
 
 def _mark_suggestions(candidate, payload: dict, saved: dict, rendered: dict, window: tuple,
