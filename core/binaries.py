@@ -220,7 +220,8 @@ def editor_dir() -> Path | None:
 
     Found only where it was put on purpose: CLIPS_KITTY_EDITOR_DIR names the
     folder, else the installed app carries it in resources/editor (beside
-    resources/engine, where this program runs from when frozen). No PATH
+    resources/backend, where this program runs from when frozen; packed by
+    scripts/fetch_editor.py and ui/electron-builder.yml). No PATH
     lookup and no repo vendor folder: another program of the same name is
     never taken for it, and a checkout without the variable has no editor.
     """
