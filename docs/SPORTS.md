@@ -220,7 +220,7 @@ app (Veo tags its goals), the match report, or the video's own description.
 Each one becomes a clip, and it's certain: "from your match events".
 
 The box needs a Gemma 4 model. If it says no installed model can use tools, see
-[Ask Clips Kitty needs a model that can use tools](../README.md#ask-clips-kitty-needs-a-model-that-can-use-tools).
+[AI Chat needs a model that can use tools](../README.md#ai-chat-needs-a-model-that-can-use-tools).
 
 ```
 09:22 Kick off

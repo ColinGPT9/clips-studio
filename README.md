@@ -267,7 +267,7 @@ through Ollama.
   with big yellow captions"*, and it queues the video, tells the clip picker what to look
   for and sets the options you named. Attach a video with the paperclip and it clips it,
   or ask for an animation on a clip. **It needs a Gemma 4 model**: see
-  [Ask Clips Kitty needs a model that can use tools](#ask-clips-kitty-needs-a-model-that-can-use-tools).
+  [AI Chat needs a model that can use tools](#ai-chat-needs-a-model-that-can-use-tools).
 - **AI titles, descriptions, and hashtags**, all editable before export.
 - **Creator Profiles**: the app learns each creator over time to pick and title clips
   better. Everything stays on your computer, and you can inspect, correct, or wipe it.
@@ -464,9 +464,9 @@ Anything Ollama serves works, and switching is one click. Translation can use a
 
 <a id="the-text-box-at-the-bottom-needs-gemma-4"></a>
 
-### Ask Clips Kitty needs a model that can use tools
+### AI Chat needs a model that can use tools
 
-**Ask Clips Kitty**, the chat panel at the right of the window, only works with a model
+**AI Chat**, the chat panel beside every page, only works with a model
 that can use the app's tools. Gemma 4 can. `gemma:7b` and the Gemma 3 models cannot, and
 setup installs one of those on a PC with no graphics card or with 8 GB or more of VRAM.
 There the box will not work until you add a Gemma 4 model: version 2.0 says *"No installed
@@ -632,7 +632,7 @@ classifies a video as a Short from its shape and length on its own.
 
 Also off by default. Turn it on in **Settings → Publish through WoopSocial**
 and a clip's **Publish** window (on the Clips page or in the editor) lets you
-pick your platforms — or press **Everywhere** — and one upload goes to
+pick your platforms, or press **Everywhere**, and one upload goes to
 YouTube, TikTok, Instagram, Facebook, X, Threads, LinkedIn, Pinterest and
 Bluesky together. **Publish all** on the Clips page does a whole batch,
 spaced out so a dozen clips do not land at the same second.

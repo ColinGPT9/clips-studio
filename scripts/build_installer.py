@@ -388,7 +388,7 @@ def _refresh_sandbox_test(release: Path) -> None:
 
     So: exactly one file in here, always the current one.
     """
-    setups = list(release.glob("nsis-web/ClipsStudio-Web-Setup-*.exe"))
+    setups = list(release.glob("nsis-web/ClipsKitty-Web-Setup-*.exe"))
     if not setups:
         return  # nsis-web target disabled; nothing to stage
 
