@@ -77,7 +77,7 @@ The manifest, `kitty.json`:
 
 ### Finding the editor (E1)
 
-`core.binaries.editor_dir()`: the folder named by `CLIPS_KITTY_EDITOR_DIR` when that variable is set (and nowhere else then); otherwise, in the installed app, `resources/editor` (`Path(sys.executable).parent.parent / "editor"`); it must hold `clips-kitty-editor.exe` (no `.exe` off Windows). No PATH lookup, no vendor folder: a checkout without the variable has no editor. Bundling the folder is step K3.
+`core.binaries.editor_dir()`: the folder named by `CLIPS_KITTY_EDITOR_DIR` when that variable is set (and nowhere else then); otherwise, in the installed app, `resources/editor` (`Path(sys.executable).parent.parent / "editor"`); it must hold `clips-kitty-editor.exe` (no `.exe` off Windows). No PATH lookup, no vendor folder: a checkout without the variable has no editor. The installer and the Store package carry the pinned build there: `scripts/fetch_editor.py` stages it into `build/editor/`, `ui/electron-builder.yml` packs it as `resources/editor`, and `scripts/release_bundles.py` checks the packed copy (see docs/RELEASING.md).
 
 `GET /editor/status` answers `{"found", "version", "message", "reason"}`:
 
@@ -283,7 +283,7 @@ A clip the editor never exported has no file in `data/clips/projects/`: each rul
 
 ### Left for later
 
-- **K3:** bundling the editor to `resources/editor`, its size, signing, and the data folder inside the Store package.
+- **K3:** bundling the editor to `resources/editor` is done (`scripts/fetch_editor.py`, `scripts/release_bundles.py`); still open: the data folder inside the Store package.
 - The builder was developed against the unbranded build 44025696954 (its program is `concat.exe`, so the resolver does not find it: `GET /editor/status` says `missing`). Checked again with the branded build 44399491727 (`clips-kitty-editor 0.2.11`): `GET /editor/status` says `found: true`, `tests/test_kitty_editor_real.py` passes (2 tests), and a clip project built through the routes from the 45 s window of the test video was `ready` in 89.6 s (the base render, with the tracking models loading) and read back with `timeline_read` as four pieces (10 s, 5 s, the 1 s muted stretch, 19 s; 35 s in all), the hook, the watermark text and four caption lines at their program times, with the folder's lock let go.
 - Progress while the base renders is two steps (5 %, then 80 %): the render gives no figure of its own.
 - A build runs beside a clipping run and shares the graphics card; it is not queued behind the job worker.
@@ -532,7 +532,7 @@ One line each; the records are in `state.json` (K1 and K2 `defects`).
 - The Alt menu bar was not seen: with the keys in the editor, Alt went to the editor.
 - Typing quickly into the editor's caption text box from the test driver dropped characters (the change still landed); a person typing was not tried. GUESS: the driver's speed.
 - The page's new strings are in English in every language until the translators add them (t() falls back to English).
-- K3 bundles the editor; until then it is found only through `CLIPS_KITTY_EDITOR_DIR`.
+- Installed copies carry the editor in `resources/editor` (`scripts/fetch_editor.py`); a source checkout still finds it only through `CLIPS_KITTY_EDITOR_DIR`.
 
 ## FL2 (2026-11-20): Ctrl keys, a faster first open, fixes, the first Concat update
 

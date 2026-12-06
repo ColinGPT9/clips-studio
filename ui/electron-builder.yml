@@ -63,6 +63,30 @@ extraResources:
     to: legal
     filter:
       - "**/*"
+  # Clips Kitty Editor, a separate program (AGPL-3.0-or-later, based on
+  # Concat) with its own LICENSE, THIRD_PARTY_NOTICES.md and PATCHES.md
+  # beside it. core.binaries.editor_dir() finds it in resources/editor.
+  # build/editor is filled by scripts/fetch_editor.py, checked against its
+  # pin, and both build scripts check the packed copy file by file
+  # (scripts/release_bundles.py).
+  - from: ../build/editor
+    to: editor
+    filter:
+      - "**/*"
+  # The animations. Node.js 22 (node.exe and its LICENSE only) runs
+  # HyperFrames' CLI; HyperFrames (Apache-2.0) carries its npm packages and
+  # its pinned chrome-headless-shell in chrome/. core.binaries.node_exe() and
+  # hyperframes_dir() find them in resources/node and resources/hyperframes.
+  # Staged by scripts/fetch_node.py --stage and fetch_hyperframes.py --stage,
+  # checked like the editor, before and after packing.
+  - from: ../build/node
+    to: node
+    filter:
+      - "**/*"
+  - from: ../build/hyperframes
+    to: hyperframes
+    filter:
+      - "**/*"
 
 win:
   # nsis-web, not plain nsis. makensis.exe is a 32-bit program: it memory-maps

@@ -20,12 +20,25 @@ What it does, into vendor/hyperframes/ (gitignored, like every fetched tool):
      build their renderer is pinned to, into vendor/hyperframes/cache.
 
 HyperFrames is Apache-2.0 (its package.json says so; the npm package ships no
-LICENSE file, so the text is linked). A NOTICE is written beside it. Before
-it is ever bundled into an installer, add the licence text from their repo.
+LICENSE file, so the full text travels in licences/Apache-2.0-HyperFrames.txt).
+A NOTICE is written beside it.
+
+For the installer and the Store package:
+
+    python scripts/fetch_hyperframes.py --stage    # vendor/hyperframes -> build/hyperframes
+
+copies only what an installed copy runs (the package, its node_modules, and
+the pinned chrome-headless-shell flattened to chrome/, so paths stay short in
+WindowsApps), writes THIRD-PARTY-NPM.txt (every npm package with its licence
+file), and checks the result against TREE_SHA256 and CHROME_VERSION. Caches,
+history, fonts, locks, the pack/ tarball and the WebAssembly fallback of sharp
+are left out. ui/electron-builder.yml packs build/hyperframes as
+resources/hyperframes; video/hyperframes.py finds it there when frozen.
 """
 
 import argparse
 import base64
+import fnmatch
 import hashlib
 import json
 import shutil
@@ -35,8 +48,11 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "scripts"))
 
-from video import hyperframes as hf  # noqa: E402  (after the path line above)
+import bundle_tree  # noqa: E402
+
+from video import hyperframes as hf  # noqa: E402  (after the path lines above)
 
 DEST = ROOT / "vendor" / "hyperframes"
 
@@ -47,6 +63,8 @@ INTEGRITY = (
     "sha512-fhRP3IGvkZFlDPo4/l+n2TKPguOJAPngh/YQWi7tIrajqg0BtAuAWeyUzc2Mwrm1lCF7zwa+KV29e/SFJrlOcw=="
 )
 SOURCE_URL = "https://github.com/heygen-com/hyperframes"
+# The headless Chrome build HyperFrames 0.9.94 pins (their `browser ensure`).
+CHROME_VERSION = "158.0.8127.88"
 
 NOTICE = f"""HyperFrames {VERSION}
 -------------------
@@ -56,11 +74,16 @@ from the npm registry (package "hyperframes@{VERSION}", integrity
 
 Source: {SOURCE_URL}
 Licence: Apache License 2.0, https://www.apache.org/licenses/LICENSE-2.0
-(declared in node_modules/hyperframes/package.json; the source repository
-holds the LICENSE file).
+(declared in node_modules/hyperframes/package.json). The npm package ships no
+LICENSE file; the full text is in the app's legal/licences/Apache-2.0-HyperFrames.txt.
 
 Its catalog blocks animate with GSAP, which is under its own licence
-(https://gsap.com/standard-license).
+(https://gsap.com/standard-license). The other npm packages it uses are
+listed with their licences in THIRD-PARTY-NPM.txt beside this file.
+
+In an installed copy it renders with chrome-headless-shell {CHROME_VERSION}
+(Chromium, BSD-3-Clause and the credits in chrome/LICENSE.headless_shell),
+the build HyperFrames pins, unmodified.
 """
 
 
@@ -147,10 +170,182 @@ def fetch(force: bool = False) -> int:
     return 0
 
 
-def main() -> int:
+# ---- the copy an installed app carries ------------------------------------------
+
+STAGE = ROOT / "build" / "hyperframes"
+CHROME_SRC = Path("cache") / "chrome" / "chrome-headless-shell" / f"win64-{CHROME_VERSION}" / "chrome-headless-shell-win64"
+STAGED_TOP = ("package.json", "package-lock.json")
+# sharp's WebAssembly fallback: the native win32-x64 build is what runs.
+NODE_MODULES_LEFT_OUT = ("@img/sharp-wasm32",)
+# Chrome writes this beside itself while it runs; it is not part of the build.
+CHROME_LEFT_OUT = ("debug.log", "chrome_debug.log")
+# Editor and publishing leftovers inside three npm packages. electron-builder's
+# default ignore list can drop names like these while packing, which would fail
+# the packed-copy check (scripts/release_bundles.py); nothing runs them.
+DEV_LEFTOVERS = ("*.iml", ".npmignore", ".gitkeep")
+THIRD_PARTY = "THIRD-PARTY-NPM.txt"
+NOTICE_FILE = "NOTICE-HYPERFRAMES.txt"
+
+# The staged folder, every file (scripts/bundle_tree.py). Moving to a new
+# HyperFrames or Chrome: install it, run --print-pin, paste the two values.
+TREE_SHA256 = "d0a2352744dbe40bebcaa891bf70bf8f873a059841ba1e9ec0207cab5b833b40"
+TREE_FILES = 5797
+
+
+def stage_pin() -> dict:
+    return {"version": VERSION, "chrome_version": CHROME_VERSION,
+            "tree_sha256": TREE_SHA256, "files": TREE_FILES}
+
+
+def _package_dirs(node_modules: Path) -> list[Path]:
+    """Every installed package folder, nested ones included."""
+    found = []
+    for pkg_json in sorted(node_modules.rglob("package.json")):
+        folder = pkg_json.parent
+        parent = folder.parent
+        if parent.name == "node_modules" and not folder.name.startswith("."):
+            found.append(folder)
+        elif parent.name.startswith("@") and parent.parent.name == "node_modules":
+            found.append(folder)
+    return found
+
+
+def _licence_file(folder: Path) -> Path | None:
+    for path in sorted(folder.iterdir()):
+        if path.is_file() and path.name.upper().startswith(("LICENSE", "LICENCE", "COPYING")):
+            return path
+    return None
+
+
+def third_party_text(root: Path) -> str:
+    """THIRD-PARTY-NPM.txt: name, version, declared licence and licence file of
+    every npm package in root/node_modules, then the ones with no licence file."""
+    root = Path(root)
+    rows, without = [], []
+    for folder in _package_dirs(root / "node_modules"):
+        try:
+            data = json.loads((folder / "package.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        name, version = data.get("name") or folder.name, data.get("version") or "?"
+        licence = data.get("license") or data.get("licenses") or "not declared"
+        if isinstance(licence, dict):
+            licence = licence.get("type", "not declared")
+        if isinstance(licence, list):
+            licence = " OR ".join(str(x.get("type", x) if isinstance(x, dict) else x) for x in licence)
+        found = _licence_file(folder)
+        where = found.relative_to(root).as_posix() if found else "none in the package"
+        rows.append(f"{name} {version}\n  licence: {licence}\n  licence file: {where}\n")
+        if found is None:
+            without.append(f"{name} {version} ({licence})")
+    head = (f"npm packages carried with HyperFrames {VERSION} in this folder's node_modules,\n"
+            "unmodified, as npm installed them. Each package's licence file (where it has\n"
+            "one) sits in its own folder, as listed.\n\n")
+    tail = ("\nPackages that ship no licence file of their own. Their declared licence\n"
+            "applies; for the Apache-2.0 ones the full text is in\n"
+            "legal/licences/Apache-2.0-HyperFrames.txt:\n"
+            + "".join(f"  {line}\n" for line in without)) if without else ""
+    return head + "\n".join(rows) + tail
+
+
+class StageError(Exception):
+    """A plain message for the person running the build."""
+
+
+def _copy_tree(src: Path, dest: Path, left_out=()) -> None:
+    for path in sorted(src.rglob("*")):
+        if not path.is_file():
+            continue
+        rel = path.relative_to(src).as_posix()
+        if any(rel == x or rel.startswith(x + "/") for x in left_out):
+            continue
+        if any(fnmatch.fnmatch(path.name, pattern) for pattern in DEV_LEFTOVERS):
+            continue
+        target = dest / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(path, target)
+
+
+def assemble(src: Path, into: Path) -> None:
+    """The installed layout of src (a fetched vendor/hyperframes) in into."""
+    src, into = Path(src), Path(into)
+    if hf.installed_version(src) != VERSION:
+        raise StageError(f"{src} does not hold HyperFrames {VERSION} "
+                         f"(found {hf.installed_version(src) or 'none'}). Run: python scripts/fetch_hyperframes.py")
+    chrome = src / CHROME_SRC
+    if not (chrome / "chrome-headless-shell.exe").is_file():
+        raise StageError(f"{chrome} has no chrome-headless-shell.exe (Chrome {CHROME_VERSION}). "
+                         "Run: python scripts/fetch_hyperframes.py")
+    into.mkdir(parents=True)
+    for name in STAGED_TOP:
+        shutil.copyfile(src / name, into / name)
+    _copy_tree(src / "node_modules", into / "node_modules", NODE_MODULES_LEFT_OUT)
+    _copy_tree(chrome, into / "chrome", CHROME_LEFT_OUT)
+    (into / NOTICE_FILE).write_text(NOTICE, encoding="utf-8")
+    (into / THIRD_PARTY).write_text(third_party_text(into), encoding="utf-8")
+
+
+def stage(src: Path = DEST, dest: Path = STAGE, pin: dict | None = None) -> dict[str, str]:
+    """Assemble into <dest>.partial, check it against the pin, write PIN.json and
+    only then replace dest; a failed check leaves dest as it was."""
+    pin = stage_pin() if pin is None else pin
+    dest = Path(dest)
+    earlier = bundle_tree.read_pin(dest)
+    if "manifest" not in pin and earlier and earlier.get("tree_sha256") == pin["tree_sha256"]:
+        # The last good stage's file list names what differs on a mismatch.
+        pin = dict(pin, manifest=earlier.get("manifest") or {})
+    partial = dest.with_name(dest.name + ".partial")
+    shutil.rmtree(partial, ignore_errors=True)
+    try:
+        assemble(src, partial)
+        try:
+            files = bundle_tree.check(partial, pin)
+        except bundle_tree.PinMismatch as exc:
+            raise StageError(f"{exc}\nNothing was written. If this is a new HyperFrames or Chrome "
+                             "on purpose, re-pin with --print-pin.") from None
+        record = {k: v for k, v in pin.items() if k != "manifest"}
+        record["manifest"] = files
+        (partial / bundle_tree.PIN_FILE).write_text(json.dumps(record, indent=1, sort_keys=True) + "\n",
+                                                    encoding="utf-8")
+        if dest.exists():
+            shutil.rmtree(dest)
+        partial.rename(dest)
+    except BaseException:
+        shutil.rmtree(partial, ignore_errors=True)
+        raise
+    return files
+
+
+def print_pin(src: Path = DEST) -> str:
+    """The TREE_SHA256 / TREE_FILES lines for what src would stage as."""
+    import tempfile
+
+    STAGE.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=STAGE.parent, prefix="hyperframes-pin-") as tmp:
+        assemble(src, Path(tmp) / "hyperframes")
+        files = bundle_tree.manifest(Path(tmp) / "hyperframes")
+    return f'TREE_SHA256 = "{bundle_tree.digest_of(files)}"\nTREE_FILES = {len(files)}'
+
+
+def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--force", action="store_true", help="install again even if present")
-    return fetch(ap.parse_args().force)
+    ap.add_argument("--stage", action="store_true",
+                    help="copy the installed layout into build/hyperframes, checked against the pin")
+    ap.add_argument("--print-pin", action="store_true", help="print TREE_SHA256 and TREE_FILES to paste")
+    args = ap.parse_args(argv)
+    if args.print_pin:
+        print(print_pin())
+        return 0
+    if args.stage:
+        try:
+            files = stage()
+        except (StageError, OSError) as exc:
+            print(f"\n{exc}", file=sys.stderr)
+            return 1
+        print(f"HyperFrames {VERSION} with Chrome {CHROME_VERSION}: {len(files)} files checked into {STAGE}")
+        return 0
+    return fetch(args.force)
 
 
 if __name__ == "__main__":

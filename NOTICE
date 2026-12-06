@@ -243,8 +243,18 @@ used only to say what the editor is based on; Clips Kitty Editor is a
 modified build and is not Concat. What it changes, and why, is listed in
 PATCHES.md at the top of its repository, with its complete source.
 
-Its folder carries its own LICENSE and THIRD_PARTY_NOTICES.md, which travel
-with it wherever it is shipped. In short, it includes:
+The installer and the Store package carry it, unmodified from its own
+build, as a separate program in resources/editor, next to Clips Kitty rather
+than inside it: Clips Kitty starts it as its own process. The build shipped
+is pinned in scripts/fetch_editor.py: Clips Kitty Editor 0.2.12, based on
+Concat 0.2.12, built from commit f63089d6be40aca12c6e322ddfee0a9684a24e9f of
+the fork. Its complete corresponding source is at that commit:
+https://github.com/ColinGPT9/clips-kitty-editor/tree/f63089d6be40aca12c6e322ddfee0a9684a24e9f
+
+Its folder carries its own LICENSE (the AGPL-3.0 text), THIRD_PARTY_NOTICES.md
+and PATCHES.md, which travel with it wherever it is shipped. The LGPL-3.0 and
+GPL-3.0 texts its FFmpeg libraries and Slint are under are in
+legal/licences/LGPL-3.0.txt and GPL-3.0.txt. In short, it includes:
 
   FFmpeg libraries          LGPL         decoding, encoding and muxing in the
                                          editor: BtbN's lgpl-shared build of
@@ -343,3 +353,70 @@ Commercial licensing
 If the AGPL does not suit your use, ask. The copyright is held by one person,
 which means a different arrangement is possible without collecting agreements
 from a hundred contributors.
+
+
+-------------------------------------------------------------------------------
+Animations: HyperFrames, Node.js and chrome-headless-shell
+-------------------------------------------------------------------------------
+
+The animations on clips are rendered by three separate programs that every
+installed copy carries unmodified, each in its own folder under resources/,
+with its notices beside it. Nothing of theirs is downloaded after install.
+
+  HyperFrames 0.9.94      by HeyGen, Apache License 2.0, unmodified, as
+                          published on npm ("hyperframes@0.9.94").
+                          Source: https://github.com/heygen-com/hyperframes
+                          In resources/hyperframes/. Its npm package ships no
+                          LICENSE file, so the full Apache-2.0 text is in
+                          legal/licences/Apache-2.0-HyperFrames.txt;
+                          NOTICE-HYPERFRAMES.txt sits beside it.
+
+  npm packages            The packages HyperFrames installs (MIT, ISC,
+                          BSD-3-Clause, Apache-2.0, 0BSD and CC0-1.0), in
+                          resources/hyperframes/node_modules/, each with its
+                          own licence file where it has one.
+                          resources/hyperframes/THIRD-PARTY-NPM.txt lists
+                          every package, its version, licence and licence
+                          file. The four MIT ones that ship no licence file
+                          (@esbuild/win32-x64, brotli, dfa, fontkit) have
+                          their MIT text and copyright line in
+                          legal/licences/MIT-<name>.txt.
+
+  GSAP 3.14.2 and 3.15.0  Inside HyperFrames' own package (gsap.min.js and
+                          its plugins), under the GSAP Standard License
+                          (https://gsap.com/standard-license), unmodified with
+                          their headers.
+
+  sharp 0.35.5            Apache-2.0. Its Windows build (@img/sharp-win32-x64)
+                          includes libvips 8.18.7 (libvips-42.dll and
+                          libvips-cpp-8.18.7.dll), LGPL-3.0-or-later, loaded
+                          as separate, replaceable libraries. The LGPL-3.0
+                          text and the GPL-3.0 text it builds on are in
+                          legal/licences/LGPL-3.0.txt and GPL-3.0.txt.
+                          libvips-42.dll has these libraries built in, at the
+                          versions its versions.json lists: aom, libarchive,
+                          cairo, cgif, libexif, expat, libffi, fontconfig,
+                          freetype, fribidi, glib, harfbuzz, libheif, highway,
+                          libimagequant, lcms, mozjpeg, pango, pixman, libpng,
+                          proxy-libintl, librsvg, libtiff, libultrahdr,
+                          libwebp, libxml2 and zlib-ng; their licences are in
+                          THIRD-PARTY-NOTICES.md of the sharp-libvips release.
+                          Source, with those notices:
+                          https://github.com/lovell/sharp-libvips/tree/v8.18.7
+
+  Node.js 22.23.5         MIT, with the licences of everything built into
+                          node.exe (V8, ICU, OpenSSL, libuv and others) in
+                          resources/node/LICENSE, Node's own LICENSE file.
+                          Only node.exe ships, from the official Windows x64
+                          release (https://nodejs.org/dist/v22.23.5/),
+                          checked against its published SHA-256.
+                          Source: https://github.com/nodejs/node
+
+  chrome-headless-shell   The Chromium build HyperFrames pins (Chrome for
+  158.0.8127.88           Testing), unmodified, in
+                          resources/hyperframes/chrome/. Chromium's
+                          BSD-3-Clause licence and the credits of its
+                          third-party parts are in
+                          chrome/LICENSE.headless_shell.
+                          Source: https://chromium.googlesource.com/chromium/src
+                          at 158.0.8127.88
