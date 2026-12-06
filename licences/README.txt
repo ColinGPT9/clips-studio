@@ -1,8 +1,10 @@
 Licence texts that travel with Clips Kitty
 ==========================================
 
-Clips Kitty itself is AGPL-3.0-or-later: see LICENSE beside this folder.
-NOTICE, also beside this folder, names every part under another licence.
+Clips Kitty itself is Apache-2.0: see LICENSE and NOTICE beside this folder.
+NOTICE names every part under another licence. Clips Kitty Editor
+(resources/editor) is a separate program under AGPL-3.0-or-later, with its
+own licence files.
 
 This folder holds the full licence texts of the parts whose licences ask for
 their text to travel with every copy. Each file is the project's own licence
