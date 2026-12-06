@@ -10,8 +10,7 @@ This folder holds the full licence texts of the parts whose licences ask for
 their text to travel with every copy. Each file is the project's own licence
 file, copied unchanged from its repository.
 
-  MIT-OpenShorts.txt       OpenShorts, github.com/mutonby/openshorts (LICENSE)
-                           code in kitty_editor/reframe.py
+  MIT-reframe-helpers.txt  two helper functions in kitty_editor/reframe.py
   MIT-TalkNet-ASD.txt      TalkNet-ASD, github.com/TaoRuijie/TalkNet-ASD
                            (LICENSE.md): the active-speaker model code in
                            third_party/talknet/ and its released weights

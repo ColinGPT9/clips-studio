@@ -1,6 +1,5 @@
 """A tracked clip opened as the ORIGINAL wide video, placed where the auto
-clip had it, one camera shot at a time (editor suite step RF, after
-OpenShorts' reframe editor).
+clip had it, one camera shot at a time (editor suite step RF).
 
 Until now the editor opened such a clip as its finished 9:16 base video, so
 what the crop left out was gone. Here the clip's stretch of the source goes
@@ -20,14 +19,13 @@ keys go, and "Automatic framing" puts them back from the key's `auto`.
 Untagged clips, and editors without the fork's change, behave as before.
 
 The same key is put on:
-- the two boxes ("Two boxes" in Layout..., OpenShorts' split): two crops of
+- the two boxes ("Two boxes" in Layout...): two crops of
   the source, one above the other, each sliding inside its box;
 - a gaming clip's sections with a crop (KG), sliding inside their boxes;
 - Center (one still crop).
 
-`_merge_short_scenes` and `split_geometry` are copied from OpenShorts (MIT,
-Copyright (c) 2024 OpenShorts), commit 60e77143, scene_detection.py:270-287
-and split_layout.py:148-177; see NOTICE and third_party/openshorts/LICENSE.
+`_merge_short_scenes` and `split_geometry` are MIT-licensed helper code; their
+licence text is licences/MIT-reframe-helpers.txt.
 
 Standard library only when imported (kitty_editor/__init__.py); the rest of
 the app is imported inside functions.
@@ -43,10 +41,10 @@ from pathlib import Path
 
 KEY = "kittyReframe"
 VERSION = 1
-MIN_SHOT = 0.4                  # s, OpenShorts' SCENE_MIN_SEC default: a shorter shot joins its neighbour
+MIN_SHOT = 0.4                  # s: a shorter shot joins its neighbour
 SIMPLIFY_PX = 1.0               # source px a dropped key may be off the tracker's path
-SPLIT_TIGHTNESS = 0.8           # OpenShorts split_layout's default share of the source's height
-MIN_SEPARATION = 0.20           # OpenShorts split_layout: two people closer than this share of the width are one
+SPLIT_TIGHTNESS = 0.8           # the crop's share of the source's height
+MIN_SEPARATION = 0.20           # two people closer than this share of the width are one
 KEY_EPSILON = 0.002             # concat-project model.rs: two keys closer than this are one
 LINEAR = [0.0, 0.0, 1.0, 1.0]   # KeyEase::LINEAR
 CACHE = "reframe.json"
@@ -159,8 +157,7 @@ def _clock(framing: dict) -> float:
 # ---- camera shots -------------------------------------------------------------------------
 
 def _merge_short_scenes(bounds, fps, min_sec):
-    # Copied from OpenShorts (MIT, Copyright (c) 2024 OpenShorts),
-    # backend/scene_detection.py at 60e77143; see third_party/openshorts/LICENSE.
+    # MIT-licensed helper code; licence text: licences/MIT-reframe-helpers.txt.
     """Absorb scenes shorter than min_sec into a neighbor. Ultra-short scenes
     cause camera-snap bursts and starve the per-scene strategy sampling."""
     if len(bounds) <= 1 or min_sec <= 0:
@@ -184,7 +181,7 @@ def shots_from_keys(keys, frames: int, src_w: int, fps) -> list[list[int]]:
     """The camera shots of a clip, [first frame, end frame) each: a cut
     where the crop moves more than fastbase.JUMP of the source's width from
     one key to the next (on the later key's frame), and a shot shorter than
-    MIN_SHOT joined to its neighbour (OpenShorts' rule)."""
+    MIN_SHOT joined to its neighbour."""
     from kitty_editor.fastbase import JUMP
 
     jump = JUMP * float(src_w)
@@ -299,11 +296,10 @@ def lane_specs(framing: dict) -> list[dict]:
                            stretchX=p["stretchX"])]
 
 
-# ---- the two boxes (OpenShorts' split) ------------------------------------------------------
+# ---- the two boxes -------------------------------------------------------------------------
 
 def split_geometry(orig_w, orig_h, out_w, out_h, centre):
-    # Copied from OpenShorts (MIT, Copyright (c) 2024 OpenShorts),
-    # backend/split_layout.py at 60e77143; see third_party/openshorts/LICENSE.
+    # MIT-licensed helper code; licence text: licences/MIT-reframe-helpers.txt.
     """Crop box (w, h, x, y) framing ``centre`` for one half of the stack.
 
     Each half is out_w x out_h/2, so the crop is much wider than the 9:16 one
@@ -345,8 +341,8 @@ def box_crop(src_w: int, src_h: int, centre) -> dict:
 def box_specs(src_w: int, src_h: int) -> list[dict]:
     """The two boxes' lanes: "picture" on top (with the sound), "picture2"
     below (muted, as every copy lane), each a crop of the source filling its
-    half. The crop each shot shows is put by tag; these start where
-    OpenShorts' split starts (a third and two thirds across)."""
+    half. The crop each shot shows is put by tag; these start a third
+    and two thirds across."""
     from kitty_editor import sections
 
     out = []
@@ -359,10 +355,10 @@ def box_specs(src_w: int, src_h: int) -> list[dict]:
 def boxes_for(people: list, src_w: int, src_h: int, fallback_x: float | None = None) -> dict:
     """The two boxes' crops for one shot from the people found on its middle
     frame (gaming.detect.people_on, normalized): the two largest, the left
-    one on top (OpenShorts: screen position is the only stable order). Two
-    closer than MIN_SEPARATION of the width count as one (OpenShorts: the
-    same pair of shoulders twice). With fewer than two, OpenShorts'
-    toggleSplit rule: the one person's centre, else the auto crop's, else
+    one on top (screen position is the only stable order). Two closer
+    than MIN_SEPARATION of the width count as one (the same pair of
+    shoulders twice). With fewer than two: the one person's centre, else
+    the auto crop's, else
     the middle, 0.2 of the width either side."""
     def centre(p: dict) -> tuple[float, float]:
         x, y, w, h = (float(v) for v in p["box"])

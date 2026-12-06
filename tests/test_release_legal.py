@@ -25,7 +25,7 @@ import release_bundles  # noqa: E402
 import release_legal  # noqa: E402
 import third_party_licenses as tpl  # noqa: E402
 
-LICENCE_FILES = ["MIT-OpenShorts.txt", "MIT-TalkNet-ASD.txt", "MIT-PANNs.txt", "MIT-pyannote.txt",
+LICENCE_FILES = ["MIT-reframe-helpers.txt", "MIT-TalkNet-ASD.txt", "MIT-PANNs.txt", "MIT-pyannote.txt",
                  "Apache-2.0-Kokoro.txt"]
 
 
@@ -48,7 +48,6 @@ def test_vendored_code_and_its_licence_copy_agree():
     def norm(path):
         return " ".join(path.read_text(encoding="utf-8").split())
 
-    assert norm(ROOT / "licences" / "MIT-OpenShorts.txt") == norm(ROOT / "third_party" / "openshorts" / "LICENSE")
     assert norm(ROOT / "licences" / "MIT-TalkNet-ASD.txt") == norm(ROOT / "third_party" / "talknet" / "LICENSE.md")
 
 

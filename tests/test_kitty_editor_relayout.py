@@ -288,7 +288,7 @@ def test_auto_opens_from_the_source_cut_at_its_shots_and_two_boxes_stack_two_cro
     row = {**row, "path": str(clip), "render_opts": json.dumps({"crop": "track"})}
     read = []
     monkeypatch.setattr(fastbase, "framing", lambda *a, **k: read.append(1) or _rf_framing())
-    monkeypatch.setattr(reframe, "_still", lambda *a: False)        # no frames to look at: OpenShorts' default
+    monkeypatch.setattr(reframe, "_still", lambda *a: False)        # no frames to look at: the default
     words = _captions(_read(project_dir))
     length = sum(c[1] for c in _cuts(_read(project_dir)))
 
