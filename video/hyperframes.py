@@ -28,9 +28,17 @@ import re
 import shutil
 import subprocess
 import time
+from html.parser import HTMLParser
 from pathlib import Path
 
 log = logging.getLogger(__name__)
+
+
+def _loggable(value) -> str:
+    """A value from a request as one log line: line breaks and other
+    control characters become spaces, so it cannot forge a log entry."""
+    text = str(value).replace("\r\n", " ").replace("\n", " ").replace("\r", " ")
+    return "".join(ch if ch.isprintable() else " " for ch in text)
 
 VERSION = "0.9.94"
 NODE_MIN = 22
@@ -490,15 +498,74 @@ def registry_item(name: str, root: Path | None = None) -> dict:
     return {}
 
 
-_TEXT_NODE = re.compile(r">([^<]*[A-Za-z0-9][^<]*)<")
+_LETTER_OR_DIGIT = re.compile(r"[A-Za-z0-9]")
+
+
+class _TextFinder(HTMLParser):
+    """Finds words between two tags outside <head>, <script>, <style> and
+    comments, read by the HTML parser, so end tags such as "</script >" or
+    "</SCRIPT>" close as a browser closes them (fix:codeql-rest)."""
+
+    _HIDDEN = frozenset({"head", "script", "style"})
+
+    def __init__(self):
+        super().__init__(convert_charrefs=False)
+        self.hidden = 0
+        self.after_tag = False
+        self.pending = False
+        self.found = False
+
+    def _tag(self):
+        if self.pending:                    # words count once a tag closes them
+            self.found = True
+        self.pending = False
+        self.after_tag = True
+
+    def handle_starttag(self, tag, attrs):
+        self._tag()
+        if tag in self._HIDDEN:
+            self.hidden += 1
+
+    def handle_startendtag(self, tag, attrs):
+        self._tag()
+
+    def handle_endtag(self, tag):
+        self._tag()
+        if tag in self._HIDDEN and self.hidden:
+            self.hidden -= 1
+
+    def handle_comment(self, data):
+        self._tag()
+
+    def handle_decl(self, decl):
+        self._tag()
+
+    def handle_pi(self, data):
+        self._tag()
+
+    def _words(self, text: str):
+        if self.after_tag and not self.hidden and _LETTER_OR_DIGIT.search(text):
+            self.pending = True
+
+    def handle_data(self, data):
+        self._words(data)
+
+    def handle_entityref(self, name):       # "&amp;" counts, as it always did
+        self._words(name)
+
+    def handle_charref(self, name):
+        self._words(name)
 
 
 def has_text(html: str) -> bool:
     """Whether a composition draws words (visible text between tags, outside
     its scripts, styles and comments)."""
-    body = re.sub(r"<!--.*?-->|<script\b.*?</script>|<style\b.*?</style>|<head\b.*?</head>", "", html or "",
-                  flags=re.S | re.I)
-    return bool(_TEXT_NODE.search(body))
+    finder = _TextFinder()
+    try:
+        finder.feed(html or "")
+    except (AssertionError, ValueError):     # html.parser on a badly broken page
+        pass
+    return finder.found
 
 
 def full_frame_guess(item: dict) -> bool:
@@ -789,6 +856,9 @@ def _slug(text: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", str(text or "").lower()).strip("-")
 
 
+_BARE_ENDS = ("-overlay", "-effect", "-block", "-animation")
+
+
 def by_title(name: str, items: list[dict]) -> dict | None:
     """The one effect a model meant when it wrote a title or loose words
     instead of the name ("Snow", "Rain on the lens", "organic light leak":
@@ -803,7 +873,10 @@ def by_title(name: str, items: list[dict]) -> dict | None:
         if want in (_slug(item.get("name")), _slug(item.get("title"))):
             return item
     def bare(text: str) -> str:     # "organic-light-leak-overlay" -> "organic-light-leak"
-        return re.sub(r"(?:-(?:overlay|effect|block|animation))+$", "", _slug(text))
+        slug = _slug(text)
+        while slug.endswith(_BARE_ENDS):    # a loop, not a regex: linear on any title
+            slug = slug[: slug.rindex("-")]
+        return slug
 
     starts = [i for i in usable if bare(want) in (bare(i.get("name")), bare(i.get("title")))]
     if len(starts) == 1:
@@ -1146,12 +1219,12 @@ def preview_files(name: str, data_dir: Path, root: Path | None = None, download=
                 except (OSError, HyperFramesError) as e:
                     if not _missing(e):
                         failed = True
-                    log.warning("hyperframes: preview file %s of %s: %s", dest.name, name, e)
+                    log.warning("hyperframes: preview file %s of %s: %s", dest.name, _loggable(name), _loggable(e))
         frames = _frames_from(mp4, folder) if mp4.exists() else []
         if not failed:
             (folder / "done").write_text("1", encoding="utf-8")
     except (OSError, HyperFramesError, subprocess.SubprocessError, ValueError) as e:
-        log.warning("hyperframes: preview of %s failed: %s", name, e)
+        log.warning("hyperframes: preview of %s failed: %s", _loggable(name), _loggable(e))
         return {"error": PREVIEW_FAILED}
     if not poster.exists() and not frames:
         return {"error": PREVIEW_FAILED if failed else NO_PREVIEW}

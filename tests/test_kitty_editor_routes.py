@@ -668,10 +668,12 @@ def test_projects_are_listed_last_opened_first_read_and_deleted(env):
     for bad in ("nope", "0" * 32, "A" * 32, "..%2F..%2Fstate.db"):
         assert env.get(f"/editor/projects/{bad}").status_code == 404
         assert env.post(f"/editor/projects/{bad}/open", {}).status_code == 404
-        assert env.delete(f"/editor/projects/{bad}").status_code == 404
+        answer = env.delete(f"/editor/projects/{bad}")
+        assert answer.status_code == 404
         assert env.post(f"/editor/projects/{bad}/exports", {"file": "x.mp4"}).status_code == 404
 
-    assert env.delete(f"/editor/projects/{second['id']}").json() == {"deleted": True}
+    answer = env.delete(f"/editor/projects/{second['id']}")
+    assert answer.json() == {"deleted": True}
     assert not (env.data_dir / "editor" / "projects" / second["id"]).exists()
     assert (env.data_dir / "downloads" / "vid1.mp4").is_file()                      # the video itself stays
     assert [p["id"] for p in env.get("/editor/projects").json()["projects"]] == [first["id"]]
@@ -721,7 +723,8 @@ def test_a_damaged_project_is_listed_as_failed(env):
     (env.data_dir / "editor" / "projects" / project["id"] / "kitty.json").write_text("{", encoding="utf-8")
     listed = env.get("/editor/projects").json()["projects"]
     assert [(p["id"], p["state"]) for p in listed] == [(project["id"], "failed")]
-    assert env.delete(f"/editor/projects/{project['id']}").status_code == 200
+    answer = env.delete(f"/editor/projects/{project['id']}")
+    assert answer.status_code == 200
 
 
 # ---- exports come back --------------------------------------------------------------------------
@@ -1060,7 +1063,8 @@ def test_deleting_a_whole_video_project_keeps_the_librarys_download(env):
     source = env.data_dir / "downloads" / "vid1.mp4"
     project = env.open({"kind": "video", "video_id": "vid1", "shape": "9:16"})
     assert Path(project["video_file"]).name in ("Friday stream.mp4", "vid1.mp4")
-    assert env.delete(f"/editor/projects/{project['id']}").json() == {"deleted": True}
+    answer = env.delete(f"/editor/projects/{project['id']}")
+    assert answer.json() == {"deleted": True}
     assert source.read_bytes() == b"not read: the render is stood in for"
 
 
@@ -1097,7 +1101,8 @@ def test_a_clips_video_is_made_once_and_a_new_project_of_the_clip_reuses_it(env)
     assert second["base_key"] == first["base_key"] and second["video_file"] != first["video_file"]
     assert Path(second["video_file"]).read_bytes() == Path(first["video_file"]).read_bytes()
     # Its own copy, never a link to the other project's: deleting one leaves the other whole.
-    assert env.delete(f"/editor/projects/{first['id']}").status_code == 200
+    answer = env.delete(f"/editor/projects/{first['id']}")
+    assert answer.status_code == 200
     assert Path(second["video_file"]).is_file()
 
 

@@ -37,6 +37,32 @@ def _read(path: Path) -> str:
     return path.read_text(encoding="utf-8")
 
 
+def _next_call_after(call: str, source: str) -> str | None:
+    """The first line after `call` that is not blank or a // comment, with
+    nothing but a comment after `call` on its own line. Read line by line, not by a nested regex
+    (py/redos)."""
+    at = source.find(call)
+    if at == -1:
+        return None
+    rest = source[at + len(call):].split("\n")
+    if rest[0].strip() and not rest[0].strip().startswith("//"):
+        return None
+    for line in rest[1:]:
+        line = line.strip()
+        if line and not line.startswith("//"):
+            return line
+    return None
+
+
+def test_next_call_after_reads_a_long_hostile_text_at_once():
+    import time
+
+    start = time.monotonic()
+    assert _next_call_after("connectEditorBridge()", "connectEditorBridge() " + "//" * 50_000) is None
+    assert _next_call_after("a()", "a()\n  // note\n\n  b()\n") == "b()"
+    assert time.monotonic() - start < 1
+
+
 def _flat(text: str) -> str:
     return " ".join(text.split())
 
@@ -240,7 +266,7 @@ def test_the_module_makes_tabs_only_through_make_language_tabs():
     # (no import cycle; tests/test_ui_editor_open.py runs lib/editor.ts alone).
     assert "from './editorLanguages'" not in _read(UI / "lib" / "editor.ts")
     app = _read(UI / "App.tsx")
-    assert re.search(r"connectEditorBridge\(\)\s+(//[^\n]*\s+)*connectEditorLanguages\(\)", app)
+    assert (_next_call_after("connectEditorBridge()", app) or "").startswith("connectEditorLanguages()")
     assert "onEditorLanguagesEvent(e)" in app
     assert "import { connectEditorLanguages, onEditorLanguagesEvent } from './lib/editorLanguages'" in app
 

@@ -295,6 +295,7 @@ def test_erasing_what_was_learned_keeps_it_and_deleting_the_creator_removes_it(a
     assert detail["knowledge"] == [] and detail["events"] == [] and detail["description"] == ABOUT
     assert retrieval.context_for(db, cid).summary == ABOUT_LINE        # and it is still used
 
-    assert client.delete(f"/creators/{cid}").status_code == 200
+    answer = client.delete(f"/creators/{cid}")
+    assert answer.status_code == 200
     assert client.get(f"/creators/{cid}").status_code == 404
     assert db.conn.execute("SELECT COUNT(*) FROM creators").fetchone()[0] == 0

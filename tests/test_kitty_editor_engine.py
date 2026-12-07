@@ -197,6 +197,7 @@ def test_only_a_file_with_a_picture_has_a_length(tmp_path):
 
     from core.binaries import ffmpeg, ffprobe
 
+    tool = ""
     try:
         subprocess.run([ffprobe(), "-version"], capture_output=True, check=True, timeout=30)
         tool = ffmpeg()

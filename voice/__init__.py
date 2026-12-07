@@ -388,7 +388,7 @@ def voices(data_dir, language: str, engine: str | None = None, voices_dir: Path 
         try:
             found = voicebox.voices(language) if engine == "voicebox" else openai_local.voices(engine, s, language)
         except VoiceError as e:
-            message, code, found = str(e), e.code, []
+            message, code, found = e.plain, e.code, []
             if s["fallback_to_builtin"] and engine == s["engine"]:
                 found = _builtin_voices(language, vdir)
                 builtin_listed = True

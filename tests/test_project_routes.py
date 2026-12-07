@@ -349,7 +349,8 @@ def test_delete(env):
     r = env.client.delete(f"/projects/{made['id']}", headers=env.ok)
     assert r.status_code == 200 and r.json() == {"deleted": made["id"]}
     assert env.get(f"/projects/{made['id']}").status_code == 404
-    assert env.client.delete(f"/projects/{made['id']}", headers=env.ok).status_code == 404
+    answer = env.client.delete(f"/projects/{made['id']}", headers=env.ok)
+    assert answer.status_code == 404
     assert env.db.conn.execute("SELECT COUNT(*) FROM project_revisions").fetchone()[0] == 0
 
 
@@ -364,7 +365,8 @@ def test_a_clip_deleted_or_re_rendered_under_its_project(env):
     assert env.get(f"/projects/{made['id']}").json()["clip_id"] == new_id
     assert env.post(f"/clips/{new_id}/project").json()["id"] == made["id"]
     # The clip deleted (the Library's delete route): the project still opens and still changes.
-    assert env.client.delete(f"/clips/{new_id}").status_code == 200
+    answer = env.client.delete(f"/clips/{new_id}")
+    assert answer.status_code == 200
     got = env.get(f"/projects/{made['id']}").json()
     assert got["clip_id"] is None
     assert env.ops(made["id"], 0, {"op": "add_track", "kind": "text"}).json()["revision"] == 1

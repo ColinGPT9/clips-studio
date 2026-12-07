@@ -74,14 +74,16 @@ def test_a_project_that_isnt_there(db):
                  lambda: store.revisions(db.conn, "nope"), lambda: store.document_at(db.conn, "nope", 0)):
         with pytest.raises(store.NotFound):
             call()
-    assert store.delete(db.conn, "nope") is False
+    answer = store.delete(db.conn, "nope")
+    assert answer is False
 
 
 def test_delete_removes_the_project_its_history_and_its_exports(db):
     made, other = _new(db), _new(db)
     out = _rename(db, made, 1)
     store.add_export(db.conn, made["id"], out["revision"], path="out.mp4", preset={"codec": "h264"}, now=0)
-    assert store.delete(db.conn, made["id"]) is True
+    answer = store.delete(db.conn, made["id"])
+    assert answer is True
     for table in ("project_revisions", "project_exports"):
         assert db.conn.execute(f"SELECT COUNT(*) FROM {table} WHERE project_id = ?", (made["id"],)).fetchone()[0] == 0
     assert store.get(db.conn, other["id"])["revision"] == 0 and len(_rows(db, other["id"])) == 1
