@@ -30,6 +30,7 @@ def ffmpeg(monkeypatch):
     if binaries.missing():
         pytest.skip("needs FFmpeg")
     exe = binaries.ffmpeg()
+    encoders = ""                  # pytest.skip below raises; set for readers
     try:
         encoders = subprocess.run([exe, "-hide_banner", "-encoders"], capture_output=True, text=True,
                                   timeout=60).stdout

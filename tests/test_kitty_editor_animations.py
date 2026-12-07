@@ -707,7 +707,8 @@ def test_get_and_delete_with_the_project(routes):
     assert "editor" not in routes.client.get("/clips/7/animations").json()
     gone = routes.client.delete(f"/clips/7/animations?project_id={pid}").json()
     assert gone["editor"] is True and gone["count"] == 1 and routes.applied == [pid]
-    assert routes.client.delete("/clips/7/animations").json()["editor"] is False
+    answer = routes.client.delete("/clips/7/animations")
+    assert answer.json()["editor"] is False
 
 
 def test_the_replies_carry_the_clip_title_the_person_knows(routes):
@@ -716,7 +717,8 @@ def test_the_replies_carry_the_clip_title_the_person_knows(routes):
     registry.update(routes.data.data_dir, pid, lambda m: m.update(name="Speech  test"))
     answer = routes.client.post("/clips/7/animations", json={"block": "lt", "project_id": pid}).json()
     assert answer["clip_title"] == "Speech test"
-    assert routes.client.delete(f"/clips/7/animations?project_id={pid}").json()["clip_title"] == "Speech test"
+    answer = routes.client.delete(f"/clips/7/animations?project_id={pid}")
+    assert answer.json()["clip_title"] == "Speech test"
     routes.rows[7]["hook"] = "The big moment"
     assert routes.client.post("/clips/7/animations", json={"block": "lt"}).json()["clip_title"] == "The big moment"
     assert routes.client.get("/clips/7/animations").json()["clip_title"] == "The big moment"
@@ -957,6 +959,7 @@ def test_loop_beat_repeats_a_mov_to_the_length(tmp_path):
 
     from video import hyperframes as hf
 
+    ff = fp = ""
     try:
         from core.binaries import ffmpeg, ffprobe
         ff, fp = ffmpeg(), ffprobe()

@@ -356,6 +356,51 @@ def asks_back(text: str) -> bool:
     return bool(_REFUSES_OR_ASKS.search(rest) or _ASKS_INFO.search(rest))
 
 
+_BREAKS = ".!?;,\n"
+_JOINERS = ("and", "but", "then")
+
+
+def _message_parts(message: str) -> list[str]:
+    """The message cut at sentence marks, commas and line breaks, and at
+    " and ", " but ", " then " between spaces: what
+    re.split(r"[.!?;,\n]+|\s+(?:and|but|then)\s+") gave, read by hand so
+    a long run of spaces costs one pass, not one per space
+    (py/polynomial-redos)."""
+    text = message
+    end = len(text)
+    parts: list[str] = []
+    last = i = 0
+    while i < end:
+        ch = text[i]
+        if ch in _BREAKS:
+            j = i
+            while j < end and text[j] in _BREAKS:
+                j += 1
+            parts.append(text[last:i])
+            last = i = j
+            continue
+        if not ch.isspace():
+            i += 1
+            continue
+        k = i
+        while k < end and text[k].isspace():
+            k += 1
+        word = next((w for w in _JOINERS if text.startswith(w, k)), None)
+        after = k + len(word) if word else k
+        if word and after < end and text[after].isspace():
+            while after < end and text[after].isspace():
+                after += 1
+            parts.append(text[last:i])
+            last = i = after
+            continue
+        # No joiner after this run from any start inside it: go on at the
+        # next line break in the run (a break of its own), else after it.
+        nl = text.find("\n", i + 1, k)
+        i = nl if nl != -1 else k
+    parts.append(text[last:])
+    return [p.strip() for p in parts if p.strip()]
+
+
 def asked_for_change(message: str, before: list[dict] | None = None) -> bool:
     """Whether the person's message asks for an animation in the app to
     change ("make the rain heavier", "it should continue throughout the
@@ -365,7 +410,7 @@ def asked_for_change(message: str, before: list[dict] | None = None) -> bool:
     message = (message or "").strip()
     if not message or _ASKS_QUESTION.match(message):
         return False
-    parts = [p.strip() for p in re.split(r"[.!?;,\n]+|\s+(?:and|but|then)\s+", message) if p.strip()]
+    parts = _message_parts(message)
     if not any(_REQUEST_PART.match(p) or _SHOULD_PART.search(p) for p in parts):
         return False
     if _ANIM_WORDS.search(message):
@@ -746,7 +791,37 @@ _OPEN_PROJECT = re.compile(r"\beditor project ([0-9a-f]{32})\b")
 _NOT_TIME = r"(?![.:]\d)(?!\s*(?:s|secs?|seconds?|ms|m|mins?|minutes?|h|hours?|%|x)\b)"
 _NAMED_CLIP = re.compile(r"\bclips?\s*(?:number\s*|no\.?\s*)?#?\s*(\d+)\b" + _NOT_TIME + r"|#(\d+)\b",
                          re.IGNORECASE)
-_MORE_NUMBERS = re.compile(r"(?:\s*(?:,|and|&|or)\s*#?(\d+)\b)+", re.IGNORECASE)
+
+
+def _more_numbers(text: str, at: int) -> list[int]:
+    """The numbers listed right after a named clip (", 4", " and #5",
+    " & 6", " or 7"), read by hand so a long run of spaces costs one pass
+    (py/polynomial-redos). Each must end at a word boundary."""
+    found: list[int] = []
+    end = len(text)
+    while True:
+        i = at
+        while i < end and text[i].isspace():
+            i += 1
+        if text.startswith((",", "&"), i):
+            i += 1
+        elif text[i:i + 3].lower() == "and":
+            i += 3
+        elif text[i:i + 2].lower() == "or":
+            i += 2
+        else:
+            return found
+        while i < end and text[i].isspace():
+            i += 1
+        if i < end and text[i] == "#":
+            i += 1
+        j = i
+        while j < end and text[j].isdecimal():
+            j += 1
+        if j == i or (j < end and (text[j].isalnum() or text[j] == "_")):
+            return found
+        found.append(int(text[i:j]))
+        at = j
 
 
 def clips_named(message: str) -> set[int]:
@@ -756,9 +831,7 @@ def clips_named(message: str) -> set[int]:
     text = message or ""
     for m in _NAMED_CLIP.finditer(text):
         found.add(int(m.group(1) or m.group(2)))
-        more = _MORE_NUMBERS.match(text, m.end())
-        if more:
-            found.update(int(n) for n in re.findall(r"\d+", more.group(0)))
+        found.update(_more_numbers(text, m.end()))
     return found
 
 

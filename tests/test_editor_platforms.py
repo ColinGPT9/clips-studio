@@ -87,7 +87,8 @@ def test_the_editors_file_is_the_apps_own_tables(tmp_path):
     for app in APPS:
         got = doc["platforms"][app]
         zone = dict(layouts["safe_zones"][app])
-        assert got["label"] == zone.pop("label")
+        popped = zone.pop("label")
+        assert got["label"] == popped
         assert got["safe"] == zone
         assert {k: got["safe"][k] for k in ("top", "bottom", "right")} == caption_presets.SAFE_ZONES[app]
         assert got["shapes"] == ui["shapes"][app]

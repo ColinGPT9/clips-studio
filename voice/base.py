@@ -30,6 +30,7 @@ class VoiceError(RuntimeError):
     def __init__(self, message: str, code: str = "failed"):
         super().__init__(message)
         self.code = code
+        self.plain = str(message)
 
 
 def split(voice_id: str | None) -> tuple[str, str]:

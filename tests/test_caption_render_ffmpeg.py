@@ -31,6 +31,7 @@ def _ffmpeg_with_libass() -> str:
     if binaries.missing():
         pytest.skip("needs FFmpeg")
     exe = binaries.ffmpeg()
+    filters = ""                   # pytest.skip below raises; set for readers
     try:
         filters = subprocess.run([exe, "-hide_banner", "-filters"], capture_output=True, text=True,
                                  timeout=60).stdout

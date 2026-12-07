@@ -50,7 +50,8 @@ def test_mark_file_sets_the_key_and_keeps_the_rest(tmp_path):
     before = _project(tmp_path)
     phone.mark_file(tmp_path, "reels")
     after = _saved(tmp_path)
-    assert after.pop(phone.KEY) == "reels"
+    popped = after.pop(phone.KEY)
+    assert popped == "reels"
     assert after == before
     assert not (tmp_path / "concat.json.tmp").exists()
 
