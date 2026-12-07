@@ -264,6 +264,27 @@ def picked_file(
     return None
 
 
+def inside(base, name) -> Path | None:
+    """`base` joined with `name`, or None when the result would leave `base`.
+
+    For a name that arrives as data (a route's parameter, a request body) and
+    is meant to name one thing in one of the app's own folders. The joined path
+    is normalised and then checked to start with `base` (made absolute) plus a
+    separator: that guard is the one CodeQL recognises for py/path-injection,
+    so the path returned here, and anything built from it, is clean to it. A
+    check that
+    only answers True or False (within()) leaves the caller's own value
+    tainted; use the path this returns instead of the one passed in.
+    """
+    if name is None:
+        return None
+    root = os.path.normpath(os.path.abspath(str(base)))
+    joined = os.path.normpath(os.path.join(root, str(name)))
+    if joined.startswith(root + os.sep):
+        return Path(joined)
+    return None
+
+
 def within(base: Path, candidate: Path) -> bool:
     """True when `candidate` really sits inside `base`, symlinks resolved.
 
