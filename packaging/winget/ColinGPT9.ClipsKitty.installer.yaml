@@ -1,5 +1,5 @@
 PackageIdentifier: ColinGPT9.ClipsKitty
-PackageVersion: 2.1.0
+PackageVersion: 3.0.0
 MinimumOSVersion: 10.0.17763.0
 InstallerType: nullsoft
 Scope: user
@@ -14,10 +14,11 @@ InstallerSwitches:
   Silent: /S
   SilentWithProgress: /S
 UpgradeBehavior: install
-ReleaseDate: 2026-10-01
+ReleaseDate: 2026-12-06
 Installers:
   - Architecture: x64
-    InstallerUrl: https://github.com/ColinGPT9/clips-studio/releases/download/v2.1.0/ClipsKitty-Web-Setup-2.1.0.exe
-    InstallerSha256: 72E0944EC9C35AEB1971176C24B6ABE41F3BA3563467C72CD042626C9DC650F6
+    InstallerUrl: https://github.com/ColinGPT9/clips-studio/releases/download/v3.0.0/ClipsKitty-Web-Setup-3.0.0.exe
+    # The SHA256 of the 3.0.0 Web Setup, filled in once it is built.
+    InstallerSha256: TO-FILL-AFTER-BUILD
 ManifestType: installer
 ManifestVersion: 1.6.0

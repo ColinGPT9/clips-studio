@@ -6,6 +6,8 @@ never be processed twice), a flaky YouTube feed does not look like a channel
 that stopped posting, and nothing still live is handed over to be downloaded.
 """
 
+from datetime import datetime, timezone
+
 import pytest
 
 pytest.importorskip("yt_dlp")  # sources.dispatch imports the platform modules
@@ -105,24 +107,75 @@ def test_twitch_listing_gives_the_same_id_as_a_pasted_link():
     assert videos[0].video_id == "tw_2882100152"
 
 
-def test_kick_videos_come_back_newest_first_with_their_vod_links():
-    data = [
-        {"start_time": "2026-09-21 19:06:28", "session_title": "Older",
-         "video": {"uuid": "3b01f5ab-5793-4017-a96f-70eb6da9d80e"}},
-        {"start_time": "2026-09-23 18:40:48", "session_title": "Newest",
-         "video": {"uuid": "F12121A7-72E4-4903-A4FB-C58CDEF7766E"}},
-        {"start_time": "2026-09-22 17:22:11", "session_title": "No video yet", "video": None},
-    ]
-    videos = cf.latest("kick", "streamer", get_json=lambda url: data)
+# Kick's answers as recorded on 2026-12-04, trimmed, with the channel renamed.
+# The channel lookup (kick.com/api/v2/channels/<slug>) gives its number; the
+# newer listing (web.kick.com/api/v1/channels/<number>/videos) gives the
+# version 7 ids Kick's site links to. The old listing's version 4 ids are
+# answered 404 by Kick's newer API, and so by yt-dlp.
+KICK_CHANNEL = {"id": 4242, "user_id": 4343, "slug": "streamer", "is_banned": False,
+                "user": {"username": "Streamer"}}
+KICK_VIDEOS = {
+    "message": "Success",
+    "data": [
+        {"id": "01a233fe-0840-76cf-9492-50c3ae1dc676", "title": "Older",
+         "start_time": "2026-12-01T23:43:36Z", "end_time": "2026-12-02T10:45:13Z",
+         "duration": 39601, "is_live": False, "status": "public", "recording_url": "",
+         "channel": {"id": 4242, "slug": "streamer", "username": "Streamer"}},
+        {"id": "01A23DEC-9AB0-7C76-8848-3EEBB6D3EC5F", "title": "Newest",
+         "start_time": "2026-12-03T22:00:46Z", "end_time": "2026-12-04T07:53:07Z",
+         "duration": 35446, "is_live": False, "status": "public", "recording_url": "",
+         "channel": {"id": 4242, "slug": "streamer", "username": "Streamer"}},
+        {"id": "../../etc", "title": "Not an id", "start_time": "2026-12-02T00:00:00Z"},
+        {"title": "No id yet", "start_time": "2026-12-02T00:00:00Z"},
+    ],
+}
+
+
+def _kick_api(asked=None, channel=KICK_CHANNEL, videos=KICK_VIDEOS):
+    def get_json(url):
+        if asked is not None:
+            asked.append(url)
+        if url == "https://kick.com/api/v2/channels/streamer":
+            return channel
+        if url == "https://web.kick.com/api/v1/channels/4242/videos":
+            return videos
+        raise AssertionError(f"unexpected URL {url}")
+    return get_json
+
+
+def test_kick_videos_come_back_newest_first_with_their_new_ids():
+    asked = []
+    videos = cf.latest("kick", "streamer", get_json=_kick_api(asked))
+    assert asked == ["https://kick.com/api/v2/channels/streamer",
+                     "https://web.kick.com/api/v1/channels/4242/videos"]
     assert [v.title for v in videos] == ["Newest", "Older"]
-    assert videos[0].url == "https://kick.com/streamer/videos/F12121A7-72E4-4903-A4FB-C58CDEF7766E"
-    assert videos[0].video_id == "kick_f12121a7-72e4-4903-a4fb-c58cdef7766e"
-    assert videos[0].published_at == pytest.approx(1790188848.0)
+    assert videos[0].url == "https://kick.com/streamer/videos/01A23DEC-9AB0-7C76-8848-3EEBB6D3EC5F"
+    assert videos[0].video_id == "kick_01a23dec-9ab0-7c76-8848-3eebb6d3ec5f"
+    assert videos[0].video_id == identify(videos[0].url)[1]
+    assert videos[0].published_at == pytest.approx(
+        datetime(2026, 12, 3, 22, 0, 46, tzinfo=timezone.utc).timestamp())
+
+
+def test_kick_never_reads_the_old_listing():
+    asked = []
+    cf.latest("kick", "streamer", get_json=_kick_api(asked))
+    assert not any("api/v2/channels/streamer/videos" in url for url in asked)
 
 
 def test_kick_saying_something_unexpected_is_an_error_not_an_empty_channel():
     with pytest.raises(ValueError):
-        cf.latest("kick", "streamer", get_json=lambda url: {"message": "Blocked"})
+        cf.latest("kick", "streamer", get_json=_kick_api(videos={"message": "Blocked"}))
+    with pytest.raises(ValueError):
+        cf.latest("kick", "streamer", get_json=_kick_api(channel={"message": "Blocked"}))
+
+
+def test_a_kick_video_id_that_is_not_found_is_not_set_aside_for_good():
+    # Kick answers 404 for a while after a stream ends, and for an id it has
+    # since changed; neither is a reason to give up on the video at once.
+    def extract(url, flat):
+        raise RuntimeError("ERROR: [kick:vod] 01a23dec: NOT_FOUND: Requested resource not found")
+    assert cf.readiness("https://kick.com/streamer/videos/01a23dec-9ab0-7c76-8848-3eebb6d3ec5f",
+                        extract=extract).state == "not_yet"
 
 
 @pytest.mark.parametrize(

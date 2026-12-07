@@ -4,7 +4,6 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 UI = ROOT / "ui" / "src" / "renderer" / "src"
 FILES = (
-    "components/GlossaryEditor.tsx",
     "components/WatermarkCard.tsx",
     "pages/Models.tsx",
     "pages/Watch.tsx",
@@ -12,7 +11,6 @@ FILES = (
     "components/UploadPostCard.tsx",
     "components/ClipUpdatesCard.tsx",
     "components/YouTubeCard.tsx",
-    "components/UploadPostPanel.tsx",
     "pages/Settings.tsx",
     "pages/ClipStudio.tsx",
     "components/ClipEditor.tsx",
@@ -21,12 +19,15 @@ FILES = (
     "components/FeedbackHub.tsx",
     "components/queue/AddVideos.tsx",
     "components/queue/QueueItemSettings.tsx",
-    "components/MultilingualExport.tsx",
     "components/ClipCard.tsx",
     "components/ApprovalCard.tsx",
-    "components/EditSuggestions.tsx",
-    "components/TranslationReview.tsx",
-    "components/EditorModal.tsx",
+    "components/ExportSettingsCard.tsx",
+    "components/ExportProgress.tsx",
+    "components/VoiceCard.tsx",
+    "components/Assistant.tsx",
+    "components/AssistantModelPicker.tsx",
+    "components/AssistantPanel.tsx",
+    "App.tsx",
 )
 
 ATTRIBUTE = re.compile(r"""\b(?:placeholder|title|aria-label)\s*=\s*(['"])(.*?)\1""", re.DOTALL)

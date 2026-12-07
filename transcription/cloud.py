@@ -44,6 +44,13 @@ from llm.providers.http import send
 
 log = logging.getLogger(__name__)
 
+
+def _loggable(value) -> str:
+    """A configured value as one log line: line breaks and other control
+    characters become spaces, so it cannot forge a log entry."""
+    text = str(value).replace("\r\n", " ").replace("\n", " ").replace("\r", " ")
+    return "".join(ch if ch.isprintable() else " " for ch in text)
+
 # A three-second spoken phrase, for checking a voice model the app has not
 # seen return word timings before (check_model).
 PROBE = Path(__file__).resolve().parent / "assets" / "probe.mp3"
@@ -195,7 +202,7 @@ def _xai_language(language: str | None) -> str | None:
         return None
     code = normalize_language(text)
     if not code:
-        log.warning("xAI speech-to-text ignored an unrecognised language %r", language)
+        log.warning("xAI speech-to-text ignored an unrecognised language %r", _loggable(language))
         return None
     return _XAI_LANGUAGE_CODES.get(code, code)
 

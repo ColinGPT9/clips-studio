@@ -145,6 +145,14 @@ def commands(monkeypatch):
         Path(cmd[-1]).write_bytes(b"clip")
         return _Ran()
 
+    # Imported before video_encoder_args is stood in for: a module imported
+    # for the first time under the stand-in binds it by name for good, and
+    # every later test's render through it would then encode on the CPU
+    # (tests/test_render_argv_snapshots.py gaming_layout's NVENC half).
+    import gaming.compose  # noqa: F401
+    import multilingual.burn  # noqa: F401
+    import video_editor.watermark  # noqa: F401
+
     monkeypatch.setattr(subprocess, "run", run)
     monkeypatch.setattr(encoding, "video_encoder_args", lambda *a, **k: encoding.CPU_ARGS)
     return seen

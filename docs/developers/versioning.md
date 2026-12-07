@@ -26,7 +26,7 @@ Which `requires.clips_kitty` an editor declares: 2.1.0, the first release that r
 
 ## Connected accounts and older Clips Kitty
 
-The `twitch.*` permissions and `job.accounts` ([Connected accounts in a pipeline](connected-accounts-sdk.md)) are not in Clips Kitty 2.1.0. That release refuses a manifest naming one, saying "unknown permission 'twitch.context.read'", and, as with the edit step, it checks the manifest before the app version, so it never says a newer Clips Kitty is needed. Set `requires.clips_kitty` to the first release that ships Connected Accounts (the one after 2.1.0; the changelog names it), so newer copies and the online list know, and say in the plugin's description which Clips Kitty it needs.
+The `twitch.*` permissions and `job.accounts` ([Connected accounts in a pipeline](connected-accounts-sdk.md)) are not in Clips Kitty 2.1.0. That release refuses a manifest naming one, saying "unknown permission 'twitch.context.read'", and, as with the edit step, it checks the manifest before the app version, so it never says a newer Clips Kitty is needed. Set `requires.clips_kitty` to `">=3.0"`, because 3.0.0 is the first release that ships Connected Accounts, so newer copies and the online list know, and say in the plugin's description which Clips Kitty it needs.
 
 ## `requires.clips_kitty`
 

@@ -1,50 +1,103 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
-import { api } from '../lib/api'
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { openAISetup } from '../lib/aiSetup'
+import { api, type AgentModelList, type EditorShape } from '../lib/api'
+import {
+  afterStoppedRun,
+  animationNotice,
+  chatState,
+  historyFor,
+  newRunId,
+  plainReply,
+  progressView,
+  stopProgress,
+  subscribeChat,
+  updateChat,
+  watchProgress,
+  type AttachedVideo,
+  type ChatSchedule,
+  type ChatTurn
+} from '../lib/assistantChat'
+import {
+  attachPath,
+  dropRunStatus,
+  lengthLabel,
+  newLineId,
+  openEditorLine,
+  stopRun,
+  removeAttached,
+  runStatusLast,
+  sayRunStatus,
+  takeOutcome
+} from '../lib/chatAttach'
+import { editorStore, openInEditor } from '../lib/editor'
 import { t } from '../lib/i18n'
 import { CHECKING, isChecking, pullPercent } from '../lib/modelPull'
-import type { PublishPlanItem } from '../lib/types'
 import { useEvents } from '../lib/useEvents'
+import AssistantModelPicker from './AssistantModelPicker'
+import { Paperclip } from './icons'
 import { seedOptions } from './queue/AddVideos'
 
-interface Turn {
-  role: 'user' | 'assistant'
-  text: string
-  steps?: { tool: string; result: string }[]
-}
-
-/** Ask Clips Kitty to do things in plain language.
+/** Ask AI Chat to do things in plain language.
  *
- *  A local model reads the request and calls the app's own tools: find a
- *  video, list its clips, plan uploads. It is the same tool list the MCP
- *  server gives an outside agent, so there is one set of descriptions to keep
- *  honest rather than two.
+ *  A model reads the request and calls the app's own tools: find a video,
+ *  list its clips, plan uploads. It is the same tool list the MCP server gives
+ *  an outside agent, so there is one set of descriptions to keep honest
+ *  rather than two.
  *
- *  It CAN publish, since 2026-09-22. It used to be withheld, which meant
- *  "process this video and publish them all" got the processing and silence
- *  about the rest — worse than either doing it or refusing. It still plans
- *  first, so a proposal with a button under it is the usual path, and a
- *  publish only happens when the request asked for one.
+ *  The model is the box's own, chosen in its picker (AssistantModelPicker):
+ *  Ollama, then OpenRouter, then any provider with the person's own key. It
+ *  never changes the model that picks clips.
+ *
+ *  It plans posts but never posts (server/agent.py HUMAN_ONLY): a plan comes
+ *  back as a card here, and only a click on that card posts or schedules.
+ *
+ *  It is the chat core of the one AI Chat panel beside the page, docked
+ *  right or left (AssistantPanel), which keeps it on every page; the panel's
+ *  header holds the title and close. The conversation lives in
+ *  lib/assistantChat, so it carries on as pages change. `where` says which
+ *  page the person is on, so "this clip" on the Clips page means the clip
+ *  selected there and on the Editor page the clip open in Clips Kitty
+ *  Editor, and `onAnswered` lets that page show what a request changed.
  */
-export default function Assistant(): JSX.Element | null {
+export default function Assistant({
+  where = '',
+  onAnswered
+}: {
+  where?: string
+  onAnswered?: () => void
+} = {}): JSX.Element | null {
   const [ready, setReady] = useState<boolean | null>(null)
   const [model, setModel] = useState('')
   const [reason, setReason] = useState('')
-  const [turns, setTurns] = useState<Turn[]>([])
+  // The provider whose key would fix it, for an "Add your key" button.
+  const [settingsFor, setSettingsFor] = useState('')
+  // The box's model list and what it is set to. Its own choice, kept by the
+  // engine (PUT /agent/model), never the app's model.
+  const [models, setModels] = useState<AgentModelList | null>(null)
+  const [loadingModels, setLoadingModels] = useState(true)
+  // The conversation is shared by every page's box (lib/assistantChat), so
+  // it carries over when you change page; only the half-typed input is this
+  // copy's own.
+  const { turns, busy, plan, planNote, schedule, progress, attached, attachNote, runs } = useSyncExternalStore(
+    subscribeChat,
+    chatState
+  )
+  const addTurn = (turn: ChatTurn): void => updateChat((now) => ({ turns: [...now.turns, turn] }))
+  const setBusy = (value: boolean): void => updateChat({ busy: value })
+  const setPlan = (value: typeof plan): void => updateChat({ plan: value })
+  const setPlanNote = (value: string): void => updateChat({ planNote: value })
+  const setSchedule = (value: ChatSchedule | null): void => updateChat({ schedule: value })
   const [input, setInput] = useState('')
-  const [busy, setBusy] = useState(false)
-  const [plan, setPlan] = useState<PublishPlanItem[] | null>(null)
-  const [planNote, setPlanNote] = useState('')
-  // A social-platform schedule is a different plan from a YouTube one:
-  // different confirm, different wording. Null means the YouTube kind.
-  const [schedule, setSchedule] = useState<{
-    platforms: string[]
-    every_hours: number
-    /** A daily budget. 0 means a flat every_hours gap instead. */
-    per_day: number
-    gap_hours: number
-    hashtags: string[]
-  } | null>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
+  // A clock for the progress block, so the time left counts down between
+  // the engine's reports (one poll a second lives in lib/assistantChat).
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    if (!progress) return
+    const tick = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(tick)
+  }, [progress !== null])
+  const shown = progressView(progress, Math.max(now, progress?.at ?? 0), t)
   // The Gemma 4 build to offer when nothing installed can run the box (#121).
   const [install, setInstall] = useState<{ model: string; size_gb: number } | null>(null)
   const [pulling, setPulling] = useState(false)
@@ -58,21 +111,86 @@ export default function Assistant(): JSX.Element | null {
   // record goes missing has stopped; an 'asking' one may not have landed yet.
   const pullStage = useRef<'idle' | 'asking' | 'running'>('idle')
 
-  const checkStatus = useCallback((): void => {
+  const showStatus = useCallback(
+    (s: { ready: boolean; model: string; reason: string; settings?: string; install?: { model: string; size_gb: number } | null }): void => {
+      setReady(s.ready)
+      setModel(s.model)
+      setReason(s.reason)
+      setSettingsFor(s.settings ?? '')
+      setInstall(s.install ?? null)
+    },
+    []
+  )
+
+  // Counts picks in the list. An answer that set off before the latest pick
+  // is dropped, so a slow reload can't put the old model back.
+  const pickSeq = useRef(0)
+
+  const checkStatus = useCallback(
+    (spec = ''): void => {
+      const seq = pickSeq.current
+      api
+        .agentStatus(spec)
+        .then((s) => {
+          if (seq === pickSeq.current) showStatus(s)
+        })
+        .catch(() => setReady(false))
+    },
+    [showStatus]
+  )
+
+  // The list can take a few seconds (each provider with a key is asked), so
+  // the box checks its current model first and the list fills in after.
+  const loadModels = useCallback((): void => {
+    const seq = pickSeq.current
+    setLoadingModels(true)
     api
-      .agentStatus()
-      .then((s) => {
-        setReady(s.ready)
-        setModel(s.model)
-        setReason(s.reason)
-        setInstall(s.install ?? null)
+      .agentModels()
+      .then((list) => {
+        setModels(list)
+        // The first usable model, in order, when the remembered one is gone.
+        if (list.default && seq === pickSeq.current) checkStatus(list.default)
       })
-      .catch(() => setReady(false))
-  }, [])
+      .catch(() => {
+        /* engine not answering: the status line already says so */
+      })
+      .finally(() => setLoadingModels(false))
+  }, [checkStatus])
 
   useEffect(() => {
     checkStatus()
-  }, [checkStatus])
+    loadModels()
+  }, [checkStatus, loadModels])
+
+  const chooseModel = async (spec: string): Promise<void> => {
+    pickSeq.current += 1
+    const seq = pickSeq.current
+    setModel(spec)
+    // "Checking..." until the engine has checked the new model: the box must
+    // not look ready for a model it may not be able to run.
+    setReady(null)
+    setReason('')
+    try {
+      // Remembered for the box only. Its answer is the check for that model.
+      const status = await api.chooseAgentModel(spec)
+      if (seq === pickSeq.current) showStatus(status)
+    } catch (e) {
+      if (seq !== pickSeq.current) return
+      setReady(false)
+      setReason(e instanceof Error ? e.message : String(e))
+    }
+  }
+
+  const picker = (
+    <AssistantModelPicker
+      groups={models?.groups ?? []}
+      value={model}
+      loading={loadingModels}
+      disabled={busy}
+      onChoose={(spec) => void chooseModel(spec)}
+      onOpen={loadModels}
+    />
+  )
 
   // One download's state, from an event or from the engine's record. Worded
   // as the Models page and setup word it (lib/modelPull): never 100% before
@@ -168,34 +286,103 @@ export default function Assistant(): JSX.Element | null {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight })
   }, [turns, busy])
 
-  const send = async (): Promise<void> => {
-    const text = input.trim()
-    if (!text || busy) return
-    setInput('')
-    setPlan(null)
-    setPlanNote('')
-    setSchedule(null)
-    setTurns((prior) => [...prior, { role: 'user', text }])
-    setBusy(true)
+  /** The paperclip: the native file dialog (the same one as the Editor
+   *  page's "Edit a file"), then the engine's check. Nothing is uploaded. */
+  const pickAttachment = async (): Promise<void> => {
+    if (chatState().busy) return
+    const path = await window.studio.pickVideoFile(t('Choose a video for AI Chat'))
+    if (path) await attachPath(path, (p) => api.checkAttachment(p))
+    document.querySelector<HTMLInputElement>('[data-assistant-input]')?.focus()
+  }
+
+  /** Make clips again, under the line of a video made before. */
+  const remake = (path: string, name: string): void => {
+    void send({ remake: { path, name, seconds: 0, width: 0, height: 0, checking: false } })
+  }
+
+  const send = async (options: { remake?: AttachedVideo } = {}): Promise<void> => {
+    // Read from the store, not this render: another page's box may be busy.
+    const now = chatState()
+    if (now.busy) return
+    const video = options.remake ?? (now.attached && !now.attached.checking ? now.attached : null)
+    const text = options.remake ? '' : input.trim()
+    // With a video attached the words are optional: none means "Clip this video".
+    if (!text && !video) return
+    if (!options.remake && now.attached?.checking) return
+    if (!options.remake) setInput('')
+    // The words so far, before this one is added.
+    const prior = now.turns
+    updateChat({
+      plan: null,
+      planNote: '',
+      schedule: null,
+      busy: true,
+      ...(options.remake ? {} : { attached: null, attachNote: null })
+    })
+    addTurn({
+      role: 'user',
+      text: video
+        ? `${options.remake ? t('Make clips again') : text || t('Clip this video')} (${video.name})`
+        : text
+    })
+    // A video's own status line, written again in place until its run ends.
+    const line = video ? newLineId() : ''
+    if (video) sayRunStatus(line, t('Getting {name} ready…').replace('{name}', () => video.name))
+    // This ask's id: an animation it makes reports how far it is under it,
+    // and the block above the input shows the time left (N7).
+    const run = newRunId()
+    watchProgress(run, (id) => api.animationProgress(id))
     try {
-      // Only the words go back, not the tool traffic: the model re-reads its
-      // own answers, and feeding it every raw tool result again would fill
-      // the context with things it already summarised.
-      const history = turns.map((turn) => ({ role: turn.role, content: turn.text }))
+      // The words go back, plus each reply's tool names (did it change
+      // something, which clip), never the raw tool results: the model re-reads
+      // its own answers, and every result again would fill the context. The
+      // names let it see that a reply which said "I'm adjusting it" changed
+      // nothing (N6).
+      // With a video attached, a stopped run's ask and reply stay out (bb X1).
+      const history = historyFor(video ? afterStoppedRun(prior, now.runs) : prior)
       // The Generate bar's settings travel with the message. Without
       // them a job asked for in the chat ignored every toggle above it:
       // captions came back burned in however often the box was unticked,
       // because that choice lives in this window and the model never
       // saw it.
-      const res = await api.agentChat(text, history, seedOptions())
-      setTurns((prior) => [
-        ...prior,
-        {
-          role: 'assistant',
-          text: res.reply || t('Done.'),
-          steps: res.steps?.map((s) => ({ tool: s.tool, result: s.result }))
+      const lastVideo = chatState().lastVideo
+      const res = await api.agentChat(text, history, seedOptions(), model, where, run, {
+        ...(video ? { attachment: { path: video.path, ...(options.remake ? { force: true } : {}) } } : {}),
+        ...(lastVideo ? { attached_video: lastVideo.video_id } : {})
+      })
+      const steps = (res.steps || []).map((s) => {
+        const clip = Number((s.arguments || {}).clip_id)
+        return { tool: s.tool, result: s.result, ...(Number.isFinite(clip) && clip > 0 ? { clip } : {}) }
+      })
+      if (video && !res.reply) {
+        // Done by code (clip it, open it): the status line says it, and keeps
+        // the steps so the history knows something changed.
+        if (steps.length) sayRunStatus(line, chatState().turns.find((x) => x.runStatus === line)?.text ?? '', { steps })
+      } else {
+        // An animation that wasn't made: the app's own line under the reply.
+        const notice = animationNotice(res.animation_failed, t)
+        addTurn({ role: 'assistant', text: plainReply(res.reply) || t('Done.'), steps, ...(notice ? { notice } : {}) })
+        if (video) runStatusLast(line)
+      }
+      if (video) {
+        const out = res.attachment
+        // Open it in Clips Kitty Editor, the Editor page's own "Edit a file".
+        const openIt = (id: string, shape: EditorShape): void => {
+          void openEditorLine(id, out?.name || video.name, async () => {
+            await openInEditor({ kind: 'file', path: video.path, shape })
+            const s = editorStore()
+            return s.openError || (s.notice?.failure ? s.notice.text : '')
+          })
         }
-      ])
+        if (out?.state === 'edit') {
+          openIt(line, out.shape || 'source')
+        } else {
+          takeOutcome(line, video, out)
+          if (out?.open) openIt(`${line}-open`, out.open)
+        }
+      }
+      // A retitled clip or a new animation shows on the page at once.
+      if (res.steps?.length) onAnswered?.()
       if (res.plan?.items?.length) {
         setPlan(res.plan.items)
         setPlanNote((res.plan.warnings || []).join(' '))
@@ -205,6 +392,7 @@ export default function Assistant(): JSX.Element | null {
           every_hours?: number
           per_day?: number
           gap_hours?: number
+          start_at?: string
           hashtags?: string[]
         }
         setSchedule(
@@ -214,23 +402,27 @@ export default function Assistant(): JSX.Element | null {
                 every_hours: p.every_hours || 0,
                 per_day: p.per_day || 0,
                 gap_hours: p.gap_hours || 1,
+                start_at: p.start_at || '',
                 hashtags: p.hashtags || []
               }
             : null
         )
       }
     } catch (e) {
-      setTurns((prior) => [
-        ...prior,
-        { role: 'assistant', text: String(e).replace(/^Error:\s*/, '') }
-      ])
+      if (video) {
+        dropRunStatus(line)
+        // Nothing was done with it: the chip comes back for another try.
+        if (!options.remake && !chatState().attached) updateChat({ attached: video })
+      }
+      addTurn({ role: 'assistant', text: String(e).replace(/^Error:\s*/, '') })
     } finally {
+      stopProgress()
       setBusy(false)
     }
   }
 
   const confirmPlan = async (): Promise<void> => {
-    if (!plan || busy) return
+    if (!plan || chatState().busy) return
     setBusy(true)
     try {
       // A social-platform schedule goes through the batch route; a YouTube
@@ -244,13 +436,16 @@ export default function Assistant(): JSX.Element | null {
           every_hours: schedule.every_hours,
           per_day: schedule.per_day || undefined,
           gap_hours: schedule.per_day ? schedule.gap_hours : undefined,
+          // The start the card's times were worked out from, so "tomorrow
+          // at 9" is not sent as "now".
+          start_at: schedule.start_at || undefined,
           hashtags: schedule.hashtags
         })
         const parts = [`${t('Scheduled')} ${res.started.length}.`]
         for (const row of res.skipped) {
           parts.push(`${t('Skipped clip')} ${row.clip_id}: ${row.reason}`)
         }
-        setTurns((prior) => [...prior, { role: 'assistant', text: parts.join(' ') }])
+        addTurn({ role: 'assistant', text: parts.join(' ') })
         setPlan(null)
         setSchedule(null)
         return
@@ -258,7 +453,7 @@ export default function Assistant(): JSX.Element | null {
       const res = await api.executePublishPlan(plan)
       const parts = [`${t('Uploading')} ${res.started.length}.`]
       for (const row of res.skipped) parts.push(`${t('Skipped clip')} ${row.clip_id}: ${row.reason}`)
-      setTurns((prior) => [...prior, { role: 'assistant', text: parts.join(' ') }])
+      addTurn({ role: 'assistant', text: parts.join(' ') })
       setPlan(null)
     } catch (e) {
       setPlanNote(String(e).replace(/^Error:\s*/, ''))
@@ -269,19 +464,17 @@ export default function Assistant(): JSX.Element | null {
 
   if (ready === false) {
     return (
-      <section className="card h-full overflow-y-auto" aria-label={t('Assistant')}>
-        <p className="font-semibold">{t('Ask Clips Kitty')}</p>
+      <section className="h-full overflow-y-auto p-3" aria-label={t('Assistant')}>
+        {picker}
         {install ? (
           /* Nothing installed can run the box. Say what it needs and offer it,
              rather than sending someone to another page to choose a build. */
           <>
-            {/* One paragraph and one row, so it all fits the box at its
-                shortest (132 px) without the button sliding out of view. */}
-            <p className="text-sm mt-0.5">
+            <p className="text-sm mt-2">
               {t('Install Gemma 4 to use this box.')}{' '}
               <span className="text-xs text-muted">
                 {t(
-                  'It runs on a Gemma 4 model, and none is installed. Your clips are still picked by the model you chose.'
+                  'It needs a model that can use tools, like Gemma 4, or choose OpenRouter or another provider in the list. Your clips are still picked by the model you chose.'
                 )}
               </span>
             </p>
@@ -315,7 +508,21 @@ export default function Assistant(): JSX.Element | null {
             )}
           </>
         ) : (
-          <p className="text-xs text-muted mt-1">{reason || t('No model available.')}</p>
+          <p className="text-xs text-muted mt-2">
+            {reason || t('No model available.')}
+            {settingsFor && (
+              <>
+                {' '}
+                <button
+                  className="text-accent hover:underline"
+                  title={t('Opens Settings → AI, where you add your key or sign in.')}
+                  onClick={() => openAISetup(settingsFor)}
+                >
+                  {t('Add your key in Settings')}
+                </button>
+              </>
+            )}
+          </p>
         )}
       </section>
     )
@@ -323,13 +530,10 @@ export default function Assistant(): JSX.Element | null {
 
   return (
     <section
-      className="card flex flex-col h-full min-h-0 overflow-hidden"
+      className="flex flex-col h-full min-h-0 overflow-hidden p-3"
       aria-label={t('Assistant')}
     >
-      <div className="flex items-baseline justify-between shrink-0">
-        <p className="font-semibold">{t('Ask Clips Kitty')}</p>
-        {model && <span className="text-[11px] text-muted tabular-nums">{model}</span>}
-      </div>
+      <div className="shrink-0">{picker}</div>
       <div ref={scrollRef} className="mt-3 flex-1 min-h-0 overflow-y-auto space-y-3 pr-1">
         {turns.length === 0 ? (
           /* Examples rather than a paragraph. The paragraph that was here got
@@ -340,9 +544,12 @@ export default function Assistant(): JSX.Element | null {
           <div className="flex flex-wrap gap-1.5 items-baseline">
             <span className="text-sm text-muted mr-0.5">{t('Try:')}</span>
             {[
+              // His picks (2026-11-26): what it can do that people miss,
+              // HyperFrames animations and posting Shorts. Three, so they
+              // stay one or two short rows in the panel.
               t('Clip this stream: '),
-              t('Publish all my clips, 5 a day'),
-              t('My best clips this week')
+              t('Add a HyperFrames animation to my clip'),
+              t('Publish my best Shorts, 5 a day')
             ].map((example) => (
               <button
                 key={example}
@@ -354,7 +561,58 @@ export default function Assistant(): JSX.Element | null {
             ))}
           </div>
         ) : (
-          turns.map((turn, i) => (
+          turns.map((turn, i) =>
+            turn.runStatus ? (
+              /* An attached video's status line (lib/chatAttach), written
+                 again in place: one line per video, never one per update. */
+              <div key={i}>
+                <p className="text-sm text-muted" data-testid="chat-run-status" role="status">
+                  {turn.text}
+                </p>
+                {(() => {
+                  // Every run the chat started can be stopped from its line.
+                  const live = runs.find((r) => r.line === turn.runStatus && !r.finished)
+                  return live ? (
+                    <button
+                      type="button"
+                      className="btn-ghost !px-2 !py-0.5 text-xs mt-1"
+                      title={t('Stops making Shorts from this video. Nothing is posted.')}
+                      aria-label={t('Stop the run for {name}').replace('{name}', () => live.name)}
+                      onClick={() => void stopRun(live.jobId)}
+                    >
+                      {t('Stop')}
+                    </button>
+                  ) : null
+                })()}
+                {turn.action?.kind === 'remake' && (
+                  <button
+                    type="button"
+                    className="btn-ghost !px-2 !py-0.5 text-xs mt-1"
+                    title={t('Makes Shorts from this video again, with the settings in Make Shorts.')}
+                    disabled={busy}
+                    onClick={() => turn.action && remake(turn.action.path, turn.action.name)}
+                  >
+                    {t('Make clips again')}
+                  </button>
+                )}
+                {turn.suggest && (
+                  <div className="mt-1 flex flex-wrap gap-1.5 items-baseline">
+                    <span className="text-xs text-muted">{t('Try:')}</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setInput(turn.suggest ?? '')
+                        document.querySelector<HTMLInputElement>('[data-assistant-input]')?.focus()
+                      }}
+                      title={t('Puts this in the message box, to edit before you send it.')}
+                      className="text-xs px-2 py-1 rounded-full border border-raised text-muted hover:border-accent hover:text-ink transition-colors"
+                    >
+                      {turn.suggest}
+                    </button>
+                  </div>
+                )}
+              </div>
+            ) : (
             <div key={i} className={turn.role === 'user' ? 'text-right' : ''}>
               <p
                 className={
@@ -365,6 +623,11 @@ export default function Assistant(): JSX.Element | null {
               >
                 {turn.text}
               </p>
+              {turn.notice && (
+                <p className="text-xs text-muted mt-1" role="status" data-testid="chat-anim-notice">
+                  {turn.notice}
+                </p>
+              )}
               {turn.steps && turn.steps.length > 0 && (
                 <ul className="mt-1 space-y-0.5">
                   {turn.steps.map((step, j) => (
@@ -375,7 +638,8 @@ export default function Assistant(): JSX.Element | null {
                 </ul>
               )}
             </div>
-          ))
+            )
+          )
         )}
       </div>
 
@@ -420,18 +684,109 @@ export default function Assistant(): JSX.Element | null {
         </div>
       )}
 
+      {shown && (
+        /* While an animation is made (N7): the time left, a thin bar and what
+           it is doing now. Only while the engine reports a make. */
+        <div className="mt-2 shrink-0 space-y-1" data-anim-progress aria-live="polite">
+          <p className="text-xs">{shown.time}</p>
+          <div
+            className="h-1 rounded-full bg-raised overflow-hidden"
+            role="progressbar"
+            aria-label={shown.time}
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={shown.fraction === null ? undefined : Math.round(shown.fraction * 100)}
+          >
+            <div
+              className={`h-full bg-accent transition-[width] duration-1000 ${
+                shown.fraction === null ? 'w-1/6 animate-pulse' : ''
+              }`}
+              style={shown.fraction === null ? undefined : { width: `${Math.round(shown.fraction * 100)}%` }}
+            />
+          </div>
+          <p className="text-[11px] text-muted">{shown.stage}</p>
+        </div>
+      )}
+
+      {attached && (
+        /* The attached video (Fire Kitty's chip): a path on this PC, never
+           uploaded. Shown as being checked until the engine has read it. */
+        <div className="mt-3 shrink-0 flex">
+          <span
+            className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-accent/50 bg-accent/10 pl-2.5 pr-1 py-0.5 text-xs"
+            role="group"
+            aria-label={t('Attached video')}
+            title={`${attached.path}
+${t('It stays on your PC. Nothing is uploaded.')}`}
+            data-chat-attached
+          >
+            <span className="truncate">{attached.name}</span>
+            <span className="shrink-0 text-muted">
+              {attached.checking
+                ? `· ${t('Checking…')}`
+                : lengthLabel(attached.seconds, t)
+                  ? `· ${lengthLabel(attached.seconds, t)}`
+                  : ''}
+            </span>
+            <button
+              type="button"
+              className="rounded-full px-1.5 text-muted hover:text-ink"
+              aria-label={t('Remove the attached video')}
+              title={t('Remove the attached video')}
+              onClick={() => {
+                removeAttached()
+                document.querySelector<HTMLInputElement>('[data-assistant-input]')?.focus()
+              }}
+            >
+              ×
+            </button>
+          </span>
+        </div>
+      )}
+      {attachNote && (
+        <p
+          className={`mt-2 shrink-0 text-xs ${attachNote.warn ? 'text-warn' : 'text-muted'}`}
+          role={attachNote.warn ? 'alert' : 'status'}
+          data-chat-attach-note
+        >
+          {attachNote.text}
+        </p>
+      )}
+
       <div className="flex gap-2 mt-3 shrink-0">
+        <button
+          type="button"
+          className="btn-ghost !px-2 !py-1 shrink-0"
+          aria-label={t('Attach a video')}
+          title={t('Attach a video')}
+          disabled={busy || ready === null}
+          onClick={() => void pickAttachment()}
+        >
+          <Paperclip size={16} />
+        </button>
         <input
-          className="input flex-1"
+          className="input flex-1 min-w-0"
+          data-assistant-input
+          aria-label={t('Message for AI Chat')}
           value={input}
           disabled={busy || ready === null}
-          placeholder={ready === null ? t('Checking…') : t('Ask for something…')}
+          placeholder={
+            ready === null
+              ? t('Checking…')
+              : attached
+                ? t('Say what to do with it, or press Send to clip it')
+                : t('Ask for something…')
+          }
           onChange={(e) => setInput(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === 'Enter') void send()
           }}
         />
-        <button className="btn-accent !py-1" disabled={busy || !input.trim()} onClick={send}>
+        <button
+          className="btn-accent !py-1"
+          disabled={busy || (!input.trim() && !attached) || Boolean(attached?.checking)}
+          onClick={() => void send()}
+        >
           {busy ? t('Working…') : t('Ask')}
         </button>
       </div>

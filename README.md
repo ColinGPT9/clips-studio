@@ -198,10 +198,10 @@ conservative: a catchphrase has to actually repeat before it counts, knowledge t
 stops being mentioned goes dormant, and every score contribution from it is additive,
 capped, and can be switched off.
 
-**Video editor.** Non-destructive: trims, internal cuts, mutes, muted words, volume,
-fades, speed, hook text, music, and watermark are stored as operations and applied at
-render time. There's an AI edit chat too (*"make it 5 seconds longer"*, *"the caption
-says gost, it should say ghost"*), where the model proposes and validated code applies.
+**Video editor.** Clips Kitty Editor, built on the open-source Concat editor, opens each
+clip on a timeline: cuts, mutes, volume, fades, speed, captions, music, colour looks,
+titles and images over the video. Subtitles and dubbing in other languages are there too.
+The AI edit chat comes back in a later update. Animations, added by hand or with AI Chat, sit on the same timeline as their own layers.
 
 **Long-form processing.** An opt-in 16:9 path using the same analysis: horizontal
 clips, X/Twitter-length cuts, a best-of highlight reel, or the full stream with dead
@@ -218,6 +218,13 @@ through Ollama.
 
 ## Features
 
+- **Clips Kitty Editor**: a full video editor inside the app, built on the open-source Concat
+  editor. Edit on any clip opens it with the AI's framing, cuts and captions ready to change,
+  and a whole video or your own file opens the same way. It comes with the installer, so there
+  is nothing else to download.
+- **Animations**: lower thirds, subscribe buttons, title cards and more, made with HyperFrames.
+  Ask AI Chat for one, or pick one by hand in the editor's Animations tab. Each lands as its own
+  layer you can move, trim or delete, and gaming clips get a GG pop that reads over any game.
 - **Multimodal clip detection**: moments scored 0–100 by fusing what's said, audio
   excitement, visual activity, on-screen reactions, and hook/payoff strength. Every
   clip clearing the quality bar is kept, with no arbitrary cap.
@@ -252,12 +259,15 @@ through Ollama.
   position, words per line, casing, or off). Fix a transcription mistake line by line
   before export. With two people talking, the second speaker's captions can take
   another colour, and one it gets wrong can be switched by hand.
-- **AI edit chat**: describe what's wrong in plain language and it re-edits.
-- **Ask Clips Kitty**: the text box at the bottom of the dashboard. Say what you want in
-  a sentence, such as *"clip this stream, make sure you include when I died to the boss,
+- **AI edit chat** (coming back in a later update): describe what's wrong in plain
+  language and it re-edits.
+- **AI Chat** (formerly Ask Clips Kitty): the chat panel beside every page, like a chat
+  extension in VS Code (close it, and the AI Chat button at the top right or Ctrl+Alt+I
+  brings it back). Say what you want in a sentence, such as *"clip this stream, make sure you include when I died to the boss,
   with big yellow captions"*, and it queues the video, tells the clip picker what to look
-  for and sets the options you named. **It needs a Gemma 4 model**: see
-  [The text box at the bottom needs Gemma 4](#the-text-box-at-the-bottom-needs-gemma-4).
+  for and sets the options you named. Attach a video with the paperclip and it clips it,
+  or ask for an animation on a clip. **It needs a Gemma 4 model**: see
+  [AI Chat needs a model that can use tools](#ai-chat-needs-a-model-that-can-use-tools).
 - **AI titles, descriptions, and hashtags**, all editable before export.
 - **Creator Profiles**: the app learns each creator over time to pick and title clips
   better. Everything stays on your computer, and you can inspect, correct, or wipe it.
@@ -269,7 +279,7 @@ through Ollama.
 - **Watermark and branding profiles**: per-creator defaults applied automatically.
 - **Model manager**: swap the AI brain from inside the app; download, remove, and
   switch models with progress bars and no terminal.
-- **Publish to YouTube from the editor**: title, description, tags, thumbnail,
+- **Publish to YouTube from the Publish window**: title, description, tags, thumbnail,
   playlist, audience and visibility, then Upload now or schedule it. Optional, off
   by default, and it uses your own Google API key.
 - **In-app feedback**: bug reports with auto-collected diagnostics, no account needed.
@@ -319,9 +329,11 @@ no Mac build exists and the maintainer has no Mac to test one on. See
 
 Running from source needs the things the installer would otherwise bundle for you:
 
-- **Python 3.10+** and **Node.js 18+**
-- **[FFmpeg](https://ffmpeg.org/download.html)** on your PATH
+- **Python 3.11** (3.10, and 3.13 or newer, can't install every library) and **Node.js 22 LTS**. Get Python 3.11 with `winget install Python.Python.3.11`.
+- **[FFmpeg](https://ffmpeg.org/download.html) 5.1 or newer**, or `python scripts/fetch_ffmpeg.py` for the tested 8.1.2
 - **[Ollama](https://ollama.com)** with a model pulled: `ollama pull gemma:7b`
+- **Windows 10 22H2 or 11, x64**, and a CPU with **AVX2**
+- For the GPU: **NVIDIA driver 580 or newer**, and the cu130 PyTorch from the steps below
 
 ## Install and run
 
@@ -350,17 +362,31 @@ double-click, one progress bar. After that it runs offline.
 
 ### From source
 
-```bash
-git clone https://github.com/ColinGPT9/clips-studio
-cd clips-studio
-pip install -r requirements.txt
+Run every line in the same PowerShell window: the app starts that window's `python`. Skip the NVIDIA line if your PC has no NVIDIA graphics card.
+
+```powershell
+git clone https://github.com/ColinGPT9/clips-studio C:\clips-studio
+cd C:\clips-studio
+py -3.11 -m venv .venv
+Set-ExecutionPolicy -Scope Process Bypass -Force    # lets this window run Activate.ps1 and npm
+.venv\Scripts\Activate.ps1
+# NVIDIA graphics card only: the GPU build of PyTorch, before the rest (skip it without NVIDIA)
+py -m pip install torch==2.13.0 torchvision==0.28.0 --index-url https://download.pytorch.org/whl/cu130
+py -m pip install -r requirements.txt
+py scripts/fetch_ffmpeg.py        # FFmpeg 8.1.2, unless yours is 5.1 or newer
 
 cd ui
 npm install
+$env:CLIPS_KITTY_EDITOR_DIR = "C:\clips-kitty-editor"    # the unzipped editor, below
 npm run dev        # opens the Clips Kitty desktop app
 ```
 
-The app starts its own Python engine automatically. Paste a link in **Clip Editor**,
+- **Clips Kitty Editor:** download `clips-kitty-editor-windows-x86_64.zip` from [Releases](../../releases) and unzip it. `CLIPS_KITTY_EDITOR_DIR` is that folder, the one with `clips-kitty-editor.exe`.
+- Keep the folder short and outside OneDrive, like `C:\clips-studio`.
+- Antivirus or Smart App Control may block `api.exe`, `ollama.exe` or the editor. If a part won't start, allow it there.
+- Next time, open PowerShell in `C:\clips-studio`, run the `Set-ExecutionPolicy`, `Activate.ps1` and `$env:CLIPS_KITTY_EDITOR_DIR` lines again, then `cd ui` and `npm run dev`.
+
+The app starts its own Python engine automatically. Paste a link on the **Dashboard**,
 press *Generate clips*, and watch the progress live.
 
 Building the installer yourself is one command. See
@@ -436,13 +462,15 @@ better moments. Closing that gap is [#38](../../issues/38).
 Anything Ollama serves works, and switching is one click. Translation can use a
 *different* model than clipping. Set `llm.translation_model`.
 
-### The text box at the bottom needs Gemma 4
+<a id="the-text-box-at-the-bottom-needs-gemma-4"></a>
 
-**Ask Clips Kitty**, the text box at the bottom of the dashboard, only works with a model
+### AI Chat needs a model that can use tools
+
+**AI Chat**, the chat panel beside every page, only works with a model
 that can use the app's tools. Gemma 4 can. `gemma:7b` and the Gemma 3 models cannot, and
 setup installs one of those on a PC with no graphics card or with 8 GB or more of VRAM.
 There the box will not work until you add a Gemma 4 model: version 2.0 says *"No installed
-model can use tools"*, and later versions offer the download in the box itself.
+model can use tools"*, and later versions offer the download in the panel itself.
 
 Whichever model picks your clips, install a Gemma 4 model beside it on the **Models**
 page: `gemma4:e4b` on a graphics card with 6 GB or more, `gemma4:e2b` on less. You don't
@@ -530,11 +558,11 @@ Want a language that isn't here? [#61](../../issues/61).
 
 ## Publish to YouTube
 
-Off by default. Turn it on in **Settings → Publish to YouTube** and a **YouTube**
-tab appears in the editor: fill in the title, description, tags, thumbnail,
-playlist, audience and visibility, then press **Upload now**. Clips Kitty renders
-the clip if you have unsaved edits and uploads it straight to your channel. There
-is no export step and no separate publishing page. You never leave the editor.
+Off by default. Turn it on in **Settings → Publish to YouTube** and a clip's
+**Publish** window (on the Clips page or in the editor) gets a **YouTube (direct
+upload)** section: fill in the title, description, tags, thumbnail, playlist,
+audience and visibility, then press **Upload now**. Clips Kitty uploads the clip
+straight to your channel. There is no export step and no separate publishing page.
 
 If you leave it switched off, nothing changes anywhere in the app.
 
@@ -603,10 +631,10 @@ classifies a video as a Short from its shape and length on its own.
 ## Publish to every platform at once
 
 Also off by default. Turn it on in **Settings → Publish through WoopSocial**
-and a **Publish** tab appears in the editor: pick your platforms — or press
-**Everywhere** — write the title and description once, and one upload goes to
+and a clip's **Publish** window (on the Clips page or in the editor) lets you
+pick your platforms, or press **Everywhere**, and one upload goes to
 YouTube, TikTok, Instagram, Facebook, X, Threads, LinkedIn, Pinterest and
-Bluesky together. **Publish all** in the Clip Editor does a whole batch,
+Bluesky together. **Publish all** on the Clips page does a whole batch,
 spaced out so a dozen clips do not land at the same second.
 
 This one is **not local**. The clip and its details are sent to a publishing

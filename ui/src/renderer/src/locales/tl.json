@@ -1,5 +1,4 @@
 {
-  "Clip Editor": "Clip Editor",
   "Creators": "Mga creator",
   "Models": "Mga modelo",
   "Settings": "Mga setting",
@@ -145,7 +144,6 @@
   "Links / screenshots of that feature (optional)": "Mga link / screenshot ng feature na iyon (opsyonal)",
   "Which part of the app is this about? (optional)": "Tungkol sa aling bahagi ng app ito? (opsyonal)",
   "The app’s look & controls": "Hitsura at mga kontrol ng app",
-  "The clip editor": "Ang clip editor",
   "AI results (clips picked, captions, titles)": "Mga resulta ng AI (mga napiling clip, caption, pamagat)",
   "Speed / freezes": "Bilis / pag-freeze",
   "YouTube videos": "Mga video sa YouTube",
@@ -158,5 +156,8 @@
   "Hide what will be shared": "Itago kung ano ang ibabahagi",
   "Sending…": "Ipinapadala…",
   "Still needed:": "Kailangan pa rin:",
-  "Sent - thank you! Your report went straight to the developers.": "Naipadala na — salamat! Direktang napunta ang iyong ulat sa mga developer."
+  "Sent - thank you! Your report went straight to the developers.": "Naipadala na — salamat! Direktang napunta ang iyong ulat sa mga developer.",
+  "System (Windows) language": "Wika ng system (Windows)",
+  "Not set": "Hindi nakatakda",
+  "Translating into {language}": "Isinasalin sa {language}"
 }

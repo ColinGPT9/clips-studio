@@ -261,3 +261,50 @@ def test_a_decode_that_finishes_gives_its_output():
 
     out = cancel.run([sys.executable, "-c", "import sys; sys.stdout.write('done'); sys.stderr.write('note')"])
     assert out.returncode == 0 and out.stdout == b"done" and out.stderr == b"note"
+
+
+def _start_with_a_cancel_during_download(tmp_path, monkeypatch, active):
+    """Runs process_video up to its first check, with Cancel pressed while
+    the video downloads. `active` is the video the worker claimed, or None
+    when nothing claimed it (a run from the command line)."""
+    from types import SimpleNamespace
+
+    pytest.importorskip("numpy")  # core.pipeline's imports; CI installs only the light ones
+    pytest.importorskip("cv2")
+    from core import pipeline
+    from core.state import StateDB
+    from main import BUNDLED_CONFIG, load_config
+
+    config = load_config(BUNDLED_CONFIG)
+    config = {**config, "paths": {**config["paths"], "data_dir": str(tmp_path)}}
+    video = SimpleNamespace(video_id="local_stop", title="t", channel="c", duration=60.0,
+                            path=tmp_path / "v.mp4", games=None)
+
+    def download(*a, **k):
+        cancel.request_cancel("local_stop")
+        return video
+
+    monkeypatch.setattr(pipeline, "_cached_or_download", download)
+    monkeypatch.setattr(pipeline, "convert_slow_source", lambda *a, **k: None)
+    cancel.set_active(active)
+    try:
+        pipeline.process_video("C:/v/stop.mp4", config, StateDB(tmp_path / "s.db"))
+    finally:
+        cancel.clear("local_stop")
+        cancel.set_active(None)
+
+
+def test_a_cancel_between_the_claim_and_the_pipeline_start_stops_the_run(tmp_path, monkeypatch):
+    # The worker cleared the flag when it claimed the job (server/jobs.py);
+    # a Stop pressed after that (right after AI Chat's Send) used to be wiped
+    # by the pipeline's own fresh start, and the run went on.
+    with pytest.raises(cancel.CancelledError):
+        _start_with_a_cancel_during_download(tmp_path, monkeypatch, active="local_stop")
+
+
+def test_a_run_nothing_claimed_still_starts_from_a_clean_slate(tmp_path, monkeypatch):
+    # Outside the queue's worker the pipeline clears a stale flag as before;
+    # the stubbed run then stops at its first real step, past the check.
+    with pytest.raises(Exception) as e:
+        _start_with_a_cancel_during_download(tmp_path, monkeypatch, active=None)
+    assert not isinstance(e.value, cancel.CancelledError)

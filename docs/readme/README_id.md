@@ -217,10 +217,10 @@ konservatif: sebuah slogan khas harus benar-benar berulang sebelum dihitung, pen
 tidak lagi disebut menjadi tidak aktif, dan setiap kontribusi skor darinya bersifat tambahan,
 dibatasi, dan bisa dimatikan.
 
-**Editor video.** Non-destruktif: pemangkasan, potongan internal, pembisuan, kata yang dibisukan, volume,
-fade, kecepatan, teks hook, musik, dan watermark disimpan sebagai operasi dan diterapkan saat
-render. Ada juga chat edit AI (*"buat 5 detik lebih panjang"*, *"di caption
-tertulis gost, seharusnya ghost"*), di mana model mengusulkan dan kode yang tervalidasi menerapkannya.
+**Editor video.** Clips Kitty Editor, yang dibangun di atas editor open source Concat,
+membuka setiap klip di timeline: potongan, pembisuan, volume, fade, kecepatan, caption,
+musik, tampilan warna, judul, dan gambar di atas video. Subtitle dan sulih suara dalam
+bahasa lain juga ada di sana. Chat edit AI kembali di pembaruan berikutnya. Animasi, ditambahkan sendiri atau lewat AI Chat, ada di timeline yang sama sebagai layer sendiri.
 
 **Pemrosesan format panjang.** Jalur 16:9 opsional yang memakai analisis yang sama: klip
 horizontal, potongan seukuran X/Twitter, highlight reel berisi momen terbaik, atau stream lengkap dengan
@@ -239,6 +239,8 @@ melalui Ollama.
 
 ## Fitur
 
+- **Clips Kitty Editor**: editor video lengkap di dalam aplikasi, dibangun di atas editor open source Concat. Edit di klip mana pun membukanya dengan framing dari AI, potongan, dan caption yang siap diubah, dan video utuh atau file milikmu sendiri terbuka dengan cara yang sama. Editor ini ikut di installer, jadi tidak ada lagi yang perlu diunduh.
+- **Animasi**: lower third, tombol subscribe, kartu judul, dan lainnya, dibuat dengan HyperFrames. Minta satu ke AI Chat, atau pilih sendiri di tab Animasi pada editor. Masing-masing masuk sebagai layer sendiri yang bisa kamu pindahkan, potong, atau hapus, dan klip gaming punya efek GG yang muncul dan terbaca di atas game apa pun.
 - **Deteksi klip multimodal**: momen dinilai 0–100 dengan menggabungkan apa yang diucapkan, keseruan
   audio, aktivitas visual, reaksi di layar, dan kekuatan hook/payoff. Setiap
   klip yang lolos standar kualitas disimpan, tanpa batas jumlah yang sembarangan.
@@ -273,11 +275,11 @@ melalui Ollama.
   posisi, jumlah kata per baris, huruf besar/kecil, atau dimatikan). Perbaiki kesalahan transkripsi baris demi baris
   sebelum ekspor. Saat dua orang berbicara, caption pembicara kedua bisa memakai
   warna lain, dan caption yang salah dikenali bisa ditukar secara manual.
-- **Chat edit AI**: jelaskan apa yang salah dengan bahasa sehari-hari dan aplikasi ini mengedit ulang.
-- **Ask Clips Kitty**: kotak teks di bagian bawah dasbor. Katakan apa yang kamu mau dalam
+- **Chat edit AI** (kembali di pembaruan berikutnya): jelaskan apa yang salah dengan bahasa sehari-hari dan aplikasi ini mengedit ulang.
+- **AI Chat** (dulu Ask Clips Kitty): panel chat di samping setiap halaman, seperti ekstensi chat di VS Code (kalau ditutup, tombol AI Chat di kanan atas atau Ctrl+Alt+I memunculkannya lagi). Katakan apa yang kamu mau dalam
   satu kalimat, misalnya *"klip stream ini, pastikan kamu menyertakan saat aku mati melawan bos,
   dengan caption kuning besar"*, dan aplikasi ini memasukkan video ke antrean, memberi tahu pemilih klip apa yang harus
-  dicari, dan mengatur opsi yang kamu sebutkan. **Fitur ini membutuhkan model Gemma 4**: lihat
+  dicari, dan mengatur opsi yang kamu sebutkan. Lampirkan video dengan tombol penjepit kertas dan aplikasi ini membuat klipnya, atau minta animasi di sebuah klip. **Fitur ini membutuhkan model Gemma 4**: lihat
   [Kotak teks di bagian bawah membutuhkan Gemma 4](#the-text-box-at-the-bottom-needs-gemma-4).
 - **Judul, deskripsi, dan tagar dari AI**, semuanya bisa diedit sebelum ekspor.
 - **Profil Kreator**: aplikasi ini mempelajari setiap kreator dari waktu ke waktu agar makin pandai memilih dan memberi judul
@@ -290,7 +292,7 @@ melalui Ollama.
 - **Profil watermark dan branding**: pengaturan bawaan per kreator yang diterapkan otomatis.
 - **Pengelola model**: ganti otak AI dari dalam aplikasi; unduh, hapus, dan
   ganti model dengan bilah progres dan tanpa terminal.
-- **Publikasikan ke YouTube dari editor**: judul, deskripsi, tag, thumbnail,
+- **Publikasikan ke YouTube dari jendela Publish**: judul, deskripsi, tag, thumbnail,
   playlist, audiens, dan visibilitas, lalu Upload now atau jadwalkan. Opsional, nonaktif
   secara bawaan, dan memakai kunci Google API milikmu sendiri.
 - **Masukan dari dalam aplikasi**: laporan bug dengan diagnostik yang dikumpulkan otomatis, tanpa perlu akun.
@@ -344,9 +346,11 @@ belum ada build untuk Mac dan pengelola proyek tidak punya Mac untuk mengujinya.
 
 Menjalankan dari kode sumber membutuhkan hal-hal yang biasanya sudah dibundel oleh installer untukmu:
 
-- **Python 3.10+** dan **Node.js 18+**
-- **[FFmpeg](https://ffmpeg.org/download.html)** di PATH kamu
+- **Python 3.11** (3.10, serta 3.13 atau yang lebih baru, tidak bisa memasang semua library) dan **Node.js 22 LTS**. Pasang Python 3.11 dengan `winget install Python.Python.3.11`.
+- **[FFmpeg](https://ffmpeg.org/download.html) 5.1 atau yang lebih baru**, atau `python scripts/fetch_ffmpeg.py` untuk versi 8.1.2 yang sudah diuji
 - **[Ollama](https://ollama.com)** dengan model yang sudah diunduh: `ollama pull gemma:7b`
+- **Windows 10 22H2 atau 11, x64**, dan CPU dengan **AVX2**
+- Untuk GPU: **driver NVIDIA 580 atau yang lebih baru** dan PyTorch cu130 dari langkah di bawah
 
 <a id="install-and-run"></a>
 
@@ -379,17 +383,31 @@ klik ganda, satu bilah progres. Setelah itu aplikasi berjalan secara offline.
 
 ### Dari kode sumber
 
-```bash
-git clone https://github.com/ColinGPT9/clips-studio
-cd clips-studio
-pip install -r requirements.txt
+Jalankan setiap baris di jendela PowerShell yang sama: aplikasi menjalankan `python` milik jendela itu. Kalau PC-mu tidak punya kartu grafis NVIDIA, lewati baris NVIDIA.
+
+```powershell
+git clone https://github.com/ColinGPT9/clips-studio C:\clips-studio
+cd C:\clips-studio
+py -3.11 -m venv .venv
+Set-ExecutionPolicy -Scope Process Bypass -Force    # mengizinkan jendela ini menjalankan Activate.ps1 dan npm
+.venv\Scripts\Activate.ps1
+# Hanya untuk kartu grafis NVIDIA: PyTorch versi GPU, sebelum yang lain (lewati tanpa NVIDIA)
+py -m pip install torch==2.13.0 torchvision==0.28.0 --index-url https://download.pytorch.org/whl/cu130
+py -m pip install -r requirements.txt
+py scripts/fetch_ffmpeg.py        # FFmpeg 8.1.2, kecuali punyamu sudah 5.1 atau lebih baru
 
 cd ui
 npm install
-npm run dev        # opens the Clips Kitty desktop app
+$env:CLIPS_KITTY_EDITOR_DIR = "C:\clips-kitty-editor"    # editor yang sudah diekstrak, lihat di bawah
+npm run dev        # membuka aplikasi desktop Clips Kitty
 ```
 
-Aplikasi memulai engine Python-nya sendiri secara otomatis. Tempel tautan di **Clip Editor**,
+- **Clips Kitty Editor:** unduh `clips-kitty-editor-windows-x86_64.zip` dari [Releases](https://github.com/ColinGPT9/clips-studio/releases) lalu ekstrak. `CLIPS_KITTY_EDITOR_DIR` adalah folder itu, yang berisi `clips-kitty-editor.exe`.
+- Gunakan folder dengan path pendek dan di luar OneDrive, seperti `C:\clips-studio`.
+- Antivirus atau Smart App Control bisa memblokir `api.exe`, `ollama.exe`, atau editor. Kalau ada bagian yang tidak mau jalan, izinkan di sana.
+- Lain kali, buka PowerShell di `C:\clips-studio`, jalankan lagi baris `Set-ExecutionPolicy`, `Activate.ps1`, dan `$env:CLIPS_KITTY_EDITOR_DIR`, lalu `cd ui` dan `npm run dev`.
+
+Aplikasi memulai engine Python-nya sendiri secara otomatis. Tempel tautan di **Dashboard**,
 tekan *Generate clips*, dan pantau progresnya secara langsung.
 
 Membangun installer sendiri cukup dengan satu perintah. Lihat
@@ -575,11 +593,11 @@ Ingin bahasa yang belum ada di sini? [#61](https://github.com/ColinGPT9/clips-st
 
 ## Publikasikan ke YouTube
 
-Nonaktif secara bawaan. Nyalakan di **Settings → Publish to YouTube** dan tab **YouTube**
-akan muncul di editor: isi judul, deskripsi, tag, thumbnail,
-playlist, audiens, dan visibilitas, lalu tekan **Upload now**. Clips Kitty merender
-klipnya jika ada suntingan yang belum disimpan dan mengunggahnya langsung ke channel kamu. Tidak
-ada langkah ekspor dan tidak ada halaman publikasi terpisah. Kamu tidak pernah meninggalkan editor.
+Nonaktif secara bawaan. Nyalakan di **Settings → Publish to YouTube** dan jendela
+**Publish** sebuah klip (di halaman Clips atau di editor) mendapat bagian **YouTube (direct
+upload)**: isi judul, deskripsi, tag, thumbnail, playlist, audiens, dan visibilitas, lalu
+tekan **Upload now**. Clips Kitty mengunggah klipnya langsung ke channel kamu. Tidak ada
+langkah ekspor dan tidak ada halaman publikasi terpisah.
 
 Jika kamu membiarkannya nonaktif, tidak ada yang berubah di bagian mana pun dari aplikasi.
 
@@ -657,12 +675,12 @@ sendiri yang mengklasifikasikan video sebagai Short dari bentuk dan durasinya.
 
 ## Publikasikan ke semua platform sekaligus
 
-Juga nonaktif secara bawaan. Nyalakan di **Settings → Publish through WoopSocial**
-dan tab **Publish** muncul di editor: pilih platformmu — atau tekan
-**Everywhere** (Di mana-mana) — tulis judul dan deskripsi sekali saja, dan satu unggahan dikirim ke
-YouTube, TikTok, Instagram, Facebook, X, Threads, LinkedIn, Pinterest, dan
-Bluesky sekaligus. **Publish all** di Clip Editor memproses satu batch penuh,
-dengan jeda supaya selusin klip tidak terunggah pada detik yang sama.
+Juga nonaktif secara bawaan. Nyalakan di **Settings → Publish through WoopSocial** dan di
+jendela **Publish** sebuah klip (di halaman Clips atau di editor) pilih platformmu — atau
+tekan **Everywhere** (Di mana-mana) — dan satu unggahan dikirim ke YouTube, TikTok,
+Instagram, Facebook, X, Threads, LinkedIn, Pinterest, dan Bluesky sekaligus. **Publish all**
+di halaman Clips memproses satu batch penuh, dengan jeda supaya selusin klip tidak terunggah
+pada detik yang sama.
 
 Yang ini **tidak lokal**. Klip dan detailnya dikirim ke layanan
 publikasi, yang mengirimkannya dan menyimpan koneksi ke akun media sosialmu,

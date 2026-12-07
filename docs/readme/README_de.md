@@ -218,11 +218,11 @@ zurückhaltend: Ein Spruch muss sich tatsächlich wiederholen, bevor er zählt, 
 erwähnt wird, ruht, und jeder Beitrag zur Bewertung daraus ist additiv, gedeckelt und lässt sich
 abschalten.
 
-**Videoeditor.** Nicht-destruktiv: Trims, interne Schnitte, Stummschaltungen, stummgeschaltete Wörter,
-Lautstärke, Blenden, Geschwindigkeit, Hook-Text, Musik und Wasserzeichen werden als Operationen
-gespeichert und beim Rendern angewendet. Es gibt auch einen KI-Bearbeitungschat (*„mach ihn 5 Sekunden
-länger“*, *„im Untertitel steht gost, es sollte ghost heißen“*), bei dem das Modell Vorschläge macht
-und geprüfter Code sie umsetzt.
+**Videoeditor.** Clips Kitty Editor, gebaut auf dem Open-Source-Editor Concat, öffnet jeden
+Clip auf einer Zeitleiste: Schnitte, Stummschaltungen, Lautstärke, Blenden, Geschwindigkeit,
+Untertitel, Musik, Farblooks, Titel und Bilder über dem Video. Untertitel und
+Synchronisation in anderen Sprachen gibt es dort auch. Der KI-Bearbeitungschat kommt in
+einem späteren Update zurück. Animationen, von Hand oder mit AI Chat hinzugefügt, liegen als eigene Ebenen auf derselben Zeitleiste.
 
 **Verarbeitung im Langformat.** Ein optionaler 16:9-Weg mit derselben Analyse: horizontale
 Clips, Schnitte in X/Twitter-Länge, ein Best-of-Highlight-Reel oder der komplette Stream ohne
@@ -241,6 +241,8 @@ solange das noch geht. Ein Glossar schützt Kanalnamen, Sponsoren und Insider-Wi
 
 ## Funktionen
 
+- **Clips Kitty Editor**: ein vollständiger Videoeditor in der App, gebaut auf dem Open-Source-Editor Concat. „Bearbeiten“ öffnet jeden Clip mit dem Bildausschnitt der KI, seinen Schnitten und Untertiteln, bereit zum Ändern, und ein ganzes Video oder eine eigene Datei öffnet sich genauso. Er kommt mit dem Installationsprogramm, es gibt also nichts weiter herunterzuladen.
+- **Animationen**: Bauchbinden, Abonnieren-Buttons, Titelkarten und mehr, gemacht mit HyperFrames. Bitte AI Chat um eine oder wähle sie von Hand im Animationen-Tab des Editors. Jede landet als eigene Ebene, die du verschieben, kürzen oder löschen kannst, und Gaming-Clips bekommen einen GG-Pop, der über jedem Spiel lesbar ist.
 - **Multimodale Clip-Erkennung**: Momente werden von 0–100 bewertet, indem das Gesagte, die Aufregung im
   Ton, die Aktivität im Bild, Reaktionen auf dem Bildschirm und die Stärke von Hook/Pointe zusammengeführt werden.
   Jeder Clip, der die Qualitätsschwelle überschreitet, bleibt erhalten, ohne willkürliche Obergrenze.
@@ -273,11 +275,11 @@ solange das noch geht. Ein Glossar schützt Kanalnamen, Sponsoren und Insider-Wi
   Position, Wörter pro Zeile, Groß-/Kleinschreibung oder aus). Korrigiere einen Transkriptionsfehler Zeile für
   Zeile vor dem Export. Wenn zwei Leute reden, können die Untertitel der zweiten Person eine andere Farbe
   bekommen, und eine falsche Zuordnung lässt sich von Hand umstellen.
-- **KI-Bearbeitungschat**: Beschreib in einfachen Worten, was nicht passt, und er bearbeitet neu.
-- **Ask Clips Kitty**: das Textfeld unten im Dashboard. Sag in einem Satz, was du willst, etwa
+- **KI-Bearbeitungschat** (kommt in einem späteren Update zurück): Beschreib in einfachen Worten, was nicht passt, und er bearbeitet neu.
+- **AI Chat** (früher Ask Clips Kitty): das Chat-Panel neben jeder Seite, wie eine Chat-Erweiterung in VS Code (schließt du es, holt es der AI-Chat-Button oben rechts oder Strg+Alt+I zurück). Sag in einem Satz, was du willst, etwa
   *„clippe diesen Stream, nimm auf jeden Fall rein, wie ich gegen den Boss gestorben bin,
   mit großen gelben Untertiteln“*, und es stellt das Video in die Warteschlange, sagt der Clip-Auswahl, worauf sie
-  achten soll, und setzt die Optionen, die du genannt hast. **Es braucht ein Gemma-4-Modell**: siehe
+  achten soll, und setzt die Optionen, die du genannt hast. Häng mit der Büroklammer ein Video an, und es macht Clips daraus, oder bitte um eine Animation auf einem Clip. **Es braucht ein Gemma-4-Modell**: siehe
   [Das Textfeld unten braucht Gemma 4](#the-text-box-at-the-bottom-needs-gemma-4).
 - **KI-Titel, -Beschreibungen und -Hashtags**, alle vor dem Export bearbeitbar.
 - **Creator-Profile**: Die App lernt jeden Creator mit der Zeit kennen, um Clips besser auszuwählen
@@ -290,7 +292,7 @@ solange das noch geht. Ein Glossar schützt Kanalnamen, Sponsoren und Insider-Wi
 - **Wasserzeichen- und Branding-Profile**: Standards pro Creator, die automatisch angewendet werden.
 - **Modellverwaltung**: Tausch das KI-Gehirn direkt in der App aus; Modelle herunterladen, entfernen und
   wechseln, mit Fortschrittsbalken und ohne Terminal.
-- **Direkt aus dem Editor auf YouTube veröffentlichen**: Titel, Beschreibung, Tags, Thumbnail,
+- **Im Veröffentlichen-Fenster auf YouTube veröffentlichen**: Titel, Beschreibung, Tags, Thumbnail,
   Playlist, Zielgruppe und Sichtbarkeit, dann sofort hochladen oder planen. Optional, standardmäßig
   aus, und es nutzt deinen eigenen Google-API-Schlüssel.
 - **Feedback in der App**: Fehlerberichte mit automatisch gesammelter Diagnose, kein Konto nötig.
@@ -344,9 +346,11 @@ es gibt keinen Mac-Build, und der Maintainer hat keinen Mac, um einen zu testen.
 
 Wenn du aus dem Quellcode startest, brauchst du die Dinge, die sonst der Installer für dich mitbringt:
 
-- **Python 3.10+** und **Node.js 18+**
-- **[FFmpeg](https://ffmpeg.org/download.html)** in deinem PATH
+- **Python 3.11** (3.10 sowie 3.13 und neuer können nicht jede Bibliothek installieren) und **Node.js 22 LTS**. Python 3.11 bekommst du mit `winget install Python.Python.3.11`.
+- **[FFmpeg](https://ffmpeg.org/download.html) 5.1 oder neuer**, oder `python scripts/fetch_ffmpeg.py` für das getestete 8.1.2
 - **[Ollama](https://ollama.com)** mit einem heruntergeladenen Modell: `ollama pull gemma:7b`
+- **Windows 10 22H2 oder 11, x64**, und eine CPU mit **AVX2**
+- Für die GPU: **NVIDIA-Treiber 580 oder neuer** und das cu130-PyTorch aus den Schritten unten
 
 <a id="install-and-run"></a>
 
@@ -379,17 +383,31 @@ ein Doppelklick, ein Fortschrittsbalken. Danach läuft es offline.
 
 ### Aus dem Quellcode
 
-```bash
-git clone https://github.com/ColinGPT9/clips-studio
-cd clips-studio
-pip install -r requirements.txt
+Führ jede Zeile im selben PowerShell-Fenster aus: Die App startet das `python` dieses Fensters. Ohne NVIDIA-Grafikkarte lässt du die NVIDIA-Zeile weg.
+
+```powershell
+git clone https://github.com/ColinGPT9/clips-studio C:\clips-studio
+cd C:\clips-studio
+py -3.11 -m venv .venv
+Set-ExecutionPolicy -Scope Process Bypass -Force    # erlaubt diesem Fenster, Activate.ps1 und npm auszuführen
+.venv\Scripts\Activate.ps1
+# Nur mit NVIDIA-Grafikkarte: die GPU-Version von PyTorch, vor dem Rest (ohne NVIDIA weglassen)
+py -m pip install torch==2.13.0 torchvision==0.28.0 --index-url https://download.pytorch.org/whl/cu130
+py -m pip install -r requirements.txt
+py scripts/fetch_ffmpeg.py        # FFmpeg 8.1.2, außer deins ist 5.1 oder neuer
 
 cd ui
 npm install
-npm run dev        # opens the Clips Kitty desktop app
+$env:CLIPS_KITTY_EDITOR_DIR = "C:\clips-kitty-editor"    # der entpackte Editor, siehe unten
+npm run dev        # öffnet die Clips Kitty Desktop-App
 ```
 
-Die App startet ihre eigene Python-Engine automatisch. Füge in **Clip Editor** einen Link ein,
+- **Clips Kitty Editor:** Lade `clips-kitty-editor-windows-x86_64.zip` von [Releases](https://github.com/ColinGPT9/clips-studio/releases) herunter und entpacke es. `CLIPS_KITTY_EDITOR_DIR` ist dieser Ordner, der mit `clips-kitty-editor.exe`.
+- Halte den Ordnerpfad kurz und außerhalb von OneDrive, etwa `C:\clips-studio`.
+- Virenschutz oder die intelligente App-Steuerung (Smart App Control) können `api.exe`, `ollama.exe` oder den Editor blockieren. Wenn ein Teil nicht startet, erlaube ihn dort.
+- Beim nächsten Mal öffnest du PowerShell in `C:\clips-studio`, führst die Zeilen `Set-ExecutionPolicy`, `Activate.ps1` und `$env:CLIPS_KITTY_EDITOR_DIR` erneut aus, dann `cd ui` und `npm run dev`.
+
+Die App startet ihre eigene Python-Engine automatisch. Füge im **Dashboard** einen Link ein,
 drück auf *Generate clips* (Clips erstellen) und verfolge den Fortschritt live.
 
 Den Installer selbst zu bauen ist ein einziger Befehl. Siehe
@@ -575,11 +593,13 @@ Du willst eine Sprache, die hier fehlt? [#61](https://github.com/ColinGPT9/clips
 
 ## Auf YouTube veröffentlichen
 
-Standardmäßig aus. Schalte es unter **Settings → Publish to YouTube** (Einstellungen → Auf YouTube veröffentlichen) ein, und im
-Editor erscheint ein Tab **YouTube**: Trag Titel, Beschreibung, Tags, Thumbnail,
-Playlist, Zielgruppe und Sichtbarkeit ein und drück dann auf **Upload now** (Jetzt hochladen). Clips Kitty rendert
-den Clip, falls du ungespeicherte Änderungen hast, und lädt ihn direkt auf deinen Kanal hoch. Es gibt
-keinen Export-Schritt und keine separate Veröffentlichungsseite. Du verlässt den Editor nie.
+Standardmäßig aus. Schalte es unter **Settings → Publish to YouTube** (Einstellungen → Auf
+YouTube veröffentlichen) ein, und das **Publish**-Fenster (Veröffentlichen) eines Clips (auf
+der Seite Clips oder im Editor) bekommt einen Abschnitt **YouTube (direct upload)**
+(YouTube, direkter Upload): Trag Titel, Beschreibung, Tags, Thumbnail, Playlist, Zielgruppe
+und Sichtbarkeit ein und drück dann auf **Upload now** (Jetzt hochladen). Clips Kitty lädt
+den Clip direkt auf deinen Kanal hoch. Es gibt keinen Export-Schritt und keine separate
+Veröffentlichungsseite.
 
 Wenn du es ausgeschaltet lässt, ändert sich nirgendwo in der App etwas.
 
@@ -657,12 +677,13 @@ stuft ein Video anhand seines Formats und seiner Länge von selbst als Short ein
 
 ## Auf allen Plattformen gleichzeitig veröffentlichen
 
-Ebenfalls standardmäßig aus. Schalte es unter **Settings → Publish through WoopSocial** (Einstellungen → Über WoopSocial veröffentlichen) ein,
-und im Editor erscheint ein Tab **Publish** (Veröffentlichen): Wähl deine Plattformen aus – oder drück auf
-**Everywhere** (Überall) –, schreib Titel und Beschreibung einmal, und ein einziger Upload geht gleichzeitig an
-YouTube, TikTok, Instagram, Facebook, X, Threads, LinkedIn, Pinterest und
-Bluesky. **Publish all** (Alle veröffentlichen) im Clip Editor erledigt einen ganzen Stapel,
-zeitlich verteilt, damit nicht ein Dutzend Clips in derselben Sekunde landen.
+Ebenfalls standardmäßig aus. Schalte es unter **Settings → Publish through WoopSocial**
+(Einstellungen → Über WoopSocial veröffentlichen) ein, und im **Publish**-Fenster
+(Veröffentlichen) eines Clips (auf der Seite Clips oder im Editor) wählst du deine
+Plattformen aus – oder drückst auf **Everywhere** (Überall) –, und ein einziger Upload geht
+gleichzeitig an YouTube, TikTok, Instagram, Facebook, X, Threads, LinkedIn, Pinterest und
+Bluesky. **Publish all** (Alle veröffentlichen) auf der Seite Clips erledigt einen ganzen
+Stapel, zeitlich verteilt, damit nicht ein Dutzend Clips in derselben Sekunde landen.
 
 Das hier ist **nicht lokal**. Der Clip und seine Angaben werden an einen Veröffentlichungsdienst
 geschickt, der sie ausliefert und die Verbindungen zu deinen Social-Media-Konten

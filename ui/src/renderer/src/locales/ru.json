@@ -1,5 +1,4 @@
 {
-  "Clip Editor": "Clip Editor",
   "Dashboard": "Главная",
   "Queue": "Очередь",
   "Creators": "Авторы",
@@ -238,7 +237,6 @@
   "A YouTube video, docs page…": "Видео на YouTube, страница документации…",
   "Which part of the app is this about? (optional)": "К какой части приложения это относится? (необязательно)",
   "The app’s look & controls": "Внешний вид и управление",
-  "The clip editor": "Редактор клипов",
   "AI results (clips picked, captions, titles)": "Результаты ИИ (выбранные клипы, субтитры, названия)",
   "Speed / freezes": "Скорость и зависания",
   "YouTube videos": "Видео YouTube",
@@ -272,7 +270,6 @@
   "Include technical details (PC specs, app version, AI model, recent log) - this is what lets someone actually fix it": "Приложить технические данные (характеристики компьютера, версию приложения, модель ИИ и последний журнал) — без них проблему трудно исправить",
   "Translate these languages first - Export writes the text you have reviewed.": "Сначала переведите выбранные языки — при экспорте будет использован проверенный вами текст.",
   "Off - original captions": "Выкл. — исходные субтитры",
-  "Dubbing needs one extra local package (Piper). Install it with: pip install piper-tts - then restart the app. Voices download per language, about 60 MB each, and stay on your PC.": "Для озвучки нужен дополнительный локальный пакет Piper. Установите его командой pip install piper-tts и перезапустите приложение. Голоса загружаются отдельно для каждого языка, занимают около 60 МБ и хранятся на компьютере.",
   "saved - Export will use your version.": "— изменения сохранены; при экспорте будет использован ваш вариант.",
   "discarded - translate again for a fresh version.": "— перевод удалён; запустите его заново, чтобы получить новый вариант.",
   "videos at a time - start these, then add more when one finishes.": "видео одновременно — запустите их, а когда одно завершится, добавьте ещё.",
@@ -320,5 +317,8 @@
   "It needs a key. Add it under Installed.": "Нужен ключ. Добавьте его в Installed.",
   "Some of its AI models may not be on this PC yet. Installed shows which ones, and whether Clips Kitty can download them.": "Некоторых его ИИ-моделей, возможно, ещё нет на этом компьютере. В Installed видно, каких именно и может ли Clips Kitty их скачать.",
   "Some of its files were in use and are still in Clips Kitty’s “plugins” folder; delete them once Clips Kitty is closed.": "Некоторые его файлы были заняты и остались в папке «plugins» Clips Kitty; удалите их, когда Clips Kitty будет закрыт.",
-  "Technical details": "Технические подробности"
+  "Technical details": "Технические подробности",
+  "System (Windows) language": "Язык системы (Windows)",
+  "Not set": "Не задан",
+  "Translating into {language}": "Перевод: {language}"
 }
