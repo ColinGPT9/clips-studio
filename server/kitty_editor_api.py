@@ -862,6 +862,14 @@ def install(app, *, db, data_dir: Path, session_secret: str, broadcaster, config
         finally:
             d.close()
 
+    def own_id(project_id: str) -> str:
+        """The route's project id as the projects folder names it, used from
+        then on in place of the request's own text (404 when it isn't one)."""
+        try:
+            return registry.checked_id(data_dir, project_id)
+        except registry.NotFound as e:
+            raise HTTPException(404, "There is no such project.") from e
+
     def found(project_id: str) -> dict:
         if not registry.is_id(project_id):
             raise HTTPException(404, "There is no such project.")
@@ -882,6 +890,7 @@ def install(app, *, db, data_dir: Path, session_secret: str, broadcaster, config
 
     @app.get("/editor/projects/{project_id}", dependencies=guarded)
     def get_project(project_id: str):
+        project_id = own_id(project_id)
         manifest = found(project_id)
         d = db()
         try:
@@ -894,6 +903,7 @@ def install(app, *, db, data_dir: Path, session_secret: str, broadcaster, config
         """Open a project again: it is marked as opened now, and exports the
         app never heard the end of are taken in (`recovered`). A project
         whose making failed is made again (its `state` is then "building")."""
+        project_id = own_id(project_id)
         manifest = found(project_id)
         if project_id in building:
             raise HTTPException(409, {"message": "This project is still being made.", "reason": "building"})
@@ -958,6 +968,7 @@ def install(app, *, db, data_dir: Path, session_secret: str, broadcaster, config
     @app.delete("/editor/projects/{project_id}", dependencies=guarded)
     def delete_project(project_id: str):
         """Remove a project. Exports already taken in stay where they are."""
+        project_id = own_id(project_id)
         found(project_id)
         if project_id in building:
             raise HTTPException(409, {"message": "This project is still being made.", "reason": "building"})
@@ -978,6 +989,7 @@ def install(app, *, db, data_dir: Path, session_secret: str, broadcaster, config
         project's own out/ folder: taken in as the clip's video, kept beside
         a clip that changed meanwhile, or saved to the person's export
         folder."""
+        project_id = own_id(project_id)
         found(project_id)
         try:
             # While a reopen's recover (or another report) takes this project's
@@ -1002,6 +1014,7 @@ def install(app, *, db, data_dir: Path, session_secret: str, broadcaster, config
     def project_languages(project_id: str):
         """The languages this project has a tab for, and those made but not
         added yet."""
+        project_id = own_id(project_id)
         found(project_id)
         return languages.tabs(data_dir, project_id)
 
@@ -1009,6 +1022,7 @@ def install(app, *, db, data_dir: Path, session_secret: str, broadcaster, config
     def make_languages(project_id: str, body: LanguagesIn):
         """Queue the translation (and dub) of the project's captions, one
         language tab each. The tabs are added by .../languages/apply."""
+        project_id = own_id(project_id)
         from multilingual.languages import is_supported
 
         manifest = found(project_id)
@@ -1032,6 +1046,7 @@ def install(app, *, db, data_dir: Path, session_secret: str, broadcaster, config
     def apply_languages(project_id: str):
         """Add the language tabs made for this project. The editor's window
         must have closed the project first."""
+        project_id = own_id(project_id)
         found(project_id)
         try:
             return languages.apply(data_dir, project_id, exe=editor())
@@ -1047,6 +1062,7 @@ def install(app, *, db, data_dir: Path, session_secret: str, broadcaster, config
         """Put the animations queued for this project in (added or removed
         from AI Chat while the editor's window held it). The window
         must have closed the project first."""
+        project_id = own_id(project_id)
         found(project_id)
         if project_id in building:
             raise HTTPException(409, {"message": "This project is still being made.", "reason": "building"})
@@ -1065,6 +1081,7 @@ def install(app, *, db, data_dir: Path, session_secret: str, broadcaster, config
     def make_layout(project_id: str, body: LayoutIn):
         """Queue the change of a clip project's layout: a gaming layout, or
         Auto, Letterbox or Center. The project is rebuilt by .../layout/apply."""
+        project_id = own_id(project_id)
         manifest = found(project_id)
         if manifest.get("state") != "ready" or project_id in building:
             raise HTTPException(409, {"message": "This project is still being made.", "reason": "building"})
@@ -1089,6 +1106,7 @@ def install(app, *, db, data_dir: Path, session_secret: str, broadcaster, config
     def apply_layout(project_id: str):
         """Rebuild the project in the layout made for it. The editor's window
         must have closed the project first."""
+        project_id = own_id(project_id)
         manifest = found(project_id)
         if project_id in building:
             raise HTTPException(409, {"message": "This project is still being made.", "reason": "building"})
@@ -1107,6 +1125,7 @@ def install(app, *, db, data_dir: Path, session_secret: str, broadcaster, config
         """Forget the layout made for the project, when the app told the
         person it could not go in (the editor exporting, a failed reopen):
         it must not go in later on its own, at the next open."""
+        project_id = own_id(project_id)
         found(project_id)
         relayout.drop(data_dir, project_id)
         return {"dropped": True}
@@ -1121,6 +1140,7 @@ def install(app, *, db, data_dir: Path, session_secret: str, broadcaster, config
         edit meanwhile), the layout made then dropped: the person is told to
         try again, so it never goes in later on its own. The old layout's
         video stays until the project closes in the editor, for its undo."""
+        project_id = own_id(project_id)
         from server.editor_live_api import refusal
 
         found(project_id)

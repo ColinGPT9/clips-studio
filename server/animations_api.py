@@ -424,6 +424,15 @@ def install(app, *, config, db, data_dir, broadcaster=None) -> None:
         never quietly passed over (check:anim r4: a mistyped id skipped the
         editor and queued a re-render). in_editor: the clip is open on the
         Editor page, so there is no re-render to fall back to."""
+        if project_id:
+            from kitty_editor import registry
+
+            # From here on the id as the projects folder names it, not the
+            # request's own text (py/path-injection).
+            try:
+                project_id = registry.checked_id(data_path, project_id)
+            except registry.NotFound as e:
+                raise HTTPException(409, {"message": UNKNOWN_PROJECT, "reason": "unknown_project"}) from e
         if project_id and not animations.project_exists(data_path, project_id):
             raise HTTPException(409, {"message": UNKNOWN_PROJECT, "reason": "unknown_project"})
         try:

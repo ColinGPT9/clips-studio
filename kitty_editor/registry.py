@@ -91,9 +91,24 @@ def exports_folder(data_dir) -> Path:
 
 
 def folder(data_dir, project_id: str) -> Path:
+    """<data>/editor/projects/<id>. NotFound for a value that isn't an id.
+    The joined path is also checked to stay in the projects folder
+    (normpath, then startswith): the guard CodeQL recognises, so the path
+    returned, and checked_id(), are clean to py/path-injection."""
     if not is_id(project_id):
         raise NotFound(project_id)
-    return root(data_dir) / project_id
+    base = os.path.normpath(str(root(data_dir)))
+    home = os.path.normpath(os.path.join(base, project_id))
+    if home.startswith(base + os.sep):
+        return Path(home)
+    raise NotFound(project_id)
+
+
+def checked_id(data_dir, project_id) -> str:
+    """The project id as its folder names it: what a route uses from then on
+    in place of the request's own text. NotFound for a value that isn't an
+    id (the folder need not exist)."""
+    return folder(data_dir, project_id).name
 
 
 def safe_name(text, fallback: str) -> str:
@@ -164,6 +179,7 @@ def load(data_dir, project_id: str) -> dict:
     manifest that can't be read comes back as a failed project (never hidden,
     never an error), so it can still be listed and deleted."""
     home = folder(data_dir, project_id)
+    project_id = home.name
     if not home.is_dir():
         raise NotFound(project_id)
     try:
@@ -237,6 +253,7 @@ def delete(data_dir, project_id: str) -> None:
     when the editor has it open that fails (InUse) with nothing else gone.
     Exports already taken in are elsewhere and stay."""
     home = folder(data_dir, project_id)
+    project_id = home.name
     if not home.is_dir():
         raise NotFound(project_id)
     with _LOCK:

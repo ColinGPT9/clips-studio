@@ -1093,7 +1093,12 @@ def preview_files(name: str, data_dir: Path, root: Path | None = None, download=
     name = str(name or "").strip()
     if not _SAFE_NAME.match(name):
         return {"error": NO_PREVIEW}
-    folder = animations_dir(data_dir) / "previews" / name
+    from core.paths import inside
+
+    folder = inside(animations_dir(data_dir) / "previews", name)
+    if folder is None:
+        return {"error": NO_PREVIEW}
+    name = folder.name      # the checked folder's own name from here on (py/path-injection)
     if name in TEMPLATES:
         # Copied from the app's own files into the data folder, so the
         # editor shows pictures from one place only.
@@ -1203,8 +1208,10 @@ def add_block(project: Path, block: str, variables: dict | None = None, root: Pa
         m = re.search(rf'{name}="([^"]*)"', snippet)
         return m.group(1) if m and m.group(1) else default
 
-    comp = Path(project) / "compositions" / f"{block}.html"
-    html = comp.read_text(encoding="utf-8") if comp.exists() else ""
+    from core.paths import inside
+
+    comp = inside(Path(project) / "compositions", f"{block}.html")
+    html = comp.read_text(encoding="utf-8") if comp is not None and comp.exists() else ""
     return {
         **out,
         "width": int(float(attr("data-width", "1920"))),
@@ -2531,8 +2538,13 @@ def save_record(folder: Path, record: dict, kept: dict | None = None) -> None:
 
 def read_record(folder: Path, file: str) -> dict | None:
     """The record next to an animation's MOV, or None (an older MOV)."""
+    from core.paths import inside
+
+    path = inside(folder, Path(str(file)).stem + ".json")
+    if path is None:
+        return None
     try:
-        data = json.loads(record_path(folder, file).read_text(encoding="utf-8"))
+        data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
     return data if isinstance(data, dict) else None
@@ -2708,7 +2720,7 @@ def apply_overlays(video_path: Path, overlays: list, folder: Path) -> int:
     Each entry names a file in the animations folder; a name that isn't a
     plain file there, or a file that's gone, is skipped and said so."""
     from core.binaries import ffmpeg
-    from core.paths import discard, safe_name, within
+    from core.paths import discard, inside, safe_name, within
     from video.encoding import final_movflags, video_encoder_args
 
     folder = Path(folder)
@@ -2717,7 +2729,7 @@ def apply_overlays(video_path: Path, overlays: list, folder: Path) -> int:
         if not isinstance(item, dict):
             continue
         name = safe_name(str(item.get("file") or ""))
-        path = folder / name if name else None
+        path = inside(folder, name) if name else None
         if path is None or not within(folder, path) or not path.is_file():
             print(f"      (animation {item.get('file')!r} is missing; the clip is made without it)")
             continue

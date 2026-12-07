@@ -95,7 +95,11 @@ def checked_name(file) -> str:
 
 def _in_out(out: Path, name: str) -> Path | None:
     """out/<name> when it is a regular file directly in out/, else None."""
-    candidate = out / name
+    from core.paths import inside
+
+    candidate = inside(out, name)     # the guard CodeQL recognises (py/path-injection)
+    if candidate is None:
+        return None
     try:
         if candidate.is_symlink() or not candidate.is_file():
             return None
@@ -396,6 +400,7 @@ def _take_in(data_dir: Path, project_id: str, name: str, folder, open_db, publis
         if entry is not None:
             return _answer(entry, again=True)       # told twice: harmless
         raise NoSuchExport(name)
+    name = source.name      # the checked file's own name from here on (py/path-injection)
     # A playable video or nothing changes: a broken, empty or sound-only file
     # never becomes the clip's video (and the clip's own file is never
     # removed for one). It stays in out/, where the app can find it again.
