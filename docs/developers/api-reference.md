@@ -4,7 +4,7 @@
 
 API version **1** (`GET /health` → `api_version`). The engine listens on `http://127.0.0.1:8765`. How to call it, with examples and the gotchas, is in [`docs/API.md`](../API.md); what the labels promise is in [API](api.md).
 
-258 routes: **60 stable**, **47 experimental**, 151 internal.
+323 routes: **60 stable**, **53 experimental**, 210 internal.
 
 | Label | Promise |
 |---|---|
@@ -64,6 +64,12 @@ Details: [`docs/API.md` › Results](../API.md#results).
 
 | Route | Label | What it is for |
 |---|---|---|
+| `GET /animations/catalog` | experimental | HyperFrames catalog blocks, or one block's variables. |
+| `GET /animations/guide` | experimental | A short how-to from HyperFrames' own docs. |
+| `GET /animations/status` | experimental | Whether HyperFrames is set up: Node 22+ and the package. |
+| `DELETE /clips/{clip_id}/animations` | experimental | Take the animation layers off a clip's editor project, or say it has none. |
+| `GET /clips/{clip_id}/animations` | experimental | The animations a clip has now, and its editor project's animation layers. |
+| `POST /clips/{clip_id}/animations` | experimental | Make one animation for a clip as a transparent MOV: a layer of its editor project when it has one, else for its re-render. |
 | `GET /clips/{clip_id}/captions` | stable | A clip's caption lines, clip-relative. |
 | `GET /clips/{clip_id}/words` | experimental | A clip's words with their times. |
 | `GET /media/{clip_id}` | stable | A clip's video file. |
@@ -216,17 +222,24 @@ Everything else. Grouped by the first part of the path; the module is where it i
 
 | Area | Routes | Module |
 |---|---|---|
-| `/agent` | `POST /agent/chat`<br>`GET /agent/status` | `server.api` |
+| `/agent` | `POST /agent/attachment`<br>`POST /agent/chat`<br>`PUT /agent/model`<br>`GET /agent/models`<br>`GET /agent/status` | `server.api` |
 | `/ai` | `GET /ai/providers/{provider_id}/callback/{state}`<br>`POST /ai/providers/{provider_id}/connect`<br>`POST /ai/providers/{provider_id}/stt-check`<br>`GET /ai/signin/{provider_id}`<br>`POST /ai/signin/{provider_id}/automation`<br>`POST /ai/signin/{provider_id}/cancel`<br>`GET /ai/signin/{provider_id}/models`<br>`POST /ai/signin/{provider_id}/sign-out`<br>`POST /ai/signin/{provider_id}/start`<br>`POST /ai/signin/{provider_id}/test` | `server.ai_api` |
+| `/animations` | `GET /animations/effect`<br>`GET /animations/preview`<br>`GET /animations/progress`<br>`GET /animations/record` | `server.animations_api` |
+| `/assets` | `GET /assets/library`<br>`GET /assets/library/{file}` | `server.audio_library_api` |
 | `/branding` | `GET /branding`<br>`POST /branding`<br>`POST /branding/asset`<br>`GET /branding/asset/{name}`<br>`DELETE /branding/{profile_id}`<br>`PUT /branding/{profile_id}` | `server.api` |
 | `/campaigns` | `GET /campaigns`<br>`POST /campaigns`<br>`POST /campaigns/preview`<br>`GET /campaigns/submissions`<br>`POST /campaigns/submissions`<br>`GET /campaigns/submissions/{submission_id}`<br>`PATCH /campaigns/submissions/{submission_id}`<br>`POST /campaigns/submissions/{submission_id}/approve`<br>`POST /campaigns/submissions/{submission_id}/cancel`<br>`POST /campaigns/submissions/{submission_id}/move`<br>`POST /campaigns/submissions/{submission_id}/opened`<br>`POST /campaigns/submissions/{submission_id}/record`<br>`POST /campaigns/submissions/{submission_id}/retry`<br>`POST /campaigns/submissions/{submission_id}/submit`<br>`DELETE /campaigns/{campaign_id}`<br>`GET /campaigns/{campaign_id}`<br>`PATCH /campaigns/{campaign_id}` | `server.campaigns_api` |
-| `/clips` | `DELETE /clips/{clip_id}`<br>`POST /clips/{clip_id}/ai-edit`<br>`PUT /clips/{clip_id}/captions`<br>`GET /clips/{clip_id}/creator-gaming-layout`<br>`PUT /clips/{clip_id}/creator-gaming-layout`<br>`GET /clips/{clip_id}/frame`<br>`GET /clips/{clip_id}/glossary`<br>`POST /clips/{clip_id}/glossary`<br>`GET /clips/{clip_id}/panels`<br>`GET /clips/{clip_id}/people`<br>`GET /clips/{clip_id}/posts`<br>`POST /clips/{clip_id}/preview`<br>`POST /clips/{clip_id}/render`<br>`GET /clips/{clip_id}/snap`<br>`GET /clips/{clip_id}/source-frame`<br>`POST /clips/{clip_id}/tighten`<br>`GET /clips/{clip_id}/translations`<br>`DELETE /clips/{clip_id}/translations/{language}`<br>`PUT /clips/{clip_id}/translations/{language}` | `server.api`, `server.posts_api`, `server.youtube_api` |
-| `/creators` | `GET /creators`<br>`POST /creators/merge`<br>`POST /creators/split/{account_id}`<br>`DELETE /creators/{creator_id}`<br>`GET /creators/{creator_id}`<br>`POST /creators/{creator_id}/accounts`<br>`POST /creators/{creator_id}/branding`<br>`DELETE /creators/{creator_id}/knowledge`<br>`DELETE /creators/{creator_id}/knowledge/{knowledge_id}`<br>`POST /creators/{creator_id}/learning`<br>`DELETE /creators/{creator_id}/memory` | `server.api` |
+| `/caption-presets` | `GET /caption-presets` | `server.fonts_api` |
+| `/clips` | `DELETE /clips/{clip_id}`<br>`POST /clips/{clip_id}/ai-edit`<br>`PATCH /clips/{clip_id}/animations`<br>`PUT /clips/{clip_id}/captions`<br>`GET /clips/{clip_id}/creator-gaming-layout`<br>`PUT /clips/{clip_id}/creator-gaming-layout`<br>`GET /clips/{clip_id}/frame`<br>`GET /clips/{clip_id}/glossary`<br>`POST /clips/{clip_id}/glossary`<br>`GET /clips/{clip_id}/panels`<br>`GET /clips/{clip_id}/people`<br>`GET /clips/{clip_id}/posts`<br>`POST /clips/{clip_id}/preview`<br>`POST /clips/{clip_id}/project`<br>`POST /clips/{clip_id}/render`<br>`GET /clips/{clip_id}/snap`<br>`GET /clips/{clip_id}/source-frame`<br>`POST /clips/{clip_id}/tighten`<br>`GET /clips/{clip_id}/translations`<br>`DELETE /clips/{clip_id}/translations/{language}`<br>`PUT /clips/{clip_id}/translations/{language}` | `server.animations_api`, `server.api`, `server.posts_api`, `server.projects_api`, `server.youtube_api` |
+| `/creators` | `GET /creators`<br>`POST /creators/merge`<br>`POST /creators/split/{account_id}`<br>`DELETE /creators/{creator_id}`<br>`GET /creators/{creator_id}`<br>`POST /creators/{creator_id}/accounts`<br>`POST /creators/{creator_id}/branding`<br>`POST /creators/{creator_id}/description`<br>`DELETE /creators/{creator_id}/knowledge`<br>`DELETE /creators/{creator_id}/knowledge/{knowledge_id}`<br>`POST /creators/{creator_id}/learning`<br>`DELETE /creators/{creator_id}/memory` | `server.api` |
 | `/discord` | `GET /discord/callback`<br>`POST /discord/clips/{clip_id}/send`<br>`POST /discord/connect`<br>`GET /discord/destinations`<br>`POST /discord/destinations`<br>`POST /discord/destinations/authorize`<br>`DELETE /discord/destinations/{destination_id}`<br>`PATCH /discord/destinations/{destination_id}`<br>`POST /discord/destinations/{destination_id}/test`<br>`POST /discord/disconnect`<br>`GET /discord/guilds`<br>`POST /discord/parse-link`<br>`PATCH /discord/settings`<br>`GET /discord/status` | `server.discord_api` |
+| `/editor` | `GET /editor/ai-apps`<br>`PUT /editor/ai-apps`<br>`GET /editor/launch`<br>`POST /editor/live/bridge/done`<br>`POST /editor/live/bridge/poll`<br>`GET /editor/live/{project_id}`<br>`POST /editor/live/{project_id}/apply`<br>`POST /editor/live/{project_id}/read`<br>`GET /editor/projects`<br>`POST /editor/projects/open`<br>`DELETE /editor/projects/{project_id}`<br>`GET /editor/projects/{project_id}`<br>`POST /editor/projects/{project_id}/animations/apply`<br>`POST /editor/projects/{project_id}/exports`<br>`GET /editor/projects/{project_id}/languages`<br>`POST /editor/projects/{project_id}/languages`<br>`POST /editor/projects/{project_id}/languages/apply`<br>`DELETE /editor/projects/{project_id}/layout`<br>`POST /editor/projects/{project_id}/layout`<br>`POST /editor/projects/{project_id}/layout/apply`<br>`POST /editor/projects/{project_id}/layout/apply_live`<br>`POST /editor/projects/{project_id}/open`<br>`GET /editor/status` | `server.ai_apps_api`, `server.editor_live_api`, `server.kitty_editor_api` |
+| `/export` | `GET /export/codecs`<br>`POST /export/estimate`<br>`GET /export/jobs`<br>`GET /export/jobs/{export_id}`<br>`POST /export/jobs/{export_id}/cancel`<br>`GET /export/presets` | `server.api` |
 | `/feedback` | `GET /feedback/diagnostics`<br>`POST /feedback/submit` | `server.api` |
+| `/fonts` | `GET /fonts`<br>`GET /fonts/{file}` | `server.fonts_api` |
 | `/jobs` | `POST /jobs/{job_id}/move` | `server.api` |
 | `/media` | `GET /media/preview/{clip_id}` | `server.api` |
 | `/models` | `GET /models/pulls`<br>`DELETE /models/{tag:path}` | `server.api` |
+| `/projects` | `POST /projects`<br>`DELETE /projects/{project_id}`<br>`GET /projects/{project_id}`<br>`POST /projects/{project_id}/ops`<br>`POST /projects/{project_id}/redo`<br>`GET /projects/{project_id}/revisions`<br>`POST /projects/{project_id}/undo` | `server.projects_api` |
 | `/publish` | `POST /publish/{job_id}/cancel` | `server.youtube_api` |
 | `/queue` | `POST /queue/clear` | `server.api` |
 | `/remote-render` | `GET /remote-render`<br>`PUT /remote-render`<br>`POST /remote-render/jobs/{job_id}/retry`<br>`POST /remote-render/pairing-code`<br>`PUT /remote-render/this-pc`<br>`POST /remote-render/this-pc/unpair`<br>`POST /remote-render/videos/{video_id}/render-locally`<br>`DELETE /remote-render/workers/{worker_id}`<br>`POST /remote-render/workers/{worker_id}/hold` | `remote_render.service` |
@@ -235,7 +248,8 @@ Everything else. Grouped by the first part of the path; the module is where it i
 | `/storage` | `GET /storage`<br>`GET /storage/videos` | `server.api` |
 | `/text-updates` | `GET /text-updates/channels`<br>`DELETE /text-updates/credentials`<br>`PUT /text-updates/discord-bot`<br>`GET /text-updates/pending`<br>`PATCH /text-updates/settings`<br>`GET /text-updates/status`<br>`POST /text-updates/test` | `server.text_updates_api` |
 | `/uploadpost` | `POST /uploadpost/batch`<br>`GET /uploadpost/capabilities`<br>`GET /uploadpost/clips/{clip_id}`<br>`POST /uploadpost/clips/{clip_id}/publish`<br>`POST /uploadpost/connect`<br>`GET /uploadpost/connections`<br>`DELETE /uploadpost/key`<br>`PUT /uploadpost/key`<br>`GET /uploadpost/profiles`<br>`POST /uploadpost/refresh/{request_id}`<br>`POST /uploadpost/retry/{request_id}`<br>`PATCH /uploadpost/settings`<br>`GET /uploadpost/status` | `server.uploadpost_api` |
-| `/videos` | `GET /videos/local/shape`<br>`DELETE /videos/{video_id}` | `server.api` |
+| `/videos` | `GET /videos/local/shape`<br>`DELETE /videos/{video_id}`<br>`GET /videos/{video_id}/remake`<br>`POST /videos/{video_id}/remake` | `server.api` |
+| `/voice` | `GET /voice`<br>`GET /voice/audio/{file}`<br>`POST /voice/engine`<br>`GET /voice/preview`<br>`POST /voice/speak`<br>`GET /voice/voices` | `server.voice_api` |
 | `/voices` | `GET /voices`<br>`GET /voices/preview` | `server.api` |
 | `/woopsocial` | `POST /woopsocial/batch`<br>`POST /woopsocial/batch/plan`<br>`POST /woopsocial/clips/{clip_id}/publish`<br>`POST /woopsocial/connect`<br>`GET /woopsocial/connections`<br>`GET /woopsocial/in-flight`<br>`DELETE /woopsocial/key`<br>`PUT /woopsocial/key`<br>`POST /woopsocial/refresh`<br>`POST /woopsocial/refresh/{post_id}`<br>`GET /woopsocial/schedule`<br>`PATCH /woopsocial/settings`<br>`GET /woopsocial/status` | `server.woopsocial_api` |
 | `/youtube` | `GET /youtube/categories`<br>`GET /youtube/connect`<br>`POST /youtube/connect`<br>`DELETE /youtube/credentials`<br>`PUT /youtube/credentials`<br>`PATCH /youtube/default-account`<br>`POST /youtube/disconnect`<br>`GET /youtube/playlists`<br>`PATCH /youtube/settings`<br>`GET /youtube/uploads` | `server.youtube_api` |

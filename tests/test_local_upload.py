@@ -174,3 +174,50 @@ def test_a_slow_source_is_converted_in_the_job(api, tmp_path):
     path = _h265(tmp_path)
     convert_slow_source(SimpleNamespace(path=path, video_id="local_x"), load_config(BUNDLED_CONFIG))
     assert source_codec(path) == "h264"
+
+
+def test_cancel_stops_the_up_front_conversion(tmp_path):
+    """Cancel during the one-time H.264 conversion of an AV1/VP9/H.265 file
+    stops FFmpeg and unwinds the job, rather than converting the whole file
+    for nobody: three reports on 2.1.0 pressed Cancel and paused the queue
+    while a long AV1 recording carried on converting (#309, #314, #332).
+    The original file is kept and no half-written copy is left."""
+    from core import cancel
+    from video.encoding import ensure_h264_source, source_codec
+
+    path = _h265(tmp_path)
+    before = (tmp_path / "recording_h265.mp4").read_bytes()
+    cancel.set_active("local_cancelled")
+    cancel.request_cancel("local_cancelled")
+    try:
+        with pytest.raises(cancel.CancelledError):
+            ensure_h264_source(path)
+    finally:
+        cancel.clear("local_cancelled")
+        cancel.set_active(None)
+    assert source_codec(path) == "hevc"
+    assert (tmp_path / "recording_h265.mp4").read_bytes() == before
+    assert not list(tmp_path.glob("*.tmp.mp4"))
+
+
+def test_a_long_ffmpeg_pass_stops_soon_after_cancel():
+    """The wait itself listens: FFmpeg writing to a file prints nothing on
+    stdout, so the wait checks for Cancel on a timer, not between chunks."""
+    import threading
+    import time
+
+    from core import cancel
+
+    binary = _ffmpeg_or_skip()
+    endless = [binary, "-v", "error", "-re", "-f", "lavfi", "-i", "testsrc2=size=320x240:rate=30",
+               "-f", "null", "-"]
+    cancel.set_active("local_endless")
+    threading.Timer(1.0, cancel.request_cancel, args=("local_endless",)).start()
+    started = time.monotonic()
+    try:
+        with pytest.raises(cancel.CancelledError):
+            cancel.run_until_done(endless, poll=0.2)
+    finally:
+        cancel.clear("local_endless")
+        cancel.set_active(None)
+    assert time.monotonic() - started < 10

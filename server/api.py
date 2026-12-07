@@ -19,21 +19,25 @@ import urllib.error
 from pathlib import Path
 
 import requests as _requests
-from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
-from core import queue
+from core import in_use, queue
 from core.binaries import ffmpeg, ffprobe
 from core.paths import discard, picked_file, safe_name
 from core.state import StateDB
+from server.attachments import VIDEO_SUFFIXES as _ATTACH_VIDEO_SUFFIXES
 from server.events import broadcaster
 from server.jobs import Worker
 
 # Version of the supported API described in docs/API.md. Bumped only when a
 # supported endpoint changes shape, never for additions.
 API_VERSION = 1
+
+# The app_state key the default export preset (Settings → Export) is kept under.
+EXPORT_SETTING = "export_settings"
 
 # ---- request bodies ----------------------------------------------------------
 
@@ -112,6 +116,37 @@ class JobPatch(BaseModel):
     clear: list[str] = []
 
 
+class RemakeIn(BaseModel):
+    """Make clips again (POST /videos/{video_id}/remake): JobIn's options that
+    a person sets, the ones core/remake.py OPTIONS carries over from the
+    video's last run. No link or force: the video's own link (or its file) is
+    used, and the run is forced. `longform` is here only to be refused, since
+    this makes the 9:16 clips again: left out, it would be dropped unsaid."""
+
+    whole: bool | None = None
+    max_clips: int | None = None
+    caption_style: dict | None = None
+    captions: bool | None = None
+    long_clips: bool | None = None
+    filter: str | None = None
+    min_score: int | None = None
+    focus: str | None = None
+    sport: dict | str | None = None
+    watermark_profile_id: int | None = None
+    podcast: bool | None = None
+    vertical_live: bool | None = None
+    gaming: bool | None = None
+    gaming_scoring: bool | None = None
+    gaming_layout: dict | None = None
+    gaming_remember: bool | None = None
+    hashtags: list[str] | None = None
+    pipeline: dict | str | None = None
+    rate: list | dict | str | None = None
+    understand: list | dict | str | None = None
+    edit: list | dict | str | None = None
+    longform: dict | None = None
+
+
 class BatchItemIn(BaseModel):
     """One video and the settings chosen for IT.
 
@@ -175,6 +210,10 @@ class LearningIn(BaseModel):
     enabled: bool
 
 
+class CreatorDescriptionIn(BaseModel):
+    description: str = ""   # "About this creator"; cut to 600 characters, never refused
+
+
 class AccountIn(BaseModel):
     platform: str   # youtube | twitch | kick
     channel: str    # channel/username on that platform
@@ -211,8 +250,26 @@ class BrandingIn(BaseModel):
 # next to the models that carry those paths so the two stay in step, and passed
 # to picked_file() so a path is rejected before anything opens it.
 _IMAGE_SUFFIXES = (".png", ".jpg", ".jpeg", ".webp")
-_VIDEO_SUFFIXES = (".mp4", ".mov", ".mkv", ".webm", ".m4v", ".avi", ".flv", ".ts", ".mpg",
-                   ".mpeg", ".wmv", ".m2ts", ".mts")
+# One tuple, shared with AI Chat's "Attach a video" (server/attachments.py),
+# so a file the chat accepts is exactly one Add videos accepts.
+_VIDEO_SUFFIXES = _ATTACH_VIDEO_SUFFIXES
+
+
+def _local_video_id(src: Path, src_stat) -> str:
+    """The video id /videos/local gives a file: its resolved path, size and
+    modified time (picked_file's), so re-importing the same file reuses its
+    downloads/ entry. AI Chat finds an import's job by it, too.
+
+    usedforsecurity=False because this is a naming scheme, not a defence:
+    nothing trusts it, and collisions cost a duplicate import rather than
+    anything worse. Saying so explicitly keeps the security scanners from
+    reading it as a weak digest."""
+    import hashlib
+
+    return "local_" + hashlib.md5(
+        f"{src}|{src_stat.st_size}|{int(src_stat.st_mtime)}".encode(),
+        usedforsecurity=False,
+    ).hexdigest()[:12]
 
 
 class BrandingAssetIn(BaseModel):
@@ -270,10 +327,16 @@ class RenderIn(BaseModel):
     # editor used them: {"used": [{"id", "applied"}]} (plugins/edit_marks.py).
     # The worker keeps only what the render really changed.
     suggestions: dict | None = None
+    # The clip's file is an export of Clips Kitty Editor (editor suite step
+    # K2, E5): a render from the clip's own settings would replace it with
+    # the clip as it was before the editor's changes. Refused (409) unless
+    # the person said that is what they want.
+    replace_project_edits: bool = False
 
 
 class CaptionsIn(BaseModel):
     lines: list[dict]  # [{"start", "end", "text"}] clip-relative
+    replace_project_edits: bool = False     # as RenderIn's (editor suite step K2)
 
 
 class TightenIn(BaseModel):
@@ -304,6 +367,16 @@ class CancelIn(BaseModel):
 
 class AiEditIn(BaseModel):
     message: str
+    replace_project_edits: bool = False     # as RenderIn's (editor suite step K2)
+
+
+class AttachmentIn(BaseModel):
+    path: str                 # the attached video, from the native dialog or a drop
+    force: bool = False       # only from the panel's "Make clips again" button
+
+
+class AttachmentCheckIn(BaseModel):
+    path: str
 
 
 class AgentIn(BaseModel):
@@ -315,15 +388,49 @@ class AgentIn(BaseModel):
     # live in the renderer, so without them the chat silently used the config
     # defaults and burned captions in on a video whose box was unticked.
     defaults: dict = {}
+    # The box's own model, from its picker ("ollama/gemma4:e4b",
+    # "openrouter/google/gemma-4-26b-a4b-it"). Empty: the one it remembers.
+    model: str = ""
+    # Where the box is (the Dashboard, or the Clip Editor with clip 7 open),
+    # so "add a lower third to this clip" needs no id.
+    context: str = ""
+    # The panel's id for this ask: add_animation reports its progress under
+    # it (GET /animations/progress?run=), for the time-left line.
+    run: str = ""
+    # A video attached to this message with the paperclip or a drop (a path on
+    # this PC, from the native dialog or the drop; nothing is uploaded). Only
+    # ever from the window, never from the model, and checked again here.
+    attachment: AttachmentIn | None = None
+    # The latest attached video of this conversation that has (or is getting)
+    # clips, so "these clips" can be found. A video id, checked against the
+    # library.
+    attached_video: str = ""
+
+
+class AgentModelIn(BaseModel):
+    # "" goes back to following the app's model.
+    model: str = ""
 
 
 class ExportIn(BaseModel):
     folder: str
+    # Optional (video/export_presets.py): absent, null or "original" copies the
+    # clip exactly as before; "default" is the preset saved in Settings; an
+    # object is a preset. Anything but Original is an editor-lane job and
+    # needs the X-Clips-Kitty-Session header.
+    preset: dict | str | None = None
 
 
 class BatchExportIn(BaseModel):
     clip_ids: list[int]
     folder: str
+    preset: dict | str | None = None  # as ExportIn's
+
+
+class EstimateIn(BaseModel):
+    preset: dict | str | None = None
+    clip_id: int | None = None    # that clip's own file; without one, a 1080x1920 60 fps clip...
+    seconds: float | None = None  # ...this long (default 60)
 
 
 class ModelIn(BaseModel):
@@ -344,6 +451,9 @@ class SettingsPatch(BaseModel):
     # youtube_cookies_text, kept in the data folder, and the setting is "file".
     youtube_cookies: str | None = None
     youtube_cookies_text: str | None = None
+    # The default export preset (Settings → Export), kept in the database,
+    # not settings.yaml. Needs the X-Clips-Kitty-Session header.
+    export: dict | str | None = None
 
 
 class TranslateIn(BaseModel):
@@ -363,6 +473,9 @@ class TranslateIn(BaseModel):
     voices: dict | None = None    # {language: voice id} chosen by the creator
     style: dict | None = None     # subtitle font/size/colour/position; falls
                                   # back to the clip's own caption style
+    without_project_edits: bool = False  # "Make it anyway": a clip whose file is
+                                  # an editor export is translated from the
+                                  # clip as the AI made it (project_edits_left_out)
 
 
 class FeedbackIn(BaseModel):
@@ -685,6 +798,13 @@ def _quiet_connection_resets(loop, context: dict) -> None:
     loop.default_exception_handler(context)
 
 
+# How long a model download may sit on the same "pulling" line before it
+# counts as stuck. Ollama's last part can stall while it keeps sending the
+# same progress line, so the read timeout never fires and the download sat
+# at 99% until the app was closed (#229). Any movement resets the clock.
+PULL_STALL_SECONDS = 600
+
+
 def create_app(config: dict, settings_path: Path) -> FastAPI:
     from server import feedback as feedback_mod
 
@@ -713,6 +833,11 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
 
     data_dir = Path(config["paths"]["data_dir"]).resolve()
     db_path = data_dir / "state.db"
+    # settings' video.encoder, for every encode this engine makes. "auto" (the
+    # shipped setting) changes nothing: renders probe as they always have.
+    from video import encoding
+
+    encoding.configure(config)
     worker = Worker(config)
 
     def db() -> StateDB:
@@ -727,12 +852,30 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
 
     publish_worker = PublishWorker(config, db_path, data_dir)
 
+    # Exports in other sizes and codecs (and the new editor's previews, later)
+    # run on a lane of their own, beside the processing queue and never
+    # behind it: server/editor_lane.py.
+    from server.editor_lane import EditorLane
+    from video import export_presets
+
+    editor_lane = EditorLane(data_dir)
+    app.state.editor_lane = editor_lane
+
+    def _lane_clips() -> set[int]:
+        """Clips an export on the lane is making or about to: Make clips
+        again keeps them (core/remake.py)."""
+        return {j["clip_id"] for j in editor_lane.jobs()
+                if j["status"] in ("queued", "running") and j.get("clip_id") is not None}
+
+    worker.clips_in_use = _lane_clips
+
     @app.on_event("startup")
     async def _startup():
         asyncio.get_running_loop().set_exception_handler(_quiet_connection_resets)
         broadcaster.attach_loop(asyncio.get_running_loop())
         worker.start()
         publish_worker.start()
+        editor_lane.start()
         stream_watcher.start()
         channel_watcher.start()
         clip_update_bot.start()
@@ -742,6 +885,7 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
     async def _shutdown():
         worker.stop()
         publish_worker.stop()
+        editor_lane.stop()
         stream_watcher.stop()
         channel_watcher.stop()
         clip_update_bot.stop()
@@ -800,11 +944,31 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
 
     posts_api.install(app, db=db)
 
+    # The caption fonts that ship with the app, for the caption preview, and
+    # the caption presets (server/fonts_api.py). Read-only.
+    from server import fonts_api
+
+    fonts_api.install(app)
+
+    # The free sound effects that ship with the app, for the editor
+    # (server/audio_library_api.py). Read-only. The app ships no music.
+    from server import audio_library_api
+
+    audio_library_api.install(app)
+
     # Settings → AI: local Ollama (the default) or a cloud model on the
     # user's own key. Its own module, the same way the publishers are.
     from server import ai_api
 
     ai_api.install(app, config=config, db=db, data_dir=data_dir, settings_path=settings_path)
+
+    # Animations on clips with HyperFrames (video/hyperframes.py), for the MCP
+    # tools; laying one on a clip is the re-render (render_opts overlays).
+    from server import animations_api
+
+    # KL's live bridge (app.state.live_bridge) is set once the editor routes
+    # are installed below.
+    animations_api.install(app, config=config, db=db, data_dir=data_dir, broadcaster=broadcaster)
 
     # Plugins: install, turn on and off, roll back and remove community
     # pipelines (plugins/api.py). Its own module, the same way; the routes
@@ -812,6 +976,15 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
     from plugins import api as plugins_api
 
     desktop_session = plugins_api.install(app, data_dir=data_dir, config=config, app_version=app_version)
+
+    def _require_session(request: Request) -> None:
+        """The session check the plugin routes make (plugins/api.py), for what
+        here starts an encode or changes the export settings."""
+        from plugins import session
+
+        if not session.matches(desktop_session, request.headers.get(session.HEADER)):
+            raise HTTPException(403, f"This needs the {session.HEADER} header. The desktop app sends it; a "
+                                     f"script finds it in {session.path(data_dir)}.")
 
     # Account connections belong to the desktop engine. Watches, the UI and
     # other integrations share this service; no plugin implements OAuth.
@@ -834,6 +1007,42 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
 
     campaigns_api.install(app, db=db, data_dir=data_dir, publish_worker=publish_worker,
                           session_secret=desktop_session)
+
+    # The new editor's projects (video_editor/project/, editor suite step 5):
+    # engine only so far, no screen uses them. Every route takes the session
+    # secret and an Origin of this PC's own.
+    from server import projects_api
+
+    projects_api.install(app, db=db, data_dir=data_dir, session_secret=desktop_session)
+
+    # Clips Kitty Editor (kitty_editor/, editor suite step K2): where the
+    # editor is, its projects for a clip, a whole video or a file, and taking
+    # its exports back in. Guarded like the project routes; nothing here runs
+    # unless one of these routes is called.
+    from server import editor_live_api, kitty_editor_api
+
+    # Live edits on the project the editor shows (step KL): a bridge to the
+    # desktop app's main process, off without its secret.
+    live_bridge = editor_live_api.install(app, data_dir=data_dir, session_secret=desktop_session)
+    # AI Chat's and the by-hand page's animations go in through it too
+    # (server/animations_api.py _put_in).
+    app.state.live_bridge = live_bridge
+    kitty_editor_api.install(app, db=db, data_dir=data_dir, session_secret=desktop_session,
+                             broadcaster=broadcaster, config=config,
+                             clip_captions=lambda row: _clip_captions(row, as_burned=True),
+                             wake_layout=worker.notify_layout, live_bridge=live_bridge)
+    # Settings > AI > "Connect AI apps" (step K6): the switch that lets the
+    # person's own AI apps edit the shown project, and their setup lines.
+    from server import ai_apps_api
+
+    ai_apps_api.install(app, db=db, session_secret=desktop_session, data_dir=data_dir, bridge=live_bridge)
+
+    # Settings → Voice and speech on request (voice/, editor suite step V1):
+    # the built-in voice, or the person's own Voicebox, VoiceStudio or other
+    # local voice app. Guarded like the project routes.
+    from server import voice_api
+
+    voice_api.install(app, config=config, data_dir=data_dir, session_secret=desktop_session)
 
     # Streamer integrations such as the OBS plugin: hand over a finished stream,
     # find its VOD, report progress. Its own module for the same reason.
@@ -1061,7 +1270,6 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
         anywhere. The user's title/creator/platform fill the same fields a
         downloaded video would get, so it lands in the library and the
         Creators tab exactly like a processed URL."""
-        import hashlib
         import subprocess as sp
 
         # Normalised and checked before anything reads it — see picked_file().
@@ -1097,19 +1305,11 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
         except (ValueError, OSError):
             pass  # only costs a less precise estimate
 
-        # usedforsecurity=False because this is a naming scheme, not a defence:
-        # it turns a path into a stable short id so re-importing the same file
-        # reuses its downloads/ entry. Nothing trusts it, and collisions cost a
-        # duplicate import rather than anything worse. Saying so explicitly
-        # keeps the security scanners from reading it as a weak digest.
-        #
-        # src is already resolved and src_stat already taken, both by
-        # picked_file() — re-doing either here would be a second unchecked
-        # look at the same user-supplied string.
-        vid = "local_" + hashlib.md5(
-            f"{src}|{src_stat.st_size}|{int(src_stat.st_mtime)}".encode(),
-            usedforsecurity=False,
-        ).hexdigest()[:12]
+        # A stable short id for the file (_local_video_id). src is already
+        # resolved and src_stat already taken, both by picked_file() — re-doing
+        # either here would be a second unchecked look at the same
+        # user-supplied string.
+        vid = _local_video_id(src, src_stat)
         dest = data_dir / "downloads" / f"{vid}.mp4"
         dest.parent.mkdir(parents=True, exist_ok=True)
 
@@ -1603,9 +1803,15 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
         """Delete ONE clip — its file, its editor preview, and its rows —
         so the creator can cull clips they won't post and reclaim the space.
         The video and every other clip are untouched."""
+        from core.remake import file_in_use
+
         d = db()
         try:
             path = d.delete_clip(clip_id)
+            # Two clips can share one file: a run names a clip's file by its
+            # whole seconds, so a window with the same whole-second start and
+            # end was written over an older clip's. The other one keeps it.
+            shared = path is not None and file_in_use(d, path)
         finally:
             d.close()
         if path is None:
@@ -1613,7 +1819,7 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
         freed = 0
         clip_file = Path(path)
         # Only delete inside our own data dir — never follow a stray path out.
-        if clip_file.exists() and data_dir in clip_file.resolve().parents:
+        if not shared and clip_file.exists() and data_dir in clip_file.resolve().parents:
             size = clip_file.stat().st_size
             if _unlink_best_effort(clip_file, data_dir):
                 freed = size
@@ -1666,12 +1872,116 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
     def clips_for_video(video_id: str):
         d = db()
         try:
-            return [_clip_json(r) for r in d.clips_for_video(video_id)]
+            return _with_editor_exports([_clip_json(r) for r in d.clips_for_video(video_id)], data_dir)
         finally:
             d.close()
 
+    # ---- make clips again (#190, core/remake.py) ---------------------------
+    #
+    # The Library's "Make clips again…": the video's clips made again with
+    # new settings, from its download or its link, with no need to add it
+    # again. Contract: docs/editor-suite/api/step2-remake.md.
+
+    _GONE = {
+        "file": "This video's file isn't in Clips Kitty any more, so its clips can't be made again. "
+                "Add the file again.",
+        "link": "Clips Kitty no longer has this video's download or a link to it, so its clips can't "
+                "be made again. Add the video again.",
+    }
+
+    def _video_row(d: StateDB, video_id: str):
+        row = d.conn.execute("SELECT video_id FROM videos WHERE video_id = ?", (video_id,)).fetchone()
+        if row is None:
+            raise HTTPException(404, "no such video")
+        return row
+
+    @app.get("/videos/{video_id}/remake")
+    def remake_preview(video_id: str):
+        """What a Make clips again of this video starts from: the last run's
+        options, whether its source can be used, how many of its clips would
+        be replaced and kept (and why), and whether it can be queued now."""
+        from core import remake
+
+        d = db()
+        try:
+            _video_row(d, video_id)
+            options, from_job = remake.last_options(d, video_id)
+            src = remake.source(d, video_id, data_dir / "downloads")
+            lane = _lane_clips()
+            judged = remake.classify(d, video_id, busy=lane, data_dir=data_dir)
+            live = d.job_for_video(video_id, queue.LIVE)
+            busy = remake.busy_clips(d, video_id, lane)
+            full = queue.capacity(d) <= 0
+        finally:
+            d.close()
+        if live is not None:
+            blocked = "running" if live["status"] == "running" else "queued"
+        elif not src["usable"]:
+            blocked = "source_gone"
+        elif busy:
+            blocked = "busy"
+        elif full:
+            blocked = "queue_full"
+        else:
+            blocked = None
+        return {
+            "video_id": video_id,
+            "options": options,
+            "from_job": from_job,
+            "source": {k: src[k] for k in ("kind", "downloaded", "link", "usable")},
+            "counts": remake.counts(judged),
+            "clips": judged,
+            "queued_job": {"job_id": live["id"], "status": live["status"]} if live is not None else None,
+            "blocked": blocked,
+        }
+
+    @app.post("/videos/{video_id}/remake")
+    def remake_video(video_id: str, body: RemakeIn):
+        """Queue the video's clips to be made again with these options. A
+        process job like any other (forced, as Process again is), plus
+        `replace_untouched`: once it has made its clips, the old ones nobody
+        used are replaced. Checked as POST /jobs checks its options."""
+        from core import remake
+
+        if body.longform:
+            raise HTTPException(400, "Make clips again makes the 9:16 clips again, so Longform can't be on "
+                                     "here. Turn Longform off, or add the video again for 16:9 clips.")
+        d = db()
+        try:
+            _video_row(d, video_id)
+            src = remake.source(d, video_id, data_dir / "downloads")
+            if not src["usable"]:
+                raise HTTPException(400, _GONE[src["kind"]])
+            payload = _process_options(body, {"url": src["url"], "force": True}, data_dir=data_dir)
+            payload["replace_untouched"] = True
+            if queue.duplicate_of(d, video_id) is not None:
+                raise HTTPException(409, "This video is already waiting or being made. Let that finish "
+                                         "first, or remove it from the queue.")
+            # Not while a clip of it is being published or exported: its file
+            # moves as the run starts (core/remake.py busy_clips).
+            if remake.busy_clips(d, video_id, _lane_clips()):
+                raise HTTPException(409, remake.BUSY)
+            if queue.capacity(d) <= 0:
+                raise HTTPException(
+                    409,
+                    f"the queue is full ({queue.MAX_ACTIVE} videos) — let one finish or remove one first",
+                )
+            job_id = d.add_job("process", json.dumps(payload), video_id=video_id)
+        finally:
+            d.close()
+        worker.notify()
+        broadcaster.publish({"type": "queue"})
+        return {"job_id": job_id, "video_id": video_id}
+
     @app.patch("/clips/{clip_id}")
     def patch_clip(clip_id: int, body: ClipPatch):
+        # Held from before it reads the clip until its change is saved:
+        # Make clips again can't delete it or make it again meanwhile
+        # (core/in_use.py), so a new title is never lost.
+        with in_use.holding([clip_id]):
+            return _patch_clip(clip_id, body)
+
+    def _patch_clip(clip_id: int, body: ClipPatch):
         d = db()
         try:
             row = d.get_clip(clip_id)
@@ -1695,11 +2005,27 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
                 fields["exported_at"] = _now()
             if body.suggestion is not None:
                 fields["scores"] = _suggestion_state(row, body.suggestion)
+            # A person changed the clip's words: Make clips again keeps it
+            # (core/remake.py). The same words saved again change nothing.
+            if (("title" in fields and fields["title"] != (row["title"] or ""))
+                    or ("description" in fields and fields["description"] != (row["description"] or ""))
+                    or (body.hashtags is not None and body.hashtags != _hashtag_list(row["hashtags"]))):
+                fields["edited_at"] = _now()
             if fields:
                 d.set_clip(clip_id, **fields)
             return _clip_json(d.get_clip(clip_id))
         finally:
             d.close()
+
+    def _clip_language(row) -> str:
+        """The language a clip's captions are burned in (the rerender's
+        detected_language); English when it cannot be told."""
+        try:
+            from transcription.transcriber import detected_language
+
+            return detected_language(row["video_id"], data_dir / "transcripts")
+        except Exception:
+            return "en"
 
     def _clip_captions(row, as_burned: bool = False) -> list[dict]:
         """Current caption lines for a clip: the user-corrected override when
@@ -1715,7 +2041,7 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
             return opts["caption_lines"]
 
         from core.models import ClipCandidate, Segment
-        from video.captions import DEFAULT_STYLE, build_caption_lines
+        from video.captions import DEFAULT_STYLE, build_caption_lines, line_fit
 
         transcript_path = data_dir / "transcripts" / f"{row['video_id']}.json"
         if not transcript_path.exists():
@@ -1726,6 +2052,10 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
         words = opts.get("caption_style", {}).get(
             "words_per_caption", DEFAULT_STYLE["words_per_caption"]
         )
+        # One line per caption, in the box the burn and the editor's titles
+        # draw it in (the render's style, canvas and language).
+        fit = line_fit(opts.get("caption_style") or (config.get("clips") or {}).get("caption_style"),
+                       (1920, 1080) if opts.get("profile") else (1080, 1920), _clip_language(row))
         if as_burned:
             from core.pipeline import _wants_second_speaker
             from video.captions import paint_turns
@@ -1735,9 +2065,9 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
                 # Who says a line is worked out afresh at every render.
                 return [
                     {k: v for k, v in line.items() if k != "speaker"}
-                    for line in build_caption_lines(segments, candidate, words, said)
+                    for line in build_caption_lines(segments, candidate, words, said, fit=fit)
                 ]
-        return build_caption_lines(segments, candidate, words)
+        return build_caption_lines(segments, candidate, words, fit=fit)
 
     @app.get("/clips/{clip_id}/captions")
     def get_captions(clip_id: int):
@@ -1753,6 +2083,11 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
     @app.put("/clips/{clip_id}/captions")
     def put_captions(clip_id: int, body: CaptionsIn):
         """Save corrected caption text and queue a re-render burning it in."""
+        # Held until its render job is queued (core/in_use.py).
+        with in_use.holding([clip_id]):
+            return _put_captions(clip_id, body)
+
+    def _put_captions(clip_id: int, body: CaptionsIn):
         d = db()
         try:
             row = d.get_clip(clip_id)
@@ -1763,8 +2098,15 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
                 for l in body.lines
                 if "start" in l and "end" in l
             ]
+            # A render from the clip's own settings, as Apply's (K2, E5).
+            project_edits_kept(d, clip_id, body.replace_project_edits)
             payload = {"clip_id": clip_id, "render_opts": {"caption_lines": lines}}
+            if body.replace_project_edits:
+                payload["replace_project_edits"] = True     # the person chose to (jobs.py)
             job_id = d.add_job("render", json.dumps(payload))
+            # The typed lines are only in the job until its render works:
+            # Make clips again keeps the clip meanwhile, and after (StateDB.mark_edited).
+            d.mark_edited(clip_id)
             _log_feedback(d, row, "captions_edited")
         finally:
             d.close()
@@ -1814,6 +2156,12 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
     @app.post("/clips/{clip_id}/ai-edit")
     def ai_edit(clip_id: int, body: AiEditIn):
         """Chat-driven editing: plain language in, validated edit + re-render out."""
+        # Held while the AI works out the edit, until its render job is
+        # queued: Make clips again can't delete the clip meanwhile.
+        with in_use.holding([clip_id]):
+            return _ai_edit(clip_id, body)
+
+    def _ai_edit(clip_id: int, body: AiEditIn):
         from analysis.clip_edit import interpret_edit
         from core.pipeline import _with_usable_model
         from llm.registry import create_backend
@@ -1823,6 +2171,7 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
             row = d.get_clip(clip_id)
             if row is None:
                 raise HTTPException(404, "no such clip")
+            project_edits_kept(d, clip_id, body.replace_project_edits)
 
             opts = json.loads(row["render_opts"]) if row["render_opts"] else {}
             caption_lines = _clip_captions(row, as_burned=True)
@@ -1859,7 +2208,10 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
                     payload["end"] = result["end"]
                 if result["render_opts"]:
                     payload["render_opts"] = result["render_opts"]
+                if body.replace_project_edits:
+                    payload["replace_project_edits"] = True     # the person chose to (jobs.py)
                 job_id = d.add_job("render", json.dumps(payload))
+                d.mark_edited(clip_id)   # Make clips again keeps it, the render failing too
                 _log_feedback(
                     d, row,
                     "timestamps_adjusted"
@@ -1875,11 +2227,17 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
 
     @app.post("/clips/{clip_id}/render")
     def rerender_clip(clip_id: int, body: RenderIn):
+        # Held until its render job is queued (core/in_use.py).
+        with in_use.holding([clip_id]):
+            return _rerender_clip(clip_id, body)
+
+    def _rerender_clip(clip_id: int, body: RenderIn):
         d = db()
         try:
             row = d.get_clip(clip_id)
             if row is None:
                 raise HTTPException(404, "no such clip")
+            project_edits_kept(d, clip_id, body.replace_project_edits)
             payload = {"clip_id": clip_id}
             if body.start is not None:
                 payload["start"] = body.start
@@ -1889,7 +2247,10 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
                 payload["render_opts"] = _clean_render_gaming(dict(body.render_opts))
             if body.suggestions is not None:
                 payload["suggestions"] = used_suggestions(body.suggestions)
+            if body.replace_project_edits:
+                payload["replace_project_edits"] = True     # the person chose to (jobs.py)
             job_id = d.add_job("render", json.dumps(payload))
+            d.mark_edited(clip_id)   # Make clips again keeps it, the render failing too
             _log_feedback(
                 d, row,
                 "timestamps_adjusted"
@@ -1908,6 +2269,12 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
         captions, hook, music, speed), so the preview's framing and zoom are
         exactly what Apply will produce. Slower than a rough draft, but
         what you see is what you export."""
+        # Held while its draft is made (core/in_use.py): a person is working
+        # on this clip, so Make clips again keeps it meanwhile.
+        with in_use.holding([clip_id]):
+            return _preview_clip(clip_id, body)
+
+    def _preview_clip(clip_id: int, body: PreviewIn):
         d = db()
         try:
             row = d.get_clip(clip_id)
@@ -2160,6 +2527,11 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
     def put_creator_gaming_layout(clip_id: int, body: CreatorGamingLayoutIn):
         """Remember this layout for the clip's creator, so their next videos
         with Gaming / Reaction on start from it (null forgets it)."""
+        # Held while it reads the clip and saves (core/in_use.py).
+        with in_use.holding([clip_id]):
+            return _put_creator_gaming_layout(clip_id, body)
+
+    def _put_creator_gaming_layout(clip_id: int, body: CreatorGamingLayoutIn):
         from core.modes import clean_gaming
 
         layout = None
@@ -2242,9 +2614,9 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
 
     @app.get("/languages")
     def list_languages():
-        from multilingual import dub as dubber
         from multilingual.languages import LANGUAGES
         from video.captions import caption_font_for
+        from voice import can_dub, dubbing_available
 
         return {
             "languages": [
@@ -2252,7 +2624,9 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
                     "code": c,
                     "name": n,
                     "native": nat,
-                    "can_dub": dubber.supported(c),
+                    # Whether a voice can speak it: the built-in ones, or the
+                    # person's own voice app when one is chosen (voice/).
+                    "can_dub": can_dub(data_dir, c),
                     # The font a burn would actually use — non-Latin scripts
                     # get swapped to one that has the glyphs. None means the
                     # clip's own caption font is fine. The editor preview
@@ -2261,58 +2635,51 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
                 }
                 for c, (n, nat, _p) in LANGUAGES.items()
             ],
-            # Dubbing needs an optional local TTS package; everything else
-            # works without it.
-            "dubbing_available": dubber.available(),
+            # Dubbing needs a voice; everything else works without one.
+            "dubbing_available": dubbing_available(data_dir),
         }
 
     @app.get("/voices")
     def list_voices(language: str):
         """Every dubbing voice available for a language, so the creator can
-        choose one that matches the person on screen."""
-        from multilingual import dub as dubber
-        from multilingual.voices import DEFAULTS, list_for
+        choose one that matches the person on screen. Through the voice layer
+        (voice/): the built-in voices, or the voices of the person's own
+        voice app when one is chosen in Settings → Voice. `message` is a
+        plain line when that app is closed."""
+        from voice import voices as layer_voices
 
-        if not dubber.available():
-            return {"voices": [], "default": None}
+        got = layer_voices(data_dir, language)
         return {
-            "voices": list_for(language, data_dir / "voices"),
-            "default": DEFAULTS.get(language),
+            "voices": got["voices"],
+            "default": got["default"],
+            "engine": got["engine"],
+            "message": got["message"],
         }
 
     @app.get("/voices/preview")
     def preview_voice(language: str, voice: str | None = None):
         """A spoken sample of one voice. GET so the player can point at it
         directly — the app's CSP allows media from this API, not blobs."""
-        from multilingual import dub as dubber
-        from multilingual.languages import sample_text
-        from multilingual.voices import resolve
+        from voice import VoiceError, preview
 
-        if not dubber.available():
-            raise HTTPException(400, "dubbing package not installed")
-        voices_dir = data_dir / "voices"
-        name = dubber.ensure_voice(language, voices_dir, voice)
-        if name is None:
-            raise HTTPException(400, f"no voice available for {language}")
-        _n, speaker = resolve(voice, language)
-        # Must be spoken IN the language being auditioned. Reading English
-        # through a Turkish voice only demonstrates an accent, which tells
-        # you nothing about the dub — so refuse rather than mislead.
-        sample = sample_text(language)
-        if sample is None:
-            raise HTTPException(400, f"no sample sentence for {language}")
-        # Built from the RESOLVED name, not the raw `voice` parameter. The old
-        # line stripped "#" and "/" from whatever the caller sent, which left
-        # "\" and ".." intact — enough to write the preview outside previews/
-        # on Windows. resolve() has already validated the shape of `name`.
-        safe = f"{name}_{speaker}" if speaker is not None else name
-        out = data_dir / "previews" / f"voice_{safe}.wav"
-        out.parent.mkdir(parents=True, exist_ok=True)
-        if not out.exists() and not dubber._speak(
-            sample, name, voices_dir, out, speaker=speaker
-        ):
-            raise HTTPException(500, "could not synthesize a sample")
-        return FileResponse(out, media_type="audio/wav")
+        # Through the voice layer (voice/__init__.py preview): spoken IN the
+        # language being auditioned, and written under previews/ by a name
+        # that is never built from the raw `voice` parameter (a Piper voice's
+        # name as resolve() validated it, any other voice's as a digest).
+        # This older route has no session guard (the player points at it), so
+        # it only reaches a voice app the person chose in Settings → Voice:
+        # a voice of any other app is refused without contacting it.
+        from voice import settings as voice_settings
+        from voice.base import split
+
+        owner = split(voice)[0]
+        if owner not in ("", "piper", "kokoro") and owner != voice_settings.load(data_dir)["engine"]:
+            raise HTTPException(400, "That voice belongs to a voice app that is not chosen in Settings.")
+        try:
+            out = preview(data_dir, language, voice)
+        except VoiceError as e:
+            raise HTTPException(500 if e.code == "failed" else 400, str(e)) from None
+        return FileResponse(out, media_type="audio/wav", headers={"Cache-Control": "no-store"})
 
     @app.post("/translate")
     def translate_clips(body: TranslateIn):
@@ -2331,9 +2698,28 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
         stage = body.stage if body.stage in ("translate", "export") else "export"
         if stage == "export" and not body.folder:
             raise HTTPException(400, "choose an export folder")
+        if stage == "export" and (body.burn or body.dub or body.subtitles):
+            # Burned subtitles and a dub are made from the clip's own window:
+            # ask first for a clip whose file is an editor export (K2, E5).
+            # Subtitle files alone are made from the clip's caption lines at
+            # their own times: asked too, unless the clip's last editor
+            # export kept every caption in place (KC, subtitles_follow).
+            d = db()
+            try:
+                project_edits_left_out(d, body.clip_ids[:50], body.without_project_edits,
+                                       files_only=not (body.burn or body.dub))
+            finally:
+                d.close()
+        # Held until the job naming them is queued (core/in_use.py).
+        with in_use.holding(body.clip_ids[:50]):
+            job_id = _queue_translation(body, langs, stage)
+        worker.notify()
+        return {"job_id": job_id, "languages": langs, "clips": len(body.clip_ids)}
+
+    def _queue_translation(body: TranslateIn, langs: list[str], stage: str) -> int:
         d = db()
         try:
-            job_id = d.add_job("translate", json.dumps({
+            return d.add_job("translate", json.dumps({
                 "clip_ids": body.clip_ids[:50],
                 "languages": langs,
                 "stage": stage,
@@ -2345,11 +2731,11 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
                 "post_text": body.post_text,
                 "voices": body.voices or {},
                 "style": body.style or {},
+                # Only when chosen, so every other job's payload is as before.
+                **({"without_project_edits": True} if body.without_project_edits else {}),
             }))
         finally:
             d.close()
-        worker.notify()
-        return {"job_id": job_id, "languages": langs, "clips": len(body.clip_ids)}
 
     @app.get("/clips/{clip_id}/translations")
     def clip_translations(clip_id: int):
@@ -2384,6 +2770,12 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
 
         if not is_supported(language):
             raise HTTPException(400, f"unsupported language {language!r}")
+        # Held from before it reads the clip until the text is saved
+        # (core/in_use.py): Make clips again keeps it meanwhile.
+        with in_use.holding([clip_id]):
+            return _save_clip_translation(clip_id, language, body)
+
+    def _save_clip_translation(clip_id: int, language: str, body: TranslationPatch):
         d = db()
         try:
             if d.get_clip(clip_id) is None:
@@ -2441,6 +2833,11 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
             raise HTTPException(400, "empty term")
         if body.rule not in ("protect", "ignore", "auto"):
             raise HTTPException(400, "rule must be protect, ignore or auto")
+        # Held while it reads the clip and saves (core/in_use.py).
+        with in_use.holding([clip_id]):
+            return _rule_clip_term(clip_id, body, term)
+
+    def _rule_clip_term(clip_id: int, body: TermIn, term: str):
         d = db()
         try:
             clip = d.get_clip(clip_id)
@@ -2467,32 +2864,222 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
         return {"discarded": language}
 
     @app.post("/clips/{clip_id}/export")
-    def export_clip(clip_id: int, body: ExportIn):
-        return {"exported": _export([clip_id], Path(body.folder))}
+    def export_clip(clip_id: int, body: ExportIn, request: Request):
+        preset = _export_preset(body.preset)
+        if preset is None:  # Original: the copy, exactly as it always was
+            return {"exported": _export([clip_id], Path(body.folder))}
+        _require_session(request)
+        return _queue_exports([clip_id], Path(body.folder), preset)
 
     @app.post("/export/batch")
-    def export_batch(body: BatchExportIn):
-        return {"exported": _export(body.clip_ids, Path(body.folder))}
+    def export_batch(body: BatchExportIn, request: Request):
+        preset = _export_preset(body.preset)
+        if preset is None:
+            return {"exported": _export(body.clip_ids, Path(body.folder))}
+        _require_session(request)
+        return _queue_exports(body.clip_ids, Path(body.folder), preset)
 
-    def _export(clip_ids: list[int], folder: Path) -> list[str]:
-        from core.state import _now
+    # ---- export presets (video/export_presets.py) and the editor lane ---------
+    #
+    # Original is the copy above. Any other preset is an encode of the finished
+    # clip on the editor lane (server/editor_lane.py): the route answers at once
+    # with the queued jobs, and progress arrives as "export" events on /ws.
 
-        folder.mkdir(parents=True, exist_ok=True)
+    def _saved_export() -> dict:
+        """The default export preset from Settings → Export: Original until
+        one is saved, and Original again if what is stored can't be read. One
+        saved with a size the app no longer offers (under 720p) loads at 720p
+        (export_presets.from_saved)."""
         d = db()
-        exported = []
         try:
-            for cid in clip_ids:
-                row = d.get_clip(cid)
-                if row is None or not row["path"] or not Path(row["path"]).exists():
-                    continue
-                name = _slugify(row["title"] or row["hook"] or Path(row["path"]).stem)
-                target = _unique_path(folder, name)
-                shutil.copy2(row["path"], target)
-                exported.append(str(target))
-                d.set_clip(cid, exported_at=_now())  # Export all skips it from now on
-                _log_feedback(d, row, "exported")  # exports = strongest "keep" signal
+            raw = d.get_flag(EXPORT_SETTING, "")
         finally:
             d.close()
+        try:
+            return export_presets.from_saved(json.loads(raw) if raw else None)
+        except (ValueError, TypeError):
+            return export_presets.normalize(None)
+
+    def _read_preset(raw) -> dict:
+        """A request's preset, normalised: an object, "default" (the saved
+        one) or "original" / null. 400 for anything else."""
+        if raw is None or raw == "original":
+            return export_presets.normalize(None)
+        if raw == "default":
+            return _saved_export()
+        if not isinstance(raw, dict):
+            raise HTTPException(400, 'preset is an object of export settings, "default" or "original"')
+        try:
+            return export_presets.normalize(raw)
+        except export_presets.PresetError as e:
+            raise HTTPException(400, str(e)) from e
+
+    def _export_preset(raw) -> dict | None:
+        """The preset an export request asks for, or None for the copy."""
+        preset = _read_preset(raw)
+        return None if preset["kind"] == "original" else preset
+
+    def _check_encodable(preset: dict) -> None:
+        """400 when this PC can't encode what the preset asks for at all: AV1
+        without a graphics card that makes it, or a graphics card asked for
+        that isn't there. Probes on first use (video/encoding.py)."""
+        if preset["kind"] == "original":
+            return
+        codec, pref = preset["codec"], preset["encoder"]
+        if codec == "av1" and encoding.encoder_for("av1", pref) is None:
+            raise HTTPException(400, "This PC can't make AV1 videos: that needs a graphics card that encodes AV1.")
+        if pref == "gpu" and encoding.encoder_for(codec, "gpu") is None:
+            raise HTTPException(400, f"This PC has no working graphics card that can make "
+                                     f"{export_presets.CODEC_NAMES[codec]} videos. Set Made on to Automatic "
+                                     "or Processor.")
+
+    def _exported(job: dict) -> None:
+        """A lane export finished: mark the clip exported, as the copy does."""
+        d = db()
+        try:
+            row = d.get_clip(job["clip_id"]) if job.get("clip_id") is not None else None
+            if row is not None:
+                # Export all skips it from now on, and Make clips again keeps it,
+                # the star cleared or the learning erased since (StateDB.mark_exported).
+                d.mark_exported(row["id"])
+                _log_feedback(d, row, "exported")
+        finally:
+            d.close()
+
+    def _queue_exports(clip_ids: list[int], folder: Path, preset: dict) -> dict:
+        _check_encodable(preset)
+        try:
+            folder = folder.resolve()
+            folder.mkdir(parents=True, exist_ok=True)
+        except OSError as e:
+            raise HTTPException(400, f"Clips Kitty can't save into that folder: {e}") from e
+        jobs, skipped = [], []
+        # Held from before they're read until each is on the lane, whose jobs
+        # Make clips again sees from then on (core/in_use.py).
+        with in_use.holding(clip_ids):
+            d = db()
+            try:
+                for cid in clip_ids:
+                    # An id beyond any row is skipped like a missing clip: SQLite
+                    # can't even take one outside 64 bits (OverflowError, a 500).
+                    row = d.get_clip(cid) if 0 < cid < 2**63 else None
+                    if row is None or not row["path"] or not Path(row["path"]).exists():
+                        skipped.append(cid)
+                        continue
+                    name = _slugify(row["title"] or row["hook"] or Path(row["path"]).stem)
+                    jobs.append(editor_lane.submit_export(source=row["path"], folder=folder, name=name,
+                                                          preset=preset, clip_id=cid, on_done=_exported))
+            finally:
+                d.close()
+        return {"exported": [], "jobs": jobs, "skipped": skipped}
+
+    @app.get("/export/presets")
+    def list_export_presets():
+        """The saved default, Original, the custom preset's starting values,
+        and every allowed value. Probes nothing."""
+        return {
+            "default": _saved_export(),
+            "original": export_presets.normalize(None),
+            "custom": dict(export_presets.CUSTOM_DEFAULTS),
+            "choices": export_presets.choices(),
+            "limits": {key: [low, high] for key, (low, high) in export_presets.LIMITS.items()},
+        }
+
+    @app.get("/export/codecs")
+    def list_export_codecs():
+        """What this PC can encode an export as. The first call probes each
+        encoder with a test encode (under a second where the drivers answer
+        at once); later calls answer from memory."""
+        found = encoding.export_codecs()
+        return {"codecs": [{"codec": codec, **found[codec]} for codec in export_presets.CODECS if codec in found]}
+
+    @app.post("/export/estimate")
+    def estimate_export(body: EstimateIn):
+        preset = _read_preset(body.preset)
+        source = None
+        seconds = 60.0 if body.seconds is None else min(6 * 3600.0, max(1.0, float(body.seconds)))
+        if body.clip_id is not None and not 0 < body.clip_id < 2**63:
+            raise HTTPException(404, "no such clip")   # beyond any row id; SQLite can't even take it
+        if body.clip_id is not None:
+            d = db()
+            try:
+                row = d.get_clip(body.clip_id)
+            finally:
+                d.close()
+            if row is None:
+                raise HTTPException(404, "no such clip")
+            if not row["path"] or not Path(row["path"]).exists():
+                raise HTTPException(400, "This clip has no video file yet.")
+            try:
+                source = export_presets.probe(row["path"])
+            except export_presets.ExportError as e:
+                raise HTTPException(400, str(e)) from e
+            seconds = source.duration
+        encoder = None
+        if preset["kind"] == "custom":
+            codec = preset["codec"]
+            encoder = encoding.encoder_for(codec, preset["encoder"])
+            if encoder is None and codec != "av1":
+                encoder = encoding.encoder_for(codec, "cpu")
+        out = export_presets.estimate(seconds, preset, source=source, encoder=encoder)
+        out["available"] = preset["kind"] == "original" or encoder is not None
+        out["clip_id"] = body.clip_id
+        return out
+
+    @app.get("/export/jobs")
+    def list_export_jobs():
+        return {"jobs": editor_lane.jobs()}
+
+    @app.get("/export/jobs/{export_id}")
+    def get_export_job(export_id: int):
+        job = editor_lane.get(export_id)
+        if job is None:
+            raise HTTPException(404, "no such export")
+        return job
+
+    @app.post("/export/jobs/{export_id}/cancel")
+    def cancel_export_job(export_id: int, request: Request):
+        _require_session(request)
+        job = editor_lane.cancel(export_id)
+        if job is None:
+            raise HTTPException(404, "no such export")
+        return job
+
+    def _export(clip_ids: list[int], folder: Path) -> list[str]:
+        try:
+            folder.mkdir(parents=True, exist_ok=True)
+        except OSError as e:
+            raise HTTPException(400, _cant_save_message(e)) from e
+        exported = []
+        # Held from before they're read until each copy is marked exported:
+        # Make clips again can't delete one mid-copy (core/in_use.py).
+        with in_use.holding(clip_ids):
+            d = db()
+            try:
+                for cid in clip_ids:
+                    row = d.get_clip(cid)
+                    if row is None or not row["path"] or not Path(row["path"]).exists():
+                        continue
+                    name = _slugify(row["title"] or row["hook"] or Path(row["path"]).stem)
+                    target = _unique_path(folder, name)
+                    try:
+                        shutil.copy2(row["path"], target)
+                    except OSError as e:
+                        # Windows refused the write (Controlled folder access, an
+                        # antivirus, the folder's permissions): say why, not a bare
+                        # 500, and leave no partial file. The name was new.
+                        try:
+                            target.unlink(missing_ok=True)
+                        except OSError:
+                            pass
+                        raise HTTPException(400, _cant_save_message(e)) from e
+                    exported.append(str(target))
+                    # Export all skips it from now on, and Make clips again keeps it,
+                    # the star cleared or the learning erased since (StateDB.mark_exported).
+                    d.mark_exported(cid)
+                    _log_feedback(d, row, "exported")  # exports = strongest "keep" signal
+            finally:
+                d.close()
         return exported
 
     # ---- watermark & branding ------------------------------------------------
@@ -2595,7 +3182,7 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
         d = db()
         try:
             rows = d.conn.execute(
-                """SELECT c.creator_id, c.display_name, c.aliases, c.learning_enabled,
+                """SELECT c.creator_id, c.display_name, c.aliases, c.learning_enabled, c.description,
                           COUNT(DISTINCT v.video_id) AS videos,
                           COUNT(cl.id) AS clips,
                           ROUND(AVG(cl.score), 1) AS avg_score
@@ -2785,7 +3372,8 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
     def wipe_creator_memory(creator_id: int):
         """Erase everything LEARNED about a creator — knowledge, storyline
         events, and feedback history — from this computer. The profile, its
-        channels, videos and clips stay; only the intelligence data goes."""
+        channels, videos and clips stay; only the intelligence data goes.
+        "About this creator" stays too: the person wrote it, nothing learned it."""
         d = db()
         try:
             wiped = 0
@@ -2831,6 +3419,23 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
             d.close()
         return {"creator_id": creator_id, "learning_enabled": body.enabled}
 
+    @app.post("/creators/{creator_id}/description")
+    def set_creator_description(creator_id: int, body: CreatorDescriptionIn):
+        """Save "About this creator": the person's own note about who this
+        creator is and what moments matter, given to the AI as background
+        (creator/retrieval.py). Tidied and cut to 600 characters, never
+        refused; an empty one clears it. Returns what was saved."""
+        d = db()
+        try:
+            if d.conn.execute(
+                "SELECT 1 FROM creators WHERE creator_id = ?", (creator_id,)
+            ).fetchone() is None:
+                raise HTTPException(404, "no such creator")
+            saved = d.set_creator_description(creator_id, body.description)
+        finally:
+            d.close()
+        return {"creator_id": creator_id, "description": saved}
+
     @app.post("/creators/{creator_id}/branding")
     def set_creator_branding(creator_id: int, body: CreatorBrandingIn):
         """Set this creator's DEFAULT branding profile — auto-applied to their
@@ -2849,100 +3454,326 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
 
     # ---- the assistant -----------------------------------------------------
 
+    from server.agent_box import Box
+
+    agent_box = Box(
+        config=config, db=db, data_dir=data_dir,
+        ollama_host=config["llm"].get("ollama_host", "http://localhost:11434"),
+        list_models=lambda provider_id: app.state.ai_text_models(provider_id),
+        vram_gb=_gpu_vram_gb,
+    )
+
     @app.get("/agent/status")
-    def agent_status():
+    def agent_status(model: str = ""):
         """Whether the box can work, and which model it would use.
 
         The app's default clip-scoring model cannot call tools, so this is a
         real question rather than a formality, and the answer belongs in the
-        window instead of arriving as a confusing reply.
+        window instead of arriving as a confusing reply. `model` asks about one
+        model from the box's picker; without it, the box's current model.
         """
-        from llm.spec import is_local, parse_spec
-        from server.agent import install_offer, usable_model
+        return agent_box.check(model)
 
-        backend_spec = config["llm"].get("backend") or ""
-        if not is_local(backend_spec):
-            # A cloud model on the user's own key runs the assistant too: every
-            # provider offered can call tools. What it needs is the key.
-            from llm.providers.catalog import get
-            from llm.providers.keys import has_key
+    @app.get("/agent/models")
+    def agent_models():
+        """The box's model picker: Ollama, then OpenRouter, then the direct
+        providers and plan sign-ins, each model marked with whether it can
+        use tools. The box's choice and the app's model are separate."""
+        return agent_box.listing()
 
-            provider, cloud_model = parse_spec(backend_spec)
-            from llm.signin import catalog as signin
+    @app.put("/agent/model")
+    def agent_choose_model(body: AgentModelIn):
+        """Remember the box's model. Only the box's: the model that picks
+        clips (llm.backend) and the sidebar switcher are left as they are."""
+        from llm.spec import parse_spec
 
-            if signin.is_signin(provider):
-                # Codex's tool calling for other apps is still experimental,
-                # so the assistant doesn't run on a signed-in plan yet.
-                return {
-                    "ready": False,
-                    "model": backend_spec,
-                    "configured": backend_spec,
-                    "reason": "The assistant can't use the ChatGPT plan yet. Choose Ollama or a "
-                              "provider with your own API key in Settings → AI to use it.",
-                    "install": None,
-                }
-            spec = get(provider)
-            ready = bool(spec and cloud_model and has_key(config["llm"].get("data_dir") or data_dir, provider))
-            return {
-                "ready": ready,
-                "model": backend_spec,
-                "configured": backend_spec,
-                "reason": "" if ready else (
-                    f"Add your {spec.key_label if spec else 'API key'} in Settings → AI to use the assistant."
-                ),
-                "install": None,
-            }
+        spec = body.model.strip()
+        if spec and not parse_spec(spec)[1]:
+            raise HTTPException(400, "Choose a model in the list.")
+        return {"chosen": agent_box.choose(spec), **agent_box.check()}
 
-        configured = (config["llm"].get("backend") or "").split("/")[-1]
-        model = usable_model(ollama_host, configured)
-        return {
-            "ready": bool(model),
-            "model": model,
-            "configured": configured,
-            "reason": "" if model else (
-                "No installed model can use tools. Install Gemma 4 on the Models page: "
-                "gemma4:e4b for a 6 GB graphics card, gemma4:e2b for less. "
-                "Or use OpenRouter with your own key in Settings → AI."
-            ),
-            # The build for this machine, so the box can offer the download
-            # itself and nobody has to work out which of the two they need.
-            "install": None if model else install_offer(_gpu_vram_gb()),
-        }
+    def clip_facts(context: str) -> str:
+        """One system line for AI Chat when the place line names a clip (N2):
+        its length and its animation layers, so "throughout the whole video"
+        has a number and "is it there?" has an answer. Read-only; any failure
+        leaves the line out."""
+        from kitty_editor import animations as _anims
+        from server.agent import _OPEN_CLIP, _OPEN_PROJECT
+
+        try:
+            opened = _OPEN_CLIP.search(context or "")
+            if opened is None:
+                return ""
+            clip_id = int(opened.group(1))
+            shown = _OPEN_PROJECT.search(context or "")
+            d = db()
+            try:
+                row = d.get_clip(clip_id)
+            finally:
+                d.close()
+            if row is None:
+                return ""
+            target = _anims.project_for(data_dir, row, shown.group(1) if shown else None)
+            length = (_anims.length_of(target) if target else 0.0) or max(
+                0.0, float(row["end_s"] or 0) - float(row["start_s"] or 0))
+            hook = row["hook"] if "hook" in row.keys() else ""
+            title = " ".join(str((target or {}).get("name") or hook or "").split())[:80]
+            named = f'Clip {clip_id} ("{title}")' if title else f"Clip {clip_id}"
+            line = f"{named} is {round(length, 1):g} seconds long."
+            if target is None:
+                return line
+            layers = _anims.layers_of(target)
+            if not layers:
+                return line + " It has no animation layers."
+            parts = [f"{str(la['name']).removeprefix('Animation: ')} {round(la['start'], 1):g}-"
+                     f"{round(la['start'] + la['duration'], 1):g} s" for la in layers]
+            return line + " Its animation layers: " + "; ".join(parts) + "."
+        except Exception:
+            return ""
+
+    @app.post("/agent/attachment")
+    def agent_attachment(body: AttachmentCheckIn):
+        """AI Chat's "Attach a video": the file just attached, checked with
+        Add videos' limits (server/attachments.py), for the chip. Its name,
+        length and shape, or 400 with the reason in plain words. Internal:
+        the panel's own; /agent/chat checks the file again when it is sent."""
+        from server.attachments import AttachRefused, check_attachment
+
+        try:
+            return check_attachment(body.path).public()
+        except AttachRefused as e:
+            raise HTTPException(400, e.reason) from None
+
+    def shorts_count(video_id: str) -> int:
+        """The Shorts a video has: its clips, less the 16:9 ones a Longform
+        run made (their render options carry a profile, StateDB.shorts_made)."""
+        d = db()
+        try:
+            return int(d.conn.execute(
+                """SELECT COUNT(*) FROM clips WHERE video_id = ?
+                   AND COALESCE(render_opts, '') NOT LIKE '%"profile"%'""", (video_id,)).fetchone()[0])
+        finally:
+            d.close()
+
+    def earlier_video_facts(video_id: str) -> str:
+        """The facts line for "these clips" in a later ask: the video attached
+        earlier in the chat and its clips, best first. Nothing for an id the
+        library doesn't have."""
+        from server.attachments import earlier_video_line
+
+        video_id = (video_id or "").strip()
+        if not video_id or safe_name(video_id) is None:
+            return ""
+        d = db()
+        try:
+            row = d.conn.execute("SELECT title FROM videos WHERE video_id = ?", (video_id,)).fetchone()
+            if row is None:
+                return ""
+            ids = [int(r["id"]) for r in d.clips_for_video(video_id) if r["path"]]
+        finally:
+            d.close()
+        return earlier_video_line(row["title"] or "", video_id, ids)
+
+    def resume_queue_if_paused() -> None:
+        """What Add videos does right after adding (and POST /queue/resume):
+        a stopped queue starts, so a video attached in the chat is made."""
+        d = db()
+        try:
+            if not queue.is_paused(d):
+                return
+            queue.set_paused(d, False)
+        finally:
+            d.close()
+        worker.notify()
+        broadcaster.publish({"type": "queue"})
 
     @app.post("/agent/chat")
     def agent_chat(body: AgentIn):
         """One exchange with the assistant."""
-        from llm.spec import is_local
-        from server.agent import run, run_cloud, usable_model
+        from llm.spec import is_local, parse_spec
+        from server import attachments as att
+        from server.agent import (
+            ATTACHED_NUDGE,
+            NO_CLIP_CHOSEN,
+            OPEN_ATTACHED,
+            added_before,
+            aim_at_open_clip,
+            animation_failure,
+            box_tools,
+            clip_unchosen,
+            guarded_call,
+            refusal_text,
+            run,
+            run_cloud,
+            with_defaults,
+        )
         from server.mcp import TOOLS
 
-        if not body.message.strip():
+        # An empty message is fine with a video attached: it means "Clip this
+        # video" (the placeholder says the words are optional).
+        if not body.message.strip() and body.attachment is None:
             raise HTTPException(400, "Say what you would like done.")
 
-        cloud = not is_local(config["llm"].get("backend") or "")
-        model = ""
-        if not cloud:
-            configured = (config["llm"].get("backend") or "").split("/")[-1]
-            model = usable_model(ollama_host, configured)
-            if not model:
-                raise HTTPException(
-                    400,
-                    "No installed model can use tools. Install Gemma 4 on the Models page.",
-                )
+        # Checked before a run, every time: a model that can't use tools fails
+        # by inventing an answer, so it is named and the run never starts.
+        checked = agent_box.check(body.model.strip())
+        if not checked["ready"]:
+            raise HTTPException(400, checked["reason"] or "Choose a model in the list.")
+        box_spec = checked["model"]
+        cloud = not is_local(box_spec)
+        model = "" if cloud else parse_spec(box_spec)[1]
+        # The model this exchange runs on, as a backend spec (add_animation).
+        box_model = box_spec
+
+        # The attached video (server/attachments.py), checked again here: the
+        # window is not the authority, and the file may have changed or gone
+        # since it was attached. A refusal is an answer, not an error, and no
+        # model is asked.
+        attached = None
+        if body.attachment is not None:
+            try:
+                attached = att.check_attachment(body.attachment.path)
+            except att.AttachRefused as e:
+                return {"reply": "", "steps": [], "plan": None, "model": box_spec,
+                        "attachment": {"state": "refused", "name": att.name_of(body.attachment.path),
+                                       "seconds": 0, "reason": e.reason}}
+        # What happened to it in this exchange, and the job it became.
+        held: dict = {"outcome": None, "job": None, "open": None}
 
         # The plan tool's structured items go to the window, which turns them
         # into a Confirm button; the model only needs to describe the plan.
         def call_tool(name: str, arguments: dict):
+            if name == OPEN_ATTACHED:
+                # The window opens it (lib/editor.ts openInEditor, the Editor
+                # page's own "Edit a file"): the engine can't show the editor.
+                if attached is None:
+                    return att.NOT_ATTACHED, None
+                shape = arguments.get("shape")
+                held["open"] = shape if shape in att.EDITOR_SHAPES else "source"
+                return "Opening it in Clips Kitty Editor on the Editor page.", None
+            if name != "queue_local_file":
+                return run_tool(name, arguments)
+            # In AI Chat a file on this PC is clipped only when it was
+            # attached, and it is always the attached one, whatever path the
+            # model wrote: no other file can be read or queued from here.
+            if attached is None:
+                return att.NOT_ATTACHED, None
+            if held["job"] is not None:
+                return att.ONCE.format(job=held["job"]), None
+            # The same file sent again while its run is waiting or going:
+            # nothing is queued, the line says it is in the queue.
+            waiting = unfinished_job(attached.path)
+            if waiting is not None:
+                held["job"] = waiting["job_id"]
+                held["outcome"] = {"state": "inqueue", **waiting}
+                return att.IN_QUEUE.format(job=waiting["job_id"]), None
+            arguments["path"] = str(attached.path)
+            try:
+                text, structured = run_tool(name, arguments)
+            finally:
+                # The steps the window gets carry no path.
+                arguments.pop("path", None)
+            text = str(text).replace(str(attached.path), attached.name)
+            got = att.read_queue_result(text)
+            if got["state"] == "importing":
+                # The import ran past the wait: the engine still adds the
+                # job when it is done. Its job, when it is there already;
+                # never a second import in this reply either way.
+                got = importing_job(attached.path)
+                held["job"] = got.get("job_id", "importing")
+                held["outcome"] = got
+                return text, structured
+            if got["state"] == "queued":
+                held["job"] = got["job_id"]
+                held["outcome"] = got
+            elif got["state"] == "already":
+                count = shorts_count(got["video_id"])
+                held["outcome"] = {**got, "clips": count}
+                text = att.already_text(count)
+            elif held["outcome"] is None or held["outcome"].get("state") == "refused":
+                held["outcome"] = got
+            return text, structured
+
+        def unfinished_job(path: Path) -> dict | None:
+            """The newest queued or running job of this file's video id (the
+            id /videos/local gives it, as /jobs lists it), or None."""
+            try:
+                vid = _local_video_id(path, path.stat())
+                d = db()
+                try:
+                    rows = d.list_jobs(statuses=("queued", "running"))
+                finally:
+                    d.close()
+                for row in rows:
+                    if row["video_id"] == vid:
+                        return {"job_id": int(row["id"]), "video_id": vid}
+            except Exception:
+                traceback.print_exc()
+            return None
+
+        def importing_job(path: Path) -> dict:
+            """The job of a file whose import ran past AI Chat's wait: the
+            newest unfinished job of its video id, else a line that it is
+            still being added (not a refusal: nothing is to be retried)."""
+            found = unfinished_job(path)
+            if found is not None:
+                return {"state": "queued", **found}
+            return {"state": "refused", "reason": att.IMPORTING_LINE}
+
+        def run_tool(name: str, arguments: dict):
             tool = next((x for x in TOOLS if x["name"] == name), None)
             if tool is None:
                 return f"There is no tool called {name}.", None
-            if name == "queue_video":
+            if name in ("queue_video", "queue_local_file"):
                 # Only where the model said nothing: an explicit "no captions"
-                # in the sentence still beats the bar above it.
-                for key, value in (body.defaults or {}).items():
-                    arguments.setdefault(key, value)
+                # in the sentence still beats the bar above it. A file on this
+                # PC follows the bar's switches just as a link does.
+                with_defaults(arguments, body.defaults)
+            # Only the panel's own id, never one the model wrote (review:anim 13).
+            arguments.pop("progress_id", None)
+            if name in ("add_animation", "change_animation"):
+                # A request the engine writes is written by the model this box
+                # runs on, through the app's own providers (OpenRouter's
+                # attribution headers included), never a different one.
+                arguments["model"] = box_model
+                # Written html skips the frame review (review:anim R9): AI
+                # Chat's models pick an effect or send a request.
+                arguments.pop("html", None)
+                if body.run:
+                    # Not in the tool's schema: the model never sees or fills it.
+                    arguments["progress_id"] = body.run
+            aimed = ""
+            if name in ("add_animation", "remove_animations", "change_animation") and clip_unchosen(
+                    body.context or "", body.message):
+                # On the Editor page with no clip open and none named: never a
+                # clip the model chose by itself (it re-renders that clip).
+                return NO_CLIP_CHOSEN, None
+            if name in ("add_animation", "remove_animations", "change_animation"):
+                # The clip open on the Editor page (its place line,
+                # lib/editorPlace.ts) unless the person typed a clip number:
+                # the animation is a layer of that clip's project (HF-L). Left
+                # alone, a model reuses the last clip the chat named.
+                from kitty_editor.animations import project_exists
+
+                aimed = aim_at_open_clip(arguments, body.context or "", body.message,
+                                         lambda pid: project_exists(data_dir, pid))
+            kept_layer = ""
+            if name == "add_animation" and arguments.get("replace_last") and not added_before(
+                    body.history, arguments.get("clip_id")):
+                # gemma4:e4b set replace_last on a fresh add, which would have
+                # replaced the clip's rain with no undo (check:anim S6): only
+                # an add this chat made can be replaced this way.
+                arguments.pop("replace_last", None)
+                kept_layer = (" Its other layers were kept: this chat had added no animation to that clip "
+                              "to replace.")
             try:
                 text = tool["handler"](arguments)
+                if not str(text).startswith("Added"):
+                    kept_layer = ""
+                # After the tool's own words, so a refusal still reads as one
+                # (agent._NOTHING_CHANGED, the window's historyFor).
+                if aimed or kept_layer:
+                    text = f"{text}{kept_layer} {aimed}".rstrip()
             except urllib.error.HTTPError as e:
                 # Hand back WHY. "400 Bad Request" tells the model nothing and
                 # it cannot correct itself; "that time is in the past" it can.
@@ -2950,7 +3781,15 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
                     detail = json.loads(e.read() or b"{}").get("detail", "")
                 except Exception:
                     detail = ""
-                return f"That was refused: {detail or e.reason}", None
+                return refusal_text(detail or e.reason), None
+            except (TimeoutError, urllib.error.URLError) as e:
+                timed_out = isinstance(e, TimeoutError) or isinstance(getattr(e, "reason", None), TimeoutError)
+                if name == "queue_local_file" and timed_out:
+                    # The engine is still importing the file: not a failure,
+                    # and never queued again (call_tool finds its job).
+                    return att.IMPORTING_TEXT, None
+                traceback.print_exc()
+                return "That did not work: something failed inside the app.", None
             except Exception:  # a tool failing is news, not a crash
                 # Unlike the refusal above, this is an unexpected internal
                 # failure rather than our own API saying no. Its text can
@@ -2958,7 +3797,7 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
                 # steps the window shows, and the model cannot correct itself
                 # from it anyway. The console gets the whole thing.
                 traceback.print_exc()
-                return "That did not work — something failed inside the app.", None
+                return "That did not work: something failed inside the app.", None
             structured = None
             if name == "schedule_clips_plan":
                 # The same call the tool just made, for the items rather than
@@ -3001,34 +3840,131 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
                     structured = None
             return text, structured
 
+        def finish(answer: dict) -> dict:
+            """The answer, with what happened to the attached video (none
+            sent: unchanged), and a stopped queue started for it, as Add
+            videos does right after adding. An animation that was asked for
+            and not made carries the app's own reason (`animation_failed`),
+            which the window shows under the reply."""
+            failed = animation_failure(answer.get("steps") or [])
+            if failed:
+                answer["animation_failed"] = failed
+            for step in answer.get("steps") or ():
+                if step.get("tool") == "queue_local_file" and isinstance(step.get("arguments"), dict):
+                    step["arguments"].pop("path", None)
+            if attached is None:
+                return answer
+            outcome = held["outcome"]
+            if outcome is None:
+                outcome = {"state": "edit", "shape": held["open"]} if held["open"] else {"state": "unused"}
+            elif held["open"]:
+                # Clipped and opened in the same reply: the window does both.
+                outcome = {**outcome, "open": held["open"]}
+            if outcome.get("state") == "queued":
+                resume_queue_if_paused()
+            answer["attachment"] = {**outcome, "name": attached.name, "seconds": round(attached.seconds, 2)}
+            return answer
+
+        if attached is not None and not body.message.strip():
+            # Nothing typed: "Clip this video", by code, with no model and no
+            # focus. Every other message goes to the model, as a link does.
+            args: dict = {"force": True} if body.attachment.force else {}
+            text, _ = guarded_call("queue_local_file", args, call_tool)
+            return finish({"reply": "", "plan": None, "model": box_spec,
+                           "steps": [{"tool": "queue_local_file", "arguments": args, "result": text[:400]}]})
+
+        facts = "\n".join(x for x in (
+            clip_facts(body.context or ""),
+            att.attached_line(attached.name, attached.seconds)
+            if attached is not None else "",
+            att.queue_now_line((unfinished_job(attached.path) or {}).get("job_id"))
+            if attached is not None else "",
+            earlier_video_facts(body.attached_video),
+        ) if x)
+        tools = box_tools(TOOLS, attached is not None)
+        act_nudge = ATTACHED_NUDGE if attached is not None else ""
+        log_dir = Path(config["paths"]["data_dir"]) / "logs"
+        # An ask for an animation shows "Getting it ready" and the time left
+        # from now, while the model picks the effect (N7), not only once the
+        # make starts. Never for other asks; gone again when the reply comes.
+        from server import animations_api as _anim_api
+        from server.agent import asked_for_change
+
+        animation_ask = asked_for_change(body.message, body.history)
+        if animation_ask and attached is None:
+            # The editor shows the open clip with one of its windows open
+            # (Save, Settings ...): said at once, the window named, before
+            # the model picks anything (fix-1205b, desktop T4: it took about
+            # 15 s of "Getting it ready" to hear it). The tool checks again.
+            from kitty_editor import live
+            from server.agent import open_clip_project, window_refused
+
+            aimed_at = open_clip_project(body.context or "", body.message)
+            if aimed_at is not None:
+                try:
+                    live.ready(getattr(app.state, "live_bridge", None), data_dir, aimed_at[1])
+                except live.Refused as e:
+                    if e.code in live.WINDOW_REFUSALS:
+                        return finish({**window_refused(body.message, aimed_at[0], str(e)), "model": box_spec})
+                except Exception:  # the probe failing never stops the ask
+                    traceback.print_exc()
+        pick_run = _anim_api.run_id(body.run) if body.run else ""
+        anim_runs = getattr(app.state, "animation_runs", None)
+        if not (pick_run and anim_runs is not None and animation_ask):
+            pick_run = ""
+        if pick_run:
+            try:
+                length = re.search(r" is ([\d.]+) seconds long\.", facts)
+                anim_runs.asked(pick_run, *_anim_api.ask_estimate(
+                    float(length.group(1)) if length else None, _anim_api.read_timings(Path(data_dir))))
+            except Exception:  # only the line is lost, never the ask
+                traceback.print_exc()
+                pick_run = ""
         try:
             if cloud:
                 from llm.registry import create_backend
 
-                return run_cloud(body.message, body.history, TOOLS, call_tool,
-                                 create_backend(config["llm"]))
-            return run(
-                body.message, body.history, TOOLS, call_tool, ollama_host, model,
+                # The app's AI settings with only the model swapped for the
+                # box's, never written back: the pipeline keeps its own.
+                return finish(run_cloud(body.message, body.history, tools, call_tool,
+                                        create_backend(agent_box.backend_config(box_spec)),
+                                        context=body.context, facts=facts, log_dir=log_dir,
+                                        act_nudge=act_nudge))
+            return finish(run(
+                body.message, body.history, tools, call_tool, agent_box.ollama_host, model,
                 # Never below 16K: the tool list alone fills most of Ollama's 4K default.
                 num_ctx=max(16384, int(config["llm"].get("num_ctx") or 0)),
-            )
+                context=body.context, facts=facts, log_dir=log_dir, act_nudge=act_nudge,
+            ))
         except Exception as e:
             from llm.providers.base import LLMError
 
             if isinstance(e, LLMError):
                 # A provider's failure is already in plain words and carries
                 # no key: say it, rather than "see the log".
-                raise HTTPException(400, e.message) from e
-            # The detail goes to the backend console rather than the reply.
-            # The renderer prints whatever comes back straight into the chat,
-            # and an exception's text can carry absolute paths and internals.
-            # The case worth naming — no usable model — is already reported
-            # by /agent/status, which is what the panel checks before it will
-            # let you type.
-            traceback.print_exc()
-            raise HTTPException(
-                500, "The assistant could not run. The backend log has the details."
-            ) from e
+                why, status = e.message, 400
+            else:
+                # The detail goes to the backend console rather than the reply.
+                # The renderer prints whatever comes back straight into the chat,
+                # and an exception's text can carry absolute paths and internals.
+                # The case worth naming — no usable model — is already reported
+                # by /agent/status, which is what the panel checks before it will
+                # let you type.
+                traceback.print_exc()
+                why, status = "The assistant could not run. The backend log has the details.", 500
+            if attached is not None and (held["outcome"] is not None or held["open"]):
+                # The attached video was already queued (or opened) before the
+                # model failed: the answer still carries it, so the panel shows
+                # the run's line and its Stop button, and a resend finds the
+                # job instead of queueing a second one.
+                steps = ([{"tool": "queue_local_file", "arguments": {},
+                           "result": f"Queued as job {held['job']}."}]
+                         if isinstance(held["job"], int) else [])
+                return finish({"reply": why, "steps": steps, "plan": None, "model": box_spec})
+            raise HTTPException(status, why) from e
+        finally:
+            if pick_run:
+                anim_runs.settle(pick_run)
 
     # ---- models ------------------------------------------------------------
 
@@ -3133,6 +4069,7 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
 
         def _pull():
             last = ""
+            moved, moved_at = None, time.monotonic()
             try:
                 try:
                     with _requests.post(
@@ -3158,6 +4095,17 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
                                     "total": info.get("total"),
                                 }
                             )
+                            now = time.monotonic()
+                            if (info.get("status"), info.get("completed")) != moved:
+                                moved, moved_at = (info.get("status"), info.get("completed")), now
+                            elif str(moved[0] or "").startswith("pulling") and now - moved_at > PULL_STALL_SECONDS:
+                                done, total = info.get("completed"), info.get("total")
+                                where = f" at {int(done * 100 / total)}%" if done and total else ""
+                                raise RuntimeError(
+                                    f"The download stopped moving{where} for "
+                                    f"{max(1, round(PULL_STALL_SECONDS / 60))} minutes. Try again; it carries "
+                                    "on where it stopped. If it stops again, close and reopen Clips Kitty first."
+                                )
                 except _requests.exceptions.RequestException as e:
                     # Ollama quitting or crashing part-way (while it checks a
                     # big download, say), or the connection dropping, cuts the
@@ -3258,6 +4206,8 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
 
     @app.get("/settings")
     def get_settings():
+        from video.outro import enabled as outro_enabled
+
         return {
             "model": config["llm"]["backend"].split("/", 1)[-1],
             "channel": config.get("channel", ""),
@@ -3267,13 +4217,29 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
             "translation_model": config.get("llm", {}).get("translation_model", ""),
             # Absent counts as OFF, matching how the pipeline reads it
             # (video.outro.enabled), so the toggle shows what clips will get.
-            "outro": config.get("clips", {}).get("outro", False),
+            "outro": outro_enabled(config),
             "min_score": int(config.get("clips", {}).get("min_score", 55)),
             "youtube_cookies": ytdlp_common.cookies(),  # as the engine uses it: "", "firefox" or "file"
+            # Settings → Export: the preset the Export button uses (Original
+            # until one is saved). Kept in the database, not settings.yaml.
+            "export": _saved_export(),
         }
 
     @app.patch("/settings")
-    def patch_settings(body: SettingsPatch):
+    def patch_settings(body: SettingsPatch, request: Request):
+        saved_export = None
+        if body.export is not None:
+            # First, so a refused one changes nothing else either.
+            _require_session(request)
+            saved_export = _read_preset(body.export)
+            _check_encodable(saved_export)
+            d = db()
+            try:
+                d.set_flag(EXPORT_SETTING, json.dumps(saved_export))
+            finally:
+                d.close()
+            if not (body.model_fields_set - {"export"}):
+                return {"ok": True, "export": saved_export}
         text = settings_path.read_text(encoding="utf-8")
         if body.translation_model is not None:
             # Nested under llm:, so patch it in place rather than via the
@@ -3360,6 +4326,8 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
         if body.content_language is not None:
             # Applies to the NEXT processed video — no restart needed.
             config["content_language"] = body.content_language
+        if saved_export is not None:
+            return {"ok": True, "note": "restart serve to apply pipeline-level changes", "export": saved_export}
         return {"ok": True, "note": "restart serve to apply pipeline-level changes"}
 
     return app
@@ -3408,18 +4376,145 @@ def _suggestion_state(row, value) -> str:
     return json.dumps({**scores, "plugin_edits": entries})
 
 
+def _hashtag_list(raw) -> list:
+    """A clip's saved hashtags as a list; [] when there are none or they
+    can't be read."""
+    try:
+        tags = json.loads(raw) if raw else []
+    except (TypeError, ValueError):
+        return []
+    return tags if isinstance(tags, list) else []
+
+
 def _clip_json(row) -> dict:
     d = dict(row)
+    # Make clips again's own records of what a run made (core/state.py as_made)
+    # and of the clip's first export (StateDB.mark_exported), not something a
+    # screen shows: the star is exported_at.
+    d.pop("as_made", None)
+    d.pop("first_exported_at", None)
     d["hashtags"] = json.loads(d["hashtags"]) if d.get("hashtags") else []
     d["scores"] = json.loads(d["scores"]) if d.get("scores") else {}
     d["render_opts"] = json.loads(d["render_opts"]) if d.get("render_opts") else {}
+    d["media_version"] = _media_version(d.get("path"))
     return d
+
+
+def _with_editor_exports(clips: list[dict], data_dir: Path) -> list[dict]:
+    """Each clip whose file is an export of Clips Kitty Editor gains
+    `editor_export`: {"seconds": the file's real length, "project_id": the
+    project it came from, or ""} (editor suite step K2). The clip's own start
+    and end still describe the AI's window. A clip the editor never exported
+    is given back untouched, and the editor's package is not loaded for it."""
+    from core.state import in_project_exports
+
+    mine = [c for c in clips if in_project_exports(c.get("path"), data_dir)]
+    if not mine:
+        return clips
+    from kitty_editor import registry
+
+    known = registry.exports_for(data_dir, [c["path"] for c in mine])
+    for clip in mine:
+        clip["editor_export"] = known.get(clip["path"]) or {"seconds": 0.0, "project_id": ""}
+    return clips
+
+
+def project_edits_kept(d, clip_id: int, replace: bool) -> None:
+    """Refuse a render of a clip whose file is an export of Clips Kitty
+    Editor, made from the clip's own (older) settings, unless the person
+    chose to replace it (editor suite step K2, E5). Every route that queues
+    such a render asks this first: Apply (POST /clips/{id}/render), the chat
+    edit, PUT /clips/{id}/captions and "Apply edits & upload"
+    (server/youtube_api.py, render_first). A clip with no such export renders
+    exactly as before.
+
+    The clip's file is told to be an export by the file itself, so a deleted
+    project still asks: then `project_id` is null and there is no project to
+    open."""
+    if replace or d.project_export_of(clip_id) is None:
+        return
+    message = ("This clip was changed in the editor. Applying changes here starts again from the clip as "
+               "it was before, so those changes would be lost.")
+    raise HTTPException(409, {"message": message, "reason": "project_export",
+                              "project_id": _editor_project_of(d, clip_id)})
+
+
+def project_edits_left_out(d, clip_ids, go_ahead: bool, files_only: bool = False) -> None:
+    """Refuse to make a SEPARATE file (burned subtitles, a dub, subtitle
+    files) from the clip's own window or caption lines when the clip's file
+    is an editor export, unless the person chose "Make it anyway" (editor
+    suite step K2, E5). `files_only` (subtitle files, nothing burned or
+    dubbed): a clip whose last editor export kept every caption in place
+    is not asked about, since its caption lines fit the export (KC,
+    kitty_editor.intake.subtitles_follow).
+    project_edits_kept's sibling: that one guards renders that replace the
+    clip's file; this one guards new files made beside it, which would be
+    the clip as the AI made it, without the editor's changes. A batch is
+    asked about once, naming every clip it affects (`clip_ids`, `count` of
+    `total`); `project_id` is there only when one clip is affected and its
+    project still exists, so the app can offer to open it. A batch with no
+    such clip goes ahead exactly as before."""
+    if go_ahead:
+        return
+    ids = list(clip_ids or [])
+    found = d.project_export_clips(ids)
+    if files_only:
+        from kitty_editor.intake import captions_moved
+
+        found = captions_moved(d, found)
+    if not found:
+        return
+    if len(found) == 1:
+        message = ("This clip was changed in the editor. The new files are made from the clip as the AI "
+                   "made it, without the editor's changes.")
+    else:
+        message = (f"{len(found)} of these clips were changed in the editor. The new files are made from "
+                   "those clips as the AI made them, without the editor's changes.")
+    only = _editor_project_of(d, next(iter(found))) if len(found) == 1 else None
+    raise HTTPException(409, {"message": message, "reason": "project_export", "separate_file": True,
+                              "clip_ids": list(found), "count": len(found), "total": len(ids),
+                              "project_id": only})
+
+
+def _editor_project_of(d, clip_id) -> str | None:
+    """The editor project whose export this clip's file is, when that
+    project is still there; None otherwise. Only asked for a clip already
+    known to be an editor export."""
+    try:
+        from kitty_editor import registry
+
+        row = d.get_clip(int(clip_id))
+        return registry.project_of_export(row["path"], d.data_dir()) or None if row is not None else None
+    except Exception:
+        return None
+
+
+def _media_version(path) -> str:
+    """Changes whenever the clip's file does (when it was written, and its
+    size), "" with no file. The app puts it on the clip's /media/<id> URL,
+    so a player shows the file as it is now: a clip Make clips again made
+    again in place keeps its id and its file name."""
+    if not path:
+        return ""
+    try:
+        st = os.stat(path)
+    except OSError:
+        return ""
+    return f"{st.st_mtime_ns:x}-{st.st_size:x}"
 
 
 def _slugify(text: str) -> str:
     slug = re.sub(r"[^\w\s-]", "", text.lower()).strip()
     slug = re.sub(r"[\s_]+", "-", slug)[:60].strip("-")
     return slug or "clip"
+
+
+def _cant_save_message(e: OSError) -> str:
+    reason = e.strerror or str(e)
+    return (
+        f"Clips Kitty can't save into that folder: {reason}. If Windows Security's"
+        " Controlled folder access is on, allow Clips Kitty there or pick another folder."
+    )
 
 
 def _unique_path(folder: Path, name: str) -> Path:

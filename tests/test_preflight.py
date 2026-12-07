@@ -31,6 +31,27 @@ def test_a_failing_check_never_raises(monkeypatch):
     assert checks[0].fix, "a failed check must tell the user what to do"
 
 
+def test_a_runtime_still_starting_up_is_not_reported_as_a_crash(monkeypatch):
+    """#280: the bundled runtime accepts connections before it answers (it
+    looks at the graphics card first). A read timeout then means "starting",
+    not "did not start, please report it"."""
+    import requests
+
+    def slow(*a, **k):
+        raise requests.exceptions.ReadTimeout("read timed out")
+
+    monkeypatch.setattr(requests, "get", slow)
+    monkeypatch.setattr(preflight, "has_bundled_ollama", lambda: True)
+    check = preflight.check_ollama("http://localhost:11435", "gemma:7b")[0]
+
+    assert check.ok is False
+    assert check.detail == "starting up"
+    assert "report" not in check.fix.lower()
+    assert "again by itself" in check.fix.lower()
+    assert "install" not in check.fix.lower()
+    assert "ollama.com" not in check.fix.lower()
+
+
 def test_the_fix_text_is_written_for_a_creator(monkeypatch):
     """A checkout borrows the developer's own Ollama, so the advice is the
     familiar one: go and install it."""
@@ -477,6 +498,60 @@ def test_disk_check_survives_a_missing_directory(tmp_path):
     assert check.name == "disk"
 
 
+def test_a_missing_built_in_voice_warns_without_blocking(monkeypatch, tmp_path):
+    """Clipping needs no voice, so its absence never stops a creator, and a
+    checkout is told the one command that fetches it."""
+    from voice import kokoro_files
+    from voice.engines import kokoro
+
+    monkeypatch.setattr(kokoro, "installed", lambda: True)
+    monkeypatch.setattr(kokoro_files, "find", lambda: None)
+    check = preflight.check_voice()
+    assert check.name == "voice" and not check.ok and not check.blocking
+    assert check.detail == "Voice files missing." and check.fix == "Run: python scripts/fetch_kokoro.py"
+
+    # An installed copy has no command line to send anyone to.
+    monkeypatch.setattr(preflight.sys, "frozen", True, raising=False)
+    fix = preflight.check_voice().fix
+    assert "python" not in fix and "pip" not in fix and fix
+
+
+def test_the_voice_check_looks_at_sizes_and_reads_no_file(monkeypatch, tmp_path):
+    """The check runs when the app opens: it must not hash 354 MB. A file of
+    the wrong size is reported; the SHA-256 check happens before loading."""
+    from voice import kokoro_files
+    from voice.engines import kokoro
+
+    monkeypatch.setattr(kokoro, "installed", lambda: True)
+    monkeypatch.setattr(kokoro_files, "find", lambda: tmp_path)
+    monkeypatch.setattr(kokoro_files, "sha256", lambda path: pytest.fail("the check hashed a file"))
+    small = tuple((name, label, url, sha, 3) for name, label, url, sha, _size in kokoro_files.FILES)
+    monkeypatch.setattr(kokoro_files, "FILES", small)
+    for name, *_rest in small:
+        (tmp_path / name).write_bytes(b"abc")
+    check = preflight.check_voice()
+    assert check.ok and check.detail == "Built-in voice ready" and not check.fix
+
+    (tmp_path / small[0][0]).write_bytes(b"abcd")
+    check = preflight.check_voice()
+    assert not check.ok and not check.blocking and small[0][0] in check.detail
+
+
+def test_a_copy_without_the_voice_runtime_says_so(monkeypatch):
+    from voice.engines import kokoro
+
+    monkeypatch.setattr(kokoro, "installed", lambda: False)
+    check = preflight.check_voice()
+    assert not check.ok and not check.blocking and "not installed" in check.detail
+
+
+def test_the_voice_check_never_takes_the_others_down(monkeypatch, tmp_path):
+    monkeypatch.setattr(preflight, "check_voice", lambda: (_ for _ in ()).throw(RuntimeError("boom")))
+    pf = preflight.run({"paths": {"data_dir": str(tmp_path)}, "model": "gemma:7b"})
+    names = {c.name for c in pf.checks}
+    assert "voice" not in names and {"ffmpeg", "gpu", "disk"} <= names
+
+
 def test_ready_ignores_non_blocking_failures():
     """No GPU and a full-ish disk should not stop someone clipping."""
     pf = preflight.Preflight(
@@ -571,3 +646,95 @@ def test_every_recommendation_explains_itself():
     for vram in (None, 0, 6, 12, 24):
         rec = recommend_for(vram)
         assert rec["model"] and rec["reason"]
+
+
+# ---- FFmpeg's minimum version on a run from source ----------------------------
+
+
+@pytest.mark.parametrize("line, release", [
+    ("8.1.2-essentials_build-www.gyan.dev Copyright (c) 2000-2026", ((8, 1), "8.1.2")),
+    ("4.4.2-0ubuntu0.22.04.1 Copyright (c) 2000-2021", ((4, 4), "4.4.2")),
+    ("n5.0.1-8-g1234 Copyright", ((5, 0), "5.0.1")),
+    ("5.1 Copyright", ((5, 1), "5.1")),
+    ("N-124941-g54749da98a-20260610 Copyright", None),
+    ("2026-06-10-git-54749da98a-full_build", None),
+    ("", None),
+])
+def test_ffmpeg_release_is_read_from_the_version_line(line, release):
+    assert preflight.ffmpeg_release(line) == release
+
+
+def _ffmpeg_on_path(monkeypatch, line, frozen=False):
+    monkeypatch.setattr(preflight, "ffmpeg", lambda: "C:/tools/ffmpeg.exe")
+    monkeypatch.setattr(preflight, "ffprobe", lambda: "C:/tools/ffprobe.exe")
+    monkeypatch.setattr(preflight, "_binary_version", lambda path, label: line)
+    if frozen:
+        monkeypatch.setattr(preflight.sys, "frozen", True, raising=False)
+    else:
+        monkeypatch.delattr(preflight.sys, "frozen", raising=False)
+    return {c.name: c for c in preflight.check_ffmpeg()}
+
+
+def test_an_old_ffmpeg_stops_a_run_from_source(monkeypatch):
+    checks = _ffmpeg_on_path(monkeypatch, "4.4.2-0ubuntu0.22.04.1 Copyright (c) 2000-2021")
+    ffmpeg, ffprobe = checks["ffmpeg"], checks["ffprobe"]
+    assert ffmpeg.ok is False and ffmpeg.blocking is True
+    assert ffmpeg.fix.startswith("This FFmpeg (4.4.2) is too old: Clips Kitty needs FFmpeg 5.1 or newer.")
+    assert "python scripts/fetch_ffmpeg.py" in ffmpeg.fix
+    assert ffprobe.ok is False and ffprobe.fix.startswith("This FFprobe (4.4.2) is too old")
+    assert "\u2014" not in ffmpeg.fix
+    assert preflight.Preflight(checks=list(checks.values())).ready is False
+
+
+@pytest.mark.parametrize("line", [
+    "n5.0.3 Copyright", "5.0.1-full_build Copyright",
+])
+def test_ffmpeg_5_0_is_too_old_with_or_without_the_n(monkeypatch, line):
+    assert _ffmpeg_on_path(monkeypatch, line)["ffmpeg"].ok is False
+
+
+@pytest.mark.parametrize("line", [
+    "8.1.2-essentials_build-www.gyan.dev Copyright",  # what the installer bundles
+    "n5.1.6 Copyright",
+    "5.1 Copyright",
+    "9.1-full_build Copyright",                        # no "too new"
+    "N-124941-g54749da98a-20260610 Copyright",         # a git build
+])
+def test_ffmpeg_5_1_and_newer_pass(monkeypatch, line):
+    checks = _ffmpeg_on_path(monkeypatch, line)
+    assert checks["ffmpeg"].ok and checks["ffprobe"].ok
+    assert checks["ffmpeg"].detail == line and checks["ffmpeg"].fix == ""
+
+
+def test_the_installed_app_is_never_stopped_for_a_version(monkeypatch):
+    checks = _ffmpeg_on_path(monkeypatch, "4.4.2 Copyright", frozen=True)
+    assert checks["ffmpeg"].ok and checks["ffprobe"].ok
+
+
+def test_no_ffmpeg_from_source_says_how_to_get_it(monkeypatch):
+    checks = _ffmpeg_on_path(monkeypatch, "")
+    fix = checks["ffmpeg"].fix
+    assert checks["ffmpeg"].ok is False and checks["ffmpeg"].detail == "not found"
+    assert "python scripts/fetch_ffmpeg.py" in fix
+    assert "5.1" in fix and "libx264" in fix and "libass" in fix
+
+
+def test_no_ffmpeg_in_the_installed_app_keeps_its_message(monkeypatch):
+    fix = _ffmpeg_on_path(monkeypatch, "", frozen=True)["ffmpeg"].fix
+    assert fix.startswith("This should ship with Clips Kitty. Reinstall the app")
+    assert "fetch_ffmpeg" not in fix
+
+
+def test_ollama_check_survives_requests_not_importing(monkeypatch):
+    import builtins
+
+    real = builtins.__import__
+
+    def no_requests(name, *a, **k):
+        if name == "requests":
+            raise ImportError("no requests")
+        return real(name, *a, **k)
+
+    monkeypatch.setattr(builtins, "__import__", no_requests)
+    check = preflight.check_ollama("http://localhost:11434", "gemma:7b")[0]
+    assert check.ok is False and "ImportError" in check.detail

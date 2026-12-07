@@ -33,12 +33,70 @@ import subprocess
 NO_GPU = "no CUDA GPU detected"
 NO_XPU = "no Intel GPU (XPU) detected"
 
+# A card is there but the installed driver is older than the CUDA this build
+# of PyTorch was made with (issue #311: driver 566.36 against a CUDA 13 build).
+# Neither "no GPU" nor anything a release fixes: the remedy is a driver update.
+_DRIVER_TOO_OLD = "NVIDIA driver is too old"
+
+# torch itself was built without CUDA: what a plain `pip install torch` gives
+# on Windows (issue #281: an RTX 4070 with torch 2.15.0+cpu). The card and its
+# driver are fine; only the PyTorch install is wrong.
+CPU_ONLY = "CPU-only PyTorch build"
+
 _DEVICE: str | None = None
 _REASON: str | None = None
 # The reason mark_gpu_unusable() pinned the process with, so preflight can
 # tell "the card stopped working in this session" from a build that cannot
 # use it. Compared with the current reason, so a reset cache is never pinned.
 _PINNED_REASON: str | None = None
+
+# torch shows its old-driver warning only once per process (c10 caches the
+# failed device count), and its NVML fallback below is Linux-only. So the
+# first verdict is remembered: the driver cannot change while we run, and
+# without this every later check (Settings, feedback diagnostics) would say
+# "no CUDA GPU detected" again.
+_OLD_DRIVER_SEEN = False
+
+
+def cpu_only_torch(reason: str) -> bool:
+    """Whether `reason` says an NVIDIA card is there but PyTorch has no CUDA."""
+    return CPU_ONLY in reason
+
+
+def _nvidia_driver_present() -> bool:
+    """Whether the NVIDIA driver's own tool is installed. It comes with every
+    NVIDIA driver, on Windows and Linux, and needs nothing from torch."""
+    import shutil
+
+    return shutil.which("nvidia-smi") is not None
+
+
+def driver_too_old(reason: str) -> bool:
+    """Whether `reason` says the card is fine but its driver is too old."""
+    return _DRIVER_TOO_OLD in reason
+
+
+def _old_driver_warning(caught) -> bool:
+    for w in caught:
+        text = str(w.message).lower()
+        if "driver" in text and ("too old" in text or "insufficient" in text):
+            return True
+    return False
+
+
+def _card_present(torch) -> bool:
+    """Whether NVML sees an NVIDIA card even though CUDA would not start.
+
+    Only consulted after torch.cuda.is_available() said no, for when torch has
+    already shown its old-driver warning once in this process. The probe is a
+    private torch function, so anything odd about it means "no card": -1 is
+    NVML missing, and a raise or a missing attribute is an older torch.
+    """
+    try:
+        probe = getattr(torch.cuda, "_raw_device_count_nvml", None)
+        return probe is not None and int(probe()) > 0
+    except Exception:
+        return False
 
 
 def gpu_too_old(reason: str) -> bool:
@@ -51,6 +109,98 @@ def gpu_too_old(reason: str) -> bool:
     for the thing that would remove their card entirely.
     """
     return "older than" in reason
+
+
+# How cuda_usable() begins its reason when `import torch` itself failed. That
+# is not a GPU question at all: transcription and tracking need PyTorch too,
+# so the app cannot fall back to the CPU, and "wait for a newer build" is the
+# wrong advice. The copy on disk is incomplete or damaged (an interrupted
+# install, or antivirus taking a DLL), and only a reinstall brings it back.
+TORCH_NOT_LOADED = "PyTorch did not load"
+
+REINSTALL_HINT = (
+    "Clips Kitty's copy of PyTorch is damaged or incomplete on this PC, so "
+    "transcription and tracking cannot run. Reinstall Clips Kitty with the "
+    "latest installer, and if your antivirus removed or blocked a file, allow "
+    "Clips Kitty's folder there first. Running from source: reinstall with "
+    "pip install -r requirements.txt in a fresh virtual environment.")
+
+# What a damaged PyTorch copy raises on Windows: a missing DLL ("DLL load
+# failed", WinError 126) or a truncated one (WinError 193, "not a valid Win32
+# application"). The text alone is not enough, since ctranslate2 or OpenCV can
+# fail the same way, so damaged_torch() also needs PyTorch named somewhere.
+_DLL_FAILURE_MARKERS = ("dll load failed", "winerror 126", "winerror 193",
+                        "error loading", "not a valid win32 application")
+
+# WinError 1455 ("The paging file is too small for this operation to
+# complete. Error loading ...torch\lib\cudnn*.dll") reads like a damaged
+# copy, but the files are fine: Windows ran short of memory while loading
+# them, which is common on low-RAM laptops. A reinstall does not help.
+_LOW_MEMORY_MARKERS = ("winerror 1455", "paging file")
+
+LOW_MEMORY_HINT = (
+    "Windows ran out of memory loading PyTorch. Close other apps or make "
+    "the Windows page file bigger, then try again.")
+
+
+def _chain(exc: BaseException | None):
+    seen: set[int] = set()
+    while exc is not None and id(exc) not in seen:
+        seen.add(id(exc))
+        yield exc
+        exc = exc.__cause__ or exc.__context__
+
+
+def _short_of_memory(exc: BaseException) -> bool:
+    text = str(exc).lower()
+    return any(m in text for m in _LOW_MEMORY_MARKERS)
+
+
+def _names_torch(exc: BaseException) -> bool:
+    text = str(exc).lower().replace("/", "\\")
+    if "torch\\lib" in text or "torch._c" in text or "torch_python" in text:
+        return True
+    if (getattr(exc, "name", None) or "").split(".")[0] == "torch":
+        return True
+    # "DLL load failed while importing _C" names no package; the frame that
+    # raised it does (...\torch\__init__.py).
+    tb = exc.__traceback__
+    while tb is not None:
+        path = tb.tb_frame.f_code.co_filename.lower().replace("/", "\\")
+        if "\\torch\\" in path:
+            return True
+        tb = tb.tb_next
+    return False
+
+
+def damaged_torch(exc: BaseException | None) -> bool:
+    """Whether `exc` (or what caused it) is PyTorch failing to load its DLLs.
+
+    Never raises: it runs inside a job's failure handler.
+    """
+    try:
+        for e in _chain(exc):
+            if (isinstance(e, (OSError, ImportError))
+                    and any(m in str(e).lower() for m in _DLL_FAILURE_MARKERS)
+                    and not _short_of_memory(e)
+                    and _names_torch(e)):
+                return True
+    except Exception:
+        return False
+    return False
+
+
+def torch_short_of_memory(exc: BaseException | None) -> bool:
+    """Whether `exc` (or what caused it) is PyTorch failing to load because
+    Windows ran out of memory (WinError 1455), not because a file is broken.
+
+    Never raises: it runs inside a job's failure handler.
+    """
+    try:
+        return any(isinstance(e, (OSError, ImportError)) and _short_of_memory(e)
+                   and _names_torch(e) for e in _chain(exc))
+    except Exception:
+        return False
 
 
 def _parse_arch(arch: str) -> tuple[int, int] | None:
@@ -89,10 +239,33 @@ def cuda_usable() -> tuple[bool, str]:
     try:
         import torch
     except Exception as e:
-        return False, f"PyTorch did not load ({type(e).__name__})"
+        if torch_short_of_memory(e):
+            return False, f"{TORCH_NOT_LOADED} (Windows ran out of memory)"
+        return False, f"{TORCH_NOT_LOADED} ({type(e).__name__})"
 
+    global _OLD_DRIVER_SEEN
     try:
-        if not torch.cuda.is_available():
+        import warnings
+
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            available = torch.cuda.is_available()
+        if not available:
+            # A build without CUDA cannot use any card, whatever the driver,
+            # so this comes before the driver question. Without an NVIDIA
+            # driver it is simply "no GPU", as before.
+            if getattr(getattr(torch, "version", None), "cuda", None) is None:
+                if _nvidia_driver_present():
+                    return False, f"NVIDIA GPU found, but this is a {CPU_ONLY}"
+                return False, NO_GPU
+            if _old_driver_warning(caught) or _card_present(torch):
+                _OLD_DRIVER_SEEN = True
+            if _OLD_DRIVER_SEEN:
+                cuda = getattr(getattr(torch, "version", None), "cuda", None) or "?"
+                return False, (
+                    f"NVIDIA GPU found, but the {_DRIVER_TOO_OLD} for this "
+                    f"PyTorch build (CUDA {cuda})"
+                )
             return False, NO_GPU
 
         name = torch.cuda.get_device_name(0)
@@ -103,7 +276,7 @@ def cuda_usable() -> tuple[bool, str]:
         # what a plain `pip install torch` gives you. Worth naming precisely,
         # because the GPU is real and the driver is fine.
         if not archs:
-            return False, f"{name} found, but this is a CPU-only PyTorch build"
+            return False, f"{name} found, but this is a {CPU_ONLY}"
 
         if any(_runs_on(a, device) for a in archs):
             return True, name

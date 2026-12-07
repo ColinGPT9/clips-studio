@@ -25,6 +25,7 @@ installer ships it.
 """
 
 import argparse
+import hashlib
 import io
 import json
 import shutil
@@ -44,6 +45,9 @@ OLLAMA_VERSION = "v0.32.6"
 RELEASES_API = "https://api.github.com/repos/ollama/ollama/releases/latest"
 ASSET = "ollama-windows-amd64.zip"
 BUILD_URL = f"https://github.com/ollama/ollama/releases/download/{OLLAMA_VERSION}/{ASSET}"
+# The SHA-256 the release publishes for the asset (its sha256sum.txt and the
+# GitHub asset digest agree). Bump it with OLLAMA_VERSION, never on its own.
+BUILD_SHA256 = "756dd7e41fbde34b8869bd7106d626d913a566cce4d0a95a61aa0579f455ddbc"
 
 # Records which version is sitting in vendor/ollama/, so bumping the constant
 # above re-downloads instead of silently keeping the old runtime.
@@ -125,6 +129,22 @@ def _extract_within(archive: zipfile.ZipFile, dest: Path) -> None:
             shutil.copyfileobj(src, out)
 
 
+def check_archive(blob: bytes, expected: str = BUILD_SHA256) -> str | None:
+    """None when the downloaded zip is the pinned build; otherwise why not, in
+    words. Checked before anything is extracted."""
+    got = hashlib.sha256(blob).hexdigest()
+    if got == expected.lower():
+        return None
+    return (
+        f"The download is not the pinned Ollama {OLLAMA_VERSION} build: its SHA-256 is\n"
+        f"  {got}\n"
+        f"but should be\n"
+        f"  {expected}\n"
+        "Nothing was extracted. If the file was replaced upstream, test the new\n"
+        "build with the app before changing BUILD_SHA256 in scripts/fetch_ollama.py."
+    )
+
+
 def _installed_version() -> str | None:
     stamp = DEST / STAMP
     try:
@@ -165,6 +185,11 @@ def fetch(force: bool = False) -> int:
         print(f"  {DEST}")
         return 1
     print(f"  got {len(blob) / 1e6:.0f} MB")
+    problem = check_archive(blob)
+    if problem:
+        print(f"\n{problem}")
+        return 1
+    print("  SHA-256 checked")
 
     # Extract everything, not a chosen few files: ollama.exe is useless on its
     # own. The GPU runners and the CUDA libraries beside it under lib/ are what

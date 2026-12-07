@@ -1,4 +1,45 @@
 import type { WoopAccount } from './woopTargets'
+
+/** Whether the AI Chat box can run, on which model, and if not why. */
+export interface AgentStatus {
+  ready: boolean
+  /** A full spec: "ollama/gemma4:e4b", "openrouter/google/gemma-4-26b-a4b-it". */
+  model: string
+  configured: string
+  reason: string
+  install?: { model: string; size_gb: number } | null
+  /** The provider whose key Settings → AI should open, or "". */
+  settings?: string
+}
+
+export interface AgentModel {
+  spec: string
+  name: string
+  tools: boolean
+  note: string
+}
+
+export interface AgentModelGroup {
+  id: string
+  label: string
+  tier: number
+  local: boolean
+  has_key: boolean
+  /** True when the fix is in Settings → AI (add a key, sign in). */
+  settings: boolean
+  message: string
+  models: AgentModel[]
+}
+
+export interface AgentModelList {
+  groups: AgentModelGroup[]
+  /** The box's own remembered choice, or "" (following the app's model). */
+  chosen: string
+  /** The app's model, the one that picks clips. */
+  active: string
+  /** What the box uses now: the first usable one, in order. */
+  default: string
+}
 import type {
   AIModelList,
   AISignIn,
@@ -6,22 +47,32 @@ import type {
   AutomationActivity,
   AutomationStatus,
   BrandingProfile,
+  BundledFont,
   CaptionLine,
+  CaptionPreset,
   CaptionStyle,
   Clip,
   CreatorDetail,
   CreatorSuggestion,
   CreatorSummary,
+  ExportCodecInfo,
+  ExportEstimate,
+  ExportJob,
+  ExportPreset,
+  ExportPresetsInfo,
   FilterName,
   FrameBox,
   GamingSettings,
   Job,
   JobOptions,
+  LibrarySound,
   ModelPull,
   ModelsInfo,
   Preflight,
   PublishPlanItem,
   QueueSnapshot,
+  RemakeOptions,
+  RemakePreview,
   RenderOpts,
   Settings,
   SpeakerTurn,
@@ -30,6 +81,9 @@ import type {
   Translation,
   UsedSuggestions,
   Video,
+  VoiceList,
+  VoiceOption,
+  VoiceStatus,
   Watch,
   WatchItem,
   WatchPlatform,
@@ -48,6 +102,7 @@ import type {
 } from './youtube'
 import type { Capabilities, FanOut, PlatformRow, UploadPostStatus } from './uploadpost'
 import type { RemoteRenderState } from './remoteRender'
+import { sendAskingFirst, sendAskingFirstForNewFiles } from './projectExportPrompt'
 
 export const API_BASE = 'http://127.0.0.1:8765'
 
@@ -64,6 +119,52 @@ function layoutQuery(source: { url?: string; path?: string }): string {
   return source.path ? `&path=${encodeURIComponent(source.path)}` : `&url=${encodeURIComponent(source.url ?? '')}`
 }
 
+/** A request that makes a clip again from its own window (Apply, the chat
+ *  edit, the caption save, "Apply edits & upload"): as request(), but when the
+ *  clip's file is a Clips Kitty Editor export the person is asked first
+ *  (lib/projectExportPrompt.ts), and the request is sent again with
+ *  replace_project_edits only when they choose "Apply anyway". */
+async function renderRequest<T>(
+  path: string,
+  body: Record<string, unknown>,
+  method: 'POST' | 'PUT' = 'POST',
+  /** Where the flag goes: the body itself, or the body's part that is the
+   *  render ("Apply edits & upload" sends it as render_first). */
+  withReplace: (body: Record<string, unknown>) => Record<string, unknown> = (b) => ({ ...b, replace_project_edits: true })
+): Promise<T> {
+  const res = await sendAskingFirst((replace) =>
+    fetch(`${API_BASE}${path}`, {
+      method,
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(replace ? withReplace(body) : body)
+    })
+  )
+  if (!res.ok) {
+    const text = await res.text().catch(() => '')
+    throw new Error(`${res.status} ${path}: ${text.slice(0, 200)}`)
+  }
+  return res.json() as Promise<T>
+}
+
+/** A request that makes new files from a clip's own settings (Export in
+ *  other languages): when a clip's file is a Clips Kitty Editor export the
+ *  person is asked first, and "Make it anyway" sends it again with
+ *  without_project_edits (lib/projectExportPrompt.ts). */
+async function newFilesRequest<T>(path: string, body: Record<string, unknown>): Promise<T> {
+  const res = await sendAskingFirstForNewFiles((goAhead) =>
+    fetch(`${API_BASE}${path}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(goAhead ? { ...body, without_project_edits: true } : body)
+    })
+  )
+  if (!res.ok) {
+    const text = await res.text().catch(() => '')
+    throw new Error(`${res.status} ${path}: ${text.slice(0, 200)}`)
+  }
+  return res.json() as Promise<T>
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${API_BASE}${path}`, {
     headers: { 'Content-Type': 'application/json' },
@@ -74,6 +175,68 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     throw new Error(`${res.status} ${path}: ${body.slice(0, 200)}`)
   }
   return res.json() as Promise<T>
+}
+
+/** The headers of a call the engine guards with the desktop app's session
+ *  secret (an export in another size, cancelling one, saving Settings →
+ *  Export): Content-Type as well, since request() replaces the whole headers
+ *  object. The secret is the plugin routes' one (sessionSecret() in
+ *  plugins.ts, which can't be imported here: plugins.ts imports this file).
+ *  Without one (the browser shim) no header is sent: Original exports work as
+ *  always, and the engine answers anything else with its own refusal. */
+/** GET/PUT /editor/ai-apps (server/ai_apps_api.py). */
+export interface AIAppsState {
+  on: boolean
+  serving: boolean
+  reason: 'serving' | 'no_project' | 'old_editor' | 'taken' | 'off'
+  lines: {
+    claude_code: string
+    claude_desktop: string
+    codex: string
+    other: string
+    /** Whether Clips Kitty Editor is installed (its lines are in the text). */
+    editor: boolean
+  } | null
+}
+
+async function sessionHeaders(): Promise<Record<string, string>> {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' }
+  const secret = await (window.studio?.pluginSession?.() ?? Promise.resolve('')).catch(() => '')
+  if (secret) headers['X-Clips-Kitty-Session'] = secret
+  return headers
+}
+
+/** A call to the voice routes (Settings → Voice), which the engine guards
+ *  with the session secret. Their errors carry a plain line meant to be shown
+ *  as it is ("Open Voicebox to use it."), so that line is the Error's text. */
+async function voiceRequest<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(`${API_BASE}${path}`, { ...init, headers: await sessionHeaders() })
+  if (!res.ok) {
+    const body = (await res.json().catch(() => null)) as { detail?: unknown } | null
+    const detail = body?.detail
+    const message =
+      typeof detail === 'string'
+        ? detail
+        : typeof (detail as { message?: unknown } | undefined)?.message === 'string'
+          ? (detail as { message: string }).message
+          : ''
+    throw new Error(message || `${res.status} ${path}`)
+  }
+  return res.json() as Promise<T>
+}
+
+/** Which preset an export uses: the one saved in Settings → Export
+ *  ('default', which is Original until another is chosen), Original, or one
+ *  given in full. */
+export type ExportPresetChoice = 'default' | 'original' | ExportPreset
+
+/** What an export answers. Original is the copy, made before the answer
+ *  (`exported`). Any other preset answers at once with one editor-lane job
+ *  per clip (`jobs`), and `skipped` lists the clips that have no file. */
+export interface ExportAnswer {
+  exported: string[]
+  jobs?: ExportJob[]
+  skipped?: number[]
 }
 
 export const api = {
@@ -256,6 +419,19 @@ export const api = {
     request<{ deleted: string }>(`/videos/${videoId}`, { method: 'DELETE' }),
   deleteClip: (clipId: number) =>
     request<{ deleted: number; bytes_freed: number }>(`/clips/${clipId}`, { method: 'DELETE' }),
+  /** Make clips again (#190): the video's last settings, whether it can be
+   *  made again now, and how many of its clips would be replaced and kept
+   *  (docs/editor-suite/api/step2-remake.md). Reads only. */
+  remakePreview: (videoId: string) =>
+    request<RemakePreview>(`/videos/${encodeURIComponent(videoId)}/remake`),
+  /** Queue the video's clips to be made again with these options: all of
+   *  them, not a patch, since a key left out means the setting's own value.
+   *  Only queues, as createJob does. */
+  remakeVideo: (videoId: string, options: RemakeOptions) =>
+    request<{ job_id: number; video_id: string }>(`/videos/${encodeURIComponent(videoId)}/remake`, {
+      method: 'POST',
+      body: JSON.stringify(options)
+    }),
 
   videos: () => request<Video[]>('/videos'),
   clips: (videoId: string) => request<Clip[]>(`/videos/${videoId}/clips`),
@@ -274,10 +450,7 @@ export const api = {
     request<Clip>(`/clips/${id}`, { method: 'PATCH', body: JSON.stringify(patch) }),
   captions: (id: number) => request<{ lines: CaptionLine[] }>(`/clips/${id}/captions`),
   saveCaptions: (id: number, lines: CaptionLine[]) =>
-    request<{ job_id: number }>(`/clips/${id}/captions`, {
-      method: 'PUT',
-      body: JSON.stringify({ lines })
-    }),
+    renderRequest<{ job_id: number }>(`/clips/${id}/captions`, { lines }, 'PUT'),
   tightenClip: (id: number, opts?: { silence?: boolean; fillers?: boolean }) =>
     request<{
       keep: [number, number][]
@@ -291,29 +464,88 @@ export const api = {
   /** Whether the assistant can run, and which model it would use. The app's
    *  default scoring model cannot call tools, so this is a real question.
    *  `install` is the Gemma 4 build to offer when no installed model can. */
-  agentStatus: () =>
-    request<{
-      ready: boolean
-      model: string
-      configured: string
-      reason: string
-      install?: { model: string; size_gb: number } | null
-    }>('/agent/status'),
+  agentStatus: (model = '') =>
+    request<AgentStatus>(`/agent/status${model ? `?model=${encodeURIComponent(model)}` : ''}`),
+  /** The box's model picker: Ollama, then OpenRouter, then the direct
+   *  providers and plan sign-ins, each model marked with whether it can use
+   *  tools. The box's choice is its own, apart from the app's model. */
+  agentModels: () => request<AgentModelList>('/agent/models'),
+  /** Remember the box's model. "" follows the app's model again. Never
+   *  changes the model that picks clips. */
+  chooseAgentModel: (model: string) =>
+    request<AgentStatus & { chosen: string }>('/agent/model', {
+      method: 'PUT',
+      body: JSON.stringify({ model })
+    }),
   /** One exchange with the assistant. `steps` is what it actually did, `plan`
    *  is a proposed batch of uploads that NOTHING has acted on yet. */
   agentChat: (
     message: string,
-    history: { role: string; content: string }[],
+    /** The words so far; each reply also carries its tool steps (name,
+     *  whether it changed something, the clip), never their raw results. */
+    history: { role: string; content: string; steps?: { tool: string; ok: boolean; clip?: number }[] }[],
     /** The Generate bar's current toggles, so a job the assistant queues
      *  behaves like one started by hand. */
-    defaults?: JobOptions
+    defaults?: JobOptions,
+    /** The box's model from its picker; "" is the one it remembers. */
+    model = '',
+    /** Where the box is: the page, and on the Clip Editor the open clip. */
+    context = '',
+    /** This ask's id: an animation it makes reports its progress under it. */
+    run = '',
+    /** AI Chat's "Attach a video": the attached file (a path on this PC,
+     *  never uploaded; `force` only from Make clips again), and the video
+     *  attached earlier in the chat, for "these clips". */
+    extra: { attachment?: { path: string; force?: boolean }; attached_video?: string } = {}
   ) =>
     request<{
       reply: string
       model: string
       steps: { tool: string; arguments: Record<string, unknown>; result: string }[]
       plan: { items: PublishPlanItem[]; warnings: string[] } | null
-    }>('/agent/chat', { method: 'POST', body: JSON.stringify({ message, history, defaults }) }),
+      /** What happened to the attached video; absent when none was sent. */
+      attachment?: AttachmentOutcome
+      /** An animation asked for in this reply and not made or changed: the
+       *  app's own reason (server/agent.py animation_failure). */
+      animation_failed?: { tool: string; reason: string }
+    }>('/agent/chat', {
+      method: 'POST',
+      body: JSON.stringify({ message, history, defaults, model, context, run, ...extra })
+    }),
+  /** AI Chat's attached video, checked by the engine with Add videos'
+   *  limits. A refusal throws an Error whose text is the engine's plain
+   *  sentence ("That file doesn't look like a video."). */
+  checkAttachment: async (path: string): Promise<AttachmentCheck> => {
+    const res = await fetch(`${API_BASE}/agent/attachment`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ path })
+    })
+    if (!res.ok) {
+      const body = (await res.json().catch(() => ({}))) as { detail?: unknown }
+      // No sentence from the engine: an empty message, and the panel says it in its own words.
+      throw new Error(typeof body.detail === 'string' ? body.detail : '')
+    }
+    return res.json() as Promise<AttachmentCheck>
+  },
+  /** One job's row, for AI Chat's watch of an attached video's run (404: gone). */
+  job: (jobId: number) =>
+    request<{ id: number; status: string; error: string | null; video_id: string | null }>(`/jobs/${jobId}`),
+  /** How far the animation an ask is making is, and the time left (N7).
+   *  An id the engine doesn't know gives stage null. */
+  animationProgress: (run: string) =>
+    request<{
+      run: string
+      stage: string | null
+      attempt?: number
+      pct?: number | null
+      done?: number | null
+      total?: number | null
+      eta_s?: number | null
+      elapsed_s?: number | null
+      finished?: boolean
+      error?: string | null
+    }>(`/animations/progress?run=${encodeURIComponent(run)}`),
   /** Carry out a plan the person has agreed to. Only a click reaches this. */
   executePublishPlan: (items: PublishPlanItem[]) =>
     request<{
@@ -321,10 +553,7 @@ export const api = {
       skipped: { clip_id: number; reason: string }[]
     }>('/publish/plan/execute', { method: 'POST', body: JSON.stringify({ items }) }),
   aiEdit: (id: number, message: string) =>
-    request<{ reply: string; job_id: number | null }>(`/clips/${id}/ai-edit`, {
-      method: 'POST',
-      body: JSON.stringify({ message })
-    }),
+    renderRequest<{ reply: string; job_id: number | null }>(`/clips/${id}/ai-edit`, { message }),
   /** `suggestions`: the edits plugins suggested that the creator used in
    *  this render, as the editor recorded each Use. */
   rerenderClip: (
@@ -333,25 +562,70 @@ export const api = {
     renderOpts?: RenderOpts,
     suggestions?: UsedSuggestions
   ) =>
-    request<{ job_id: number }>(`/clips/${id}/render`, {
-      method: 'POST',
-      body: JSON.stringify({
-        ...(range ?? {}),
-        render_opts: renderOpts ?? null,
-        ...(suggestions ? { suggestions } : {})
-      })
+    renderRequest<{ job_id: number }>(`/clips/${id}/render`, {
+      ...(range ?? {}),
+      render_opts: renderOpts ?? null,
+      ...(suggestions ? { suggestions } : {})
     }),
-  exportClip: (id: number, folder: string) =>
-    request<{ exported: string[] }>(`/clips/${id}/export`, {
+  /** Export with the preset saved in Settings → Export unless told otherwise.
+   *  Original copies the file, exactly as before; anything else queues an
+   *  editor-lane job, whose progress arrives as 'export' events. */
+  exportClip: async (id: number, folder: string, preset: ExportPresetChoice = 'default') =>
+    request<ExportAnswer>(`/clips/${id}/export`, {
       method: 'POST',
-      body: JSON.stringify({ folder })
+      headers: await sessionHeaders(),
+      body: JSON.stringify({ folder, preset })
     }),
-  exportBatch: (clipIds: number[], folder: string) =>
-    request<{ exported: string[] }>('/export/batch', {
+  exportBatch: async (clipIds: number[], folder: string, preset: ExportPresetChoice = 'default') =>
+    request<ExportAnswer>('/export/batch', {
       method: 'POST',
-      body: JSON.stringify({ clip_ids: clipIds, folder })
+      headers: await sessionHeaders(),
+      body: JSON.stringify({ clip_ids: clipIds, folder, preset })
     }),
-  mediaUrl: (clipId: number) => `${API_BASE}/media/${clipId}`,
+  /** The saved default, Original, a custom preset's starting values and every
+   *  allowed value. Probes nothing, so it answers at once. */
+  exportPresets: () => request<ExportPresetsInfo>('/export/presets'),
+  /** The caption fonts that ship with the app (assets/fonts), with the URLs
+   *  of their files on the engine, so the preview draws with what burns. */
+  bundledFonts: () => request<{ fonts: BundledFont[] }>('/fonts'),
+  /** The free sound effects that ship with the app (assets/library). It ships no music. */
+  audioLibrary: () => request<{ items: LibrarySound[] }>('/assets/library'),
+  /** Where the engine serves one of them, for an audio player. */
+  audioLibraryUrl: (sound: LibrarySound) => `${API_BASE}${sound.url}`,
+  /** Named caption looks (config/caption_presets.json), Classic first. */
+  captionPresets: () => request<{ presets: CaptionPreset[] }>('/caption-presets'),
+  /** The codecs this PC can export in. The engine's first answer tests each
+   *  encoder (under a second where the drivers answer at once). */
+  exportCodecs: () => request<{ codecs: ExportCodecInfo[] }>('/export/codecs'),
+  /** How big an export comes out: for `clip_id`'s own file, or else for a
+   *  1080x1920 60 fps clip `seconds` long (60: the per-minute figure). */
+  exportEstimate: (body: { preset?: ExportPresetChoice; clip_id?: number; seconds?: number }) =>
+    request<ExportEstimate>('/export/estimate', { method: 'POST', body: JSON.stringify(body) }),
+  /** The editor lane's exports, newest first: waiting, running and the last
+   *  100 finished. Empty after the engine restarts. */
+  exportJobs: () => request<{ jobs: ExportJob[] }>('/export/jobs'),
+  /** A waiting export is dropped; a running one is stopped and its
+   *  unfinished file deleted. Answers the job, normally cancelled. */
+  cancelExport: async (exportId: number) =>
+    request<ExportJob>(`/export/jobs/${exportId}/cancel`, {
+      method: 'POST',
+      headers: await sessionHeaders()
+    }),
+  /** Save Settings → Export (the Export buttons' preset). The engine answers
+   *  it as it keeps it: checked, clamped and complete. */
+  saveExportDefault: async (preset: ExportPreset) =>
+    request<{ ok: boolean; export: ExportPreset }>('/settings', {
+      method: 'PATCH',
+      headers: await sessionHeaders(),
+      body: JSON.stringify({ export: preset })
+    }),
+  /** A clip's video. Pass its media_version: the URL then changes when the
+   *  file does, and a player loads the new one (a clip made again in place
+   *  keeps its id). The engine ignores it. */
+  mediaUrl: (clipId: number, version?: string) =>
+    version
+      ? `${API_BASE}/media/${clipId}?v=${encodeURIComponent(version)}`
+      : `${API_BASE}/media/${clipId}`,
   clipWords: (clipId: number) => request<{ words: Word[] }>(`/clips/${clipId}/words`),
   previewClip: (
     clipId: number,
@@ -443,12 +717,8 @@ export const api = {
     subtitles?: boolean
     post_text?: boolean
     voices?: Record<string, string>
-    style?: CaptionStyle
   }) =>
-    request<{ job_id: number; languages: string[]; clips: number }>('/translate', {
-      method: 'POST',
-      body: JSON.stringify(body)
-    }),
+    newFilesRequest<{ job_id: number; languages: string[]; clips: number }>('/translate', body),
   translations: (clipId: number) =>
     request<{ source: CaptionLine[]; translations: Translation[] }>(
       `/clips/${clipId}/translations`
@@ -472,11 +742,42 @@ export const api = {
       method: 'DELETE'
     }),
 
+  /** The dubbing voices for a language, from the engine chosen in Settings →
+   *  Voice. `message` is the line to show when that voice app is closed. */
   voicesFor: (language: string) =>
     request<{
-      voices: { id: string; name: string; country: string; quality: string }[]
+      voices: VoiceOption[]
       default: string | null
+      engine?: string
+      message?: string
     }>(`/voices?language=${encodeURIComponent(language)}`),
+  // Settings → Voice: the built-in voice, or the person's own voice app.
+  // The engine talks to that app; this window never does.
+  voice: () => voiceRequest<VoiceStatus>('/voice'),
+  /** Settings → AI → Connect AI apps (step K6): the switch that lets the
+   *  person's own AI apps edit the project open on the Editor page, and the
+   *  lines to paste into those apps. */
+  aiApps: () => voiceRequest<AIAppsState>('/editor/ai-apps'),
+  setAIApps: (on: boolean) =>
+    voiceRequest<AIAppsState>('/editor/ai-apps', { method: 'PUT', body: JSON.stringify({ on }) }),
+  /** Save any of the voice choices; what is left out stays as it is. */
+  setVoice: (changes: {
+    engine?: string
+    voices?: Record<string, string | null>
+    custom_address?: string
+    fallback_to_builtin?: boolean
+  }) => voiceRequest<VoiceStatus>('/voice/engine', { method: 'POST', body: JSON.stringify(changes) }),
+  /** The chosen engine's voices for a language. */
+  voiceList: (language: string) =>
+    voiceRequest<VoiceList>(`/voice/voices?language=${encodeURIComponent(language)}`),
+  /** "Hear this voice": a short sample, as a URL an audio player can load. */
+  voiceSample: async (language: string, voice?: string | null) => {
+    const got = await voiceRequest<{ url: string }>(
+      `/voice/preview?language=${encodeURIComponent(language)}` +
+        (voice ? `&voice=${encodeURIComponent(voice)}` : '')
+    )
+    return `${API_BASE}${got.url}`
+  },
   // A plain URL, not a blob: the app's CSP allows media from the API only.
   voicePreviewUrl: (language: string, voice?: string) =>
     `${API_BASE}/voices/preview?language=${encodeURIComponent(language)}` +
@@ -581,6 +882,13 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ enabled })
     }),
+  /** Save "About this creator". The answer is the text as it was stored
+   *  (tidied, cut to 600 characters). */
+  setCreatorDescription: (creatorId: number, description: string) =>
+    request<{ creator_id: number; description: string }>(`/creators/${creatorId}/description`, {
+      method: 'POST',
+      body: JSON.stringify({ description })
+    }),
   setCreatorBranding: (creatorId: number, brandingId: number | null) =>
     request<{ default_branding_id: number | null }>(`/creators/${creatorId}/branding`, {
       method: 'POST',
@@ -616,7 +924,8 @@ export const api = {
 
   settings: () => request<Settings>('/settings'),
   // youtube_cookies_text: a cookies.txt's contents, kept by the engine in the data folder (#136)
-  patchSettings: (patch: Partial<Settings> & { youtube_cookies_text?: string }) =>
+  // `export` goes through saveExportDefault, which sends the header it needs.
+  patchSettings: (patch: Partial<Omit<Settings, 'export'>> & { youtube_cookies_text?: string }) =>
     request<{ ok: boolean }>('/settings', { method: 'PATCH', body: JSON.stringify(patch) }),
 
   // ---- YouTube publishing ----
@@ -675,19 +984,32 @@ export const api = {
     request<{ upload: PublishRecord | null; job: PublishJobRow | null }>(
       `/clips/${clipId}/publish`
     ),
+  /** With render_first ("Apply edits & upload"), the clip is rendered
+   *  first, so the person is asked when its file is a Clips Kitty Editor
+   *  export, as Apply asks (lib/projectExportPrompt.ts). */
   publishClip: (clipId: number, body: Record<string, unknown>) =>
-    request<{ publish_job_id: number; render_job_id: number | null }>(
-      `/clips/${clipId}/publish`,
-      { method: 'POST', body: JSON.stringify(body) }
-    ),
+    body.render_first
+      ? renderRequest<{ publish_job_id: number; render_job_id: number | null }>(
+          `/clips/${clipId}/publish`,
+          body,
+          'POST',
+          (b) => ({ ...b, render_first: { ...(b.render_first as Record<string, unknown>), replace_project_edits: true } })
+        )
+      : request<{ publish_job_id: number; render_job_id: number | null }>(`/clips/${clipId}/publish`, {
+          method: 'POST',
+          body: JSON.stringify(body)
+        }),
   cancelPublish: (jobId: number) =>
     request<{ cancelled?: boolean; cancelling?: boolean }>(`/publish/${jobId}/cancel`, {
       method: 'POST'
     }),
 
-  /** A frame from the clip, for the thumbnail picker. Needs img-src in the CSP. */
-  clipFrameUrl: (clipId: number, t: number) =>
-    `${API_BASE}/clips/${clipId}/frame?t=${t.toFixed(3)}`,
+  /** A frame from the clip, for the thumbnail picker. Needs img-src in the CSP.
+   *  Pass the clip's media_version: an editor export keeps the clip's id, and
+   *  the URL then changes with the file. The engine ignores it. */
+  clipFrameUrl: (clipId: number, t: number, version?: string) =>
+    `${API_BASE}/clips/${clipId}/frame?t=${t.toFixed(3)}` +
+    (version ? `&v=${encodeURIComponent(version)}` : ''),
   /** `image` is base64 data, not a path: the backend never receives a filename
    *  for the thumbnail, so it never has to trust one. */
   chooseThumbnail: (clipId: number, body: { image?: string; t?: number; generated?: number }) =>
@@ -997,4 +1319,189 @@ export function errorText(e: unknown): string {
     // not JSON: fall through to the raw text
   }
   return raw
+}
+
+// ---- Clips Kitty Editor (editor suite step K2) ------------------------------
+
+/** One of the editor's projects, as the engine keeps it
+ *  (docs/editor-suite/api/k2-editor.md). */
+export interface EditorProject {
+  id: string
+  name: string
+  kind: 'clip' | 'video' | 'file'
+  state: 'building' | 'ready' | 'failed'
+  progress: number
+  message: string
+  created_at: string
+  last_opened_at: string
+  shape?: string
+  /** "Same as the video": the video's own picture size, kept beside the
+   *  named shape (a hand-picked shape has none). */
+  source_size?: [number, number] | null
+  clip?: { id: number; video_id: string } | null
+  video_id?: string | null
+  notes?: string[]
+  exports?: { file: string; at: string; result: string; path: string; seconds: number }[]
+  clip_changed?: boolean
+  clip_gone?: boolean
+  media_missing?: boolean
+  damaged?: boolean
+  /** What the Layout picker shows (KG): a gaming clip's layout, a framing
+   *  (Auto, Letterbox or Center), or null for a project with no layout to
+   *  pick (Longform, Vertical Live, Podcast, sport, made from an export). */
+  layout?: EditorLayout | null
+  /** POST /editor/projects/{id}/open only: exports found in the project's
+   *  out folder after the app stopped, taken in now. */
+  recovered?: EditorTakeIn[]
+}
+
+export type EditorFraming = 'track' | 'letterbox' | 'center' | 'two_boxes'
+
+export type EditorLayout = { kind: 'gaming'; gaming: GamingSettings } | { kind: 'framing'; crop: EditorFraming }
+
+/** What the engine answered when it took an export in (E4), or what the
+ *  main process says of an export that did not finish. */
+export interface EditorTakeIn {
+  project_id?: string
+  result: 'replaced_clip' | 'kept_beside' | 'saved_to_folder' | 'failed' | 'cancelled'
+  clip_id?: number
+  path?: string
+  folder?: string
+  file?: string
+  seconds?: number
+  again?: boolean
+  error?: string
+  /** replaced_clip only (step KC): "followed" when the words typed on the
+   *  editor's captions were saved as the clip's caption lines, "kept" when
+   *  they no longer match the clip's lines, which then stay as they were. */
+  captions?: 'followed' | 'kept'
+}
+
+/** 'source' is "Same as the video": the video's own picture size (FL3). */
+export type EditorShape = 'source' | '16:9' | '9:16' | '1:1' | '4:5'
+
+/** POST /agent/attachment: AI Chat's attached video, as the engine read it. */
+export interface AttachmentCheck {
+  name: string
+  seconds: number
+  width: number
+  height: number
+  orientation: string
+}
+
+/** What /agent/chat did with an attached video (server/attachments.py). */
+export interface AttachmentOutcome {
+  /** inqueue: sent again while its run is waiting or going; nothing queued. */
+  state: 'queued' | 'already' | 'inqueue' | 'edit' | 'refused' | 'unused'
+  name: string
+  seconds: number
+  job_id?: number
+  video_id?: string
+  /** already: the Shorts it has. */
+  clips?: number
+  /** edit: the editor's shape. */
+  shape?: EditorShape
+  /** Also opened in the editor in the same reply (with a run or a refusal). */
+  open?: EditorShape
+  /** refused: why, in plain words. */
+  reason?: string
+}
+
+export type EditorOpenRequest =
+  | { kind: 'clip'; clip_id: number; fresh?: boolean }
+  | { kind: 'video'; video_id: string; shape: EditorShape }
+  | { kind: 'file'; path: string; shape: EditorShape }
+
+/** An editor route's refusal: its status, the engine's `reason` when it gave
+ *  one, and its plain sentence. */
+export class EditorRouteError extends Error {
+  constructor(
+    readonly status: number,
+    readonly reason: string,
+    message: string
+  ) {
+    super(message)
+  }
+}
+
+async function editorRequest<T>(path: string, init?: RequestInit): Promise<T> {
+  let res: Response
+  try {
+    res = await fetch(`${API_BASE}${path}`, { ...init, headers: await sessionHeaders() })
+  } catch {
+    throw new EditorRouteError(0, 'offline', '')
+  }
+  if (!res.ok) {
+    const body = (await res.json().catch(() => null)) as { detail?: unknown } | null
+    const detail = body?.detail as unknown
+    const message =
+      typeof detail === 'string' ? detail : String((detail as { message?: unknown } | null)?.message ?? '')
+    const reason = String((detail as { reason?: unknown } | null)?.reason ?? '')
+    throw new EditorRouteError(res.status, reason, message)
+  }
+  return res.json() as Promise<T>
+}
+
+/** The editor's routes. All of them need the desktop app's session. */
+export const editorApi = {
+  status: () =>
+    editorRequest<{ found: boolean; version: string; message: string; reason: string }>('/editor/status'),
+  open: (req: EditorOpenRequest) =>
+    editorRequest<{ project: EditorProject; created: boolean }>('/editor/projects/open', {
+      method: 'POST',
+      body: JSON.stringify(req)
+    }),
+  projects: () => editorRequest<{ projects: EditorProject[] }>('/editor/projects'),
+  project: (id: string) => editorRequest<EditorProject>(`/editor/projects/${id}`),
+  reopen: (id: string, exportFolder?: string) =>
+    editorRequest<EditorProject>(`/editor/projects/${id}/open`, {
+      method: 'POST',
+      body: JSON.stringify(exportFolder ? { export_folder: exportFolder } : {})
+    }),
+  remove: (id: string) => editorRequest<{ deleted: boolean }>(`/editor/projects/${id}`, { method: 'DELETE' }),
+  /** The job list, to follow a language-tabs job (KF). */
+  jobs: () => editorRequest<Job[]>('/jobs'),
+  /** Other languages as tabs (KF): the languages with a tab, and those made but not added yet. */
+  languages: (id: string) =>
+    editorRequest<{ tabs: { timeline: string; language: string }[]; pending: string[] }>(
+      `/editor/projects/${id}/languages`
+    ),
+  /** names: each new tab's name, as the editor showed the language ("Spanish (Español)"). */
+  makeLanguages: (
+    id: string,
+    body: { languages: string[]; dub: boolean; voices?: Record<string, string>; names?: Record<string, string> }
+  ) =>
+    editorRequest<{ job_id: number; languages: string[] }>(`/editor/projects/${id}/languages`, {
+      method: 'POST',
+      body: JSON.stringify(body)
+    }),
+  /** The Layout picker (KG): queue the project's rebuild in a gaming layout or a framing. */
+  layout: (id: string, body: { gaming: GamingSettings } | { crop: EditorFraming }) =>
+    editorRequest<{ job_id: number; layout: EditorLayout }>(`/editor/projects/${id}/layout`, {
+      method: 'POST',
+      body: JSON.stringify(body)
+    }),
+  applyLayout: (id: string) =>
+    editorRequest<{ layout: EditorLayout | null }>(`/editor/projects/${id}/layout/apply`, { method: 'POST' }),
+  /** Forget the layout made with `layout`: the person was told it did not go
+   *  in, so it must never go in at the next open (black-box run 2, X2). */
+  dropLayout: (id: string) =>
+    editorRequest<{ dropped: boolean }>(`/editor/projects/${id}/layout`, { method: 'DELETE' }),
+  /** The layout put into the editor while it shows the project (step KL): one
+   *  undo step there. A 409 with reason "not_live" means use applyLayout. */
+  applyLayoutLive: (id: string) =>
+    editorRequest<{ layout: EditorLayout | null; live: boolean; rev: number | null }>(
+      `/editor/projects/${id}/layout/apply_live`,
+      { method: 'POST' }
+    ),
+  /** Put in the animations queued for the project (HF-L), with the editor's window closed. */
+  applyAnimations: (id: string) =>
+    editorRequest<{ added: number; removed: number }>(`/editor/projects/${id}/animations/apply`, {
+      method: 'POST'
+    }),
+  applyLanguages: (id: string) =>
+    editorRequest<{ added: { timeline: string; language: string; voice: boolean }[] }>(
+      `/editor/projects/${id}/languages/apply`,
+      { method: 'POST' }
+    )
 }

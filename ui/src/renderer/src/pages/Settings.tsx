@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { panelSide, setPanelSide, subscribePanel, type PanelSide } from '../lib/assistantPanel'
 import {
   DEFAULT_APPEARANCE,
   FONTS,
@@ -16,14 +17,17 @@ import {
   setNotifyOnQueueEmpty
 } from '../lib/queueNotifications'
 import {
-  APP_LANGUAGES,
   LANGUAGE_NAMES,
   appLanguageSetting,
+  appLanguages,
   languageLabel,
   setAppLanguage,
+  sortByLabel,
   t
 } from '../lib/i18n'
 import AICard from '../components/AICard'
+import VoiceCard from '../components/VoiceCard'
+import ConnectAppsCard from '../components/ConnectAppsCard'
 import UploadPostCard from '../components/UploadPostCard'
 import DiscordCard from '../components/DiscordCard'
 import ClipUpdatesCard from '../components/ClipUpdatesCard'
@@ -31,17 +35,19 @@ import WoopSocialCard from '../components/WoopSocialCard'
 import YouTubeCard from '../components/YouTubeCard'
 import ConnectedAccountsCard from '../components/ConnectedAccountsCard'
 import RemoteRenderCard from '../components/RemoteRenderCard'
+import ExportSettingsCard from '../components/ExportSettingsCard'
 import { Folder } from '../components/icons'
 
 // Content languages offered in the dropdown — the transcription/caption
 // side accepts any ISO code via settings.yaml; these are the focus markets.
 // Same set the publishing pipeline translates into (multilingual/languages.py).
-const CONTENT_LANGUAGES: [string, string][] = [
-  ['auto', 'Auto-detect (per video)'],
-  ...Object.keys(LANGUAGE_NAMES)
-    .map((code): [string, string] => [code, languageLabel(code)])
-    .sort((a, b) => a[1].localeCompare(b[1]))
-]
+// A function, called in render, so the names follow the app's language.
+function contentLanguages(): [string, string][] {
+  return [
+    ['auto', t('Auto-detect (per video)')],
+    ...sortByLabel(Object.keys(LANGUAGE_NAMES)).map((code): [string, string] => [code, languageLabel(code)])
+  ]
+}
 
 function LanguageCard(): JSX.Element {
   const [contentLang, setContentLang] = useState('auto')
@@ -63,7 +69,7 @@ function LanguageCard(): JSX.Element {
           value={appLanguageSetting()}
           onChange={(e) => setAppLanguage(e.target.value)}
         >
-          {APP_LANGUAGES.map(([code, label]) => (
+          {appLanguages().map(([code, label]) => (
             <option key={code} value={code}>
               {label}
             </option>
@@ -90,9 +96,9 @@ function LanguageCard(): JSX.Element {
             }
           }}
         >
-          {CONTENT_LANGUAGES.map(([code, label]) => (
+          {contentLanguages().map(([code, label]) => (
             <option key={code} value={code}>
-              {code === 'auto' ? t('Auto-detect (per video)') : label}
+              {label}
             </option>
           ))}
         </select>
@@ -326,6 +332,9 @@ function VideoStorageCard(): JSX.Element {
 
 function AppearanceCard(): JSX.Element {
   const [appearance, setAppearance] = useState<Appearance>(loadAppearance)
+  // Which side AI Chat docks at. Kept with the panel (lib/assistantPanel),
+  // so it moves at once, without a restart, and the chat stays as it was.
+  const chatSide = useSyncExternalStore(subscribePanel, panelSide)
 
   const update = (patch: Partial<Appearance>): void => {
     const next = { ...appearance, ...patch }
@@ -367,6 +376,21 @@ function AppearanceCard(): JSX.Element {
           onChange={(e) => update({ scale: Number(e.target.value) })}
           className="w-full mt-1 accent-[#38BDF8]"
         />
+      </div>
+      <div>
+        <label htmlFor="app-chat-side" className="label">
+          {t('AI Chat side')}
+        </label>
+        <select
+          id="app-chat-side"
+          className="input mt-1"
+          value={chatSide}
+          title={t('Dock AI Chat at the right edge of the window, or at the left beside the sidebar. Handy with more than one monitor.')}
+          onChange={(e) => setPanelSide(e.target.value as PanelSide)}
+        >
+          <option value="right">{t('Right')}</option>
+          <option value="left">{t('Left')}</option>
+        </select>
       </div>
       <div className="flex items-end gap-3">
         <div>
@@ -781,6 +805,9 @@ export default function Settings(): JSX.Element {
       <NotificationsCard />
 
       <ExportFolderCard />
+      {/* What the Export buttons make: Original (the clip's own file) unless
+          a size, shape or quality is chosen here. */}
+      <ExportSettingsCard />
 
       <StorageCard />
       <VideoStorageCard />
@@ -788,6 +815,12 @@ export default function Settings(): JSX.Element {
       {/* Where the AI and transcription run: this PC first, or a cloud
           provider on the user's own key for PCs that cannot run them. */}
       <AICard onOpenModels={() => window.dispatchEvent(new Event('open-models'))} />
+      {/* The person's own AI apps (Claude Code, Codex...) working with
+          Clips Kitty and the open editor project (step K6). */}
+      <ConnectAppsCard />
+      {/* Who speaks a dub or a voice-over: the built-in voice, or the
+          person's own voice app on this PC. */}
+      <VoiceCard />
 
       <SetupCard />
 

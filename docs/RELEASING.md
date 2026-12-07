@@ -5,10 +5,42 @@ How to turn a commit into something a creator can install.
 ## Build
 
 ```
-pip install -r requirements-build.txt
 pip install torch torchvision --index-url https://download.pytorch.org/whl/cu130
+pip install -r requirements.txt -r requirements-build.txt
+pip install -U yt-dlp
 python scripts/build_installer.py
 ```
+
+**The torch line goes first.** Installed after `requirements.txt`, it does
+nothing: ultralytics has already pulled the CPU-only torch from PyPI, and pip
+calls that "already satisfied". If that has happened, remove it first with
+`pip uninstall -y torch torchvision`, then run the torch line again.
+
+**The build Python is checked before anything is frozen.** PyInstaller packs
+whatever that Python has installed, so `scripts/check_release_deps.py` (run by
+both build scripts) stops the build when the Python is not 3.11 or when an
+installed package is outside what `requirements.txt` and
+`requirements-build.txt` allow, with one plain line per problem:
+
+```
+yt-dlp is 2026.8.19; requirements.txt wants >=2026.11.23
+```
+
+It also writes `build/BUILD-VERSIONS.txt`: the Python and every installed
+package with its version. The installer build copies it into `release/`. Run
+the check on its own with `python scripts/check_release_deps.py`.
+
+**Never `pip install -U -r requirements.txt`.** That upgrades every package to
+the newest version the ranges allow, versions nobody has run the app on.
+Install the files as above, which raises only what is below a floor, and
+upgrade yt-dlp on its own: it is the one package that should always be newest,
+because sites change.
+
+The front end is installed with `npm ci`, exactly as `ui/package-lock.json`
+says. After packing, the build checks that `resources/legal/` (LICENSE,
+NOTICE and the licence texts in `licences/`) and the engine's
+`THIRD-PARTY-LICENSES.txt` are in `release/win-unpacked`, and in the `.appx`
+for the Store build. It stops if any is missing.
 
 **The torch line is not optional and not in `requirements.txt`.** It cannot be:
 the Windows wheel on PyPI is CPU-only, so the CUDA build is chosen by the index
@@ -16,7 +48,7 @@ you install from, and whichever one this machine happens to have is the one
 that ships. Building on the default wheel produces an installer that works and
 has no GPU support whatsoever. The build refuses to start in that case, and
 warns if the CUDA is too old for current cards, but the reliable fix is to run
-the line above.
+the torch line first, as above.
 
 One command, and it stops at the first failure with an explanation. Expect
 **about two and a half hours**: 149 minutes at 0.1.0, nearly all of it
@@ -30,9 +62,69 @@ one deliberately, run its script with `--force`:
 
 ```
 python scripts/fetch_ffmpeg.py --force     # pinned version + SHA-256; bump both on purpose
-python scripts/fetch_ollama.py --force     # also re-run after bumping OLLAMA_VERSION
+python scripts/fetch_ollama.py --force     # pinned version + SHA-256; bump both together
 python scripts/fetch_whisper.py --force
 ```
+
+Clips Kitty Editor is staged by hand before every build, from the fork's
+Windows Actions build (`build-windows.yml` in ColinGPT9/clips-kitty-editor):
+
+```
+python scripts/fetch_editor.py --from-zip <artifact.zip>    # or --from-dir <unzipped bundle>
+```
+
+It checks the zip and every file against the pin in `scripts/fetch_editor.py`
+and fills `build/editor/`, which ships as `resources/editor`. Both build
+scripts stop with a plain message when it is missing or changed, and check the
+packed copy file by file afterwards. To move to a new editor build, run
+`python scripts/fetch_editor.py --print-pin <bundle> --zip <artifact.zip>`,
+paste the dict it prints over `PIN`, and update the version and commit in the
+"Clips Kitty Editor" section of NOTICE. Then set `release_tag` to
+`clips-kitty-editor-<version>-<first 8 of the commit>` and `zip_url` to match,
+and publish the new zip as below.
+
+With no option, `python scripts/fetch_editor.py` keeps a `build/editor/` that
+already matches the pin (no network), and otherwise downloads the zip from
+`PIN["zip_url"]`, a release asset on the fork. `--from-zip` and `--from-dir`
+never use the network. Until the asset is published, the download stops with
+"The editor zip is not published yet ... The owner needs to publish it first".
+
+### Publish the editor zip (at packaging, only on the owner's go)
+
+The editor's zip is published as a release on its own fork, next to the
+source code it was built from. Nothing does this automatically, and it is not
+done before the owner says to package and publish. For the pinned build:
+
+| | |
+|---|---|
+| Repository | `ColinGPT9/clips-kitty-editor` |
+| Tag (new, on commit `a7ae71414ce347f7395bd22d402016f2e2fbe419`) | `clips-kitty-editor-0.2.12-a7ae7141` |
+| Release title | `Clips Kitty Editor 0.2.12 (a7ae7141)` |
+| Asset name | `clips-kitty-editor-windows-x86_64.zip` |
+| The file | the artifact `clips-kitty-editor-windows-x86_64` of the fork's `build-windows.yml` run 47586852079, as GitHub's "download artifact" gives it (164,826,545 bytes) |
+| Its SHA-256 | `80e94be9f1e7e609b525d39040bd21fd02f489d746e0b6a233c93d63b669f5b8` |
+
+1. Check the zip first: `certutil -hashfile <zip> SHA256` must print the
+   SHA-256 above. A different number means a different file: stop.
+2. On GitHub, open the fork's Releases, "Draft a new release", create the tag
+   above on the commit above (not on the default branch's tip), use the title
+   above, and attach the zip renamed to the asset name above. Say in the notes
+   that it is built from that commit, under AGPL-3.0-or-later, and that its
+   source is the tagged commit.
+3. Publish it as a normal release (not a pre-release or a draft).
+4. Check: `python scripts/fetch_editor.py --dest <empty folder>` downloads it
+   and reports the 30 files checked.
+
+The animations need nothing by hand. Step 2 fetches the pinned Node.js 22
+(`scripts/fetch_node.py`: the win-x64 zip and its SHASUMS256.txt from
+nodejs.org, node.exe and LICENSE only) and HyperFrames with its pinned Chrome
+(`scripts/fetch_hyperframes.py`, which needs a system Node 22 and npm on the
+build PC), and both build scripts stage them with `--stage` into `build/node`
+and `build/hyperframes` just before packing, checked against their pins. They
+ship as `resources/node` and `resources/hyperframes`. To move to a newer Node
+22, edit `PIN` in `scripts/fetch_node.py`; to a new HyperFrames or Chrome,
+install it, run `python scripts/fetch_hyperframes.py --print-pin` and paste the
+two lines it prints, then update the "Animations" section of NOTICE.
 
 `--skip-backend` and `--skip-ui` reuse the previous run's output. Use them
 when only the icon or the packaging config changed, but **never** when
@@ -221,8 +313,9 @@ untested.
 ## What the installer does and does not carry
 
 **Included:** the Electron app, the frozen Python engine, every Python
-dependency, CUDA PyTorch, FFmpeg, the Ollama runtime, and the YOLO, TalkNet
-and Whisper weights. No Python install, no second installer, no PATH edits,
+dependency, CUDA PyTorch, FFmpeg, the Ollama runtime, the YOLO, TalkNet
+and Whisper weights, and Clips Kitty Editor (`resources/editor`, a separate
+AGPL-3.0-or-later program with its own licence files; about 404 MB installed). No Python install, no second installer, no PATH edits,
 no terminal. A creator installs Clips Kitty and nothing else.
 
 The bundled Ollama listens on **127.0.0.1:11435**, not its default 11434, so

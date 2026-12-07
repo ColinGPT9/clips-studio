@@ -159,7 +159,7 @@ flowchart TD
 
 **Creator Profiles（创作者档案）。** 应用会跨视频为每位创作者建立知识库：反复出现的话题、系列、合作者、常用梗，以及持续进行的故事线。这些上下文帮助它写出准确的标题，发现前后呼应的梗。它刻意保持保守：口头禅必须真的重复出现才算数，不再被提及的知识会进入休眠，而且它带来的每一点加分都是附加的、有上限的，并且可以关闭。
 
-**视频编辑器。** 非破坏性编辑：修剪、内部剪切、静音、静音单词、音量、淡入淡出、速度、开头钩子文字、音乐和水印都以操作的形式保存，在渲染时才应用。还有一个 AI 编辑聊天（*"把它加长 5 秒"*、*"字幕写成了 gost，应该是 ghost"*），由模型提出修改，经过校验的代码负责执行。
+**视频编辑器。** Clips Kitty Editor 基于开源的 Concat 编辑器，在时间线上打开每个片段：剪切、静音、音量、淡入淡出、速度、字幕、音乐、调色风格、标题以及叠加在视频上的图片。其他语言的字幕和配音也在这里。AI 编辑聊天会在之后的更新中回来。动画无论是手动添加还是通过 AI Chat 添加，都会作为独立图层放在同一条时间线上。
 
 **长视频处理。** 一条可选的 16:9 路径，使用同样的分析：横屏片段、适合 X/Twitter 时长的剪辑、精选集锦，或去掉冷场的完整直播。
 
@@ -171,6 +171,8 @@ flowchart TD
 
 ## 功能
 
+- **Clips Kitty Editor**：应用内的完整视频编辑器，基于开源编辑器 Concat。对任意片段点“编辑”，它就会带着 AI 的取景、剪辑点和字幕打开，随时可改；整段视频或你自己的文件也能这样打开。它随安装程序一起提供，无需另外下载。
+- **动画**：姓名条、订阅按钮、标题卡等，由 HyperFrames 制作。让 AI Chat 帮你加一个，或在编辑器的“动画”标签页里手动挑选。每个动画都是独立的图层，可以移动、裁剪或删除；游戏片段还有一个在任何游戏画面上都清晰可读的 GG 弹出动画。
 - **多模态片段检测**：融合说话内容、音频兴奋度、画面活跃度、画面中的反应，以及开头钩子/高潮的强度，为每个时刻打 0–100 分。每个达到质量线的片段都会保留，没有随意设定的数量上限。
 - **识别说话人的人脸追踪**：YOLOv8 姿态检测让主体保持居中；在多人画面中，镜头会跟随**真正在说话的人**，由 TalkNet 主动说话人检测根据人脸和音频共同判断，而不是根据动作。说话人换了，画面会像剪辑师那样直接**切**过去，而不是平移扫过去。只裁切构图：从不拉伸，从不变形。
 - **Podcast mode（播客模式）**：对于多机位素材，每个镜头都对准 TalkNet 听到正在说话的那个人，得到稳定的裁切；裁切在机位切换的那一帧准确换过去，没有平移。在较长的镜头里，会切到说话一秒或更久的新说话人，一声短笑不会让它移动。
@@ -181,8 +183,8 @@ flowchart TD
 
   参见 [docs/SPORTS.md](../../docs/SPORTS.md)。
 - **可编辑的烧录字幕**：逐词同步，样式随你设置（颜色、大小、位置、每行字数、大小写，或者关闭）。导出前可以逐行修正转写错误。有两个人说话时，第二位说话人的字幕可以换一种颜色，认错了的也可以手动改过来。
-- **AI 编辑聊天**：用大白话说出哪里不对，它就会重新剪。
-- **Ask Clips Kitty**：仪表盘底部的文本框。用一句话说出你想要什么，比如*"剪一下这场直播，一定要包括我被 boss 打死的那段，用大号黄色字幕"*，它就会把视频加入队列，告诉片段挑选器要找什么，并设置你提到的选项。**它需要 Gemma 4 模型**：参见[底部的文本框需要 Gemma 4](#the-text-box-at-the-bottom-needs-gemma-4)。
+- **AI 编辑聊天**（之后的更新中回归）：用大白话说出哪里不对，它就会重新剪。
+- **AI Chat**（原名 Ask Clips Kitty）：停靠在每个页面旁边的聊天面板，就像 VS Code 里的聊天扩展（关掉后，点右上角的 AI Chat 按钮或按 Ctrl+Alt+I 就能找回）。用一句话说出你想要什么，比如*"剪一下这场直播，一定要包括我被 boss 打死的那段，用大号黄色字幕"*，它就会把视频加入队列，告诉片段挑选器要找什么，并设置你提到的选项。用回形针按钮附上一个视频，它就会帮你剪成片段；也可以让它给某个片段加动画。**它需要 Gemma 4 模型**：参见[底部的文本框需要 Gemma 4](#the-text-box-at-the-bottom-needs-gemma-4)。
 - **AI 生成标题、简介和话题标签**，导出前都可以编辑。
 - **Creator Profiles（创作者档案）**：应用会随着时间了解每位创作者，从而更好地挑选片段、起标题。所有内容都留在你的电脑上，你可以查看、更正或清除。
 - **多语言发布**：19 种语言，烧录之前可以先审阅。
@@ -190,7 +192,7 @@ flowchart TD
 - **长视频导出**：16:9 片段、集锦，或去除重复内容的直播剪辑版。集锦的简介带有**章节时间戳**，观众可以在 YouTube 上在各个时刻之间跳转。
 - **水印和品牌配置**：按创作者设置的默认值会自动应用。
 - **模型管理器**：在应用内更换 AI 大脑；下载、删除和切换模型都有进度条，不需要终端。
-- **在编辑器里直接发布到 YouTube**：标题、简介、标签、缩略图、播放列表、受众和可见性，然后立即上传或定时发布。可选功能，默认关闭，使用的是你自己的 Google API 密钥。
+- **在 Publish 窗口中发布到 YouTube**：标题、简介、标签、缩略图、播放列表、受众和可见性，然后立即上传或定时发布。可选功能，默认关闭，使用的是你自己的 Google API 密钥。
 - **应用内反馈**：自动收集诊断信息的错误报告，不需要账户。
 - **无障碍界面**：键盘焦点、减少动态效果、可调整的字体和字号。
 
@@ -232,9 +234,11 @@ flowchart TD
 
 从源码运行，需要安装程序原本会帮你打包好的那些东西：
 
-- **Python 3.10+** 和 **Node.js 18+**
-- PATH 中可用的 **[FFmpeg](https://ffmpeg.org/download.html)**
+- **Python 3.11**（3.10 以及 3.13 或更新版本无法安装全部库）和 **Node.js 22 LTS**。可以用 `winget install Python.Python.3.11` 安装 Python 3.11。
+- **[FFmpeg](https://ffmpeg.org/download.html) 5.1 或更新版本**，或者用 `python scripts/fetch_ffmpeg.py` 获取经过测试的 8.1.2
 - 已经拉取了模型的 **[Ollama](https://ollama.com)**：`ollama pull gemma:7b`
+- **Windows 10 22H2 或 11，x64**，以及支持 **AVX2** 的 CPU
+- 使用 GPU：**NVIDIA 驱动 580 或更新版本**，以及下面步骤里的 cu130 版 PyTorch
 
 <a id="install-and-run"></a>
 
@@ -254,17 +258,31 @@ flowchart TD
 
 ### 从源码运行
 
-```bash
-git clone https://github.com/ColinGPT9/clips-studio
-cd clips-studio
-pip install -r requirements.txt
+每一行都在同一个 PowerShell 窗口里运行：应用会启动这个窗口里的 `python`。如果电脑没有 NVIDIA 显卡，请跳过 NVIDIA 那一行。
+
+```powershell
+git clone https://github.com/ColinGPT9/clips-studio C:\clips-studio
+cd C:\clips-studio
+py -3.11 -m venv .venv
+Set-ExecutionPolicy -Scope Process Bypass -Force    # 允许这个窗口运行 Activate.ps1 和 npm
+.venv\Scripts\Activate.ps1
+# 仅限 NVIDIA 显卡：先装 GPU 版 PyTorch（没有 NVIDIA 就跳过）
+py -m pip install torch==2.13.0 torchvision==0.28.0 --index-url https://download.pytorch.org/whl/cu130
+py -m pip install -r requirements.txt
+py scripts/fetch_ffmpeg.py        # FFmpeg 8.1.2，如果你的是 5.1 或更新版本就不需要
 
 cd ui
 npm install
-npm run dev        # opens the Clips Kitty desktop app
+$env:CLIPS_KITTY_EDITOR_DIR = "C:\clips-kitty-editor"    # 解压后的编辑器，见下文
+npm run dev        # 打开 Clips Kitty 桌面应用
 ```
 
-应用会自动启动它自己的 Python 引擎。在 **Clip Editor**（片段编辑器）中粘贴链接，点击 *Generate clips*（生成片段），就能实时看到进度。
+- **Clips Kitty Editor：**从 [Releases](https://github.com/ColinGPT9/clips-studio/releases) 下载 `clips-kitty-editor-windows-x86_64.zip` 并解压。`CLIPS_KITTY_EDITOR_DIR` 就是这个文件夹，也就是放着 `clips-kitty-editor.exe` 的那个。
+- 文件夹路径要短，并且不要放在 OneDrive 里，例如 `C:\clips-studio`。
+- 杀毒软件或智能应用控制（Smart App Control）可能会拦截 `api.exe`、`ollama.exe` 或编辑器。如果某个部分启动不了，请在那里允许它。
+- 以后再启动时，在 `C:\clips-studio` 打开 PowerShell，重新运行 `Set-ExecutionPolicy`、`Activate.ps1` 和 `$env:CLIPS_KITTY_EDITOR_DIR` 这几行，然后运行 `cd ui` 和 `npm run dev`。
+
+应用会自动启动它自己的 Python 引擎。在 **Dashboard**（仪表板）中粘贴链接，点击 *Generate clips*（生成片段），就能实时看到进度。
 
 自己构建安装程序只需要一条命令。参见 [CONTRIBUTING.md](../../CONTRIBUTING.md#building-the-windows-installer)。
 
@@ -394,7 +412,7 @@ Clips Kitty 每天都在这台机器上开发和测试，所以如果你想对�
 
 ## 发布到 YouTube
 
-默认关闭。在 **Settings → Publish to YouTube**（设置 → 发布到 YouTube）中开启后，编辑器里会出现一个 **YouTube** 标签页：填写标题、简介、标签、缩略图、播放列表、受众和可见性，然后点击 **Upload now**（立即上传）。如果你有未保存的编辑，Clips Kitty 会先渲染片段，然后直接上传到你的频道。没有导出步骤，也没有单独的发布页面。你始终不用离开编辑器。
+默认关闭。在 **Settings → Publish to YouTube**（设置 → 发布到 YouTube）中开启后，片段的 **Publish**（发布）窗口（在 Clips 页面或编辑器中）会多出一个 **YouTube (direct upload)**（YouTube 直接上传）部分：填写标题、简介、标签、缩略图、播放列表、受众和可见性，然后点击 **Upload now**（立即上传）。Clips Kitty 会把片段直接上传到你的频道。没有导出步骤，也没有单独的发布页面。
 
 如果你保持关闭，应用里的任何地方都不会有变化。
 
@@ -446,7 +464,7 @@ Shorts 不需要任何特殊处理：没有单独的模式，也不需要 `#Shor
 
 ## 一次发布到所有平台
 
-同样默认关闭。在 **Settings → Publish through WoopSocial**（设置 → 通过 WoopSocial 发布）中开启后，编辑器里会出现一个 **Publish**（发布）标签页：选择你的平台——或者点击 **Everywhere**（全部平台）——标题和简介只写一次，一次上传就会同时发到 YouTube、TikTok、Instagram、Facebook、X、Threads、LinkedIn、Pinterest 和 Bluesky。Clip Editor 中的 **Publish all**（全部发布）可以处理一整批，并且会错开时间，免得十几个片段在同一秒发出去。
+同样默认关闭。在 **Settings → Publish through WoopSocial**（设置 → 通过 WoopSocial 发布）中开启后，在片段的 **Publish**（发布）窗口（在 Clips 页面或编辑器中）选择你的平台——或者点击 **Everywhere**（全部平台）——一次上传就会同时发到 YouTube、TikTok、Instagram、Facebook、X、Threads、LinkedIn、Pinterest 和 Bluesky。Clips 页面中的 **Publish all**（全部发布）可以处理一整批，并且会错开时间，免得十几个片段在同一秒发出去。
 
 这项功能**不是本地的**。片段及其信息会发送到一个发布服务，由它负责投递，并保管与你社交账户的连接，所以 Clips Kitty 从不索要任何社交平台的密码。应用的其他部分仍然在你的电脑上运行。
 

@@ -36,7 +36,7 @@ jobs:
       - name: Compile every module
         # Catches syntax errors across the whole engine in seconds, without
         # installing PyTorch. Import checking would need ~4 GB of wheels.
-        run: python -m compileall -q analysis connected_accounts core creator llm longform multilingual plugins publish sdk server sources sports stream_workflows transcription video video_editor main.py
+        run: python -m compileall -q analysis campaigns connected_accounts core creator gaming kitty_editor llm longform multilingual plugins publish remote_render sdk server sources sports stream_workflows transcription video video_editor voice main.py
 
       - name: Install what these checks need
         # NOT requirements.txt — that pulls ~4 GB of PyTorch wheels to run a
@@ -115,7 +115,7 @@ jobs:
         run: >-
           pip install --quiet pytest requests httpx numpy pillow
           "PyYAML>=6.0.3,<7" "fastapi>=0.141.1,<1" "opencv-python-headless>=4.14.0.94,<5"
-          "yt-dlp>=2026.8.19" "defusedxml>=0.7.1,<1"
+          "yt-dlp>=2026.11.23" "defusedxml>=0.7.1,<1"
           "keyring>=25.6,<26" "websockets>=14,<17"
 
       - name: FFmpeg, for the example pipeline's end-to-end test and the compatibility check
@@ -127,6 +127,16 @@ jobs:
           tests/test_example_pipeline.py tests/test_catalog.py
           tests/test_connected_accounts_*.py tests/test_connected_feed.py tests/test_twitch_*.py
           tests/test_stream_workflow*.py tests/test_automation.py tests/test_text_updates_api.py
+          tests/test_render_argv_snapshots.py
+          tests/test_export_presets_ffmpeg.py tests/test_export_route.py tests/test_woopsocial_smaller_copy.py
+          tests/test_remake.py tests/test_remake_routes.py tests/test_remake_worker.py tests/test_rerender_edit_follows.py
+          tests/test_remake_in_use.py tests/test_remake_files.py tests/test_remake_lasting_marks.py
+          tests/test_caption_render_ffmpeg.py tests/test_fonts_routes.py
+          tests/test_creator_description.py tests/test_audio_library_routes.py
+          tests/test_library_music_render_ffmpeg.py tests/test_remote_render.py
+          tests/test_project_routes.py tests/test_voice_routes.py
+          tests/test_kitty_editor_routes.py tests/test_kitty_editor_guards.py
+          tests/test_kitty_editor_fastbase.py
 
   sdk-windows:
     name: SDK (Windows)

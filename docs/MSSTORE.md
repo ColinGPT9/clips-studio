@@ -147,7 +147,7 @@ package for testing requires it as well.
 `--skip-backend` reuses the frozen Python engine from a previous build, which
 saves several minutes when you are only changing packaging.
 
-The result is `release/Clips Kitty-<version>-x64.appx`, around 6 GB.
+The result is `release/Clips Kitty-<version>-x64.appx`, around 7.5-8 GB.
 
 ### About the version number
 
@@ -390,11 +390,26 @@ reality:
 | Donate button | PayPal in a locked-down in-app window | PayPal in the system browser |
 
 Everything else (the engine, the models, the pipeline, the data directory) is
-identical.
+identical, with one difference: uninstalling the Store app deletes the data
+folder, so its videos, clips, projects and AI models go too.
+
+Both carry the animations whole: Node.js 22 (`resources/node`, node.exe only)
+and HyperFrames with its pinned chrome-headless-shell (`resources/hyperframes`),
+staged and checked by `scripts/fetch_node.py --stage` and
+`scripts/fetch_hyperframes.py --stage`. The app's own code and these programs
+are never downloaded, and the built-in animations need no download. Only when
+the person picks an animation from HyperFrames' online catalog does the app
+download that animation's HTML and JS (with its CSS and a short preview video)
+and render it in the bundled headless Chrome. The submission sheet's
+certification note declares this (policy 10.2.2). HyperFrames' writable cache
+(catalog blocks, fonts, renders) is per user in
+`%LOCALAPPDATA%\Clips Studio\hyperframes-cache` (under the data folder when
+`CLIPS_STUDIO_DATA_DIR` is set), because the package folder is read-only. If the bundled Chrome is missing the app says to
+reinstall instead of letting HyperFrames download one.
 
 ## Known gaps
 
-- **The package is around 6 GB**, mostly CUDA PyTorch. Under the Store's 25 GB
+- **The package is around 7.5-8 GB**, mostly CUDA PyTorch. Under the Store's 25 GB
   cap, but every release means re-uploading it.
 - **It cannot be built in CI.** A GitHub-hosted runner has 14 GB of disk; the
   unpacked app alone is larger than that. Building the Store package is a local

@@ -15,7 +15,7 @@
 
 # Extractors break whenever a site changes, so this is the one dependency
 # you always want newest. No ceiling.
-yt-dlp>=2026.8.19
+yt-dlp>=2026.11.23
 # YouTube's player JavaScript solver scripts for the YouTube cookies fallback
 # (run by the bundled QuickJS, scripts/fetch_quickjs.py). Bump with yt-dlp: it
 # expects the version in yt_dlp/extractor/youtube/jsc/_builtin/vendor/_info.py.
@@ -27,18 +27,20 @@ yt-dlp-ejs==0.8.0
 # interchangeable with another MFCC implementation.
 python_speech_features>=0.6,<1
 faster-whisper>=1.2.1,<2
-# faster-whisper pulls in PyAV as a transitive dependency with no ceiling of
-# its own. PyAV 19 breaks audio decode under faster-whisper on Python 3.12+
-# when running from source (issue #299): raises `open() got an unexpected
-# keyword argument 'metadata_errors'`. The installer is unaffected — it
-# bundles a working PyAV build — this floor only matters for anyone running
-# `pip install -r requirements.txt` directly.
+# PyAV 19 removed av.open's metadata_errors argument, which faster-whisper
+# 1.2.1 still passes, so transcription fails on Python 3.12+ (#299). Drop this
+# ceiling once a faster-whisper release checks the PyAV version.
 av<19
 # faster-whisper's engine (CTranslate2) is a CUDA 12 build and needs cuBLAS 12
 # on an NVIDIA GPU; PyTorch's CUDA 13 build only has cuBLAS 13. Without this,
 # Whisper falls back to the CPU (issue #111). Windows only: that's where the
 # app ships, and the Linux image runs on the CPU.
-nvidia-cublas-cu12>=12.4,<13 ; sys_platform == "win32"
+# 12.8 is the CUDA 12 toolkit CTranslate2 4.8+ is built with.
+nvidia-cublas-cu12>=12.8,<13 ; sys_platform == "win32"
+# 4.8.2 loads torch only when converting, so a damaged torch no longer stops transcription (#263).
+ctranslate2>=4.8.2,<5
+# python_speech_features (TalkNet's MFCCs, video/asd.py) imports scipy but does not declare it.
+scipy>=1.11,<2
 ultralytics>=8.4.116,<9
 # <5 matters. opencv-python 5.0 is out and pip takes it without this.
 opencv-python>=4.14.0.94,<5
@@ -58,6 +60,12 @@ uvicorn[standard]>=0.52.4,<1
 
 # ---- everything else -------------------------------------------------------
 requests>=2.34.2,<3
+# Every HTTPS download and upload trusts this: 2026.10.19 drops the compromised emSign roots.
+certifi>=2026.10.19
+# Used directly too (campaigns/discord_http.py, remote_render/tls.py); 2.8 fixes high-severity advisories.
+urllib3>=2.8,<3
+# Imported directly (video/outro.py, video/thumbnail.py, video/mascot_art.py); 9.x carries known advisories.
+pillow>=10.1,<14
 # Connected Accounts uses the OS keychain outside Windows. On Windows it goes
 # through core/secrets (DPAPI), so keyring is neither installed nor bundled
 # there (clips-studio.spec excludes it). Fails closed without an unlocked
@@ -91,4 +99,15 @@ nvidia-ml-py>=12.575.51,<14
 #
 # Voices are NOT bundled: ~60 MB each across 15 languages, downloaded on
 # demand into data/voices/ the first time a language is dubbed.
-piper-tts>=1.5.0,<2
+# <1.9: 1.9 renames the package to piper_tts; move this with the spec's collect_all("piper").
+piper-tts>=1.5.0,<1.9
+# ---- The built-in voice ------------------------------------------------
+# Kokoro, inside the engine, on the CPU (voice/engines/kokoro.py): the voice
+# Settings → Voice calls "Built-in". Runs on the onnxruntime above; brings
+# espeakng-loader (the espeak-ng library and its data, 18 MB) and phonemizer.
+# Pinned exactly: the measured languages, and "the same seed gives the same
+# bytes", were checked against this version (docs/editor-suite/api/
+# stepV1-voice.md). Its two model files are NOT installed by pip: they are
+# fetched by scripts/fetch_kokoro.py into models/kokoro/ and bundled into the
+# installer, so nothing is downloaded while the app runs.
+kokoro-onnx==0.6.1

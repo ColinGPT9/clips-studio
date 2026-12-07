@@ -1,5 +1,4 @@
 {
-  "Clip Editor": "Éditeur de clips",
   "Creators": "Créateurs",
   "Models": "Modèles",
   "Settings": "Paramètres",
@@ -93,7 +92,6 @@
   "Links / screenshots of that feature (optional)": "Liens / captures de cette fonctionnalité (facultatif)",
   "Which part of the app is this about? (optional)": "Quelle partie de l’app est concernée ? (facultatif)",
   "The app’s look & controls": "L’apparence et les commandes",
-  "The clip editor": "L’éditeur de clips",
   "AI results (clips picked, captions, titles)": "Résultats de l’IA (clips, sous-titres, titres)",
   "Speed / freezes": "Vitesse / blocages",
   "YouTube videos": "Vidéos YouTube",
@@ -313,7 +311,6 @@
   "why it helps": "en quoi cela serait utile",
   "Translate these languages first - Export writes the text you have reviewed.": "Traduisez d’abord ces langues : l’export utilisera le texte que vous aurez relu.",
   "Off - original captions": "Désactivé — sous-titres d’origine",
-  "Dubbing needs one extra local package (Piper). Install it with: pip install piper-tts - then restart the app. Voices download per language, about 60 MB each, and stay on your PC.": "Le doublage nécessite un paquet supplémentaire installé en local (Piper). Installez-le avec : pip install piper-tts, puis redémarrez l’application. Les voix sont téléchargées par langue (environ 60 Mo chacune) et restent sur votre ordinateur.",
   "saved - Export will use your version.": "enregistrées — l’export utilisera votre version.",
   "discarded - translate again for a fresh version.": "abandonnées — relancez la traduction pour obtenir une nouvelle version.",
   "videos at a time - start these, then add more when one finishes.": "vidéos à la fois — lancez leur traitement, puis ajoutez-en d’autres lorsqu’une vidéo est terminée.",
@@ -325,5 +322,8 @@
   "Stopping - the current video finishes, then the queue stops.": "Arrêt en cours — le traitement de la vidéo actuelle se termine avant l’arrêt de la file d’attente.",
   "Stopped - nothing runs until you press Start queue.": "Arrêté — aucun traitement ne reprendra avant que vous cliquiez sur « Démarrer la file d’attente ».",
   "Nothing to clean up - no leftovers on disk.": "Aucun nettoyage nécessaire — aucun fichier résiduel sur le disque.",
-  "These are the biggest thing on disk and are NOT touched - editing, re-rendering and translated burns all read them. Delete a video from the Dashboard to remove its source along with its clips.": "Ce sont les fichiers les plus volumineux sur le disque et ils ne sont PAS supprimés : ils servent au montage, aux nouveaux rendus et à l’incrustation des traductions. Pour supprimer une vidéo source et ses clips, passez par le tableau de bord."
+  "These are the biggest thing on disk and are NOT touched - editing, re-rendering and translated burns all read them. Delete a video from the Dashboard to remove its source along with its clips.": "Ce sont les fichiers les plus volumineux sur le disque et ils ne sont PAS supprimés : ils servent au montage, aux nouveaux rendus et à l’incrustation des traductions. Pour supprimer une vidéo source et ses clips, passez par le tableau de bord.",
+  "System (Windows) language": "Langue du système (Windows)",
+  "Not set": "Non défini",
+  "Translating into {language}": "Traduction en cours : {language}"
 }

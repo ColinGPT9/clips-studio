@@ -31,8 +31,8 @@ REPO = "https://github.com/ColinGPT9/clips-studio"
 # "Which release runs plugins" in versioning.md; other pages repeat it word
 # for word.
 RELEASE_SENTENCE = "Clips Kitty 2.1.0 is the first release that runs plugins, and it comes with SDK 1.3.0."
-# The newest release in CHANGELOG.md when that sentence was written.
-NEWEST_RELEASE_WHEN_WRITTEN = "2.1.0"
+# The newest release in CHANGELOG.md when that sentence was last checked.
+NEWEST_RELEASE_WHEN_WRITTEN = "3.0.0"
 CHANGELOG_TOP = ("No version is on PyPI yet. Clips Kitty bundles the SDK from the commit it is built from, "
                  "so a plugin always runs with the SDK of the Clips Kitty it runs in.")
 # The SDK imports only the standard library, apart from these lazy imports,
