@@ -294,7 +294,7 @@ donanımsal video kodlama (otomatik algılanır, CPU yedeğiyle) ve Ollama üzer
   altyazılar büyük ve sarı olsun"*; videoyu sıraya alır, klip seçiciye neye bakması
   gerektiğini söyler ve belirttiğiniz seçenekleri ayarlar. Ataş düğmesiyle bir video ekleyin, ondan klipler çıkarsın; ya da bir klibe animasyon eklemesini isteyin. **Bir Gemma 4 modeli
   gerekir**: bkz.
-  [Alttaki metin kutusu Gemma 4 gerektirir](#the-text-box-at-the-bottom-needs-gemma-4).
+  [AI Chat, araç kullanabilen bir model gerektirir](#ai-chat-needs-a-model-that-can-use-tools).
 - **Yapay zekâ ile başlıklar, açıklamalar ve hashtag'ler**; hepsi dışa aktarmadan önce
   düzenlenebilir.
 - **İçerik üreticisi profilleri**: uygulama zamanla her içerik üreticisini tanır ve
@@ -513,22 +513,23 @@ kapatmak [#38](https://github.com/ColinGPT9/clips-studio/issues/38) numaralı ko
 Ollama'nın sunduğu her model çalışır ve geçiş yapmak tek tık. Çeviri, klip çıkarmadan
 *farklı* bir model kullanabilir. `llm.translation_model` ayarını yapın.
 
+<a id="ai-chat-needs-a-model-that-can-use-tools"></a>
 <a id="the-text-box-at-the-bottom-needs-gemma-4"></a>
 
-### Alttaki metin kutusu Gemma 4 gerektirir
+### AI Chat, araç kullanabilen bir model gerektirir
 
-Kontrol panelinin altındaki metin kutusu **Ask Clips Kitty**, yalnızca uygulamanın
+Her sayfanın yanındaki sohbet paneli **AI Chat**, yalnızca uygulamanın
 araçlarını kullanabilen bir modelle çalışır. Gemma 4 bunu yapabilir. `gemma:7b` ve Gemma 3
 modelleri yapamaz; kurulum da grafik kartı olmayan ya da 8 GB veya daha fazla VRAM'i olan
 bir bilgisayara bunlardan birini kurar. Böyle bir bilgisayarda bir Gemma 4 modeli
-ekleyene kadar kutu çalışmaz: 2.0 sürümü *"No installed model can use tools"* (Araç
-kullanabilen kurulu model yok) der, sonraki sürümler ise indirmeyi kutunun içinde önerir.
+ekleyene kadar panel çalışmaz: 2.0 sürümü *"No installed model can use tools"* (Araç
+kullanabilen kurulu model yok) der, sonraki sürümler ise indirmeyi panelin içinde önerir.
 
 Klipleriniz hangi modelle seçilirse seçilsin, **Models** sayfasında yanına bir Gemma 4
 modeli kurun: 6 GB veya daha fazla belleği olan bir grafik kartında `gemma4:e4b`, daha
-azında `gemma4:e2b`. O modele geçmeniz gerekmez. Kutu onu kendisi bulur ve klipleriniz
+azında `gemma4:e2b`. O modele geçmeniz gerekmez. AI Chat onu kendisi bulur ve klipleriniz
 yine seçtiğiniz model tarafından seçilir. Yapay zekâyı OpenRouter üzerinden
-çalıştırıyorsanız kutu o modeli kullanır ve hiçbir şey kurmanız gerekmez.
+çalıştırıyorsanız AI Chat o modeli kullanır ve hiçbir şey kurmanız gerekmez.
 
 <a id="tested-hardware-and-performance"></a>
 

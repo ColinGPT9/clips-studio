@@ -294,7 +294,7 @@ y el LLM en la GPU a través de Ollama.
   en una frase, como *"haz clips de este stream, asegúrate de incluir cuando me mató el jefe,
   con subtítulos grandes y amarillos"*, y pone el video en la cola, le dice al selector de
   clips qué buscar y ajusta las opciones que mencionaste. Adjunta un video con el botón del clip y lo convierte en clips, o pide una animación sobre un clip. **Necesita un modelo Gemma 4**:
-  consulta [El cuadro de texto de abajo necesita Gemma 4](#the-text-box-at-the-bottom-needs-gemma-4).
+  consulta [AI Chat necesita un modelo que pueda usar herramientas](#ai-chat-needs-a-model-that-can-use-tools).
 - **Títulos, descripciones y hashtags con IA**, todos editables antes de exportar.
 - **Perfiles de creador**: la app aprende de cada creador con el tiempo para elegir y
   titular mejor los clips. Todo se queda en tu computadora, y puedes revisarlo, corregirlo o
@@ -507,22 +507,23 @@ eligen mejores momentos. Cerrar esa brecha es el objetivo de [#38](https://githu
 Cualquier modelo que sirva Ollama funciona, y cambiar es un clic. La traducción puede usar
 un modelo *distinto* al de los clips. Configura `llm.translation_model`.
 
+<a id="ai-chat-needs-a-model-that-can-use-tools"></a>
 <a id="the-text-box-at-the-bottom-needs-gemma-4"></a>
 
-### El cuadro de texto de abajo necesita Gemma 4
+### AI Chat necesita un modelo que pueda usar herramientas
 
-**Ask Clips Kitty**, el cuadro de texto en la parte inferior del panel, solo funciona con
+**AI Chat**, el panel de chat junto a cada página, solo funciona con
 un modelo que pueda usar las herramientas de la app. Gemma 4 puede. `gemma:7b` y los modelos
 Gemma 3 no pueden, y la instalación pone uno de esos en una PC sin tarjeta gráfica o con 8 GB
-o más de VRAM. Ahí el cuadro no funcionará hasta que agregues un modelo Gemma 4: la versión
+o más de VRAM. Ahí el panel no funcionará hasta que agregues un modelo Gemma 4: la versión
 2.0 dice *"No installed model can use tools"* (ningún modelo instalado puede usar
-herramientas), y las versiones posteriores ofrecen la descarga en el propio cuadro.
+herramientas), y las versiones posteriores ofrecen la descarga en el propio panel.
 
 Sea cual sea el modelo que elige tus clips, instala un modelo Gemma 4 junto a él en la
 página **Models**: `gemma4:e4b` en una tarjeta gráfica con 6 GB o más, `gemma4:e2b` con
-menos. No tienes que cambiarte a él. El cuadro lo encuentra solo, y tus clips los sigue
-eligiendo el modelo que escogiste. Si en cambio ejecutas la IA a través de OpenRouter, el
-cuadro usa ese modelo y no necesita nada instalado.
+menos. No tienes que cambiarte a él. AI Chat lo encuentra solo, y tus clips los sigue
+eligiendo el modelo que escogiste. Si en cambio ejecutas la IA a través de OpenRouter, AI
+Chat usa ese modelo y no necesita nada instalado.
 
 <a id="tested-hardware-and-performance"></a>
 

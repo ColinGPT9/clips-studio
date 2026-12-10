@@ -300,7 +300,7 @@ GPU sa pamamagitan ng Ollama.
   sa boss, na may malaking dilaw na captions"*, at ipipila nito ang video, sasabihin sa
   pumipili ng clip kung ano ang hahanapin, at itatakda ang mga opsyong binanggit mo.
   Mag-attach ng video gamit ang paperclip at gagawan nito ng clips, o humingi ng animation sa isang clip. **Kailangan nito ng Gemma 4 na model**: tingnan ang
-  [Kailangan ng text box sa ibaba ang Gemma 4](#the-text-box-at-the-bottom-needs-gemma-4).
+  [Kailangan ng AI Chat ang model na kayang gumamit ng tools](#ai-chat-needs-a-model-that-can-use-tools).
 - **AI na title, description at hashtag**, lahat nae-edit bago mag-export.
 - **Creator Profiles**: natututunan ng app ang bawat creator sa paglipas ng panahon para
   mas mahusay na makapili at makapagbigay ng title sa clips. Nananatili ang lahat sa
@@ -516,23 +516,24 @@ kakulangang iyon ay [#38](https://github.com/ColinGPT9/clips-studio/issues/38).
 Gumagana ang kahit anong sine-serve ng Ollama, at isang click lang ang pagpapalit. Puwedeng
 gumamit ng *ibang* model ang pagsasalin kaysa sa pag-clip. I-set ang `llm.translation_model`.
 
+<a id="ai-chat-needs-a-model-that-can-use-tools"></a>
 <a id="the-text-box-at-the-bottom-needs-gemma-4"></a>
 
-### Kailangan ng text box sa ibaba ang Gemma 4
+### Kailangan ng AI Chat ang model na kayang gumamit ng tools
 
-Gumagana lang ang **Ask Clips Kitty**, ang text box sa ibaba ng dashboard, sa model na kayang
+Gumagana lang ang **AI Chat**, ang chat panel sa tabi ng bawat page, sa model na kayang
 gamitin ang mga tool ng app. Kaya ito ng Gemma 4. Hindi kaya ng `gemma:7b` at ng mga Gemma 3
 na model, at isa sa mga iyon ang ini-install ng setup sa PC na walang graphics card o may
-8 GB o higit pang VRAM. Doon, hindi gagana ang box hangga't hindi ka nagdadagdag ng Gemma 4
+8 GB o higit pang VRAM. Doon, hindi gagana ang panel hangga't hindi ka nagdadagdag ng Gemma 4
 na model: sinasabi ng version 2.0 na *"No installed model can use tools"* (Walang naka-install
-na model na kayang gumamit ng tools), at sa mga susunod na version, iniaalok mismo ng box ang
+na model na kayang gumamit ng tools), at sa mga susunod na version, iniaalok mismo ng panel ang
 download.
 
 Kahit anong model ang pumipili ng clips mo, mag-install ng Gemma 4 na model sa tabi nito sa
 page na **Models**: `gemma4:e4b` sa graphics card na may 6 GB o higit pa, `gemma4:e2b` kung
-mas mababa. Hindi mo kailangang lumipat dito. Kusa itong hahanapin ng box, at ang model na
+mas mababa. Hindi mo kailangang lumipat dito. Kusa itong hahanapin ng AI Chat, at ang model na
 pinili mo pa rin ang pipili ng clips mo. Kung sa OpenRouter mo pinapatakbo ang AI, ang model
-na iyon ang gagamitin ng box at wala nang kailangang i-install.
+na iyon ang gagamitin ng AI Chat at wala nang kailangang i-install.
 
 <a id="tested-hardware-and-performance"></a>
 

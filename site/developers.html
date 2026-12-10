@@ -6,7 +6,7 @@
     <title>Clips Kitty SDK</title>
     <meta
       name="description"
-      content="Teach Clips Kitty your game: write a small Python plugin that finds, understands or rates the moments in a video, and Clips Kitty does the rest. The SDK is free and MIT."
+      content="Teach Clips Kitty your game: write a small Python plugin that finds, understands or rates the moments in a video, and list it in the Marketplace as a custom pipeline creators install in one click. The SDK is free and MIT."
     />
     <link rel="canonical" href="https://colingpt9.github.io/clips-studio/developers.html" />
     <link rel="icon" href="assets/mascot.png" />
@@ -212,7 +212,7 @@
                 "name": "Which Clips Kitty runs plugins?",
                 "acceptedAnswer": {
                   "@type": "Answer",
-                  "text": "Clips Kitty 2.1.0 is the first release that runs plugins, and it comes with SDK 1.3.0."
+                  "text": "Clips Kitty 2.1.0 is the first release that runs plugins, and it comes with SDK 1.3.0. Clips Kitty 3.0.0 runs them too, with SDK 1.3.0."
                 }
               },
               {
@@ -249,6 +249,9 @@
         </a>
         <nav class="site" aria-label="Main">
           <a href="index.html">Home</a>
+          <a href="editor.html">Editor</a>
+          <a href="effects.html">Effects</a>
+          <a href="mcp.html">MCP server</a>
           <a href="twitch.html">Twitch</a>
           <a href="kick.html">Kick</a>
           <a href="youtube.html">YouTube</a>
@@ -281,6 +284,11 @@
             the video, writes down what is said, and turns the moments into finished vertical
             clips with captions and titles, on the creator's own PC.
           </p>
+          <p class="lead">
+            Build a custom pipeline for the Marketplace: a small Python plugin that teaches Clips
+            Kitty one game or one kind of show, installed by creators in one click, with 0 usage
+            fees for them and no fee or share for you.
+          </p>
           <p class="note">
             Clips Kitty 2.1.0 is the first release that runs plugins, and it comes with SDK 1.3.0.
           </p>
@@ -289,6 +297,33 @@
           </div>
         </div>
       </div>
+
+      <section id="marketplace">
+        <div class="wrap">
+          <h2>Custom pipelines in the Marketplace</h2>
+          <p class="section-lead">
+            Creators open the Marketplace in Clips Kitty, pick a pipeline for the game or show they
+            stream, read its install screen and install it. From then on they pick it for a video
+            or for a watched channel, and Clips Kitty runs it on their own PC.
+            <strong>Check for new pipelines</strong> refreshes the list whenever they like.
+          </p>
+          <ul class="ticks">
+            <li>
+              <strong>One click for creators.</strong> The install screen shows the publisher, the
+              source and commit, the licence, the labels and each permission before anything is
+              installed. <a href="developers.html#what-creators-see">What creators see</a>.
+            </li>
+            <li>
+              <strong>Free to list.</strong> The Marketplace reads Awesome Clips Kitty, a catalog on
+              GitHub: one pull request gets your pipeline in. <a href="developers.html#get-listed">Get listed</a>.
+            </li>
+            <li>
+              <strong>Runs in Clips Kitty 3.0.0.</strong> The Marketplace arrived in 2.1.0, and 3.0.0
+              comes with SDK 1.3.0 too.
+            </li>
+          </ul>
+        </div>
+      </section>
 
       <section id="how-it-fits">
         <div class="wrap">
@@ -589,6 +624,21 @@ python -m clipskitty_sdk run quarkbloom-bursts --sample</code></pre>
         </div>
       </section>
 
+      <section id="drive-from-code">
+        <div class="wrap">
+          <h2>Drive Clips Kitty from code</h2>
+          <p class="section-lead">
+            A plugin teaches Clips Kitty what a moment is. To drive the app itself, use its local
+            API on <code>127.0.0.1:8765</code> or its MCP server, which lets Claude, Codex and
+            other AI apps on the PC queue videos, read clips and add animations.
+          </p>
+          <div class="cta-row">
+            <a class="btn btn-ghost" href="mcp.html">Connect AI apps (MCP)</a>
+            <a class="btn btn-ghost" href="https://github.com/ColinGPT9/clips-studio/blob/main/docs/API.md#mcp-let-an-ai-agent-drive-it" target="_blank" rel="noopener noreferrer">The API and MCP docs</a>
+          </div>
+        </div>
+      </section>
+
       <section id="help">
         <div class="wrap">
           <h2>Help</h2>
@@ -632,6 +682,7 @@ python -m clipskitty_sdk run quarkbloom-bursts --sample</code></pre>
           <h3>Which Clips Kitty runs plugins?</h3>
           <p>
             Clips Kitty 2.1.0 is the first release that runs plugins, and it comes with SDK 1.3.0.
+            Clips Kitty 3.0.0 runs them too, with SDK 1.3.0.
           </p>
 
           <h3>What about edit and posting?</h3>
@@ -661,6 +712,8 @@ python -m clipskitty_sdk run quarkbloom-bursts --sample</code></pre>
         <span>Free and open source.</span>
         <nav aria-label="Footer">
           <a href="index.html">Home</a>
+          <a href="editor.html">Editor</a>
+          <a href="mcp.html">Connect AI apps</a>
           <a href="roadmap.html">Roadmap</a>
           <a href="changelog.html">Changelog</a>
           <a href="developers.html">Build a plugin</a>

@@ -184,7 +184,7 @@ flowchart TD
   参见 [docs/SPORTS.md](../../docs/SPORTS.md)。
 - **可编辑的烧录字幕**：逐词同步，样式随你设置（颜色、大小、位置、每行字数、大小写，或者关闭）。导出前可以逐行修正转写错误。有两个人说话时，第二位说话人的字幕可以换一种颜色，认错了的也可以手动改过来。
 - **AI 编辑聊天**（之后的更新中回归）：用大白话说出哪里不对，它就会重新剪。
-- **AI Chat**（原名 Ask Clips Kitty）：停靠在每个页面旁边的聊天面板，就像 VS Code 里的聊天扩展（关掉后，点右上角的 AI Chat 按钮或按 Ctrl+Alt+I 就能找回）。用一句话说出你想要什么，比如*"剪一下这场直播，一定要包括我被 boss 打死的那段，用大号黄色字幕"*，它就会把视频加入队列，告诉片段挑选器要找什么，并设置你提到的选项。用回形针按钮附上一个视频，它就会帮你剪成片段；也可以让它给某个片段加动画。**它需要 Gemma 4 模型**：参见[底部的文本框需要 Gemma 4](#the-text-box-at-the-bottom-needs-gemma-4)。
+- **AI Chat**（原名 Ask Clips Kitty）：停靠在每个页面旁边的聊天面板，就像 VS Code 里的聊天扩展（关掉后，点右上角的 AI Chat 按钮或按 Ctrl+Alt+I 就能找回）。用一句话说出你想要什么，比如*"剪一下这场直播，一定要包括我被 boss 打死的那段，用大号黄色字幕"*，它就会把视频加入队列，告诉片段挑选器要找什么，并设置你提到的选项。用回形针按钮附上一个视频，它就会帮你剪成片段；也可以让它给某个片段加动画。**它需要 Gemma 4 模型**：参见[AI Chat 需要能使用工具的模型](#ai-chat-needs-a-model-that-can-use-tools)。
 - **AI 生成标题、简介和话题标签**，导出前都可以编辑。
 - **Creator Profiles（创作者档案）**：应用会随着时间了解每位创作者，从而更好地挑选片段、起标题。所有内容都留在你的电脑上，你可以查看、更正或清除。
 - **多语言发布**：19 种语言，烧录之前可以先审阅。
@@ -347,13 +347,14 @@ docker compose run --rm ui npm run typecheck
 
 Ollama 能提供的任何模型都能用，切换只要点一下。翻译可以使用和剪辑*不同*的模型，设置 `llm.translation_model` 即可。
 
+<a id="ai-chat-needs-a-model-that-can-use-tools"></a>
 <a id="the-text-box-at-the-bottom-needs-gemma-4"></a>
 
-### 底部的文本框需要 Gemma 4
+### AI Chat 需要能使用工具的模型
 
-**Ask Clips Kitty**，也就是仪表盘底部的文本框，只能配合能调用应用工具的模型使用。Gemma 4 可以。`gemma:7b` 和 Gemma 3 系列模型不行，而在没有显卡、或者显存 8 GB 及以上的电脑上，安装程序装的正是其中之一。在这些电脑上，除非你添加一个 Gemma 4 模型，否则这个文本框用不了：2.0 版会显示 *"No installed model can use tools"*（没有已安装的模型可以使用工具），之后的版本会直接在文本框里提供下载。
+**AI Chat**，也就是每个页面旁边的聊天面板，只能配合能调用应用工具的模型使用。Gemma 4 可以。`gemma:7b` 和 Gemma 3 系列模型不行，而在没有显卡、或者显存 8 GB 及以上的电脑上，安装程序装的正是其中之一。在这些电脑上，除非你添加一个 Gemma 4 模型，否则这个面板用不了：2.0 版会显示 *"No installed model can use tools"*（没有已安装的模型可以使用工具），之后的版本会直接在面板里提供下载。
 
-无论用哪个模型挑选片段，都请在 **Models** 页面上另外装一个 Gemma 4 模型：显卡显存 6 GB 或以上装 `gemma4:e4b`，更少的话装 `gemma4:e2b`。你不必切换到它。文本框会自己找到它，你的片段仍然由你选的模型来挑。如果你改用 OpenRouter 运行 AI，文本框会使用那个模型，什么都不用装。
+无论用哪个模型挑选片段，都请在 **Models** 页面上另外装一个 Gemma 4 模型：显卡显存 6 GB 或以上装 `gemma4:e4b`，更少的话装 `gemma4:e2b`。你不必切换到它。AI Chat 会自己找到它，你的片段仍然由你选的模型来挑。如果你改用 OpenRouter 运行 AI，AI Chat 会使用那个模型，什么都不用装。
 
 <a id="tested-hardware-and-performance"></a>
 
