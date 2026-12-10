@@ -304,7 +304,7 @@ le GPU via Ollama.
   où le boss m'a tué, avec de gros sous-titres jaunes »*, et il met la vidéo en file
   d'attente, indique au sélecteur de clips quoi chercher et règle les options que vous avez
   citées. Joignez une vidéo avec le trombone et il en fait des clips, ou demandez une animation sur un clip. **Il a besoin d'un modèle Gemma 4** : voir
-  [La zone de texte du bas a besoin de Gemma 4](#the-text-box-at-the-bottom-needs-gemma-4).
+  [AI Chat a besoin d'un modèle capable d'utiliser des outils](#ai-chat-needs-a-model-that-can-use-tools).
 - **Titres, descriptions et hashtags par IA**, tous modifiables avant l'export.
 - **Profils de créateur** : l'application apprend à connaître chaque créateur au fil du
   temps pour mieux choisir et titrer les clips. Tout reste sur votre ordinateur, et vous
@@ -526,23 +526,24 @@ Combler ce manque, c'est l'objet de [#38](https://github.com/ColinGPT9/clips-stu
 Tout ce que sert Ollama fonctionne, et changer de modèle se fait en un clic. La traduction
 peut utiliser un modèle *différent* de celui des clips. Réglez `llm.translation_model`.
 
+<a id="ai-chat-needs-a-model-that-can-use-tools"></a>
 <a id="the-text-box-at-the-bottom-needs-gemma-4"></a>
 
-### La zone de texte du bas a besoin de Gemma 4
+### AI Chat a besoin d'un modèle capable d'utiliser des outils
 
-**Ask Clips Kitty**, la zone de texte en bas du tableau de bord, ne fonctionne qu'avec un
+**AI Chat**, le panneau de discussion à côté de chaque page, ne fonctionne qu'avec un
 modèle capable d'utiliser les outils de l'application. Gemma 4 en est capable. `gemma:7b` et
 les modèles Gemma 3 ne le sont pas, et l'installation met l'un de ceux-là sur un PC sans
-carte graphique ou avec 8 Go de VRAM ou plus. Sur ces machines, la zone ne fonctionnera pas
+carte graphique ou avec 8 Go de VRAM ou plus. Sur ces machines, le panneau ne fonctionnera pas
 tant que vous n'aurez pas ajouté un modèle Gemma 4 : la version 2.0 affiche *« No installed
 model can use tools »* (aucun modèle installé ne peut utiliser d'outils), et les versions
-suivantes proposent le téléchargement directement dans la zone.
+suivantes proposent le téléchargement directement dans le panneau.
 
 Quel que soit le modèle qui choisit vos clips, installez un modèle Gemma 4 à côté sur la
 page **Models** : `gemma4:e4b` sur une carte graphique de 6 Go ou plus, `gemma4:e2b` en
-dessous. Vous n'avez pas besoin de basculer dessus. La zone le trouve toute seule, et vos
+dessous. Vous n'avez pas besoin de basculer dessus. AI Chat le trouve tout seul, et vos
 clips restent choisis par le modèle que vous avez sélectionné. Si vous faites plutôt tourner
-l'IA via OpenRouter, la zone utilise ce modèle et n'a besoin de rien d'installé.
+l'IA via OpenRouter, AI Chat utilise ce modèle et n'a besoin de rien d'installé.
 
 <a id="tested-hardware-and-performance"></a>
 
