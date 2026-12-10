@@ -119,6 +119,13 @@ dev instance and an installed instance disagree about which videos exist even
 though they serve identical routes on the same machine, and will happily fight
 over the same port.
 
+Temp files live inside the data folder too, never in `%TEMP%`: each engine
+process works in `<data>/tmp/run-<process id>-<start time>`, and TMP, TEMP and
+TMPDIR point there for everything it starts (FFmpeg, yt-dlp, Node, HyperFrames'
+Chrome). A start removes the run folders of engines that are no longer running
+and anything else in `<data>/tmp`, and touches nothing outside it.
+matplotlib's font cache is kept in `<data>/cache/matplotlib`.
+
 Two consequences worth knowing before you debug something confusing:
 
 - A video that is `done` in the installed app is unknown to a source run, so
