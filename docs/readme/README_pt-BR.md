@@ -287,7 +287,7 @@ GPU através do Ollama.
   frase, como *"clipa esta live, não deixa de incluir quando eu morri pro chefão, com legendas
   grandes e amarelas"*, e ele coloca o vídeo na fila, diz ao seletor de clipes o que procurar e
   ajusta as opções que você citou. Anexe um vídeo pelo botão de anexar e ele faz os clipes, ou peça uma animação em um clipe. **Ela precisa de um modelo Gemma 4**: veja
-  [A caixa de texto na parte de baixo precisa do Gemma 4](#the-text-box-at-the-bottom-needs-gemma-4).
+  [O AI Chat precisa de um modelo que use ferramentas](#ai-chat-needs-a-model-that-can-use-tools).
 - **Títulos, descrições e hashtags com IA**, todos editáveis antes de exportar.
 - **Perfis de Criador**: o app aprende sobre cada criador com o tempo para escolher e dar títulos
   melhores aos clipes. Tudo fica no seu computador, e você pode inspecionar, corrigir ou apagar.
@@ -494,21 +494,22 @@ lacuna é a [#38](https://github.com/ColinGPT9/clips-studio/issues/38).
 Qualquer coisa que o Ollama sirva funciona, e trocar é um clique. A tradução pode usar um modelo
 *diferente* do usado para os clipes. Defina `llm.translation_model`.
 
+<a id="ai-chat-needs-a-model-that-can-use-tools"></a>
 <a id="the-text-box-at-the-bottom-needs-gemma-4"></a>
 
-### A caixa de texto na parte de baixo precisa do Gemma 4
+### O AI Chat precisa de um modelo que use ferramentas
 
-O **Ask Clips Kitty**, a caixa de texto na parte de baixo do painel, só funciona com um modelo
+O **AI Chat**, o painel de chat ao lado de cada página, só funciona com um modelo
 que consiga usar as ferramentas do app. O Gemma 4 consegue. O `gemma:7b` e os modelos Gemma 3 não
 conseguem, e a instalação coloca um desses num PC sem placa de vídeo ou com 8 GB de VRAM ou mais.
-Nesses casos a caixa não funciona até você adicionar um modelo Gemma 4: a versão 2.0 diz *"No installed
+Nesses casos o painel não funciona até você adicionar um modelo Gemma 4: a versão 2.0 diz *"No installed
 model can use tools"* (nenhum modelo instalado pode usar ferramentas), e as versões seguintes
-oferecem o download na própria caixa.
+oferecem o download no próprio painel.
 
 Seja qual for o modelo que escolhe seus clipes, instale um modelo Gemma 4 ao lado dele na página
 **Models**: `gemma4:e4b` numa placa de vídeo com 6 GB ou mais, `gemma4:e2b` com menos. Você não
-precisa trocar para ele. A caixa o encontra sozinha, e seus clipes continuam sendo escolhidos pelo
-modelo que você escolheu. Se você roda a IA pelo OpenRouter, a caixa usa esse modelo e não precisa
+precisa trocar para ele. O AI Chat o encontra sozinho, e seus clipes continuam sendo escolhidos pelo
+modelo que você escolheu. Se você roda a IA pelo OpenRouter, o AI Chat usa esse modelo e não precisa
 de nada instalado.
 
 <a id="tested-hardware-and-performance"></a>

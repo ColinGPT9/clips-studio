@@ -51,15 +51,24 @@ themselves.
   (Vertical Live).
 - **Watches channels**: new videos on a YouTube, Twitch or Kick channel are
   spotted (YouTube's through its RSS feed) and clipped by themselves.
-- **Takes requests in a sentence**: the Ask Clips Kitty box at the bottom of the
-  app queues a video, takes what the clips should be about and how they should
-  look. It needs a Gemma 4 model (`gemma4:e4b`, or `gemma4:e2b` under 6 GB of
-  VRAM), installed from the app's Models page, or the cloud model the user chose.
+- **Takes requests in a sentence**: AI Chat, the panel beside every page, queues a
+  video, takes what the clips should be about and how they should look, or clips a
+  video the user attaches. On the PC it needs a Gemma 4 model (`gemma4:e4b`, or
+  `gemma4:e2b` under 6 GB of VRAM), installed from the Models page, or the cloud
+  model the user chose.
 - **Posts, if asked**: clips go to nine platforms at once through a publishing
   service the user connects, now, on a schedule, or hands-off for a watched
   channel.
-- **Edits**: a built-in editor for fixing anything the AI got wrong, caption
-  styling, watermarks, multilingual captions and dubbing.
+- **Edits**: Clips Kitty Editor, a full timeline editor inside the app (built on the
+  open-source Concat editor): layers, gaming layouts as layers, captions in 45
+  styles, phone previews for TikTok, Reels and Shorts, subtitles and dubbing in 19
+  languages with a built-in voice, export presets, and Save back into the clip.
+- **Animations**: HyperFrames animations made on the PC (a GG pop, lower thirds,
+  subscribe buttons, title cards), by hand on the editor's Animations page or from
+  AI Chat, each its own layer.
+- **Connects to AI apps**: an MCP server (27 tools) lets Claude Desktop, Claude Code,
+  Codex and other MCP apps on the PC queue videos, read clips, add animations and
+  plan posts. No API key.
 
 ## What it is good and bad at
 
@@ -103,11 +112,14 @@ and its install screen shows what the plugin declares. The templates and
 tutorial use Quarkbloom Arena, a made-up game.
 
 Clips Kitty 2.1.0 is the first release that runs plugins, and it comes with SDK 1.3.0.
+Clips Kitty 3.0.0 runs plugins with SDK 1.3.0 too. Custom pipelines are listed in
+the in-app Marketplace from Awesome Clips Kitty.
 
 - [Clips Kitty SDK](https://colingpt9.github.io/clips-studio/developers.html)
 - [Your first game pipeline](https://github.com/ColinGPT9/clips-studio/blob/main/docs/developers/first-game-pipeline.md)
 - [The SDK's README](https://github.com/ColinGPT9/clips-studio/blob/main/sdk/python/README.md)
 - [Developer docs](https://github.com/ColinGPT9/clips-studio/blob/main/docs/developers/README.md)
+- [Connect AI apps: the MCP server](https://colingpt9.github.io/clips-studio/mcp.html)
 
 ## Links
 
@@ -119,6 +131,9 @@ Clips Kitty 2.1.0 is the first release that runs plugins, and it comes with SDK 
   OpenRouter account. No vertical framing or captions; those are the desktop app.
 - [Architecture](https://github.com/ColinGPT9/clips-studio/blob/main/ARCHITECTURE.md)
 - [Changelog](https://colingpt9.github.io/clips-studio/changelog.html)
+- [Clips Kitty Editor](https://colingpt9.github.io/clips-studio/editor.html)
+- [Animations and effects](https://colingpt9.github.io/clips-studio/effects.html)
+- [Connect AI apps: the MCP server](https://colingpt9.github.io/clips-studio/mcp.html)
 - [Roadmap](https://colingpt9.github.io/clips-studio/roadmap.html)
 - [Known issues](https://github.com/ColinGPT9/clips-studio/blob/main/KNOWN-ISSUES.md)
 - [Twitch clip generator: Twitch VODs into TikTok clips, Shorts and Reels](https://colingpt9.github.io/clips-studio/twitch.html)

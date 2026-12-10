@@ -280,7 +280,7 @@ solange das noch geht. Ein Glossar schützt Kanalnamen, Sponsoren und Insider-Wi
   *„clippe diesen Stream, nimm auf jeden Fall rein, wie ich gegen den Boss gestorben bin,
   mit großen gelben Untertiteln“*, und es stellt das Video in die Warteschlange, sagt der Clip-Auswahl, worauf sie
   achten soll, und setzt die Optionen, die du genannt hast. Häng mit der Büroklammer ein Video an, und es macht Clips daraus, oder bitte um eine Animation auf einem Clip. **Es braucht ein Gemma-4-Modell**: siehe
-  [Das Textfeld unten braucht Gemma 4](#the-text-box-at-the-bottom-needs-gemma-4).
+  [AI Chat braucht ein Modell, das Werkzeuge nutzen kann](#ai-chat-needs-a-model-that-can-use-tools).
 - **KI-Titel, -Beschreibungen und -Hashtags**, alle vor dem Export bearbeitbar.
 - **Creator-Profile**: Die App lernt jeden Creator mit der Zeit kennen, um Clips besser auszuwählen
   und zu betiteln. Alles bleibt auf deinem Computer, und du kannst es einsehen, korrigieren oder löschen.
@@ -487,20 +487,21 @@ auswählen. Diese Lücke zu schließen ist [#38](https://github.com/ColinGPT9/cl
 Alles, was Ollama bereitstellt, funktioniert, und der Wechsel ist ein Klick. Für die Übersetzung kann
 ein *anderes* Modell als fürs Clippen verwendet werden. Setz dazu `llm.translation_model`.
 
+<a id="ai-chat-needs-a-model-that-can-use-tools"></a>
 <a id="the-text-box-at-the-bottom-needs-gemma-4"></a>
 
-### Das Textfeld unten braucht Gemma 4
+### AI Chat braucht ein Modell, das Werkzeuge nutzen kann
 
-**Ask Clips Kitty**, das Textfeld unten im Dashboard, funktioniert nur mit einem Modell,
+**AI Chat**, das Chat-Panel neben jeder Seite, funktioniert nur mit einem Modell,
 das die Werkzeuge der App nutzen kann. Gemma 4 kann das. `gemma:7b` und die Gemma-3-Modelle nicht, und
 die Einrichtung installiert eines davon auf einem PC ohne Grafikkarte oder mit 8 GB VRAM oder mehr.
-Dort funktioniert das Feld erst, wenn du ein Gemma-4-Modell hinzufügst: Version 2.0 meldet *„No installed
-model can use tools“* (kein installiertes Modell kann Werkzeuge nutzen), und spätere Versionen bieten den Download direkt im Feld an.
+Dort funktioniert das Panel erst, wenn du ein Gemma-4-Modell hinzufügst: Version 2.0 meldet *„No installed
+model can use tools“* (kein installiertes Modell kann Werkzeuge nutzen), und spätere Versionen bieten den Download direkt im Panel an.
 
 Egal, welches Modell deine Clips auswählt: Installiere auf der Seite **Models** ein Gemma-4-Modell
 daneben, `gemma4:e4b` bei einer Grafikkarte mit 6 GB oder mehr, `gemma4:e2b` bei weniger. Du musst
-nicht darauf umstellen. Das Feld findet es von selbst, und deine Clips werden weiterhin von dem
-Modell ausgewählt, das du gewählt hast. Wenn du die KI stattdessen über OpenRouter laufen lässt, nutzt das Feld
+nicht darauf umstellen. AI Chat findet es von selbst, und deine Clips werden weiterhin von dem
+Modell ausgewählt, das du gewählt hast. Wenn du die KI stattdessen über OpenRouter laufen lässt, nutzt AI Chat
 dieses Modell und braucht nichts Installiertes.
 
 <a id="tested-hardware-and-performance"></a>

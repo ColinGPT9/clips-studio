@@ -37,6 +37,9 @@ PRIORITY = {
     "sports.html": "0.8",
     "local-vs-cloud.html": "0.7",
     "developers.html": "0.7",
+    "editor.html": "0.8",
+    "effects.html": "0.8",
+    "mcp.html": "0.7",
 }
 DEFAULT_PRIORITY = "0.6"
 
