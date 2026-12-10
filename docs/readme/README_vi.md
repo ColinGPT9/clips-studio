@@ -285,7 +285,7 @@ bằng phần cứng qua NVENC/AMF/QSV (tự phát hiện, có dự phòng CPU),
   trong một câu, chẳng hạn *"cắt clip buổi stream này, nhớ có đoạn tôi chết dưới tay boss, phụ
   đề to màu vàng"*, và nó sẽ đưa video vào hàng đợi, chỉ cho bộ chọn clip biết cần tìm gì và
   đặt các tùy chọn bạn nêu. Đính kèm một video bằng nút kẹp giấy và nó sẽ cắt clip cho bạn, hoặc nhờ nó thêm hoạt ảnh vào một clip. **Nó cần một mô hình Gemma 4**: xem
-  [Ô văn bản ở cuối cần Gemma 4](#the-text-box-at-the-bottom-needs-gemma-4).
+  [AI Chat cần một mô hình biết dùng công cụ](#ai-chat-needs-a-model-that-can-use-tools).
 - **Tiêu đề, mô tả và hashtag bằng AI**, tất cả đều chỉnh sửa được trước khi xuất.
 - **Hồ sơ nhà sáng tạo**: theo thời gian, ứng dụng học về từng nhà sáng tạo để chọn clip và
   đặt tiêu đề tốt hơn. Mọi thứ nằm trên máy tính của bạn, và bạn có thể xem, sửa hoặc xóa sạch.
@@ -495,21 +495,22 @@ chúng có chọn khoảnh khắc tốt hơn không. Việc lấp khoảng trố
 Bất cứ thứ gì Ollama phục vụ đều dùng được, và chuyển đổi chỉ cần một cú nhấp. Phần dịch có
 thể dùng mô hình *khác* với phần cắt clip. Đặt `llm.translation_model`.
 
+<a id="ai-chat-needs-a-model-that-can-use-tools"></a>
 <a id="the-text-box-at-the-bottom-needs-gemma-4"></a>
 
-### Ô văn bản ở cuối cần Gemma 4
+### AI Chat cần một mô hình biết dùng công cụ
 
-**Ask Clips Kitty**, ô văn bản ở cuối bảng điều khiển, chỉ hoạt động với mô hình biết dùng
+**AI Chat**, bảng trò chuyện bên cạnh mọi trang, chỉ hoạt động với mô hình biết dùng
 các công cụ của ứng dụng. Gemma 4 làm được. `gemma:7b` và các mô hình Gemma 3 thì không, và
 trình cài đặt sẽ cài một trong số đó trên PC không có card đồ họa hoặc có từ 8 GB VRAM trở
-lên. Trên những máy đó, ô này sẽ không hoạt động cho đến khi bạn thêm một mô hình Gemma 4:
+lên. Trên những máy đó, bảng này sẽ không hoạt động cho đến khi bạn thêm một mô hình Gemma 4:
 phiên bản 2.0 báo *"No installed model can use tools"* (Không có mô hình nào đã cài dùng được
-công cụ), còn các phiên bản sau đề nghị tải về ngay trong ô.
+công cụ), còn các phiên bản sau đề nghị tải về ngay trong bảng.
 
 Dù mô hình nào đang chọn clip cho bạn, hãy cài thêm một mô hình Gemma 4 bên cạnh trên trang
 **Models**: `gemma4:e4b` với card đồ họa từ 6 GB trở lên, `gemma4:e2b` nếu ít hơn. Bạn không
-cần chuyển sang nó. Ô văn bản tự tìm thấy nó, và clip của bạn vẫn do mô hình bạn đã chọn chọn
-lựa. Nếu bạn chạy AI qua OpenRouter thì ô này dùng mô hình đó và không cần cài gì cả.
+cần chuyển sang nó. AI Chat tự tìm thấy nó, và clip của bạn vẫn do mô hình bạn đã chọn chọn
+lựa. Nếu bạn chạy AI qua OpenRouter thì AI Chat dùng mô hình đó và không cần cài gì cả.
 
 <a id="tested-hardware-and-performance"></a>
 

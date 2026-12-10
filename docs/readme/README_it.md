@@ -279,7 +279,7 @@ tramite Ollama.
   una frase, per esempio *"fai le clip di questa live, assicurati di includere quando sono morto contro il boss,
   con sottotitoli gialli grandi"*, e lui mette il video in coda, dice al selettore delle clip cosa
   cercare e imposta le opzioni che hai indicato. Allega un video con la graffetta e lui ne fa le clip, oppure chiedi un'animazione su una clip. **Serve un modello Gemma 4**: vedi
-  [La casella di testo in fondo richiede Gemma 4](#the-text-box-at-the-bottom-needs-gemma-4).
+  [AI Chat richiede un modello che sappia usare gli strumenti](#ai-chat-needs-a-model-that-can-use-tools).
 - **Titoli, descrizioni e hashtag con IA**, tutti modificabili prima dell'esportazione.
 - **Profili creator**: l'app impara a conoscere ogni creator nel tempo per scegliere e intitolare meglio
   le clip. Tutto resta sul tuo computer, e puoi esaminarlo, correggerlo o cancellarlo.
@@ -486,20 +486,21 @@ momenti migliori. Colmare questa lacuna è l'obiettivo di [#38](https://github.c
 Qualsiasi modello servito da Ollama funziona, e cambiarlo richiede un clic. La traduzione può usare un modello
 *diverso* da quello per le clip. Imposta `llm.translation_model`.
 
+<a id="ai-chat-needs-a-model-that-can-use-tools"></a>
 <a id="the-text-box-at-the-bottom-needs-gemma-4"></a>
 
-### La casella di testo in fondo richiede Gemma 4
+### AI Chat richiede un modello che sappia usare gli strumenti
 
-**Ask Clips Kitty**, la casella di testo in fondo alla dashboard, funziona solo con un modello
+**AI Chat**, il pannello di chat accanto a ogni pagina, funziona solo con un modello
 in grado di usare gli strumenti dell'app. Gemma 4 ci riesce. `gemma:7b` e i modelli Gemma 3 no, e
 la configurazione installa uno di questi su un PC senza scheda grafica o con 8 GB di VRAM o più.
-Lì la casella non funzionerà finché non aggiungi un modello Gemma 4: la versione 2.0 dice *"No installed
-model can use tools"*, e le versioni successive offrono il download direttamente nella casella.
+Lì il pannello non funzionerà finché non aggiungi un modello Gemma 4: la versione 2.0 dice *"No installed
+model can use tools"*, e le versioni successive offrono il download direttamente nel pannello.
 
 Qualunque modello scelga le tue clip, installa accanto a esso un modello Gemma 4 dalla pagina **Models**:
 `gemma4:e4b` su una scheda grafica con 6 GB o più, `gemma4:e2b` con meno. Non devi
-passare a quel modello. La casella lo trova da sola, e le tue clip continuano a essere scelte dal
-modello che hai selezionato. Se invece esegui l'IA tramite OpenRouter, la casella usa quel modello
+passare a quel modello. AI Chat lo trova da solo, e le tue clip continuano a essere scelte dal
+modello che hai selezionato. Se invece esegui l'IA tramite OpenRouter, AI Chat usa quel modello
 e non serve installare nulla.
 
 <a id="tested-hardware-and-performance"></a>

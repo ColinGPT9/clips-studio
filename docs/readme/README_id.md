@@ -280,7 +280,7 @@ melalui Ollama.
   satu kalimat, misalnya *"klip stream ini, pastikan kamu menyertakan saat aku mati melawan bos,
   dengan caption kuning besar"*, dan aplikasi ini memasukkan video ke antrean, memberi tahu pemilih klip apa yang harus
   dicari, dan mengatur opsi yang kamu sebutkan. Lampirkan video dengan tombol penjepit kertas dan aplikasi ini membuat klipnya, atau minta animasi di sebuah klip. **Fitur ini membutuhkan model Gemma 4**: lihat
-  [Kotak teks di bagian bawah membutuhkan Gemma 4](#the-text-box-at-the-bottom-needs-gemma-4).
+  [AI Chat membutuhkan model yang bisa memakai tools](#ai-chat-needs-a-model-that-can-use-tools).
 - **Judul, deskripsi, dan tagar dari AI**, semuanya bisa diedit sebelum ekspor.
 - **Profil Kreator**: aplikasi ini mempelajari setiap kreator dari waktu ke waktu agar makin pandai memilih dan memberi judul
   klip. Semuanya tetap di komputermu, dan kamu bisa memeriksa, mengoreksi, atau menghapusnya.
@@ -487,20 +487,21 @@ momen yang lebih baik. Menutup celah itu adalah tujuan [#38](https://github.com/
 Apa pun yang dilayani Ollama bisa dipakai, dan berganti model cukup satu klik. Terjemahan bisa memakai model
 yang *berbeda* dari pembuatan klip. Atur `llm.translation_model`.
 
+<a id="ai-chat-needs-a-model-that-can-use-tools"></a>
 <a id="the-text-box-at-the-bottom-needs-gemma-4"></a>
 
-### Kotak teks di bagian bawah membutuhkan Gemma 4
+### AI Chat membutuhkan model yang bisa memakai tools
 
-**Ask Clips Kitty**, kotak teks di bagian bawah dasbor, hanya berfungsi dengan model
+**AI Chat**, panel chat di samping setiap halaman, hanya berfungsi dengan model
 yang bisa memakai tool aplikasi. Gemma 4 bisa. `gemma:7b` dan model Gemma 3 tidak bisa, dan
 penyiapan memasang salah satunya di PC tanpa kartu grafis atau dengan VRAM 8 GB atau lebih.
-Di PC seperti itu, kotak tersebut tidak akan berfungsi sampai kamu menambahkan model Gemma 4: versi 2.0 menampilkan *"No installed
-model can use tools"*, dan versi berikutnya menawarkan unduhannya langsung di kotak itu.
+Di PC seperti itu, panel tersebut tidak akan berfungsi sampai kamu menambahkan model Gemma 4: versi 2.0 menampilkan *"No installed
+model can use tools"*, dan versi berikutnya menawarkan unduhannya langsung di panel itu.
 
 Model apa pun yang memilih klipmu, pasang model Gemma 4 di sampingnya lewat halaman **Models**:
 `gemma4:e4b` pada kartu grafis dengan 6 GB atau lebih, `gemma4:e2b` jika kurang. Kamu tidak
-perlu beralih ke model itu. Kotak tersebut menemukannya sendiri, dan klipmu tetap dipilih oleh
-model yang kamu pilih. Jika kamu menjalankan AI melalui OpenRouter, kotak itu memakai model tersebut
+perlu beralih ke model itu. AI Chat menemukannya sendiri, dan klipmu tetap dipilih oleh
+model yang kamu pilih. Jika kamu menjalankan AI melalui OpenRouter, AI Chat memakai model tersebut
 dan tidak perlu memasang apa pun.
 
 <a id="tested-hardware-and-performance"></a>
