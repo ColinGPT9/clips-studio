@@ -33,11 +33,11 @@
 
 <a href="https://youtu.be/g1dMqrq-YaI"><img src="https://github.com/user-attachments/assets/2a1bdd85-723e-46d6-b74b-00579c71b6a7" alt="Clips Kitty turning an NBA broadcast into a 9:16 clip that follows the ball" width="100%"></a>
 
-<a id="star-and-share-clips-kitty--goal-850"></a>
+<a id="star-and-share-clips-kitty--goal-900"></a>
 
-### กดดาวและแชร์ Clips Kitty ⭐ เป้าหมาย: 850
+### กดดาวและแชร์ Clips Kitty ⭐ เป้าหมาย: 900
 
-[![Stars so far](https://badgen.net/github/stars/ColinGPT9/clips-studio?label=stars%20so%20far&color=0969da&scale=1.6)](https://github.com/ColinGPT9/clips-studio/stargazers) **จาก 850**
+[![Stars so far](https://badgen.net/github/stars/ColinGPT9/clips-studio?label=stars%20so%20far&color=0969da&scale=1.6)](https://github.com/ColinGPT9/clips-studio/stargazers) **จาก 900**
 
 **ช่วยกดดาวให้ repo นี้และแชร์ต่อด้วยนะครับ** คุณไม่เสียอะไรเลย และโปรเจกต์นี้ไม่มีงบการตลาด การบอกต่อจึงเป็นทางเดียวที่ YouTuber หรือสตรีมเมอร์ตัวเล็ก ๆ คนต่อไปจะรู้ว่ามีตัวเลือกฟรีอยู่
 
