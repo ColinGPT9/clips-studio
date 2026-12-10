@@ -1,0 +1,210 @@
+"""A clip never ends on the first sound of the next word (#249).
+
+Every render runs END_PAD (0.4 s) past a clip's end, because Whisper's word
+ends run early. When the next word, often the next speaker's, starts inside
+that pad, the clip ended on its first sound. The pad now stops WORD_GAP
+before that word (render_opts["stop_by"], core/pipeline.py _word_stop), and
+never before the clip's own end.
+"""
+
+import json
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+pytest.importorskip("numpy")        # core/pipeline.py imports analysis/fusion.py
+
+from core import pipeline
+from core.models import ClipCandidate, Segment
+
+FIXTURES = Path(__file__).resolve().parent / "fixtures" / "render_opts"
+
+
+def _clip(start=100.0, end=110.0):
+    return SimpleNamespace(start=start, end=end)
+
+
+def _seg(start, end, words=None):
+    return Segment(start=start, end=end, text="", words=words)
+
+
+def _words(*starts):
+    return [{"start": s, "end": s + 0.2, "word": "w"} for s in starts]
+
+
+def test_a_next_word_right_at_the_cut_takes_the_whole_pad_away():
+    segments = [_seg(105.0, 110.0, _words(105.0, 109.5)), _seg(110.02, 112.0, _words(110.02, 110.5))]
+    assert pipeline._word_stop(_clip(), segments) == 10.0
+
+
+def test_a_next_word_inside_the_pad_shortens_it_to_a_gap_before_the_word():
+    segments = [_seg(105.0, 110.0, _words(105.0)), _seg(110.3, 112.0, _words(110.3))]
+    assert pipeline._word_stop(_clip(), segments) == pytest.approx(10.2)
+
+
+def test_a_next_word_past_the_pad_changes_nothing():
+    segments = [_seg(105.0, 110.0, _words(105.0)), _seg(110.6, 112.0, _words(110.6))]
+    assert pipeline._word_stop(_clip(), segments) is None
+    # Exactly where the pad would end anyway: nothing to save either.
+    segments = [_seg(105.0, 110.0, _words(105.0)), _seg(110.5, 112.0, _words(110.5))]
+    assert pipeline._word_stop(_clip(), segments) is None
+
+
+def test_no_next_word_keeps_the_pad():
+    assert pipeline._word_stop(_clip(), [_seg(105.0, 110.0, _words(105.0, 109.0))]) is None
+    assert pipeline._word_stop(_clip(), []) is None
+
+
+def test_a_segment_without_word_timings_counts_by_its_start():
+    segments = [_seg(105.0, 110.0), _seg(110.2, 112.0)]
+    assert pipeline._word_stop(_clip(), segments) == pytest.approx(10.1)
+
+
+def test_a_word_over_the_end_is_not_the_next_word():
+    # "over" starts before the end and runs past it: already cut by the end.
+    segments = [_seg(105.0, 111.0, _words(105.0, 109.9, 110.25))]
+    assert pipeline._word_stop(_clip(), segments) == pytest.approx(10.15)
+
+
+def test_the_stop_is_floored_to_a_hundredth_like_a_sport_stop():
+    segments = [_seg(110.257, 112.0, _words(110.257))]
+    assert pipeline._word_stop(_clip(), segments) == 10.15
+
+
+def test_the_render_cuts_where_the_stop_says(tmp_path, monkeypatch):
+    """_render_files honours it as it does a sport's stop: a stop at the end
+    is no pad at all (not "moved past by hand", which would get it back)."""
+    cut: list = []
+    monkeypatch.setattr(pipeline, "cut_clip",
+                        lambda _s, c, output, **_k: cut.append(round(c.end, 2)) or Path(output).write_bytes(b"cut"))
+    config = {"clips": {"captions": False, "outro": False, "vertical": False}, "paths": {"data_dir": str(tmp_path)}}
+    for next_word in (110.02, 110.3, 111.0):
+        segments = [_seg(105.0, 110.0, _words(105.0)), _seg(next_word, 112.0, _words(next_word))]
+        candidate = ClipCandidate(start=100.0, end=110.0, score=80)
+        stop = pipeline._word_stop(candidate, segments)
+        pipeline._render_files(tmp_path / "source.mp4", candidate, segments, tmp_path / "clips", config,
+                               {"stop_by": stop} if stop is not None else None)
+    assert cut == [110.0, 110.2, 110.4]
+
+
+def test_the_snapshot_case_is_what_the_rule_gives_for_the_shared_transcript():
+    shared = json.loads((FIXTURES / "_shared.json").read_text(encoding="utf-8"))
+    case = json.loads((FIXTURES / "next_word_stop.json").read_text(encoding="utf-8"))
+    segments = [Segment(**s) for s in shared["segments"]]
+    assert pipeline._word_stop(ClipCandidate(**shared["candidate"]), segments) == case["render_opts"]["stop_by"]
+
+
+def test_the_editor_cut_matches_the_render(tmp_path):
+    from core.pipeline import END_PAD
+    from kitty_editor import fastbase
+
+    row = {"start_s": 100.0, "end_s": 110.0}
+    segments = [_seg(110.3, 112.0, _words(110.3))]
+    stop = pipeline._word_stop(_clip(), segments)
+    assert fastbase.window(row, {"stop_by": stop}, {"clips": {}}) == (100.0, pytest.approx(10.2))
+    assert fastbase.window(row, {}, {"clips": {}}) == (100.0, pytest.approx(10.0 + END_PAD))
+
+
+def _rerender(db, tmp_path, monkeypatch, render_opts: dict, segments: list, edits: list) -> list:
+    from server.jobs import Worker
+
+    db.conn.execute("INSERT INTO videos (video_id, title, status, created_at, updated_at) "
+                    "VALUES ('v1', 't', 'done', '2026-01-01', '2026-01-01')")
+    db.conn.execute("INSERT INTO clips (video_id, start_s, end_s, score, scores, render_opts, created_at) "
+                    "VALUES ('v1', 100.0, 110.0, 90, '{}', ?, '2026-01-01')", (json.dumps(render_opts),))
+    db.conn.commit()
+    clip_id = db.conn.execute("SELECT id FROM clips").fetchone()["id"]
+    (tmp_path / "downloads").mkdir()
+    (tmp_path / "downloads" / "v1.mp4").write_bytes(b"source")
+    (tmp_path / "transcripts").mkdir()
+    (tmp_path / "transcripts" / "v1.json").write_text(
+        json.dumps({"segments": [{"start": s.start, "end": s.end, "text": "", "words": s.words} for s in segments]}),
+        encoding="utf-8")
+    seen: list = []
+
+    def capture(_source, candidate, _segments, _clip_dir, _config, opts, _lang):
+        seen.append(((candidate.start, candidate.end), opts.get("stop_by")))
+        raise RuntimeError("stop before any file is made")
+
+    monkeypatch.setattr(pipeline, "_render_files", capture)
+    job = SimpleNamespace(config={"paths": {"data_dir": str(tmp_path)}})
+    for edit in edits:
+        with pytest.raises(RuntimeError, match="stop before"):
+            Worker._rerender_clip(job, db, {"clip_id": clip_id, **edit})
+    return seen
+
+
+def test_a_rerender_works_the_stop_out_for_the_clip_as_it_is_now(db, tmp_path, monkeypatch):
+    segments = [_seg(105.0, 110.0, _words(105.0, 109.5)), _seg(110.2, 113.0, _words(110.2, 111.0, 112.0))]
+    seen = _rerender(db, tmp_path, monkeypatch, {"stop_by": 10.1}, segments,
+                     [{}, {"end": 108.0}, {"end": 110.9}, {"start": 102.0}])
+    assert seen == [
+        ((100.0, 110.0), 10.1),     # as saved
+        ((100.0, 108.0), None),     # trimmed: the next word is "w" at 109.5, past the pad
+        ((100.0, 110.9), 10.9),     # grown over a word: the next one is at 111.0
+        ((102.0, 110.0), 8.1),      # the start moved: counted from the new start
+    ]
+
+
+def test_a_rerender_of_a_whole_or_sport_clip_gets_no_word_stop(db, tmp_path, monkeypatch):
+    segments = [_seg(110.02, 112.0, _words(110.02))]
+    assert _rerender(db, tmp_path, monkeypatch, {"whole": True}, segments, [{}]) == [((100.0, 110.0), None)]
+
+
+def test_a_rerender_of_a_sport_clip_keeps_its_own_stop(db, tmp_path, monkeypatch):
+    segments = [_seg(110.02, 112.0, _words(110.02))]
+    assert _rerender(db, tmp_path, monkeypatch, {"sport": "soccer"}, segments, [{}]) == [((100.0, 110.0), None)]
+
+
+def test_a_plain_run_saves_the_stop_only_on_the_clip_whose_next_word_is_close(monkeypatch, tmp_path, db):
+    """Through process_video: of two clips, only the one followed at once by
+    the next word gets a stop; a whole-video clip never does."""
+    pytest.importorskip("cv2")
+    pytest.importorskip("PIL")
+    from analysis.metadata import ClipMetadata
+    from core.models import DownloadedVideo
+    from main import BUNDLED_CONFIG, load_config
+
+    source = tmp_path / "stream.mp4"
+    source.write_bytes(b"not really a video")
+    video = DownloadedVideo(video_id="vid001", title="Stream", path=source, duration=600.0)
+    segments = [_seg(10.0, 20.0, _words(10.0, 19.0)), _seg(20.05, 25.0, _words(20.05, 24.0)),
+                _seg(40.0, 50.0, _words(40.0, 49.0)), _seg(52.0, 55.0, _words(52.0))]
+    monkeypatch.setattr(pipeline, "_cached_or_download", lambda *_a, **_k: video)
+    monkeypatch.setattr(pipeline, "transcribe", lambda *_a, **_k: segments)
+    monkeypatch.setattr("transcription.transcriber.detected_language", lambda *_a, **_k: "en")
+    monkeypatch.setattr("video.encoding.source_codec", lambda _p: "h264")
+    monkeypatch.setattr("analysis.audio_features.extract_audio_features", lambda _p: {})
+    monkeypatch.setattr("analysis.visual_features.extract_visual_features", lambda _p: {})
+    monkeypatch.setattr("analysis.hype.audience_signals", lambda *_a, **_k: (None, None))
+    monkeypatch.setattr(pipeline, "_with_usable_model", lambda cfg: cfg)
+    monkeypatch.setattr(pipeline, "create_backend", lambda cfg: object())
+    monkeypatch.setattr(pipeline, "clip_direction", lambda *_a, **_k: None)
+    monkeypatch.setattr(pipeline, "_whole_duration", lambda path: 600.0, raising=False)
+    found = [ClipCandidate(start=10.0, end=20.0, score=90), ClipCandidate(start=40.0, end=50.0, score=80)]
+    monkeypatch.setattr(pipeline, "find_clips", lambda *_a, **_k: (list(found), []))
+    monkeypatch.setattr(pipeline, "_refine_windows", lambda _p, candidates, *_a: candidates)
+    monkeypatch.setattr(pipeline, "generate_metadata_batch",
+                        lambda candidates, *_a, **_k: [ClipMetadata("t", "d") for _ in candidates])
+    seen: dict = {}
+
+    def render(_source, candidate, _segments, _clip_dir, _config, opts, *_a, **_k):
+        seen[(candidate.start, candidate.end)] = (opts or {}).get("stop_by")
+        raise RuntimeError("stop before any file is made")
+
+    monkeypatch.setattr(pipeline, "_render_files", render)
+
+    def run(**clips):
+        config = load_config(BUNDLED_CONFIG)
+        config["paths"]["data_dir"] = str(tmp_path / "data")
+        config["clips"].update({"captions": False, **clips})
+        config.setdefault("video", {})["parallel_renders"] = 1
+        seen.clear()
+        with pytest.raises(Exception, match=r"stop before|clip"):
+            pipeline.process_video("local:stream", config, db, force=True)
+        return dict(seen)
+
+    assert run() == {(10.0, 20.0): 10.0, (40.0, 50.0): None}
+    whole = run(whole=True)
+    assert whole and all(stop is None for stop in whole.values())

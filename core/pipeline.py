@@ -768,6 +768,10 @@ def process_video(url: str, config: dict, db: StateDB, force: bool = False) -> l
         if moment is not None:
             opts = {**(opts or {}), "sport_moment": moment}
         stop = _stop_by(candidate)
+        if stop is None and sport_profile is None and not whole:
+            # Any other clip's pad stops short of the next word, which is
+            # often the next speaker's (#249).
+            stop = _word_stop(candidate, segments)
         if stop is not None:
             opts = {**(opts or {}), "stop_by": stop}
         return opts
@@ -1995,6 +1999,50 @@ def _stop_by(candidate) -> float | None:
         return None
     rel = math.floor((float(stop) - float(candidate.start)) * 100 + 1e-6) / 100
     return rel if 0 < rel <= float(candidate.end) - float(candidate.start) + 1.0 else None
+
+
+WORD_GAP = 0.1   # kept before the next word: Whisper puts a word's start a little after its first sound
+
+
+def _word_stop(candidate, segments) -> float | None:
+    """The latest a clip that is not a sport's may run to, seconds from its
+    start, when the next transcript word starts inside the render's end pad
+    (END_PAD): WORD_GAP before that word, so the clip never ends on the first
+    sound of the next sentence, often the next speaker's (#249). Never before
+    the clip's own end: only the pad gets shorter. Saved in its render
+    options like _stop_by, so a re-render, a render PC and the editor's cut
+    agree. None when the next word is further away, or there is none.
+
+    The next word is the first one starting at or after the clip's end (a
+    word over the end is already cut by the end itself); a segment without
+    word timings counts by its own start. Silence is not a word: a quiet
+    gap keeps the whole pad."""
+    start, end = float(candidate.start), float(candidate.end)
+    nxt = None
+    for seg in segments or ():
+        if nxt is not None and float(seg.start) >= nxt:
+            break
+        if float(seg.end) < end - 0.005:
+            continue
+        words = getattr(seg, "words", None)
+        if words:
+            starts = (float(w["start"]) for w in words
+                      if isinstance(w, dict) and isinstance(w.get("start"), (int, float)))
+        else:
+            starts = (float(seg.start),)
+        for t in starts:
+            if t >= end - 0.005:
+                nxt = t if nxt is None else min(nxt, t)
+                break
+    if nxt is None:
+        return None
+    duration = end - start
+    cap = math.floor((nxt - WORD_GAP - start) * 100 + 1e-6) / 100
+    if cap >= duration + END_PAD:
+        return None
+    # A stop before the clip's end reads to the render as an end moved past
+    # it by hand, which gets the whole pad back: the end itself instead.
+    return max(round(duration, 2), cap)
 
 
 def _shift_sport_moment(moment: dict | None, old_start: float, new_start: float, length: float) -> dict | None:

@@ -1,0 +1,4 @@
+{
+  "about": "Plain auto-clipping whose next transcript word starts inside the end pad: the shared window ends at 20.0 s and the next word starts at 20.02 s, so the pad stops at the clip's end (render_opts.stop_by 10.0, core/pipeline.py _word_stop) and the cut is 10.0 s instead of 10.4 s (#249).",
+  "render_opts": {"stop_by": 10.0}
+}

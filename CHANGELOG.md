@@ -8,6 +8,21 @@ fixed were often broken in a way that only showed up on somebody else's machine.
 
 ---
 
+## Unreleased
+
+### Fixed
+
+- **YouTube downloads no longer sit at one percentage forever.** When a download gets no data
+  for a minute and a half, Clips Kitty now tries it once more over IPv4, carrying on from what
+  it already downloaded, and the progress bar says "Download stalled, trying again over IPv4".
+  If that stalls too, the job stops with a plain message instead of waiting forever, so the
+  videos queued behind it go ahead. Cancel and Delete now also stop a download that gets no
+  data. Downloads that move are made exactly as before. (#219, #285, #331, #333, #338)
+- **Clips no longer end on the first sound of the next word.** Every clip runs a moment past
+  its last word so that word is not cut off. When the next sentence, often the next speaker's,
+  started inside that moment, the clip ended on its first sound. Now that moment stops just
+  before the next word. Clips with a pause after their last word are unchanged. (#249)
+
 ## 3.0.0 (2026-12-06): the Clips Kitty Editor, animations and AI Chat
 
 A full video editor now comes inside the app: Edit on any clip opens it in Clips Kitty

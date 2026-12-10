@@ -65,6 +65,8 @@ def clip_lock(clip_id) -> threading.Lock:
 # percentages for the same job.
 _STAGES = {
     "download": (0.0, 0.15, "Downloading video"),
+    # One more try over IPv4 after a download got no data (sources/ytdlp_common.py).
+    "download_retry": (0.0, 0.15, "Download stalled, trying again over IPv4"),
     "downloaded": (0.15, 0.0, "Downloaded"),
     # The one-time H.264 conversion of an AV1/VP9/H.265 file (core/pipeline.py).
     "converting source to H.264": (0.15, 0.0, "Converting video to H.264 (one time)"),
@@ -576,7 +578,7 @@ class Worker(threading.Thread):
             return  # 'done', 'publish' and unknown stages do not move the figure
         base, weight, label = stage
         # As the app: a download with no byte figure yet is just starting.
-        within = 0.0 if event.get("stage") == "download" else 0.5
+        within = 0.0 if event.get("stage") in ("download", "download_retry") else 0.5
         if isinstance(event.get("fraction"), (int, float)):
             within = float(event["fraction"])
         elif isinstance(event.get("clip"), int) and event.get("total"):
@@ -1213,6 +1215,7 @@ class Worker(threading.Thread):
             _shift_sport_moment,
             _sport_moment,
             _stop_by,
+            _word_stop,
         )
 
         clip = db.get_clip(payload["clip_id"])
@@ -1299,8 +1302,11 @@ class Worker(threading.Thread):
         else:
             render_opts["sport_moment"] = moment
         # Where the next shot starts after a sport clip's end (its scores),
-        # for the render's pad to stop at: from the clip as it is now.
+        # or for any other clip the next word (#249), for the render's pad
+        # to stop at: from the clip as it is now.
         stop = _stop_by(candidate)
+        if stop is None and not render_opts.get("sport") and not render_opts.get("whole"):
+            stop = _word_stop(candidate, segments)
         if stop is None:
             render_opts.pop("stop_by", None)
         else:

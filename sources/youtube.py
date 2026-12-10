@@ -18,7 +18,14 @@ import yt_dlp
 from defusedxml import ElementTree as ET
 
 from core.models import DownloadedVideo
-from sources.ytdlp_common import cookies, extract_info, games_from_info, is_bot_check, progress_opts
+from sources.ytdlp_common import (
+    cookies,
+    download_info,
+    extract_info,
+    games_from_info,
+    is_bot_check,
+    progress_opts,
+)
 
 RSS_URL = "https://www.youtube.com/feeds/videos.xml?channel_id={}"
 _ATOM_NS = {
@@ -227,7 +234,7 @@ def download(url: str, output_dir: Path, vertical: bool = False) -> DownloadedVi
 
     try:
         with _friendly_errors():
-            info = extract_info(url, opts, download=True)
+            info = download_info(url, opts, extract_video_id(url))
     except yt_dlp.utils.DownloadError as e:
         if vertical and vertical_src.is_missing_format(str(e)):
             raise ValueError(vertical_src.no_vertical_version("youtube")) from e

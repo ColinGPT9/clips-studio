@@ -6,10 +6,13 @@ Without a progress hook the UI's bar sits still during a long VOD download
 aborts promptly if the video is cancelled.
 """
 
+import ctypes
 import os
 import re
 import shutil
 import tempfile
+import threading
+import time
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -176,7 +179,128 @@ def extract_info(url: str, opts: dict, *, download: bool = False, process: bool 
     return info
 
 
-def progress_opts(video_id: str | None) -> dict:
+# ---- a YouTube download that gets no data (#219 #285 #331 #333 #338) ----------
+#
+# A connection that stays open but delivers nothing (on some PCs IPv6 to
+# YouTube does exactly that) never times out and never calls the progress
+# hook, so the download neither moves nor fails, and the queue behind it
+# waits forever. download_info watches for that and, once, asks again over
+# IPv4, keeping what was downloaded. An ordinary download is asked exactly as
+# before: the watch only reads the time the hook last saw bytes arrive.
+
+STALL_SECONDS = 90.0    # no new bytes for this long is a stall
+_TICK = 5.0             # how often the watch looks
+_STALLED_AGAIN = ("The download stopped receiving data, also over IPv4. Check your "
+                  "internet connection and try again.")
+
+
+class StalledDownload(BaseException):  # not an Exception: yt-dlp's `except Exception` lets it through
+    """Raised inside a download that got no data for STALL_SECONDS."""
+
+
+class _CancelledWhileStalled(BaseException):
+    """Cancel, delivered to a download whose hook is not being called."""
+
+
+class _Watch:
+    """Watches one download call on the thread making it. `note` is fed from
+    yt-dlp's hooks; when nothing new arrives for STALL_SECONDS, or the video
+    is cancelled while nothing arrives, the waiting thread is interrupted with
+    an asynchronous exception, the only way to reach a read that never
+    returns to the hook. Nothing is raised once the call has returned."""
+
+    def __init__(self, video_id: str | None):
+        self.video_id = video_id
+        self.tid = threading.get_ident()
+        self.last = time.monotonic()
+        self.seen = None            # (file, bytes, status) last reported
+        self.paused = False         # postprocessing (the merge) sends no download progress
+        self.fired = None
+        self._lock = threading.Lock()
+        self._armed = True
+        self._done = threading.Event()
+        self._thread = threading.Thread(target=self._run, daemon=True, name="download-watch")
+
+    def note(self, d: dict) -> None:
+        if "postprocessor" in d:
+            self.paused = True
+            return
+        seen = (d.get("filename"), d.get("downloaded_bytes"), d.get("status"))
+        if seen != self.seen:
+            self.seen = seen
+            self.last = time.monotonic()
+
+    def _run(self) -> None:
+        while not self._done.wait(_TICK):
+            if self.paused:
+                continue
+            idle = time.monotonic() - self.last
+            if self.video_id and idle >= 2 * _TICK and cancel.is_cancelled(self.video_id):
+                self._fire(_CancelledWhileStalled)
+            elif idle >= STALL_SECONDS:
+                self._fire(StalledDownload)
+
+    def _fire(self, exc: type) -> None:
+        with self._lock:
+            if self._armed and self.fired is None:
+                self.fired = exc
+                ctypes.pythonapi.PyThreadState_SetAsyncExc(ctypes.c_ulong(self.tid), ctypes.py_object(exc))
+        self._done.set()
+
+    def start(self) -> None:
+        self._thread.start()
+
+    def close(self) -> None:
+        """Disarmed for good; an exception fired just as the call returned,
+        not delivered yet, is taken back. Fires at most once, so a call to
+        this cut short by that very exception leaves nothing behind either."""
+        with self._lock:
+            self._armed = False
+            if self.fired is not None:
+                ctypes.pythonapi.PyThreadState_SetAsyncExc(ctypes.c_ulong(self.tid), None)
+        self._done.set()
+        self._thread.join()
+
+
+def _watched(url: str, opts: dict, video_id: str | None):
+    watch = _Watch(video_id)
+    hooked = {**opts,
+              "progress_hooks": [*opts.get("progress_hooks", []), watch.note],
+              "postprocessor_hooks": [*opts.get("postprocessor_hooks", []), watch.note]}
+    watch.start()
+    try:
+        return extract_info(url, hooked, download=True)
+    except _CancelledWhileStalled:
+        raise cancel.CancelledError(video_id) from None
+    finally:
+        watch.close()
+
+
+def download_info(url: str, opts: dict, video_id: str | None = None):
+    """extract_info(url, opts, download=True) for a download, YouTube's
+    watched for a stall: one that got no data for STALL_SECONDS is asked
+    once more over IPv4 with the same options and file names, so the part
+    already downloaded (yt-dlp's .part file, a stream already finished) is
+    carried on rather than fetched again. A second
+    stall fails with a plain message. Twitch and Kick are asked as ever."""
+    if not _YOUTUBE.search(url):
+        return extract_info(url, opts, download=True)
+    try:
+        return _watched(url, opts, video_id)
+    except StalledDownload:
+        pass
+    print(f"      (The download got no data for {STALL_SECONDS:.0f} s: trying once more over "
+          "IPv4, keeping what was downloaded)")
+    progress.emit(stage="download_retry", video_id=video_id)
+    retry = {**opts, "source_address": _IPV4,
+             "progress_hooks": [*progress_opts(video_id, stage="download_retry")["progress_hooks"]]}
+    try:
+        return _watched(url, retry, video_id)
+    except StalledDownload:
+        raise ValueError(_STALLED_AGAIN) from None
+
+
+def progress_opts(video_id: str | None, stage: str = "download") -> dict:
     def hook(d: dict) -> None:
         if video_id and cancel.is_cancelled(video_id):
             raise cancel.CancelledError(video_id)  # aborts the yt-dlp download
@@ -185,7 +309,7 @@ def progress_opts(video_id: str | None) -> dict:
             done = d.get("downloaded_bytes")
             if total and done:
                 progress.emit(
-                    stage="download",
+                    stage=stage,
                     fraction=min(1.0, done / total),
                     video_id=video_id,
                     downloaded=done,
