@@ -560,9 +560,15 @@ def _create(session, home: Path, name: str, canvas: dict) -> tuple[str, dict]:
 
 
 def apply_clip_plan(session, home: Path, name: str, canvas: dict, base: Path, plan: dict,
-                    window: tuple[float, float] | None = None, frame: bool = True) -> str:
+                    window: tuple[float, float] | None = None, frame: bool = True, finish=None) -> str:
     """The editor's project for a clip, made from `plan` (plan_clip) with
     the editor's tools; saved and closed. Returns the project's folder.
+
+    `finish(project) -> project` (3.0's shape, kitty_editor/doc.py view):
+    what Clips Kitty adds on top of the editor's own calls (its lanes,
+    links, tags and hints, kitty_editor/sections.py finish_clip and
+    finish_source), put in as one kittyPatch in this same session before
+    the last save.
 
     `window` (start, length): `base` is the SOURCE video and the clip is
     that stretch of it (step KG: gaming, Letterbox and Center need no base
@@ -664,6 +670,11 @@ def apply_clip_plan(session, home: Path, name: str, canvas: dict, base: Path, pl
         plan["animation_ids"] = animations.add_layers(session, path, plan["animations"])
 
     session.tool("project_save", path=path)
+    if finish is not None:
+        from kitty_editor import saved
+
+        if saved.patch_open(session, path, lambda project: finish(project, plan), kind="layout") is not None:
+            session.tool("project_save", path=path)
     session.tool("project_close", path=path, save=True)
     return path
 

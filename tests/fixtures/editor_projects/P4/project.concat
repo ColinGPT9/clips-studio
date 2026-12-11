@@ -1,0 +1,45 @@
+{"concat-project":1,
+"mint":{"0":33},
+"view":{"showing":"tl18","tabs":["tl2","tl18"]},
+"media":{
+  "m1":{"path":"C:/media/own_clip_45s.mp4","name":"own_clip_45s.mp4","length":31752000000,"rate":{"num":30,"den":1},"size":{"width":1280,"height":720},"has_sound":true,"streams":[{"index":1,"channels":2,"sample_rate":48000,"codec":"aac","language":"und"}],"video_codec":"h264","audio_codec":"aac"}
+},
+"sequences":{
+  "tl2":{"name":"Timeline 1","frame":{"width":1080,"height":1920,"rate":{"num":30,"den":1}}},
+  "tl18":{"name":"Spanish (Español)","frame":{"width":1080,"height":1920,"rate":{"num":30,"den":1}}}
+},
+"lanes":{
+  "t11":{"sequence":"tl2","order":"4"},
+  "t12":{"sequence":"tl2","order":"9"},
+  "t13":{"sequence":"tl2","order":"d"},
+  "t14":{"sequence":"tl2","order":"i"},
+  "t15":{"sequence":"tl2","order":"m"},
+  "t16":{"sequence":"tl2","order":"r"},
+  "t17":{"sequence":"tl2","order":"v"},
+  "t27":{"sequence":"tl18","order":"4"},
+  "t28":{"sequence":"tl18","order":"9"},
+  "t29":{"sequence":"tl18","order":"d"},
+  "t30":{"sequence":"tl18","order":"i"},
+  "t31":{"sequence":"tl18","order":"m"},
+  "t32":{"sequence":"tl18","order":"r"},
+  "t33":{"sequence":"tl18","order":"v"}
+},
+"items":{
+  "c3":{"lane":"t14","start":0,"len":5644800000,"content":{"media":{"media":"m1","time":{"linear":{"speed":{"num":5,"den":4}}}}},"name":"own_clip_45s.mp4","picture":{"scale":3.160494},"sound":{"volume":0.8}},
+  "c4":{"lane":"t14","start":5644800000,"len":11289600000,"content":{"media":{"media":"m1","time":{"linear":{"src_in":10584000000,"speed":{"num":5,"den":4}}}}},"name":"own_clip_45s.mp4","picture":{"scale":3.160494},"sound":{"volume":0.8,"fade_out":352800000}},
+  "c5":{"lane":"t15","start":282240000,"len":1411200000,"content":{"title":{"content":"first line","font_family":"Montserrat","font_size":0.05,"font_weight":900,"max_width":0.61481,"stroke_width":0.012}},"name":"first line","picture":{"offset_y":0.2408}},
+  "c6":{"lane":"t15","start":6209280000,"len":1693440000,"content":{"title":{"content":"after the cut","font_family":"Montserrat","font_size":0.05,"font_weight":900,"max_width":0.61481,"stroke_width":0.012}},"name":"after the cut","picture":{"offset_y":0.2408}},
+  "c7":{"lane":"t15","start":2257920000,"len":1128960000,"content":{"title":{"content":"the other one","font_family":"Montserrat","font_size":0.05,"font_weight":900,"color":"#5ce1ff","max_width":0.61481,"stroke_width":0.012}},"name":"the other one","picture":{"offset_y":0.2408}},
+  "c8":{"lane":"t15","start":8467200000,"len":1693440000,"content":{"title":{"content":"second speaker again","font_family":"Montserrat","font_size":0.05,"font_weight":900,"color":"#5ce1ff","max_width":0.61481,"stroke_width":0.012}},"name":"second speaker again","picture":{"offset_y":0.2408}},
+  "c9":{"lane":"t16","start":0,"len":2116800000,"content":{"title":{"content":"Wait for it","font_size":0.05,"stroke_width":0.00365}},"name":"Wait for it","picture":{"offset_y":-0.35}},
+  "c10":{"lane":"t17","start":0,"len":16934400000,"content":{"title":{"content":"@test","font_size":0.02187,"opacity":0.85}},"name":"@test","picture":{"offset_x":0.3,"offset_y":-0.44}},
+  "c19":{"lane":"t30","start":0,"len":5644800000,"content":{"media":{"media":"m1","time":{"linear":{"speed":{"num":5,"den":4}}}}},"name":"own_clip_45s.mp4","picture":{"scale":3.160494},"sound":{"volume":0.096}},
+  "c20":{"lane":"t30","start":5644800000,"len":11289600000,"content":{"media":{"media":"m1","time":{"linear":{"src_in":10584000000,"speed":{"num":5,"den":4}}}}},"name":"own_clip_45s.mp4","picture":{"scale":3.160494},"sound":{"volume":0.096,"fade_out":352800000}},
+  "c21":{"lane":"t31","start":282240000,"len":1411200000,"content":{"title":{"content":"ES first line","font_family":"Montserrat","font_size":0.05,"font_weight":900,"max_width":0.61481,"stroke_width":0.012}},"name":"ES first line","picture":{"offset_y":0.2408}},
+  "c22":{"lane":"t31","start":6209280000,"len":1693440000,"content":{"title":{"content":"ES after the cut","font_family":"Montserrat","font_size":0.05,"font_weight":900,"max_width":0.61481,"stroke_width":0.012}},"name":"ES after the cut","picture":{"offset_y":0.2408}},
+  "c23":{"lane":"t31","start":2257920000,"len":1128960000,"content":{"title":{"content":"ES the other one","font_family":"Montserrat","font_size":0.05,"font_weight":900,"color":"#5ce1ff","max_width":0.61481,"stroke_width":0.012}},"name":"ES the other one","picture":{"offset_y":0.2408}},
+  "c24":{"lane":"t31","start":8467200000,"len":1693440000,"content":{"title":{"content":"ES second speaker again","font_family":"Montserrat","font_size":0.05,"font_weight":900,"color":"#5ce1ff","max_width":0.61481,"stroke_width":0.012}},"name":"ES second speaker again","picture":{"offset_y":0.2408}},
+  "c25":{"lane":"t32","start":0,"len":2116800000,"content":{"title":{"content":"ES Wait for it","font_size":0.05,"stroke_width":0.00365}},"name":"ES Wait for it","picture":{"offset_y":-0.35}},
+  "c26":{"lane":"t33","start":0,"len":16934400000,"content":{"title":{"content":"ES @test","font_size":0.02187,"opacity":0.85}},"name":"ES @test","picture":{"offset_x":0.3,"offset_y":-0.44}}
+}
+}

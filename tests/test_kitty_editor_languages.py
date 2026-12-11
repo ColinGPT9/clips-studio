@@ -10,8 +10,9 @@ import os
 from pathlib import Path
 
 import pytest
+from fakes.doc_editor import DocEditor, view_of, write_project
 
-from kitty_editor import automation, intake, languages, registry
+from kitty_editor import intake, languages, registry
 
 
 def _text(cid, track, start, dur, words, family="Montserrat"):
@@ -48,56 +49,9 @@ def _project(home: Path) -> dict:
             "tracks": tracks, "clips": clips, "fonts": [], "timelines": [timeline], "activeTimelineId": "TL1"}
 
 
-class FakeSession:
-    """The tools languages.apply asks of a headless editor, on the saved file."""
-
-    def __init__(self, exe, home, roots):
-        self.doc = None
-        self.path = None
-
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *exc):
-        if self.path:
-            (Path(self.path) / "concat.lock").unlink(missing_ok=True)
-
-    def tool(self, name, **a):
-        if name == "project_open":
-            lock = Path(a["path"]) / "concat.lock"
-            if lock.exists():
-                raise automation.EditorError("That project is open somewhere else.")
-            lock.write_text("x")
-            self.path = a["path"]
-            self.doc = json.loads((Path(a["path"]) / "concat.json").read_text(encoding="utf-8"))
-            self.n = languages._highest(self.doc)
-            return {}
-        active = next(t for t in self.doc["timelines"] if t["id"] == self.doc["activeTimelineId"])
-        if name == "edit_apply":
-            assert a["command"]["op"] == "selectTimeline"
-            self.doc["activeTimelineId"] = a["command"]["timelineId"]
-            return {}
-        if name == "media_import":
-            self.n += 1
-            self.doc["media"].append({"id": f"m{self.n}", "path": a["file"], "kind": "audio"})
-            return {"createdId": f"m{self.n}"}
-        if name == "track_add":
-            self.n += 1
-            active["tracks"].append({"id": f"t{self.n}"})
-            return {"createdId": f"t{self.n}"}
-        if name == "clip_add":
-            self.n += 1
-            active["clips"].append({"id": f"c{self.n}", "kind": "audio", "trackId": a["trackId"],
-                                    "mediaId": a["mediaId"], "start": a["start"], "duration": 12.0, "volume": 1.0})
-            return {"createdId": f"c{self.n}"}
-        if name in ("project_save", "project_close"):
-            if name == "project_save" or a.get("save"):
-                (Path(self.path) / "concat.json").write_text(json.dumps(self.doc), encoding="utf-8")
-            if name == "project_close":
-                (Path(self.path) / "concat.lock").unlink()
-                self.path = None
-            return {}
-        raise AssertionError(name)
+def FakeSession(exe, home, roots):
+    """The headless editor languages.apply asks (tests/fakes/doc_editor.py)."""
+    return DocEditor()(exe, home, roots)
 
 
 @pytest.fixture()
@@ -109,7 +63,7 @@ def made(tmp_path):
     home = registry.folder(data, manifest["id"])
     project_dir = home / "p" / "Gym"
     project_dir.mkdir(parents=True)
-    (project_dir / "concat.json").write_text(json.dumps(_project(home)), encoding="utf-8")
+    write_project(project_dir, _project(home))
     record = {"lines": [{"start": a, "end": b, "text": w} for a, b, w in CAPTIONS]}
     manifest = registry.update(data, manifest["id"], lambda m: m.update(
         project_dir=str(project_dir), source_timeline="TL1", captions={"follow": record}))
@@ -121,7 +75,7 @@ def _fake_translate(lines, code):
 
 
 def _read(manifest):
-    return json.loads((Path(manifest["project_dir"]) / "concat.json").read_text(encoding="utf-8"))
+    return view_of(Path(manifest["project_dir"]))
 
 
 def test_caption_lane_found_by_the_record(made):
@@ -207,7 +161,7 @@ def test_dub_adds_a_voice_lane_and_turns_the_clip_down(made):
     es = project["timelines"][1]
     voice = [c for c in es["clips"] if c["kind"] == "audio" and c["mediaId"] != "m3"]
     assert len(voice) == 1 and voice[0]["start"] == 0.0
-    assert es["tracks"][-1]["id"] == voice[0]["trackId"]
+    assert es["tracks"][0]["id"] == voice[0]["trackId"]                 # the bottom lane
     assert all(c["volume"] == 0.12 for c in es["clips"] if c["kind"] == "video")
     assert next(c for c in es["clips"] if c["mediaId"] == "m3")["volume"] == 0.2      # music as it was
     assert all(c["volume"] == 1.0 for c in project["timelines"][0]["clips"] if c["kind"] == "video")
@@ -225,10 +179,10 @@ def test_held_project_is_left_alone(made):
     data, manifest = made
     languages.prepare(data, manifest["id"], ["es"], translate=_fake_translate)
     (Path(manifest["project_dir"]) / "concat.lock").write_text("window")
-    before = (Path(manifest["project_dir"]) / "concat.json").read_bytes()
+    before = (Path(manifest["project_dir"]) / "project.concat").read_bytes()
     with pytest.raises(languages.Held):
         languages.apply(data, manifest["id"], exe="x", open_session=FakeSession)
-    assert (Path(manifest["project_dir"]) / "concat.json").read_bytes() == before
+    assert (Path(manifest["project_dir"]) / "project.concat").read_bytes() == before
     assert languages.has_pending(data, manifest["id"])
 
 
@@ -240,17 +194,11 @@ def test_failure_puts_the_project_back(made, monkeypatch):
         return out
 
     languages.prepare(data, manifest["id"], ["es"], translate=_fake_translate, speak=speak)
-    before = (Path(manifest["project_dir"]) / "concat.json").read_bytes()
+    before = (Path(manifest["project_dir"]) / "project.concat").read_bytes()
 
-    class Broken(FakeSession):
-        def tool(self, name, **a):
-            if name == "clip_add":
-                raise automation.EditorError("no")
-            return super().tool(name, **a)
-
-    with pytest.raises(languages.Failed):
-        languages.apply(data, manifest["id"], exe="x", open_session=Broken)
-    assert (Path(manifest["project_dir"]) / "concat.json").read_bytes() == before
+    with pytest.raises(languages.Failed):         # the editor refuses the change: none of it goes in
+        languages.apply(data, manifest["id"], exe="x", open_session=DocEditor(fail="edit_apply"))
+    assert (Path(manifest["project_dir"]) / "project.concat").read_bytes() == before
     assert languages.has_pending(data, manifest["id"])
     assert "languages" not in registry.load(data, manifest["id"])
 
@@ -260,7 +208,7 @@ def test_no_captions_says_so(made):
     project = _read(manifest)
     tab = project["timelines"][0]
     tab["clips"] = [c for c in tab["clips"] if c["trackId"] != "t6"]         # the captions deleted in the editor
-    (Path(manifest["project_dir"]) / "concat.json").write_text(json.dumps(project), encoding="utf-8")
+    write_project(Path(manifest["project_dir"]), project)
     with pytest.raises(ValueError, match="no captions"):
         languages.prepare(data, manifest["id"], ["es"], translate=_fake_translate)
 
@@ -296,12 +244,15 @@ def test_edited_captions_read_the_clips_own_tab(made):
     project = _read(manifest)
     copy_tab = json.loads(json.dumps(project["timelines"][0]))
     copy_tab["id"] = "TL50"
+    for t in copy_tab["tracks"]:
+        t["id"] = "x" + t["id"]
     for c in copy_tab["clips"]:
+        c["id"], c["trackId"] = "x" + c["id"], "x" + c["trackId"]
         if c["kind"] == "text":
             c["text"]["content"] = "otro"
     project["timelines"].append(copy_tab)
     project["activeTimelineId"] = "TL50"
-    (Path(manifest["project_dir"]) / "concat.json").write_text(json.dumps(project), encoding="utf-8")
+    write_project(Path(manifest["project_dir"]), project)
     record = {"lines": [{"start": a, "end": b, "text": w} for a, b, w in CAPTIONS],
               "source": [{"start": a, "end": b, "text": w} for a, b, w in CAPTIONS]}
     lines = intake.edited_captions(manifest["project_dir"], record, "TL1")

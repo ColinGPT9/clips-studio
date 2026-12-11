@@ -8,6 +8,18 @@ fixed were often broken in a way that only showed up on somebody else's machine.
 
 ---
 
+## Next update (not released yet)
+
+### Changed
+
+- **Clips Kitty Editor is updated to the newest Concat (0.2.14).** Projects you made in Clips Kitty
+  3.0 open as you left them: their cuts, captions and caption looks, gaming sections, language
+  tabs and voice-overs, and animations. The first time one opens it is converted to the new
+  editor's project file, and the original file is kept beside it.
+- **Changes from the app go into the editor as one step.** A new layout, language tabs or an
+  animation added while the project is closed is now made by the editor itself, all of it or none
+  of it, so a project is never left half changed.
+
 ## 3.0.0 (2026-12-06): the Clips Kitty Editor, animations and AI Chat
 
 A full video editor now comes inside the app: Edit on any clip opens it in Clips Kitty

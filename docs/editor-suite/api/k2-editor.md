@@ -896,7 +896,7 @@ A refusal is a 409 with `{reason, message[, rev]}`: `not_live` (not shown with l
 
 ### The allow-list (`kitty_editor/ops.py`, mirrored in `editorLive.ts`)
 
-Clips (`addClip`, `addClipAtFirstFree`, `addClipsInSequence`, `moveClips`, `trimClip`, `splitClips`, `removeClips`, `freezeFrame`, `replaceClipMedia`, `matchClip`), titles and styles (`addTextClip`, `updateClip`, `styleTextRange`, `clearTextStyles`), speed (`setClipSpeed`, `setClipSpeedCurve`), transforms (`setClipTransform`, `frameClip`), keys (`set`/`clear` clip, effect and mask keys), tracks (`addTrack`, `removeTrack`, `setTrackFlag`), `addFont`, `addMedia` (by `$probe` path only) and `batch` (checked to any depth). `kittyPatch` only for the engine's own `layout` and `animations` changes. Every file a command names must be, links and junctions followed, inside the project's folder or Clips Kitty's data folder; the main process checks the list and the paths again, then that the job's project is the one shown.
+Clips (`addClip`, `addClipAtFirstFree`, `addClipsInSequence`, `moveClips`, `moveClipsToNewTrack`, `trimClip`, `splitClips`, `duplicateClips`, `removeClips`, `freezeFrame`, `replaceClipMedia`), titles and styles (`addTextClip`, `updateClip`, `styleTextRange`, `clearTextStyles`, `placeCaptions`, `setCaptionLook`), speed (`setClipSpeed`, `setClipSpeedCurve`), transforms (`setClipTransform`, `frameClip`), keys (`set`/`clear` clip, effect and mask keys), tracks (`addTrack`, `removeTrack`, `setTrackFlag`), `addFont`, `addMedia` (by `$probe` path only) and `batch` (checked to any depth). `kittyPatch` only for the engine's own `layout` and `animations` changes. Every file a command names must be, links and junctions followed, inside the project's folder or Clips Kitty's data folder; the main process checks the list and the paths again, then that the job's project is the one shown.
 
 ### The manifest's `live` block
 
@@ -940,3 +940,64 @@ offer and the last status are replayed to an editor started or switched to the p
   live path, kind `animations`): one Ctrl+Z each. Without live edits it is today's close, apply and
   reopen.
 
+
+## The Concat update (Concat 0.2.14): the project file
+
+Concat 0.2.13 replaced the editor's project model. A project's edits now live in
+`project.concat` (one JSON text: tables from id to record for `media`, `sequences`, `lanes` and
+`items`, times in whole ticks of 1/705,600,000 s, lanes ordered by base-36 fraction keys, every
+field the editor does not know kept as it was), and `concat.json` keeps only the project's name
+and frame. A project made in Clips Kitty 3.0 is converted on its first open by Concat's own
+importer, which keeps the original as `concat.earlier.json` (never replaced).
+
+| Module | What it does |
+|--------|--------------|
+| `kitty_editor/doc.py` | Reads `project.concat`; `view()` gives the document in 3.0's shape (timelines, tracks, clips in seconds) on the document's OWN ids, for the existing transforms (sections, relayout, languages, animations, reframe, intake); `patch()` turns a changed view into ONE `kittyPatch` version 2, putting each changed record as the document's own record with only the changed fields written over, so what Clips Kitty does not know (word looks, heard captions, effects' keys, a later editor's fields) is never lost. |
+| `kitty_editor/saved.py` | `read()` the saved project as a view; `ensure()` converts a 3.0 project once (a headless editor opens and closes it) and moves the manifest's tab ids (`source_timeline`, `languages`) to the converted ones, by each sequence's `kittyWas` stamp (the fork's import hook) or, without it, the tabs' order and names; `change()` makes a structural change of a closed project in a headless editor (open, `edit_apply` one kittyPatch, save, close); `patch_open()` does the same in a session already open (the build's own). |
+
+Rules:
+
+- Clips Kitty never writes `project.concat` itself. Every change goes in through the editor:
+  `host.live_apply` when the project is on screen (as before), else a headless editor's
+  `edit_apply`. The editor checks every record by its own rules and takes all of a patch or none,
+  so the `*.kg-backup`, `*.kf-backup` and `*.anim-backup` file swaps are gone.
+- `ensure()` runs before the Editor page opens a project (`POST /editor/projects/{id}/open`) and at
+  the start of every headless change. It remaps whenever the manifest lacks `doc: 1`, so a project
+  the editor's window converted first (or a crash after its save) is remapped too. The manifest's
+  `live.applied` history names the old ids and is dropped (it only matched an undo in the editor to
+  a live change of 3.0).
+- A main lane piece keeps its id through a layout change, and a caption heard in a piece the patch
+  takes away is put again without `heard` in the same patch, so the editor never deletes it with
+  its piece (Concat's heard rule).
+- The build puts its own additions (the section lanes, links, reframe tags, animation tags and the
+  phone preview's app) as one kittyPatch in the build's own headless session, before the last save
+  (`build.apply_clip_plan(..., finish=)`, `sections.finish_clip`, `sections.finish_source`).
+- The headless editor is started with `CLIPS_KITTY_HOST=1`: the fork takes a kittyPatch only from
+  an editor Clips Kitty started.
+
+kittyPatch version 2, as the app sends it (`ops._check_patch` checks it):
+
+```
+{"op": "kittyPatch",
+ "media":     {"put": {"new:m1": {"$probe": path}}, "remove": [ids]},
+ "sequences": {"put": {id | "new:tl1": record}, "remove": [ids], "tabs": [ids], "showing": id},
+ "lanes":     {"put": {id | "new:t1": record}, "remove": [ids]},
+ "items":     {"put": {id | "new:c1": record}, "remove": [ids]},
+ "document":  {"kittyPhonePreview": app | null}}
+```
+
+`new:` refs are minted by the editor. An effect or a mask inside a record gets an id of Clips
+Kitty's own writer (`fx7.1`, `mk7.1`: writer 7, which the editor's own mint never reaches). Clips Kitty's own keys sit at the top level of a record: `kittyRole`
+(lane, item), `kittyTimeLink`, `kittyLookLink`, `kittyReframe`, `kittyAnimation`,
+`kittyAnimationAdd`, `kittyBlend` (item); `kittyPhonePreview` is the document's (null takes it
+off, also from `imported`). `doc.kitty()` also reads a key Concat's importer kept under
+`imported`, for a project converted by an editor without the fork's hook.
+
+The allow-list follows Concat 0.2.14's wire: `matchClip` is gone; `moveClipsToNewTrack`,
+`duplicateClips`, `placeCaptions` and `setCaptionLook` are in.
+
+Tests: `tests/test_kitty_editor_doc.py` on real projects (`tests/fixtures/editor_projects`: each a
+3.0 project and what Concat's own importer made of it). The stand-in editor
+(`tests/fakes/doc_editor.py`, used in-process and by `tests/fakes/fake_kitty_editor.py`) keeps
+projects as `project.concat`, converts a 3.0 project on open and applies kittyPatch version 2 all
+or nothing, with the heard rule.

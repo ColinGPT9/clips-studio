@@ -18,29 +18,39 @@ step each). Checked:
 
 import copy
 import json
-import re
 import shutil
 from pathlib import Path
 
 import pytest
 import test_kitty_editor_relayout as kg
+from fakes.doc_editor import apply_patch, import_earlier, write_project
 
+from kitty_editor import doc as docs
 from kitty_editor import live, registry, relayout
 
 made = kg.made          # the KG fixture: a gaming Split clip with captions
 
 
 class FakeEditor:
-    """The editor's window: a document, its revision and its undo stack."""
+    """The editor's window: a document (project.concat's own form, `raw`),
+    its revision and its undo stack. Each kittyPatch goes in as the fork
+    takes it (tests/fakes/doc_editor.py apply_patch: refs minted, all or
+    nothing). `doc` is the document in 3.0's shape."""
 
     def __init__(self, document: dict):
-        self.doc = copy.deepcopy(document)
+        if docs.is_document(document) or not document:
+            self.raw = copy.deepcopy(document)
+        else:
+            self.raw = import_earlier(document, keep_ids=True)
         self.rev = 0
         self.undos: list = []
         self.redos: list = []
-        self.counter = max([int(n) for n in re.findall(r'"(?:id|mediaId|trackId)": "[A-Za-z]+(\d+)"',
-                                                         json.dumps(document))] + [0])
+        self.counter = 5000
         self.refuse: list = []          # codes to answer the next applies with
+
+    @property
+    def doc(self) -> dict:
+        return docs.view(self.raw)
 
     def mint(self, prefix: str) -> str:
         self.counter += 1
@@ -55,56 +65,22 @@ class FakeEditor:
         if rev != self.rev:
             raise live.Refused("conflict", rev=self.rev)
         assert patch["op"] == "kittyPatch"
-        before = copy.deepcopy(self.doc)
-        refs: dict = {}
-
-        def real(value, prefix):
-            if isinstance(value, str) and value.startswith("new:"):
-                return refs.setdefault(value, self.mint(prefix))
-            return value
-
-        for item in patch.get("media") or ():
-            path = item["item"]["$probe"]
-            known = next((m for m in self.doc["media"] if registry.same_path(m["path"], path)), None)
-            refs[item["ref"]] = known["id"] if known else self.mint("m")
-            if not known:
-                self.doc["media"].append({"id": refs[item["ref"]], "path": path.replace("\\", "/"), "kind": "video"})
-        for entry in patch["timelines"]:
-            tl = next(t for t in self.doc["timelines"] if t["id"] == entry["id"])
-            tracks, clips = entry.get("tracks") or {}, entry.get("clips") or {}
-            tl["tracks"] = [t for t in tl["tracks"] if t["id"] not in tracks.get("remove", [])]
-            for put in tracks.get("put", []):
-                body = {k: v for k, v in put.items() if k != "index"}
-                body["id"] = real(body["id"], "t")
-                at = next((i for i, t in enumerate(tl["tracks"]) if t["id"] == body["id"]), None)
-                if at is None:
-                    tl["tracks"].insert(put["index"], body)
-                else:
-                    tl["tracks"][at] = body
-            tl["clips"] = [c for c in tl["clips"] if c["id"] not in clips.get("remove", [])]
-            for put in clips.get("put", []):
-                body = copy.deepcopy(put)
-                body["id"], body["trackId"] = real(body["id"], "c"), real(body["trackId"], "t")
-                body["mediaId"] = real(body.get("mediaId"), "m")
-                at = next((i for i, c in enumerate(tl["clips"]) if c["id"] == body["id"]), None)
-                if at is None:
-                    tl["clips"].append(body)
-                else:
-                    tl["clips"][at] = body
-        assert "new:" not in json.dumps(self.doc), "a ref was left unresolved"
+        before = copy.deepcopy(self.raw)
+        self.raw = apply_patch(self.raw, patch, self.mint)
+        assert "new:" not in json.dumps(self.raw), "a ref was left unresolved"
         self.undos.append(before)
         self.redos.clear()
         self.rev += 1
         return {"rev_before": rev, "rev_after": self.rev}
 
     def undo(self):
-        self.redos.append(copy.deepcopy(self.doc))
-        self.doc = self.undos.pop()
+        self.redos.append(copy.deepcopy(self.raw))
+        self.raw = self.undos.pop()
         self.rev += 1
 
     def redo(self):
-        self.undos.append(copy.deepcopy(self.doc))
-        self.doc = self.redos.pop()
+        self.undos.append(copy.deepcopy(self.raw))
+        self.raw = self.redos.pop()
         self.rev += 1
 
 
@@ -131,7 +107,8 @@ class FakeBridge:
         self.calls.append("read")
         if self.busy:
             raise live.Refused("busy")
-        return live.Snapshot(document=copy.deepcopy(self.editor.doc), rev=self.editor.rev)
+        raw = copy.deepcopy(self.editor.raw)
+        return live.Snapshot(document=docs.view(raw), raw=raw, rev=self.editor.rev)
 
     def apply(self, project_id, path, command, *, rev, timeout=15.0):
         self.calls.append("apply")
@@ -155,6 +132,8 @@ def _canon(document: dict) -> dict:
         clips = []
         for c in tl["clips"]:
             body = {k: v for k, v in c.items() if k not in ("id", "trackId", "mediaId")}
+            if body.get("masks"):       # a mask's id is the editor's own (minted)
+                body["masks"] = [{k: v for k, v in m.items() if k != "id"} for m in body["masks"]]
             body["lane"] = lanes[c["trackId"]]
             body["file"] = paths.get(c.get("mediaId"), c.get("mediaId"))
             for key in ("kittyTimeLink", "kittyLookLink"):
@@ -179,7 +158,7 @@ def _both(data, manifest, row, project_dir, body, *, undo=True):
     pid = manifest["id"]
     _prepare(data, manifest, row, body)
     pending = (relayout.folder(data, pid) / relayout.PENDING).read_bytes()
-    saved = (project_dir / "concat.json").read_bytes()
+    saved = (project_dir / "project.concat").read_bytes()
     kept = registry.load(data, pid)
     editor = FakeEditor(json.loads(saved))
     bridge = FakeBridge(editor, pid)
@@ -188,7 +167,7 @@ def _both(data, manifest, row, project_dir, body, *, undo=True):
     live_doc = copy.deepcopy(editor.doc)
     if undo:
         editor.undo()
-        assert editor.doc == json.loads(saved)                     # one undo: as it was
+        assert editor.raw == json.loads(saved)                     # one undo: as it was
     # The file path from the same start.
     registry.save(data, kept)
     (relayout.folder(data, pid) / relayout.PENDING).write_bytes(pending)
@@ -268,7 +247,7 @@ def test_a_refused_layout_never_goes_in_at_the_next_open(made):
     (relayout.apply, as _pending_in runs it) then has nothing to put in."""
     data, manifest, row, project_dir, _ = made
     pid = manifest["id"]
-    saved = (project_dir / "concat.json").read_bytes()
+    saved = (project_dir / "project.concat").read_bytes()
     kept = registry.load(data, pid)
     for code in ("export", "sheet"):
         _prepare(data, manifest, row, {"crop": "letterbox"})
@@ -278,7 +257,7 @@ def test_a_refused_layout_never_goes_in_at_the_next_open(made):
             relayout.apply_live(data, pid, bridge=FakeBridge(editor, pid))
         assert editor.undos == []
     assert relayout.apply(data, pid, exe="editor.exe", open_session=kg.FakeSession) == {}
-    assert (project_dir / "concat.json").read_bytes() == saved
+    assert (project_dir / "project.concat").read_bytes() == saved
     assert registry.load(data, pid).get("layout") == kept.get("layout")
     # Dropped by the app (the close-and-reopen route given up): the same.
     _prepare(data, manifest, row, {"crop": "center"})
@@ -310,7 +289,7 @@ def test_the_live_block_follows_undo_and_the_old_video_waits_for_the_close(made,
     assert base.is_file()                                       # kept: an undo still plays it
 
     def saved(doc):
-        (project_dir / "concat.json").write_text(json.dumps(doc), encoding="utf-8")
+        write_project(project_dir, doc)
 
     def drop(manifest_, kept):
         Path(manifest_["video_file"]).unlink(missing_ok=True)
@@ -325,7 +304,7 @@ def test_the_live_block_follows_undo_and_the_old_video_waits_for_the_close(made,
     saved(editor.doc)
     assert live.reconcile(registry.load(data, pid), editor.doc) is None
     # The project leaves the editor: the base video no piece plays goes, out of the bin too.
-    live.settle(data, pid, drop)
+    live.settle(data, pid, drop, exe="editor.exe", open_session=kg.FakeSession)
     m = registry.load(data, pid)
     assert "live" not in m and m["clock"] == "source" and not base.is_file()
     assert not any(registry.same_path(x["path"], base) for x in kg._read(project_dir)["media"])
@@ -347,7 +326,7 @@ def test_settle_after_an_undo_keeps_what_the_saved_file_plays(made, monkeypatch)
     _prepare(data, manifest, row, {"gaming": kg.GAMING})
     relayout.apply_live(data, pid, bridge=bridge)
     editor.undo()                       # back on Auto's base video, then the project closes
-    (project_dir / "concat.json").write_text(json.dumps(editor.doc), encoding="utf-8")
+    write_project(project_dir, editor.doc)
     dropped = []
     live.settle(data, pid, lambda m_, kept: dropped.append(m_["video_file"]))
     m = registry.load(data, pid)
@@ -388,7 +367,7 @@ def test_an_undo_between_two_gaming_layouts_on_the_same_lanes_is_read_back(made)
 
 
 def test_right_after_a_live_change_the_project_reads_the_new_layout_not_the_saved_file(made):
-    # The headless check (fix:kl): the saved concat.json keeps the old layout
+    # The headless check (fix:kl): the saved project.concat keeps the old layout
     # until the editor autosaves, so reconciling against it right after a
     # live change said the layout just left. While shown, the window is read.
     data, manifest, row, project_dir, _ = made

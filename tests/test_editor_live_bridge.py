@@ -8,7 +8,7 @@ import time
 
 import pytest
 
-from kitty_editor import live
+from kitty_editor import doc, live
 
 
 class FakeMain:
@@ -55,18 +55,26 @@ def test_shown_needs_a_recent_poll_live_and_the_project():
     assert not bridge.shown("p1")
 
 
+DOCUMENT = {"concat-project": 1, "view": {"showing": "tl1", "tabs": ["tl1"]}, "media": {},
+            "sequences": {"tl1": {"name": "Timeline 1", "frame": {"width": 1080, "height": 1920,
+                                                                    "rate": {"num": 30, "den": 1}}}},
+            "lanes": {"t2": {"sequence": "tl1", "order": "i"}}, "items": {}}
+
+
 def test_read_and_apply_round_trip():
     bridge = live.Bridge()
     bridge.poll({"shown": SHOWN, "live": True}, hold=0)
 
     def answer(job):
         if job["method"] == "host.live_read":
-            return {"ok": True, "result": {"document": {"timelines": []}, "rev": 4, "ui_micros": 300}}
+            return {"ok": True, "result": {"document": DOCUMENT, "rev": 4, "ui_micros": 300}}
         return {"ok": True, "result": {"rev_before": job["rev"], "rev_after": job["rev"] + 1, "created_id": "c9"}}
 
     with FakeMain(bridge, SHOWN, answer) as main:
         snap = bridge.read("p1", "D:/x/p")
-        assert snap.rev == 4 and snap.document == {"timelines": []} and snap.ui_micros == 300
+        # project.concat's own form, read as the editor keeps it and in 3.0's shape.
+        assert snap.rev == 4 and snap.raw == DOCUMENT and snap.ui_micros == 300
+        assert snap.document == doc.view(DOCUMENT) and snap.document["timelines"][0]["id"] == "tl1"
         done = bridge.apply("p1", "D:/x/p", {"op": "addTextClip"}, rev=4)
     assert (done.rev_before, done.rev_after, done.created_id) == (4, 5, "c9")
     apply_job = main.seen[-1]

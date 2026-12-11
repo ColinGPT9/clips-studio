@@ -324,9 +324,9 @@ def test_the_worker_and_the_database_never_import_the_package():
 # worker asks it one thing, inside the function that re-renders a clip).
 
 KITTY = ROOT / "kitty_editor"
-KITTY_FILES = ("__init__.py", "animations.py", "automation.py", "build.py", "fastbase.py", "intake.py",
-               "languages.py", "live.py", "ops.py", "phone.py", "registry.py", "relayout.py", "sections.py",
-               "reframe.py")
+KITTY_FILES = ("__init__.py", "animations.py", "automation.py", "build.py", "doc.py", "fastbase.py", "intake.py",
+               "languages.py", "live.py", "ops.py", "phone.py", "registry.py", "relayout.py", "saved.py",
+               "sections.py", "reframe.py")
 KITTY_ASKS_INSIDE_A_FUNCTION = {
     "registry.py": {"core.binaries"},
     # core.modes, video.encoding: the base's layout and its encoder settings; video.asd and
@@ -339,8 +339,9 @@ KITTY_ASKS_INSIDE_A_FUNCTION = {
                     "video.encoding", "video.filters"},
     # core.remake: file_in_use, so an export never deletes a file another clip plays (K-D16).
     "intake.py": {"core.paths", "core.remake", "core.state", "multilingual.languages", "server.jobs"},
-    # Language tabs (KF): language names and the caption font for a language's letters.
-    "languages.py": {"multilingual.languages", "video.caption_presets"},
+    # Language tabs (KF): language names and the caption font for a language's letters, and a
+    # dub's length (FFprobe).
+    "languages.py": {"core.binaries", "multilingual.languages", "video.caption_presets"},
     # Gaming sections and framings as editor lanes (KG): the auto render's own layout Plan, the
     # webcam head finder, the clip's mode, and the loudness measure (FFmpeg and its target).
     "sections.py": {"core.binaries", "core.modes", "gaming", "video.encoding"},
@@ -351,6 +352,10 @@ KITTY_ASKS_INSIDE_A_FUNCTION = {
     # The reframe (RF): a still of each shot (FFmpeg), the people on it (the layout editor's
     # finder), and whether the clip has a colour look.
     "reframe.py": {"core.binaries", "gaming", "video.filters"},
+    # The editor's program for a headless change of a closed project (the Concat update):
+    # a missing animation taken off, a live layout's old video taken out of the bin.
+    "animations.py": {"core.binaries"},
+    "live.py": {"core.binaries"},
 }
 
 

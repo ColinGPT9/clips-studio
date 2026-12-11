@@ -8,6 +8,11 @@ inside its own window. This package is the engine's side of it:
                  data/editor/projects/<id>/ with a manifest, kitty.json;
 - automation.py  talking to the editor with no window (its own automation,
                  MCP over standard input and output);
+- doc.py         the editor's project file (project.concat, Concat 0.2.13
+                 and later) read in 3.0's shape, and a change of it as one
+                 kittyPatch;
+- saved.py       a saved project read, converted from Clips Kitty 3.0 once,
+                 and changed through a headless editor;
 - build.py       making a project for a clip, a whole video or a file;
 - intake.py      taking an export back in: as the clip's video, or into the
                  person's export folder.

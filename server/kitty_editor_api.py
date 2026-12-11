@@ -302,7 +302,7 @@ def install(app, *, db, data_dir: Path, session_secret: str, broadcaster, config
 
     def _reconciled(manifest: dict) -> dict:
         # While the editor shows the project live, its window is read: the
-        # saved concat.json keeps the old layout until the editor saves, so
+        # saved project.concat keeps the old layout until the editor saves, so
         # right after a live change it would say the layout just left.
         return live.current(bridge, data_dir, str(manifest.get("id") or ""), manifest) or {}
 
@@ -472,12 +472,14 @@ def install(app, *, db, data_dir: Path, session_secret: str, broadcaster, config
             shown = {"mode": "layers", "baked": []}
         with build.open_session(exe, home, [base.parent, animations.animations_dir(data_dir)]) as editor_session:
             progress(0.9, force=True)
-            project_dir = build.apply_clip_plan(editor_session, home, manifest["name"], canvas, base, plan)
-        # The captions share one look in the editor (the fork's look link),
-        # and the animations are tagged as layers (kitty_editor/animations.py).
-        sections.link_captions_file(project_dir, captions, plan.get("animation_ids"))
-        # The Phone preview's first app: the one the clip was made for.
-        phone.mark_clip(project_dir, _caption_style(opts), None, canvas)
+            # The captions share one look in the editor (the fork's look link),
+            # the animations are tagged as layers (kitty_editor/animations.py),
+            # and the Phone preview's first app is the one the clip was made for.
+            app = phone.app_for(_caption_style(opts), None, canvas)
+            project_dir = build.apply_clip_plan(
+                editor_session, home, manifest["name"], canvas, base, plan,
+                finish=lambda project, made: sections.finish_clip(captions, made.get("animation_ids"), app,
+                                                                 video=base)(project))
         print(f"  Editor project {manifest['id']}: the editor's project made in {time.monotonic() - planned:.1f} s")
         _drop_old_video(manifest, base)
         try:        # the clip's own tab, told from language tabs added later (KF)
@@ -571,11 +573,12 @@ def install(app, *, db, data_dir: Path, session_secret: str, broadcaster, config
             plan["volume"] = round(plan["volume"] * sections.loudness_gain(source, start, length), 4)
         progress(0.5, force=True)
         with build.open_session(exe, home, [source.parent, animations.animations_dir(data_dir)]) as editor_session:
-            project_dir = build.apply_clip_plan(editor_session, home, manifest["name"], canvas, source, plan,
-                                                window=(start, length), frame=False)
+            app = phone.app_for(_caption_style(opts), gaming, canvas)
+            project_dir = build.apply_clip_plan(
+                editor_session, home, manifest["name"], canvas, source, plan, window=(start, length), frame=False,
+                finish=lambda project, made: sections.finish_source(
+                    lanes, source, captions, reframe=framing, layers=made.get("animation_ids"), app=app)(project))
         progress(0.9, force=True)
-        sections.place_file(project_dir, lanes, source, captions, reframe=framing, layers=plan.get("animation_ids"))
-        phone.mark_clip(project_dir, _caption_style(opts), gaming, canvas)
         print(f"  Editor project {manifest['id']}: the editor's project made in {time.monotonic() - began:.1f} s")
         _drop_old_video(manifest, source)
         try:        # the clip's own tab, told from language tabs added later (KF)
@@ -916,6 +919,7 @@ def install(app, *, db, data_dir: Path, session_secret: str, broadcaster, config
             # One writer of the project file at a time (HF-L review S2): an
             # animation added from the box waits for this, and this for it.
             with registry.project_lock(project_id):
+                manifest = _converted(project_id, manifest)
                 manifest = _pending_in(project_id, manifest)
             recovered = intake.recover(data_dir, project_id, open_db=db, publish=publish,
                                        folder=body.export_folder if body is not None else None)
@@ -926,6 +930,20 @@ def install(app, *, db, data_dir: Path, session_secret: str, broadcaster, config
             return {**view(manifest, d), "recovered": recovered}
         finally:
             d.close()
+
+    def _converted(project_id: str, manifest: dict) -> dict:
+        """A project made in Clips Kitty 3.0 converted by the editor's own
+        importer before the editor opens it, and the ids the manifest keeps
+        moved to the converted project's (kitty_editor/saved.py ensure).
+        Left for the next open when the editor already has it open (the
+        window converts it then)."""
+        from kitty_editor import saved
+
+        try:
+            return saved.ensure(data_dir, project_id, exe=editor())
+        except (saved.Held, HTTPException) as e:
+            print(f"  Editor project {project_id}: not converted for this editor yet: {e}")
+            return manifest
 
     def _pending_in(project_id: str, manifest: dict) -> dict:
         """What was queued while the project was not on screen, put in before
@@ -956,7 +974,7 @@ def install(app, *, db, data_dir: Path, session_secret: str, broadcaster, config
                 opts = json.loads(row["render_opts"]) if row is not None and row["render_opts"] else {}
                 animations.bring_in_old(data_dir, project_id, opts.get("overlays"))
             # A layer whose file is gone is linked again, or taken off with a note.
-            animations.check_files(data_dir, project_id)
+            animations.check_files(data_dir, project_id, exe=status().get("exe"))
             if animations.has_pending(data_dir, project_id):
                 try:
                     animations.apply(data_dir, project_id, exe=editor())
@@ -1157,4 +1175,5 @@ def install(app, *, db, data_dir: Path, session_secret: str, broadcaster, config
     if bridge is not None:
         # The project left the editor: an undo there is taken into the
         # manifest, and the videos live changes left behind go.
-        bridge.on_closed = lambda project_id: live.settle(data_dir, project_id, _drop_old_video, wait=30.0)
+        bridge.on_closed = lambda project_id: live.settle(
+            data_dir, project_id, _drop_old_video, wait=30.0, exe=status().get("exe"))
