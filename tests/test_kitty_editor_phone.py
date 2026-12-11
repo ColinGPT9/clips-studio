@@ -3,7 +3,6 @@ guides): until he picks one in Clips Kitty Editor's preview, it starts on the
 app the clip was made for, written on the project as "kittyPhonePreview".
 """
 
-import json
 
 from kitty_editor import phone
 
@@ -35,56 +34,38 @@ def test_only_a_9_16_picture_is_tall():
         assert not phone.is_tall(w, h), (w, h)
 
 
-def _project(tmp_path, extra=None):
-    doc = {"version": 3, "name": "Clip", "timelines": [{"id": "t1", "clips": [{"id": "c1", "kind": "video"}]}],
-           "media": [{"id": "m1", "path": "C:/x.mp4"}], "unknownKey": {"kept": [1, 2]}, **(extra or {})}
-    (tmp_path / "concat.json").write_text(json.dumps(doc, indent=1), encoding="utf-8")
-    return doc
+def _project(extra=None):
+    return {"name": "Clip", "timelines": [{"id": "t1", "clips": [{"id": "c1", "kind": "video"}]}],
+            "media": [{"id": "m1", "path": "C:/x.mp4"}], **(extra or {})}
 
 
-def _saved(tmp_path):
-    return json.loads((tmp_path / "concat.json").read_text(encoding="utf-8"))
+def test_mark_sets_the_key_and_keeps_the_rest():
+    before = _project()
+    after = phone.mark(_project(), "reels")
+    assert after.pop(phone.KEY) == "reels" and after == before
 
 
-def test_mark_file_sets_the_key_and_keeps_the_rest(tmp_path):
-    before = _project(tmp_path)
-    phone.mark_file(tmp_path, "reels")
-    after = _saved(tmp_path)
-    popped = after.pop(phone.KEY)
-    assert popped == "reels"
-    assert after == before
-    assert not (tmp_path / "concat.json.tmp").exists()
+def test_mark_takes_the_key_out_with_no_app_or_one_that_is_not_an_app():
+    before = _project()
+    assert phone.mark(_project({phone.KEY: "shorts"}), None) == before
+    assert phone.mark(_project({phone.KEY: "shorts"}), "all") == before
 
 
-def test_mark_file_takes_the_key_out_with_no_app(tmp_path):
-    before = _project(tmp_path, {phone.KEY: "shorts"})
-    phone.mark_file(tmp_path, None)
-    after = _saved(tmp_path)
-    before.pop(phone.KEY)
-    assert after == before
+def test_the_hint_reaches_the_editor_as_the_documents_own_key():
+    """The project's hint is a key of the document (not of a record): the
+    kittyPatch carries it in its "document" part."""
+    from fakes.doc_editor import import_earlier
+
+    from kitty_editor import doc
+
+    raw = import_earlier({**_project(), "timelines": [{"id": "t1", "tracks": [{"id": "T1"}], "clips": []}]},
+                         keep_ids=True)
+    before = doc.view(raw)
+    after = phone.mark(doc.view(raw), "tiktok")
+    assert doc.patch(raw, before, after)["document"] == {"kittyPhonePreview": "tiktok"}
 
 
-def test_an_unchanged_or_absent_key_is_not_rewritten(tmp_path):
-    _project(tmp_path, {phone.KEY: "tiktok"})
-    path = tmp_path / "concat.json"
-    text = path.read_text(encoding="utf-8")
-    phone.mark_file(tmp_path, "tiktok")
-    assert path.read_text(encoding="utf-8") == text
-    _project(tmp_path)
-    text = path.read_text(encoding="utf-8")
-    phone.mark_file(tmp_path, None)
-    assert path.read_text(encoding="utf-8") == text
-
-
-def test_mark_clip_marks_only_a_tall_project(tmp_path):
-    _project(tmp_path)
-    phone.mark_clip(tmp_path, {"safe_zone": "reels"}, None, {"width": 1080, "height": 1920})
-    assert _saved(tmp_path)[phone.KEY] == "reels"
-    phone.mark_clip(tmp_path, {"safe_zone": "reels"}, None, {"width": 1920, "height": 1080})
-    assert phone.KEY not in _saved(tmp_path)
-
-
-def test_mark_clip_never_fails_a_build(tmp_path):
-    phone.mark_clip(tmp_path / "missing", {"safe_zone": "reels"}, None, {"width": 1080, "height": 1920})
-    (tmp_path / "concat.json").write_text("{not json", encoding="utf-8")
-    phone.mark_clip(tmp_path, {"safe_zone": "reels"}, None, {"width": 1080, "height": 1920})
+def test_app_for_marks_only_a_tall_project():
+    assert phone.app_for({"safe_zone": "reels"}, None, {"width": 1080, "height": 1920}) == "reels"
+    assert phone.app_for({"safe_zone": "reels"}, None, {"width": 1920, "height": 1080}) is None
+    assert phone.app_for({"safe_zone": "reels"}, None, {}) is None

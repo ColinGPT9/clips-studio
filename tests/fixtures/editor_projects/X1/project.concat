@@ -1,0 +1,24 @@
+{"concat-project":1,
+"mint":{"0":13},
+"view":{"showing":"tl2","tabs":["tl2"]},
+"media":{
+  "m1":{"path":"C:/media/real_600s.mp4","name":"local_941506d7f149.mp4","length":424824825600,"rate":{"num":60,"den":1},"size":{"width":1920,"height":1080},"has_sound":true,"streams":[{"index":1,"channels":2,"sample_rate":48000,"codec":"aac","language":"und"}],"video_codec":"h264","audio_codec":"aac"}
+},
+"sequences":{
+  "tl2":{"name":"Timeline 1","frame":{"width":1080,"height":1920,"rate":{"num":60,"den":1}}}
+},
+"lanes":{
+  "t8":{"sequence":"tl2","order":"4"},
+  "t9":{"sequence":"tl2","order":"9"},
+  "t10":{"sequence":"tl2","order":"d"},
+  "t11":{"sequence":"tl2","order":"i","imported":{"kittyRole":"game"}},
+  "t12":{"sequence":"tl2","order":"m","imported":{"kittyRole":"cam_fill"}},
+  "t13":{"sequence":"tl2","order":"r","imported":{"kittyRole":"cam"}}
+},
+"items":{
+  "c3":{"lane":"t11","start":0,"len":14916384000,"content":{"media":{"media":"m1","time":{"linear":{"src_in":228148704000}}}},"name":"Gameplay","picture":{"offset_y":0.189583,"stretch_y":0.999465,"crop":{"left":0.279167,"top":0,"right":0.211458,"bottom":0}},"sound":{"volume":0.6324},"imported":{"kittyReframe":{"auto":{"crop":{"bottom":0.0,"left":0.279167,"right":0.211458,"top":0.0}},"axes":"x","by":"crop","shot":"game-0","v":1},"kittyRole":"game","kittyTimeLink":"c2"}},
+  "c4":{"lane":"t12","start":0,"len":14916384000,"content":{"media":{"media":"m1","time":{"linear":{"src_in":228148704000}}}},"name":"Webcam blur","picture":{"offset_y":-0.310417,"stretch_y":1.004831,"crop":{"left":0.019792,"top":0.6,"right":0.730208,"bottom":0.101852}},"sound":{"volume":0.6324,"muted":true},"effects":[{"id":"fx5","package":"concat.gaussian-blur","params":{"radius":50}}],"imported":{"kittyRole":"cam_fill","kittyTimeLink":"c2"}},
+  "c6":{"lane":"t13","start":0,"len":14916384000,"content":{"media":{"media":"m1","time":{"linear":{"src_in":228148704000}}}},"name":"Webcam","picture":{"offset_y":-0.3,"scale":{"value":1,"keys":[{"at":0,"value":1},{"at":7458192000,"value":1.2,"ease":[0.42,0,1,1]}]},"rotation":5,"stretch_x":1.1,"stretch_y":1.004831,"opacity":{"value":0.9,"keys":[{"at":11187288000,"value":0.5,"ease":"hold"}]},"crop":{"left":0.019792,"top":0.6,"right":0.730208,"bottom":0.118234},"background":{"color":"#112233"}},"sound":{"volume":0.3,"fade_in":352800000,"muted":true},"masks":[{"id":"mk7","name":"Clips Kitty","source":{"shape":{"shape":"circle","width":0.8,"height":0.7,"roundness":0}},"x":0.01,"y":-0.02}],"imported":{"kittyReframe":{"auto":{"crop":{"bottom":0.118234,"left":0.019792,"right":0.730208,"top":0.6}},"axes":"xy","by":"crop","shot":"cam-0","v":1},"kittyRole":"cam","kittyTimeLink":"c2"}}
+},
+"imported":{"kittyPhonePreview":"reels"}
+}

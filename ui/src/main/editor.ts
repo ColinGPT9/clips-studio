@@ -429,7 +429,9 @@ async function start(projectId: string, exportFolder: string): Promise<{ ok: boo
   const port = await freePort()
   const hwnd = win.getNativeWindowHandle().readBigUInt64LE(0).toString()
   const r = physicalBounds()
-  const env: NodeJS.ProcessEnv = { ...process.env, CONCAT_EMBED_TOKEN: token }
+  // CLIPS_KITTY_HOST: the editor takes the app's own changes (kittyPatch) only
+  // from a process Clips Kitty started (the fork's PATCHES.md section 16).
+  const env: NodeJS.ProcessEnv = { ...process.env, CONCAT_EMBED_TOKEN: token, CLIPS_KITTY_HOST: '1' }
   delete env.ELECTRON_RUN_AS_NODE
   delete env.CLIPS_KITTY_SESSION_SECRET // the engine's, not the editor's
   delete env.CLIPS_KITTY_BRIDGE_SECRET // the engine's and this process's only (ED26)

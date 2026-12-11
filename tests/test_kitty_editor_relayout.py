@@ -14,8 +14,9 @@ import json
 from pathlib import Path
 
 import pytest
+from fakes.doc_editor import DocEditor, view_of, write_project
 
-from kitty_editor import automation, build, registry, relayout, sections
+from kitty_editor import build, registry, relayout, sections
 
 START = 100.0
 CONFIG = {"clips": {"vertical": True, "whole": False}, "tracking": {"detector": "yolov8n-pose.pt"}}
@@ -23,40 +24,9 @@ GAMING = {"cam": [0.02, 0.05, 0.25, 0.3], "preset": "split", "by": "video", "lay
           "used_cam": [0.02, 0.05, 0.25, 0.3], "panels": [], "heads_norm": {"cam": [0.14, 0.06, 0.2]}}
 
 
-class FakeSession:
-    """What relayout asks of a headless editor, on the saved file."""
-
-    def __init__(self, exe, home, roots):
-        self.path = None
-
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *exc):
-        if self.path:
-            (Path(self.path) / "concat.lock").unlink(missing_ok=True)
-
-    def tool(self, name, **a):
-        if name == "project_open":
-            lock = Path(a["path"]) / "concat.lock"
-            if lock.exists():
-                raise automation.EditorError("That project is open somewhere else.")
-            lock.write_text("x")
-            self.path = a["path"]
-            self.doc = json.loads((Path(a["path"]) / "concat.json").read_text(encoding="utf-8"))
-            return {}
-        if name == "media_import":
-            self.doc["media"].append({"id": f"m{len(self.doc['media']) + 50}", "path": a["file"].replace("\\", "/"),
-                                      "kind": "video", "width": 1080, "height": 1920})
-            return {}
-        if name in ("project_save", "project_close"):
-            if name == "project_save" or a.get("save"):
-                (Path(self.path) / "concat.json").write_text(json.dumps(self.doc), encoding="utf-8")
-            if name == "project_close":
-                (Path(self.path) / "concat.lock").unlink()
-                self.path = None
-            return {}
-        raise AssertionError(name)
+def FakeSession(exe, home, roots):
+    """The headless editor relayout asks (tests/fakes/doc_editor.py)."""
+    return DocEditor()(exe, home, roots)
 
 
 def _video(cid, start, dur, source_start):
@@ -99,7 +69,7 @@ def made(tmp_path, monkeypatch):
         return f"{prefix}{counter[0]}"
 
     sections.place(project, sections.gaming_specs(GAMING, 1920, 1080), ["m1"], mint)
-    (project_dir / "concat.json").write_text(json.dumps(project), encoding="utf-8")
+    write_project(project_dir, project)
     manifest = registry.update(data, manifest["id"], lambda m: m.update(project_dir=str(project_dir)))
     row = {"id": 7, "video_id": "vid1", "start_s": START, "end_s": START + 8.0, "path": None,
            "render_opts": json.dumps({"gaming": GAMING})}
@@ -117,7 +87,7 @@ def made(tmp_path, monkeypatch):
 
 
 def _read(project_dir) -> dict:
-    return json.loads((Path(project_dir) / "concat.json").read_text(encoding="utf-8"))
+    return view_of(Path(project_dir))
 
 
 def _cuts(project: dict) -> list:
@@ -232,18 +202,18 @@ def test_the_links_survive_each_layout_change(made):
 
 def test_a_held_project_is_left_as_it_was(made):
     data, manifest, row, project_dir, _ = made
-    before = (project_dir / "concat.json").read_bytes()
+    before = (project_dir / "project.concat").read_bytes()
     pytest.importorskip("numpy")  # prepare() reaches core.pipeline, which needs numpy
     relayout.prepare(data, manifest["id"], {"crop": "letterbox"}, row=row, config=CONFIG)
     (project_dir / "concat.lock").write_text("the window")
     with pytest.raises(relayout.Held):
         relayout.apply(data, manifest["id"], exe="editor.exe", open_session=FakeSession)
-    assert (project_dir / "concat.json").read_bytes() == before and relayout.has_pending(data, manifest["id"])
+    assert (project_dir / "project.concat").read_bytes() == before and relayout.has_pending(data, manifest["id"])
 
 
 def test_a_failure_puts_the_file_back_and_keeps_the_pending_layout(made, monkeypatch):
     data, manifest, row, project_dir, _ = made
-    before = (project_dir / "concat.json").read_bytes()
+    before = (project_dir / "project.concat").read_bytes()
     pytest.importorskip("numpy")  # prepare() reaches core.pipeline, which needs numpy
     relayout.prepare(data, manifest["id"], {"crop": "center"}, row=row, config=CONFIG)
 
@@ -253,7 +223,7 @@ def test_a_failure_puts_the_file_back_and_keeps_the_pending_layout(made, monkeyp
     monkeypatch.setattr(sections, "place", broken)
     with pytest.raises(relayout.Failed):
         relayout.apply(data, manifest["id"], exe="editor.exe", open_session=FakeSession)
-    assert (project_dir / "concat.json").read_bytes() == before and relayout.has_pending(data, manifest["id"])
+    assert (project_dir / "project.concat").read_bytes() == before and relayout.has_pending(data, manifest["id"])
     assert "layout" not in registry.load(data, manifest["id"])
 
 

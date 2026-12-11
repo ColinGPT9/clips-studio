@@ -561,7 +561,6 @@ def split(project: dict, framing: dict, mint, media_ids=()) -> None:
                     pieces[-1:] = list(_cut(last, at, mint))
             out.extend(pieces)
         timeline["clips"] = out
-    sections._mirror(project)
 
 
 def _shot_of(clip: dict, framing: dict) -> int:
@@ -726,4 +725,3 @@ def tag(project: dict, lanes: list, framing: dict | None = None) -> None:
                 _place_offset(clip, float(spec["scale"]), float(spec["offsetY"]), float(spec["offsetX"]), [],
                               "picture-0")
                 clip[KEY]["axes"] = spec["axes"]
-    sections._mirror(project)

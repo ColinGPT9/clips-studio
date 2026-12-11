@@ -37,6 +37,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from kitty_editor import doc as docs
 from kitty_editor import ops, registry
 
 # Main counts as polling when it asked within this long.
@@ -68,7 +69,7 @@ MESSAGES = {
 WINDOW_REFUSALS = ("export", "sheet", "drag")
 # Bridge.ready's change: empty, made for a revision the editor never reaches
 # (2**53 - 1, the largest whole number the desktop app's JSON keeps exact).
-PROBE = {"op": "kittyPatch", "media": [], "timelines": []}
+PROBE = {"op": "kittyPatch"}
 PROBE_REV = 2 ** 53 - 1
 
 
@@ -123,8 +124,11 @@ def window_sentence(error: Refused, data_dir, project_id: str) -> str:
 
 @dataclass
 class Snapshot:
+    # The project in 3.0's shape (kitty_editor/doc.py view), and as the
+    # editor keeps it (`raw`, project.concat's own form).
     document: dict | None
     rev: int
+    raw: dict | None = None
     playhead: float | None = None
     selection: list = field(default_factory=list)
     ui_micros: int | None = None
@@ -294,10 +298,11 @@ class Bridge:
 
     def _read(self, project_id: str, path: str, what: list, timeout: float) -> Snapshot:
         got = self._call(project_id, path, "host.live_read", {"what": what}, timeout)
-        doc = got.get("document")
-        if isinstance(doc, str):
-            doc = json.loads(doc)
-        return Snapshot(document=doc if isinstance(doc, dict) else None, rev=int(got.get("rev") or 0),
+        raw = got.get("document")
+        if isinstance(raw, str):
+            raw = json.loads(raw)
+        raw = raw if docs.is_document(raw) else None
+        return Snapshot(document=docs.view(raw) if raw is not None else None, raw=raw, rev=int(got.get("rev") or 0),
                         playhead=got.get("playhead"), selection=list(got.get("selection") or ()),
                         ui_micros=got.get("ui_micros"))
 
@@ -411,17 +416,17 @@ def edit(bridge: Bridge | None, data_dir, project_id: str, transform, *, kind: s
     roots = roots_of(data_dir, project_id)
     for attempt in range(max(1, tries)):
         snap = bridge.read(project_id, path)
-        if snap.document is None:
+        if snap.document is None or snap.raw is None:
             raise Refused("failed")
         try:
             new = ops.settle_links(transform(copy.deepcopy(snap.document)))
-            patch = ops.diff(snap.document, new)
+            patch = docs.patch(snap.raw, snap.document, new)
             ops.check(patch, kind=kind, roots=roots)
         except (ops.NotAllowed, ops.BadPath) as e:
             raise Refused(e.code, MESSAGES[e.code]) from e
-        except ops.NotExpressible as e:
+        except (ops.NotExpressible, docs.NotExpressible) as e:
             raise Refused("not_allowed", MESSAGES["not_allowed"]) from e
-        if ops.empty(patch):
+        if docs.empty(patch):
             return Applied(rev_before=snap.rev, rev_after=snap.rev, before=snap.document, after=new)
         try:
             done = bridge.apply(project_id, path, patch, rev=snap.rev)
@@ -508,7 +513,7 @@ def record(manifest: dict, *, job: str, kind: str, applied: Applied, before: dic
 def current(bridge: Bridge | None, data_dir, project_id: str, manifest: dict) -> dict | None:
     """The manifest fields as the project shows them now (reconcile): read
     from the editor's window while it shows the project (the saved file
-    lags behind until the editor saves), else from the saved concat.json.
+    lags behind until the editor saves), else from the saved project.concat.
     None when nothing is to change, or when the shown project can't be read
     right now (a change of it is going in: the manifest it leaves is the
     right one)."""
@@ -526,11 +531,12 @@ def current(bridge: Bridge | None, data_dir, project_id: str, manifest: dict) ->
             return reconcile(manifest, document)
         if shown(bridge, project_id):
             return None
-    try:
-        saved = json.loads((folder / "concat.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    from kitty_editor import saved
+
+    document = saved.read(folder)
+    if document is None:
         return None
-    return reconcile(manifest, saved)
+    return reconcile(manifest, document)
 
 
 def reconcile(manifest: dict, document: dict | None) -> dict | None:
@@ -569,7 +575,8 @@ def _key(path) -> str:
     return str(path or "").replace("\\", "/").casefold()
 
 
-def settle(data_dir, project_id: str, drop, *, wait: float = 0.0) -> None:
+def settle(data_dir, project_id: str, drop, *, wait: float = 0.0, exe: str | None = None,
+           open_session=None) -> None:
     """The project left the editor: the manifest is brought in line with
     the saved file (an undo the person made), and the videos a live change
     left behind that no piece plays any more go: out of the bin and off the
@@ -593,10 +600,10 @@ def settle(data_dir, project_id: str, drop, *, wait: float = 0.0) -> None:
         if not (manifest.get("live") or {}).get("applied"):
             return
         folder = Path(str(manifest.get("project_dir") or ""))
-        path = folder / "concat.json"
-        try:
-            document = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
+        from kitty_editor import saved
+
+        document = saved.read(folder)
+        if document is None:
             return
         change = reconcile(manifest, document) or {}
         held = (folder / "concat.lock").exists()
@@ -627,12 +634,24 @@ def settle(data_dir, project_id: str, drop, *, wait: float = 0.0) -> None:
             except OSError:
                 continue
         if ours:
-            document["media"] = [m for m in document.get("media") or ()
-                                 if not (isinstance(m, dict) and _key(m.get("path")) in ours)]
-            temp = path.with_name(path.name + ".tmp")
-            temp.write_text(json.dumps(document, ensure_ascii=False, indent=1), encoding="utf-8")
-            import os
+            # Out of the bin through the editor (a headless one: the
+            # project has left the window). Kept on the disk when that
+            # can't be done, so the bin never names a file that is gone.
+            if exe is None:
+                from core import binaries
 
-            os.replace(temp, path)
+                exe = binaries.editor_exe()
+
+            def unbin(view: dict) -> dict:
+                view["media"] = [m for m in view.get("media") or ()
+                                 if not (isinstance(m, dict) and _key(m.get("path")) in ours)]
+                return view
+
+            try:
+                if exe is None:
+                    raise saved.Held("no editor")
+                saved.change(data_dir, project_id, unbin, exe=str(exe), kind="layout", open_session=open_session)
+            except (saved.Held, Refused, OSError, RuntimeError):
+                gone = [v for v in gone if _key(v) not in ours]
         for video in gone:
             drop({**manifest, "video_file": video}, Path(str(kept or "")))

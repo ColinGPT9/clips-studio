@@ -13,15 +13,16 @@ Standard library only when imported (kitty_editor/__init__.py).
 
 from __future__ import annotations
 
-import copy
 import os
 import secrets
 from pathlib import Path
 
-# Concat's own commands (concat-project/src/commands/mod.rs), by group.
-CLIP_OPS = ("addClip", "addClipAtFirstFree", "addClipsInSequence", "moveClips", "trimClip", "splitClips",
-            "removeClips", "freezeFrame", "replaceClipMedia", "matchClip")
-TITLE_OPS = ("addTextClip", "updateClip", "styleTextRange", "clearTextStyles")
+# Concat's own commands (the wire of concat-api wire.rs, Concat 0.2.14), by
+# group. 0.2.13 took matchClip away; captions sit on caption lanes now
+# (placeCaptions, setCaptionLook).
+CLIP_OPS = ("addClip", "addClipAtFirstFree", "addClipsInSequence", "moveClips", "moveClipsToNewTrack",
+            "trimClip", "splitClips", "duplicateClips", "removeClips", "freezeFrame", "replaceClipMedia")
+TITLE_OPS = ("addTextClip", "updateClip", "styleTextRange", "clearTextStyles", "placeCaptions", "setCaptionLook")
 SPEED_OPS = ("setClipSpeed", "setClipSpeedCurve")
 TRANSFORM_OPS = ("setClipTransform", "frameClip")
 KEY_OPS = ("setClipKey", "clearClipKey", "clearClipKeys", "setEffectKey", "clearEffectKey", "clearEffectKeys",
@@ -32,7 +33,16 @@ ALLOWED_OPS = frozenset(CLIP_OPS + TITLE_OPS + SPEED_OPS + TRANSFORM_OPS + KEY_O
                         + ("batch",))
 # The fork's structural command: only for the engine's own changes.
 PATCH = "kittyPatch"
-PATCH_KINDS = frozenset({"layout", "animations"})
+PATCH_KINDS = frozenset({"layout", "animations", "languages"})
+# kittyPatch version 2: tables of the editor's own records (kitty_editor/doc.py).
+PATCH_TABLES = ("media", "sequences", "lanes", "items")
+# Clips Kitty's own keys a record of a kittyPatch may carry, by table.
+PATCH_KEYS = {"lanes": {"kittyRole"},
+              "items": {"kittyRole", "kittyTimeLink", "kittyLookLink", "kittyReframe", "kittyAnimation",
+                        "kittyAnimationAdd", "kittyBlend"},
+              "sequences": set(), "media": set()}
+# The project's own hints a kittyPatch may set (the phone preview's app).
+DOCUMENT_KEYS = frozenset({"kittyPhonePreview"})
 # A batch inside a batch inside ... : more than this is refused.
 MAX_DEPTH = 8
 # The refs a kittyPatch mints its new ids from.
@@ -93,30 +103,38 @@ def check(command, *, kind: str = "", roots=(), depth: int = 0) -> None:
 
 
 def _check_patch(command: dict) -> None:
-    for item in command.get("media") or ():
-        if not (isinstance(item, dict) and str(item.get("ref", "")).startswith(NEW)
-                and isinstance(item.get("item"), dict) and isinstance(item["item"].get("$probe"), str)):
-            raise NotAllowed("A new file in a lane change is added by its path only.")
-    timelines = command.get("timelines")
-    if not isinstance(timelines, list):
-        raise NotAllowed("A lane change needs its timelines.")
-    for entry in timelines:
-        if not (isinstance(entry, dict) and isinstance(entry.get("id"), str)):
-            raise NotAllowed("A lane change names each timeline.")
-        for part in ("tracks", "clips"):
-            body = entry.get(part) or {}
-            if not isinstance(body, dict):
-                raise NotAllowed("A lane change lists what it removes and puts.")
-            for key in ("remove", "put"):
-                if not isinstance(body.get(key, []), list):
-                    raise NotAllowed("A lane change lists what it removes and puts.")
-            for put in body.get("put") or ():
-                if not (isinstance(put, dict) and isinstance(put.get("id"), str)):
-                    raise NotAllowed("Every lane and piece in a lane change has an id.")
-        for track in (entry.get("tracks") or {}).get("put") or ():
-            extra = {k for k in track if k.startswith("kitty")}
-            if extra - {"kittyRole"}:
-                raise NotAllowed("A lane carries only its role.")
+    """A kittyPatch (version 2): per table, records put by id (or `new:`
+    ref) and ids removed; a new file only by its path; Clips Kitty's own
+    keys only where they belong. The editor checks every record again by
+    its own rules and takes all of it or none."""
+    for key in command:
+        if key not in ("op", "document", *PATCH_TABLES):
+            raise NotAllowed("A lane change holds only the project's tables.")
+    hints = command.get("document") or {}
+    if not isinstance(hints, dict) or set(hints) - DOCUMENT_KEYS:
+        raise NotAllowed("A lane change sets only Clips Kitty's own project hints.")
+    for table in PATCH_TABLES:
+        body = command.get(table) or {}
+        if not isinstance(body, dict):
+            raise NotAllowed("A lane change lists what it removes and puts.")
+        puts, removes = body.get("put") or {}, body.get("remove") or []
+        if not isinstance(puts, dict) or not isinstance(removes, list):
+            raise NotAllowed("A lane change lists what it removes and puts.")
+        if not all(isinstance(r, str) for r in removes):
+            raise NotAllowed("Every lane and piece in a lane change has an id.")
+        for rid, record in puts.items():
+            if not (isinstance(rid, str) and rid and isinstance(record, dict)):
+                raise NotAllowed("Every lane and piece in a lane change has an id.")
+            if table == "media":
+                if not (rid.startswith(NEW) and set(record) == {"$probe"} and isinstance(record["$probe"], str)):
+                    raise NotAllowed("A new file in a lane change is added by its path only.")
+                continue
+            extra = {k for k in record if k.startswith("kitty")} - PATCH_KEYS[table]
+            if extra:
+                raise NotAllowed("A lane change carries only Clips Kitty's own keys.")
+        for key in ("tabs",):
+            if key in body and not (isinstance(body[key], list) and all(isinstance(t, str) for t in body[key])):
+                raise NotAllowed("A lane change lists its tabs by id.")
 
 
 def paths(command) -> list[str]:
@@ -164,10 +182,10 @@ def inside(path, roots) -> bool:
 
 
 # ---- the structural change between two documents ------------------------------------------------
+# kitty_editor/doc.py patch() makes it (version 2).
 
 class NotExpressible(ValueError):
-    """Two documents differ in a way a kittyPatch can't carry (a tab added,
-    a timeline's own settings, a file taken out of the bin)."""
+    """Two documents differ in a way a kittyPatch can't carry."""
 
 
 def _by_id(items) -> dict:
@@ -193,66 +211,3 @@ def settle_links(document: dict, *, salt: str | None = None) -> dict:
                 if value.startswith(NEW):
                     clip[key] = renamed.setdefault(value, f"kl{salt}{value[len(NEW):]}")
     return document
-
-
-def diff(old: dict, new: dict) -> dict:
-    """The kittyPatch that turns document `old` into `new`: per timeline,
-    the lanes and pieces taken off and those put (new ones by their `new:`
-    ref, changed ones whole under their own id), and the new files in the
-    bin (`new:` media with a `$probe` path). Raises NotExpressible for
-    anything else that differs. Applied in order (media, removes, puts by
-    ascending index) it gives `new` exactly."""
-    old_media, new_media = _by_id(old.get("media")), _by_id(new.get("media"))
-    media = []
-    for mid, item in new_media.items():
-        if mid in old_media:
-            continue
-        probe = item.get("$probe") or item.get("path")
-        if not mid.startswith(NEW) or not isinstance(probe, str):
-            raise NotExpressible("A file in the bin can only be added by a new ref.")
-        media.append({"ref": mid, "item": {"$probe": probe}})
-    if set(old_media) - set(new_media):
-        raise NotExpressible("A lane change never takes a file out of the bin.")
-    old_tls, new_tls = _by_id(old.get("timelines")), _by_id(new.get("timelines"))
-    if list(old_tls) != list(new_tls):
-        raise NotExpressible("A lane change never adds or removes a tab.")
-    timelines = []
-    for tid, new_tl in new_tls.items():
-        old_tl = old_tls[tid]
-        others = set(old_tl) | set(new_tl)
-        for key in others - {"tracks", "clips"}:
-            if old_tl.get(key) != new_tl.get(key):
-                raise NotExpressible(f"A lane change never changes a tab's {key}.")
-        entry = {"id": tid, "tracks": _diff_tracks(old_tl.get("tracks"), new_tl.get("tracks")),
-                 "clips": _diff_clips(old_tl.get("clips"), new_tl.get("clips"))}
-        if any(entry[p]["remove"] or entry[p]["put"] for p in ("tracks", "clips")):
-            timelines.append(entry)
-    return {"op": PATCH, "media": media, "timelines": timelines}
-
-
-def _diff_tracks(old, new) -> dict:
-    old_by, new_list = _by_id(old), [t for t in new or () if isinstance(t, dict)]
-    new_ids = [str(t.get("id")) for t in new_list]
-    removed = [tid for tid in old_by if tid not in set(new_ids)]
-    kept_order = [tid for tid in (str(t.get("id")) for t in old or () if isinstance(t, dict)) if tid in set(new_ids)]
-    if kept_order != [tid for tid in new_ids if tid in old_by]:
-        raise NotExpressible("A lane change never reorders the lanes it keeps.")
-    put = []
-    for index, track in enumerate(new_list):
-        tid = str(track.get("id"))
-        if tid in old_by and old_by[tid] == track:
-            continue
-        put.append({**copy.deepcopy(track), "index": index})
-    return {"remove": removed, "put": put}
-
-
-def _diff_clips(old, new) -> dict:
-    old_by, new_by = _by_id(old), _by_id(new)
-    removed = [cid for cid in old_by if cid not in new_by]
-    put = [copy.deepcopy(clip) for cid, clip in new_by.items() if old_by.get(cid) != clip]
-    return {"remove": removed, "put": put}
-
-
-def empty(patch: dict) -> bool:
-    """A kittyPatch that changes nothing."""
-    return not patch.get("media") and not patch.get("timelines")

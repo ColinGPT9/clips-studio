@@ -25,6 +25,7 @@ from datetime import date
 from pathlib import Path
 
 import pytest
+from fakes.doc_editor import old_shape, write_project
 
 from core import binaries, housekeeping
 from core import state as core_state
@@ -388,7 +389,7 @@ def test_animations_from_ask_clips_kitty_are_no_longer_said_to_be_left_out():
 
 
 def saved(project_dir) -> dict:
-    return json.loads((Path(project_dir) / "concat.json").read_text(encoding="utf-8"))
+    return old_shape(project_dir)
 
 
 def test_a_clips_project_is_built_saved_and_closed(tmp_path, fake_editor, monkeypatch):
@@ -919,7 +920,7 @@ def _titles(manifest, lines, *, changes=None, moved=(), dropped=()):
         items.append({"id": f"c{i + 10}", "kind": "text", "start": start, "duration": line["end"] - line["start"],
                       "trackId": "t3", "text": {"content": (changes or {}).get(i, line["text"])}})
     project = {"activeTimelineId": "tl1", "clips": [], "timelines": [{"id": "tl1", "clips": items}]}
-    (folder / "concat.json").write_text(json.dumps(project), encoding="utf-8")
+    write_project(folder, project)
 
 
 def _with_captions(lib, manifest):
@@ -1010,7 +1011,7 @@ def _texts(manifest, items):
     base = [{"id": "v", "kind": "video", "start": 0.0, "duration": 45.4, "trackId": "T1"}]
     texts = [{"id": i, "kind": "text", "start": s, "duration": d, "text": {"content": words}}
              for i, s, d, words in items]
-    (folder / "concat.json").write_text(json.dumps({"clips": base + texts}), encoding="utf-8")
+    write_project(folder, {"clips": base + texts})
 
 
 def test_a_watermark_or_hook_at_0s_never_becomes_the_first_caption(lib, fake_editor):

@@ -29,10 +29,9 @@ import json
 import os
 from pathlib import Path
 
-from kitty_editor import languages, live, registry, sections
+from kitty_editor import live, registry, sections
 
 PENDING = "pending.json"
-BACKUP = "concat.json.kg-backup"
 NOT_APPLIED = "The layout could not be changed. Your project is as it was."
 HELD = "The editor still has this project open."
 SOURCE_GONE = "This clip's original video isn't in Clips Kitty any more, so its layout can't be changed here."
@@ -334,67 +333,49 @@ def apply(data_dir, project_id: str, *, exe: str, open_session=None) -> dict:
 
 
 def _apply(data_dir, project_id: str, *, exe: str, open_session=None) -> dict:
-    """Rebuild the saved project in the pending layout. Held when the editor
-    (or any other program) has the project open: nothing changes. Failed
-    when anything goes wrong on the way: the project file is put back as it
-    was and pending.json is kept for the next try. Returns {"layout",
+    """Rebuild the saved project in the pending layout, as one change made
+    through a headless editor (kitty_editor/saved.py: the same change
+    apply_live puts into the window). Held when the editor (or any other
+    program) has the project open: nothing changes. Failed when anything
+    goes wrong on the way: the editor takes all of the change or none of
+    it, and pending.json is kept for the next try. Returns {"layout",
     "video_file", "old_video"} ({} when nothing was pending)."""
-    if open_session is None:
-        from kitty_editor.build import open_session
+    from kitty_editor import saved
+
     pending = _read_pending(data_dir, project_id)
     if pending is None:
         return {}
     manifest = registry.load(data_dir, project_id)
     home = registry.folder(data_dir, project_id)
-    path = Path(str(manifest.get("project_dir") or "")) / "concat.json"
-    project_dir = str(path.parent)
     video = Path(str(pending["video"]))
-    from kitty_editor import automation
+    if not video.is_file():
+        raise Failed(NOT_APPLIED)
+    seen: dict = {}
 
-    try:
-        with open_session(exe, home, [folder(data_dir, project_id), video.parent]) as probe:
-            probe.tool("project_open", path=project_dir)
-            probe.tool("project_close", path=project_dir, save=False)
-    except automation.EditorError as e:
-        raise Held(HELD) from e
-
-    backup = path.with_name(BACKUP)
-    original = path.read_bytes()
-    backup.write_bytes(original)
-    try:
-        if not video.is_file():
-            raise ValueError("the new layout's video is gone")
-        project = json.loads(original.decode("utf-8"))
+    def change(document: dict) -> dict:
         # An undo in the editor after a live change: the manifest as the file shows it.
-        manifest = {**manifest, **(live.reconcile(manifest, project) or {})}
-        new_ids = sections.media_ids_for(project, video)
-        if not new_ids:
-            with open_session(exe, home, [folder(data_dir, project_id), video.parent]) as editor:
-                editor.tool("project_open", path=project_dir)
-                editor.tool("media_import", path=project_dir, file=str(video.resolve()))
-                editor.tool("project_save", path=project_dir)
-                editor.tool("project_close", path=project_dir, save=True)
-            project = json.loads(path.read_text(encoding="utf-8"))
-            new_ids = sections.media_ids_for(project, video)
-            if not new_ids:
-                raise ValueError("the new layout's video was not taken in")
-        counter = [languages._highest(project)]
+        planned = {**manifest, **(live.reconcile(manifest, document) or {})}
+        seen["manifest"] = planned
+        ids = sections.media_ids_for(document, video)
+        if not ids:
+            target = str(video.resolve())
+            document.setdefault("media", []).append({"id": "new:m1", "path": target, "$probe": target})
+            ids = ["new:m1"]
+        numbers = itertools.count(1)
+        transform(document, pending, planned, lambda prefix: f"new:{prefix}{next(numbers)}", video_ids=ids)
+        _forget_dropped(document, planned.get("video_file"), video, home / "media", set(ids))
+        return document
 
-        def mint(prefix: str) -> str:
-            counter[0] += 1
-            return f"{prefix}{counter[0]}"
-
-        transform(project, pending, manifest, mint, video_ids=new_ids)
-        old_video = manifest.get("video_file")
-        _forget_dropped(project, old_video, video, home / "media", set(new_ids))
-        _write_json(path, project)
-        registry.update(data_dir, project_id, lambda m: _note(m, pending, video, manifest))
+    try:
+        saved.change(data_dir, project_id, change, exe=exe, kind="layout",
+                     roots=[folder(data_dir, project_id), video.parent], open_session=open_session)
+    except saved.Held as e:
+        raise Held(HELD) from e
     except Exception as e:
-        try:
-            path.write_bytes(original)
-        except OSError:
-            pass
         raise Failed(NOT_APPLIED) from e
+    planned = seen.get("manifest") or manifest
+    old_video = planned.get("video_file")
+    registry.update(data_dir, project_id, lambda m: _note(m, pending, video, planned))
     try:
         (folder(data_dir, project_id) / PENDING).unlink()
     except OSError:

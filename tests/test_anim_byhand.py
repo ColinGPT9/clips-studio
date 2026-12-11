@@ -22,6 +22,7 @@ import typing
 from pathlib import Path
 
 import pytest
+from fakes.doc_editor import view_of, write_project
 from test_editor_live_layout import FakeBridge, FakeEditor
 from test_kitty_editor_animations import Data, FakeSession, entry, layers_on, on_tab, two_tabs
 
@@ -380,7 +381,8 @@ def test_replace_retime_and_delete_one_are_one_patch_each(tmp_path, probed):
     editor, bridge = _live(data)
     animations.apply_live(data.data_dir, data.project_id, bridge=bridge)
     gg = next(c for c in layers_on(editor.doc, "tl1") if c[animations.KEY] == "anim-bbbbbbbbbbbb.mov")
-    gg["scale"] = 1.3                       # how he left it in the editor
+    editor.raw["items"][gg["id"]].setdefault("picture", {})["scale"] = 1.3     # how he left it in the editor
+    gg["scale"] = 1.3
     lanes = len(on_tab(editor.doc, "tl1")["tracks"])
 
     animations.queue(data.data_dir, data.project_id, {"replace": {"file": "anim-bbbbbbbbbbbb.mov",
@@ -422,7 +424,7 @@ def test_a_refusal_puts_the_change_back_with_the_editors_reason(tmp_path, probed
     assert animations.has_pending(data.data_dir, data.project_id) and not editor.undos
 
 
-def test_not_shown_goes_the_file_way(tmp_path):
+def test_not_shown_goes_the_file_way(tmp_path, probed):
     data = Data(tmp_path)
     data.animation()
     animations.queue(data.data_dir, data.project_id, {"add": entry()})
@@ -500,32 +502,34 @@ def test_a_refused_change_is_put_back_and_the_routes_withdraw_it(tmp_path, probe
     assert "animations.withdraw(data_path, project_id, change[\"id\"])" in source
 
 
-def test_a_save_made_while_the_add_waited_is_kept(tmp_path):
+def test_a_save_made_while_the_add_waited_is_kept(tmp_path, probed):
     """S7: the desktop editor saves the project as it closes, after the
-    file path first read it. The add builds on that save, and a failure
-    before anything is written never puts the older file back."""
+    file path first read it. The add builds on that save (the headless
+    editor's own open reads it), and a failure never puts the older file
+    back."""
     data = Data(tmp_path)
     data.animation()
-    path = data.project_dir / "concat.json"
+
+    def saved_meanwhile(project_dir):
+        view = view_of(project_dir)
+        view["kittyPhonePreview"] = "tiktok"            # what the window saved as it closed
+        write_project(project_dir, view)
 
     class SavedMeanwhile(FakeSession):
         def tool(self, name, **args):
             if name == "project_open":
-                doc = json.loads(path.read_text(encoding="utf-8"))
-                doc["savedOnClose"] = True
-                path.write_text(json.dumps(doc), encoding="utf-8")
+                saved_meanwhile(Path(args["path"]))
             return super().tool(name, **args)
 
     animations.queue(data.data_dir, data.project_id, {"add": entry()})
     animations.apply(data.data_dir, data.project_id, exe="x", open_session=SavedMeanwhile())
     doc = data.doc()
-    assert doc.get("savedOnClose") is True and len(layers_on(doc, "tl1")) == 1
+    assert doc.get("kittyPhonePreview") == "tiktok" and len(layers_on(doc, "tl1")) == 1
 
     data2 = Data(tmp_path / "b")
     data2.animation()
-    path = data2.project_dir / "concat.json"
     animations.queue(data2.data_dir, data2.project_id, {"add": entry()})
     with pytest.raises(animations.Failed):
         animations.apply(data2.data_dir, data2.project_id, exe="x",
-                         open_session=type("Fails", (SavedMeanwhile,), {})(fail="media_import"))
-    assert json.loads(path.read_text(encoding="utf-8")).get("savedOnClose") is True
+                         open_session=type("Fails", (SavedMeanwhile,), {})(fail="edit_apply"))
+    assert data2.doc().get("kittyPhonePreview") == "tiktok"

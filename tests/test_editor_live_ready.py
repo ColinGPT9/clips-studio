@@ -52,7 +52,7 @@ def test_a_window_refusal_is_raised_with_its_plain_sentence(code):
     job = main.seen[-1]
     # The probe: an empty kittyPatch for a revision the editor never reaches.
     assert job["method"] == "host.live_apply" and job["command"] == live.PROBE and job["rev"] == live.PROBE_REV
-    assert job["command"] == {"op": "kittyPatch", "media": [], "timelines": []}
+    assert job["command"] == {"op": "kittyPatch"}
 
 
 @pytest.mark.parametrize("code", ["conflict", "busy", "not_allowed", "failed", "not_shown"])
