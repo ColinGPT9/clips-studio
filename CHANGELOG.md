@@ -8,6 +8,18 @@ fixed were often broken in a way that only showed up on somebody else's machine.
 
 ---
 
+## Unreleased
+
+### Fixed
+
+- **Microsoft Store builds no longer stop on a package that is fine.** The check that the Store
+  package carries the editor and animations intact now reads every file name the way the packager
+  writes it, so folders whose names start with @ no longer fail the check.
+- **The ChatGPT plan sign-in is only offered when it can start.** Some builds carried part of
+  OpenAI's Codex but not the Codex program itself, so Settings → AI offered a ChatGPT sign-in that
+  could never begin. It is now left out there, and anything that asks for it is told plainly that the
+  Codex program isn't included.
+
 ## 3.0.0 (2026-12-06): the Clips Kitty Editor, animations and AI Chat
 
 A full video editor now comes inside the app: Edit on any clip opens it in Clips Kitty
