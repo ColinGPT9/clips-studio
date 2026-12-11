@@ -1656,7 +1656,8 @@ Clips Kitty uses [HyperFrames](https://github.com/heygen-com/hyperframes) (HeyGe
 Apache-2.0) as published: their npm package, their composition format, their catalog
 blocks and their own `lint`, `check` and `render`. `python scripts/fetch_hyperframes.py`
 installs the pinned package and their pinned headless Chrome into `vendor/hyperframes/`;
-it needs Node 22 or newer. That is the checkout's setup. An installed copy carries all of
+it needs Node 22.19 or newer (`scripts/fetch_node.py` puts one in `vendor/node/`, which a
+checkout uses before the Node on PATH). That is the checkout's setup. An installed copy carries all of
 it: Node.js in `resources/node` and HyperFrames with its Chrome in `resources/hyperframes`
 (`scripts/fetch_node.py` and `scripts/fetch_hyperframes.py --stage` at build time), with
 its cache per user in `%LOCALAPPDATA%\Clips Studio\hyperframes-cache`.

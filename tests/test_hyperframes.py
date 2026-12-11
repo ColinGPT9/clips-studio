@@ -59,7 +59,7 @@ class FakeCli:
 
     def __call__(self, cmd, cwd=None, env=None, **kw):
         if cmd[-1] == "--version":
-            return subprocess.CompletedProcess(cmd, 0, "v22.11.0\n", "")
+            return subprocess.CompletedProcess(cmd, 0, "v22.23.5\n", "")
         args = cmd[2:]
         self.calls.append(args)
         self.envs.append(env)
@@ -151,8 +151,35 @@ def test_ebusy_is_tried_again(cli, tmp_path):
 
 def test_node_older_than_22_is_said_plainly(monkeypatch, cli, tmp_path):
     monkeypatch.setattr(hf, "spawn", lambda cmd, **kw: subprocess.CompletedProcess(cmd, 0, "v20.18.0\n", ""))
-    with pytest.raises(hf.HyperFramesError, match="Node 22 or newer"):
+    with pytest.raises(hf.HyperFramesError, match=r"Node 22\.19 or newer"):
         hf.run_cli(["lint"], cwd=tmp_path)
+
+
+@pytest.mark.parametrize("out, ok", [
+    ("v22.11.0\n", False),   # HyperFrames 0.10 runs on undici 8, which needs 22.19
+    ("v22.18.9\n", False),
+    ("v22.19.0\n", True),
+    ("v22.23.5\n", True),
+    ("v24.1.0\n", True),
+    ("v3.0.0\n", False),
+    ("not a version\n", False),
+    ("", False),
+])
+def test_node_minimum_is_22_19(monkeypatch, tmp_path, out, ok):
+    monkeypatch.setenv("CLIPS_STUDIO_NODE", "C:/some/node.exe")
+    monkeypatch.setattr(hf, "spawn", lambda cmd, **kw: subprocess.CompletedProcess(cmd, 0, out, ""))
+    if ok:
+        assert hf.node_or_error() == "C:/some/node.exe"
+    else:
+        with pytest.raises(hf.HyperFramesError, match=r"Node 22\.19 or newer"):
+            hf.node_or_error()
+
+
+def test_node_version_is_read_as_major_and_minor():
+    assert hf._version_of("v22.19.0") == (22, 19)
+    assert hf._version_of(" v24.1.0\r\n") == (24, 1)
+    assert hf._version_of("22.110.3") == (22, 110)
+    assert hf._version_of("garbage") == (0, 0) and hf._version_of(None) == (0, 0)
 
 
 def test_not_installed_says_how(monkeypatch, tmp_path):
@@ -571,9 +598,9 @@ def test_an_unknown_clip_has_no_animations(client):
 
 
 def test_the_status_says_what_is_missing(client, monkeypatch):
-    monkeypatch.setattr(hf, "find_node", lambda: ("node", 20))
+    monkeypatch.setattr(hf, "find_node", lambda: ("node", (22, 11)))
     body = client.get("/animations/status").json()
-    assert body["ready"] is False and "Node 22" in body["message"]
+    assert body["ready"] is False and "Node 22.19" in body["message"]
 
 
 def test_the_box_writes_with_the_model_it_runs_on(client, monkeypatch, tmp_path):

@@ -10,7 +10,7 @@ The routes make the animation. Where it goes:
   /clips/{id}/render with render_opts["overlays"]), so the source video is
   never touched and a clip with no animations renders exactly as before.
 
-    GET    /animations/status          is HyperFrames set up (Node 22+, installed)
+    GET    /animations/status          is HyperFrames set up (Node 22.19+, installed)
     GET    /animations/catalog         their catalog blocks (?query=, ?block= for one's variables)
     GET    /animations/guide           a short how-to from their own docs
     GET    /animations/progress        how far a make is (?run=, AI Chat's id) and the time left
@@ -543,7 +543,7 @@ def install(app, *, config, db, data_dir, broadcaster=None) -> None:
             return {"ready": False, "message": hf.node_message()}
         if not hf.cli_script(root).exists():
             return {"ready": False, "message": hf.not_installed_message()}
-        return {"ready": True, "version": hf.installed_version(root), "node": node[1]}
+        return {"ready": True, "version": hf.installed_version(root), "node": node[1][0]}
 
     def _busy() -> bool:
         """A video is being processed: a make timed now is not this PC's
