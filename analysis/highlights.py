@@ -81,6 +81,12 @@ LEAD_IN_SECONDS = 6.0
 # moves no start.
 SENTENCE_REACH_SECONDS = 8.0
 SENTENCE_PAUSE_SECONDS = 2.0
+# For the end rule in _fit_to_segments, in a stretch with no sentence end:
+# a segment that starts less than RUN_ON_SECONDS after the one before is the
+# talk running straight on (Whisper puts it right at that one's end), and a
+# pause of at least END_PAUSE_SECONDS after a segment ends the run.
+RUN_ON_SECONDS = 0.1
+END_PAUSE_SECONDS = 0.5
 NEUTRAL_HOOK = "High-energy moment"  # a window's hook when the model gave it none
 
 
@@ -614,6 +620,25 @@ def _fit_to_segments(
                 k -= 1
             if k > lo and (segments[k].end - segments[lo].start) >= min_duration:
                 hi = k
+
+    # Still no finished thought (a stretch Whisper left unpunctuated), and the
+    # talk runs straight on into the next segment: the clip ended mid-sentence
+    # on "...so you can just" with "like, try it out" said at once (#249).
+    # Reach forward to the first segment the speaker pauses after, if that is
+    # at most SENTENCE_REACH_SECONDS on and the cap allows; otherwise the end
+    # stays where it was.
+    if not _ends_sentence(segments[hi]):
+        j = hi
+        while (
+            j + 1 < len(segments)
+            and segments[j + 1].start - segments[j].end < RUN_ON_SECONDS
+            and (segments[j + 1].end - segments[lo].start) <= max_duration
+            and segments[j + 1].end - segments[hi].end <= SENTENCE_REACH_SECONDS
+        ):
+            j += 1
+        if j > hi and (j + 1 == len(segments)
+                       or segments[j + 1].start - segments[j].end >= END_PAUSE_SECONDS):
+            hi = j
 
     # Selection 2: the furthest in the move below may take the start.
     limit = None

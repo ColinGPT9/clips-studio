@@ -21,8 +21,11 @@ fixed were often broken in a way that only showed up on somebody else's machine.
 - **Clips no longer end on the first sound of the next word.** Every clip runs a moment past
   its last word so that word is not cut off. When the next sentence, often the next speaker's,
   started inside that moment, the clip ended on its first sound. Now that moment stops just
-  before the next word, keeping a short tail so the last word is not cut. Clips with a pause
-  after their last word are unchanged. (#249)
+  before the next word, keeping a short tail so the last word is not cut. Where the transcript
+  runs the two words together, the clip stops at the quietest moment between them instead. In
+  talk with no punctuation, a clip that ended mid-sentence with the next words said at once now
+  runs on to the speaker's next pause, up to 8 seconds later. Clips with a pause after their
+  last word are unchanged. (#249)
 
 ## 3.0.0 (2026-12-06): the Clips Kitty Editor, animations and AI Chat
 

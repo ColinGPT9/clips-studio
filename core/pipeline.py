@@ -771,7 +771,8 @@ def process_video(url: str, config: dict, db: StateDB, force: bool = False) -> l
         if stop is None and sport_profile is None and not whole:
             # Any other clip's pad stops short of the next word, which is
             # often the next speaker's (#249).
-            stop = _word_stop(candidate, segments)
+            stop = _word_stop(candidate, segments,
+                              quiet=lambda t0, t1: _quietest(video.path, t0, t1))
         if stop is not None:
             opts = {**(opts or {}), "stop_by": stop}
         return opts
@@ -2006,7 +2007,7 @@ MIN_PAD = 0.15   # the most WORD_GAP may leave of END_PAD: its own last word's e
 ONSET_GAP = 0.02  # kept before a next word that starts inside MIN_PAD: none of its sound plays
 
 
-def _word_stop(candidate, segments) -> float | None:
+def _word_stop(candidate, segments, quiet=None) -> float | None:
     """The latest a clip that is not a sport's may run to, seconds from its
     start, when the next transcript word starts inside the render's end pad
     (END_PAD): WORD_GAP before that word, so the clip never ends on the first
@@ -2022,7 +2023,12 @@ def _word_stop(candidate, segments) -> float | None:
     and a word ending right at the end, often the clip's own last word given
     no length at its segment's end, is the clip's); a segment without word
     timings counts by its own start. Silence is not a word: a quiet gap keeps
-    the whole pad."""
+    the whole pad.
+
+    quiet(t0, t1), when given, is the quietest moment of the audio between
+    two times (_quietest): when Whisper squashed the clip's last word onto
+    the next one (_squashed_last_word), the clip stops there instead, inside
+    the pad and never before its own end."""
     start, end = float(candidate.start), float(candidate.end)
     nxt = None
     for seg in segments or ():
@@ -2048,8 +2054,71 @@ def _word_stop(candidate, segments) -> float | None:
     cap = math.floor((nxt - WORD_GAP - start) * 100 + 1e-6) / 100
     if cap >= duration + END_PAD:
         return None
+    if quiet is not None and nxt - end < MIN_PAD and _squashed_last_word(segments, end):
+        # Whisper gave the clip's last word next to no length and put the
+        # next word right on it ("roof." 251.12-251.14, "Okay" 251.16):
+        # neither time is the real one, and a cut at the end stopped on the
+        # first sound of "roof" (#249). The quietest moment of the pad is
+        # where that word has ended and the next has not begun.
+        t = quiet(end, end + END_PAD)
+        if t is not None:
+            rel = math.floor((float(t) - start) * 100 + 1e-6) / 100
+            return max(round(duration, 2), min(rel, round(duration + END_PAD, 2)))
     onset = math.floor((nxt - ONSET_GAP - start) * 100 + 1e-6) / 100
     return max(cap, min(round(duration + MIN_PAD, 2), onset), round(duration, 2))
+
+
+SQUASHED_WORD = 0.1  # a last word Whisper gives less than this long was squashed onto the next one
+
+
+def _squashed_last_word(segments, end: float) -> bool:
+    """The transcript word ending at `end` (the clip's last) is shorter than
+    SQUASHED_WORD: Whisper's times there are not the word's real ones."""
+    for seg in segments or ():
+        if abs(float(seg.end) - end) > 0.005:
+            continue
+        for w in reversed(getattr(seg, "words", None) or ()):
+            if not isinstance(w, dict):
+                continue
+            s, e = w.get("start"), w.get("end")
+            if isinstance(s, (int, float)) and isinstance(e, (int, float)) and abs(float(e) - end) <= 0.005:
+                return float(e) - float(s) < SQUASHED_WORD
+    return False
+
+
+QUIET_FRAME = 0.02  # seconds of audio _quietest weighs at a time
+
+
+def _quietest(path, t0: float, t1: float) -> float | None:
+    """The start, in the video's seconds, of the quietest QUIET_FRAME of its
+    audio between t0 and t1 (the earliest of equals). None when FFmpeg can't
+    read it."""
+    import array
+    import subprocess
+
+    from core.binaries import ffmpeg
+
+    rate = 16000
+    try:
+        r = subprocess.run(
+            [ffmpeg(), "-hide_banner", "-v", "error", "-ss", f"{max(0.0, t0):.3f}",
+             "-t", f"{max(0.0, t1 - t0):.3f}", "-i", str(path), "-vn", "-ac", "1",
+             "-ar", str(rate), "-f", "s16le", "-"],
+            capture_output=True, timeout=30,
+        )
+        samples = array.array("h")
+        samples.frombytes(r.stdout[: len(r.stdout) // 2 * 2])
+    except Exception:
+        return None
+    n = int(rate * QUIET_FRAME)
+    best = None
+    for i in range(0, len(samples) - n + 1, n):
+        energy = sum(x * x for x in samples[i:i + n])
+        if best is None or energy < best[0]:
+            best = (energy, i)
+    if best is None:
+        return None
+    return max(0.0, t0) + best[1] / rate
 
 
 def _shift_sport_moment(moment: dict | None, old_start: float, new_start: float, length: float) -> dict | None:

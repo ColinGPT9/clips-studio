@@ -252,3 +252,70 @@ def test_a_plain_run_saves_the_stop_only_on_the_clip_whose_next_word_is_close(mo
     assert run() == {(10.0, 20.0): 10.03, (40.0, 50.0): None}
     whole = run(whole=True)
     assert whole and all(stop is None for stop in whole.values())
+
+
+# ---- a last word Whisper squashed onto the next one: the audio decides ------
+
+
+def _squashed(end=110.0):
+    """A sentence whose last word Whisper gave 0.02 s, the next word 0.02 s on
+    (seen in a test video: "roof." 251.12-251.14, "Okay," 251.16)."""
+    return [_seg(105.0, end, [{"start": 109.0, "end": end - 0.02, "word": " the"},
+                              {"start": end - 0.02, "end": end, "word": " roof."}]),
+            _seg(end + 0.02, end + 0.6, [{"start": end + 0.02, "end": end + 0.14, "word": " Okay,"}])]
+
+
+def test_a_squashed_last_word_stops_at_the_quietest_moment_of_the_pad():
+    asked = []
+
+    def quiet(t0, t1):
+        asked.append((t0, t1))
+        return 110.24
+    assert pipeline._word_stop(_clip(), _squashed(), quiet=quiet) == pytest.approx(10.24)
+    assert asked == [(110.0, pytest.approx(110.0 + pipeline.END_PAD))]
+
+
+def test_the_quiet_stop_stays_inside_the_pad_and_never_before_the_end():
+    assert pipeline._word_stop(_clip(), _squashed(), quiet=lambda a, b: 109.5) == 10.0
+    assert pipeline._word_stop(_clip(), _squashed(), quiet=lambda a, b: 111.0) == pytest.approx(10.4)
+
+
+def test_with_no_audio_a_squashed_word_keeps_the_word_rule():
+    assert pipeline._word_stop(_clip(), _squashed(), quiet=lambda a, b: None) == 10.0
+    assert pipeline._word_stop(_clip(), _squashed()) == 10.0
+
+
+def test_a_last_word_with_its_length_never_asks_the_audio():
+    segments = [_seg(105.0, 110.0, _words(105.0, 109.8)), _seg(110.02, 112.0, _words(110.02))]
+
+    def quiet(t0, t1):
+        raise AssertionError("asked")
+    assert pipeline._word_stop(_clip(), segments, quiet=quiet) == 10.0
+    # Nor a squashed word whose next word is further than the least pad.
+    segments = [_seg(105.0, 110.0, [{"start": 109.99, "end": 110.0, "word": "w"}]),
+                _seg(110.3, 112.0, _words(110.3))]
+    assert pipeline._word_stop(_clip(), segments, quiet=quiet) == pytest.approx(10.2)
+
+
+def test_quietest_finds_the_quiet_frame_in_real_audio(tmp_path):
+    """FFmpeg makes 0.3 s of tone, 0.06 s of silence, 0.3 s of tone; the
+    quietest frame is inside the silence."""
+    import subprocess
+
+    from core.binaries import ffmpeg
+    try:
+        exe = ffmpeg()
+    except Exception:
+        pytest.skip("no FFmpeg")
+    wav = tmp_path / "a.wav"
+    expr = r"if(between(t\,0.30\,0.36)\,0\,0.5*sin(2*PI*440*t))"
+    try:
+        r = subprocess.run([exe, "-v", "error", "-f", "lavfi", "-i", f"aevalsrc={expr}:s=16000:d=0.66",
+                            str(wav)], capture_output=True, timeout=60)
+    except (OSError, subprocess.SubprocessError):
+        pytest.skip("no FFmpeg")
+    if r.returncode != 0:
+        pytest.skip("FFmpeg can't make the test sound")
+    t = pipeline._quietest(wav, 0.1, 0.6)
+    assert t is not None and 0.29 <= t <= 0.36
+    assert pipeline._quietest(tmp_path / "missing.wav", 0.0, 0.4) is None

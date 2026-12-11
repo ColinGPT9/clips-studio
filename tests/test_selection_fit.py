@@ -695,3 +695,46 @@ def test_a_start_only_ever_goes_back_to_where_its_sentence_starts():
             assert starts_a_sentence(segs, new)
             assert not any(starts_a_sentence(segs, j) for j in range(new + 1, old + 1))
     assert moved >= 10  # 12 of the 400 when this was written
+
+
+# ---- the end in a stretch with no sentence end (#249) ---------------------------
+
+
+def gaming_talk(pause_after=1.86):
+    """Unpunctuated talk in back-to-back segments (as seen in a gaming test
+    stream: "...so you can just" then "like try it out", 0 s apart), then a
+    pause."""
+    return [
+        Segment(451.28, 471.02, "super good now i feel like isn't melee like i saw people"),
+        Segment(471.02, 479.58, "be getting it i feel like people have been talking it up"),
+        Segment(479.58, 495.62, "it stays at uh one silver so you can just"),
+        Segment(495.62, 501.60, "like try it out it's gonna be hard to tell until the game's out"),
+        Segment(501.60 + pause_after, 513.51, "actually so nice yeah i'm curious what it's gonna feel like"),
+    ]
+
+
+def test_unpunctuated_talk_that_runs_straight_on_ends_at_the_next_pause():
+    segs = gaming_talk()
+    c = ClipCandidate(start=451.28, end=495.62, score=70)
+    assert span(_fit_to_segments(c, segs, MIN, MAX, target_duration=44.34)) == (451.28, 501.6)
+
+
+def test_with_no_pause_in_reach_or_cap_the_end_stays():
+    c = ClipCandidate(start=451.28, end=495.62, score=70)
+    # The talk runs on past the next segment too: no pause to end on.
+    segs = gaming_talk(pause_after=0.0)
+    assert span(_fit_to_segments(c, segs, MIN, MAX, target_duration=44.34)) == (451.28, 495.62)
+    # The pause is past max_duration.
+    assert span(_fit_to_segments(c, gaming_talk(), MIN, 45.0, target_duration=44.34)) == (451.28, 495.62)
+    # A gap the speaker took already ends the run: nothing moves.
+    segs = gaming_talk()
+    segs[3] = Segment(495.92, 501.60, segs[3].text)
+    assert span(_fit_to_segments(c, segs, MIN, MAX, target_duration=44.34)) == (451.28, 495.62)
+
+
+def test_the_run_on_end_reaches_at_most_sentence_reach_seconds():
+    segs = gaming_talk()
+    segs[3] = Segment(495.62, 495.62 + highlights.SENTENCE_REACH_SECONDS + 0.5, segs[3].text)
+    segs[4] = Segment(segs[3].end + 2.0, segs[3].end + 6.0, segs[4].text)
+    c = ClipCandidate(start=451.28, end=495.62, score=70)
+    assert span(_fit_to_segments(c, segs, MIN, MAX, target_duration=44.34)) == (451.28, 495.62)

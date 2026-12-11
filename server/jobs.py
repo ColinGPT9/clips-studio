@@ -1209,6 +1209,7 @@ class Worker(threading.Thread):
         from core.models import ClipCandidate, Segment
         from core.pipeline import (
             _drop_post_style,
+            _quietest,
             _register_clip,
             _render_files,
             _safe_name,
@@ -1306,7 +1307,7 @@ class Worker(threading.Thread):
         # to stop at: from the clip as it is now.
         stop = _stop_by(candidate)
         if stop is None and not render_opts.get("sport") and not render_opts.get("whole"):
-            stop = _word_stop(candidate, segments)
+            stop = _word_stop(candidate, segments, quiet=lambda t0, t1: _quietest(source, t0, t1))
         if stop is None:
             render_opts.pop("stop_by", None)
         else:
