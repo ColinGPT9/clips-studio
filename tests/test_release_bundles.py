@@ -179,6 +179,33 @@ def test_check_appx_reads_the_package(tmp_path):
     assert len(problems) == 1 and "changed file: clips-kitty-editor.exe" in problems[0]
 
 
+def test_check_appx_decodes_percent_encoded_names(tmp_path):
+    # makeappx stores '@' as %40 and a space as %20; a package that bundles
+    # scoped npm folders (HyperFrames) is fine and must pass.
+    src = tmp_path / "bundle"
+    (src / "node_modules" / "@hyperframes" / "core").mkdir(parents=True)
+    (src / "clips-kitty-editor.exe").write_bytes(b"MZ editor")
+    (src / "node_modules" / "@hyperframes" / "core" / "index.js").write_bytes(b"export {}")
+    (src / "node_modules" / "@hyperframes" / "core" / "read me.txt").write_bytes(b"hi")
+    for name in ("LICENSE", "THIRD_PARTY_NOTICES.md", "PATCHES.md"):
+        (src / name).write_text(name, encoding="utf-8")
+    files = bundle_tree.manifest(src)
+    stage = tmp_path / "build" / "editor"
+    bundle_tree.copy_checked(src, stage, {"tree_sha256": bundle_tree.digest_of(files), "files": len(files)})
+    bundles = _bundles(stage)
+
+    appx = tmp_path / "ClipsKitty-x64.appx"
+    with zipfile.ZipFile(appx, "w") as z:
+        for path in stage.rglob("*"):
+            if path.is_file():
+                rel = path.relative_to(stage).as_posix().replace("@", "%40").replace(" ", "%20")
+                z.write(path, "app/resources/editor/" + rel)
+    with zipfile.ZipFile(appx) as z:
+        names = z.namelist()
+    assert any("%40hyperframes" in n for n in names) and any("read%20me.txt" in n for n in names)
+    assert release_bundles.check_appx(appx, bundles) == []
+
+
 # ---- both build scripts, read as text: nothing is built --------------------------
 
 def test_the_installer_build_checks_the_editor_before_and_after_packing():

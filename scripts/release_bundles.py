@@ -26,6 +26,7 @@ import zipfile
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
+from urllib.parse import unquote
 
 import bundle_tree
 
@@ -172,11 +173,13 @@ def check_unpacked(unpacked: Path, bundles=None) -> list[str]:
 
 
 def check_appx(appx: Path, bundles=None) -> list[str]:
-    """The same check inside a Store package (a zip with the app under app/;
-    names may be percent-encoded, so spaces are undone)."""
+    """The same check inside a Store package (a zip with the app under app/).
+    makeappx percent-encodes its entry names: a space is %20 and the '@' of
+    every scoped npm folder (@hyperframes/...) is %40, so names are decoded in
+    full before they are compared."""
     problems = []
     with zipfile.ZipFile(appx) as z:
-        entries = {i.filename.replace("%20", " "): i for i in z.infolist() if not i.is_dir()}
+        entries = {unquote(i.filename): i for i in z.infolist() if not i.is_dir()}
         for b in BUNDLES if bundles is None else bundles:
             prefix = f"app/resources/{b.resource_dir}/"
             files, pin = {}, None

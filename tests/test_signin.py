@@ -12,6 +12,7 @@ import sys
 import threading
 import time
 import types
+from pathlib import Path
 
 import pytest
 
@@ -161,6 +162,10 @@ def fake_sdk(monkeypatch):
     monkeypatch.setitem(sys.modules, "openai_codex", module)
     monkeypatch.setitem(sys.modules, "openai_codex.generated", generated)
     monkeypatch.setitem(sys.modules, "openai_codex.generated.v2_all", v2)
+    # The package that carries the Codex program itself.
+    cli = types.ModuleType("codex_cli_bin")
+    cli.bundled_codex_path = lambda: Path(__file__)
+    monkeypatch.setitem(sys.modules, "codex_cli_bin", cli)
     return captured
 
 
@@ -213,6 +218,39 @@ def test_the_option_is_hidden_when_the_runtime_isnt_installed(tmp_path, monkeypa
     with pytest.raises(LLMError) as e:
         plan.check_job({})
     assert "isn't installed" in e.value.message
+
+
+def _missing_program():
+    raise FileNotFoundError("openai-codex-cli-bin is installed but missing its packaged codex binary")
+
+
+@pytest.mark.parametrize("cli", ["absent", "no_binary"])
+def test_the_option_is_unavailable_when_the_codex_program_isnt_there(tmp_path, monkeypatch, fake_sdk, cli):
+    # The frozen engine carried the SDK's modules but not the Codex program:
+    # the sign-in could never start, so it is not offered, and says why.
+    if cli == "absent":
+        monkeypatch.setitem(sys.modules, "codex_cli_bin", None)  # import fails
+    else:
+        sys.modules["codex_cli_bin"].bundled_codex_path = _missing_program
+    monkeypatch.setattr(catalog, "_live", {})
+    plan = ChatGPTPlan(tmp_path)
+    assert plan.available() is False
+    assert "Codex program" in plan.unavailable_reason()
+    assert plan.public()["available"] is False
+    assert "Codex program" in plan.public()["unavailable_reason"]
+    with pytest.raises(LLMError) as e:
+        plan.check_job({})
+    assert "Codex program" in e.value.message
+    assert "Settings → AI" in e.value.message
+    with pytest.raises(LLMError) as e:
+        plan.start()
+    assert "Codex program" in e.value.message
+
+
+def test_the_option_is_available_when_the_sdk_and_program_are_there(tmp_path, monkeypatch, fake_sdk):
+    plan = ChatGPTPlan(tmp_path)
+    assert plan.available() is True
+    assert plan.unavailable_reason() == ""
 
 
 def test_codex_runs_as_clips_kitty_in_its_own_folder_with_api_keys_blanked(tmp_path, fake_sdk, monkeypatch):
