@@ -50,16 +50,19 @@ def _restore(monkeypatch, tmp_path):
         tempfile.tempdir = saved_tempdir
 
 
-def _run(base: Path, pid: int, started: int, machine: str | None = None, marker: bool = True) -> Path:
+def _run(base: Path, pid: int, started: int, machine: str | None = None, marker: bool = True,
+         ticks: int | None = None) -> Path:
     """A run folder as adopt() makes it (with its marker), or a look-alike."""
     import json
 
     folder = base / f"run-{pid}-{started}"
     (folder / "x").mkdir(parents=True)
     if marker:
-        (folder / apptemp.MARKER).write_text(json.dumps({
-            "app": "clips-kitty", "pid": pid, "started": started,
-            "machine": apptemp.machine() if machine is None else machine}), encoding="utf-8")
+        info = {"app": "clips-kitty", "pid": pid, "started": started,
+                "machine": apptemp.machine() if machine is None else machine}
+        if ticks is not None:
+            info["ticks"] = ticks
+        (folder / apptemp.MARKER).write_text(json.dumps(info), encoding="utf-8")
     return folder
 
 
@@ -152,6 +155,48 @@ def test_sweep_removes_only_dead_engines_run_folders(tmp_path, monkeypatch, _res
     assert apptemp.sweep(data) == 2
     assert sorted(p.name for p in base.iterdir()) == ["run-222-2000"]
     assert all(f.is_file() for f in keep_out)
+
+
+def test_a_clock_step_never_sweeps_a_live_linux_engine(tmp_path, monkeypatch):
+    """On Linux psutil's start time moves when the clock is stepped (NTP, a
+    WSL2 VM waking up), so a live engine could look like another program.
+    The start in ticks since boot is compared instead, and it never moves."""
+    data = tmp_path / "data"
+    base = data / "tmp"
+    live = _run(base, 222, 2000, ticks=50_000)        # running; the clock jumped 90 s
+    reused = _run(base, 333, 3000, ticks=60_000)      # its id now belongs to another program
+    gone = _run(base, 444, 4000, ticks=70_000)        # no such process any more
+    monkeypatch.setattr(apptemp, "_started", lambda pid: {222: 2090, 333: 3000}.get(pid))
+    monkeypatch.setattr(apptemp, "_ticks", lambda pid: {222: 50_000, 333: 61_234}.get(pid))
+
+    assert apptemp.sweep(data) == 2
+    assert live.is_dir() and not reused.exists() and not gone.exists()
+
+
+def test_start_ticks_are_read_from_proc_stat(monkeypatch, tmp_path):
+    """Field 22 of /proc/<pid>/stat, counted after the last ")" because the
+    process name may hold spaces and brackets; None anywhere else."""
+    fields = ["S"] + [str(n) for n in range(4, 22)] + ["987654", "0", "0"]
+    stat_file = tmp_path / "stat"
+    stat_file.write_text("4242 (py (x) y) " + " ".join(fields) + "\n")
+    real_path = apptemp.Path
+    monkeypatch.setattr(apptemp.sys, "platform", "linux")
+    monkeypatch.setattr(apptemp, "Path", lambda p: stat_file if p == "/proc/4242/stat" else real_path("/nonexistent-proc") / p.strip("/"))
+    assert apptemp._ticks(4242) == 987654
+    assert apptemp._ticks(4243) is None
+    monkeypatch.setattr(apptemp.sys, "platform", "win32")
+    assert apptemp._ticks(4242) is None
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="Linux /proc only")
+def test_a_real_linux_engine_marker_holds_its_start_ticks(tmp_path, _restore):
+    import json
+
+    mine = apptemp.adopt(tmp_path / "data")
+    info = json.loads((mine / apptemp.MARKER).read_text(encoding="utf-8"))
+    assert info["ticks"] == apptemp._ticks(os.getpid()) > 0
+    assert apptemp._alive(os.getpid(), info["started"] + 100, info["ticks"])
+    assert not apptemp._alive(os.getpid(), info["started"], info["ticks"] + 1)
 
 
 def test_a_data_folder_on_a_whole_drive_keeps_everything_not_ours(tmp_path, monkeypatch):

@@ -103,6 +103,22 @@ def _started(pid: int) -> int | None:
             return -1
 
 
+def _ticks(pid: int) -> int | None:
+    """On Linux, when process `pid` started, in clock ticks since boot
+    (/proc/<pid>/stat field 22), or None (another system, or no such
+    process). Unlike psutil's create_time, which adds it to a boot time
+    worked out from the current clock, it never moves when the clock is
+    stepped (an NTP fix, a WSL2 VM waking from sleep)."""
+    if not sys.platform.startswith("linux"):
+        return None
+    try:
+        text = Path(f"/proc/{int(pid)}/stat").read_text(encoding="utf-8", errors="replace")
+        # The name in (...) may hold spaces and brackets: count from the last ")".
+        return int(text[text.rindex(")") + 2:].split()[19])
+    except (OSError, ValueError, IndexError):
+        return None
+
+
 def machine() -> str:
     """Who this machine is, for the marker: its name, and on Linux its process
     namespace too, so two containers on one volume (even sharing the host's
@@ -126,8 +142,8 @@ def _linked(path: Path) -> bool:
     return bool(getattr(st, "st_file_attributes", 0) & getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400))
 
 
-def _ours(entry: Path) -> tuple[int, int] | None:
-    """(pid, start) when `entry` is a run folder this app made on this
+def _ours(entry: Path) -> tuple[int, int, int | None] | None:
+    """(pid, start, start ticks or None) when `entry` is a run folder this app made on this
     machine, else None. It must be a real folder (not a link or junction)
     named run-<pid>-<start>, holding a real marker file that names the same
     pid, start and machine."""
@@ -147,13 +163,20 @@ def _ours(entry: Path) -> tuple[int, int] | None:
     if (not isinstance(info, dict) or info.get("app") != _APP or info.get("pid") != pid
             or info.get("started") != started or info.get("machine") != machine()):
         return None
-    return pid, started
+    ticks = info.get("ticks")
+    return pid, started, ticks if isinstance(ticks, int) and not isinstance(ticks, bool) else None
 
 
-def _alive(pid: int, started: int) -> bool:
+def _alive(pid: int, started: int, ticks: int | None = None) -> bool:
     """Is the engine that made run-<pid>-<started> still running? A process
     with the same id that started at another time is a different program
-    (Windows hands ids out again), so its folder is stale."""
+    (Windows hands ids out again), so its folder is stale. On Linux the
+    marker also holds the start in ticks since boot (see _ticks), compared
+    exactly, so a clock step never makes a live engine look like another."""
+    if ticks is not None:
+        now_ticks = _ticks(pid)
+        if now_ticks is not None:
+            return now_ticks == ticks
     now = _started(pid)
     if now is None:
         return False
@@ -247,8 +270,11 @@ def adopt(data_dir) -> Path | None:
         stamp = started if started is not None and started > 0 else int(time.time())
         mine = base / f"run-{os.getpid()}-{stamp}"
         mine.mkdir(parents=True, exist_ok=True)
-        (mine / MARKER).write_text(json.dumps({"app": _APP, "pid": os.getpid(), "started": stamp,
-                                               "machine": machine()}), encoding="utf-8")
+        info = {"app": _APP, "pid": os.getpid(), "started": stamp, "machine": machine()}
+        ticks = _ticks(os.getpid())
+        if ticks is not None:
+            info["ticks"] = ticks
+        (mine / MARKER).write_text(json.dumps(info), encoding="utf-8")
     except OSError:
         return None
     _start_sweep(data_dir, mine)
