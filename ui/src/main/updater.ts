@@ -15,6 +15,7 @@
 
 import { app, autoUpdater as nativeUpdater, ipcMain, net, shell, type BrowserWindow } from 'electron'
 import { readFileSync, statSync, writeFileSync } from 'node:fs'
+import { open } from 'node:fs/promises'
 import { join } from 'node:path'
 import { autoUpdater, type UpdateInfo } from 'electron-updater'
 import { isMicrosoftStore } from './distribution'
@@ -125,7 +126,47 @@ async function check(): Promise<{ ok: boolean; reason?: string }> {
 let offered: { version: string; packageSize: number } | null = null
 let packageTimer: ReturnType<typeof setInterval> | null = null
 let packageStarted = false
+let manualCheckInProgress = false
 
+const UPDATE_LOG_LIMIT = 64 * 1024
+let updateLogQueue: Promise<void> = Promise.resolve()
+
+function writeUpdateLog(level: string, ...parts: unknown[]): void {
+  const path = join(app.getPath('userData'), 'update.log')
+  const entry = `${new Date().toISOString()} [${level}] ${parts.map(String).join(' ')}\n`
+  const logEntry = Buffer.from(entry, 'utf8')
+  const boundedEntry = logEntry.length > UPDATE_LOG_LIMIT
+    ? logEntry.subarray(-UPDATE_LOG_LIMIT)
+    : logEntry
+  updateLogQueue = updateLogQueue
+    .then(async () => {
+      const handle = await open(path, 'a+')
+      try {
+        await handle.writeFile(boundedEntry)
+        const { size } = await handle.stat()
+        if (size <= UPDATE_LOG_LIMIT) return
+        const previous = Buffer.alloc(UPDATE_LOG_LIMIT)
+        let bytesRead = 0
+        while (bytesRead < UPDATE_LOG_LIMIT) {
+          const result = await handle.read(
+            previous,
+            bytesRead,
+            UPDATE_LOG_LIMIT - bytesRead,
+            size - UPDATE_LOG_LIMIT + bytesRead
+          )
+          if (result.bytesRead === 0) break
+          bytesRead += result.bytesRead
+        }
+        await handle.truncate(0)
+        await handle.writeFile(previous.subarray(0, bytesRead))
+      } finally {
+        await handle.close()
+      }
+    })
+    .catch(error => {
+      console.warn('could not write update log:', error)
+    })
+}
 function packageSize(info: UpdateInfo): number {
   const packages = (info as UpdateInfo & { packages?: Record<string, { size?: number }> }).packages
   const first = packages ? Object.values(packages)[0] : undefined
@@ -199,12 +240,17 @@ export function setupUpdater(win: BrowserWindow): void {
       send('update:state', { state: 'checking' })
       const current = app.getVersion()
       let offered: string | null = null
+      let failure: string | undefined
       try {
         const r = await net.fetch(STORE_CATALOG, { signal: AbortSignal.timeout(15000) })
-        if (r.ok) offered = storeVersionOf(await r.json())
-      } catch {
-        // Offline, or the catalog answered differently: `offered` stays null
-        // and the screen says the check didn't work.
+        if (r.ok) {
+          offered = storeVersionOf(await r.json())
+          if (offered === null) failure = 'The update catalog did not return a version.'
+        } else {
+          failure = `The update catalog returned HTTP ${r.status}.`
+        }
+      } catch (error) {
+        failure = String(error instanceof Error ? error.message : error)
       }
       last = {
         state: 'store',
@@ -212,11 +258,22 @@ export function setupUpdater(win: BrowserWindow): void {
         version: offered ?? undefined,
         behind: offered !== null && isNewer(offered, current)
       }
-      tell()
-      return { ok: offered !== null, reason: 'store' }
+      if (failure && manualCheckInProgress) {
+        send('update:state', { state: 'error', message: failure, action: 'check' })
+      } else {
+        tell()
+      }
+      return { ok: offered !== null, reason: failure ?? 'store' }
     }
 
-    ipcMain.handle('update:check', storeCheck)
+    ipcMain.handle('update:check', async () => {
+      manualCheckInProgress = true
+      try {
+        return await storeCheck()
+      } finally {
+        manualCheckInProgress = false
+      }
+    })
     ipcMain.handle('update:download', async () => ({ ok: false }))
     ipcMain.handle('update:install', () => ({ ok: false }))
     // Hides the bar for that version; Settings still says it is there.
@@ -241,7 +298,12 @@ export function setupUpdater(win: BrowserWindow): void {
   autoUpdater.autoDownload = false
   autoUpdater.autoInstallOnAppQuit = false
   applyChannel(loadPrefs().channel)
-  autoUpdater.logger = null
+  autoUpdater.logger = {
+    info: (...args: any[]) => writeUpdateLog('INFO', ...args),
+    warn: (...args: any[]) => writeUpdateLog('WARN', ...args),
+    error: (...args: any[]) => writeUpdateLog('ERROR', ...args),
+    debug: (...args: any[]) => writeUpdateLog('DEBUG', ...args)
+  }
 
   autoUpdater.on('checking-for-update', () => send('update:state', { state: 'checking' }))
 
@@ -283,12 +345,12 @@ export function setupUpdater(win: BrowserWindow): void {
 
   autoUpdater.on('error', (err) => {
     stopPackageWatch()
-    // An empty pre-release feed is about to be retried against stable, and
-    // the retry reports the real outcome.
-    if (willRetryOnStable) return
-    // Being unable to check is not worth interrupting anyone over — they may
-    // simply be offline. The renderer shows this only if a check was asked for.
-    send('update:state', { state: 'error', message: String(err?.message ?? err) })
+    if (willRetryOnStable || !manualCheckInProgress) return
+    send('update:state', {
+      state: 'error',
+      message: String(err?.message ?? err),
+      action: 'check'
+    })
   })
 
   ipcMain.handle('update:check', async () => {
@@ -297,7 +359,12 @@ export function setupUpdater(win: BrowserWindow): void {
       send('update:state', { state: 'dev' })
       return { ok: false, reason: 'dev' }
     }
-    return check()
+    manualCheckInProgress = true
+    try {
+      return await check()
+    } finally {
+      manualCheckInProgress = false
+    }
   })
 
   ipcMain.handle('update:download', async () => {
@@ -306,7 +373,11 @@ export function setupUpdater(win: BrowserWindow): void {
       await autoUpdater.downloadUpdate()
       return { ok: true }
     } catch (e) {
-      send('update:state', { state: 'error', message: String(e) })
+      send('update:state', {
+        state: 'error',
+        message: String(e),
+        action: 'download'
+      })
       return { ok: false }
     } finally {
       stopPackageWatch()
