@@ -1,6 +1,6 @@
 # Capture the running Clips Kitty window for the Microsoft Store listing.
 #
-#     powershell -ExecutionPolicy Bypass -File scripts\capture_screenshots.ps1
+#     powershell -ExecutionPolicy Bypass -File scripts\capture_screenshots.ps1 -AllowRealInput
 #
 # Partner Center requires at least one screenshot and recommends four or more,
 # at 1366x768 or larger. This grabs the app's own window rather than the whole
@@ -13,8 +13,19 @@
 # Partner Center is where they belong, not the repository)
 
 param(
-    [string]$Name = "shot"
+    [string]$Name = "shot",
+    [switch]$AllowRealInput
 )
+
+# It takes over the mouse and keyboard, so it never starts by accident: an
+# agent or a test that runs it without the switch is refused before anything
+# happens.
+if (-not $AllowRealInput) {
+    Write-Output "Refusing to run: this script takes over the mouse and keyboard. It brings Clips Kitty to the front, taking the keyboard focus, and copies the window off the real screen."
+    Write-Output "Anything typed or clicked while it runs goes to the wrong place or spoils the capture."
+    Write-Output "Run it again with -AllowRealInput when nobody is using this PC until it finishes."
+    exit 2
+}
 
 Add-Type -AssemblyName System.Drawing
 Add-Type @"

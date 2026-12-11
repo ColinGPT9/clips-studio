@@ -35,10 +35,10 @@ jobs:
       - uses: github/codeql-action/init@b96794f015dfd88f77b49b1c93e0fa7110f94c63 # v4.38.0
         with:
           language: ${{ matrix.language }}
-          # security-and-quality is noisier than the default but catches the
-          # sloppy-code class too, which matters more on a project that will
-          # take outside contributions.
-          queries: security-and-quality
+          # Security queries only: CodeQL's default suite (no `queries:` line).
+          # The extra quality rules of security-and-quality left about 130
+          # style notes (empty excepts, import cycles and the like) that buried
+          # the alerts this scan is for. Code style is ruff's job in CI.
           # Keeps vendored third-party source out of the results — see the
           # config for why those findings are not actionable here.
           config-file: ./.github/codeql/codeql-config.yml
