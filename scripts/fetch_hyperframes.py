@@ -9,7 +9,7 @@ their catalog blocks and their own lint, check and render commands
     python scripts/fetch_hyperframes.py            # install if missing
     python scripts/fetch_hyperframes.py --force    # install again
 
-It needs Node 22 or newer on this PC (their package says so), and npm.
+It needs Node 22.19 or newer on this PC (their package says so), and npm.
 
 What it does, into vendor/hyperframes/ (gitignored, like every fetched tool):
   1. downloads the pinned package tarball with `npm pack` and checks it
@@ -62,11 +62,11 @@ DEST = ROOT / "vendor" / "hyperframes"
 # to date").
 VERSION = hf.VERSION
 INTEGRITY = (
-    "sha512-fhRP3IGvkZFlDPo4/l+n2TKPguOJAPngh/YQWi7tIrajqg0BtAuAWeyUzc2Mwrm1lCF7zwa+KV29e/SFJrlOcw=="
+    "sha512-95wZggvuCq4ioHL/ytTIfw+qAC7vvXbUm0h1kjJ2qZnIPKb9yBzEmUMnugmi9uR6DfGAqn0DApNvu8CHc7YpNA=="
 )
 SOURCE_URL = "https://github.com/heygen-com/hyperframes"
-# The headless Chrome build HyperFrames 0.9.94 pins (their `browser ensure`).
-CHROME_VERSION = "158.0.8127.88"
+# The headless Chrome build HyperFrames 0.10.33 pins (their `browser ensure`).
+CHROME_VERSION = "158.0.8127.107"
 
 
 def notice(version: str = VERSION, integrity: str = INTEGRITY) -> str:
@@ -135,7 +135,7 @@ def install(dest: Path, version: str, integrity: str, force: bool = False) -> in
         return 1
     npm = _npm()
     if npm is None:
-        print("npm was not found. It comes with Node from https://nodejs.org (version 22 or newer).")
+        print("npm was not found. It comes with Node from https://nodejs.org (version 22.19 or newer).")
         return 1
 
     installed = hf.cli_script(dest)
@@ -206,8 +206,8 @@ NOTICE_FILE = "NOTICE-HYPERFRAMES.txt"
 
 # The staged folder, every file (scripts/bundle_tree.py). Moving to a new
 # HyperFrames or Chrome: install it, run --print-pin, paste the two values.
-TREE_SHA256 = "7a41b7c63788cea4df6691cccd5e7b5d07c218b187f0c700c0e04063afb8c93b"
-TREE_FILES = 5797
+TREE_SHA256 = "c80ea7cbfda2c87713265aba5e92afef42c504d1b6096f327fdd0f6ef537dd44"
+TREE_FILES = 5964
 
 
 def stage_pin() -> dict:

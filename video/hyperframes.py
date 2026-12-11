@@ -41,11 +41,12 @@ def _loggable(value) -> str:
     text = str(value).replace("\r\n", " ").replace("\n", " ").replace("\r", " ")
     return "".join(ch if ch.isprintable() else " " for ch in text)
 
-VERSION = "0.9.94"
-NODE_MIN = 22
+VERSION = "0.10.33"
+# (major, minor): HyperFrames 0.10 runs on undici 8, which needs Node 22.19.
+NODE_MIN = (22, 19)
 
 NODE_MESSAGE = (
-    "Animations need Node 22 or newer on this PC. Install it from https://nodejs.org "
+    "Animations need Node 22.19 or newer on this PC. Install it from https://nodejs.org "
     "(the LTS version), then try again."
 )
 NOT_INSTALLED = (
@@ -177,17 +178,19 @@ def _ready_script(root: Path) -> Path:
     return script
 
 
-def _version_of(text: str) -> int:
-    m = re.match(r"\s*v?(\d+)\.", text or "")
-    return int(m.group(1)) if m else 0
+def _version_of(text: str) -> tuple[int, int]:
+    """(major, minor) from `node --version` ("v22.19.0"); (0, 0) when unreadable."""
+    m = re.match(r"\s*v?(\d+)\.(\d+)", text or "")
+    return (int(m.group(1)), int(m.group(2))) if m else (0, 0)
 
 
-def find_node() -> tuple[str, int] | None:
-    """(path, major version) of the Node to run their CLI with, or None.
+def find_node() -> tuple[str, tuple[int, int]] | None:
+    """(path, (major, minor) version) of the Node to run their CLI with, or None.
 
     `CLIPS_STUDIO_NODE` names one explicitly, like the other CLIPS_STUDIO_*
     overrides in core/binaries.py; else the one the installed app carries
-    (resources/node, core.binaries.node_exe); else PATH."""
+    (resources/node, core.binaries.node_exe), or a checkout's vendor/node;
+    else PATH."""
     from core.binaries import node_exe
 
     path = node_exe() or shutil.which("node")

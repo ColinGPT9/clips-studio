@@ -94,7 +94,7 @@ ROUTES: dict[tuple[str, str], tuple[str, str, str]] = {
     ("GET", "/media/{clip_id}"): (STABLE, "results", "A clip's video file."),
     ("GET", "/clips/{clip_id}/captions"): (STABLE, "results", "A clip's caption lines, clip-relative."),
     # Animations on clips (HyperFrames); a re-render lays them on the clip.
-    ("GET", "/animations/status"): (EXPERIMENTAL, "results", "Whether HyperFrames is set up: Node 22+ and the package."),
+    ("GET", "/animations/status"): (EXPERIMENTAL, "results", "Whether HyperFrames is set up: Node 22.19+ and the package."),
     ("GET", "/animations/catalog"): (EXPERIMENTAL, "results", "HyperFrames catalog blocks, or one block's variables."),
     ("GET", "/animations/guide"): (EXPERIMENTAL, "results", "A short how-to from HyperFrames' own docs."),
     ("GET", "/clips/{clip_id}/animations"): (EXPERIMENTAL, "results", "The animations a clip has now, and its editor project's animation layers."),
