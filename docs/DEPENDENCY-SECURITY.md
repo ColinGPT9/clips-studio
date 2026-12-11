@@ -5,13 +5,13 @@ for this app, so the number in GitHub's security tab is not read as either
 "everything is fine" or "everything is on fire". Both readings are wrong.
 
 Last assessed: **2026-07-26**, against electron 31.7.7 / electron-builder
-24.13.3.
+24.13.3. Electron moved to 45 on 2026-12-11 (see below).
 
 ## The short version
 
 | Package | Ships to users? | Reachable here? | Status |
 |---|---|---|---|
-| `electron` | **Yes**. It is the app | Partly | Open. Upgrade planned |
+| `electron` | **Yes**. It is the app | Partly | Fixed by the move to Electron 45 |
 | `tar` (via electron-builder) | No: build machine only | No | Fixed by an override |
 | `app-builder-lib`, `builder-util-runtime` | No: build machine only | No | Needs electron-builder 26 |
 | `brace-expansion` | No: build tooling | No | Transitive |
@@ -21,6 +21,14 @@ Only the first row can reach anyone who installs Clips Kitty. Everything
 else lives in tooling that produces the installer and is never inside it.
 
 ## electron 31.7.7: the one that matters
+
+**Update, 2026-12-11:** the app moved to Electron 45 (Chromium 156, Node 24), which is past
+every advisory below (all fixed in 39.8.5). electron-builder stays on 24.13.3 for now: it packs
+Windows x64 from the official Electron zip and has no Electron version ceiling there, so the
+claim further down that 24 "cannot package modern Electron" was never shown. The first packaged
+build is the proof. If 24 fails there, the fallback is electron-builder 26 (drop the `tar`
+override, re-check the `afterPack` rcedit hook and the `appx` / `nsisWeb` keys). The text below
+is kept as it was written for 31.7.7.
 
 Seventeen published advisories, all fixed in **>= 39.8.5**. Use-after-frees,
 service-worker spoofing of `executeJavaScript` IPC replies, wrong origin

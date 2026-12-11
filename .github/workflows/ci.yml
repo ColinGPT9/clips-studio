@@ -178,7 +178,8 @@ jobs:
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
         with:
-          node-version: '20'
+          # Electron 45 asks for Node 22.12 or newer.
+          node-version: '22'
           cache: npm
           cache-dependency-path: ui/package-lock.json
 
