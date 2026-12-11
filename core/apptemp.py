@@ -214,6 +214,35 @@ def sweep(data_dir, keep: Path | None = None) -> int:
     return removed
 
 
+def started_at() -> float | None:
+    """When this engine process started (seconds since the epoch), or None
+    when that can't be told (no psutil)."""
+    try:
+        import psutil
+
+        return float(psutil.Process(os.getpid()).create_time())
+    except Exception:
+        return None
+
+
+def others_running(data_dir) -> bool:
+    """Might another engine be using this data folder right now? True when
+    <data>/tmp holds a run folder that is not this engine's and is not one
+    this machine's engines left behind when they stopped: a live engine, or
+    one on another PC sharing the folder. False when there is none."""
+    try:
+        entries = list(root(data_dir).iterdir())
+    except OSError:
+        return False
+    for entry in entries:
+        if not _RUN.match(entry.name) or (_mine is not None and entry == _mine):
+            continue
+        run = _ours(entry)
+        if run is None or _alive(*run):
+            return True
+    return False
+
+
 def wait_for_sweep(timeout: float | None = None) -> bool:
     """Wait for adopt()'s background sweep; True once it has finished."""
     worker = _sweeper

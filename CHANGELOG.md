@@ -18,6 +18,10 @@ fixed were often broken in a way that only showed up on somebody else's machine.
   time it starts it clears out the folders an earlier run of the app left there, and only those.
   Nothing else in `%TEMP%` or in that folder is touched.
 
+- **Closing the app in the middle of a render no longer leaves its files in the clip's folder.**
+  The half-made clip's captions file and in-between video stayed next to your clips. They are
+  now removed when that video renders again, as it does when the job carries on at the next start.
+
 ## 3.0.0 (2026-12-06): the Clips Kitty Editor, animations and AI Chat
 
 A full video editor now comes inside the app: Edit on any clip opens it in Clips Kitty

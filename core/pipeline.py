@@ -654,6 +654,7 @@ def process_video(url: str, config: dict, db: StateDB, force: bool = False) -> l
         / _safe_name(video.channel, "unknown-channel")
         / f"{_safe_name(video.title, video.video_id)} [{video.video_id}]"
     )
+    _clear_render_leftovers(clip_dir, data_dir)
     # Titles/descriptions/hashtags for ALL clips in a few batched LLM calls
     # (one call per clip made long streams crawl through analysis).
     print(f"      Writing titles & hashtags for {len(candidates)} clip(s) (batched)...")
@@ -1024,6 +1025,22 @@ def captions_on(config: dict, opts: dict) -> bool:
     a person sets and which marks the clip as edited by hand."""
     return bool(config["clips"].get("captions", True)
                 and opts.get("captions", opts.get("job_captions", True)))
+
+
+def _clear_render_leftovers(clip_dir: Path, data_dir: Path) -> None:
+    """The captions file and in-between videos a render left in this video's
+    clip folder when the app was closed in the middle of it, removed as the
+    video renders again (core/housekeeping.py), and the caption fonts copied
+    beside them once no captions file is left. Never fails the run."""
+    try:
+        from core.housekeeping import clear_render_leftovers
+
+        if clear_render_leftovers(clip_dir, data_dir):
+            from video.fonts import release
+
+            release(clip_dir)
+    except Exception as e:
+        print(f"      (could not clear an earlier render's leftovers: {e})")
 
 
 def _window(candidate) -> tuple[float, float]:
