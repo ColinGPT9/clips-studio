@@ -404,7 +404,12 @@ and render it in the bundled headless Chrome. The submission sheet's
 certification note declares this (policy 10.2.2). HyperFrames' writable cache
 (catalog blocks, fonts, renders) is per user in
 `%LOCALAPPDATA%\Clips Studio\hyperframes-cache` (under the data folder when
-`CLIPS_STUDIO_DATA_DIR` is set), because the package folder is read-only. If the bundled Chrome is missing the app says to
+`CLIPS_STUDIO_DATA_DIR` is set), because the package folder is read-only. The engine's temp
+files (HyperFrames' scratch folders and Chrome profiles among them) go in `<data>\tmp`, not
+`%TEMP%` (docs/API.md says what still uses `%TEMP%`), and the next start removes what a closed
+engine left. Because `<data>` sits under `%LOCALAPPDATA%`, the Store build's copy should land in
+the package's virtualised AppData like the rest of its data; that was reasoned from where the
+data folder is resolved, not yet checked on an MSIX install. If the bundled Chrome is missing the app says to
 reinstall instead of letting HyperFrames download one.
 
 ## Known gaps

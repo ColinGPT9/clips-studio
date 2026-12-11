@@ -207,6 +207,11 @@ def main() -> int:
 
     args = parser.parse_args()
     config = load_config(args.config)
+    # Temp files go in <data>/tmp, for this process and every child it starts,
+    # and what an earlier engine left there is removed (core/apptemp.py).
+    from core import apptemp
+
+    apptemp.adopt(config["paths"]["data_dir"])
     # The YouTube cookies fallback (Settings → Advanced settings), for the
     # command line and the daemon as the app's engine sets it (server/api.py).
     from sources import ytdlp_common
