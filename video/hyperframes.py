@@ -21,6 +21,7 @@ skills or optional installs, the app's own FFmpeg, no keys or session secret
 from the engine, and a page that can't reach this PC or its local network.
 """
 
+import contextlib
 import json
 import logging
 import os
@@ -269,6 +270,44 @@ def cli_env(args: list[str], root: Path | None = None) -> dict:
     return out
 
 
+# Removing a run's temp folder: Chrome and node can hold files for a moment
+# after the CLI exits on Windows, so a few short tries.
+TEMP_REMOVE_ATTEMPTS = 5
+TEMP_REMOVE_WAIT = 0.2
+
+
+@contextlib.contextmanager
+def _run_temp(env_vars: dict):
+    """A temp folder of its own for one CLI run, inside the engine's run
+    folder (core/apptemp.py), removed when the run ends. Their render's
+    headless Chrome makes a profile in the temp folder each time and leaves
+    it, so an engine running for days would otherwise collect them. With no
+    run folder (adopt() never ran), nothing changes."""
+    from core import apptemp
+
+    mine = apptemp.current()
+    folder = None
+    if mine is not None:
+        try:
+            import tempfile
+
+            folder = Path(tempfile.mkdtemp(prefix="hf-", dir=str(mine)))
+        except OSError:
+            folder = None
+    if folder is not None:
+        for name in ("TMP", "TEMP", "TMPDIR"):
+            env_vars[name] = str(folder)
+    try:
+        yield env_vars
+    finally:
+        if folder is not None:
+            for attempt in range(1, TEMP_REMOVE_ATTEMPTS + 1):
+                shutil.rmtree(folder, ignore_errors=True)
+                if not folder.exists() or attempt == TEMP_REMOVE_ATTEMPTS:
+                    break
+                sleep(TEMP_REMOVE_WAIT * attempt)
+
+
 def _ebusy(result) -> bool:
     text = f"{getattr(result, 'stderr', '') or ''}\n{getattr(result, 'stdout', '') or ''}"
     return "EBUSY" in text
@@ -283,8 +322,9 @@ def run_cli(args: list[str], cwd: Path, root: Path | None = None, timeout: float
     result = None
     for attempt in range(1, EBUSY_ATTEMPTS + 1):
         try:
-            result = spawn(cmd, cwd=str(cwd), env=cli_env(args, root), capture_output=True, text=True,
-                           encoding="utf-8", errors="replace", timeout=timeout)
+            with _run_temp(cli_env(args, root)) as run_env:
+                result = spawn(cmd, cwd=str(cwd), env=run_env, capture_output=True, text=True,
+                               encoding="utf-8", errors="replace", timeout=timeout)
         except subprocess.TimeoutExpired as e:
             raise HyperFramesError(f"HyperFrames took longer than {int(timeout)} seconds and was stopped.") from e
         if result.returncode == 0 or not _ebusy(result) or attempt == EBUSY_ATTEMPTS:
@@ -336,31 +376,32 @@ def run_cli_live(args: list[str], cwd: Path, root: Path | None = None, timeout: 
     result = None
     for attempt in range(1, EBUSY_ATTEMPTS + 1):
         tail: collections.deque = collections.deque(maxlen=LIVE_TAIL)
-        proc = popen(cmd, cwd=str(cwd), env=cli_env(args, root), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                     text=True, encoding="utf-8", errors="replace")
+        with _run_temp(cli_env(args, root)) as run_env:
+            proc = popen(cmd, cwd=str(cwd), env=run_env, stdout=subprocess.PIPE,
+                         stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace")
 
-        def read(stream=proc.stdout, kept=tail):
-            for line in stream or ():
-                parsed = parse_progress(line)
-                if parsed is None:
-                    if line.strip():
-                        kept.append(line.rstrip("\n"))
-                    continue
-                if on_line is not None:
-                    try:
-                        on_line(parsed)
-                    except Exception:
-                        log.exception("hyperframes: progress callback failed")
+            def read(stream=proc.stdout, kept=tail):
+                for line in stream or ():
+                    parsed = parse_progress(line)
+                    if parsed is None:
+                        if line.strip():
+                            kept.append(line.rstrip("\n"))
+                        continue
+                    if on_line is not None:
+                        try:
+                            on_line(parsed)
+                        except Exception:
+                            log.exception("hyperframes: progress callback failed")
 
-        reader = threading.Thread(target=read, daemon=True)
-        reader.start()
-        try:
-            rc = proc.wait(timeout=timeout)
-        except subprocess.TimeoutExpired as e:
-            proc.kill()
-            raise HyperFramesError(f"HyperFrames took longer than {int(timeout)} seconds and was stopped.") from e
-        reader.join(timeout=5)
-        result = subprocess.CompletedProcess(cmd, rc, "\n".join(tail), "")
+            reader = threading.Thread(target=read, daemon=True)
+            reader.start()
+            try:
+                rc = proc.wait(timeout=timeout)
+            except subprocess.TimeoutExpired as e:
+                proc.kill()
+                raise HyperFramesError(f"HyperFrames took longer than {int(timeout)} seconds and was stopped.") from e
+            reader.join(timeout=5)
+            result = subprocess.CompletedProcess(cmd, rc, "\n".join(tail), "")
         if result.returncode == 0 or not _ebusy(result) or attempt == EBUSY_ATTEMPTS:
             return result
         sleep(EBUSY_WAIT * attempt)

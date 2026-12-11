@@ -12,6 +12,14 @@ fixed were often broken in a way that only showed up on somebody else's machine.
 
 ### Fixed
 
+- **No more leftover folders in your temp folder.** Every start of Clips Kitty left a `tmp...`
+  folder in `%TEMP%`, and an animation or render still running when the app closed could leave more.
+  The engine now keeps its temporary files in a `tmp` folder inside its own data folder, and each
+  time it starts it clears out the folders an earlier run of the app left there, and only those.
+  Nothing else in `%TEMP%` or in that folder is touched.
+- **Closing the app in the middle of a render no longer leaves its files in the clip's folder.**
+  The half-made clip's captions file and in-between video stayed next to your clips. They are
+  now removed when that video renders again, as it does when the job carries on at the next start.
 - **Microsoft Store builds no longer stop on a package that is fine.** The check that the Store
   package carries the editor and animations intact now reads every file name the way the packager
   writes it, so folders whose names start with @ no longer fail the check.

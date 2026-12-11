@@ -42,6 +42,55 @@ PROJECT_EXPORTS = ("clips", "projects")
 EDITOR_PROJECTS = ("editor", "projects")
 
 
+# A clip's own staging files (core/pipeline.py _render_files): its captions
+# file and the in-between videos, each deleted when its render ends. An app
+# closed in the middle of a render leaves them in the clip's folder.
+_RENDER_SCRATCH = re.compile(
+    r"^clip_\d{5,}-\d{5,}(?:\.(?:source|edited|plain|cropped|pre-card)\.mp4|\.ass)$")
+
+
+def clear_render_leftovers(clip_dir: Path, data_dir: Path) -> int:
+    """Remove the staging files a render left in `clip_dir` when the engine
+    was stopped in the middle of it, as a run of that video starts rendering.
+    Only files written before this engine started are removed, so a render
+    this engine is doing (a Layout change) keeps its own, and nothing is
+    removed while another engine might be using the data folder. Never
+    raises; returns how many files went."""
+    from core import apptemp
+
+    started = apptemp.started_at()
+    if started is None:
+        return 0
+    try:
+        entries = list(Path(clip_dir).iterdir())
+    except OSError:
+        return 0
+    stale = []
+    for f in entries:
+        if not _RENDER_SCRATCH.match(f.name):
+            continue
+        try:
+            if f.is_file() and not f.is_symlink() and f.stat().st_mtime < started:
+                stale.append(f)
+        except OSError:
+            continue
+    if not stale:
+        return 0
+    try:
+        if apptemp.others_running(data_dir):
+            return 0
+    except Exception:
+        return 0
+    removed = 0
+    for f in stale:
+        try:
+            f.unlink()
+            removed += 1
+        except OSError:
+            pass  # held open or already gone: Storage's clean-up can take it later
+    return removed
+
+
 def _editor_media(data_dir: Path) -> set[str]:
     """The files the editor's projects use outside their own folders (each
     manifest's `media`), as keys to compare with. Read as plain JSON, so
