@@ -338,14 +338,17 @@ def view_clip(iid: str, item: dict, media: dict) -> dict:
         clip["kind"] = "audio" if cut.get("take") == "sound" else _media_kind(media.get(mid))
         clip["mediaId"] = mid
         time = cut.get("time") or {}
+        # The piece plays its content from `offset` on (a cut or a trim in
+        # the editor moves it): the source it starts on is the map's there.
         if "keyed" in time:
-            clip["sourceStart"] = seconds((time["keyed"].get("keys") or [{}])[0].get("source", 0))
+            clip["sourceStart"] = seconds(_keyed_source(time["keyed"].get("keys") or [], offset))
             clip["speed"] = 1.0
             clip["speedCurve"] = [{"keyed": True}]
         else:
             linear = time.get("linear") or {}
-            clip["sourceStart"] = seconds(linear.get("src_in", 0))
-            clip["speed"] = round(rate(linear.get("speed", 1)), 6)
+            speed = rate(linear.get("speed", 1))
+            clip["sourceStart"] = seconds(int(linear.get("src_in", 0) or 0) + round(speed * offset))
+            clip["speed"] = round(speed, 6)
     else:
         clip.update({"mediaId": "", "sourceStart": 0.0, "speed": 1.0})
         if isinstance(content, dict) and "title" in content:
@@ -606,10 +609,11 @@ def record_item(clip: dict, base: dict | None, old_view: dict | None, media_kind
                     raise NotExpressible("A clip with a drawn speed can't be retimed from here.")
             else:
                 linear = {}
-                src_in = ticks(clip.get("sourceStart", 0.0))
+                speed = float(clip.get("speed") or 1.0)
+                # The view's start is the source at content `offset`.
+                src_in = ticks(clip.get("sourceStart", 0.0)) - round(speed * offset)
                 if src_in:
                     linear["src_in"] = src_in
-                speed = float(clip.get("speed") or 1.0)
                 if abs(speed - 1.0) > 1e-9:
                     linear["speed"] = ratio(speed)
                 if linear:
@@ -715,6 +719,21 @@ def record_item(clip: dict, base: dict | None, old_view: dict | None, media_kind
         item.pop("unheard", None)
     _put_kitty(item, clip, was)
     return item
+
+
+def _keyed_source(keys, at: int) -> int:
+    """The source tick a keyed map shows at content tick `at`: straight
+    between the two keys around it (a smooth stretch is close to that),
+    held past the first and last keys."""
+    points = [(int(k.get("at") or 0), int(k.get("source") or 0)) for k in keys if isinstance(k, dict)]
+    if not points:
+        return 0
+    if at <= points[0][0]:
+        return points[0][1]
+    for (a0, s0), (a1, s1) in zip(points, points[1:]):
+        if a0 <= at <= a1:
+            return s0 if a1 == a0 else s0 + round((s1 - s0) * (at - a0) / (a1 - a0))
+    return points[-1][1]
 
 
 def _source_tick(piece: dict, at: float) -> int:

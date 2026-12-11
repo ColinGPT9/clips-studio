@@ -243,7 +243,7 @@ def tool(name: str, args: dict):
                                     "text": {**(args.get("style") or {}), "content": line["text"]},
                                     "start": float(line["start"]), "duration": round(line["end"] - line["start"], 6),
                                     "offsetY": args.get("offsetY", 0.35)})
-            return made
+            return "new:t0"         # the editor's createdId: the caption lane
 
         return summary(p, change(p, captions))
     if name == "title_add":

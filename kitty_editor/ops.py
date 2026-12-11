@@ -37,7 +37,7 @@ PATCH_KINDS = frozenset({"layout", "animations", "languages"})
 # kittyPatch version 2: tables of the editor's own records (kitty_editor/doc.py).
 PATCH_TABLES = ("media", "sequences", "lanes", "items")
 # Clips Kitty's own keys a record of a kittyPatch may carry, by table.
-PATCH_KEYS = {"lanes": {"kittyRole"},
+PATCH_KEYS = {"lanes": {"kittyRole", "kittyCaptions"},
               "items": {"kittyRole", "kittyTimeLink", "kittyLookLink", "kittyReframe", "kittyAnimation",
                         "kittyAnimationAdd", "kittyBlend"},
               "sequences": set(), "media": set()}

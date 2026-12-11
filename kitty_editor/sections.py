@@ -39,6 +39,7 @@ import copy
 W_OUT, H_OUT = 1080, 1920       # gaming.layout.OUT_W / OUT_H: every Short's canvas
 ROLE = "kittyRole"              # the tag on Clips Kitty's own picture lanes and clips
 MAIN_ROLES = ("game", "picture")
+CAPTION_LANE = "kittyCaptions"    # on each lane a fresh build put captions on (build.apply_clip_plan)
 NAMES = {"game": "Gameplay", "cam": "Webcam", "cam2": "Second webcam", "ui": "Game UI",
          "cam_fill": "Webcam blur", "cam2_fill": "Webcam blur", "picture2": "Bottom box"}
 CROP_FLOOR = 0.102              # the editor keeps at least a tenth of a picture (Crop::tidy)
@@ -495,6 +496,19 @@ def place(project: dict, lanes: list[dict], media_ids, mint, captions=None) -> d
     return project
 
 
+def mark_caption_lanes(project: dict, lanes) -> int:
+    """CAPTION_LANE on the lanes a fresh build put captions on (one per
+    speaker), on every tab. How many."""
+    ids = {str(lane) for lane in lanes or () if lane}
+    done = 0
+    for timeline in _timelines(project):
+        for track in timeline.get("tracks") or ():
+            if isinstance(track, dict) and str(track.get("id")) in ids:
+                track[CAPTION_LANE] = True
+                done += 1
+    return done
+
+
 def link_captions(timeline: dict, captions) -> int:
     """One look link on every caption title of a tab (languages.caption_items:
     the titles matching the caption record, or the lane holding the most
@@ -529,16 +543,18 @@ def hear_captions(timeline: dict, captions, media_ids) -> int:
     return done
 
 
-def finish_clip(captions, layers=None, app=None, video=None):
+def finish_clip(captions, layers=None, app=None, video=None, caption_lanes=None):
     """What a fresh build of a clip's project adds on top of the editor's
     own calls, as one transform of the project (kitty_editor/saved.py
     patch_open, in the build's own session): link_captions on every tab,
     each caption heard in the piece of `video` (the base) that plays it,
     the animation layers it was given (`layers`, build.apply_clip_plan's
     [(clip id, entry)]) tagged as such (kitty_editor/animations.py tag),
-    and the phone preview's app (kitty_editor/phone.py)."""
+    and the phone preview's app (kitty_editor/phone.py). `caption_lanes`:
+    the lanes the build put captions on, tagged first (mark_caption_lanes)."""
 
     def finish(project: dict) -> dict:
+        mark_caption_lanes(project, caption_lanes)
         if captions:
             ids = media_ids_for(project, video) if video else []
             for timeline in _timelines(project):
@@ -570,7 +586,7 @@ def media_ids_for(project: dict, path) -> list[str]:
     return out
 
 
-def finish_source(lanes: list[dict], video, captions=None, reframe=None, layers=None, app=None):
+def finish_source(lanes: list[dict], video, captions=None, reframe=None, layers=None, app=None, caption_lanes=None):
     """place() on a fresh build from the source, as one transform of the
     project (kitty_editor/saved.py patch_open, in the build's own session).
     With `reframe` (a clip's framing, step RF) the main lane is first cut at
@@ -588,6 +604,7 @@ def finish_source(lanes: list[dict], video, captions=None, reframe=None, layers=
         def mint(prefix: str) -> str:
             return f"new:{prefix}{next(numbers)}"
 
+        mark_caption_lanes(project, caption_lanes)
         ids = media_ids_for(project, video)
         if reframe:
             reframing.split(project, reframe, mint, ids)
