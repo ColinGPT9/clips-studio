@@ -14,8 +14,9 @@ fixed were often broken in a way that only showed up on somebody else's machine.
 
 - **No more leftover folders in your temp folder.** Every start of Clips Kitty left a `tmp...`
   folder in `%TEMP%`, and an animation or render still running when the app closed could leave more.
-  The engine now keeps all its temporary files in a `tmp` folder inside its own data folder, and
-  clears out what an earlier run left there each time it starts. Nothing else in `%TEMP%` is touched.
+  The engine now keeps its temporary files in a `tmp` folder inside its own data folder, and each
+  time it starts it clears out the folders an earlier run of the app left there, and only those.
+  Nothing else in `%TEMP%` or in that folder is touched.
 
 ## 3.0.0 (2026-12-06): the Clips Kitty Editor, animations and AI Chat
 

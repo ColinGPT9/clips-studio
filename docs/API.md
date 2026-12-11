@@ -119,12 +119,27 @@ dev instance and an installed instance disagree about which videos exist even
 though they serve identical routes on the same machine, and will happily fight
 over the same port.
 
-Temp files live inside the data folder too, never in `%TEMP%`: each engine
-process works in `<data>/tmp/run-<process id>-<start time>`, and TMP, TEMP and
-TMPDIR point there for everything it starts (FFmpeg, yt-dlp, Node, HyperFrames'
-Chrome). A start removes the run folders of engines that are no longer running
-and anything else in `<data>/tmp`, and touches nothing outside it.
-matplotlib's font cache is kept in `<data>/cache/matplotlib`.
+The engine's temp files live inside the data folder too: each engine process
+works in `<data>/tmp/run-<process id>-<start time>`, and TMP, TEMP and TMPDIR
+point there for everything it starts (FFmpeg, yt-dlp, Node, HyperFrames'
+Chrome). Each HyperFrames run gets its own folder inside it, removed when the
+run ends. A run folder holds a `.clips-kitty-run` marker naming the machine
+that made it. In the background after it starts, an engine removes only run
+folders that carry that marker, were made on the same machine (another PC or
+container sharing the data folder keeps its folders), belong to an engine that
+is no longer running, and are real folders, not links or junctions. Loose
+files and any other folder in `<data>/tmp` are left alone, and nothing outside
+it is touched. matplotlib's font cache is kept in `<data>/cache/matplotlib`
+and PyTorch's kernel cache in `<data>/cache/torchinductor`.
+
+What still uses `%TEMP%`: a frozen engine's matplotlib start-up hook makes an
+empty folder there as it starts, which the engine removes straight away; and
+when the ProgramData path can't be used (it has non-ASCII letters), the
+English-only copy of espeak-ng's data for voice-overs is kept in
+`%TEMP%\clips-kitty-espeak-ng-data` on purpose, so it is not rebuilt every
+run. The desktop window (Electron) and Ollama are separate programs with
+their own temp habits. Folders that versions before this one left in
+`%TEMP%` are not removed.
 
 Two consequences worth knowing before you debug something confusing:
 
