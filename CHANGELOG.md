@@ -10,6 +10,14 @@ fixed were often broken in a way that only showed up on somebody else's machine.
 
 ## Unreleased
 
+### Changed
+
+- **The app now runs on Electron 45 (Chromium 156).** It was on Electron 31. This brings two
+  years of Chromium security fixes, and it is the change a community contributor made so the app
+  can start on macOS (#259). Your settings carry over. File pickers now open in the
+  folder you picked from last time, for each kind of file (videos, music, images, plugin folders).
+  Building the app from source needs Node.js 22.12 or newer.
+
 ### Fixed
 
 - **No more leftover folders in your temp folder.** Every start of Clips Kitty left a `tmp...`
