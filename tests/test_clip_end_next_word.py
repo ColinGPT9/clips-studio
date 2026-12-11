@@ -297,6 +297,21 @@ def test_a_last_word_with_its_length_never_asks_the_audio():
     assert pipeline._word_stop(_clip(), segments, quiet=quiet) == pytest.approx(10.2)
 
 
+def test_a_squashed_word_with_the_next_word_a_little_on_keeps_the_word_rule():
+    """Seen in a test video: "buddy." 213.28-213.36, "You" 213.46. The
+    quietest moment of the pad fell inside "you"; the word rule stops just
+    before it."""
+    segments = [_seg(105.0, 110.0, [{"start": 109.92, "end": 110.0, "word": " buddy."}]),
+                _seg(110.1, 112.0, [{"start": 110.1, "end": 110.2, "word": " You"}])]
+
+    def quiet(t0, t1):
+        raise AssertionError("asked")
+    assert pipeline._word_stop(_clip(), segments, quiet=quiet) == pytest.approx(10.08)
+    # Right on the end (at most SQUASHED_NEXT on), the audio still decides.
+    segments[1] = _seg(110.04, 112.0, [{"start": 110.04, "end": 110.2, "word": " You"}])
+    assert pipeline._word_stop(_clip(), segments, quiet=lambda a, b: 110.03) == pytest.approx(10.03)
+
+
 def test_quietest_finds_the_quiet_frame_in_real_audio(tmp_path):
     """FFmpeg makes 0.3 s of tone, 0.06 s of silence, 0.3 s of tone; the
     quietest frame is inside the silence."""

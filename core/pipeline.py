@@ -2028,7 +2028,10 @@ def _word_stop(candidate, segments, quiet=None) -> float | None:
     quiet(t0, t1), when given, is the quietest moment of the audio between
     two times (_quietest): when Whisper squashed the clip's last word onto
     the next one (_squashed_last_word), the clip stops there instead, inside
-    the pad and never before its own end."""
+    the pad and never before its own end. Only when the next word sits right
+    on it (at most SQUASHED_NEXT on): one a little further on has a real
+    start, and the quietest moment of the pad can fall inside it ("buddy."
+    then "You" 0.1 s on: the cut landed in "you")."""
     start, end = float(candidate.start), float(candidate.end)
     nxt = None
     for seg in segments or ():
@@ -2054,7 +2057,7 @@ def _word_stop(candidate, segments, quiet=None) -> float | None:
     cap = math.floor((nxt - WORD_GAP - start) * 100 + 1e-6) / 100
     if cap >= duration + END_PAD:
         return None
-    if quiet is not None and nxt - end < MIN_PAD and _squashed_last_word(segments, end):
+    if quiet is not None and nxt - end <= SQUASHED_NEXT and _squashed_last_word(segments, end):
         # Whisper gave the clip's last word next to no length and put the
         # next word right on it ("roof." 251.12-251.14, "Okay" 251.16):
         # neither time is the real one, and a cut at the end stopped on the
@@ -2069,6 +2072,7 @@ def _word_stop(candidate, segments, quiet=None) -> float | None:
 
 
 SQUASHED_WORD = 0.1  # a last word Whisper gives less than this long was squashed onto the next one
+SQUASHED_NEXT = 0.05  # ...and the next word put no further on than this: right on it
 
 
 def _squashed_last_word(segments, end: float) -> bool:

@@ -738,3 +738,28 @@ def test_the_run_on_end_reaches_at_most_sentence_reach_seconds():
     segs[4] = Segment(segs[3].end + 2.0, segs[3].end + 6.0, segs[4].text)
     c = ClipCandidate(start=451.28, end=495.62, score=70)
     assert span(_fit_to_segments(c, segs, MIN, MAX, target_duration=44.34)) == (451.28, 495.62)
+
+
+def gym_talk(gap=0.0):
+    """Seen in a two-speaker test video: the clip ended on "your...", and
+    "I don't know." followed 0 s later."""
+    return [
+        Segment(11.48, 40.0, "Lift it with me. Okay."),
+        Segment(40.0, 41.03, "My legs are strong."),
+        Segment(42.23, 43.91, "Are you using your legs or your..."),
+        Segment(43.91 + gap, 44.53 + gap, "I don't know."),
+        Segment(44.79 + gap, 46.87 + gap, "I don't know how I'm supposed to use it."),
+    ]
+
+
+def test_a_sentence_that_trails_off_into_more_talk_ends_after_it():
+    c = ClipCandidate(start=11.48, end=43.91, score=70)
+    assert span(_fit_to_segments(c, gym_talk(), MIN, MAX, target_duration=30.0)) == (11.48, 44.53)
+
+
+def test_dots_followed_by_a_pause_still_end_the_clip():
+    c = ClipCandidate(start=11.48, end=43.91, score=70)
+    assert span(_fit_to_segments(c, gym_talk(gap=0.3), MIN, MAX, target_duration=30.0)) == (11.48, 43.91)
+    segs = gym_talk()
+    segs[2] = Segment(42.23, 43.91, "Are you using your legs or your…")
+    assert span(_fit_to_segments(c, segs, MIN, MAX, target_duration=30.0)) == (11.48, 44.53)
