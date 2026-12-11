@@ -1858,7 +1858,9 @@ types:
   `downloaded`, `converting source to H.264`, `transcribe`, `analyze`,
   `looking`, `ranking`, `render`, `done`. A YouTube download (or the look at the
   video before it) that got no data for 90 seconds is tried once more over IPv4,
-  once, and then runs as any download does: a `download_retry` event with no
+  once; if that try gets no data for 90 seconds either, the job fails with
+  "The download stopped twice. Check your internet connection, then press
+  Retry." A `download_retry` event with no
   `fraction` says so, and that download's progress comes on as `download_retry`
   events from then on (the label reads "Download stalled, trying again over
   IPv4"). `looking` events, one per clip the

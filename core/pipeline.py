@@ -772,7 +772,8 @@ def process_video(url: str, config: dict, db: StateDB, force: bool = False) -> l
             # Any other clip's pad stops short of the next word, which is
             # often the next speaker's (#249).
             stop = _word_stop(candidate, segments,
-                              quiet=lambda t0, t1: _quietest(video.path, t0, t1))
+                              quiet=lambda t0, t1: _quietest(video.path, t0, t1),
+                              dip=lambda t: _end_dip(video.path, t))
         if stop is not None:
             opts = {**(opts or {}), "stop_by": stop}
         return opts
@@ -2005,9 +2006,11 @@ def _stop_by(candidate) -> float | None:
 WORD_GAP = 0.1   # kept before the next word: Whisper puts a word's start a little after its first sound
 MIN_PAD = 0.15   # the most WORD_GAP may leave of END_PAD: its own last word's end runs early too (#151)
 ONSET_GAP = 0.02  # kept before a next word that starts inside MIN_PAD: none of its sound plays
+END_TAIL = 0.2   # kept past a last word whose end the sound can't place: Whisper's early end (#151)
+NO_ROOM = 0.1    # less tail than this before the next word leaves no room for the last word: ask the sound
 
 
-def _word_stop(candidate, segments, quiet=None) -> float | None:
+def _word_stop(candidate, segments, quiet=None, dip=None) -> float | None:
     """The latest a clip that is not a sport's may run to, seconds from its
     start, when the next transcript word starts inside the render's end pad
     (END_PAD): WORD_GAP before that word, so the clip never ends on the first
@@ -2031,7 +2034,18 @@ def _word_stop(candidate, segments, quiet=None) -> float | None:
     the pad and never before its own end. Only when the next word sits right
     on it (at most SQUASHED_NEXT on): one a little further on has a real
     start, and the quietest moment of the pad can fall inside it ("buddy."
-    then "You" 0.1 s on: the cut landed in "you")."""
+    then "You" 0.1 s on: the cut landed in "you").
+
+    dip(t), when given, is where the sound of the clip's last word has
+    ended (_end_dip): asked only when the next word leaves less than
+    NO_ROOM of tail, because then the transcript leaves no room for the last word
+    itself, whose real end is often later than Whisper's ("waterfall!" and
+    "Not" both at 227.16, the word running to 227.36: the cut took its end
+    off). The clip stops there, never earlier than the word rule and never
+    past the pad; when the sound shows no gap it keeps END_TAIL, even if
+    that touches the very start of the next word: the speaker finishes.
+    Not when the next word has no length (_squashed_word_at): the sound
+    there is a run of words Whisper could not time, and any tail plays them."""
     start, end = float(candidate.start), float(candidate.end)
     nxt = None
     for seg in segments or ():
@@ -2068,7 +2082,27 @@ def _word_stop(candidate, segments, quiet=None) -> float | None:
             rel = math.floor((float(t) - start) * 100 + 1e-6) / 100
             return max(round(duration, 2), min(rel, round(duration + END_PAD, 2)))
     onset = math.floor((nxt - ONSET_GAP - start) * 100 + 1e-6) / 100
-    return max(cap, min(round(duration + MIN_PAD, 2), onset), round(duration, 2))
+    stop = max(cap, min(round(duration + MIN_PAD, 2), onset), round(duration, 2))
+    if dip is not None and stop < round(duration + NO_ROOM, 2) and not _squashed_word_at(segments, nxt):
+        t = dip(end)
+        if t is None:
+            return round(duration + END_TAIL, 2)
+        rel = math.floor((float(t) - start) * 100 + 1e-6) / 100
+        return max(stop, min(rel, round(duration + END_PAD, 2)))
+    return stop
+
+
+def _squashed_word_at(segments, t: float) -> bool:
+    """The transcript word starting at `t` has no length: Whisper squashed a
+    run of words there ("I", "don't", "like" all at 307.83), so neither its
+    times nor the clip's last word's say where the sound is."""
+    for seg in segments or ():
+        for w in getattr(seg, "words", None) or ():
+            if isinstance(w, dict) and isinstance(w.get("start"), (int, float)) \
+                    and abs(float(w["start"]) - t) <= 0.005:
+                e = w.get("end")
+                return isinstance(e, (int, float)) and float(e) - float(w["start"]) < 0.005
+    return False
 
 
 SQUASHED_WORD = 0.1  # a last word Whisper gives less than this long was squashed onto the next one
@@ -2093,10 +2127,9 @@ def _squashed_last_word(segments, end: float) -> bool:
 QUIET_FRAME = 0.02  # seconds of audio _quietest weighs at a time
 
 
-def _quietest(path, t0: float, t1: float) -> float | None:
-    """The start, in the video's seconds, of the quietest QUIET_FRAME of its
-    audio between t0 and t1 (the earliest of equals). None when FFmpeg can't
-    read it."""
+def _frame_energies(path, t0: float, t1: float) -> list[int] | None:
+    """The energy of each QUIET_FRAME of a video's audio from t0 to t1 (mono,
+    16 kHz). None when FFmpeg can't read it."""
     import array
     import subprocess
 
@@ -2115,14 +2148,57 @@ def _quietest(path, t0: float, t1: float) -> float | None:
     except Exception:
         return None
     n = int(rate * QUIET_FRAME)
-    best = None
-    for i in range(0, len(samples) - n + 1, n):
-        energy = sum(x * x for x in samples[i:i + n])
-        if best is None or energy < best[0]:
-            best = (energy, i)
-    if best is None:
+    return [sum(x * x for x in samples[i:i + n]) for i in range(0, len(samples) - n + 1, n)]
+
+
+def _quietest(path, t0: float, t1: float) -> float | None:
+    """The start, in the video's seconds, of the quietest QUIET_FRAME of its
+    audio between t0 and t1 (the earliest of equals). None when FFmpeg can't
+    read it."""
+    frames = _frame_energies(path, t0, t1)
+    if not frames:
         return None
-    return max(0.0, t0) + best[1] / rate
+    best = min(range(len(frames)), key=lambda i: (frames[i], i))
+    return max(0.0, t0) + best * QUIET_FRAME
+
+
+DIP_LOOK = 0.3     # seconds before a transcript end that show how loud its last word is
+DIP_WINDOW = 0.3   # seconds after it searched for the end of that word's sound: Whisper's early end and a little more
+DIP_DB = 6.0       # a fall this far below the loudest sound before it is a gap
+NEW_SOUND_DB = 10.0  # a sound this much louder than the last word is the next one starting
+
+
+def _end_dip(path, end: float) -> float | None:
+    """Where, in the video's seconds, the sound of the word ending at `end`
+    in the transcript really ends (Whisper puts word ends early, #151): the
+    first gap within DIP_WINDOW after it, a frame at least DIP_DB quieter
+    than the loudest one before it, at its quietest. `end` itself when the
+    QUIET_FRAME at it or the next is already DIP_DB under the word (it has
+    ended there), and when a sound NEW_SOUND_DB louder than the word comes
+    after it: that is the next word, often another voice ("sexy..." then a
+    shouted "Look!"). None when there is no such gap, or no audio."""
+    import math
+
+    look = min(DIP_LOOK, max(0.0, end))
+    frames = _frame_energies(path, end - look, end + DIP_WINDOW)
+    if not frames:
+        return None
+    level = [10 * math.log10(e + 1.0) for e in frames]
+    k0 = int(round(look / QUIET_FRAME))
+    before, after = level[:k0], level[k0:]
+    if not after:
+        return None
+    if before and (min(after[:2]) <= max(before) - DIP_DB
+                   or max(after) > max(before) + NEW_SOUND_DB):
+        return end
+    loudest = None
+    for k, x in enumerate(after):
+        loudest = x if loudest is None else max(loudest, x)
+        if x <= loudest - DIP_DB:
+            while k + 1 < len(after) and after[k + 1] < after[k]:
+                k += 1
+            return end + k * QUIET_FRAME
+    return None
 
 
 def _shift_sport_moment(moment: dict | None, old_start: float, new_start: float, length: float) -> dict | None:

@@ -125,20 +125,52 @@ def test_a_stall_before_any_byte_is_retried_too(fast, monkeypatch):
     assert len(calls) == 2 and calls[1]["source_address"] == "0.0.0.0"
 
 
-def test_the_retry_is_left_to_yt_dlp_and_only_watched_for_a_cancel(fast, monkeypatch):
-    """After the IPv4 retry a quiet stretch is not a second stall: a weak line's
-    later outages are ridden out by yt-dlp's own retries, as before, and a
-    slow look at the video on the retry does not fail the job either."""
+def test_a_retry_with_short_quiet_stretches_finishes(fast, monkeypatch):
+    """A quiet stretch shorter than the stall time on the IPv4 retry is ridden
+    out as before."""
     def quiet_then_finishes(opts):
-        time.sleep(1.0)             # longer than the stall time, before any byte
+        time.sleep(0.2)             # under the stall time, before any byte
         _report(opts, 300)
-        time.sleep(1.0)             # and again, after some
+        time.sleep(0.2)             # and again, after some
         return _steady(opts)
 
     calls = _fake(monkeypatch, _stalls_after_bytes, quiet_then_finishes)
     assert ytdlp_common.download_info(URL, _opts(), VID) is INFO
     assert len(calls) == 2
     assert not _watch_threads()
+
+
+def test_a_retry_that_stalls_too_stops_with_a_plain_message(fast, monkeypatch):
+    """#331 #333: the queue no longer waits forever behind a download that
+    gets no data over IPv4 either. There is no third try."""
+    calls = _fake(monkeypatch, _stalls_after_bytes, _stalls_after_bytes)
+    with pytest.raises(ValueError) as e:
+        ytdlp_common.download_info(URL, _opts(), VID)
+    assert str(e.value) == ytdlp_common.STALLED_TWICE
+    assert "Check your internet connection" in str(e.value) and "Retry" in str(e.value)
+    assert len(calls) == 2
+    assert not _watch_threads()
+    # A ValueError: the app's own words, shown as they are (failure_note adds nothing).
+    assert ytdlp_common.failure_note(e.value) is None
+
+
+def test_a_stall_landing_as_the_download_finishes_keeps_the_result(fast, monkeypatch):
+    """The watch can fire in the moment after the call returns, and the
+    exception land inside close() past where close() takes it back: the
+    download had finished, so it is not asked again."""
+    real_close = ytdlp_common._Watch.close
+    fired = []
+
+    def close(self):
+        real_close(self)
+        if not fired:
+            fired.append(1)
+            raise ytdlp_common.StalledDownload()
+
+    monkeypatch.setattr(ytdlp_common._Watch, "close", close)
+    calls = _fake(monkeypatch, _steady)
+    assert ytdlp_common.download_info(URL, _opts(), VID) is INFO
+    assert len(calls) == 1 and fired
 
 
 def test_cancel_still_reaches_a_quiet_retry(fast, monkeypatch):
@@ -186,13 +218,21 @@ def test_an_ordinary_look_is_asked_once_and_as_before(fast, monkeypatch):
 
 def test_a_look_with_no_answer_is_asked_once_more_over_ipv4(fast, monkeypatch):
     def slow_retry(_o):
-        time.sleep(1.0)             # longer than the stall time: left to finish
+        time.sleep(0.2)             # slow, but under the stall time
         return INFO
 
     calls = _fake_probe(monkeypatch, lambda _o: _stall(), slow_retry)
     assert ytdlp_common.probe_info(URL, {"quiet": True}, VID) == (INFO, True)
     assert len(calls) == 2 and calls[1]["source_address"] == "0.0.0.0"
     assert any(e.get("stage") == "download_retry" for e in fast)
+    assert not _watch_threads()
+
+
+def test_a_look_with_no_answer_over_ipv4_either_stops_with_a_plain_message(fast, monkeypatch):
+    calls = _fake_probe(monkeypatch, lambda _o: _stall(), lambda _o: _stall())
+    with pytest.raises(ValueError, match="stopped twice"):
+        ytdlp_common.probe_info(URL, {"quiet": True}, VID)
+    assert len(calls) == 2
     assert not _watch_threads()
 
 

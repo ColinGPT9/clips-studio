@@ -15,13 +15,16 @@ fixed were often broken in a way that only showed up on somebody else's machine.
 - **YouTube downloads no longer sit at one percentage forever.** When a download, or the look
   at the video before it, gets no data for a minute and a half, Clips Kitty now tries it once
   more over IPv4, carrying on from what it already downloaded, and the progress bar says
-  "Download stalled, trying again over IPv4". From there the download runs as any download
-  does. Cancel and Delete now also stop a download that gets no data. Downloads that move are
+  "Download stalled, trying again over IPv4". If that try gets no data either, the download
+  stops with "The download stopped twice. Check your internet connection, then press Retry."
+  instead of waiting forever. Cancel and Delete now also stop a download that gets no data. Downloads that move are
   made exactly as before. (#219, #285, #331, #333, #338)
 - **Clips no longer end on the first sound of the next word.** Every clip runs a moment past
   its last word so that word is not cut off. When the next sentence, often the next speaker's,
   started inside that moment, the clip ended on its first sound. Now that moment stops just
-  before the next word and never cuts into it. Where the transcript
+  before the next word and never cuts into it. When the transcript puts the next word right on
+  the last one, the clip listens for where the last word's sound really ends and stops there, so
+  the speaker always finishes their word. Where the transcript
   runs the two words together, the clip stops at the quietest moment between them instead. In
   talk with no punctuation, a clip that ended mid-sentence with the next words said at once now
   runs on to the speaker's next pause, up to 8 seconds later, and a clip no longer ends on a

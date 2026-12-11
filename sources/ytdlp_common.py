@@ -188,10 +188,12 @@ def extract_info(url: str, opts: dict, *, download: bool = False, process: bool 
 # IPv4, keeping what was downloaded; probe_info does the same for the look
 # at the video before it. An ordinary download is asked exactly as before:
 # the watch only reads the time the hook last saw bytes arrive. The second
-# attempt is watched for a cancel only: from there on yt-dlp's own retries
-# decide, as they always did, so a slow line's later outages are ridden out.
+# attempt is watched the same way, and when it gets no data either the
+# download stops with STALLED_TWICE rather than waiting forever: there is no
+# third try.
 
-STALL_SECONDS = 90.0    # no new bytes for this long is a stall (first attempt only)
+STALL_SECONDS = 90.0    # no new bytes for this long is a stall
+STALLED_TWICE = "The download stopped twice. Check your internet connection, then press Retry."
 _TICK = 5.0             # how often the watch looks
 
 
@@ -210,9 +212,8 @@ class _Watch:
     an asynchronous exception, the only way to reach a read that never
     returns to the hook. Nothing is raised once the call has returned."""
 
-    def __init__(self, video_id: str | None, stall: bool = True):
+    def __init__(self, video_id: str | None):
         self.video_id = video_id
-        self.stall = stall          # False: watched for a cancel only
         self.tid = threading.get_ident()
         self.last = time.monotonic()
         self.seen = None            # (file, bytes, status) last reported
@@ -239,7 +240,7 @@ class _Watch:
             idle = time.monotonic() - self.last
             if self.video_id and idle >= 2 * _TICK and cancel.is_cancelled(self.video_id):
                 self._fire(_CancelledWhileStalled)
-            elif self.stall and idle >= STALL_SECONDS:
+            elif idle >= STALL_SECONDS:
                 self._fire(StalledDownload)
 
     def _fire(self, exc: type) -> None:
@@ -264,26 +265,39 @@ class _Watch:
         self._thread.join()
 
 
-def _watched(url: str, opts: dict, video_id: str | None, *, download: bool = True,
-             stall: bool = True):
-    watch = _Watch(video_id, stall)
+_NOTHING = object()
+
+
+def _watched(url: str, opts: dict, video_id: str | None, *, download: bool = True):
+    watch = _Watch(video_id)
     hooked = {**opts,
               "progress_hooks": [*opts.get("progress_hooks", []), watch.note],
               "postprocessor_hooks": [*opts.get("postprocessor_hooks", []), watch.note]}
     watch.start()
+    result = _NOTHING
     try:
-        return extract_info(url, hooked, download=download)
-    except _CancelledWhileStalled:
-        raise cancel.CancelledError(video_id) from None
-    finally:
-        watch.close()
+        try:
+            result = extract_info(url, hooked, download=download)
+        finally:
+            watch.close()
+    except (StalledDownload, _CancelledWhileStalled) as fired:
+        # Fired just as the call returned, it can land in close() itself,
+        # past the point where close() takes it back: the call finished.
+        if result is not _NOTHING:
+            return result
+        if isinstance(fired, _CancelledWhileStalled):
+            raise cancel.CancelledError(video_id) from None
+        raise
+    return result
 
 
 def probe_info(url: str, opts: dict, video_id: str | None = None) -> tuple[dict, bool]:
     """extract_info(url, opts) for the look at a video before its download,
     YouTube's watched like download_info: a look with no answer after
-    STALL_SECONDS is asked once more over IPv4, then left to finish. Returns
-    the info and whether IPv4 was needed (the download then starts there)."""
+    STALL_SECONDS is asked once more over IPv4, and one with no answer there
+    either stops with STALLED_TWICE (a ValueError, the app's own words).
+    Returns the info and whether IPv4 was needed (the download then starts
+    there)."""
     if not _YOUTUBE.search(url) or "source_address" in opts:
         return extract_info(url, opts), False
     try:
@@ -292,8 +306,10 @@ def probe_info(url: str, opts: dict, video_id: str | None = None) -> tuple[dict,
         pass
     print(f"      (YouTube gave no answer for {STALL_SECONDS:.0f} s: asking once more over IPv4)")
     progress.emit(stage="download_retry", video_id=video_id)
-    return _watched(url, {**opts, "source_address": _IPV4}, video_id,
-                    download=False, stall=False), True
+    try:
+        return _watched(url, {**opts, "source_address": _IPV4}, video_id, download=False), True
+    except StalledDownload:
+        raise ValueError(STALLED_TWICE) from None
 
 
 def download_info(url: str, opts: dict, video_id: str | None = None, *, ipv4: bool = False):
@@ -301,8 +317,9 @@ def download_info(url: str, opts: dict, video_id: str | None = None, *, ipv4: bo
     watched for a stall: one that got no data for STALL_SECONDS is asked
     once more over IPv4 with the same options and file names, so the part
     already downloaded (yt-dlp's .part file, a stream already finished) is
-    carried on rather than fetched again. That second attempt is watched for
-    a cancel only and otherwise runs as any download does. `ipv4`: the look
+    carried on rather than fetched again. That second attempt is watched the
+    same way: no data there either stops the download with STALLED_TWICE (a
+    ValueError, the app's own words), with no third try. `ipv4`: the look
     before it already needed IPv4, so the download starts there. Twitch and
     Kick are asked as ever."""
     if not _YOUTUBE.search(url):
@@ -317,7 +334,10 @@ def download_info(url: str, opts: dict, video_id: str | None = None, *, ipv4: bo
         progress.emit(stage="download_retry", video_id=video_id)
     retry = {**opts, "source_address": _IPV4,
              "progress_hooks": [*progress_opts(video_id, stage="download_retry")["progress_hooks"]]}
-    return _watched(url, retry, video_id, stall=False)
+    try:
+        return _watched(url, retry, video_id)
+    except StalledDownload:
+        raise ValueError(STALLED_TWICE) from None
 
 
 def progress_opts(video_id: str | None, stage: str = "download") -> dict:

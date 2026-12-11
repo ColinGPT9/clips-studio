@@ -172,6 +172,8 @@ def _rerender(db, tmp_path, monkeypatch, render_opts: dict, segments: list, edit
         raise RuntimeError("stop before any file is made")
 
     monkeypatch.setattr(pipeline, "_render_files", capture)
+    # Its sound: the last word has ended at the transcript's end.
+    monkeypatch.setattr(pipeline, "_end_dip", lambda _path, t: t)
     job = SimpleNamespace(config={"paths": {"data_dir": str(tmp_path)}})
     for edit in edits:
         with pytest.raises(RuntimeError, match="stop before"):
@@ -238,6 +240,8 @@ def test_a_plain_run_saves_the_stop_only_on_the_clip_whose_next_word_is_close(mo
         raise RuntimeError("stop before any file is made")
 
     monkeypatch.setattr(pipeline, "_render_files", render)
+    asked: list = []
+    monkeypatch.setattr(pipeline, "_end_dip", lambda path, t: (asked.append((path, t)), t)[1])
 
     def run(**clips):
         config = load_config(BUNDLED_CONFIG)
@@ -250,6 +254,10 @@ def test_a_plain_run_saves_the_stop_only_on_the_clip_whose_next_word_is_close(mo
         return dict(seen)
 
     assert run() == {(10.0, 20.0): 10.03, (40.0, 50.0): None}
+    # The next word 0.05 s on leaves no room: the sound of the source was asked.
+    assert asked == [(source, 20.0)]
+    monkeypatch.setattr(pipeline, "_end_dip", lambda path, t: None)
+    assert run()[(10.0, 20.0)] == pytest.approx(10.0 + pipeline.END_TAIL)
     whole = run(whole=True)
     assert whole and all(stop is None for stop in whole.values())
 
@@ -334,3 +342,104 @@ def test_quietest_finds_the_quiet_frame_in_real_audio(tmp_path):
     t = pipeline._quietest(wav, 0.1, 0.6)
     assert t is not None and 0.29 <= t <= 0.36
     assert pipeline._quietest(tmp_path / "missing.wav", 0.0, 0.4) is None
+
+
+def _no_room(gap=0.0, length=0.3):
+    """The clip's last word ends at 110.0 and the next word starts `gap` on
+    (seen in a test video: "waterfall!" ends at 227.16 and "Not" starts there,
+    while the word's sound runs to 227.36)."""
+    return [_seg(105.0, 110.0, [{"start": 109.7, "end": 110.0, "word": " waterfall!"}]),
+            _seg(110.0 + gap, 112.0, [{"start": 110.0 + gap, "end": 110.0 + gap + length, "word": " Not"}])]
+
+
+def test_with_no_room_the_clip_stops_where_the_last_words_sound_ends():
+    asked = []
+
+    def dip(t):
+        asked.append(t)
+        return 110.22
+    assert pipeline._word_stop(_clip(), _no_room(), dip=dip) == pytest.approx(10.22)
+    assert asked == [110.0]
+    # A next word 0.06 s on leaves less than NO_ROOM: the sound decides too.
+    assert pipeline._word_stop(_clip(), _no_room(0.06), dip=dip) == pytest.approx(10.22)
+
+
+def test_with_no_gap_in_the_sound_the_last_word_keeps_a_short_tail():
+    assert pipeline._word_stop(_clip(), _no_room(), dip=lambda t: None) == pytest.approx(10.0 + pipeline.END_TAIL)
+
+
+def test_a_last_word_already_ended_keeps_the_word_rule():
+    # _end_dip gives the end itself when the sound has stopped there.
+    assert pipeline._word_stop(_clip(), _no_room(), dip=lambda t: t) == 10.0
+    assert pipeline._word_stop(_clip(), _no_room(0.06), dip=lambda t: t) == pytest.approx(10.04)
+    # Never before the word rule, never past the pad.
+    assert pipeline._word_stop(_clip(), _no_room(), dip=lambda t: 109.0) == 10.0
+    assert pipeline._word_stop(_clip(), _no_room(), dip=lambda t: 111.0) == pytest.approx(10.4)
+
+
+def test_with_room_before_the_next_word_the_sound_is_never_asked():
+    def dip(t):
+        raise AssertionError("asked")
+    # 0.12 s on: the word rule leaves 0.10 s of tail, NO_ROOM.
+    assert pipeline._word_stop(_clip(), _no_room(0.12), dip=dip) == pytest.approx(10.1)
+    assert pipeline._word_stop(_clip(), _no_room(0.2), dip=dip) == pytest.approx(10.15)
+    # Without the sound (no dip given) a plain call keeps the word rule.
+    assert pipeline._word_stop(_clip(), _no_room()) == 10.0
+
+
+def test_a_next_word_with_no_length_never_asks_the_sound():
+    """Seen in a test video: "style." ends at 307.83 and "I", "don't", "like"
+    all sit at 307.83 with no length: the sound past the end is those words."""
+    def dip(t):
+        raise AssertionError("asked")
+    segments = [_seg(105.0, 110.0, [{"start": 109.7, "end": 110.0, "word": " style."}]),
+                _seg(110.0, 112.0, [{"start": 110.0, "end": 110.0, "word": " I"},
+                                    {"start": 110.0, "end": 110.08, "word": " that"}])]
+    assert pipeline._word_stop(_clip(), segments, dip=dip) == 10.0
+
+
+def test_a_squashed_last_word_keeps_the_quiet_stop_before_the_sound_rule():
+    def dip(t):
+        raise AssertionError("asked")
+    assert pipeline._word_stop(_clip(), _squashed(), quiet=lambda a, b: 110.24, dip=dip) == pytest.approx(10.24)
+
+
+def _sound(tmp_path, expr, seconds=1.0):
+    import subprocess
+
+    from core.binaries import ffmpeg
+    try:
+        exe = ffmpeg()
+    except Exception:
+        pytest.skip("no FFmpeg")
+    wav = tmp_path / "a.wav"
+    try:
+        r = subprocess.run([exe, "-y", "-v", "error", "-f", "lavfi", "-i", f"aevalsrc={expr}:s=16000:d={seconds}",
+                            str(wav)], capture_output=True, timeout=60)
+    except (OSError, subprocess.SubprocessError):
+        pytest.skip("no FFmpeg")
+    if r.returncode != 0:
+        pytest.skip("FFmpeg can't make the test sound")
+    return wav
+
+
+def test_end_dip_finds_the_gap_after_the_last_words_sound(tmp_path):
+    """The word's sound runs 0.2 s past the transcript's end (0.5 s), then
+    0.06 s of silence, then the next word."""
+    wav = _sound(tmp_path, r"if(between(t\,0.70\,0.76)\,0\,0.5*sin(2*PI*440*t))")
+    t = pipeline._end_dip(wav, 0.5)
+    assert t is not None and 0.69 <= t <= 0.76
+
+
+def test_end_dip_gives_the_end_when_the_word_has_already_stopped(tmp_path):
+    wav = _sound(tmp_path, r"if(between(t\,0.5\,0.6)\,0\,0.5*sin(2*PI*440*t))")
+    assert pipeline._end_dip(wav, 0.5) == 0.5
+    # A much louder sound after the end is the next word starting.
+    wav = _sound(tmp_path, r"if(lt(t\,0.5)\,0.02\,0.9)*sin(2*PI*440*t)")
+    assert pipeline._end_dip(wav, 0.5) == 0.5
+
+
+def test_end_dip_without_a_gap_or_audio_is_none(tmp_path):
+    wav = _sound(tmp_path, r"0.5*sin(2*PI*440*t)")
+    assert pipeline._end_dip(wav, 0.5) is None
+    assert pipeline._end_dip(tmp_path / "missing.wav", 0.5) is None
