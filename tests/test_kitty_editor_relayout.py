@@ -310,3 +310,33 @@ def test_auto_whose_framing_cant_be_read_is_made_as_a_base_as_before(made, monke
     _change(data, manifest, {**row, "path": str(clip), "render_opts": json.dumps({})}, {"crop": "track"})
     assert len(bases) == 1 and registry.load(data, manifest["id"])["clock"] == "base"
     assert not any("kittyReframe" in c for c in _read(project_dir)["timelines"][0]["clips"])
+
+
+def test_a_piece_the_editor_cut_keeps_its_source_through_each_layout_change(made):
+    """A piece with an offset (the editor's own cut or trim) plays from
+    src_in + speed * offset: a layout change keeps the source it plays."""
+    from kitty_editor import doc
+
+    data, manifest, row, project_dir, _bases = made
+    document = doc.load(project_dir)
+    piece = next(it for iid, it in document["items"].items() if iid == "c3")
+    linear = piece["content"]["media"]["time"]["linear"]
+    piece["offset"] = doc.ticks(2.0)
+    linear["src_in"] = doc.ticks(START + 4.0 - 2.5)                  # still source START + 4 at its start
+    doc.path_of(project_dir).write_text(doc.dump(document), encoding="utf-8")
+    cuts, words = _cuts(_read(project_dir)), _captions(_read(project_dir))
+
+    def starts(project):
+        tl = project["timelines"][0]
+        main = next(t["id"] for t in tl["tracks"] if t.get("kittyRole") in sections.MAIN_ROLES)
+        return sorted(c["sourceStart"] for c in tl["clips"] if c["trackId"] == main)
+
+    assert starts(_read(project_dir)) == pytest.approx([START, START + 4.0])
+    _change(data, manifest, row, {"crop": "letterbox"})
+    project = _read(project_dir)
+    assert starts(project) == pytest.approx([START, START + 4.0])
+    assert _cuts(project) == cuts and _captions(project) == words
+    _change(data, manifest, row, {"gaming": GAMING})
+    project = _read(project_dir)
+    assert starts(project) == pytest.approx([START, START + 4.0])
+    assert _cuts(project) == cuts and _captions(project) == words

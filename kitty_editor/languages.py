@@ -109,16 +109,19 @@ def _words(item: dict):
 
 def caption_items(timeline: dict, manifest: dict) -> list[dict]:
     """The caption titles of a tab, in time order: every text item on the
-    lane(s) holding the clip's captions. The lanes are those of the text
-    items matching the project's caption record (intake.edited_captions'
-    rule: both ends within 0.05 s); with no record, the lane with the most
-    text items when it has two or more."""
+    lane(s) holding the clip's captions. The lanes are those a fresh build
+    tagged as caption lanes (sections.CAPTION_LANE: every speaker's, never
+    the hook's or the watermark's); else those of the text items matching
+    the project's caption record (intake.edited_captions' rule: both ends
+    within 0.05 s); else the lane with the most text items when it has two
+    or more (a 3.0 project)."""
     texts = [c for c in timeline.get("clips") or () if isinstance(c, dict) and c.get("kind") == "text"
              and isinstance(_words(c), str)]
     record = (manifest.get("captions") or {}).get("follow") if isinstance(manifest.get("captions"), dict) else None
-    lanes: set[str] = set()
+    lanes: set[str] = {str(t.get("id")) for t in timeline.get("tracks") or ()
+                       if isinstance(t, dict) and t.get("kittyCaptions")}
     try:
-        for line in (record or {}).get("lines") or ():
+        for line in () if lanes else (record or {}).get("lines") or ():
             start, end = float(line["start"]), float(line["end"])
             for item in texts:
                 a = float(item.get("start") or 0.0)

@@ -634,6 +634,11 @@ def apply_clip_plan(session, home: Path, name: str, canvas: dict, base: Path, pl
     result = session.tool("timeline_read", path=path)
     length = max((float(c["end"]) for c in _on_lane(result, lane)), default=plan["length"])
 
+    # Each speaker's captions on a caption lane of their own (captions_add's
+    # createdId is that lane): sections.finish_clip tags them, so the look
+    # link, heard and a language tab take every speaker's captions and
+    # never the hook or the watermark (each on a lane of its own).
+    caption_lanes: list[str] = []
     for group in plan["captions"]:
         lines = [{**line, "end": min(line["end"], length)} for line in group["lines"] if line["start"] < length - 0.05]
         if lines and group.get("offsetX"):
@@ -642,22 +647,28 @@ def apply_clip_plan(session, home: Path, name: str, canvas: dict, base: Path, pl
             before = {c.get("id") for c in _timeline(result).get("clips") or ()}
             result = session.tool("captions_add", path=path, captions=lines, offsetY=group["offsetY"],
                                   style=group["style"])
+            caption_lanes.append(result.get("createdId"))
             made = [c["id"] for c in _timeline(result).get("clips") or () if c.get("id") not in before]
             if made:
                 result = session.tool("edit_apply", path=path, command={"op": "batch", "commands": [
                     {"op": "setClipTransform", "clipId": clip, "offsetX": group["offsetX"]} for clip in made]})
         elif lines:
-            session.tool("captions_add", path=path, captions=lines, offsetY=group["offsetY"], style=group["style"])
+            made = session.tool("captions_add", path=path, captions=lines, offsetY=group["offsetY"],
+                                style=group["style"])
+            caption_lanes.append(made.get("createdId"))
+    plan["caption_lanes"] = [str(lane) for lane in caption_lanes if lane]
     if plan["hook"]:
+        lane = session.tool("track_add", path=path)["createdId"]
         session.tool("title_add", path=path, start=0.0, duration=plan["hook"]["seconds"], offsetY=HOOK_ROW,
-                     above=True, style={"content": plan["hook"]["text"], "fontSize": 0.05,
-                                        "strokeWidth": round(CAPTION_OUTLINE, 5), "strokeColor": "#000000"})
+                     trackId=lane, style={"content": plan["hook"]["text"], "fontSize": 0.05,
+                                          "strokeWidth": round(CAPTION_OUTLINE, 5), "strokeColor": "#000000"})
     if plan["music"]:
         _add_music(session, path, plan["music"], length)
     if plan["watermark_text"]:
         mark = plan["watermark_text"]
+        lane = session.tool("track_add", path=path)["createdId"]
         made = session.tool("title_add", path=path, start=0.0, duration=length, offsetY=mark["offsetY"],
-                            above=True, style={"content": mark["text"], **mark["style"]})
+                            trackId=lane, style={"content": mark["text"], **mark["style"]})
         if abs(mark["offsetX"]) > 0.001 and made.get("createdId"):
             session.tool("clip_transform", path=path, clipId=made["createdId"], offsetX=mark["offsetX"])
     if plan["watermark_image"]:

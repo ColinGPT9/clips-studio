@@ -479,7 +479,8 @@ def install(app, *, db, data_dir: Path, session_secret: str, broadcaster, config
             project_dir = build.apply_clip_plan(
                 editor_session, home, manifest["name"], canvas, base, plan,
                 finish=lambda project, made: sections.finish_clip(captions, made.get("animation_ids"), app,
-                                                                 video=base)(project))
+                                                                 video=base,
+                                                                 caption_lanes=made.get("caption_lanes"))(project))
         print(f"  Editor project {manifest['id']}: the editor's project made in {time.monotonic() - planned:.1f} s")
         _drop_old_video(manifest, base)
         try:        # the clip's own tab, told from language tabs added later (KF)
@@ -577,7 +578,8 @@ def install(app, *, db, data_dir: Path, session_secret: str, broadcaster, config
             project_dir = build.apply_clip_plan(
                 editor_session, home, manifest["name"], canvas, source, plan, window=(start, length), frame=False,
                 finish=lambda project, made: sections.finish_source(
-                    lanes, source, captions, reframe=framing, layers=made.get("animation_ids"), app=app)(project))
+                    lanes, source, captions, reframe=framing, layers=made.get("animation_ids"), app=app,
+                    caption_lanes=made.get("caption_lanes"))(project))
         progress(0.9, force=True)
         print(f"  Editor project {manifest['id']}: the editor's project made in {time.monotonic() - began:.1f} s")
         _drop_old_video(manifest, source)

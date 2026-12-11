@@ -467,3 +467,48 @@ def test_a_language_tab_hears_its_captions_in_its_own_pieces():
     piece = next(i for i, it in mine.items() if "media" in it["content"])
     heard = [it["heard"] for it in mine.values() if "title" in it["content"]]
     assert len(heard) == 2 and all(h["clip"] == piece for h in heard)
+
+
+def _offset_project():
+    """The editor's own cut: a piece showing its content from 15 s on (offset),
+    at 1.25x, whose src_in is -3.75 s, so it starts on source 15.0 s."""
+    d = _heard_project()
+    piece = d["items"]["c2"]
+    piece["offset"] = doc.ticks(15.0)
+    piece["content"]["media"]["time"] = {"linear": {"src_in": doc.ticks(-3.75), "speed": {"num": 5, "den": 4}}}
+    return d
+
+
+def test_a_piece_with_an_offset_is_viewed_at_the_source_it_plays():
+    d = _offset_project()
+    piece = next(c for c in doc.view(d)["timelines"][0]["clips"] if c["id"] == "c2")
+    assert piece["sourceStart"] == pytest.approx(15.0) and piece["speed"] == pytest.approx(1.25)
+    # A caption 1 s into the piece is heard 1.25 s past source 15.
+    heard = doc.hear({"start": 3.0, "duration": 1.0}, [piece])
+    assert heard == {"clip": "c2", "from": doc.ticks(16.25), "to": doc.ticks(17.5)}
+
+
+def test_a_piece_with_an_offset_round_trips_and_a_new_start_is_written_through_it():
+    d = _offset_project()
+    before = doc.view(d)
+    after = copy.deepcopy(before)
+    piece = next(c for c in after["timelines"][0]["clips"] if c["id"] == "c2")
+    piece["offsetY"] = 0.2                                              # a layout look, the time untouched
+    new, _command = _apply(d, before, after)
+    assert new["items"]["c2"]["offset"] == doc.ticks(15.0)
+    assert new["items"]["c2"]["content"]["media"]["time"]["linear"]["src_in"] == doc.ticks(-3.75)
+    again = copy.deepcopy(doc.view(new))
+    piece = next(c for c in again["timelines"][0]["clips"] if c["id"] == "c2")
+    assert piece["sourceStart"] == pytest.approx(15.0)
+    piece["sourceStart"] = 16.0                                         # moved on by a second of source
+    newer, _command = _apply(new, doc.view(new), again)
+    assert newer["items"]["c2"]["content"]["media"]["time"]["linear"]["src_in"] == doc.ticks(-2.75)
+    viewed = next(c for c in doc.view(newer)["timelines"][0]["clips"] if c["id"] == "c2")
+    assert viewed["sourceStart"] == pytest.approx(16.0)
+
+
+def test_a_keyed_piece_with_an_offset_is_viewed_at_its_map_there():
+    keys = [{"at": 0, "source": doc.ticks(10.0)}, {"at": doc.ticks(4.0), "source": doc.ticks(18.0)}]
+    assert doc._keyed_source(keys, doc.ticks(1.0)) == doc.ticks(12.0)
+    assert doc._keyed_source(keys, doc.ticks(9.0)) == doc.ticks(18.0)
+    assert doc._keyed_source(keys, 0) == doc.ticks(10.0)
