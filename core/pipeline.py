@@ -2002,16 +2002,18 @@ def _stop_by(candidate) -> float | None:
 
 
 WORD_GAP = 0.1   # kept before the next word: Whisper puts a word's start a little after its first sound
-MIN_PAD = 0.15   # the least of END_PAD a clip keeps: its own last word's end runs early too (#151)
+MIN_PAD = 0.15   # the most WORD_GAP may leave of END_PAD: its own last word's end runs early too (#151)
+ONSET_GAP = 0.02  # kept before a next word that starts inside MIN_PAD: none of its sound plays
 
 
 def _word_stop(candidate, segments) -> float | None:
     """The latest a clip that is not a sport's may run to, seconds from its
     start, when the next transcript word starts inside the render's end pad
     (END_PAD): WORD_GAP before that word, so the clip never ends on the first
-    sound of the next sentence, often the next speaker's (#249). Never less
-    than MIN_PAD past the clip's own end: the pad gets shorter, but the last
-    word, whose end Whisper puts early, keeps a tail (#151). Saved in its render
+    sound of the next sentence, often the next speaker's (#249). The last
+    word, whose end Whisper puts early, keeps up to MIN_PAD of tail (#151),
+    but never into the next word: one starting inside MIN_PAD stops the clip
+    ONSET_GAP before it, and never before the clip's own end. Saved in its render
     options like _stop_by, so a re-render, a render PC and the editor's cut
     agree. None when the next word is further away, or there is none.
 
@@ -2046,7 +2048,8 @@ def _word_stop(candidate, segments) -> float | None:
     cap = math.floor((nxt - WORD_GAP - start) * 100 + 1e-6) / 100
     if cap >= duration + END_PAD:
         return None
-    return max(round(duration + MIN_PAD, 2), cap)
+    onset = math.floor((nxt - ONSET_GAP - start) * 100 + 1e-6) / 100
+    return max(cap, min(round(duration + MIN_PAD, 2), onset), round(duration, 2))
 
 
 def _shift_sport_moment(moment: dict | None, old_start: float, new_start: float, length: float) -> dict | None:

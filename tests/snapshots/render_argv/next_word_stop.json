@@ -1,5 +1,5 @@
 {
-  "about": "Plain auto-clipping whose next transcript word starts inside the end pad: the shared window ends at 20.0 s and the next word starts at 20.02 s, so the pad keeps only its least part (MIN_PAD, render_opts.stop_by 10.15, core/pipeline.py _word_stop) and the cut is 10.15 s instead of 10.4 s (#249).",
+  "about": "Plain auto-clipping whose next transcript word starts inside the end pad: the shared window ends at 20.0 s and the next word starts at 20.02 s, inside the last word's tail (MIN_PAD), so the clip stops ONSET_GAP before that word but never before its own end (render_opts.stop_by 10.0, core/pipeline.py _word_stop) and the cut is 10.0 s instead of 10.4 s (#249).",
   "cpu": {
     "commands": [
       {
@@ -13,7 +13,7 @@
           "-i",
           "<SRC>",
           "-t",
-          "10.15",
+          "10.00",
           "-fps_mode",
           "cfr",
           "-af",
@@ -199,7 +199,7 @@
     ],
     "returned": "<TMP>/clips/clip_00010-00020.mp4",
     "render_opts": {
-      "stop_by": 10.15,
+      "stop_by": 10.0,
       "job_captions": false
     },
     "files": [
@@ -221,7 +221,7 @@
           "-i",
           "<SRC>",
           "-t",
-          "10.15",
+          "10.00",
           "-fps_mode",
           "cfr",
           "-af",
@@ -415,7 +415,7 @@
     ],
     "returned": "<TMP>/clips/clip_00010-00020.mp4",
     "render_opts": {
-      "stop_by": 10.15,
+      "stop_by": 10.0,
       "job_captions": false
     },
     "files": [

@@ -3,8 +3,9 @@
 Every render runs END_PAD (0.4 s) past a clip's end, because Whisper's word
 ends run early. When the next word, often the next speaker's, starts inside
 that pad, the clip ended on its first sound. The pad now stops WORD_GAP
-before that word (render_opts["stop_by"], core/pipeline.py _word_stop), and
-never less than MIN_PAD past the clip's own end, so its last word keeps a tail.
+before that word (render_opts["stop_by"], core/pipeline.py _word_stop). The
+last word keeps up to MIN_PAD of tail, but a next word starting inside it stops
+the clip ONSET_GAP before that word, never before the clip's own end.
 """
 
 import json
@@ -33,13 +34,38 @@ def _words(*starts):
     return [{"start": s, "end": s + 0.2, "word": "w"} for s in starts]
 
 
-def test_a_next_word_right_at_the_cut_leaves_the_least_pad():
+def test_a_next_word_right_at_the_end_plays_none_of_its_sound():
     segments = [_seg(105.0, 110.0, _words(105.0, 109.5)), _seg(110.02, 112.0, _words(110.02, 110.5))]
-    assert pipeline._word_stop(_clip(), segments) == 10.15
-    # Running speech, the next word starting at the very end: still the least pad.
+    assert pipeline._word_stop(_clip(), segments) == 10.0
+    # Running speech, the next word starting at the very end: the clip's own end.
     segments = [_seg(105.0, 112.0, [{"start": 109.5, "end": 110.0, "word": "w"},
                                     {"start": 110.0, "end": 110.4, "word": "next"}])]
-    assert pipeline._word_stop(_clip(), segments) == 10.15
+    assert pipeline._word_stop(_clip(), segments) == 10.0
+    # Never before the clip's own end, even for a word Whisper starts just before it.
+    segments = [_seg(105.0, 112.0, _words(105.0)), _seg(109.996, 112.0, _words(109.996))]
+    assert pipeline._word_stop(_clip(), segments) == 10.0
+
+
+def test_a_next_word_inside_the_least_pad_keeps_the_onset_gap():
+    # Seen in a gym test clip: the next sentence's "I" 0.02 s after the end
+    # played 0.12 s under the old 0.15 s floor.
+    clip = _clip(11.48, 43.91)
+    segments = [_seg(40.0, 43.91, _words(43.5)), _seg(43.93, 45.0, _words(43.93))]
+    assert pipeline._word_stop(clip, segments) == pytest.approx(32.43)
+    # 0.1 s after the end: the tail runs to 0.02 s before it.
+    segments = [_seg(105.0, 110.0, _words(105.0)), _seg(110.1, 112.0, _words(110.1))]
+    assert pipeline._word_stop(_clip(), segments) == pytest.approx(10.08)
+    # Every stop keeps at least ONSET_GAP before the next word, and the stop
+    # only grows as the word moves away.
+    last = None
+    for hundredths in range(0, 50):
+        nxt = 110.0 + hundredths / 100
+        stop = pipeline._word_stop(_clip(), [_seg(nxt, 112.0, _words(nxt))])
+        stop = 10.4 if stop is None else stop
+        assert stop >= 10.0
+        assert stop == 10.0 or 100.0 + stop <= nxt - pipeline.ONSET_GAP + 1e-6
+        assert last is None or stop >= last - 1e-9
+        last = stop
 
 
 def test_the_clips_own_last_word_with_no_length_is_not_the_next_word():
@@ -103,7 +129,7 @@ def test_the_render_cuts_where_the_stop_says(tmp_path, monkeypatch):
         stop = pipeline._word_stop(candidate, segments)
         pipeline._render_files(tmp_path / "source.mp4", candidate, segments, tmp_path / "clips", config,
                                {"stop_by": stop} if stop is not None else None)
-    assert cut == [110.15, 110.2, 110.4]
+    assert cut == [110.0, 110.2, 110.4]
 
 
 def test_the_snapshot_case_is_what_the_rule_gives_for_the_shared_transcript():
@@ -160,7 +186,7 @@ def test_a_rerender_works_the_stop_out_for_the_clip_as_it_is_now(db, tmp_path, m
     assert seen == [
         ((100.0, 110.0), 10.15),    # worked out again: the next word at 110.2, the least pad
         ((100.0, 108.0), None),     # trimmed: the next word is "w" at 109.5, past the pad
-        ((100.0, 110.9), 11.05),    # grown over a word: the next one is at 111.0, the least pad
+        ((100.0, 110.9), 10.98),    # grown over a word: the next one is at 111.0, the onset gap
         ((102.0, 110.0), 8.15),     # the start moved: counted from the new start
     ]
 
@@ -223,6 +249,6 @@ def test_a_plain_run_saves_the_stop_only_on_the_clip_whose_next_word_is_close(mo
             pipeline.process_video("local:stream", config, db, force=True)
         return dict(seen)
 
-    assert run() == {(10.0, 20.0): 10.15, (40.0, 50.0): None}
+    assert run() == {(10.0, 20.0): 10.03, (40.0, 50.0): None}
     whole = run(whole=True)
     assert whole and all(stop is None for stop in whole.values())
