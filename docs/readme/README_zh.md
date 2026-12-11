@@ -658,12 +658,6 @@ claude mcp add clips-kitty -- python main.py mcp
 - **[KNOWN-ISSUES.md](../../KNOWN-ISSUES.md)**：目前有哪些问题或缺失，以及变通办法。上面的每一条都是实际观察到的。
 - **[ROADMAP.md](../../ROADMAP.md)**：已经发布的、接下来要做的，以及长期方向。
 
-**关注获取更新：**
-[![X (Twitter): @ClipsKitty2](https://img.shields.io/badge/X%20(Twitter)-%40ClipsKitty2-000000?logo=x&logoColor=white)](https://x.com/ClipsKitty2)
-[![Instagram: @ClipsKitty2](https://img.shields.io/badge/Instagram-%40ClipsKitty2-E4405F?logo=instagram&logoColor=white)](https://www.instagram.com/clipskitty2/)
-[![YouTube: @ClipsKitty2](https://img.shields.io/badge/YouTube-%40ClipsKitty2-FF0000?logo=youtube&logoColor=white)](https://www.youtube.com/@ClipsKitty2)
-[![TikTok: @ClipsKitty2](https://img.shields.io/badge/TikTok-%40ClipsKitty2-000000?logo=tiktok&logoColor=white)](https://www.tiktok.com/@clipskitty2)
-
 <a id="roadmap-detail"></a>
 
 ## 路线图详情
