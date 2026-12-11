@@ -26,6 +26,9 @@ from sources.ytdlp_common import (
     is_bot_check,
     progress_opts,
 )
+from sources.ytdlp_common import (
+    probe_info as probe,
+)
 
 RSS_URL = "https://www.youtube.com/feeds/videos.xml?channel_id={}"
 _ATOM_NS = {
@@ -196,7 +199,7 @@ def download(url: str, output_dir: Path, vertical: bool = False) -> DownloadedVi
     # Refuse live streams BEFORE downloading: a live URL would start an
     # open-ended real-time capture instead of fetching a finished file.
     with _friendly_errors():
-        probe_info = extract_info(url, {"quiet": True, "no_warnings": True})
+        probe_info, ipv4 = probe(url, {"quiet": True, "no_warnings": True}, extract_video_id(url))
     if probe_info.get("is_live"):
         raise ValueError(
             "This is a live stream — live processing isn't supported. "
@@ -234,7 +237,7 @@ def download(url: str, output_dir: Path, vertical: bool = False) -> DownloadedVi
 
     try:
         with _friendly_errors():
-            info = download_info(url, opts, extract_video_id(url))
+            info = download_info(url, opts, extract_video_id(url), ipv4=ipv4)
     except yt_dlp.utils.DownloadError as e:
         if vertical and vertical_src.is_missing_format(str(e)):
             raise ValueError(vertical_src.no_vertical_version("youtube")) from e

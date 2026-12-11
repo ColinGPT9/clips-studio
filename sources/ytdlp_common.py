@@ -185,13 +185,14 @@ def extract_info(url: str, opts: dict, *, download: bool = False, process: bool 
 # YouTube does exactly that) never times out and never calls the progress
 # hook, so the download neither moves nor fails, and the queue behind it
 # waits forever. download_info watches for that and, once, asks again over
-# IPv4, keeping what was downloaded. An ordinary download is asked exactly as
-# before: the watch only reads the time the hook last saw bytes arrive.
+# IPv4, keeping what was downloaded; probe_info does the same for the look
+# at the video before it. An ordinary download is asked exactly as before:
+# the watch only reads the time the hook last saw bytes arrive. The second
+# attempt is watched for a cancel only: from there on yt-dlp's own retries
+# decide, as they always did, so a slow line's later outages are ridden out.
 
-STALL_SECONDS = 90.0    # no new bytes for this long is a stall
+STALL_SECONDS = 90.0    # no new bytes for this long is a stall (first attempt only)
 _TICK = 5.0             # how often the watch looks
-_STALLED_AGAIN = ("The download stopped receiving data, also over IPv4. Check your "
-                  "internet connection and try again.")
 
 
 class StalledDownload(BaseException):  # not an Exception: yt-dlp's `except Exception` lets it through
@@ -209,8 +210,9 @@ class _Watch:
     an asynchronous exception, the only way to reach a read that never
     returns to the hook. Nothing is raised once the call has returned."""
 
-    def __init__(self, video_id: str | None):
+    def __init__(self, video_id: str | None, stall: bool = True):
         self.video_id = video_id
+        self.stall = stall          # False: watched for a cancel only
         self.tid = threading.get_ident()
         self.last = time.monotonic()
         self.seen = None            # (file, bytes, status) last reported
@@ -237,7 +239,7 @@ class _Watch:
             idle = time.monotonic() - self.last
             if self.video_id and idle >= 2 * _TICK and cancel.is_cancelled(self.video_id):
                 self._fire(_CancelledWhileStalled)
-            elif idle >= STALL_SECONDS:
+            elif self.stall and idle >= STALL_SECONDS:
                 self._fire(StalledDownload)
 
     def _fire(self, exc: type) -> None:
@@ -262,42 +264,60 @@ class _Watch:
         self._thread.join()
 
 
-def _watched(url: str, opts: dict, video_id: str | None):
-    watch = _Watch(video_id)
+def _watched(url: str, opts: dict, video_id: str | None, *, download: bool = True,
+             stall: bool = True):
+    watch = _Watch(video_id, stall)
     hooked = {**opts,
               "progress_hooks": [*opts.get("progress_hooks", []), watch.note],
               "postprocessor_hooks": [*opts.get("postprocessor_hooks", []), watch.note]}
     watch.start()
     try:
-        return extract_info(url, hooked, download=True)
+        return extract_info(url, hooked, download=download)
     except _CancelledWhileStalled:
         raise cancel.CancelledError(video_id) from None
     finally:
         watch.close()
 
 
-def download_info(url: str, opts: dict, video_id: str | None = None):
+def probe_info(url: str, opts: dict, video_id: str | None = None) -> tuple[dict, bool]:
+    """extract_info(url, opts) for the look at a video before its download,
+    YouTube's watched like download_info: a look with no answer after
+    STALL_SECONDS is asked once more over IPv4, then left to finish. Returns
+    the info and whether IPv4 was needed (the download then starts there)."""
+    if not _YOUTUBE.search(url) or "source_address" in opts:
+        return extract_info(url, opts), False
+    try:
+        return _watched(url, opts, video_id, download=False), False
+    except StalledDownload:
+        pass
+    print(f"      (YouTube gave no answer for {STALL_SECONDS:.0f} s: asking once more over IPv4)")
+    progress.emit(stage="download_retry", video_id=video_id)
+    return _watched(url, {**opts, "source_address": _IPV4}, video_id,
+                    download=False, stall=False), True
+
+
+def download_info(url: str, opts: dict, video_id: str | None = None, *, ipv4: bool = False):
     """extract_info(url, opts, download=True) for a download, YouTube's
     watched for a stall: one that got no data for STALL_SECONDS is asked
     once more over IPv4 with the same options and file names, so the part
     already downloaded (yt-dlp's .part file, a stream already finished) is
-    carried on rather than fetched again. A second
-    stall fails with a plain message. Twitch and Kick are asked as ever."""
+    carried on rather than fetched again. That second attempt is watched for
+    a cancel only and otherwise runs as any download does. `ipv4`: the look
+    before it already needed IPv4, so the download starts there. Twitch and
+    Kick are asked as ever."""
     if not _YOUTUBE.search(url):
         return extract_info(url, opts, download=True)
-    try:
-        return _watched(url, opts, video_id)
-    except StalledDownload:
-        pass
-    print(f"      (The download got no data for {STALL_SECONDS:.0f} s: trying once more over "
-          "IPv4, keeping what was downloaded)")
-    progress.emit(stage="download_retry", video_id=video_id)
+    if not ipv4:
+        try:
+            return _watched(url, opts, video_id)
+        except StalledDownload:
+            pass
+        print(f"      (The download got no data for {STALL_SECONDS:.0f} s: trying once more over "
+              "IPv4, keeping what was downloaded)")
+        progress.emit(stage="download_retry", video_id=video_id)
     retry = {**opts, "source_address": _IPV4,
              "progress_hooks": [*progress_opts(video_id, stage="download_retry")["progress_hooks"]]}
-    try:
-        return _watched(url, retry, video_id)
-    except StalledDownload:
-        raise ValueError(_STALLED_AGAIN) from None
+    return _watched(url, retry, video_id, stall=False)
 
 
 def progress_opts(video_id: str | None, stage: str = "download") -> dict:

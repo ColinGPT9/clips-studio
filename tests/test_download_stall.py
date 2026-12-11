@@ -125,12 +125,93 @@ def test_a_stall_before_any_byte_is_retried_too(fast, monkeypatch):
     assert len(calls) == 2 and calls[1]["source_address"] == "0.0.0.0"
 
 
-def test_a_retry_that_stalls_too_fails_in_plain_words(fast, monkeypatch):
-    calls = _fake(monkeypatch, _stalls_after_bytes, _stalls_after_bytes)
-    with pytest.raises(ValueError, match="stopped receiving data, also over IPv4"):
+def test_the_retry_is_left_to_yt_dlp_and_only_watched_for_a_cancel(fast, monkeypatch):
+    """After the IPv4 retry a quiet stretch is not a second stall: a weak line's
+    later outages are ridden out by yt-dlp's own retries, as before, and a
+    slow look at the video on the retry does not fail the job either."""
+    def quiet_then_finishes(opts):
+        time.sleep(1.0)             # longer than the stall time, before any byte
+        _report(opts, 300)
+        time.sleep(1.0)             # and again, after some
+        return _steady(opts)
+
+    calls = _fake(monkeypatch, _stalls_after_bytes, quiet_then_finishes)
+    assert ytdlp_common.download_info(URL, _opts(), VID) is INFO
+    assert len(calls) == 2
+    assert not _watch_threads()
+
+
+def test_cancel_still_reaches_a_quiet_retry(fast, monkeypatch):
+    def cancelled_on_retry(opts):
+        _report(opts, 300)
+        cancel.request_cancel(VID)
+        _stall()
+
+    calls = _fake(monkeypatch, _stalls_after_bytes, cancelled_on_retry)
+    with pytest.raises(cancel.CancelledError):
         ytdlp_common.download_info(URL, _opts(), VID)
     assert len(calls) == 2
     assert not _watch_threads()
+
+
+def test_a_download_after_a_look_that_needed_ipv4_starts_there(fast, monkeypatch):
+    calls = _fake(monkeypatch, _steady)
+    assert ytdlp_common.download_info(URL, _opts(), VID, ipv4=True) is INFO
+    assert len(calls) == 1 and calls[0]["source_address"] == "0.0.0.0"
+
+
+# ---- the look at the video before the download (the same "8%") ----------------------
+
+
+def _fake_probe(monkeypatch, *steps):
+    calls: list = []
+
+    def extract_info(url, opts, *, download=False, process=True):
+        assert download is False
+        calls.append(opts)
+        return steps[len(calls) - 1](opts)
+
+    monkeypatch.setattr(ytdlp_common, "extract_info", extract_info)
+    return calls
+
+
+def test_an_ordinary_look_is_asked_once_and_as_before(fast, monkeypatch):
+    calls = _fake_probe(monkeypatch, lambda _o: INFO)
+    assert ytdlp_common.probe_info(URL, {"quiet": True}, VID) == (INFO, False)
+    assert len(calls) == 1 and "source_address" not in calls[0]
+    assert {k: v for k, v in calls[0].items() if not k.endswith("hooks")} == {"quiet": True}
+    assert not any(e.get("stage") == "download_retry" for e in fast)
+    assert not _watch_threads()
+
+
+def test_a_look_with_no_answer_is_asked_once_more_over_ipv4(fast, monkeypatch):
+    def slow_retry(_o):
+        time.sleep(1.0)             # longer than the stall time: left to finish
+        return INFO
+
+    calls = _fake_probe(monkeypatch, lambda _o: _stall(), slow_retry)
+    assert ytdlp_common.probe_info(URL, {"quiet": True}, VID) == (INFO, True)
+    assert len(calls) == 2 and calls[1]["source_address"] == "0.0.0.0"
+    assert any(e.get("stage") == "download_retry" for e in fast)
+    assert not _watch_threads()
+
+
+def test_cancel_reaches_a_look_with_no_answer(fast, monkeypatch):
+    def cancelled(_o):
+        cancel.request_cancel(VID)
+        _stall()
+
+    calls = _fake_probe(monkeypatch, cancelled)
+    with pytest.raises(cancel.CancelledError):
+        ytdlp_common.probe_info(URL, {"quiet": True}, VID)
+    assert len(calls) == 1
+
+
+def test_a_look_at_twitch_is_asked_as_ever(fast, monkeypatch):
+    calls = _fake_probe(monkeypatch, lambda o: INFO)
+    opts = {"quiet": True}
+    assert ytdlp_common.probe_info("https://www.twitch.tv/videos/123", opts, VID) == (INFO, False)
+    assert calls == [opts] and calls[0] is opts
 
 
 def test_a_long_quiet_merge_is_not_a_stall(fast, monkeypatch):
@@ -214,7 +295,7 @@ def test_real_ytdlp_resumes_the_part_file_after_a_stall(fast, monkeypatch, tmp_p
             if len(ranges) == 2:          # the download's own request (the first is the extractor's look)
                 self.wfile.write(body[:cut])
                 self.wfile.flush()
-                release.wait(20)                 # open, and silent
+                release.wait(30)                 # open, and silent
                 return
             self.wfile.write(body[first:])
 
@@ -225,9 +306,12 @@ def test_real_ytdlp_resumes_the_part_file_after_a_stall(fast, monkeypatch, tmp_p
         url = f"http://127.0.0.1:{server.server_address[1]}/v.mp4"
         # Treated as a YouTube link for the watch; yt-dlp's generic extractor fetches it.
         monkeypatch.setattr(ytdlp_common, "_YOUTUBE", type("Any", (), {"search": staticmethod(lambda _u: True)}))
-        monkeypatch.setattr(ytdlp_common, "STALL_SECONDS", 1.5)
+        # Long enough that a busy PC's slow start is not taken for the
+        # stall; yt-dlp's own timeout above it, so the watch is what notices.
+        monkeypatch.setattr(ytdlp_common, "STALL_SECONDS", 5.0)
+        monkeypatch.setattr(ytdlp_common, "_TICK", 0.25)
         opts = {**ytdlp_common.progress_opts(VID), "outtmpl": str(tmp_path / "v.%(ext)s"),
-                "quiet": True, "no_warnings": True, "socket_timeout": 3,
+                "quiet": True, "no_warnings": True, "socket_timeout": 15,
                 "http_chunk_size": 0, "retries": 0, "noprogress": True}
         opts.pop("ffmpeg_location", None)
         info = ytdlp_common.download_info(url, opts, VID)
