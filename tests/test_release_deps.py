@@ -109,12 +109,13 @@ def test_the_real_requirement_files_parse_and_name_the_new_floors():
     wanted = {
         "certifi": ">=2026.10.19",
         "urllib3": ">=2.8,<3",
-        "piper-tts": ">=1.5.0,<1.9",
+        "piper-tts": ">=1.8.0,<1.9",
         "ctranslate2": ">=4.8.2,<5",
         "scipy": ">=1.11,<2",
         "pillow": ">=10.1,<14",
         "nvidia-cublas-cu12": ">=12.8,<13",
-        "pyinstaller": ">=6.21.0",
+        "pyinstaller": ">=6.22.3",
+        "ultralytics": ">=8.4.116,<8.4.119",
     }
     for name, spec in wanted.items():
         assert SpecifierSet(lines[name]) == SpecifierSet(spec), name
@@ -122,7 +123,7 @@ def test_the_real_requirement_files_parse_and_name_the_new_floors():
 
 def test_each_new_pin_has_a_one_line_comment_above_it():
     text = (ROOT / "requirements.txt").read_text(encoding="utf-8").splitlines()
-    for name in ("certifi", "urllib3", "piper-tts", "ctranslate2", "scipy", "pillow", "nvidia-cublas-cu12"):
+    for name in ("certifi", "urllib3", "piper-tts", "ctranslate2", "scipy", "pillow", "nvidia-cublas-cu12", "ultralytics"):
         index = next(i for i, line in enumerate(text) if re.match(rf"{re.escape(name)}\b", line))
         assert text[index - 1].startswith("# "), name
 
