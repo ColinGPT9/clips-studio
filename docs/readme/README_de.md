@@ -346,7 +346,7 @@ es gibt keinen Mac-Build, und der Maintainer hat keinen Mac, um einen zu testen.
 
 Wenn du aus dem Quellcode startest, brauchst du die Dinge, die sonst der Installer für dich mitbringt:
 
-- **Python 3.11** (3.10 sowie 3.13 und neuer können nicht jede Bibliothek installieren) und **Node.js 22 LTS**. Python 3.11 bekommst du mit `winget install Python.Python.3.11`.
+- **Python 3.11** (3.10 sowie 3.13 und neuer können nicht jede Bibliothek installieren) und **Node.js 22.12+**. Python 3.11 bekommst du mit `winget install Python.Python.3.11`.
 - **[FFmpeg](https://ffmpeg.org/download.html) 5.1 oder neuer**, oder `python scripts/fetch_ffmpeg.py` für das getestete 8.1.2
 - **[Ollama](https://ollama.com)** mit einem heruntergeladenen Modell: `ollama pull gemma:7b`
 - **Windows 10 22H2 oder 11, x64**, und eine CPU mit **AVX2**

@@ -364,7 +364,7 @@ probarla. Consulta [#62](https://github.com/ColinGPT9/clips-studio/issues/62) si
 
 Ejecutarlo desde el código fuente requiere lo que, si no, el instalador incluye por ti:
 
-- **Python 3.11** (con 3.10, o con 3.13 y posteriores, no se instalan todas las bibliotecas) y **Node.js 22 LTS**. Instala Python 3.11 con `winget install Python.Python.3.11`.
+- **Python 3.11** (con 3.10, o con 3.13 y posteriores, no se instalan todas las bibliotecas) y **Node.js 22.12+**. Instala Python 3.11 con `winget install Python.Python.3.11`.
 - **[FFmpeg](https://ffmpeg.org/download.html) 5.1 o posterior**, o `python scripts/fetch_ffmpeg.py` para la versión probada 8.1.2
 - **[Ollama](https://ollama.com)** con un modelo descargado: `ollama pull gemma:7b`
 - **Windows 10 22H2 u 11, x64**, y una CPU con **AVX2**

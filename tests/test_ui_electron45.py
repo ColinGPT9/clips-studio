@@ -7,7 +7,11 @@ its Node shims. These checks keep the app on the right side of each one.
 
 import json
 import re
+import shutil
+import subprocess
 from pathlib import Path
+
+import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
 UI = ROOT / "ui"
@@ -97,3 +101,74 @@ def test_ci_builds_the_desktop_app_on_node_22():
     ci = _src(ROOT / ".github" / "workflows" / "ci.yml")
     versions = re.findall(r"node-version:\s*'(\d+)'", ci)
     assert versions and all(int(v) >= 22 for v in versions), versions
+
+
+# npm install stopped downloading the Electron program in Electron 42, and
+# electron-vite stops with "Electron uninstall" without it. npm run dev
+# (ui/scripts/dev.cjs) fetches it once; these run its helpers in Node.
+_DEV_JS = r"""
+const fs = require('fs'), path = require('path')
+const dev = require(process.argv[1])
+const dir = process.argv[2]
+const out = {}
+out.old = ['20.18.0', '22.11.0', 'v22.11.9'].map(dev.nodeIsNewEnough)
+out.new = ['22.12.0', '22.19.1', '24.1.0', 'v23.0.0'].map(dev.nodeIsNewEnough)
+const calls = []
+const fake = (exe, args) => {
+  calls.push(args[0])
+  fs.writeFileSync(path.join(dir, 'path.txt'), 'electron.exe')
+  fs.mkdirSync(path.join(dir, 'dist'), { recursive: true })
+  fs.writeFileSync(path.join(dir, 'dist', 'electron.exe'), '')
+  return { status: 0 }
+}
+out.before = dev.electronIsInstalled(dir)
+out.override = dev.ensureElectron(dir, { ELECTRON_OVERRIDE_DIST_PATH: 'x' }, fake)
+out.overrideCalls = calls.length
+out.first = dev.ensureElectron(dir, {}, fake)
+out.second = dev.ensureElectron(dir, {}, fake)
+out.calls = calls.map((c) => path.basename(c))
+fs.rmSync(path.join(dir, 'dist'), { recursive: true })
+out.failed = dev.ensureElectron(dir, {}, () => ({ status: 1 }))
+console.log(JSON.stringify(out))
+"""
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="needs Node.js")
+def test_npm_run_dev_fetches_the_electron_program_once(tmp_path):
+    electron = tmp_path / "electron"
+    electron.mkdir()
+    (electron / "install.js").write_text("", encoding="utf-8")
+    dev = UI / "scripts" / "dev.cjs"
+    proc = subprocess.run(
+        ["node", "-e", _DEV_JS, str(dev), str(electron)],
+        capture_output=True, text=True, timeout=60, check=True,
+    )
+    out = json.loads(proc.stdout.strip().splitlines()[-1])
+    assert out["old"] == [False, False, False]
+    assert out["new"] == [True, True, True, True]
+    assert out["before"] is False
+    assert out["override"] is True and out["overrideCalls"] == 0
+    assert out["first"] is True and out["second"] is True
+    assert out["calls"] == ["install.js"]  # once, with Electron's own installer
+    assert out["failed"] is False
+
+
+def test_npm_run_dev_checks_before_electron_vite_and_adds_no_postinstall():
+    dev = _src(UI / "scripts" / "dev.cjs")
+    assert dev.index("ensureElectron(electronDir)") < dev.index("'electron-vite', 'dev'")
+    assert "nodeIsNewEnough(process.versions.node)" in dev
+    assert "delete process.env.ELECTRON_RUN_AS_NODE" in dev
+    pkg = json.loads(_src(UI / "package.json"))
+    assert pkg["scripts"]["dev"] == "node scripts/dev.cjs"
+    # CI and the installer build don't need the 110 MB download.
+    assert not any(k in pkg["scripts"] for k in ("postinstall", "install", "preinstall"))
+
+
+def test_the_from_source_steps_ask_for_node_22_12():
+    for doc in ("README.md", "CONTRIBUTING.md"):
+        text = _src(ROOT / doc)
+        assert "Node.js 22.12 or newer" in text, doc
+        assert "Node.js 22 LTS**" not in text, doc
+    for path in (ROOT / "docs" / "readme").glob("README_*.md"):
+        text = _src(path)
+        assert "Node.js 22 LTS" not in text and "Node.js 22.12+" in text, path.name
