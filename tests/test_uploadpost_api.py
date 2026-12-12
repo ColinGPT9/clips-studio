@@ -550,8 +550,8 @@ def test_a_batch_spaces_posts_out_rather_than_firing_at_once(client, monkeypatch
         json={"clip_ids": ids, "platforms": ["youtube"], "every_hours": 2},
     )
     assert got.status_code == 200
-    assert all(times), "every clip in a spaced batch needs a time"
-    assert times[0] < times[1] < times[2]
+    assert times[0] is None, "the first goes now: a time of 'now' is rejected as past"
+    assert times[1] < times[2]
 
 
 def test_a_batch_skips_a_bad_clip_and_keeps_going(client, monkeypatch, tmp_path):
