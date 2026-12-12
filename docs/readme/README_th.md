@@ -234,7 +234,7 @@ LLM ในเครื่องจะเห็นทรานสคริปต�
 
 การรันจากซอร์สโค้ดต้องใช้สิ่งที่ตัวติดตั้งปกติจะรวมมาให้:
 
-- **Python 3.11** (3.10 และ 3.13 ขึ้นไปติดตั้งไลบรารีได้ไม่ครบ) และ **Node.js 22 LTS** ติดตั้ง Python 3.11 ได้ด้วย `winget install Python.Python.3.11`
+- **Python 3.11** (3.10 และ 3.13 ขึ้นไปติดตั้งไลบรารีได้ไม่ครบ) และ **Node.js 22.12+** ติดตั้ง Python 3.11 ได้ด้วย `winget install Python.Python.3.11`
 - **[FFmpeg](https://ffmpeg.org/download.html) 5.1 ขึ้นไป** หรือใช้ `python scripts/fetch_ffmpeg.py` เพื่อรับรุ่น 8.1.2 ที่ทดสอบแล้ว
 - **[Ollama](https://ollama.com)** พร้อมโมเดลที่ดึงมาแล้ว: `ollama pull gemma:7b`
 - **Windows 10 22H2 หรือ 11, x64** และ CPU ที่รองรับ **AVX2**

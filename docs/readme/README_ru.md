@@ -360,7 +360,7 @@ LLM на GPU через Ollama.
 
 Для запуска из исходного кода нужно то, что иначе установщик включил бы за вас:
 
-- **Python 3.11** (на 3.10, а также на 3.13 и новее, ставятся не все библиотеки) и **Node.js 22 LTS**. Python 3.11 ставится командой `winget install Python.Python.3.11`.
+- **Python 3.11** (на 3.10, а также на 3.13 и новее, ставятся не все библиотеки) и **Node.js 22.12+**. Python 3.11 ставится командой `winget install Python.Python.3.11`.
 - **[FFmpeg](https://ffmpeg.org/download.html) 5.1 или новее**, или `python scripts/fetch_ffmpeg.py` для проверенной версии 8.1.2
 - **[Ollama](https://ollama.com)** со скачанной моделью: `ollama pull gemma:7b`
 - **Windows 10 22H2 или 11, x64** и процессор с **AVX2**

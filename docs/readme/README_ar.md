@@ -344,7 +344,7 @@ Twitch مقيسة بعدد المشاركين الفريدين، وخريطة "�
 
 التشغيل من الشيفرة المصدرية يحتاج إلى ما كان المثبّت سيجلبه لك:
 
-- **Python 3.11** (لا تُثبَّت كل المكتبات على 3.10، ولا على 3.13 فما بعد) و<strong>Node.js 22 LTS</strong>. ثبّت Python 3.11 بالأمر `winget install Python.Python.3.11`.
+- **Python 3.11** (لا تُثبَّت كل المكتبات على 3.10، ولا على 3.13 فما بعد) و<strong>Node.js 22.12+</strong>. ثبّت Python 3.11 بالأمر `winget install Python.Python.3.11`.
 - **[FFmpeg](https://ffmpeg.org/download.html) 5.1 أو أحدث**، أو `python scripts/fetch_ffmpeg.py` لتنزيل الإصدار 8.1.2 المختبَر
 - **[Ollama](https://ollama.com)** مع نموذج منزَّل: `ollama pull gemma:7b`
 - **Windows 10 22H2 أو 11، x64**، ومعالج يدعم **AVX2**

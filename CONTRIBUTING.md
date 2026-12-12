@@ -23,12 +23,17 @@ usernames are redacted before reports ever leave the reporter's machine.
 
 ## Dev setup
 
+You need Python 3.11 and Node.js 22.12 or newer.
+
 ```
 pip install -r requirements.txt
 pip install ruff pytest          # the checks CI runs
 cd ui && npm install
 npm run dev                      # starts Electron + the backend together
 ```
+
+The first `npm run dev` downloads the Electron program once (about 110 MB);
+`npm install` no longer does that.
 
 Working on the interface only? `npm run dev:web` serves it in a browser
 instead, with no Electron and no rebuild loop. The Electron-only calls
