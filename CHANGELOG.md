@@ -28,6 +28,13 @@ fixed were often broken in a way that only showed up on somebody else's machine.
   could never begin. It is now left out there, and anything that asks for it is told plainly that the
   Codex program isn't included.
 
+### Changed
+
+- **Updated the engine's download, voice and build packages.** Kick downloads use a newer
+  curl_cffi, Piper voices run on piper-tts 1.8, and the YouTube upload library and the app's
+  updater got their latest fixes. The object tracker stays on its current version, because newer
+  ones bring an extra online add-on that Clips Kitty does not use.
+
 ## 3.0.0 (2026-12-06): the Clips Kitty Editor, animations and AI Chat
 
 A full video editor now comes inside the app: Edit on any clip opens it in Clips Kitty
