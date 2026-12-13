@@ -1210,6 +1210,7 @@ class Worker(threading.Thread):
         from core.pipeline import (
             _drop_post_style,
             _end_dip,
+            _next_sound,
             _quietest,
             _register_clip,
             _render_files,
@@ -1309,7 +1310,8 @@ class Worker(threading.Thread):
         stop = _stop_by(candidate)
         if stop is None and not render_opts.get("sport") and not render_opts.get("whole"):
             stop = _word_stop(candidate, segments, quiet=lambda t0, t1: _quietest(source, t0, t1),
-                              dip=lambda t: _end_dip(source, t))
+                              dip=lambda t: _end_dip(source, t),
+                              resume=lambda t: _next_sound(source, t))
         if stop is None:
             render_opts.pop("stop_by", None)
         else:

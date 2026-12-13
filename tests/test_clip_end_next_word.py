@@ -443,3 +443,52 @@ def test_end_dip_without_a_gap_or_audio_is_none(tmp_path):
     wav = _sound(tmp_path, r"0.5*sin(2*PI*440*t)")
     assert pipeline._end_dip(wav, 0.5) is None
     assert pipeline._end_dip(tmp_path / "missing.wav", 0.5) is None
+
+
+# ---- a new sound inside the pad that the transcript does not hold ---------
+
+
+def test_a_new_sound_in_the_pad_stops_the_clip_in_the_gap_before_it():
+    """Whisper left the next words out ("Okay, perfect." then "Let me take
+    this one off" missing): the pad played them, so the sound decides."""
+    segments = [_seg(105.0, 110.0, _words(105.0, 109.0))]
+    assert pipeline._word_stop(_clip(), segments) is None
+    assert pipeline._word_stop(_clip(), segments, resume=lambda t: 110.04) == pytest.approx(10.04)
+    assert pipeline._word_stop(_clip(), segments, resume=lambda t: None) is None
+    # Never before the clip's own end, and never past the pad.
+    assert pipeline._word_stop(_clip(), segments, resume=lambda t: 109.5) == pytest.approx(10.0)
+    assert pipeline._word_stop(_clip(), segments, resume=lambda t: 110.5) is None
+
+
+def test_the_new_sound_never_gives_a_later_stop_than_the_word_rule():
+    segments = [_seg(110.3, 112.0, _words(110.3))]
+    stop = pipeline._word_stop(_clip(), segments)
+    assert stop == pytest.approx(10.2)
+    assert pipeline._word_stop(_clip(), segments, resume=lambda t: 110.25) == pytest.approx(10.2)
+    assert pipeline._word_stop(_clip(), segments, resume=lambda t: 110.08) == pytest.approx(10.08)
+
+
+def test_next_sound_finds_the_gap_before_a_new_sound(tmp_path):
+    """A word to 0.5 s, 0.1 s of silence, then the next sound."""
+    wav = _sound(tmp_path, r"if(between(t\,0.5\,0.6)\,0\,0.5*sin(2*PI*440*t))")
+    t = pipeline._next_sound(wav, 0.5)
+    assert t is not None and 0.5 <= t < 0.6
+
+
+def test_next_sound_picks_the_real_pause_after_a_short_dip(tmp_path):
+    """A soft dip right at the word's end (0.50-0.54), a little more of it,
+    then the real pause (0.58-0.70) before the next sound: the stop is in
+    the pause, not on the word's end ("way," then "but")."""
+    expr = (r"if(lt(t\,0.5)\,0.5*sin(2*PI*440*t)\,if(lt(t\,0.54)\,0.02*(random(0)-0.5)\,"
+            r"if(lt(t\,0.58)\,0.04*sin(2*PI*440*t)\,if(lt(t\,0.70)\,0\,0.5*sin(2*PI*440*t)))))")
+    wav = _sound(tmp_path, expr)
+    t = pipeline._next_sound(wav, 0.5)
+    assert t is not None and 0.58 <= t < 0.70
+
+
+def test_next_sound_is_none_when_the_speaker_goes_quiet_or_never_stops(tmp_path):
+    wav = _sound(tmp_path, r"if(lt(t\,0.5)\,0.5*sin(2*PI*440*t)\,0)")
+    assert pipeline._next_sound(wav, 0.5) is None
+    wav = _sound(tmp_path, r"0.5*sin(2*PI*440*t)")
+    assert pipeline._next_sound(wav, 0.5) is None
+    assert pipeline._next_sound(tmp_path / "missing.wav", 0.5) is None

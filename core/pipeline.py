@@ -773,7 +773,8 @@ def process_video(url: str, config: dict, db: StateDB, force: bool = False) -> l
             # often the next speaker's (#249).
             stop = _word_stop(candidate, segments,
                               quiet=lambda t0, t1: _quietest(video.path, t0, t1),
-                              dip=lambda t: _end_dip(video.path, t))
+                              dip=lambda t: _end_dip(video.path, t),
+                              resume=lambda t: _next_sound(video.path, t))
         if stop is not None:
             opts = {**(opts or {}), "stop_by": stop}
         return opts
@@ -2010,7 +2011,7 @@ END_TAIL = 0.2   # kept past a last word whose end the sound can't place: Whispe
 NO_ROOM = 0.1    # less tail than this before the next word leaves no room for the last word: ask the sound
 
 
-def _word_stop(candidate, segments, quiet=None, dip=None) -> float | None:
+def _word_stop(candidate, segments, quiet=None, dip=None, resume=None) -> float | None:
     """The latest a clip that is not a sport's may run to, seconds from its
     start, when the next transcript word starts inside the render's end pad
     (END_PAD): WORD_GAP before that word, so the clip never ends on the first
@@ -2045,7 +2046,31 @@ def _word_stop(candidate, segments, quiet=None, dip=None) -> float | None:
     past the pad; when the sound shows no gap it keeps END_TAIL, even if
     that touches the very start of the next word: the speaker finishes.
     Not when the next word has no length (_squashed_word_at): the sound
-    there is a run of words Whisper could not time, and any tail plays them."""
+    there is a run of words Whisper could not time, and any tail plays them.
+
+    resume(t), when given, is where a new sound starts after a gap in the
+    pad (_next_sound): the speaker finished and someone, or the next
+    sentence, starts inside the pad, often words Whisper left out ("Okay,
+    perfect." then "Let me take this one off", missing from the transcript:
+    the pad played "let me take th"). Asked for every such clip, whatever
+    the transcript says; the clip stops in that gap, never before its own
+    end, and never later than the rest of this rule."""
+    stop = _transcript_stop(candidate, segments, quiet=quiet, dip=dip)
+    if resume is None:
+        return stop
+    start, end = float(candidate.start), float(candidate.end)
+    t = resume(end)
+    if t is None:
+        return stop
+    duration = round(end - start, 2)
+    rel = max(duration, math.floor((float(t) - start) * 100 + 1e-6) / 100)
+    if rel >= (stop if stop is not None else round(duration + END_PAD, 2)):
+        return stop
+    return rel
+
+
+def _transcript_stop(candidate, segments, quiet=None, dip=None) -> float | None:
+    """_word_stop without its resume step."""
     start, end = float(candidate.start), float(candidate.end)
     nxt = None
     for seg in segments or ():
@@ -2125,30 +2150,41 @@ def _squashed_last_word(segments, end: float) -> bool:
 
 
 QUIET_FRAME = 0.02  # seconds of audio _quietest weighs at a time
+PCM_RATE = 16000
 
 
-def _frame_energies(path, t0: float, t1: float) -> list[int] | None:
-    """The energy of each QUIET_FRAME of a video's audio from t0 to t1 (mono,
-    16 kHz). None when FFmpeg can't read it."""
+def _read_pcm(path, t0: float, t1: float):
+    """A video's audio from t0 to t1 as 16-bit mono samples at PCM_RATE (an
+    array.array). None when FFmpeg can't read it."""
     import array
     import subprocess
 
     from core.binaries import ffmpeg
 
-    rate = 16000
     try:
         r = subprocess.run(
             [ffmpeg(), "-hide_banner", "-v", "error", "-ss", f"{max(0.0, t0):.3f}",
              "-t", f"{max(0.0, t1 - t0):.3f}", "-i", str(path), "-vn", "-ac", "1",
-             "-ar", str(rate), "-f", "s16le", "-"],
+             "-ar", str(PCM_RATE), "-f", "s16le", "-"],
             capture_output=True, timeout=30,
         )
         samples = array.array("h")
         samples.frombytes(r.stdout[: len(r.stdout) // 2 * 2])
     except Exception:
         return None
-    n = int(rate * QUIET_FRAME)
+    return samples
+
+
+def _energies(samples) -> list[int]:
+    n = int(PCM_RATE * QUIET_FRAME)
     return [sum(x * x for x in samples[i:i + n]) for i in range(0, len(samples) - n + 1, n)]
+
+
+def _frame_energies(path, t0: float, t1: float) -> list[int] | None:
+    """The energy of each QUIET_FRAME of a video's audio from t0 to t1 (mono,
+    16 kHz). None when FFmpeg can't read it."""
+    samples = _read_pcm(path, t0, t1)
+    return None if samples is None else _energies(samples)
 
 
 def _quietest(path, t0: float, t1: float) -> float | None:
@@ -2166,6 +2202,66 @@ DIP_LOOK = 0.3     # seconds before a transcript end that show how loud its last
 DIP_WINDOW = 0.3   # seconds after it searched for the end of that word's sound: Whisper's early end and a little more
 DIP_DB = 6.0       # a fall this far below the loudest sound before it is a gap
 NEW_SOUND_DB = 10.0  # a sound this much louder than the last word is the next one starting
+GAP_FRAMES = 2     # for _next_sound, a gap lasts this many QUIET_FRAMEs: a shorter dip is part of the sound
+RISE_DB = 4.0      # after a gap, GAP_FRAMES this close to the last word's loudest are a new sound starting...
+RISE_ABOVE = 5.0   # ...when also this much louder than the gap: not the room's noise going up and down
+PITCH_TOL = 0.1    # two voiced frames this close in pitch (or an octave apart) are one voice going on
+
+
+def _levels(samples) -> list[float]:
+    import math
+
+    return [10 * math.log10(e + 1.0) for e in _energies(samples)]
+
+
+def _pitch(samples, i: int) -> float | None:
+    """The pitch, in Hz, of the voice in the 40 ms of samples from index i
+    (autocorrelation at half the rate, 70-500 Hz). None when unvoiced."""
+    rate = PCM_RATE // 2
+    x = [(samples[j] + samples[j + 1]) / 2 for j in range(i, min(i + 640, len(samples) - 1), 2)]
+    if len(x) < 200:
+        return None
+    m = sum(x) / len(x)
+    x = [v - m for v in x]
+    e0 = sum(v * v for v in x)
+    if e0 <= 0:
+        return None
+    best, lag = 0.0, 0
+    for d in range(rate // 500, rate // 70 + 1):
+        c = sum(x[j] * x[j + d] for j in range(len(x) - d))
+        if c > best:
+            best, lag = c, d
+    return rate / lag if lag and best / e0 > 0.45 else None
+
+
+def _same_voice(a: float, b: float) -> bool:
+    return any(abs(a * f / b - 1.0) <= PITCH_TOL for f in (0.5, 1.0, 2.0))
+
+
+def _voiced_through(samples, k: int, frames: int) -> bool:
+    """The voice runs at one pitch from the QUIET_FRAME before k through the
+    one after `frames` frames from k: a dip there is the sound going softer
+    for a moment, not a gap."""
+    if k == 0:
+        return False
+    n = int(PCM_RATE * QUIET_FRAME)
+    first = _pitch(samples, (k - 1) * n)
+    if first is None:
+        return False
+    for i in range(k, k + frames + 1):
+        p = _pitch(samples, i * n)
+        if p is None or not _same_voice(p, first):
+            return False
+    return True
+
+
+def _gap_at(samples, level: list[float], k: int, loud: float) -> bool:
+    """GAP_FRAMES frames from k are all DIP_DB under `loud`, and the voice
+    does not run through them (_voiced_through)."""
+    run = level[k:k + GAP_FRAMES]
+    if len(run) < GAP_FRAMES or max(run) > loud - DIP_DB or k == 0:
+        return False
+    return not _voiced_through(samples, k, GAP_FRAMES)
 
 
 def _end_dip(path, end: float) -> float | None:
@@ -2198,6 +2294,42 @@ def _end_dip(path, end: float) -> float | None:
             while k + 1 < len(after) and after[k + 1] < after[k]:
                 k += 1
             return end + k * QUIET_FRAME
+    return None
+
+
+def _next_sound(path, end: float) -> float | None:
+    """Where a clip ending at `end` should stop because a new sound starts
+    inside its pad (END_PAD): a gap (GAP_FRAMES at least DIP_DB under the
+    last word's loudest) that starts by `end` or after it, then GAP_FRAMES
+    back within RISE_DB of that loudest and RISE_ABOVE over the gap, all
+    before `end` + END_PAD. The quietest frame from the gap to that rise
+    (the earliest of equals), in the video's seconds: a short dip at the
+    word's end can come before the real pause ("way," then "but" 0.12 s
+    on: the first dip sat on Whisper's end of "way"), never before `end`.
+    None when the pad holds no such gap and rise (the speaker goes quiet,
+    or the sound never stops), or no audio."""
+    look = min(DIP_LOOK, max(0.0, end))
+    samples = _read_pcm(path, end - look, end + END_PAD)
+    if not samples:
+        return None
+    level = _levels(samples)
+    k0 = int(round(look / QUIET_FRAME))
+    if k0 == 0 or len(level) <= k0:
+        return None
+    loudest = max(level[:k0 - 1]) if k0 > 1 else level[0]
+    for k in range(k0 - 1, len(level)):
+        if _gap_at(samples, level, k, loudest):
+            j = k + GAP_FRAMES - 1
+            while j + 1 < len(level) and level[j + 1] <= loudest - DIP_DB:
+                j += 1
+            floor = min(level[k:j + 1])
+            for r in range(j + 1, len(level) - GAP_FRAMES + 1):
+                rise = level[r:r + GAP_FRAMES]
+                if min(rise) >= loudest - RISE_DB and max(rise) >= floor + RISE_ABOVE:
+                    best = min(range(max(k, k0), r), key=lambda i: (level[i], i), default=k0)
+                    return max(end, end - look + best * QUIET_FRAME)
+            return None
+        loudest = max(loudest, level[k])
     return None
 
 

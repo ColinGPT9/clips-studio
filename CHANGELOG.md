@@ -25,7 +25,9 @@ fixed were often broken in a way that only showed up on somebody else's machine.
   before the next word and never cuts into it. When the transcript puts the next word right on
   the last one, the clip listens for where the last word's sound really ends and stops there, so
   the speaker always finishes their word. Where the transcript
-  runs the two words together, the clip stops at the quietest moment between them instead. In
+  runs the two words together, the clip stops at the quietest moment between them instead. When
+  someone starts talking inside that moment with words the transcript missed, the clip stops in
+  the pause before them. In
   talk with no punctuation, a clip that ended mid-sentence with the next words said at once now
   runs on to the speaker's next pause, up to 8 seconds later, and a clip no longer ends on a
   sentence that trails off ("...or your") when the talk goes straight on. Clips with a pause after their
