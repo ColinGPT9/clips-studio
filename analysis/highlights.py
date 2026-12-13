@@ -81,6 +81,12 @@ LEAD_IN_SECONDS = 6.0
 # moves no start.
 SENTENCE_REACH_SECONDS = 8.0
 SENTENCE_PAUSE_SECONDS = 2.0
+# For the end rule in _fit_to_segments, in a stretch with no sentence end:
+# a segment that starts less than RUN_ON_SECONDS after the one before is the
+# talk running straight on (Whisper puts it right at that one's end), and a
+# pause of at least END_PAUSE_SECONDS after a segment ends the run.
+RUN_ON_SECONDS = 0.1
+END_PAUSE_SECONDS = 0.5
 NEUTRAL_HOOK = "High-energy moment"  # a window's hook when the model gave it none
 
 
@@ -523,6 +529,22 @@ def _ends_sentence(seg) -> bool:
     return text.endswith(_SENTENCE_END)
 
 
+def _trails_off(segments: list[Segment], i: int) -> bool:
+    """segments[i] ends on a trailing "..." and the next segment follows at
+    once (less than RUN_ON_SECONDS later): the speaker broke off and went
+    straight on, so the dots end no sentence ("Are you using your legs or
+    your..." then "I don't know.", 0 s apart: the clip ended on "your", #249)."""
+    text = (getattr(segments[i], "text", "") or "").strip().rstrip("\"')]»”’」』）】》〉")
+    return (text.endswith(("...", "…")) and i + 1 < len(segments)
+            and segments[i + 1].start - segments[i].end < RUN_ON_SECONDS)
+
+
+def _ends_clip(segments: list[Segment], i: int) -> bool:
+    """segments[i] is a sentence end a clip may stop on (the end rule in
+    _fit_to_segments): _ends_sentence, unless it trails off (_trails_off)."""
+    return _ends_sentence(segments[i]) and not _trails_off(segments, i)
+
+
 def _fit_to_segments(
     c: ClipCandidate,
     segments: list[Segment],
@@ -598,22 +620,41 @@ def _fit_to_segments(
     # otherwise fall back to the last one that still leaves a usable clip.
     # Transcripts with no punctuation at all (fast casual speech) match
     # neither and are left exactly as they were.
-    if not _ends_sentence(segments[hi]):
+    if not _ends_clip(segments, hi):
         j = hi
         while (
             j + 1 < len(segments)
-            and not _ends_sentence(segments[j])
+            and not _ends_clip(segments, j)
             and (segments[j + 1].end - segments[lo].start) <= max_duration
         ):
             j += 1
-        if _ends_sentence(segments[j]):
+        if _ends_clip(segments, j):
             hi = j
         else:
             k = hi
-            while k > lo and not _ends_sentence(segments[k]):
+            while k > lo and not _ends_clip(segments, k):
                 k -= 1
             if k > lo and (segments[k].end - segments[lo].start) >= min_duration:
                 hi = k
+
+    # Still no finished thought (a stretch Whisper left unpunctuated), and the
+    # talk runs straight on into the next segment: the clip ended mid-sentence
+    # on "...so you can just" with "like, try it out" said at once (#249).
+    # Reach forward to the first segment the speaker pauses after, if that is
+    # at most SENTENCE_REACH_SECONDS on and the cap allows; otherwise the end
+    # stays where it was.
+    if not _ends_clip(segments, hi):
+        j = hi
+        while (
+            j + 1 < len(segments)
+            and segments[j + 1].start - segments[j].end < RUN_ON_SECONDS
+            and (segments[j + 1].end - segments[lo].start) <= max_duration
+            and segments[j + 1].end - segments[hi].end <= SENTENCE_REACH_SECONDS
+        ):
+            j += 1
+        if j > hi and (j + 1 == len(segments)
+                       or segments[j + 1].start - segments[j].end >= END_PAUSE_SECONDS):
+            hi = j
 
     # Selection 2: the furthest in the move below may take the start.
     limit = None
