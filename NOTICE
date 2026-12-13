@@ -167,6 +167,9 @@ which Clips Kitty's Apache-2.0 licence does not change:
                                          its voices are downloaded one at a
                                          time when first used, and each
                                          carries its own licence
+  Nakdimon                  MIT          the Hebrew diacritics model inside
+                                         piper-tts (github.com/elazarg/
+                                         nakdimon), unmodified
   ONNX Runtime              MIT          runs the built-in voice, Piper's
                                          voices and the OCR and voice models
   keyring                   MIT          OS-protected Connected Accounts tokens
