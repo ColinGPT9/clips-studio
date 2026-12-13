@@ -16,6 +16,8 @@ export interface JobProgress {
 
 const STAGES: Record<string, { base: number; weight: number; label: string }> = {
   download: { base: 0.0, weight: 0.15, label: 'Downloading video' },
+  // One more try over IPv4 after a download got no data (sources/ytdlp_common.py).
+  download_retry: { base: 0.0, weight: 0.15, label: 'Download stalled, trying again over IPv4' },
   downloaded: { base: 0.15, weight: 0.0, label: 'Downloaded' },
   // The one-time H.264 conversion of an AV1/VP9/H.265 file (core/pipeline.py).
   'converting source to H.264': { base: 0.15, weight: 0.0, label: 'Converting video to H.264 (one time)' },
@@ -88,7 +90,7 @@ export function applyEvent(p: JobProgress, e: StudioEvent): JobProgress {
 
   // A download with no byte figure yet is just starting: a placeholder half
   // would hold the bar at 8% (it never moves backwards) and hide the real bytes.
-  let within = e.stage === 'download' ? 0 : 0.5
+  let within = e.stage === 'download' || e.stage === 'download_retry' ? 0 : 0.5
   if (typeof e.fraction === 'number') within = e.fraction
   else if (typeof e.clip === 'number' && e.total) within = (e.clip - 1) / e.total
   else if (typeof e.current === 'number' && e.total) within = Math.max(0, e.current - 1) / e.total

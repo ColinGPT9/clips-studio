@@ -438,6 +438,7 @@ PIPELINE_CASES = (
     "plain", "captions", "word_highlight", "keep_range_cuts", "speed", "music", "hook",
     "text_watermark", "image_watermark", "filter_adjust", "letterbox", "center_crop",
     "landscape", "vertical_live", "gaming_layout", "gaming_layout_captions_dragged",
+    "next_word_stop",
 )
 
 
