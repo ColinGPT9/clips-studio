@@ -1,6 +1,6 @@
 ﻿# Capture Clips Kitty's people-free pages for the Microsoft Store listing.
 #
-#     powershell -ExecutionPolicy Bypass -File scripts\capture_store_pages.ps1
+#     powershell -ExecutionPolicy Bypass -File scripts\capture_store_pages.ps1 -AllowRealInput
 #
 # ONLY visits Models and Settings. Every other page shows the library: clip
 # thumbnails on Clips and Creators, and video titles and channel names on
@@ -22,7 +22,17 @@
 # Output: docs/store-screenshots/ (gitignored). Check every image before
 # uploading anyway.
 
-param([switch]$All)
+param([switch]$All, [switch]$AllowRealInput)
+
+# It takes over the mouse and keyboard, so it never starts by accident: an
+# agent or a test that runs it without the switch is refused before anything
+# happens.
+if (-not $AllowRealInput) {
+    Write-Output "Refusing to run: this script takes over the mouse and keyboard. It brings Clips Kitty to the front and moves and clicks the real mouse to change pages."
+    Write-Output "Anything typed or clicked while it runs goes to the wrong place or spoils the capture."
+    Write-Output "Run it again with -AllowRealInput when nobody is using this PC until it finishes."
+    exit 2
+}
 
 Add-Type -AssemblyName System.Drawing
 # -ReferencedAssemblies: the inline C# below uses System.Drawing.Bitmap, and

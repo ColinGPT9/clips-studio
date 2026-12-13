@@ -444,7 +444,7 @@ stale-backend timestamp check), `scripts/sign_msix.py` (self-signed test install
 
 Windows (`scripts/build_msix.py` exits on non-win32; NSIS/rcedit/`.exe` assumptions in
 `build_installer.py`), Python with `requirements.txt` + `requirements-build.txt`
-(`pyinstaller>=6.21.0`) + **CUDA torch from `--index-url …/whl/cu130`** (not in
+(`pyinstaller>=6.22.3`) + **CUDA torch from `--index-url …/whl/cu130`** (not in
 requirements; the build refuses a CPU torch, `scripts/build_installer.py` `check_tools`),
 Node 18+ / npm (CI uses Node 20, `.github/workflows/ci.yml`). Code signing: none
 (`KNOWN-ISSUES.md` "Windows warns that the app is unsigned"; `ROADMAP.md` Outstanding).
@@ -513,7 +513,7 @@ download beyond a 1-second size poll (`ui/src/main/updater.ts` `watchPackageDown
   `yt-dlp` (no ceiling); `nvidia-cublas-cu12` only on `sys_platform == "win32"`;
   `piper-tts` bundled since 1.1.3; comments give the reason for every line. `torch`
   is deliberately absent (CPU vs CUDA chosen by index URL). `requirements-build.txt`:
-  `pyinstaller>=6.21.0`. `requirements-chatgpt.txt`: optional `openai-codex` (not in
+  `pyinstaller>=6.22.3`. `requirements-chatgpt.txt`: optional `openai-codex` (not in
   the installer). `pyproject.toml` has **no build system** ("Clips Kitty ships as a
   frozen application, not a pip package").
 * Dependabot: weekly, grouped, **no major bumps** for pip, npm or actions

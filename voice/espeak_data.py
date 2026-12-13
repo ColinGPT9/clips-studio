@@ -21,7 +21,6 @@ from __future__ import annotations
 import hashlib
 import os
 import shutil
-import tempfile
 import threading
 from pathlib import Path
 
@@ -49,7 +48,11 @@ def _home() -> Path | None:
     for root in candidates:
         if root and root.isascii():
             return Path(root) / "Clips Kitty" / "espeak-ng-data"
-    tmp = tempfile.gettempdir()
+    # The temp folder the engine started with, not its own per-run one
+    # (core/apptemp.py), which is emptied after every run.
+    from core.apptemp import system_temp
+
+    tmp = system_temp()
     if tmp.isascii():
         return Path(tmp) / "clips-kitty-espeak-ng-data"
     return None

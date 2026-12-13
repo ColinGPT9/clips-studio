@@ -192,8 +192,9 @@ def install(app, *, config, db, data_dir, settings_path) -> None:
         plan = signin.get(provider_id, data_path)
         if plan is None:
             raise HTTPException(404, f"Unknown plan sign-in '{provider_id}'.")
-        if not plan.available():
-            raise HTTPException(400, f"{plan.label} isn't installed in this version of Clips Kitty.")
+        reason = plan.unavailable_reason()
+        if reason:
+            raise HTTPException(400, reason)
         return plan
 
     def _automation_allowed(provider_id: str) -> bool:

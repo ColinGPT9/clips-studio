@@ -658,12 +658,6 @@ claude mcp add clips-kitty -- python main.py mcp
 - **[KNOWN-ISSUES.md](../../KNOWN-ISSUES.md)**: 지금 고장 났거나 빠진 것과 우회 방법. 목록의 모든 항목은 실제로 확인된 것입니다.
 - **[ROADMAP.md](../../ROADMAP.md)**: 출시된 것, 다음에 할 것, 장기적인 방향.
 
-**업데이트 소식 팔로우:**
-[![X (Twitter): @ClipsKitty2](https://img.shields.io/badge/X%20(Twitter)-%40ClipsKitty2-000000?logo=x&logoColor=white)](https://x.com/ClipsKitty2)
-[![Instagram: @ClipsKitty2](https://img.shields.io/badge/Instagram-%40ClipsKitty2-E4405F?logo=instagram&logoColor=white)](https://www.instagram.com/clipskitty2/)
-[![YouTube: @ClipsKitty2](https://img.shields.io/badge/YouTube-%40ClipsKitty2-FF0000?logo=youtube&logoColor=white)](https://www.youtube.com/@ClipsKitty2)
-[![TikTok: @ClipsKitty2](https://img.shields.io/badge/TikTok-%40ClipsKitty2-000000?logo=tiktok&logoColor=white)](https://www.tiktok.com/@clipskitty2)
-
 <a id="roadmap-detail"></a>
 
 ## 로드맵 상세

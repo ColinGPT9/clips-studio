@@ -32,6 +32,28 @@ fixed were often broken in a way that only showed up on somebody else's machine.
   runs on to the speaker's next pause, up to 8 seconds later, and a clip no longer ends on a
   sentence that trails off ("...or your") when the talk goes straight on. Clips with a pause after their
   last word are unchanged. (#249)
+- **No more leftover folders in your temp folder.** Every start of Clips Kitty left a `tmp...`
+  folder in `%TEMP%`, and an animation or render still running when the app closed could leave more.
+  The engine now keeps its temporary files in a `tmp` folder inside its own data folder, and each
+  time it starts it clears out the folders an earlier run of the app left there, and only those.
+  Nothing else in `%TEMP%` or in that folder is touched.
+- **Closing the app in the middle of a render no longer leaves its files in the clip's folder.**
+  The half-made clip's captions file and in-between video stayed next to your clips. They are
+  now removed when that video renders again, as it does when the job carries on at the next start.
+- **Microsoft Store builds no longer stop on a package that is fine.** The check that the Store
+  package carries the editor and animations intact now reads every file name the way the packager
+  writes it, so folders whose names start with @ no longer fail the check.
+- **The ChatGPT plan sign-in is only offered when it can start.** Some builds carried part of
+  OpenAI's Codex but not the Codex program itself, so Settings → AI offered a ChatGPT sign-in that
+  could never begin. It is now left out there, and anything that asks for it is told plainly that the
+  Codex program isn't included.
+
+### Changed
+
+- **Updated the engine's download, voice and build packages.** Kick downloads use a newer
+  curl_cffi, Piper voices run on piper-tts 1.8, and the YouTube upload library and the app's
+  updater got their latest fixes. The object tracker stays on its current version, because newer
+  ones bring an extra online add-on that Clips Kitty does not use.
 
 ## 3.0.0 (2026-12-06): the Clips Kitty Editor, animations and AI Chat
 
