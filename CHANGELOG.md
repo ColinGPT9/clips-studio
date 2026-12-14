@@ -27,8 +27,8 @@ fixed were often broken in a way that only showed up on somebody else's machine.
   own MCP server (animations, clips, posts, AI Chat) is the same as before.
 - **See and move what the crop cut off, in the new editor too.** A tall clip from a wide video
   still opens as the wide video with the cut-off sides shown faded around the frame; you slide
-  each shot left or right, the shots you don't touch keep following the action, and right-click
-  → **Automatic framing** puts a shot back. Projects made in 3.0 keep their framing.
+  each camera shot left or right and it stays where you put it, the shots you don't touch keep
+  following the action, and right-click → **Automatic framing** puts a shot back. Projects made in 3.0 keep their framing.
 
 ## 3.0.0 (2026-12-06): the Clips Kitty Editor, animations and AI Chat
 
