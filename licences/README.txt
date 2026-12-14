@@ -68,8 +68,9 @@ beside them, and one text here:
                            of everything built into node.exe)
   sharp-libvips-1.3.4-THIRD-PARTY-NOTICES.md
                            the licences of the libraries built into libvips
-                           8.18.7 (libvips-42.dll, inside sharp), as
-                           sharp-libvips 1.3.4 publishes them
+                           (libvips-42.dll, inside sharp; 8.18.8 with sharp
+                           0.35.6, the same table), as sharp-libvips 1.3.4
+                           publishes them
                            (github.com/lovell/sharp-libvips, tag v1.3.4,
                            THIRD-PARTY-NOTICES.md, unchanged)
 
@@ -92,7 +93,7 @@ The GNU licences, as the Free Software Foundation publishes them
 (gnu.org/licenses/lgpl-3.0.txt and gpl-3.0.txt, unchanged):
 
   LGPL-3.0.txt             the GNU Lesser General Public License, version 3:
-                           libvips (libvips-42.dll, libvips-cpp-8.18.7.dll in
+                           libvips (libvips-42.dll, libvips-cpp-8.18.8.dll in
                            resources/hyperframes/node_modules/@img/
                            sharp-win32-x64/lib) and the FFmpeg DLLs of Clips
                            Kitty Editor (resources/editor) are under it

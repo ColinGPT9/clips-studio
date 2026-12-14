@@ -234,7 +234,7 @@ flowchart TD
 
 从源码运行，需要安装程序原本会帮你打包好的那些东西：
 
-- **Python 3.11**（3.10 以及 3.13 或更新版本无法安装全部库）和 **Node.js 22 LTS**。可以用 `winget install Python.Python.3.11` 安装 Python 3.11。
+- **Python 3.11**（3.10 以及 3.13 或更新版本无法安装全部库）和 **Node.js 22.12+**。可以用 `winget install Python.Python.3.11` 安装 Python 3.11。
 - **[FFmpeg](https://ffmpeg.org/download.html) 5.1 或更新版本**，或者用 `python scripts/fetch_ffmpeg.py` 获取经过测试的 8.1.2
 - 已经拉取了模型的 **[Ollama](https://ollama.com)**：`ollama pull gemma:7b`
 - **Windows 10 22H2 或 11，x64**，以及支持 **AVX2** 的 CPU

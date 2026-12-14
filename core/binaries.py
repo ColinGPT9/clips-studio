@@ -246,6 +246,11 @@ def editor_exe() -> str | None:
     return str(_editor_file(folder)) if folder is not None else None
 
 
+def _checkout_root() -> Path:
+    """The repository folder this file sits in (a checkout's vendor/ is under it)."""
+    return Path(__file__).resolve().parent.parent
+
+
 def _resources() -> Path | None:
     """The installed app's resources/ folder (this program runs from
     resources/backend when frozen), or None in a checkout."""
@@ -256,16 +261,20 @@ def _resources() -> Path | None:
 
 def node_exe() -> str | None:
     """The Node.js that runs HyperFrames: CLIPS_STUDIO_NODE, else the one the
-    installed app carries in resources/node (scripts/fetch_node.py), else None
-    (a checkout uses the Node on PATH, video/hyperframes.find_node)."""
+    installed app carries in resources/node (scripts/fetch_node.py), else in a
+    checkout the vendor/node that scripts/fetch_node.py puts there, else None
+    (then the Node on PATH, video/hyperframes.find_node)."""
     override = os.environ.get("CLIPS_STUDIO_NODE")
     if override:
         return override
+    name = "node.exe" if os.name == "nt" else "node"
     resources = _resources()
     if resources is not None:
-        candidate = resources / "node" / ("node.exe" if os.name == "nt" else "node")
-        if candidate.is_file():
-            return str(candidate)
+        candidate = resources / "node" / name
+        return str(candidate) if candidate.is_file() else None
+    candidate = _checkout_root() / "vendor" / "node" / name
+    if candidate.is_file():
+        return str(candidate)
     return None
 
 

@@ -370,7 +370,7 @@ Mac build at walang Mac ang maintainer para i-test ito. Tingnan ang
 Kapag pinatakbo mula sa source, kailangan mo ang mga bagay na kung hindi ay kasama na sa
 installer:
 
-- **Python 3.11** (hindi ma-install ang lahat ng library sa 3.10, at sa 3.13 o mas bago) at **Node.js 22 LTS**. I-install ang Python 3.11 gamit ang `winget install Python.Python.3.11`.
+- **Python 3.11** (hindi ma-install ang lahat ng library sa 3.10, at sa 3.13 o mas bago) at **Node.js 22.12+**. I-install ang Python 3.11 gamit ang `winget install Python.Python.3.11`.
 - **[FFmpeg](https://ffmpeg.org/download.html) 5.1 o mas bago**, o `python scripts/fetch_ffmpeg.py` para sa na-test na 8.1.2
 - **[Ollama](https://ollama.com)** na may na-pull na model: `ollama pull gemma:7b`
 - **Windows 10 22H2 o 11, x64**, at CPU na may **AVX2**

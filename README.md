@@ -329,7 +329,7 @@ no Mac build exists and the maintainer has no Mac to test one on. See
 
 Running from source needs the things the installer would otherwise bundle for you:
 
-- **Python 3.11** (3.10, and 3.13 or newer, can't install every library) and **Node.js 22 LTS**. Get Python 3.11 with `winget install Python.Python.3.11`.
+- **Python 3.11** (3.10, and 3.13 or newer, can't install every library) and **Node.js 22.12 or newer** (the current 22 LTS is fine). Get Python 3.11 with `winget install Python.Python.3.11`.
 - **[FFmpeg](https://ffmpeg.org/download.html) 5.1 or newer**, or `python scripts/fetch_ffmpeg.py` for the tested 8.1.2
 - **[Ollama](https://ollama.com)** with a model pulled: `ollama pull gemma:7b`
 - **Windows 10 22H2 or 11, x64**, and a CPU with **AVX2**
@@ -378,7 +378,7 @@ py scripts/fetch_ffmpeg.py        # FFmpeg 8.1.2, unless yours is 5.1 or newer
 cd ui
 npm install
 $env:CLIPS_KITTY_EDITOR_DIR = "C:\clips-kitty-editor"    # the unzipped editor, below
-npm run dev        # opens the Clips Kitty desktop app
+npm run dev        # opens the Clips Kitty desktop app (the first run downloads Electron, about 110 MB)
 ```
 
 - **Clips Kitty Editor:** download `clips-kitty-editor-windows-x86_64.zip` from [Releases](../../releases) and unzip it. `CLIPS_KITTY_EDITOR_DIR` is that folder, the one with `clips-kitty-editor.exe`.

@@ -64,7 +64,7 @@ def _vendor(tmp_path) -> Path:
     _write(chrome / "locales" / "en-US.pak", "pak")
     _write(chrome / "debug.log", "noise")
     for junk in ("cache/history/1.json", "cache/fonts/a.woff2", "cache/registry/r.json",
-                 "cache/node-compile-cache/c", "pack/hyperframes-0.9.94.tgz"):
+                 "cache/node-compile-cache/c", "pack/hyperframes-0.10.33.tgz"):
         _write(v / junk)
     return v
 
@@ -80,8 +80,8 @@ def _pin(src: Path, tmp_path) -> dict:
 
 def test_the_real_pin_names_the_chrome_hyperframes_pins():
     pin = fetch_hyperframes.stage_pin()
-    assert pin["version"] == hf.VERSION == "0.9.94"
-    assert pin["chrome_version"] == "158.0.8127.88"
+    assert pin["version"] == hf.VERSION == "0.10.33"
+    assert pin["chrome_version"] == "158.0.8127.107"
     assert len(pin["tree_sha256"]) == 64 and pin["files"] > 1000
     assert f"win64-{pin['chrome_version']}" in fetch_hyperframes.CHROME_SRC.as_posix()
 
@@ -103,7 +103,7 @@ def test_stage_writes_the_installed_layout_and_drops_the_rest(tmp_path):
     assert "@img/sharp-win32-x64 0.35.5\n  licence: Apache-2.0 AND LGPL-3.0-or-later" in listing
     assert "sharp-wasm32" not in listing
     tail = listing[listing.index("ship no licence file"):]
-    assert "hyperframes 0.9.94 (Apache-2.0)" in tail and "left-pad" not in tail
+    assert f"hyperframes {hf.VERSION} (Apache-2.0)" in tail and "left-pad" not in tail
     # GSAP is vendored inside the hyperframes package, not an npm package of its
     # own, so it is listed by itself with its licence: free, not open source.
     gsap = listing[listing.index("GSAP, vendored inside the hyperframes package"):]
@@ -112,7 +112,7 @@ def test_stage_writes_the_installed_layout_and_drops_the_rest(tmp_path):
         assert f"file: node_modules/hyperframes/dist/vendor/npm/gsap@{version}/dist/gsap.min.js" in gsap
     assert "not open source" in gsap
     record = bundle_tree.read_pin(dest)
-    assert record["chrome_version"] == "158.0.8127.88" and set(record["manifest"]) == set(files)
+    assert record["chrome_version"] == "158.0.8127.107" and set(record["manifest"]) == set(files)
     # The staged copy passes the before-packing check the build scripts run.
     bundle = release_bundles.Bundle("HyperFrames", dest, "hyperframes",
                                     "node_modules/hyperframes/bin/hyperframes.mjs", (), "fix")
@@ -194,7 +194,7 @@ def test_frozen_lookups_find_the_bundled_parts(installed, monkeypatch):
     seen = []
     monkeypatch.setattr(hf.shutil, "which", lambda name: pytest.fail("PATH must not be asked"))
     monkeypatch.setattr(hf, "spawn", lambda cmd, **kw: seen.append(cmd) or type("R", (), {"stdout": "v22.23.5\n"})())
-    assert hf.find_node() == (str(installed / "node" / node_name), 22)
+    assert hf.find_node() == (str(installed / "node" / node_name), (22, 23))
     assert seen[0][0] == str(installed / "node" / node_name)
 
     monkeypatch.setenv("CLIPS_STUDIO_NODE", "D:/other/node.exe")  # the override still wins
@@ -276,6 +276,7 @@ def test_dev_mode_is_unchanged(tmp_path, monkeypatch):
     for name in ("CLIPS_STUDIO_NODE", "CLIPS_STUDIO_HYPERFRAMES", "CLIPS_STUDIO_HYPERFRAMES_CACHE"):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.delattr(sys, "frozen", raising=False)
+    monkeypatch.setattr(binaries, "_checkout_root", lambda: tmp_path / "no-vendor-node")
     assert binaries.node_exe() is None and binaries.hyperframes_dir() is None
     assert hf._roots() == binaries._search_roots("hyperframes")
     assert hf._roots()[-1] == ROOT / "vendor" / "hyperframes"
@@ -290,8 +291,35 @@ def test_dev_mode_is_unchanged(tmp_path, monkeypatch):
 
     monkeypatch.setattr(hf.shutil, "which", lambda name: "C:/Program Files/nodejs/node.exe")
     monkeypatch.setattr(hf, "spawn", lambda cmd, **kw: type("R", (), {"stdout": "v22.11.0\n"})())
-    assert hf.find_node() == ("C:/Program Files/nodejs/node.exe", 22)
+    assert hf.find_node() == ("C:/Program Files/nodejs/node.exe", (22, 11))
     assert hf.node_message() == hf.NODE_MESSAGE and hf.not_installed_message() == hf.NOT_INSTALLED
+
+
+def test_a_checkout_runs_hyperframes_on_its_vendor_node(tmp_path, monkeypatch):
+    """scripts/fetch_node.py puts Node 22.23.5 in vendor/node: a checkout uses it
+    before PATH (PATH may hold a Node older than HyperFrames' 22.19)."""
+    from core import binaries
+
+    node_name = "node.exe" if os.name == "nt" else "node"
+    monkeypatch.delenv("CLIPS_STUDIO_NODE", raising=False)
+    monkeypatch.delattr(sys, "frozen", raising=False)
+    monkeypatch.setattr(binaries, "_checkout_root", lambda: tmp_path)
+    vendored = tmp_path / "vendor" / "node" / node_name
+    _write(vendored, "MZ")
+    assert binaries.node_exe() == str(vendored)
+    monkeypatch.setenv("CLIPS_STUDIO_NODE", "D:/other/node.exe")  # the override still wins
+    assert binaries.node_exe() == "D:/other/node.exe"
+
+
+def test_an_installed_app_never_falls_back_to_a_checkout_node(installed, tmp_path, monkeypatch):
+    """Frozen without resources/node: None (a damaged install), never vendor/node."""
+    from core import binaries
+
+    monkeypatch.delenv("CLIPS_STUDIO_NODE", raising=False)
+    (installed / "node" / ("node.exe" if os.name == "nt" else "node")).unlink(missing_ok=True)
+    monkeypatch.setattr(binaries, "_checkout_root", lambda: tmp_path)
+    _write(tmp_path / "vendor" / "node" / ("node.exe" if os.name == "nt" else "node"), "MZ")
+    assert binaries.node_exe() is None
 
 
 def test_a_staged_folder_used_from_a_checkout_gets_the_installed_environment(tmp_path, monkeypatch):

@@ -347,7 +347,7 @@ OpenRouter، آپ کے اکاؤنٹ سے سائن ان، اور پبلشنگ، �
 
 سورس سے چلانے کے لیے وہ چیزیں چاہییں جو ورنہ انسٹالر آپ کے لیے ساتھ لاتا:
 
-- **Python 3.11** (3.10 پر، اور 3.13 یا نئے پر، ہر لائبریری انسٹال نہیں ہوتی) اور **Node.js 22 LTS**۔ Python 3.11 کو `winget install Python.Python.3.11` سے انسٹال کریں۔
+- **Python 3.11** (3.10 پر، اور 3.13 یا نئے پر، ہر لائبریری انسٹال نہیں ہوتی) اور **Node.js 22.12+**۔ Python 3.11 کو `winget install Python.Python.3.11` سے انسٹال کریں۔
 - **[FFmpeg](https://ffmpeg.org/download.html) 5.1 یا نیا**، یا ٹیسٹ کیا ہوا 8.1.2 لینے کے لیے `python scripts/fetch_ffmpeg.py`
 - **[Ollama](https://ollama.com)** اور اس میں ایک ماڈل: `ollama pull gemma:7b`
 - **Windows 10 22H2 یا 11، x64**، اور **AVX2** والا CPU

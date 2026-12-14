@@ -161,7 +161,7 @@ def check_tools(skip_ui: bool) -> None:
         npm = shutil.which("npm")
         print(f"    npm: {npm or 'NOT FOUND'}")
         if not npm:
-            missing.append("npm — install Node.js 18+ from https://nodejs.org")
+            missing.append("npm — install Node.js 22.12+ from https://nodejs.org")
 
     if missing:
         sys.exit("\nMissing build tools:\n  - " + "\n  - ".join(missing))

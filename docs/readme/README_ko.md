@@ -234,7 +234,7 @@ flowchart TD
 
 소스에서 실행하려면, 원래 설치 프로그램이 함께 묶어 주는 것들이 필요합니다.
 
-- **Python 3.11**(3.10과 3.13 이상에서는 일부 라이브러리를 설치할 수 없습니다) 및 **Node.js 22 LTS**. Python 3.11은 `winget install Python.Python.3.11`로 설치할 수 있습니다.
+- **Python 3.11**(3.10과 3.13 이상에서는 일부 라이브러리를 설치할 수 없습니다) 및 **Node.js 22.12+**. Python 3.11은 `winget install Python.Python.3.11`로 설치할 수 있습니다.
 - **[FFmpeg](https://ffmpeg.org/download.html) 5.1 이상**, 또는 테스트를 거친 8.1.2를 받는 `python scripts/fetch_ffmpeg.py`
 - 모델을 받아 둔 **[Ollama](https://ollama.com)**: `ollama pull gemma:7b`
 - **Windows 10 22H2 또는 11, x64**, 그리고 **AVX2**를 지원하는 CPU

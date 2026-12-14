@@ -6,7 +6,7 @@ Repo: `/home/user/clips-studio`, branch `claude/open-platform-w4eh9g` (HEAD `1d1
 
 | Item | Value | Source |
 |---|---|---|
-| Framework | Electron 31 + electron-vite 2 + Vite 5 + React 18 + TypeScript 5.5 + Tailwind CSS v4 (`@tailwindcss/vite`) | `ui/package.json:17-33` |
+| Framework | Electron 45 + electron-vite 2 + Vite 5 + React 18 + TypeScript 5.5 + Tailwind CSS v4 (`@tailwindcss/vite`) | `ui/package.json:17-33` |
 | Runtime deps | only `electron-updater`, `react`, `react-dom` (no router, no state library, no UI kit, no i18n library) | `ui/package.json:17-21` |
 | Bundles | `main`, `preload`, `renderer` (renderer plugins: react + tailwindcss) | `ui/electron.vite.config.ts` |
 | Entry | `main: ./out/main/index.js` | `ui/package.json:8` |
