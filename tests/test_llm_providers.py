@@ -262,6 +262,42 @@ def test_every_request_caps_how_long_the_answer_may_run(fake, backend):
     assert calls[1]["json"]["max_tokens"] == chat_completions.CHAT_MAX_TOKENS
 
 
+def test_ai_chat_turns_have_room_for_a_whole_animation(fake, backend):
+    """GPT-6.3 Astra's tracked Three.js animation (its thinking counts too) was
+    cut off at 4,096 tokens every time."""
+    from llm.providers.adapters import chat_completions
+
+    calls = fake({"/chat/completions": reply("ok")}).calls
+    backend.chat([{"role": "user", "content": "hi"}], [])
+    assert calls[0]["json"]["max_tokens"] == chat_completions.CHAT_MAX_TOKENS >= 32768
+
+
+def test_a_provider_that_refuses_the_chat_limit_is_asked_again_with_the_old_one(fake, backend):
+    from llm.providers.adapters import chat_completions
+
+    calls = fake({"/chat/completions": [
+        Response(400, {"error": {"message": "max_tokens is too large: 32768. This model supports at most 8192"}}),
+        reply("ok"),
+    ]}).calls
+    turn = backend.chat([{"role": "user", "content": "hi"}], [])
+    assert turn.text == "ok"
+    assert [c["json"]["max_tokens"] for c in calls] == [chat_completions.CHAT_MAX_TOKENS,
+                                                       chat_completions.CHAT_FALLBACK_TOKENS]
+
+
+def test_a_tool_call_cut_off_by_the_limit_says_so_instead_of_running_half(fake, backend):
+    fake({"/chat/completions": Response(200, {"choices": [{"finish_reason": "length", "message": {
+        "content": None,
+        "tool_calls": [{"id": "c1", "type": "function",
+                        "function": {"name": "add_animation", "arguments": '{"html": "<html><body><div'}}],
+    }}]})})
+    with pytest.raises(LLMError) as err:
+        backend.chat([{"role": "user", "content": "animate"}],
+                     [{"type": "function", "function": {"name": "add_animation", "parameters": {}}}])
+    assert err.value.kind == "bad_response"
+    assert "ran out of room" in err.value.message and KEY not in err.value.message
+
+
 def test_a_free_models_limit_says_so_and_names_the_paid_version(fake, tmp_path):
     """Measured: a two-hour stream stopped at its first request on
     gemma-4-31b-it:free with "rate limiting your key", which reads like the

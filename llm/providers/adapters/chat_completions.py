@@ -13,7 +13,13 @@ from llm.providers.http import send
 # stream's scoring was still going after twenty minutes. Room enough for a
 # reasoning model's thinking and the answer (gpt-oss used ~3,300 on a chunk).
 GENERATE_MAX_TOKENS = 8192
-CHAT_MAX_TOKENS = 4096
+# AI Chat's turns write whole HyperFrames compositions as tool arguments, and
+# a reasoning model's thinking counts toward the same limit: 4,096 cut a
+# tracked Three.js animation from GPT-6.3 Astra off every time, and the app
+# then dropped the half-written page. A provider that refuses this much is
+# asked again with the old limit.
+CHAT_MAX_TOKENS = 32768
+CHAT_FALLBACK_TOKENS = 4096
 
 # The response format each (provider, model) turned out to accept. A model
 # that refuses a strict schema is asked for plain JSON next time straight away,
@@ -70,8 +76,20 @@ def chat(spec: ProviderSpec, key: str, model: str, messages: list[dict], tools: 
     body: dict = {"model": model, "max_tokens": CHAT_MAX_TOKENS, "messages": [_message(m) for m in messages]}
     if tools:
         body["tools"] = tools
-    data = send(spec, key, "POST", "/chat/completions", json_body=spec.body_extras(body))
-    message = _choice(spec, data).get("message") or {}
+    try:
+        data = send(spec, key, "POST", "/chat/completions", json_body=spec.body_extras(body))
+    except LLMError as e:
+        if not _limit_refused(e):
+            raise
+        body = {**body, "max_tokens": CHAT_FALLBACK_TOKENS}
+        data = send(spec, key, "POST", "/chat/completions", json_body=spec.body_extras(body))
+    choice = _choice(spec, data)
+    message = choice.get("message") or {}
+    if choice.get("finish_reason") == "length" and message.get("tool_calls"):
+        # A tool call cut off mid-way has half its arguments: running it would
+        # fail with a message about the wrong thing ("Give exactly one of...").
+        raise LLMError("bad_response", f"The {spec.label} model's answer ran out of room before it finished. "
+                                       "Ask again, or pick a model that writes longer answers.")
     calls = []
     for call in message.get("tool_calls") or []:
         fn = call.get("function") or {}
@@ -123,6 +141,13 @@ def _message(m: dict) -> dict:
     if role == "tool":
         return {"role": "tool", "tool_call_id": m.get("tool_call_id", ""), "content": str(m.get("content") or "")}
     return {"role": role, "content": str(m.get("content") or "")}
+
+
+def _limit_refused(error: LLMError) -> bool:
+    """The provider refused the output limit itself (some cap max_tokens below
+    what AI Chat asks for)."""
+    text = str(getattr(error, "message", "") or error).lower()
+    return "max_tokens" in text or "max tokens" in text or "maximum context" in text or "max_completion_tokens" in text
 
 
 def _choice(spec: ProviderSpec, data: dict) -> dict:
