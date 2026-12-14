@@ -538,7 +538,10 @@ def _main_lane(result: dict) -> str:
     tracks = _timeline(result).get("tracks") or []
     if not tracks:
         raise automation.EditorError("The editor's project has no lane to put the video on.")
-    return tracks[-1]["id"]
+    # The summary lists lanes from the top down (Concat 0.2.14): the video
+    # goes on the top one of a new project's empty lanes, so it sits right
+    # under the captions on the timeline, as in 3.0.
+    return tracks[0]["id"]
 
 
 def _on_lane(result: dict, lane: str) -> list[dict]:

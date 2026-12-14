@@ -72,7 +72,8 @@ def summary(p: dict, created=None) -> dict:
                     "fps": frame["rate"]["num"] / frame["rate"]["den"]},
         "timeline": {"id": tl["id"], "name": tl["name"], "clips": shown,
                      "duration": max((c["end"] for c in shown), default=0.0),
-                     "tracks": [{"id": t["id"], "index": i} for i, t in enumerate(tl["tracks"])]},
+                     "tracks": [{"id": t["id"], "index": i}                  # top down, as the engine
+                                for i, t in enumerate(reversed(tl["tracks"]))]},
     }
     if created is not None:
         out["createdId"] = created
