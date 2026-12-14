@@ -356,7 +356,7 @@ flowchart TD
 
 सोर्स से चलाने के लिए वे चीज़ें चाहिए जो वरना इंस्टॉलर आपके लिए साथ लाता:
 
-- **Python 3.11** (3.10 पर, और 3.13 या नए पर, हर लाइब्रेरी इंस्टॉल नहीं होती) और **Node.js 22 LTS**। Python 3.11 को `winget install Python.Python.3.11` से इंस्टॉल करें।
+- **Python 3.11** (3.10 पर, और 3.13 या नए पर, हर लाइब्रेरी इंस्टॉल नहीं होती) और **Node.js 22.12+**। Python 3.11 को `winget install Python.Python.3.11` से इंस्टॉल करें।
 - **[FFmpeg](https://ffmpeg.org/download.html) 5.1 या नया**, या टेस्ट किया हुआ 8.1.2 पाने के लिए `python scripts/fetch_ffmpeg.py`
 - **[Ollama](https://ollama.com)**, जिसमें एक मॉडल pull किया हुआ हो: `ollama pull gemma:7b`
 - **Windows 10 22H2 या 11, x64**, और **AVX2** वाला CPU

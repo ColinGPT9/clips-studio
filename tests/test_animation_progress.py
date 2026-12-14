@@ -62,7 +62,7 @@ def fake_cli(monkeypatch, tmp_path):
 
     def spawn(cmd, cwd=None, env=None, **kw):
         if cmd[-1] == "--version":
-            return subprocess.CompletedProcess(cmd, 0, "v22.11.0\n", "")
+            return subprocess.CompletedProcess(cmd, 0, "v22.23.5\n", "")
         args = cmd[2:]
         state["calls"].append(args)
         out = ""

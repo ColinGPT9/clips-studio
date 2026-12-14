@@ -10,6 +10,18 @@ fixed were often broken in a way that only showed up on somebody else's machine.
 
 ## Unreleased
 
+### Changed
+
+- **The app now runs on Electron 45 (Chromium 156).** It was on Electron 31. This brings two
+  years of Chromium security fixes, and it is the change a community contributor made so the app
+  can start on macOS (#259). Your settings carry over. File pickers now open in the
+  folder you picked from last time, for each kind of file (videos, music, images, plugin folders).
+  Building the app from source needs Node.js 22.12 or newer.
+- **Animations run on HyperFrames 0.10.33.** It was 0.9.94. Renders that use no WebGL no longer
+  refuse to start, and their headless Chrome moves to 158.0.8127.107. Running animations from source
+  needs Node.js 22.19 or newer; a checkout uses the Node that `scripts/fetch_node.py` puts in
+  `vendor/node` before the one on PATH.
+
 ### Fixed
 
 - **YouTube downloads no longer sit at one percentage forever.** When a download, or the look

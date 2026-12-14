@@ -354,7 +354,7 @@ GPU-তে LLM।
 
 সোর্স থেকে চালাতে সেই জিনিসগুলো লাগবে, যেগুলো নইলে ইনস্টলার আপনার জন্য সঙ্গে নিয়ে আসত:
 
-- **Python 3.11** (3.10-এ, আর 3.13 বা নতুনটায় সব লাইব্রেরি ইনস্টল হয় না) আর **Node.js 22 LTS**। `winget install Python.Python.3.11` দিয়ে Python 3.11 ইনস্টল করুন।
+- **Python 3.11** (3.10-এ, আর 3.13 বা নতুনটায় সব লাইব্রেরি ইনস্টল হয় না) আর **Node.js 22.12+**। `winget install Python.Python.3.11` দিয়ে Python 3.11 ইনস্টল করুন।
 - **[FFmpeg](https://ffmpeg.org/download.html) 5.1 বা নতুন**, অথবা পরীক্ষা করা 8.1.2 পেতে `python scripts/fetch_ffmpeg.py`
 - **[Ollama](https://ollama.com)**, তাতে একটা মডেল pull করা: `ollama pull gemma:7b`
 - **Windows 10 22H2 বা 11, x64**, আর **AVX2** সহ একটা CPU

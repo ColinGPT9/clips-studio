@@ -234,7 +234,7 @@ flowchart TD
 
 ソースから実行する場合は、本来インストーラーに同梱されているものを自分で用意する必要があります。
 
-- **Python 3.11**（3.10 と 3.13 以降では一部のライブラリをインストールできません）と **Node.js 22 LTS**。Python 3.11 は `winget install Python.Python.3.11` でインストールできます。
+- **Python 3.11**（3.10 と 3.13 以降では一部のライブラリをインストールできません）と **Node.js 22.12+**。Python 3.11 は `winget install Python.Python.3.11` でインストールできます。
 - **[FFmpeg](https://ffmpeg.org/download.html) 5.1 以降**、または `python scripts/fetch_ffmpeg.py` で入るテスト済みの 8.1.2
 - モデルを pull 済みの **[Ollama](https://ollama.com)**：`ollama pull gemma:7b`
 - **Windows 10 22H2 または 11（x64）**と、**AVX2** 対応の CPU

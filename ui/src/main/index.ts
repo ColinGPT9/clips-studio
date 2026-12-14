@@ -28,6 +28,7 @@ import { basename, join } from 'node:path'
 import { isInstallingUpdate, setupUpdater } from './updater'
 import { isMicrosoftStore } from './distribution'
 import { dropStalePartials } from './stalePartials'
+import { lastFolder, rememberFolder } from './pickerFolders'
 import { closeEditor, confirmQuitWhileExporting, editorRunning, setupEditor, watchEditorWindow } from './editor'
 import { noteEngineLog, openEngineLog } from './engineLog'
 
@@ -539,13 +540,16 @@ function createWindow(): void {
 ipcMain.handle('pick-audio-file', async () => {
   const result = await dialog.showOpenDialog({
     title: 'Choose background music',
+    defaultPath: await lastFolder('audio'),
     properties: ['openFile'],
     filters: [
       { name: 'Audio', extensions: ['mp3', 'wav', 'm4a', 'aac', 'ogg', 'flac'] },
       { name: 'All files', extensions: ['*'] }
     ]
   })
-  return result.canceled ? null : result.filePaths[0]
+  if (result.canceled) return null
+  rememberFolder('audio', result.filePaths[0])
+  return result.filePaths[0]
 })
 
 // `title`: the caller's own words (already translated), for a use that makes
@@ -553,25 +557,31 @@ ipcMain.handle('pick-audio-file', async () => {
 ipcMain.handle('pick-video-file', async (_event, title?: unknown) => {
   const result = await dialog.showOpenDialog({
     title: typeof title === 'string' && title.trim() && title.length <= 200 ? title : 'Choose a video to make clips from',
+    defaultPath: await lastFolder('video'),
     properties: ['openFile'],
     filters: [
       { name: 'Video', extensions: ['mp4', 'mov', 'mkv', 'avi', 'webm', 'm4v', 'ts', 'flv'] },
       { name: 'All files', extensions: ['*'] }
     ]
   })
-  return result.canceled ? null : result.filePaths[0]
+  if (result.canceled) return null
+  rememberFolder('video', result.filePaths[0])
+  return result.filePaths[0]
 })
 
 ipcMain.handle('pick-video-files', async () => {
   const result = await dialog.showOpenDialog({
     title: 'Choose videos to add to the queue',
+    defaultPath: await lastFolder('video'),
     properties: ['openFile', 'multiSelections'],
     filters: [
       { name: 'Video', extensions: ['mp4', 'mov', 'mkv', 'avi', 'webm', 'm4v', 'ts', 'flv'] },
       { name: 'All files', extensions: ['*'] }
     ]
   })
-  return result.canceled ? [] : result.filePaths
+  if (result.canceled) return []
+  rememberFolder('video', result.filePaths[0])
+  return result.filePaths
 })
 
 // Desktop notification for a finished video / finished queue. Text only: no
@@ -605,12 +615,14 @@ const THUMBNAIL_MAX_BYTES = 2 * 1024 * 1024
 ipcMain.handle('pick-thumbnail-image', async () => {
   const result = await dialog.showOpenDialog({
     title: 'Choose a thumbnail',
+    defaultPath: await lastFolder('image'),
     properties: ['openFile'],
     // YouTube takes JPEG and PNG. WebP is deliberately absent.
     filters: [{ name: 'Image', extensions: ['png', 'jpg', 'jpeg'] }]
   })
   if (result.canceled || !result.filePaths[0]) return null
   const path = result.filePaths[0]
+  rememberFolder('image', path)
   try {
     const { open } = await import('node:fs/promises')
     // One handle for both the size check and the read. Calling stat(path) and
@@ -637,13 +649,16 @@ ipcMain.handle('pick-thumbnail-image', async () => {
 ipcMain.handle('pick-image-file', async () => {
   const result = await dialog.showOpenDialog({
     title: 'Choose a logo image',
+    defaultPath: await lastFolder('image'),
     properties: ['openFile'],
     filters: [
       { name: 'Image', extensions: ['png', 'jpg', 'jpeg', 'webp'] },
       { name: 'All files', extensions: ['*'] }
     ]
   })
-  return result.canceled ? null : result.filePaths[0]
+  if (result.canceled) return null
+  rememberFolder('image', result.filePaths[0])
+  return result.filePaths[0]
 })
 
 // Donation popup: PayPal opens in a small in-app window instead of the
@@ -806,8 +821,15 @@ ipcMain.handle('open-external', (_event, url: unknown) => {
 // sitting on the clipboard is never readable from the page.
 const KEY_SHAPE = /^[A-Za-z0-9_\-.]{20,200}$/
 
-ipcMain.handle('read-clipboard-key', () => {
-  const text = clipboard.readText().trim()
+// Electron 44 made the clipboard's readText return a Promise (it was a plain
+// string before). Awaiting covers both, so this works on either version.
+ipcMain.handle('read-clipboard-key', async () => {
+  let text = ''
+  try {
+    text = String((await clipboard.readText()) ?? '').trim()
+  } catch {
+    return ''
+  }
   return KEY_SHAPE.test(text) ? text : ''
 })
 
@@ -874,9 +896,12 @@ ipcMain.handle('open-catalog-link', (event, url: unknown, ours: unknown) =>
 ipcMain.handle('pick-plugin-folder', async () => {
   const result = await dialog.showOpenDialog({
     title: 'Choose the pipeline folder (the one with clipskitty.yaml)',
+    defaultPath: await lastFolder('plugin'),
     properties: ['openDirectory']
   })
-  return result.canceled ? null : result.filePaths[0]
+  if (result.canceled) return null
+  rememberFolder('plugin', result.filePaths[0])
+  return result.filePaths[0]
 })
 
 // Folder picker for choosing where exported clips are saved.

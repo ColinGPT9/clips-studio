@@ -353,7 +353,7 @@ chưa có bản dựng cho Mac và người duy trì dự án không có máy Ma
 
 Chạy từ mã nguồn cần những thứ mà bộ cài đặt lẽ ra đã gói sẵn cho bạn:
 
-- **Python 3.11** (3.10, và 3.13 trở lên, không cài được mọi thư viện) và **Node.js 22 LTS**. Cài Python 3.11 bằng `winget install Python.Python.3.11`.
+- **Python 3.11** (3.10, và 3.13 trở lên, không cài được mọi thư viện) và **Node.js 22.12+**. Cài Python 3.11 bằng `winget install Python.Python.3.11`.
 - **[FFmpeg](https://ffmpeg.org/download.html) 5.1 trở lên**, hoặc `python scripts/fetch_ffmpeg.py` để lấy bản 8.1.2 đã được kiểm thử
 - **[Ollama](https://ollama.com)** đã tải một mô hình: `ollama pull gemma:7b`
 - **Windows 10 22H2 hoặc 11, x64**, và CPU có **AVX2**

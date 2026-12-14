@@ -353,7 +353,7 @@ para Mac e o mantenedor não tem um Mac para testar. Veja
 
 Rodar a partir do código-fonte exige as coisas que o instalador traria para você:
 
-- **Python 3.11** (no 3.10, e no 3.13 ou mais novo, nem todas as bibliotecas instalam) e **Node.js 22 LTS**. Instale o Python 3.11 com `winget install Python.Python.3.11`.
+- **Python 3.11** (no 3.10, e no 3.13 ou mais novo, nem todas as bibliotecas instalam) e **Node.js 22.12+**. Instale o Python 3.11 com `winget install Python.Python.3.11`.
 - **[FFmpeg](https://ffmpeg.org/download.html) 5.1 ou mais novo**, ou `python scripts/fetch_ffmpeg.py` para a versão testada 8.1.2
 - **[Ollama](https://ollama.com)** com um modelo baixado: `ollama pull gemma:7b`
 - **Windows 10 22H2 ou 11, x64**, e uma CPU com **AVX2**

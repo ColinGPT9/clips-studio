@@ -369,7 +369,7 @@ varsa ve yardım etmek istiyorsanız
 Kaynaktan çalıştırmak için, kurulum programının normalde sizin için paketlediği şeyler
 gerekir:
 
-- **Python 3.11** (3.10 ile 3.13 ve sonrası her kütüphaneyi kuramaz) ve **Node.js 22 LTS**. Python 3.11'i `winget install Python.Python.3.11` ile kurabilirsiniz.
+- **Python 3.11** (3.10 ile 3.13 ve sonrası her kütüphaneyi kuramaz) ve **Node.js 22.12+**. Python 3.11'i `winget install Python.Python.3.11` ile kurabilirsiniz.
 - **[FFmpeg](https://ffmpeg.org/download.html) 5.1 veya daha yenisi**, ya da test edilmiş 8.1.2 için `python scripts/fetch_ffmpeg.py`
 - Bir model indirilmiş **[Ollama](https://ollama.com)**: `ollama pull gemma:7b`
 - **Windows 10 22H2 veya 11, x64** ve **AVX2** destekli bir işlemci

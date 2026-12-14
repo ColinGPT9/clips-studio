@@ -66,7 +66,7 @@ Details: [`docs/API.md` › Results](../API.md#results).
 |---|---|---|
 | `GET /animations/catalog` | experimental | HyperFrames catalog blocks, or one block's variables. |
 | `GET /animations/guide` | experimental | A short how-to from HyperFrames' own docs. |
-| `GET /animations/status` | experimental | Whether HyperFrames is set up: Node 22+ and the package. |
+| `GET /animations/status` | experimental | Whether HyperFrames is set up: Node 22.19+ and the package. |
 | `DELETE /clips/{clip_id}/animations` | experimental | Take the animation layers off a clip's editor project, or say it has none. |
 | `GET /clips/{clip_id}/animations` | experimental | The animations a clip has now, and its editor project's animation layers. |
 | `POST /clips/{clip_id}/animations` | experimental | Make one animation for a clip as a transparent MOV: a layer of its editor project when it has one, else for its re-render. |
