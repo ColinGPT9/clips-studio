@@ -19,6 +19,16 @@ fixed were often broken in a way that only showed up on somebody else's machine.
 - **Changes from the app go into the editor as one step.** A new layout, language tabs or an
   animation added while the project is closed is now made by the editor itself, all of it or none
   of it, so a project is never left half changed.
+- **Your AI apps still edit the open project in the new editor.** With **Let AI apps edit the open
+  project** on (Settings → AI → Connect AI apps, off until you turn it on), Claude Code, Claude
+  Desktop or Codex on your PC can change the project open on the Editor page through the editor's
+  own MCP server, `clips-kitty-editor.exe --mcp window`. Each change is on screen at once and one
+  Ctrl+Z takes it back. With the switch off, no app on your PC can reach the editor. Clips Kitty's
+  own MCP server (animations, clips, posts, AI Chat) is the same as before.
+- **See and move what the crop cut off, in the new editor too.** A tall clip from a wide video
+  still opens as the wide video with the cut-off sides shown faded around the frame; you slide
+  each shot left or right, the shots you don't touch keep following the action, and right-click
+  → **Automatic framing** puts a shot back. Projects made in 3.0 keep their framing.
 
 ## 3.0.0 (2026-12-06): the Clips Kitty Editor, animations and AI Chat
 

@@ -188,7 +188,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 export interface AIAppsState {
   on: boolean
   serving: boolean
-  reason: 'serving' | 'no_project' | 'old_editor' | 'taken' | 'off'
+  reason: 'serving' | 'no_project' | 'old_editor' | 'taken' | 'failed' | 'off'
   lines: {
     claude_code: string
     claude_desktop: string
