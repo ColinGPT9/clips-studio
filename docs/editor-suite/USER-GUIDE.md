@@ -229,7 +229,7 @@ If you don't see **Editor** in the menu on the left, your copy of Clips Kitty do
 In the editor:
 
 - The video is your clip with the AI's framing. The parts you cut are separate pieces on the timeline: drag a piece's edge to take a cut back.
-- A tall clip from a wide video opens as the wide video. Click a shot and pause: the sides the crop cuts off show faded around the frame. Drag the picture left or right to move the whole shot; the shots you don't touch keep following the action. Right-click a shot and pick **Automatic framing** to put it back where the AI framed it. One **Ctrl+Z** takes back a slide.
+- A tall clip from a wide video opens as the wide video. Click a shot and pause: the sides the crop cuts off show faded around the frame. Drag the picture left or right to move the whole shot. A shot is one camera shot of the video, from one camera cut to the next. The shot you move stays where you put it for all of its length and stops following the action; the shots you don't touch keep following it. If you cut a shot into pieces yourself, its pieces still move together. Right-click a shot and pick **Automatic framing** to put the whole shot, every piece of it, back where the AI framed it. One **Ctrl+Z** takes back a slide.
 - The captions are text on their own track. Click one to change its words, colour or size.
 - The hook, music and watermark are there as their own items when the clip has them.
 - Each animation added with **AI Chat** (a lower third, a subscribe button, a title card) is a layer of its own on top, named **Animation:** and what it is. Drag it, trim it, make it smaller in a corner, fade it or delete it like any other layer. Your export shows it as the editor does.
