@@ -1,0 +1,443 @@
+{
+ "activeTimelineId": "TL1",
+ "clips": [
+  {
+   "crop": {
+    "bottom": 0.0,
+    "left": 0.279167,
+    "right": 0.211458,
+    "top": 0.0
+   },
+   "duration": 21.140000000000043,
+   "fadeIn": 0.0,
+   "fadeOut": 0.0,
+   "filters": [],
+   "id": "c2",
+   "kind": "video",
+   "kittyReframe": {
+    "auto": {
+     "crop": {
+      "bottom": 0.0,
+      "left": 0.279167,
+      "right": 0.211458,
+      "top": 0.0
+     }
+    },
+    "axes": "x",
+    "by": "crop",
+    "shot": "game-0",
+    "v": 1
+   },
+   "kittyRole": "game",
+   "kittyTimeLink": "c2",
+   "mediaId": "m1",
+   "name": "Gameplay",
+   "offsetX": 0.0,
+   "offsetY": 0.189583,
+   "opacity": 1.0,
+   "preservePitch": true,
+   "rotation": 0.0,
+   "scale": 1.0,
+   "sourceStart": 323.34,
+   "speed": 1.0,
+   "start": 0.0,
+   "stretchY": 0.999465,
+   "trackId": "T4",
+   "videoEffects": [],
+   "volume": 0.6324
+  },
+  {
+   "crop": {
+    "bottom": 0.101852,
+    "left": 0.019792,
+    "right": 0.730208,
+    "top": 0.6
+   },
+   "duration": 21.140000000000043,
+   "fadeIn": 0.0,
+   "fadeOut": 0.0,
+   "filters": [],
+   "id": "c6",
+   "kind": "video",
+   "kittyRole": "cam_fill",
+   "kittyTimeLink": "c2",
+   "mediaId": "m1",
+   "muted": true,
+   "name": "Webcam blur",
+   "offsetX": 0.0,
+   "offsetY": -0.310417,
+   "opacity": 1.0,
+   "preservePitch": true,
+   "rotation": 0.0,
+   "scale": 1.0,
+   "sourceStart": 323.34,
+   "speed": 1.0,
+   "start": 0.0,
+   "stretchY": 1.004831,
+   "trackId": "t5",
+   "videoEffects": [
+    {
+     "enabled": true,
+     "id": "concat.gaussian-blur",
+     "params": {
+      "radius": 50.0
+     }
+    }
+   ],
+   "volume": 0.6324
+  },
+  {
+   "crop": {
+    "bottom": 0.118234,
+    "left": 0.019792,
+    "right": 0.730208,
+    "top": 0.6
+   },
+   "duration": 21.140000000000043,
+   "fadeIn": 0.0,
+   "fadeOut": 0.0,
+   "filters": [],
+   "id": "c8",
+   "kind": "video",
+   "kittyReframe": {
+    "auto": {
+     "crop": {
+      "bottom": 0.118234,
+      "left": 0.019792,
+      "right": 0.730208,
+      "top": 0.6
+     }
+    },
+    "axes": "xy",
+    "by": "crop",
+    "shot": "cam-0",
+    "v": 1
+   },
+   "kittyRole": "cam",
+   "kittyTimeLink": "c2",
+   "mediaId": "m1",
+   "muted": true,
+   "name": "Webcam",
+   "offsetX": 0.0,
+   "offsetY": -0.3,
+   "opacity": 1.0,
+   "preservePitch": true,
+   "rotation": 0.0,
+   "scale": 1.0,
+   "sourceStart": 323.34,
+   "speed": 1.0,
+   "start": 0.0,
+   "stretchY": 1.004831,
+   "trackId": "t7",
+   "videoEffects": [],
+   "volume": 0.6324
+  }
+ ],
+ "concat": "0.1.0",
+ "fonts": [],
+ "kittyPhonePreview": "reels",
+ "media": [
+  {
+   "audioCodec": "aac",
+   "audioTracks": [
+    {
+     "channels": 2,
+     "codec": "aac",
+     "index": 1,
+     "language": "und",
+     "sampleRate": 48000
+    }
+   ],
+   "duration": 602.076,
+   "frameRate": 60.0,
+   "frameRateFraction": "60/1",
+   "hasAudio": true,
+   "height": 1080,
+   "id": "m1",
+   "kind": "video",
+   "name": "local_941506d7f149.mp4",
+   "path": "C:/media/real_600s.mp4",
+   "videoCodec": "h264",
+   "width": 1920
+  }
+ ],
+ "name": "Masks and keys",
+ "timelines": [
+  {
+   "clips": [
+    {
+     "crop": {
+      "bottom": 0.0,
+      "left": 0.279167,
+      "right": 0.211458,
+      "top": 0.0
+     },
+     "duration": 21.140000000000043,
+     "fadeIn": 0.0,
+     "fadeOut": 0.0,
+     "filters": [],
+     "id": "c2",
+     "kind": "video",
+     "kittyReframe": {
+      "auto": {
+       "crop": {
+        "bottom": 0.0,
+        "left": 0.279167,
+        "right": 0.211458,
+        "top": 0.0
+       }
+      },
+      "axes": "x",
+      "by": "crop",
+      "shot": "game-0",
+      "v": 1
+     },
+     "kittyRole": "game",
+     "kittyTimeLink": "c2",
+     "mediaId": "m1",
+     "name": "Gameplay",
+     "offsetX": 0.0,
+     "offsetY": 0.189583,
+     "opacity": 1.0,
+     "preservePitch": true,
+     "rotation": 0.0,
+     "scale": 1.0,
+     "sourceStart": 323.34,
+     "speed": 1.0,
+     "start": 0.0,
+     "stretchY": 0.999465,
+     "trackId": "T4",
+     "videoEffects": [],
+     "volume": 0.6324
+    },
+    {
+     "crop": {
+      "bottom": 0.101852,
+      "left": 0.019792,
+      "right": 0.730208,
+      "top": 0.6
+     },
+     "duration": 21.140000000000043,
+     "fadeIn": 0.0,
+     "fadeOut": 0.0,
+     "filters": [],
+     "id": "c6",
+     "kind": "video",
+     "kittyRole": "cam_fill",
+     "kittyTimeLink": "c2",
+     "mediaId": "m1",
+     "muted": true,
+     "name": "Webcam blur",
+     "offsetX": 0.0,
+     "offsetY": -0.310417,
+     "opacity": 1.0,
+     "preservePitch": true,
+     "rotation": 0.0,
+     "scale": 1.0,
+     "sourceStart": 323.34,
+     "speed": 1.0,
+     "start": 0.0,
+     "stretchY": 1.004831,
+     "trackId": "t5",
+     "videoEffects": [
+      {
+       "enabled": true,
+       "id": "concat.gaussian-blur",
+       "params": {
+        "radius": 50.0
+       }
+      }
+     ],
+     "volume": 0.6324
+    },
+    {
+     "crop": {
+      "bottom": 0.118234,
+      "left": 0.019792,
+      "right": 0.730208,
+      "top": 0.6
+     },
+     "duration": 21.140000000000043,
+     "fadeIn": 0.5,
+     "fadeOut": 0.0,
+     "filters": [],
+     "id": "c8",
+     "kind": "video",
+     "kittyReframe": {
+      "auto": {
+       "crop": {
+        "bottom": 0.118234,
+        "left": 0.019792,
+        "right": 0.730208,
+        "top": 0.6
+       }
+      },
+      "axes": "xy",
+      "by": "crop",
+      "shot": "cam-0",
+      "v": 1
+     },
+     "kittyRole": "cam",
+     "kittyTimeLink": "c2",
+     "mediaId": "m1",
+     "muted": true,
+     "name": "Webcam",
+     "offsetX": 0.0,
+     "offsetY": -0.3,
+     "opacity": 0.9,
+     "preservePitch": true,
+     "rotation": 5.0,
+     "scale": 1.0,
+     "sourceStart": 323.34,
+     "speed": 1.0,
+     "start": 0.0,
+     "stretchY": 1.004831,
+     "trackId": "t7",
+     "videoEffects": [],
+     "volume": 0.3,
+     "masks": [
+      {
+       "id": "kitty",
+       "name": "Clips Kitty",
+       "mode": "add",
+       "source": {
+        "kind": "shape",
+        "shape": "circle",
+        "width": 0.8,
+        "height": 0.7,
+        "roundness": 0.0
+       },
+       "x": 0.01,
+       "y": -0.02,
+       "rotation": 0.0,
+       "scale": 1.0,
+       "feather": 0.0,
+       "expand": 0.0,
+       "opacity": 1.0
+      }
+     ],
+     "keys": [
+      {
+       "at": 0.0,
+       "property": "scale",
+       "value": 1.0,
+       "ease": [
+        0.0,
+        0.0,
+        1.0,
+        1.0
+       ]
+      },
+      {
+       "at": 0.5,
+       "property": "scale",
+       "value": 1.2,
+       "ease": [
+        0.42,
+        0.0,
+        1.0,
+        1.0
+       ]
+      },
+      {
+       "at": 0.75,
+       "property": "opacity",
+       "value": 0.5,
+       "ease": "hold"
+      }
+     ],
+     "background": {
+      "kind": "color",
+      "color": "#112233"
+     },
+     "stretchX": 1.1
+    }
+   ],
+   "id": "TL1",
+   "name": "Timeline 1",
+   "tracks": [
+    {
+     "id": "T1",
+     "muted": false,
+     "visible": true
+    },
+    {
+     "id": "T2",
+     "muted": false,
+     "visible": true
+    },
+    {
+     "id": "T3",
+     "muted": false,
+     "visible": true
+    },
+    {
+     "id": "T4",
+     "kittyRole": "game",
+     "muted": false,
+     "visible": true
+    },
+    {
+     "id": "t5",
+     "kittyRole": "cam_fill",
+     "muted": false,
+     "visible": true
+    },
+    {
+     "id": "t7",
+     "kittyRole": "cam",
+     "muted": false,
+     "visible": true
+    }
+   ],
+   "video": {
+    "height": 1920,
+    "rateDen": 1,
+    "rateNum": 60,
+    "width": 1080
+   }
+  }
+ ],
+ "tracks": [
+  {
+   "id": "T1",
+   "muted": false,
+   "visible": true
+  },
+  {
+   "id": "T2",
+   "muted": false,
+   "visible": true
+  },
+  {
+   "id": "T3",
+   "muted": false,
+   "visible": true
+  },
+  {
+   "id": "T4",
+   "kittyRole": "game",
+   "muted": false,
+   "visible": true
+  },
+  {
+   "id": "t5",
+   "kittyRole": "cam_fill",
+   "muted": false,
+   "visible": true
+  },
+  {
+   "id": "t7",
+   "kittyRole": "cam",
+   "muted": false,
+   "visible": true
+  }
+ ],
+ "version": 2,
+ "video": {
+  "height": 1920,
+  "rateDen": 1,
+  "rateNum": 60,
+  "width": 1080
+ }
+}

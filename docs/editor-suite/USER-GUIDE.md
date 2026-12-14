@@ -229,6 +229,7 @@ If you don't see **Editor** in the menu on the left, your copy of Clips Kitty do
 In the editor:
 
 - The video is your clip with the AI's framing. The parts you cut are separate pieces on the timeline: drag a piece's edge to take a cut back.
+- A tall clip from a wide video opens as the wide video. Click a shot and pause: the sides the crop cuts off show faded around the frame. Drag the picture left or right to move the whole shot. A shot is one camera shot of the video, from one camera cut to the next. The shot you move stays where you put it for all of its length and stops following the action; the shots you don't touch keep following it. If you cut a shot into pieces yourself, its pieces still move together. Right-click a shot and pick **Automatic framing** to put the whole shot, every piece of it, back where the AI framed it. One **Ctrl+Z** takes back a slide.
 - The captions are text on their own track. Click one to change its words, colour or size.
 - The hook, music and watermark are there as their own items when the clip has them.
 - Each animation added with **AI Chat** (a lower third, a subscribe button, a title card) is a layer of its own on top, named **Animation:** and what it is. Drag it, trim it, make it smaller in a corner, fade it or delete it like any other layer. Your export shows it as the editor does.
@@ -368,7 +369,6 @@ Once you've exported a clip from the editor, anything that makes the clip again 
 The old clip editor (Quick edit) had a few tools that Clips Kitty Editor doesn't have yet. They come back in later updates:
 
 - **Remember for this creator** for a gaming or reaction layout. Next, in the gaming update. (Switching a clip's gaming layout is in **Layout…**, above.)
-- **Automatic** framing for a clip. In the reframing update.
 - The note on a **Vertical Live** clip's framing. In the editor's own panel. (**Letterbox** and **Center** are in **Layout…**, above.)
 - **Word tools:** muting or cutting a single word by clicking it, censoring swear words, and tightening pauses and filler words. In the editor's own panel. Until then, split the video at the word with the split tool and mute or delete that piece by hand.
 - **Swap speakers** for the second speaker's caption colour. In the same panel update. Until then, change a caption's colour in the editor by hand.
@@ -418,6 +418,8 @@ Music and sound, volume and fades, colour looks and effects, titles and text, an
 
 - ChatGPT and Claude on the web can't reach an app on your PC. Use an AI app that runs on your PC.
 - If another Clips Kitty Editor window is already open to AI apps, the card says so: close it, then turn the switch off and on again.
+- If the card says the editor could not open itself to AI apps, turn the switch off and on again.
+- An app can't start an export, change the project's frame size, or make and open other projects. Export from the editor's **Export** button.
 - Clips Kitty doesn't count or record what AI apps do.
 
 ## Captions and text in the editor

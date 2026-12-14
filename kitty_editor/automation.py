@@ -24,6 +24,7 @@ from pathlib import Path
 CALL_TIMEOUT = 120.0        # seconds one call may take
 PROTOCOL = "2025-06-18"
 VERSION_PREFIX = "clips-kitty-editor "
+HOST_ENV = "CLIPS_KITTY_HOST"
 
 
 class EditorError(RuntimeError):
@@ -68,6 +69,9 @@ class Session:
         self._lines: queue.Queue = queue.Queue()
         env = dict(os.environ)
         env["CONCAT_MCP_ROOTS"] = os.pathsep.join(str(Path(r)) for r in roots)
+        # Clips Kitty's own process: the fork takes its kittyPatch only from
+        # an editor started so (never from AI apps on this PC).
+        env[HOST_ENV] = "1"
         Path(log_path).parent.mkdir(parents=True, exist_ok=True)
         self._log = open(log_path, "a", encoding="utf-8", errors="replace")
         try:

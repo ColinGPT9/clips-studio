@@ -14,7 +14,7 @@ import json
 import pytest
 
 from gaming import layout
-from kitty_editor import languages, sections
+from kitty_editor import languages, saved, sections
 
 CAM = [0.02, 0.05, 0.25, 0.30]
 CAM2 = [0.73, 0.05, 0.25, 0.30]
@@ -240,7 +240,6 @@ def test_placing_keeps_the_cuts_and_puts_the_sections_right_above_the_main_lane(
                 assert c["muted"] is True and "background" not in c and int(c["id"][1:]) > highest
                 assert c["name"] in ("Webcam", "Game UI", "Webcam blur")
         assert [c for c in timeline["clips"] if c["kind"] != "video"] == untouched[timeline["id"]]
-    assert project["tracks"] is project["timelines"][0]["tracks"]
 
 
 def test_placing_again_takes_the_earlier_sections_off_first():
@@ -324,21 +323,16 @@ def test_with_a_caption_record_every_caption_title_shares_the_look_link():
     for timeline in project["timelines"]:
         looks = {c["text"]["content"]: c.get(sections.LOOK_LINK) for c in timeline["clips"] if c["kind"] == "text"}
         assert looks == {"hello": "captions", "there": "captions", "WATCH THIS": None, "@me": None}
-    assert project["clips"] is project["timelines"][0]["clips"]
 
 
-def test_link_captions_file_links_every_tab_and_keeps_the_rest(tmp_path):
+def test_finish_clip_links_every_tab_and_keeps_the_rest():
     project = _project()
-    (tmp_path / "concat.json").write_text(json.dumps(project), encoding="utf-8")
-    sections.link_captions_file(tmp_path, None)                     # no captions: the file is left alone
-    assert json.loads((tmp_path / "concat.json").read_text(encoding="utf-8")) == project
-    sections.link_captions_file(tmp_path, {"follow": None})         # no record: the lane with the most titles
-    saved = json.loads((tmp_path / "concat.json").read_text(encoding="utf-8"))
+    assert sections.finish_clip(None)(copy.deepcopy(project)) == project      # no captions: nothing changes
+    saved = sections.finish_clip({"follow": None})(copy.deepcopy(project))      # no record: the lane with the most titles
     for timeline in saved["timelines"]:
         assert [c.get(sections.LOOK_LINK) for c in timeline["clips"] if c["kind"] == "text"] == ["captions"] * 2
         assert all(sections.LOOK_LINK not in c for c in timeline["clips"] if c["kind"] != "text")
-    assert saved["clips"] == saved["timelines"][0]["clips"]
-    assert not (tmp_path / "concat.json.tmp").exists()
+    assert sections.finish_clip(None, app="reels")(copy.deepcopy(project))["kittyPhonePreview"] == "reels"
 
 
 # ---- A6: the real editor draws the lanes where the auto render does ------------------------------
@@ -385,7 +379,11 @@ def test_the_real_editor_draws_each_section_where_the_auto_render_does(tmp_path,
     canvas = {"width": 1080, "height": 1920, "fps_num": 60, "fps_den": 1}
     with automation.Session(exe, [home, tmp_path], home / "build.log") as s:
         project_dir = build.apply_clip_plan(s, home, "Clip", canvas, source, plan, window=(start, length), frame=False)
-    sections.place_file(project_dir, lanes, source)
+    with automation.Session(exe, [home, tmp_path], home / "place.log") as s:
+        s.tool("project_open", path=project_dir)
+        saved.patch_open(s, project_dir, sections.finish_source(lanes, source), kind="layout", roots=[tmp_path])
+        s.tool("project_save", path=project_dir)
+        s.tool("project_close", path=project_dir, save=True)
     at = 1.5 + 0.5 / 60
     drawn = tmp_path / "editor.png"
     with automation.Session(exe, [home, tmp_path], home / "check.log") as s:
@@ -438,29 +436,23 @@ def test_the_sound_gain_never_takes_a_peak_past_the_target(monkeypatch, input_i,
 
 # ---- step RF ----------------------------------------------------------------------------------
 
-def test_two_boxes_are_two_lanes_and_place_file_cuts_places_and_tags(tmp_path):
+def test_two_boxes_are_two_lanes_and_finish_source_cuts_places_and_tags(tmp_path):
     from kitty_editor import reframe
 
     boxes = sections.framing_specs("two_boxes", 1920, 1080)
     assert [(s["role"], s["main"]) for s in boxes] == [("picture", True), ("picture2", False)]
     assert sections.NAMES["picture2"] == "Bottom box" and "two_boxes" in sections.FRAMINGS
-    project = _project()
-    (tmp_path / "concat.json").write_text(json.dumps(project), encoding="utf-8")
     keys = [[f, 300.0 if f < 300 else 1000.0] for f in sorted(set(range(0, 600, 8)) | {299, 300})]
     framing = {"v": 1, "layout": "full", "crop_w": 606, "src": [1920, 1080], "fps": "60/1", "start": 100.0,
                "seconds": 10.0, "frames": 600, "keys": keys, "shots": [[0, 300], [300, 600]]}
     lanes = reframe.lane_specs(framing)
-    sections.place_file(tmp_path, lanes, "D:/v/source.mp4", reframe=framing)
-    saved = json.loads((tmp_path / "concat.json").read_text(encoding="utf-8"))
-    for tab in saved["timelines"]:
+    placed = sections.finish_source(lanes, "D:/v/source.mp4", reframe=framing)(_project())
+    for tab in placed["timelines"]:
         main = sorted((c for c in tab["clips"] if c.get("kittyRole") == "picture"), key=lambda c: c["start"])
         # The first piece (source 104 to 107) is cut at the shot's start, 105.0, on every tab.
         assert [c["kittyReframe"]["shot"] for c in main] == ["picture-0", "picture-1", "picture-1"]
         assert [c["sourceStart"] for c in main] == pytest.approx([104.0, 105.0, 110.0])
-    assert saved["clips"] == saved["timelines"][0]["clips"]
     # Without a framing (a gaming clip, Letterbox, Center) nothing is cut.
-    (tmp_path / "concat.json").write_text(json.dumps(_project()), encoding="utf-8")
-    sections.place_file(tmp_path, sections.framing_specs("letterbox", 1920, 1080), "D:/v/source.mp4")
-    saved = json.loads((tmp_path / "concat.json").read_text(encoding="utf-8"))
-    assert len([c for c in saved["timelines"][0]["clips"] if c["kind"] == "video"]) == 2
-    assert not any("kittyReframe" in c for c in saved["timelines"][0]["clips"])
+    placed = sections.finish_source(sections.framing_specs("letterbox", 1920, 1080), "D:/v/source.mp4")(_project())
+    assert len([c for c in placed["timelines"][0]["clips"] if c["kind"] == "video"]) == 2
+    assert not any("kittyReframe" in c for c in placed["timelines"][0]["clips"])

@@ -25,6 +25,7 @@ from datetime import date
 from pathlib import Path
 
 import pytest
+from fakes.doc_editor import old_shape, write_project
 
 from core import binaries, housekeeping
 from core import state as core_state
@@ -388,7 +389,7 @@ def test_animations_from_ask_clips_kitty_are_no_longer_said_to_be_left_out():
 
 
 def saved(project_dir) -> dict:
-    return json.loads((Path(project_dir) / "concat.json").read_text(encoding="utf-8"))
+    return old_shape(project_dir)
 
 
 def test_a_clips_project_is_built_saved_and_closed(tmp_path, fake_editor, monkeypatch):
@@ -919,7 +920,7 @@ def _titles(manifest, lines, *, changes=None, moved=(), dropped=()):
         items.append({"id": f"c{i + 10}", "kind": "text", "start": start, "duration": line["end"] - line["start"],
                       "trackId": "t3", "text": {"content": (changes or {}).get(i, line["text"])}})
     project = {"activeTimelineId": "tl1", "clips": [], "timelines": [{"id": "tl1", "clips": items}]}
-    (folder / "concat.json").write_text(json.dumps(project), encoding="utf-8")
+    write_project(folder, project)
 
 
 def _with_captions(lib, manifest):
@@ -1010,7 +1011,7 @@ def _texts(manifest, items):
     base = [{"id": "v", "kind": "video", "start": 0.0, "duration": 45.4, "trackId": "T1"}]
     texts = [{"id": i, "kind": "text", "start": s, "duration": d, "text": {"content": words}}
              for i, s, d, words in items]
-    (folder / "concat.json").write_text(json.dumps({"clips": base + texts}), encoding="utf-8")
+    write_project(folder, {"clips": base + texts})
 
 
 def test_a_watermark_or_hook_at_0s_never_becomes_the_first_caption(lib, fake_editor):
@@ -1118,3 +1119,45 @@ def test_a_difference_in_spaces_alone_is_never_followed(lib, fake_editor):
         assert json.loads(lib.row(clip_id)["render_opts"])["caption_lines"] == spaced
         assert [r["language"] for r in lib.db.translations_for(clip_id)] == ["fr"]
         assert intake.subtitles_follow(lib.data_dir, lib.row(clip_id)["path"]) is True
+
+
+def test_every_speakers_captions_are_linked_and_heard_and_the_hook_and_watermark_have_lanes_of_their_own(
+        tmp_path, fake_editor, monkeypatch):
+    """Review fix:port-1: cuts and speed leave no caption record, yet both
+    speakers' captions get the look link and heard, and the hook and the
+    text watermark are never taken for captions."""
+    from kitty_editor import doc as kdoc
+    from kitty_editor import sections
+
+    monkeypatch.setenv("FAKE_KITTY_EDITOR_SECONDS", "45.4")
+    home = tmp_path / "project"
+    (home / "media").mkdir(parents=True)
+    base = home / "media" / "base.mp4"
+    base.write_bytes(b"x")
+    lines = [{"start": 0.5, "end": 3.0, "text": "first line"},
+             {"start": 3.2, "end": 9.5, "text": "second speaker", "speaker": 1},
+             {"start": 16.0, "end": 22.0, "text": "after the cut"},
+             {"start": 23.0, "end": 25.0, "text": "second speaker again", "speaker": 1}]
+    made = plan({"edit": {"keep": [[0.0, 10.0], [15.0, 40.0]], "hook": {"text": "Wait for it", "seconds": 3}},
+                 "caption_style": {"second_speaker": True}},
+                lines=lines, watermark={"type": "text", "text": "@me"})
+    canvas = {"width": 1080, "height": 1920, "fps_num": 30, "fps_den": 1}
+    with build.open_session(fake_editor, home, [base.parent]) as session:
+        project_dir = build.apply_clip_plan(
+            session, home, "Two speakers", canvas, base, made,
+            finish=lambda project, built: sections.finish_clip({"follow": None}, video=base,
+                                                               caption_lanes=built.get("caption_lanes"))(project))
+    assert len(made["caption_lanes"]) == 2                              # one lane per speaker
+    view = kdoc.view(kdoc.load(project_dir))
+    tl = view["timelines"][0]
+    tagged = {t["id"] for t in tl["tracks"] if t.get(sections.CAPTION_LANE)}
+    assert len(tagged) == 2
+    texts = {c["text"]["content"]: c for c in tl["clips"] if c["kind"] == "text"}
+    for words in ("first line", "second speaker", "after the cut", "second speaker again"):
+        assert texts[words]["trackId"] in tagged and texts[words].get("kittyLookLink") == sections.CAPTION_LOOK
+    for words in ("first line", "after the cut"):
+        assert texts[words].get(kdoc.HEARD), words
+    for other in ("Wait for it", "@me"):
+        assert texts[other]["trackId"] not in tagged and "kittyLookLink" not in texts[other]
+        assert not texts[other].get(kdoc.HEARD)
+    assert texts["Wait for it"]["trackId"] != texts["@me"]["trackId"]

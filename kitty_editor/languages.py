@@ -23,6 +23,7 @@ Standard library only when imported (kitty_editor/__init__.py).
 from __future__ import annotations
 
 import copy
+import itertools
 import json
 import os
 import re
@@ -31,7 +32,6 @@ from pathlib import Path
 from kitty_editor import registry
 
 PENDING = "pending.json"
-BACKUP = "concat.json.kf-backup"
 # The clip's own sound under a dubbed voice: multilingual/dub.py DUCK, the
 # level dubbing has always used. The person changes it on the clip.
 UNDER_VOICE = 0.12
@@ -75,12 +75,12 @@ def folder(data_dir, project_id: str) -> Path:
     return registry.folder(data_dir, project_id) / "languages"
 
 
-def _project_file(manifest: dict) -> Path:
-    return Path(str(manifest.get("project_dir") or "")) / "concat.json"
-
-
 def read_project(manifest: dict) -> dict:
-    project = json.loads(_project_file(manifest).read_text(encoding="utf-8"))
+    """The saved project in 3.0's shape (kitty_editor/doc.py view).
+    ValueError when it can't be read (or is not converted yet)."""
+    from kitty_editor import saved
+
+    project = saved.read(Path(str(manifest.get("project_dir") or "")))
     if not isinstance(project, dict):
         raise ValueError("not a project")
     return project
@@ -109,16 +109,19 @@ def _words(item: dict):
 
 def caption_items(timeline: dict, manifest: dict) -> list[dict]:
     """The caption titles of a tab, in time order: every text item on the
-    lane(s) holding the clip's captions. The lanes are those of the text
-    items matching the project's caption record (intake.edited_captions'
-    rule: both ends within 0.05 s); with no record, the lane with the most
-    text items when it has two or more."""
+    lane(s) holding the clip's captions. The lanes are those a fresh build
+    tagged as caption lanes (sections.CAPTION_LANE: every speaker's, never
+    the hook's or the watermark's); else those of the text items matching
+    the project's caption record (intake.edited_captions' rule: both ends
+    within 0.05 s); else the lane with the most text items when it has two
+    or more (a 3.0 project)."""
     texts = [c for c in timeline.get("clips") or () if isinstance(c, dict) and c.get("kind") == "text"
              and isinstance(_words(c), str)]
     record = (manifest.get("captions") or {}).get("follow") if isinstance(manifest.get("captions"), dict) else None
-    lanes: set[str] = set()
+    lanes: set[str] = {str(t.get("id")) for t in timeline.get("tracks") or ()
+                       if isinstance(t, dict) and t.get("kittyCaptions")}
     try:
-        for line in (record or {}).get("lines") or ():
+        for line in () if lanes else (record or {}).get("lines") or ():
             start, end = float(line["start"]), float(line["end"])
             for item in texts:
                 a = float(item.get("start") or 0.0)
@@ -256,20 +259,26 @@ def _music_media(project: dict, home: Path) -> set[str]:
 
 
 def _tab_for(source: dict, code: str, texts: dict, mint, music: set[str], ducked: bool, name=None) -> dict:
+    from kitty_editor import doc
     from video.caption_presets import font_for_language
 
     tab = copy.deepcopy(source)
+    # Each copy remembers the record it came from: what Clips Kitty does not
+    # know of it (word looks, effects' keys) is kept (doc.patch).
+    tab[doc.SOURCE] = source.get("id")
     tab["id"] = mint("tl")
     tab["name"] = tab_name(code, name)
     lanes = {}
     for track in tab.get("tracks") or ():
         if isinstance(track, dict):
             lanes[track.get("id")] = track["id"] = mint("t")
+    copies: dict[str, str] = {}
     for clip in tab.get("clips") or ():
         if not isinstance(clip, dict):
             continue
         old = str(clip.get("id"))
-        clip["id"] = mint("c")
+        clip[doc.SOURCE] = clip.get(doc.SOURCE) or old
+        clip["id"] = copies[old] = mint("c")
         clip["trackId"] = lanes.get(clip.get("trackId"), clip.get("trackId"))
         words = texts.get(old)
         if clip.get("kind") == "text" and isinstance(words, str) and words.strip():
@@ -283,6 +292,11 @@ def _tab_for(source: dict, code: str, texts: dict, mint, music: set[str], ducked
             clip["name"] = words.splitlines()[0][:40] or clip.get("name")
         elif ducked and clip.get("kind") in ("video", "audio") and str(clip.get("mediaId")) not in music:
             clip["volume"] = round(float(clip.get("volume", 1.0) or 0.0) * UNDER_VOICE, 4)
+    for clip in tab.get("clips") or ():
+        heard = clip.get(doc.HEARD) if isinstance(clip, dict) else None
+        if isinstance(heard, dict) and str(heard.get("clip")) in copies:
+            # Heard in the copy of its piece (doc.patch hears it there again).
+            clip[doc.HEARD] = {**heard, "clip": copies[str(heard["clip"])]}
     return tab
 
 
@@ -293,49 +307,54 @@ def apply(data_dir, project_id: str, *, exe: str, open_session=None) -> dict:
         return _apply(data_dir, project_id, exe=exe, open_session=open_session)
 
 
+def _sound_seconds(path) -> float:
+    """A voice file's length in seconds (ffprobe); 0.0 when it can't be told."""
+    import subprocess
+
+    from core.binaries import ffprobe
+
+    try:
+        done = subprocess.run([ffprobe(), "-v", "error", "-show_entries", "format=duration", "-of", "json", str(path)],
+                              capture_output=True, text=True, timeout=30,
+                              creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        return max(0.0, round(float((json.loads(done.stdout or "{}").get("format") or {}).get("duration") or 0), 3))
+    except (OSError, ValueError, TypeError, subprocess.SubprocessError):
+        return 0.0
+
+
 def _apply(data_dir, project_id: str, *, exe: str, open_session=None) -> dict:
-    """Add the pending language tabs to the saved project. Held when the
-    editor (or any other program) has the project open: nothing changes.
-    Failed when anything goes wrong on the way: the project file is put
-    back as it was and pending.json is kept for the next try."""
-    if open_session is None:
-        from kitty_editor.build import open_session
+    """Add the pending language tabs to the saved project, as one change
+    made through a headless editor (kitty_editor/saved.py): the tabs, their
+    lanes and pieces, and each dubbed tab's voice on a lane of its own at
+    the bottom. Held when the editor (or any other program) has the project
+    open: nothing changes. Failed when anything goes wrong on the way: the
+    editor takes all of it or none, and pending.json is kept for the next
+    try."""
+    from kitty_editor import doc, saved
+
     pending = _read_pending(data_dir, project_id)
     if not pending or not pending.get("languages"):
         return {"added": []}
     manifest = registry.load(data_dir, project_id)
     home = registry.folder(data_dir, project_id)
-    path = _project_file(manifest)
-    project_dir = str(path.parent)
-    from kitty_editor import automation
+    added: list[tuple[str, str, str | None]] = []       # (tab ref, code, voice file)
+    seen: dict = {}
 
-    # Whether anything holds the project: the editor's own lock, asked of a
-    # headless editor (it knows a lock left by a crash from a live one).
-    try:
-        with open_session(exe, home, [folder(data_dir, project_id)]) as probe:
-            probe.tool("project_open", path=project_dir)
-            probe.tool("project_close", path=project_dir, save=False)
-    except automation.EditorError as e:
-        raise Held(HELD) from e
-
-    backup = path.with_name(BACKUP)
-    original = path.read_bytes()
-    backup.write_bytes(original)
-    try:
-        project = json.loads(original.decode("utf-8"))
+    def change(project: dict) -> dict:
+        added.clear()
         source = source_timeline(project, manifest)
         if source is None:
             raise ValueError("no timeline to copy")
-        counter = [_highest(project)]
+        seen["source"] = source.get("id")
+        seen["before"] = [t.get("id") for t in _timelines(project)]
+        numbers = itertools.count(1)
 
         def mint(prefix: str) -> str:
-            counter[0] += 1
-            return f"{prefix}{counter[0]}"
+            return f"{doc.NEW}{prefix}{next(numbers)}"
 
         known = manifest.get("languages") or {}
         present = {t.get("id") for t in _timelines(project)}
         music = _music_media(project, home)
-        added: list[tuple[str, str, str | None]] = []       # (tab id, code, voice file)
         for code, made in pending["languages"].items():
             if any(c == code and tab in present for tab, c in known.items()):
                 continue            # it has a tab already
@@ -343,46 +362,53 @@ def _apply(data_dir, project_id: str, *, exe: str, open_session=None) -> dict:
             voice = voice if voice and Path(voice).is_file() else None
             tab = _tab_for(source, code, (made or {}).get("texts") or {}, mint, music, ducked=voice is not None,
                            name=made.get("name") if isinstance(made, dict) else None)
+            if voice:
+                target = str(Path(voice).resolve())
+                media, lane = mint("m"), mint("t")
+                project.setdefault("media", []).append({"id": media, "path": target, "$probe": target,
+                                                        "kind": "audio"})
+                tab.setdefault("tracks", []).insert(0, {"id": lane})
+                tab.setdefault("clips", []).append({
+                    "id": mint("c"), "kind": "audio", "mediaId": media, "trackId": lane, "start": 0.0,
+                    "duration": max(0.05, _sound_seconds(target)), "sourceStart": 0.0, "speed": 1.0,
+                    "name": Path(target).name})
             project["timelines"].append(tab)
             added.append((tab["id"], code, voice))
         if added:
-            first = next(t for t in project["timelines"] if t.get("id") == added[0][0])
-            project["activeTimelineId"] = first["id"]
-            # The flat mirror of the active tab every save writes (doc.rs).
-            project["tracks"], project["clips"] = first.get("tracks"), first.get("clips")
-            if isinstance(first.get("video"), dict):
-                project["video"] = first["video"]
-            _write_json(path, project)
-            voiced = [a for a in added if a[2]]
-            if voiced:
-                with open_session(exe, home, [folder(data_dir, project_id)]) as editor:
-                    editor.tool("project_open", path=project_dir)
-                    for tab_id, _code, voice in voiced:
-                        editor.tool("edit_apply", path=project_dir, command={"op": "selectTimeline", "timelineId": tab_id})
-                        media = editor.tool("media_import", path=project_dir, file=str(Path(voice).resolve()))["createdId"]
-                        lane = editor.tool("track_add", path=project_dir, bottom=True)["createdId"]
-                        editor.tool("clip_add", path=project_dir, mediaId=media, trackId=lane, start=0.0)
-                    editor.tool("edit_apply", path=project_dir,
-                                command={"op": "selectTimeline", "timelineId": added[0][0]})
-                    editor.tool("project_save", path=project_dir)
-                    editor.tool("project_close", path=project_dir, save=True)
+            project["activeTimelineId"] = added[0][0]
+        return project
+
+    roots = [folder(data_dir, project_id)] + [Path(v).parent for v in
+                                              ((m or {}).get("voice") for m in pending["languages"].values()
+                                               if isinstance(m, dict)) if v]
+    try:
+        saved.change(data_dir, project_id, change, exe=exe, kind="languages", roots=roots,
+                     open_session=open_session)
+        made: dict[str, str] = {}
+        if added:
+            document = saved.read_document(Path(str(registry.load(data_dir, project_id).get("project_dir") or "")))
+            if document is None:
+                raise ValueError("the project can't be read after the change")
+            before = set(seen.get("before") or ())
+            new_tabs = [t for t in doc.tabs(document) if t not in before]
+            if len(new_tabs) != len(added):
+                raise ValueError("the editor did not add every tab")
+            made = {ref: real for (ref, _c, _v), real in zip(added, new_tabs)}
 
         def note(m: dict) -> None:
-            m.setdefault("languages", {}).update({tab: code for tab, code, _ in added})
-            m.setdefault("source_timeline", source.get("id"))
+            m.setdefault("languages", {}).update({made[ref]: code for ref, code, _ in added})
+            m.setdefault("source_timeline", seen.get("source"))
 
         registry.update(data_dir, project_id, note)
+    except saved.Held as e:
+        raise Held(HELD) from e
     except Exception as e:
-        try:
-            path.write_bytes(original)
-        except OSError:
-            pass
         raise Failed(NOT_APPLIED) from e
     try:
         (folder(data_dir, project_id) / PENDING).unlink()
     except OSError:
         pass
-    return {"added": [{"timeline": tab, "language": code, "voice": bool(voice)} for tab, code, voice in added]}
+    return {"added": [{"timeline": made[tab], "language": code, "voice": bool(voice)} for tab, code, voice in added]}
 
 
 def language_of_tab(manifest: dict, timeline) -> str | None:

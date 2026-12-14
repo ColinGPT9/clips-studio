@@ -65,9 +65,9 @@ export interface LiveDeps {
 // command, which the engine only sends for its own layout and animation
 // changes.
 export const ALLOWED_OPS: ReadonlySet<string> = new Set([
-  'addClip', 'addClipAtFirstFree', 'addClipsInSequence', 'moveClips', 'trimClip', 'splitClips', 'removeClips',
-  'freezeFrame', 'replaceClipMedia', 'matchClip',
-  'addTextClip', 'updateClip', 'styleTextRange', 'clearTextStyles',
+  'addClip', 'addClipAtFirstFree', 'addClipsInSequence', 'moveClips', 'moveClipsToNewTrack', 'trimClip',
+  'splitClips', 'duplicateClips', 'removeClips', 'freezeFrame', 'replaceClipMedia',
+  'addTextClip', 'updateClip', 'styleTextRange', 'clearTextStyles', 'placeCaptions', 'setCaptionLook',
   'setClipSpeed', 'setClipSpeedCurve',
   'setClipTransform', 'frameClip',
   'setClipKey', 'clearClipKey', 'clearClipKeys', 'setEffectKey', 'clearEffectKey', 'clearEffectKeys', 'setMaskKey',

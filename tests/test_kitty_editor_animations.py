@@ -25,11 +25,18 @@ import threading
 from pathlib import Path
 
 import pytest
+from fakes.doc_editor import DocEditor, old_shape, view_of, write_project
 
 from kitty_editor import animations, automation, build, registry, sections
 
 FAKE = Path(__file__).resolve().parent / "fakes" / "fake_kitty_editor.py"
 NOW = "2026-11-26T12:00:00"
+
+
+@pytest.fixture(autouse=True)
+def probed(monkeypatch):
+    """An animation file's length (4 s), as the editor's own import read it."""
+    monkeypatch.setattr(registry, "probe_seconds", lambda path: 4.0)
 
 
 # ---- helpers ---------------------------------------------------------------------------------------
@@ -72,7 +79,6 @@ class Data:
         tabs = tabs or [tab()]
         doc = {"name": "Clip", "media": [{"id": "m1", "path": str(self.home / "media" / "Clip.mp4"), "kind": "video"}],
                "timelines": tabs, "activeTimelineId": active or tabs[0]["id"], "video": tabs[0]["video"]}
-        animations._mirror(doc)
         self.write(doc)
         self.manifest = registry.save(self.data_dir, {
             "schema": 1, "id": self.project_id, "name": "Clip", "kind": "clip", "state": "ready",
@@ -84,10 +90,10 @@ class Data:
             "animations": {"mode": "layers", "baked": []}})
 
     def write(self, doc):
-        (self.project_dir / "concat.json").write_text(json.dumps(doc), encoding="utf-8")
+        write_project(self.project_dir, doc)
 
     def doc(self) -> dict:
-        return json.loads((self.project_dir / "concat.json").read_text(encoding="utf-8"))
+        return view_of(self.project_dir)
 
     def animation(self, name="anim-aaaaaaaaaaaa.mov") -> Path:
         path = self.data_dir / "animations" / name
@@ -95,69 +101,10 @@ class Data:
         return path
 
 
-class FakeSession:
-    """The editor's headless automation on the real file format: just the
-    calls animations.apply makes."""
-
-    def __init__(self, fail=None, held=False):
-        self.fail, self.held, self.calls, self.doc, self.counter = fail, held, [], None, 900
-
-    def __call__(self, exe, home, roots):
-        self.roots = roots
-        return self
-
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *exc):
-        return False
-
-    def _mint(self, prefix):
-        self.counter += 1
-        return f"{prefix}{self.counter}"
-
-    def tool(self, name, **args):
-        self.calls.append(name)
-        if name == self.fail:
-            raise automation.EditorError(f"{name} failed")
-        if name == "project_open":
-            if self.held:
-                raise automation.EditorError("That project is open somewhere else.")
-            self.path = Path(args["path"]) / "concat.json"
-            self.doc = json.loads(self.path.read_text(encoding="utf-8"))
-            return {}
-        active = next(t for t in self.doc["timelines"] if t["id"] == self.doc["activeTimelineId"])
-        if name == "edit_apply":
-            assert args["command"]["op"] == "selectTimeline"
-            self.doc["activeTimelineId"] = args["command"]["timelineId"]
-            return {}
-        if name == "media_import":
-            known = next((m for m in self.doc["media"] if m["path"] == args["file"]), None)
-            if known:
-                return {"createdId": known["id"]}
-            item = {"id": self._mint("m"), "path": args["file"], "kind": "video", "duration": 4.0}
-            self.doc["media"].append(item)
-            return {"createdId": item["id"]}
-        if name == "track_add":
-            lane = {"id": self._mint("t"), "muted": False, "visible": True}
-            active["tracks"].append(lane)
-            return {"createdId": lane["id"]}
-        if name == "clip_add":
-            clip = {"id": self._mint("c"), "kind": "video", "mediaId": args["mediaId"], "trackId": args["trackId"],
-                    "start": args["start"], "duration": 4.0, "sourceStart": 0.0, "speed": 1.0, "scale": 1.0,
-                    "offsetX": 0.0, "offsetY": 0.0, "rotation": 0.0, "opacity": 1.0, "fadeIn": 0.0,
-                    "fadeOut": 0.0, "name": "anim.mov"}
-            active["clips"].append(clip)
-            return {"createdId": clip["id"]}
-        if name == "project_save":
-            animations._mirror(self.doc)
-            self.path.write_text(json.dumps(self.doc), encoding="utf-8")
-            return {}
-        if name == "project_close":
-            if args.get("save"):
-                self.path.write_text(json.dumps(self.doc), encoding="utf-8")
-            return {}
-        raise AssertionError(name)
+class FakeSession(DocEditor):
+    """The editor's headless automation on the real file format
+    (tests/fakes/doc_editor.py): the project's lock, and the change
+    animations.apply makes as one kittyPatch."""
 
 
 def on_tab(doc, tab_id):
@@ -253,10 +200,11 @@ def test_the_animations_go_on_top_of_everything_one_lane_each(tmp_path, fake_edi
                            "path": str(home / "media" / "anim-bbbbbbbbbbbb.mov")}]
     canvas = {"width": 1080, "height": 1920, "fps_num": 30, "fps_den": 1}
     with build.open_session(fake_editor, home, [home / "media"]) as session:
-        project_dir = build.apply_clip_plan(session, home, "My clip", canvas, base, made)
+        project_dir = build.apply_clip_plan(
+            session, home, "My clip", canvas, base, made,
+            finish=lambda project, plan: sections.finish_clip(None, plan["animation_ids"])(project))
     ids = [clip_id for clip_id, _ in made["animation_ids"]]
-    sections.link_captions_file(project_dir, None, made["animation_ids"])
-    doc = json.loads((Path(project_dir) / "concat.json").read_text(encoding="utf-8"))
+    doc = old_shape(Path(project_dir))
     mark = next(c for c in doc["clips"] if c.get("name") == "watermark.png")
     shown = [next(c for c in doc["clips"] if c["id"] == i) for i in ids]
     # Above the logo, in record order (a later one on top, as the burn lays them).
@@ -370,7 +318,7 @@ def test_an_in_picture_project_keeps_what_its_picture_shows(tmp_path):
 
 def test_a_project_file_that_cant_be_read_keeps_the_record(tmp_path):
     data = Data(tmp_path)
-    (data.project_dir / "concat.json").write_text("{broken", encoding="utf-8")
+    (data.project_dir / "project.concat").write_text("{broken", encoding="utf-8")
     db = FakeDB({"overlays": [entry()]})
     assert animations.follow_animations(db, 7, data.manifest) is None
     assert db.opts()["overlays"] == [entry()]
@@ -418,18 +366,17 @@ def test_an_add_is_made_with_the_editors_calls_and_copied_to_every_tab(tmp_path)
     session = FakeSession()
     assert animations.apply(data.data_dir, data.project_id, exe="x", open_session=session) == {
         "added": 1, "removed": 0, "changed": 0}
-    assert session.calls[:5] == ["project_open", "edit_apply", "media_import", "track_add", "clip_add"]
+    assert session.calls == ["project_open", "edit_apply", "project_save", "project_close"]     # one change
     doc = data.doc()
     [mine], [theirs] = layers_on(doc, "tl1"), layers_on(doc, "tl9")
     assert mine["start"] == 2.0 and mine["duration"] == 3.0 and mine[animations.ADD_KEY] == change["id"]
     assert theirs["id"] != mine["id"] and theirs["trackId"] != mine["trackId"]
     for tab_id, clip in (("tl1", mine), ("tl9", theirs)):
         assert on_tab(doc, tab_id)["tracks"][-1]["id"] == clip["trackId"]     # on top
-    assert doc["activeTimelineId"] == "tl9" and doc["clips"] == on_tab(doc, "tl9")["clips"]
+    assert doc["activeTimelineId"] == "tl9"
     media = next(m for m in doc["media"] if m["id"] == mine["mediaId"])
     assert Path(media["path"]).parent == data.home / "media"
     assert not animations.has_pending(data.data_dir, data.project_id)
-    assert (data.project_dir / animations.BACKUP).is_file()
 
 
 def test_a_change_applied_twice_is_made_once(tmp_path):
@@ -443,7 +390,7 @@ def test_a_change_applied_twice_is_made_once(tmp_path):
     assert animations.has_pending(data.data_dir, data.project_id)
     session = FakeSession()
     assert animations.apply(data.data_dir, data.project_id, exe="x", open_session=session)["added"] == 0
-    assert session.calls == [] and len(layers_on(data.doc(), "tl1")) == 1
+    assert "edit_apply" not in session.calls and len(layers_on(data.doc(), "tl1")) == 1
 
 
 def test_remove_takes_every_layer_off_every_tab(tmp_path):
@@ -477,10 +424,10 @@ def test_held_by_the_editors_window_changes_nothing(tmp_path):
     data = Data(tmp_path)
     data.animation()
     animations.queue(data.data_dir, data.project_id, {"add": entry()})
-    before = (data.project_dir / "concat.json").read_bytes()
+    before = (data.project_dir / "project.concat").read_bytes()
     with pytest.raises(animations.Held):
         animations.apply(data.data_dir, data.project_id, exe="x", open_session=FakeSession(held=True))
-    assert (data.project_dir / "concat.json").read_bytes() == before
+    assert (data.project_dir / "project.concat").read_bytes() == before
     assert animations.has_pending(data.data_dir, data.project_id)
     assert not (animations.folder(data.data_dir, data.project_id) / animations.APPLYING).exists()
 
@@ -489,11 +436,11 @@ def test_a_failure_puts_the_project_back_and_keeps_the_change(tmp_path):
     data = Data(tmp_path)
     data.animation()
     animations.queue(data.data_dir, data.project_id, {"add": entry()})
-    before = (data.project_dir / "concat.json").read_bytes()
+    before = (data.project_dir / "project.concat").read_bytes()
     with pytest.raises(animations.Failed) as e:
-        animations.apply(data.data_dir, data.project_id, exe="x", open_session=FakeSession(fail="clip_add"))
+        animations.apply(data.data_dir, data.project_id, exe="x", open_session=FakeSession(fail="edit_apply"))
     assert str(e.value) == animations.NOT_APPLIED
-    assert (data.project_dir / "concat.json").read_bytes() == before
+    assert (data.project_dir / "project.concat").read_bytes() == before
     assert animations.has_pending(data.data_dir, data.project_id)
 
 
@@ -542,11 +489,11 @@ def test_a_missing_file_is_linked_again_or_taken_off_with_a_note(tmp_path):
     doc["media"].append({"id": "m9", "path": str(linked), "kind": "video"})
     data.write(doc)
     data.animation()
-    assert animations.check_files(data.data_dir, data.project_id) == 0
+    assert animations.check_files(data.data_dir, data.project_id, exe="x", open_session=FakeSession()) == 0
     assert linked.is_file()                                         # linked again from the animations folder
     linked.unlink()
     (data.data_dir / "animations" / "anim-aaaaaaaaaaaa.mov").unlink()
-    assert animations.check_files(data.data_dir, data.project_id) == 1
+    assert animations.check_files(data.data_dir, data.project_id, exe="x", open_session=FakeSession()) == 1
     doc = data.doc()
     assert layers_on(doc, "tl1") == [] and "t50" not in [t["id"] for t in on_tab(doc, "tl1")["tracks"]]
     assert all(m["id"] != "m9" for m in doc["media"])
@@ -797,11 +744,11 @@ def test_a_retime_is_capped_by_the_file_and_the_programs_end(tmp_path):
 
 def test_a_retime_while_the_window_holds_the_project_stays_queued(tmp_path):
     data = _two_layers(tmp_path)
-    before = (data.project_dir / "concat.json").read_bytes()
+    before = (data.project_dir / "project.concat").read_bytes()
     animations.queue(data.data_dir, data.project_id, {"retime": {"file": "anim-aaaaaaaaaaaa.mov", "duration": 2}})
     with pytest.raises(animations.Held):
         animations.apply(data.data_dir, data.project_id, exe="x", open_session=FakeSession(held=True))
-    assert (data.project_dir / "concat.json").read_bytes() == before
+    assert (data.project_dir / "project.concat").read_bytes() == before
     assert animations.has_pending(data.data_dir, data.project_id)
 
 

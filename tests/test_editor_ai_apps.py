@@ -72,7 +72,7 @@ def test_the_state_follows_what_main_reported():
     shown = {"project_id": "a" * 32, "path": "D:/p", "ready": True}
     bridge.poll({"shown": shown, "live": True, "ai_apps": True, "outside": {"on": True, "reason": "serving"}}, hold=0)
     assert ai_apps_api.state(bridge, True) == {"on": True, "serving": True, "reason": "serving"}
-    for reason in ("taken", "old_editor"):
+    for reason in ("taken", "old_editor", "failed"):
         bridge.poll({"shown": shown, "live": True, "ai_apps": True, "outside": {"on": False, "reason": reason}},
                     hold=0)
         assert ai_apps_api.state(bridge, True) == {"on": True, "serving": False, "reason": reason}

@@ -1840,8 +1840,10 @@ other stdio MCP client. Two servers:
   page**, and only while the card's switch **Let AI apps edit the open project** is on (off by
   default). With it off the editor writes no `automation.json` and `--mcp window` exits with
   "Clips Kitty Editor is not serving AI apps", which names the switch. While it is on, the editor serves its API on
-  loopback only, with its own token, rate-limited, and refuses creating, opening or
-  exporting projects, and files outside the project's folder and the clips folder. Every
+  loopback only, with its own token, at most two apps at once, and refuses creating or opening
+  other projects, exporting, changing the frame size, and files outside the project's folder and
+  the clips folder. Its edits land in the open editor itself (no second copy of the project),
+  refused while an export runs, a dialog is open or something is being dragged. Every
   change shows a notice beside the project's name in the editor and is one undo step. A
   title added with no lane goes on a lane above the picture. Turning the switch off or closing
   the app removes the listing.
@@ -1851,7 +1853,7 @@ can't reach an app on the PC.
 
 The card reads and sets the switch with `GET /editor/ai-apps` and `PUT /editor/ai-apps`
 (`{"on": true}`), session-guarded and internal: `{on, serving, reason, lines}`, where
-`reason` is `serving`, `no_project`, `old_editor`, `taken` or `off`.
+`reason` is `serving`, `no_project`, `old_editor`, `taken`, `failed` or `off`.
 
 ## WebSocket events
 

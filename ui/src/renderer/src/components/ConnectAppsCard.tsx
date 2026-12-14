@@ -44,6 +44,8 @@ function statusLine(state: AIAppsState): string {
   if (state.reason === 'taken')
     return t('Another Clips Kitty Editor window is already open to AI apps. Close it, then turn this off and on again.')
   if (state.reason === 'old_editor') return t('Update Clips Kitty Editor to let AI apps edit it.')
+  if (state.reason === 'failed')
+    return t('Clips Kitty Editor could not open itself to AI apps. Turn this off and on again.')
   return t('On. Open a project on the Editor page so AI apps can edit it.')
 }
 
