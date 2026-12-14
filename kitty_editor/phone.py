@@ -11,9 +11,6 @@ safe zone (or its gaming layout's), written on the project as
 Nothing here changes the clip, its captions or its render.
 """
 
-import json
-import os
-from pathlib import Path
 
 KEY = "kittyPhonePreview"
 APPS = ("tiktok", "reels", "shorts")
@@ -45,31 +42,24 @@ def hint(raw_style, gaming_settings=None) -> str | None:
     return zone if zone in APPS else None
 
 
-def mark_file(project_dir, app: str | None) -> None:
-    """Set (or, with no app, take out) the project's hint in concat.json, on
-    a project the editor has just saved and closed (a fresh build: nothing
-    else holds it). Nothing else in the file changes."""
-    path = Path(project_dir) / "concat.json"
-    project = json.loads(path.read_text(encoding="utf-8"))
+def mark(project: dict, app: str | None) -> dict:
+    """Set (or, with no app, take out) the project's hint on the project in
+    3.0's shape (kitty_editor/doc.py view: the document's own key, which a
+    kittyPatch carries). In place; the project returned."""
     if app in APPS:
-        if project.get(KEY) == app:
-            return
         project[KEY] = app
-    elif KEY in project:
-        del project[KEY]
     else:
-        return
-    temp = path.with_name(path.name + ".tmp")
-    temp.write_text(json.dumps(project, ensure_ascii=False, indent=1), encoding="utf-8")
-    os.replace(temp, path)
+        project.pop(KEY, None)
+    return project
 
 
-def mark_clip(project_dir, raw_style, gaming_settings, canvas: dict) -> None:
-    """mark_file with the clip's hint, for a 9:16 project only (another
-    shape gets none: the apps' interface is for tall clips). Never raises."""
+def app_for(raw_style, gaming_settings, canvas: dict) -> str | None:
+    """The clip's hint, for a 9:16 project only (another shape gets none:
+    the apps' interface is for tall clips). Never raises."""
     tall = is_tall((canvas or {}).get("width"), (canvas or {}).get("height"))
     try:
-        mark_file(project_dir, hint(raw_style, gaming_settings) if tall else None)
+        return hint(raw_style, gaming_settings) if tall else None
     except (OSError, ValueError) as e:
         # Only where the preview starts: never worth failing a build over.
-        print(f"  Editor project: the phone preview hint was not written ({e})")
+        print(f"  Editor project: the phone preview hint was not worked out ({e})")
+        return None

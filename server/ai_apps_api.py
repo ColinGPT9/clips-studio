@@ -36,7 +36,7 @@ FLAG = "editor_ai_apps"
 KITTY = "clips-kitty"
 EDITOR = "clips-kitty-editor"
 DEFAULT_PORT = 8765
-REASONS = ("serving", "no_project", "old_editor", "taken", "off")
+REASONS = ("serving", "no_project", "old_editor", "taken", "failed", "off")
 
 
 class SwitchIn(BaseModel):

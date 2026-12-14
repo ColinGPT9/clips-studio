@@ -22,6 +22,7 @@ import time
 from pathlib import Path
 
 import pytest
+from fakes.doc_editor import old_shape, write_project
 
 from core.state import StateDB
 
@@ -137,7 +138,7 @@ def env(tmp_path, monkeypatch):
 
 
 def saved(project) -> dict:
-    return json.loads((Path(project["project_dir"]) / "concat.json").read_text(encoding="utf-8"))
+    return old_shape(Path(project["project_dir"]))
 
 
 # ---- the guard ----------------------------------------------------------------------------------
@@ -1197,7 +1198,7 @@ def test_caption_words_typed_in_the_editor_reach_the_clip_and_clip_captions(env)
     for item in doc["clips"]:
         if item["kind"] == "text" and item["text"] == "after it":
             item["text"] = "after it all"
-    (Path(project["project_dir"]) / "concat.json").write_text(json.dumps(doc), encoding="utf-8")
+    write_project(Path(project["project_dir"]), doc)
     env.export(project, "Clip one.mp4")
     r = env.post(f"/editor/projects/{project['id']}/exports", {"file": "Clip one.mp4", "export_folder": None})
     assert r.status_code == 200, r.text
@@ -1234,11 +1235,15 @@ def test_a_gaming_letterbox_or_center_clip_opens_from_the_source_with_no_base_re
     assert project["clock"] == "source" and "framing_baked" not in project["notes"]
     assert project["layout"]["kind"] == kind and project["canvas"]["width"] == 1080
     doc = saved(project)
-    piece = next(c for c in doc["clips"] if c["kind"] == "video")
-    assert piece["sourceStart"] == pytest.approx(10.0)                  # the clip's window of the source
+    main = [c for c in doc["clips"] if c["kind"] == "video" and c.get("kittyRole") in ("game", "picture")]
+    assert main[0]["sourceStart"] == pytest.approx(10.0)                # the clip's window of the source
     # The window (45 s and the render's end pad), held to what the stand-in's
     # 45.4 s "source" has left after 10 s.
-    assert sum(c["duration"] for c in doc["clips"] if c["kind"] == "video") == pytest.approx(35.4)
+    assert sum(c["duration"] for c in main) == pytest.approx(35.4)
+    # Its lanes placed in the build's own session (one kittyPatch), each
+    # section piece in its main piece's column.
+    links = {c["kittyTimeLink"] for c in doc["clips"] if c["kind"] == "video"}
+    assert links == {c["kittyTimeLink"] for c in main}
 
 
 def test_both_builders_mark_the_phone_preview_the_clip_was_made_for(env):
@@ -1321,7 +1326,7 @@ def test_a_tracked_clip_opens_from_the_source_with_no_base_render(env, monkeypat
 
     monkeypatch.setattr(reframe, "framing_for", lambda *a, **k: _rf_framing())
     placed = []
-    monkeypatch.setattr(sections, "place_file", lambda *a, **k: placed.append((a, k)))
+    monkeypatch.setattr(sections, "finish_source", lambda *a, **k: placed.append((a, k)) or (lambda project: project))
     project = env.open({"kind": "clip", "clip_id": env.clip({"crop": "track"})})
     assert env.rendered == []                                           # render_base never called
     assert Path(project["video_file"]) == env.data_dir / "downloads" / "vid1.mp4"
@@ -1329,8 +1334,9 @@ def test_a_tracked_clip_opens_from_the_source_with_no_base_render(env, monkeypat
     assert project["layout"] == {"kind": "framing", "crop": "track"}
     # The one lane at the 9:16 Fill size, cut and placed by the framing
     # (the stand-in editor keeps no lanes: tests/test_kitty_editor_reframe.py).
-    (_dir, lanes, video, _captions), more = placed[0]
-    assert more == {"reframe": _rf_framing(), "layers": None} and Path(video) == Path(project["video_file"])
+    (lanes, video, _captions), more = placed[0]
+    assert {k: v for k, v in more.items() if k != "app"} == {"reframe": _rf_framing(), "layers": None, "caption_lanes": []}
+    assert Path(video) == Path(project["video_file"])
     assert [s["role"] for s in lanes] == ["picture"] and lanes[0]["scale"] == pytest.approx(3.160494)
 
 

@@ -189,8 +189,10 @@ def edited_captions(project_dir, record: dict, timeline_id=None) -> list[dict] |
 
     `timeline_id` is the clip's own tab (step KF: a project may also have
     language tabs); without it, the tab that was active when it was saved."""
+    from kitty_editor import saved
+
     try:
-        project = json.loads((Path(project_dir) / "concat.json").read_text(encoding="utf-8"))
+        project = saved.read(Path(project_dir))
     except (OSError, ValueError, TypeError):
         return None
     if not isinstance(project, dict):

@@ -21,7 +21,7 @@ Links (step KG-link, the editor fork's links.rs): every piece of a column
 time link, so cutting, deleting, trimming, speeding or moving one does it to
 all of them; every caption title carries one look link, so stretching,
 moving or restyling one caption does it to every caption. Both are plain
-keys on the clip in concat.json, which older editors keep and ignore.
+keys on the clip, which the editor keeps in the record as it is.
 
 The placement rule, the editor's own (concat stage.rs footprint): the crop
 is applied first, what is left is contain-fitted to the canvas, then scaled
@@ -39,6 +39,7 @@ import copy
 W_OUT, H_OUT = 1080, 1920       # gaming.layout.OUT_W / OUT_H: every Short's canvas
 ROLE = "kittyRole"              # the tag on Clips Kitty's own picture lanes and clips
 MAIN_ROLES = ("game", "picture")
+CAPTION_LANE = "kittyCaptions"    # on each lane a fresh build put captions on (build.apply_clip_plan)
 NAMES = {"game": "Gameplay", "cam": "Webcam", "cam2": "Second webcam", "ui": "Game UI",
          "cam_fill": "Webcam blur", "cam2_fill": "Webcam blur", "picture2": "Bottom box"}
 CROP_FLOOR = 0.102              # the editor keeps at least a tenth of a picture (Crop::tidy)
@@ -492,15 +493,20 @@ def place(project: dict, lanes: list[dict], media_ids, mint, captions=None) -> d
         timeline["tracks"], timeline["clips"] = tracks, clips
         if captions:
             link_captions(timeline, captions)
-    _mirror(project)
     return project
 
 
-def _mirror(project: dict) -> None:
-    active = next((t for t in _timelines(project) if t.get("id") == project.get("activeTimelineId")), None)
-    if active is not None:
-        # The flat mirror of the active tab every save writes (doc.rs).
-        project["tracks"], project["clips"] = active.get("tracks"), active.get("clips")
+def mark_caption_lanes(project: dict, lanes) -> int:
+    """CAPTION_LANE on the lanes a fresh build put captions on (one per
+    speaker), on every tab. How many."""
+    ids = {str(lane) for lane in lanes or () if lane}
+    done = 0
+    for timeline in _timelines(project):
+        for track in timeline.get("tracks") or ():
+            if isinstance(track, dict) and str(track.get("id")) in ids:
+                track[CAPTION_LANE] = True
+                done += 1
+    return done
 
 
 def link_captions(timeline: dict, captions) -> int:
@@ -517,30 +523,53 @@ def link_captions(timeline: dict, captions) -> int:
     return len(items)
 
 
-def link_captions_file(project_dir, captions, layers=None) -> None:
-    """link_captions on every tab of a project the editor has just saved and
-    closed (a fresh build: nothing else holds it), and the animation layers
-    it was given (`layers`, build.apply_clip_plan's [(clip id, entry)])
-    tagged as such (kitty_editor/animations.py tag), in the same write."""
-    import json
-    import os
-    from pathlib import Path
+def hear_captions(timeline: dict, captions, media_ids) -> int:
+    """Each caption title of a tab (link_captions' titles) heard in the main
+    lane's piece that plays all of it (Concat's heard captions: the editor
+    then keeps it with what is said when that piece is cut, trimmed, sped or
+    moved). A caption across a cut stays placed by hand. How many."""
+    from kitty_editor import doc, languages
 
-    if not captions and not layers:
-        return
-    path = Path(project_dir) / "concat.json"
-    project = json.loads(path.read_text(encoding="utf-8"))
-    for timeline in _timelines(project):
+    lane = main_lane(timeline, media_ids)
+    if lane is None:
+        return 0
+    pieces = [c for c in timeline.get("clips") or () if isinstance(c, dict) and str(c.get("trackId")) == str(lane)]
+    done = 0
+    for item in languages.caption_items(timeline, {"captions": captions}):
+        heard = doc.hear(item, pieces)
+        if heard is not None:
+            item[doc.HEARD] = heard
+            done += 1
+    return done
+
+
+def finish_clip(captions, layers=None, app=None, video=None, caption_lanes=None):
+    """What a fresh build of a clip's project adds on top of the editor's
+    own calls, as one transform of the project (kitty_editor/saved.py
+    patch_open, in the build's own session): link_captions on every tab,
+    each caption heard in the piece of `video` (the base) that plays it,
+    the animation layers it was given (`layers`, build.apply_clip_plan's
+    [(clip id, entry)]) tagged as such (kitty_editor/animations.py tag),
+    and the phone preview's app (kitty_editor/phone.py). `caption_lanes`:
+    the lanes the build put captions on, tagged first (mark_caption_lanes)."""
+
+    def finish(project: dict) -> dict:
+        mark_caption_lanes(project, caption_lanes)
         if captions:
-            link_captions(timeline, captions)
-    if layers:
-        from kitty_editor import animations
+            ids = media_ids_for(project, video) if video else []
+            for timeline in _timelines(project):
+                link_captions(timeline, captions)
+                hear_captions(timeline, captions, ids)
+        if layers:
+            from kitty_editor import animations
 
-        animations.tag(project, layers)
-    _mirror(project)
-    temp = path.with_name(path.name + ".tmp")
-    temp.write_text(json.dumps(project, ensure_ascii=False, indent=1), encoding="utf-8")
-    os.replace(temp, path)
+            animations.tag(project, layers)
+        from kitty_editor import phone
+
+        phone.mark(project, app)
+        return project
+
+    return finish
 
 
 def media_ids_for(project: dict, path) -> list[str]:
@@ -557,36 +586,33 @@ def media_ids_for(project: dict, path) -> list[str]:
     return out
 
 
-def place_file(project_dir, lanes: list[dict], video, captions=None, reframe=None, layers=None) -> None:
-    """place() on a project the editor has just saved and closed (a fresh
-    build: nothing else holds it). With `reframe` (a clip's framing, step
-    RF) the main lane is first cut at its camera shots; every piece that
-    hides part of the source is then tagged for the editor's slide
-    (kitty_editor/reframe.py tag)."""
-    import json
-    import os
-    from pathlib import Path
+def finish_source(lanes: list[dict], video, captions=None, reframe=None, layers=None, app=None, caption_lanes=None):
+    """place() on a fresh build from the source, as one transform of the
+    project (kitty_editor/saved.py patch_open, in the build's own session).
+    With `reframe` (a clip's framing, step RF) the main lane is first cut at
+    its camera shots; every piece that hides part of the source is then
+    tagged for the editor's slide (kitty_editor/reframe.py tag). Then
+    finish_clip's animation layers and phone preview app."""
 
-    from kitty_editor import languages
-    from kitty_editor import reframe as reframing
+    def finish(project: dict) -> dict:
+        import itertools
 
-    path = Path(project_dir) / "concat.json"
-    project = json.loads(path.read_text(encoding="utf-8"))
-    counter = [languages._highest(project)]
+        from kitty_editor import reframe as reframing
 
-    def mint(prefix: str) -> str:
-        counter[0] += 1
-        return f"{prefix}{counter[0]}"
+        numbers = itertools.count(1)
 
-    ids = media_ids_for(project, video)
-    if reframe:
-        reframing.split(project, reframe, mint, ids)
-    place(project, lanes, ids, mint, captions=captions)
-    reframing.tag(project, lanes, reframe)
-    if layers:      # the animation layers (untagged lanes: place() leaves them on top)
-        from kitty_editor import animations
+        def mint(prefix: str) -> str:
+            return f"new:{prefix}{next(numbers)}"
 
-        animations.tag(project, layers)
-    temp = path.with_name(path.name + ".tmp")
-    temp.write_text(json.dumps(project, ensure_ascii=False, indent=1), encoding="utf-8")
-    os.replace(temp, path)
+        mark_caption_lanes(project, caption_lanes)
+        ids = media_ids_for(project, video)
+        if reframe:
+            reframing.split(project, reframe, mint, ids)
+        place(project, lanes, ids, mint, captions=captions)
+        reframing.tag(project, lanes, reframe)
+        if captions:
+            for timeline in _timelines(project):
+                hear_captions(timeline, captions, ids)
+        return finish_clip(None, layers, app)(project)
+
+    return finish

@@ -51,7 +51,7 @@ def test_the_token_is_only_in_the_environment():
     call = _spawn_call(source)
     args = call[call.index("["):call.index("]") + 1]
     assert "token" not in args.lower()
-    assert "const env: NodeJS.ProcessEnv = { ...process.env, CONCAT_EMBED_TOKEN: token }" in source
+    assert "const env: NodeJS.ProcessEnv = { ...process.env, CONCAT_EMBED_TOKEN: token, CLIPS_KITTY_HOST: '1' }" in source
     assert "delete env.ELECTRON_RUN_AS_NODE" in source
     # Never logged, never sent to the page.
     for line in source.splitlines():

@@ -48,7 +48,6 @@ NOTE_MISSING = "animation_missing"
 NOTE_LEFT_OUT = "animations_left_out"     # made by 441a8aec, no longer made
 PENDING = "pending.json"
 APPLYING = "pending.applying"
-BACKUP = "concat.json.anim-backup"
 NOT_APPLIED = "The animation could not be put in the editor. Your project is as it was."
 HELD = "The editor still has this project open."
 # How the layer was left in the editor, kept with the record entry.
@@ -117,7 +116,20 @@ def layer_name(entry: dict) -> str:
 
 
 def _project_file(manifest: dict) -> Path:
+    """The project's concat.json: its name and frame (the whole project in an
+    earlier editor's file). There is one in every project folder."""
     return Path(str(manifest.get("project_dir") or "")) / "concat.json"
+
+
+def _read_project(manifest: dict) -> dict:
+    """The saved project in 3.0's shape (kitty_editor/doc.py view).
+    ValueError when it can't be read or is not converted yet."""
+    from kitty_editor import saved
+
+    project = saved.read(Path(str(manifest.get("project_dir") or "")))
+    if project is None:
+        raise ValueError("the project can't be read")
+    return project
 
 
 def _timelines(project: dict) -> list[dict]:
@@ -129,13 +141,6 @@ def _write_json(path: Path, value) -> None:
     temp = path.with_name(path.name + ".tmp")
     temp.write_text(json.dumps(value, ensure_ascii=False, indent=1), encoding="utf-8")
     os.replace(temp, path)
-
-
-def _mirror(project: dict) -> None:
-    active = next((t for t in _timelines(project) if t.get("id") == project.get("activeTimelineId")), None)
-    if active is not None:
-        # The flat mirror of the active tab every save writes (doc.rs).
-        project["tracks"], project["clips"] = active.get("tracks"), active.get("clips")
 
 
 def is_layer(clip) -> bool:
@@ -341,7 +346,7 @@ def follow_animations(db, clip_id: int, manifest: dict) -> int | None:
     layers were recorded; None when nothing was compared (the record
     stays). Never raises: the export is the clip's video whatever happens."""
     try:
-        project = json.loads(_project_file(manifest).read_text(encoding="utf-8"))
+        project = _read_project(manifest)
         if not isinstance(project, dict):
             return None
         row = db.get_clip(int(clip_id))
@@ -412,7 +417,7 @@ def project_for(data_dir, row, project_id: str | None = None) -> dict | None:
 def layers_of(manifest: dict) -> list[dict]:
     """The layers on a project's clip tab as saved ([] when it can't be read)."""
     try:
-        project = json.loads(_project_file(manifest).read_text(encoding="utf-8"))
+        project = _read_project(manifest)
         tab = source_tab(project, manifest)
         return layers(tab) if tab is not None else []
     except (OSError, ValueError, TypeError, AttributeError):
@@ -444,7 +449,7 @@ def pick(found: list[dict], which) -> list[dict]:
 def length_of(manifest: dict) -> float:
     """The program's length on the project's clip tab (0.0 when unknown)."""
     try:
-        project = json.loads(_project_file(manifest).read_text(encoding="utf-8"))
+        project = _read_project(manifest)
         tab = source_tab(project, manifest)
         return program_length(tab) if tab is not None else 0.0
     except (OSError, ValueError, TypeError, AttributeError):
@@ -662,152 +667,159 @@ def _retime(project: dict, file: str, start, duration) -> int:
     return done
 
 
+def _plan(data_dir, project_id: str, changes: list[dict], *, unknown_length) -> dict:
+    """What the queued changes do: the layers to add (each file linked into
+    the project's media folder, with its length), the one-layer changes
+    (remove some, replace, retime) and whether every layer goes first.
+    `unknown_length(entry)` is called for a file whose length can't be told."""
+    home = registry.folder(data_dir, project_id)
+    last = max((i for i, c in enumerate(changes) if c.get("remove") == "all"), default=-1)
+    ops = [c for c in changes[last + 1:]
+           if isinstance(c.get("remove"), dict) or isinstance(c.get("replace"), dict)
+           or isinstance(c.get("retime"), dict)]
+    planned, missing = [], False
+    for change in changes[last + 1:]:
+        entry = change.get("add")
+        if entry is None and isinstance(change.get("replace"), dict):
+            entry = change["replace"].get("add")
+        if not isinstance(entry, dict) or not bare_file(entry.get("file")):
+            continue
+        file = animations_dir(data_dir) / entry["file"]
+        if not file.is_file():
+            missing = True
+            continue
+        path = link_into(home / "media", file)
+        seconds = registry.probe_seconds(path)
+        if seconds <= 0:
+            unknown_length(entry)
+            missing = True
+            continue
+        planned.append({**entry, "add_id": change["id"], "path": str(path), "seconds": seconds})
+    return {"planned": planned, "ops": ops, "removing": last >= 0, "missing": missing}
+
+
+def _transform(plan: dict, manifest: dict, counts: dict, *, unbin: bool):
+    """The queued changes as a pure function of the project (3.0's shape,
+    kitty_editor/doc.py view): live.edit and saved.change may run it again.
+    `unbin`: files no layer plays any more leave the bin (the saved
+    project; a live change keeps them, since an undo there plays them)."""
+    planned, ops, removing = plan["planned"], plan["ops"], plan["removing"]
+
+    def transform(document: dict) -> dict:
+        import itertools
+
+        source = source_tab(document, manifest)
+        if source is None:
+            raise ValueError("no clip tab")
+        before_files = {f for f in (bare_file(c.get(KEY)) for t in _timelines(document)
+                                    for c in t.get("clips") or () if isinstance(c, dict)) if f}
+        present = {str(c.get(ADD_KEY)) for c in source.get("clips") or ()
+                   if isinstance(c, dict) and c.get(ADD_KEY)}
+        numbers = itertools.count(1)
+
+        def mint(prefix: str) -> str:
+            return f"new:{prefix}{next(numbers)}"
+
+        made: list[tuple[str, dict]] = []
+        for entry in planned:
+            if entry["add_id"] in present:
+                continue
+            # As add_layers: the file in the bin (once), a lane on top,
+            # the whole file at its start; shaped by tag() below.
+            media = next((str(m.get("id")) for m in document.get("media") or () if isinstance(m, dict)
+                          and registry.same_path(str(m.get("path") or m.get("$probe") or ""), entry["path"])),
+                         None)
+            if media is None:
+                media = mint("m")
+                document.setdefault("media", []).append({"id": media, "path": entry["path"],
+                                                         "$probe": entry["path"]})
+            lane = {"id": mint("t"), "muted": False, "visible": True}
+            source.setdefault("tracks", []).append(lane)
+            clip = {"id": mint("c"), "kind": "video", "mediaId": media, "trackId": lane["id"],
+                    "start": max(0.0, _num(entry.get("start"), 0.0)), "duration": entry["seconds"],
+                    "sourceStart": 0.0, "speed": 1.0, "volume": 1.0, "scale": 1.0, "offsetX": 0.0,
+                    "offsetY": 0.0, "rotation": 0.0, "opacity": 1.0, "fadeIn": 0.0, "fadeOut": 0.0,
+                    "name": Path(entry["path"]).name}
+            source.setdefault("clips", []).append(clip)
+            made.append((clip["id"], {k: v for k, v in entry.items() if k not in ("path", "seconds")}))
+        ids = [clip_id for clip_id, _ in made]
+        tag(document, made)
+        removed = _strip(document, set(ids)) if removing else 0
+        _copy_to_tabs(document, source, ids, mint)
+        changed = 0
+        gone: set = set(before_files) if removing else set()
+        for change in ops:
+            if isinstance(change.get("remove"), dict):
+                files = {f for f in (bare_file(x) for x in change["remove"].get("files") or ()) if f}
+                removed += _strip(document, set(), files=files)
+                gone |= files
+            elif isinstance(change.get("replace"), dict):
+                old = bare_file(change["replace"].get("file"))
+                if old and _replace(document, old, change["id"]):
+                    gone.add(old)
+                    changed += 1
+            elif isinstance(change.get("retime"), dict):
+                when = change["retime"]
+                changed += _retime(document, bare_file(when.get("file")) or "", when.get("start"),
+                                   when.get("duration")) and 1
+        if unbin and gone:
+            _unused_media(document, gone)
+        counts.update(added=len(made), removed=removed, changed=changed)
+        return document
+
+    return transform
+
+
+def _note_missing(data_dir, project_id: str) -> None:
+    registry.update(data_dir, project_id, lambda m: m.update(
+        notes=[*(n for n in m.get("notes") or () if n != NOTE_MISSING), NOTE_MISSING]))
+
+
 def apply(data_dir, project_id: str, *, exe: str, open_session=None) -> dict:
-    """Make the queued changes on the saved project, under its lock: a
-    remove takes every layer off; each add after the last remove is made
-    with the editor's own calls on the clip's tab (an add already made is
-    skipped) and copied to the other tabs. Held when the editor (or any
-    other program) has the project open: nothing changes and the changes
-    stay queued. Failed when anything goes wrong: the project file is put
-    back and the changes stay queued. Returns {"added", "removed"}.
+    """Make the queued changes on the saved project, under its lock, as one
+    change made through a headless editor (kitty_editor/saved.py: the same
+    change apply_live puts into the window): a remove takes every layer
+    off; each add after the last remove goes on the clip's tab (an add
+    already made is skipped) and is copied to the other tabs. Held when the
+    editor (or any other program) has the project open: nothing changes and
+    the changes stay queued. Failed when anything goes wrong: the editor
+    takes all of it or none, and the changes stay queued. Returns
+    {"added", "removed", "changed"}.
 
     The project shown in the editor with live edits goes through apply_live
     instead (server/animations_api._put_in decides): one undo step there."""
-    if open_session is None:
-        from kitty_editor.build import open_session
-    from kitty_editor import automation, languages
+    from kitty_editor import live, saved
 
     with registry.project_lock(project_id):
         changes = _take(data_dir, project_id)
         if not changes:
             return {"added": 0, "removed": 0}
+        counts: dict = {}
         try:
             manifest = registry.load(data_dir, project_id)
-            path = _project_file(manifest)
-            original = path.read_bytes()
-            project = json.loads(original.decode("utf-8"))
-            source = source_tab(project, manifest)
-            if source is None:
-                raise ValueError("no clip tab")
+            plan = _plan(data_dir, project_id, changes, unknown_length=lambda entry: None)
+            if not plan["removing"] and not plan["planned"] and not plan["ops"]:
+                if plan["missing"]:
+                    _note_missing(data_dir, project_id)
+                _done(data_dir, project_id)
+                return {"added": 0, "removed": 0}
+            home = registry.folder(data_dir, project_id)
+            saved.change(data_dir, project_id, _transform(plan, manifest, counts, unbin=True), exe=exe,
+                         kind="animations", roots=[home / "media", animations_dir(data_dir)],
+                         open_session=open_session)
+        except saved.Held as e:
+            _put_back(data_dir, project_id, changes)
+            raise Held(HELD) from e
         except Exception as e:
             _put_back(data_dir, project_id, changes)
+            if isinstance(e, live.Refused):
+                raise Failed(NOT_APPLIED) from e
             raise Failed(NOT_APPLIED) from e
-        last = max((i for i, c in enumerate(changes) if c.get("remove") == "all"), default=-1)
-        removing = last >= 0
-        present = {str(c.get(ADD_KEY)) for c in source.get("clips") or () if isinstance(c, dict) and c.get(ADD_KEY)}
-        home = registry.folder(data_dir, project_id)
-        todo, missing = [], False
-        # One layer at a time (remove some, replace, retime): made on the
-        # saved JSON after the editor's own adds, under the same lock and the
-        # same Held check, so the window never holds a project they change.
-        ops = [c for c in changes[last + 1:]
-               if isinstance(c.get("remove"), dict) or isinstance(c.get("replace"), dict)
-               or isinstance(c.get("retime"), dict)]
-        for change in changes[last + 1:]:
-            entry = change.get("add")
-            if entry is None and isinstance(change.get("replace"), dict):
-                entry = change["replace"].get("add")
-            if not isinstance(entry, dict) or change["id"] in present or not bare_file(entry.get("file")):
-                continue
-            file = animations_dir(data_dir) / entry["file"]
-            if not file.is_file():
-                missing = True
-                continue
-            todo.append({**entry, "add_id": change["id"], "path": str(link_into(home / "media", file))})
-        if not removing and not todo and not ops:
-            _done(data_dir, project_id)
-            return {"added": 0, "removed": 0}
-        project_dir = str(path.parent)
-        backup = path.with_name(BACKUP)
-        made: list[tuple[str, dict]] = []
-        # Whether this apply has written the project file yet (the editor's
-        # save or ours). Only then is a failure undone by writing `original`
-        # back: before that, the file may hold a newer save by another
-        # program (the desktop editor's own save as it closes), which must
-        # not be thrown away (black-box S7).
-        wrote = False
-        try:
-            backup.write_bytes(original)
-            with open_session(exe, home, [home / "media", animations_dir(data_dir)]) as editor:
-                try:
-                    editor.tool("project_open", path=project_dir)
-                except automation.EditorError as e:
-                    raise Held(HELD) from e
-                # Read again now that this session holds the file: another
-                # program (the desktop editor closing) may have saved it
-                # since the first read, and that save is what we build on.
-                fresh = path.read_bytes()
-                if fresh != original:
-                    original = fresh
-                    project = json.loads(fresh.decode("utf-8"))
-                    source = source_tab(project, manifest)
-                    if source is None:
-                        raise ValueError("no clip tab")
-                    backup.write_bytes(original)
-                if todo:
-                    editor.tool("edit_apply", path=project_dir,
-                                command={"op": "selectTimeline", "timelineId": source.get("id")})
-                    made = add_layers(editor, project_dir, todo)
-                    wrote = True
-                    editor.tool("project_save", path=project_dir)
-                    editor.tool("project_close", path=project_dir, save=True)
-                else:
-                    editor.tool("project_close", path=project_dir, save=False)
-            project = json.loads(path.read_text(encoding="utf-8")) if todo else project
-            source = source_tab(project, manifest)
-            ids = [clip_id for clip_id, _ in made]
-            tag(project, made)
-            removed = _strip(project, set(ids)) if removing else 0
-            if removing:
-                _unused_media(project, {e for e in (bare_file(c.get(KEY)) for t in _timelines(json.loads(original))
-                                                     for c in t.get("clips") or () if isinstance(c, dict)) if e})
-            counter = [languages._highest(project)]
-
-            def mint(prefix: str) -> str:
-                counter[0] += 1
-                return f"{prefix}{counter[0]}"
-
-            _copy_to_tabs(project, source, ids, mint)
-            gone: set = set()
-            changed = 0
-            for change in ops:
-                if isinstance(change.get("remove"), dict):
-                    files = {f for f in (bare_file(x) for x in change["remove"].get("files") or ()) if f}
-                    removed += _strip(project, set(), files=files)
-                    gone |= files
-                elif isinstance(change.get("replace"), dict):
-                    old = bare_file(change["replace"].get("file"))
-                    if old and _replace(project, old, change["id"]):
-                        gone.add(old)
-                        changed += 1
-                elif isinstance(change.get("retime"), dict):
-                    when = change["retime"]
-                    changed += _retime(project, bare_file(when.get("file")) or "", when.get("start"),
-                                       when.get("duration")) and 1
-            if gone:
-                _unused_media(project, gone)
-            before = json.loads(original.decode("utf-8")).get("activeTimelineId")
-            if before and any(t.get("id") == before for t in _timelines(project)):
-                project["activeTimelineId"] = before
-            _mirror(project)
-            wrote = True
-            _write_json(path, project)
-            if missing:
-                registry.update(data_dir, project_id, lambda m: m.update(
-                    notes=[*(n for n in m.get("notes") or () if n != NOTE_MISSING), NOTE_MISSING]))
-        except Held:
-            _put_back(data_dir, project_id, changes)
-            raise
-        except Exception as e:
-            if wrote:
-                try:
-                    path.write_bytes(original)
-                except OSError:
-                    pass
-            _put_back(data_dir, project_id, changes)
-            raise Failed(NOT_APPLIED) from e
+        if plan["missing"]:
+            _note_missing(data_dir, project_id)
         _done(data_dir, project_id)
-        return {"added": len(made), "removed": removed, "changed": changed}
+        return {"added": counts.get("added", 0), "removed": counts.get("removed", 0),
+                "changed": counts.get("changed", 0)}
 
 
 def apply_live(data_dir, project_id: str, *, bridge) -> dict:
@@ -821,8 +833,6 @@ def apply_live(data_dir, project_id: str, *, bridge) -> dict:
     queued), live.Refused (the plain reason; the changes stay queued for
     the next try) or Failed. Returns {"added", "removed", "changed",
     "live": True, "rev"}."""
-    import itertools
-
     from kitty_editor import live
 
     with registry.project_lock(project_id):
@@ -831,32 +841,14 @@ def apply_live(data_dir, project_id: str, *, bridge) -> dict:
         changes = _take(data_dir, project_id)
         if not changes:
             return {"added": 0, "removed": 0, "changed": 0, "live": True, "rev": None}
+
+        def unknown(entry) -> None:
+            # The file's length can't be told here: the file path tries again.
+            raise live.NotShown(project_id)
+
         try:
             manifest = registry.load(data_dir, project_id)
-            home = registry.folder(data_dir, project_id)
-            last = max((i for i, c in enumerate(changes) if c.get("remove") == "all"), default=-1)
-            removing = last >= 0
-            ops = [c for c in changes[last + 1:]
-                   if isinstance(c.get("remove"), dict) or isinstance(c.get("replace"), dict)
-                   or isinstance(c.get("retime"), dict)]
-            planned, missing = [], False
-            for change in changes[last + 1:]:
-                entry = change.get("add")
-                if entry is None and isinstance(change.get("replace"), dict):
-                    entry = change["replace"].get("add")
-                if not isinstance(entry, dict) or not bare_file(entry.get("file")):
-                    continue
-                file = animations_dir(data_dir) / entry["file"]
-                if not file.is_file():
-                    missing = True
-                    continue
-                path = link_into(home / "media", file)
-                seconds = registry.probe_seconds(path)
-                if seconds <= 0:
-                    # The file's length can't be told here: the editor's own
-                    # import (the file path) reads it.
-                    raise live.NotShown(project_id)
-                planned.append({**entry, "add_id": change["id"], "path": str(path), "seconds": seconds})
+            plan = _plan(data_dir, project_id, changes, unknown_length=unknown)
         except live.NotShown:
             _put_back(data_dir, project_id, changes)
             raise
@@ -864,91 +856,39 @@ def apply_live(data_dir, project_id: str, *, bridge) -> dict:
             _put_back(data_dir, project_id, changes)
             raise Failed(NOT_APPLIED) from e
         counts: dict = {}
-
-        def transform(document: dict) -> dict:
-            # A pure function of the document: live.edit runs it again after
-            # a conflict.
-            source = source_tab(document, manifest)
-            if source is None:
-                raise ValueError("no clip tab")
-            present = {str(c.get(ADD_KEY)) for c in source.get("clips") or ()
-                       if isinstance(c, dict) and c.get(ADD_KEY)}
-            numbers = itertools.count(1)
-
-            def mint(prefix: str) -> str:
-                return f"new:{prefix}{next(numbers)}"
-
-            made: list[tuple[str, dict]] = []
-            for entry in planned:
-                if entry["add_id"] in present:
-                    continue
-                # As add_layers: the file in the bin (once), a lane on top,
-                # the whole file at its start; shaped by tag() below.
-                media = next((str(m.get("id")) for m in document.get("media") or () if isinstance(m, dict)
-                              and registry.same_path(str(m.get("path") or m.get("$probe") or ""), entry["path"])),
-                             None)
-                if media is None:
-                    media = mint("m")
-                    document.setdefault("media", []).append({"id": media, "path": entry["path"],
-                                                             "$probe": entry["path"]})
-                lane = {"id": mint("t"), "muted": False, "visible": True}
-                source.setdefault("tracks", []).append(lane)
-                clip = {"id": mint("c"), "kind": "video", "mediaId": media, "trackId": lane["id"],
-                        "start": max(0.0, _num(entry.get("start"), 0.0)), "duration": entry["seconds"],
-                        "sourceStart": 0.0, "speed": 1.0, "volume": 1.0, "scale": 1.0, "offsetX": 0.0,
-                        "offsetY": 0.0, "rotation": 0.0, "opacity": 1.0, "fadeIn": 0.0, "fadeOut": 0.0,
-                        "name": Path(entry["path"]).name}
-                source.setdefault("clips", []).append(clip)
-                made.append((clip["id"], {k: v for k, v in entry.items() if k not in ("path", "seconds")}))
-            ids = [clip_id for clip_id, _ in made]
-            tag(document, made)
-            removed = _strip(document, set(ids)) if removing else 0
-            _copy_to_tabs(document, source, ids, mint)
-            changed = 0
-            for change in ops:
-                if isinstance(change.get("remove"), dict):
-                    files = {f for f in (bare_file(x) for x in change["remove"].get("files") or ()) if f}
-                    removed += _strip(document, set(), files=files)
-                elif isinstance(change.get("replace"), dict):
-                    old = bare_file(change["replace"].get("file"))
-                    if old and _replace(document, old, change["id"]):
-                        changed += 1
-                elif isinstance(change.get("retime"), dict):
-                    when = change["retime"]
-                    changed += _retime(document, bare_file(when.get("file")) or "", when.get("start"),
-                                       when.get("duration")) and 1
-            counts.update(added=len(made), removed=removed, changed=changed)
-            return document
-
         try:
-            done = live.edit(bridge, data_dir, project_id, transform, kind="animations",
-                             label=", ".join(layer_name(e) for e in planned) or "the animation")
+            done = live.edit(bridge, data_dir, project_id, _transform(plan, manifest, counts, unbin=False),
+                             kind="animations",
+                             label=", ".join(layer_name(e) for e in plan["planned"]) or "the animation")
         except (live.NotShown, live.Refused):
             _put_back(data_dir, project_id, changes)
             raise
         except Exception as e:
             _put_back(data_dir, project_id, changes)
             raise Failed(NOT_APPLIED) from e
-        if missing:
-            registry.update(data_dir, project_id, lambda m: m.update(
-                notes=[*(n for n in m.get("notes") or () if n != NOTE_MISSING), NOTE_MISSING]))
+        if plan["missing"]:
+            _note_missing(data_dir, project_id)
         _done(data_dir, project_id)
         return {"added": counts.get("added", 0), "removed": counts.get("removed", 0),
                 "changed": counts.get("changed", 0), "live": True, "rev": done.rev_after}
 
 
-def check_files(data_dir, project_id: str) -> int:
+def check_files(data_dir, project_id: str, *, exe: str | None = None, open_session=None) -> int:
     """Before a project opens: an animation layer whose file is gone from
     the project's media folder is linked again from the animations folder by
     its name; one that can't be is taken off every tab (with its media item
-    and the lanes left empty) and NOTE_MISSING added, so the editor never
-    asks for a missing file. How many were taken off. Never raises."""
+    and the lanes left empty, through a headless editor) and NOTE_MISSING
+    added, so the editor never asks for a missing file. How many were taken
+    off. Never raises."""
     try:
+        from kitty_editor import saved
+
         with registry.project_lock(project_id):
             manifest = registry.load(data_dir, project_id)
-            path = _project_file(manifest)
-            project = json.loads(path.read_text(encoding="utf-8"))
-            used = {str(c.get("mediaId")) for t in _timelines(project) or [project] for c in t.get("clips") or ()
+            project = saved.read(Path(str(manifest.get("project_dir") or "")))
+            if project is None:
+                return 0
+            used = {str(c.get("mediaId")) for t in _timelines(project) for c in t.get("clips") or ()
                     if is_layer(c)}
             lost = set()
             for item in project.get("media") or ():
@@ -967,22 +907,32 @@ def check_files(data_dir, project_id: str) -> int:
                 lost.add(str(item.get("id")))
             if not lost:
                 return 0
-            gone = 0
-            for timeline in _timelines(project) or [project]:
-                clips = timeline.get("clips") or []
-                off = [c for c in clips if is_layer(c) and str(c.get("mediaId")) in lost]
-                lanes = {str(c.get("trackId")) for c in off}
-                timeline["clips"] = [c for c in clips if c not in off]
-                left = {str(c.get("trackId")) for c in timeline["clips"] if isinstance(c, dict)}
-                timeline["tracks"] = [t for t in timeline.get("tracks") or ()
-                                      if not (isinstance(t, dict) and str(t.get("id")) in lanes - left)]
-                gone += len(off)
-            project["media"] = [m for m in project.get("media") or ()
-                                if not (isinstance(m, dict) and str(m.get("id")) in lost)]
-            _mirror(project)
-            _write_json(path, project)
-            registry.update(data_dir, project_id, lambda m: m.update(
-                notes=[*(n for n in m.get("notes") or () if n != NOTE_MISSING), NOTE_MISSING]))
-            return gone
+            counted = {"gone": 0}
+
+            def drop(document: dict) -> dict:
+                gone = 0
+                for timeline in _timelines(document):
+                    clips = timeline.get("clips") or []
+                    off = [c for c in clips if is_layer(c) and str(c.get("mediaId")) in lost]
+                    lanes = {str(c.get("trackId")) for c in off}
+                    timeline["clips"] = [c for c in clips if c not in off]
+                    left = {str(c.get("trackId")) for c in timeline["clips"] if isinstance(c, dict)}
+                    timeline["tracks"] = [t for t in timeline.get("tracks") or ()
+                                          if not (isinstance(t, dict) and str(t.get("id")) in lanes - left)]
+                    gone += len(off)
+                document["media"] = [m for m in document.get("media") or ()
+                                     if not (isinstance(m, dict) and str(m.get("id")) in lost)]
+                counted["gone"] = gone
+                return document
+
+            if exe is None:
+                from core import binaries
+
+                exe = binaries.editor_exe()
+            if exe is None:
+                return 0
+            saved.change(data_dir, project_id, drop, exe=exe, kind="animations", open_session=open_session)
+            _note_missing(data_dir, project_id)
+            return counted["gone"]
     except Exception:
         return 0
