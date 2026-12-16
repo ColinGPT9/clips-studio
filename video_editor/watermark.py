@@ -12,7 +12,7 @@ Two mechanisms, matching how the rest of the app burns overlays:
 Config schema (stored in a branding profile or a clip's render_opts.watermark):
   {
     "type": "image" | "text" | "both",
-    "text": "@YourChannel", "font": "Arial", "font_size": 42,
+    "text": "@YourChannel", "font": "Montserrat", "font_size": 42,
     "color": "#FFFFFF", "opacity": 0.85,
     "position": "bottom_right",   # + top_left/top_right/bottom_left/center
     "padding": 0.04,              # fraction of the SHORTER edge
@@ -20,6 +20,10 @@ Config schema (stored in a branding profile or a clip's render_opts.watermark):
     "rotation": 0, "shadow": true,
     "image_asset": "<hash>.png"  # filename under the branding assets dir
   }
+
+"font" is one of the editor's own families (GET /fonts, video/fonts.py), new
+profiles get Montserrat (the editor's Bold caption font); a profile saved
+with a Windows font keeps it, and one with no font burns in Arial.
 
 Positions are computed against the OUTPUT frame (1080x1920 or 1920x1080), so
 one config scales correctly for both vertical Shorts and horizontal video.
@@ -31,6 +35,7 @@ from pathlib import Path
 
 from core.binaries import ffmpeg
 from core.paths import discard, safe_name
+from video import fonts
 from video.encoding import final_movflags, video_encoder_args
 
 # ASS numpad alignment per named position (7 8 9 / 4 5 6 / 1 2 3).
@@ -84,7 +89,24 @@ def _ass_color(hex_rgb: str) -> str:
 def _text_style(cfg: dict, canvas: tuple[int, int]) -> str:
     """A watermark ASS style, scaled to the canvas height."""
     s = canvas[1] / 1920
-    size = max(12, round(int(cfg.get("font_size", 42)) * s))
+    font = str(cfg.get("font", "Arial"))
+    # One of the editor's own families (video/fonts.py): burned with its
+    # heaviest upright file, by the name libass knows that file by, sized so
+    # its em is font_size (as the editor and the preview draw it). The files
+    # are staged for the burn by video/fonts.py subtitles_filter, which reads
+    # this style's font. A Windows font (Arial, Arial Black, Impact...) or no
+    # font at all burns exactly as it always did. If this copy of the app
+    # has lost or damaged the family's files, the watermark burns in Arial.
+    face = fonts.watermark_face(font)
+    if face is not None and not fonts.usable(face["family"]):
+        print(f"      The watermark font {font} is missing or damaged in this copy of the app, "
+              f"so the watermark uses Arial")
+        face, font = None, "Arial"
+    scale = float(face.get("ass_scale") or 1.0) if face is not None else 1.0
+    bold = -1 if face is not None and fonts.needs_bold(face) else 0
+    if face is not None:
+        font = face["family"]
+    size = max(12, round(int(cfg.get("font_size", 42)) * s * scale))
     color = _ass_color(cfg.get("color", "#FFFFFF"))
     align = _ALIGN.get(cfg.get("position", "bottom_right"), 3)
     # alpha in ASS is inverted (00 opaque, FF transparent) and prefixes colour.
@@ -93,11 +115,10 @@ def _text_style(cfg: dict, canvas: tuple[int, int]) -> str:
     outline = 2 if cfg.get("shadow", True) else 1
     shadow = 2 if cfg.get("shadow", True) else 0
     margin = round(float(cfg.get("padding", 0.04)) * min(canvas))
-    font = str(cfg.get("font", "Arial"))
     angle = -float(cfg.get("rotation", 0) or 0)  # ASS angle is counter-clockwise
     return (
         f"Style: Watermark,{font},{size},{primary},{primary},&H00000000,&H7F000000,"
-        f"0,0,0,0,100,100,0,{angle},1,{outline},{shadow},{align},"
+        f"{bold},0,0,0,100,100,0,{angle},1,{outline},{shadow},{align},"
         f"{margin},{margin},{margin},1"
     )
 
