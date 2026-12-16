@@ -2,7 +2,6 @@
 
 from scripts.check_site_downloads import RELEASE_URL, check_site
 
-
 VERSION = "2.1.0"
 URL = RELEASE_URL.format(version=VERSION)
 
