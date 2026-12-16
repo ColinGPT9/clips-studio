@@ -1,5 +1,5 @@
 PackageIdentifier: ColinGPT9.ClipsKitty
-PackageVersion: 2.1.0
+PackageVersion: 3.0.0
 PackageLocale: en-US
 Publisher: ColinGPT9
 PublisherUrl: https://github.com/ColinGPT9
@@ -8,7 +8,7 @@ PrivacyUrl: https://colingpt9.github.io/clips-studio/privacy.html
 Author: ColinGPT9
 PackageName: Clips Kitty
 PackageUrl: https://colingpt9.github.io/clips-studio/
-License: AGPL-3.0-or-later
+License: Apache-2.0
 LicenseUrl: https://github.com/ColinGPT9/clips-studio/blob/main/LICENSE
 Copyright: Copyright (c) 2026 ColinGPT9
 ShortDescription: Turn long videos into vertical clips using AI that runs on your own PC.
@@ -19,15 +19,17 @@ Description: |-
 
   Everything runs locally. Transcription, moment scoring, speaker tracking,
   subtitles and rendering all happen on your own machine, so your footage is never
-  uploaded to a service, there is no subscription, and there is no monthly clip
-  limit. The language model runs through Ollama and you choose which one.
+  uploaded to a service, there is no subscription, 0 usage fees, and there is no
+  monthly clip limit. The language model runs through Ollama and you choose which one.
 
   It also translates, subtitles and dubs clips into 19 languages, follows the
   active speaker so a talking head stays in frame, and learns a creator's recurring
   jokes and catchphrases to score their moments better.
 
-  Alpha software: it works, it is rough in places, and the known issues are listed
-  in the repository.
+  A full video editor comes inside the app: open any clip to change its cuts,
+  captions and framing, and add animations by hand or by asking AI Chat.
+
+  Stable releases; the known issues are listed openly in the repository.
 Moniker: clips-kitty
 Tags:
   - ai
@@ -42,7 +44,7 @@ Tags:
   - local-ai
   - open-source
   - content-creation
-ReleaseNotesUrl: https://github.com/ColinGPT9/clips-studio/releases/tag/v2.1.0
+ReleaseNotesUrl: https://github.com/ColinGPT9/clips-studio/releases/tag/v3.0.0
 Documentations:
   - DocumentLabel: Known issues
     DocumentUrl: https://github.com/ColinGPT9/clips-studio/blob/main/KNOWN-ISSUES.md

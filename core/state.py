@@ -6,8 +6,11 @@ BEFORE the next stage runs, so a crash at any point resumes cleanly and
 nothing is ever reprocessed or double-uploaded.
 """
 
+import hashlib
 import json
+import os
 import sqlite3
+import unicodedata
 from contextlib import contextmanager
 from datetime import date, datetime
 from pathlib import Path
@@ -106,7 +109,8 @@ CREATE TABLE IF NOT EXISTS creators (
     display_name     TEXT NOT NULL,
     aliases          TEXT NOT NULL DEFAULT '[]',   -- JSON list of alternate names
     learning_enabled INTEGER NOT NULL DEFAULT 1,
-    created_at       TEXT NOT NULL
+    created_at       TEXT NOT NULL,
+    description      TEXT NOT NULL DEFAULT ''      -- the person's own note about this creator, for the AI
 );
 
 CREATE TABLE IF NOT EXISTS platform_accounts (
@@ -537,8 +541,159 @@ def _checked(fields: dict, allowed: frozenset, what: str) -> dict:
 # Clip lifecycle:   rendered -> queued -> scheduled -> uploaded | failed
 
 
+CREATOR_DESCRIPTION_MAX = 600   # characters of "About this creator" kept
+
+
+def clean_creator_description(text) -> str:
+    """What a person typed about a creator, as it is stored: line breaks kept
+    (Windows ones as plain ones), tabs as spaces, every other control
+    character removed, trimmed, and cut to CREATOR_DESCRIPTION_MAX characters."""
+    if not isinstance(text, str):
+        return ""
+    text = text.replace("\r\n", "\n").replace("\r", "\n").replace("\t", " ")
+    # Cc: control characters. Cs: half of a broken pair, which can't be saved.
+    text = "".join(ch for ch in text if ch == "\n" or unicodedata.category(ch) not in ("Cc", "Cs"))
+    # Only invisible characters (zero-width spaces, direction marks): empty.
+    if not any(unicodedata.category(ch)[0] not in "CZ" for ch in text):
+        return ""
+    return text.strip()[:CREATOR_DESCRIPTION_MAX].rstrip()
+
+
 def _now() -> str:
     return datetime.now().isoformat(timespec="seconds")
+
+
+# Where Clips Kitty Editor's exports of a clip's project go, under the data
+# folder (kitty_editor/intake.py), named <project id>-<n>.mp4. Nothing else
+# ever writes there, so a clip whose file is in this folder is an editor
+# export (editor suite step K2, E5), with or without its project.
+PROJECT_EXPORTS_FOLDER = ("clips", "projects")
+
+
+def in_project_exports(path, data_dir) -> bool:
+    """Whether `path` is a file directly in the data folder's project
+    exports folder: compared as the system compares paths (case on
+    Windows, "." and ".." parts), and by where links lead. False without a
+    data folder."""
+    if not path or data_dir is None:
+        return False
+    folder = Path(data_dir).joinpath(*PROJECT_EXPORTS_FOLDER)
+
+    def same(a, b) -> bool:
+        return os.path.normcase(os.path.abspath(a)) == os.path.normcase(os.path.abspath(b))
+
+    try:
+        parent = Path(str(path)).parent
+        return same(parent, folder) or same(os.path.realpath(parent), os.path.realpath(folder))
+    except (OSError, ValueError):
+        return False
+
+
+# app_state: the last clip id from before clips.edited_at was kept. A title,
+# description or hashtags a person changed on that clip, or on any before it,
+# left no mark, so Make clips again (core/remake.py) keeps those clips. Every
+# one of them also has no clips.as_made (below), which keeps it on its own.
+UNMARKED_CLIPS = "clips_unmarked_through"
+
+# app_state: a clip exported in other languages, keyed by the clip's id: the
+# translate job's export stage (server/jobs.py) writes it through
+# core/remake.py note_language_export, and the migration below for the
+# exports made before that. Nothing else records such an export: its videos
+# are only in the person's folder. Only Make clips again reads it.
+LANGUAGE_EXPORT = "clip_language_export:"
+
+
+def as_made(title, description, hashtags, start, end) -> str:
+    """A clip's fingerprint: its title, description, hashtags, start and end,
+    hashed. StateDB.add_clip saves it on each row it inserts (clips.as_made),
+    from the values the run that made the clip gave it. Make clips again
+    (core/remake.py) compares it with the row as it is now: a row that no
+    longer matches was changed, by whichever version of Clips Kitty changed
+    it, and a row with none was made before this was kept, or by a version
+    that doesn't keep it. Hashtags count as the list they hold, however it
+    was written."""
+    try:
+        tags = json.loads(hashtags) if hashtags else []
+    except (TypeError, ValueError):
+        tags = str(hashtags)
+    try:
+        window = [round(float(start), 2), round(float(end), 2)]
+    except (TypeError, ValueError):
+        window = [str(start), str(end)]
+    made = json.dumps([str(title or ""), str(description or ""), tags, window],
+                      ensure_ascii=False, sort_keys=True)
+    return hashlib.sha256(made.encode("utf-8")).hexdigest()[:32]
+
+
+# The new editor's projects (editor suite step 5; video_editor/project/store.py
+# reads and writes them, and docs/editor-suite/api/step5-project-core.md
+# describes them). Made by _migrate() on every database, and empty until a
+# project route is called: nothing that makes clips reads them.
+# - projects.clip_id is the clip a project was made from. NOT a foreign key:
+#   a re-render gives the clip a new id (follow_clip_id moves it), and a
+#   deleted clip leaves its project, with no clip (delete_clip).
+# - head goes up by one with every change, undo and redo included: what a
+#   caller's expected_revision is compared with. cursor is the revision the
+#   document is at, tip the last one (redo while cursor < tip), base the one
+#   undo stops at.
+PROJECT_TABLES = (
+    """CREATE TABLE IF NOT EXISTS projects (
+        id          TEXT PRIMARY KEY,
+        name        TEXT NOT NULL DEFAULT '',
+        clip_id     INTEGER,
+        video_id    TEXT NOT NULL DEFAULT '',
+        doc_schema  INTEGER NOT NULL DEFAULT 1,
+        head        INTEGER NOT NULL DEFAULT 0,
+        cursor      INTEGER NOT NULL DEFAULT 0,
+        tip         INTEGER NOT NULL DEFAULT 0,
+        base        INTEGER NOT NULL DEFAULT 0,
+        doc         TEXT NOT NULL,
+        created_at  TEXT NOT NULL DEFAULT '',
+        updated_at  TEXT NOT NULL DEFAULT ''
+    )""",
+    "CREATE UNIQUE INDEX IF NOT EXISTS projects_by_clip ON projects (clip_id) WHERE clip_id IS NOT NULL",
+    """CREATE TABLE IF NOT EXISTS project_revisions (
+        project_id  TEXT NOT NULL,
+        seq         INTEGER NOT NULL,
+        head        INTEGER NOT NULL DEFAULT 0,
+        label       TEXT NOT NULL DEFAULT '',
+        ops         TEXT NOT NULL DEFAULT '[]',
+        forward     TEXT NOT NULL DEFAULT '[]',
+        inverse     TEXT NOT NULL DEFAULT '[]',
+        snapshot    TEXT,
+        coalesce    TEXT NOT NULL DEFAULT '',
+        at          REAL NOT NULL DEFAULT 0,
+        created_at  TEXT NOT NULL DEFAULT '',
+        PRIMARY KEY (project_id, seq)
+    )""",
+    """CREATE TABLE IF NOT EXISTS media_assets (
+        sha256      TEXT PRIMARY KEY,
+        kind        TEXT NOT NULL,
+        name        TEXT NOT NULL DEFAULT '',
+        ext         TEXT NOT NULL DEFAULT '',
+        size        INTEGER NOT NULL DEFAULT 0,
+        duration_us INTEGER NOT NULL DEFAULT 0,
+        width       INTEGER NOT NULL DEFAULT 0,
+        height      INTEGER NOT NULL DEFAULT 0,
+        fps_num     INTEGER NOT NULL DEFAULT 0,
+        fps_den     INTEGER NOT NULL DEFAULT 0,
+        has_audio   INTEGER NOT NULL DEFAULT 1,
+        created_at  TEXT NOT NULL DEFAULT ''
+    )""",
+    """CREATE TABLE IF NOT EXISTS project_exports (
+        id          INTEGER PRIMARY KEY AUTOINCREMENT,
+        project_id  TEXT NOT NULL,
+        head        INTEGER NOT NULL DEFAULT 0,
+        clip_id     INTEGER,
+        path        TEXT NOT NULL DEFAULT '',
+        preset      TEXT NOT NULL DEFAULT '',
+        status      TEXT NOT NULL DEFAULT '',
+        error       TEXT NOT NULL DEFAULT '',
+        created_at  TEXT NOT NULL DEFAULT '',
+        updated_at  TEXT NOT NULL DEFAULT ''
+    )""",
+    "CREATE INDEX IF NOT EXISTS project_exports_by_project ON project_exports (project_id)",
+)
 
 
 class StateDB:
@@ -559,6 +714,46 @@ class StateDB:
                        "exported_at"):
             if column not in existing:
                 self.conn.execute(f"ALTER TABLE clips ADD COLUMN {column} TEXT DEFAULT ''")
+        marking = "edited_at" not in existing
+        if marking:
+            # When a person last changed the clip: its title, description or
+            # hashtags (PATCH /clips/{id}), or the clip itself (a re-render
+            # they asked for). Make clips again (core/remake.py) keeps such a
+            # clip. Blank for clips nobody changed, and for a title,
+            # description or hashtags changed before this was kept; nothing
+            # that makes clips reads it.
+            self.conn.execute("ALTER TABLE clips ADD COLUMN edited_at TEXT DEFAULT ''")
+            # Re-renders a person asked for were only logged as a learning
+            # signal before (captions_edited, timestamps_adjusted,
+            # rerendered): carried over once, as exported_at was, so wiping
+            # a creator's learning later can't make such a clip read as one
+            # nobody changed.
+            self.conn.execute(
+                "UPDATE clips SET edited_at = ("
+                " SELECT MAX(f.created_at) FROM clip_feedback f"
+                " WHERE f.clip_id = clips.id AND f.action != 'exported')"
+                " WHERE EXISTS (SELECT 1 FROM clip_feedback f"
+                " WHERE f.clip_id = clips.id AND f.action != 'exported')"
+            )
+        if "as_made" not in existing:
+            # The fingerprint of what the run that made a clip gave it
+            # (as_made(), saved by add_clip). Blank on every clip there is
+            # now, and on any an older version adds later: Make clips again
+            # can't tell whether a person changed those, so it keeps them.
+            self.conn.execute("ALTER TABLE clips ADD COLUMN as_made TEXT DEFAULT ''")
+        if marking or self.conn.execute(
+            "SELECT 1 FROM app_state WHERE key = ?", (UNMARKED_CLIPS,)
+        ).fetchone() is None:
+            # The clips there are now were made before edits were marked: no
+            # mark can say a person didn't change their words. Every clip so
+            # far is counted too when the column is there without this (the
+            # app stopped between the two): when in doubt, a clip is kept.
+            self.conn.execute(
+                "INSERT INTO app_state (key, value) "
+                "VALUES (?, (SELECT CAST(COALESCE(MAX(id), 0) AS TEXT) FROM clips)) "
+                "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                (UNMARKED_CLIPS,),
+            )
         if "exported_at" not in existing:
             # Exports were only logged as a learning signal before the mark
             # existed. Carry that history over once, so a clip exported last
@@ -570,6 +765,13 @@ class StateDB:
                 " WHERE EXISTS (SELECT 1 FROM clip_feedback f"
                 " WHERE f.clip_id = clips.id AND f.action = 'exported')"
             )
+        if "first_exported_at" not in existing:
+            # When the clip was first really exported (mark_exported): kept for
+            # Make clips again (core/remake.py), which keeps such a clip. Not
+            # exported_at, which the star clears, nor clip_feedback, which
+            # erasing a creator's learning deletes. Not in the clip's JSON.
+            self.conn.execute("ALTER TABLE clips ADD COLUMN first_exported_at TEXT DEFAULT ''")
+            self._mark_exports_from_before()
         video_cols = {r["name"] for r in self.conn.execute("PRAGMA table_info(videos)")}
         if "channel_name" not in video_cols:
             self.conn.execute("ALTER TABLE videos ADD COLUMN channel_name TEXT DEFAULT ''")
@@ -612,6 +814,10 @@ class StateDB:
             ("finished_at", "TEXT NOT NULL DEFAULT ''"),
             ("attempts", "INTEGER NOT NULL DEFAULT 0"),
             ("log_path", "TEXT NOT NULL DEFAULT ''"),
+            # What a finished Make clips again did, as JSON (core/remake.py
+            # summary), for the Queue page and the Library to say. Empty for
+            # every other job.
+            ("result", "TEXT NOT NULL DEFAULT ''"),
         ):
             if column not in job_cols:
                 self.conn.execute(f"ALTER TABLE jobs ADD COLUMN {column} {decl}")
@@ -702,6 +908,10 @@ class StateDB:
             # Gaming / Reaction: the webcam and game area a person set for this
             # creator in the editor, used for their next videos (gaming/run.py).
             self.conn.execute("ALTER TABLE creators ADD COLUMN gaming_layout TEXT")
+        if "description" not in creator_cols:
+            # "About this creator": what the person wrote about them, given
+            # to the AI as background (creator/retrieval.py). Empty by default.
+            self.conn.execute("ALTER TABLE creators ADD COLUMN description TEXT NOT NULL DEFAULT ''")
         knowledge_cols = {
             r["name"] for r in self.conn.execute("PRAGMA table_info(creator_knowledge)")
         }
@@ -790,6 +1000,119 @@ class StateDB:
             self.conn.execute(
                 "INSERT INTO app_state (key, value) VALUES ('watches_imported', '1')"
             )
+        for statement in PROJECT_TABLES:
+            self.conn.execute(statement)
+
+    def _mark_exports_from_before(self) -> None:
+        """Once, as clips.first_exported_at is added: the exports made before
+        it, each given its lasting mark. A copy or an editor-lane export was
+        logged as a clip_feedback 'exported' row (and exported_at, which the
+        star clears); an export in other languages only as its translate
+        job's row, which the Queue page's Clear buttons delete (one that has
+        run, as core/remake.py reads them: stage "export", its default, and
+        not waiting or running)."""
+        self.conn.execute(
+            "UPDATE clips SET first_exported_at = ("
+            " SELECT MIN(f.created_at) FROM clip_feedback f"
+            " WHERE f.clip_id = clips.id AND f.action = 'exported')"
+            " WHERE EXISTS (SELECT 1 FROM clip_feedback f"
+            " WHERE f.clip_id = clips.id AND f.action = 'exported')"
+        )
+        clips = {int(r[0]): str(r[1] or "") for r in self.conn.execute("SELECT id, video_id FROM clips")}
+        for row in self.conn.execute(
+            "SELECT payload, updated_at FROM jobs WHERE type = 'translate' "
+            "AND status NOT IN ('queued', 'running')"
+        ).fetchall():
+            try:
+                payload = json.loads(row["payload"] or "{}")
+            except (TypeError, ValueError):
+                continue
+            if not isinstance(payload, dict) or payload.get("stage", "export") == "translate":
+                continue
+            named = payload.get("clip_ids")
+            languages = payload.get("languages")
+            for clip_id in named if isinstance(named, list) else []:
+                try:
+                    clip_id = int(clip_id)
+                except (TypeError, ValueError):
+                    continue
+                if clip_id not in clips:
+                    continue
+                self.conn.execute(
+                    "INSERT OR IGNORE INTO app_state (key, value) VALUES (?, ?)",
+                    (f"{LANGUAGE_EXPORT}{clip_id}", json.dumps({
+                        "clip_id": clip_id, "video_id": clips[clip_id],
+                        "languages": sorted(map(str, languages)) if isinstance(languages, list) else [],
+                        "at": str(row["updated_at"] or ""),
+                    })),
+                )
+
+    def project_export_of(self, clip_id: int) -> str | None:
+        """"" when this clip's file is an export of Clips Kitty Editor, None
+        when it is not (editor suite step K2, E5). An editor export points
+        the clip at its file and keeps the clip's window and render options
+        as they were, so a re-render from those would replace the export
+        with the clip as it was before the editor's changes, and delete it.
+
+        Told from the file alone: an editor export is the only thing written
+        to data/clips/projects/ (kitty_editor/intake.py), so the rule holds
+        with no project left. The routes add which project it was
+        (kitty_editor.registry.project_of_export); the database never loads
+        that package."""
+        try:
+            row = self.conn.execute("SELECT path FROM clips WHERE id = ?", (int(clip_id),)).fetchone()
+        except (OverflowError, TypeError, ValueError):
+            return None
+        if row is None or not row["path"]:
+            return None
+        return "" if in_project_exports(row["path"], self.data_dir()) else None
+
+    def project_export_clips(self, clip_ids) -> dict[int, str]:
+        """Of these clips, the ones whose file is an editor export, in the
+        order given (project_export_of). For the routes and jobs that make
+        a separate file from a clip's own window."""
+        found: dict[int, str] = {}
+        for clip_id in clip_ids or ():
+            try:
+                key = int(clip_id)
+            except (TypeError, ValueError):
+                continue
+            if key in found:
+                continue
+            project_id = self.project_export_of(key)
+            if project_id is not None:
+                found[key] = project_id
+        return found
+
+    def data_dir(self) -> Path | None:
+        """The data folder: the one this database file is in (state.db sits
+        at its top, server/api.py). None for a database with no file."""
+        for entry in self.conn.execute("PRAGMA database_list").fetchall():
+            if entry["name"] == "main" and entry["file"]:
+                return Path(entry["file"]).parent
+        return None
+
+    def mark_edited(self, clip_id: int) -> None:
+        """A person asked for a render of the clip: marked as its job is
+        queued (server/api.py, server/youtube_api.py), so Make clips again
+        keeps it (core/remake.py) when the render fails, and when the
+        learning row logged beside it (clip_feedback) is erased since. The
+        failed job holds their edit, for Retry. A render that works marks
+        its new row too (server/jobs.py)."""
+        self.set_clip(int(clip_id), edited_at=_now())
+
+    def mark_exported(self, clip_id: int) -> None:
+        """A clip was really exported (copied out, or made by an export on the
+        editor lane): exported_at, the star, which Export all skips and a
+        person can clear, and first_exported_at, which nothing clears: Make
+        clips again keeps the clip (core/remake.py)."""
+        now = _now()
+        self.conn.execute(
+            "UPDATE clips SET exported_at = ?, first_exported_at = CASE "
+            "WHEN COALESCE(first_exported_at, '') = '' THEN ? ELSE first_exported_at END WHERE id = ?",
+            (now, now, int(clip_id)),
+        )
+        self.conn.commit()
 
     def recover_stuck_videos(self) -> int:
         """Videos left mid-pipeline by a crash/force-close (downloaded,
@@ -820,6 +1143,16 @@ class StateDB:
             "(SELECT id FROM clips WHERE video_id = ?)",
             (video_id,),
         )
+        # A project made from one of its clips stays, with no clip (see
+        # delete_clip).
+        self.conn.execute(
+            "UPDATE projects SET clip_id = NULL WHERE clip_id IN (SELECT id FROM clips WHERE video_id = ?)",
+            (video_id,),
+        )
+        self.conn.execute(
+            "UPDATE project_exports SET clip_id = NULL WHERE clip_id IN (SELECT id FROM clips WHERE video_id = ?)",
+            (video_id,),
+        )
         self.conn.execute("DELETE FROM clips WHERE video_id = ?", (video_id,))
         self.conn.execute("DELETE FROM rejections WHERE video_id = ?", (video_id,))
         self.conn.execute("DELETE FROM videos WHERE video_id = ?", (video_id,))
@@ -837,6 +1170,11 @@ class StateDB:
         self.conn.execute("DELETE FROM uploads WHERE clip_id = ?", (clip_id,))
         self.conn.execute("DELETE FROM clip_translations WHERE clip_id = ?", (clip_id,))
         self.conn.execute("DELETE FROM clip_feedback WHERE clip_id = ?", (clip_id,))
+        # A project made from the clip (the new editor's) is a person's work:
+        # it stays, with no clip, and still opens. Nothing happens when the
+        # clip has none.
+        self.conn.execute("UPDATE projects SET clip_id = NULL WHERE clip_id = ?", (clip_id,))
+        self.conn.execute("UPDATE project_exports SET clip_id = NULL WHERE clip_id = ?", (clip_id,))
         self.conn.execute("DELETE FROM clips WHERE id = ?", (clip_id,))
         self.conn.commit()
         return row["path"]
@@ -903,9 +1241,24 @@ class StateDB:
         A platform the new id already has a row for keeps that row.
 
         Campaign submissions follow too: their identity is the post's, and
-        their clip_id is only the last known id (for lists and {title})."""
+        their clip_id is only the last known id (for lists and {title}).
+
+        So does the clip's project in the new editor (projects.clip_id, which
+        is no foreign key for this reason). Nothing happens when the clip has
+        none."""
         self.conn.execute(
             "UPDATE OR IGNORE clip_publishes SET clip_id = ? WHERE clip_id = ?",
+            (int(new_id), int(old_id)),
+        )
+        self.conn.execute(
+            "UPDATE OR IGNORE projects SET clip_id = ? WHERE clip_id = ?",
+            (int(new_id), int(old_id)),
+        )
+        # Left behind only when the new id already had a project of its own
+        # (a clip has one): it stays, with no clip, never on an id that is gone.
+        self.conn.execute("UPDATE projects SET clip_id = NULL WHERE clip_id = ?", (int(old_id),))
+        self.conn.execute(
+            "UPDATE project_exports SET clip_id = ? WHERE clip_id = ?",
             (int(new_id), int(old_id)),
         )
         self.conn.execute(
@@ -966,6 +1319,26 @@ class StateDB:
         self.conn.execute("DELETE FROM creators WHERE creator_id = ?", (creator_id,))
         self.conn.commit()
         return counts
+
+    # ---- "About this creator": the person's own note, for the AI --------
+
+    def creator_description(self, creator_id: int) -> str:
+        row = self.conn.execute(
+            "SELECT description FROM creators WHERE creator_id = ?", (creator_id,)
+        ).fetchone()
+        return (row["description"] or "") if row else ""
+
+    def set_creator_description(self, creator_id: int, text) -> str:
+        """Save what the person wrote about this creator, tidied and cut to
+        CREATOR_DESCRIPTION_MAX characters (never refused). Returns what was
+        saved. It is theirs, not something learned: erasing what was learned
+        leaves it, and deleting the creator removes it with the profile."""
+        cleaned = clean_creator_description(text)
+        self.conn.execute(
+            "UPDATE creators SET description = ? WHERE creator_id = ?", (cleaned, creator_id)
+        )
+        self.conn.commit()
+        return cleaned
 
     # ---- translation glossary -----------------------------------------
 
@@ -1208,14 +1581,19 @@ class StateDB:
         render_opts: str = "",
     ) -> int | None:
         """Insert a clip; returns its id, or None if this exact clip already
-        exists (the UNIQUE constraint is the last line of duplicate defense)."""
+        exists (the UNIQUE constraint is the last line of duplicate defense).
+        The row keeps the fingerprint of its words and window as given
+        (as_made): a run's own, since a run is what inserts clips."""
+        start, end = round(start, 2), round(end, 2)
         try:
             cur = self.conn.execute(
                 """INSERT INTO clips (video_id, start_s, end_s, score, hook, path, status,
-                                      title, description, hashtags, scores, render_opts, created_at)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-                (video_id, round(start, 2), round(end, 2), score, hook, path, status,
-                 title, description, hashtags, scores, render_opts, _now()),
+                                      title, description, hashtags, scores, render_opts, created_at,
+                                      as_made)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                (video_id, start, end, score, hook, path, status,
+                 title, description, hashtags, scores, render_opts, _now(),
+                 as_made(title, description, hashtags, start, end)),
             )
             self.conn.commit()
             return cur.lastrowid
@@ -1623,22 +2001,39 @@ class StateDB:
         )
         self.conn.commit()
 
-    def claim_next_job(self) -> sqlite3.Row | None:
-        """Atomically claim the next queued job (single-worker model).
+    def claim_next_job(self, only: tuple[str, ...] = (), skip: tuple[str, ...] = ()) -> sqlite3.Row | None:
+        """Atomically claim the next queued job: of the types in `only` when
+        given, never of a type in `skip`. Two workers share the jobs table
+        (server/jobs.py: the pipeline worker skips the editor's Layout
+        changes, its Layout worker takes only those), so a job is claimed
+        only if it is still queued as it is marked running: no job ever runs
+        twice. Returns the job as claimed.
 
         Ordered by position, not id: the user can reorder the queue, and a job
         moved to the front must genuinely run next."""
-        row = self.conn.execute(
-            "SELECT * FROM jobs WHERE status = 'queued' ORDER BY position, id LIMIT 1"
-        ).fetchone()
-        if row is None:
-            return None
-        self.conn.execute(
-            "UPDATE jobs SET status = 'running', started_at = ?, updated_at = ? WHERE id = ?",
-            (_now(), _now(), row["id"]),
-        )
-        self.conn.commit()
-        return row
+        where, args = "status = 'queued'", []
+        if only:
+            where += f" AND type IN ({','.join('?' * len(only))})"
+            args += list(only)
+        if skip:
+            where += f" AND type NOT IN ({','.join('?' * len(skip))})"
+            args += list(skip)
+        while True:
+            row = self.conn.execute(
+                f"SELECT id FROM jobs WHERE {where} ORDER BY position, id LIMIT 1", args
+            ).fetchone()
+            if row is None:
+                return None
+            now = _now()
+            cur = self.conn.execute(
+                "UPDATE jobs SET status = 'running', started_at = ?, updated_at = ? "
+                "WHERE id = ? AND status = 'queued'",
+                (now, now, row["id"]),
+            )
+            self.conn.commit()
+            if cur.rowcount == 1:
+                return self.get_job(row["id"])
+            # Taken, deleted or moved on meanwhile: look again.
 
     def job_for_video(self, video_id: str, statuses: tuple[str, ...]) -> sqlite3.Row | None:
         """An existing job for this video in one of `statuses` — the guard

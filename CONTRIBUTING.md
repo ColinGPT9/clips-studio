@@ -2,7 +2,7 @@
 
 Thanks for helping! Clips Kitty is a local-first AI clipping app. Python
 FastAPI backend + Electron/React UI. Issues labeled
-[`good-first-issue`](../../labels/good-first-issue) are small and
+[`good first issue`](../../labels/good%20first%20issue) are small and
 well-scoped if you want a place to start.
 
 ## Fixing a bug from a Feedback Hub report
@@ -147,8 +147,12 @@ Things worth knowing before you change any of it:
   wheels carry the cuBLAS/cuDNN DLLs that CTranslate2 needs for GPU
   transcription, so a CPU build silently drops Whisper to CPU as well.
 - **FFmpeg comes from `vendor/`,** fetched by `scripts/fetch_ffmpeg.py` and
-  gitignored. Never call `ffmpeg` by bare name. Use `core.binaries.ffmpeg()`,
-  or an installed copy will look for a binary the user doesn't have.
+  gitignored. The script is pinned to one FFmpeg release and checks its
+  SHA-256; bump it on purpose, after trying the new FFmpeg with the app
+  (FFmpeg 9 removed `-vsync` and every clip failed, #281). Running from
+  source, use this FFmpeg rather than your own. Never call `ffmpeg` by bare
+  name. Use `core.binaries.ffmpeg()`, or an installed copy will look for a
+  binary the user doesn't have.
 - **Code signing is off** (`signAndEditExecutable: false`). electron-builder
   otherwise downloads a bundle containing macOS symlinks, which an ordinary
   Windows account cannot extract. The trade-off and how to re-enable it are
@@ -179,12 +183,12 @@ canonical issue so reactions concentrate in one place.
 
 ## Licence
 
-Clips Kitty is **AGPL-3.0**, and contributions are accepted under the same
+Clips Kitty is **Apache-2.0**, and contributions are accepted under the same
 terms: opening a PR means you are licensing your change that way.
 
-Practically: your work stays available to the creators this was built for,
-and nobody can take the project closed.
+Practically: anyone can use, change and fork your work, commercial use
+included, as long as they keep the LICENSE and NOTICE files.
 
 Adding a dependency? Check its licence first. Anything the installer bundles
-has to be compatible with AGPL-3.0, and a new one belongs in the third-party
+needs a licence that lets us ship it, and a new one belongs in the third-party
 list in [NOTICE](NOTICE).

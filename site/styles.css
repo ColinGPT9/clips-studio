@@ -512,3 +512,24 @@ footer.site nav {
     gap: 14px;
   }
 }
+
+/* Screenshots on the feature pages (3.0). */
+figure.shot {
+  margin: 18px 0 0;
+}
+figure.shot img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: var(--radius);
+  border: 1px solid var(--raised);
+  background: var(--surface);
+}
+figure.shot.narrow img {
+  max-width: 560px;
+}
+figure.shot figcaption {
+  color: var(--muted);
+  font-size: 0.85rem;
+  margin-top: 8px;
+}

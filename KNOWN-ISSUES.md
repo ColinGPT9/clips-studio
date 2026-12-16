@@ -1,6 +1,6 @@
 # Known issues
 
-Everything here has actually been observed, most of it while testing the alpha
+Everything here has actually been observed, most of it while testing releases
 on a clean machine. Nothing on this list is speculative, and nothing that has
 been fixed is still listed as broken.
 
@@ -186,6 +186,12 @@ a memory limit.
 
 Still not seen on a normal 16 GB desktop. If you hit it on a machine that
 should be capable, please report it with your specifications.
+
+## Another program's files on PATH can crash Clips Kitty
+
+If Clips Kitty crashes and another program has put its own folder on your Windows PATH
+(in [#265](https://github.com/ColinGPT9/clips-studio/issues/265), a video editor), Clips Kitty
+can load that program's DLLs instead of its own. Take that folder off PATH and try again.
 
 ## Everything is slower without a graphics card
 

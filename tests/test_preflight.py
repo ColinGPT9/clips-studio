@@ -8,6 +8,8 @@ Nothing in preflight may raise — a check that fails to run is reported as a
 failed check, because a crashing health check is worse than no health check.
 """
 
+import sys
+
 import pytest
 
 from core import preflight
@@ -27,6 +29,27 @@ def test_a_failing_check_never_raises(monkeypatch):
     assert checks[0].name == "ollama"
     assert checks[0].ok is False
     assert checks[0].fix, "a failed check must tell the user what to do"
+
+
+def test_a_runtime_still_starting_up_is_not_reported_as_a_crash(monkeypatch):
+    """#280: the bundled runtime accepts connections before it answers (it
+    looks at the graphics card first). A read timeout then means "starting",
+    not "did not start, please report it"."""
+    import requests
+
+    def slow(*a, **k):
+        raise requests.exceptions.ReadTimeout("read timed out")
+
+    monkeypatch.setattr(requests, "get", slow)
+    monkeypatch.setattr(preflight, "has_bundled_ollama", lambda: True)
+    check = preflight.check_ollama("http://localhost:11435", "gemma:7b")[0]
+
+    assert check.ok is False
+    assert check.detail == "starting up"
+    assert "report" not in check.fix.lower()
+    assert "again by itself" in check.fix.lower()
+    assert "install" not in check.fix.lower()
+    assert "ollama.com" not in check.fix.lower()
 
 
 def test_the_fix_text_is_written_for_a_creator(monkeypatch):
@@ -328,6 +351,141 @@ def test_gpu_absence_is_not_blocking():
     assert check.blocking is False
 
 
+def test_an_intel_gpu_is_reported_as_usable(monkeypatch):
+    """Issue #227: an Arc B580 was reported as "no GPU" and silently ran on
+    CPU. A working XPU build must show the card and its VRAM."""
+    monkeypatch.setattr("core.gpu.gpu_status",
+                        lambda: ("xpu", "Intel(R) Arc(TM) B580 Graphics"))
+    monkeypatch.setattr("core.gpu.total_vram_gb", lambda device=None: 12.0)
+
+    check = preflight.check_gpu()
+    assert check.ok is True
+    assert check.blocking is False
+    assert "Intel" in check.detail and "B580" in check.detail
+    assert "12 GB" in check.detail
+
+
+def test_intel_hardware_without_xpu_says_so_instead_of_no_gpu(monkeypatch):
+    """Detecting the card is not the same as having a backend for it. The
+    installed CUDA build has no XPU support, and saying "no GPU detected"
+    sends the owner looking for a hardware fault that is not there."""
+    from core.gpu import NO_GPU
+
+    monkeypatch.setattr("core.gpu.gpu_status", lambda: ("cpu", NO_GPU))
+    monkeypatch.setattr("core.gpu.intel_gpu_name",
+                        lambda: "Intel(R) Arc(TM) B580 Graphics")
+
+    check = preflight.check_gpu()
+    assert check.ok is False
+    assert check.blocking is False
+    assert "Intel" in check.detail and "B580" in check.detail
+    assert "CPU" in check.detail
+    assert "XPU" in check.fix
+    assert "CTranslate2" in check.fix, "transcription's limit must not be implied away"
+
+
+def _cpu_with_adapter(monkeypatch, adapter, *, frozen=False, xpu_torch=False):
+    from core.gpu import NO_GPU
+
+    asked = []
+
+    def name():
+        asked.append(True)
+        return adapter
+
+    monkeypatch.setattr("core.gpu.gpu_status", lambda: ("cpu", NO_GPU))
+    monkeypatch.setattr("core.gpu.intel_gpu_name", name)
+    monkeypatch.setattr("core.gpu.xpu_torch_installed", lambda: xpu_torch)
+    monkeypatch.setattr(preflight.sys, "frozen", frozen, raising=False)
+    return asked
+
+
+_PLAIN_NO_GPU = ("Clips Kitty works without a GPU, but processing is much "
+                 "slower. An NVIDIA GPU gives the biggest speed-up.")
+
+
+@pytest.mark.parametrize("adapter", ["Intel(R) UHD Graphics 630",
+                                     "Intel(R) Arc(TM) B580 Graphics"])
+def test_the_installed_app_keeps_the_plain_no_gpu_text(monkeypatch, adapter):
+    """The installer ships CUDA PyTorch and the Store app CPU PyTorch; no
+    installed build can use an Intel GPU. Pointing its owner at an XPU build
+    would send them after one that does not exist, so the text stays the
+    original, and Windows is not even asked."""
+    asked = _cpu_with_adapter(monkeypatch, adapter, frozen=True)
+
+    check = preflight.check_gpu()
+    assert check.fix == _PLAIN_NO_GPU
+    assert "Intel" not in check.detail
+    assert not asked, "the installed app's preflight must not start PowerShell"
+
+
+def test_an_ordinary_intel_igpu_from_source_keeps_the_plain_text(monkeypatch):
+    """A UHD 630 (the minimum-spec i3-9100) is not an XPU device: Intel's
+    PyTorch does not run on it, so naming it would promise a speed-up it
+    cannot give."""
+    _cpu_with_adapter(monkeypatch, "Intel(R) UHD Graphics 630")
+
+    check = preflight.check_gpu()
+    assert check.fix == _PLAIN_NO_GPU
+    assert "UHD" not in check.detail
+
+
+def test_xpu_pytorch_from_source_names_any_intel_adapter(monkeypatch):
+    """Someone who installed Intel's PyTorch has chosen that path, so the
+    card it found nothing on is worth naming whatever its family."""
+    _cpu_with_adapter(monkeypatch, "Intel(R) Iris(R) Xe Graphics", xpu_torch=True)
+
+    check = preflight.check_gpu()
+    assert "Iris" in check.detail
+    assert "from source" in check.fix
+
+
+def test_no_text_points_at_a_clips_kitty_xpu_build(monkeypatch):
+    """No such build exists. Every Intel branch must say "from source"."""
+    _cpu_with_adapter(monkeypatch, "Intel(R) Arc(TM) B580 Graphics")
+    arc = preflight.check_gpu()
+    monkeypatch.setattr("core.gpu.gpu_status",
+                        lambda: ("cpu", "Intel(R) Arc(TM) B580 Graphics found, "
+                                        "but an XPU test inference failed (RuntimeError)"))
+    broken = preflight.check_gpu()
+
+    for check in (arc, broken):
+        assert "Clips Kitty build" not in check.fix
+        assert "from source" in check.fix or "reinstall Intel's PyTorch" in check.fix
+
+
+@pytest.mark.parametrize("frozen", [False, True])
+@pytest.mark.parametrize("device", ["cuda", "xpu"])
+def test_a_session_pinned_to_the_cpu_says_restart_and_never_blames_the_build(monkeypatch, device, frozen):
+    """mark_gpu_unusable() pins the process after the card failed mid-session.
+    The card worked at start-up, so the advice is a restart, not "wait for a
+    newer build" or "reinstall PyTorch"."""
+    from core import gpu
+
+    monkeypatch.setattr(gpu, "_DEVICE", device)
+    monkeypatch.setattr(gpu, "_REASON", "test card")
+    monkeypatch.setattr(gpu, "_PINNED_REASON", None)
+    monkeypatch.setattr(sys, "frozen", frozen, raising=False)
+    monkeypatch.setattr(gpu, "intel_gpu_name", lambda: "Intel(R) Arc(TM) B580 Graphics")
+    gpu.mark_gpu_unusable(f"tracking model could not run on {device.upper()}")
+
+    check = preflight.check_gpu()
+    assert check.ok is False and check.blocking is False
+    assert check.detail == f"tracking model could not run on {device.upper()} — running on CPU"
+    assert "Restart Clips Kitty" in check.fix
+    for blame in ("build", "PyTorch", "driver", "newer CUDA"):
+        assert blame not in check.fix
+
+
+def test_the_same_reason_without_a_pin_keeps_the_old_text(monkeypatch):
+    from core import gpu
+
+    monkeypatch.setattr(gpu, "_PINNED_REASON", None)
+    monkeypatch.setattr("core.gpu.gpu_status",
+                        lambda: ("cpu", "tracking model could not run on CUDA"))
+    assert "Restart" not in preflight.check_gpu().fix
+
+
 def test_disk_is_not_blocking(tmp_path):
     check = preflight.check_disk(tmp_path)
     assert check.blocking is False
@@ -338,6 +496,60 @@ def test_disk_check_survives_a_missing_directory(tmp_path):
     """data_dir does not exist yet on a first run."""
     check = preflight.check_disk(tmp_path / "not" / "created" / "yet")
     assert check.name == "disk"
+
+
+def test_a_missing_built_in_voice_warns_without_blocking(monkeypatch, tmp_path):
+    """Clipping needs no voice, so its absence never stops a creator, and a
+    checkout is told the one command that fetches it."""
+    from voice import kokoro_files
+    from voice.engines import kokoro
+
+    monkeypatch.setattr(kokoro, "installed", lambda: True)
+    monkeypatch.setattr(kokoro_files, "find", lambda: None)
+    check = preflight.check_voice()
+    assert check.name == "voice" and not check.ok and not check.blocking
+    assert check.detail == "Voice files missing." and check.fix == "Run: python scripts/fetch_kokoro.py"
+
+    # An installed copy has no command line to send anyone to.
+    monkeypatch.setattr(preflight.sys, "frozen", True, raising=False)
+    fix = preflight.check_voice().fix
+    assert "python" not in fix and "pip" not in fix and fix
+
+
+def test_the_voice_check_looks_at_sizes_and_reads_no_file(monkeypatch, tmp_path):
+    """The check runs when the app opens: it must not hash 354 MB. A file of
+    the wrong size is reported; the SHA-256 check happens before loading."""
+    from voice import kokoro_files
+    from voice.engines import kokoro
+
+    monkeypatch.setattr(kokoro, "installed", lambda: True)
+    monkeypatch.setattr(kokoro_files, "find", lambda: tmp_path)
+    monkeypatch.setattr(kokoro_files, "sha256", lambda path: pytest.fail("the check hashed a file"))
+    small = tuple((name, label, url, sha, 3) for name, label, url, sha, _size in kokoro_files.FILES)
+    monkeypatch.setattr(kokoro_files, "FILES", small)
+    for name, *_rest in small:
+        (tmp_path / name).write_bytes(b"abc")
+    check = preflight.check_voice()
+    assert check.ok and check.detail == "Built-in voice ready" and not check.fix
+
+    (tmp_path / small[0][0]).write_bytes(b"abcd")
+    check = preflight.check_voice()
+    assert not check.ok and not check.blocking and small[0][0] in check.detail
+
+
+def test_a_copy_without_the_voice_runtime_says_so(monkeypatch):
+    from voice.engines import kokoro
+
+    monkeypatch.setattr(kokoro, "installed", lambda: False)
+    check = preflight.check_voice()
+    assert not check.ok and not check.blocking and "not installed" in check.detail
+
+
+def test_the_voice_check_never_takes_the_others_down(monkeypatch, tmp_path):
+    monkeypatch.setattr(preflight, "check_voice", lambda: (_ for _ in ()).throw(RuntimeError("boom")))
+    pf = preflight.run({"paths": {"data_dir": str(tmp_path)}, "model": "gemma:7b"})
+    names = {c.name for c in pf.checks}
+    assert "voice" not in names and {"ffmpeg", "gpu", "disk"} <= names
 
 
 def test_ready_ignores_non_blocking_failures():
@@ -434,3 +646,95 @@ def test_every_recommendation_explains_itself():
     for vram in (None, 0, 6, 12, 24):
         rec = recommend_for(vram)
         assert rec["model"] and rec["reason"]
+
+
+# ---- FFmpeg's minimum version on a run from source ----------------------------
+
+
+@pytest.mark.parametrize("line, release", [
+    ("8.1.2-essentials_build-www.gyan.dev Copyright (c) 2000-2026", ((8, 1), "8.1.2")),
+    ("4.4.2-0ubuntu0.22.04.1 Copyright (c) 2000-2021", ((4, 4), "4.4.2")),
+    ("n5.0.1-8-g1234 Copyright", ((5, 0), "5.0.1")),
+    ("5.1 Copyright", ((5, 1), "5.1")),
+    ("N-124941-g54749da98a-20260610 Copyright", None),
+    ("2026-06-10-git-54749da98a-full_build", None),
+    ("", None),
+])
+def test_ffmpeg_release_is_read_from_the_version_line(line, release):
+    assert preflight.ffmpeg_release(line) == release
+
+
+def _ffmpeg_on_path(monkeypatch, line, frozen=False):
+    monkeypatch.setattr(preflight, "ffmpeg", lambda: "C:/tools/ffmpeg.exe")
+    monkeypatch.setattr(preflight, "ffprobe", lambda: "C:/tools/ffprobe.exe")
+    monkeypatch.setattr(preflight, "_binary_version", lambda path, label: line)
+    if frozen:
+        monkeypatch.setattr(preflight.sys, "frozen", True, raising=False)
+    else:
+        monkeypatch.delattr(preflight.sys, "frozen", raising=False)
+    return {c.name: c for c in preflight.check_ffmpeg()}
+
+
+def test_an_old_ffmpeg_stops_a_run_from_source(monkeypatch):
+    checks = _ffmpeg_on_path(monkeypatch, "4.4.2-0ubuntu0.22.04.1 Copyright (c) 2000-2021")
+    ffmpeg, ffprobe = checks["ffmpeg"], checks["ffprobe"]
+    assert ffmpeg.ok is False and ffmpeg.blocking is True
+    assert ffmpeg.fix.startswith("This FFmpeg (4.4.2) is too old: Clips Kitty needs FFmpeg 5.1 or newer.")
+    assert "python scripts/fetch_ffmpeg.py" in ffmpeg.fix
+    assert ffprobe.ok is False and ffprobe.fix.startswith("This FFprobe (4.4.2) is too old")
+    assert "\u2014" not in ffmpeg.fix
+    assert preflight.Preflight(checks=list(checks.values())).ready is False
+
+
+@pytest.mark.parametrize("line", [
+    "n5.0.3 Copyright", "5.0.1-full_build Copyright",
+])
+def test_ffmpeg_5_0_is_too_old_with_or_without_the_n(monkeypatch, line):
+    assert _ffmpeg_on_path(monkeypatch, line)["ffmpeg"].ok is False
+
+
+@pytest.mark.parametrize("line", [
+    "8.1.2-essentials_build-www.gyan.dev Copyright",  # what the installer bundles
+    "n5.1.6 Copyright",
+    "5.1 Copyright",
+    "9.1-full_build Copyright",                        # no "too new"
+    "N-124941-g54749da98a-20260610 Copyright",         # a git build
+])
+def test_ffmpeg_5_1_and_newer_pass(monkeypatch, line):
+    checks = _ffmpeg_on_path(monkeypatch, line)
+    assert checks["ffmpeg"].ok and checks["ffprobe"].ok
+    assert checks["ffmpeg"].detail == line and checks["ffmpeg"].fix == ""
+
+
+def test_the_installed_app_is_never_stopped_for_a_version(monkeypatch):
+    checks = _ffmpeg_on_path(monkeypatch, "4.4.2 Copyright", frozen=True)
+    assert checks["ffmpeg"].ok and checks["ffprobe"].ok
+
+
+def test_no_ffmpeg_from_source_says_how_to_get_it(monkeypatch):
+    checks = _ffmpeg_on_path(monkeypatch, "")
+    fix = checks["ffmpeg"].fix
+    assert checks["ffmpeg"].ok is False and checks["ffmpeg"].detail == "not found"
+    assert "python scripts/fetch_ffmpeg.py" in fix
+    assert "5.1" in fix and "libx264" in fix and "libass" in fix
+
+
+def test_no_ffmpeg_in_the_installed_app_keeps_its_message(monkeypatch):
+    fix = _ffmpeg_on_path(monkeypatch, "", frozen=True)["ffmpeg"].fix
+    assert fix.startswith("This should ship with Clips Kitty. Reinstall the app")
+    assert "fetch_ffmpeg" not in fix
+
+
+def test_ollama_check_survives_requests_not_importing(monkeypatch):
+    import builtins
+
+    real = builtins.__import__
+
+    def no_requests(name, *a, **k):
+        if name == "requests":
+            raise ImportError("no requests")
+        return real(name, *a, **k)
+
+    monkeypatch.setattr(builtins, "__import__", no_requests)
+    check = preflight.check_ollama("http://localhost:11434", "gemma:7b")[0]
+    assert check.ok is False and "ImportError" in check.detail

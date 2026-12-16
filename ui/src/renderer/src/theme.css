@@ -14,9 +14,50 @@
   --color-error: #f87171;
 }
 
+/* A dark app: native controls (select menus, date pickers, the scrollbar
+   corner) are drawn dark too, never Windows' light grey. */
+:root {
+  color-scheme: dark;
+}
+
 body {
   @apply bg-base text-ink antialiased;
   font-family: 'Segoe UI', system-ui, sans-serif;
+}
+
+/* Scrollbars in the app's colours, thin like VS Code's: no grey track, a
+   raised-navy thumb that turns sky (accent at 60%) on hover. Without these
+   Chromium on Windows draws grey default scrollbars, one of them in the
+   middle of the window beside the AI Chat panel.
+   Chromium (the app's Electron) reads ::-webkit-scrollbar, which can colour
+   the thumb on hover; it ignores those once scrollbar-color is set, so the
+   standard properties are only for an engine without them. */
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-track,
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background-color: var(--color-raised);
+  border-radius: 9999px;
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+::-webkit-scrollbar-thumb:hover,
+::-webkit-scrollbar-thumb:active {
+  background-color: color-mix(in srgb, var(--color-accent) 60%, transparent);
+}
+@supports not selector(::-webkit-scrollbar) {
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--color-raised) transparent;
+  }
+  *:hover {
+    scrollbar-color: color-mix(in srgb, var(--color-accent) 60%, transparent) transparent;
+  }
 }
 
 /* Accessibility (WCAG 2.1 / AODA):

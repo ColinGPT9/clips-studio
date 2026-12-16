@@ -26,14 +26,18 @@
 [![Open source](https://img.shields.io/badge/open%20source-yes-brightgreen)](https://github.com/ColinGPT9/clips-studio)
 [![PRs welcome](https://img.shields.io/badge/PRs-welcome-brightgreen)](../../CONTRIBUTING.md)
 [![Docker](https://img.shields.io/badge/docker-compose%20up-2496ED?logo=docker&logoColor=white)](../../docs/DOCKER.md)
+[![ColinGPT9/clips-studio MCP server](https://glama.ai/mcp/servers/ColinGPT9/clips-studio/badges/score.svg)](https://glama.ai/mcp/servers/ColinGPT9/clips-studio)
+[![Last commit](https://img.shields.io/github/last-commit/ColinGPT9/clips-studio)](https://github.com/ColinGPT9/clips-studio/commits/main)
+
+<a href="https://youtu.be/BVlAzSWb-d8"><img src="../demo/clips-kitty-gta6-setup-guide.gif" alt="YouTube에서 Clips Kitty 설정 가이드 보기: 게임 방송을 자막이 들어간 세로 클립으로 만들기" width="100%"></a>
 
 <a href="https://youtu.be/g1dMqrq-YaI"><img src="https://github.com/user-attachments/assets/2a1bdd85-723e-46d6-b74b-00579c71b6a7" alt="Clips Kitty turning an NBA broadcast into a 9:16 clip that follows the ball" width="100%"></a>
 
-<a id="star-and-share-clips-kitty--goal-225"></a>
+<a id="star-and-share-clips-kitty--goal-900"></a>
 
-### Clips Kitty에 스타를 누르고 공유해 주세요 ⭐ 목표: 225
+### Clips Kitty에 스타를 누르고 공유해 주세요 ⭐ 목표: 900
 
-[![Stars so far](https://badgen.net/github/stars/ColinGPT9/clips-studio?label=stars%20so%20far&color=0969da&scale=1.6)](https://github.com/ColinGPT9/clips-studio/stargazers) **/ 225**
+[![Stars so far](https://badgen.net/github/stars/ColinGPT9/clips-studio?label=stars%20so%20far&color=0969da&scale=1.6)](https://github.com/ColinGPT9/clips-studio/stargazers) **/ 900**
 
 **저장소에 스타를 누르고 공유해 주세요.** 여러분에게는 비용이 전혀 들지 않습니다. 이 프로젝트에는 마케팅 예산이 없어서, 다음 소규모 유튜버나 스트리머가 무료 선택지가 있다는 사실을 알게 되는 길은 입소문뿐입니다.
 
@@ -55,6 +59,10 @@
      alt="Clips Kitty 대시보드: YouTube, Twitch 또는 Kick URL을 붙여 넣고 자막과 형식 옵션을 고르는 화면입니다. 완료된 영상 행에는 19분 38초 만에 만든 클립 38개가 표시되고, 그 옆에 실시간 CPU, RAM, GPU, 저장 공간 수치가 나와 있습니다.">
 
 <sub>영상 하나에서 19분 만에 클립 38개. PC 한 대로, 아무것도 업로드하지 않고.</sub>
+
+<a href="../GAMING.md"><img src="../store-screenshots/gaming-layout.png" width="100%" alt="Clips Kitty의 Gaming / Reaction 레이아웃 선택 화면: 웹캠과 게임 영역을 조절할 수 있고, 레이아웃 프리셋과 세로 클립 미리보기가 있습니다"></a>
+
+<sub>웹캠과 게임 화면을 맞춘 다음, 만들기 전에 세로 클립을 미리 확인하세요.</sub>
 
 ---
 
@@ -102,7 +110,7 @@ Clips Kitty는 클라우드 클리핑 도구의 오픈 소스 대안입니다. �
 
 | 도구 | 가격(월 결제 기준) | 무료 플랜 | 클립을 대신 찾아 줌 | 워터마크 | 영상을 업로드함 | 오픈 소스 |
 | ---- | --------------------- | --------- | ----------------------- | --------- | ------------------ | ----------- |
-| **Clips Kitty** | 무료, 유료 플랜 없음 | 앱 전체 | 예 | 절대 없음 | 아니요, 내 PC에서 실행 | 예, AGPL-3.0 |
+| **Clips Kitty** | 무료, 유료 플랜 없음 | 앱 전체 | 예 | 절대 없음 | 아니요, 내 PC에서 실행 | 예, Apache-2.0 |
 | Opus Clip | Starter $15, Pro $29 | 1080p, 워터마크, 3일 후 만료 | 예 | 무료 플랜에서 | 예 | 아니요 |
 | Klap | Pro $29, Basic $14(연 결제) | 영상 1개 | 예 | 명시 안 됨 | 예 | 아니요 |
 | Vizard | Creator $29, 연 결제 시 $14.50 | 월 60크레딧, 720p | 예 | 무료 플랜에서 | 예 | 아니요 |
@@ -151,7 +159,7 @@ flowchart TD
 
 **크리에이터 프로필.** 앱은 크리에이터별로 여러 영상에 걸친 지식 베이스를 만듭니다. 자주 나오는 주제, 시리즈, 함께하는 사람들, 반복되는 농담, 이어지는 스토리라인 같은 것들입니다. 이 맥락은 정확한 제목을 쓰고 예전 내용을 다시 꺼내는 순간(콜백)을 알아차리는 데 도움이 됩니다. 일부러 보수적으로 설계했습니다. 유행어는 실제로 반복되어야 인정되고, 더 이상 언급되지 않는 지식은 휴면 상태가 되며, 여기서 나오는 점수 기여는 모두 더하기 방식이고 상한이 있으며 끌 수 있습니다.
 
-**동영상 편집기.** 비파괴 방식입니다. 트림, 중간 컷, 음소거, 단어 음소거, 볼륨, 페이드, 속도, 훅 텍스트, 음악, 워터마크는 작업 목록으로 저장되었다가 렌더링할 때 적용됩니다. AI 편집 채팅도 있습니다(*"5초 더 길게 해 줘"*, *"자막에 gost라고 나오는데 ghost가 맞아"*). 모델이 제안하고, 검증된 코드가 적용합니다.
+**동영상 편집기.** 오픈 소스 Concat 편집기를 바탕으로 만든 Clips Kitty Editor가 각 클립을 타임라인으로 엽니다. 컷, 음소거, 볼륨, 페이드, 속도, 자막, 음악, 색감, 제목, 영상 위 이미지를 다룰 수 있습니다. 다른 언어 자막과 더빙도 여기에 있습니다. AI 편집 채팅은 이후 업데이트에서 다시 돌아옵니다. 직접 추가했든 AI Chat으로 추가했든, 애니메이션은 같은 타임라인에 별도의 레이어로 놓입니다.
 
 **롱폼 처리.** 같은 분석을 쓰는 선택형 16:9 경로입니다. 가로 클립, X/Twitter 길이의 컷, 베스트 하이라이트 릴, 또는 공백 구간을 뺀 방송 전체를 만들 수 있습니다.
 
@@ -163,6 +171,8 @@ flowchart TD
 
 ## 기능
 
+- **Clips Kitty Editor**: 앱 안에 들어 있는 완전한 동영상 편집기로, 오픈 소스 편집기 Concat을 기반으로 만들었습니다. 어떤 클립이든 편집을 누르면 AI가 잡은 구도, 컷, 자막을 바로 고칠 수 있는 상태로 열리고, 영상 전체나 내 파일도 같은 방식으로 열 수 있습니다. 설치 프로그램에 함께 들어 있어서 따로 내려받을 것이 없습니다.
+- **애니메이션**: 하단 자막 바, 구독 버튼, 타이틀 카드 등 HyperFrames로 만든 애니메이션입니다. AI Chat에 요청하거나 편집기의 애니메이션 탭에서 직접 고를 수 있습니다. 각각 별도의 레이어로 들어가 옮기고, 자르고, 지울 수 있으며, 게임 클립에는 어떤 게임 화면 위에서도 잘 보이는 GG 팝 효과가 있습니다.
 - **멀티모달 클립 감지**: 말한 내용, 오디오의 흥분도, 시각적 활동, 화면 속 반응, 훅/반전의 강도를 합쳐 각 순간에 0–100점을 매깁니다. 품질 기준을 넘는 클립은 임의의 개수 제한 없이 모두 남깁니다.
 - **화자 인식 얼굴 추적**: YOLOv8 포즈 감지로 대상을 가운데에 유지하고, 여러 명이 나오는 영상에서는 **실제로 말하는 사람**을 카메라가 따라갑니다. 이 판단은 움직임이 아니라 얼굴과 오디오를 함께 보는 TalkNet 활성 화자 감지가 내립니다. 화자가 바뀌면 화면을 가로질러 패닝하지 않고, 편집자가 하듯 그 사람에게 **컷**으로 넘어갑니다. 크롭만 하는 프레이밍이라 늘어나거나 왜곡되는 일이 없습니다.
 - **팟캐스트 모드**: 멀티캠 영상에서는 샷마다 TalkNet이 말하고 있다고 판단한 사람에게 고정된 크롭을 따로 잡고, 카메라 컷이 넘어가는 바로 그 프레임에서 패닝 없이 크롭이 바뀝니다. 긴 샷에서는 1초 이상 말하는 새 화자에게 컷으로 넘어가고, 짧은 웃음에는 움직이지 않습니다.
@@ -173,8 +183,8 @@ flowchart TD
 
   [docs/SPORTS.md](../../docs/SPORTS.md)를 참고하세요.
 - **편집 가능한 하드 자막**: 단어 단위로 싱크되며 원하는 스타일로 꾸밀 수 있습니다(색상, 크기, 위치, 줄당 단어 수, 대소문자, 또는 끄기). 내보내기 전에 받아쓰기 실수를 한 줄씩 고칠 수 있습니다. 두 사람이 대화할 때는 두 번째 화자의 자막을 다른 색으로 표시할 수 있고, 화자를 잘못 잡은 자막은 직접 바꿀 수 있습니다.
-- **AI 편집 채팅**: 무엇이 잘못됐는지 평소 말로 설명하면 다시 편집합니다.
-- **Ask Clips Kitty**: 대시보드 맨 아래에 있는 텍스트 상자입니다. 원하는 것을 한 문장으로 말하면 됩니다. 예를 들어 *"이 방송 클립 만들어 줘, 내가 보스한테 죽은 장면은 꼭 넣고, 자막은 크고 노랗게"* 라고 쓰면, 영상을 대기열에 넣고, 클립 선택기에 무엇을 찾아야 하는지 알려 주고, 말한 옵션을 설정합니다. **Gemma 4 모델이 필요합니다**. [하단 텍스트 상자에는 Gemma 4가 필요합니다](#the-text-box-at-the-bottom-needs-gemma-4)를 참고하세요.
+- **AI 편집 채팅**(이후 업데이트에서 돌아옴): 무엇이 잘못됐는지 평소 말로 설명하면 다시 편집합니다.
+- **AI Chat**(이전 이름 Ask Clips Kitty): VS Code의 채팅 확장처럼 모든 페이지 옆에 붙어 있는 채팅 패널입니다(닫아도 오른쪽 위의 AI Chat 버튼이나 Ctrl+Alt+I로 다시 열 수 있습니다). 원하는 것을 한 문장으로 말하면 됩니다. 예를 들어 *"이 방송 클립 만들어 줘, 내가 보스한테 죽은 장면은 꼭 넣고, 자막은 크고 노랗게"* 라고 쓰면, 영상을 대기열에 넣고, 클립 선택기에 무엇을 찾아야 하는지 알려 주고, 말한 옵션을 설정합니다. 종이 클립 버튼으로 동영상을 첨부하면 클립으로 만들어 주고, 클립에 애니메이션을 넣어 달라고 할 수도 있습니다. **Gemma 4 모델이 필요합니다**. [AI Chat에는 도구를 쓸 수 있는 모델이 필요합니다](#ai-chat-needs-a-model-that-can-use-tools)를 참고하세요.
 - **AI 제목, 설명, 해시태그**, 모두 내보내기 전에 편집할 수 있습니다.
 - **크리에이터 프로필**: 앱이 시간이 지나면서 크리에이터 한 명 한 명을 학습해 클립을 더 잘 고르고 제목도 더 잘 붙입니다. 모든 정보는 내 컴퓨터에 남고, 직접 확인하고 고치거나 지울 수 있습니다.
 - **다국어 게시**: 19개 언어를 지원하며, 영상에 입히기 전에 검토할 수 있습니다.
@@ -182,7 +192,7 @@ flowchart TD
 - **롱폼 내보내기**: 16:9 클립, 하이라이트 릴, 또는 중복을 뺀 방송 편집본. 하이라이트 릴의 설명에는 **챕터 타임스탬프**가 들어가므로, 시청자가 YouTube에서 순간과 순간 사이를 건너뛸 수 있습니다.
 - **워터마크와 브랜딩 프로필**: 크리에이터별 기본값이 자동으로 적용됩니다.
 - **모델 관리자**: 앱 안에서 AI 두뇌를 바꿉니다. 터미널 없이 진행 막대를 보며 모델을 다운로드하고, 삭제하고, 전환할 수 있습니다.
-- **편집기에서 바로 YouTube에 게시**: 제목, 설명, 태그, 썸네일, 재생목록, 시청자층, 공개 범위를 정한 뒤 바로 업로드하거나 예약합니다. 선택 사항이고 기본적으로 꺼져 있으며, 내 Google API 키를 사용합니다.
+- **Publish 창에서 YouTube에 게시**: 제목, 설명, 태그, 썸네일, 재생목록, 시청자층, 공개 범위를 정한 뒤 바로 업로드하거나 예약합니다. 선택 사항이고 기본적으로 꺼져 있으며, 내 Google API 키를 사용합니다.
 - **앱 내 피드백**: 진단 정보를 자동으로 모아 주는 버그 신고, 계정이 필요 없습니다.
 - **접근성 있는 UI**: 키보드 포커스, 동작 줄이기 지원, 글꼴과 크기 조절.
 
@@ -224,9 +234,11 @@ flowchart TD
 
 소스에서 실행하려면, 원래 설치 프로그램이 함께 묶어 주는 것들이 필요합니다.
 
-- **Python 3.10+** 및 **Node.js 18+**
-- PATH에 등록된 **[FFmpeg](https://ffmpeg.org/download.html)**
+- **Python 3.11**(3.10과 3.13 이상에서는 일부 라이브러리를 설치할 수 없습니다) 및 **Node.js 22 LTS**. Python 3.11은 `winget install Python.Python.3.11`로 설치할 수 있습니다.
+- **[FFmpeg](https://ffmpeg.org/download.html) 5.1 이상**, 또는 테스트를 거친 8.1.2를 받는 `python scripts/fetch_ffmpeg.py`
 - 모델을 받아 둔 **[Ollama](https://ollama.com)**: `ollama pull gemma:7b`
+- **Windows 10 22H2 또는 11, x64**, 그리고 **AVX2**를 지원하는 CPU
+- GPU용: **NVIDIA 드라이버 580 이상**, 그리고 아래 단계의 cu130 PyTorch
 
 <a id="install-and-run"></a>
 
@@ -246,17 +258,31 @@ flowchart TD
 
 ### 소스에서 설치
 
-```bash
-git clone https://github.com/ColinGPT9/clips-studio
-cd clips-studio
-pip install -r requirements.txt
+모든 줄을 같은 PowerShell 창에서 실행하세요. 앱은 그 창의 `python`을 실행합니다. NVIDIA 그래픽 카드가 없는 PC라면 NVIDIA 줄은 건너뛰세요.
+
+```powershell
+git clone https://github.com/ColinGPT9/clips-studio C:\clips-studio
+cd C:\clips-studio
+py -3.11 -m venv .venv
+Set-ExecutionPolicy -Scope Process Bypass -Force    # 이 창에서 Activate.ps1과 npm을 실행할 수 있게 합니다
+.venv\Scripts\Activate.ps1
+# NVIDIA 그래픽 카드만: GPU용 PyTorch를 먼저 설치합니다(NVIDIA가 없으면 건너뛰세요)
+py -m pip install torch==2.13.0 torchvision==0.28.0 --index-url https://download.pytorch.org/whl/cu130
+py -m pip install -r requirements.txt
+py scripts/fetch_ffmpeg.py        # FFmpeg 8.1.2, 가지고 있는 버전이 5.1 이상이면 필요 없습니다
 
 cd ui
 npm install
-npm run dev        # opens the Clips Kitty desktop app
+$env:CLIPS_KITTY_EDITOR_DIR = "C:\clips-kitty-editor"    # 압축을 푼 편집기, 아래 참고
+npm run dev        # Clips Kitty 데스크톱 앱을 엽니다
 ```
 
-앱이 자체 Python 엔진을 자동으로 시작합니다. **Clip Editor**(클립 편집기)에 링크를 붙여 넣고 *Generate clips*(클립 생성)를 누른 뒤 진행 상황을 실시간으로 지켜보세요.
+- **Clips Kitty Editor:** [Releases](https://github.com/ColinGPT9/clips-studio/releases)에서 `clips-kitty-editor-windows-x86_64.zip`을 내려받아 압축을 푸세요. `CLIPS_KITTY_EDITOR_DIR`은 그 폴더, 즉 `clips-kitty-editor.exe`가 있는 폴더입니다.
+- 폴더 경로는 짧게, OneDrive 밖에 두세요. 예: `C:\clips-studio`.
+- 백신 프로그램이나 스마트 앱 컨트롤이 `api.exe`, `ollama.exe` 또는 편집기를 차단할 수 있습니다. 시작되지 않는 부분이 있으면 그곳에서 허용하세요.
+- 다음부터는 `C:\clips-studio`에서 PowerShell을 열고 `Set-ExecutionPolicy`, `Activate.ps1`, `$env:CLIPS_KITTY_EDITOR_DIR` 줄을 다시 실행한 다음 `cd ui`와 `npm run dev`를 실행하세요.
+
+앱이 자체 Python 엔진을 자동으로 시작합니다. **Dashboard**(대시보드)에 링크를 붙여 넣고 *Generate clips*(클립 생성)를 누른 뒤 진행 상황을 실시간으로 지켜보세요.
 
 설치 프로그램을 직접 빌드하는 것도 명령 하나면 됩니다. [CONTRIBUTING.md](../../CONTRIBUTING.md#building-the-windows-installer)를 참고하세요.
 
@@ -321,13 +347,14 @@ VRAM 말고 다른 이유로 고를 만한 모델들도 있습니다.
 
 Ollama가 제공하는 모델이라면 무엇이든 작동하며, 전환은 클릭 한 번이면 됩니다. 번역에는 클리핑과 *다른* 모델을 쓸 수 있습니다. `llm.translation_model`을 설정하세요.
 
+<a id="ai-chat-needs-a-model-that-can-use-tools"></a>
 <a id="the-text-box-at-the-bottom-needs-gemma-4"></a>
 
-### 하단 텍스트 상자에는 Gemma 4가 필요합니다
+### AI Chat에는 도구를 쓸 수 있는 모델이 필요합니다
 
-대시보드 맨 아래의 텍스트 상자인 **Ask Clips Kitty**는 앱의 도구를 사용할 수 있는 모델에서만 작동합니다. Gemma 4는 됩니다. `gemma:7b`와 Gemma 3 모델들은 안 되는데, 그래픽 카드가 없거나 VRAM이 8 GB 이상인 PC에서는 설정 과정에서 이 중 하나가 설치됩니다. 그런 PC에서는 Gemma 4 모델을 추가하기 전까지 상자가 작동하지 않습니다. 버전 2.0에서는 *"No installed model can use tools"*(도구를 사용할 수 있는 설치된 모델이 없습니다)라고 표시되고, 이후 버전에서는 상자 안에서 바로 다운로드를 제안합니다.
+모든 페이지 옆에 붙어 있는 채팅 패널인 **AI Chat**은 앱의 도구를 사용할 수 있는 모델에서만 작동합니다. Gemma 4는 됩니다. `gemma:7b`와 Gemma 3 모델들은 안 되는데, 그래픽 카드가 없거나 VRAM이 8 GB 이상인 PC에서는 설정 과정에서 이 중 하나가 설치됩니다. 그런 PC에서는 Gemma 4 모델을 추가하기 전까지 패널이 작동하지 않습니다. 버전 2.0에서는 *"No installed model can use tools"*(도구를 사용할 수 있는 설치된 모델이 없습니다)라고 표시되고, 이후 버전에서는 패널 안에서 바로 다운로드를 제안합니다.
 
-어떤 모델이 클립을 고르든, **Models** 페이지에서 Gemma 4 모델을 함께 설치해 두세요. 그래픽 카드 메모리가 6 GB 이상이면 `gemma4:e4b`, 그보다 적으면 `gemma4:e2b`입니다. 그 모델로 전환할 필요는 없습니다. 상자가 알아서 찾아 쓰고, 클립은 여전히 내가 고른 모델이 선택합니다. AI를 OpenRouter로 실행한다면 상자는 그 모델을 사용하며 따로 설치할 것이 없습니다.
+어떤 모델이 클립을 고르든, **Models** 페이지에서 Gemma 4 모델을 함께 설치해 두세요. 그래픽 카드 메모리가 6 GB 이상이면 `gemma4:e4b`, 그보다 적으면 `gemma4:e2b`입니다. 그 모델로 전환할 필요는 없습니다. AI Chat이 알아서 찾아 쓰고, 클립은 여전히 내가 고른 모델이 선택합니다. AI를 OpenRouter로 실행한다면 AI Chat은 그 모델을 사용하며 따로 설치할 것이 없습니다.
 
 <a id="tested-hardware-and-performance"></a>
 
@@ -386,7 +413,7 @@ Clips Kitty는 매일 이 컴퓨터에서 개발하고 테스트하므로, 내 �
 
 ## YouTube에 게시하기
 
-기본적으로 꺼져 있습니다. **Settings → Publish to YouTube**(설정 → YouTube에 게시)에서 켜면 편집기에 **YouTube** 탭이 나타납니다. 제목, 설명, 태그, 썸네일, 재생목록, 시청자층, 공개 범위를 채운 뒤 **Upload now**(지금 업로드)를 누르세요. 저장하지 않은 편집이 있으면 Clips Kitty가 클립을 렌더링한 뒤 내 채널에 바로 업로드합니다. 내보내기 단계도, 별도의 게시 페이지도 없습니다. 편집기를 떠날 일이 없습니다.
+기본적으로 꺼져 있습니다. **Settings → Publish to YouTube**(설정 → YouTube에 게시)에서 켜면 클립의 **Publish**(게시) 창(Clips 페이지 또는 편집기)에 **YouTube (direct upload)**(YouTube 직접 업로드) 섹션이 생깁니다. 제목, 설명, 태그, 썸네일, 재생목록, 시청자층, 공개 범위를 채운 뒤 **Upload now**(지금 업로드)를 누르세요. Clips Kitty가 클립을 내 채널에 바로 업로드합니다. 내보내기 단계도, 별도의 게시 페이지도 없습니다.
 
 꺼 둔 채로 두면 앱 어디에서도 달라지는 것이 없습니다.
 
@@ -438,7 +465,7 @@ Shorts에는 특별한 것이 필요 없습니다. 별도 모드도, `#Shorts` �
 
 ## 모든 플랫폼에 한 번에 게시하기
 
-이것도 기본적으로 꺼져 있습니다. **Settings → Publish through WoopSocial**(설정 → WoopSocial로 게시)에서 켜면 편집기에 **Publish**(게시) 탭이 나타납니다. 플랫폼을 고르거나 **Everywhere**(모든 곳)를 누르고, 제목과 설명을 한 번만 쓰면, 업로드 한 번으로 YouTube, TikTok, Instagram, Facebook, X, Threads, LinkedIn, Pinterest, Bluesky에 함께 올라갑니다. Clip Editor의 **Publish all**(모두 게시)은 한 묶음 전체를 처리하며, 클립 열두 개가 같은 순간에 올라가지 않도록 간격을 둡니다.
+이것도 기본적으로 꺼져 있습니다. **Settings → Publish through WoopSocial**(설정 → WoopSocial로 게시)에서 켜면 클립의 **Publish**(게시) 창(Clips 페이지 또는 편집기)에서 플랫폼을 고르거나 **Everywhere**(모든 곳)를 누르면, 업로드 한 번으로 YouTube, TikTok, Instagram, Facebook, X, Threads, LinkedIn, Pinterest, Bluesky에 함께 올라갑니다. Clips 페이지의 **Publish all**(모두 게시)은 한 묶음 전체를 처리하며, 클립 열두 개가 같은 순간에 올라가지 않도록 간격을 둡니다.
 
 이 기능은 **로컬이 아닙니다**. 클립과 세부 정보는 게시 서비스로 전송되고, 그 서비스가 클립을 전달하며 내 소셜 계정과의 연결을 보관합니다. 그래서 Clips Kitty는 소셜 계정 비밀번호를 절대 묻지 않습니다. 앱의 나머지 기능은 여전히 내 PC에서 실행됩니다.
 
@@ -620,7 +647,6 @@ claude mcp add clips-kitty -- python main.py mcp
 - **[docs/RELEASING.md](../../docs/RELEASING.md)**: 주 배포 채널인 Windows 설치 프로그램을 빌드하고 게시하는 방법
 - **[docs/MSSTORE.md](../../docs/MSSTORE.md)**: 개발자 계정 만들기부터 인증까지, Microsoft Store 패키지
 - **[packaging/winget/](../../packaging/winget/)**: 위 설치 프로그램을 가리키는 winget 매니페스트
-- **[whop-app/](../../whop-app/)**: 클리핑 커뮤니티 회원들에게 Clips Kitty를 알리는 Whop 앱. 마케팅 페이지일 뿐이며, 영상을 처리하거나, 무언가를 저장하거나, 데스크톱 앱과 통신하지 않습니다
 - **[docs/DOCKER.md](../../docs/DOCKER.md)**: Python, FFmpeg, PyTorch를 직접 설치하지 않고 엔진 실행하기
 - **[PRIVACY](https://colingpt9.github.io/clips-studio/privacy.html)**: 앱이 저장하는 것과 내 컴퓨터 밖으로 나갈 수 있는 것(짧게 답하면: 버그 신고를 제출하지 않는 한 아무것도 없습니다)
 
@@ -631,12 +657,6 @@ claude mcp add clips-kitty -- python main.py mcp
 - **[CHANGELOG.md](../../CHANGELOG.md)**: 릴리스마다 무엇이 바뀌었는지 쉬운 말로 정리했습니다.
 - **[KNOWN-ISSUES.md](../../KNOWN-ISSUES.md)**: 지금 고장 났거나 빠진 것과 우회 방법. 목록의 모든 항목은 실제로 확인된 것입니다.
 - **[ROADMAP.md](../../ROADMAP.md)**: 출시된 것, 다음에 할 것, 장기적인 방향.
-
-**업데이트 소식 팔로우:**
-[![X (Twitter): @ClipsKitty2](https://img.shields.io/badge/X%20(Twitter)-%40ClipsKitty2-000000?logo=x&logoColor=white)](https://x.com/ClipsKitty2)
-[![Instagram: @ClipsKitty2](https://img.shields.io/badge/Instagram-%40ClipsKitty2-E4405F?logo=instagram&logoColor=white)](https://www.instagram.com/clipskitty2/)
-[![YouTube: @ClipsKitty2](https://img.shields.io/badge/YouTube-%40ClipsKitty2-FF0000?logo=youtube&logoColor=white)](https://www.youtube.com/@ClipsKitty2)
-[![TikTok: @ClipsKitty2](https://img.shields.io/badge/TikTok-%40ClipsKitty2-000000?logo=tiktok&logoColor=white)](https://www.tiktok.com/@clipskitty2)
 
 <a id="roadmap-detail"></a>
 
@@ -655,7 +675,7 @@ claude mcp add clips-kitty -- python main.py mcp
 
 ## 라이선스
 
-**GNU AGPL-3.0-or-later**입니다. [LICENSE](../../LICENSE)를 참고하시고, 실제로 무엇을 뜻하는지와 설치 프로그램에 무엇이 포함되는지는 [NOTICE](../../NOTICE)를 참고하세요.
+**Apache License 2.0**(Apache-2.0)입니다. [LICENSE](../../LICENSE)를 참고하시고, 실제로 무엇을 뜻하는지와 설치 프로그램에 무엇이 포함되는지는 [NOTICE](../../NOTICE)를 참고하세요.
 
 농구의 공, 골대, 선수 감지에는 [E-BARD](https://github.com/GabrieleGiudic/E-BARD) 감지 모델(YOLOv8n)을 수정 없이 CC BY 4.0에 따라 사용합니다. 공개적으로 배포해 주셔서 감사합니다. 그 밖에 포함된 모든 구성 요소와 각각의 라이선스는 [NOTICE](../../NOTICE)에 있습니다.
 
@@ -663,16 +683,16 @@ Clips Kitty 위에 무언가를 만들기 쉽도록, 세 부분은 따로 라이
 
 | 구성 요소 | 라이선스 |
 |---|---|
-| Clips Kitty (앱, 엔진, 이 저장소) | AGPL-3.0-or-later |
+| Clips Kitty (앱, 엔진, 이 저장소) | Apache-2.0 |
 | 플러그인 SDK, [`sdk/python/`](../../sdk/python/) | MIT ([sdk/python/LICENSE](../../sdk/python/LICENSE)) |
 | 예제 플러그인, [`examples/pipelines/scene-cut-highlights/`](../../examples/pipelines/scene-cut-highlights/) 및 [`examples/pipelines/keyword-rater/`](../../examples/pipelines/keyword-rater/) | MIT |
 | 앱에 포함된 Awesome Clips Kitty 목록 사본, `plugins/catalog_index.json` (목록 자체는 [별도 저장소](https://github.com/ColinGPT9/awesome-clips-kitty)에 있음) | CC0-1.0 |
 
-다른 사람이 만든 플러그인, 파이프라인, 앱은 작성자가 고른 라이선스를 그대로 따르며, Marketplace의 모든 항목에 그 라이선스가 표시됩니다. SDK를 사용한다고 해서 플러그인이 AGPL 적용을 받게 되지는 않습니다.
+다른 사람이 만든 플러그인, 파이프라인, 앱은 작성자가 고른 라이선스를 그대로 따르며, Marketplace의 모든 항목에 그 라이선스가 표시됩니다.
 
-**앱을 사용하기만 한다면 달라지는 것은 없습니다.** 설치하고, 방송을 클립으로 만들고, 클립을 올리고, 수익을 내세요. AGPL은 소프트웨어를 *배포*하거나 *수정한* 사본을 네트워크 서비스로 운영하는 사람에게 적용되며, 사용하는 사람에게는 적용되지 않습니다. 내 영상과 클립은 내 것입니다.
+**앱을 사용하기만 한다면 달라지는 것은 없습니다.** 설치하고, 방송을 클립으로 만들고, 클립을 올리고, 수익을 내세요. 내 영상과 클립은 내 것입니다.
 
-**수정해서 공유한다면,** 변경 사항도 같은 라이선스로 공개됩니다. 그게 핵심입니다. 크리에이터를 위해 만든 도구의 개선 사항은 그 크리에이터들이 계속 쓸 수 있어야 하니까요.
+**이를 바탕으로 무언가를 만들고 싶다면,** 포크하고, 수정하고, 배포하세요. 상업적 이용도 가능합니다. 사본에 LICENSE와 NOTICE 파일을 함께 두고, 어떤 파일을 바꿨는지 밝혀 주세요.
 
 그래도 수정하기 좋게 만들었습니다. 모델을 바꾸고, 프롬프트를 조정하고, 플랫폼을 추가해 보세요.
 

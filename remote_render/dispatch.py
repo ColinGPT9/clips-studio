@@ -73,12 +73,31 @@ def _assets(render_opts: dict | None, config: dict) -> dict:
 
 
 def _needs_this_pc(render_opts: dict | None) -> bool:
-    """Whether a clip needs a file only this PC has: music added in the
-    editor (edit.music), which a render PC can't fetch and would leave
-    out (video_editor/export.py)."""
+    """Whether a clip is made on this PC: one with the person's own music
+    file added in the editor (edit.music.path), which a render PC can't
+    fetch and would leave out (video_editor/export.py), and one from a
+    development build that names a free track the app never released
+    (edit.music.library): it is made here without that music, so a render
+    PC on an older version never adds it."""
+    edit = (render_opts or {}).get("edit")
+    music = edit.get("music") if isinstance(edit, dict) else None
+    return _own_music_file(render_opts) or (
+        isinstance(music, dict) and bool(str(music.get("library") or "").strip()))
+
+
+def _own_music_file(render_opts: dict | None) -> bool:
+    """Whether the clip has the person's own music file (edit.music.path)."""
     edit = (render_opts or {}).get("edit")
     music = edit.get("music") if isinstance(edit, dict) else None
     return isinstance(music, dict) and bool(str(music.get("path") or "").strip())
+
+
+def _music_handed_back(job: dict) -> bool:
+    """A render PC that lacks the clip's free track hands the clip back
+    (remote_render/worker.py) with a line that starts "The free music "
+    (video/audio_library.py's music_gone, and older versions' why_not). That
+    clip is made here, also when one render PC was chosen by name."""
+    return str(job.get("error") or "").startswith("The free music ")
 
 
 class RemoteRenderer:
@@ -135,8 +154,10 @@ class RemoteRenderer:
             cancel.check_active()
             ropts = opts_of(candidate)
             if _needs_this_pc(ropts):
-                print(f"      Remote rendering: {int(candidate.start)}s-{int(candidate.end)}s renders here "
-                      "(its music is a file on this computer)")
+                # Only the person's own music file is "a file on this computer";
+                # a dev-build library track names no file, so no reason is given.
+                reason = " (its music is a file on this computer)" if _own_music_file(ropts) else ""
+                print(f"      Remote rendering: {int(candidate.start)}s-{int(candidate.end)}s renders here{reason}")
                 here_first.append((candidate, meta))
                 continue
             style = (ropts or {}).get("caption_style") or (config.get("clips") or {}).get("caption_style") or {}
@@ -198,7 +219,8 @@ class RemoteRenderer:
                         done += 1
                         yield candidate, meta, self._take(job, clip_dir, candidate)
                         self._discard_piece(jid)
-                    elif state == "local" or (state == "failed" and not self.target) or (
+                    elif state == "local" or (
+                            state == "failed" and (not self.target or _music_handed_back(job))) or (
                             state == "queued" and no_worker_since is not None
                             and time.time() - no_worker_since > UNCLAIMED_GRACE):
                         if state != "local":

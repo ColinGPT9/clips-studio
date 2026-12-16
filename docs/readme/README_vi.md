@@ -27,14 +27,18 @@
 [![Open source](https://img.shields.io/badge/open%20source-yes-brightgreen)](https://github.com/ColinGPT9/clips-studio)
 [![PRs welcome](https://img.shields.io/badge/PRs-welcome-brightgreen)](../../CONTRIBUTING.md)
 [![Docker](https://img.shields.io/badge/docker-compose%20up-2496ED?logo=docker&logoColor=white)](../../docs/DOCKER.md)
+[![ColinGPT9/clips-studio MCP server](https://glama.ai/mcp/servers/ColinGPT9/clips-studio/badges/score.svg)](https://glama.ai/mcp/servers/ColinGPT9/clips-studio)
+[![Last commit](https://img.shields.io/github/last-commit/ColinGPT9/clips-studio)](https://github.com/ColinGPT9/clips-studio/commits/main)
+
+<a href="https://youtu.be/BVlAzSWb-d8"><img src="../demo/clips-kitty-gta6-setup-guide.gif" alt="Xem hướng dẫn cài đặt Clips Kitty trên YouTube: biến một buổi stream game thành clip dọc có phụ đề" width="100%"></a>
 
 <a href="https://youtu.be/g1dMqrq-YaI"><img src="https://github.com/user-attachments/assets/2a1bdd85-723e-46d6-b74b-00579c71b6a7" alt="Clips Kitty turning an NBA broadcast into a 9:16 clip that follows the ball" width="100%"></a>
 
-<a id="star-and-share-clips-kitty--goal-225"></a>
+<a id="star-and-share-clips-kitty--goal-900"></a>
 
-### Gắn sao và chia sẻ Clips Kitty ⭐ Mục tiêu: 225
+### Gắn sao và chia sẻ Clips Kitty ⭐ Mục tiêu: 900
 
-[![Stars so far](https://badgen.net/github/stars/ColinGPT9/clips-studio?label=stars%20so%20far&color=0969da&scale=1.6)](https://github.com/ColinGPT9/clips-studio/stargazers) **trên 225**
+[![Stars so far](https://badgen.net/github/stars/ColinGPT9/clips-studio?label=stars%20so%20far&color=0969da&scale=1.6)](https://github.com/ColinGPT9/clips-studio/stargazers) **trên 900**
 
 **Hãy gắn sao cho repo và chia sẻ nó.** Bạn không mất gì cả, và dự án này không có
 ngân sách quảng cáo nào, nên truyền miệng là cách duy nhất để những YouTuber hay
@@ -84,6 +88,10 @@ gì và không giới hạn số clip bạn tạo.
           38 giây, bên cạnh là thông số CPU, RAM, GPU và dung lượng lưu trữ theo thời gian thực.">
 
 <sub>38 clip từ một video trong 19 phút, trên một PC, không tải lên bất cứ thứ gì.</sub>
+
+<a href="../GAMING.md"><img src="../store-screenshots/gaming-layout.png" width="100%" alt="Bộ chọn bố cục Gaming / Reaction của Clips Kitty, với khung Webcam và Game có thể điều chỉnh, các bố cục dựng sẵn và bản xem trước clip dọc"></a>
+
+<sub>Căn khung webcam và game của bạn, rồi xem trước clip dọc trước khi tạo.</sub>
 
 ---
 
@@ -137,7 +145,7 @@ lên, nên chẳng có gì để đo đếm và chẳng có gì để tính ti�
 
 | Công cụ | Giá, trả theo tháng | Gói miễn phí | Tự tìm clip cho bạn | Watermark | Tải video của bạn lên | Mã nguồn mở |
 | ---- | --------------------- | --------- | ----------------------- | --------- | ------------------ | ----------- |
-| **Clips Kitty** | Miễn phí, không có gói trả phí | Toàn bộ ứng dụng | Có | Không bao giờ | Không, chạy trên PC của bạn | Có, AGPL-3.0 |
+| **Clips Kitty** | Miễn phí, không có gói trả phí | Toàn bộ ứng dụng | Có | Không bao giờ | Không, chạy trên PC của bạn | Có, Apache-2.0 |
 | Opus Clip | $15 Starter, $29 Pro | 1080p, có watermark, hết hạn sau 3 ngày | Có | Ở gói miễn phí | Có | Không |
 | Klap | $29 Pro, $14 Basic khi trả theo năm | Một video | Có | Không nêu rõ | Có | Không |
 | Vizard | $29 Creator, $14.50 khi trả theo năm | 60 credit mỗi tháng, 720p | Có | Ở gói miễn phí | Có | Không |
@@ -213,10 +221,10 @@ diễn ra. Bối cảnh đó giúp nó viết tiêu đề chính xác và nhận
 thức không còn được nhắc đến sẽ chuyển sang trạng thái ngủ, và mọi phần điểm nó đóng góp đều
 chỉ cộng thêm, có giới hạn và có thể tắt đi.
 
-**Trình chỉnh sửa video.** Không phá hủy: cắt đầu đuôi, cắt giữa, tắt tiếng, tắt tiếng từng
-từ, âm lượng, fade, tốc độ, chữ mở đầu (hook), nhạc và watermark được lưu dưới dạng thao tác
-và áp dụng lúc render. Còn có cả khung chat chỉnh sửa bằng AI (*"làm dài thêm 5 giây"*,
-*"phụ đề ghi gost, phải là ghost"*), trong đó mô hình đề xuất và mã đã được kiểm tra sẽ áp dụng.
+**Trình chỉnh sửa video.** Clips Kitty Editor, xây trên trình chỉnh sửa mã nguồn mở Concat,
+mở từng clip trên một dòng thời gian: cắt, tắt tiếng, âm lượng, fade, tốc độ, phụ đề, nhạc,
+màu sắc, tiêu đề và hình ảnh trên video. Phụ đề và lồng tiếng sang ngôn ngữ khác cũng có ở
+đó. Chat chỉnh sửa bằng AI sẽ quay lại trong một bản cập nhật sau. Hoạt ảnh, dù thêm bằng tay hay bằng AI Chat, đều nằm trên cùng dòng thời gian như những lớp riêng.
 
 **Xử lý video dài.** Một nhánh 16:9 tùy chọn dùng cùng phân tích đó: clip ngang, đoạn cắt độ
 dài cho X/Twitter, video tổng hợp khoảnh khắc hay nhất, hoặc toàn bộ buổi stream đã bỏ các
@@ -234,6 +242,8 @@ bằng phần cứng qua NVENC/AMF/QSV (tự phát hiện, có dự phòng CPU),
 
 ## Tính năng
 
+- **Clips Kitty Editor**: trình chỉnh sửa video đầy đủ ngay trong ứng dụng, xây dựng trên trình chỉnh sửa mã nguồn mở Concat. Bấm Chỉnh sửa trên bất kỳ clip nào, clip sẽ mở ra với khung hình do AI chọn, các đoạn cắt và phụ đề sẵn sàng để thay đổi; cả một video hay tệp của riêng bạn cũng mở theo cách đó. Nó đi kèm trình cài đặt, nên không cần tải thêm gì.
+- **Hoạt ảnh**: thanh tên, nút đăng ký, thẻ tiêu đề và nhiều hơn nữa, làm bằng HyperFrames. Nhờ AI Chat thêm một cái, hoặc tự chọn trong thẻ Hoạt ảnh của trình chỉnh sửa. Mỗi hoạt ảnh là một lớp riêng mà bạn có thể di chuyển, cắt ngắn hoặc xóa, và clip game có hiệu ứng GG bật lên, đọc rõ trên mọi trò chơi.
 - **Phát hiện clip đa phương thức**: các khoảnh khắc được chấm điểm 0–100 bằng cách kết hợp
   lời nói, độ hào hứng trong âm thanh, hoạt động hình ảnh, phản ứng trên màn hình và sức mạnh
   của phần mở đầu/cao trào. Mọi clip vượt ngưỡng chất lượng đều được giữ lại, không có giới
@@ -270,12 +280,12 @@ bằng phần cứng qua NVENC/AMF/QSV (tự phát hiện, có dự phòng CPU),
   vị trí, số từ mỗi dòng, chữ hoa/thường, hoặc tắt). Sửa lỗi chuyển giọng nói thành văn bản
   từng dòng trước khi xuất. Khi có hai người nói, phụ đề của người thứ hai có thể dùng màu
   khác, và câu nào bị gán sai có thể đổi bằng tay.
-- **Chat chỉnh sửa bằng AI**: mô tả chỗ chưa ổn bằng lời thường và nó sẽ dựng lại.
-- **Ask Clips Kitty** (Hỏi Clips Kitty): ô văn bản ở cuối bảng điều khiển. Nói điều bạn muốn
+- **Chat chỉnh sửa bằng AI** (sẽ quay lại trong một bản cập nhật sau): mô tả chỗ chưa ổn bằng lời thường và nó sẽ dựng lại.
+- **AI Chat** (trước đây là Ask Clips Kitty): bảng trò chuyện nằm bên cạnh mọi trang, giống một tiện ích trò chuyện trong VS Code (đóng nó lại thì nút AI Chat ở góc trên bên phải hoặc Ctrl+Alt+I sẽ mở lại). Nói điều bạn muốn
   trong một câu, chẳng hạn *"cắt clip buổi stream này, nhớ có đoạn tôi chết dưới tay boss, phụ
   đề to màu vàng"*, và nó sẽ đưa video vào hàng đợi, chỉ cho bộ chọn clip biết cần tìm gì và
-  đặt các tùy chọn bạn nêu. **Nó cần một mô hình Gemma 4**: xem
-  [Ô văn bản ở cuối cần Gemma 4](#the-text-box-at-the-bottom-needs-gemma-4).
+  đặt các tùy chọn bạn nêu. Đính kèm một video bằng nút kẹp giấy và nó sẽ cắt clip cho bạn, hoặc nhờ nó thêm hoạt ảnh vào một clip. **Nó cần một mô hình Gemma 4**: xem
+  [AI Chat cần một mô hình biết dùng công cụ](#ai-chat-needs-a-model-that-can-use-tools).
 - **Tiêu đề, mô tả và hashtag bằng AI**, tất cả đều chỉnh sửa được trước khi xuất.
 - **Hồ sơ nhà sáng tạo**: theo thời gian, ứng dụng học về từng nhà sáng tạo để chọn clip và
   đặt tiêu đề tốt hơn. Mọi thứ nằm trên máy tính của bạn, và bạn có thể xem, sửa hoặc xóa sạch.
@@ -288,7 +298,7 @@ bằng phần cứng qua NVENC/AMF/QSV (tự phát hiện, có dự phòng CPU),
   tự động.
 - **Trình quản lý mô hình**: đổi "bộ não" AI ngay trong ứng dụng; tải về, gỡ bỏ và chuyển đổi
   mô hình với thanh tiến trình, không cần terminal.
-- **Đăng lên YouTube từ trình chỉnh sửa**: tiêu đề, mô tả, thẻ, ảnh thu nhỏ, danh sách phát,
+- **Đăng lên YouTube từ cửa sổ Publish**: tiêu đề, mô tả, thẻ, ảnh thu nhỏ, danh sách phát,
   đối tượng người xem và chế độ hiển thị, rồi tải lên ngay hoặc lên lịch. Tùy chọn, mặc định
   tắt, và dùng khóa Google API của chính bạn.
 - **Phản hồi trong ứng dụng**: báo lỗi kèm thông tin chẩn đoán tự thu thập, không cần tài khoản.
@@ -343,9 +353,11 @@ chưa có bản dựng cho Mac và người duy trì dự án không có máy Ma
 
 Chạy từ mã nguồn cần những thứ mà bộ cài đặt lẽ ra đã gói sẵn cho bạn:
 
-- **Python 3.10+** và **Node.js 18+**
-- **[FFmpeg](https://ffmpeg.org/download.html)** trong PATH
+- **Python 3.11** (3.10, và 3.13 trở lên, không cài được mọi thư viện) và **Node.js 22 LTS**. Cài Python 3.11 bằng `winget install Python.Python.3.11`.
+- **[FFmpeg](https://ffmpeg.org/download.html) 5.1 trở lên**, hoặc `python scripts/fetch_ffmpeg.py` để lấy bản 8.1.2 đã được kiểm thử
 - **[Ollama](https://ollama.com)** đã tải một mô hình: `ollama pull gemma:7b`
+- **Windows 10 22H2 hoặc 11, x64**, và CPU có **AVX2**
+- Cho GPU: **driver NVIDIA 580 trở lên** và PyTorch cu130 ở các bước bên dưới
 
 <a id="install-and-run"></a>
 
@@ -379,18 +391,31 @@ offline.
 
 ### Từ mã nguồn
 
-```bash
-git clone https://github.com/ColinGPT9/clips-studio
-cd clips-studio
-pip install -r requirements.txt
+Chạy mọi dòng trong cùng một cửa sổ PowerShell: ứng dụng khởi động `python` của cửa sổ đó. Nếu máy không có card đồ họa NVIDIA, hãy bỏ qua dòng NVIDIA.
+
+```powershell
+git clone https://github.com/ColinGPT9/clips-studio C:\clips-studio
+cd C:\clips-studio
+py -3.11 -m venv .venv
+Set-ExecutionPolicy -Scope Process Bypass -Force    # cho phép cửa sổ này chạy Activate.ps1 và npm
+.venv\Scripts\Activate.ps1
+# Chỉ khi có card đồ họa NVIDIA: bản PyTorch cho GPU, cài trước phần còn lại (không có NVIDIA thì bỏ qua)
+py -m pip install torch==2.13.0 torchvision==0.28.0 --index-url https://download.pytorch.org/whl/cu130
+py -m pip install -r requirements.txt
+py scripts/fetch_ffmpeg.py        # FFmpeg 8.1.2, trừ khi bản của bạn là 5.1 trở lên
 
 cd ui
 npm install
-npm run dev        # opens the Clips Kitty desktop app
+$env:CLIPS_KITTY_EDITOR_DIR = "C:\clips-kitty-editor"    # trình chỉnh sửa đã giải nén, xem bên dưới
+npm run dev        # mở ứng dụng Clips Kitty trên máy tính
 ```
 
-Ứng dụng tự khởi động engine Python của nó. Dán một đường link vào **Clip Editor** (Trình
-chỉnh sửa clip), nhấn *Generate clips* (Tạo clip), và theo dõi tiến trình trực tiếp.
+- **Clips Kitty Editor:** tải `clips-kitty-editor-windows-x86_64.zip` từ [Releases](https://github.com/ColinGPT9/clips-studio/releases) rồi giải nén. `CLIPS_KITTY_EDITOR_DIR` là thư mục đó, thư mục có `clips-kitty-editor.exe`.
+- Giữ đường dẫn thư mục ngắn và nằm ngoài OneDrive, ví dụ `C:\clips-studio`.
+- Phần mềm diệt virus hoặc Smart App Control có thể chặn `api.exe`, `ollama.exe` hoặc trình chỉnh sửa. Nếu một phần không khởi động được, hãy cho phép nó ở đó.
+- Lần sau, mở PowerShell trong `C:\clips-studio`, chạy lại các dòng `Set-ExecutionPolicy`, `Activate.ps1` và `$env:CLIPS_KITTY_EDITOR_DIR`, rồi chạy `cd ui` và `npm run dev`.
+
+Ứng dụng tự khởi động engine Python của nó. Dán một đường link vào **Dashboard** (Bảng điều khiển), nhấn *Generate clips* (Tạo clip), và theo dõi tiến trình trực tiếp.
 
 Tự build bộ cài đặt chỉ cần một lệnh. Xem
 [CONTRIBUTING.md](../../CONTRIBUTING.md#building-the-windows-installer).
@@ -470,21 +495,22 @@ chúng có chọn khoảnh khắc tốt hơn không. Việc lấp khoảng trố
 Bất cứ thứ gì Ollama phục vụ đều dùng được, và chuyển đổi chỉ cần một cú nhấp. Phần dịch có
 thể dùng mô hình *khác* với phần cắt clip. Đặt `llm.translation_model`.
 
+<a id="ai-chat-needs-a-model-that-can-use-tools"></a>
 <a id="the-text-box-at-the-bottom-needs-gemma-4"></a>
 
-### Ô văn bản ở cuối cần Gemma 4
+### AI Chat cần một mô hình biết dùng công cụ
 
-**Ask Clips Kitty**, ô văn bản ở cuối bảng điều khiển, chỉ hoạt động với mô hình biết dùng
+**AI Chat**, bảng trò chuyện bên cạnh mọi trang, chỉ hoạt động với mô hình biết dùng
 các công cụ của ứng dụng. Gemma 4 làm được. `gemma:7b` và các mô hình Gemma 3 thì không, và
 trình cài đặt sẽ cài một trong số đó trên PC không có card đồ họa hoặc có từ 8 GB VRAM trở
-lên. Trên những máy đó, ô này sẽ không hoạt động cho đến khi bạn thêm một mô hình Gemma 4:
+lên. Trên những máy đó, bảng này sẽ không hoạt động cho đến khi bạn thêm một mô hình Gemma 4:
 phiên bản 2.0 báo *"No installed model can use tools"* (Không có mô hình nào đã cài dùng được
-công cụ), còn các phiên bản sau đề nghị tải về ngay trong ô.
+công cụ), còn các phiên bản sau đề nghị tải về ngay trong bảng.
 
 Dù mô hình nào đang chọn clip cho bạn, hãy cài thêm một mô hình Gemma 4 bên cạnh trên trang
 **Models**: `gemma4:e4b` với card đồ họa từ 6 GB trở lên, `gemma4:e2b` nếu ít hơn. Bạn không
-cần chuyển sang nó. Ô văn bản tự tìm thấy nó, và clip của bạn vẫn do mô hình bạn đã chọn chọn
-lựa. Nếu bạn chạy AI qua OpenRouter thì ô này dùng mô hình đó và không cần cài gì cả.
+cần chuyển sang nó. AI Chat tự tìm thấy nó, và clip của bạn vẫn do mô hình bạn đã chọn chọn
+lựa. Nếu bạn chạy AI qua OpenRouter thì AI Chat dùng mô hình đó và không cần cài gì cả.
 
 <a id="tested-hardware-and-performance"></a>
 
@@ -577,10 +603,11 @@ Muốn một ngôn ngữ chưa có ở đây? [#61](https://github.com/ColinGPT9
 ## Đăng lên YouTube
 
 Mặc định tắt. Bật nó trong **Settings → Publish to YouTube** (Cài đặt → Đăng lên YouTube) và
-một tab **YouTube** sẽ xuất hiện trong trình chỉnh sửa: điền tiêu đề, mô tả, thẻ, ảnh thu nhỏ,
-danh sách phát, đối tượng người xem và chế độ hiển thị, rồi nhấn **Upload now** (Tải lên ngay).
-Clips Kitty sẽ render clip nếu bạn có chỉnh sửa chưa lưu và tải thẳng lên kênh của bạn. Không
-có bước xuất, không có trang đăng bài riêng. Bạn không cần rời trình chỉnh sửa.
+cửa sổ **Publish** (Đăng) của một clip (ở trang Clips hoặc trong trình chỉnh sửa) sẽ có mục
+**YouTube (direct upload)** (YouTube, tải lên trực tiếp): điền tiêu đề, mô tả, thẻ, ảnh thu
+nhỏ, danh sách phát, đối tượng người xem và chế độ hiển thị, rồi nhấn **Upload now** (Tải
+lên ngay). Clips Kitty tải clip thẳng lên kênh của bạn. Không có bước xuất, không có trang
+đăng bài riêng.
 
 Nếu bạn để tắt, không có gì thay đổi ở bất cứ đâu trong ứng dụng.
 
@@ -657,12 +684,12 @@ phân loại video là Short dựa trên tỉ lệ khung hình và độ dài.
 
 ## Đăng lên mọi nền tảng cùng lúc
 
-Cũng tắt theo mặc định. Bật nó trong **Settings → Publish through WoopSocial** (Cài đặt → Đăng
-qua WoopSocial) và một tab **Publish** (Đăng) sẽ xuất hiện trong trình chỉnh sửa: chọn các nền
-tảng — hoặc nhấn **Everywhere** (Mọi nơi) — viết tiêu đề và mô tả một lần, và một lần tải lên
-sẽ đến YouTube, TikTok, Instagram, Facebook, X, Threads, LinkedIn, Pinterest và Bluesky cùng
-lúc. **Publish all** (Đăng tất cả) trong Clip Editor xử lý cả một loạt, giãn cách ra để cả chục
-clip không lên cùng một giây.
+Cũng tắt theo mặc định. Bật nó trong **Settings → Publish through WoopSocial** (Cài đặt →
+Đăng qua WoopSocial) và trong cửa sổ **Publish** (Đăng) của một clip (ở trang Clips hoặc
+trong trình chỉnh sửa), chọn các nền tảng — hoặc nhấn **Everywhere** (Mọi nơi) — và một lần
+tải lên sẽ đến YouTube, TikTok, Instagram, Facebook, X, Threads, LinkedIn, Pinterest và
+Bluesky cùng lúc. **Publish all** (Đăng tất cả) ở trang Clips xử lý cả một loạt, giãn cách
+ra để cả chục clip không lên cùng một giây.
 
 Tính năng này **không chạy cục bộ**. Clip và thông tin của nó được gửi tới một dịch vụ đăng
 bài, dịch vụ này phân phối chúng và giữ kết nối tới các tài khoản mạng xã hội của bạn, nên
@@ -929,9 +956,6 @@ Tài liệu về đóng gói và phát hành:
 - **[docs/MSSTORE.md](../../docs/MSSTORE.md)**: gói Microsoft Store, từ việc tạo tài khoản nhà
   phát triển cho đến chứng nhận
 - **[packaging/winget/](../../packaging/winget/)**: các manifest winget, trỏ tới bộ cài đặt ở trên
-- **[whop-app/](../../whop-app/)**: ứng dụng Whop, giới thiệu Clips Kitty tới thành viên các
-  cộng đồng cắt clip. Chỉ là các trang quảng bá: nó không xử lý video, không lưu trữ gì, và
-  không giao tiếp với ứng dụng máy tính
 - **[docs/DOCKER.md](../../docs/DOCKER.md)**: chạy engine mà không cần tự cài Python, FFmpeg và
   PyTorch
 - **[PRIVACY](https://colingpt9.github.io/clips-studio/privacy.html)**: ứng dụng lưu gì và những
@@ -946,12 +970,6 @@ Tài liệu về đóng gói và phát hành:
 - **[KNOWN-ISSUES.md](../../KNOWN-ISSUES.md)**: những gì đang hỏng hoặc còn thiếu hiện giờ, và
   cách khắc phục tạm thời. Mọi thứ trong đó đều đã thực sự được quan sát thấy.
 - **[ROADMAP.md](../../ROADMAP.md)**: những gì đã phát hành, những gì sắp tới, và định hướng dài hạn.
-
-**Theo dõi để nhận cập nhật:**
-[![X (Twitter): @ClipsKitty2](https://img.shields.io/badge/X%20(Twitter)-%40ClipsKitty2-000000?logo=x&logoColor=white)](https://x.com/ClipsKitty2)
-[![Instagram: @ClipsKitty2](https://img.shields.io/badge/Instagram-%40ClipsKitty2-E4405F?logo=instagram&logoColor=white)](https://www.instagram.com/clipskitty2/)
-[![YouTube: @ClipsKitty2](https://img.shields.io/badge/YouTube-%40ClipsKitty2-FF0000?logo=youtube&logoColor=white)](https://www.youtube.com/@ClipsKitty2)
-[![TikTok: @ClipsKitty2](https://img.shields.io/badge/TikTok-%40ClipsKitty2-000000?logo=tiktok&logoColor=white)](https://www.tiktok.com/@clipskitty2)
 
 <a id="roadmap-detail"></a>
 
@@ -986,7 +1004,7 @@ Bản ngắn gọn có trong [ROADMAP.md](../../ROADMAP.md). Lý do đằng sau 
 
 ## Giấy phép
 
-**GNU AGPL-3.0-or-later**. Xem [LICENSE](../../LICENSE), và [NOTICE](../../NOTICE) để biết điều
+**Apache License 2.0** (Apache-2.0). Xem [LICENSE](../../LICENSE), và [NOTICE](../../NOTICE) để biết điều
 đó có ý nghĩa gì trong thực tế và bộ cài đặt đóng gói những gì.
 
 Phần nhận diện bóng, rổ và cầu thủ của bóng rổ là mô hình nhận diện
@@ -999,22 +1017,20 @@ Ba phần được cấp phép riêng, để việc xây dựng dựa trên Clip
 
 | Phần | Giấy phép |
 |---|---|
-| Clips Kitty (ứng dụng, engine của nó, repository này) | AGPL-3.0-or-later |
+| Clips Kitty (ứng dụng, engine của nó, repository này) | Apache-2.0 |
 | SDK plugin, [`sdk/python/`](../../sdk/python/) | MIT ([sdk/python/LICENSE](../../sdk/python/LICENSE)) |
 | Các plugin mẫu, [`examples/pipelines/scene-cut-highlights/`](../../examples/pipelines/scene-cut-highlights/) và [`examples/pipelines/keyword-rater/`](../../examples/pipelines/keyword-rater/) | MIT |
 | Bản sao danh sách Awesome Clips Kitty đi kèm ứng dụng, `plugins/catalog_index.json` (danh sách này là [một repository riêng](https://github.com/ColinGPT9/awesome-clips-kitty)) | CC0-1.0 |
 
 Plugin, pipeline và ứng dụng do người khác làm giữ nguyên giấy phép mà tác giả của chúng đã
-chọn; Marketplace hiển thị giấy phép đó trên mọi mục. Dùng SDK không khiến plugin phải theo AGPL.
+chọn; Marketplace hiển thị giấy phép đó trên mọi mục.
 
 **Nếu bạn chỉ dùng ứng dụng, điều này không thay đổi gì với bạn.** Cài nó, cắt clip các buổi
-stream, đăng clip, kiếm tiền từ chúng. AGPL ràng buộc những người *phân phối* phần mềm hoặc chạy
-một bản *đã chỉnh sửa* như một dịch vụ mạng, chứ không phải người dùng nó. Video và clip của bạn
-là của bạn.
+stream, đăng clip, kiếm tiền từ chúng. Video và clip của bạn là của bạn.
 
-**Nếu bạn chỉnh sửa và chia sẻ nó,** các thay đổi của bạn sẽ được phát hành theo cùng giấy phép.
-Đó chính là mục đích: những cải tiến cho một công cụ làm ra cho nhà sáng tạo sẽ luôn đến được
-với chính những nhà sáng tạo đó.
+**Nếu bạn muốn xây dựng dựa trên nó,** hãy fork, chỉnh sửa và phát hành lại, kể cả cho mục đích
+thương mại. Hãy giữ các tệp LICENSE và NOTICE trong bản sao của bạn và ghi rõ những tệp bạn
+đã thay đổi.
 
 Và nó vẫn được làm ra để chỉnh sửa: đổi mô hình, tinh chỉnh prompt, thêm nền tảng.
 

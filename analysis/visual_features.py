@@ -120,16 +120,17 @@ def reaction_for_window(
             ok, frame = cap.read()
             if not ok:
                 continue
-            from core.gpu import torch_device
-            from video.tracker import _infer_lock
+            from video.tracker import _infer_lock, model_device
 
             with _infer_lock:
                 # device= is not optional -- see core.gpu.torch_device.
                 # This is the call that crashed a GTX 1060 at the
                 # reactions stage: the model was on CPU, ultralytics put
-                # the predictor back on cuda:0.
+                # the predictor back on cuda:0. It is the tracker's shared
+                # model, so it runs where the tracker put it, which is the
+                # CPU when only that model failed on the GPU.
                 results = model.predict(frame, classes=[0], conf=0.4,
-                                        device=torch_device(), verbose=False)
+                                        device=model_device(), verbose=False)
             best_area = 0.0
             for r in results:
                 for b in r.boxes:

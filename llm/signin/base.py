@@ -38,6 +38,10 @@ class SignInProvider(ABC):
     def available(self) -> bool:
         """Whether the provider's own runtime is installed in this build."""
 
+    def unavailable_reason(self) -> str:
+        """Empty when available(); otherwise why not, in plain words."""
+        return "" if self.available() else f"{self.label} isn't installed in this version of Clips Kitty."
+
     @abstractmethod
     def start(self, device: bool = False) -> dict:
         """Begin signing in. {"auth_url"} for the browser, or
@@ -96,4 +100,5 @@ class SignInProvider(ABC):
             "sign_out_note": self.sign_out_note,
             "disclaimer": self.disclaimer,
             "available": self.available(),
+            "unavailable_reason": self.unavailable_reason(),
         }

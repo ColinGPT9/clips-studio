@@ -23,6 +23,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 from campaigns import post_links
+from core import in_use
 from core.paths import within
 from publish.errors import PublishError
 from server import youtube_service as service
@@ -100,6 +101,10 @@ class RenderFirst(BaseModel):
     # The edits plugins suggested that this render puts in the clip, as for
     # POST /clips/{id}/render (server/api.py RenderIn).
     suggestions: dict | None = None
+    # The clip's file is an export of Clips Kitty Editor: this render, from
+    # the clip's own settings, would replace it (editor suite step K2, E5).
+    # Refused (409, as Apply's) unless the person chose that.
+    replace_project_edits: bool = False
 
 
 class PublishIn(BaseModel):
@@ -401,6 +406,12 @@ def install(app, *, config, db, data_dir, worker, publish_worker) -> None:
 
     @app.post("/clips/{clip_id}/publish")
     def publish_clip(clip_id: int, body: PublishIn):
+        # Held until its publish job is saved: Make clips again can't delete
+        # the clip between reading it here and that.
+        with in_use.holding([clip_id]):
+            return _publish_clip(clip_id, body)
+
+    def _publish_clip(clip_id: int, body: PublishIn):
         from publish.schedule import validate_publish_at
 
         d = db()
@@ -451,6 +462,9 @@ def install(app, *, config, db, data_dir, worker, publish_worker) -> None:
             # one: same job type, same worker, same code that Apply edits runs.
             after_job_id = 0
             if body.render_first is not None:
+                from server.api import project_edits_kept
+
+                project_edits_kept(d, clip_id, body.render_first.replace_project_edits)
                 payload = {"clip_id": clip_id}
                 if body.render_first.start is not None:
                     payload["start"] = body.render_first.start
@@ -462,7 +476,10 @@ def install(app, *, config, db, data_dir, worker, publish_worker) -> None:
                     from server.api import used_suggestions
 
                     payload["suggestions"] = used_suggestions(body.render_first.suggestions)
+                if body.render_first.replace_project_edits:
+                    payload["replace_project_edits"] = True     # the person chose to (server/jobs.py)
                 after_job_id = d.add_job("render", json.dumps(payload))
+                d.mark_edited(clip_id)   # Make clips again keeps it, the render failing too
             elif not (clip["path"] and Path(clip["path"]).exists()):
                 raise HTTPException(
                     400, "This clip has no rendered file yet. Apply your edits first."
@@ -567,7 +584,14 @@ def install(app, *, config, db, data_dir, worker, publish_worker) -> None:
             raise HTTPException(404, "this clip has no rendered file")
 
         at = max(0.0, t)
-        target = _thumb_path(clip_id, str(int(at * 1000)))
+        # The file's stamp is in the name: an editor export keeps the clip's
+        # id (step KC), so a still kept from the old video is not shown again.
+        try:
+            st = source.stat()
+            stamp = f"{st.st_mtime_ns:x}{st.st_size:x}"
+        except OSError:
+            stamp = "0"
+        target = _thumb_path(clip_id, f"{int(at * 1000)}_{stamp}")
         if not target.exists():
             _extract_frame(source, at, target)
         return FileResponse(str(target), media_type="image/jpeg")
@@ -648,6 +672,14 @@ def install(app, *, config, db, data_dir, worker, publish_worker) -> None:
         Each clip goes through the same path a single publish from the editor
         takes, so one failure leaves the others alone.
         """
+        # Every clip of the plan is held from before the first is read until
+        # the last publish job is saved (core/in_use.py): Make clips again
+        # can't delete one still to be published. publish_clip's own hold of
+        # each one nests inside this.
+        with in_use.holding([item.clip_id for item in body.items]):
+            return _publish_plan_execute(body)
+
+    def _publish_plan_execute(body: PlanExecuteIn):
         if not body.items:
             raise HTTPException(400, "The plan is empty.")
 
@@ -706,6 +738,12 @@ def install(app, *, config, db, data_dir, worker, publish_worker) -> None:
         clip with no readable frames, not an error: the fixed suggestions are
         still there.
         """
+        # Held while they are made from its file (core/in_use.py): Make clips
+        # again keeps the clip meanwhile.
+        with in_use.holding([clip_id]):
+            return _generate_thumbnails(clip_id, count)
+
+    def _generate_thumbnails(clip_id: int, count: int):
         d = db()
         try:
             _guard(d)
@@ -739,6 +777,12 @@ def install(app, *, config, db, data_dir, worker, publish_worker) -> None:
     def choose_thumbnail(clip_id: int, body: ThumbnailIn):
         """Pick a thumbnail: a local image, a frame from the clip, or one of
         the generated candidates."""
+        # Held until the chosen file is written, which is what keeps the clip
+        # from Make clips again afterwards (core/remake.py).
+        with in_use.holding([clip_id]):
+            return _choose_thumbnail(clip_id, body)
+
+    def _choose_thumbnail(clip_id: int, body: ThumbnailIn):
         d = db()
         try:
             _guard(d)

@@ -82,6 +82,29 @@ FREE_PLAN = ("OpenAI refused this for a free ChatGPT account: it offers Codex on
              "key, or OpenRouter will work.")
 
 
+NOT_INSTALLED = "The ChatGPT plan option isn't installed in this version of Clips Kitty."
+NO_CODEX_PROGRAM = ("The ChatGPT plan option isn't available in this version of Clips Kitty: "
+                    "the Codex program it runs on isn't included.")
+
+
+def _runtime_missing() -> str:
+    """Empty when Codex can really start here, otherwise why it can't. A build
+    can carry the SDK's Python modules without the Codex program itself (the
+    frozen engine did), and then the sign-in could never start."""
+    try:
+        import openai_codex  # noqa: F401
+    except ImportError:
+        return NOT_INSTALLED
+    try:
+        from codex_cli_bin import bundled_codex_path
+
+        if not Path(bundled_codex_path()).is_file():
+            return NO_CODEX_PROGRAM
+    except (ImportError, OSError):
+        return NO_CODEX_PROGRAM
+    return ""
+
+
 def _default_client(home: Path):
     from openai_codex import Codex, CodexConfig
 
@@ -186,13 +209,12 @@ class ChatGPTPlan(SignInProvider):
     # ---- runtime -----------------------------------------------------------
 
     def available(self) -> bool:
+        return not self.unavailable_reason()
+
+    def unavailable_reason(self) -> str:
         if self._factory is not _default_client:
-            return True
-        try:
-            import openai_codex  # noqa: F401
-        except ImportError:
-            return False
-        return True
+            return ""
+        return _runtime_missing()
 
     def _prepare(self) -> None:
         self.home.mkdir(parents=True, exist_ok=True)
@@ -200,9 +222,9 @@ class ChatGPTPlan(SignInProvider):
         (self.home / "work").mkdir(exist_ok=True)
 
     def _new_client(self):
-        if not self.available():
-            raise LLMError("not_configured", "The ChatGPT plan option isn't installed in this "
-                                             "version of Clips Kitty.")
+        reason = self.unavailable_reason()
+        if reason:
+            raise LLMError("not_configured", reason)
         self._prepare()
         try:
             return self._factory(self.home)
@@ -410,9 +432,9 @@ class ChatGPTPlan(SignInProvider):
     # ---- jobs --------------------------------------------------------------
 
     def check_job(self, llm_config: dict) -> None:
-        if not self.available():
-            raise LLMError("not_configured", "The ChatGPT plan option isn't installed in this "
-                                             "version of Clips Kitty. Choose another AI in Settings → AI.")
+        reason = self.unavailable_reason()
+        if reason:
+            raise LLMError("not_configured", f"{reason} Choose another AI in Settings → AI.")
         if llm_config.get("unattended") and not llm_config.get("plan_automation"):
             raise LLMError("not_configured",
                            "Watched channels don't use your ChatGPT plan unless you allow it in "

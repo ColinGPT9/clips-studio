@@ -51,20 +51,73 @@ def test_rig_is_the_shipped_mascot_pixel_for_pixel():
     assert outro.verify()["pixels_differing"] == 0
 
 
-def test_mascot_files_still_regenerate_identically():
+def _frames(path: Path) -> dict:
+    """Every image in the file, decoded, keyed by size: what a viewer shows.
+
+    An .ico holds one image per size, and each one is compared.
+    """
+    from PIL import Image
+
+    with Image.open(path) as im:
+        if im.format == "ICO":
+            frames = {size: im.ico.getimage(size).copy() for size in im.ico.sizes()}
+        else:
+            frames = {im.size: im.copy()}
+    return frames
+
+
+# How far a regenerated file may drift from the committed one and still be the
+# same artwork. Pillow 9.3 -> 13 changed PNG compression (every byte differs)
+# and its antialiasing by a hair: 15 pixels of the 1024x1024 mascot moved by at
+# most 6 levels, 12 of the head by at most 15, two of the 256px icon by 1. A
+# real drawing change - a shape moved one pixel, a colour changed - moves
+# hundreds of edge pixels by far more, and fails.
+MAX_LEVELS = 16
+MAX_PIXELS = 64
+
+MASCOT_FILES = (("mascot.png", ROOT / "docs" / "brand" / "mascot.png"),
+                ("mascot-head.png", ROOT / "docs" / "brand" / "mascot-head.png"),
+                ("icon.ico", ROOT / "ui" / "build" / "icon.ico"))
+
+
+def _pixel_drift(made: Path, committed: Path) -> list[str]:
+    import numpy as np
+
+    problems = []
+    new, old = _frames(made), _frames(committed)
+    if sorted(new) != sorted(old):
+        return [f"sizes {sorted(new)} != committed {sorted(old)}"]
+    for size, frame in old.items():
+        if new[size].mode != frame.mode:
+            problems.append(f"{size}: mode {new[size].mode} != committed {frame.mode}")
+            continue
+        diff = np.abs(np.asarray(new[size], dtype=int) - np.asarray(frame, dtype=int))
+        per_pixel = diff.max(axis=-1) if diff.ndim == 3 else diff
+        moved, worst = int((per_pixel > 0).sum()), int(per_pixel.max())
+        if worst > MAX_LEVELS or moved > MAX_PIXELS:
+            problems.append(f"{size}: {moved} pixels differ, by up to {worst} levels")
+    return problems
+
+
+def test_mascot_files_still_regenerate_identically(tmp_path):
     """`scripts/make_mascot.py` must keep producing the committed artwork.
 
     The geometry moved out of scripts/ into video/mascot_art.py so the frozen
-    build can import it — scripts/ is not packaged. That move is only safe if
-    the PNGs come out byte-identical.
+    build can import it - scripts/ is not packaged. That move is only safe if
+    the files decode to the same picture. Bytes are the wrong thing to compare:
+    Pillow 13 compresses PNGs differently. The files are drawn into tmp_path;
+    no test writes into docs/brand or ui/build.
     """
-    brand = ROOT / "docs" / "brand"
-    before = {p: p.read_bytes() for p in
-              (brand / "mascot.png", brand / "mascot-head.png")}
-    subprocess.run(["python", str(ROOT / "scripts" / "make_mascot.py")],
-                   cwd=ROOT, capture_output=True, check=True)
-    for path, original in before.items():
-        assert path.read_bytes() == original, f"{path.name} changed"
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("make_mascot", ROOT / "scripts" / "make_mascot.py")
+    make_mascot = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(make_mascot)
+    written = make_mascot.write(tmp_path, tmp_path)
+
+    for name, committed in MASCOT_FILES:
+        assert written[name].parent == tmp_path
+        assert _pixel_drift(written[name], committed) == [], f"{name} draws a different picture"
 
 
 def test_nothing_enters_a_platform_safe_zone():
@@ -204,11 +257,11 @@ def test_spec_bundles_the_prebuilt_cards():
 
 
 # ---------------------------------------------------------------- the setting
-def test_absent_setting_means_on():
-    """Existing users have no `outro:` line. They must get it on upgrade, and
-    anyone who turned it off must keep it off."""
-    assert outro.enabled({}) is True
-    assert outro.enabled({"clips": {}}) is True
+def test_absent_setting_means_off():
+    """The end card is something a creator turns on: no `outro:` line means
+    none, and only `outro: true` adds it."""
+    assert outro.enabled({}) is False
+    assert outro.enabled({"clips": {}}) is False
     assert outro.enabled({"clips": {"outro": True}}) is True
     assert outro.enabled({"clips": {"outro": False}}) is False
 
@@ -243,7 +296,7 @@ def test_toggling_off_works_on_a_file_with_no_outro_line():
 
 def test_shipped_settings_yaml_has_the_key():
     cfg = yaml.safe_load((ROOT / "config" / "settings.yaml").read_text(encoding="utf-8"))
-    assert cfg["clips"]["outro"] is True
+    assert cfg["clips"]["outro"] is False
 
 
 def test_every_longform_mode_gets_a_card_by_construction():
@@ -384,6 +437,7 @@ def cfg(tmp_path):
     base = yaml.safe_load((ROOT / "config" / "settings.yaml").read_text(encoding="utf-8"))
     c = copy.deepcopy(base)
     c.setdefault("paths", {})["data_dir"] = str(tmp_path / "data")
+    c["clips"]["outro"] = True  # off by default; these are about the card itself
     return c
 
 

@@ -637,18 +637,19 @@ the other speaker's take the second colour, and the turns are saved with the cli
 (`speaker_turns`) for the editor's preview. A clip with one voice, or one where it is
 not clear there are two, is captioned exactly as without the option.
 
-What it hears wrong is put right in the editor (**Fix speakers**, Captions tab). A fix
+What it hears wrong is put right by a fix (the old clip editor's **Fix speakers**, gone
+since step KC; Swap speakers comes back in Clips Kitty Editor's panel, step KP1). A fix
 is a statement, saved beside what was heard as `speaker_edits`: `[[start, end, 0 or 1],
 ...]` in clip seconds, 0 for the main speaker. `video/captions.py` `paint_turns` lays the
 statements over the heard turns at every render, later ones winning, and the result is
 captioned like any other turns; `speaker_turns` stays what was heard, so the editor can
 always go back to it. A clip whose caption text was saved keeps its lines, and
 `tag_lines` colours each one whole by who says the words in it, so there a fix switches
-a whole caption. The editor works out the same thing for its instant preview in
-`ui/src/renderer/src/lib/speakerTurns.ts`, on the same numbers (`clip_words`, which is
-also what `GET /clips/{id}/words` returns). What a click, a shift-click and Swap add to
-the list is worked out there too (`fixSpeakers`), and `tests/test_ui_speaker_turns_sync.py`
-runs that file under Node: against the Python, and clicked through word after word.
+a whole caption. A clip opened in Clips Kitty Editor gets its captions as the render
+burns them (a line ends where the speaker changes), so words retyped there and saved
+back as the clip's lines never put two speakers in one caption. The old clip editor's
+instant preview of all this (`lib/speakerTurns.ts` and its Node test) went with it in
+KC; the engine's `paint_turns` and `tag_lines` keep their own tests.
 
 ### 5.2 Gaming / Reaction layouts
 
@@ -916,7 +917,8 @@ Rules worth knowing before changing this:
 
 ### 10.2 The assistant and MCP
 
-The **Ask Clips Kitty** box at the bottom of the app talks to `server/agent.py`
+The **Ask Clips Kitty** panel at the right of the app (one panel on every page,
+`AssistantPanel.tsx` around the chat core in `Assistant.tsx`) talks to `server/agent.py`
 (`/agent/chat`): the same LLM as the clips, given the app's tools (queue videos with
 their settings, a clip direction, sport options and match events, and more).
 `server/mcp.py` offers the same tools over MCP on stdio, so Claude, Cursor and other
@@ -940,7 +942,7 @@ or the filesystem directly: context isolation on, no node integration, everythin
 through the local API.
 
 Pages: **Dashboard** (system widgets, processed videos, live log), **Queue** (batch
-add, per-video settings, reorder/pause/retry, queue-wide time estimate), **Clip Editor**
+add, per-video settings, reorder/pause/retry, queue-wide time estimate), **Clips**
 (the core loop: paste a link, watch progress, review the results grid, open the editor),
 **Creators**, **Models**, and **Settings**.
 
@@ -1065,7 +1067,7 @@ for offline installs.
 | TalkNet weights | `models/pretrain_TalkSet.model` bundled as data | ~60 MB, and speaker detection degrades to motion-based framing without it: `asd.available()` gates every call, so a missing file is a quieter clip, not a crash |
 | Game-sound weights | `scripts/fetch_panns.py` → `models/panns_mobilenetv1.pth` bundled as data | 24 MB (PANNs MobileNetV1, CC BY 4.0); only a gaming stream uses it, and `panns.available()` gates it, so without it a gaming stream is scored on chat and voice alone |
 | Voice models | `scripts/fetch_voice_model.py` → `models/pyannote_segmentation_3.onnx` and `models/wespeaker_resnet34_lm.onnx` bundled as data | 33 MB (pyannote segmentation-3.0, MIT; WeSpeaker ResNet34-LM, CC BY 4.0); only a clip with the second speaker's colour ticked uses them, and `voice_turns.available()` gates it, so without them captions stay one colour |
-| PyTorch | CUDA build, bundled | Not just for tracking. The CUDA wheels carry the cuDNN DLLs that CTranslate2 needs for GPU transcription. A CPU build makes *both* Whisper and tracking fall back to CPU |
+| PyTorch | CUDA build, bundled | Not just for tracking. The CUDA wheels carry the cuDNN DLLs that CTranslate2 needs for GPU transcription. A CPU build makes *both* Whisper and tracking fall back to CPU. `core/gpu.py` also uses Intel's XPU PyTorch when running from source, but the installer bundles CUDA, so the installed app never uses an Intel GPU; Whisper stays CPU on Intel because CTranslate2 has no XPU path |
 | cuBLAS 12 | `nvidia-cublas-cu12`, bundled | CTranslate2 (Whisper) loads cuBLAS 12 by name, and current PyTorch CUDA builds carry only cuBLAS 13. If it can't be loaded, transcription carries on on the CPU instead of failing |
 | Ollama + LLM | **Not bundled**. The setup wizard detects and installs | Separate product with its own installer, GPU handling and update cycle; models are gigabytes and the right one depends on the user's VRAM |
 

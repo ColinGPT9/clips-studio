@@ -834,6 +834,20 @@ def test_watch_options_reach_the_job(env):
     assert "preset" not in payload
 
 
+def test_a_watchs_options_never_make_its_jobs_replace_clips(env):
+    """Only Make clips again's own route queues a job that replaces a video's
+    clips (#190). A watch's saved options are free-form here (`env` saves
+    them unchecked, as a hand-written or older row could hold anything):
+    the flag among them is dropped, the rest reach the job."""
+    watch = watched(env)
+    env.client.patch(f"/automation/watches/{watch['id']}",
+                     json={"options": {"replace_untouched": True, "max_clips": 4}})
+    env.feed.listings[UC] = [yt("newnewnew01")]
+    env.later()
+    payload = json.loads(env.jobs()[0]["payload"])
+    assert payload["max_clips"] == 4 and "replace_untouched" not in payload
+
+
 def test_legacy_cli_channels_come_across_switched_off(tmp_path):
     path = tmp_path / "old.db"
     d = StateDB(path)
@@ -1993,3 +2007,92 @@ def test_a_watch_keeps_its_rater_through_an_autosave(tmp_path, install_plugin):
     # Options sent without them replace the watch's: that is how they are turned off.
     response = e.client.patch(f"/automation/watches/{watch['id']}", json={"options": {"captions": True}})
     assert response.json()["options"] == {"captions": True}
+
+
+# ---- Kick's new video ids -----------------------------------------------------
+#
+# In December 2026 Kick gave every video a new id (uuid version 7 for version
+# 4), and the watch now reads the new ones. A watch made before that must not
+# take its whole listing for new videos and clip its last 15 streams at once.
+
+
+def kick(uuid, start, title=None):
+    return NewSourceVideo("kick", "streamer", f"kick_{uuid.lower()}",
+                          f"https://kick.com/streamer/videos/{uuid}", title or f"Stream {uuid[:4]}",
+                          START + start * 3600)
+
+
+OLD_A = "aaaaaaaa-1111-4111-8111-111111111111"
+OLD_B = "bbbbbbbb-2222-4222-8222-222222222222"
+OLD_C = "cccccccc-3333-4333-8333-333333333333"
+NEW_A = "01aaaaaa-1111-7111-8111-111111111111"
+NEW_B = "01bbbbbb-2222-7222-8222-222222222222"
+NEW_C = "01cccccc-3333-7333-8333-333333333333"
+NEW_D = "01dddddd-4444-7444-8444-444444444444"
+NEW_E = "01eeeeee-5555-7555-8555-555555555555"
+
+
+def test_kick_new_ids_do_not_queue_what_the_watch_already_saw(env):
+    env.feed.listings["streamer"] = [kick(OLD_B, -200), kick(OLD_A, -300)]
+    env.add("streamer", platform="kick")
+    env.watcher.tick()
+    # A stream found under its old id, still waiting (Kick answers 405/404 for it).
+    old_c = kick(OLD_C, -100)
+    env.feed.ready[old_c.url] = Readiness("not_yet", "HTTP Error 405: Method Not Allowed")
+    env.feed.listings["streamer"] = [old_c, kick(OLD_B, -200), kick(OLD_A, -300)]
+    env.later()
+    assert env.item(f"kick_{OLD_C}")["status"] == "waiting_for_video"
+
+    # Kick switches ids. The same streams (same start times), one older stream
+    # the old listing never showed, and one stream that is really new.
+    env.feed.listings["streamer"] = [kick(NEW_D, 0), kick(NEW_C, -100), kick(NEW_B, -200 + 1 / 60),
+                                     kick(NEW_E, -250), kick(NEW_A, -300)]
+    env.later()
+
+    assert sorted(j["video_id"] for j in env.jobs()) == [f"kick_{NEW_C}", f"kick_{NEW_D}"]
+    for vid in (NEW_A, NEW_B, NEW_E):
+        item = env.item(f"kick_{vid}")
+        assert item["status"] == "earlier"
+        assert item["reason"] == automation._KICK_SEEN
+    old = env.item(f"kick_{OLD_C}")
+    assert old["status"] == "skipped" and old["reason"] == automation._KICK_RELINKED
+
+    # From then on it is an ordinary watch: a new stream is new.
+    env.feed.listings["streamer"].insert(0, kick("01ffffff-6666-7666-8666-666666666666", 100))
+    env.later()
+    assert len(env.jobs()) == 3
+
+
+def test_a_kick_stream_whose_start_time_moved_a_little_is_not_clipped_twice(env):
+    # The two listings may not agree to the second on when a stream started.
+    env.feed.listings["streamer"] = [kick(OLD_A, -300)]
+    env.add("streamer", platform="kick")
+    env.watcher.tick()
+    old_b = kick(OLD_B, -100)
+    env.feed.ready[old_b.url] = Readiness("not_yet", "HTTP Error 405: Method Not Allowed")
+    env.feed.listings["streamer"] = [old_b, kick(OLD_A, -300)]
+    env.later()
+    assert env.item(f"kick_{OLD_B}")["status"] == "waiting_for_video"
+
+    env.feed.listings["streamer"] = [kick(NEW_B, -100 + 10 / 60), kick(NEW_A, -300 - 5 / 60)]
+    env.later()
+    assert [j["video_id"] for j in env.jobs()] == [f"kick_{NEW_B}"]
+    assert env.item(f"kick_{NEW_A}")["status"] == "earlier"
+    assert env.item(f"kick_{OLD_B}")["reason"] == automation._KICK_RELINKED
+
+
+def test_a_kick_watch_with_only_new_ids_is_unchanged(env):
+    env.feed.listings["streamer"] = [kick(NEW_B, -200), kick(NEW_A, -300)]
+    env.add("streamer", platform="kick")
+    env.watcher.tick()
+    assert env.jobs() == []
+    env.feed.listings["streamer"].insert(0, kick(NEW_C, -100))
+    env.later()
+    assert [j["video_id"] for j in env.jobs()] == [f"kick_{NEW_C}"]
+
+
+def test_old_and_new_kick_ids_are_told_apart():
+    assert automation._kick_old_id(f"kick_{OLD_A}")
+    assert not automation._kick_old_id(f"kick_{NEW_A}")
+    assert not automation._kick_old_id("tw_2882100152")
+    assert not automation._kick_old_id("aaaaaaaaaaa")

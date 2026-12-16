@@ -1,0 +1,304 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Connect Claude, Codex and other AI apps to Clips Kitty (MCP) | Clips Kitty</title>
+    <meta
+      name="description"
+      content="Clips Kitty ships an MCP server: let Claude Desktop, Claude Code, Codex or any MCP app queue videos, read clips, add animations and plan posts, on your own PC. No API key, 0 usage fees."
+    />
+    <link rel="canonical" href="https://colingpt9.github.io/clips-studio/mcp.html" />
+    <link rel="icon" href="assets/mascot.png" />
+    <link rel="stylesheet" href="styles.css" />
+    <meta property="og:type" content="article" />
+    <meta property="og:site_name" content="Clips Kitty" />
+    <meta property="og:url" content="https://colingpt9.github.io/clips-studio/mcp.html" />
+    <meta property="og:title" content="Connect your AI apps to Clips Kitty" />
+    <meta
+      property="og:description"
+      content="An MCP server with 27 tools: Claude, Codex and other AI apps on your PC can queue videos, read clips, add animations and plan posts. No API key, 0 usage fees."
+    />
+    <meta property="og:image" content="https://colingpt9.github.io/clips-studio/img/3.0/mcp-connect-card.webp" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "WebPage",
+            "name": "Connect your AI apps to Clips Kitty",
+            "url": "https://colingpt9.github.io/clips-studio/mcp.html",
+            "description": "Clips Kitty ships an MCP server: let Claude Desktop, Claude Code, Codex or any MCP app queue videos, read clips, add animations and plan posts, on your own PC. No API key, 0 usage fees.",
+            "inLanguage": "en",
+            "datePublished": "2026-12-09",
+            "dateModified": "2026-12-09",
+            "about": {
+              "@type": "SoftwareApplication",
+              "name": "Clips Kitty",
+              "applicationCategory": "MultimediaApplication",
+              "operatingSystem": "Windows 10, Windows 11",
+              "license": "https://www.apache.org/licenses/LICENSE-2.0",
+              "isAccessibleForFree": true,
+              "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" }
+            }
+          },
+          {
+            "@type": "BreadcrumbList",
+            "itemListElement": [
+              {
+                "@type": "ListItem",
+                "position": 1,
+                "name": "Clips Kitty",
+                "item": "https://colingpt9.github.io/clips-studio/"
+              },
+              {
+                "@type": "ListItem",
+                "position": 2,
+                "name": "Connect AI apps",
+                "item": "https://colingpt9.github.io/clips-studio/mcp.html"
+              }
+            ]
+          }
+        ]
+      }
+    </script>
+  </head>
+  <body>
+    <header class="site">
+      <div class="wrap">
+        <a class="brand" href="index.html">
+          <img src="assets/mascot.png" alt="" />
+          <span>
+            <span class="name">Clips <span>Kitty</span></span>
+            <span class="tagline">local-first AI clipping</span>
+          </span>
+        </a>
+        <nav class="site" aria-label="Main">
+          <a href="index.html">Home</a>
+          <a href="editor.html">Editor</a>
+          <a href="effects.html">Effects</a>
+          <a href="mcp.html" aria-current="page">MCP server</a>
+          <a href="twitch.html">Twitch</a>
+          <a href="kick.html">Kick</a>
+          <a href="youtube.html">YouTube</a>
+          <a href="gaming.html">Gaming</a>
+          <a href="sports.html">Sports</a>
+          <a href="local-vs-cloud.html">Local vs cloud</a>
+          <a href="alternatives.html">Compare</a>
+          <a href="opus-clip-alternative.html">vs Opus Clip</a>
+          <a href="descript-alternative.html">vs Descript</a>
+          <a href="roadmap.html">Roadmap</a>
+          <a href="changelog.html">Changelog</a>
+          <a href="developers.html">Developers</a>
+          <a href="https://github.com/ColinGPT9/clips-studio" target="_blank" rel="noopener noreferrer">GitHub</a>
+          <a class="donate" href="https://paypal.me/clipsstudio" target="_blank" rel="noopener noreferrer">Donate</a>
+        </nav>
+      </div>
+    </header>
+
+    <main>
+      <div class="hero">
+        <div class="wrap">
+          <span class="eyebrow">New in 3.0</span>
+          <h1>Connect your AI apps</h1>
+          <p class="lead">
+            Clips Kitty comes with an MCP server, so the AI apps on your PC, like Claude Desktop,
+            Claude Code and Codex, can drive it in plain language: queue a stream, follow the job,
+            read the clips it chose, add an animation and plan the posts.
+          </p>
+          <p class="lead">
+            It needs no API key. The clips are still picked by the model on your PC, or by the
+            cloud model you chose on your own key, which the AI app never sees.
+          </p>
+          <div class="cta-row">
+            <a class="btn btn-accent" href="https://github.com/ColinGPT9/clips-studio/releases/download/v3.0.0/ClipsKitty-Web-Setup-3.0.0.exe" target="_blank" rel="noopener noreferrer">Download for Windows</a>
+            <a class="btn btn-ghost" href="https://apps.microsoft.com/detail/9NB6XT7DSQZZ" target="_blank" rel="noopener noreferrer">Get it from Microsoft Store</a>
+            <span class="cta-note">Windows 10/11 · 0 usage fees · no API key</span>
+          </div>
+        </div>
+      </div>
+
+      <section id="connect">
+        <div class="wrap">
+          <h2>Connect in a minute</h2>
+          <p class="section-lead">
+            In Clips Kitty, open Settings, then AI, then <strong>Connect AI apps</strong>. The card
+            shows the setup lines ready to copy, with the real paths of your install, for each app.
+            Copy them from the card rather than typing them.
+          </p>
+          <figure class="shot narrow">
+            <img src="img/3.0/mcp-connect-card.webp" width="530" height="382" loading="lazy"
+              alt="The Connect AI apps card in Settings, on the Claude Code tab, with the switch Let AI apps edit the open project and two setup lines to copy" />
+            <figcaption>The Connect AI apps card. The install's paths are blurred here; yours show in full.</figcaption>
+          </figure>
+          <ul class="ticks">
+            <li>
+              <strong>Claude Code.</strong> Run the lines in a terminal. They look like
+              <code>claude mcp add --scope user clips-kitty -- "…\resources\backend\api.exe" mcp</code>.
+            </li>
+            <li>
+              <strong>Claude Desktop.</strong> Open Settings, then Developer, then Edit Config. Put
+              the lines in the file (inside <code>"mcpServers"</code> if it already has one), save it
+              and restart Claude Desktop.
+            </li>
+            <li>
+              <strong>Codex.</strong> Add the <code>[mcp_servers.clips-kitty]</code> lines to
+              <code>config.toml</code> in the <code>.codex</code> folder of your user folder, then
+              restart Codex.
+            </li>
+            <li>
+              <strong>Other apps.</strong> Any app that starts MCP servers on your PC can start the
+              same command.
+            </li>
+          </ul>
+          <p class="note">
+            Running Clips Kitty from the source code? Use
+            <code>claude mcp add clips-kitty -- python main.py mcp</code>.
+          </p>
+        </div>
+      </section>
+
+      <section id="tools">
+        <div class="wrap">
+          <h2>What an AI app can do</h2>
+          <p class="section-lead">
+            Twenty-seven tools, in four groups. Queueing only adds to the queue, and anything that
+            posts always comes in two steps: a plan first, then your yes.
+          </p>
+          <div class="grid">
+            <div class="card">
+              <h3>Make clips</h3>
+              <p>
+                <code>queue_video</code>, <code>queue_local_file</code>, <code>start_queue</code>,
+                <code>job_status</code>, <code>queue_status</code>, <code>list_videos</code>,
+                <code>list_clips</code>, <code>clip_captions</code>, <code>set_clip_text</code>,
+                <code>export_clip</code>, <code>engine_status</code>.
+              </p>
+            </div>
+            <div class="card">
+              <h3>Plan the posts</h3>
+              <p>
+                Through
+                <a href="https://woopsocial.com/?via=clipskitty" target="_blank" rel="noopener noreferrer sponsored">WoopSocial</a>:
+                <code>woopsocial_status</code>, <code>schedule_clips_plan</code>,
+                <code>schedule_clips_execute</code>. Upload-Post: <code>uploadpost_status</code>,
+                <code>uploadpost_publish</code>, <code>uploadpost_result</code>.
+              </p>
+            </div>
+            <div class="card">
+              <h3>YouTube</h3>
+              <p>
+                <code>youtube_status</code>, <code>publish_plan</code>,
+                <code>publish_plan_execute</code>, <code>publish_status</code>, and
+                <code>clip_posts</code> to see where each clip went, with the link once it is live.
+              </p>
+            </div>
+            <div class="card">
+              <h3>Animations</h3>
+              <p>
+                <code>hyperframes_catalog</code>, <code>hyperframes_guide</code>,
+                <code>add_animation</code>, <code>change_animation</code>,
+                <code>remove_animations</code>: HyperFrames animations, <a href="effects.html">made on your PC</a>.
+              </p>
+            </div>
+          </div>
+          <p class="note">Affiliate link - Clips Kitty may earn a commission if you sign up through it, at no extra cost to you.</p>
+        </div>
+      </section>
+
+      <section id="edit-the-open-project">
+        <div class="wrap">
+          <h2>Let AI apps edit the open project</h2>
+          <p class="section-lead">
+            A second server, <code>clips-kitty-editor</code>, is Clips Kitty Editor's own. It edits
+            only the project open on the Editor page, and only while
+            <strong>Let AI apps edit the open project</strong> is on. That switch is off until you
+            turn it on.
+          </p>
+          <p>
+            Every change shows a notice beside the project's name and is one undo step. It cannot
+            create, open or export projects, or touch files outside the project's folder and your
+            clips folder.
+          </p>
+        </div>
+      </section>
+
+      <section id="ai-chat">
+        <div class="wrap">
+          <h2>AI Chat uses the same tools</h2>
+          <p class="section-lead">
+            The AI Chat panel beside every page is Clips Kitty's own client for these tools. Attach
+            a video with the paperclip or drag one in, send it with nothing typed, and it makes the
+            Shorts with your Make Shorts settings, Gaming included. One line follows the run, with a
+            Stop button while it works. Ask for an animation and it shows the time left while it
+            makes it.
+          </p>
+          <p>
+            Posting still waits for your click on the plan card. The + button or Ctrl+L starts a new
+            chat. On your PC, AI Chat needs a model that can use tools, a Gemma 4 model from the
+            Models page, with 0 usage fees; or pick OpenRouter or another provider on your own key.
+          </p>
+          <figure class="shot">
+            <img src="img/3.0/ai-chat-working.webp" width="1424" height="862" loading="lazy"
+              alt="AI Chat beside Clips Kitty Editor making an animation, with the line Making the animation: about 80 s left" />
+            <figcaption>AI Chat at work beside the editor, with the time left.</figcaption>
+          </figure>
+        </div>
+      </section>
+
+      <section id="your-pc">
+        <div class="wrap">
+          <h2>Your PC, your rules</h2>
+          <ul class="ticks">
+            <li>
+              The MCP server talks only to the Clips Kitty engine on your own PC
+              (<code>127.0.0.1:8765</code>).
+            </li>
+            <li>Clips Kitty doesn't install, sign in to or include any of the AI apps.</li>
+            <li>Every tool that posts is two steps: it makes a plan, and nothing goes out until you say yes.</li>
+          </ul>
+          <div class="cta-row">
+            <a class="btn btn-ghost" href="https://github.com/ColinGPT9/clips-studio/blob/main/docs/API.md#mcp-let-an-ai-agent-drive-it" target="_blank" rel="noopener noreferrer">The MCP docs</a>
+            <a class="btn btn-ghost" href="developers.html">Build a plugin</a>
+          </div>
+        </div>
+      </section>
+
+      <section id="get">
+        <div class="wrap">
+          <h2>Get it</h2>
+          <p class="section-lead">
+            Free on GitHub and the Microsoft Store. 0 usage fees, and it all runs on your PC.
+          </p>
+          <div class="cta-row">
+            <a class="btn btn-accent" href="https://github.com/ColinGPT9/clips-studio/releases/download/v3.0.0/ClipsKitty-Web-Setup-3.0.0.exe" target="_blank" rel="noopener noreferrer">Download for Windows</a>
+            <a class="btn btn-ghost" href="https://apps.microsoft.com/detail/9NB6XT7DSQZZ" target="_blank" rel="noopener noreferrer">Get it from Microsoft Store</a>
+            <a class="btn btn-ghost" href="index.html">Back to the overview</a>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site">
+      <div class="wrap cols">
+        <span>Free and open source.</span>
+        <nav aria-label="Footer">
+          <a href="index.html">Home</a>
+          <a href="editor.html">Editor</a>
+          <a href="mcp.html">Connect AI apps</a>
+          <a href="roadmap.html">Roadmap</a>
+          <a href="changelog.html">Changelog</a>
+          <a href="developers.html">Build a plugin</a>
+          <a href="privacy.html">Privacy</a>
+          <a href="https://github.com/ColinGPT9/clips-studio" target="_blank" rel="noopener noreferrer">★ Star it</a>
+          <a href="https://github.com/ColinGPT9/clips-studio/blob/main/CONTRIBUTING.md" target="_blank" rel="noopener noreferrer">Contribute</a>
+          <a href="https://github.com/ColinGPT9/clips-studio/issues" target="_blank" rel="noopener noreferrer">Issues</a>
+          <a href="https://paypal.me/clipsstudio" target="_blank" rel="noopener noreferrer">Donate</a>
+        </nav>
+      </div>
+    </footer>
+    <script src="analytics.js"></script>
+    <script src="donate.js"></script>
+  </body>
+</html>

@@ -36,9 +36,11 @@ interface Window {
   studio: {
     platform: string
     pickAudioFile: () => Promise<string | null>
-    pickVideoFile: () => Promise<string | null>
+    pickVideoFile: (title?: string) => Promise<string | null>
     /** Multi-select, for queueing a batch of local files at once. */
     pickVideoFiles: () => Promise<string[]>
+    /** A dropped file's path on this PC ('' when there is none). */
+    pathForFile: (file: File) => string
     pickImageFile: () => Promise<string | null>
     pickThumbnailImage: () => Promise<
       { name: string; data: string } | { error: string } | null
@@ -74,6 +76,46 @@ interface Window {
     tray?: {
       get: () => Promise<{ keepInTray: boolean }>
       set: (on: boolean) => Promise<{ keepInTray: boolean }>
+    }
+    /** Clips Kitty Editor inside the window (ui/src/main/editor.ts). Absent
+     *  in the browser shim and in a preload older than the renderer: the
+     *  Editor page is then never offered. */
+    editor?: {
+      show: (
+        projectId: string,
+        opts: { exportFolder: string; destination?: string }
+      ) => Promise<{ ok: boolean; error?: string }>
+      setBounds: (rect: { x: number; y: number; width: number; height: number }) => Promise<{ ok: boolean }>
+      setVisible: (visible: boolean) => Promise<{ ok: boolean }>
+      focus: () => Promise<{ ok: boolean }>
+      blur: (why?: 'pointer' | 'focus') => Promise<{ ok: boolean }>
+      close: () => Promise<{ ok: boolean }>
+      getState: () => Promise<Record<string, unknown> | null>
+      /** Asked of the editor at once, not from the last poll: is it exporting? */
+      exporting?: () => Promise<boolean>
+      setWords?: (words: { message: string; keep: string; quit: string }) => Promise<{ ok: boolean }>
+      /** Start the editor hidden, with no project, while one is made (FL2 F1). */
+      prepare?: () => Promise<{ ok: boolean }>
+      /** Close an editor started by prepare that never got its project. */
+      unprepare?: () => Promise<{ ok: boolean }>
+      reveal: (projectId: string, index: number) => Promise<boolean>
+      ask: (question: {
+        message: string
+        detail?: string
+        buttons: string[]
+        defaultId?: number
+        cancelId?: number
+      }) => Promise<number>
+      onState: (fn: (s: Record<string, unknown>) => void) => () => void
+      onExport: (fn: (answer: Record<string, unknown>) => void) => () => void
+      onMeasure: (fn: () => void) => () => void
+      /** The editor's Other languages page (step "langs"): an answer or news
+       *  for it, and its asks. Absent in a preload older than the renderer. */
+      languages?: (projectId: string, message: Record<string, unknown>) => Promise<{ ok: boolean; delivered: boolean }>
+      onLanguagesAsk?: (fn: (ask: Record<string, unknown>) => void) => () => void
+      /** The editor's Library > Animations page (Animations by hand). */
+      animations?: (projectId: string, message: Record<string, unknown>) => Promise<{ ok: boolean; delivered: boolean }>
+      onAnimationsAsk?: (fn: (ask: Record<string, unknown>) => void) => () => void
     }
     update: {
       check: () => Promise<{ ok: boolean; reason?: string }>

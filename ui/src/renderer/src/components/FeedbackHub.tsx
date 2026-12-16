@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { api } from '../lib/api'
 import { t } from '../lib/i18n'
+import { useEditorCover } from '../lib/editorCover'
 import type { Video } from '../lib/types'
 import NoClipsExplanation from './NoClipsExplanation'
 import { Bug, Bulb, Chat, Image as ImageIcon, TrendUp } from './icons'
@@ -19,7 +20,7 @@ type Kind = 'bug' | 'feature' | 'improvement'
 
 const AREAS = [
   ['ui', 'The app’s look & controls'],
-  ['video-editor', 'The clip editor'],
+  ['video-editor', 'Clips Kitty Editor'],
   ['ai', 'AI results (clips picked, captions, titles)'],
   ['performance', 'Speed / freezes'],
   ['youtube', 'YouTube videos'],
@@ -36,6 +37,9 @@ const KINDS: { id: Kind; icon: JSX.Element; title: string; blurb: string }[] = [
 
 export default function FeedbackHub(): JSX.Element {
   const [open, setOpen] = useState(false)
+  // Opened from the sidebar beside Clips Kitty Editor: the editor is hidden
+  // while it is open, or it would be drawn over this dialog.
+  useEditorCover(open)
   const [kind, setKind] = useState<Kind | null>(null)
   const [answers, setAnswers] = useState<Record<string, string>>({})
   const [areas, setAreas] = useState<string[]>([])
@@ -65,7 +69,9 @@ export default function FeedbackHub(): JSX.Element {
   const zeroClipOutcome = (() => {
     const v = videos.find((x) => x.video_id === videoId)
     const o = v?.outcome
-    return o && o.clips === 0 && o.cause ? o : null
+    // A run whose clips failed while being made is a fault, never "nothing
+    // is wrong": that one is for the report itself (#281).
+    return o && o.clips === 0 && o.cause && o.cause !== 'render_failed' ? o : null
   })()
 
   const set = (k: string, v: string): void => setAnswers((a) => ({ ...a, [k]: v }))

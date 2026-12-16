@@ -16,7 +16,11 @@ export interface JobProgress {
 
 const STAGES: Record<string, { base: number; weight: number; label: string }> = {
   download: { base: 0.0, weight: 0.15, label: 'Downloading video' },
+  // One more try over IPv4 after a download got no data (sources/ytdlp_common.py).
+  download_retry: { base: 0.0, weight: 0.15, label: 'Download stalled, trying again over IPv4' },
   downloaded: { base: 0.15, weight: 0.0, label: 'Downloaded' },
+  // The one-time H.264 conversion of an AV1/VP9/H.265 file (core/pipeline.py).
+  'converting source to H.264': { base: 0.15, weight: 0.0, label: 'Converting video to H.264 (one time)' },
   transcribe: { base: 0.15, weight: 0.25, label: 'Transcribing speech' },
   signals: { base: 0.4, weight: 0.05, label: 'Analyzing audio & visuals' },
   analyze: { base: 0.45, weight: 0.2, label: 'Finding the best moments' },
@@ -26,6 +30,10 @@ const STAGES: Record<string, { base: number; weight: number; label: string }> = 
   ranking: { base: 0.65, weight: 0.05, label: 'Ranking the best moments' },
   // A Marketplace plugin saying what happens in the moments (Rate & understand).
   understand: { base: 0.65, weight: 0.05, label: 'Understanding the moments' },
+  // The local vision model looking at the finalists' frames before ranking
+  // (a gaming stream's best clips, a match's reaction shots): one image call
+  // per clip, minutes on CPU — the last analyze pass that reported nothing.
+  looking: { base: 0.65, weight: 0.05, label: 'Looking at the best clips' },
   reactions: { base: 0.7, weight: 0.08, label: 'Scoring on-screen reactions' },
   // A Marketplace plugin suggesting edits for the clips (Suggest edits).
   edit: { base: 0.7, weight: 0.08, label: 'Suggesting edits' },
@@ -52,6 +60,9 @@ export const emptyProgress: JobProgress = {
 export const progressStore: { current: JobProgress } = { current: { ...emptyProgress } }
 
 export function applyEvent(p: JobProgress, e: StudioEvent): JobProgress {
+  // A Layout change in the editor runs on its own worker, beside a video:
+  // its start, progress and end are not the video's.
+  if (e.job_type === 'editor_layout') return p
   if (e.type === 'job') {
     if (e.status === 'running')
       return { ...emptyProgress, active: true, label: 'Starting…', startedAt: Date.now() }
@@ -66,6 +77,10 @@ export function applyEvent(p: JobProgress, e: StudioEvent): JobProgress {
   // branch below would set active:true and light up the global processing bar
   // with a stale label for the duration of every publish.
   if (e.stage === 'publish') return p
+  // Nor is the background download of the NEXT queued video. Taking its video
+  // id sent Cancel to that download instead of the running job, which then
+  // carried on while the bar said "Cancelling..." until it ended.
+  if (e.stage === 'prefetch') return p
 
   const startedAt = p.active && p.startedAt ? p.startedAt : Date.now()
   const title = e.title || p.title
@@ -73,7 +88,9 @@ export function applyEvent(p: JobProgress, e: StudioEvent): JobProgress {
   const stage = STAGES[e.stage ?? '']
   if (!stage) return { ...p, active: true, startedAt, title, videoId }
 
-  let within = 0.5
+  // A download with no byte figure yet is just starting: a placeholder half
+  // would hold the bar at 8% (it never moves backwards) and hide the real bytes.
+  let within = e.stage === 'download' || e.stage === 'download_retry' ? 0 : 0.5
   if (typeof e.fraction === 'number') within = e.fraction
   else if (typeof e.clip === 'number' && e.total) within = (e.clip - 1) / e.total
   else if (typeof e.current === 'number' && e.total) within = Math.max(0, e.current - 1) / e.total

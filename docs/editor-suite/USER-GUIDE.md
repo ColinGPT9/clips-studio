@@ -1,0 +1,437 @@
+# Clips Kitty editor: user guide
+
+This guide explains Clips Kitty's new editing tools, for creators. Each tool has its own section below. A section fills in once its tool is ready to use; until then, it says which step of the work brings it.
+
+None of this changes automatic clipping: Clips Kitty keeps making your clips the way it does today, unless you force an encoder in settings.yaml (see **Good to know** under Export settings). The new tools are there when you want them.
+
+## Export settings and smaller files
+
+Clips Kitty makes its clips at 1080p: tall 1080x1920 videos, or wide 1920x1080 ones in Longform. Export used to save an exact copy of the clip, and it still does unless you choose otherwise. Now you can also export smaller files, other sizes and shapes, or files kept under a size limit for sites that refuse big ones.
+
+### Choose how clips export
+
+Open **Settings → Export**. What you choose there is what the **Export** button uses from then on. Each choice is saved as soon as you make it. Hover over any choice to see what it does.
+
+- **Export as: Original** is the default. Your clip is saved exactly as Clips Kitty made it, straight away. Nothing changes for you unless you pick something else.
+- **Export as: Custom** shows the rest of the choices:
+  - **Size:** from 720p up to 2160p (4K). The number is the short side of the picture, so 720p makes a tall clip 720x1280 and a wide one 1280x720. No side goes past 4096, so a long custom shape can come out smaller than the number says. **Custom size** lets you type your own width and height, each from 720 to 4096.
+  - **Shape:** the clip's own shape (**Same as clip**), **Tall (9:16)**, **Wide (16:9)**, **Square (1:1)**, **4:5**, or a custom shape. When the shape changes, **Fill** says how the extra space is filled: **Crop to fit**, **Blurred background** (a blurred copy of the clip behind it), or **Colour bars**, in a colour you pick.
+  - **Quality:** Smallest file, Balanced or High. **Custom** lets you set the quality number or the bitrate yourself.
+  - **Format:** H.264 plays everywhere. HEVC makes smaller files at the same quality, but some older devices and sites can't play it. AV1 is offered only if your graphics card can make it. A format you chose before that this PC can't make now is marked **(not on this PC)**. For a format both your processor and your graphics card can make, **Made on** lets you choose Automatic, Processor or Graphics card.
+  - **Frame rate:** the clip's own, or 24, 25, 30, 50 or 60. It never goes above the clip's, so a 30 fps clip stays at 30.
+  - **Sound:** from 64 to 320 kbps. 128 is plenty for speech.
+  - **Keep files under a size limit:** off unless you tick it, and while it's off there's no limit. Ticking it lets you type a limit of 5 to 4000 MB in the box under it. The box fills in the last limit you used, or 100 MB the first time. A clip that could fit under your limit is made just as it would be without one, so the limit never makes it bigger. So is a clip whose size Clips Kitty can't tell beforehand, unless you set its bitrate yourself (Custom): one made on an NVIDIA graphics card, or on an Intel one in H.264 or HEVC; or one made on the processor that has colour bars or a blurred background or is very still, such as a slideshow. Only a clip Clips Kitty is sure won't fit is made smaller straight away, just enough to fit its length as far as the picture allows, and that size is below the smallest it expects the clip to be without a limit. Clips Kitty checks every finished file. If one came out over your limit, it makes it again to fit, as far as the picture allows, and you get the smallest file it made. An export made again takes longer, often twice as long or more: that's what the **⚠ Slower** warning beside the ticked box means. A smaller file can also look less sharp.
+
+The bottom of the card shows about how big a minute of a 60 fps clip comes out with your choices. Where the size depends on the footage, it's a range, because busy footage (gaming, fast motion) needs more space than someone talking. On an AMD graphics card, or for AV1 on an Intel one, it's one figure instead, for a typical clip. If your choices enlarge the picture of a tall 1080x1920 clip, as 1440p and 4K usually do, an **⚠ Enlarged** warning appears beside the figure: an enlarged picture looks no sharper. If your size limit is too small for a clip of up to 3 minutes, at up to 60 fps, to look good, the card shows **⚠ Limit too small for long clips**; hover over it to see how long a 60 fps clip can be under that limit. A smaller Size or frame rate fits longer clips.
+
+Going back to **Original** keeps your Custom choices, so they're still there the next time you pick Custom.
+
+### Exporting
+
+Click **Export** as usual.
+
+- With **Original**, the copy is saved straight away, as before.
+- With **Custom**, the clip is made in the background. A progress bar under the buttons shows how far along it is (**Waiting to export…** while another export finishes first, and **Making it smaller…** if the file came out over your size limit and is being made again), and you can keep working or press **Cancel**. When it's done, you see the file's name, its size and its width and height, for example "Exported my-clip.mp4 · 23 MB · 720×1280". A cancelled export leaves no file behind.
+- **Export all** works the same way: one bar for all of them, and **Cancel** stops the ones that aren't finished. When they're all done, it says how many were exported and how big they are together. Each clip gets its star as its file is made.
+
+Exports have a lane of their own. They don't wait for videos being processed, and processing doesn't wait for them. Exports also run at a lower priority, so your PC stays usable. While the Dashboard is open, its **Activity** list notes when each export starts and how it ended.
+
+If your graphics card fails while making an H.264 or HEVC export, Clips Kitty makes it on the processor instead. That takes longer, but you still get your file. AV1 can only be made on a graphics card, so if yours can't make an AV1 export, the export fails. If you chose **Graphics card** under **Made on** and it isn't working, the export doesn't start, and Clips Kitty says why.
+
+### Clips over 100 MB on WoopSocial
+
+WoopSocial accepts clips up to 100 MB. A 60 fps clip longer than about 2 minutes usually goes over that. In the WoopSocial card in Settings (switched on), tick **Make a smaller copy when a clip is over 100 MB**. Clips Kitty then sends a copy under about 95 MB: the same size picture if it still looks good, or 720p if not. The copy is deleted once it's sent, and your clip stays as it was. It's off until you tick it.
+
+### Good to know
+
+- Clips Kitty makes your clips exactly as before, unless you force an encoder in settings.yaml (the last point below).
+- Some limits are too small for a long clip to look good. Clips Kitty won't squeeze a clip until the picture falls apart: it squeezes it no further than still looks all right, rough but watchable, so the file can come out bigger than your limit. The finished export then says **over the size limit**; hover over it to see why. Settings → Export warns you beforehand when your limit is too small for a clip of up to 3 minutes at up to 60 fps. For a longer clip, or one above 60 fps, you may only find out when its export is done.
+- If you force a particular graphics card or the processor for rendering in settings.yaml (`video.encoder`), that choice now applies to everything Clips Kitty renders, not just some of it.
+
+## Make clips again from a video you already added
+
+Made a video's clips with a setting you didn't want, like 60+ second clips? You can make them again with other settings.
+
+### Making clips again
+
+The **Make clips again…** button is no longer on the **Clips** page. To make a video's clips again, paste its link or add its file again on the **Dashboard**: Clips Kitty says the video was already processed and offers **Make clips again** with the settings you chose. That keeps the existing clips and adds the new ones beside them.
+
+### Your cuts stay where they were
+
+When you change a clip's start or end in its details, or ask the AI chat to, your cuts and muted words stay on the same moments of the video:
+- Made longer, the part you added plays.
+- Made shorter, cuts and mutes outside the clip go.
+- If none of the parts you kept are inside the new start and end, the whole clip plays.
+
+Before, a new start moved every cut and mute to a different moment.
+
+### Good to know
+
+- The old clips stay. Delete the ones you don't want yourself.
+- A match reel from before stays as it is, so no new reel of the same kind is made. For a new one, delete the old reel first, then make clips again.
+
+## Caption fonts and animations
+
+Your captions can now use 12 bold caption fonts that come with Clips Kitty, move when they appear, and keep out of the way of TikTok's, Reels' and Shorts' own buttons. Nothing changes until you pick something: Classic, the look your captions have always had, stays the default.
+
+### Pick a look
+
+The caption settings (when you add a video, and in a queued video's settings) start with **Presets**, a row of ready-made looks, each name written in its own font. Click one and every caption setting is filled in for you:
+
+- **Classic:** white Arial, three words at a time, at the bottom. Your captions as they've always been.
+- **Bold pop:** a heavy, round-lettered font, two words at a time, each word lighting up yellow as it's said, and every caption popping in.
+- **Clean fade:** a clean font in ordinary capitals and small letters, four words at a time, fading in and out.
+- **Karaoke:** each word fills with yellow as it's said, like a sing-along.
+- **Bounce:** a fun rounded font in the middle of the screen, bouncing in, each word lighting up green.
+- **Slide up:** a tall, narrow font that slides up into place.
+
+Every look except Classic also turns on a **Safe zone** (TikTok for Bold pop, Karaoke and Bounce, Instagram Reels for Clean fade, YouTube Shorts for Slide up), which keeps the captions narrower so they stay clear of the app's buttons. Set **Safe zone** to Off if you want them wider.
+
+After picking a look, change anything you like: the font, the size, the colours. Your change just edits the look, and the preset no longer shows as picked. Picking a look doesn't change **Second speaker in another colour**.
+
+### Fonts
+
+The font list has two groups: **Windows fonts**, the ones on every Windows PC (Arial, Impact and the rest), and **Fonts that come with Clips Kitty**, 12 of them: Anton, Archivo Black, Bangers, Barlow ExtraBold, Bebas Neue, Bowlby One, Kanit ExtraBold, Lilita One, Passion One Black, Poppins ExtraBold, Russo One and Titan One. Each name is shown in its own font, so you can see it before you pick it.
+
+They're built into the app, so your clips look the same on any PC, even one that doesn't have them installed.
+
+### Animations
+
+**Animation** sets how each caption comes on screen. Hover over it for a short description.
+
+- **None:** captions just appear, as before.
+- **Pop:** each caption grows quickly into place.
+- **Fade:** each caption fades in, and fades out just before the next one.
+- **Bounce:** each caption grows a little past full size and settles back.
+- **Slide up:** each caption rises a little into place.
+- **Karaoke:** each word fills with your highlight colour while it's said. It does the same job as **Highlight each word as it's said**, so that switch shows as included while Karaoke is on. On a clip you've cut or sped up in the editor, the fill moves through each caption evenly by word length instead of following each word exactly. In Arabic, Hebrew and other right-to-left languages Karaoke isn't used, and the captions are shown without it.
+
+The animations are quick (a fifth of a second or less), so captions still appear exactly when the words are said, and they never change the words. They play in full even when the first word is very short, and a caption that pops or bounces keeps the same lines from start to finish, also when it has a hyphen, a dollar sign or a percent sign in it (TWENTY-FIVE, $500, 50%). A very short caption (one quick word) fades in and out faster, so it still shows at full colour. A caption with an emoji, or in a language such as Thai, Hindi or Arabic, fades in at full size when you pick Pop or Bounce, because growing it could move its line breaks. If you edit caption times so two captions are on screen together, those two just appear (or fade), so they stay stacked and readable. The example below the settings plays the animation roughly; your finished clip shows exactly how it looks.
+
+### Keep clear of the app's buttons
+
+TikTok, Reels and Shorts put their own buttons down the right side of your video and your name and description at the bottom. **Safe zone** keeps your captions out from under them. Choose the app you post to most:
+
+- **Off:** captions where they've always been.
+- **TikTok**, **Instagram Reels** or **YouTube Shorts:** captions stay narrower so they keep away from the buttons on the right (and stay centred), and captions at the top move down below the app's top bar. Captions at the bottom already sit above all three apps' bottom text, so they stay at the same height. With **Slide up**, bottom captions sit a little higher on TikTok and Reels, so they don't slide in from under the app's text.
+
+A word can't be split across two lines, so a caption with one very long word (like CONGRATULATIONS, or a long word at a big size) is made a little smaller, just that caption, so the whole word stays clear of the buttons. Chinese, Japanese and Thai are written without spaces, so a whole caption counts as one word there and is made smaller the same way; fewer **words per caption** keeps those captions big. Hindi and Arabic captions can't be measured this way yet: a single very long word in those languages can still reach under the buttons.
+
+The example below the settings shades the area that app covers, and shows your caption where it will sit. The apps move their buttons a little from phone to phone, so treat it as a guide. Safe zones are for tall clips only; wide clips aren't changed.
+
+### Other languages
+
+The 12 new fonts are made for languages written in the English alphabet. Some cover more: Russo One has Russian, Ukrainian and other Cyrillic letters, Kanit ExtraBold has Thai and Vietnamese, and several have the accented letters of Polish, Czech, Romanian, Turkish and Vietnamese. Clips Kitty checks every letter your video's language uses. If your chosen font is missing even one (for example Romanian's Ț, or the extra letters of Kazakh), it uses a Windows font that has them all, the same way it always has for languages like Hindi, Japanese and Arabic: your captions never show empty boxes, or a letter in a different font in the middle of a word. Translated captions work the same way, language by language.
+
+### Good to know
+
+- If one of the new fonts is ever missing from your copy of Clips Kitty, that clip's captions are made in Arial instead, and the clip is still made. The video's progress notes say which font was missing, and say so too if all the new fonts are missing.
+- If you render on a second PC (Settings → Advanced settings → Remote rendering), update Clips Kitty on that PC too. Until you do, that PC says it needs an update and takes no clips.
+- Exports (Settings → Export) keep the captions exactly as they are in your clip.
+- Captions clear in the quiet parts of a clip: a caption goes when its last word has been said, and after a pause of more than 0.8 seconds the next word starts a new caption, even if the one before had fewer words than you set. Captions you edited yourself keep their times.
+
+## Creator notes for the AI, and free sound effects
+
+You can now tell the AI who a creator is in your own words. Nothing changes until you write something.
+
+### Tell the AI about a creator
+
+1. Open **Creators** and click a creator.
+2. Write in the **About this creator** box, at the top of their profile. You have 600 characters; a counter appears when you get close. It saves when you click away from the box.
+
+Say who they are, what their videos are about, and which moments matter most. For example:
+
+> Plays horror games with two friends. The best moments are the jump scares and the arguments afterwards.
+
+**What it changes:** the AI reads your note as background when it picks clips from that creator's videos and when it writes their titles, descriptions and hashtags. It works from the first video, before Clips Kitty has learned anything about the creator, and whether **Learning enabled** is ticked or not.
+
+**What it doesn't change:**
+
+- It adds no points to a clip's score by itself. The AI simply knows more about what it's looking at.
+- It isn't a list of orders. The AI treats it as background, so "only make clips about cooking" may not be followed to the letter.
+- Leave the box empty and Clips Kitty works exactly as it did before.
+- Other creators aren't affected. Each has their own box.
+
+**Wipe learned memory for this creator** removes what Clips Kitty learned by itself and keeps your note, because you wrote it. Deleting the creator's profile removes the note with it. If you merge two creators, the one you keep holds on to its note; if it had none, it takes the other's.
+
+Your note stays on this PC. The one exception: if you turned on cloud AI with your own key (Settings → AI), the note is sent to that provider with the rest of the request, the same way what Clips Kitty learned about the creator already is. It's sent nowhere else.
+
+### Music
+
+Clips Kitty doesn't come with music. To put music under a clip, import your own music file in the editor and place it there.
+
+### Sound effects
+
+56 short sound effects (clicks, dings, hits, risers, zaps, an error sound and a scratch), also free to use anywhere, now come with Clips Kitty. You'll be able to drop them onto a clip in the new editor, which arrives in a later update. There's nowhere to place them yet.
+
+### Good to know
+
+- A clip with your own music file is made on this PC, where the file is, even when a second PC renders clips (Settings → Advanced settings → Remote rendering).
+
+## AI voices
+
+Clips Kitty has a voice of its own. It speaks when you dub a clip into another language, and the voice-over tool will use it when that arrives. It runs on your PC and needs no account and no internet.
+
+### The built-in voice
+
+The built-in voice speaks English, Spanish, French, Hindi, Italian and Portuguese, with several voices for most of them. For the other dubbing languages (Arabic, Bengali, Chinese, German, Indonesian, Russian, Turkish, Urdu and Vietnamese), Clips Kitty uses the dubbing voices it has always had.
+
+The built-in voices may be used in videos that earn money.
+
+### Choosing a voice
+
+In **Settings → Voice**:
+
+1. Pick who speaks: **Built-in**, **Voicebox**, **VoiceStudio** or **Another local voice app**.
+2. Pick the voice you want as your usual one.
+3. Click **Hear this voice** to listen to a short sample.
+
+When you dub a clip, the editor offers the same voices, and you can pick a different one for each language. Dubbing is in the editor: open the clip in the editor, go to **Text & Captions** in the editor's Library, click **Other languages** under **Captions**, and switch on **Dub the voice**.
+
+### Using Voicebox, VoiceStudio or another voice app
+
+If you want more voices, or a copy of your own voice, you can use a voice app you installed yourself. Clips Kitty doesn't come with these apps and doesn't install or start them.
+
+- **Voicebox** or **VoiceStudio:** open the app, then pick it in Settings → Voice. Clips Kitty lists the voices you already made there. It never adds, changes or deletes anything in the app.
+- **Another local voice app:** pick it and type the app's address, for example `http://127.0.0.1:8880`. It has to be an app running on this PC.
+
+The app has to be open while Clips Kitty speaks. If it's closed, the card says so (for example **Open Voicebox to use it**). A dub you start then stops straight away and tells you why, so you never get a different voice than the one you picked. If you'd rather carry on with the built-in voice while your app is closed, you can allow that in the card.
+
+If your voice app has no voice for a language you dub into (for example only English voices, and a dub into Spanish), that language isn't dubbed and gets subtitles only. The editor's Other languages page says so under the voice before you start (for example **Voicebox has no voice for Spanish.**), and the job's log says it again.
+
+### Voices and videos that earn money
+
+Some voices may not be used in videos that earn money. Clips Kitty marks those with a small **not for monetised videos** tag. VoiceStudio's usual voice is one of them. For another local voice app, Clips Kitty can't tell, so check with the app the voice comes from.
+
+### Good to know
+
+- The first sentence takes a few seconds while the voice loads. After that it speaks faster than you can listen.
+- The built-in voice doesn't speak Japanese. Chinese is spoken by the older dubbing voice.
+- Voicebox has no speed setting, so a dubbed sentence that runs long isn't spoken again faster, as it is with the built-in voices. Clips Kitty speeds the finished sentence up a little instead (or slows a short one down), without changing how high or low the voice sounds.
+- A voice you save as your usual one in Settings → Voice is the voice of your dubs in that language, unless you pick another on the editor's Other languages page.
+- If the voice you picked can't speak when the dub is made, the dub ends as failed and tells you why. It never says it exported a dubbed video that wasn't made.
+
+## The editor
+
+Clips Kitty has a full editor for when you want to do more than a quick fix: a timeline with tracks, cuts, captions, text, sound and export. It's called **Clips Kitty Editor** and it opens inside the Clips Kitty window, on the **Editor** page. It's based on Concat, an open-source video editor.
+
+It is the one editor: the old small one (**Edit this clip**, called Quick edit in these notes) is gone. Its subtitles and dubbing are in the editor's **Text & Captions**, under **Other languages**, and its YouTube upload is in the **Publish** window. Some of its tools come back in later updates: see **Not in the editor yet** below.
+
+If you don't see **Editor** in the menu on the left, your copy of Clips Kitty doesn't have the editor installed, so clips can't be edited: **Edit** is off, and pointing at it says the editor wasn't found. Subtitles and dubbing (**Other languages** in the editor's **Text & Captions**) are in the editor too, so they can't be reached either. Everything else works as before.
+
+### Open a clip in the editor
+
+1. Go to **Clips** and pick a video.
+2. Point at a clip and click **Edit** (next to **Publish**). You can also click a clip and then the big **Edit** button in the clip's panel.
+3. The **Editor** page opens straight on your clip: the bar at the top shows the clip's name and how far it is, and the page says **Opening the editor…** until the editor appears. The first time, Clips Kitty gets the clip ready, which takes a few seconds for most clips and up to a minute or two for some (gaming, sport or letterboxed clips). After that it opens straight away. Changed your mind? Click **← Projects**: it stops opening the clip. A clip that was being got ready for the first time is still made, and it stays in **Recent projects** for next time.
+4. Opening another clip while one is open saves and closes the first one, the same as **← Projects**. Opening the clip that is already open just shows it again, as you left it. If the new clip can't be opened, the bar says why, and **← Projects** takes you back.
+
+In the editor:
+
+- The video is your clip with the AI's framing. The parts you cut are separate pieces on the timeline: drag a piece's edge to take a cut back.
+- The captions are text on their own track. Click one to change its words, colour or size.
+- The hook, music and watermark are there as their own items when the clip has them.
+- Each animation added with **AI Chat** (a lower third, a subscribe button, a title card) is a layer of its own on top, named **Animation:** and what it is. Drag it, trim it, make it smaller in a corner, fade it or delete it like any other layer. Your export shows it as the editor does.
+- If something from the clip couldn't come along (for example the lit-up word in your captions), the bar at the top says **Some things from the clip are not carried over.** Point at it to read what.
+
+The editor saves by itself as you work. **← Projects** at the top saves and closes the project.
+
+### Save and Export
+
+For a clip, the button in the editor (top right) is **Save**: click **Save**, then **Save**. For a whole video or a file it's **Export**: click **Export**, then **Export**.
+
+- **A clip:** what you save becomes that clip's video in your Library. The bar says **Saved as this clip's video.** If you changed the words of your captions, they're saved with the clip too (**…with your caption words**), so subtitles in other languages use them. That works while each caption stays where it was. If you moved, cut or deleted captions, Clips Kitty can't match them to the clip's own caption lines, so the bar says **Other languages keep the old caption words.** and the clip keeps its words from before. A clip that was already cut or sped up before you opened it (by the AI or the old clip editor) has captions that can't be matched either: it keeps its words from before, and the bar says nothing about them.
+- **A whole video or a file:** it's saved to your export folder (the one in Settings). If you haven't chosen one, it goes to your Downloads folder, the same place the app's other Export buttons use. The name box starts as "project name - date"; change it if you like, and that is the file's name. The bar says where, with **Show in folder**.
+
+The Save or Export window says under the name where your video will go: **Replaces this clip in the Library**, or the export folder. If you deleted the clip from your Library meanwhile, it goes to the export folder, and the window says so.
+
+No end card is added to what you save or export from the editor.
+
+### Publish
+
+When a clip is saved as the clip's video, click **Publish** at the top of the Editor page. It opens the same **Publish this clip** window as the clip's **Publish** on the Clips page, so you pick your platforms and send it the same way. The editor steps aside while the window is open.
+
+The window has, besides the platforms:
+
+- **YouTube (direct upload)**, when you turned on direct upload to YouTube in Settings: the title, description, playlist, thumbnail and schedule, then **Upload now**. For the thumbnail, slide **Frame at** to any moment of the clip, check the picture beside it, and click **Use this frame**; or pick one of the suggested frames, make some, or upload an image.
+- **Published links**, once the clip is live somewhere and Discord is connected: open each post, or send its link to Discord.
+
+With only YouTube's direct upload turned on, **Publish** works too and the window shows just that.
+
+- **Publish** sends the clip in your Library, so it turns on after you **Save**. Before that, point at it to read **Save first: Publish sends the clip in your Library.**
+- It sends the clip as you last saved it. Save again after more changes.
+- If the clip was changed meanwhile (made again, for example), your save is kept next to the clip instead, and **Publish** stays off: point at it to read why.
+- Publish is there for clips. It works the same as on the Clips page: the window opens even with nothing set up yet. To send the clip, set up WoopSocial, Upload-Post or YouTube's direct upload in Settings.
+- In the window, **Esc** is **Cancel**, and **Tab** stays inside it.
+
+### Other languages (subtitles and dubbing)
+
+Subtitles and dubbing are made inside the editor, next to its captions. With a clip open, go to **Text & Captions** in the editor's Library and click **Other languages** under **Captions** (below **Auto captions**). There is nothing for them at the top of the Editor page any more.
+
+- Tick the languages you want (19 of them, each in its own name, for example **Español**). A language that already has a tab is ticked and greyed out, with **Has a tab**.
+- **Dub the voice** also speaks the translation with a voice, on a lane of its own, and turns the clip's own sound down. Pick a voice for each language on its row. A language with no voice gets the translated captions only, and its row says so.
+- **Words to keep as they are**: names, sponsors and in-jokes the translator should leave alone. Click a kept word to let it be translated normally again.
+- The line under it says which model translates. If Qwen would translate better, it offers it (**Use it for translation**, or **Install and use**, about 4.7 GB, once).
+- Click **Make language tabs**. A bar and a line say how far it is, and you can keep editing meanwhile. When it's done, the editor closes and opens again by itself (a few seconds), with a new tab for each language in its tab bar, and the page says **Added:** and the languages.
+- Each language's tab has the captions translated in the same look. Read and fix them there, and export each tab with the editor's own **Export**, like the rest of the editor.
+- If something stops it (Ollama isn't running, no AI model is installed, Clips Kitty is still starting), the page says so in plain words, with **Try again**.
+- Clips Kitty remembers the languages and voices you picked last time.
+- **Other languages** is there for clips. A whole video or a file has no clip's captions to translate, so the row isn't there.
+
+### Phone preview: check nothing is under the app's buttons
+
+TikTok, Instagram Reels and YouTube Shorts draw their own buttons, top bar, username and caption over your video. To check your captions, titles and webcam aren't hidden under them, use **Phone preview** in the bar under the editor's preview (beside the shape and quality pickers).
+
+1. Pick **TikTok**, **Instagram Reels** or **YouTube Shorts**. That app's buttons and text are drawn faintly over the picture. Pick **Phone preview off** to hide them.
+2. A caption, title, webcam or Game UI layer that sits under the app's buttons, top bar or caption area gets an amber outline. Point at it to read where, for example **Under TikTok's buttons**. Nothing is moved for you: drag it clear yourself.
+3. While you drag something, the edges of the app's safe area are snap lines too (with snapping on), so a caption or gaming layer lines up just clear of the app.
+
+- It's only a preview: it's never in your export, and clicks go straight through it to your video.
+- It's for tall 9:16 projects. On another shape it's off, and pointing at it says why.
+- The editor remembers your pick. Until you pick, it starts on the app your clip's captions were made for (for example Reels when your caption style keeps clear of Reels).
+- Gaming clips work the same way: the webcam, second webcam and Game UI layers are checked too. The gameplay layer and a layer filling the whole width at an edge are meant to run under the apps, so they aren't outlined.
+
+### Change the layout without closing the editor
+
+**Layout…** at the top of the Editor page changes a clip's layout (a gaming layout, **Auto**, **Letterbox**, **Center** or **Two boxes**). With this update the new layout goes straight into the editor while it shows your clip:
+
+- The editor stays open and nothing blinks. Changes you haven't saved yet are kept.
+- It is one step in the editor's undo: **Ctrl+Z** takes the new layout back, and **Ctrl+Y** brings it again. Pick **Layout…** again afterwards and it shows the layout you have now.
+- On a gaming clip every section keeps its link to the main video, so cutting, trimming or speeding a piece still moves its webcam and game pieces with it.
+- The editor says no, and changes nothing, while it is exporting, while one of its own windows is open (Export, Settings, the project window), while you are dragging something, or if you changed the clip while the layout was being made. The bar says which, in plain words. Nothing is put in later on its own: when it's done, pick the layout again in **Layout…**.
+- The video of the old layout stays in the project until you close it, so an undo can still play it. It's tidied up when the project closes.
+- If the editor can't take the layout this way (an older editor, for example), it closes and opens again with the new layout, as before. Never while it is exporting, though: then the bar says **The editor is exporting. Try again when it finishes.**, your export goes on, and the layout is not put in until you pick it again.
+- **Layout…** works on the clip open in the editor. To change another clip's layout, open it in the editor first.
+
+### Animations by hand
+
+Pick a ready-made animation yourself, with no AI: in the editor's **Library**, open the **Animations** tab.
+
+1. **Pick one.** The list starts with **Clips Kitty**, our own: **GG pop** first (a big "GG" that pops in over the game and out again, for a kill, a win or a clutch), then **Rain on the lens** and **Falling rain**. Then **Over the video** (snow, light leaks, flashes), **Text and cards**, and **Other blocks**. **Can't be added** lists the ones that would hide your video or have fixed words; hover one to see why. Type in the search box to look through all of them at once.
+2. **See it move.** Picking one plays its preview at the top of the page. The previews are HyperFrames' own; the first time you pick a block its preview is fetched once, then kept. **Pause** stops it.
+3. **Fill it in.** Its settings are below the preview: the words, the colours and the other choices it has (for GG pop: **Text**, **Letter colour**, **Outline colour**, **Glow colour**, **Size** and **Place**, so "GG WP" or "NICE" work too). **Reset** puts them back.
+4. **Say when.** **Start** is where the playhead is (or click **Use playhead**). **Length** is the animation's own length, never past the end of the video; **Until the end** makes it last to the end.
+5. **Add.** The bar shows how far it is and about how long is left. It lands as its own layer on top, at that time, and it is one step in the editor's undo: **Ctrl+Z** takes it away, **Ctrl+Y** brings it back.
+
+To change one later, click its layer on the timeline: the tab shows **Selected layer** with its settings filled in. Change them and click **Update**: it's made again and swapped in on the same lane, as one undo step. **Delete** takes off only that layer. A layer AI Chat wrote from scratch can't have its settings changed here (you can still move, trim or delete it); one AI Chat picked from the list opens here like your own.
+
+It works on gaming clips in every split layout and on talking clips: the animation goes over everything, and changing the layout keeps it. The export shows every animation at its time, as the editor does.
+
+### Animations from AI Chat
+
+With a clip open in the editor, ask **AI Chat** for an animation ("add a lower third that says GG", or "say gg after the kill" for the GG pop). It is made, then it appears in the editor as a new layer on top, as one undo step (**Ctrl+Z** takes it away). **Remove the animations** deletes those layers the same way. With an older editor, the editor closes and opens again by itself instead, and undo doesn't go back past that reopen: delete the layer instead.
+
+- The clip's video gets the animation when you **Save** in the editor. Until then the clip on the Clips page is as it was.
+- Asked from the Clips page instead, the clip is made again with the animation, as before. If the clip already has an editor project, that project then says the clip changed since, and an export from it is saved beside the clip, so the new animation is never lost. **Remove the animations** from the Clips page works the same way.
+- A clip whose video came from an editor export always gets the animation as a layer in that project, whichever page you ask from.
+- If an animation's file was deleted, the project still opens without it, and the bar says so.
+- The words inside an animation aren't translated in other language tabs.
+
+### Attach a video to AI Chat
+
+You can give **AI Chat** a video from your PC and tell it what to do with it.
+
+1. Click the paperclip (**Attach a video**) left of the message box and choose a video, or drag a video from File Explorer onto the AI Chat panel (a dashed box shows where it lands).
+2. The video shows above the message box with its length. It stays on your PC: nothing is uploaded. Click **×** on it to take it off.
+3. Write what you want done with it, or nothing at all, and press **Enter** or **Ask**. Nothing typed means "Clip this video": Clips Kitty starts the run straight away, with no AI model.
+
+Anything you type goes to the AI model, as a message about a link does. Write a clear instruction, for example "clip this video about the car chases", "make shorts from this video", "open it in the editor", or "clip this video and publish it to my accounts using WoopSocial". A vague message such as "send" may get a question back. Posting always needs your click on the plan card: AI Chat never posts by itself.
+
+- **Clip it:** the video goes into the Queue with your settings in **Make Shorts** (captions, longer clips, Gaming and the rest), as if you had added it there, and the queue starts. One line in the chat shows how far it is and ends with "Made 4 Shorts from a 12-minute video.", or says why the run failed or stopped. It keeps going if you close the panel or change page; the AI Chat button's dot pulses meanwhile.
+- **Gaming:** with **Gaming** on in Make Shorts, an attached game stream gets the gaming split with the webcam found by itself, as for a file added there with no layout chosen.
+- **Stop:** each run's line has a **Stop** button. It takes the video out of the Queue, or cancels it if it has started; once the run has really ended, the line says "The run stopped." Sending the same video again while its run waits or goes starts nothing new: the line says it is already in the queue.
+- **Open it in the editor:** write "open it in the editor" (or "open it in the editor, vertical"). Clips Kitty Editor opens it on the Editor page, as **Edit a file from your PC** does. No clips are made.
+- **Other requests** ("clip it with captions off") go the same way. AI Chat can only use the video you attached. If the AI only answered and started nothing, the line says "No run was started for" the video, whatever the AI wrote, and the video stays attached for your next message.
+- **Animations on its clips:** once the Shorts are made, click the example under the line ("Add a HyperFrames animation to these clips"), change it if you like, and send it. "These clips" means the Shorts made from the video you attached.
+- **Made before:** if Clips Kitty already made Shorts from that file, the line says so, with **Make clips again**.
+- One video per message. Dropping several attaches the first. **+** (New chat) or **Ctrl+L** takes the video off and clears the lines; a video already in the Queue keeps going there.
+- AI Chat only clips or opens a file you attached: typing a file's path in a message does nothing with it.
+
+### Edit a whole video or a file from your PC
+
+- **A whole video:** on the **Editor** page, under **Edit a whole video**, pick the video and click **Open**.
+- **A file from your PC:** on the **Editor** page, under **Edit a file from your PC**, click **Choose a file…**. No AI runs and nothing is added to your Library.
+- Both start in **Same as the video**: a tall 9:16 video stays tall, a wide one stays wide, with no bars. A 4K video starts at the same size as the other shapes (1080 pixels on its short side), its shape kept. To make it another shape, pick **16:9** (wide), **9:16** (tall), **1:1** (square) or **4:5** before you open it. Each shape is its own project.
+
+Your projects are listed under **Recent projects** on the Editor page. Click one to open it again, or **✕** to delete it (videos you exported from it stay).
+
+### Your editor changes are never lost without a word
+
+Once you've exported a clip from the editor, anything that makes the clip again from its own settings would start again from the clip as the AI made it. So:
+
+- **Re-render** in the clip's panel on the Clips page asks first. Choose **Open in editor**, **Apply anyway** or **Cancel**.
+- **Make clips again** and Storage clean-up keep your editor version.
+- If the clip was made again after its editor project was made, opening it in the editor asks whether to **Open the project** as you left it or **Start a new project from the clip**. An export from that older project is saved next to the clip instead of replacing it.
+
+### Not in the editor yet
+
+The old clip editor (Quick edit) had a few tools that Clips Kitty Editor doesn't have yet. They come back in later updates:
+
+- **Remember for this creator** for a gaming or reaction layout. Next, in the gaming update. (Switching a clip's gaming layout is in **Layout…**, above.)
+- **Automatic** framing for a clip. In the reframing update.
+- The note on a **Vertical Live** clip's framing. In the editor's own panel. (**Letterbox** and **Center** are in **Layout…**, above.)
+- **Word tools:** muting or cutting a single word by clicking it, censoring swear words, and tightening pauses and filler words. In the editor's own panel. Until then, split the video at the word with the split tool and mute or delete that piece by hand.
+- **Swap speakers** for the second speaker's caption colour. In the same panel update. Until then, change a caption's colour in the editor by hand.
+- **Plugin suggested edits** (Use, Take it back, Hide). In a later panel update. Plugins' notes and ratings still show on the Clips page.
+- **Duck under voice** (music getting quieter while someone talks). In a later panel update. Until then, import your own music file and set its volume by hand.
+
+- **The AI edit chat.** It comes back with typed edits in the editor.
+- **The old Publish tab's extras:** a different title and description for each platform, a first comment, each platform's status with refresh and retry, and the **Through** switch for choosing Upload-Post when both WoopSocial and Upload-Post are on. The **Publish** window sends with the clip's own title and description (through WoopSocial when both are on), and **Schedule** shows each post.
+- **Other languages burned onto your editor version.** The burned-in subtitles and the dub are made from the clip as the AI made it.
+
+**Sharpen** is already in the editor: add the **Sharpen** effect to the clip and set its amount.
+
+Music and sound, volume and fades, colour looks and effects, titles and text, and images over the video are in the editor already.
+
+### Good to know
+
+- The editor is drawn over the page. When Clips Kitty shows something of its own there (for example the Feedback window), the editor steps aside until you close it.
+- Click in the editor to type in it; click anywhere else in Clips Kitty to type there. With the keyboard: **Tab** to the editor and press **Enter** to use it, **Ctrl+F6** to come back.
+- **Shortcuts need Ctrl inside Clips Kitty**, so a stray letter never changes your timeline: **Ctrl+F** freeze, **Ctrl+Shift+Q** and **Ctrl+Shift+W** delete left and right of the playhead, **Ctrl+Shift+B** the split tool, **Ctrl+M** mute, **Ctrl+H** the pan tool, **Ctrl+N** snap to edges, **Ctrl+Shift+S** the preview axis. **Delete** deletes a clip and **Shift+Delete** deletes it and closes the gap; Backspace doesn't delete clips. **Space**, the arrow keys, **Home** and **End** and the usual Ctrl shortcuts (**Ctrl+Z** undo, **Ctrl+B** split, **Ctrl+S** save, …) work as always. To change any of them, open the editor's **Settings** (**Ctrl+,**) and go to **Shortcuts**. Clips Kitty keeps your changes.
+- If your graphics card can't be used, or the editor can't start, the Editor page says so with **Try again**. Updating the graphics driver usually helps.
+- The editor needs Windows.
+
+## Connect AI apps
+
+**Settings**, in the AI section, has a **Connect AI apps** card. It lets AI apps you already use on this PC, like Claude Code, Claude Desktop or Codex, work with Clips Kitty. They run on your own app and your own account: Clips Kitty doesn't install, sign in to or include any of them.
+
+### Two things an AI app can use
+
+- **Clips Kitty**: find videos, make clips and plan posts. Works whenever Clips Kitty is open.
+- **Clips Kitty Editor**: edit the project open on the Editor page. Only while **Let AI apps edit the open project** is on.
+
+### Set it up
+
+1. Pick your app's tab: **Claude Code**, **Claude Desktop**, **Codex** or **Other apps**.
+2. Press **Copy** and do what the tab says (run the lines in a terminal, or paste them into the app's settings file and restart the app). The lines already hold the right paths for your PC.
+3. To let the app edit the open project, turn on **Let AI apps edit the open project**. It's off until you turn it on.
+
+### While the switch is on
+
+- The app can change only the project open on the Editor page. It can't open other projects, export, or reach files outside the project and your clips.
+- Every change shows **An AI app changed this project. Ctrl+Z takes it back.** beside the project's name at the top of the editor for a few seconds, and one **Ctrl+Z** takes it back.
+- A title an AI app adds goes on a lane above the picture, so you see it.
+- On a gaming clip, a cut or a split from the app keeps every section together, as one by hand does.
+- Turn the switch off, or close Clips Kitty, and the app can't reach the editor any more.
+
+### Good to know
+
+- ChatGPT and Claude on the web can't reach an app on your PC. Use an AI app that runs on your PC.
+- If another Clips Kitty Editor window is already open to AI apps, the card says so: close it, then turn the switch off and on again.
+- Clips Kitty doesn't count or record what AI apps do.
+
+## Captions and text in the editor
+
+Coming in step 9
+
+## Music, sound effects and voice in the editor
+
+Coming in step 10
+
+## Voice-over
+
+Coming in step V2
+
+## AI clips in other shapes: square, 4:5 and more
+
+Coming in step 11

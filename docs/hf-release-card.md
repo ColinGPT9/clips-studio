@@ -1,5 +1,5 @@
 ---
-license: agpl-3.0
+license: apache-2.0
 tags:
   # Both names on purpose. The app is Clips Kitty from 1.1.3; the old tag
   # stays so anything already pointing at it keeps resolving.
@@ -28,8 +28,8 @@ videos into ready-to-post vertical clips, entirely on your own Windows machine.
 Paste a Twitch, Kick or YouTube link and it finds the best moments, crops them
 to 9:16 with the speaker kept in frame, burns in word-synced captions and writes
 the titles. It is an open-source alternative to cloud clipping tools: nothing is
-uploaded, so there is no subscription, no watermark and no cap on how many clips
-you make. [Full comparison with Opus Clip](https://colingpt9.github.io/clips-studio/opus-clip-alternative.html).
+uploaded, so there is no subscription, 0 usage fees, no watermark and no cap on how
+many clips you make. [Full comparison with Opus Clip](https://colingpt9.github.io/clips-studio/opus-clip-alternative.html).
 
 **This repository is not a model.** It holds the installer payload.
 
@@ -55,12 +55,15 @@ itself, checks it against the SHA512 in `latest.yml`, and installs the app.
 ## What Clips Kitty does
 
 Paste a Twitch, Kick or YouTube link and it finds the good moments, crops them
-to a phone screen with subject tracking, writes captions and titles, and gives
-you an editor to fix anything it got wrong. Nothing is uploaded: the video, the
-transcription and the language model all stay on your machine.
+to a phone screen with subject tracking, writes captions and titles, and opens
+each clip in Clips Kitty Editor, a full video editor inside the app, to change
+anything it got wrong. Animations can be added by hand or by asking AI Chat.
+Nothing is uploaded: the video, the transcription and the language model all
+stay on your machine.
 
-The installer carries the app, the Python engine, FFmpeg, the Ollama runtime
-and the tracking and transcription weights. The only thing it fetches on first
+The installer carries the app, the Python engine, FFmpeg, the Ollama runtime,
+the tracking and transcription weights, Clips Kitty Editor, and Node.js,
+HyperFrames and a headless Chrome for the animations. The only thing it fetches on first
 launch is the language model, which is licensed to whoever downloads it rather
 than something that can be handed over in a box.
 
@@ -73,5 +76,5 @@ Source, issues and contributing guide: **<https://github.com/ColinGPT9/clips-stu
 - [Engine container image](https://github.com/ColinGPT9/clips-studio/blob/main/docs/DOCKER.md): work on the Python engine without installing PyTorch locally
 - Website: <https://colingpt9.github.io/clips-studio/> · Space: <https://huggingface.co/spaces/ColinGPT9/Clips-Studio>
 
-Licensed AGPL-3.0. The bundled components keep their own licences; see
+Licensed Apache-2.0. The bundled components keep their own licences; see
 [NOTICE](https://github.com/ColinGPT9/clips-studio/blob/main/NOTICE).

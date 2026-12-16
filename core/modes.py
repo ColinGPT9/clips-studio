@@ -11,8 +11,9 @@ matter runs exactly as it does for any other video.
 It is the user's explicit choice, a toggle of its own: a video being tall is
 not enough (a vertical upload may still want the standard treatment), so
 nothing here switches it on by itself. This module is the one place that says
-what it means; web/lib/vertical.ts mirrors the numbers (a test keeps the two
-in step).
+what it means. Clips Kitty Web (its own repo, ColinGPT9/clips-kitty-web)
+mirrors the numbers in web/lib/vertical.ts, and its scripts/check_sync.py
+keeps the two in step at each release.
 """
 
 import subprocess

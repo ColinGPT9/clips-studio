@@ -355,12 +355,37 @@ class Worker:
         raise RuntimeError("could not upload the rendered clip")
 
 
+def _music_not_here(render_opts) -> str:
+    """Why this PC can't put the clip's free music under it ("" when the
+    clip names none): the app ships no music now, so a clip that names one
+    of the free tracks development builds shipped (sent by a main PC on such a
+    build, which still has it) is handed back, and that PC makes it with
+    its music. Nobody gets a silent clip that says it has music."""
+    if isinstance(render_opts, str):
+        try:
+            render_opts = json.loads(render_opts)
+        except ValueError:
+            return ""
+    edit = render_opts.get("edit") if isinstance(render_opts, dict) else None
+    music = edit.get("music") if isinstance(edit, dict) else None
+    if not isinstance(music, dict) or not music.get("library") or str(music.get("path") or "").strip():
+        return ""
+    from video import audio_library
+
+    return audio_library.music_gone(music["library"]) + " on the render PC"
+
+
 def run_job(job_dir: Path) -> int:
     """The child process: render one job with the same code as a local
     render, in this PC's own data folder, with only the job's settings."""
     job_dir = Path(job_dir)
     try:
         spec = json.loads((job_dir / "job.json").read_text(encoding="utf-8"))
+        missing = _music_not_here(spec.get("render_opts"))
+        if missing:
+            (job_dir / "error.txt").write_text(missing, encoding="utf-8")
+            print(f"render handed back: {missing}")
+            return 1
         from core.models import ClipCandidate, Segment
         from core.paths import resolve_data_dir
         from core.pipeline import _render_files

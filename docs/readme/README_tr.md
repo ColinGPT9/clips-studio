@@ -27,14 +27,18 @@
 [![Open source](https://img.shields.io/badge/open%20source-yes-brightgreen)](https://github.com/ColinGPT9/clips-studio)
 [![PRs welcome](https://img.shields.io/badge/PRs-welcome-brightgreen)](../../CONTRIBUTING.md)
 [![Docker](https://img.shields.io/badge/docker-compose%20up-2496ED?logo=docker&logoColor=white)](../../docs/DOCKER.md)
+[![ColinGPT9/clips-studio MCP server](https://glama.ai/mcp/servers/ColinGPT9/clips-studio/badges/score.svg)](https://glama.ai/mcp/servers/ColinGPT9/clips-studio)
+[![Last commit](https://img.shields.io/github/last-commit/ColinGPT9/clips-studio)](https://github.com/ColinGPT9/clips-studio/commits/main)
+
+<a href="https://youtu.be/BVlAzSWb-d8"><img src="../demo/clips-kitty-gta6-setup-guide.gif" alt="Clips Kitty kurulum rehberini YouTube'da izleyin: bir oyun yayınını altyazılı dikey bir klibe dönüştürün" width="100%"></a>
 
 <a href="https://youtu.be/g1dMqrq-YaI"><img src="https://github.com/user-attachments/assets/2a1bdd85-723e-46d6-b74b-00579c71b6a7" alt="Clips Kitty turning an NBA broadcast into a 9:16 clip that follows the ball" width="100%"></a>
 
-<a id="star-and-share-clips-kitty--goal-225"></a>
+<a id="star-and-share-clips-kitty--goal-900"></a>
 
-### Clips Kitty'ye yıldız verin ve paylaşın ⭐ Hedef: 225
+### Clips Kitty'ye yıldız verin ve paylaşın ⭐ Hedef: 900
 
-[![Stars so far](https://badgen.net/github/stars/ColinGPT9/clips-studio?label=stars%20so%20far&color=0969da&scale=1.6)](https://github.com/ColinGPT9/clips-studio/stargazers) **/ 225**
+[![Stars so far](https://badgen.net/github/stars/ColinGPT9/clips-studio?label=stars%20so%20far&color=0969da&scale=1.6)](https://github.com/ColinGPT9/clips-studio/stargazers) **/ 900**
 
 **Lütfen depoya yıldız verin ve paylaşın.** Size hiçbir maliyeti yok. Bu projenin
 arkasında bir pazarlama bütçesi de yok; bir sonraki küçük YouTuber'ın ya da yayıncının
@@ -85,6 +89,10 @@ size hiçbir şeye mal olmaz ve kaç klip yapacağınıza dair bir sınır yoktu
           üretilen 38 klibi, yanında da canlı CPU, RAM, GPU ve depolama göstergelerini gösteriyor.">
 
 <sub>Tek bir videodan 19 dakikada 38 klip, tek bir bilgisayarda, hiçbir şey yüklenmeden.</sub>
+
+<a href="../GAMING.md"><img src="../store-screenshots/gaming-layout.png" width="100%" alt="Clips Kitty'nin Gaming / Reaction düzen seçicisi: ayarlanabilir Webcam ve Oyun kutuları, hazır düzenler ve dikey klip önizlemesi"></a>
+
+<sub>Webcam'ini ve oyunu çerçevele, ardından oluşturmadan önce dikey klibi önizle.</sub>
 
 ---
 
@@ -139,7 +147,7 @@ işin nerede yapıldığıdır: videonuz hiçbir zaman yüklenmez, bu yüzden ö
 
 | Araç | Fiyat, aylık faturalandırma | Ücretsiz plan | Klipleri sizin için bulur | Filigran | Videonuzu yükler | Açık kaynak |
 | ---- | --------------------- | --------- | ----------------------- | --------- | ------------------ | ----------- |
-| **Clips Kitty** | Ücretsiz, ücretli plan yok | Uygulamanın tamamı | Evet | Asla | Hayır, bilgisayarınızda çalışır | Evet, AGPL-3.0 |
+| **Clips Kitty** | Ücretsiz, ücretli plan yok | Uygulamanın tamamı | Evet | Asla | Hayır, bilgisayarınızda çalışır | Evet, Apache-2.0 |
 | Opus Clip | Starter $15, Pro $29 | 1080p, filigranlı, 3 gün sonra sona erer | Evet | Ücretsiz planda | Evet | Hayır |
 | Klap | Pro $29, yıllık faturalandırmada Basic $14 | Bir video | Evet | Belirtilmemiş | Evet | Hayır |
 | Vizard | Creator $29, yıllık faturalandırmada $14.50 | Ayda 60 kredi, 720p | Evet | Ücretsiz planda | Evet | Hayır |
@@ -216,11 +224,11 @@ kullanılan bir sözün sayılması için gerçekten tekrar etmesi gerekir, art�
 bilgiler uykuya geçer ve buradan gelen her puan katkısı eklemelidir, bir üst sınırı vardır
 ve kapatılabilir.
 
-**Video düzenleyici.** Tahribatsız düzenleme: kırpmalar, ara kesimler, sessize almalar,
-sessize alınan kelimeler, ses seviyesi, geçişler (fade), hız, kanca metni, müzik ve
-filigran işlem olarak saklanır ve render sırasında uygulanır. Bir de yapay zekâ ile
-düzenleme sohbeti var (*"5 saniye daha uzun yap"*, *"altyazıda gost yazıyor, ghost
-olmalı"*); model önerir, doğrulanmış kod uygular.
+**Video düzenleyici.** Açık kaynaklı Concat düzenleyicisi üzerine kurulan Clips Kitty
+Editor, her klibi bir zaman çizelgesinde açar: kesimler, sessize almalar, ses seviyesi,
+geçişler (fade), hız, altyazılar, müzik, renk görünümleri, başlıklar ve videonun üzerine
+resimler. Başka dillerde altyazı ve seslendirme de orada. Yapay zekâ ile düzenleme sohbeti
+sonraki bir güncellemede geri geliyor. Elle ya da AI Chat ile eklenen animasyonlar, aynı zaman çizelgesinde kendi katmanları olarak durur.
 
 **Uzun format işleme.** Aynı analizi kullanan, isteğe bağlı bir 16:9 yolu: yatay klipler,
 X/Twitter uzunluğunda kesitler, en iyi anlardan oluşan bir derleme ya da ölü anları
@@ -240,6 +248,8 @@ donanımsal video kodlama (otomatik algılanır, CPU yedeğiyle) ve Ollama üzer
 
 ## Özellikler
 
+- **Clips Kitty Editor**: uygulamanın içinde, açık kaynak Concat düzenleyicisi üzerine kurulu tam bir video düzenleyici. Herhangi bir klipte Düzenle'ye bastığınızda klip, yapay zekânın kadrajı, kesimleri ve altyazılarıyla değiştirilmeye hazır açılır; videonun tamamı veya kendi dosyanız da aynı şekilde açılır. Kurulum programıyla birlikte gelir, yani başka bir şey indirmeniz gerekmez.
+- **Animasyonlar**: alt bantlar, abone ol düğmeleri, başlık kartları ve daha fazlası, HyperFrames ile yapılır. AI Chat'ten isteyin ya da düzenleyicinin Animasyonlar sekmesinden elle seçin. Her biri taşıyabileceğiniz, kırpabileceğiniz veya silebileceğiniz ayrı bir katman olarak eklenir; oyun kliplerinde her oyunun üstünde okunabilen bir GG patlaması da var.
 - **Çok kipli klip tespiti**: anlar; söylenenler, sesteki heyecan, görsel hareketlilik,
   ekrandaki tepkiler ve kanca/doruk gücü birleştirilerek 0–100 arasında puanlanır. Kalite
   çıtasını geçen her klip tutulur; keyfi bir üst sınır yoktur.
@@ -277,14 +287,14 @@ donanımsal video kodlama (otomatik algılanır, CPU yedeğiyle) ve Ollama üzer
   kapalı). Dışa aktarmadan önce transkripsiyon hatalarını satır satır düzeltin. İki kişi
   konuşurken ikinci konuşmacının altyazıları başka bir renk alabilir; yanlış atananlar elle
   değiştirilebilir.
-- **Yapay zekâ ile düzenleme sohbeti**: neyin yanlış olduğunu günlük dille anlatın, o
+- **Yapay zekâ ile düzenleme sohbeti** (sonraki bir güncellemede geri geliyor): neyin yanlış olduğunu günlük dille anlatın, o
   yeniden düzenlesin.
-- **Ask Clips Kitty**: kontrol panelinin altındaki metin kutusu. Ne istediğinizi tek
+- **AI Chat** (eski adı Ask Clips Kitty): VS Code'daki bir sohbet eklentisi gibi her sayfanın yanında duran sohbet paneli (kapatırsanız sağ üstteki AI Chat düğmesi veya Ctrl+Alt+I onu geri getirir). Ne istediğinizi tek
   cümleyle söyleyin, örneğin *"bu yayından klip çıkar, boss'a öldüğüm anı mutlaka ekle,
   altyazılar büyük ve sarı olsun"*; videoyu sıraya alır, klip seçiciye neye bakması
-  gerektiğini söyler ve belirttiğiniz seçenekleri ayarlar. **Bir Gemma 4 modeli
+  gerektiğini söyler ve belirttiğiniz seçenekleri ayarlar. Ataş düğmesiyle bir video ekleyin, ondan klipler çıkarsın; ya da bir klibe animasyon eklemesini isteyin. **Bir Gemma 4 modeli
   gerekir**: bkz.
-  [Alttaki metin kutusu Gemma 4 gerektirir](#the-text-box-at-the-bottom-needs-gemma-4).
+  [AI Chat, araç kullanabilen bir model gerektirir](#ai-chat-needs-a-model-that-can-use-tools).
 - **Yapay zekâ ile başlıklar, açıklamalar ve hashtag'ler**; hepsi dışa aktarmadan önce
   düzenlenebilir.
 - **İçerik üreticisi profilleri**: uygulama zamanla her içerik üreticisini tanır ve
@@ -300,7 +310,7 @@ donanımsal video kodlama (otomatik algılanır, CPU yedeğiyle) ve Ollama üzer
 - **Model yöneticisi**: yapay zekâ beynini uygulamanın içinden değiştirin; modelleri
   terminale gerek kalmadan, ilerleme çubuklarıyla indirin, kaldırın ve aralarında geçiş
   yapın.
-- **Düzenleyiciden YouTube'a yayınlama**: başlık, açıklama, etiketler, küçük resim,
+- **Publish penceresinden YouTube'a yayınlama**: başlık, açıklama, etiketler, küçük resim,
   oynatma listesi, kitle ve görünürlük; ardından hemen yükleyin ya da zamanlayın. İsteğe
   bağlıdır, varsayılan olarak kapalıdır ve kendi Google API anahtarınızı kullanır.
 - **Uygulama içi geri bildirim**: tanılama bilgilerini otomatik toplayan hata bildirimleri,
@@ -359,9 +369,11 @@ varsa ve yardım etmek istiyorsanız
 Kaynaktan çalıştırmak için, kurulum programının normalde sizin için paketlediği şeyler
 gerekir:
 
-- **Python 3.10+** ve **Node.js 18+**
-- PATH'inizde **[FFmpeg](https://ffmpeg.org/download.html)**
+- **Python 3.11** (3.10 ile 3.13 ve sonrası her kütüphaneyi kuramaz) ve **Node.js 22 LTS**. Python 3.11'i `winget install Python.Python.3.11` ile kurabilirsiniz.
+- **[FFmpeg](https://ffmpeg.org/download.html) 5.1 veya daha yenisi**, ya da test edilmiş 8.1.2 için `python scripts/fetch_ffmpeg.py`
 - Bir model indirilmiş **[Ollama](https://ollama.com)**: `ollama pull gemma:7b`
+- **Windows 10 22H2 veya 11, x64** ve **AVX2** destekli bir işlemci
+- GPU için: **NVIDIA sürücüsü 580 veya daha yenisi** ve aşağıdaki adımlardaki cu130 PyTorch
 
 <a id="install-and-run"></a>
 
@@ -395,18 +407,31 @@ ilerleme çubuğu. Sonrasında çevrimdışı çalışır.
 
 ### Kaynaktan
 
-```bash
-git clone https://github.com/ColinGPT9/clips-studio
-cd clips-studio
-pip install -r requirements.txt
+Her satırı aynı PowerShell penceresinde çalıştırın: uygulama o pencerenin `python`'ını başlatır. Bilgisayarınızda NVIDIA ekran kartı yoksa NVIDIA satırını atlayın.
+
+```powershell
+git clone https://github.com/ColinGPT9/clips-studio C:\clips-studio
+cd C:\clips-studio
+py -3.11 -m venv .venv
+Set-ExecutionPolicy -Scope Process Bypass -Force    # bu pencerenin Activate.ps1 ve npm çalıştırmasına izin verir
+.venv\Scripts\Activate.ps1
+# Yalnızca NVIDIA ekran kartı: PyTorch'un GPU sürümü, diğerlerinden önce (NVIDIA yoksa atlayın)
+py -m pip install torch==2.13.0 torchvision==0.28.0 --index-url https://download.pytorch.org/whl/cu130
+py -m pip install -r requirements.txt
+py scripts/fetch_ffmpeg.py        # FFmpeg 8.1.2, sizinki 5.1 veya daha yeni değilse
 
 cd ui
 npm install
-npm run dev        # opens the Clips Kitty desktop app
+$env:CLIPS_KITTY_EDITOR_DIR = "C:\clips-kitty-editor"    # açılmış editör, aşağıya bakın
+npm run dev        # Clips Kitty masaüstü uygulamasını açar
 ```
 
-Uygulama kendi Python motorunu otomatik olarak başlatır. **Clip Editor** (Klip
-Düzenleyici) ekranına bir bağlantı yapıştırın, *Generate clips* (Klip oluştur) düğmesine
+- **Clips Kitty Editor:** [Releases](https://github.com/ColinGPT9/clips-studio/releases) sayfasından `clips-kitty-editor-windows-x86_64.zip` dosyasını indirip açın. `CLIPS_KITTY_EDITOR_DIR` o klasördür, yani `clips-kitty-editor.exe` dosyasının olduğu klasör.
+- Klasör yolunu kısa ve OneDrive dışında tutun, örneğin `C:\clips-studio`.
+- Antivirüs veya Akıllı Uygulama Denetimi (Smart App Control) `api.exe`, `ollama.exe` ya da editörü engelleyebilir. Bir parça başlamazsa ona orada izin verin.
+- Sonraki seferde PowerShell'i `C:\clips-studio` içinde açın, `Set-ExecutionPolicy`, `Activate.ps1` ve `$env:CLIPS_KITTY_EDITOR_DIR` satırlarını yeniden çalıştırın, ardından `cd ui` ve `npm run dev`.
+
+Uygulama kendi Python motorunu otomatik olarak başlatır. **Dashboard** (Panel) ekranına bir bağlantı yapıştırın, *Generate clips* (Klip oluştur) düğmesine
 basın ve ilerlemeyi canlı izleyin.
 
 Kurulum programını kendiniz derlemek tek bir komut. Bkz.
@@ -488,22 +513,23 @@ kapatmak [#38](https://github.com/ColinGPT9/clips-studio/issues/38) numaralı ko
 Ollama'nın sunduğu her model çalışır ve geçiş yapmak tek tık. Çeviri, klip çıkarmadan
 *farklı* bir model kullanabilir. `llm.translation_model` ayarını yapın.
 
+<a id="ai-chat-needs-a-model-that-can-use-tools"></a>
 <a id="the-text-box-at-the-bottom-needs-gemma-4"></a>
 
-### Alttaki metin kutusu Gemma 4 gerektirir
+### AI Chat, araç kullanabilen bir model gerektirir
 
-Kontrol panelinin altındaki metin kutusu **Ask Clips Kitty**, yalnızca uygulamanın
+Her sayfanın yanındaki sohbet paneli **AI Chat**, yalnızca uygulamanın
 araçlarını kullanabilen bir modelle çalışır. Gemma 4 bunu yapabilir. `gemma:7b` ve Gemma 3
 modelleri yapamaz; kurulum da grafik kartı olmayan ya da 8 GB veya daha fazla VRAM'i olan
 bir bilgisayara bunlardan birini kurar. Böyle bir bilgisayarda bir Gemma 4 modeli
-ekleyene kadar kutu çalışmaz: 2.0 sürümü *"No installed model can use tools"* (Araç
-kullanabilen kurulu model yok) der, sonraki sürümler ise indirmeyi kutunun içinde önerir.
+ekleyene kadar panel çalışmaz: 2.0 sürümü *"No installed model can use tools"* (Araç
+kullanabilen kurulu model yok) der, sonraki sürümler ise indirmeyi panelin içinde önerir.
 
 Klipleriniz hangi modelle seçilirse seçilsin, **Models** sayfasında yanına bir Gemma 4
 modeli kurun: 6 GB veya daha fazla belleği olan bir grafik kartında `gemma4:e4b`, daha
-azında `gemma4:e2b`. O modele geçmeniz gerekmez. Kutu onu kendisi bulur ve klipleriniz
+azında `gemma4:e2b`. O modele geçmeniz gerekmez. AI Chat onu kendisi bulur ve klipleriniz
 yine seçtiğiniz model tarafından seçilir. Yapay zekâyı OpenRouter üzerinden
-çalıştırıyorsanız kutu o modeli kullanır ve hiçbir şey kurmanız gerekmez.
+çalıştırıyorsanız AI Chat o modeli kullanır ve hiçbir şey kurmanız gerekmez.
 
 <a id="tested-hardware-and-performance"></a>
 
@@ -597,11 +623,11 @@ Burada olmayan bir dil mi istiyorsunuz? [#61](https://github.com/ColinGPT9/clips
 ## YouTube'da yayınlama
 
 Varsayılan olarak kapalıdır. **Settings → Publish to YouTube** (Ayarlar → YouTube'da
-yayınla) bölümünden açtığınızda düzenleyicide bir **YouTube** sekmesi belirir: başlığı,
-açıklamayı, etiketleri, küçük resmi, oynatma listesini, kitleyi ve görünürlüğü doldurun,
-ardından **Upload now** (Şimdi yükle) düğmesine basın. Kaydedilmemiş düzenlemeleriniz
-varsa Clips Kitty klibi render eder ve doğrudan kanalınıza yükler. Dışa aktarma adımı yok,
-ayrı bir yayınlama sayfası yok. Düzenleyiciden hiç çıkmazsınız.
+yayınla) bölümünden açtığınızda bir klibin **Publish** (Yayınla) penceresinde (Clips
+sayfasında ya da düzenleyicide) bir **YouTube (direct upload)** (YouTube, doğrudan yükleme)
+bölümü belirir: başlığı, açıklamayı, etiketleri, küçük resmi, oynatma listesini, kitleyi ve
+görünürlüğü doldurun, ardından **Upload now** (Şimdi yükle) düğmesine basın. Clips Kitty
+klibi doğrudan kanalınıza yükler. Dışa aktarma adımı yok, ayrı bir yayınlama sayfası yok.
 
 Kapalı bırakırsanız uygulamanın hiçbir yerinde hiçbir şey değişmez.
 
@@ -683,12 +709,12 @@ bir videoyu şekline ve uzunluğuna bakarak kendisi Short olarak sınıflandır�
 ## Tüm platformlarda aynı anda yayınlama
 
 Bu da varsayılan olarak kapalıdır. **Settings → Publish through WoopSocial** (Ayarlar →
-WoopSocial üzerinden yayınla) bölümünden açtığınızda düzenleyicide bir **Publish**
-(Yayınla) sekmesi belirir: platformlarınızı seçin — ya da **Everywhere** (Her yerde)
-düğmesine basın — başlığı ve açıklamayı bir kez yazın; tek bir yükleme YouTube, TikTok,
-Instagram, Facebook, X, Threads, LinkedIn, Pinterest ve Bluesky'a birlikte gider. Clip
-Editor'deki **Publish all** (Tümünü yayınla), bir düzine klip aynı saniyede düşmesin diye
-aralıklarla bütün bir grubu yayınlar.
+WoopSocial üzerinden yayınla) bölümünden açtığınızda, bir klibin **Publish** (Yayınla)
+penceresinde (Clips sayfasında ya da düzenleyicide) platformlarınızı seçin — ya da
+**Everywhere** (Her yerde) düğmesine basın — ve tek bir yükleme YouTube, TikTok, Instagram,
+Facebook, X, Threads, LinkedIn, Pinterest ve Bluesky'a birlikte gider. Clips sayfasındaki
+**Publish all** (Tümünü yayınla), bir düzine klip aynı saniyede düşmesin diye aralıklarla
+bütün bir grubu yayınlar.
 
 Bu özellik **yerel değildir**. Klip ve ayrıntıları bir yayınlama hizmetine gönderilir; bu
 hizmet onları teslim eder ve sosyal hesaplarınızla bağlantıları elinde tutar, bu yüzden
@@ -972,9 +998,6 @@ Paketleme ve sürüm belgeleri:
   sertifikasyona kadar Microsoft Store paketi
 - **[packaging/winget/](../../packaging/winget/)**: yukarıdaki kurulum programını işaret
   eden winget manifestleri
-- **[whop-app/](../../whop-app/)**: Clips Kitty'yi klip topluluklarının üyelerine tanıtan
-  Whop uygulaması. Yalnızca pazarlama sayfalarıdır: video işlemez, hiçbir şey saklamaz ve
-  masaüstü uygulamasıyla konuşmaz
 - **[docs/DOCKER.md](../../docs/DOCKER.md)**: Python, FFmpeg ve PyTorch'u kendiniz
   kurmadan motoru çalıştırma
 - **[PRIVACY](https://colingpt9.github.io/clips-studio/privacy.html)**: uygulamanın neleri
@@ -989,12 +1012,6 @@ Paketleme ve sürüm belgeleri:
 - **[KNOWN-ISSUES.md](../../KNOWN-ISSUES.md)**: şu anda bozuk ya da eksik olanlar ve
   geçici çözümleri. Listedeki her şey gerçekten gözlemlendi.
 - **[ROADMAP.md](../../ROADMAP.md)**: neler yayında, sırada ne var ve uzun vadeli yön.
-
-**Güncellemeler için takip edin:**
-[![X (Twitter): @ClipsKitty2](https://img.shields.io/badge/X%20(Twitter)-%40ClipsKitty2-000000?logo=x&logoColor=white)](https://x.com/ClipsKitty2)
-[![Instagram: @ClipsKitty2](https://img.shields.io/badge/Instagram-%40ClipsKitty2-E4405F?logo=instagram&logoColor=white)](https://www.instagram.com/clipskitty2/)
-[![YouTube: @ClipsKitty2](https://img.shields.io/badge/YouTube-%40ClipsKitty2-FF0000?logo=youtube&logoColor=white)](https://www.youtube.com/@ClipsKitty2)
-[![TikTok: @ClipsKitty2](https://img.shields.io/badge/TikTok-%40ClipsKitty2-000000?logo=tiktok&logoColor=white)](https://www.tiktok.com/@clipskitty2)
 
 <a id="roadmap-detail"></a>
 
@@ -1031,7 +1048,7 @@ aşağıda, çünkü "neden henüz değil" genellikle "henüz değil"den daha fa
 
 ## Lisans
 
-**GNU AGPL-3.0-or-later**. Bkz. [LICENSE](../../LICENSE); bunun pratikte ne anlama
+**Apache License 2.0** (Apache-2.0). Bkz. [LICENSE](../../LICENSE); bunun pratikte ne anlama
 geldiği ve kurulum programının neleri paketlediği için de [NOTICE](../../NOTICE).
 
 Basketbolda top, pota ve oyuncu algılama, [E-BARD](https://github.com/GabrieleGiudic/E-BARD)
@@ -1045,23 +1062,20 @@ Clips Kitty üzerine inşa etmek kolay kalsın diye üç parça ayrı lisanslanm
 
 | Parça | Lisans |
 |---|---|
-| Clips Kitty (uygulama, motoru, bu depo) | AGPL-3.0-or-later |
+| Clips Kitty (uygulama, motoru, bu depo) | Apache-2.0 |
 | Eklenti SDK'sı, [`sdk/python/`](../../sdk/python/) | MIT ([sdk/python/LICENSE](../../sdk/python/LICENSE)) |
 | Örnek eklentiler, [`examples/pipelines/scene-cut-highlights/`](../../examples/pipelines/scene-cut-highlights/) ve [`examples/pipelines/keyword-rater/`](../../examples/pipelines/keyword-rater/) | MIT |
 | Uygulamayla birlikte gelen Awesome Clips Kitty listesinin kopyası, `plugins/catalog_index.json` (liste [kendi deposunda](https://github.com/ColinGPT9/awesome-clips-kitty)) | CC0-1.0 |
 
 Başkalarının yaptığı eklentiler, işlem hatları ve uygulamalar, yazarlarının seçtiği lisansı
-korur; Marketplace bunu her listelemede gösterir. SDK'yı kullanmak bir eklentiyi AGPL
-kapsamına sokmaz.
+korur; Marketplace bunu her listelemede gösterir.
 
 **Uygulamayı kullanıyorsanız bu sizin için hiçbir şeyi değiştirmez.** Kurun, yayınlarınızdan
-klip çıkarın, klipleri paylaşın, onlardan para kazanın. AGPL, yazılımı kullananları değil,
-onu *dağıtanları* ya da *değiştirilmiş* bir kopyasını ağ hizmeti olarak çalıştıranları
-bağlar. Görüntüleriniz ve klipleriniz sizindir.
+klip çıkarın, klipleri paylaşın, onlardan para kazanın. Görüntüleriniz ve klipleriniz sizindir.
 
-**Değiştirip paylaşırsanız**, değişiklikleriniz aynı lisansla yayılır. Mesele de bu:
-içerik üreticileri için yapılmış bir aracın iyileştirmeleri o içerik üreticilerinin
-kullanımına açık kalır.
+**Üzerine bir şey inşa etmek istiyorsanız,** fork'layın, değiştirin ve dağıtın; ticari kullanım
+da buna dahildir. Kopyanızda LICENSE ve NOTICE dosyalarını tutun ve hangi dosyaları
+değiştirdiğinizi belirtin.
 
 Yine de değiştirilmek üzere tasarlandı: modelleri değiştirin, istemleri ayarlayın,
 platform ekleyin.

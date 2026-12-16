@@ -207,11 +207,20 @@ def main() -> int:
 
     args = parser.parse_args()
     config = load_config(args.config)
+    # Temp files go in <data>/tmp, for this process and every child it starts,
+    # and what an earlier engine left there is removed (core/apptemp.py).
+    from core import apptemp
+
+    apptemp.adopt(config["paths"]["data_dir"])
     # The YouTube cookies fallback (Settings → Advanced settings), for the
     # command line and the daemon as the app's engine sets it (server/api.py).
     from sources import ytdlp_common
 
     ytdlp_common.set_cookies(config.get("youtube_cookies"), config["paths"]["data_dir"])
+    # video.encoder, for every encode this process makes, as the engine sets it.
+    from video import encoding
+
+    encoding.configure(config)
     db = StateDB(Path(config["paths"]["data_dir"]) / "state.db")
 
     try:
@@ -284,9 +293,13 @@ def main() -> int:
         if args.command == "serve":
             import uvicorn
 
+            from core.tls import install_tolerant_https_default
             from server.api import create_app
 
             db.close()  # the server manages its own connections
+            # A broken entry in the Windows certificate store must not take
+            # every urllib HTTPS call down with it (#280). No-op otherwise.
+            install_tolerant_https_default()
             if args.host != "127.0.0.1":
                 print(f"  WARNING: binding {args.host} — this API has no authentication.")
             uvicorn.run(create_app(config, args.config), host=args.host, port=args.port)
@@ -295,8 +308,10 @@ def main() -> int:
         if args.command == "mcp":
             # Nothing may be printed here: stdout carries the protocol, and a
             # stray line makes the client drop the connection.
+            from core.tls import install_tolerant_https_default
             from server.mcp import serve as serve_mcp
 
+            install_tolerant_https_default()  # logs only, never prints (#280)
             db.close()  # this talks to the running engine over HTTP, not the DB
             if sys.stdout and hasattr(sys.stdout, "reconfigure"):
                 sys.stdout.reconfigure(encoding="utf-8")

@@ -36,7 +36,7 @@
           "name": "Clips Kitty",
           "applicationCategory": "MultimediaApplication",
           "operatingSystem": "Windows",
-          "softwareVersion": "2.1.0",
+          "softwareVersion": "3.0.0",
           "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" }
         }
       }
@@ -54,6 +54,9 @@
         </a>
         <nav class="site" aria-label="Main">
           <a href="index.html">Home</a>
+          <a href="editor.html">Editor</a>
+          <a href="effects.html">Effects</a>
+          <a href="mcp.html">MCP server</a>
           <a href="twitch.html">Twitch</a>
           <a href="kick.html">Kick</a>
           <a href="youtube.html">YouTube</a>
@@ -81,11 +84,67 @@
             people who read the commits.
           </p>
           <p class="lead">
-            This is an <strong>alpha</strong>. Versions move quickly, and most things listed
+            Clips Kitty is a stable release, and new versions come often. Most things listed
             as fixed were broken in a way that only appeared on somebody else's machine.
           </p>
         </div>
       </div>
+
+      <section>
+        <div class="wrap">
+          <h2>3.0.0 (6 December 2026): the Clips Kitty Editor, animations and AI Chat</h2>
+          <p>
+            <strong>A full video editor inside the app.</strong> Click Edit on any clip and it opens
+            in Clips Kitty Editor, built on the open-source Concat editor, with its cuts, captions and
+            framing ready to change. It works straight after installing, with nothing else to download.
+            <a href="editor.html">More on Clips Kitty Editor</a>.
+          </p>
+          <ul class="ticks">
+            <li>
+              <strong>Animations.</strong> Ask AI Chat for one, or pick one by hand in the editor's
+              Animations tab. Each is its own layer you can move, trim or delete, and gaming clips get
+              a GG pop. <a href="effects.html">See the animations</a>.
+            </li>
+            <li>
+              <strong>AI Chat</strong> (it was called Ask Clips Kitty) stays beside every page. Attach a
+              video with the paperclip and it clips it for you. Claude, Codex and other AI apps on your
+              PC can use the same tools: <a href="mcp.html">Connect AI apps</a>.
+            </li>
+            <li>
+              <strong>Phone preview and export presets.</strong> See your clip under TikTok's, Reels' or
+              Shorts' buttons in the editor, and export at 720p to 2160p, in other shapes, or under a
+              size you set.
+            </li>
+            <li>
+              <strong>The end card is off by default.</strong>
+            </li>
+            <li>
+              <strong>Save, not Export:</strong> a clip's button in the editor saves your changes into
+              that clip. A whole video or your own file still says Export.
+            </li>
+            <li>
+              <strong>Subtitles and dubbing are in the editor,</strong> and a built-in voice dubs six
+              languages on your PC.
+            </li>
+            <li>
+              <strong>Intel graphics</strong> are used when you run Clips Kitty from the source code with
+              Intel's PyTorch build, thanks to
+              <a href="https://github.com/ZunulNoor" target="_blank" rel="noopener noreferrer">@ZunulNoor</a>.
+            </li>
+            <li>
+              <strong>Apache-2.0.</strong> Clips Kitty is now free to use, change and share under the
+              Apache-2.0 licence, commercial use included.
+            </li>
+            <li>
+              <strong>Fixed:</strong> 13 problems reported on GitHub, among them downloads that sat at
+              8%, AV1 videos that seemed stuck, model downloads that waited at 99%, an engine that didn't
+              start without saying why, and Kick VODs that wouldn't download. Seven contributors sent
+              fixes too, for German, Bengali, the setup window, progress while frames are checked, xAI
+              transcription, PyAV and Intel graphics.
+            </li>
+          </ul>
+        </div>
+      </section>
 
       <section>
         <div class="wrap">
@@ -377,6 +436,8 @@
         <span>Free and open source.</span>
         <nav aria-label="Footer">
           <a href="index.html">Home</a>
+          <a href="editor.html">Editor</a>
+          <a href="mcp.html">Connect AI apps</a>
           <a href="roadmap.html">Roadmap</a>
           <a href="changelog.html">Changelog</a>
           <a href="developers.html">Build a plugin</a>

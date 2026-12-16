@@ -1,5 +1,4 @@
 {
-  "Clip Editor": "Clip Editor",
   "Creators": "Creator",
   "Models": "Modelle",
   "Settings": "Einstellungen",
@@ -7,7 +6,7 @@
   "Open source": "Open Source",
   "view & modify on GitHub": "auf GitHub ansehen & anpassen",
   "100% local · no cloud AI": "100% lokal · keine Cloud-KI",
-  "AGPL-3.0 · 100% local · no cloud AI": "AGPL-3.0 · 100% lokal · keine Cloud-KI",
+  "Apache-2.0 · 100% local · no cloud AI": "Apache-2.0 · 100% lokal · keine Cloud-KI",
   "Processed videos": "Verarbeitete Videos",
   "Search title or channel…": "Titel oder Kanal suchen…",
   "Sort": "Sortieren",
@@ -93,7 +92,6 @@
   "Links / screenshots of that feature (optional)": "Links / Screenshots dieser Funktion (optional)",
   "Which part of the app is this about? (optional)": "Um welchen Teil der App geht es? (optional)",
   "The app’s look & controls": "Aussehen & Bedienung der App",
-  "The clip editor": "Der Clip-Editor",
   "AI results (clips picked, captions, titles)": "KI-Ergebnisse (Clips, Untertitel, Titel)",
   "Speed / freezes": "Geschwindigkeit / Einfrieren",
   "YouTube videos": "YouTube-Videos",
@@ -124,7 +122,7 @@
   "I understand this pipeline sends data off this PC, as the warnings above say.": "Mir ist klar, dass diese Pipeline Daten von diesem PC nach außen sendet, wie die Warnungen oben sagen.",
   "I understand it needs an account with a service outside Clips Kitty.": "Mir ist klar, dass sie ein Konto bei einem Dienst außerhalb von Clips Kitty braucht.",
   "I trust this model. I understand its files can run programs on this PC when the pipeline opens them.": "Ich vertraue diesem Modell. Mir ist klar, dass seine Dateien Programme auf diesem PC ausführen können, wenn die Pipeline sie öffnet.",
-  "files of a kind that can run hidden programs when they’re opened.": "Dateien einer Art, die beim Öffnen versteckte Programme ausführen kann.",
+  "files of a kind that can run hidden programs when they’re opened.": "Dateien eines Typs, die beim Öffnen versteckte Programme ausführen können.",
   "Downloaded models go in one folder shared by every pipeline, so a file two pipelines use is stored once. Clips Kitty checks each download is complete and unchanged, and never opens a pipeline’s model itself.": "Heruntergeladene Modelle liegen in einem Ordner, den sich alle Pipelines teilen, sodass eine Datei, die zwei Pipelines nutzen, nur einmal gespeichert wird. Clips Kitty prüft, dass jeder Download vollständig und unverändert ist, und öffnet das Modell einer Pipeline nie selbst.",
   "Its code is on GitHub at": "Ihr Code liegt auf GitHub unter",
   "Its developer gives their name as": "Ihr Entwickler gibt als Namen an:",
@@ -149,5 +147,8 @@
   "It needs a key. Add it under Installed.": "Sie braucht einen Schlüssel. Füge ihn unter Installed hinzu.",
   "Some of its AI models may not be on this PC yet. Installed shows which ones, and whether Clips Kitty can download them.": "Einige ihrer KI-Modelle sind vielleicht noch nicht auf diesem PC. Unter Installed siehst du, welche, und ob Clips Kitty sie herunterladen kann.",
   "Some of its files were in use and are still in Clips Kitty’s “plugins” folder; delete them once Clips Kitty is closed.": "Einige ihrer Dateien waren in Benutzung und liegen noch im Ordner „plugins“ von Clips Kitty; lösche sie, sobald Clips Kitty geschlossen ist.",
-  "Technical details": "Technische Details"
+  "Technical details": "Technische Details",
+  "System (Windows) language": "Systemsprache (Windows)",
+  "Not set": "Nicht festgelegt",
+  "Translating into {language}": "Wird übersetzt: {language}"
 }

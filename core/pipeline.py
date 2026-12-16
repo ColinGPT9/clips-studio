@@ -18,7 +18,13 @@ from analysis.metadata import ClipMetadata, generate_metadata_batch
 from core import cancel, progress
 from core.binaries import ffprobe
 from core.models import ClipCandidate, RenderedClip, Segment
-from core.outcome import explain_no_clips, summarise_run
+from core.outcome import (
+    RendersFailedError,
+    explain_no_clips,
+    note_render_failures,
+    renders_failed_message,
+    summarise_run,
+)
 from core.paths import cached_source, discard
 from core.state import StateDB
 from llm.registry import create_backend
@@ -46,6 +52,29 @@ def _render_failure_reason(err: Exception) -> str:
             "ran out of memory while encoding. Close other applications, or "
             "lower video.parallel_renders in settings.yaml"
         )
+
+    # An FFmpeg that does not know an option Clips Kitty passes refuses the
+    # whole command, so every clip fails identically. FFmpeg 9 removing
+    # -vsync did exactly that (#281), and its last line, "Error splitting the
+    # argument list: Option not found", names neither the option nor a fix.
+    # Only the command-line parse failure means that: "Option not found" on
+    # its own is also how every FFmpeg, the shipped one included, refuses a
+    # bad filter option, and telling that person their FFmpeg is unsupported
+    # would send them the wrong way.
+    unknown = re.search(r"Unrecognized option '([^'\n]*)'", text)
+    if unknown or "error splitting the argument list: option not found" in lowered:
+        named = f"the option -{unknown.group(1).lstrip('-')}" if unknown else "an option Clips Kitty uses"
+        return (
+            f"this FFmpeg version is not supported: it does not know {named}. "
+            "Use the FFmpeg that ships with Clips Kitty (running from source: "
+            "python scripts/fetch_ffmpeg.py)"
+        )[:300]
+    # A filter refusing one of its options. FFmpeg's last line ("Error
+    # opening output files: Option not found") hides which; this line names
+    # the option and the filter.
+    refused = re.search(r"Error applying option '[^'\n]*' to filter '[^'\n]*'[^\n]*", text)
+    if refused:
+        return refused.group(0).strip()[:300]
 
     # Not a known signature: keep one line rather than a wall — but the LAST
     # meaningful one, not the first.
@@ -281,7 +310,12 @@ def process_video(url: str, config: dict, db: StateDB, force: bool = False) -> l
             print(f"      Sports: {width}×{height} is already vertical, keeping its composition")
             config = {**config, "clips": {**config["clips"], "vertical_live": True}}
 
-    cancel.clear(video.video_id)  # fresh start; any stale flag from a prior run gone
+    # Fresh start: any stale flag from a prior run gone. The queue's worker
+    # already did this when it claimed the job (server/jobs.py), so a flag
+    # set since then is a real Cancel of this run, pressed before the
+    # pipeline got here: it is kept, and the run stops at the next check.
+    if cancel.active_video() != video.video_id:
+        cancel.clear(video.video_id)
     # Source length is stored too: the queue's time estimate scales its history
     # by it, so a long VOD isn't predicted to cost the same as a short upload.
     db.upsert_video(
@@ -620,6 +654,7 @@ def process_video(url: str, config: dict, db: StateDB, force: bool = False) -> l
         / _safe_name(video.channel, "unknown-channel")
         / f"{_safe_name(video.title, video.video_id)} [{video.video_id}]"
     )
+    _clear_render_leftovers(clip_dir, data_dir)
     # Titles/descriptions/hashtags for ALL clips in a few batched LLM calls
     # (one call per clip made long streams crawl through analysis).
     print(f"      Writing titles & hashtags for {len(candidates)} clip(s) (batched)...")
@@ -706,6 +741,9 @@ def process_video(url: str, config: dict, db: StateDB, force: bool = False) -> l
     # reasons are counted and reported once at the end.
     last_failure: str | None = None
     repeated_failures = 0
+    # Every failed render's reason, for the outcome after the loop: a run in
+    # which every clip failed must not read as "nothing went wrong" (#281).
+    render_failures: list[str] = []
     # Gaming / Split-Screen: find the streamer's webcam once, from several of
     # the video's clips together, before any of them renders. Off -> None,
     # exactly the argument every render has always been given.
@@ -731,6 +769,13 @@ def process_video(url: str, config: dict, db: StateDB, force: bool = False) -> l
         if moment is not None:
             opts = {**(opts or {}), "sport_moment": moment}
         stop = _stop_by(candidate)
+        if stop is None and sport_profile is None and not whole:
+            # Any other clip's pad stops short of the next word, which is
+            # often the next speaker's (#249).
+            stop = _word_stop(candidate, segments,
+                              quiet=lambda t0, t1: _quietest(video.path, t0, t1),
+                              dip=lambda t: _end_dip(video.path, t),
+                              resume=lambda t: _next_sound(video.path, t))
         if stop is not None:
             opts = {**(opts or {}), "stop_by": stop}
         return opts
@@ -748,6 +793,11 @@ def process_video(url: str, config: dict, db: StateDB, force: bool = False) -> l
         except Exception as e:
             where = f"{candidate.start:.0f}s-{candidate.end:.0f}s"
             reason = _render_failure_reason(e)
+            if not isinstance(e, cancel.CancelledError):
+                # A render stopped by a cancel (a render PC's job cancelled
+                # on its side) is not a clip that failed: its text is only
+                # the video id, and it must not fail the run as one.
+                render_failures.append(reason)
             if reason == last_failure:
                 repeated_failures += 1      # reported once, after the loop
             else:
@@ -794,6 +844,20 @@ def process_video(url: str, config: dict, db: StateDB, force: bool = False) -> l
 
     if knowledge_thread is not None:
         knowledge_thread.join(timeout=600)  # normally finished during renders
+
+    if render_failures:
+        # The outcome was written before rendering and counts the moments
+        # chosen; record what failed, and when not one clip came out, fail
+        # the run with the reason instead of finishing it as "done" (#281).
+        outcome = note_render_failures(outcome, render_failures, len(made))
+        db.set_outcome(video.video_id, outcome)
+        if outcome.get("cause") == "render_failed":
+            print(f"      {explain_no_clips(outcome)}")
+            db.set_process_seconds(video.video_id, time.monotonic() - started)
+            db.set_video_status(video.video_id, "failed")
+            # Its own type, so a job that also makes the 16:9 output still
+            # makes it (server/jobs.py _both_formats).
+            raise RendersFailedError(renders_failed_message(outcome))
 
     # A match's story reels, when asked for (sports/core/reels.py): joined
     # from the clips just rendered.
@@ -872,6 +936,11 @@ def _sport_reels(db: StateDB, video_id: str, profile, clips: list, clip_dir: Pat
             row = before.get((reel.kind, reel.subject, (opts or {}).get("profile")))
             # Its own length, not the source's span: the card shows it.
             end = _free_end(db, video_id, start, start + sum(lengths), row["id"] if row else None)
+            if row is not None and _keeps_project_export(db, row["id"]):
+                # The reel's file is an editor export (K2, E5): kept, as a
+                # clip's is (_register_clip). The join just made is unused.
+                print(f"      {label}: kept the editor's export of it")
+                continue
             if row is not None:
                 # Made again: its title is kept (it may have been edited),
                 # its chapters are this join's.
@@ -889,6 +958,26 @@ def _sport_reels(db: StateDB, video_id: str, profile, clips: list, clip_dir: Pat
     except Exception as e:
         print(f"      (story reels not made: {e})")
     return reel_clips
+
+
+def _keeps_project_export(db, clip_id) -> bool:
+    """Whether a run that made this clip's window (or story reel) again
+    leaves the clip on its file, because that file is an export of Clips
+    Kitty Editor (StateDB.project_export_of; editor suite step K2, E5). A
+    run re-points an existing clip at its fresh render; over an export that
+    would lose the editor's changes without a word, so the export is kept,
+    as Make clips again keeps every edited clip. False for every other clip,
+    so a run changes them exactly as before, and for a database that can't
+    tell."""
+    import sqlite3
+
+    export_of = getattr(db, "project_export_of", None)
+    if export_of is None:
+        return False
+    try:
+        return export_of(int(clip_id)) is not None
+    except (sqlite3.Error, TypeError, ValueError):
+        return False
 
 
 def _reel_rows(db: StateDB, video_id: str) -> dict:
@@ -943,6 +1032,22 @@ def captions_on(config: dict, opts: dict) -> bool:
     a person sets and which marks the clip as edited by hand."""
     return bool(config["clips"].get("captions", True)
                 and opts.get("captions", opts.get("job_captions", True)))
+
+
+def _clear_render_leftovers(clip_dir: Path, data_dir: Path) -> None:
+    """The captions file and in-between videos a render left in this video's
+    clip folder when the app was closed in the middle of it, removed as the
+    video renders again (core/housekeeping.py), and the caption fonts copied
+    beside them once no captions file is left. Never fails the run."""
+    try:
+        from core.housekeeping import clear_render_leftovers
+
+        if clear_render_leftovers(clip_dir, data_dir):
+            from video.fonts import release
+
+            release(clip_dir)
+    except Exception as e:
+        print(f"      (could not clear an earlier render's leftovers: {e})")
 
 
 def _window(candidate) -> tuple[float, float]:
@@ -1546,13 +1651,25 @@ def _render_files(
     ass_path = None
     # Per-clip style wins; otherwise the job/config default chosen at generate time.
     caption_style = _plain_caption_style(opts.get("caption_style") or config["clips"].get("caption_style"))
+    if caption_style:
+        # One of the editor's presets, an old saved style mapped to one.
+        from video.caption_presets import normalize
+
+        caption_style = normalize(caption_style)
     # Where someone other than the main speaker talks, when the caption style
     # asks for them in a second colour (#126). Empty for every other clip.
     turns: list = []
     if captions_on(config, opts):
         lines = opts.get("caption_lines")  # user-corrected caption text, if any
         if _wants_second_speaker(config, opts):
-            from video.captions import DEFAULT_STYLE, build_caption_lines, paint_turns, tag_lines, words_of
+            from video.captions import (
+                DEFAULT_STYLE,
+                build_caption_lines,
+                line_fit,
+                paint_turns,
+                tag_lines,
+                words_of,
+            )
 
             turns = _speaker_turns(source, candidate, segments, config, opts)
             # What was heard, with what a person said in the editor laid over
@@ -1567,16 +1684,18 @@ def _render_files(
                 lines = tag_lines(lines, said, words_of(segments, candidate))
             elif said:
                 wpc = {**DEFAULT_STYLE, **(caption_style or {})}["words_per_caption"]
-                lines = build_caption_lines(segments, candidate, wpc, said)
+                lines = build_caption_lines(segments, candidate, wpc, said,
+                                            fit=line_fit(caption_style, canvas, content_language))
         if edit is not None and (edit.keep is not None or abs(edit.speed - 1) >= 0.01):
             # Sections were cut out and/or the clip was sped up: every
             # surviving caption shifts to its new time on the edited timeline.
-            from video.captions import DEFAULT_STYLE, build_caption_lines
+            from video.captions import DEFAULT_STYLE, build_caption_lines, line_fit
             from video_editor.captions import remap_lines
 
             if lines is None:
                 wpc = {**DEFAULT_STYLE, **(caption_style or {})}["words_per_caption"]
-                lines = build_caption_lines(segments, candidate, wpc)
+                lines = build_caption_lines(segments, candidate, wpc,
+                                            fit=line_fit(caption_style, canvas, content_language))
             lines = remap_lines(lines, edit)
         ass_path = build_captions(
             segments, candidate, clip_dir / f"{stem}.ass",
@@ -1760,10 +1879,23 @@ def _render_files(
 
     if ass_path is not None:
         discard(ass_path)
+        # A bundled caption font's files were copied beside it for the burn:
+        # gone once no clip in this folder still has captions to burn.
+        from video.fonts import release
+
+        release(ass_path.parent)
 
     # Image watermark: one overlay pass on the finished clip (only when set).
     if wm_cfg and _wm.has_image(wm_cfg, wm_assets):
         _wm.apply_image(render_path, wm_cfg, canvas, wm_assets)
+
+    # Animations (HyperFrames, video/hyperframes.py): one more overlay pass,
+    # each laid from its start with its alpha, only when the clip has any.
+    if opts.get("overlays"):
+        from video import hyperframes as _hf
+
+        _hf.apply_overlays(render_path, opts["overlays"],
+                           _hf.animations_dir(Path(config["paths"]["data_dir"])))
 
     # Writes final_path complete, with the card. Never raises and never loses
     # the clip: if the card cannot be made it still writes final_path without
@@ -1889,6 +2021,335 @@ def _stop_by(candidate) -> float | None:
     return rel if 0 < rel <= float(candidate.end) - float(candidate.start) + 1.0 else None
 
 
+WORD_GAP = 0.1   # kept before the next word: Whisper puts a word's start a little after its first sound
+MIN_PAD = 0.15   # the most WORD_GAP may leave of END_PAD: its own last word's end runs early too (#151)
+ONSET_GAP = 0.02  # kept before a next word that starts inside MIN_PAD: none of its sound plays
+END_TAIL = 0.2   # kept past a last word whose end the sound can't place: Whisper's early end (#151)
+NO_ROOM = 0.1    # less tail than this before the next word leaves no room for the last word: ask the sound
+
+
+def _word_stop(candidate, segments, quiet=None, dip=None, resume=None) -> float | None:
+    """The latest a clip that is not a sport's may run to, seconds from its
+    start, when the next transcript word starts inside the render's end pad
+    (END_PAD): WORD_GAP before that word, so the clip never ends on the first
+    sound of the next sentence, often the next speaker's (#249). The last
+    word, whose end Whisper puts early, keeps up to MIN_PAD of tail (#151),
+    but never into the next word: one starting inside MIN_PAD stops the clip
+    ONSET_GAP before it, and never before the clip's own end. Saved in its render
+    options like _stop_by, so a re-render, a render PC and the editor's cut
+    agree. None when the next word is further away, or there is none.
+
+    The next word is the first one starting at or after the clip's end and
+    ending after it (a word over the end is already cut by the end itself,
+    and a word ending right at the end, often the clip's own last word given
+    no length at its segment's end, is the clip's); a segment without word
+    timings counts by its own start. Silence is not a word: a quiet gap keeps
+    the whole pad.
+
+    quiet(t0, t1), when given, is the quietest moment of the audio between
+    two times (_quietest): when Whisper squashed the clip's last word onto
+    the next one (_squashed_last_word), the clip stops there instead, inside
+    the pad and never before its own end. Only when the next word sits right
+    on it (at most SQUASHED_NEXT on): one a little further on has a real
+    start, and the quietest moment of the pad can fall inside it ("buddy."
+    then "You" 0.1 s on: the cut landed in "you").
+
+    dip(t), when given, is where the sound of the clip's last word has
+    ended (_end_dip): asked only when the next word leaves less than
+    NO_ROOM of tail, because then the transcript leaves no room for the last word
+    itself, whose real end is often later than Whisper's ("waterfall!" and
+    "Not" both at 227.16, the word running to 227.36: the cut took its end
+    off). The clip stops there, never earlier than the word rule and never
+    past the pad; when the sound shows no gap it keeps END_TAIL, even if
+    that touches the very start of the next word: the speaker finishes.
+    Not when the next word has no length (_squashed_word_at): the sound
+    there is a run of words Whisper could not time, and any tail plays them.
+
+    resume(t), when given, is where a new sound starts after a gap in the
+    pad (_next_sound): the speaker finished and someone, or the next
+    sentence, starts inside the pad, often words Whisper left out ("Okay,
+    perfect." then "Let me take this one off", missing from the transcript:
+    the pad played "let me take th"). Asked for every such clip, whatever
+    the transcript says; the clip stops in that gap, never before its own
+    end, and never later than the rest of this rule."""
+    stop = _transcript_stop(candidate, segments, quiet=quiet, dip=dip)
+    if resume is None:
+        return stop
+    start, end = float(candidate.start), float(candidate.end)
+    t = resume(end)
+    if t is None:
+        return stop
+    duration = round(end - start, 2)
+    rel = max(duration, math.floor((float(t) - start) * 100 + 1e-6) / 100)
+    if rel >= (stop if stop is not None else round(duration + END_PAD, 2)):
+        return stop
+    return rel
+
+
+def _transcript_stop(candidate, segments, quiet=None, dip=None) -> float | None:
+    """_word_stop without its resume step."""
+    start, end = float(candidate.start), float(candidate.end)
+    nxt = None
+    for seg in segments or ():
+        if nxt is not None and float(seg.start) >= nxt:
+            break
+        if float(seg.end) < end - 0.005:
+            continue
+        words = getattr(seg, "words", None)
+        if words:
+            starts = (float(w["start"]) for w in words
+                      if isinstance(w, dict) and isinstance(w.get("start"), (int, float))
+                      and not (isinstance(w.get("end"), (int, float))
+                               and float(w["end"]) <= end + 0.005))
+        else:
+            starts = (float(seg.start),) if float(seg.end) > end + 0.005 else ()
+        for t in starts:
+            if t >= end - 0.005:
+                nxt = t if nxt is None else min(nxt, t)
+                break
+    if nxt is None:
+        return None
+    duration = end - start
+    cap = math.floor((nxt - WORD_GAP - start) * 100 + 1e-6) / 100
+    if cap >= duration + END_PAD:
+        return None
+    if quiet is not None and nxt - end <= SQUASHED_NEXT and _squashed_last_word(segments, end):
+        # Whisper gave the clip's last word next to no length and put the
+        # next word right on it ("roof." 251.12-251.14, "Okay" 251.16):
+        # neither time is the real one, and a cut at the end stopped on the
+        # first sound of "roof" (#249). The quietest moment of the pad is
+        # where that word has ended and the next has not begun.
+        t = quiet(end, end + END_PAD)
+        if t is not None:
+            rel = math.floor((float(t) - start) * 100 + 1e-6) / 100
+            return max(round(duration, 2), min(rel, round(duration + END_PAD, 2)))
+    onset = math.floor((nxt - ONSET_GAP - start) * 100 + 1e-6) / 100
+    stop = max(cap, min(round(duration + MIN_PAD, 2), onset), round(duration, 2))
+    if dip is not None and stop < round(duration + NO_ROOM, 2) and not _squashed_word_at(segments, nxt):
+        t = dip(end)
+        if t is None:
+            return round(duration + END_TAIL, 2)
+        rel = math.floor((float(t) - start) * 100 + 1e-6) / 100
+        return max(stop, min(rel, round(duration + END_PAD, 2)))
+    return stop
+
+
+def _squashed_word_at(segments, t: float) -> bool:
+    """The transcript word starting at `t` has no length: Whisper squashed a
+    run of words there ("I", "don't", "like" all at 307.83), so neither its
+    times nor the clip's last word's say where the sound is."""
+    for seg in segments or ():
+        for w in getattr(seg, "words", None) or ():
+            if isinstance(w, dict) and isinstance(w.get("start"), (int, float)) \
+                    and abs(float(w["start"]) - t) <= 0.005:
+                e = w.get("end")
+                return isinstance(e, (int, float)) and float(e) - float(w["start"]) < 0.005
+    return False
+
+
+SQUASHED_WORD = 0.1  # a last word Whisper gives less than this long was squashed onto the next one
+SQUASHED_NEXT = 0.05  # ...and the next word put no further on than this: right on it
+
+
+def _squashed_last_word(segments, end: float) -> bool:
+    """The transcript word ending at `end` (the clip's last) is shorter than
+    SQUASHED_WORD: Whisper's times there are not the word's real ones."""
+    for seg in segments or ():
+        if abs(float(seg.end) - end) > 0.005:
+            continue
+        for w in reversed(getattr(seg, "words", None) or ()):
+            if not isinstance(w, dict):
+                continue
+            s, e = w.get("start"), w.get("end")
+            if isinstance(s, (int, float)) and isinstance(e, (int, float)) and abs(float(e) - end) <= 0.005:
+                return float(e) - float(s) < SQUASHED_WORD
+    return False
+
+
+QUIET_FRAME = 0.02  # seconds of audio _quietest weighs at a time
+PCM_RATE = 16000
+
+
+def _read_pcm(path, t0: float, t1: float):
+    """A video's audio from t0 to t1 as 16-bit mono samples at PCM_RATE (an
+    array.array). None when FFmpeg can't read it."""
+    import array
+    import subprocess
+
+    from core.binaries import ffmpeg
+
+    try:
+        r = subprocess.run(
+            [ffmpeg(), "-hide_banner", "-v", "error", "-ss", f"{max(0.0, t0):.3f}",
+             "-t", f"{max(0.0, t1 - t0):.3f}", "-i", str(path), "-vn", "-ac", "1",
+             "-ar", str(PCM_RATE), "-f", "s16le", "-"],
+            capture_output=True, timeout=30,
+        )
+        samples = array.array("h")
+        samples.frombytes(r.stdout[: len(r.stdout) // 2 * 2])
+    except Exception:
+        return None
+    return samples
+
+
+def _energies(samples) -> list[int]:
+    n = int(PCM_RATE * QUIET_FRAME)
+    return [sum(x * x for x in samples[i:i + n]) for i in range(0, len(samples) - n + 1, n)]
+
+
+def _frame_energies(path, t0: float, t1: float) -> list[int] | None:
+    """The energy of each QUIET_FRAME of a video's audio from t0 to t1 (mono,
+    16 kHz). None when FFmpeg can't read it."""
+    samples = _read_pcm(path, t0, t1)
+    return None if samples is None else _energies(samples)
+
+
+def _quietest(path, t0: float, t1: float) -> float | None:
+    """The start, in the video's seconds, of the quietest QUIET_FRAME of its
+    audio between t0 and t1 (the earliest of equals). None when FFmpeg can't
+    read it."""
+    frames = _frame_energies(path, t0, t1)
+    if not frames:
+        return None
+    best = min(range(len(frames)), key=lambda i: (frames[i], i))
+    return max(0.0, t0) + best * QUIET_FRAME
+
+
+DIP_LOOK = 0.3     # seconds before a transcript end that show how loud its last word is
+DIP_WINDOW = 0.3   # seconds after it searched for the end of that word's sound: Whisper's early end and a little more
+DIP_DB = 6.0       # a fall this far below the loudest sound before it is a gap
+NEW_SOUND_DB = 10.0  # a sound this much louder than the last word is the next one starting
+GAP_FRAMES = 2     # for _next_sound, a gap lasts this many QUIET_FRAMEs: a shorter dip is part of the sound
+RISE_DB = 4.0      # after a gap, GAP_FRAMES this close to the last word's loudest are a new sound starting...
+RISE_ABOVE = 5.0   # ...when also this much louder than the gap: not the room's noise going up and down
+PITCH_TOL = 0.1    # two voiced frames this close in pitch (or an octave apart) are one voice going on
+
+
+def _levels(samples) -> list[float]:
+    import math
+
+    return [10 * math.log10(e + 1.0) for e in _energies(samples)]
+
+
+def _pitch(samples, i: int) -> float | None:
+    """The pitch, in Hz, of the voice in the 40 ms of samples from index i
+    (autocorrelation at half the rate, 70-500 Hz). None when unvoiced."""
+    rate = PCM_RATE // 2
+    x = [(samples[j] + samples[j + 1]) / 2 for j in range(i, min(i + 640, len(samples) - 1), 2)]
+    if len(x) < 200:
+        return None
+    m = sum(x) / len(x)
+    x = [v - m for v in x]
+    e0 = sum(v * v for v in x)
+    if e0 <= 0:
+        return None
+    best, lag = 0.0, 0
+    for d in range(rate // 500, rate // 70 + 1):
+        c = sum(x[j] * x[j + d] for j in range(len(x) - d))
+        if c > best:
+            best, lag = c, d
+    return rate / lag if lag and best / e0 > 0.45 else None
+
+
+def _same_voice(a: float, b: float) -> bool:
+    return any(abs(a * f / b - 1.0) <= PITCH_TOL for f in (0.5, 1.0, 2.0))
+
+
+def _voiced_through(samples, k: int, frames: int) -> bool:
+    """The voice runs at one pitch from the QUIET_FRAME before k through the
+    one after `frames` frames from k: a dip there is the sound going softer
+    for a moment, not a gap."""
+    if k == 0:
+        return False
+    n = int(PCM_RATE * QUIET_FRAME)
+    first = _pitch(samples, (k - 1) * n)
+    if first is None:
+        return False
+    for i in range(k, k + frames + 1):
+        p = _pitch(samples, i * n)
+        if p is None or not _same_voice(p, first):
+            return False
+    return True
+
+
+def _gap_at(samples, level: list[float], k: int, loud: float) -> bool:
+    """GAP_FRAMES frames from k are all DIP_DB under `loud`, and the voice
+    does not run through them (_voiced_through)."""
+    run = level[k:k + GAP_FRAMES]
+    if len(run) < GAP_FRAMES or max(run) > loud - DIP_DB or k == 0:
+        return False
+    return not _voiced_through(samples, k, GAP_FRAMES)
+
+
+def _end_dip(path, end: float) -> float | None:
+    """Where, in the video's seconds, the sound of the word ending at `end`
+    in the transcript really ends (Whisper puts word ends early, #151): the
+    first gap within DIP_WINDOW after it, a frame at least DIP_DB quieter
+    than the loudest one before it, at its quietest. `end` itself when the
+    QUIET_FRAME at it or the next is already DIP_DB under the word (it has
+    ended there), and when a sound NEW_SOUND_DB louder than the word comes
+    after it: that is the next word, often another voice ("sexy..." then a
+    shouted "Look!"). None when there is no such gap, or no audio."""
+    import math
+
+    look = min(DIP_LOOK, max(0.0, end))
+    frames = _frame_energies(path, end - look, end + DIP_WINDOW)
+    if not frames:
+        return None
+    level = [10 * math.log10(e + 1.0) for e in frames]
+    k0 = int(round(look / QUIET_FRAME))
+    before, after = level[:k0], level[k0:]
+    if not after:
+        return None
+    if before and (min(after[:2]) <= max(before) - DIP_DB
+                   or max(after) > max(before) + NEW_SOUND_DB):
+        return end
+    loudest = None
+    for k, x in enumerate(after):
+        loudest = x if loudest is None else max(loudest, x)
+        if x <= loudest - DIP_DB:
+            while k + 1 < len(after) and after[k + 1] < after[k]:
+                k += 1
+            return end + k * QUIET_FRAME
+    return None
+
+
+def _next_sound(path, end: float) -> float | None:
+    """Where a clip ending at `end` should stop because a new sound starts
+    inside its pad (END_PAD): a gap (GAP_FRAMES at least DIP_DB under the
+    last word's loudest) that starts by `end` or after it, then GAP_FRAMES
+    back within RISE_DB of that loudest and RISE_ABOVE over the gap, all
+    before `end` + END_PAD. The quietest frame from the gap to that rise
+    (the earliest of equals), in the video's seconds: a short dip at the
+    word's end can come before the real pause ("way," then "but" 0.12 s
+    on: the first dip sat on Whisper's end of "way"), never before `end`.
+    None when the pad holds no such gap and rise (the speaker goes quiet,
+    or the sound never stops), or no audio."""
+    look = min(DIP_LOOK, max(0.0, end))
+    samples = _read_pcm(path, end - look, end + END_PAD)
+    if not samples:
+        return None
+    level = _levels(samples)
+    k0 = int(round(look / QUIET_FRAME))
+    if k0 == 0 or len(level) <= k0:
+        return None
+    loudest = max(level[:k0 - 1]) if k0 > 1 else level[0]
+    for k in range(k0 - 1, len(level)):
+        if _gap_at(samples, level, k, loudest):
+            j = k + GAP_FRAMES - 1
+            while j + 1 < len(level) and level[j + 1] <= loudest - DIP_DB:
+                j += 1
+            floor = min(level[k:j + 1])
+            for r in range(j + 1, len(level) - GAP_FRAMES + 1):
+                rise = level[r:r + GAP_FRAMES]
+                if min(rise) >= loudest - RISE_DB and max(rise) >= floor + RISE_ABOVE:
+                    best = min(range(max(k, k0), r), key=lambda i: (level[i], i), default=k0)
+                    return max(end, end - look + best * QUIET_FRAME)
+            return None
+        loudest = max(loudest, level[k])
+    return None
+
+
 def _shift_sport_moment(moment: dict | None, old_start: float, new_start: float, length: float) -> dict | None:
     """A clip's sport_moment (_sport_moment) after an edit moved its start:
     still the same second of the video, now timed from the new start. None
@@ -1981,6 +2442,12 @@ def _register_clip(
             "SELECT id FROM clips WHERE video_id = ? AND start_s = ? AND end_s = ?",
             (video_id, round(candidate.start, 2), round(candidate.end, 2)),
         ).fetchone()
+        if row and _keeps_project_export(db, row["id"]):
+            # Its file is an editor export (K2, E5): the row keeps it. The
+            # fresh render stays on disk for this run (a story reel may join
+            # it) and Storage frees it with the other unused clip files.
+            print(f"      Kept the editor's export of the clip at {candidate.start:.0f}s-{candidate.end:.0f}s")
+            return None
         if row:
             fresh = {"path": str(final_path), "scores": json.dumps(candidate.subscores or {})}
             rendered = json.loads(render_opts_json) if render_opts_json else {}
@@ -2027,6 +2494,14 @@ def _register_clip(
                 # was rendered with, or the editor starts from a stale one.
                 kept = {**kept, "gaming": rendered["gaming"]}
                 fresh["render_opts"] = json.dumps(kept)
+            for key in ("captions", "caption_style"):
+                # The caption look this file was burned with: the row must
+                # carry it, or the editor opens the clip in the old style.
+                if rendered.get(key) != kept.get(key):
+                    kept = {k: v for k, v in kept.items() if k != key}
+                    if key in rendered:
+                        kept[key] = rendered[key]
+                    fresh["render_opts"] = json.dumps(kept)
             for key in ("sport_moment", "framing"):
                 # A basketball clip's play and how sure its framing was: this
                 # file's, so a re-render plans around the same play.

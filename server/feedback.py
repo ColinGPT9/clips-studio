@@ -198,6 +198,22 @@ def _cuda() -> dict:
         return {"usable": "?", "reason": f"could not check ({type(e).__name__})"}
 
 
+def _xpu() -> dict:
+    """Whether this PyTorch build has a working Intel XPU path, and for what."""
+    try:
+        import torch
+
+        from core.gpu import xpu_usable
+
+        usable, reason = xpu_usable()
+        out: dict = {"usable": usable, "reason": reason, "torch": torch.__version__}
+        if hasattr(torch, "xpu") and torch.xpu.is_available():
+            out["device_name"] = torch.xpu.get_device_name(0)
+        return out
+    except Exception as e:
+        return {"usable": "?", "reason": f"could not check ({type(e).__name__})"}
+
+
 def _ram_gb() -> float:
     try:
         import ctypes
@@ -307,6 +323,7 @@ def collect_diagnostics(config: dict, db, video_id: str | None = None) -> dict:
         "cpu": {"name": platform.processor() or "?", "cores": __import__("os").cpu_count()},
         "gpu": _gpu(),
         "cuda": _cuda(),
+        "xpu": _xpu(),
         "ram_gb": _ram_gb(),
         "ai": _model_info(config),
         "versions": _versions(),

@@ -1,0 +1,147 @@
+{
+  "about": "video/cutter.py: a one-encode clip (horizontal, Vertical Live): captions burned from their folder, a colour look, loudness normalised, the final MP4 flags.",
+  "cpu": {
+    "commands": [
+      {
+        "argv": [
+          "ffmpeg",
+          "-y",
+          "-hwaccel",
+          "auto",
+          "-ss",
+          "10.00",
+          "-i",
+          "<SRC>",
+          "-t",
+          "10.40",
+          "-fps_mode",
+          "cfr",
+          "-af",
+          "aresample=async=1,loudnorm=I=-14:TP=-1.5:LRA=11",
+          "-c:v",
+          "libx264",
+          "-preset",
+          "veryfast",
+          "-crf",
+          "20",
+          "-c:a",
+          "aac",
+          "-b:a",
+          "128k",
+          "-movflags",
+          "+faststart+negative_cts_offsets",
+          "-vf",
+          "eq=saturation=1.35:contrast=1.08,subtitles=clip.ass:fontsdir=fonts",
+          "<OUT>"
+        ],
+        "via": "run",
+        "cwd": "<TMP>",
+        "ass": {
+          "clip.ass": [
+            "[Script Info]",
+            "ScriptType: v4.00+",
+            "PlayResX: 1920",
+            "PlayResY: 1080",
+            "WrapStyle: 0",
+            "",
+            "[V4+ Styles]",
+            "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
+            "Style: Default,Montserrat Black,84,&H00FFFFFF,&H00FFFFFF,&H00000000,&H69000000,0,0,0,0,100,100,0,0,1,6.48,0,5,60,60,0,1",
+            "",
+            "[Events]",
+            "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text",
+            "Dialogue: 0,0:00:00.02,0:00:00.55,Default,,0,0,0,,{\\an5\\pos(960,918)\\xshad2.7\\yshad3.78}so this is",
+            "Dialogue: 0,0:00:00.58,0:00:01.30,Default,,0,0,0,,{\\an5\\pos(960,918)\\xshad2.7\\yshad3.78}the part where",
+            "Dialogue: 0,0:00:01.33,0:00:02.05,Default,,0,0,0,,{\\an5\\pos(960,918)\\xshad2.7\\yshad3.78}it all goes",
+            "Dialogue: 0,0:00:02.10,0:00:03.58,Default,,0,0,0,,{\\an5\\pos(960,918)\\xshad2.7\\yshad3.78}wrong watch the",
+            "Dialogue: 0,0:00:03.62,0:00:05.05,Default,,0,0,0,,{\\an5\\pos(960,918)\\xshad2.7\\yshad3.78}left side, right",
+            "Dialogue: 0,0:00:05.10,0:00:07.02,Default,,0,0,0,,{\\an5\\pos(960,918)\\xshad2.7\\yshad3.78}there. no way",
+            "Dialogue: 0,0:00:07.10,0:00:08.35,Default,,0,0,0,,{\\an5\\pos(960,918)\\xshad2.7\\yshad3.78}that just happened!",
+            "Dialogue: 0,0:00:08.92,0:00:09.70,Default,,0,0,0,,{\\an5\\pos(960,918)\\xshad2.7\\yshad3.78}chat did you",
+            "Dialogue: 0,0:00:09.75,0:00:09.98,Default,,0,0,0,,{\\an5\\pos(960,918)\\xshad2.7\\yshad3.78}see"
+          ]
+        }
+      }
+    ],
+    "files": [
+      "clip.ass",
+      "clip.mp4",
+      "fonts/Montserrat-Black.ttf",
+      "source.mp4"
+    ]
+  },
+  "nvenc": {
+    "commands": [
+      {
+        "argv": [
+          "ffmpeg",
+          "-y",
+          "-hwaccel",
+          "auto",
+          "-ss",
+          "10.00",
+          "-i",
+          "<SRC>",
+          "-t",
+          "10.40",
+          "-fps_mode",
+          "cfr",
+          "-af",
+          "aresample=async=1,loudnorm=I=-14:TP=-1.5:LRA=11",
+          "-c:v",
+          "h264_nvenc",
+          "-preset",
+          "p5",
+          "-rc",
+          "vbr",
+          "-cq",
+          "23",
+          "-b:v",
+          "0",
+          "-c:a",
+          "aac",
+          "-b:a",
+          "128k",
+          "-movflags",
+          "+faststart+negative_cts_offsets",
+          "-vf",
+          "eq=saturation=1.35:contrast=1.08,subtitles=clip.ass:fontsdir=fonts",
+          "<OUT>"
+        ],
+        "via": "run",
+        "cwd": "<TMP>",
+        "ass": {
+          "clip.ass": [
+            "[Script Info]",
+            "ScriptType: v4.00+",
+            "PlayResX: 1920",
+            "PlayResY: 1080",
+            "WrapStyle: 0",
+            "",
+            "[V4+ Styles]",
+            "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
+            "Style: Default,Montserrat Black,84,&H00FFFFFF,&H00FFFFFF,&H00000000,&H69000000,0,0,0,0,100,100,0,0,1,6.48,0,5,60,60,0,1",
+            "",
+            "[Events]",
+            "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text",
+            "Dialogue: 0,0:00:00.02,0:00:00.55,Default,,0,0,0,,{\\an5\\pos(960,918)\\xshad2.7\\yshad3.78}so this is",
+            "Dialogue: 0,0:00:00.58,0:00:01.30,Default,,0,0,0,,{\\an5\\pos(960,918)\\xshad2.7\\yshad3.78}the part where",
+            "Dialogue: 0,0:00:01.33,0:00:02.05,Default,,0,0,0,,{\\an5\\pos(960,918)\\xshad2.7\\yshad3.78}it all goes",
+            "Dialogue: 0,0:00:02.10,0:00:03.58,Default,,0,0,0,,{\\an5\\pos(960,918)\\xshad2.7\\yshad3.78}wrong watch the",
+            "Dialogue: 0,0:00:03.62,0:00:05.05,Default,,0,0,0,,{\\an5\\pos(960,918)\\xshad2.7\\yshad3.78}left side, right",
+            "Dialogue: 0,0:00:05.10,0:00:07.02,Default,,0,0,0,,{\\an5\\pos(960,918)\\xshad2.7\\yshad3.78}there. no way",
+            "Dialogue: 0,0:00:07.10,0:00:08.35,Default,,0,0,0,,{\\an5\\pos(960,918)\\xshad2.7\\yshad3.78}that just happened!",
+            "Dialogue: 0,0:00:08.92,0:00:09.70,Default,,0,0,0,,{\\an5\\pos(960,918)\\xshad2.7\\yshad3.78}chat did you",
+            "Dialogue: 0,0:00:09.75,0:00:09.98,Default,,0,0,0,,{\\an5\\pos(960,918)\\xshad2.7\\yshad3.78}see"
+          ]
+        }
+      }
+    ],
+    "files": [
+      "clip.ass",
+      "clip.mp4",
+      "fonts/Montserrat-Black.ttf",
+      "source.mp4"
+    ]
+  }
+}

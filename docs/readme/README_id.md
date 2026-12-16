@@ -27,14 +27,18 @@
 [![Open source](https://img.shields.io/badge/open%20source-yes-brightgreen)](https://github.com/ColinGPT9/clips-studio)
 [![PRs welcome](https://img.shields.io/badge/PRs-welcome-brightgreen)](../../CONTRIBUTING.md)
 [![Docker](https://img.shields.io/badge/docker-compose%20up-2496ED?logo=docker&logoColor=white)](../../docs/DOCKER.md)
+[![ColinGPT9/clips-studio MCP server](https://glama.ai/mcp/servers/ColinGPT9/clips-studio/badges/score.svg)](https://glama.ai/mcp/servers/ColinGPT9/clips-studio)
+[![Last commit](https://img.shields.io/github/last-commit/ColinGPT9/clips-studio)](https://github.com/ColinGPT9/clips-studio/commits/main)
+
+<a href="https://youtu.be/BVlAzSWb-d8"><img src="../demo/clips-kitty-gta6-setup-guide.gif" alt="Tonton panduan penyiapan Clips Kitty di YouTube: ubah siaran game menjadi klip vertikal bertakarir" width="100%"></a>
 
 <a href="https://youtu.be/g1dMqrq-YaI"><img src="https://github.com/user-attachments/assets/2a1bdd85-723e-46d6-b74b-00579c71b6a7" alt="Clips Kitty turning an NBA broadcast into a 9:16 clip that follows the ball" width="100%"></a>
 
-<a id="star-and-share-clips-kitty--goal-225"></a>
+<a id="star-and-share-clips-kitty--goal-900"></a>
 
-### Beri bintang dan bagikan Clips Kitty ⭐ Target: 225
+### Beri bintang dan bagikan Clips Kitty ⭐ Target: 900
 
-[![Stars so far](https://badgen.net/github/stars/ColinGPT9/clips-studio?label=stars%20so%20far&color=0969da&scale=1.6)](https://github.com/ColinGPT9/clips-studio/stargazers) **dari 225**
+[![Stars so far](https://badgen.net/github/stars/ColinGPT9/clips-studio?label=stars%20so%20far&color=0969da&scale=1.6)](https://github.com/ColinGPT9/clips-studio/stargazers) **dari 900**
 
 **Tolong beri bintang pada repo ini dan bagikan.** Tidak ada biayanya untukmu, dan tidak ada
 anggaran pemasaran di baliknya, jadi cerita dari mulut ke mulut adalah satu-satunya cara
@@ -83,6 +87,10 @@ tidak ada batas berapa banyak klip yang kamu buat.
           dengan angka CPU, RAM, GPU, dan penyimpanan secara langsung di sebelahnya.">
 
 <sub>38 klip dari satu video dalam 19 menit, di satu PC, tanpa ada yang diunggah.</sub>
+
+<a href="../GAMING.md"><img src="../store-screenshots/gaming-layout.png" width="100%" alt="Pemilih tata letak Gaming / Reaction di Clips Kitty, dengan kotak Webcam dan Game yang bisa diatur, preset tata letak, dan pratinjau klip vertikal"></a>
+
+<sub>Atur bingkai webcam dan game Anda, lalu pratinjau klip vertikal sebelum membuatnya.</sub>
 
 ---
 
@@ -135,7 +143,7 @@ diukur dan tidak ada yang perlu ditagih.
 
 | Alat | Harga, ditagih bulanan | Paket gratis | Menemukan klip untukmu | Watermark | Mengunggah videomu | Open source |
 | ---- | --------------------- | --------- | ----------------------- | --------- | ------------------ | ----------- |
-| **Clips Kitty** | Gratis, tanpa paket berbayar | Seluruh aplikasi | Ya | Tidak pernah | Tidak, berjalan di PC kamu | Ya, AGPL-3.0 |
+| **Clips Kitty** | Gratis, tanpa paket berbayar | Seluruh aplikasi | Ya | Tidak pernah | Tidak, berjalan di PC kamu | Ya, Apache-2.0 |
 | Opus Clip | $15 Starter, $29 Pro | 1080p, ber-watermark, kedaluwarsa dalam 3 hari | Ya | Di paket gratis | Ya | Tidak |
 | Klap | $29 Pro, $14 Basic ditagih tahunan | Satu video | Ya | Tidak disebutkan | Ya | Tidak |
 | Vizard | $29 Creator, $14.50 ditagih tahunan | 60 kredit per bulan, 720p | Ya | Di paket gratis | Ya | Tidak |
@@ -209,10 +217,10 @@ konservatif: sebuah slogan khas harus benar-benar berulang sebelum dihitung, pen
 tidak lagi disebut menjadi tidak aktif, dan setiap kontribusi skor darinya bersifat tambahan,
 dibatasi, dan bisa dimatikan.
 
-**Editor video.** Non-destruktif: pemangkasan, potongan internal, pembisuan, kata yang dibisukan, volume,
-fade, kecepatan, teks hook, musik, dan watermark disimpan sebagai operasi dan diterapkan saat
-render. Ada juga chat edit AI (*"buat 5 detik lebih panjang"*, *"di caption
-tertulis gost, seharusnya ghost"*), di mana model mengusulkan dan kode yang tervalidasi menerapkannya.
+**Editor video.** Clips Kitty Editor, yang dibangun di atas editor open source Concat,
+membuka setiap klip di timeline: potongan, pembisuan, volume, fade, kecepatan, caption,
+musik, tampilan warna, judul, dan gambar di atas video. Subtitle dan sulih suara dalam
+bahasa lain juga ada di sana. Chat edit AI kembali di pembaruan berikutnya. Animasi, ditambahkan sendiri atau lewat AI Chat, ada di timeline yang sama sebagai layer sendiri.
 
 **Pemrosesan format panjang.** Jalur 16:9 opsional yang memakai analisis yang sama: klip
 horizontal, potongan seukuran X/Twitter, highlight reel berisi momen terbaik, atau stream lengkap dengan
@@ -231,6 +239,8 @@ melalui Ollama.
 
 ## Fitur
 
+- **Clips Kitty Editor**: editor video lengkap di dalam aplikasi, dibangun di atas editor open source Concat. Edit di klip mana pun membukanya dengan framing dari AI, potongan, dan caption yang siap diubah, dan video utuh atau file milikmu sendiri terbuka dengan cara yang sama. Editor ini ikut di installer, jadi tidak ada lagi yang perlu diunduh.
+- **Animasi**: lower third, tombol subscribe, kartu judul, dan lainnya, dibuat dengan HyperFrames. Minta satu ke AI Chat, atau pilih sendiri di tab Animasi pada editor. Masing-masing masuk sebagai layer sendiri yang bisa kamu pindahkan, potong, atau hapus, dan klip gaming punya efek GG yang muncul dan terbaca di atas game apa pun.
 - **Deteksi klip multimodal**: momen dinilai 0–100 dengan menggabungkan apa yang diucapkan, keseruan
   audio, aktivitas visual, reaksi di layar, dan kekuatan hook/payoff. Setiap
   klip yang lolos standar kualitas disimpan, tanpa batas jumlah yang sembarangan.
@@ -265,12 +275,12 @@ melalui Ollama.
   posisi, jumlah kata per baris, huruf besar/kecil, atau dimatikan). Perbaiki kesalahan transkripsi baris demi baris
   sebelum ekspor. Saat dua orang berbicara, caption pembicara kedua bisa memakai
   warna lain, dan caption yang salah dikenali bisa ditukar secara manual.
-- **Chat edit AI**: jelaskan apa yang salah dengan bahasa sehari-hari dan aplikasi ini mengedit ulang.
-- **Ask Clips Kitty**: kotak teks di bagian bawah dasbor. Katakan apa yang kamu mau dalam
+- **Chat edit AI** (kembali di pembaruan berikutnya): jelaskan apa yang salah dengan bahasa sehari-hari dan aplikasi ini mengedit ulang.
+- **AI Chat** (dulu Ask Clips Kitty): panel chat di samping setiap halaman, seperti ekstensi chat di VS Code (kalau ditutup, tombol AI Chat di kanan atas atau Ctrl+Alt+I memunculkannya lagi). Katakan apa yang kamu mau dalam
   satu kalimat, misalnya *"klip stream ini, pastikan kamu menyertakan saat aku mati melawan bos,
   dengan caption kuning besar"*, dan aplikasi ini memasukkan video ke antrean, memberi tahu pemilih klip apa yang harus
-  dicari, dan mengatur opsi yang kamu sebutkan. **Fitur ini membutuhkan model Gemma 4**: lihat
-  [Kotak teks di bagian bawah membutuhkan Gemma 4](#the-text-box-at-the-bottom-needs-gemma-4).
+  dicari, dan mengatur opsi yang kamu sebutkan. Lampirkan video dengan tombol penjepit kertas dan aplikasi ini membuat klipnya, atau minta animasi di sebuah klip. **Fitur ini membutuhkan model Gemma 4**: lihat
+  [AI Chat membutuhkan model yang bisa memakai tools](#ai-chat-needs-a-model-that-can-use-tools).
 - **Judul, deskripsi, dan tagar dari AI**, semuanya bisa diedit sebelum ekspor.
 - **Profil Kreator**: aplikasi ini mempelajari setiap kreator dari waktu ke waktu agar makin pandai memilih dan memberi judul
   klip. Semuanya tetap di komputermu, dan kamu bisa memeriksa, mengoreksi, atau menghapusnya.
@@ -282,7 +292,7 @@ melalui Ollama.
 - **Profil watermark dan branding**: pengaturan bawaan per kreator yang diterapkan otomatis.
 - **Pengelola model**: ganti otak AI dari dalam aplikasi; unduh, hapus, dan
   ganti model dengan bilah progres dan tanpa terminal.
-- **Publikasikan ke YouTube dari editor**: judul, deskripsi, tag, thumbnail,
+- **Publikasikan ke YouTube dari jendela Publish**: judul, deskripsi, tag, thumbnail,
   playlist, audiens, dan visibilitas, lalu Upload now atau jadwalkan. Opsional, nonaktif
   secara bawaan, dan memakai kunci Google API milikmu sendiri.
 - **Masukan dari dalam aplikasi**: laporan bug dengan diagnostik yang dikumpulkan otomatis, tanpa perlu akun.
@@ -336,9 +346,11 @@ belum ada build untuk Mac dan pengelola proyek tidak punya Mac untuk mengujinya.
 
 Menjalankan dari kode sumber membutuhkan hal-hal yang biasanya sudah dibundel oleh installer untukmu:
 
-- **Python 3.10+** dan **Node.js 18+**
-- **[FFmpeg](https://ffmpeg.org/download.html)** di PATH kamu
+- **Python 3.11** (3.10, serta 3.13 atau yang lebih baru, tidak bisa memasang semua library) dan **Node.js 22 LTS**. Pasang Python 3.11 dengan `winget install Python.Python.3.11`.
+- **[FFmpeg](https://ffmpeg.org/download.html) 5.1 atau yang lebih baru**, atau `python scripts/fetch_ffmpeg.py` untuk versi 8.1.2 yang sudah diuji
 - **[Ollama](https://ollama.com)** dengan model yang sudah diunduh: `ollama pull gemma:7b`
+- **Windows 10 22H2 atau 11, x64**, dan CPU dengan **AVX2**
+- Untuk GPU: **driver NVIDIA 580 atau yang lebih baru** dan PyTorch cu130 dari langkah di bawah
 
 <a id="install-and-run"></a>
 
@@ -371,17 +383,31 @@ klik ganda, satu bilah progres. Setelah itu aplikasi berjalan secara offline.
 
 ### Dari kode sumber
 
-```bash
-git clone https://github.com/ColinGPT9/clips-studio
-cd clips-studio
-pip install -r requirements.txt
+Jalankan setiap baris di jendela PowerShell yang sama: aplikasi menjalankan `python` milik jendela itu. Kalau PC-mu tidak punya kartu grafis NVIDIA, lewati baris NVIDIA.
+
+```powershell
+git clone https://github.com/ColinGPT9/clips-studio C:\clips-studio
+cd C:\clips-studio
+py -3.11 -m venv .venv
+Set-ExecutionPolicy -Scope Process Bypass -Force    # mengizinkan jendela ini menjalankan Activate.ps1 dan npm
+.venv\Scripts\Activate.ps1
+# Hanya untuk kartu grafis NVIDIA: PyTorch versi GPU, sebelum yang lain (lewati tanpa NVIDIA)
+py -m pip install torch==2.13.0 torchvision==0.28.0 --index-url https://download.pytorch.org/whl/cu130
+py -m pip install -r requirements.txt
+py scripts/fetch_ffmpeg.py        # FFmpeg 8.1.2, kecuali punyamu sudah 5.1 atau lebih baru
 
 cd ui
 npm install
-npm run dev        # opens the Clips Kitty desktop app
+$env:CLIPS_KITTY_EDITOR_DIR = "C:\clips-kitty-editor"    # editor yang sudah diekstrak, lihat di bawah
+npm run dev        # membuka aplikasi desktop Clips Kitty
 ```
 
-Aplikasi memulai engine Python-nya sendiri secara otomatis. Tempel tautan di **Clip Editor**,
+- **Clips Kitty Editor:** unduh `clips-kitty-editor-windows-x86_64.zip` dari [Releases](https://github.com/ColinGPT9/clips-studio/releases) lalu ekstrak. `CLIPS_KITTY_EDITOR_DIR` adalah folder itu, yang berisi `clips-kitty-editor.exe`.
+- Gunakan folder dengan path pendek dan di luar OneDrive, seperti `C:\clips-studio`.
+- Antivirus atau Smart App Control bisa memblokir `api.exe`, `ollama.exe`, atau editor. Kalau ada bagian yang tidak mau jalan, izinkan di sana.
+- Lain kali, buka PowerShell di `C:\clips-studio`, jalankan lagi baris `Set-ExecutionPolicy`, `Activate.ps1`, dan `$env:CLIPS_KITTY_EDITOR_DIR`, lalu `cd ui` dan `npm run dev`.
+
+Aplikasi memulai engine Python-nya sendiri secara otomatis. Tempel tautan di **Dashboard**,
 tekan *Generate clips*, dan pantau progresnya secara langsung.
 
 Membangun installer sendiri cukup dengan satu perintah. Lihat
@@ -461,20 +487,21 @@ momen yang lebih baik. Menutup celah itu adalah tujuan [#38](https://github.com/
 Apa pun yang dilayani Ollama bisa dipakai, dan berganti model cukup satu klik. Terjemahan bisa memakai model
 yang *berbeda* dari pembuatan klip. Atur `llm.translation_model`.
 
+<a id="ai-chat-needs-a-model-that-can-use-tools"></a>
 <a id="the-text-box-at-the-bottom-needs-gemma-4"></a>
 
-### Kotak teks di bagian bawah membutuhkan Gemma 4
+### AI Chat membutuhkan model yang bisa memakai tools
 
-**Ask Clips Kitty**, kotak teks di bagian bawah dasbor, hanya berfungsi dengan model
+**AI Chat**, panel chat di samping setiap halaman, hanya berfungsi dengan model
 yang bisa memakai tool aplikasi. Gemma 4 bisa. `gemma:7b` dan model Gemma 3 tidak bisa, dan
 penyiapan memasang salah satunya di PC tanpa kartu grafis atau dengan VRAM 8 GB atau lebih.
-Di PC seperti itu, kotak tersebut tidak akan berfungsi sampai kamu menambahkan model Gemma 4: versi 2.0 menampilkan *"No installed
-model can use tools"*, dan versi berikutnya menawarkan unduhannya langsung di kotak itu.
+Di PC seperti itu, panel tersebut tidak akan berfungsi sampai kamu menambahkan model Gemma 4: versi 2.0 menampilkan *"No installed
+model can use tools"*, dan versi berikutnya menawarkan unduhannya langsung di panel itu.
 
 Model apa pun yang memilih klipmu, pasang model Gemma 4 di sampingnya lewat halaman **Models**:
 `gemma4:e4b` pada kartu grafis dengan 6 GB atau lebih, `gemma4:e2b` jika kurang. Kamu tidak
-perlu beralih ke model itu. Kotak tersebut menemukannya sendiri, dan klipmu tetap dipilih oleh
-model yang kamu pilih. Jika kamu menjalankan AI melalui OpenRouter, kotak itu memakai model tersebut
+perlu beralih ke model itu. AI Chat menemukannya sendiri, dan klipmu tetap dipilih oleh
+model yang kamu pilih. Jika kamu menjalankan AI melalui OpenRouter, AI Chat memakai model tersebut
 dan tidak perlu memasang apa pun.
 
 <a id="tested-hardware-and-performance"></a>
@@ -567,11 +594,11 @@ Ingin bahasa yang belum ada di sini? [#61](https://github.com/ColinGPT9/clips-st
 
 ## Publikasikan ke YouTube
 
-Nonaktif secara bawaan. Nyalakan di **Settings → Publish to YouTube** dan tab **YouTube**
-akan muncul di editor: isi judul, deskripsi, tag, thumbnail,
-playlist, audiens, dan visibilitas, lalu tekan **Upload now**. Clips Kitty merender
-klipnya jika ada suntingan yang belum disimpan dan mengunggahnya langsung ke channel kamu. Tidak
-ada langkah ekspor dan tidak ada halaman publikasi terpisah. Kamu tidak pernah meninggalkan editor.
+Nonaktif secara bawaan. Nyalakan di **Settings → Publish to YouTube** dan jendela
+**Publish** sebuah klip (di halaman Clips atau di editor) mendapat bagian **YouTube (direct
+upload)**: isi judul, deskripsi, tag, thumbnail, playlist, audiens, dan visibilitas, lalu
+tekan **Upload now**. Clips Kitty mengunggah klipnya langsung ke channel kamu. Tidak ada
+langkah ekspor dan tidak ada halaman publikasi terpisah.
 
 Jika kamu membiarkannya nonaktif, tidak ada yang berubah di bagian mana pun dari aplikasi.
 
@@ -649,12 +676,12 @@ sendiri yang mengklasifikasikan video sebagai Short dari bentuk dan durasinya.
 
 ## Publikasikan ke semua platform sekaligus
 
-Juga nonaktif secara bawaan. Nyalakan di **Settings → Publish through WoopSocial**
-dan tab **Publish** muncul di editor: pilih platformmu — atau tekan
-**Everywhere** (Di mana-mana) — tulis judul dan deskripsi sekali saja, dan satu unggahan dikirim ke
-YouTube, TikTok, Instagram, Facebook, X, Threads, LinkedIn, Pinterest, dan
-Bluesky sekaligus. **Publish all** di Clip Editor memproses satu batch penuh,
-dengan jeda supaya selusin klip tidak terunggah pada detik yang sama.
+Juga nonaktif secara bawaan. Nyalakan di **Settings → Publish through WoopSocial** dan di
+jendela **Publish** sebuah klip (di halaman Clips atau di editor) pilih platformmu — atau
+tekan **Everywhere** (Di mana-mana) — dan satu unggahan dikirim ke YouTube, TikTok,
+Instagram, Facebook, X, Threads, LinkedIn, Pinterest, dan Bluesky sekaligus. **Publish all**
+di halaman Clips memproses satu batch penuh, dengan jeda supaya selusin klip tidak terunggah
+pada detik yang sama.
 
 Yang ini **tidak lokal**. Klip dan detailnya dikirim ke layanan
 publikasi, yang mengirimkannya dan menyimpan koneksi ke akun media sosialmu,
@@ -932,9 +959,6 @@ Dokumentasi pengemasan dan rilis:
   membuat akun developer hingga sertifikasi
 - **[packaging/winget/](../../packaging/winget/)**: manifest winget, yang mengarah ke
   installer di atas
-- **[whop-app/](../../whop-app/)**: aplikasi Whop, yang menampilkan Clips Kitty di hadapan
-  anggota komunitas pembuat klip. Hanya halaman pemasaran: tidak memproses
-  video, tidak menyimpan apa pun, dan tidak berkomunikasi dengan aplikasi desktop
 - **[docs/DOCKER.md](../../docs/DOCKER.md)**: menjalankan engine tanpa perlu memasang sendiri
   Python, FFmpeg, dan PyTorch
 - **[PRIVASI](https://colingpt9.github.io/clips-studio/privacy.html)**: apa yang
@@ -950,12 +974,6 @@ Dokumentasi pengemasan dan rilis:
   cara mengatasinya. Semua yang tercantum di sana benar-benar pernah teramati.
 - **[ROADMAP.md](../../ROADMAP.md)**: apa yang sudah dirilis, apa yang berikutnya, dan arah
   jangka panjangnya.
-
-**Ikuti untuk kabar terbaru:**
-[![X (Twitter): @ClipsKitty2](https://img.shields.io/badge/X%20(Twitter)-%40ClipsKitty2-000000?logo=x&logoColor=white)](https://x.com/ClipsKitty2)
-[![Instagram: @ClipsKitty2](https://img.shields.io/badge/Instagram-%40ClipsKitty2-E4405F?logo=instagram&logoColor=white)](https://www.instagram.com/clipskitty2/)
-[![YouTube: @ClipsKitty2](https://img.shields.io/badge/YouTube-%40ClipsKitty2-FF0000?logo=youtube&logoColor=white)](https://www.youtube.com/@ClipsKitty2)
-[![TikTok: @ClipsKitty2](https://img.shields.io/badge/TikTok-%40ClipsKitty2-000000?logo=tiktok&logoColor=white)](https://www.tiktok.com/@clipskitty2)
 
 <a id="roadmap-detail"></a>
 
@@ -990,7 +1008,7 @@ yang lebih sulit ada di bawah, karena "kenapa belum" biasanya lebih berguna dari
 
 ## Lisensi
 
-**GNU AGPL-3.0-or-later**. Lihat [LICENSE](../../LICENSE), dan [NOTICE](../../NOTICE) untuk apa artinya
+**Apache License 2.0** (Apache-2.0). Lihat [LICENSE](../../LICENSE), dan [NOTICE](../../NOTICE) untuk apa artinya
 dalam praktik dan apa saja yang dibundel oleh installer.
 
 Deteksi bola, ring, dan pemain untuk Bola basket memakai model deteksi
@@ -1002,22 +1020,19 @@ Tiga bagian dilisensikan secara terpisah, agar membangun di atas Clips Kitty tet
 
 | Bagian | Lisensi |
 |---|---|
-| Clips Kitty (aplikasinya, engine-nya, repositori ini) | AGPL-3.0-or-later |
+| Clips Kitty (aplikasinya, engine-nya, repositori ini) | Apache-2.0 |
 | SDK plugin, [`sdk/python/`](../../sdk/python/) | MIT ([sdk/python/LICENSE](../../sdk/python/LICENSE)) |
 | Contoh plugin, [`examples/pipelines/scene-cut-highlights/`](../../examples/pipelines/scene-cut-highlights/) dan [`examples/pipelines/keyword-rater/`](../../examples/pipelines/keyword-rater/) | MIT |
 | Salinan daftar Awesome Clips Kitty yang disertakan bersama aplikasi, `plugins/catalog_index.json` (daftarnya adalah [repositori tersendiri](https://github.com/ColinGPT9/awesome-clips-kitty)) | CC0-1.0 |
 
 Plugin, pipeline, dan aplikasi yang dibuat orang lain tetap memakai lisensi apa pun yang dipilih
-pembuatnya; Marketplace menampilkannya di setiap listing. Memakai SDK tidak membuat sebuah
-plugin berada di bawah AGPL.
+pembuatnya; Marketplace menampilkannya di setiap listing.
 
 **Jika kamu memakai aplikasinya, ini tidak mengubah apa pun bagimu.** Pasang, buat klip dari stream-mu,
-unggah klipnya, hasilkan uang darinya. AGPL mengikat orang yang *mendistribusikan* perangkat lunak ini atau
-menjalankan salinan yang *dimodifikasi* sebagai layanan jaringan, bukan orang yang memakainya. Rekaman dan
-klipmu adalah milikmu.
+unggah klipnya, hasilkan uang darinya. Rekaman dan klipmu adalah milikmu.
 
-**Jika kamu memodifikasi dan membagikannya,** perubahanmu dirilis di bawah lisensi yang sama. Itulah
-intinya: perbaikan pada alat yang dibuat untuk kreator tetap tersedia bagi para kreator itu.
+**Jika kamu ingin membangun di atasnya,** fork, ubah, dan rilis ulang, termasuk untuk penggunaan komersial.
+Sertakan file LICENSE dan NOTICE bersama salinanmu dan sebutkan file mana saja yang kamu ubah.
 
 Tetap dibuat untuk dimodifikasi: ganti model, setel prompt, tambahkan platform.
 

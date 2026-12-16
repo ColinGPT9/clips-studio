@@ -27,14 +27,18 @@
 [![Open source](https://img.shields.io/badge/open%20source-yes-brightgreen)](https://github.com/ColinGPT9/clips-studio)
 [![PRs welcome](https://img.shields.io/badge/PRs-welcome-brightgreen)](../../CONTRIBUTING.md)
 [![Docker](https://img.shields.io/badge/docker-compose%20up-2496ED?logo=docker&logoColor=white)](../../docs/DOCKER.md)
+[![ColinGPT9/clips-studio MCP server](https://glama.ai/mcp/servers/ColinGPT9/clips-studio/badges/score.svg)](https://glama.ai/mcp/servers/ColinGPT9/clips-studio)
+[![Last commit](https://img.shields.io/github/last-commit/ColinGPT9/clips-studio)](https://github.com/ColinGPT9/clips-studio/commits/main)
+
+<a href="https://youtu.be/BVlAzSWb-d8"><img src="../demo/clips-kitty-gta6-setup-guide.gif" alt="Guarda la guida alla configurazione di Clips Kitty su YouTube: trasforma una diretta di gaming in una clip verticale con sottotitoli" width="100%"></a>
 
 <a href="https://youtu.be/g1dMqrq-YaI"><img src="https://github.com/user-attachments/assets/2a1bdd85-723e-46d6-b74b-00579c71b6a7" alt="Clips Kitty turning an NBA broadcast into a 9:16 clip that follows the ball" width="100%"></a>
 
-<a id="star-and-share-clips-kitty--goal-225"></a>
+<a id="star-and-share-clips-kitty--goal-900"></a>
 
-### Metti una stella e condividi Clips Kitty ⭐ Obiettivo: 225
+### Metti una stella e condividi Clips Kitty ⭐ Obiettivo: 900
 
-[![Stars so far](https://badgen.net/github/stars/ColinGPT9/clips-studio?label=stars%20so%20far&color=0969da&scale=1.6)](https://github.com/ColinGPT9/clips-studio/stargazers) **su 225**
+[![Stars so far](https://badgen.net/github/stars/ColinGPT9/clips-studio?label=stars%20so%20far&color=0969da&scale=1.6)](https://github.com/ColinGPT9/clips-studio/stargazers) **su 900**
 
 **Per favore, metti una stella al repo e condividilo.** Non ti costa nulla, e dietro
 non c'è alcun budget di marketing, quindi il passaparola è l'unico modo in cui il prossimo
@@ -83,6 +87,10 @@ non c'è limite al numero di clip che crei.
           con le letture in tempo reale di CPU, RAM, GPU e spazio di archiviazione accanto.">
 
 <sub>38 clip da un solo video in 19 minuti, su un solo PC, senza caricare nulla.</sub>
+
+<a href="../GAMING.md"><img src="../store-screenshots/gaming-layout.png" width="100%" alt="Il selettore di layout Gaming / Reaction di Clips Kitty, con riquadri Webcam e Gioco regolabili, layout predefiniti e un'anteprima della clip verticale"></a>
+
+<sub>Inquadra webcam e gioco, poi guarda l'anteprima della clip verticale prima di generarla.</sub>
 
 ---
 
@@ -135,7 +143,7 @@ misurare e nulla da far pagare.
 
 | Strumento | Prezzo, con fatturazione mensile | Piano gratuito | Trova le clip per te | Filigrana | Carica il tuo video | Open source |
 | ---- | --------------------- | --------- | ----------------------- | --------- | ------------------ | ----------- |
-| **Clips Kitty** | Gratis, nessun piano a pagamento | L'intera app | Sì | Mai | No, gira sul tuo PC | Sì, AGPL-3.0 |
+| **Clips Kitty** | Gratis, nessun piano a pagamento | L'intera app | Sì | Mai | No, gira sul tuo PC | Sì, Apache-2.0 |
 | Opus Clip | $15 Starter, $29 Pro | 1080p, con filigrana, scade dopo 3 giorni | Sì | Nel piano gratuito | Sì | No |
 | Klap | $29 Pro, $14 Basic con fatturazione annuale | Un video | Sì | Non indicato | Sì | No |
 | Vizard | $29 Creator, $14.50 con fatturazione annuale | 60 crediti al mese, 720p | Sì | Nel piano gratuito | Sì | No |
@@ -209,10 +217,10 @@ prudente: un tormentone deve ripetersi davvero prima di contare, le conoscenze c
 non vengono più menzionate diventano inattive, e ogni contributo al punteggio che ne deriva è additivo,
 limitato e disattivabile.
 
-**Editor video.** Non distruttivo: rifilature, tagli interni, silenziamenti, parole silenziate, volume,
-dissolvenze, velocità, testo di aggancio, musica e filigrana vengono salvati come operazioni e applicati al momento
-del rendering. C'è anche una chat di modifica con IA (*"allungala di 5 secondi"*, *"il sottotitolo
-dice gost, dovrebbe dire ghost"*), in cui il modello propone e del codice convalidato applica.
+**Editor video.** Clips Kitty Editor, basato sull'editor open source Concat, apre ogni clip
+su una timeline: tagli, silenziamenti, volume, dissolvenze, velocità, sottotitoli, musica,
+look di colore, titoli e immagini sopra il video. Ci sono anche i sottotitoli e il
+doppiaggio in altre lingue. La chat di modifica con IA torna in un prossimo aggiornamento. Le animazioni, aggiunte a mano o con AI Chat, stanno sulla stessa timeline come livelli a sé.
 
 **Elaborazione long-form.** Un percorso 16:9 opzionale che usa la stessa analisi: clip
 orizzontali, tagli della lunghezza adatta a X/Twitter, un highlight reel con il meglio, o la live completa con
@@ -231,6 +239,8 @@ tramite Ollama.
 
 ## Funzionalità
 
+- **Clips Kitty Editor**: un editor video completo dentro l'app, basato sull'editor open source Concat. Modifica apre qualsiasi clip con l'inquadratura dell'IA, i tagli e i sottotitoli pronti da cambiare, e un video intero o un tuo file si apre allo stesso modo. Arriva con l'installer, quindi non c'è altro da scaricare.
+- **Animazioni**: sottopancia, pulsanti di iscrizione, schermate del titolo e altro, fatte con HyperFrames. Chiedine una ad AI Chat o sceglila a mano nella scheda Animazioni dell'editor. Ognuna arriva come livello a sé, che puoi spostare, accorciare o eliminare, e le clip di gaming hanno un GG che compare con un balzo, leggibile sopra qualsiasi gioco.
 - **Rilevamento multimodale delle clip**: momenti valutati 0–100 fondendo ciò che viene detto, l'energia
   dell'audio, l'attività visiva, le reazioni sullo schermo e la forza di hook/payoff. Ogni
   clip che supera la soglia di qualità viene tenuta, senza un limite arbitrario.
@@ -264,12 +274,12 @@ tramite Ollama.
   posizione, parole per riga, maiuscole/minuscole, o disattivati). Correggi un errore di trascrizione riga per riga
   prima dell'esportazione. Con due persone che parlano, i sottotitoli del secondo parlante possono avere
   un altro colore, e quelli attribuiti alla persona sbagliata si possono scambiare a mano.
-- **Chat di modifica con IA**: descrivi cosa non va con parole semplici e la clip viene rimontata.
-- **Ask Clips Kitty**: la casella di testo in fondo alla dashboard. Scrivi cosa vuoi in
+- **Chat di modifica con IA** (torna in un prossimo aggiornamento): descrivi cosa non va con parole semplici e la clip viene rimontata.
+- **AI Chat** (prima Ask Clips Kitty): il pannello di chat accanto a ogni pagina, come un'estensione di chat in VS Code (se lo chiudi, il pulsante AI Chat in alto a destra o Ctrl+Alt+I lo riporta). Scrivi cosa vuoi in
   una frase, per esempio *"fai le clip di questa live, assicurati di includere quando sono morto contro il boss,
   con sottotitoli gialli grandi"*, e lui mette il video in coda, dice al selettore delle clip cosa
-  cercare e imposta le opzioni che hai indicato. **Serve un modello Gemma 4**: vedi
-  [La casella di testo in fondo richiede Gemma 4](#the-text-box-at-the-bottom-needs-gemma-4).
+  cercare e imposta le opzioni che hai indicato. Allega un video con la graffetta e lui ne fa le clip, oppure chiedi un'animazione su una clip. **Serve un modello Gemma 4**: vedi
+  [AI Chat richiede un modello che sappia usare gli strumenti](#ai-chat-needs-a-model-that-can-use-tools).
 - **Titoli, descrizioni e hashtag con IA**, tutti modificabili prima dell'esportazione.
 - **Profili creator**: l'app impara a conoscere ogni creator nel tempo per scegliere e intitolare meglio
   le clip. Tutto resta sul tuo computer, e puoi esaminarlo, correggerlo o cancellarlo.
@@ -281,7 +291,7 @@ tramite Ollama.
 - **Profili di filigrana e branding**: impostazioni predefinite per ogni creator, applicate automaticamente.
 - **Gestione modelli**: cambia il cervello dell'IA dall'interno dell'app; scarica, rimuovi e
   cambia modello con barre di avanzamento e senza terminale.
-- **Pubblica su YouTube dall'editor**: titolo, descrizione, tag, miniatura,
+- **Pubblica su YouTube dalla finestra Publish**: titolo, descrizione, tag, miniatura,
   playlist, pubblico e visibilità, poi Upload now o programmala. Facoltativo, disattivato
   per impostazione predefinita, e usa la tua chiave API di Google.
 - **Feedback dall'app**: segnalazioni di bug con diagnostica raccolta automaticamente, senza bisogno di un account.
@@ -335,9 +345,11 @@ non esiste una build per Mac e il manutentore non ha un Mac su cui testarla. Ved
 
 Eseguirlo dal sorgente richiede le cose che altrimenti l'installer includerebbe per te:
 
-- **Python 3.10+** e **Node.js 18+**
-- **[FFmpeg](https://ffmpeg.org/download.html)** nel tuo PATH
+- **Python 3.11** (con 3.10, o con 3.13 e successivi, non si installano tutte le librerie) e **Node.js 22 LTS**. Installa Python 3.11 con `winget install Python.Python.3.11`.
+- **[FFmpeg](https://ffmpeg.org/download.html) 5.1 o successivo**, oppure `python scripts/fetch_ffmpeg.py` per la versione testata 8.1.2
 - **[Ollama](https://ollama.com)** con un modello scaricato: `ollama pull gemma:7b`
+- **Windows 10 22H2 o 11, x64**, e una CPU con **AVX2**
+- Per la GPU: **driver NVIDIA 580 o successivo** e il PyTorch cu130 dei passaggi qui sotto
 
 <a id="install-and-run"></a>
 
@@ -370,17 +382,31 @@ doppio clic, una barra di avanzamento. Dopodiché funziona offline.
 
 ### Dal sorgente
 
-```bash
-git clone https://github.com/ColinGPT9/clips-studio
-cd clips-studio
-pip install -r requirements.txt
+Esegui ogni riga nella stessa finestra di PowerShell: l'app avvia il `python` di quella finestra. Se il PC non ha una scheda grafica NVIDIA, salta la riga NVIDIA.
+
+```powershell
+git clone https://github.com/ColinGPT9/clips-studio C:\clips-studio
+cd C:\clips-studio
+py -3.11 -m venv .venv
+Set-ExecutionPolicy -Scope Process Bypass -Force    # permette a questa finestra di eseguire Activate.ps1 e npm
+.venv\Scripts\Activate.ps1
+# Solo con scheda grafica NVIDIA: la versione di PyTorch per GPU, prima del resto (saltala senza NVIDIA)
+py -m pip install torch==2.13.0 torchvision==0.28.0 --index-url https://download.pytorch.org/whl/cu130
+py -m pip install -r requirements.txt
+py scripts/fetch_ffmpeg.py        # FFmpeg 8.1.2, a meno che il tuo sia 5.1 o più recente
 
 cd ui
 npm install
-npm run dev        # opens the Clips Kitty desktop app
+$env:CLIPS_KITTY_EDITOR_DIR = "C:\clips-kitty-editor"    # l'editor estratto, vedi sotto
+npm run dev        # apre l'app desktop di Clips Kitty
 ```
 
-L'app avvia automaticamente il proprio motore Python. Incolla un link in **Clip Editor**,
+- **Clips Kitty Editor:** scarica `clips-kitty-editor-windows-x86_64.zip` da [Releases](https://github.com/ColinGPT9/clips-studio/releases) ed estrailo. `CLIPS_KITTY_EDITOR_DIR` è quella cartella, quella con `clips-kitty-editor.exe`.
+- Tieni il percorso della cartella corto e fuori da OneDrive, come `C:\clips-studio`.
+- L'antivirus o Smart App Control possono bloccare `api.exe`, `ollama.exe` o l'editor. Se una parte non si avvia, consentila lì.
+- La volta successiva apri PowerShell in `C:\clips-studio`, esegui di nuovo le righe `Set-ExecutionPolicy`, `Activate.ps1` e `$env:CLIPS_KITTY_EDITOR_DIR`, poi `cd ui` e `npm run dev`.
+
+L'app avvia automaticamente il proprio motore Python. Incolla un link nella **Dashboard**,
 premi *Generate clips* e segui l'avanzamento in tempo reale.
 
 Compilare l'installer da solo richiede un solo comando. Vedi
@@ -460,20 +486,21 @@ momenti migliori. Colmare questa lacuna è l'obiettivo di [#38](https://github.c
 Qualsiasi modello servito da Ollama funziona, e cambiarlo richiede un clic. La traduzione può usare un modello
 *diverso* da quello per le clip. Imposta `llm.translation_model`.
 
+<a id="ai-chat-needs-a-model-that-can-use-tools"></a>
 <a id="the-text-box-at-the-bottom-needs-gemma-4"></a>
 
-### La casella di testo in fondo richiede Gemma 4
+### AI Chat richiede un modello che sappia usare gli strumenti
 
-**Ask Clips Kitty**, la casella di testo in fondo alla dashboard, funziona solo con un modello
+**AI Chat**, il pannello di chat accanto a ogni pagina, funziona solo con un modello
 in grado di usare gli strumenti dell'app. Gemma 4 ci riesce. `gemma:7b` e i modelli Gemma 3 no, e
 la configurazione installa uno di questi su un PC senza scheda grafica o con 8 GB di VRAM o più.
-Lì la casella non funzionerà finché non aggiungi un modello Gemma 4: la versione 2.0 dice *"No installed
-model can use tools"*, e le versioni successive offrono il download direttamente nella casella.
+Lì il pannello non funzionerà finché non aggiungi un modello Gemma 4: la versione 2.0 dice *"No installed
+model can use tools"*, e le versioni successive offrono il download direttamente nel pannello.
 
 Qualunque modello scelga le tue clip, installa accanto a esso un modello Gemma 4 dalla pagina **Models**:
 `gemma4:e4b` su una scheda grafica con 6 GB o più, `gemma4:e2b` con meno. Non devi
-passare a quel modello. La casella lo trova da sola, e le tue clip continuano a essere scelte dal
-modello che hai selezionato. Se invece esegui l'IA tramite OpenRouter, la casella usa quel modello
+passare a quel modello. AI Chat lo trova da solo, e le tue clip continuano a essere scelte dal
+modello che hai selezionato. Se invece esegui l'IA tramite OpenRouter, AI Chat usa quel modello
 e non serve installare nulla.
 
 <a id="tested-hardware-and-performance"></a>
@@ -566,11 +593,12 @@ Vuoi una lingua che non c'è? [#61](https://github.com/ColinGPT9/clips-studio/is
 
 ## Pubblicare su YouTube
 
-Disattivato per impostazione predefinita. Attivalo in **Settings → Publish to YouTube** e nell'editor compare
-una scheda **YouTube**: compila titolo, descrizione, tag, miniatura,
-playlist, pubblico e visibilità, poi premi **Upload now**. Clips Kitty renderizza
-la clip se hai modifiche non salvate e la carica direttamente sul tuo canale. Non
-c'è alcun passaggio di esportazione né una pagina di pubblicazione separata. Non esci mai dall'editor.
+Disattivato per impostazione predefinita. Attivalo in **Settings → Publish to YouTube** e la
+finestra **Publish** di una clip (nella pagina Clips o nell'editor) avrà una sezione
+**YouTube (direct upload)** (YouTube, caricamento diretto): compila titolo, descrizione,
+tag, miniatura, playlist, pubblico e visibilità, poi premi **Upload now**. Clips Kitty
+carica la clip direttamente sul tuo canale. Non c'è alcun passaggio di esportazione né una
+pagina di pubblicazione separata.
 
 Se lo lasci disattivato, nell'app non cambia nulla.
 
@@ -648,12 +676,12 @@ classifica da solo un video come Short in base al formato e alla durata.
 
 ## Pubblicare su tutte le piattaforme insieme
 
-Anche questo è disattivato per impostazione predefinita. Attivalo in **Settings → Publish through WoopSocial**
-e nell'editor compare una scheda **Publish**: scegli le tue piattaforme — oppure premi
-**Everywhere** (Ovunque) — scrivi titolo e descrizione una sola volta, e un unico caricamento arriva a
-YouTube, TikTok, Instagram, Facebook, X, Threads, LinkedIn, Pinterest e
-Bluesky insieme. **Publish all** nel Clip Editor gestisce un intero lotto,
-distanziando i post così che una dozzina di clip non arrivi nello stesso secondo.
+Anche questo è disattivato per impostazione predefinita. Attivalo in **Settings → Publish
+through WoopSocial** e nella finestra **Publish** di una clip (nella pagina Clips o
+nell'editor) scegli le tue piattaforme — oppure premi **Everywhere** (Ovunque) — e un unico
+caricamento arriva a YouTube, TikTok, Instagram, Facebook, X, Threads, LinkedIn, Pinterest e
+Bluesky insieme. **Publish all** nella pagina Clips gestisce un intero lotto, distanziando i
+post così che una dozzina di clip non arrivi nello stesso secondo.
 
 Questa funzione **non è locale**. La clip e i suoi dettagli vengono inviati a un servizio
 di pubblicazione, che li consegna e custodisce i collegamenti ai tuoi account
@@ -931,9 +959,6 @@ Documentazione su pacchetti e release:
   creazione di un account sviluppatore fino alla certificazione
 - **[packaging/winget/](../../packaging/winget/)**: i manifest di winget, che puntano
   all'installer qui sopra
-- **[whop-app/](../../whop-app/)**: l'app Whop, che porta Clips Kitty davanti ai
-  membri delle community di clipping. Solo pagine di marketing: non elabora
-  video, non memorizza nulla e non comunica con l'app desktop
 - **[docs/DOCKER.md](../../docs/DOCKER.md)**: eseguire il motore senza installare tu stesso
   Python, FFmpeg e PyTorch
 - **[PRIVACY](https://colingpt9.github.io/clips-studio/privacy.html)**: cosa
@@ -949,12 +974,6 @@ Documentazione su pacchetti e release:
   le soluzioni alternative. Tutto ciò che c'è è stato effettivamente osservato.
 - **[ROADMAP.md](../../ROADMAP.md)**: cosa è già uscito, cosa viene dopo e la direzione a lungo
   termine.
-
-**Segui gli aggiornamenti:**
-[![X (Twitter): @ClipsKitty2](https://img.shields.io/badge/X%20(Twitter)-%40ClipsKitty2-000000?logo=x&logoColor=white)](https://x.com/ClipsKitty2)
-[![Instagram: @ClipsKitty2](https://img.shields.io/badge/Instagram-%40ClipsKitty2-E4405F?logo=instagram&logoColor=white)](https://www.instagram.com/clipskitty2/)
-[![YouTube: @ClipsKitty2](https://img.shields.io/badge/YouTube-%40ClipsKitty2-FF0000?logo=youtube&logoColor=white)](https://www.youtube.com/@ClipsKitty2)
-[![TikTok: @ClipsKitty2](https://img.shields.io/badge/TikTok-%40ClipsKitty2-000000?logo=tiktok&logoColor=white)](https://www.tiktok.com/@clipskitty2)
 
 <a id="roadmap-detail"></a>
 
@@ -989,7 +1008,7 @@ più difficili è qui sotto, perché "perché non ancora" di solito è più util
 
 ## Licenza
 
-**GNU AGPL-3.0-or-later**. Vedi [LICENSE](../../LICENSE), e [NOTICE](../../NOTICE) per cosa significa
+**Apache License 2.0** (Apache-2.0). Vedi [LICENSE](../../LICENSE), e [NOTICE](../../NOTICE) per cosa significa
 in pratica e cosa include l'installer.
 
 Il rilevamento di pallone, canestro e giocatori nel basket è il
@@ -1001,22 +1020,19 @@ Tre parti hanno una licenza separata, così costruire su Clips Kitty resta sempl
 
 | Parte | Licenza |
 |---|---|
-| Clips Kitty (l'app, il suo motore, questo repository) | AGPL-3.0-or-later |
+| Clips Kitty (l'app, il suo motore, questo repository) | Apache-2.0 |
 | L'SDK per i plugin, [`sdk/python/`](../../sdk/python/) | MIT ([sdk/python/LICENSE](../../sdk/python/LICENSE)) |
 | I plugin di esempio, [`examples/pipelines/scene-cut-highlights/`](../../examples/pipelines/scene-cut-highlights/) e [`examples/pipelines/keyword-rater/`](../../examples/pipelines/keyword-rater/) | MIT |
 | La copia dell'elenco Awesome Clips Kitty distribuita con l'app, `plugins/catalog_index.json` (l'elenco è [un repository a sé](https://github.com/ColinGPT9/awesome-clips-kitty)) | CC0-1.0 |
 
 Plugin, pipeline e app creati da altre persone mantengono la licenza scelta dai loro
-autori; il Marketplace la mostra in ogni scheda. Usare l'SDK non mette un
-plugin sotto AGPL.
+autori; il Marketplace la mostra in ogni scheda.
 
 **Se usi l'app, per te non cambia nulla.** Installala, fai le clip delle tue live,
-pubblica le clip, guadagnaci. L'AGPL vincola chi *distribuisce* il software o
-esegue una copia *modificata* come servizio di rete, non chi lo usa. Il tuo girato e
-le tue clip sono tuoi.
+pubblica le clip, guadagnaci. Il tuo girato e le tue clip sono tuoi.
 
-**Se lo modifichi e lo condividi,** le tue modifiche escono con la stessa licenza. È proprio
-questo il punto: i miglioramenti a uno strumento creato per i creator restano a disposizione di quei creator.
+**Se vuoi costruirci sopra,** fai un fork, modificalo e distribuiscilo, anche per uso commerciale.
+Tieni i file LICENSE e NOTICE nella tua copia e indica quali file hai modificato.
 
 Pensato comunque per essere modificato: cambia i modelli, regola i prompt, aggiungi piattaforme.
 

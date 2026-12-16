@@ -26,14 +26,18 @@
 [![Open source](https://img.shields.io/badge/open%20source-yes-brightgreen)](https://github.com/ColinGPT9/clips-studio)
 [![PRs welcome](https://img.shields.io/badge/PRs-welcome-brightgreen)](../../CONTRIBUTING.md)
 [![Docker](https://img.shields.io/badge/docker-compose%20up-2496ED?logo=docker&logoColor=white)](../../docs/DOCKER.md)
+[![ColinGPT9/clips-studio MCP server](https://glama.ai/mcp/servers/ColinGPT9/clips-studio/badges/score.svg)](https://glama.ai/mcp/servers/ColinGPT9/clips-studio)
+[![Last commit](https://img.shields.io/github/last-commit/ColinGPT9/clips-studio)](https://github.com/ColinGPT9/clips-studio/commits/main)
+
+<a href="https://youtu.be/BVlAzSWb-d8"><img src="../demo/clips-kitty-gta6-setup-guide.gif" alt="在 YouTube 上观看 Clips Kitty 设置指南：把游戏直播变成带字幕的竖屏短片" width="100%"></a>
 
 <a href="https://youtu.be/g1dMqrq-YaI"><img src="https://github.com/user-attachments/assets/2a1bdd85-723e-46d6-b74b-00579c71b6a7" alt="Clips Kitty turning an NBA broadcast into a 9:16 clip that follows the ball" width="100%"></a>
 
-<a id="star-and-share-clips-kitty--goal-225"></a>
+<a id="star-and-share-clips-kitty--goal-900"></a>
 
-### 为 Clips Kitty 点星并分享 ⭐ 目标：225
+### 为 Clips Kitty 点星并分享 ⭐ 目标：900
 
-[![Stars so far](https://badgen.net/github/stars/ColinGPT9/clips-studio?label=stars%20so%20far&color=0969da&scale=1.6)](https://github.com/ColinGPT9/clips-studio/stargazers) **/ 目标 225**
+[![Stars so far](https://badgen.net/github/stars/ColinGPT9/clips-studio?label=stars%20so%20far&color=0969da&scale=1.6)](https://github.com/ColinGPT9/clips-studio/stargazers) **/ 目标 900**
 
 **请给仓库点个星，并分享出去。** 这不花你一分钱。这个项目背后没有任何营销预算，口口相传是让下一位小 YouTuber 或主播知道还有免费选择的唯一途径。
 
@@ -55,6 +59,10 @@
      alt="Clips Kitty 的仪表盘：粘贴 YouTube、Twitch 或 Kick 链接，选择字幕和格式选项；一行已完成的视频显示在 19 分 38 秒内生成了 38 个片段，旁边是实时的 CPU、内存、GPU 和存储读数。">
 
 <sub>一个视频、一台电脑、19 分钟，生成 38 个片段，什么都没有上传。</sub>
+
+<a href="../GAMING.md"><img src="../store-screenshots/gaming-layout.png" width="100%" alt="Clips Kitty 的 Gaming / Reaction 布局选择器，可调整摄像头和游戏画面框，提供布局预设，并可预览竖屏片段"></a>
+
+<sub>框好你的摄像头和游戏画面，然后在生成之前预览竖屏片段。</sub>
 
 ---
 
@@ -102,7 +110,7 @@ Clips Kitty 是云端剪辑工具的开源替代品。真正重要的区别在�
 
 | 工具 | 价格（按月计费） | 免费版 | 自动帮你找片段 | 水印 | 上传你的视频 | 开源 |
 | ---- | --------------------- | --------- | ----------------------- | --------- | ------------------ | ----------- |
-| **Clips Kitty** | 免费，没有付费版 | 整个应用 | 是 | 从不 | 否，在你的电脑上运行 | 是，AGPL-3.0 |
+| **Clips Kitty** | 免费，没有付费版 | 整个应用 | 是 | 从不 | 否，在你的电脑上运行 | 是，Apache-2.0 |
 | Opus Clip | Starter $15，Pro $29 | 1080p，带水印，3 天后过期 | 是 | 免费版有 | 是 | 否 |
 | Klap | Pro $29，Basic 按年计费 $14 | 一个视频 | 是 | 未说明 | 是 | 否 |
 | Vizard | Creator $29，按年计费 $14.50 | 每月 60 点数，720p | 是 | 免费版有 | 是 | 否 |
@@ -151,7 +159,7 @@ flowchart TD
 
 **Creator Profiles（创作者档案）。** 应用会跨视频为每位创作者建立知识库：反复出现的话题、系列、合作者、常用梗，以及持续进行的故事线。这些上下文帮助它写出准确的标题，发现前后呼应的梗。它刻意保持保守：口头禅必须真的重复出现才算数，不再被提及的知识会进入休眠，而且它带来的每一点加分都是附加的、有上限的，并且可以关闭。
 
-**视频编辑器。** 非破坏性编辑：修剪、内部剪切、静音、静音单词、音量、淡入淡出、速度、开头钩子文字、音乐和水印都以操作的形式保存，在渲染时才应用。还有一个 AI 编辑聊天（*"把它加长 5 秒"*、*"字幕写成了 gost，应该是 ghost"*），由模型提出修改，经过校验的代码负责执行。
+**视频编辑器。** Clips Kitty Editor 基于开源的 Concat 编辑器，在时间线上打开每个片段：剪切、静音、音量、淡入淡出、速度、字幕、音乐、调色风格、标题以及叠加在视频上的图片。其他语言的字幕和配音也在这里。AI 编辑聊天会在之后的更新中回来。动画无论是手动添加还是通过 AI Chat 添加，都会作为独立图层放在同一条时间线上。
 
 **长视频处理。** 一条可选的 16:9 路径，使用同样的分析：横屏片段、适合 X/Twitter 时长的剪辑、精选集锦，或去掉冷场的完整直播。
 
@@ -163,6 +171,8 @@ flowchart TD
 
 ## 功能
 
+- **Clips Kitty Editor**：应用内的完整视频编辑器，基于开源编辑器 Concat。对任意片段点“编辑”，它就会带着 AI 的取景、剪辑点和字幕打开，随时可改；整段视频或你自己的文件也能这样打开。它随安装程序一起提供，无需另外下载。
+- **动画**：姓名条、订阅按钮、标题卡等，由 HyperFrames 制作。让 AI Chat 帮你加一个，或在编辑器的“动画”标签页里手动挑选。每个动画都是独立的图层，可以移动、裁剪或删除；游戏片段还有一个在任何游戏画面上都清晰可读的 GG 弹出动画。
 - **多模态片段检测**：融合说话内容、音频兴奋度、画面活跃度、画面中的反应，以及开头钩子/高潮的强度，为每个时刻打 0–100 分。每个达到质量线的片段都会保留，没有随意设定的数量上限。
 - **识别说话人的人脸追踪**：YOLOv8 姿态检测让主体保持居中；在多人画面中，镜头会跟随**真正在说话的人**，由 TalkNet 主动说话人检测根据人脸和音频共同判断，而不是根据动作。说话人换了，画面会像剪辑师那样直接**切**过去，而不是平移扫过去。只裁切构图：从不拉伸，从不变形。
 - **Podcast mode（播客模式）**：对于多机位素材，每个镜头都对准 TalkNet 听到正在说话的那个人，得到稳定的裁切；裁切在机位切换的那一帧准确换过去，没有平移。在较长的镜头里，会切到说话一秒或更久的新说话人，一声短笑不会让它移动。
@@ -173,8 +183,8 @@ flowchart TD
 
   参见 [docs/SPORTS.md](../../docs/SPORTS.md)。
 - **可编辑的烧录字幕**：逐词同步，样式随你设置（颜色、大小、位置、每行字数、大小写，或者关闭）。导出前可以逐行修正转写错误。有两个人说话时，第二位说话人的字幕可以换一种颜色，认错了的也可以手动改过来。
-- **AI 编辑聊天**：用大白话说出哪里不对，它就会重新剪。
-- **Ask Clips Kitty**：仪表盘底部的文本框。用一句话说出你想要什么，比如*"剪一下这场直播，一定要包括我被 boss 打死的那段，用大号黄色字幕"*，它就会把视频加入队列，告诉片段挑选器要找什么，并设置你提到的选项。**它需要 Gemma 4 模型**：参见[底部的文本框需要 Gemma 4](#the-text-box-at-the-bottom-needs-gemma-4)。
+- **AI 编辑聊天**（之后的更新中回归）：用大白话说出哪里不对，它就会重新剪。
+- **AI Chat**（原名 Ask Clips Kitty）：停靠在每个页面旁边的聊天面板，就像 VS Code 里的聊天扩展（关掉后，点右上角的 AI Chat 按钮或按 Ctrl+Alt+I 就能找回）。用一句话说出你想要什么，比如*"剪一下这场直播，一定要包括我被 boss 打死的那段，用大号黄色字幕"*，它就会把视频加入队列，告诉片段挑选器要找什么，并设置你提到的选项。用回形针按钮附上一个视频，它就会帮你剪成片段；也可以让它给某个片段加动画。**它需要 Gemma 4 模型**：参见[AI Chat 需要能使用工具的模型](#ai-chat-needs-a-model-that-can-use-tools)。
 - **AI 生成标题、简介和话题标签**，导出前都可以编辑。
 - **Creator Profiles（创作者档案）**：应用会随着时间了解每位创作者，从而更好地挑选片段、起标题。所有内容都留在你的电脑上，你可以查看、更正或清除。
 - **多语言发布**：19 种语言，烧录之前可以先审阅。
@@ -182,7 +192,7 @@ flowchart TD
 - **长视频导出**：16:9 片段、集锦，或去除重复内容的直播剪辑版。集锦的简介带有**章节时间戳**，观众可以在 YouTube 上在各个时刻之间跳转。
 - **水印和品牌配置**：按创作者设置的默认值会自动应用。
 - **模型管理器**：在应用内更换 AI 大脑；下载、删除和切换模型都有进度条，不需要终端。
-- **在编辑器里直接发布到 YouTube**：标题、简介、标签、缩略图、播放列表、受众和可见性，然后立即上传或定时发布。可选功能，默认关闭，使用的是你自己的 Google API 密钥。
+- **在 Publish 窗口中发布到 YouTube**：标题、简介、标签、缩略图、播放列表、受众和可见性，然后立即上传或定时发布。可选功能，默认关闭，使用的是你自己的 Google API 密钥。
 - **应用内反馈**：自动收集诊断信息的错误报告，不需要账户。
 - **无障碍界面**：键盘焦点、减少动态效果、可调整的字体和字号。
 
@@ -224,9 +234,11 @@ flowchart TD
 
 从源码运行，需要安装程序原本会帮你打包好的那些东西：
 
-- **Python 3.10+** 和 **Node.js 18+**
-- PATH 中可用的 **[FFmpeg](https://ffmpeg.org/download.html)**
+- **Python 3.11**（3.10 以及 3.13 或更新版本无法安装全部库）和 **Node.js 22 LTS**。可以用 `winget install Python.Python.3.11` 安装 Python 3.11。
+- **[FFmpeg](https://ffmpeg.org/download.html) 5.1 或更新版本**，或者用 `python scripts/fetch_ffmpeg.py` 获取经过测试的 8.1.2
 - 已经拉取了模型的 **[Ollama](https://ollama.com)**：`ollama pull gemma:7b`
+- **Windows 10 22H2 或 11，x64**，以及支持 **AVX2** 的 CPU
+- 使用 GPU：**NVIDIA 驱动 580 或更新版本**，以及下面步骤里的 cu130 版 PyTorch
 
 <a id="install-and-run"></a>
 
@@ -246,17 +258,31 @@ flowchart TD
 
 ### 从源码运行
 
-```bash
-git clone https://github.com/ColinGPT9/clips-studio
-cd clips-studio
-pip install -r requirements.txt
+每一行都在同一个 PowerShell 窗口里运行：应用会启动这个窗口里的 `python`。如果电脑没有 NVIDIA 显卡，请跳过 NVIDIA 那一行。
+
+```powershell
+git clone https://github.com/ColinGPT9/clips-studio C:\clips-studio
+cd C:\clips-studio
+py -3.11 -m venv .venv
+Set-ExecutionPolicy -Scope Process Bypass -Force    # 允许这个窗口运行 Activate.ps1 和 npm
+.venv\Scripts\Activate.ps1
+# 仅限 NVIDIA 显卡：先装 GPU 版 PyTorch（没有 NVIDIA 就跳过）
+py -m pip install torch==2.13.0 torchvision==0.28.0 --index-url https://download.pytorch.org/whl/cu130
+py -m pip install -r requirements.txt
+py scripts/fetch_ffmpeg.py        # FFmpeg 8.1.2，如果你的是 5.1 或更新版本就不需要
 
 cd ui
 npm install
-npm run dev        # opens the Clips Kitty desktop app
+$env:CLIPS_KITTY_EDITOR_DIR = "C:\clips-kitty-editor"    # 解压后的编辑器，见下文
+npm run dev        # 打开 Clips Kitty 桌面应用
 ```
 
-应用会自动启动它自己的 Python 引擎。在 **Clip Editor**（片段编辑器）中粘贴链接，点击 *Generate clips*（生成片段），就能实时看到进度。
+- **Clips Kitty Editor：**从 [Releases](https://github.com/ColinGPT9/clips-studio/releases) 下载 `clips-kitty-editor-windows-x86_64.zip` 并解压。`CLIPS_KITTY_EDITOR_DIR` 就是这个文件夹，也就是放着 `clips-kitty-editor.exe` 的那个。
+- 文件夹路径要短，并且不要放在 OneDrive 里，例如 `C:\clips-studio`。
+- 杀毒软件或智能应用控制（Smart App Control）可能会拦截 `api.exe`、`ollama.exe` 或编辑器。如果某个部分启动不了，请在那里允许它。
+- 以后再启动时，在 `C:\clips-studio` 打开 PowerShell，重新运行 `Set-ExecutionPolicy`、`Activate.ps1` 和 `$env:CLIPS_KITTY_EDITOR_DIR` 这几行，然后运行 `cd ui` 和 `npm run dev`。
+
+应用会自动启动它自己的 Python 引擎。在 **Dashboard**（仪表板）中粘贴链接，点击 *Generate clips*（生成片段），就能实时看到进度。
 
 自己构建安装程序只需要一条命令。参见 [CONTRIBUTING.md](../../CONTRIBUTING.md#building-the-windows-installer)。
 
@@ -321,13 +347,14 @@ docker compose run --rm ui npm run typecheck
 
 Ollama 能提供的任何模型都能用，切换只要点一下。翻译可以使用和剪辑*不同*的模型，设置 `llm.translation_model` 即可。
 
+<a id="ai-chat-needs-a-model-that-can-use-tools"></a>
 <a id="the-text-box-at-the-bottom-needs-gemma-4"></a>
 
-### 底部的文本框需要 Gemma 4
+### AI Chat 需要能使用工具的模型
 
-**Ask Clips Kitty**，也就是仪表盘底部的文本框，只能配合能调用应用工具的模型使用。Gemma 4 可以。`gemma:7b` 和 Gemma 3 系列模型不行，而在没有显卡、或者显存 8 GB 及以上的电脑上，安装程序装的正是其中之一。在这些电脑上，除非你添加一个 Gemma 4 模型，否则这个文本框用不了：2.0 版会显示 *"No installed model can use tools"*（没有已安装的模型可以使用工具），之后的版本会直接在文本框里提供下载。
+**AI Chat**，也就是每个页面旁边的聊天面板，只能配合能调用应用工具的模型使用。Gemma 4 可以。`gemma:7b` 和 Gemma 3 系列模型不行，而在没有显卡、或者显存 8 GB 及以上的电脑上，安装程序装的正是其中之一。在这些电脑上，除非你添加一个 Gemma 4 模型，否则这个面板用不了：2.0 版会显示 *"No installed model can use tools"*（没有已安装的模型可以使用工具），之后的版本会直接在面板里提供下载。
 
-无论用哪个模型挑选片段，都请在 **Models** 页面上另外装一个 Gemma 4 模型：显卡显存 6 GB 或以上装 `gemma4:e4b`，更少的话装 `gemma4:e2b`。你不必切换到它。文本框会自己找到它，你的片段仍然由你选的模型来挑。如果你改用 OpenRouter 运行 AI，文本框会使用那个模型，什么都不用装。
+无论用哪个模型挑选片段，都请在 **Models** 页面上另外装一个 Gemma 4 模型：显卡显存 6 GB 或以上装 `gemma4:e4b`，更少的话装 `gemma4:e2b`。你不必切换到它。AI Chat 会自己找到它，你的片段仍然由你选的模型来挑。如果你改用 OpenRouter 运行 AI，AI Chat 会使用那个模型，什么都不用装。
 
 <a id="tested-hardware-and-performance"></a>
 
@@ -386,7 +413,7 @@ Clips Kitty 每天都在这台机器上开发和测试，所以如果你想对�
 
 ## 发布到 YouTube
 
-默认关闭。在 **Settings → Publish to YouTube**（设置 → 发布到 YouTube）中开启后，编辑器里会出现一个 **YouTube** 标签页：填写标题、简介、标签、缩略图、播放列表、受众和可见性，然后点击 **Upload now**（立即上传）。如果你有未保存的编辑，Clips Kitty 会先渲染片段，然后直接上传到你的频道。没有导出步骤，也没有单独的发布页面。你始终不用离开编辑器。
+默认关闭。在 **Settings → Publish to YouTube**（设置 → 发布到 YouTube）中开启后，片段的 **Publish**（发布）窗口（在 Clips 页面或编辑器中）会多出一个 **YouTube (direct upload)**（YouTube 直接上传）部分：填写标题、简介、标签、缩略图、播放列表、受众和可见性，然后点击 **Upload now**（立即上传）。Clips Kitty 会把片段直接上传到你的频道。没有导出步骤，也没有单独的发布页面。
 
 如果你保持关闭，应用里的任何地方都不会有变化。
 
@@ -438,7 +465,7 @@ Shorts 不需要任何特殊处理：没有单独的模式，也不需要 `#Shor
 
 ## 一次发布到所有平台
 
-同样默认关闭。在 **Settings → Publish through WoopSocial**（设置 → 通过 WoopSocial 发布）中开启后，编辑器里会出现一个 **Publish**（发布）标签页：选择你的平台——或者点击 **Everywhere**（全部平台）——标题和简介只写一次，一次上传就会同时发到 YouTube、TikTok、Instagram、Facebook、X、Threads、LinkedIn、Pinterest 和 Bluesky。Clip Editor 中的 **Publish all**（全部发布）可以处理一整批，并且会错开时间，免得十几个片段在同一秒发出去。
+同样默认关闭。在 **Settings → Publish through WoopSocial**（设置 → 通过 WoopSocial 发布）中开启后，在片段的 **Publish**（发布）窗口（在 Clips 页面或编辑器中）选择你的平台——或者点击 **Everywhere**（全部平台）——一次上传就会同时发到 YouTube、TikTok、Instagram、Facebook、X、Threads、LinkedIn、Pinterest 和 Bluesky。Clips 页面中的 **Publish all**（全部发布）可以处理一整批，并且会错开时间，免得十几个片段在同一秒发出去。
 
 这项功能**不是本地的**。片段及其信息会发送到一个发布服务，由它负责投递，并保管与你社交账户的连接，所以 Clips Kitty 从不索要任何社交平台的密码。应用的其他部分仍然在你的电脑上运行。
 
@@ -620,7 +647,6 @@ claude mcp add clips-kitty -- python main.py mcp
 - **[docs/RELEASING.md](../../docs/RELEASING.md)**：构建和发布 Windows 安装程序，这是主要的发布渠道
 - **[docs/MSSTORE.md](../../docs/MSSTORE.md)**：Microsoft Store 安装包，从创建开发者账户一直到认证
 - **[packaging/winget/](../../packaging/winget/)**：winget 清单，指向上面的安装程序
-- **[whop-app/](../../whop-app/)**：Whop 应用，把 Clips Kitty 展示给剪辑社区的成员。只有营销页面：它不处理视频，不存储任何东西，也不与桌面应用通信
 - **[docs/DOCKER.md](../../docs/DOCKER.md)**：不用自己安装 Python、FFmpeg 和 PyTorch 就能运行引擎
 - **[隐私](https://colingpt9.github.io/clips-studio/privacy.html)**：应用存储什么，以及什么可能离开你的机器（简短回答：什么都不会，除非你提交错误报告）
 
@@ -631,12 +657,6 @@ claude mcp add clips-kitty -- python main.py mcp
 - **[CHANGELOG.md](../../CHANGELOG.md)**：每个版本改了什么，用通俗的话说明。
 - **[KNOWN-ISSUES.md](../../KNOWN-ISSUES.md)**：目前有哪些问题或缺失，以及变通办法。上面的每一条都是实际观察到的。
 - **[ROADMAP.md](../../ROADMAP.md)**：已经发布的、接下来要做的，以及长期方向。
-
-**关注获取更新：**
-[![X (Twitter): @ClipsKitty2](https://img.shields.io/badge/X%20(Twitter)-%40ClipsKitty2-000000?logo=x&logoColor=white)](https://x.com/ClipsKitty2)
-[![Instagram: @ClipsKitty2](https://img.shields.io/badge/Instagram-%40ClipsKitty2-E4405F?logo=instagram&logoColor=white)](https://www.instagram.com/clipskitty2/)
-[![YouTube: @ClipsKitty2](https://img.shields.io/badge/YouTube-%40ClipsKitty2-FF0000?logo=youtube&logoColor=white)](https://www.youtube.com/@ClipsKitty2)
-[![TikTok: @ClipsKitty2](https://img.shields.io/badge/TikTok-%40ClipsKitty2-000000?logo=tiktok&logoColor=white)](https://www.tiktok.com/@clipskitty2)
 
 <a id="roadmap-detail"></a>
 
@@ -655,7 +675,7 @@ claude mcp add clips-kitty -- python main.py mcp
 
 ## 许可证
 
-**GNU AGPL-3.0-or-later**。参见 [LICENSE](../../LICENSE)，以及 [NOTICE](../../NOTICE)，后者说明了这在实践中意味着什么，以及安装程序打包了哪些东西。
+**Apache License 2.0**（Apache-2.0）。参见 [LICENSE](../../LICENSE)，以及 [NOTICE](../../NOTICE)，后者说明了这在实践中意味着什么，以及安装程序打包了哪些东西。
 
 篮球的球、篮筐和球员检测使用的是 [E-BARD](https://github.com/GabrieleGiudic/E-BARD) 检测模型（YOLOv8n），未经修改，按 CC BY 4.0 使用。感谢作者将它公开发布。其他所有打包的组件及其许可证都列在 [NOTICE](../../NOTICE) 中。
 
@@ -663,16 +683,16 @@ claude mcp add clips-kitty -- python main.py mcp
 
 | 部分 | 许可证 |
 |---|---|
-| Clips Kitty（应用、它的引擎、本仓库） | AGPL-3.0-or-later |
+| Clips Kitty（应用、它的引擎、本仓库） | Apache-2.0 |
 | 插件 SDK，[`sdk/python/`](../../sdk/python/) | MIT（[sdk/python/LICENSE](../../sdk/python/LICENSE)） |
 | 示例插件，[`examples/pipelines/scene-cut-highlights/`](../../examples/pipelines/scene-cut-highlights/) 和 [`examples/pipelines/keyword-rater/`](../../examples/pipelines/keyword-rater/) | MIT |
 | 随应用附带的 Awesome Clips Kitty 清单副本，`plugins/catalog_index.json`（该清单是[一个独立的仓库](https://github.com/ColinGPT9/awesome-clips-kitty)） | CC0-1.0 |
 
-其他人制作的插件、管线和应用，保留其作者选择的许可证；Marketplace 会在每个条目上显示它。使用 SDK 并不会让插件受 AGPL 约束。
+其他人制作的插件、管线和应用，保留其作者选择的许可证；Marketplace 会在每个条目上显示它。
 
-**如果你只是使用这个应用，这对你没有任何影响。** 安装它，剪你的直播，发布片段，靠它们赚钱。AGPL 约束的是*分发*这个软件、或者把*修改过的*副本作为网络服务运行的人，而不是使用它的人。你的素材和片段都归你所有。
+**如果你只是使用这个应用，这对你没有任何影响。** 安装它，剪你的直播，发布片段，靠它们赚钱。你的素材和片段都归你所有。
 
-**如果你修改并分享它，** 你的修改要以同样的许可证发布。这正是用意所在：对一款为创作者打造的工具所做的改进，会继续留给这些创作者使用。
+**如果你想在它的基础上构建，** 可以 fork、修改并发布它，包括商业用途。请在你的副本中保留 LICENSE 和 NOTICE 文件，并注明你修改了哪些文件。
 
 它依然是为了被修改而打造的：更换模型、调整提示词、添加平台。
 

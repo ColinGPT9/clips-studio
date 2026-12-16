@@ -1,0 +1,108 @@
+<!doctype html>
+<!--
+  gg-pop: an in-app Clips Kitty template (Animations by hand, 2026-12-01).
+
+  A big "GG" pops in over the game and out again: a fast scale-in with a
+  little overshoot, a thick outline and a glow so it reads over any game,
+  a small breathe while it holds, then out. Everything around the words is
+  transparent.
+
+  No GSAP and no outside script at all: the motion is one Web Animations API
+  animation (element.animate with fill "both", paused; HyperFrames seeks it
+  in document time). Every value is a function of time, so seeking is exact.
+  Drawn relative to the canvas (1080x1920, 1920x1080, 1080x1080).
+
+  Variables:
+    - text (string, default "GG"): the words, at most 16 characters.
+    - fill, outline, glow (colors): the letters, their stroke, the glow.
+    - size (small | medium | large, default large).
+    - place (upper | center | lower, default center).
+-->
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <style>
+      *, *::before, *::after { box-sizing: border-box; }
+      html, body { width: 1080px; height: 1920px; margin: 0; overflow: hidden; background: transparent; }
+      #gg-stage { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+      #gg-line { position: absolute; left: 0; width: 100%; height: 0; display: flex; align-items: center;
+                 justify-content: center; }
+      #gg-word {
+        display: block; white-space: nowrap; line-height: 1; font-family: "Montserrat", sans-serif;
+        font-weight: 900; paint-order: stroke fill; transform-origin: 50% 50%; will-change: transform, opacity;
+      }
+    </style>
+  </head>
+  <body>
+    <div
+      id="gg-pop"
+      data-composition-id="gg-pop"
+      data-start="0"
+      data-duration="1.6"
+      data-width="1080"
+      data-height="1920"
+      data-composition-variables='[
+        { "id": "text", "type": "string", "role": "text", "label": "Text", "description": "The words that pop in, like GG, GG WP or NICE.", "default": "GG" },
+        { "id": "fill", "type": "color", "role": "style", "label": "Letter colour", "description": "The colour of the letters.", "default": "#ffffff" },
+        { "id": "outline", "type": "color", "role": "style", "label": "Outline colour", "description": "The thick outline around the letters.", "default": "#000000" },
+        { "id": "glow", "type": "color", "role": "style", "label": "Glow colour", "description": "The glow around the outline.", "default": "#ffd400" },
+        { "id": "size", "type": "enum", "role": "style", "label": "Size", "description": "How big the words are.", "default": "large", "options": [{ "value": "small", "label": "Small" }, { "value": "medium", "label": "Medium" }, { "value": "large", "label": "Large" }] },
+        { "id": "place", "type": "enum", "role": "style", "label": "Place", "description": "Where the words sit on the screen.", "default": "center", "options": [{ "value": "upper", "label": "Upper" }, { "value": "center", "label": "Center" }, { "value": "lower", "label": "Lower" }] }
+      ]'
+    >
+      <div id="gg-stage" data-layout-allow-overflow=""><div id="gg-line"><div id="gg-word">GG</div></div></div>
+    </div>
+
+    <script>
+      (function () {
+        var word = document.getElementById("gg-word");
+        var host = word.closest("[data-composition-id]");
+        var vars = window.__hyperframes && window.__hyperframes.getVariables ? window.__hyperframes.getVariables() : {};
+        var W = Number(host.getAttribute("data-width")) || 1080;
+        var H = Number(host.getAttribute("data-height")) || 1920;
+        var D = Number(host.getAttribute("data-duration")) || 1.6;
+        function colour(v, d) { return /^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$/.test(v || "") ? v : d; }
+
+        var text = String(vars.text == null || vars.text === "" ? "GG" : vars.text).slice(0, 16);
+        var fill = colour(vars.fill, "#ffffff");
+        var outline = colour(vars.outline, "#000000");
+        var glow = colour(vars.glow, "#ffd400");
+        var cap = { small: 0.2, medium: 0.28, large: 0.38 }[vars.size] || 0.38;
+        var centre = { upper: 0.3, center: 0.42, lower: 0.62 }[vars.place] || 0.42;
+        // Montserrat Black is in HyperFrames' own font cache (no download).
+        // Its capitals run about 0.82 em wide, plus the outline, so the size
+        // that fits 86 % of the width needs no measuring (and no wait for
+        // the font), capped at the chosen size.
+        var em = 0.82 * Math.max(1, text.length) + 0.2;
+        var size = Math.max(24, Math.min(cap * Math.min(W, H), (0.86 * W) / em));
+
+        word.textContent = text;
+        word.style.fontSize = size.toFixed(1) + "px";
+        word.style.color = fill;
+        word.style.webkitTextStroke = (0.14 * size).toFixed(1) + "px " + outline;
+        word.style.textShadow =
+          "0 0 " + (0.08 * size).toFixed(1) + "px " + glow + ", 0 0 " + (0.12 * size).toFixed(1) + "px " + glow +
+          ", 0 " + (0.04 * size).toFixed(1) + "px " + (0.06 * size).toFixed(1) + "px rgba(0,0,0,0.6)";
+        document.getElementById("gg-line").style.top = (centre * H).toFixed(1) + "px";
+
+        // In 0.26 s with the overshoot, hold with a small breathe, out in 0.28 s.
+        // A short layer shrinks the in and out in proportion.
+        var k = Math.min(1, D / 0.7);
+        var tIn = 0.12 * k, tSettle = 0.26 * k, tOut = 0.28 * k;
+        var holdEnd = Math.max(tSettle, D - tOut);
+        function at(t) { return Math.max(0, Math.min(1, t / D)); }
+        var frames = [
+          { offset: 0, transform: "scale(0.35)", opacity: 1, easing: "cubic-bezier(0.2, 0.8, 0.3, 1)" },
+          { offset: at(tIn), transform: "scale(1.18)", opacity: 1, easing: "ease-out" },
+          { offset: at(tIn + (tSettle - tIn) * 0.55), transform: "scale(0.96)", opacity: 1, easing: "ease-out" },
+          { offset: at(tSettle), transform: "scale(1)", opacity: 1, easing: "ease-in-out" },
+          { offset: at(tSettle + (holdEnd - tSettle) / 2), transform: "scale(1.02)", opacity: 1, easing: "ease-in-out" },
+          { offset: at(holdEnd), transform: "scale(1)", opacity: 1, easing: "ease-in" },
+          { offset: 1, transform: "scale(1.25)", opacity: 0 },
+        ];
+        var anim = word.animate(frames, { duration: D * 1000, delay: 0, fill: "both" });
+        anim.pause();
+      })();
+    </script>
+  </body>
+</html>

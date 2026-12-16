@@ -62,8 +62,6 @@ totals). Purpose column cites the file that says so.
 | `docs/` | API.md, EXTENDING.md, RELEASING.md, MSSTORE.md, DOCKER.md, AI-BACKENDS.md, SPORTS.md, GAMING.md, REMOTE-RENDERING.md, …; `docs/platform/BRIEF.md` (the open-platform brief) | — | `ls docs` |
 | `skills/clips-kitty/SKILL.md` | an agent skill for MCP clients | — | `README.md:738-739` |
 | `site/` | static website (GitHub Pages + HF Space mirror) | — | `.github/workflows/mirror.yml` |
-| `web/` | "Clips Kitty Web": a browser-only Next.js taster, no server, OpenRouter + ffmpeg.wasm | — | `web/README.md` |
-| `whop-app/` | marketing pages only; never talks to the engine | — | `whop-app/README.md` |
 | `feedback-relay/`, `twitch-proxy/` | Cloudflare Workers (bug-report relay; CORS proxy for the web version) | — | their `README.md` |
 | `assets/outro/` | 4 prebuilt end-card MP4s (build inputs, bundled) | — | `.gitignore` `!assets/outro/*.mp4`, `clips-studio.spec` |
 | `data/` | runtime artefacts, gitignored | — | `.gitignore` `data/` |
@@ -124,8 +122,8 @@ http://127.0.0.1:8765; style-src 'self' 'unsafe-inline'`
 | Schema version | **none**: SQLite migrations are additive `ALTER TABLE … ADD COLUMN` guarded by `PRAGMA table_info` | `core/state.py:527-553` `_migrate()` | — |
 | Changelog | `## Unreleased`, `## 2.0.0`, `1.2.0`, `1.1.4`, `1.1.3`, `0.1.2 (2026-08-10)`, `0.1.1`, `0.1.0`; written for creators; Added/Changed/Fixed subsections; `(#NNN)` issue refs | `CHANGELOG.md:1-78,157,622,758,836,904-955` | release notes in-app (`ui/build/release-notes.md`) |
 
-The website download buttons and `whop-app/lib/content.ts` / `web/lib/content.ts`
-`VERSION` carry the version too and must be bumped by hand (`docs/RELEASING.md` "The
+The website download buttons and Clips Kitty Web's `VERSION` (in its own repo,
+ColinGPT9/clips-kitty-web) carry the version too and must be bumped by hand (`docs/RELEASING.md` "The
 website's download buttons name the version").
 
 ---
@@ -429,7 +427,7 @@ An `appx:` block (identity `ClipsStudio.ClipsStudio`, publisher
 
 | Script | Fetches | Puts it in | Licence note written |
 |---|---|---|---|
-| `scripts/fetch_ffmpeg.py` | gyan.dev `ffmpeg-release-essentials.zip` (GPL build, libx264) → `ffmpeg.exe`, `ffprobe.exe` | `vendor/ffmpeg/` | `README-FFMPEG.txt` (source offer) |
+| `scripts/fetch_ffmpeg.py` | gyan.dev FFmpeg 8.1.2 essentials build (GPL, libx264), pinned by URL and SHA-256 → `ffmpeg.exe`, `ffprobe.exe` | `vendor/ffmpeg/` | `README-FFMPEG.txt` (source offer) |
 | `scripts/fetch_ollama.py` | `ollama-windows-amd64.zip` pinned `OLLAMA_VERSION = "v0.32.6"`, full tree incl. `lib/` GPU runners, zip-slip guarded | `vendor/ollama/` + `VERSION.txt` | `README-OLLAMA.txt` (MIT) |
 | `scripts/fetch_whisper.py` | `faster_whisper.utils.download_model` for `small` and `large-v3-turbo` | `vendor/whisper/<size>/` | `README-WHISPER.txt` (MIT) |
 | `scripts/fetch_asd_model.py` | TalkNet `pretrain_TalkSet.model` from two HF mirrors, min 50 MB | `models/` | (MIT, `NOTICE`) |
@@ -446,7 +444,7 @@ stale-backend timestamp check), `scripts/sign_msix.py` (self-signed test install
 
 Windows (`scripts/build_msix.py` exits on non-win32; NSIS/rcedit/`.exe` assumptions in
 `build_installer.py`), Python with `requirements.txt` + `requirements-build.txt`
-(`pyinstaller>=6.21.0`) + **CUDA torch from `--index-url …/whl/cu130`** (not in
+(`pyinstaller>=6.22.3`) + **CUDA torch from `--index-url …/whl/cu130`** (not in
 requirements; the build refuses a CPU torch, `scripts/build_installer.py` `check_tools`),
 Node 18+ / npm (CI uses Node 20, `.github/workflows/ci.yml`). Code signing: none
 (`KNOWN-ISSUES.md` "Windows warns that the app is unsigned"; `ROADMAP.md` Outstanding).
@@ -461,7 +459,7 @@ Node 18+ / npm (CI uses Node 20, `.github/workflows/ci.yml`). Code signing: none
 | Microsoft Store | `Clips Kitty-<v>-x64.appx` (~6 GB, under the 25 GB cap), unsigned (Microsoft re-signs) | Partner Center, Store ID `9NB6XT7DSQZZ`; "Start update" per release | the Store updates it; electron-updater is never wired (`process.windowsStore` check); donate opens system browser | `docs/MSSTORE.md`; `ui/src/main/distribution.ts`; `ui/src/main/updater.ts` `isMicrosoftStore()` branch |
 | winget | manifests for `ColinGPT9.ClipsKitty` pointing at the GitHub Web Setup URL + SHA256; `InstallerType: nullsoft`, `Scope: user`, `/S` silent | PR to `microsoft/winget-pkgs` (accepted at 2.0.0, PR #425676) | winget runs the same installer | `packaging/winget/*.yaml`, `packaging/winget/README.md` |
 | Docker (contributors) | `ghcr.io/colingpt9/clips-studio-engine:latest`, `python:3.11-slim`, CPU torch, `CMD serve --host 0.0.0.0` | GHCR, published manually or on `v*` tags | `docker compose pull` | `Dockerfile`, `docker-compose.yml`, `.github/workflows/docker-image.yml` |
-| Website / web taster | `site/` (Pages + HF Space), `web/` (Vercel, Next static) | | force-pushed mirror | `.github/workflows/mirror.yml`, `docs/MIRRORS.md`, `web/README.md` |
+| Website / web taster | `site/` (Pages + HF Space); the web taster is in its own repo, ColinGPT9/clips-kitty-web (Vercel, Next static) | | force-pushed mirror | `.github/workflows/mirror.yml`, `docs/MIRRORS.md` |
 
 Release checklist specifics: tag `v<version>` must match `ui/package.json`; upload the
 payload first and the feed file **last** (an update exists the moment `latest.yml`
@@ -515,7 +513,7 @@ download beyond a 1-second size poll (`ui/src/main/updater.ts` `watchPackageDown
   `yt-dlp` (no ceiling); `nvidia-cublas-cu12` only on `sys_platform == "win32"`;
   `piper-tts` bundled since 1.1.3; comments give the reason for every line. `torch`
   is deliberately absent (CPU vs CUDA chosen by index URL). `requirements-build.txt`:
-  `pyinstaller>=6.21.0`. `requirements-chatgpt.txt`: optional `openai-codex` (not in
+  `pyinstaller>=6.22.3`. `requirements-chatgpt.txt`: optional `openai-codex` (not in
   the installer). `pyproject.toml` has **no build system** ("Clips Kitty ships as a
   frozen application, not a pip package").
 * Dependabot: weekly, grouped, **no major bumps** for pip, npm or actions
@@ -661,7 +659,7 @@ in-process, all compiled into the freeze):
 * The Hugging Face model repo already used for payloads is the proven large-file host; GitHub releases cap at 2 GiB (`docs/RELEASING.md`; `ui/electron-builder.yml` publish).
 * The OBS plugin, MCP clients and the agent skill show third-party code driving the engine over HTTP/stdio without being inside it (`PROJECTS.md`; `server/mcp.py`; `skills/clips-kitty/SKILL.md`).
 * Cloudflare Workers (`feedback-relay/`, `twitch-proxy/`) are the project's pattern for small hosted services with no app coupling (`feedback-relay/README.md`; `twitch-proxy/README.md`).
-* `web/` and `whop-app/` are separate deployables with their own `VERSION` constants (`docs/RELEASING.md`; `web/README.md`; `whop-app/README.md`).
+* Clips Kitty Web is a separate deployable in its own repo (ColinGPT9/clips-kitty-web) with its own `VERSION` constant (`docs/RELEASING.md`).
 
 **Needs docs**
 * The frozen-build layout (`resources/backend/api.exe` + `_internal/...`) is only described across spec comments, `electron-builder.yml` and `ui/src/main/index.ts` (`clips-studio.spec`; `ui/electron-builder.yml`; `ui/src/main/index.ts` `startOllama`).
