@@ -268,7 +268,13 @@ def subtitles_filter(ass_path: Path) -> str:
     (the filter is given the bare name, and FFmpeg's working folder is the
     file's). `:fontsdir=fonts` is added only when the file uses a bundled
     font and its files were staged; for Windows fonts the text is exactly
-    "subtitles=<name>", as it always was."""
+    "subtitles=<name>", as it always was.
+
+    The name gets FFmpeg's two levels of escaping ("Notes on filtergraph
+    escaping"): first as an option value (\\ ' : =), then as part of the
+    filtergraph (\\ ' [ ] , ;). A translated burn is named after the clip's
+    title, and unescaped, a comma in it reads as the start of the next filter
+    and "a=b.ass" as option "a". A plain name is unchanged."""
     ass_path = Path(ass_path)
     used: list[str] = []
     if families():
@@ -277,7 +283,13 @@ def subtitles_filter(ass_path: Path) -> str:
         except (OSError, UnicodeDecodeError):
             used = []
     fontsdir = stage(used, ass_path.parent) if any(is_bundled(f) for f in used) else None
-    return f"subtitles={ass_path.name}" + (f":fontsdir={fontsdir}" if fontsdir else "")
+    return f"subtitles={escape_filter_name(ass_path.name)}" + (f":fontsdir={fontsdir}" if fontsdir else "")
+
+
+def escape_filter_name(name: str) -> str:
+    """A bare file name escaped as a filter option value inside a filtergraph."""
+    value = re.sub(r"([\\':=])", r"\\\1", name)
+    return re.sub(r"([\\'\[\],;])", r"\\\1", value)
 
 
 def release(ass_dir: Path) -> None:

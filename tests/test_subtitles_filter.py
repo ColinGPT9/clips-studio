@@ -1,14 +1,16 @@
 """The captions file name inside FFmpeg's `subtitles=` filter.
 
 Every renderer hands the filter a bare file name (with cwd set to the
-captions' folder, to dodge Windows drive-letter escaping). The name was put
-into the filtergraph as it was, so a clip whose file name carried a comma,
-a quote, a bracket or a semicolon broke the graph: a comma reads as the next
+captions' folder, to dodge Windows drive-letter escaping), built by
+video.fonts.subtitles_filter. The name was put into the filtergraph as it
+was, so a clip whose file name carried a comma, a quote, a bracket, a
+semicolon or an equals sign broke the graph: a comma reads as the next
 filter, and the burn failed with a parse error. Seen on a translated burn,
 whose output is named after the clip's title.
 
 FFmpeg needs two levels of escaping (doc: "Notes on filtergraph escaping"):
-the option value (\\ ' :) and then the filtergraph (\\ ' [ ] , ;).
+the option value (\\ ' : =) and then the filtergraph (\\ ' [ ] , ;).
+":fontsdir=fonts" stays after the escaped name, unescaped.
 """
 
 import subprocess
@@ -17,7 +19,8 @@ from pathlib import Path
 import pytest
 
 from core.binaries import ffmpeg
-from video.filters import subtitles_filter
+from video import fonts
+from video.fonts import subtitles_filter
 
 ASS = """[Script Info]
 ScriptType: v4.00+
@@ -33,44 +36,72 @@ Format: Layer, Start, End, Style, Text
 Dialogue: 0,0:00:00.00,0:00:01.00,Default,ola
 """
 
+TRICKY = "Corte, do 'Paulinho' [GTA]; parte 1: final.ass"
 
-def test_escapes_both_filter_levels():
-    assert subtitles_filter("Corte, do 'Paulinho' [GTA]; parte 1: final.ass") == \
+
+def _ass(folder: Path, name: str, text: str = ASS) -> Path:
+    path = folder / name
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
+def test_escapes_both_filter_levels(tmp_path):
+    assert subtitles_filter(_ass(tmp_path, TRICKY)) == \
         r"subtitles=Corte\, do \\\'Paulinho\\\' \[GTA\]\; parte 1\\: final.ass"
 
 
-def test_escapes_an_equals_sign():
+def test_escapes_an_equals_sign(tmp_path):
     # "a=b.ass" read as option a, value b.ass ("Option not found").
-    assert subtitles_filter("GTA=top.ass") == r"subtitles=GTA\\=top.ass"
+    assert subtitles_filter(_ass(tmp_path, "GTA=top.ass")) == r"subtitles=GTA\\=top.ass"
 
 
-def test_plain_name_unchanged():
-    assert subtitles_filter("clip_12.ass") == "subtitles=clip_12.ass"
+def test_plain_name_unchanged(tmp_path):
+    assert subtitles_filter(_ass(tmp_path, "clip_12.ass")) == "subtitles=clip_12.ass"
 
 
-def test_ffmpeg_burns_a_title_with_commas_quotes_and_brackets(tmp_path):
-    binary = ffmpeg()
-    if not Path(binary).is_file():
-        pytest.skip("FFmpeg is not installed here")
-    name = "Corte, do 'Paulinho' [GTA]; parte 1.ass"
-    (tmp_path / name).write_text(ASS, encoding="utf-8")
-    result = subprocess.run(
-        [binary, "-v", "error", "-f", "lavfi", "-i", "color=black:s=320x240:d=1",
-         "-vf", subtitles_filter(name), "-f", "null", "-"],
-        capture_output=True, text=True, cwd=tmp_path,
+def test_fontsdir_follows_the_escaped_name(tmp_path):
+    if not fonts.is_bundled("Anton"):
+        pytest.skip("the bundled fonts are not here")
+    ass = _ass(tmp_path, "a, b.ass", ASS.replace(",Arial,", ",Anton,"))
+    assert subtitles_filter(ass) == r"subtitles=a\, b.ass:fontsdir=fonts"
+
+
+def test_gaming_compose_keeps_the_escaped_name(tmp_path):
+    # gaming/compose.py strips "subtitles=" and puts it back in its own graph.
+    from gaming.compose import filter_graph
+    from gaming.layout import Plan
+
+    ass = _ass(tmp_path, TRICKY)
+    graph = filter_graph(Plan(preset="test"), "", subtitles_filter(ass).removeprefix("subtitles="))
+    assert graph.endswith(f";[v]{subtitles_filter(ass)}[v]")
+
+
+def _burn(folder: Path, ass: Path) -> subprocess.CompletedProcess:
+    return subprocess.run(
+        [ffmpeg(), "-v", "error", "-f", "lavfi", "-i", "color=black:s=320x240:d=1",
+         "-vf", subtitles_filter(ass), "-f", "null", "-"],
+        capture_output=True, text=True, cwd=folder,
     )
+
+
+@pytest.mark.parametrize("name", [
+    "Corte, do 'Paulinho' [GTA]; parte 1.ass",
+    "a=b.ass",
+    "GTA=top, do 'Paulinho' [x]; parte 1.ass",
+])
+def test_ffmpeg_burns_a_tricky_title(tmp_path, name):
+    if not Path(ffmpeg()).is_file():
+        pytest.skip("FFmpeg is not installed here")
+    result = _burn(tmp_path, _ass(tmp_path, name))
     assert result.returncode == 0, result.stderr[-500:]
 
 
-@pytest.mark.parametrize("name", ["a=b.ass", "GTA=top, do 'Paulinho' [x]; parte 1.ass"])
-def test_ffmpeg_burns_a_title_with_an_equals_sign(tmp_path, name):
-    binary = ffmpeg()
-    if not Path(binary).is_file():
+def test_ffmpeg_burns_a_tricky_title_with_bundled_fonts(tmp_path):
+    if not Path(ffmpeg()).is_file():
         pytest.skip("FFmpeg is not installed here")
-    (tmp_path / name).write_text(ASS, encoding="utf-8")
-    result = subprocess.run(
-        [binary, "-v", "error", "-f", "lavfi", "-i", "color=black:s=320x240:d=1",
-         "-vf", subtitles_filter(name), "-f", "null", "-"],
-        capture_output=True, text=True, cwd=tmp_path,
-    )
+    if not fonts.is_bundled("Anton"):
+        pytest.skip("the bundled fonts are not here")
+    ass = _ass(tmp_path, "GTA=top, do 'Paulinho' [x]; parte 1.ass", ASS.replace(",Arial,", ",Anton,"))
+    assert subtitles_filter(ass).endswith(":fontsdir=fonts")
+    result = _burn(tmp_path, ass)
     assert result.returncode == 0, result.stderr[-500:]
