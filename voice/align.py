@@ -187,3 +187,78 @@ def offsets(text: str, words: list[dict]) -> list[dict]:
         out.append({**word, "from": found, "to": found + len(token)})
         at = found + len(token)
     return out
+
+
+def tighten(words: list[dict], wav_path, *, frame_ms: int = 5, quiet: float = 0.03,
+            gap_ms: int = 80, late_ms: int = 150) -> list[dict]:
+    """Whisper's word edges made to sit on the sound itself (design review
+    C2): after a pause Whisper starts the next word where the last one
+    ended, in the silence, so its caption would show up to most of a second
+    early. A word whose start falls in silence starts at the first sound
+    after it (before its own end); one that starts on the sound of the word
+    before starts where its own sound starts after a pause inside its span;
+    a word whose end runs into silence ends
+    at its last sound. Words already on sound are left as they are, so
+    continuous speech is unchanged. Standard library only."""
+    import wave
+    from array import array
+
+    try:
+        with wave.open(str(wav_path), "rb") as w:
+            rate, width, channels = w.getframerate(), w.getsampwidth(), w.getnchannels()
+            raw = w.readframes(w.getnframes())
+    except (OSError, EOFError, wave.Error):
+        return words
+    if width != 2 or not rate:
+        return words
+    samples = array("h", raw[: len(raw) - len(raw) % 2])
+    import sys
+
+    if sys.byteorder == "big":
+        samples.byteswap()
+    step = max(1, int(rate * frame_ms / 1000)) * channels
+    energy = [max((abs(x) for x in samples[i:i + step]), default=0) for i in range(0, len(samples), step)]
+    peak = max(energy, default=0)
+    if not peak:
+        return words
+    loud = [e > quiet * peak for e in energy]
+    seconds = frame_ms / 1000.0
+
+    def frame(t: float) -> int:
+        return max(0, min(len(loud) - 1, int(t / seconds)))
+
+    # Where sound starts after a real pause (at least `gap_ms` of silence):
+    # inside a word that is rare, between words after a pause it is the word.
+    need = max(1, int(gap_ms / frame_ms))
+    onsets, run = [], need
+    for i, on in enumerate(loud):
+        if on and run >= need:
+            onsets.append(i)
+        run = 0 if on else run + 1
+
+    out, last = [], 0.0
+    for word in words:
+        start, end = float(word["start"]), float(word["end"])
+        a, b = frame(start), frame(max(start, end))
+        # The word's own sound after a pause inside its span (Whisper started
+        # it on the tail of the word before, or in the pause); else, when it
+        # starts in silence, the first sound after.
+        hit = next((i for i in onsets if a < i <= b), None)
+        if hit is None:
+            # Whisper started it late: its sound began after a pause just
+            # before (within `late_ms`, and after the word before began).
+            early = max(frame(last) + 1, a - int(late_ms / frame_ms))
+            hit = next((i for i in reversed(onsets) if early <= i <= a), None)
+        if hit is None and not loud[a]:
+            hit = next((i for i in range(a, b + 1) if loud[i]), None)
+        if hit is not None:
+            start = hit * seconds
+        if not loud[b]:
+            hit = next((i for i in range(b, frame(start) - 1, -1) if loud[i]), None)
+            if hit is not None:
+                end = (hit + 1) * seconds
+        start = max(start, last)
+        end = max(end, start)
+        out.append({**word, "start": round(start, 3), "end": round(end, 3)})
+        last = start
+    return out
