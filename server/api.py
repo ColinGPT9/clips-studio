@@ -3550,8 +3550,9 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
     async def agent_dictate(request: Request):
         """AI Chat's microphone: the recording in the request body (WebM or
         Ogg with Opus, or a WAV; at most two minutes) turned into text by
-        this PC's own Whisper (server/dictation.py), in the content language
-        or detected. Answers {"text"}; the window puts it in the message box
+        this PC's own Whisper (server/dictation.py), in the language the person
+        speaks, always detected (the content language is the streams' language,
+        not theirs). Answers {"text"}; the window puts it in the message box
         and never sends it by itself. Nothing is kept: the sound is decoded
         in memory and goes nowhere. Internal, and guarded like the voice
         routes: the session header and an Origin that is the app's own."""
@@ -3576,7 +3577,7 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
         whisper = config.get("whisper") or {}
         try:
             text = await run_in_threadpool(
-                dictation.text_from_audio, bytes(data), language=config.get("content_language"),
+                dictation.text_from_audio, bytes(data), language=None,
                 device=str(whisper.get("device") or "auto"))
         except dictation.DictationError as e:
             raise HTTPException(413 if e.code == "too_big" else 400,
