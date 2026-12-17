@@ -51,6 +51,8 @@ interface Window {
      *  page can never read arbitrary clipboard contents. */
     readClipboardKey: () => Promise<string>
     getDownloadsPath: () => Promise<string>
+    logsFolder: () => Promise<string>
+    openLogsFolder: () => Promise<boolean>
     pickFolder: () => Promise<string | null>
     openDonateWindow: () => Promise<void>
     /** Desktop notification. Resolves false if the OS refused it. */

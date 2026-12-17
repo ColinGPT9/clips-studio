@@ -59,6 +59,8 @@ export function installBrowserShim(): void {
     },
     // Somewhere plausible, so export flows can be walked through end to end.
     getDownloadsPath: async () => '/downloads',
+    logsFolder: async () => '',
+    openLogsFolder: async () => false,
     openDonateWindow: async () => {
       window.open('https://paypal.me/clipsstudio', '_blank', 'noopener')
     },
