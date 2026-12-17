@@ -64,6 +64,10 @@ LICENCE_NOTE = ("Videos that earn money need a paid ElevenLabs plan. On the free
 NO_KEY = "Add your ElevenLabs key in Settings > Voice."
 NO_KEY_FIRST = "Add your ElevenLabs key in Settings > Voice first."
 BAD_KEY = "ElevenLabs did not accept your key. Check it in Settings > Voice."
+UNUSUAL = ("ElevenLabs paused free use on your account because it saw unusual activity. Check your account on "
+           "ElevenLabs, or pick another voice.")
+PICK_VOICE = ("Pick an ElevenLabs voice in Settings > Voice first, so none of your own voices is used without "
+              "you choosing it.")
 NO_CREDITS = "Your ElevenLabs account is out of credits. Add credits on ElevenLabs, or pick another voice."
 NOT_ALLOWED = "Your ElevenLabs plan or key can't use this voice or model."
 LIMITED = "ElevenLabs is busy or your plan's limit was reached. Try again in a minute."
@@ -197,6 +201,11 @@ def _refusal(status: int, code: str, message: str, path: str = "") -> VoiceError
         if path.startswith("/v2/voices"):
             return VoiceError(NEEDS_VOICES_READ, "not_allowed")
         return VoiceError(NOT_ALLOWED, "not_allowed")
+    if status in (401, 403) and "unusual_activity" in code:
+        # ElevenLabs' block on free-plan use it thinks is abuse: the key is
+        # fine, so "did not accept your key" would send the person the wrong
+        # way (review round 3).
+        return VoiceError(UNUSUAL, "not_allowed")
     if status == 401:
         return VoiceError(BAD_KEY, "bad_key")
     if status == 403:
@@ -282,10 +291,10 @@ def _languages_of(voice: dict) -> set[str]:
     return found
 
 
-def voices(data_dir, language: str | None = None) -> list[dict]:
-    """The voices on the person's account, those ElevenLabs lists as
-    checked in `language` first (every voice is offered). Kept ten minutes,
-    so a voice-over of many lines asks once."""
+def _account_voices(data_dir, language: str | None) -> list[dict]:
+    """ElevenLabs' own entries for the voices on the person's account, those
+    it lists as checked in `language` first. Kept ten minutes, so a
+    voice-over of many lines asks once."""
     key = load_key(data_dir)
     if not key:
         raise VoiceError(NO_KEY_FIRST, "no_key")
@@ -318,8 +327,14 @@ def voices(data_dir, language: str | None = None) -> list[dict]:
         spoken = _languages_of(v)
         return not language or not spoken or language in spoken
 
+    return sorted(found, key=lambda v: not checked(v))
+
+
+def voices(data_dir, language: str | None = None) -> list[dict]:
+    """The voices on the person's account, those ElevenLabs lists as
+    checked in `language` first (every voice is offered)."""
     out = []
-    for v in sorted(found, key=lambda v: not checked(v)):
+    for v in _account_voices(data_dir, language):
         labels = v.get("labels") if isinstance(v.get("labels"), dict) else {}
         out.append({
             "id": f"{ID}:{v['voice_id']}",
@@ -333,13 +348,25 @@ def voices(data_dir, language: str | None = None) -> list[dict]:
             # Whether a video made with it may earn money depends on the
             # person's ElevenLabs plan (the engine's tooltip says so).
             "commercial_ok": None,
+            # ElevenLabs' own ready-made voice ("premade"), or one of the
+            # person's (cloned, designed, from the library).
+            "category": str(v.get("category") or "")[:40],
         })
     return out
 
 
 def default_voice(data_dir, language: str) -> str | None:
-    found = voices(data_dir, language)
-    return found[0]["voice"] if found else None
+    """The voice used when the person picked none: one of ElevenLabs' own
+    ready-made voices, never one of the person's cloned or designed voices
+    (review round 3). VoiceError asking them to pick one when the account
+    has no ready-made voice."""
+    found = _account_voices(data_dir, language)
+    if not found:
+        return None
+    for v in found:
+        if str(v.get("category") or "").lower() == "premade":
+            return v["voice_id"]
+    raise VoiceError(PICK_VOICE, "no_voice")
 
 
 def models(data_dir) -> list[dict]:

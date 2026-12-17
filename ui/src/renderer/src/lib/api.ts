@@ -149,12 +149,14 @@ async function renderRequest<T>(
 /** A request that makes new files from a clip's own settings (Export in
  *  other languages): when a clip's file is a Clips Kitty Editor export the
  *  person is asked first, and "Make it anyway" sends it again with
- *  without_project_edits (lib/projectExportPrompt.ts). */
+ *  without_project_edits (lib/projectExportPrompt.ts). The session header
+ *  goes too: a dub in a paid voice (ElevenLabs) is started only by the app. */
 async function newFilesRequest<T>(path: string, body: Record<string, unknown>): Promise<T> {
+  const headers = await sessionHeaders()
   const res = await sendAskingFirstForNewFiles((goAhead) =>
     fetch(`${API_BASE}${path}`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers,
       body: JSON.stringify(goAhead ? { ...body, without_project_edits: true } : body)
     })
   )

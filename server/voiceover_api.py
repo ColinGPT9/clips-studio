@@ -61,6 +61,7 @@ DAMAGED = "That editor project can't be opened, so nothing was changed."
 HELD = "Clips Kitty Editor has this project open in another window. Close it there, then ask again."
 NOT_ADDED = "The voice-over could not be added to the editor, so nothing was changed."
 SPEED_NOTE = "ElevenLabs speaks between 0.7x and 1.2x, so {speed}x was used."
+VOICEBOX_SPEED = "Voicebox has no speed setting, so it spoke at its usual speed (1x)."
 OVERLAP = ("Your clip's own captions show at the same time. Turn one caption lane off on the timeline if "
            "both show.")
 GUESSED = "This PC could not time the words, so the captions are spread over each line."
@@ -173,7 +174,8 @@ def install(app, *, config: dict, db, data_dir, broadcaster=None, session_secret
     runs = Runs()
     app.state.voiceover_runs = runs
 
-    paid: list[tuple[float, int]] = []    # (when, characters) apps sent to ElevenLabs
+    # [when, characters] apps sent (or hold, while speaking) to ElevenLabs.
+    paid: list[list] = []
     paid_lock = threading.Lock()
 
     def from_pane(request: Request) -> bool:
@@ -183,15 +185,27 @@ def install(app, *, config: dict, db, data_dir, broadcaster=None, session_secret
 
         return bool(session_secret) and session.matches(session_secret, request.headers.get(session.HEADER))
 
-    def paid_last_hour() -> int:
+    def reserve(characters: int) -> list:
+        """Hold `characters` of the apps' hourly ElevenLabs budget before
+        anything is spoken, under the lock, so asks made at the same time
+        can't all pass the check (review round 3). HTTPException when the
+        hour's budget can't take them. settle() puts back what was not sent."""
         now = time.monotonic()
         with paid_lock:
-            paid[:] = [(t, n) for t, n in paid if now - t < 3600]
-            return sum(n for _t, n in paid)
+            paid[:] = [e for e in paid if now - e[0] < 3600]
+            spent = sum(e[1] for e in paid)
+            if spent + characters > AGENT_PAID_HOUR:
+                raise refuse(429, AGENT_HOUR_FULL.format(cap=f"{AGENT_PAID_HOUR:,}", spent=f"{spent:,}",
+                                                         n=f"{characters:,}"), "hour_full")
+            entry = [now, int(characters)]
+            paid.append(entry)
+            return entry
 
-    def spend(characters: int) -> None:
-        with paid_lock:
-            paid.append((time.monotonic(), int(characters)))
+    def settle(entry: list | None, sent: int) -> None:
+        """A held budget down to what was really sent."""
+        if entry is not None:
+            with paid_lock:
+                entry[1] = max(0, int(sent))
 
     def guard(request: Request) -> None:
         if not local_origin(request.headers.get("origin"), request.headers.get("host")):
@@ -438,21 +452,20 @@ def install(app, *, config: dict, db, data_dir, broadcaster=None, session_secret
         sent = sum(len(m["text"]) for m in spoken if m.get("fresh") and m.get("engine") == "elevenlabs")
         return sent, (PAID_CHARS.format(n=f"{sent:,}") if sent else "")
 
-    def agent_limits(engine: str, characters: int) -> None:
+    def agent_limits(engine: str, characters: int) -> list | None:
         """What AI Chat and the MCP server may spend: ElevenLabs only when
-        it is the chosen engine, and AGENT_PAID_CHARS a call."""
+        it is the chosen engine, AGENT_PAID_CHARS a call and AGENT_PAID_HOUR
+        an hour. The characters are held (reserve) before speaking; the
+        caller settles the hold with what was really sent."""
         from voice import settings as voice_settings
 
         if engine != "elevenlabs":
-            return
+            return None
         if voice_settings.load(data_dir).get("engine") != "elevenlabs":
             raise refuse(409, AGENT_NOT_CHOSEN, "not_chosen")
         if characters > AGENT_PAID_CHARS:
             raise refuse(400, AGENT_TOO_LONG.format(n=f"{characters:,}", cap=f"{AGENT_PAID_CHARS:,}"), "too_long")
-        spent = paid_last_hour()
-        if spent + characters > AGENT_PAID_HOUR:
-            raise refuse(429, AGENT_HOUR_FULL.format(cap=f"{AGENT_PAID_HOUR:,}", spent=f"{spent:,}",
-                                                     n=f"{characters:,}"), "hour_full")
+        return reserve(characters)
 
     def same_engine(picked: str | None, engine: str) -> None:
         """The pane's picked engine against the voice's own: a voice of
@@ -536,6 +549,10 @@ def install(app, *, config: dict, db, data_dir, broadcaster=None, session_secret
     def clamp(engine: str, speed: float) -> tuple[float, str]:
         from voice.engines import elevenlabs
 
+        if engine == "voicebox":
+            # Voicebox has no speed setting: the answer says 1x, never a
+            # speed that was not used (review round 3).
+            return 1.0, (VOICEBOX_SPEED if abs(speed - 1.0) > 1e-6 else "")
         if engine != "elevenlabs":
             return speed, ""
         used = elevenlabs.clamp_speed(speed)
@@ -558,19 +575,21 @@ def install(app, *, config: dict, db, data_dir, broadcaster=None, session_secret
         except VoiceError as e:
             raise voice_refusal(e) from e
         same_engine(engine, r.engine)
-        if agent:
-            agent_limits(r.engine, sum(len(t) for t in texts))
         speed, speed_note = clamp(r.engine, speed)
         if start is None:
             start = playhead(project_id, manifest)
         folder = registry.folder(data_dir, project_id) / "voiceover"
+        hold = agent_limits(r.engine, sum(len(t) for t in texts)) if agent else None
+        sent = [0]
         runs.set(run, f"Speaking line 1 of {len(texts)}", 0.0)
         try:
             spoken, notes = speak_lines(texts, voice_id=r.voice_id or None, language=language, speed=speed,
-                                        folder=folder, run=run, on_paid=spend if agent else None)
+                                        folder=folder, run=run, on_paid=lambda n: sent.__setitem__(0, sent[0] + n))
         except VoiceError as e:
             runs.set(run, str(e), None, finished=True)
             raise voice_refusal(e) from e
+        finally:
+            settle(hold, sent[0])
         runs.set(run, "Putting it in the editor", len(texts) / (len(texts) + 1))
         result: dict = {}
         transform = voiceover.make_transform(
@@ -630,16 +649,18 @@ def install(app, *, config: dict, db, data_dir, broadcaster=None, session_secret
         except VoiceError as e:
             raise voice_refusal(e) from e
         same_engine(engine, r.engine)
-        if agent:
-            agent_limits(r.engine, len(text))
         speed, speed_note = clamp(r.engine, float(speed if speed is not None else line.get("speed") or 1.0))
         folder = registry.folder(data_dir, project_id) / "voiceover"
+        hold = agent_limits(r.engine, len(text)) if agent else None
+        sent = [0]
         try:
             spoken, notes = speak_lines([text], voice_id=r.voice_id or None, language=language, speed=speed,
-                                        folder=folder, run=run, on_paid=spend if agent else None)
+                                        folder=folder, run=run, on_paid=lambda n: sent.__setitem__(0, sent[0] + n))
         except VoiceError as e:
             runs.set(run, str(e), None, finished=True)
             raise voice_refusal(e) from e
+        finally:
+            settle(hold, sent[0])
         result: dict = {}
         transform = voiceover.redo_transform(
             line_id, spoken[0], words_per_caption=int((config.get("captions") or {}).get("words_per_caption") or 3),

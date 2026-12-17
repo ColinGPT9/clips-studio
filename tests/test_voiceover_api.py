@@ -596,3 +596,75 @@ def test_the_built_in_voice_gives_its_own_word_times_without_whisper(env, monkey
     got = env.client.post(f"/editor/{env.data.project_id}/voiceover", json={"script": "Timed by the model."})
     assert got.status_code == 200, got.text
     assert env.whisper == []                                    # no Whisper for the built-in voice
+
+
+# ---- fix round 3 ----------------------------------------------------------------------------------------
+
+def test_apps_asking_at_the_same_time_cant_pass_the_hourly_limit(env, monkeypatch):
+    """The characters are held before speaking: a second app's ask made
+    while the first is still speaking sees them."""
+    import threading
+
+    from server import voiceover_api
+    from voice import settings as voice_settings
+    from voice.engines import elevenlabs as el
+
+    monkeypatch.setattr(voiceover_api, "AGENT_PAID_HOUR", 30)
+    env.app.state.live_bridge = LiveBridge(env.data)
+    speaking, go_on = threading.Event(), threading.Event()
+    real_speak = el.speak
+
+    def slow_speak(*a, **k):
+        speaking.set()
+        assert go_on.wait(30)
+        return real_speak(*a, **k)
+
+    monkeypatch.setattr(el, "speak", slow_speak)
+    with elevenlabs() as fake:
+        monkeypatch.setenv(el.ENV_URL, fake.base)
+        el.save_key(env.data.data_dir, EL_KEY)
+        voice_settings.update(env.data.data_dir, engine="elevenlabs")
+        answers = {}
+        first = threading.Thread(target=lambda: answers.setdefault(
+            "first", env.bare.post("/clips/7/voiceover", json={"script": "Twenty characters ok"})))
+        first.start()
+        assert speaking.wait(30)
+        second = env.bare.post("/clips/7/voiceover", json={"script": "Another twenty chars"})
+        go_on.set()
+        first.join(60)
+        assert answers["first"].status_code == 200, answers["first"].text
+        assert second.status_code == 429 and second.json()["detail"]["code"] == "hour_full"
+        assert "20 in the last hour" in second.json()["detail"]["message"]
+        assert len(fake.bodies("/v1/text-to-speech/v-rachel/with-timestamps")) == 1
+
+
+def test_a_held_budget_is_given_back_when_nothing_was_sent(env, monkeypatch):
+    from server import voiceover_api
+    from voice import settings as voice_settings
+    from voice.engines import elevenlabs as el
+
+    monkeypatch.setattr(voiceover_api, "AGENT_PAID_HOUR", 30)
+    env.app.state.live_bridge = LiveBridge(env.data)
+    with elevenlabs() as fake:
+        monkeypatch.setenv(el.ENV_URL, fake.base)
+        el.save_key(env.data.data_dir, "no-credits-000000")
+        voice_settings.update(env.data.data_dir, engine="elevenlabs")
+        r = env.bare.post("/clips/7/voiceover", json={"script": "Twenty characters ok", "voice": "elevenlabs:v-rachel"})
+        assert r.status_code == 402
+        el.save_key(env.data.data_dir, EL_KEY)
+        ok = env.bare.post("/clips/7/voiceover", json={"script": "Another twenty chars", "voice": "elevenlabs:v-rachel"})
+        assert ok.status_code == 200, ok.text
+
+
+def test_voicebox_never_reports_a_speed_it_did_not_use(env, monkeypatch):
+    from voice import settings as voice_settings
+
+    env.app.state.live_bridge = LiveBridge(env.data)
+    voice_settings.update(env.data.data_dir, engine="voicebox")
+    with voicebox() as fake:
+        monkeypatch.setenv("CLIPS_STUDIO_VOICEBOX_URL", fake.base)
+        got = env.bare.post("/clips/7/voiceover", json={"script": "Fast please.", "speed": 1.5}).json()
+        plain = env.bare.post("/clips/7/voiceover", json={"script": "Plain.", "speed": 1}).json()
+    assert got["engine"] == "voicebox" and got["speed"] == 1.0
+    assert "Voicebox has no speed setting, so it spoke at its usual speed (1x)." in got["notes"]
+    assert plain["speed"] == 1.0 and not any("speed setting" in n for n in plain["notes"])

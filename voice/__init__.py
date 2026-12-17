@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import hashlib
 import secrets as _secrets
+import threading
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -264,6 +265,28 @@ def _stored_default(s: dict, language: str) -> str | None:
     return None
 
 
+def _asked(s: dict, language: str, voice_id: str | None) -> tuple[str, str | None]:
+    """(engine, native id) a request names, before anything is checked or
+    contacted: the voice asked for, else the person's default for the
+    language, else the chosen engine's own default."""
+    chosen = voice_id or _stored_default(s, language)
+    if chosen:
+        return split(chosen)
+    if s["engine"] == BUILTIN:
+        return _builtin_default(language)
+    return s["engine"], None
+
+
+def is_paid(data_dir, language: str, voice_id: str | None = None) -> bool:
+    """Whether a request for `voice_id` in `language` would be spoken by a
+    paid service (ElevenLabs). Contacts nothing, so a route can refuse a
+    paid call before one is made."""
+    s = voice_settings.load(data_dir)
+    chosen = voice_id or _stored_default(s, language)
+    engine = split(chosen)[0] if chosen else s["engine"]
+    return engine in CLOUD
+
+
 def route(data_dir, language: str, voice_id: str | None = None, strict: bool = False) -> Route:
     """Who speaks `language`: the voice asked for, else the person's default
     for the language, else the chosen engine's own default.
@@ -281,13 +304,7 @@ def route(data_dir, language: str, voice_id: str | None = None, strict: bool = F
     from voice.engines import elevenlabs, kokoro, openai_local, voicebox
 
     s = voice_settings.load(data_dir)
-    chosen = voice_id or _stored_default(s, language)
-    if chosen:
-        engine, native = split(chosen)
-    elif s["engine"] == BUILTIN:
-        engine, native = _builtin_default(language)
-    else:
-        engine, native = s["engine"], None
+    engine, native = _asked(s, language, voice_id)
     note = ""
 
     if engine == "elevenlabs":
@@ -502,6 +519,12 @@ def voices(data_dir, language: str, engine: str | None = None, voices_dir: Path 
             default = stored
         elif builtin_listed:
             default = _builtin_default_id(language)
+        elif engine == "elevenlabs":
+            # One of ElevenLabs' ready-made voices is shown picked, never one
+            # of the person's cloned voices (review round 3); with none, the
+            # first voice is shown, so the picker names what will speak.
+            ready_made = [v for v in found if v.get("category") == "premade"]
+            default = (ready_made or found)[0]["id"]
         else:
             ready = [v for v in found if v.get("ready", True)]
             default = (ready or found)[0]["id"]
@@ -562,6 +585,10 @@ class DubSpeaker:
         # words ("" while every sentence has been spoken). One such sentence
         # stops the language's dub (multilingual/dub.py).
         self.failed = ""
+        # Characters sent to a paid service (ElevenLabs) for this dub, so the
+        # job can say how many (review round 3). Sentences run in threads.
+        self.paid_chars = 0
+        self._paid_lock = threading.Lock()
 
     def _name(self) -> str:
         if self.route.engine == "kokoro":
@@ -576,6 +603,9 @@ class DubSpeaker:
         try:
             _say(self.route, self._settings, text, self.language, Path(out), self._voices_dir, 1.0, None,
                  length_scale, data_dir=self._data_dir)
+            if self.route.engine in CLOUD:
+                with self._paid_lock:
+                    self.paid_chars += len(text)
         except VoiceError as e:
             print(f"      (speech failed: {e})")
             self.failed = str(e)
