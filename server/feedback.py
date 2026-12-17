@@ -163,9 +163,47 @@ def _gpu() -> dict:
         parts = [p.strip() for p in smi.splitlines()[0].split(",")]
         if len(parts) >= 3:
             return {"name": parts[0], "vram": parts[1], "driver": parts[2]}
+    # AMD/Intel from Windows' adapter list (#364 showed "Meta Virtual Monitor",
+    # a virtual display, as the GPU of a PC with a Radeon). Only for AMD/Intel:
+    # an NVIDIA PC without nvidia-smi keeps the line below, as before.
+    try:
+        from core.display_adapters import best_adapter
+
+        best = best_adapter()
+        if best is not None and best.vendor in ("amd", "intel"):
+            name = f"{best.name} (built into the processor)" if best.integrated else best.name
+            return {"name": name, "vram": f"{best.vram_gb:.1f} GB", "driver": "?"}
+    except Exception:
+        pass
     wmic = _run(["powershell", "-NoProfile", "-Command",
                  "(Get-CimInstance Win32_VideoController).Name"])
     return {"name": wmic.splitlines()[0] if wmic else "unknown", "vram": "?", "driver": "?"}
+
+
+def _ollama_gpu(config: dict) -> dict:
+    """Whether the AI model ran on the card (llm/ollama_gpu.py): the answer
+    an AMD or Intel report needs, since nobody here can run one."""
+    try:
+        from llm import ollama_gpu
+
+        host = config.get("llm", {}).get("ollama_host", "http://localhost:11434")
+        log = Path(config.get("paths", {}).get("data_dir", ".")) / "logs" / "ollama.log"
+        return {"loaded": ollama_gpu.offload(host), "devices": ollama_gpu.devices(log)}
+    except Exception:
+        return {"loaded": None, "devices": []}
+
+
+def _adapters() -> list[dict]:
+    """Every display adapter Windows lists, real or not, by name only (no
+    serials), so a report says which one was skipped and why."""
+    try:
+        from core.display_adapters import display_adapters
+
+        return [{"name": a.name, "vendor": a.vendor, "vram_gb": round(a.vram_gb, 1),
+                 "integrated": a.integrated, "skipped": a.skipped}
+                for a in display_adapters()]
+    except Exception:
+        return []
 
 
 def _cuda() -> dict:
@@ -322,10 +360,12 @@ def collect_diagnostics(config: dict, db, video_id: str | None = None) -> dict:
         "os": platform.platform(),
         "cpu": {"name": platform.processor() or "?", "cores": __import__("os").cpu_count()},
         "gpu": _gpu(),
+        "adapters": _adapters(),
         "cuda": _cuda(),
         "xpu": _xpu(),
         "ram_gb": _ram_gb(),
         "ai": _model_info(config),
+        "ollama_gpu": _ollama_gpu(config),
         "versions": _versions(),
         "whisper": {"model": config.get("whisper", {}).get("model", "?"),
                     "device": config.get("whisper", {}).get("device", "?")},

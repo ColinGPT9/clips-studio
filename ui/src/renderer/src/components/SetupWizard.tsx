@@ -5,6 +5,7 @@ import { useEvents } from '../lib/useEvents'
 import { useEditorCover } from '../lib/editorCover'
 import type { ModelPull, Preflight, PreflightCheck, SystemStats } from '../lib/types'
 import OpenRouterPrompt from './OpenRouterPrompt'
+import { t } from '../lib/i18n'
 
 const DONE_KEY = 'setup-wizard-done'
 
@@ -77,7 +78,7 @@ export default function SetupWizard({ onClose }: { onClose: () => void }): JSX.E
   const [step, setStep] = useState(0)
   const [pre, setPre] = useState<Preflight | null>(null)
   const [stats, setStats] = useState<SystemStats | null>(null)
-  const [rec, setRec] = useState<{ model: string; reason: string } | null>(null)
+  const [rec, setRec] = useState<{ model: string; reason: string; first_pull?: string } | null>(null)
   const [checking, setChecking] = useState(false)
   const [pullStatus, setPullStatus] = useState<string | null>(null)
   const [pullPct, setPullPct] = useState<number | null>(null)
@@ -173,7 +174,9 @@ export default function SetupWizard({ onClose }: { onClose: () => void }): JSX.E
     [refresh, failed]
   )
 
-  const recModel = rec?.model
+  // What setup downloads: the recommended model, or on an AMD/Intel card the
+  // small first_pull the engine names (llm/manager.UNTESTED_FIRST_PULL).
+  const recModel = rec ? (rec.first_pull ?? rec.model) : undefined
   useEvents((e) => {
     if (e.type !== 'model_pull' || !recModel || e.tag !== recModel) return
     showPull(e)
@@ -233,7 +236,7 @@ export default function SetupWizard({ onClose }: { onClose: () => void }): JSX.E
     setPullPct(null)
     pullKnown.current = false
     try {
-      await api.pullModel(rec.model)
+      await api.pullModel(rec.first_pull ?? rec.model)
     } catch (e) {
       failed(`Could not start: ${errorText(e)}`)
       return
@@ -379,12 +382,16 @@ export default function SetupWizard({ onClose }: { onClose: () => void }): JSX.E
                 <>
                   <div className="mt-4 bg-raised/40 border border-raised rounded-lg px-4 py-3">
                     <p className="text-xs text-muted">
-                      {stats?.gpu ? `Detected: ${stats.gpu.name}` : 'No graphics card detected'}
+                      {stats?.gpu
+                        ? `Detected: ${stats.gpu.name}`
+                        : stats?.display_adapter
+                          ? `${t('Built-in graphics:')} ${stats.display_adapter.name}`
+                          : 'No graphics card detected'}
                     </p>
                     <p className="text-sm font-semibold mt-1">
                       {modelOk
                         ? `✓ ${check('model')?.detail}`
-                        : `Downloading ${rec ? rec.model : '…'}`}
+                        : `Downloading ${recModel ?? '…'}`}
                     </p>
                     <p className="text-xs text-muted mt-1 leading-relaxed">{rec?.reason ?? ''}</p>
 

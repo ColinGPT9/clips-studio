@@ -452,9 +452,10 @@ export function tierBadge(details: Pick<PluginDetails, 'tier' | 'tier_text'>): B
 }
 
 /** What Clips Kitty can see of this PC, for the hardware-fit lines. The
- *  engine reads NVIDIA cards only (server/api.py _gpu_stats). */
+ *  engine reads NVIDIA cards, and AMD/Intel cards from Windows' adapter list
+ *  (server/api.py _gpu_stats); `vendor` is "amd"/"intel" for those. */
 export interface Hardware {
-  gpu: { name: string; vram_total: number } | null
+  gpu: { name: string; vram_total: number; vendor?: string } | null
   disk_free_bytes: number | null
   /** process.platform as Electron reports it ("win32", "darwin", "linux"), or null. */
   platform: string | null
@@ -470,22 +471,30 @@ const GB = 1e9
 const OS_NAMES: Record<string, string> = { windows: 'Windows', macos: 'macOS', linux: 'Linux' }
 const PLATFORM_OS: Record<string, string> = { win32: 'windows', darwin: 'macos', linux: 'linux' }
 
+const NOT_NVIDIA = 'Plugins that need a graphics card are usually made for NVIDIA, so check the plugin’s page'
+
+function notNvidia(gpu: { vendor?: string }): boolean {
+  return gpu.vendor === 'amd' || gpu.vendor === 'intel'
+}
+
 function gb(n: number): string {
   return `${Math.round(n * 10) / 10} GB`
 }
 
 /** Each declared requirement against this PC. Says "can't tell" rather than
- *  guess: memory size isn't measured, and only NVIDIA cards are seen. */
+ *  guess: memory size isn't measured, and only NVIDIA cards are known to fit. */
 export function hardwareFit(req: Requirements | undefined, hw: Hardware | null): FitLine[] {
   if (!req) return []
   const out: FitLine[] = []
   const gpu = hw?.gpu ?? null
   if (req.gpu === 'required' || req.gpu === 'recommended') {
     const need = req.gpu === 'required' ? 'Needs a graphics card' : 'A graphics card is recommended'
-    if (gpu) out.push({ text: `${need}: this PC has ${gpu.name}`, fit: 'yes' })
+    // A plugin that needs a card almost always means CUDA, so an AMD or Intel
+    // card is "can't tell", never a green tick it may not deserve.
+    if (gpu && notNvidia(gpu)) out.push({ text: `${need}: this PC has ${gpu.name}. ${NOT_NVIDIA}`, fit: 'unknown' })
+    else if (gpu) out.push({ text: `${need}: this PC has ${gpu.name}`, fit: 'yes' })
     else if (!hw) out.push({ text: need, fit: 'unknown' })
-    else
-      out.push({ text: `${need}. Clips Kitty found no NVIDIA card here and can’t see other makes`, fit: 'unknown' })
+    else out.push({ text: `${need}. Clips Kitty found no graphics card here`, fit: 'unknown' })
   } else if (req.gpu === 'optional') {
     out.push({ text: 'A graphics card helps but isn’t needed', fit: 'yes' })
   } else if (req.gpu === 'none') {
@@ -494,9 +503,10 @@ export function hardwareFit(req: Requirements | undefined, hw: Hardware | null):
   if (typeof req.vram_gb === 'number' && req.vram_gb > 0) {
     if (gpu && gpu.vram_total > 0) {
       const have = gpu.vram_total / GB
+      const enough = have + 0.05 >= req.vram_gb
       out.push({
         text: `${gb(req.vram_gb)} of video memory: this card has ${gb(have)}`,
-        fit: have + 0.05 >= req.vram_gb ? 'yes' : 'no'
+        fit: enough ? (notNvidia(gpu) ? 'unknown' : 'yes') : 'no'
       })
     } else out.push({ text: `${gb(req.vram_gb)} of video memory`, fit: 'unknown' })
   }
