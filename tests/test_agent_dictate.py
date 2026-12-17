@@ -9,7 +9,8 @@ TestClient on a temporary data folder; nothing listens on the engine's port.
 - It needs the session header and an Origin of this PC's own.
 - Too big, too long, empty and not-audio recordings are refused in plain words.
 - The words come back as text and nothing is written to the data folder.
-- The language is the content language setting, or detection for "auto".
+- The language is always detected: the content language setting is the
+  streams' language, not the speaker's.
 """
 
 import io
@@ -156,12 +157,14 @@ def test_speech_becomes_text_and_nothing_is_kept(env):
     assert set(env.data_dir.rglob("*")) == before
 
 
-def test_the_language_follows_the_content_language(env):
+def test_the_language_is_always_detected(env):
+    """Someone clipping Hindi streams may dictate in English: the content
+    language must never be forced on their own speech."""
     env.config["content_language"] = "hi"
     env.post(wav_bytes(1.0))
     env.config["content_language"] = "auto"
     env.post(wav_bytes(1.0))
-    assert [c["language"] for c in env.whisper.calls] == ["hi", None]
+    assert [c["language"] for c in env.whisper.calls] == [None, None]
 
 
 def test_the_model_is_loaded_once_for_several_dictations(env):
