@@ -14,7 +14,8 @@ something different.
     2. freeze the Python engine (or reuse it with --skip-backend)
     3. build the Electron front end
     4. wrap both in an appx package -> release/, then check that the
-       licence files are inside it
+       licence files are inside it and that the manifest declares the
+       microphone (AI Chat's microphone, ui/build/appxManifest.cjs)
 
 Flags:
     --skip-backend    reuse the frozen backend from a previous run
@@ -46,6 +47,7 @@ PACKAGE_JSON = UI / "package.json"
 RELEASE = ROOT / "release"
 
 sys.path.insert(0, str(ROOT / "scripts"))
+import msix_capabilities  # noqa: E402
 import release_bundles  # noqa: E402
 import release_legal  # noqa: E402
 from build_installer import (  # noqa: E402
@@ -315,6 +317,12 @@ def main() -> int:
             sys.exit(f"\n{problem}")
         print(f"    licence files: present in {packages[0].name}")
         check_packed_bundles(packages[0].name, release_bundles.check_appx(packages[0]))
+        # The microphone (AI Chat) is added by ui/build/appxManifest.cjs;
+        # without it in the manifest Windows never lets the app record.
+        missing_caps = msix_capabilities.check_appx(packages[0])
+        if missing_caps:
+            sys.exit("\n" + "\n".join(missing_caps))
+        print(f"    capabilities: runFullTrust and microphone declared in {packages[0].name}")
     print("\nDone.")
     if packages:
         built = packages[0]

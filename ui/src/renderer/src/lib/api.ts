@@ -528,6 +528,27 @@ export const api = {
     }
     return res.json() as Promise<AttachmentCheck>
   },
+  /** AI Chat's microphone: a recording turned into text by the engine's own
+   *  Whisper, on this PC (POST /agent/dictate). Nothing is kept. A refusal
+   *  throws an Error whose text is the engine's plain line, or '' for none. */
+  dictate: async (audio: Blob): Promise<string> => {
+    const headers = await sessionHeaders()
+    headers['Content-Type'] = audio.type || 'audio/webm'
+    const res = await fetch(`${API_BASE}/agent/dictate`, { method: 'POST', headers, body: audio })
+    if (!res.ok) {
+      const body = (await res.json().catch(() => null)) as { detail?: unknown } | null
+      const detail = body?.detail
+      const message =
+        typeof detail === 'string'
+          ? detail
+          : typeof (detail as { message?: unknown } | undefined)?.message === 'string'
+            ? (detail as { message: string }).message
+            : ''
+      throw new Error(message)
+    }
+    const got = (await res.json()) as { text?: unknown }
+    return typeof got.text === 'string' ? got.text : ''
+  },
   /** One job's row, for AI Chat's watch of an attached video's run (404: gone). */
   job: (jobId: number) =>
     request<{ id: number; status: string; error: string | null; video_id: string | null }>(`/jobs/${jobId}`),
