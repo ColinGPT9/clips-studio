@@ -114,8 +114,12 @@ Identity Name   ClipsStudio.ClipsStudio
 Publisher       CN=82A1C822-C6B7-41D5-889B-160627060939
 Version         1.1.2.0
 Architecture    x64
-Capabilities    runFullTrust   (the only one)
+Capabilities    runFullTrust, microphone (device capability)
 ```
+
+The microphone is for AI Chat's microphone button and is added by
+`ui/build/appxManifest.cjs`; `scripts/build_msix.py` stops the build if the
+finished package lacks either capability (`scripts/msix_capabilities.py`).
 
 ## 5. Store listing
 
@@ -167,13 +171,16 @@ anyone can install it.
 ### Restricted capability justification
 
 Partner Center detects `runFullTrust` in the manifest and asks why it is
-needed. It is the only capability the package declares.
+needed. It is the only restricted capability the package declares. The other
+one, `microphone`, is an ordinary device capability: Windows asks the user
+first, and Partner Center asks no justification for it (see the privacy line
+in the notes below).
 
 **The field is limited to about 500 characters**, so this is the version that
 fits. Paste exactly:
 
 ```
-Clips Kitty is a Win32 desktop app packaged with the Desktop Bridge, so runFullTrust is required and is the only capability declared.
+Clips Kitty is a Win32 desktop app packaged with the Desktop Bridge, so runFullTrust is required and is the only restricted capability declared.
 
 It launches child processes bundled in the package: a Python engine, FFmpeg, Ollama for the local AI model, Clips Kitty Editor, and Node.js with headless Chromium for animations. AppContainer cannot launch these.
 
@@ -183,7 +190,7 @@ It reads and writes only video files the user picks. No telemetry. Optional YouT
 If even that is rejected as too long, this says the same in 459:
 
 ```
-Clips Kitty is a Win32 desktop app packaged with the Desktop Bridge, so runFullTrust is required for it to run, and it is the only capability declared.
+Clips Kitty is a Win32 desktop app packaged with the Desktop Bridge, so runFullTrust is required for it to run, and it is the only restricted capability.
 
 It launches child processes bundled in the package: a Python engine, FFmpeg, Ollama for the local AI model, its video editor, and Node.js with headless Chromium for animations. AppContainer cannot do this.
 
@@ -197,8 +204,8 @@ spawned by `ui/src/main/index.ts`, `resources/editor/clips-kitty-editor.exe`
 `resources/node/node.exe` by the engine (`video/hyperframes.py`, to run
 HyperFrames from `resources/hyperframes`), which starts
 `resources/hyperframes/chrome/chrome-headless-shell.exe` to film an animation,
-and `runFullTrust` is the only entry under
-`<Capabilities>` in the manifest.
+and `runFullTrust` is the only restricted entry under
+`<Capabilities>` in the manifest (the other is `<DeviceCapability Name="microphone"/>`).
 
 ### Notes for certification
 
@@ -219,6 +226,13 @@ No account or login is needed to use the app. There is no Clips Kitty
 account or server at any point.
 
 Dubbing uses a built-in AI voice that runs on the device; optionally it can use a local voice app the user installed themselves, on this PC only.
+
+Microphone: the AI Chat panel has a microphone button. Only when the user
+clicks it, the app records their speech and turns it into text on the device
+with its own built-in speech recognition (Whisper). The audio is never
+uploaded and never saved; the text goes into the message box for the user to
+read, and nothing is sent until they press Ask. To test: open AI Chat, click
+the microphone, say a sentence, click it again.
 
 The app can optionally publish a finished clip to the user's own YouTube
 channel. It is off by default and must be switched on in Settings, and it

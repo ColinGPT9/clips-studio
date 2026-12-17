@@ -86,6 +86,7 @@ WHAT IT DOES
 • Longer edits too: assemble a long-form cut, not only short clips
 • A full video editor inside the app: change a clip's cuts, captions, crop and branding before you publish
 • Animations: add one by hand in the editor, or ask the AI Chat panel for it
+• Talk instead of typing: AI Chat's microphone turns your speech into text on your PC. The audio is never uploaded or saved
 
 YOUR CHOICE OF AI MODEL
 
@@ -115,7 +116,9 @@ Displayed as a bulleted list, so short lines beat complete sentences. Twelve
 rather than the maximum twenty: a reader skims the first few and stops, and a
 long list buries the two that actually sell it (runs on your PC, no
 subscription). 2.0 added the three for soccer, game streams and watched
-channels, and 3.0 the editor and animations.
+channels, 3.0 the editor and animations, and the next update AI Chat's
+microphone (speech to text on the PC; the audio is never uploaded or saved,
+which the certification notes in msstore-submission-sheet.md also say).
 
 ```
 Runs on your PC. Nothing uploaded unless you publish or choose cloud AI
@@ -127,6 +130,7 @@ Webcam and game together for game streams
 Clips a followed channel's new videos by itself
 Burns in word-timed subtitles
 A full video editor and animations, inside the app
+Talk to AI Chat: your speech becomes text on your PC, never uploaded
 Translates and dubs into 19 languages
 Pick the local AI model that suits your hardware, or use cloud AI
 0 usage fees: no subscription, no account, no clip limit

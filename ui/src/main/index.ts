@@ -8,6 +8,7 @@ import {
   dialog,
   ipcMain,
   nativeImage,
+  session,
   shell,
   type IpcMainInvokeEvent
 } from 'electron'
@@ -31,6 +32,7 @@ import { dropStalePartials } from './stalePartials'
 import { lastFolder, rememberFolder } from './pickerFolders'
 import { closeEditor, confirmQuitWhileExporting, editorRunning, setupEditor, watchEditorWindow } from './editor'
 import { noteEngineLog, openEngineLog } from './engineLog'
+import { setupMediaPermissions } from './mediaPermissions'
 
 const API_PORT = 8765
 
@@ -936,6 +938,9 @@ if (!app.requestSingleInstanceLock()) {
     // the engine means the first preflight is more likely to find it up.
     startOllama()
     startBackend()
+    // Only the app's own page may use the microphone (AI Chat), sound only;
+    // every other permission a page asks for is refused (./mediaPermissions).
+    setupMediaPermissions(session.defaultSession, process.env.ELECTRON_RENDERER_URL)
     setupEditor({ window: () => mainWindow, apiPort: API_PORT, secret: SESSION_SECRET, bridgeSecret: BRIDGE_SECRET })
     createWindow()
     app.on('activate', () => {
