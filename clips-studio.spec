@@ -32,7 +32,10 @@ hiddenimports = []
 #   curl_cffi    — bundled libcurl binaries
 #   piper        — espeak-ng phoneme data (19 MB) resolved from its own
 #                  package directory at runtime, plus the espeak bridge
-#   onnxruntime  — native inference libs Piper loads by name
+#   onnxruntime  — native inference libs Piper loads by name. On Windows it
+#                  is onnxruntime-directml (requirements-directml.txt), whose
+#                  capi/DirectML.dll is the graphics path for AMD, Intel and
+#                  NVIDIA cards alike (core/dml.py); checked below
 #   rapidocr_onnxruntime — its OCR models (15 MB) and config.yaml, read from
 #                  its own package directory (on-screen text in a gaming stream)
 #   shapely / pyclipper — native libs RapidOCR's text detector needs
@@ -55,6 +58,15 @@ for package in ("yt_dlp", "yt_dlp_ejs", "ultralytics", "faster_whisper", "ctrans
     datas += pkg_datas
     binaries += pkg_binaries
     hiddenimports += pkg_hidden
+
+# DirectML.dll must ship inside onnxruntime's capi folder, where ONNX Runtime
+# loads it from. scripts/check_release_deps.py stops a build Python without
+# it; this stops a freeze that would leave it behind anyway.
+if sys.platform == "win32" and not any(
+        Path(_src).name.lower() == "directml.dll" and Path(_dest).as_posix().lower() == "onnxruntime/capi"
+        for _src, _dest in binaries):
+    raise SystemExit("onnxruntime/capi/DirectML.dll is not in the bundle. Install onnxruntime-directml "
+                     "as requirements-directml.txt says, then build again.")
 
 # kokoro_onnx asks for its own version number when it starts
 # (importlib.metadata.version("kokoro-onnx")), which fails in a frozen build

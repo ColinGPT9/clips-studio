@@ -69,6 +69,10 @@ class Adapter:
     integrated: bool
     skipped: str | None      # "software" | "virtual" | "unknown vendor"; None = a real card
     luid: tuple[int, int] | None = None   # (HighPart as unsigned, LowPart)
+    # Its place in DXGI's EnumAdapters1 order, which is the order DirectML's
+    # device_id counts in (core/dml.py). None when the list came from the
+    # registry fallback: that order means nothing to DirectML.
+    dxgi_index: int | None = None
 
     @property
     def vram_gb(self) -> float:
@@ -78,7 +82,7 @@ class Adapter:
 
 def make_adapter(name: str, vendor_id: int, device_id: int, dedicated: int,
                  flags: int = 0, luid: tuple[int, int] | None = None,
-                 pci: bool = True) -> Adapter:
+                 pci: bool = True, dxgi_index: int | None = None) -> Adapter:
     """One adapter with its skip and built-in verdicts worked out."""
     name = (name or "").strip()
     vendor = _VENDORS.get(vendor_id, "other")
@@ -93,7 +97,7 @@ def make_adapter(name: str, vendor_id: int, device_id: int, dedicated: int,
     integrated = bool(_BUILT_IN.search(name)) or (skipped is None and dedicated < 2 * _GiB)
     return Adapter(name=name, vendor=vendor, vendor_id=vendor_id, device_id=device_id,
                    dedicated_bytes=max(0, int(dedicated)), integrated=integrated,
-                   skipped=skipped, luid=luid)
+                   skipped=skipped, luid=luid, dxgi_index=dxgi_index)
 
 
 # ---- DXGI -------------------------------------------------------------------
@@ -150,7 +154,7 @@ def _dxgi_adapters() -> list[Adapter]:
                     continue
                 luid = (desc.AdapterLuid.HighPart & 0xFFFFFFFF, desc.AdapterLuid.LowPart)
                 out.append(make_adapter(desc.Description, desc.VendorId, desc.DeviceId,
-                                        desc.DedicatedVideoMemory, desc.Flags, luid))
+                                        desc.DedicatedVideoMemory, desc.Flags, luid, dxgi_index=i))
             finally:
                 method(adapter, release)(adapter)
     finally:

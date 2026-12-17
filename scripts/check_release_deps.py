@@ -11,7 +11,12 @@ checks, before freezing:
   * the Python is the one plugins are promised (3.11, APP_PYTHON in
     sdk/python/clipskitty_sdk/host.py);
   * every package requirements.txt and requirements-build.txt name (for this
-    platform) is installed, at a version they allow.
+    platform) is installed, at a version they allow;
+  * on Windows, the onnxruntime is Microsoft's onnxruntime-directml at the
+    version requirements-directml.txt pins, alone in its folder and with
+    DirectML.dll inside: the one graphics path for AMD, Intel and NVIDIA
+    cards (core/dml.py). The plain onnxruntime that faster-whisper, Piper,
+    Kokoro and RapidOCR pull in writes the same folder, so it must be gone.
 
 It stops with one plain line per problem, "X is Y; requirements.txt wants Z",
 and writes build/BUILD-VERSIONS.txt, the Python and every installed package
@@ -35,6 +40,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 SDK = ROOT / "sdk" / "python"
 REQUIREMENT_FILES = ("requirements.txt", "requirements-build.txt")
+DIRECTML_FILE = "requirements-directml.txt"
+DIRECTML_FIX = ("pip uninstall -y onnxruntime onnxruntime-directml, then "
+                "pip install --no-deps --require-hashes -r requirements-directml.txt")
 VERSIONS_FILE = ROOT / "build" / "BUILD-VERSIONS.txt"
 
 
@@ -107,22 +115,94 @@ def requirement_problems(file_name: str, text: str, installed: dict[str, str],
     return problems
 
 
+def directml_pin(text: str) -> str | None:
+    """The version requirements-directml.txt pins onnxruntime-directml to."""
+    for line in read_requirements(text):
+        match = re.match(r"onnxruntime[-_]directml\s*==\s*([0-9][^\s;]*)", line, re.IGNORECASE)
+        if match:
+            return match.group(1)
+    return None
+
+
+def _real_directml_files() -> tuple[bool, bool]:
+    """(onnxruntime shares onnxruntime-directml's folder, DirectML.dll is in
+    the onnxruntime package), read from this Python. Two distributions in
+    different site folders (a venv over the system Python) do not clash."""
+    import importlib.util
+
+    folders = {}
+    for dist in md.distributions():
+        name = canonical(dist.metadata["Name"] or "")
+        if name in ("onnxruntime", "onnxruntime-gpu", "onnxruntime-directml"):
+            folders.setdefault(name, set()).add(str(Path(dist.locate_file("")).resolve()).lower())
+    mine = folders.get("onnxruntime-directml", set())
+    clash = any(mine & folders.get(other, set()) for other in ("onnxruntime", "onnxruntime-gpu"))
+    spec = importlib.util.find_spec("onnxruntime")
+    places = list(spec.submodule_search_locations or []) if spec else []
+    dll = any((Path(p) / "capi" / "DirectML.dll").is_file() for p in places)
+    return clash, dll
+
+
+def directml_problems(text: str, installed: dict[str, str], environment: dict | None = None,
+                      files: tuple[bool, bool] | None = None) -> list[str]:
+    """Windows only: onnxruntime-directml at the pinned version, alone in its
+    folder, with DirectML.dll. `files` is (clash, dll present); None skips
+    the folder checks (tests with made-up versions)."""
+    from packaging.markers import default_environment
+
+    env = {**default_environment(), **(environment or {})}
+    if env.get("sys_platform") != "win32":
+        return []
+    pin = directml_pin(text)
+    if pin is None:
+        return [f"{DIRECTML_FILE} pins no onnxruntime-directml version"]
+    have = installed.get("onnxruntime-directml")
+    if have is None:
+        return [f"onnxruntime-directml is not installed; {DIRECTML_FILE} wants =={pin}. Run: {DIRECTML_FIX}"]
+    problems = []
+    if have != pin:
+        problems.append(f"onnxruntime-directml is {have}; {DIRECTML_FILE} wants =={pin}")
+    if files is not None:
+        clash, dll = files
+        if clash:
+            other = installed.get("onnxruntime") or installed.get("onnxruntime-gpu") or "?"
+            problems.append(f"onnxruntime {other} is installed beside onnxruntime-directml and both write the "
+                            f"same onnxruntime folder. Run: {DIRECTML_FIX}")
+        if not dll:
+            problems.append(f"the onnxruntime package has no capi/DirectML.dll. Run: {DIRECTML_FIX}")
+    return problems
+
+
 def check(root: Path = ROOT, installed: dict[str, str] | None = None, version_info=None,
-          promised: tuple[int, int] | None = None, environment: dict | None = None) -> list[str]:
+          promised: tuple[int, int] | None = None, environment: dict | None = None,
+          directml_files: tuple[bool, bool] | None = None) -> list[str]:
     """Every problem with this build Python, as plain lines. Empty when it
     is fit to build a release."""
+    real = installed is None
     installed = installed_versions() if installed is None else installed
     problems = []
     line = python_line(sys.version_info if version_info is None else version_info,
                        app_python() if promised is None else promised)
     if line:
         problems.append(line)
+    dml_path = root / DIRECTML_FILE
+    seen = dict(installed)
+    if dml_path.is_file():
+        dml_text = dml_path.read_text(encoding="utf-8")
+        files = _real_directml_files() if real and directml_files is None else directml_files
+        dml = directml_problems(dml_text, installed, environment, files)
+        # requirements.txt names "onnxruntime", the module every user imports.
+        # On Windows the build's copy of that module is onnxruntime-directml.
+        if not dml and "onnxruntime-directml" in installed and (environment or {}).get(
+                "sys_platform", sys.platform) == "win32":
+            seen["onnxruntime"] = installed["onnxruntime-directml"]
+        problems += dml
     for file_name in REQUIREMENT_FILES:
         path = root / file_name
         if not path.is_file():
             problems.append(f"{file_name} is missing from {root}")
             continue
-        problems += requirement_problems(file_name, path.read_text(encoding="utf-8"), installed,
+        problems += requirement_problems(file_name, path.read_text(encoding="utf-8"), seen,
                                          environment)
     return problems
 

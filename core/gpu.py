@@ -474,3 +474,139 @@ def intel_gpu_name() -> str | None:
         return next((name for name in names if "Intel" in name), None)
     except Exception:
         return None
+
+
+# ---- the ONNX backend: CUDA, Intel XPU, DirectML, CPU (#227, #296) -----------
+#
+# torch_device() above is what every PyTorch model uses and stays exactly as it
+# was. gpu_backend() is the separate answer for stages that run as ONNX
+# models: like a game, one vendor-neutral path (DirectML) for any DirectX 12
+# card, with NVIDIA keeping CUDA first because it is faster and proven.
+
+BACKENDS = ("cuda", "xpu", "directml", "cpu")
+# What can be forced. "xpu" is not offered: it exists only in source installs
+# that put Intel's PyTorch in, and auto already picks it there.
+FORCEABLE = ("auto", "cuda", "directml", "cpu")
+BACKEND_ENV = "CLIPS_KITTY_GPU_BACKEND"
+
+_BACKEND: tuple[str, str, int | None] | None = None
+_BACKEND_KEY: tuple | None = None
+
+
+def backend_preference(config: dict | None = None) -> str:
+    """auto / cuda / directml / cpu: the env override first, then the hidden
+    settings key `gpu.inference_backend`, else auto. Anything else is auto, so
+    a typo never takes a working GPU away."""
+    import os
+
+    for raw in (os.environ.get(BACKEND_ENV), ((config or {}).get("gpu") or {}).get("inference_backend")):
+        value = str(raw or "").strip().lower()
+        if value in FORCEABLE and value != "auto":
+            return value
+    return "auto"
+
+
+def _dml_card(any_vendor: bool):
+    """The adapter DirectML should use, or None.
+
+    Auto: the discrete AMD/Intel card (amd_intel_card), never built-in
+    graphics. `any_vendor` (forced DirectML, or NVIDIA whose CUDA failed): the
+    best real card of any make, discrete before built-in. Only adapters that
+    came from DXGI, because only they have a DirectML device index."""
+    from core import display_adapters as da
+
+    card = da.best_adapter() if any_vendor else da.amd_intel_card()
+    if card is None or card.dxgi_index is None:
+        return None
+    return card
+
+
+def _nvidia_card_present() -> bool:
+    """A real, discrete NVIDIA adapter in Windows' own list."""
+    try:
+        from core import display_adapters as da
+
+        best = da.best_adapter()
+        return best is not None and best.vendor == "nvidia" and not best.integrated
+    except Exception:
+        return False
+
+
+def _try_directml(any_vendor: bool) -> tuple[str, str, int | None] | None:
+    """("directml", card name, DXGI index) when DirectML runs on the chosen
+    card, else None with nothing changed."""
+    from core import dml
+
+    if not dml.available():
+        return None
+    try:
+        card = _dml_card(any_vendor)
+    except Exception:
+        card = None
+    if card is None:
+        return None
+    ok, _why = dml.smoke(card.dxgi_index)
+    return ("directml", card.name, card.dxgi_index) if ok else None
+
+
+def _choose(preference: str) -> tuple[str, str, int | None]:
+    if preference == "cpu":
+        return "cpu", "forced to the CPU", None
+    if preference == "directml":
+        chosen = _try_directml(any_vendor=True)
+        if chosen:
+            return chosen
+        from core import dml
+
+        why = ("this ONNX Runtime has no DirectML provider" if not dml.available()
+               else "DirectML found no usable graphics card")
+        return "cpu", f"DirectML was asked for, but {why}", None
+    device, reason = gpu_status()
+    if preference == "cuda":
+        return ("cuda", reason, 0) if device == "cuda" else ("cpu", f"CUDA was asked for, but {reason}", None)
+    if device in ("cuda", "xpu"):
+        return device, reason, 0
+    # No usable CUDA/XPU. An AMD or Intel card takes DirectML; an NVIDIA card
+    # whose CUDA cannot run (too new or too old for this build, an old driver,
+    # a CPU-only PyTorch, or a CUDA failure earlier in this run) falls back to
+    # DirectML on the same card rather than to the CPU.
+    chosen = _try_directml(any_vendor=False)
+    if chosen is None and _nvidia_card_present():
+        chosen = _try_directml(any_vendor=True)
+    if chosen:
+        return chosen
+    return "cpu", reason, None
+
+
+def gpu_backend(config: dict | None = None) -> tuple[str, str, int | None]:
+    """`(backend, reason, device index)` for ONNX stages.
+
+    backend is "cuda", "xpu", "directml" or "cpu", in that order of
+    preference. reason is the card's name when one is used, else why not.
+    The index is the DirectML device_id (DXGI order) for "directml", 0 for
+    CUDA/XPU, None for the CPU.
+
+    Cached per preference and per GPU pin, so a CUDA failure later in the run
+    (mark_gpu_unusable) moves the next stage to DirectML.
+    """
+    global _BACKEND, _BACKEND_KEY
+    preference = backend_preference(config)
+    key = (preference, _PINNED_REASON)
+    if _BACKEND is None or _BACKEND_KEY != key:
+        _BACKEND, _BACKEND_KEY = _choose(preference), key
+    return _BACKEND
+
+
+def describe_backend(backend: tuple[str, str, int | None]) -> str:
+    """The log line's words: "GPU (DirectML) on AMD Radeon RX 9060 XT"."""
+    kind, reason, _index = backend
+    if kind == "cpu":
+        return f"CPU ({reason})" if reason else "CPU"
+    label = {"cuda": "CUDA", "xpu": "Intel XPU", "directml": "DirectML"}[kind]
+    return f"GPU ({label}) on {reason}"
+
+
+def _reset_backend() -> None:
+    """Forget the cached backend (tests)."""
+    global _BACKEND, _BACKEND_KEY
+    _BACKEND = _BACKEND_KEY = None
