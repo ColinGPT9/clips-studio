@@ -27,6 +27,7 @@ FILES = (
     "components/Assistant.tsx",
     "components/AssistantModelPicker.tsx",
     "components/AssistantPanel.tsx",
+    "components/MicButton.tsx",
     "App.tsx",
 )
 

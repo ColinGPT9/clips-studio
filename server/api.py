@@ -3549,6 +3549,50 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
         except AttachRefused as e:
             raise HTTPException(400, e.reason) from None
 
+    @app.post("/agent/dictate")
+    async def agent_dictate(request: Request):
+        """AI Chat's microphone: the recording in the request body (WebM or
+        Ogg with Opus, or a WAV; at most two minutes) turned into text by
+        this PC's own Whisper (server/dictation.py), in the language the person
+        speaks, always detected (the content language is the streams' language,
+        not theirs). Answers {"text"}; the window puts it in the message box
+        and never sends it by itself. Nothing is kept: the sound is decoded
+        in memory and goes nowhere. Internal, and guarded like the voice
+        routes: the session header and an Origin that is the app's own."""
+        from starlette.concurrency import run_in_threadpool
+
+        from server import dictation
+        from server.projects_api import local_origin
+
+        _require_session(request)
+        if not local_origin(request.headers.get("origin"), request.headers.get("host")):
+            raise HTTPException(403, "The microphone can only be used from the Clips Kitty app on this PC.")
+        declared = request.headers.get("content-length")
+        if declared and declared.isdigit() and int(declared) > dictation.MAX_BYTES:
+            raise HTTPException(413, {"message": "That recording is too big. Keep it under two minutes.",
+                                      "code": "too_big"})
+        data = bytearray()
+        async for chunk in request.stream():
+            data += chunk
+            if len(data) > dictation.MAX_BYTES:
+                raise HTTPException(413, {"message": "That recording is too big. Keep it under two minutes.",
+                                          "code": "too_big"})
+        whisper = config.get("whisper") or {}
+        try:
+            text = await run_in_threadpool(
+                dictation.text_from_audio, bytes(data), language=None,
+                device=str(whisper.get("device") or "auto"))
+        except dictation.DictationError as e:
+            raise HTTPException(413 if e.code == "too_big" else 400,
+                                {"message": str(e), "code": e.code}) from None
+        except Exception as e:
+            print(f"  Dictation failed: {e.__class__.__name__}: {str(e)[:160]}")
+            raise HTTPException(500, {"message": "The words could not be worked out. Try again.",
+                                      "code": "failed"}) from None
+        finally:
+            data.clear()
+        return {"text": text}
+
     def shorts_count(video_id: str) -> int:
         """The Shorts a video has: its clips, less the 16:9 ones a Longform
         run made (their render options carry a profile, StateDB.shorts_made)."""
