@@ -23,7 +23,8 @@ has to know them:
 - Any operator DirectML lacks runs on the CPU provider listed after it, so a
   result is always computed; only its speed changes.
 
-Nothing here is imported by a plain clipping run.
+Importing this module is free (onnxruntime loads only when a session is made),
+so transcription can name DirectMLError without touching ONNX Runtime.
 """
 
 from __future__ import annotations
@@ -34,6 +35,13 @@ PROVIDER = "DmlExecutionProvider"
 CPU = "CPUExecutionProvider"
 
 _LOCK = threading.Lock()
+
+
+class DirectMLError(RuntimeError):
+    """A stage's DirectML run failed partway (a driver reset, out of memory).
+    The stage catches exactly this, finishes on the CPU and mark_failed()s."""
+
+
 _SMOKE: dict[int, tuple[bool, str]] = {}
 
 
@@ -61,13 +69,14 @@ def session_options():
     return opts
 
 
-def providers(device_id: int) -> list:
+def providers(device_id: int, options: dict | None = None) -> list:
     """The provider list for a DirectML session on adapter `device_id`, with
-    the CPU behind it for any operator DirectML lacks."""
-    return [(PROVIDER, {"device_id": int(device_id)}), CPU]
+    the CPU behind it for any operator DirectML lacks. `options`: more
+    DirectML provider options (e.g. {"disable_metacommands": "True"})."""
+    return [(PROVIDER, {"device_id": int(device_id), **(options or {})}), CPU]
 
 
-def session(model, device_id: int, opts=None):
+def session(model, device_id: int, opts=None, options: dict | None = None):
     """An InferenceSession on DirectML adapter `device_id`. `model` is a path
     or the model's bytes. Raises when DirectML cannot be used, so the caller
     can fall back to the CPU and say why."""
@@ -76,7 +85,7 @@ def session(model, device_id: int, opts=None):
     if not available():
         raise RuntimeError("this ONNX Runtime has no DirectML provider")
     sess = ort.InferenceSession(model if isinstance(model, (bytes, bytearray)) else str(model),
-                               sess_options=opts or session_options(), providers=providers(device_id))
+                               sess_options=opts or session_options(), providers=providers(device_id, options))
     if PROVIDER not in sess.get_providers():
         raise RuntimeError(f"DirectML did not start on adapter {device_id}")
     return sess
@@ -114,7 +123,25 @@ def smoke(device_id: int) -> tuple[bool, str]:
     return result
 
 
+# Stages whose DirectML run failed in this process, with why: the next run of
+# that stage goes straight to the CPU instead of failing the same way again.
+_FAILED: dict[str, str] = {}
+
+
+def mark_failed(stage: str, reason: str) -> None:
+    """Remember that `stage` (e.g. "transcription") failed on DirectML."""
+    with _LOCK:
+        _FAILED[stage] = reason
+
+
+def failed(stage: str) -> str | None:
+    """Why `stage` failed on DirectML earlier in this process, or None."""
+    with _LOCK:
+        return _FAILED.get(stage)
+
+
 def _reset() -> None:
-    """Forget smoke results (tests)."""
+    """Forget smoke results and failed stages (tests)."""
     with _LOCK:
         _SMOKE.clear()
+        _FAILED.clear()

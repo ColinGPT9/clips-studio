@@ -101,6 +101,7 @@ def process_longform(url: str, config: dict, db: StateDB, options: dict) -> None
         model_size=config["whisper"]["model"], device=config["whisper"]["device"],
         language=None if forced_lang == "auto" else forced_lang,
         online=online_transcription(config),
+        config=config,
     )
     db.set_video_status(video.video_id, "transcribed")
     cancel.check(video.video_id)

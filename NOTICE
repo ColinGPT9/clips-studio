@@ -136,6 +136,14 @@ which Clips Kitty's Apache-2.0 licence does not change:
                                          fetched by scripts/fetch_whisper.py
                                          and are MIT (Systran/faster-whisper,
                                          converted from OpenAI Whisper)
+  openai-whisper            MIT          Whisper on AMD and Intel cards
+                                         (transcription/dml_whisper.py): its
+                                         decoding rules and word-timing steps
+                                         (median filter, DTW) are ported from
+                                         github.com/openai/whisper (c) 2022
+                                         OpenAI; the large-v3-turbo weights
+                                         (MIT, OpenAI) run there as our own
+                                         ONNX export
   Kokoro-82M                Apache-2.0   the built-in voice (voice/engines/
                                          kokoro.py); the model and its voice
                                          pack (huggingface.co/hexgrad/
@@ -248,7 +256,8 @@ which Clips Kitty's Apache-2.0 licence does not change:
 
 Where the licence texts are. An installed copy carries this NOTICE, LICENSE
 and the licences/ folder in resources/legal/: the full MIT texts of
-the reframe helpers, TalkNet-ASD, PANNs and pyannote, and Kokoro's Apache-2.0 licence.
+the reframe helpers, TalkNet-ASD, PANNs, openai-whisper and pyannote, and Kokoro's Apache-2.0
+licence.
 Every bundled Python package's own licence files are gathered at build time
 into THIRD-PARTY-LICENSES.txt, in resources/backend/_internal/. Three of
 them, ctranslate2 (MIT), onnxruntime (MIT) and rapidocr (Apache-2.0), carry

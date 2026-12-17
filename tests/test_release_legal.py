@@ -25,7 +25,7 @@ import release_bundles  # noqa: E402
 import release_legal  # noqa: E402
 import third_party_licenses as tpl  # noqa: E402
 
-LICENCE_FILES = ["MIT-reframe-helpers.txt", "MIT-TalkNet-ASD.txt", "MIT-PANNs.txt", "MIT-pyannote.txt",
+LICENCE_FILES = ["MIT-reframe-helpers.txt", "MIT-TalkNet-ASD.txt", "MIT-PANNs.txt", "MIT-pyannote.txt", "MIT-openai-whisper.txt",
                  "Apache-2.0-Kokoro.txt"]
 
 

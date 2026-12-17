@@ -73,6 +73,9 @@ def whisper(monkeypatch):
             self.model = types.SimpleNamespace(device=device)
 
     monkeypatch.setitem(sys.modules, "faster_whisper", types.SimpleNamespace(WhisperModel=WhisperModel))
+    # Whatever card this PC has: these are the CUDA/CPU rules (DirectML has
+    # its own tests, test_transcribe_directml.py).
+    monkeypatch.setattr(transcriber, "_directml_plan", lambda *_a: None)
     return made
 
 
@@ -120,7 +123,7 @@ def _model(device, fail=None):
 def _transcribe(tmp_path, monkeypatch, models, device="auto"):
     asked = []
 
-    def load(size, dev):
+    def load(size, dev, config=None):
         asked.append(dev)
         return models.pop(0)
 

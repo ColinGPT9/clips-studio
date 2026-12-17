@@ -87,10 +87,77 @@ def _on_gpu(model) -> bool:
     return getattr(getattr(model, "model", None), "device", "cpu") == "cuda"
 
 
-def _load_model(model_size: str, device: str):
+# ---- DirectML: AMD and Intel cards (#227, #296) ------------------------------
+#
+# CTranslate2 has CUDA and nothing else, so AMD and Intel cards transcribed
+# with the small model on the processor. transcription/dml_whisper.py runs the
+# same large-v3-turbo on any DirectX 12 card, inside faster-whisper's own
+# transcribe(). It is used when core/gpu.gpu_backend() says DirectML: an AMD
+# or Intel card, or the path forced (CLIPS_KITTY_GPU_BACKEND=directml), and
+# only with whisper.device left on auto. NVIDIA's CUDA path and an explicit
+# cpu / cuda are exactly as before.
+
+_DML_STAGE = "transcription"
+
+
+def _directml_plan(model_size: str, device: str, config: dict | None):
+    """("first" | "instead_of_cpu", card name, DXGI index), or None.
+
+    "first": DirectML before anything else (an AMD/Intel card, or forced).
+    "instead_of_cpu": an NVIDIA card whose PyTorch CUDA cannot run: its
+    CTranslate2 CUDA is still tried first, and DirectML replaces only the CPU
+    fallback, so an NVIDIA PC whose Whisper runs on CUDA never changes."""
+    if device != "auto" or model_size not in ("auto", "large-v3-turbo"):
+        return None
+    try:
+        from core import gpu
+
+        kind, reason, index = gpu.gpu_backend(config)
+        if kind != "directml":
+            return None
+        forced = gpu.backend_preference(config) == "directml"
+    except Exception:
+        return None
+    from core import dml
+
+    why = dml.failed(_DML_STAGE)
+    if why:
+        print(f"  Whisper: not using DirectML again in this run ({why})")
+        return None
+    nvidia = "nvidia" in str(reason).lower()
+    return ("first" if forced or not nvidia else "instead_of_cpu"), reason, index
+
+
+def _load_directml(plan, config: dict | None):
+    """faster-whisper on DirectML (dml_whisper), or None with the reason
+    printed, so the caller carries on as before."""
+    from transcription import dml_whisper
+
+    _when, card, index = plan
+    folder = dml_whisper.onnx_dir(config)
+    if dml_whisper.missing_files(folder):
+        print(f"  Whisper: {dml_whisper.missing_message(folder)}. Transcribing on the CPU for now.")
+        return None
+    try:
+        model = dml_whisper.make_model(folder, index, no_metacommands=dml_whisper.metacommands_off(config))
+    except Exception as e:
+        print(f"  Whisper: DirectML could not start on {card} ({type(e).__name__}: {str(e)[:120]})")
+        return None
+    print(f"  Whisper: GPU (DirectML) active on {card}, model '{dml_whisper.MODEL_NAME}'")
+    return model
+
+
+def _load_model(model_size: str, device: str, config: dict | None = None):
     # Imported lazily: loading faster-whisper/ctranslate2 takes seconds and
     # isn't needed when the transcript is cached.
     from faster_whisper import WhisperModel
+
+    plan = _directml_plan(model_size, device, config)
+    if plan and plan[0] == "first":
+        model = _load_directml(plan, config)
+        if model is not None:
+            return model
+        device = "cpu"   # an AMD/Intel card has no CUDA to try
 
     # Every name handed to WhisperModel goes through here first. A bare size
     # name means "fetch it from Hugging Face", which in an installed copy is a
@@ -126,6 +193,10 @@ def _load_model(model_size: str, device: str):
             if device == "cuda":
                 raise  # user explicitly demanded GPU — don't silently downgrade
             print(f"  Whisper: GPU unavailable ({str(e)[:90]}) — using CPU")
+    if plan and plan[0] == "instead_of_cpu":
+        model = _load_directml(plan, config)
+        if model is not None:
+            return model
     if model_size == "auto":
         model_size = "small"  # on CPU, medium is 3-5x slower — speed wins there
     return load(model_size, device="cpu", compute_type="auto")
@@ -194,6 +265,7 @@ def transcribe(
     language: str | None = None,
     online: dict | None = None,
     hotwords: str | None = None,
+    config: dict | None = None,
 ) -> list[Segment]:
     """language: force a transcription language (ISO code like 'es');
     None = Whisper auto-detects. The detected/forced language is cached in
@@ -205,7 +277,10 @@ def transcribe(
 
     hotwords: names local Whisper is told to listen for, so it spells them as
     given when it hears them (a basketball video's players, sports.hotwords).
-    None for every other job, which is transcribed as always."""
+    None for every other job, which is transcribed as always.
+
+    config: the app's settings, for the hidden GPU backend choice and the
+    DirectML model folder (whisper.onnx_dir). None: environment and defaults."""
     transcript_dir.mkdir(parents=True, exist_ok=True)
     cache_path = transcript_dir / f"{video_id}.json"
 
@@ -227,10 +302,20 @@ def transcribe(
         return segments
 
     print(f"  Loading whisper model '{model_size}' (device={device})...")
-    model = _load_model(model_size, device)
+    model = _load_model(model_size, device, config)
+    from core.dml import DirectMLError
 
     try:
         segments, info = _run(model, video_path, language, hotwords)
+    except DirectMLError as e:
+        # The card failed partway (a driver reset, out of memory). The job
+        # goes on, from the start, on the CPU, and the rest of this run does
+        # not try DirectML for transcription again.
+        from core import dml
+
+        dml.mark_failed(_DML_STAGE, str(e)[:200])
+        print(f"\n  Whisper: {str(e)[:160]}; transcribing again on the CPU")
+        segments, info = _run(_load_model(model_size, "cpu"), video_path, language, hotwords)
     except RuntimeError as e:
         # The GPU's libraries are only loaded at the first encode, after the
         # model has loaded, so a GPU that loads can still fail here. The job

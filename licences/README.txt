@@ -18,6 +18,9 @@ file, copied unchanged from its repository.
   MIT-PANNs.txt            PANNs, github.com/qiuqiangkong/audioset_tagging_cnn
                            (LICENSE.MIT): the MobileNetV1 network adapted in
                            analysis/panns.py
+  MIT-openai-whisper.txt   openai-whisper, github.com/openai/whisper (LICENSE):
+                           the decoding rules and word-timing steps (median
+                           filter, DTW) ported in transcription/dml_whisper.py
   MIT-pyannote.txt         pyannote.audio, github.com/pyannote/pyannote-audio
                            (LICENSE): the segmentation-3.0 model behind the
                            second speaker's caption colour
