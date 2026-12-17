@@ -183,6 +183,36 @@ def face(typographic: str, weight: float = 400, italic: bool = False) -> dict | 
     return min(styled, key=score)
 
 
+def watermark_face(typographic: str | None) -> dict | None:
+    """The manifest entry a text watermark in one of the app's families is
+    burned with: the family's heaviest upright file (Montserrat Black for
+    Montserrat, Hanken Grotesk Bold for Hanken Grotesk), the way a watermark
+    in Arial Black always read. The name is matched without regard to case.
+    None for a name that is not one of the editor's families (a Windows font
+    such as Arial), which then burns by its own name as before."""
+    wanted = str(typographic or "").strip().casefold()
+    if not wanted:
+        return None
+    entries = [e for e in _loaded()[1]
+               if str(e.get("typographic") or e["family"]).casefold() == wanted and not e.get("italic")]
+    if not entries:
+        return None
+    return max(entries, key=lambda e: int(e.get("weight") or 400))
+
+
+def needs_bold(entry: dict) -> bool:
+    """Whether an ASS style must ask for bold to reach this file: it is a
+    heavy cut that shares its family name (name ID 1) with a lighter file,
+    so libass picks it only by weight (Hanken Grotesk Bold, Londrina Solid
+    Black). A file with a family name of its own (Montserrat Black) is
+    reached by the name alone."""
+    weight = int(entry.get("weight") or 400)
+    if weight < 700:
+        return False
+    return any(e["family"] == entry["family"] and int(e.get("weight") or 400) < weight and not e.get("italic")
+               for e in _loaded()[1])
+
+
 def weight_for(family: str) -> int | None:
     """The family's weight (400 regular, 700 bold, 800 extra bold, 900 black)."""
     weights = [int(e["weight"]) for e in _entries(family) if isinstance(e.get("weight"), int)]
