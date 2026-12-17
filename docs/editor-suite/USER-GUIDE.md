@@ -222,7 +222,7 @@ The voice-over tool is in the editor, in Concat's own **Text to speech** pane (t
 1. Open the clip on the Editor page and open **Text to speech**. Under **Clips Kitty voices**, pick **Voice from**, the language and the voice. Your choice in Settings → Voice is picked to begin with.
 2. Type or paste the script. Each line becomes its own piece, so you can redo one line later.
 3. Leave **Captions** on to get captions timed to the spoken words, in your clip's own caption style.
-4. Press **Make voice-over**. It starts at the playhead. Each line lands on a new voice track under the clip, with its captions on a lane at the top. One Ctrl+Z takes the whole voice-over back.
+4. Press **Make voice-over**. It starts at the playhead. Each line lands on a new voice track under the clip, with its captions on a lane at the top. One Ctrl+Z takes the whole voice-over back. Each line is brought to the same loudness as Clips Kitty's clips, so the voice is about as loud as the clip's own speech. The clip's own sound is not turned down: lower its volume on the timeline if you want the voice to stand out.
 
 To redo one line, select its piece (or one of its captions) on the timeline: the pane turns to that line with **Redo this line**. Change the words or the voice and press it. Only that line is spoken again; the later lines of that voice-over move to make room, and nothing else moves. If a later line would run into another piece, it stays where it is and the pane says so.
 
@@ -232,7 +232,7 @@ With the built-in voice and ElevenLabs, each caption word starts within one vide
 
 A voice-over works on gaming split clips too: the voice track goes under all of the clip's picture lanes, which stay as they were.
 
-You can also ask AI Chat: "make a voice-over on this clip that says: ...". It uses your usual voice unless you name another, and it asks what to say if you don't tell it. AI Chat and other apps use ElevenLabs only when it is your voice in Settings → Voice, send at most 5,000 characters at a time, and say how many characters went to your ElevenLabs account. The pane says that too after each voice-over made with ElevenLabs.
+You can also ask AI Chat: "make a voice-over on this clip that says: ...". Or let it write the words: "draft a 20 second voice-over script for this clip and add it" reads what the clip says and writes the script itself. It uses your usual voice unless you name another, and it asks what to say if you give it neither words nor a clip to write about. AI Chat and other apps use ElevenLabs only when it is your voice in Settings → Voice, send at most 5,000 characters at a time, and say how many characters went to your ElevenLabs account. The pane says that too after each voice-over made with ElevenLabs.
 
 If a voice-over stops part-way (a voice app closed, ElevenLabs ran out of credits), the lines already spoken are kept for an hour. Press **Make voice-over** again with the same script and voice and they are used again instead of being spoken (and paid for) twice.
 

@@ -142,7 +142,15 @@ def test_main_passes_answers_on_with_its_own_folder_and_checks_them():
     tell = _block(source, "async function tellLanguages(")
     assert "target.projectId !== projectId" in tell and "target.ready" in tell
     assert "if (!target.languagesPage)" in tell and "console.warn('this editor has no Other languages page')" in tell
-    assert "rpc(target, 'host.languages', { ...message, project: target.projectDir }, 4000)" in tell
+    assert "answerRpc(target, 'host.languages', message)" in tell
+    # The folder is set here; an answer to an ask whose call was lost is sent
+    # once more (bb:voice-1 V10), a refusal never.
+    answer = _block(source, "async function answerRpc(")
+    assert "const params = { ...message, project: target.projectDir }" in answer
+    assert "rpc(target, method, params, 4000)" in answer
+    assert "typeof message.re !== 'number'" in answer and "if (ed !== target || target.closing) return first" in answer
+    assert "const LOST_CALL = new Set(['timeout', 'connection', 'closed'])" in source
+    assert "answerRpc(target, 'host.voice', message)" in _block(source, "async function tellVoice(")
     # The version gate: hostApi 3 and the "languages" feature; starting still needs 2.
     assert "target.languagesPage = hasLanguagesPage(state.hostApi, state.features)" in source
     assert "if (!state || !(state.hostApi >= 2))" in source

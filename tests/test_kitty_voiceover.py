@@ -466,3 +466,67 @@ def test_redo_of_a_line_split_on_the_timeline_asks_to_join_it_first(tmp_path):
     clips.append(other)
     with pytest.raises(voiceover.Problem, match="split into pieces"):
         voiceover.redo_transform(second["line"], _line(tmp_path, 9, "Again.", 1.0))(view)
+
+
+# ---- bb:voice-1: the clip's own captions on an untagged lane; the voice's loudness ---------------
+
+def _untagged_captions_project() -> dict:
+    """A clip made before caption lanes were tagged (the black-box test's
+    Flash Flood clip): its captions on a plain lane, size 0.04, at row 0.2468."""
+    look = {"fontFamily": "Montserrat", "fontSize": 0.04, "fontWeight": 900.0, "color": "#ffffff"}
+    old = {"media": [{"id": "m1", "path": "C:/media/v.mp4", "kind": "video", "duration": 60.0}],
+           "timelines": [{"id": "TL1", "name": "Timeline 1",
+                          "tracks": [{"id": "T1", "kittyRole": "picture"}, {"id": "T2"}],
+                          "clips": [{"id": "c1", "kind": "video", "mediaId": "m1", "trackId": "T1", "start": 0.0,
+                                     "duration": 20.0, "kittyRole": "picture"},
+                                    {"id": "c2", "kind": "text", "trackId": "T2", "start": 0.5, "duration": 1.0,
+                                     "offsetY": 0.2468, "text": {"content": "are we gonna", **look}},
+                                    {"id": "c3", "kind": "text", "trackId": "T2", "start": 1.5, "duration": 1.0,
+                                     "offsetY": 0.2468, "text": {"content": "make it", **look}}]}],
+           "activeTimelineId": "TL1"}
+    return import_earlier(old, keep_ids=True)
+
+
+def test_captions_on_an_untagged_lane_give_their_look_and_the_overlap_is_noted(tmp_path):
+    d = _untagged_captions_project()
+    result: dict = {}
+    applied, _c, _r = _apply(d, voiceover.make_transform(
+        [_line(tmp_path, 1, "Water filled the street in minutes.", 2.0)], 0.0, result=result,
+        look={"text": {"fontFamily": "Montserrat", "fontSize": 0.05}, "offsetY": 0.2408, "offsetX": 0.0}))
+    assert result["overlap"] is True
+    for _iid, cap in _voice_items(applied, "caption"):
+        title = cap["content"]["title"]
+        assert title["font_size"] == pytest.approx(0.04)           # the clip's size, not the default 0.05
+        assert cap.get("picture", {}).get("offset_y") == pytest.approx(0.2468)
+    # Later, when the clip's own captions are over: nothing to note.
+    later: dict = {}
+    _apply(d, voiceover.make_transform([_line(tmp_path, 2, "After them.", 1.0)], 10.0, result=later))
+    assert later["overlap"] is False
+
+
+def test_the_caption_record_names_the_clips_caption_lane(tmp_path):
+    d = _untagged_captions_project()
+    tl = doc.view(d)["timelines"][0]
+    manifest = {"captions": {"follow": {"lines": [{"start": 0.5, "end": 1.5}]}}}
+    assert voiceover.caption_template(tl, manifest)["id"] == "c2"
+    assert voiceover.clip_captions_overlap(tl, 0, 600, manifest) is True
+    assert voiceover.clip_captions_overlap(tl, 3000, 4000, manifest) is False
+
+
+def test_each_piece_is_brought_to_the_loudness_target_and_a_redo_keeps_a_hand_change(tmp_path):
+    d = _captioned_project()
+    result: dict = {}
+    lines = [_line(tmp_path, 1, "Quiet line.", 1.0, volume=3.4), _line(tmp_path, 2, "Unmeasured.", 1.0)]
+    applied, _c, refs = _apply(d, voiceover.make_transform(lines, 5.0, result=result))
+    sounds = sorted(_voice_items(applied, "sound"), key=lambda x: x[1]["start"])
+    assert sounds[0][1]["sound"]["volume"] == pytest.approx(3.4)
+    assert sounds[0][1]["kittyVoice"]["gain"] == pytest.approx(3.4)
+    assert "volume" not in sounds[1][1].get("sound", {}) and "gain" not in sounds[1][1]["kittyVoice"]
+    # Turned down by hand to half, then the line redone with a take that needs 2x.
+    iid = sounds[0][0]
+    applied["items"][iid]["sound"]["volume"] = 1.7
+    line_id = sounds[0][1]["kittyVoice"]["line"]
+    redone, _c, _r = _apply(applied, voiceover.redo_transform(
+        line_id, _line(tmp_path, 9, "Quiet line again.", 1.0, volume=2.0)))
+    assert redone["items"][iid].get("sound", {}).get("volume", 1.0) == pytest.approx(1.0)   # 1.7 / 3.4 * 2
+    assert redone["items"][iid]["kittyVoice"]["gain"] == pytest.approx(2.0)

@@ -364,7 +364,7 @@ def install(app, *, config: dict, db, data_dir, broadcaster=None, session_secret
             for m in done:
                 kept[m["key"]] = {"file": Path(m["path"]).name, "at": time.time(),
                                   **{k: m[k] for k in ("text", "duration", "words", "voice", "language", "speed",
-                                                       "engine")}}
+                                                       "engine")}, "volume": m.get("volume", 1.0)}
             write_takes(folder, kept)
 
     def used_takes(folder: Path, made: list[dict]) -> None:
@@ -377,6 +377,18 @@ def install(app, *, config: dict, db, data_dir, broadcaster=None, session_secret
             kept = takes_of(folder)
             if keys & kept.keys():
                 write_takes(folder, {k: v for k, v in kept.items() if k not in keys})
+
+    def loudness(path, duration) -> float:
+        """The volume that brings a take to the renders' loudness target
+        (-14 LUFS, as the clip's own sound is): a built-in voice line was
+        about 10 LU under the streamer's speech (bb:voice-1). 1 when it
+        can't be measured."""
+        from kitty_editor import sections
+
+        try:
+            return sections.loudness_gain(path, 0.0, float(duration or 0.0))
+        except Exception:
+            return 1.0
 
     def speak_lines(texts: list[str], *, voice_id, language: str, speed: float, folder: Path,
                     run: str, first: int = 0, total: int | None = None,
@@ -407,6 +419,7 @@ def install(app, *, config: dict, db, data_dir, broadcaster=None, session_secret
                     reused += 1
                     made.append({**{k: entry[k] for k in ("text", "duration", "words", "voice", "language",
                                                           "speed", "engine")},
+                                 "volume": entry.get("volume", 1.0),
                                  "path": folder / entry["file"], "key": key, "fresh": False})
                     continue
                 runs.set(run, f"Speaking line {first + n + 1} of {total}", (first + n) / (total + 1))
@@ -436,7 +449,7 @@ def install(app, *, config: dict, db, data_dir, broadcaster=None, session_secret
                     notes.append(spoken.note)
                 made.append({"text": text, "path": spoken.path, "duration": spoken.duration, "words": words,
                              "voice": spoken.voice, "language": language, "speed": speed, "engine": spoken.engine,
-                             "key": key, "fresh": True})
+                             "volume": loudness(spoken.path, spoken.duration), "key": key, "fresh": True})
                 out = None
         except BaseException:
             if out is not None:
@@ -594,7 +607,8 @@ def install(app, *, config: dict, db, data_dir, broadcaster=None, session_secret
         result: dict = {}
         transform = voiceover.make_transform(
             spoken, start or 0.0, captions=captions, look=look_for(manifest, language),
-            words_per_caption=int((config.get("captions") or {}).get("words_per_caption") or 3), result=result)
+            words_per_caption=int((config.get("captions") or {}).get("words_per_caption") or 3), result=result,
+            manifest=manifest)
         try:
             applied = put_in(project_id, transform, "the voice-over")
         except HTTPException as e:
