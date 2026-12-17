@@ -141,29 +141,32 @@ def line_by_item(view: dict, item: str) -> dict | None:
     return None
 
 
-def caption_template(tl: dict) -> dict | None:
-    """The first of the clip's own captions (a title on its first
-    kittyCaptions lane), whose look the voice-over's captions copy."""
-    lanes = [str(t.get("id")) for t in tl.get("tracks") or () if isinstance(t, dict) and t.get(CLIP_CAPTIONS)]
-    for lane in lanes:
-        titles = sorted((c for c in tl.get("clips") or () if isinstance(c, dict) and str(c.get("trackId")) == lane
-                         and c.get("kind") == "text" and isinstance(c.get("text"), dict) and not part(c)),
-                        key=lambda c: float(c.get("start") or 0.0))
-        if titles:
-            return titles[0]
-    return None
+def clip_captions(tl: dict, manifest: dict | None = None) -> list[dict]:
+    """The clip's own captions on this tab, in time order: those on a lane
+    tagged kittyCaptions, else (a project made before the tag, bb:voice-1)
+    the ones Translate takes as the clip's own (languages.caption_items:
+    the caption record's lines, else the lane with the most text). Never a
+    voice-over's."""
+    from kitty_editor import languages
+
+    return languages.caption_items(tl, manifest if isinstance(manifest, dict) else {})
 
 
-def clip_captions_overlap(tl: dict, start_ms: int, end_ms: int) -> bool:
+def caption_template(tl: dict, manifest: dict | None = None) -> dict | None:
+    """The first of the clip's own captions, whose look (font, size, row)
+    the voice-over's captions copy."""
+    found = clip_captions(tl, manifest)
+    return found[0] if found else None
+
+
+def clip_captions_overlap(tl: dict, start_ms: int, end_ms: int, manifest: dict | None = None) -> bool:
     """Whether the clip's own captions show during start..end (the done
     line then says how to hide one lane)."""
-    lanes = {str(t.get("id")) for t in tl.get("tracks") or () if isinstance(t, dict) and t.get(CLIP_CAPTIONS)}
-    for c in tl.get("clips") or ():
-        if isinstance(c, dict) and str(c.get("trackId")) in lanes and c.get("kind") == "text":
-            a = ms(c.get("start") or 0.0)
-            b = a + ms(c.get("duration") or 0.0)
-            if a < end_ms and start_ms < b:
-                return True
+    for c in clip_captions(tl, manifest):
+        a = ms(c.get("start") or 0.0)
+        b = a + ms(c.get("duration") or 0.0)
+        if a < end_ms and start_ms < b:
+            return True
     return False
 
 
@@ -255,19 +258,32 @@ def _title(template: dict | None, look: dict | None, lane: str, audio: str, line
     return title
 
 
+def _gain(value) -> float:
+    """A take's volume as the piece carries it: 0.25-4, 1 when unknown."""
+    try:
+        gain = float(value)
+    except (TypeError, ValueError):
+        return 1.0
+    return round(min(4.0, max(0.25, gain)), 4) if gain == gain and gain > 0 else 1.0
+
+
 # ---- making one --------------------------------------------------------------------------------
 
 def make_transform(lines: list[dict], start: float, *, captions: bool = True, look: dict | None = None,
-                   words_per_caption: int = WORDS_PER_CAPTION, take: str | None = None, result: dict | None = None):
+                   words_per_caption: int = WORDS_PER_CAPTION, take: str | None = None, result: dict | None = None,
+                   manifest: dict | None = None):
     """transform(view) -> view that puts a voice-over in. `lines`: one per
     script line, in order: {"text", "path" (the WAV in the project's
     folder), "duration" (seconds), "words" ([{"word", "start", "end",
     "from", "to"}], seconds into the line), "voice", "language", "speed",
-    "engine", and optionally "line" (its id)}. `look` is used only when the
+    "engine", optionally "line" (its id) and "volume" (the piece's
+    volume: the take brought to the renders' loudness)}. `look` is used only when the
     clip has no captions of its own: {"text": title look, "offsetY",
     "offsetX"}. `result` (a dict) is filled with what went in: "take",
     "lines" [{"line", "item", "text", "start", "duration"}], "overlap"
-    (the clip's own captions show at the same time)."""
+    (the clip's own captions show at the same time). `manifest` (the
+    project's registry record) finds the clip's own captions in a project
+    made before their lane was tagged."""
     take = take or new_id()
     prepared = []
     for n, line in enumerate(lines):
@@ -287,7 +303,7 @@ def make_transform(lines: list[dict], start: float, *, captions: bool = True, lo
             voice_lane = f"{doc.NEW}vl{take[:8]}"
             tl.setdefault("tracks", []).insert(0, {"id": voice_lane, ROLE: VOICE_LANE})
         caption_lane = None
-        template = caption_template(tl)
+        template = caption_template(tl, manifest)
         if captions:
             caption_lane = next((str(t["id"]) for t in tracks if t.get(ROLE) == CAPTION_LANE
                                  and _busy(tl, str(t["id"]), first, total_end) is None), None)
@@ -311,10 +327,14 @@ def make_transform(lines: list[dict], start: float, *, captions: bool = True, lo
             voice = {"take": take, "line": p["line"], "n": p["n"], "voice": str(p.get("voice") or ""),
                      "language": str(p.get("language") or ""), "speed": float(p.get("speed") or 1.0),
                      "engine": str(p.get("engine") or "")}
-            clips.append({"id": audio_id, "trackId": voice_lane, "kind": "audio", "mediaId": media_id,
-                          "start": _s(at), "duration": _s(p["length_ms"]), "sourceStart": 0.0, "speed": 1.0,
-                          "name": f"Voice-over {p['n']}: {p['text'][:40]}",
-                          KEY: {**voice, "part": "sound", "text": p["text"]}})
+            gain = _gain(p.get("volume"))
+            sound = {"id": audio_id, "trackId": voice_lane, "kind": "audio", "mediaId": media_id,
+                     "start": _s(at), "duration": _s(p["length_ms"]), "sourceStart": 0.0, "speed": 1.0,
+                     "name": f"Voice-over {p['n']}: {p['text'][:40]}",
+                     KEY: {**voice, "part": "sound", "text": p["text"], **({"gain": gain} if gain != 1.0 else {})}}
+            if gain != 1.0:
+                sound["volume"] = gain
+            clips.append(sound)
             if caption_lane is not None:
                 spans = _caption_spans(p["text"], p.get("words") or [], p["length_ms"], words_per_caption)
                 ids = {"title": lambda k, n=p["n"]: f"{doc.NEW}vt{take[:8]}{n}x{k}"}
@@ -325,7 +345,7 @@ def make_transform(lines: list[dict], start: float, *, captions: bool = True, lo
             at += p["length_ms"] + GAP_MS
         if result is not None:
             result.update({"take": take, "lines": done, "voice_lane": voice_lane, "caption_lane": caption_lane,
-                           "overlap": bool(captions) and clip_captions_overlap(tl, first, total_end)})
+                           "overlap": bool(captions) and clip_captions_overlap(tl, first, total_end, manifest)})
         return view
 
     return transform
@@ -429,14 +449,23 @@ def redo_transform(line_id: str, spoken: dict, *, words_per_caption: int = WORDS
         view.setdefault("media", []).append({"id": media_id, "path": path, "$probe": path, "kind": "audio",
                                              "name": path.replace("\\", "/").rsplit("/", 1)[-1],
                                              "duration": _s(new_ms), "hasAudio": True})
-        voice = {**{k: v for k, v in mine.items() if k not in ("part", "text")},
+        # The new take's loudness, keeping any change made by hand to the
+        # piece's volume since (its volume over the old take's own gain).
+        old_gain = _gain(mine.get("gain"))
+        new_gain = _gain(spoken.get("volume"))
+        by_hand = float(sound.get("volume") if sound.get("volume") is not None else 1.0) / old_gain
+        volume = round(min(4.0, max(0.0, by_hand * new_gain)), 4)
+        voice = {**{k: v for k, v in mine.items() if k not in ("part", "text", "gain")},
                  "voice": str(spoken.get("voice") or mine.get("voice") or ""),
                  "language": str(spoken.get("language") or mine.get("language") or ""),
                  "speed": float(spoken.get("speed") or mine.get("speed") or 1.0),
                  "engine": str(spoken.get("engine") or mine.get("engine") or "")}
         sound.update({"mediaId": media_id, "duration": _s(new_ms), "sourceStart": 0.0, "speed": 1.0,
                       "name": f"Voice-over {mine.get('n') or ''}: {spoken['text'][:40]}".replace(" :", ":"),
-                      KEY: {**voice, "part": "sound", "text": spoken["text"]}})
+                      KEY: {**voice, "part": "sound", "text": spoken["text"],
+                            **({"gain": new_gain} if new_gain != 1.0 else {})}})
+        if volume != 1.0 or sound.get("volume") is not None:
+            sound["volume"] = volume
         sound.pop("speedCurve", None)
         sound.pop("keys", None)
         if caption_lane is not None:

@@ -1107,3 +1107,18 @@ def test_make_voiceover_needs_a_clip_or_a_project():
     got, sent = _voice_call({"script": "Hi.", "project_id": "p1"}, VOICEOVER)
     assert sent[0][:2] == ("POST", "/editor/p1/voiceover")
     assert sent[0][2]["agent"] is True             # the paid-voice limits for apps apply
+
+
+def test_ai_chat_writes_a_drafted_voiceover_itself():
+    """bb:voice-1 V8: asked to draft the script for the open clip, the model
+    asked for the words. AI Chat's rules and the tool say to read the clip
+    and write it; a refusal holds only for the same reply."""
+    from server import agent
+
+    tool = next(t for t in mcp.TOOLS if t["name"] == "make_voiceover")
+    for words in (agent.SYSTEM, tool["description"]):
+        assert "clip_captions" in words and "2.5 words a second" in words
+    assert "never ask them for the words" in agent.SYSTEM
+    assert "do not call it again in this reply; if they ask again later, try again" in agent.SYSTEM
+    assert "in the same reply after it was refused" in tool["description"]
+    assert "clip_captions" in {t["name"] for t in mcp.TOOLS}

@@ -306,6 +306,26 @@ function rpc(
   })
 }
 
+/** An answer to one of the editor's asks (it carries the ask's `re`), sent
+ *  to `method`: once more after a moment when the call itself was lost (no
+ *  answer in time, or the connection dropped), so a busy moment of a just
+ *  started editor does not leave its ask unanswered and its page saying
+ *  "Clips Kitty did not answer" (bb:voice-1 V10). A refusal is not sent
+ *  again, and the editor takes an answer to the same ask only once. */
+async function answerRpc(
+  target: Running,
+  method: string,
+  message: Record<string, unknown>
+): Promise<{ result?: unknown; error?: string }> {
+  const params = { ...message, project: target.projectDir }
+  const first = await rpc(target, method, params, 4000)
+  if (!LOST_CALL.has(first.error ?? '') || typeof message.re !== 'number') return first
+  await sleep(500)
+  if (ed !== target || target.closing) return first
+  return rpc(target, method, params, 4000)
+}
+const LOST_CALL = new Set(['timeout', 'connection', 'closed'])
+
 /** An editor asked to close that had not left when the wait ended (it
  *  leaves by itself once it has saved). */
 let lingering = 0
@@ -864,7 +884,7 @@ async function tellVoice(
     }
     return false
   }
-  const answer = await rpc(target, 'host.voice', { ...message, project: target.projectDir }, 4000)
+  const answer = await answerRpc(target, 'host.voice', message)
   return !answer.error
 }
 
@@ -944,7 +964,7 @@ async function tellLanguages(
     }
     return false
   }
-  const answer = await rpc(target, 'host.languages', { ...message, project: target.projectDir }, 4000)
+  const answer = await answerRpc(target, 'host.languages', message)
   return !answer.error
 }
 

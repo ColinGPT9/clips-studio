@@ -20,8 +20,10 @@ fixed were often broken in a way that only showed up on somebody else's machine.
   turns to **Redo this line**: only that line is spoken again, the later lines of that voice-over
   move to make room and nothing else on the timeline moves. It works on gaming split clips too:
   the voice track goes under every picture lane and the clip's own lanes are left as they were. AI Chat
-  can make one too ("make a voice-over on this clip that says ..."), and so can Claude or any app
-  on Clips Kitty's MCP server, with its new `make_voiceover` tool.
+  can make one too ("make a voice-over on this clip that says ...", or "draft a 20 second voice-over
+  script for this clip and add it", which reads the clip and writes the words), and so can Claude
+  or any app on Clips Kitty's MCP server, with its new `make_voiceover` tool. Each line is brought
+  to the loudness of Clips Kitty's clips, so the voice is about as loud as the clip's own speech.
 - **Pick who speaks a voice-over:** the built-in voice (Kokoro, with the older dubbing voices for
   other languages), your own Voicebox or VoiceStudio while it is open, or **ElevenLabs on your own
   key**. ElevenLabs is a paid service: it uses your own ElevenLabs account and credits. Paste your

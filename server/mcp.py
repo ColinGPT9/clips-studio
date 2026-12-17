@@ -2091,8 +2091,10 @@ TOOLS: list[dict] = [
             "chosen voice (Settings > Voice) unless voice is given: leave voice out unless they named one. "
             "It never switches voice on its own: a closed voice app or an ElevenLabs key problem is reported. "
             "ElevenLabs is paid from the person's own account: it is used only when it is their chosen voice, "
-            "at most 5,000 characters a call, and the answer says how many characters were sent. Never call "
-            "this again after it was refused."
+            "at most 5,000 characters a call, and the answer says how many characters were sent. Asked to "
+            "write or draft the script: read the clip with clip_captions and write it yourself (about 2.5 "
+            "words a second), one sentence per line. Never call this again in the same reply after it was "
+            "refused."
         ),
         "inputSchema": {
             "type": "object",

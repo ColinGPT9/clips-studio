@@ -668,3 +668,20 @@ def test_voicebox_never_reports_a_speed_it_did_not_use(env, monkeypatch):
     assert got["engine"] == "voicebox" and got["speed"] == 1.0
     assert "Voicebox has no speed setting, so it spoke at its usual speed (1x)." in got["notes"]
     assert plain["speed"] == 1.0 and not any("speed setting" in n for n in plain["notes"])
+
+
+def test_each_spoken_line_is_brought_to_the_renders_loudness(env, monkeypatch):
+    """bb:voice-1: a built-in line was about 10 LU under the clip's speech.
+    Each take's measured volume goes on its piece; a kept take keeps it."""
+    from kitty_editor import sections
+
+    measured = []
+    monkeypatch.setattr(sections, "loudness_gain",
+                        lambda path, start, length: measured.append((Path(path).suffix, start)) or 3.2)
+    bridge = LiveBridge(env.data)
+    env.app.state.live_bridge = bridge
+    r = env.client.post(f"/editor/{env.data.project_id}/voiceover", json={"script": LINES, "start": 2.0})
+    assert r.status_code == 200, r.text
+    assert measured == [(".wav", 0.0)] * len(LINES.splitlines())
+    for c in _voice_items(bridge.view(), "sound"):
+        assert c["volume"] == pytest.approx(3.2)
