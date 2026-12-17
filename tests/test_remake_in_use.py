@@ -555,3 +555,33 @@ def test_the_clips_a_youtube_plan_has_still_to_publish_are_kept(lib, monkeypatch
     assert [s["clip_id"] for s in out["response"].json()["started"]] == ids
     assert out["finish"]["removed"] == [unused]
     assert all(lib.db.get_clip(c) is not None for c in ids)
+
+
+def test_a_preview_is_not_stopped_by_cancelling_the_video_being_processed(lib, app, monkeypatch):
+    """A preview renders on a web request's thread beside the video being
+    processed: that video's Cancel is not the preview's (#364)."""
+    pytest.importorskip("numpy")
+    pytest.importorskip("cv2")
+    pytest.importorskip("PIL")
+    import core.pipeline
+    from core import cancel
+
+    clip_id = lib.clip(10.0, 40.0)
+    (lib.data / "downloads").mkdir()
+    (lib.data / "downloads" / f"{VID}.mp4").write_bytes(b"source")
+    checked: list = []
+
+    def render_files(*_a, **_k):
+        cancel.check_active()          # as the render does on every frame
+        checked.append(True)
+        raise RuntimeError("no FFmpeg here")
+
+    monkeypatch.setattr(core.pipeline, "_render_files", render_files)
+    cancel.set_active("another-video")
+    cancel.request_cancel("another-video")
+    try:
+        app.post(f"/clips/{clip_id}/preview", json={"edit": None})
+    finally:
+        cancel.clear("another-video")
+        cancel.set_active(None)
+    assert checked == [True]
