@@ -4,7 +4,7 @@
 
 API version **1** (`GET /health` → `api_version`). The engine listens on `http://127.0.0.1:8765`. How to call it, with examples and the gotchas, is in [`docs/API.md`](../API.md); what the labels promise is in [API](api.md).
 
-324 routes: **60 stable**, **53 experimental**, 211 internal.
+327 routes: **60 stable**, **53 experimental**, 214 internal.
 
 | Label | Promise |
 |---|---|
@@ -238,7 +238,7 @@ Everything else. Grouped by the first part of the path; the module is where it i
 | `/fonts` | `GET /fonts`<br>`GET /fonts/{file}` | `server.fonts_api` |
 | `/jobs` | `POST /jobs/{job_id}/move` | `server.api` |
 | `/media` | `GET /media/preview/{clip_id}` | `server.api` |
-| `/models` | `GET /models/pulls`<br>`DELETE /models/{tag:path}` | `server.api` |
+| `/models` | `GET /models/gpu-speech`<br>`POST /models/gpu-speech/cancel`<br>`POST /models/gpu-speech/download`<br>`GET /models/pulls`<br>`DELETE /models/{tag:path}` | `server.api` |
 | `/projects` | `POST /projects`<br>`DELETE /projects/{project_id}`<br>`GET /projects/{project_id}`<br>`POST /projects/{project_id}/ops`<br>`POST /projects/{project_id}/redo`<br>`GET /projects/{project_id}/revisions`<br>`POST /projects/{project_id}/undo` | `server.projects_api` |
 | `/publish` | `POST /publish/{job_id}/cancel` | `server.youtube_api` |
 | `/queue` | `POST /queue/clear` | `server.api` |

@@ -7,6 +7,7 @@ import { t } from '../lib/i18n'
 import { offlineReason } from '../lib/offlineReason'
 import type { ModelPull, Preflight, PreflightCheck, SystemStats } from '../lib/types'
 import OpenRouterPrompt from './OpenRouterPrompt'
+import GpuSpeechRow, { speechDownloading, useGpuSpeech } from './GpuSpeechRow'
 
 const DONE_KEY = 'setup-wizard-done'
 
@@ -34,6 +35,7 @@ const LABEL: Record<string, string> = {
   model: 'AI model',
   ai: 'AI model',
   whisper: 'Transcription',
+  gpu_speech: 'Speech-to-text model',
   transcription: 'Transcription',
   gpu: 'Graphics card',
   disk: 'Free space',
@@ -314,6 +316,28 @@ export default function SetupWizard({ onClose }: { onClose: () => void }): JSX.E
     onClose()
   }
 
+  // AMD and Intel cards only: the speech-to-text model for the card
+  // (Whisper on DirectML, 1.95 GB). Offered ticked; it starts downloading
+  // when the person presses Continue with the box still ticked, never by
+  // itself. NVIDIA and CPU-only PCs are never offered it.
+  const [speech, refreshSpeech] = useGpuSpeech()
+  const [speechTick, setSpeechTick] = useState(true)
+  // Asked again with each setup check, since the engine may still have been
+  // starting when the window opened.
+  useEffect(() => {
+    if (pre) void refreshSpeech()
+  }, [pre, refreshSpeech])
+  const offerSpeech = !!speech?.offered && !speech.installed
+  const next = (): void => {
+    if (step === 1 && offerSpeech && speechTick && !speechDownloading(speech)) {
+      void api
+        .gpuSpeechDownload()
+        .catch(() => undefined) // the row on the next step says what went wrong
+        .finally(() => void refreshSpeech())
+    }
+    setStep((n) => n + 1)
+  }
+
   const steps = ['Welcome', 'Setting up', 'Ready']
 
   return (
@@ -460,6 +484,30 @@ export default function SetupWizard({ onClose }: { onClose: () => void }): JSX.E
                     )}
                   </div>
 
+                  {offerSpeech && !speechDownloading(speech) && (
+                    <label className="mt-4 flex gap-3 items-start bg-raised/40 border border-raised rounded-lg px-4 py-3 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        className="mt-1"
+                        checked={speechTick}
+                        onChange={(e) => setSpeechTick(e.target.checked)}
+                      />
+                      <span className="text-sm">
+                        <span className="font-semibold">
+                          {`${t('Download speech-to-text for your graphics card')} (${speech?.size_text ?? ''})`}
+                        </span>
+                        <span className="block text-xs text-muted mt-1 leading-relaxed">
+                          {t('The same speech model NVIDIA cards use. Without it, speech-to-text runs on the processor, which is much slower. It downloads when you press Continue.')}
+                        </span>
+                      </span>
+                    </label>
+                  )}
+                  {offerSpeech && speechDownloading(speech) && (
+                    <div className="mt-4 bg-raised/40 border border-raised rounded-lg px-4 py-3">
+                      <GpuSpeechRow info={speech} refresh={refreshSpeech} />
+                    </div>
+                  )}
+
                   <div className="mt-4">
                     {pre.checks.map((c) => (
                       <CheckRow key={c.name} check={c} />
@@ -504,6 +552,11 @@ export default function SetupWizard({ onClose }: { onClose: () => void }): JSX.E
                   </div>
                 </>
               )}
+              {speech?.offered && (
+                <div className="mt-4 bg-raised/40 border border-raised rounded-lg px-4 py-3">
+                  <GpuSpeechRow info={speech} refresh={refreshSpeech} />
+                </div>
+              )}
               <p className="text-xs text-muted mt-4">
                 You can run this again any time from Settings.
               </p>
@@ -526,7 +579,7 @@ export default function SetupWizard({ onClose }: { onClose: () => void }): JSX.E
             // install, so nothing they could be blocked on fixing — and the
             // model download continues server-side whether this window is on
             // this step or not.
-            <button className="btn-accent" onClick={() => setStep((n) => n + 1)}>
+            <button className="btn-accent" onClick={next}>
               Continue
             </button>
           ) : (

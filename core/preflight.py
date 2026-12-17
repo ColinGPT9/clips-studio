@@ -297,6 +297,28 @@ def check_whisper(configured: str) -> Check:
     )
 
 
+def check_gpu_speech(config: dict) -> Check | None:
+    """The speech model for AMD and Intel cards (Whisper on DirectML), or None
+    where it isn't used: NVIDIA and CPU-only PCs never get this row. Not
+    blocking: until it is downloaded, speech-to-text runs on the processor."""
+    try:
+        from transcription import dml_whisper_download as dl
+
+        info = dl.status(config)
+    except Exception:
+        return None
+    if not info["offered"]:
+        return None
+    if info["installed"]:
+        return Check(name="gpu_speech", ok=True, blocking=False,
+                     detail=f"Speech-to-text runs on {info['card']}")
+    return Check(name="gpu_speech", ok=False, blocking=False,
+                 detail=("Speech-to-text runs on the processor until its graphics-card model is downloaded "
+                         f"({info['size_text']})"),
+                 fix=("Download it in Settings, under Setup: the same speech model NVIDIA cards use, and much faster "
+                      "than the processor."))
+
+
 def check_voice() -> Check:
     """The built-in voice (voice/engines/kokoro.py): are its two files here?
 
@@ -543,6 +565,9 @@ def run(config: dict) -> Preflight:
     if str(online.get("backend") or "local") == "local":
         whisper = (config.get("whisper") or {}).get("model") or "auto"
         pf.checks.append(check_whisper(str(whisper)))
+        speech = check_gpu_speech(config)
+        if speech is not None:
+            pf.checks.append(speech)
     else:
         data_dir = llm.get("data_dir") or config.get("paths", {}).get("data_dir", "data")
         pf.checks.append(check_cloud_transcription(str(online.get("backend")), data_dir))

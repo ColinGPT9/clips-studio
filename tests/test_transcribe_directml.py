@@ -13,6 +13,9 @@ from pathlib import Path
 
 import pytest
 
+# The DirectML engine needs numpy, which CI's light install lacks.
+pytest.importorskip("numpy")
+
 from core import dml
 from transcription import transcriber
 

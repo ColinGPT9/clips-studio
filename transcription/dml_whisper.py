@@ -96,7 +96,7 @@ def missing_files(folder: Path) -> list[str]:
 
 def missing_message(folder: Path) -> str:
     return (f"Whisper on the graphics card (DirectML) needs its model files (about {DOWNLOAD_GB} GB) in "
-            f"{folder}, and they aren't there yet")
+            f"{folder}, and they aren't there yet (download them in Settings, under Setup)")
 
 
 def metacommands_off(config: dict | None = None) -> bool:

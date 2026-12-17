@@ -10,6 +10,16 @@ fixed were often broken in a way that only showed up on somebody else's machine.
 
 ## Unreleased
 
+### Added
+
+- **AMD and Intel graphics cards can download a speech-to-text model for the card.** On a PC
+  with an AMD or Intel card, the setup wizard offers it (1.95 GB, ticked; it downloads when you
+  press Continue), and Settings, under Setup, has a Download button with a progress bar and Cancel.
+  It is the same Whisper large-v3-turbo model NVIDIA cards use; until it is downloaded,
+  speech-to-text runs on the processor as before. A cut or cancelled download carries on where it
+  stopped, every file is checked before it is used, and the next video uses the card without a
+  restart. NVIDIA and processor-only PCs never see it. (#227, #296)
+
 ### Fixed
 
 - **YouTube downloads no longer sit at one percentage forever.** When a download, or the look
