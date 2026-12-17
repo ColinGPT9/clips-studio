@@ -226,7 +226,7 @@ def compute_offline(clip_path, settings: dict | None = None, hints: dict | None 
         looks = _looks(clip_path, info)
         found = find_bug_text(looks, info["duration"])
     obs = observe_mod.observe(clip_path, sources=settings.get("sources"), moment_t=h.moment_t,
-                              cancel=cancel.check_active, bug_box=found[0] if found else None,
+                              cancel=cancel.checker(), bug_box=found[0] if found else None,
                               find_bug_box=False, people_scale=h.scale)
     obs.geometry.picture = picture
     obs.geometry.band_top = band_top

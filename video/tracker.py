@@ -66,6 +66,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
+from core import cancel
 from video.capture import video_capture
 from video.cuts import ShotCuts
 
@@ -957,6 +958,8 @@ def compute_tracking(
             seen_in_shot: set = set()
 
         while True:
+            # Tracking a long clip on the CPU takes minutes: stop on Cancel (#364).
+            cancel.check_active()
             ok = cap.grab()
             if not ok:
                 break

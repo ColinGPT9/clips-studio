@@ -24,7 +24,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
-from core import in_use, queue
+from core import cancel, in_use, queue
 from core.binaries import ffmpeg, ffprobe
 from core.paths import discard, picked_file, safe_name
 from core.state import StateDB
@@ -2271,7 +2271,9 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
         what you see is what you export."""
         # Held while its draft is made (core/in_use.py): a person is working
         # on this clip, so Make clips again keeps it meanwhile.
-        with in_use.holding([clip_id]):
+        # A request thread, beside the video being processed: that video's
+        # Cancel must not stop this draft partway (#364).
+        with in_use.holding([clip_id]), cancel.not_the_active_video():
             return _preview_clip(clip_id, body)
 
     def _preview_clip(clip_id: int, body: PreviewIn):
