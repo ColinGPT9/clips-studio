@@ -30,8 +30,8 @@ fixed were often broken in a way that only showed up on somebody else's machine.
   A voice-over never switches voice on its own: when Voicebox or VoiceStudio is closed, or your
   ElevenLabs key is missing, refused or out of credits, the pane says so and adds nothing, even
   if you let the built-in voice stand in for dubs. AI Chat and other apps use ElevenLabs only when
-  it is your chosen voice, at most 5,000 characters at a time, and every voice-over made with it
-  says how many characters it sent. If a voice-over stops part-way, the lines already spoken are
+  it is your chosen voice, at most 5,000 characters at a time and 20,000 in an hour, and every
+  voice-over made with it says how many characters it sent. If a voice-over stops part-way, the lines already spoken are
   used again on your next try instead of being paid for twice. A voice-over stays on the clip's
   own tab; language tabs don't copy it.
 

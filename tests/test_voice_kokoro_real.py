@@ -47,6 +47,27 @@ def _sha(path: Path) -> str:
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
+def test_timed_speech_is_the_same_sound_with_each_words_time(kokoro, tmp_path):
+    """Fix round 2: the voice-over's captions come from the model's own
+    phoneme times. create_timed makes the same sound as create (same seed,
+    same bytes), and every word of the script gets a time, in order."""
+    from voice import align
+    from voice import wav as wavs
+
+    text = "That kind of timing comes from hours of practice in 2026."
+    plain, timed_out = tmp_path / "plain.wav", tmp_path / "timed.wav"
+    kokoro.speak(text, "en", "af_heart", plain, seed=11)
+    timed: dict = {}
+    kokoro.speak(text, "en", "af_heart", timed_out, seed=11, timed=timed)
+    assert _sha(plain) == _sha(timed_out)
+    words = timed["words"]
+    assert [w["word"] for w in words] == text.split()
+    settled = align.settle(words, timed_out)
+    starts = [w["start"] for w in settled]
+    assert starts == sorted(starts) and 0 <= starts[0] < 0.3
+    assert settled[-1]["end"] <= wavs.info(timed_out)[1] + 0.01
+
+
 def test_the_same_seed_gives_the_same_bytes(kokoro, tmp_path):
     from voice import wav
 

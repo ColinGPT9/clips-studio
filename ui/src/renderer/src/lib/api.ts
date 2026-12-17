@@ -199,7 +199,7 @@ export interface AIAppsState {
   } | null
 }
 
-async function sessionHeaders(): Promise<Record<string, string>> {
+export async function sessionHeaders(): Promise<Record<string, string>> {
   const headers: Record<string, string> = { 'Content-Type': 'application/json' }
   const secret = await (window.studio?.pluginSession?.() ?? Promise.resolve('')).catch(() => '')
   if (secret) headers['X-Clips-Kitty-Session'] = secret

@@ -21,12 +21,14 @@ kept in the project's own folder (voiceover/), never in data/voice/spoken,
 which is emptied after a day.
 
 The routes refuse a request from a web page (an Origin that is not the app's
-own, server/projects_api.local_origin), as the voice routes do. They take no
-session header: AI Chat and the MCP server call them as they call the
-animation routes. What AI Chat and the MCP server ask (`agent`, and every ask
-by clip) may use ElevenLabs only when it is the voice chosen in Settings >
-Voice, and at most AGENT_PAID_CHARS characters a call; every answer that used
-ElevenLabs says how many characters it sent.
+own, server/projects_api.local_origin), as the voice routes do. AI Chat and
+the MCP server call them without the session header, as they call the
+animation routes; only the editor's own Text to speech pane sends it (fix
+round 2). Every ask without it (and `agent`, and every ask by clip) is an
+app's: it may use ElevenLabs only when it is the voice chosen in Settings >
+Voice, at most AGENT_PAID_CHARS characters a call and AGENT_PAID_HOUR in any
+hour across all apps' calls; every answer that used ElevenLabs says how many
+characters it sent.
 
 A line that was spoken but could not be put in (a later line failed, the
 editor refused) is kept for an hour in the project's voiceover folder
@@ -69,8 +71,13 @@ AGENT_NOT_CHOSEN = ("ElevenLabs is a paid service on your own account, so AI Cha
 AGENT_TOO_LONG = ("That script is {n} characters. ElevenLabs is paid, so AI Chat and other apps can send at most "
                   "{cap} characters at a time. Make it shorter, or make it in the editor's Text to speech pane. "
                   "Nothing was spoken.")
+AGENT_HOUR_FULL = ("ElevenLabs is paid, so AI Chat and other apps can send at most {cap} characters to it in an "
+                   "hour. They have sent {spent} in the last hour, and this needs {n}. Make it in the editor's "
+                   "Text to speech pane, or ask again later. Nothing was spoken.")
+LINE_TOO_LONG = "That line is {n} characters. Keep each line under {cap}. Nothing was changed."
 WRONG_ENGINE = "That voice is not one of {name}'s voices, so nothing was spoken. Pick one of its voices."
 AGENT_PAID_CHARS = 5000
+AGENT_PAID_HOUR = 20000
 TAKES_FILE = "takes.json"
 TAKE_KEEP_S = 3600
 _takes_lock = threading.Lock()
@@ -130,7 +137,8 @@ class ClipIn(BaseModel):
     language: str | None = None
     start: float | None = Field(default=None, ge=0, le=24 * 3600)
     captions: bool = True
-    speed: float = Field(default=1.0, ge=0.5, le=2.0)
+    # None: 1.0 for a make, the line's own speed for a redo.
+    speed: float | None = Field(default=None, ge=0.5, le=2.0)
     line: str | None = Field(default=None, max_length=64)
     in_editor: bool | None = None
 
@@ -158,12 +166,32 @@ class Runs:
             return {k: v for k, v in got.items() if k != "updated"} if got else {"run": run, "text": None}
 
 
-def install(app, *, config: dict, db, data_dir, broadcaster=None) -> None:
+def install(app, *, config: dict, db, data_dir, broadcaster=None, session_secret: str | None = None) -> None:
     from kitty_editor import registry
 
     data_dir = Path(data_dir)
     runs = Runs()
     app.state.voiceover_runs = runs
+
+    paid: list[tuple[float, int]] = []    # (when, characters) apps sent to ElevenLabs
+    paid_lock = threading.Lock()
+
+    def from_pane(request: Request) -> bool:
+        """Whether the ask carries the desktop app's session secret (the
+        editor's own Text to speech pane): every other ask is an app's."""
+        from plugins import session
+
+        return bool(session_secret) and session.matches(session_secret, request.headers.get(session.HEADER))
+
+    def paid_last_hour() -> int:
+        now = time.monotonic()
+        with paid_lock:
+            paid[:] = [(t, n) for t, n in paid if now - t < 3600]
+            return sum(n for _t, n in paid)
+
+    def spend(characters: int) -> None:
+        with paid_lock:
+            paid.append((time.monotonic(), int(characters)))
 
     def guard(request: Request) -> None:
         if not local_origin(request.headers.get("origin"), request.headers.get("host")):
@@ -337,13 +365,15 @@ def install(app, *, config: dict, db, data_dir, broadcaster=None) -> None:
                 write_takes(folder, {k: v for k, v in kept.items() if k not in keys})
 
     def speak_lines(texts: list[str], *, voice_id, language: str, speed: float, folder: Path,
-                    run: str, first: int = 0, total: int | None = None) -> tuple[list[dict], list[str]]:
+                    run: str, first: int = 0, total: int | None = None,
+                    on_paid=None) -> tuple[list[dict], list[str]]:
         """Each text spoken into the project's voiceover folder, with its
         word times; a take kept from a failed try with the same words,
         voice, language and speed is used instead. VoiceError stops it: the
         lines already spoken are kept for the next try (keep_takes), so a
         paid voice is not paid twice. Each entry's `fresh` is whether it was
-        spoken now."""
+        spoken now. `on_paid(characters)` is told each line ElevenLabs
+        spoke now (an app's ask: the hourly limit counts it)."""
         from voice import align, speak
 
         total = total or len(texts)
@@ -367,9 +397,11 @@ def install(app, *, config: dict, db, data_dir, broadcaster=None) -> None:
                     continue
                 runs.set(run, f"Speaking line {first + n + 1} of {total}", (first + n) / (total + 1))
                 out = folder / f"{secrets.token_hex(16)}.wav"
-                spoken = speak(data_dir, text, language=language, voice=voice_id, speed=speed, out=out, strict=True,
+                spoken = speak(data_dir, text, language=language, voice=voice_id, speed=speed, out=out, strict=True, timed=True,
                                previous_text=texts[n - 1] if n > 0 else None,
                                next_text=texts[n + 1] if n + 1 < len(texts) else None)
+                if on_paid is not None and spoken.engine == "elevenlabs":
+                    on_paid(len(text))
                 words = spoken.words
                 if words is None:
                     runs.set(run, "Timing the words", (first + n + 0.5) / (total + 1))
@@ -417,6 +449,10 @@ def install(app, *, config: dict, db, data_dir, broadcaster=None) -> None:
             raise refuse(409, AGENT_NOT_CHOSEN, "not_chosen")
         if characters > AGENT_PAID_CHARS:
             raise refuse(400, AGENT_TOO_LONG.format(n=f"{characters:,}", cap=f"{AGENT_PAID_CHARS:,}"), "too_long")
+        spent = paid_last_hour()
+        if spent + characters > AGENT_PAID_HOUR:
+            raise refuse(429, AGENT_HOUR_FULL.format(cap=f"{AGENT_PAID_HOUR:,}", spent=f"{spent:,}",
+                                                     n=f"{characters:,}"), "hour_full")
 
     def same_engine(picked: str | None, engine: str) -> None:
         """The pane's picked engine against the voice's own: a voice of
@@ -531,7 +567,7 @@ def install(app, *, config: dict, db, data_dir, broadcaster=None) -> None:
         runs.set(run, f"Speaking line 1 of {len(texts)}", 0.0)
         try:
             spoken, notes = speak_lines(texts, voice_id=r.voice_id or None, language=language, speed=speed,
-                                        folder=folder, run=run)
+                                        folder=folder, run=run, on_paid=spend if agent else None)
         except VoiceError as e:
             runs.set(run, str(e), None, finished=True)
             raise voice_refusal(e) from e
@@ -581,6 +617,8 @@ def install(app, *, config: dict, db, data_dir, broadcaster=None) -> None:
         text = " ".join(str(text or "").split())
         if not text:
             raise refuse(400, "Type the line's words first.", "problem")
+        if len(text) > voiceover.LINE_MAX:
+            raise refuse(400, LINE_TOO_LONG.format(n=f"{len(text):,}", cap=f"{voiceover.LINE_MAX:,}"), "too_long")
         view = current_view(project_id, manifest)
         line = next((x for x in voiceover.lines_of(view) if x["line"] == line_id), None) if view else None
         if line is None:
@@ -598,7 +636,7 @@ def install(app, *, config: dict, db, data_dir, broadcaster=None) -> None:
         folder = registry.folder(data_dir, project_id) / "voiceover"
         try:
             spoken, notes = speak_lines([text], voice_id=r.voice_id or None, language=language, speed=speed,
-                                        folder=folder, run=run)
+                                        folder=folder, run=run, on_paid=spend if agent else None)
         except VoiceError as e:
             runs.set(run, str(e), None, finished=True)
             raise voice_refusal(e) from e
@@ -657,15 +695,15 @@ def install(app, *, config: dict, db, data_dir, broadcaster=None) -> None:
         return {"lines": lines, "line": line}
 
     @app.post("/editor/{project_id}/voiceover", dependencies=guarded)
-    def voiceover_make(project_id: str, body: MakeIn):
+    def voiceover_make(project_id: str, body: MakeIn, request: Request):
         return make(project_id, script=body.script, voice=body.voice, language=language_of(body.language),
                     start=body.start, captions=body.captions, speed=body.speed, run=run_of(body.progress_id),
-                    engine=body.engine, agent=body.agent)
+                    engine=body.engine, agent=body.agent or not from_pane(request))
 
     @app.post("/editor/{project_id}/voiceover/{line}/redo", dependencies=guarded)
-    def voiceover_redo(project_id: str, line: str, body: RedoIn):
+    def voiceover_redo(project_id: str, line: str, body: RedoIn, request: Request):
         return redo(project_id, line, text=body.text, voice=body.voice, language=body.language, speed=body.speed,
-                    run=run_of(body.progress_id), engine=body.engine, agent=body.agent)
+                    run=run_of(body.progress_id), engine=body.engine, agent=body.agent or not from_pane(request))
 
     @app.post("/clips/{clip_id}/voiceover", dependencies=guarded)
     def clip_voiceover(clip_id: int, body: ClipIn):
@@ -696,8 +734,9 @@ def install(app, *, config: dict, db, data_dir, broadcaster=None) -> None:
         if body.line:
             got = redo(str(target["id"]), body.line, text=body.script, voice=body.voice,
                        language=language_of(body.language) if body.language else None,
-                       speed=body.speed if body.speed != 1.0 else None, agent=True)
+                       speed=body.speed, agent=True)
         else:
             got = make(str(target["id"]), script=body.script, voice=body.voice, language=language_of(body.language),
-                       start=body.start, captions=body.captions, speed=body.speed, agent=True)
+                       start=body.start, captions=body.captions,
+                       speed=body.speed if body.speed is not None else 1.0, agent=True)
         return {**got, "clip_id": clip_id, "clip_title": title}

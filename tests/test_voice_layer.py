@@ -61,7 +61,7 @@ def _builtin(monkeypatch, kokoro_ready=True, piper_ready=True, spoken=None):
             w.writeframes(b"\x00\x10" * (rate // 2))
         return rate
 
-    def kokoro_speak(text, language, voice_name, out, speed=1.0, seed=None):
+    def kokoro_speak(text, language, voice_name, out, speed=1.0, seed=None, timed=None):
         spoken.append(("kokoro", text, language, voice_name, speed, seed))
         return write(out, 24000)
 

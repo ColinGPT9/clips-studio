@@ -9,7 +9,7 @@
 // The messages are checked in the main process (ui/src/main/editorVoice.ts)
 // and again by the editor.
 
-import { API_BASE, api } from './api'
+import { API_BASE, api, sessionHeaders } from './api'
 import { editorStore } from './editor'
 import { activeLocale, languageLabel, sortByLabel, t } from './i18n'
 import type { VoiceEngine, VoiceList } from './types'
@@ -96,7 +96,9 @@ export function plainError(status: number, body: unknown, fallback: string): Rou
 async function call<T>(path: string, init?: RequestInit, fallback = 'That did not work. Try again.'): Promise<T> {
   let res: Response
   try {
-    res = await fetch(`${API_BASE}${path}`, { headers: { 'Content-Type': 'application/json' }, ...init })
+    // The session secret marks the ask as the person's own, from this pane:
+    // the engine holds every other ask to the paid-voice limits for apps.
+    res = await fetch(`${API_BASE}${path}`, { ...init, headers: await sessionHeaders() })
   } catch {
     throw plainError(0, null, fallback)
   }
