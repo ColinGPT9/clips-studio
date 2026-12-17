@@ -183,6 +183,36 @@ def face(typographic: str, weight: float = 400, italic: bool = False) -> dict | 
     return min(styled, key=score)
 
 
+def watermark_face(typographic: str | None) -> dict | None:
+    """The manifest entry a text watermark in one of the app's families is
+    burned with: the family's heaviest upright file (Montserrat Black for
+    Montserrat, Hanken Grotesk Bold for Hanken Grotesk), the way a watermark
+    in Arial Black always read. The name is matched without regard to case.
+    None for a name that is not one of the editor's families (a Windows font
+    such as Arial), which then burns by its own name as before."""
+    wanted = str(typographic or "").strip().casefold()
+    if not wanted:
+        return None
+    entries = [e for e in _loaded()[1]
+               if str(e.get("typographic") or e["family"]).casefold() == wanted and not e.get("italic")]
+    if not entries:
+        return None
+    return max(entries, key=lambda e: int(e.get("weight") or 400))
+
+
+def needs_bold(entry: dict) -> bool:
+    """Whether an ASS style must ask for bold to reach this file: it is a
+    heavy cut that shares its family name (name ID 1) with a lighter file,
+    so libass picks it only by weight (Hanken Grotesk Bold, Londrina Solid
+    Black). A file with a family name of its own (Montserrat Black) is
+    reached by the name alone."""
+    weight = int(entry.get("weight") or 400)
+    if weight < 700:
+        return False
+    return any(e["family"] == entry["family"] and int(e.get("weight") or 400) < weight and not e.get("italic")
+               for e in _loaded()[1])
+
+
 def weight_for(family: str) -> int | None:
     """The family's weight (400 regular, 700 bold, 800 extra bold, 900 black)."""
     weights = [int(e["weight"]) for e in _entries(family) if isinstance(e.get("weight"), int)]
@@ -268,7 +298,13 @@ def subtitles_filter(ass_path: Path) -> str:
     (the filter is given the bare name, and FFmpeg's working folder is the
     file's). `:fontsdir=fonts` is added only when the file uses a bundled
     font and its files were staged; for Windows fonts the text is exactly
-    "subtitles=<name>", as it always was."""
+    "subtitles=<name>", as it always was.
+
+    The name gets FFmpeg's two levels of escaping ("Notes on filtergraph
+    escaping"): first as an option value (\\ ' : =), then as part of the
+    filtergraph (\\ ' [ ] , ;). A translated burn is named after the clip's
+    title, and unescaped, a comma in it reads as the start of the next filter
+    and "a=b.ass" as option "a". A plain name is unchanged."""
     ass_path = Path(ass_path)
     used: list[str] = []
     if families():
@@ -277,7 +313,13 @@ def subtitles_filter(ass_path: Path) -> str:
         except (OSError, UnicodeDecodeError):
             used = []
     fontsdir = stage(used, ass_path.parent) if any(is_bundled(f) for f in used) else None
-    return f"subtitles={ass_path.name}" + (f":fontsdir={fontsdir}" if fontsdir else "")
+    return f"subtitles={escape_filter_name(ass_path.name)}" + (f":fontsdir={fontsdir}" if fontsdir else "")
+
+
+def escape_filter_name(name: str) -> str:
+    """A bare file name escaped as a filter option value inside a filtergraph."""
+    value = re.sub(r"([\\':=])", r"\\\1", name)
+    return re.sub(r"([\\'\[\],;])", r"\\\1", value)
 
 
 def release(ass_dir: Path) -> None:

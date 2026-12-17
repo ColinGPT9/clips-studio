@@ -441,7 +441,9 @@ def install(app, *, config, db, data_dir, publish_worker=None) -> None:
                 when = ""
                 if body.add_to_queue:
                     timing = schedule_fields(add_to_queue=True)
-                elif body.every_hours or body.start_at:
+                elif body.start_at or (body.every_hours and index):
+    # With no start time the first clip goes out now, unscheduled:
+    # a time of "now" is already past when Upload-Post reads it.
                     at = start + timedelta(hours=body.every_hours * index)
                     when = at.isoformat()
                     timing = schedule_fields(

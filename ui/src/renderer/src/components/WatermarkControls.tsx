@@ -1,7 +1,7 @@
 import { api } from '../lib/api'
-import { CAPTION_FONTS } from './CaptionStyleControls'
+import { useBundledFonts } from '../lib/captionLook'
 import { Folder, Rotate } from './icons'
-import type { WatermarkConfig } from '../lib/types'
+import type { BundledFont, WatermarkConfig } from '../lib/types'
 import { t } from '../lib/i18n'
 
 const POSITIONS: {
@@ -23,10 +23,33 @@ const POSITIONS: {
   }
 ]
 
+/** The editor's default caption font: the family of its Bold caption preset
+ *  (concat.bold-caption in config/caption_presets.json; a test keeps the two
+ *  the same). New watermarks start in it. */
+export const DEFAULT_WATERMARK_FONT = 'Montserrat'
+
+/** A watermark with no font burns in Arial (video_editor/watermark.py). */
+const NO_FONT = 'Arial'
+
+/** The weight a watermark in one of the editor's families burns with: the
+ *  family's heaviest upright file (video/fonts.py watermark_face). */
+function watermarkWeight(font: BundledFont): number {
+  const upright = (font.faces ?? []).filter((f) => !f.italic).map((f) => f.weight)
+  return upright.length ? Math.max(...upright) : (font.weight ?? 400)
+}
+
+/** CSS for drawing text in a watermark font: an editor family in its burned
+ *  weight, from the face lib/captionLook.ts registered from /fonts; an older
+ *  Windows font by its name, bold, as the preview always drew it. */
+function fontCss(name: string, fonts: BundledFont[]): React.CSSProperties {
+  const found = fonts.find((f) => f.family.toLowerCase() === name.toLowerCase())
+  return { fontFamily: `"${name}", sans-serif`, fontWeight: found ? watermarkWeight(found) : 700 }
+}
+
 export const DEFAULT_WATERMARK: WatermarkConfig = {
   type: 'text',
   text: '@YourChannel',
-  font: 'Arial Black',
+  font: DEFAULT_WATERMARK_FONT,
   font_size: 42,
   color: '#FFFFFF',
   opacity: 0.85,
@@ -38,7 +61,15 @@ export const DEFAULT_WATERMARK: WatermarkConfig = {
 }
 
 /** Live 9:16 (or 16:9) preview showing where/how the watermark will burn in. */
-function Preview({ config, landscape }: { config: WatermarkConfig; landscape?: boolean }): JSX.Element {
+function Preview({
+  config,
+  landscape,
+  fonts
+}: {
+  config: WatermarkConfig
+  landscape?: boolean
+  fonts: BundledFont[]
+}): JSX.Element {
   const pos = config.position ?? 'bottom_right'
   const padPct = (config.padding ?? 0.04) * 100
   const moving = pos === 'moving'
@@ -108,11 +139,10 @@ function Preview({ config, landscape }: { config: WatermarkConfig; landscape?: b
             <span
               style={{
                 color: config.color ?? '#FFFFFF',
-                fontFamily: config.font,
+                ...fontCss(config.font || NO_FONT, fonts),
                 fontSize: `${Math.max(7, (config.font_size ?? 42) * 0.16)}px`,
                 textShadow: config.shadow ? '0 1px 2px rgba(0,0,0,0.9)' : 'none',
-                transform: config.rotation ? `rotate(${config.rotation}deg)` : undefined,
-                fontWeight: 700
+                transform: config.rotation ? `rotate(${config.rotation}deg)` : undefined
               }}
             >
               {config.text}
@@ -135,6 +165,15 @@ export default function WatermarkControls({
 }): JSX.Element {
   const withImage = config.type === 'image' || config.type === 'both'
   const withText = config.type === 'text' || config.type === 'both'
+  // The editor's own fonts (GET /fonts), each registered by
+  // lib/captionLook.ts so its option and the preview draw in it. A watermark
+  // saved with an older Windows font keeps it, shown first and marked, until
+  // another is picked.
+  const fonts = useBundledFonts()
+  const saved = config.font || NO_FONT
+  const match = fonts.find((f) => f.family.toLowerCase() === saved.toLowerCase())
+  const current = match ? match.family : saved
+  const older = !match
 
   const upload = async (): Promise<void> => {
     const path = await window.studio.pickImageFile()
@@ -186,12 +225,20 @@ export default function WatermarkControls({
             <div className="flex gap-2 flex-wrap text-xs items-center">
               <select
                 className="bg-base border border-raised rounded px-1.5 py-1"
-                value={config.font}
+                value={current}
                 onChange={(e) => onChange({ font: e.target.value })}
+                title={t('Watermark font')}
+                aria-label={t('Watermark font')}
+                style={fontCss(current, fonts)}
               >
-                {CAPTION_FONTS.map((f) => (
-                  <option key={f} value={f}>
-                    {f}
+                {older && (
+                  <option value={current} style={fontCss(current, fonts)}>
+                    {fonts.length ? `${current} ${t('(older font)')}` : current}
+                  </option>
+                )}
+                {fonts.map((f) => (
+                  <option key={f.family} value={f.family} style={fontCss(f.family, fonts)}>
+                    {f.family}
                   </option>
                 ))}
               </select>
@@ -288,7 +335,7 @@ export default function WatermarkControls({
         </label>
       </div>
 
-      <Preview config={config} landscape={landscape} />
+      <Preview config={config} landscape={landscape} fonts={fonts} />
     </div>
   )
 }

@@ -486,6 +486,15 @@ def plan_clip(*, opts: dict, window: float, base_seconds: float, lines, canvas: 
             mark_text = {"text": str(watermark["text"]).strip()[:120], "offsetX": where[0], "offsetY": where[1],
                          "style": {"fontSize": round(size / 1920, 5), "opacity": opacity,
                                    "color": _hex(watermark.get("color"), "#ffffff")}}
+            # One of the editor's own families: the title shows it in the
+            # file the burn uses (video_editor/watermark.py). A Windows font
+            # is not one the editor has, so its title keeps the editor's own.
+            from video import fonts as bundled
+
+            face = bundled.watermark_face(watermark.get("font"))
+            if face is not None:
+                mark_text["style"]["fontFamily"] = str(face.get("typographic") or face["family"])
+                mark_text["style"]["fontWeight"] = int(face.get("weight") or 400)
         if kind in ("image", "both") and watermark_image:
             try:
                 scale = max(0.02, min(1.0, float(watermark.get("scale", 0.18))))
