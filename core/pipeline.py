@@ -511,6 +511,7 @@ def process_video(url: str, config: dict, db: StateDB, force: bool = False) -> l
         language=None if forced_lang == "auto" else forced_lang,
         online=online_transcription(config),
         **({"hotwords": hint} if hint else {}),
+        config=config,
     )
     from transcription.transcriber import detected_language
 

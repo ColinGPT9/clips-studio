@@ -26,7 +26,11 @@ yt-dlp-ejs==0.8.0
 # model was trained against this library's defaults, so it is not
 # interchangeable with another MFCC implementation.
 python_speech_features>=0.6,<1
-faster-whisper>=1.2.1,<2
+# Pinned exactly: transcription/dml_whisper.py (Whisper on AMD/Intel cards)
+# copies the engine methods this version calls and the attributes its
+# WhisperModel sets; tests/test_dml_whisper.py checks both. Moving the pin
+# means re-running that test and the DirectML parity check.
+faster-whisper==1.2.1
 # PyAV 19 removed av.open's metadata_errors argument, which faster-whisper
 # 1.2.1 still passes, so transcription fails on Python 3.12+ (#299). Drop this
 # ceiling once a faster-whisper release checks the PyAV version.

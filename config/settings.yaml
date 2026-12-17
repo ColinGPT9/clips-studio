@@ -46,12 +46,15 @@ llm:
   ollama_host: http://localhost:11434
 
 whisper:
-  model: auto           # auto = large-v3-turbo on an NVIDIA GPU, small on CPU.
-                        # Intel/AMD GPUs still use small: the Whisper engine
-                        # (CTranslate2) has no XPU/ROCm path. Or force:
+  model: auto           # auto = large-v3-turbo on a graphics card, small on CPU.
+                        # NVIDIA runs it on CUDA; AMD and Intel cards on
+                        # DirectML (its model files, about 1.9 GB, in
+                        # <data>/models/whisper-onnx/large-v3-turbo, or the
+                        # folder in onnx_dir below). Or force:
                         # tiny / base / small / medium / large-v3 / large-v3-turbo
-  device: auto          # cuda if available, else cpu. Whisper is NVIDIA-only;
-                        # "xpu" is not a transcription device.
+  device: auto          # cuda if available, else DirectML on an AMD/Intel
+                        # card, else cpu. "xpu" is not a transcription device.
+  # onnx_dir: ""        # where the DirectML model files are, if not the default
 
 # Where transcription runs. "local" is Whisper on this PC (the settings above),
 # the default. Or send the audio, on YOUR OWN API key, to a provider that

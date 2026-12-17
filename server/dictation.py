@@ -131,9 +131,15 @@ class _Model:
             except RuntimeError as e:
                 # A GPU that loads can still fail at the first encode
                 # (transcriber.transcribe does the same): once more on the CPU.
+                from core.dml import DirectMLError
                 from transcription.transcriber import _GPU_LIBRARY_ERROR
 
-                if device == "cuda" or not _GPU_LIBRARY_ERROR.search(str(e)):
+                if isinstance(e, DirectMLError):
+                    # The card failed on DirectML (AMD/Intel): the same, on the CPU.
+                    from core import dml
+
+                    dml.mark_failed("transcription", str(e)[:200])
+                elif device == "cuda" or not _GPU_LIBRARY_ERROR.search(str(e)):
                     raise
                 self._model = self._load("cpu")
                 self._device = device
