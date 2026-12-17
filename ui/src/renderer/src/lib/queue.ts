@@ -1,6 +1,6 @@
 import type { JobOptions, QueueJob, QueueSnapshot } from './types'
 import type { JobProgress } from './jobProgress'
-import { etaSeconds } from './jobProgress'
+import { CONVERT_STAGE, etaSeconds } from './jobProgress'
 import { describeSport } from './sports'
 
 /** Pure queue helpers — no React, no fetch.
@@ -95,7 +95,12 @@ export function queueEta(
   const running = snapshot.processing.length > 0
   if (!running) return waiting > 0 ? waiting : null
   const fromProgress = etaSeconds(live, now)
-  const current = fromProgress ?? snapshot.estimate.per_video_seconds
+  // During the one-time H.264 conversion the live figure is the conversion's
+  // alone (#309): the rest of the video comes after it.
+  const current =
+    live.stage === CONVERT_STAGE
+      ? (fromProgress ?? 0) + snapshot.estimate.per_video_seconds
+      : (fromProgress ?? snapshot.estimate.per_video_seconds)
   return waiting + current
 }
 
