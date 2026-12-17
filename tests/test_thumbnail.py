@@ -142,3 +142,22 @@ def test_a_missing_clip_file_returns_nothing(tmp_path):
 
 def test_no_targets_means_no_work(tmp_path):
     assert thumbnail.generate(tmp_path / "gone.mp4", "hook", []) == []
+
+
+def test_an_arabic_hook_renders_like_any_other(tmp_path):
+    pytest.importorskip("khatt")
+    Image = pytest.importorskip("PIL.Image")
+    np = pytest.importorskip("numpy")
+    cv2 = pytest.importorskip("cv2")
+
+    source = tmp_path / "clip.mp4"
+    writer = cv2.VideoWriter(str(source), cv2.VideoWriter_fourcc(*"mp4v"), 10, (1080, 1920))
+    rng = np.random.default_rng(2)
+    for _ in range(40):
+        writer.write(rng.integers(40, 210, (1920, 1080, 3), dtype=np.uint8))
+    writer.release()
+
+    out = thumbnail.generate(source, "لحظة لا تصدق في البث", [tmp_path / "gen0.jpg"])
+    assert out == [tmp_path / "gen0.jpg"]
+    with Image.open(out[0]) as rendered:
+        assert rendered.size == (thumbnail.WIDTH, thumbnail.HEIGHT)

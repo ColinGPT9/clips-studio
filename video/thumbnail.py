@@ -256,10 +256,11 @@ def _draw_title(draw, lines: list[str]) -> None:
     font = _font(size)
     if font is None:
         return
+    measure, write = _text_engine(draw)
     gap = 12
     heights = []
     for line in lines:
-        box = draw.textbbox((0, 0), line, font=font, stroke_width=3)
+        box = measure(line, font)
         heights.append(box[3] - box[1])
     block = sum(heights) + gap * (len(lines) - 1)
     band_top = HEIGHT - block - 64
@@ -267,8 +268,36 @@ def _draw_title(draw, lines: list[str]) -> None:
 
     y = band_top
     for line, line_height in zip(lines, heights):
-        box = draw.textbbox((0, 0), line, font=font, stroke_width=3)
+        box = measure(line, font)
         x = (WIDTH - (box[2] - box[0])) / 2
-        draw.text((x, y - box[1]), line, font=font, fill=(255, 255, 255),
-                  stroke_width=3, stroke_fill=(0, 0, 0))
+        write((x, y - box[1]), line, font)
         y += line_height + gap
+
+
+def _text_engine(draw):
+    """How the title is measured and drawn.
+
+    Pillow lays Arabic out only where libraqm and FriBiDi are installed, which
+    the Windows wheels are not, so an Arabic hook came out with its letters
+    apart and in reverse order. khatt takes the same arguments and joins them,
+    right to left; text without Arabic still goes to Pillow unchanged. Without
+    khatt the title is drawn as before.
+    """
+    try:
+        from khatt import pillow as engine
+    except ImportError:
+        engine = None
+
+    def measure(line, font):
+        if engine is not None:
+            return engine.textbbox(draw, (0, 0), line, font=font, stroke_width=3)
+        return draw.textbbox((0, 0), line, font=font, stroke_width=3)
+
+    def write(xy, line, font):
+        style = {"font": font, "fill": (255, 255, 255), "stroke_width": 3, "stroke_fill": (0, 0, 0)}
+        if engine is not None:
+            engine.text(draw, xy, line, **style)
+        else:
+            draw.text(xy, line, **style)
+
+    return measure, write

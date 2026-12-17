@@ -209,6 +209,14 @@ which Clips Kitty's Apache-2.0 licence does not change:
                                          scripts/fetch_quickjs.py
   FFmpeg                    see below    all encoding, decoding and muxing
   FastAPI / Uvicorn         MIT          the local API the desktop app talks to
+  khatt                     MIT          Arabic thumbnail titles; its bundled
+                                         fonts are under the SIL OFL-1.1
+                                         (licence texts in khatt/fonts/
+                                         LICENSES)
+  uharfbuzz                 Apache-2.0   text shaping for khatt; carries
+                                         HarfBuzz (MIT)
+  python-bidi               LGPL-3.0     right-to-left order for khatt, a
+                                         separate, replaceable module
   PyInstaller               GPL-2.0 with packs the Python engine; its bootloader
                             bootloader   exception lets the packed program
                             exception    carry any licence

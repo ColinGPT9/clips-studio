@@ -67,6 +67,9 @@ certifi>=2026.10.19
 urllib3>=2.8,<3
 # Imported directly (video/outro.py, video/thumbnail.py, video/mascot_art.py); 9.x carries known advisories.
 pillow>=10.1,<14
+# Draws Arabic thumbnail titles joined and right to left (video/thumbnail.py),
+# which Pillow's Windows wheels can't. Text without Arabic still goes to Pillow.
+khatt>=0.19,<1
 # Connected Accounts uses the OS keychain outside Windows. On Windows it goes
 # through core/secrets (DPAPI), so keyring is neither installed nor bundled
 # there (clips-studio.spec excludes it). Fails closed without an unlocked
