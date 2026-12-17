@@ -40,6 +40,7 @@ W_OUT, H_OUT = 1080, 1920       # gaming.layout.OUT_W / OUT_H: every Short's can
 ROLE = "kittyRole"              # the tag on Clips Kitty's own picture lanes and clips
 MAIN_ROLES = ("game", "picture")
 CAPTION_LANE = "kittyCaptions"    # on each lane a fresh build put captions on (build.apply_clip_plan)
+VOICE_ROLES = ("voiceover", "voiceover_captions")    # a voice-over's lanes (kitty_editor/voiceover.py)
 NAMES = {"game": "Gameplay", "cam": "Webcam", "cam2": "Second webcam", "ui": "Game UI",
          "cam_fill": "Webcam blur", "cam2_fill": "Webcam blur", "picture2": "Bottom box"}
 CROP_FLOOR = 0.102              # the editor keeps at least a tenth of a picture (Crop::tidy)
@@ -462,8 +463,11 @@ def place(project: dict, lanes: list[dict], media_ids, mint, captions=None) -> d
         lane = main_lane(timeline, media_ids)
         if lane is None:
             continue
+        # A voice-over's two lanes (kitty_editor/voiceover.py) are not the
+        # layout's: they stay, with their pieces and heard captions.
         gone = {str(t.get("id")) for t in timeline.get("tracks") or ()
-                if isinstance(t, dict) and t.get(ROLE) and t.get(ROLE) not in MAIN_ROLES}
+                if isinstance(t, dict) and t.get(ROLE) and t.get(ROLE) not in MAIN_ROLES
+                and t.get(ROLE) not in VOICE_ROLES}
         tracks = [t for t in timeline.get("tracks") or () if not (isinstance(t, dict) and str(t.get("id")) in gone)]
         clips = [c for c in timeline.get("clips") or () if not (isinstance(c, dict) and str(c.get("trackId")) in gone)]
         template = sorted((c for c in clips if isinstance(c, dict) and str(c.get("trackId")) == str(lane)),

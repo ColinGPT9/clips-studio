@@ -36,6 +36,7 @@ import { applyShortcutDefaults, editorSettingsPath } from './editorKeys'
 import { placeEditorPlatforms } from './editorPlatforms'
 import { hasLanguagesPage, isFinal, isStatus, validAsk, validMessage, type HostAsk } from './editorLanguages'
 import { hasAnimationsPage, isAnimStatus, validAnimAsk, validAnimMessage, type AnimHostAsk } from './editorAnimations'
+import { hasVoicePane, isVoiceStatus, validVoiceAsk, validVoiceMessage, type VoiceHostAsk } from './editorVoice'
 import { dropOutsideListing, hasOutside, startLiveBridge, type LiveView } from './editorLive'
 
 const PROJECT_ID = /^[0-9a-f]{32}$/
@@ -117,6 +118,8 @@ interface Running {
   languagesPage: boolean
   /** Whether it has the Library > Animations page (Animations by hand). */
   animationsPage: boolean
+  /** Whether its Text to speech pane speaks with the app's voices (the voice-over tool). */
+  voicePane: boolean
   /** The last ask of its Other languages page handed to the page. */
   lastAskSeq: number
   /** Every project this process has had open, by its folder (normalised):
@@ -479,6 +482,7 @@ async function start(projectId: string, exportFolder: string): Promise<{ ok: boo
     hostApi: 0,
     languagesPage: false,
     animationsPage: false,
+    voicePane: false,
     lastAskSeq: 0,
     known: new Map(places ? [[folderKey(places.dir), { id: projectId, exportFolder }]] : []),
     timer: null,
@@ -519,6 +523,7 @@ async function start(projectId: string, exportFolder: string): Promise<{ ok: boo
   target.hostApi = state.hostApi
   target.languagesPage = hasLanguagesPage(state.hostApi, state.features)
   target.animationsPage = hasAnimationsPage(state.hostApi, state.features)
+  target.voicePane = hasVoicePane(state.hostApi, state.features)
   target.software = state.graphics?.software === true
   // A clip's sheet says Save (the start cannot pass --export-save: an older
   // editor refuses it). Told before it is shown, so Export never shows first.
@@ -539,6 +544,7 @@ async function start(projectId: string, exportFolder: string): Promise<{ ok: boo
   // and how a make for it stands (step "langs").
   if (!prepared) await replayLanguages(target, projectId)
   if (!prepared) await replayAnimations(target, projectId)
+  if (!prepared) await replayVoice(target, projectId)
   return { ok: true }
 }
 
@@ -620,6 +626,7 @@ async function switchTo(target: Running, projectId: string, exportFolder: string
   }
   await replayLanguages(target, projectId)
   await replayAnimations(target, projectId)
+  await replayVoice(target, projectId)
   return { ok: true }
 }
 
@@ -802,6 +809,8 @@ function queueAsks(target: Running, state: HostState): void {
   const raw = Array.isArray(state.asks) ? state.asks : []
   // The Animations page's asks share the list ("animations." kinds).
   const anims = raw.map(validAnimAsk).filter((a): a is AnimHostAsk => a !== null && a.seq > target.lastAskSeq)
+  // So do the Text to speech pane's ("voice." kinds, the voice-over tool).
+  const voices = raw.map(validVoiceAsk).filter((a): a is VoiceHostAsk => a !== null && a.seq > target.lastAskSeq)
   const asks = raw
     .map(validAsk)
     .filter((a): a is HostAsk => a !== null && a.seq > target.lastAskSeq)
@@ -816,6 +825,57 @@ function queueAsks(target: Running, state: HostState): void {
     send('editor:languages-ask', { project_id: project.id, seq: ask.seq, kind: ask.kind, params: ask.params })
   }
   queueAnimationAsks(target, anims)
+  queueVoiceAsks(target, voices)
+}
+
+/** The Text to speech pane's asks, handed to the page once each, in order,
+ *  by project id (the voice-over tool). */
+function queueVoiceAsks(target: Running, asks: VoiceHostAsk[]): void {
+  for (const ask of asks.sort((a, b) => a.seq - b.seq)) {
+    target.lastAskSeq = Math.max(target.lastAskSeq, ask.seq)
+    const project = target.known.get(folderKey(ask.project))
+    if (!project) {
+      console.warn(`an ask of a project this window did not open was ignored (#${ask.seq})`)
+      continue
+    }
+    send('editor:voice-ask', { project_id: project.id, seq: ask.seq, kind: ask.kind, params: ask.params })
+  }
+}
+
+// ---- The Text to speech pane with the app's voices (the voice-over tool) ---
+
+/** Per project: the last offer and the last status of a make, told again to
+ *  an editor started or switched to that project (as for Animations). */
+const voiceKept = new Map<string, { offer?: Record<string, unknown>; status?: Record<string, unknown> }>()
+let saidNoVoicePane = false
+
+/** One message to the editor's Text to speech pane, when the editor has that
+ *  project open and speaks with the app's voices. True when it took it. */
+async function tellVoice(
+  target: Running | null,
+  projectId: string,
+  message: Record<string, unknown>
+): Promise<boolean> {
+  if (!target || !target.ready || target.closing || target.projectId !== projectId || !target.projectDir) return false
+  if (!target.voicePane) {
+    if (!saidNoVoicePane) {
+      saidNoVoicePane = true
+      console.warn("this editor's Text to speech pane has no Clips Kitty voices")
+    }
+    return false
+  }
+  const answer = await rpc(target, 'host.voice', { ...message, project: target.projectDir }, 4000)
+  return !answer.error
+}
+
+async function replayVoice(target: Running, projectId: string): Promise<void> {
+  const kept = voiceKept.get(projectId)
+  if (!kept) return
+  if (kept.offer) await tellVoice(target, projectId, kept.offer)
+  const status = kept.status
+  if (status && (await tellVoice(target, projectId, status)) && isFinal(status) && kept.status === status) {
+    delete kept.status
+  }
 }
 
 /** The Animations page's asks, handed to the page once each, in order, by
@@ -1306,6 +1366,24 @@ export function setupEditor(options: Deps): void {
     if (clean.kind === 'offer') kept.offer = clean
     if (isAnimStatus(clean)) kept.status = clean
     const delivered = await tellAnimations(ed, projectId, clean)
+    if (delivered && isFinal(clean) && kept.status === clean) delete kept.status
+    return { ok: true, delivered }
+  })
+
+  // An answer or news from the page for the editor's Text to speech pane
+  // (the voice-over tool), as editor:animations above.
+  ipcMain.handle('editor:voice', async (event, projectId: unknown, message: unknown) => {
+    if (!ownFrame(event)) return { ok: false, delivered: false }
+    if (typeof projectId !== 'string' || !PROJECT_ID.test(projectId)) return { ok: false, delivered: false }
+    const checked = validVoiceMessage(message)
+    if (!checked) return { ok: false, delivered: false }
+    const clean: Record<string, unknown> = { ...checked }
+    delete clean.project
+    const kept = voiceKept.get(projectId) ?? {}
+    voiceKept.set(projectId, kept)
+    if (clean.kind === 'offer') kept.offer = clean
+    if (isVoiceStatus(clean)) kept.status = clean
+    const delivered = await tellVoice(ed, projectId, clean)
     if (delivered && isFinal(clean) && kept.status === clean) delete kept.status
     return { ok: true, delivered }
   })

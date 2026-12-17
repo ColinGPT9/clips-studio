@@ -10,6 +10,27 @@ fixed were often broken in a way that only showed up on somebody else's machine.
 
 ## Unreleased
 
+### Added
+
+- **Voice-overs in the editor.** Concat's own Text to speech pane in Clips Kitty Editor (the
+  timeline's tray, File → Text to speech) now speaks with your Clips Kitty voices: type or paste a
+  script and press **Make voice-over**. Each line becomes its own piece on a new voice track under
+  the clip, with captions timed to the spoken words on top, in your clip's own caption style. The
+  whole voice-over is one step, so one Ctrl+Z takes it back. Select one line's piece and the pane
+  turns to **Redo this line**: only that line is spoken again, the later lines of that voice-over
+  move to make room and nothing else on the timeline moves. It works on gaming split clips too:
+  the voice track sits under every picture lane and is never dragged by a cut in the game. AI Chat
+  can make one too ("make a voice-over on this clip that says ..."), and so can Claude or any app
+  on Clips Kitty's MCP server, with its new `make_voiceover` tool.
+- **Pick who speaks a voice-over:** the built-in voice (Kokoro, with the older dubbing voices for
+  other languages), your own Voicebox or VoiceStudio while it is open, or **ElevenLabs on your own
+  key**. ElevenLabs is a paid service: it uses your own ElevenLabs account and credits. Paste your
+  key in Settings → Voice; it is checked with ElevenLabs, kept on this PC like your other keys,
+  sent only to ElevenLabs, and only its last four characters are ever shown. Dubs can use it too.
+  A voice-over never switches voice on its own: when Voicebox or VoiceStudio is closed, or your
+  ElevenLabs key is missing, refused or out of credits, the pane says so and adds nothing, even
+  if you let the built-in voice stand in for dubs.
+
 ### Fixed
 
 - **YouTube downloads no longer sit at one percentage forever.** When a download, or the look

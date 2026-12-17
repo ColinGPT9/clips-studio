@@ -11,6 +11,9 @@ use), so the person's choice in Settings → Voice holds everywhere:
   the person's own copy, used only while it is open. Clips Kitty never
   ships, downloads or starts them, and only ever talks to this PC
   (voice/net.py).
+- **ElevenLabs**: the paid service, on the person's own key (bring your own
+  key, voice/engines/elevenlabs.py). The built-in voice never stands in for
+  it: no key, a refused key or an empty account says so.
 
     voice.speak(data_dir, "Hello.", language="en")   -> Spoken (a WAV file)
     voice.voices(data_dir, "es")                      -> the voices to choose from
@@ -53,22 +56,32 @@ __all__ = [
 ]
 
 BUILTIN = "builtin"
+# The person's own voice apps on this PC: the built-in voice may stand in for
+# one that is closed, when they allow it (fallback_to_builtin).
 OPTIONAL = ("voicebox", "voicestudio", "custom")
+# Paid services on the person's own key: never stood in for (design review C4).
+CLOUD = ("elevenlabs",)
 ENGINE_NAMES = {
     BUILTIN: "Built-in",
     "voicebox": "Voicebox",
     "voicestudio": "VoiceStudio",
     "custom": "Another local voice app",
+    "elevenlabs": "ElevenLabs",
 }
 # Which engines' voices belong to each choice in Settings → Voice.
 _OWN = {BUILTIN: ("kokoro", "piper"), "voicebox": ("voicebox",), "voicestudio": ("voicestudio",),
-        "custom": ("custom",)}
+        "custom": ("custom",), "elevenlabs": ("elevenlabs",)}
 _LICENCE_NOTES = {
     "voicebox": "",
     "voicestudio": "VoiceStudio's usual voice may not be used in videos that earn money.",
     "custom": "Whether a voice may be used in videos that earn money is for you to check with the "
               "app it comes from.",
+    "elevenlabs": "Videos that earn money need a paid ElevenLabs plan. On the free plan you must credit "
+                  "ElevenLabs.",
 }
+# The codes that mean the person's chosen voice can't speak at all right now
+# (a job stops and says why instead of going on without it).
+STOPS = ("not_running", "not_local", "no_key", "bad_key", "no_credits", "not_allowed", "limited")
 
 
 @dataclass
@@ -76,11 +89,15 @@ class Spoken:
     path: Path
     sample_rate: int
     duration: float
-    engine: str          # kokoro, piper, voicebox, voicestudio or custom
+    engine: str          # kokoro, piper, voicebox, voicestudio, custom or elevenlabs
     voice: str           # the voice's id, as voices() lists it
     language: str
     seed: int | None = None
     note: str = ""       # set when the built-in voice stood in for a closed voice app
+    # When each word is said, when the engine reports it (ElevenLabs'
+    # character times): [{"word", "start", "end", "from", "to"}]; else None
+    # (voice/align.words works it out with this PC's Whisper).
+    words: list | None = None
 
 
 @dataclass
@@ -180,7 +197,32 @@ def status(data_dir) -> dict:
             # For the engine's tooltip: who answers for a voice's licence.
             "licence_note": _LICENCE_NOTES[kind],
         })
+    engines.append(_elevenlabs_status(data_dir))
     return {"engine": s["engine"], "engines": engines, "settings": s}
+
+
+def _elevenlabs_status(data_dir) -> dict:
+    """ElevenLabs' row: from the stored key alone, never a request (GET
+    /voice makes no network call). The key itself is never part of it."""
+    from voice.engines import elevenlabs
+
+    got = elevenlabs.status(data_dir)
+    return {
+        "id": "elevenlabs",
+        "name": ENGINE_NAMES["elevenlabs"],
+        "optional": True,
+        "cloud": True,
+        "paid": True,
+        "ready": got["ready"],
+        "code": got["code"],
+        "message": got["message"],
+        "address": "",
+        "version": "",
+        "languages": [],
+        "licence_note": _LICENCE_NOTES["elevenlabs"],
+        "has_key": got["ready"],
+        "key_tail": elevenlabs.key_tail(data_dir) if got["ready"] else "",
+    }
 
 
 # ---- choosing who speaks ----------------------------------------------------
@@ -221,16 +263,21 @@ def _stored_default(s: dict, language: str) -> str | None:
     return None
 
 
-def route(data_dir, language: str, voice_id: str | None = None) -> Route:
+def route(data_dir, language: str, voice_id: str | None = None, strict: bool = False) -> Route:
     """Who speaks `language`: the voice asked for, else the person's default
     for the language, else the chosen engine's own default.
 
     VoiceError when nothing can: the chosen voice app is closed and standing
     in is not allowed ("not_running"), its address is not this PC
     ("not_local"), the built-in voice's files are missing ("files_missing"),
-    or there is no voice for the language ("no_voice").
+    there is no voice for the language ("no_voice"), or ElevenLabs has no key
+    ("no_key").
+
+    `strict` (the voice-over tool): a closed voice app says so even when the
+    person allowed the built-in voice to stand in (that switch is for dubs).
+    The built-in voice never stands in for ElevenLabs, strict or not.
     """
-    from voice.engines import kokoro, openai_local, voicebox
+    from voice.engines import elevenlabs, kokoro, openai_local, voicebox
 
     s = voice_settings.load(data_dir)
     chosen = voice_id or _stored_default(s, language)
@@ -242,11 +289,19 @@ def route(data_dir, language: str, voice_id: str | None = None) -> Route:
         engine, native = s["engine"], None
     note = ""
 
+    if engine == "elevenlabs":
+        if not elevenlabs.has_key(data_dir):
+            raise VoiceError(elevenlabs.NO_KEY_FIRST, "no_key")
+        if not native:
+            native = elevenlabs.default_voice(data_dir, language)
+            if not native:
+                raise VoiceError("Your ElevenLabs account has no voice for this language. Pick a voice in "
+                                 "Settings.", "no_voice")
     if engine in OPTIONAL:
         got = _optional_status(engine, s)
         name = ENGINE_NAMES[engine] if engine != "custom" else "Your voice app"
         if not got["ready"]:
-            if not s["fallback_to_builtin"]:
+            if strict or not s["fallback_to_builtin"]:
                 raise VoiceError(got.get("message") or f"{name} is not running.",
                                  "not_local" if got["code"] in ("not_local", "no_address") else "not_running")
             engine, native = _builtin_default(language)
@@ -306,10 +361,19 @@ def default_voice_problem(language: str, voice_id: str | None) -> str:
 
 
 def _say(r: Route, s: dict, text: str, language: str, out: Path, voices_dir: Path, speed: float,
-         seed: int | None, length_scale: float | None) -> int:
-    from voice.engines import kokoro, openai_local, piper, voicebox
+         seed: int | None, length_scale: float | None, data_dir=None, got: dict | None = None,
+         neighbours: tuple[str | None, str | None] = (None, None)) -> int:
+    """Speak with the route's engine; the sample rate. `got` (a dict) is
+    given ElevenLabs' character times as "alignment"."""
+    from voice.engines import elevenlabs, kokoro, openai_local, piper, voicebox
 
     pace = (1.0 / float(length_scale)) if length_scale else float(speed)
+    if r.engine == "elevenlabs":
+        rate, alignment = elevenlabs.speak(data_dir, text, language, r.native or "", out, speed=pace, seed=seed,
+                                           previous_text=neighbours[0], next_text=neighbours[1])
+        if got is not None:
+            got["alignment"] = alignment
+        return rate
     if r.engine == "piper":
         return piper.speak(text, language, r.native, out, voices_dir, speed=speed, length_scale=length_scale)
     if r.engine == "kokoro":
@@ -320,7 +384,8 @@ def _say(r: Route, s: dict, text: str, language: str, out: Path, voices_dir: Pat
 
 
 def speak(data_dir, text: str, language: str = "en", voice: str | None = None, seed: int | None = None,
-          speed: float = 1.0, out: Path | None = None, voices_dir: Path | None = None) -> Spoken:
+          speed: float = 1.0, out: Path | None = None, voices_dir: Path | None = None, strict: bool = False,
+          previous_text: str | None = None, next_text: str | None = None) -> Spoken:
     """Speak `text` to a WAV file.
 
     `voice` is an id from voices(); None is the person's default. `speed` is
@@ -329,27 +394,36 @@ def speak(data_dir, text: str, language: str = "en", voice: str | None = None, s
     for the same request on the same PC; an optional voice app is handed the
     seed and may or may not honour it; Piper takes none. `out` defaults to a
     new file under the data folder's voice/spoken/ folder. VoiceError says in
-    plain words why it could not.
+    plain words why it could not. `strict`: never the built-in voice in
+    place of a closed voice app (route). `previous_text` / `next_text`: the
+    lines around this one, for ElevenLabs' flow between separately spoken
+    lines (the other engines ignore them).
     """
-    from voice import wav
+    from voice import align, wav
     from voice.engines import piper
 
     if not isinstance(text, str) or not text.strip():
         raise VoiceError("There is nothing to say.", "failed")
-    r = route(data_dir, language, voice)
+    r = route(data_dir, language, voice, strict=strict)
     s = voice_settings.load(data_dir)
     if out is None:
         out = Path(data_dir) / "voice" / "spoken" / f"{_secrets.token_hex(16)}.wav"
     out = Path(out)
     out.parent.mkdir(parents=True, exist_ok=True)
-    rate = _say(r, s, text, language, out, _voices_dir(data_dir, voices_dir), speed, seed, None)
+    got: dict = {}
+    rate = _say(r, s, text, language, out, _voices_dir(data_dir, voices_dir), speed, seed, None,
+                data_dir=data_dir, got=got, neighbours=(previous_text, next_text))
     _rate, seconds = wav.info(out)
     voice_id = r.voice_id
     if r.engine == "piper":
         # The voice that spoke: an id Piper does not know is spoken by the
         # language's usual voice, and the answer says so.
         voice_id = piper.spoken_by(r.native, language)
-    return Spoken(out, rate, seconds, r.engine, voice_id, language, seed, r.note)
+    words = None
+    alignment = got.get("alignment")
+    if alignment:
+        words = align.from_characters(alignment["characters"], alignment["starts"], alignment["ends"], seconds)
+    return Spoken(out, rate, seconds, r.engine, voice_id, language, seed, r.note, words)
 
 
 # ---- listing voices ---------------------------------------------------------
@@ -375,7 +449,7 @@ def voices(data_dir, language: str, engine: str | None = None, voices_dir: Path 
     None = not known). When the chosen voice app is closed the list is empty
     and `message` says what to do, unless standing in is allowed, in which
     case the built-in voices are listed and `message` says so."""
-    from voice.engines import openai_local, voicebox
+    from voice.engines import elevenlabs, openai_local, voicebox
 
     s = voice_settings.load(data_dir)
     engine = engine if engine in voice_settings.ENGINES else s["engine"]
@@ -384,6 +458,16 @@ def voices(data_dir, language: str, engine: str | None = None, voices_dir: Path 
     builtin_listed = engine == BUILTIN
     if engine == BUILTIN:
         found = _builtin_voices(language, vdir)
+    elif engine == "elevenlabs":
+        # Never the built-in voices in its place (design review C4).
+        try:
+            found = elevenlabs.voices(data_dir, language)
+        except VoiceError as e:
+            message, code, found = e.plain, e.code, []
+        if not found and not message:
+            from multilingual.languages import english_name
+
+            message, code = f"Your ElevenLabs account has no voice for {english_name(language)}.", "no_voice"
     else:
         try:
             found = voicebox.voices(language) if engine == "voicebox" else openai_local.voices(engine, s, language)
@@ -424,15 +508,22 @@ def can_dub(data_dir, language: str) -> bool:
     engine = voice_settings.load(data_dir)["engine"]
     if engine == "voicebox":
         return language in voicebox.LANGUAGES
+    if engine == "elevenlabs":
+        from voice.engines import elevenlabs
+
+        return elevenlabs.has_key(data_dir)
     return engine in ("voicestudio", "custom")
 
 
 def dubbing_available(data_dir) -> bool:
-    from voice.engines import kokoro, piper
+    from voice.engines import elevenlabs, kokoro, piper
 
     if piper.installed() or kokoro.readiness()[0]:
         return True
-    return voice_settings.load(data_dir)["engine"] in OPTIONAL
+    engine = voice_settings.load(data_dir)["engine"]
+    if engine == "elevenlabs":
+        return elevenlabs.has_key(data_dir)
+    return engine in OPTIONAL
 
 
 # ---- dubbing ----------------------------------------------------------------
@@ -448,10 +539,13 @@ class DubSpeaker:
         self.note = r.note
         self._settings = voice_settings.load(data_dir)
         self._voices_dir = voices_dir
+        self._data_dir = data_dir
         # Voicebox has no pace setting: speaking a sentence again to fit its
         # slot would only make the same take twice. Dubbing fits such a take
         # by changing the finished sound's tempo instead (dub._fit).
-        self.paced = r.engine != "voicebox"
+        # ElevenLabs takes only 0.7x to 1.2x, and a second take would be paid
+        # for twice: its takes are fitted the same way (design review C10).
+        self.paced = r.engine not in ("voicebox", "elevenlabs")
         # Why the last sentence that could not be spoken could not, in plain
         # words ("" while every sentence has been spoken). One such sentence
         # stops the language's dub (multilingual/dub.py).
@@ -469,7 +563,7 @@ class DubSpeaker:
         it could not, as Piper's own speech step answers."""
         try:
             _say(self.route, self._settings, text, self.language, Path(out), self._voices_dir, 1.0, None,
-                 length_scale)
+                 length_scale, data_dir=self._data_dir)
         except VoiceError as e:
             print(f"      (speech failed: {e})")
             self.failed = str(e)
@@ -531,7 +625,7 @@ def check_dub(data_dir, languages: list[str], voice_choice: dict | None = None) 
         try:
             r = route(data_dir, language, (voice_choice or {}).get(language))
         except VoiceError as e:
-            if e.code in ("not_running", "not_local"):
+            if e.code in STOPS:
                 raise
             if e.code == "files_missing" and can_dub(data_dir, language):
                 # Another voice speaks this language, so the person was
@@ -580,7 +674,8 @@ def preview(data_dir, language: str, voice: str | None = None, voices_dir: Path 
     # Never a file name built from the voice's id: a digest of it.
     digest = hashlib.sha256(f"{r.engine}\n{r.native}\n{language}".encode()).hexdigest()[:24]
     out = previews / f"voice_{r.engine}_{digest}.wav"
-    if r.engine == "kokoro" and out.exists() and out.stat().st_size > 44:
+    # ElevenLabs' sample is made once too: each one is paid for.
+    if r.engine in ("kokoro", "elevenlabs") and out.exists() and out.stat().st_size > 44:
         return out
-    _say(r, voice_settings.load(data_dir), sample, language, out, vdir, 1.0, None, None)
+    _say(r, voice_settings.load(data_dir), sample, language, out, vdir, 1.0, None, None, data_dir=data_dir)
     return out

@@ -1621,14 +1621,27 @@ Installed builds ship the engine as `api.exe` in the app's `resources\backend` f
 the command there is `api.exe mcp`. `CLIPS_STUDIO_API` overrides the address if the engine
 is on another port.
 
-Twenty-seven tools. Processing: `queue_video`, `queue_local_file`, `start_queue`,
+Twenty-eight tools. Processing: `queue_video`, `queue_local_file`, `start_queue`,
 `job_status`, `queue_status`, `list_videos`, `list_clips`, `clip_captions`,
 `set_clip_text`, `export_clip`, `engine_status`. Scheduling through WoopSocial: `woopsocial_status`,
 `schedule_clips_plan`, `schedule_clips_execute`. Several platforms through Upload-Post:
 `uploadpost_status`, `uploadpost_publish`, `uploadpost_result`. YouTube: `youtube_status`,
 `publish_plan`, `publish_plan_execute`, `publish_status`. Where a clip went, any provider:
 `clip_posts`. Animations with HyperFrames: `hyperframes_catalog`, `hyperframes_guide`,
-`add_animation`, `change_animation`, `remove_animations`.
+`add_animation`, `change_animation`, `remove_animations`. Voice-overs: `make_voiceover`.
+
+`make_voiceover` (`script`, and `clip_id` or `project_id`; optional `voice`, `language`,
+`start`, `captions`, `speed`, `line`) speaks a script with the person's chosen voice (Settings >
+Voice: the built-in voice, their own Voicebox or VoiceStudio, or ElevenLabs on their own key)
+and puts it on the clip's editor project as its own voice track, one piece per script line, with
+captions timed to the words. Its answer names the voice that spoke and lists each line with its
+id; `line` with new words in `script` speaks just that line again (the later lines of the same
+voice-over move by the change in length, nothing else moves). It never switches voice on its own:
+a closed voice app, a missing or refused ElevenLabs key, an empty ElevenLabs account or an open
+window in the editor comes back as a plain sentence and nothing is added. A clip with no editor
+project is refused (open it on the Editor page once first). It calls `POST /clips/{id}/voiceover`
+(or `POST /editor/{project_id}/voiceover` and `.../voiceover/{line}/redo`); these routes are
+internal, refuse a request from a web page, and change with the app.
 
 The app's own AI Chat box uses the same tools with one difference for files on the PC: there
 `queue_local_file` is offered only while the person has attached a video to the message

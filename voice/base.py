@@ -10,11 +10,12 @@ voice whatever engine is picked later:
     voicebox:<profile id>    a voice in the person's own Voicebox
     voicestudio:<voice id>   a voice in the person's own VoiceStudio
     custom:<voice id>        a voice of another local voice app
+    elevenlabs:<voice id>    a voice on the person's own ElevenLabs account
 """
 
 from __future__ import annotations
 
-PREFIXES = ("kokoro", "voicebox", "voicestudio", "custom")
+PREFIXES = ("kokoro", "voicebox", "voicestudio", "custom", "elevenlabs")
 
 
 class VoiceError(RuntimeError):
@@ -25,7 +26,11 @@ class VoiceError(RuntimeError):
     "not_running" (the chosen voice app is closed), "files_missing" (the
     built-in voice's files are not there), "not_local" (an address that is
     not this PC), "no_voice" (nothing can speak this language or voice),
-    "refused" (the voice app answered with an error) and "failed"."""
+    "refused" (the voice app answered with an error) and "failed".
+    ElevenLabs adds "no_key" (no key saved), "bad_key" (ElevenLabs refused
+    the key), "no_credits" (the account is out of credits), "not_allowed"
+    (the plan or key can't use that voice or model) and "limited" (busy, or
+    the plan's limit reached)."""
 
     def __init__(self, message: str, code: str = "failed"):
         super().__init__(message)

@@ -18,9 +18,10 @@ from pathlib import Path
 FILE = "voice_settings.json"
 
 # "builtin" is the voice that ships with the app (Kokoro, and Piper for the
-# languages Kokoro does not speak). The others are apps the person installed
-# themselves and has open.
-ENGINES = ("builtin", "voicebox", "voicestudio", "custom")
+# languages Kokoro does not speak). Voicebox, VoiceStudio and "custom" are
+# apps the person installed themselves and has open. "elevenlabs" is the paid
+# ElevenLabs service on the person's own key (voice/engines/elevenlabs.py).
+ENGINES = ("builtin", "voicebox", "voicestudio", "custom", "elevenlabs")
 
 DEFAULTS: dict = {
     "engine": "builtin",
@@ -33,6 +34,8 @@ DEFAULTS: dict = {
     # When the chosen voice app is not running: False = the job stops and
     # says why; True = it uses the built-in voice instead, and says so.
     "fallback_to_builtin": False,
+    # ElevenLabs' speech model ("" = eleven_multilingual_v2, their default).
+    "elevenlabs_model": "",
 }
 
 _lock = threading.Lock()
@@ -52,7 +55,7 @@ def _clean(value: dict) -> dict:
     if isinstance(voices, dict):
         out["voices"] = {str(k)[:12]: str(v)[:300] for k, v in voices.items()
                          if isinstance(k, str) and isinstance(v, str) and v.strip()}
-    for key in ("custom_address", "custom_model"):
+    for key in ("custom_address", "custom_model", "elevenlabs_model"):
         if isinstance(value.get(key), str):
             out[key] = value[key].strip()[:300]
     out["fallback_to_builtin"] = value.get("fallback_to_builtin") is True

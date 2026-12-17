@@ -766,10 +766,23 @@ export const api = {
     voices?: Record<string, string | null>
     custom_address?: string
     fallback_to_builtin?: boolean
+    elevenlabs_model?: string
   }) => voiceRequest<VoiceStatus>('/voice/engine', { method: 'POST', body: JSON.stringify(changes) }),
-  /** The chosen engine's voices for a language. */
-  voiceList: (language: string) =>
-    voiceRequest<VoiceList>(`/voice/voices?language=${encodeURIComponent(language)}`),
+  /** The chosen engine's voices for a language (or `engine`'s). */
+  voiceList: (language: string, engine?: string) =>
+    voiceRequest<VoiceList>(
+      `/voice/voices?language=${encodeURIComponent(language)}` + (engine ? `&engine=${encodeURIComponent(engine)}` : '')
+    ),
+  /** ElevenLabs on the person's own key: checked with ElevenLabs, then kept
+   *  on this PC. No answer ever carries the key, only its last four. */
+  setElevenLabsKey: (apiKey: string) =>
+    voiceRequest<VoiceStatus & { message: string }>('/voice/elevenlabs/key', {
+      method: 'PUT',
+      body: JSON.stringify({ api_key: apiKey })
+    }),
+  removeElevenLabsKey: () => voiceRequest<VoiceStatus>('/voice/elevenlabs/key', { method: 'DELETE' }),
+  elevenLabsModels: () =>
+    voiceRequest<{ models: { id: string; name: string }[]; model: string; default: string }>('/voice/elevenlabs/models'),
   /** "Hear this voice": a short sample, as a URL an audio player can load. */
   voiceSample: async (language: string, voice?: string | null) => {
     const got = await voiceRequest<{ url: string }>(

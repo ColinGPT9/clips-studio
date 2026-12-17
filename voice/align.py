@@ -131,3 +131,59 @@ def words(wav_path: Path, text: str, *, data_dir, language: str | None = None, m
         shutil.rmtree(scratch, ignore_errors=True)
     heard = [w for seg in segments for w in (seg.words or [])]
     return snap(text, heard, duration)
+
+
+def _own_word(char: str) -> bool:
+    """A character that is a word by itself in writing that puts no spaces
+    between words (Chinese, Japanese): each is timed on its own."""
+    return unicodedata.east_asian_width(char) in ("W", "F") and unicodedata.category(char)[0] == "L"
+
+
+def from_characters(characters: list[str], starts: list[float], ends: list[float],
+                    duration: float | None = None) -> list[dict]:
+    """Word times from a speech service's character times (ElevenLabs'
+    alignment): [{"word", "start", "end", "from", "to"}], `from` and `to`
+    the word's first character and one past its last in the text the
+    characters spell. Whitespace parts words; a Chinese or Japanese character
+    is a word by itself. A word starts at its first character's start and
+    ends at its last character's end; times never run backwards or past
+    `duration`. Pure: no Whisper."""
+    out: list[dict] = []
+    current: dict | None = None
+    at = 0
+    for char, a, b in zip(characters, starts, ends):
+        char = str(char)
+        here, at = at, at + len(char)
+        if not char.strip():
+            current = None
+            continue
+        if current is None or _own_word(char) or _own_word(current["word"][-1]):
+            current = {"word": char, "start": float(a), "end": float(b), "from": here, "to": at}
+            out.append(current)
+        else:
+            current["word"] += char
+            current["end"] = float(b)
+            current["to"] = at
+    limit = float(duration) if duration and duration > 0 else float("inf")
+    last = 0.0
+    for word in out:
+        start = min(max(word["start"], last), limit)
+        end = min(max(word["end"], start), limit)
+        word["start"], word["end"] = round(start, 3), round(end, 3)
+        last = end
+    return out
+
+
+def offsets(text: str, words: list[dict]) -> list[dict]:
+    """`words` (snap's: the script's words in order) with `from` and `to`:
+    where each is in `text`, in characters. A word not found where it should
+    be (never, for snap's own words) is placed after the one before."""
+    out, at = [], 0
+    for word in words:
+        token = str(word.get("word") or "")
+        found = text.find(token, at) if token else -1
+        if found < 0:
+            found = at
+        out.append({**word, "from": found, "to": found + len(token)})
+        at = found + len(token)
+    return out

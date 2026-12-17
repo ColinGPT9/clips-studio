@@ -1044,6 +1044,13 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
 
     voice_api.install(app, config=config, data_dir=data_dir, session_secret=desktop_session)
 
+    # The voice-over tool (the editor's Text to speech pane, AI Chat and the
+    # MCP tool): a script spoken by the person's voice onto the clip's editor
+    # project as its own voice track (server/voiceover_api.py).
+    from server import voiceover_api
+
+    voiceover_api.install(app, config=config, db=db, data_dir=data_dir, broadcaster=broadcaster)
+
     # Streamer integrations such as the OBS plugin: hand over a finished stream,
     # find its VOD, report progress. Its own module for the same reason.
     from server import integrations
@@ -3638,7 +3645,7 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
                         "attachment": {"state": "refused", "name": att.name_of(body.attachment.path),
                                        "seconds": 0, "reason": e.reason}}
         # What happened to it in this exchange, and the job it became.
-        held: dict = {"outcome": None, "job": None, "open": None}
+        held: dict = {"outcome": None, "job": None, "open": None, "voiceover": None}
 
         # The plan tool's structured items go to the window, which turns them
         # into a Confirm button; the model only needs to describe the plan.
@@ -3743,12 +3750,17 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
                     # Not in the tool's schema: the model never sees or fills it.
                     arguments["progress_id"] = body.run
             aimed = ""
-            if name in ("add_animation", "remove_animations", "change_animation") and clip_unchosen(
+            if name == "make_voiceover" and held["voiceover"] is not None:
+                # Once per reply, made or refused: a model's second call would
+                # speak (and with ElevenLabs, pay for) it all again (C7).
+                return ("Not done: a voice-over was already asked for in this reply, so it was not asked "
+                        "for again."), None
+            if name in ("add_animation", "remove_animations", "change_animation", "make_voiceover") and clip_unchosen(
                     body.context or "", body.message):
                 # On the Editor page with no clip open and none named: never a
                 # clip the model chose by itself (it re-renders that clip).
                 return NO_CLIP_CHOSEN, None
-            if name in ("add_animation", "remove_animations", "change_animation"):
+            if name in ("add_animation", "remove_animations", "change_animation", "make_voiceover"):
                 # The clip open on the Editor page (its place line,
                 # lib/editorPlace.ts) unless the person typed a clip number:
                 # the animation is a layer of that clip's project (HF-L). Left
@@ -3757,6 +3769,10 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
 
                 aimed = aim_at_open_clip(arguments, body.context or "", body.message,
                                          lambda pid: project_exists(data_dir, pid))
+                if name == "make_voiceover":
+                    # Not in its schema: the routes take no in_editor.
+                    arguments.pop("in_editor", None)
+                    held["voiceover"] = "asked"
             kept_layer = ""
             if name == "add_animation" and arguments.get("replace_last") and not added_before(
                     body.history, arguments.get("clip_id")):

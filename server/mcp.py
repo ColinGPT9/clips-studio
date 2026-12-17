@@ -1297,6 +1297,76 @@ def _change_animation(args: dict) -> str:
             f"{capped}{_CHANGED.get(made.get('applied'), '')}{_took(made.get('total_s'))}{layers}")
 
 
+# ---- the voice-over tool ------------------------------------------------------
+
+# Speaking a long script line by line takes a while on a slow PC.
+VOICEOVER_TIMEOUT_S = 1800
+
+
+def _voice_refusal(e: urllib.error.HTTPError, done: str) -> str:
+    """The engine's plain sentence for a refused voice-over, as it is ("Open
+    Voicebox to use it."), after the words that say nothing changed."""
+    detail = _refused_detail(e)
+    message = str(detail.get("message") or "").strip()
+    if not message:
+        raise e
+    return f"{done} {message}"
+
+
+def _voice_named(got: dict) -> str:
+    name = str(got.get("voice_name") or "").strip()
+    engine = str(got.get("engine_name") or "the voice")
+    return f"{name} ({engine})" if name else engine
+
+
+def _shows(applied: str) -> str:
+    if applied == "live":
+        return " It shows in the editor now: press play to hear it. One undo there takes it back."
+    return " It shows the next time the project opens on the Editor page."
+
+
+def _make_voiceover(args: dict) -> str:
+    script = str(args["script"])
+    project_id = str(args.get("project_id") or "").strip()
+    clip_id = args.get("clip_id")
+    line = str(args.get("line") or "").strip()
+    body = {k: args[k] for k in ("voice", "language", "start", "captions", "speed")
+            if args.get(k) not in (None, "")}
+    if clip_id is None and not project_id:
+        raise ToolError("Give clip_id (from list_clips), or the project_id of the clip open on the Editor page.")
+    try:
+        if clip_id is not None:
+            sent = {**body, "script": script, **({"project_id": project_id} if project_id else {}),
+                    **({"line": line} if line else {})}
+            got = _request("POST", f"/clips/{int(clip_id)}/voiceover", sent, timeout=VOICEOVER_TIMEOUT_S)
+        elif line:
+            sent = {"text": script, **{k: body[k] for k in ("voice", "language", "speed") if k in body}}
+            got = _request("POST", f"/editor/{project_id}/voiceover/{line}/redo", sent, timeout=VOICEOVER_TIMEOUT_S)
+        else:
+            got = _request("POST", f"/editor/{project_id}/voiceover", {**body, "script": script},
+                           timeout=VOICEOVER_TIMEOUT_S)
+    except urllib.error.HTTPError as e:
+        if e.code >= 500:
+            raise
+        return _voice_refusal(e, "Nothing was changed." if line else "Nothing was added.")
+    where = _clip_named(int(got["clip_id"]), got) if got.get("clip_id") is not None else "the editor project"
+    notes = "".join(f" {n}" for n in got.get("notes") or ())
+    if line:
+        moved = got.get("moved") or 0
+        later = (f" The {moved} later line{'s' if moved != 1 else ''} of this voice-over moved to make room."
+                 if moved else "")
+        return (f'Redid one line of the voice-over on {where}: "{got.get("text")}", spoken by {_voice_named(got)} '
+                f"({_seconds(got.get('duration'))} s long, line {got.get('line')}).{later}{notes}"
+                f"{_shows(str(got.get('applied')))}")
+    lines = got.get("lines") or []
+    listed = " ".join(f'{n} "{x.get("text")}" (line {x.get("line")}).' for n, x in enumerate(lines, 1))
+    count = f"{len(lines)}-line" if len(lines) != 1 else "one-line"
+    captions = "with captions timed to the words" if got.get("captions") else "without captions"
+    return (f"Added a {count} voice-over to {where} at {_seconds(got.get('start'))} s "
+            f"({_seconds(got.get('length'))} s long) on its own voice track, spoken by {_voice_named(got)}, "
+            f"{captions}.{notes}{_shows(str(got.get('applied')))} Lines: {listed}")
+
+
 def _took(total_s) -> str:
     """The line that says how long the make took, from the engine's total (none without one)."""
     try:
@@ -2004,6 +2074,39 @@ TOOLS: list[dict] = [
             "required": ["clip_id"],
         },
         "handler": _remove_animations,
+    },
+    {
+        "name": "make_voiceover",
+        "title": "Make a voice-over",
+        "description": (
+            "Speak a script as a voice-over on a clip's Editor project: its own voice track, with captions "
+            "timed to the words. Each line of the script becomes its own piece. To redo just one line, set "
+            "line (an id from an earlier answer) and put that line's new words in script. Uses the person's "
+            "chosen voice (Settings > Voice) unless voice is given: leave voice out unless they named one. "
+            "It never switches voice on its own: a closed voice app or an ElevenLabs key problem is reported. "
+            "ElevenLabs is paid from the person's own account, so never call this again after it was refused."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "clip_id": {"type": "integer", "description": "From list_clips"},
+                "project_id": {"type": "string", "description": "The Clips Kitty Editor project open on the "
+                               "Editor page, if any"},
+                "script": {"type": "string", "description": "The words to speak. Each line becomes its own piece."},
+                "voice": {"type": "string", "description": "A voice id (kokoro:af_heart, voicebox:<id>, "
+                          "voicestudio:<id>, elevenlabs:<id>) or a voice's name. Leave it out for the person's "
+                          "default."},
+                "language": {"type": "string", "description": "Two-letter code. Default en."},
+                "start": {"type": "number", "description": "Seconds into the clip. Default: the editor's "
+                          "playhead when the clip is open there, else 0."},
+                "captions": {"type": "boolean", "description": "Captions timed to the words. Default true."},
+                "speed": {"type": "number", "description": "0.5 to 2. Default 1."},
+                "line": {"type": "string", "description": "A line id from an earlier make_voiceover answer: "
+                         "redo only that line, with script as its new words."},
+            },
+            "required": ["script"],
+        },
+        "handler": _make_voiceover,
     },
 ]
 

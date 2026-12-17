@@ -222,12 +222,18 @@ def test_loading_the_voice_layer_loads_no_heavy_library():
 def test_nothing_in_the_voice_layer_downloads_anything():
     """No Voicebox, no VoiceStudio, no model is fetched while the app runs:
     the layer has no downloader in it. (Piper's own on-demand voices are
-    Piper's, in multilingual/dub.py, as before.) Its only network code is
-    voice/net.py, which refuses every address that is not this PC."""
+    Piper's, in multilingual/dub.py, as before.) Its network code is
+    voice/net.py, which refuses every address that is not this PC, and
+    ElevenLabs on the person's own key (voice/engines/elevenlabs.py), which
+    reaches api.elevenlabs.io only (or a loopback stand-in) and fetches no
+    file: it speaks text into a WAV."""
     for path in sorted((ROOT / "voice").rglob("*.py")):
         source = path.read_text(encoding="utf-8")
         names = _imports(path)
         assert "requests" not in names and "httpx" not in names and "huggingface_hub" not in names, path.name
+        if path.name == "elevenlabs.py":
+            assert 'API = "https://api.elevenlabs.io"' in source and "net.local_base(given)" in source
+            continue
         if path.name != "net.py":
             assert not any(n.startswith("urllib.request") or n in ("socket", "http.client") for n in names), (
                 f"{path.relative_to(ROOT)} opens connections itself: only voice/net.py may")

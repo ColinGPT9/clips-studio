@@ -33,13 +33,13 @@ ALLOWED_OPS = frozenset(CLIP_OPS + TITLE_OPS + SPEED_OPS + TRANSFORM_OPS + KEY_O
                         + ("batch",))
 # The fork's structural command: only for the engine's own changes.
 PATCH = "kittyPatch"
-PATCH_KINDS = frozenset({"layout", "animations", "languages"})
+PATCH_KINDS = frozenset({"layout", "animations", "languages", "voiceover"})
 # kittyPatch version 2: tables of the editor's own records (kitty_editor/doc.py).
 PATCH_TABLES = ("media", "sequences", "lanes", "items")
 # Clips Kitty's own keys a record of a kittyPatch may carry, by table.
 PATCH_KEYS = {"lanes": {"kittyRole", "kittyCaptions"},
               "items": {"kittyRole", "kittyTimeLink", "kittyLookLink", "kittyReframe", "kittyAnimation",
-                        "kittyAnimationAdd", "kittyBlend"},
+                        "kittyAnimationAdd", "kittyBlend", "kittyVoice"},
               "sequences": set(), "media": set()}
 # The project's own hints a kittyPatch may set (the phone preview's app).
 DOCUMENT_KEYS = frozenset({"kittyPhonePreview"})
@@ -75,15 +75,17 @@ def _op(command) -> str:
 def check(command, *, kind: str = "", roots=(), depth: int = 0) -> None:
     """Raise NotAllowed or BadPath unless `command` (and every command in a
     batch, however deep) is on the list and names files only under `roots`.
-    `kind` is who asks: "layout" and "animations" (the engine's own
-    structural changes) may send a kittyPatch; nobody else may."""
+    `kind` is who asks: "layout", "animations", "languages" and
+    "voiceover" (the engine's own structural changes) may send a kittyPatch;
+    nobody else may. Only a voice-over's patch may put a voice-over line
+    (kittyVoice) in."""
     if depth > MAX_DEPTH:
         raise NotAllowed("That change is nested too deeply.")
     op = _op(command)
     if op == PATCH:
         if kind not in PATCH_KINDS:
             raise NotAllowed("Only Clips Kitty's own layout and animation changes can rebuild lanes.")
-        _check_patch(command)
+        _check_patch(command, kind)
     elif op not in ALLOWED_OPS:
         raise NotAllowed(f"Clips Kitty can't do {op!r} in the editor from here.")
     if op == "batch":
@@ -102,7 +104,7 @@ def check(command, *, kind: str = "", roots=(), depth: int = 0) -> None:
                 raise BadPath("That file is outside this project's folder.")
 
 
-def _check_patch(command: dict) -> None:
+def _check_patch(command: dict, kind: str = "") -> None:
     """A kittyPatch (version 2): per table, records put by id (or `new:`
     ref) and ids removed; a new file only by its path; Clips Kitty's own
     keys only where they belong. The editor checks every record again by
@@ -132,9 +134,18 @@ def _check_patch(command: dict) -> None:
             extra = {k for k in record if k.startswith("kitty")} - PATCH_KEYS[table]
             if extra:
                 raise NotAllowed("A lane change carries only Clips Kitty's own keys.")
+            if table == "items" and "kittyVoice" in record and kind != "voiceover" \
+                    and record_is_new(rid):
+                raise NotAllowed("Only the voice-over tool adds voice-over lines.")
         for key in ("tabs",):
             if key in body and not (isinstance(body[key], list) and all(isinstance(t, str) for t in body[key])):
                 raise NotAllowed("A lane change lists its tabs by id.")
+
+
+def record_is_new(rid: str) -> bool:
+    """A record a patch adds (a `new:` ref), not one it puts on its own id
+    (a layout change keeps a voice-over line it moves)."""
+    return isinstance(rid, str) and rid.startswith(NEW)
 
 
 def paths(command) -> list[str]:
