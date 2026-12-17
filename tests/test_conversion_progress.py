@@ -113,6 +113,7 @@ def test_the_conversion_reports_a_share_of_the_video(monkeypatch, tmp_path):
 
 def test_the_stage_carries_the_share_converted(monkeypatch):
     """convert_slow_source emits the conversion stage with `fraction`."""
+    pytest.importorskip("numpy")  # core.pipeline needs it; CI's light install has none
     from types import SimpleNamespace
 
     from core import pipeline, progress
