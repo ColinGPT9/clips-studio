@@ -123,7 +123,7 @@ function useHardware(): Hardware | null {
       .then((s) => {
         if (!live) return
         setHw({
-          gpu: s.gpu ? { name: s.gpu.name, vram_total: s.gpu.vram_total } : null,
+          gpu: s.gpu ? { name: s.gpu.name, vram_total: s.gpu.vram_total, vendor: s.gpu.vendor } : null,
           disk_free_bytes: typeof s.disk_free_bytes === 'number' ? s.disk_free_bytes : null,
           platform: window.studio?.platform && window.studio.platform !== 'browser' ? window.studio.platform : null
         })

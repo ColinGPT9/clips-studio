@@ -86,7 +86,64 @@ OTHER_MODELS = [
 ]
 
 
-def recommend_for(vram_gb: float | None) -> dict:
+# AMD and Intel cards run the model through Ollama's Vulkan backend, which on
+# Windows cannot read exactly how much of the card is free, while the desktop
+# keeps part of it. A 16 GB card would otherwise be handed gemma3:27b (about
+# 17 GB) and spill into system memory. So their tier is chosen from 85% of the
+# card, one tier down at the edges; the real size is still what is printed.
+VULKAN_MARGIN = 0.85
+
+# What a first-time setup downloads on an AMD or Intel card: the small model,
+# whatever the card could hold. Nobody here can check that Vulkan loads on
+# their driver, and if it does not, a bigger model on the processor is far
+# slower than this one. The card-sized model stays the Models page's advice.
+UNTESTED_FIRST_PULL = "gemma3:4b"
+
+
+def sizing_gb(vram_gb: float | None, vendor: str | None = None) -> float | None:
+    """The memory figure tier choices are made from: the card's own, or 85%
+    of it on AMD/Intel (VULKAN_MARGIN). NVIDIA and XPU are passed through."""
+    if vram_gb and vendor in ("amd", "intel"):
+        return vram_gb * VULKAN_MARGIN
+    return vram_gb
+
+
+def recommend_for(vram_gb: float | None, *, vendor: str | None = None,
+                  card_name: str | None = None, built_in: bool = False) -> dict:
+    """The model to suggest, with the card's make taken into account.
+
+    Called with only `vram_gb` (NVIDIA, Intel XPU, no card), the answer is
+    exactly the table's, as it always was. `vendor` "amd"/"intel" with a
+    figure means a card running the model through Vulkan: the tier comes from
+    sizing_gb(), the reason names the card, and `first_pull` says what setup
+    downloads first. `built_in` with no figure is graphics inside the
+    processor.
+    """
+    if built_in and not vram_gb and card_name:
+        return {
+            "model": "gemma3:4b",
+            "reason": f"Your {card_name} is built into the processor, so this is the "
+                      "small model. It runs on the processor. OpenRouter is faster on this PC.",
+        }
+    if not (vram_gb and vendor in ("amd", "intel")):
+        return _recommend_by_size(vram_gb)
+    rec = _recommend_by_size(sizing_gb(vram_gb, vendor))
+    make = "AMD" if vendor == "amd" else "Intel"
+    name = card_name or f"{make} graphics card"
+    rec = {
+        "model": rec["model"],
+        "reason": f"Sized for your {name} ({vram_gb:.0f} GB), leaving room for the "
+                  f"desktop. The AI model runs on {make} cards through Vulkan, which "
+                  "has not been tested by the developer.",
+    }
+    if rec["model"] != UNTESTED_FIRST_PULL:
+        rec["first_pull"] = UNTESTED_FIRST_PULL
+        rec["reason"] += (f" Setup starts with the small {UNTESTED_FIRST_PULL}; once clips "
+                          f"come out quickly, switch to {rec['model']} on the Models page.")
+    return rec
+
+
+def _recommend_by_size(vram_gb: float | None) -> dict:
     """The model to suggest for this machine, from the table above.
 
     Lives here so there is ONE answer. The setup wizard used to decide this

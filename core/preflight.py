@@ -348,6 +348,25 @@ TORCH_FROM_SOURCE = ("PyTorch did not load, so transcription and tracking cannot
                      "Run: pip install -r requirements.txt")
 
 
+def _amd_intel_card():
+    """The AMD/Intel card Windows lists, or None (never an NVIDIA PC)."""
+    try:
+        from core.display_adapters import amd_intel_card
+
+        return amd_intel_card()
+    except Exception:
+        return None
+
+
+def _built_in_graphics():
+    try:
+        from core.display_adapters import built_in_graphics
+
+        return built_in_graphics()
+    except Exception:
+        return None
+
+
 def check_gpu() -> Check:
     """Not blocking: the app works on CPU, just slowly. Worth saying so
     plainly rather than letting someone conclude it's broken."""
@@ -428,6 +447,22 @@ def check_gpu() -> Check:
                "CPU because its engine (CTranslate2) has no Intel GPU path.")
         detail = (f"{reason} — running on CPU" if intel.lower() in reason.lower()
                   else f"{intel} found, but {reason} — running on CPU")
+    elif reason == NO_GPU and (card := _amd_intel_card()) is not None:
+        # An AMD or Intel card PyTorch cannot see (#296, #227): it is there,
+        # and the AI model uses it through Ollama's Vulkan backend.
+        make, encoder = ("AMD", "AMD AMF") if card.vendor == "amd" else ("Intel", "Intel Quick Sync")
+        fix = (f"The AI model that picks and titles clips runs on this card through "
+               f"Vulkan. Video encoding uses {encoder}. Transcription, tracking and "
+               "speaker detection run on the processor, which works but is slower. "
+               "OpenRouter or cloud transcription (Settings, AI) speed those up. "
+               f"The developer owns no {make} graphics card, so this has not been "
+               "tested on one: please send a report from the app saying how it went.")
+        detail = (f"{card.name} ({card.vram_gb:.0f} GB) found — the AI model can use it; "
+                  "the rest runs on the processor")
+    elif reason == NO_GPU and (built := _built_in_graphics()) is not None:
+        fix = ("Clips Kitty works on the processor, more slowly. OpenRouter or "
+               "cloud transcription (Settings, AI) are the faster option on this PC.")
+        detail = f"{built.name} (built into the processor) — running on CPU"
     elif reason == NO_GPU:
         fix = ("Clips Kitty works without a GPU, but processing is much "
                "slower. An NVIDIA GPU gives the biggest speed-up.")

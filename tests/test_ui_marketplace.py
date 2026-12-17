@@ -136,6 +136,15 @@ def test_an_update_lists_new_permissions_hosts_and_data_leaving(tmp_path):
     # No NVIDIA card seen: another make may be there, so "can't tell", not "no".
     ({"gpu": "required", "vram_gb": 8}, {"gpu": None, "disk_free_bytes": None, "platform": "win32"},
      ["unknown", "unknown"]),
+    # An AMD or Intel card (read from Windows' adapter list): a plugin that
+    # needs a card usually means NVIDIA, so never a green tick; too little
+    # memory is still a plain "no".
+    ({"gpu": "required", "vram_gb": 8},
+     {"gpu": {"name": "AMD Radeon RX 9070", "vram_total": 17e9, "vendor": "amd"}, "disk_free_bytes": None,
+      "platform": "win32"}, ["unknown", "unknown"]),
+    ({"gpu": "recommended", "vram_gb": 16},
+     {"gpu": {"name": "Intel(R) Arc(TM) B580 Graphics", "vram_total": 12.9e9, "vendor": "intel"},
+      "disk_free_bytes": None, "platform": "win32"}, ["unknown", "no"]),
     ({"gpu": "optional", "ram_gb": 16}, None, ["yes", "unknown"]),
     ({"disk_gb": 10}, {"gpu": None, "disk_free_bytes": 50e9, "platform": "win32"}, ["yes"]),
     ({"disk_gb": 10}, {"gpu": None, "disk_free_bytes": 2e9, "platform": "win32"}, ["no"]),

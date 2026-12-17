@@ -1137,7 +1137,10 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
             "ram_percent": psutil.virtual_memory().percent,
             "data_dir_bytes": sum(f.stat().st_size for f in data_dir.rglob("*") if f.is_file()),
             "disk_free_bytes": disk.free,
-            "gpu": _gpu_stats(),
+            "gpu": (gpu := _gpu_stats()),
+            # Built-in AMD/Intel graphics, named so the dashboard does not say
+            # "CPU-only" on a PC that has graphics. Only when `gpu` is None.
+            "display_adapter": None if gpu else _built_in_graphics(),
             **_build_stamp(),
         }
         return stats
@@ -3462,7 +3465,7 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
         config=config, db=db, data_dir=data_dir,
         ollama_host=config["llm"].get("ollama_host", "http://localhost:11434"),
         list_models=lambda provider_id: app.state.ai_text_models(provider_id),
-        vram_gb=_gpu_vram_gb,
+        vram_gb=_sizing_vram_gb,
     )
 
     @app.get("/agent/status")
@@ -3988,7 +3991,7 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
 
         # Pick the model for THIS machine server-side, so the setup wizard and
         # the Models page can never give contradictory advice.
-        vram_gb = _gpu_vram_gb()
+        vram_gb, card = _gpu_sizing()
 
         return {
             "active": config["llm"]["backend"],
@@ -4002,7 +4005,12 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
             "other_models": [
                 {"purpose": p, "model": m, "note": n} for p, m, n in OTHER_MODELS
             ],
-            "recommended": recommend_for(vram_gb),
+            "recommended": recommend_for(
+                vram_gb,
+                vendor=card.vendor if card else None,
+                card_name=card.name if card else None,
+                built_in=bool(card and card.integrated),
+            ),
         }
 
     @app.post("/models/activate")
@@ -4551,7 +4559,7 @@ def _gpu_stats() -> dict | None:
         from core.gpu import gpu_status
 
         if gpu_status()[0] != "xpu":
-            return None
+            raise LookupError("no XPU")  # try the Windows adapter list below
         name = torch.xpu.get_device_name(0)
         total = torch.xpu.get_device_properties(0).total_memory
         try:
@@ -4566,7 +4574,33 @@ def _gpu_stats() -> dict | None:
         return {"name": name, "vram_used": used, "vram_total": total,
                 "gpu_percent": percent}
     except Exception:
+        pass  # no XPU; an AMD or Intel card Windows can see, below
+
+    # AMD and Intel cards (issues #296, #227): neither library above sees
+    # them. Windows' own adapter list and Task Manager's GPU counters do.
+    # Never reached by an NVIDIA PC: amd_intel_card() is None when the best
+    # real adapter is NVIDIA, even with pynvml failing.
+    try:
+        from core.display_adapters import amd_intel_card, card_stats
+
+        card = amd_intel_card()
+        return card_stats(card) if card else None
+    except Exception:
         return None  # no usable accelerator — the UI shows CPU-only mode
+
+
+def _built_in_graphics() -> dict | None:
+    """AMD/Intel graphics built into the processor, for the dashboard."""
+    try:
+        from core.display_adapters import built_in_graphics
+
+        a = built_in_graphics()
+        if a is None:
+            return None
+        return {"name": a.name, "vendor": a.vendor, "vram_total": a.dedicated_bytes,
+                "integrated": True}
+    except Exception:
+        return None
 
 
 def _nvidia_vram_gb() -> float | None:
@@ -4595,4 +4629,43 @@ def _gpu_vram_gb() -> float | None:
     from core.gpu import gpu_status, total_vram_gb
 
     device, _ = gpu_status()
-    return total_vram_gb(device) if device != "cpu" else None
+    if device != "cpu":
+        return total_vram_gb(device)
+    try:
+        from core.display_adapters import amd_intel_card
+
+        card = amd_intel_card()  # never an NVIDIA card: see _gpu_stats
+        return card.vram_gb if card else None
+    except Exception:
+        return None
+
+
+def _gpu_sizing():
+    """(memory in GB, adapter) for model advice.
+
+    The adapter is set only for an AMD/Intel card, or for AMD/Intel graphics
+    built into the processor (memory None), so recommend_for can apply the
+    Vulkan margin and name the card. NVIDIA and XPU give (figure, None),
+    exactly the advice they had before.
+    """
+    vram = _gpu_vram_gb()
+    try:
+        from core.display_adapters import amd_intel_card, built_in_graphics
+
+        card = amd_intel_card()
+        if vram is not None and card is not None and abs(card.vram_gb - vram) < 1e-6:
+            return vram, card
+        if vram is None:
+            return None, built_in_graphics()
+    except Exception:
+        pass
+    return vram, None
+
+
+def _sizing_vram_gb() -> float | None:
+    """The memory figure tier choices use: the card's own on NVIDIA and XPU,
+    with the Vulkan margin on AMD/Intel (llm.manager.sizing_gb)."""
+    from llm.manager import sizing_gb
+
+    vram, card = _gpu_sizing()
+    return sizing_gb(vram, card.vendor if card else None)

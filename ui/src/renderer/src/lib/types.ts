@@ -967,7 +967,8 @@ export interface ModelsInfo {
   other_models?: { purpose: string; model: string; note: string }[]
   /** The one model to suggest for THIS machine, chosen server-side from the
    *  same table as `recommendations` so nothing can contradict it. */
-  recommended?: { model: string; reason: string }
+  /** first_pull: what setup downloads first when it is not `model` (AMD/Intel cards). */
+  recommended?: { model: string; reason: string; first_pull?: string }
 }
 
 /** One local model download as GET /models/pulls keeps it. The model_pull
@@ -989,6 +990,18 @@ export interface GpuStats {
   vram_used: number
   vram_total: number
   gpu_percent: number
+  /** "amd" or "intel" for a card read from Windows' adapter list; absent for NVIDIA / XPU. */
+  vendor?: string
+  /** False when Windows has no GPU counters: the two use figures are 0, not measured. Absent = live. */
+  live?: boolean
+}
+
+/** AMD/Intel graphics built into the processor, when there is no graphics card. */
+export interface DisplayAdapter {
+  name: string
+  vendor: string
+  vram_total: number
+  integrated: boolean
 }
 
 export interface SystemStats {
@@ -997,6 +1010,7 @@ export interface SystemStats {
   data_dir_bytes: number
   disk_free_bytes: number
   gpu: GpuStats | null
+  display_adapter?: DisplayAdapter | null
   /** Commit this backend PROCESS is running — not what is on disk. Python
    *  imports once, so a backend left running keeps executing the code it
    *  started with. Deliberately NOT shown in the UI: it means nothing to

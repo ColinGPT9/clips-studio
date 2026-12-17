@@ -238,11 +238,19 @@ carries a human-readable remedy when a check fails.
   "cpu_percent": 4.2, "ram_percent": 61.0,
   "data_dir_bytes": 48216342528, "disk_free_bytes": 72341598208,
   "gpu": {"name": "NVIDIA GeForce RTX 3060", "vram_used": 1024, "vram_total": 12288, "gpu_percent": 3},
+  "display_adapter": null,
   "build_sha": "", "started_at": 1755261234.5, "uptime_seconds": 8134.2
 }
 ```
 
-`gpu` is `null` on a machine without one.
+`gpu` is `null` on a machine without one. NVIDIA cards are read through the
+NVIDIA driver. AMD and Intel cards are read from Windows' adapter list and
+Task Manager's GPU counters, with the same four fields plus `"vendor"`
+(`"amd"` or `"intel"`) and `"live"`. When `live` is `false`, that Windows has
+no GPU counters: `vram_used` and `gpu_percent` are `0` because they could not
+be measured, not because the card is idle. `display_adapter` names AMD or
+Intel graphics built into the processor (`{"name", "vendor", "vram_total",
+"integrated": true}`) when `gpu` is `null`, and is `null` otherwise.
 
 ## Submitting work
 
