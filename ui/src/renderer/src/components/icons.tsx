@@ -264,3 +264,12 @@ export const Paperclip = (p: IconProps = {}): JSX.Element =>
     p,
     <path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48" />
   )
+/** AI Chat's microphone: speak instead of typing. */
+export const Mic = (p: IconProps = {}): JSX.Element =>
+  base(
+    p,
+    <>
+      <rect x="9" y="3" width="6" height="11" rx="3" />
+      <path d="M5 11a7 7 0 0 0 14 0M12 18v3M8 21h8" />
+    </>
+  )

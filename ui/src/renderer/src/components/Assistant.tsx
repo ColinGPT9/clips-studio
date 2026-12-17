@@ -29,11 +29,13 @@ import {
   sayRunStatus,
   takeOutcome
 } from '../lib/chatAttach'
+import { insertAtCursor } from '../lib/dictation'
 import { editorStore, openInEditor } from '../lib/editor'
 import { t } from '../lib/i18n'
 import { CHECKING, isChecking, pullPercent } from '../lib/modelPull'
 import { useEvents } from '../lib/useEvents'
 import AssistantModelPicker from './AssistantModelPicker'
+import MicButton from './MicButton'
 import { Paperclip } from './icons'
 import { seedOptions } from './queue/AddVideos'
 
@@ -88,6 +90,9 @@ export default function Assistant({
   const setPlanNote = (value: string): void => updateChat({ planNote: value })
   const setSchedule = (value: ChatSchedule | null): void => updateChat({ schedule: value })
   const [input, setInput] = useState('')
+  const inputRef = useRef<HTMLInputElement>(null)
+  // The microphone's plain line when it could not listen or hear (MicButton).
+  const [micNote, setMicNote] = useState('')
   const scrollRef = useRef<HTMLDivElement>(null)
   // A clock for the progress block, so the time left counts down between
   // the engine's reports (one poll a second lives in lib/assistantChat).
@@ -293,6 +298,23 @@ export default function Assistant({
     const path = await window.studio.pickVideoFile(t('Choose a video for AI Chat'))
     if (path) await attachPath(path, (p) => api.checkAttachment(p))
     document.querySelector<HTMLInputElement>('[data-assistant-input]')?.focus()
+  }
+
+  /** The microphone's words, put in the box at the cursor (or over the
+   *  selected text) for the person to check. Never sent from here. */
+  const putDictated = (words: string): void => {
+    const box = inputRef.current
+    setInput((value) => {
+      const out = insertAtCursor(value, words, box?.selectionStart, box?.selectionEnd)
+      requestAnimationFrame(() => {
+        const el = inputRef.current
+        if (!el) return
+        el.focus()
+        el.setSelectionRange(out.caret, out.caret)
+      })
+      return out.value
+    })
+    setMicNote('')
   }
 
   /** Make clips again, under the line of a video made before. */
@@ -753,6 +775,12 @@ ${t('It stays on your PC. Nothing is uploaded.')}`}
         </p>
       )}
 
+      {micNote && (
+        <p className="mt-2 shrink-0 text-xs text-warn" role="alert" data-chat-mic-note>
+          {micNote}
+        </p>
+      )}
+
       <div className="flex gap-2 mt-3 shrink-0">
         <button
           type="button"
@@ -765,6 +793,7 @@ ${t('It stays on your PC. Nothing is uploaded.')}`}
           <Paperclip size={16} />
         </button>
         <input
+          ref={inputRef}
           className="input flex-1 min-w-0"
           data-assistant-input
           aria-label={t('Message for AI Chat')}
@@ -782,6 +811,7 @@ ${t('It stays on your PC. Nothing is uploaded.')}`}
             if (e.key === 'Enter') void send()
           }}
         />
+        <MicButton disabled={busy || ready === null} onText={putDictated} onNote={setMicNote} />
         <button
           className="btn-accent !py-1"
           disabled={busy || (!input.trim() && !attached) || Boolean(attached?.checking)}

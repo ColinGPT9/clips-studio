@@ -129,9 +129,12 @@ win:
 # scripts/build_msix.py, so `npm run package` still produces exactly the
 # installer it always did.
 #
-# Only one capability is declared — runFullTrust — because that is all a
-# packaged desktop app needs. The app spawns its own engine and Ollama, reads
-# and writes its own per-user folder, and asks Windows for nothing else.
+# Two capabilities are declared. runFullTrust, because the app spawns its own
+# engine and Ollama and reads and writes its own per-user folder. And the
+# microphone, for AI Chat's microphone button: speech becomes text on this PC
+# and is never uploaded. electron-builder's template only has runFullTrust, so
+# build/appxManifest.cjs adds the microphone (appxManifestCreated below), and
+# scripts/build_msix.py checks it is in the finished package.
 #
 # THE THREE IDENTITY VALUES BELOW COME FROM PARTNER CENTER and must match it
 # character for character, capitals included. They are not secrets — every one
@@ -139,6 +142,7 @@ win:
 #   Partner Center -> Clips Kitty -> General -> View product identity
 # A mismatch is not caught at build time; it fails at upload, after the package
 # has already been made. See docs/MSSTORE.md.
+appxManifestCreated: build/appxManifest.cjs
 appx:
   # "Package/Identity/Name"
   identityName: ClipsStudio.ClipsStudio
