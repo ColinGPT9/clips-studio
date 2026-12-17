@@ -329,3 +329,39 @@ def test_a_dub_job_stops_when_the_elevenlabs_key_is_refused(data, standin, monke
 def test_the_stand_in_speech_is_what_the_engine_reads():
     pcm, alignment = el_speech("abc")
     assert len(pcm) == int(3 * 0.06 * 24000) * 2 and alignment["characters"] == ["a", "b", "c"]
+
+
+# ---- Whisper's word edges onto the sound (design review C2) ----------------------------------------
+
+def _bursts(path, spans, total, rate=24000):
+    """A WAV with a tone in each (start, end) of `spans`, silence elsewhere."""
+    import math
+
+    frames = bytearray()
+    for n in range(int(total * rate)):
+        t = n / rate
+        on = any(a <= t < b for a, b in spans)
+        frames += int(8000 * math.sin(2 * math.pi * 220 * t) if on else 0).to_bytes(2, "little", signed=True)
+    with wave.open(str(path), "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(rate)
+        w.writeframes(bytes(frames))
+    return path
+
+
+def test_whisper_word_edges_are_moved_onto_the_sound(tmp_path):
+    wav = _bursts(tmp_path / "b.wav", [(0.10, 0.50), (1.20, 1.60), (2.30, 2.80)], 3.0)
+    # Whisper's way after pauses: each word starts where the last one ended,
+    # and one starts late.
+    heard = [{"word": "one", "start": 0.0, "end": 0.9}, {"word": "two", "start": 0.9, "end": 1.7},
+             {"word": "three", "start": 2.36, "end": 2.9}]
+    got = align.tighten(heard, wav)
+    assert [w["start"] for w in got] == pytest.approx([0.10, 1.20, 2.30], abs=0.006)
+    assert got[0]["end"] == pytest.approx(0.50, abs=0.006)
+
+
+def test_continuous_sound_keeps_whispers_times(tmp_path):
+    wav = _bursts(tmp_path / "c.wav", [(0.0, 2.0)], 2.0)
+    heard = [{"word": "all", "start": 0.2, "end": 0.7}, {"word": "one", "start": 0.7, "end": 1.4}]
+    assert align.tighten(heard, wav) == heard

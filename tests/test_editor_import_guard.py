@@ -326,7 +326,7 @@ def test_the_worker_and_the_database_never_import_the_package():
 KITTY = ROOT / "kitty_editor"
 KITTY_FILES = ("__init__.py", "animations.py", "automation.py", "build.py", "doc.py", "fastbase.py", "intake.py",
                "languages.py", "live.py", "ops.py", "phone.py", "registry.py", "relayout.py", "saved.py",
-               "sections.py", "reframe.py")
+               "sections.py", "reframe.py", "voiceover.py")
 KITTY_ASKS_INSIDE_A_FUNCTION = {
     "registry.py": {"core.binaries"},
     # core.modes, video.encoding: the base's layout and its encoder settings; video.asd and

@@ -252,7 +252,9 @@ def install(app, *, config: dict, db, data_dir, broadcaster=None) -> None:
                         heard = align.snap(text, [], spoken.duration)
                         if GUESSED not in notes:
                             notes.append(GUESSED)
-                    words = align.offsets(text, heard)
+                    # Whisper's edges onto the sound itself (C2: after a pause
+                    # it starts a word in the silence before it).
+                    words = align.offsets(text, align.tighten(heard, spoken.path))
                 if spoken.note and spoken.note not in notes:
                     notes.append(spoken.note)
                 made[-1] = {"text": text, "path": spoken.path, "duration": spoken.duration, "words": words,
