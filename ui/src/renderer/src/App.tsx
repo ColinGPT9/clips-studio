@@ -38,6 +38,7 @@ import {
 } from './lib/editor'
 import { useEditorCover } from './lib/editorCover'
 import { connectEditorAnimations } from './lib/editorAnimations'
+import { connectEditorVoice } from './lib/editorVoice'
 import { connectEditorLanguages, onEditorLanguagesEvent } from './lib/editorLanguages'
 import { loadEditorStatus, useEditorFound } from './lib/editorStatus'
 import { OPEN_MARKETPLACE, checkOnlineListAtStart } from './lib/plugins'
@@ -157,6 +158,9 @@ function Shell(): JSX.Element {
     // Its Library > Animations page asks for blocks and layers the same way
     // (Animations by hand, lib/editorAnimations.ts).
     connectEditorAnimations()
+    // Its Text to speech pane speaks with the app's voices the same way
+    // (the voice-over tool, lib/editorVoice.ts).
+    connectEditorVoice()
     const open = (): void => setPage('editor')
     window.addEventListener(OPEN_EDITOR_PAGE, open)
     return () => window.removeEventListener(OPEN_EDITOR_PAGE, open)

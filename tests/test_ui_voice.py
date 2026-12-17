@@ -57,7 +57,8 @@ def test_the_card_uses_the_voice_routes_with_the_session_header():
 
     assert "voice: () => voiceRequest<VoiceStatus>('/voice')" in api
     assert "voiceRequest<VoiceStatus>('/voice/engine', { method: 'POST'" in _flat(api)
-    assert "voiceRequest<VoiceList>(`/voice/voices?language=${encodeURIComponent(language)}`)" in _flat(api)
+    assert ("voiceRequest<VoiceList>( `/voice/voices?language=${encodeURIComponent(language)}` + (engine ? "
+            "`&engine=${encodeURIComponent(engine)}` : '') )") in _flat(api)
     assert "`/voice/preview?language=${encodeURIComponent(language)}`" in api
     assert "`&voice=${encodeURIComponent(voice)}`" in api
     # The sample is played from the engine's own address (the app's content
@@ -112,7 +113,8 @@ def test_the_address_box_and_standing_in_show_only_where_they_apply():
     assert "{status.engine === 'custom' && (" in card
     before, after = card.split("{t('Use the built-in voice when it is closed')}")
     assert before.rstrip().endswith("<span>")
-    assert "{chosen?.optional && ( <label" in before
+    # Never for ElevenLabs: the built-in voice never stands in for it.
+    assert "{chosen?.optional && !chosen.cloud && ( <label" in before
     assert "checked={status.settings.fallback_to_builtin}" in before
 
 

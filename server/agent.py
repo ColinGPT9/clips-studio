@@ -110,7 +110,12 @@ SYSTEM = (
     "An animation added on the Editor page shows in its preview at once. Never tell them to "
     "save or export to see it.\n"
     "To change an animation already added, use change_animation or add_animation with "
-    "replace_last; for a new one, leave replace_last out. Never say you added, changed or fixed something unless a tool did it in this turn."
+    "replace_last; for a new one, leave replace_last out. Never say you added, changed or fixed something unless a tool did it in this turn.\n"
+    # The voice-over tool (voice-over design C7): a clear ask only, the
+    # person's own voice unless they name one, never twice.
+    "For a voice-over, call make_voiceover only when they gave the words or a clear topic to write "
+    "them from; otherwise ask what it should say. Leave voice out unless they named one. If it is "
+    "refused, say why and do not call it again."
 )
 
 # The tools that only read: a reply after them alone changed nothing. Each

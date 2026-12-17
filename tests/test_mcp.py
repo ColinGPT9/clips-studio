@@ -367,7 +367,8 @@ def test_the_new_tools_are_offered():
     assert {"start_queue", "clip_posts"} <= names
     assert {"set_clip_text", "hyperframes_catalog", "hyperframes_guide", "add_animation",
             "remove_animations"} <= names
-    assert len(names) == len(mcp.TOOLS) == 27
+    assert "make_voiceover" in names
+    assert len(names) == len(mcp.TOOLS) == 28
 
 
 def test_start_queue_presses_start_then_reads_the_queue(monkeypatch):
@@ -1036,3 +1037,70 @@ def test_the_catalog_tool_pages_under_the_cap(monkeypatch):
     assert "Page 1 of " in first and "Ask with page 2 for more." in first
     second = _call("hyperframes_catalog", {"page": 2})["content"][0]["text"]
     assert second != first and len(second) < 3600
+
+
+# ---- make_voiceover ---------------------------------------------------------------------------
+
+VOICEOVER = {"project_id": "p1", "clip_id": 12, "clip_title": "Big Play", "take": "t" * 32,
+             "lines": [{"line": "a" * 32, "item": "c1", "text": "Here it comes.", "start": 4.0, "duration": 1.5},
+                       {"line": "b" * 32, "item": "c2", "text": "Clean finish.", "start": 5.8, "duration": 1.2}],
+             "voice": "kokoro:af_heart", "voice_name": "Heart", "engine": "kokoro",
+             "engine_name": "the built-in voice", "start": 4.0, "length": 3.0, "captions": True, "applied": "live",
+             "notes": []}
+
+
+def _voice_call(args, answer=None, error=None):
+    sent = []
+
+    def fake(method, path, body=None, *a, **k):
+        sent.append((method, path, body))
+        if error is not None:
+            raise error
+        return answer
+
+    old = mcp._request
+    mcp._request = fake
+    try:
+        return mcp._call_tool({"name": "make_voiceover", "arguments": args}), sent
+    finally:
+        mcp._request = old
+
+
+def test_make_voiceover_names_the_voice_and_lists_each_lines_id():
+    got, sent = _voice_call({"clip_id": 12, "script": "Here it comes.\nClean finish.", "progress_id": "x"},
+                            VOICEOVER)
+    assert sent == [("POST", "/clips/12/voiceover", {"script": "Here it comes.\nClean finish."})]
+    text = got["content"][0]["text"]
+    assert not got["isError"]
+    assert text.startswith('Added a 2-line voice-over to clip 12 ("Big Play") at 4 s (3 s long) on its own voice '
+                           "track, spoken by Heart (the built-in voice), with captions timed to the words.")
+    assert f'1 "Here it comes." (line {"a" * 32}).' in text and f'(line {"b" * 32})' in text
+    assert "One undo there takes it back." in text
+
+
+def test_make_voiceover_redoes_one_line():
+    answer = {"project_id": "p1", "clip_id": 12, "clip_title": "Big Play", "line": "a" * 32, "text": "Here.",
+              "duration": 0.6, "moved": 1, "voice_name": "Rachel", "engine_name": "ElevenLabs", "applied": "live",
+              "notes": []}
+    got, sent = _voice_call({"clip_id": 12, "script": "Here.", "line": "a" * 32}, answer)
+    assert sent[0][2] == {"script": "Here.", "line": "a" * 32}
+    assert got["content"][0]["text"].startswith('Redid one line of the voice-over on clip 12 ("Big Play"): "Here.", '
+                                                "spoken by Rachel (ElevenLabs)")
+    assert "The 1 later line of this voice-over moved to make room." in got["content"][0]["text"]
+
+
+@pytest.mark.parametrize("status,message", [(409, "Open Voicebox to use it."),
+                                            (402, "Your ElevenLabs account is out of credits. Add credits on "
+                                                  "ElevenLabs, or pick another voice.")])
+def test_make_voiceover_gives_the_engines_sentence_as_it_is(status, message):
+    error = urllib.error.HTTPError("http://x/clips/12/voiceover", status, "No", {},
+                                   io.BytesIO(json.dumps({"detail": {"message": message, "code": "x"}}).encode()))
+    got, _sent = _voice_call({"clip_id": 12, "script": "Hi."}, error=error)
+    assert got["content"][0]["text"] == f"Nothing was added. {message}"
+
+
+def test_make_voiceover_needs_a_clip_or_a_project():
+    got, sent = _voice_call({"script": "Hi."}, VOICEOVER)
+    assert got["isError"] and sent == []
+    got, sent = _voice_call({"script": "Hi.", "project_id": "p1"}, VOICEOVER)
+    assert sent[0][:2] == ("POST", "/editor/p1/voiceover")

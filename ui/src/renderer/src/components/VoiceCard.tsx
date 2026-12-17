@@ -3,14 +3,19 @@ import { api } from '../lib/api'
 import { activeLocale, languageLabel, sortByLabel, t } from '../lib/i18n'
 import type { VoiceEngine, VoiceList, VoiceOption, VoiceStatus } from '../lib/types'
 
-/** Settings → Voice: who speaks when the app speaks (a dub today, the
- *  voice-over tool next).
+/** Settings → Voice: who speaks when the app speaks (a dub, and the
+ *  voice-over tool in the editor's Text to speech pane).
  *
  *  The built-in voice is the default and needs nothing. Voicebox, VoiceStudio
  *  or another voice app on this PC are for people who already run one: the
  *  app never installs, starts or changes them. Everything shown here comes
  *  from the engine (GET /voice, GET /voice/voices), which is also the only
  *  thing that ever talks to a voice app; this window never does.
+ *
+ *  ElevenLabs is a paid service on the person's own key: the key is typed
+ *  here, checked with ElevenLabs by the engine and kept on this PC; this
+ *  window only ever learns whether one is saved and its last four
+ *  characters. The card says plainly that it is paid from their account.
  *
  *  Explanations are tooltips. The one line of text is whether the chosen
  *  voice app can be reached, in the engine's own words.
@@ -26,7 +31,8 @@ const TIP: Record<VoiceEngine['id'], string> = {
   builtin: 'Speaks on this PC. Nothing to install or open.',
   voicebox: 'Uses the voices you made in your own Voicebox app. Voicebox has to be open.',
   voicestudio: 'Uses the voices of your own VoiceStudio app. VoiceStudio has to be open.',
-  custom: 'Uses another voice app that runs on this PC. Enter its address below.'
+  custom: 'Uses another voice app that runs on this PC. Enter its address below.',
+  elevenlabs: 'Uses ElevenLabs with your own key. A paid service: it uses your own ElevenLabs account and credits.'
 }
 
 function message(e: unknown): string {
@@ -53,6 +59,9 @@ export default function VoiceCard(): JSX.Element {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [player, setPlayer] = useState('')
+  const [elKey, setElKey] = useState('')
+  const [elNote, setElNote] = useState('')
+  const [elModels, setElModels] = useState<{ id: string; name: string }[]>([])
   // Bumped after every change, so the voice list follows it.
   const [version, setVersion] = useState(0)
   const card = useRef<HTMLDivElement>(null)
@@ -135,6 +144,28 @@ export default function VoiceCard(): JSX.Element {
   }
 
   const chosen = status.engines.find((e) => e.id === status.engine)
+  const eleven = status.engines.find((e) => e.id === 'elevenlabs')
+
+  const saveKey = (): void => {
+    const key = elKey.trim()
+    if (!key) return
+    void run(async () => {
+      const next = await api.setElevenLabsKey(key)
+      setElKey('')
+      setElNote(next.message)
+      return next
+    })
+  }
+  const removeKey = (): void => {
+    setElNote('')
+    void run(() => api.removeElevenLabsKey())
+  }
+  const loadModels = (): void => {
+    api
+      .elevenLabsModels()
+      .then((got) => setElModels(got.models))
+      .catch((e) => setError(message(e)))
+  }
   const voices = list?.voices ?? []
   const selected = voices.find((v) => v.id === list?.default)
   // Whether the chosen voice can speak right now, in the engine's words
@@ -220,7 +251,72 @@ export default function VoiceCard(): JSX.Element {
         </p>
       )}
 
-      {chosen?.optional && (
+      {status.engine === 'elevenlabs' && eleven && (
+        <div className="space-y-1.5">
+          <p className="text-xs text-muted">{t('ElevenLabs is a paid service. It uses your own ElevenLabs account and credits.')}</p>
+          <div className="flex items-center gap-2">
+            <input
+              type="password"
+              className="input flex-1 !py-1 text-sm min-w-0"
+              value={elKey}
+              placeholder={eleven.has_key ? `${t('Key ending')} ••••${eleven.key_tail || ''}` : ''}
+              onChange={(e) => setElKey(e.target.value)}
+              onKeyDown={(e) => e.key === 'Enter' && saveKey()}
+              spellCheck={false}
+              autoComplete="off"
+              aria-label={t('Your ElevenLabs key')}
+              title={t('Find it in your ElevenLabs account under API keys. It stays on this PC and is sent only to ElevenLabs.')}
+            />
+            <button
+              className="btn-ghost !py-1 !px-3 text-xs aria-disabled:opacity-40 aria-disabled:cursor-not-allowed"
+              aria-disabled={!elKey.trim()}
+              onClick={saveKey}
+              title={t('Checks the key with ElevenLabs, then keeps it on this PC.')}
+            >
+              {t('Save')}
+            </button>
+            {eleven.has_key && (
+              <button
+                className="btn-ghost !py-1 !px-3 text-xs"
+                onClick={removeKey}
+                title={t('Removes the key from this PC.')}
+              >
+                {t('Remove')}
+              </button>
+            )}
+          </div>
+          {eleven.has_key && (
+            <p className="text-xs text-success">
+              {t('Key ending')} ••••{eleven.key_tail || ''}
+              {elNote && <span className="text-muted"> · {t(elNote)}</span>}
+            </p>
+          )}
+          {eleven.has_key && (
+            <label
+              className="flex items-center gap-2 text-xs"
+              title={t('The ElevenLabs model that speaks. Their default suits long voice-overs.')}
+            >
+              <span>{t('Model')}</span>
+              <select
+                className="input !w-auto !py-1 text-xs"
+                value={status.settings.elevenlabs_model || 'eleven_multilingual_v2'}
+                onFocus={() => elModels.length === 0 && loadModels()}
+                onChange={(e) => void run(() => api.setVoice({ elevenlabs_model: e.target.value }))}
+                aria-label={t('ElevenLabs model')}
+              >
+                {(elModels.length ? elModels : [{ id: status.settings.elevenlabs_model || 'eleven_multilingual_v2',
+                  name: status.settings.elevenlabs_model || 'Eleven Multilingual v2' }]).map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+        </div>
+      )}
+
+      {chosen?.optional && !chosen.cloud && (
         <label
           className="flex items-center gap-2 text-xs cursor-pointer"
           title={t(

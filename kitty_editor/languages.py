@@ -71,6 +71,12 @@ class Failed(RuntimeError):
     """The tabs could not be added; the project is as it was."""
 
 
+# A voice-over's own keys (kitty_editor/voiceover.py): the line on each of
+# its items, and the roles of its two lanes.
+VOICE_KEY = "kittyVoice"
+VOICE_ROLES = ("voiceover", "voiceover_captions")
+
+
 def folder(data_dir, project_id: str) -> Path:
     return registry.folder(data_dir, project_id) / "languages"
 
@@ -107,6 +113,12 @@ def _words(item: dict):
     return text.get("content") if isinstance(text, dict) else text
 
 
+def voiceover_part(item: dict) -> bool:
+    """A piece of a voice-over (its sound or its captions): never one of
+    the clip's own captions (design review C1)."""
+    return isinstance(item, dict) and isinstance(item.get(VOICE_KEY), dict)
+
+
 def caption_items(timeline: dict, manifest: dict) -> list[dict]:
     """The caption titles of a tab, in time order: every text item on the
     lane(s) holding the clip's captions. The lanes are those a fresh build
@@ -114,9 +126,13 @@ def caption_items(timeline: dict, manifest: dict) -> list[dict]:
     the hook's or the watermark's); else those of the text items matching
     the project's caption record (intake.edited_captions' rule: both ends
     within 0.05 s); else the lane with the most text items when it has two
-    or more (a 3.0 project)."""
+    or more (a 3.0 project). A voice-over's captions (their own lane, each
+    with kittyVoice) are never the clip's own, in any of the three."""
+    voice_lanes = {str(t.get("id")) for t in timeline.get("tracks") or ()
+                   if isinstance(t, dict) and t.get("kittyRole") in VOICE_ROLES}
     texts = [c for c in timeline.get("clips") or () if isinstance(c, dict) and c.get("kind") == "text"
-             and isinstance(_words(c), str)]
+             and isinstance(_words(c), str) and not voiceover_part(c)
+             and str(c.get("trackId")) not in voice_lanes]
     record = (manifest.get("captions") or {}).get("follow") if isinstance(manifest.get("captions"), dict) else None
     lanes: set[str] = {str(t.get("id")) for t in timeline.get("tracks") or ()
                        if isinstance(t, dict) and t.get("kittyCaptions")}
@@ -278,6 +294,9 @@ def _tab_for(source: dict, code: str, texts: dict, mint, music: set[str], ducked
             continue
         old = str(clip.get("id"))
         clip[doc.SOURCE] = clip.get(doc.SOURCE) or old
+        # A voice-over line's copy is a plain piece of this tab: "Redo this
+        # line" and the voice-over tool work on the clip's own tab only.
+        clip.pop(VOICE_KEY, None)
         clip["id"] = copies[old] = mint("c")
         clip["trackId"] = lanes.get(clip.get("trackId"), clip.get("trackId"))
         words = texts.get(old)

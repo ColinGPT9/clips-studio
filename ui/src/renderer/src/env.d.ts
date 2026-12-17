@@ -117,6 +117,9 @@ interface Window {
       /** The editor's Library > Animations page (Animations by hand). */
       animations?: (projectId: string, message: Record<string, unknown>) => Promise<{ ok: boolean; delivered: boolean }>
       onAnimationsAsk?: (fn: (ask: Record<string, unknown>) => void) => () => void
+      /** The editor's Text to speech pane with the app's voices (the voice-over tool). */
+      voice?: (projectId: string, message: Record<string, unknown>) => Promise<{ ok: boolean; delivered: boolean }>
+      onVoiceAsk?: (fn: (ask: Record<string, unknown>) => void) => () => void
     }
     update: {
       check: () => Promise<{ ok: boolean; reason?: string }>
