@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { t } from '../lib/i18n'
 
 /** "813 MB" or "6.2 GB": update downloads span both. */
 function size(n?: number): string {
@@ -54,13 +55,17 @@ export default function UpdateBanner(): JSX.Element | null {
   const bar = 'w-full px-4 py-2.5 flex items-center gap-3 text-sm border-b'
 
   if (s.state === 'error') {
+    // A failed launch check has no action: it is not the person's problem and
+    // Settings shows it. Only a check they pressed or a download they started
+    // turns the bar red.
+    if (!s.action) return null
     return (
       <div className={`${bar} bg-red-500/10 border-red-500/30`} role="alert">
-        <span className="font-medium shrink-0">Update failed.</span>
+        <span className="font-medium shrink-0">{t('Update failed.')}</span>
         <span className="text-xs text-muted flex-1 min-w-0 break-words">
-          {s.message ?? 'The update could not be completed.'}
+          {s.message ?? t('The update could not be completed.')}
         </span>
-        <span className="text-xs text-muted shrink-0">Details saved to update.log.</span>
+        <span className="text-xs text-muted shrink-0">{t('Details saved to update.log.')}</span>
         <button
           className="btn-accent !py-1 shrink-0"
           onClick={() =>
@@ -69,7 +74,7 @@ export default function UpdateBanner(): JSX.Element | null {
               : window.studio.update.check())
           }
         >
-          Retry
+          {t('Retry')}
         </button>
       </div>
     )

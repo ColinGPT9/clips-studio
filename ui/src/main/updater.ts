@@ -251,6 +251,9 @@ export function setupUpdater(win: BrowserWindow): void {
       } catch (error) {
         failure = String(error instanceof Error ? error.message : error)
       }
+      // The banner says the details are in update.log, so a Store copy
+      // writes its failures there too.
+      if (failure) writeUpdateLog('ERROR', 'Microsoft Store check failed:', failure)
       last = {
         state: 'store',
         current,
@@ -344,11 +347,17 @@ export function setupUpdater(win: BrowserWindow): void {
 
   autoUpdater.on('error', (err) => {
     stopPackageWatch()
-    if (willRetryOnStable || !manualCheckInProgress) return
+    // An empty pre-release feed is about to be retried against stable, and
+    // the retry reports the real outcome.
+    if (willRetryOnStable) return
+    // The error is always sent, so Settings leaves "Checking..." and can say
+    // the check did not work. Only a check the person pressed carries an
+    // action, and only then does the bar at the top turn red: the quiet
+    // launch check may simply have run offline.
     send('update:state', {
       state: 'error',
       message: String(err?.message ?? err),
-      action: 'check'
+      ...(manualCheckInProgress ? { action: 'check' } : {})
     })
   })
 
