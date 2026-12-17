@@ -985,6 +985,28 @@ export interface ModelPull {
   done: boolean
 }
 
+/** The speech model AMD and Intel cards use (Whisper on DirectML), as GET
+ *  /models/gpu-speech reports it. `offered` is false on NVIDIA and CPU-only
+ *  PCs, which never show it. */
+export interface GpuSpeech {
+  offered: boolean
+  installed: boolean
+  card: string
+  folder: string
+  size_bytes: number
+  size_text: string
+  missing_bytes: number
+  download: {
+    /** idle, starting, downloading, done, error or cancelled. */
+    status: string
+    completed: number
+    total: number
+    file: string | null
+    error: string | null
+    done: boolean
+  }
+}
+
 export interface GpuStats {
   name: string
   vram_used: number

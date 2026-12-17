@@ -743,6 +743,33 @@ once Ollama has said the pull succeeded and lists the model; a download that sto
 short is an `"error"`. Asking for a tag that is already downloading starts nothing and
 returns `{"started": tag, "already": true}`.
 
+### The speech model for AMD and Intel cards: `/models/gpu-speech`
+
+Internal (the Settings row and the setup wizard). AMD and Intel cards run Whisper
+large-v3-turbo through DirectML from a 1.95 GB ONNX download; NVIDIA and
+processor-only PCs answer `"offered": false` and never download it.
+
+`GET /models/gpu-speech`:
+
+```json
+{
+  "offered": true, "installed": false, "card": "AMD Radeon RX 9060 XT",
+  "folder": "C:\\Users\\…\\Clips Studio\\data\\models\\whisper-onnx\\large-v3-turbo",
+  "size_bytes": 1949795296, "size_text": "1.95 GB", "missing_bytes": 1949795296,
+  "download": {"status": "downloading", "completed": 412000000, "total": 1949795296,
+               "file": "encoder.onnx", "error": null, "done": false}
+}
+```
+
+`download.status` is `idle`, `starting`, `downloading`, `done`, `error` or `cancelled`;
+`error` is a plain sentence (no internet, not enough space, a damaged file, the files not at
+their address). Ask again while it runs; the app asks every second.
+
+| Route | What it does |
+|---|---|
+| `POST /models/gpu-speech/download` | Starts the download: `{"started": true}`, `{"started": true, "already": true}` while one runs, or `{"started": false, "installed": true}`. `409` on a PC that isn't offered it. Each file is checked against its pinned size and SHA-256 before it is moved into place; a cut download carries on from where it stopped. |
+| `POST /models/gpu-speech/cancel` | Stops it: `{"cancelled": true}`, or `false` when nothing was running. What arrived is kept for the next try. |
+
 ### Where the AI runs: `/ai`
 
 Local (Ollama and Whisper on this machine) is the default. For a machine that

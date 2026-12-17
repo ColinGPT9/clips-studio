@@ -60,6 +60,7 @@ import type {
   ExportJob,
   ExportPreset,
   ExportPresetsInfo,
+  GpuSpeech,
   FilterName,
   FrameBox,
   GamingSettings,
@@ -874,6 +875,14 @@ export const api = {
   /** Downloads running now and how the recent ones ended, to catch up on
    *  model_pull events a window missed. */
   pullStatus: () => request<{ pulls: ModelPull[] }>('/models/pulls'),
+  /** The graphics-card speech model for AMD and Intel cards: whether this PC
+   *  uses it, whether it is here, and how its download is going. */
+  gpuSpeech: () => request<GpuSpeech>('/models/gpu-speech'),
+  gpuSpeechDownload: () =>
+    request<{ started: boolean; already?: boolean; installed?: boolean }>('/models/gpu-speech/download', {
+      method: 'POST'
+    }),
+  gpuSpeechCancel: () => request<{ cancelled: boolean }>('/models/gpu-speech/cancel', { method: 'POST' }),
   deleteModel: (tag: string) => request<{ deleted: string }>(`/models/${tag}`, { method: 'DELETE' }),
 
   creators: () =>

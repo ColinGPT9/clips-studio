@@ -36,6 +36,7 @@ import YouTubeCard from '../components/YouTubeCard'
 import ConnectedAccountsCard from '../components/ConnectedAccountsCard'
 import RemoteRenderCard from '../components/RemoteRenderCard'
 import ExportSettingsCard from '../components/ExportSettingsCard'
+import GpuSpeechRow, { useGpuSpeech } from '../components/GpuSpeechRow'
 import { Folder } from '../components/icons'
 
 // Content languages offered in the dropdown — the transcription/caption
@@ -527,6 +528,8 @@ function SetupCard(): JSX.Element {
   useEffect(() => {
     api.preflight().then(setPre).catch(() => setPre(null))
   }, [])
+  // AMD and Intel cards only: their speech-to-text model, downloaded here.
+  const [speech, refreshSpeech] = useGpuSpeech()
 
   const missing = (pre?.checks ?? []).filter((c) => !c.ok && c.blocking)
 
@@ -553,6 +556,7 @@ function SetupCard(): JSX.Element {
           </ul>
         </div>
       )}
+      <GpuSpeechRow info={speech} refresh={refreshSpeech} />
       <button
         className="btn-ghost !py-1.5"
         onClick={() => window.dispatchEvent(new Event('open-setup-wizard'))}

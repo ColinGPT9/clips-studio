@@ -4239,6 +4239,30 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
         threading.Thread(target=_pull, daemon=True).start()
         return {"started": tag}
 
+    # The speech model AMD and Intel cards use (Whisper on DirectML), downloaded
+    # on the person's click: transcription/dml_whisper_download.py. NVIDIA and
+    # CPU-only PCs get offered: false and a refused download.
+    @app.get("/models/gpu-speech")
+    def gpu_speech_status():
+        from transcription import dml_whisper_download
+
+        return dml_whisper_download.status(config)
+
+    @app.post("/models/gpu-speech/download")
+    def gpu_speech_download():
+        from transcription import dml_whisper_download
+
+        try:
+            return dml_whisper_download.start(config)
+        except dml_whisper_download.DownloadError as e:
+            raise HTTPException(409, str(e)) from e
+
+    @app.post("/models/gpu-speech/cancel")
+    def gpu_speech_cancel():
+        from transcription import dml_whisper_download
+
+        return {"cancelled": dml_whisper_download.JOB.cancel()}
+
     @app.delete("/models/{tag:path}")
     def delete_model(tag: str):
         resp = _requests.delete(f"{ollama_host}/api/delete", json={"model": tag}, timeout=60)
