@@ -182,8 +182,10 @@ export function voiceRow(v: VoiceList['voices'][number]): Record<string, unknown
   return { id: v.id, label: v.name, detail, ready: v.ready !== false }
 }
 
+/** The engine's voices, strictly: a closed Voicebox or VoiceStudio lists
+ *  none (with its reason), never the built-in voices in its place. */
 async function voicesFor(engine: string, language: string): Promise<VoiceList> {
-  return api.voiceList(language, engine)
+  return api.voiceList(language, engine, true)
 }
 
 async function answerVoices(id: string, re: number, params: Record<string, unknown>): Promise<void> {
@@ -216,6 +218,15 @@ async function voiceToUse(engine: string, voice: string, language: string): Prom
   const got = await voicesFor(engine, language).catch(() => null)
   if (got?.default) return got.default
   throw new RouteError(t(got?.message || 'Pick a voice first.'), got?.code || 'no_voice')
+}
+
+const ENGINES = ['builtin', 'voicebox', 'voicestudio', 'custom', 'elevenlabs']
+
+/** The engine picked in the pane, sent so the engine refuses a voice of
+ *  any other (a closed voice app is never spoken for by another). */
+function engineOf(params: Record<string, unknown>): string {
+  const engine = text(params.engine, 40)
+  return ENGINES.includes(engine) ? engine : ''
 }
 
 function runId(): string {
@@ -283,7 +294,8 @@ async function answerMake(id: string, re: number, params: Record<string, unknown
     const got = await call<MadeAnswer>(`/editor/${id}/voiceover`, {
       method: 'POST',
       body: JSON.stringify({
-        script: lines.join('\n'), ...(voice ? { voice } : {}), language, start,
+        script: lines.join('\n'), ...(voice ? { voice } : {}), ...(engineOf(params) ? { engine: engineOf(params) } : {}),
+        language, start,
         captions: params.captions !== false, speed: speedOf(params.speed) ?? 1, progress_id: run
       })
     }, 'The voice-over could not be made.')
@@ -314,7 +326,8 @@ async function answerRedo(id: string, re: number, params: Record<string, unknown
     const got = await call<MadeAnswer>(`/editor/${id}/voiceover/${line}/redo`, {
       method: 'POST',
       body: JSON.stringify({
-        text: words, ...(voice ? { voice } : {}), ...(language ? { language } : {}),
+        text: words, ...(voice ? { voice } : {}), ...(engineOf(params) ? { engine: engineOf(params) } : {}),
+        ...(language ? { language } : {}),
         ...(speed !== undefined ? { speed } : {}), progress_id: run
       })
     }, 'The line could not be redone.')

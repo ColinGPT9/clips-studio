@@ -284,6 +284,15 @@ def _tab_for(source: dict, code: str, texts: dict, mint, music: set[str], ducked
     tab[doc.SOURCE] = source.get("id")
     tab["id"] = mint("tl")
     tab["name"] = tab_name(code, name)
+    # The voice-over (its sound lane and its caption lane) stays on the
+    # clip's own tab: a language tab has its own dub, and the voice-over's
+    # words are not translated, so it would speak and show the original
+    # language over the dub.
+    voice_lanes = {t.get("id") for t in tab.get("tracks") or ()
+                   if isinstance(t, dict) and t.get("kittyRole") in VOICE_ROLES}
+    tab["tracks"] = [t for t in tab.get("tracks") or () if not (isinstance(t, dict) and t.get("id") in voice_lanes)]
+    tab["clips"] = [c for c in tab.get("clips") or ()
+                    if not (isinstance(c, dict) and (voiceover_part(c) or c.get("trackId") in voice_lanes))]
     lanes = {}
     for track in tab.get("tracks") or ():
         if isinstance(track, dict):
@@ -294,9 +303,6 @@ def _tab_for(source: dict, code: str, texts: dict, mint, music: set[str], ducked
             continue
         old = str(clip.get("id"))
         clip[doc.SOURCE] = clip.get(doc.SOURCE) or old
-        # A voice-over line's copy is a plain piece of this tab: "Redo this
-        # line" and the voice-over tool work on the clip's own tab only.
-        clip.pop(VOICE_KEY, None)
         clip["id"] = copies[old] = mint("c")
         clip["trackId"] = lanes.get(clip.get("trackId"), clip.get("trackId"))
         words = texts.get(old)

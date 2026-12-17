@@ -58,7 +58,10 @@ def test_the_card_uses_the_voice_routes_with_the_session_header():
     assert "voice: () => voiceRequest<VoiceStatus>('/voice')" in api
     assert "voiceRequest<VoiceStatus>('/voice/engine', { method: 'POST'" in _flat(api)
     assert ("voiceRequest<VoiceList>( `/voice/voices?language=${encodeURIComponent(language)}` + (engine ? "
-            "`&engine=${encodeURIComponent(engine)}` : '') )") in _flat(api)
+            "`&engine=${encodeURIComponent(engine)}` : '') + (strict ? '&strict=true' : '') )") in _flat(api)
+    # The editor's voice-over pane lists voices strictly: a closed voice app
+    # lists none, never the built-in voices in its place.
+    assert "return api.voiceList(language, engine, true)" in _source("lib/editorVoice.ts")
     assert "`/voice/preview?language=${encodeURIComponent(language)}`" in api
     assert "`&voice=${encodeURIComponent(voice)}`" in api
     # The sample is played from the engine's own address (the app's content

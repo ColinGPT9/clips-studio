@@ -198,8 +198,11 @@ def tighten(words: list[dict], wav_path, *, frame_ms: int = 5, quiet: float = 0.
     after it (before its own end); one that starts on the sound of the word
     before starts where its own sound starts after a pause inside its span;
     a word whose end runs into silence ends
-    at its last sound. Words already on sound are left as they are, so
-    continuous speech is unchanged. Standard library only."""
+    at its last sound. Inside connected speech Whisper starts most words
+    about a tenth of a second early, on the tail of the word before (fix
+    round 1: 100 to 250 ms measured): such a word starts where the sound
+    rises again after the dip between the two words (_dip_onset). Steady
+    sound with no dip keeps Whisper's times. Standard library only."""
     import wave
     from array import array
 
@@ -236,8 +239,9 @@ def tighten(words: list[dict], wav_path, *, frame_ms: int = 5, quiet: float = 0.
             onsets.append(i)
         run = 0 if on else run + 1
 
+    level = _levels(samples, rate, channels, frame_ms)
     out, last = [], 0.0
-    for word in words:
+    for n, word in enumerate(words):
         start, end = float(word["start"]), float(word["end"])
         a, b = frame(start), frame(max(start, end))
         # The word's own sound after a pause inside its span (Whisper started
@@ -249,6 +253,8 @@ def tighten(words: list[dict], wav_path, *, frame_ms: int = 5, quiet: float = 0.
             # before (within `late_ms`, and after the word before began).
             early = max(frame(last) + 1, a - int(late_ms / frame_ms))
             hit = next((i for i in reversed(onsets) if early <= i <= a), None)
+        if hit is None and n > 0:
+            hit = _dip_onset(level, start, end, last, seconds)
         if hit is None and not loud[a]:
             hit = next((i for i in range(a, b + 1) if loud[i]), None)
         if hit is not None:
@@ -262,3 +268,61 @@ def tighten(words: list[dict], wav_path, *, frame_ms: int = 5, quiet: float = 0.
         out.append({**word, "start": round(start, 3), "end": round(end, 3)})
         last = start
     return out
+
+
+def _levels(samples, rate: int, channels: int, frame_ms: int) -> list[float]:
+    """The sound's loudness (root mean square over twice `frame_ms`) at the
+    middle of each `frame_ms` frame."""
+    import math
+
+    step = max(1, int(rate * frame_ms / 1000)) * channels
+    out = []
+    for i in range(0, len(samples), step):
+        chunk = samples[max(0, i - step // 2): i - step // 2 + 2 * step] or samples[i:i + 1]
+        out.append(math.sqrt(sum(x * x for x in chunk) / max(1, len(chunk))))
+    return out
+
+
+# Measured (fix round 1) on separately spoken Kokoro words joined with 0 and
+# 30 ms between them, through large-v3-turbo and small: Whisper starts a word
+# inside connected speech about 120 ms before its sound. The dip nearest that
+# point wins; a dip must fall below 70% of the sound on both sides of it.
+_DIP_EXPECT_S = 0.12
+_DIP_PULL = 0.1
+_DIP_DEPTH = 0.7
+_DIP_SIDE_S = 0.08
+
+
+def _dip_onset(level: list[float], start: float, end: float, last: float, seconds: float) -> int | None:
+    """The frame where a word Whisper starts at `start` (inside connected
+    speech) really starts: the sound's rise after the deepest dip near
+    where Whisper's early start points, before 70% of the word's span and
+    at least 40 ms after the word before starts. None when there is no dip
+    (steady sound): Whisper's time stays."""
+    n = len(level)
+    if not n:
+        return None
+    peak = max(level) or 1.0
+    side = max(1, int(_DIP_SIDE_S / seconds))
+    lo = max(int((start - 0.04) / seconds), int(last / seconds) + int(0.04 / seconds), 1)
+    hi = min(int((start + 0.25) / seconds), int((start + (max(end, start) - start) * 0.6) / seconds), n - 2)
+    best = None
+    for i in range(lo, hi + 1):
+        if level[i] > min(level[max(0, i - 2): i + 3]):
+            continue
+        ref = min(max(level[max(0, i - side): i]), max(level[i + 1: i + 1 + side]))
+        if ref < 0.05 * peak:
+            continue
+        ratio = level[i] / ref
+        if ratio >= _DIP_DEPTH:
+            continue
+        cost = ratio + _DIP_PULL * abs(i * seconds - (start + _DIP_EXPECT_S)) / 0.1
+        if best is None or cost < best[0]:
+            best = (cost, i)
+    if best is None:
+        return None
+    i = best[1]
+    rise = level[i] + 0.1 * (max(level[i: i + side]) - level[i])
+    while i + 1 < n and level[i] <= rise:
+        i += 1
+    return i

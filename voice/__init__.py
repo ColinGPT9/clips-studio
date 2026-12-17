@@ -439,7 +439,8 @@ def _builtin_voices(language: str, voices_dir: Path) -> list[dict]:
     return out
 
 
-def voices(data_dir, language: str, engine: str | None = None, voices_dir: Path | None = None) -> dict:
+def voices(data_dir, language: str, engine: str | None = None, voices_dir: Path | None = None,
+           strict: bool = False) -> dict:
     """The voices to choose from for `language`, from the chosen engine (or
     from `engine`: builtin, voicebox, voicestudio or custom).
 
@@ -448,7 +449,8 @@ def voices(data_dir, language: str, engine: str | None = None, voices_dir: Path 
     commercial_ok (True = cleared for videos that earn money, False = not,
     None = not known). When the chosen voice app is closed the list is empty
     and `message` says what to do, unless standing in is allowed, in which
-    case the built-in voices are listed and `message` says so."""
+    case the built-in voices are listed and `message` says so. `strict` (the
+    voice-over tool): never the built-in voices in a closed app's place."""
     from voice.engines import elevenlabs, openai_local, voicebox
 
     s = voice_settings.load(data_dir)
@@ -473,7 +475,7 @@ def voices(data_dir, language: str, engine: str | None = None, voices_dir: Path 
             found = voicebox.voices(language) if engine == "voicebox" else openai_local.voices(engine, s, language)
         except VoiceError as e:
             message, code, found = e.plain, e.code, []
-            if s["fallback_to_builtin"] and engine == s["engine"]:
+            if s["fallback_to_builtin"] and engine == s["engine"] and not strict:
                 found = _builtin_voices(language, vdir)
                 builtin_listed = True
                 message = f"{message} The built-in voice is used until then."

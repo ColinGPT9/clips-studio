@@ -204,7 +204,7 @@ def _el_key_problem(request: dict):
     key = request["headers"].get("xi-api-key", "")
     if not key:
         return _el_error(401, "missing_api_key", "No API key.")
-    if key == EL_KEY or key.startswith(("no-credits-", "busy-", "forbidden-")):
+    if key == EL_KEY or key.startswith(("no-credits-", "busy-", "forbidden-", "scoped-")):
         return None
     return _el_error(401, "invalid_api_key", f"Invalid API key {key}")   # it echoes the key: never shown
 
@@ -227,13 +227,16 @@ def elevenlabs(changes: dict | None = None, port: int = 0):
     """A fake ElevenLabs: its voice list (paged by 2), its models and speech
     with timestamps. Keys: EL_KEY works; "no-credits-..." lists voices but
     can't speak (402); "busy-..." can't speak (429 system_busy);
-    "forbidden-..." is refused (403); anything else is refused (401)."""
+    "forbidden-..." is refused (403); "scoped-..." can speak but not read the
+    voice list (401 missing_permissions); anything else is refused (401)."""
     import base64
 
     def voices(_body, request):
         problem = _el_key_problem(request)
         if problem:
             return problem
+        if request["headers"].get("xi-api-key", "").startswith("scoped-"):
+            return _el_error(401, "missing_permissions", "The API key is missing the permission voices_read.")
         query = request.get("query", {})
         start = int(query.get("next_page_token", ["0"])[0] or 0)
         size = min(2, int(query.get("page_size", ["100"])[0] or 100))

@@ -1104,3 +1104,4 @@ def test_make_voiceover_needs_a_clip_or_a_project():
     assert got["isError"] and sent == []
     got, sent = _voice_call({"script": "Hi.", "project_id": "p1"}, VOICEOVER)
     assert sent[0][:2] == ("POST", "/editor/p1/voiceover")
+    assert sent[0][2]["agent"] is True             # the paid-voice limits for apps apply

@@ -1639,9 +1639,14 @@ id; `line` with new words in `script` speaks just that line again (the later lin
 voice-over move by the change in length, nothing else moves). It never switches voice on its own:
 a closed voice app, a missing or refused ElevenLabs key, an empty ElevenLabs account or an open
 window in the editor comes back as a plain sentence and nothing is added. A clip with no editor
-project is refused (open it on the Editor page once first). It calls `POST /clips/{id}/voiceover`
-(or `POST /editor/{project_id}/voiceover` and `.../voiceover/{line}/redo`); these routes are
-internal, refuse a request from a web page, and change with the app.
+project is refused (open it on the Editor page once first). A redo with no `language` keeps the
+line's own. ElevenLabs is used through this tool only when it is the voice chosen in Settings >
+Voice, at most 5,000 characters a call, and the answer says how many characters were sent to the
+person's ElevenLabs account. Lines spoken before a failure are kept for an hour, so asking again
+with the same words and voice uses them instead of speaking (and paying for) them again. It calls
+`POST /clips/{id}/voiceover` (or `POST /editor/{project_id}/voiceover` and
+`.../voiceover/{line}/redo` with `agent: true`); these routes are internal, refuse a request from
+a web page, and change with the app.
 
 The app's own AI Chat box uses the same tools with one difference for files on the PC: there
 `queue_local_file` is offered only while the person has attached a video to the message
