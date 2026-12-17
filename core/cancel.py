@@ -9,6 +9,7 @@ progress hook and render loop), raising CancelledError to unwind cleanly.
 import subprocess
 import threading
 import time
+from contextlib import contextmanager
 
 _lock = threading.Lock()
 _cancelled: set[str] = set()
@@ -25,6 +26,31 @@ def ignore_active_video_here() -> None:
     """From now on, check_active() never stops the calling thread: its work
     is not the video being processed, so that video's Cancel is not its."""
     _here.ignore_active = True
+
+
+@contextmanager
+def not_the_active_video():
+    """ignore_active_video_here() for a block, for a thread that is not ours
+    to keep (a web request's): the thread is as it was afterwards."""
+    before = getattr(_here, "ignore_active", False)
+    _here.ignore_active = True
+    try:
+        yield
+    finally:
+        _here.ignore_active = before
+
+
+def _never() -> None:
+    return None
+
+
+def checker():
+    """check_active as the calling thread sees it, for handing to code that
+    calls it from a thread of its own (the basketball framing's frame
+    reader). The ignore mark is per thread, so check_active itself, called
+    there, would stop an editor build's work on a Cancel of the video being
+    processed."""
+    return _never if getattr(_here, "ignore_active", False) else check_active
 
 
 def set_active(video_id: str | None) -> None:
@@ -87,8 +113,10 @@ def check_active() -> None:
     Cheap enough for a per-iteration call: one lock and a set lookup.
 
     Never raises in a thread that called ignore_active_video_here(): the
-    editor's Layout worker (server/jobs.py) runs beside the video being
-    processed, and a Cancel of that video is not a Cancel of its work.
+    editor's Layout worker (server/jobs.py), its project builds
+    (server/kitty_editor_api.py) and a clip's preview render (server/api.py)
+    run beside the video being processed, and a Cancel of that video is not
+    a Cancel of their work. A thread they start calls checker() in theirs.
     """
     if getattr(_here, "ignore_active", False):
         return

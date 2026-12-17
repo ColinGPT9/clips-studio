@@ -29,7 +29,7 @@ from pathlib import Path
 from fastapi import Depends, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, field_validator
 
-from core import in_use
+from core import cancel, in_use
 from kitty_editor import (
     animations,
     automation,
@@ -340,6 +340,9 @@ def install(app, *, db, data_dir: Path, session_secret: str, broadcaster, config
                 thread.start()
 
     def run_builds() -> None:
+        # A project build runs beside the video being processed: that
+        # video's Cancel must not stop it partway (#364).
+        cancel.ignore_active_video_here()
         while True:
             try:
                 project_id, exe = jobs.get(timeout=30)
