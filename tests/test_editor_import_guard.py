@@ -330,10 +330,11 @@ KITTY_FILES = ("__init__.py", "animations.py", "automation.py", "build.py", "fas
 KITTY_ASKS_INSIDE_A_FUNCTION = {
     "registry.py": {"core.binaries"},
     # core.modes, video.encoding: the base's layout and its encoder settings; video.asd and
-    # video.tracker: the full render's models loaded while it cuts (K-D24).
+    # video.tracker: the full render's models loaded while it cuts (K-D24); video.fonts: the
+    # watermark title's family, the file the burn uses.
     "build.py": {"core.binaries", "core.models", "core.modes", "core.paths", "core.pipeline", "video.asd",
-                 "video.caption_presets", "video.encoding", "video.tracker", "video_editor.captions",
-                 "video_editor.timeline"},
+                 "video.caption_presets", "video.encoding", "video.fonts", "video.tracker",
+                 "video_editor.captions", "video_editor.timeline"},
     # The clip's framing read back from its file (K-D24): numpy and OpenCV, as the tracker uses them.
     "fastbase.py": {"core.binaries", "core.modes", "core.pipeline", "cv2", "numpy", "numpy.lib.stride_tricks",
                     "video.encoding", "video.filters"},
