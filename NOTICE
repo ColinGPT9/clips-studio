@@ -215,8 +215,15 @@ which Clips Kitty's Apache-2.0 licence does not change:
                                          LICENSES)
   uharfbuzz                 Apache-2.0   text shaping for khatt; carries
                                          HarfBuzz (MIT)
-  python-bidi               LGPL-3.0     right-to-left order for khatt, a
-                                         separate, replaceable module
+  python-bidi 0.6.12        LGPL-3.0     right-to-left order for khatt, a
+                                         separate, replaceable module; it
+                                         carries the Rust unicode-bidi crate
+                                         (MIT OR Apache-2.0). Source:
+                                         https://github.com/MeirKriheli/
+                                         python-bidi/tree/v0.6.12; the
+                                         LGPL-3.0 and GPL-3.0 texts are in
+                                         legal/licences/LGPL-3.0.txt and
+                                         GPL-3.0.txt
   PyInstaller               GPL-2.0 with packs the Python engine; its bootloader
                             bootloader   exception lets the packed program
                             exception    carry any licence

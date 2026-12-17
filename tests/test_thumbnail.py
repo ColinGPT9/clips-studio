@@ -5,6 +5,8 @@ OpenCV nor Pillow installed. The one rendering test asks for Pillow and skips
 when it is absent.
 """
 
+import sys
+
 import pytest
 
 from video import thumbnail
@@ -161,3 +163,128 @@ def test_an_arabic_hook_renders_like_any_other(tmp_path):
     assert out == [tmp_path / "gen0.jpg"]
     with Image.open(out[0]) as rendered:
         assert rendered.size == (thumbnail.WIDTH, thumbnail.HEIGHT)
+
+
+# ---- Arabic titles ----------------------------------------------------------
+
+
+def test_has_arabic_spots_arabic_and_nothing_else():
+    assert thumbnail._has_arabic("لحظة لا تصدق")
+    assert thumbnail._has_arabic("GG لحظة")
+    assert thumbnail._has_arabic("١٢٣")                     # Arabic-Indic digits
+    assert thumbnail._has_arabic("\ufefb")                  # lam-alef presentation form
+    assert not thumbnail._has_arabic("that actually worked")
+    assert not thumbnail._has_arabic("\ufeff")              # a lone byte order mark
+    assert not thumbnail._has_arabic("\ufeffhello")
+    assert not thumbnail._has_arabic("")
+
+
+def _canvas():
+    Image = pytest.importorskip("PIL.Image")
+    ImageDraw = pytest.importorskip("PIL.ImageDraw")
+    image = Image.new("RGB", (thumbnail.WIDTH, thumbnail.HEIGHT), (90, 120, 150))
+    return image, ImageDraw.Draw(image, "RGBA")
+
+
+def _titled(lines):
+    image, draw = _canvas()
+    thumbnail._draw_title(draw, lines)
+    return image.tobytes()
+
+
+def _plain_pillow_title(lines):
+    """The title drawn the way it was before khatt, every line through Pillow."""
+    image, draw = _canvas()
+    size = 68 if len(lines) == 1 else 58
+    font = thumbnail._font(size)
+    gap = 12
+    heights = []
+    for line in lines:
+        box = draw.textbbox((0, 0), line, font=font, stroke_width=3)
+        heights.append(box[3] - box[1])
+    block = sum(heights) + gap * (len(lines) - 1)
+    band_top = thumbnail.HEIGHT - block - 64
+    draw.rectangle([(0, band_top - 26), (thumbnail.WIDTH, thumbnail.HEIGHT)], fill=(0, 0, 0, 140))
+    y = band_top
+    for line, line_height in zip(lines, heights):
+        box = draw.textbbox((0, 0), line, font=font, stroke_width=3)
+        x = (thumbnail.WIDTH - (box[2] - box[0])) / 2
+        draw.text((x, y - box[1]), line, font=font, fill=(255, 255, 255),
+                  stroke_width=3, stroke_fill=(0, 0, 0))
+        y += line_height + gap
+    return image.tobytes()
+
+
+ENGLISH = ["that actually worked", "no way he hit that"]
+ARABIC = ["لحظة لا تصدق في البث"]
+
+
+def test_an_english_title_is_byte_identical_with_and_without_khatt(monkeypatch):
+    khatt_pillow = pytest.importorskip("khatt.pillow")
+    calls = []
+    real_text = khatt_pillow.text
+    monkeypatch.setattr(khatt_pillow, "text", lambda *a, **k: calls.append(a) or real_text(*a, **k))
+
+    with_khatt = _titled(ENGLISH)
+    assert calls == []
+    assert with_khatt == _plain_pillow_title(ENGLISH)
+
+    monkeypatch.setitem(sys.modules, "khatt", None)
+    monkeypatch.setitem(sys.modules, "khatt.pillow", None)
+    assert _titled(ENGLISH) == with_khatt
+
+
+def test_an_english_title_is_unchanged_without_khatt_installed(monkeypatch):
+    pytest.importorskip("PIL.Image")
+    monkeypatch.setitem(sys.modules, "khatt", None)
+    monkeypatch.setitem(sys.modules, "khatt.pillow", None)
+    assert _titled(ENGLISH) == _plain_pillow_title(ENGLISH)
+
+
+def test_an_arabic_line_is_drawn_joined_by_khatt(monkeypatch):
+    khatt_pillow = pytest.importorskip("khatt.pillow")
+    drawn = []
+    real_text = khatt_pillow.text
+
+    def spy(draw, xy, text, **kwargs):
+        drawn.append(text)
+        return real_text(draw, xy, text, **kwargs)
+
+    monkeypatch.setattr(khatt_pillow, "text", spy)
+    joined = _titled(ARABIC)
+    assert drawn == ARABIC
+    # Pillow without Raqm draws the letters apart and left to right.
+    assert joined != _plain_pillow_title(ARABIC)
+
+
+def test_a_mixed_title_sends_only_the_arabic_line_to_khatt(monkeypatch):
+    khatt_pillow = pytest.importorskip("khatt.pillow")
+    drawn = []
+    real_text = khatt_pillow.text
+    monkeypatch.setattr(khatt_pillow, "text",
+                        lambda draw, xy, text, **k: drawn.append(text) or real_text(draw, xy, text, **k))
+    _titled(["no way he hit that", "لحظة لا تصدق"])
+    assert drawn == ["لحظة لا تصدق"]
+
+
+def _boom(*args, **kwargs):
+    raise RuntimeError("shaping failed")
+
+
+def test_a_khatt_measuring_error_falls_back_to_pillow(monkeypatch):
+    khatt_pillow = pytest.importorskip("khatt.pillow")
+    monkeypatch.setattr(khatt_pillow, "textbbox", _boom)
+    assert _titled(ARABIC) == _plain_pillow_title(ARABIC)
+
+
+def test_a_khatt_drawing_error_still_draws_the_line_with_pillow(monkeypatch):
+    khatt_pillow = pytest.importorskip("khatt.pillow")
+    Image = pytest.importorskip("PIL.Image")
+    joined = _titled(ARABIC)
+    monkeypatch.setattr(khatt_pillow, "text", _boom)
+    fallback = _titled(ARABIC)
+    assert fallback != joined
+    # The band is still measured by khatt, but the white line on it is Pillow's.
+    image = Image.frombytes("RGB", (thumbnail.WIDTH, thumbnail.HEIGHT), fallback)
+    band = image.crop((0, thumbnail.HEIGHT - 160, thumbnail.WIDTH, thumbnail.HEIGHT))
+    assert (255, 255, 255) in {colour for _count, colour in band.getcolors(1 << 20)}
