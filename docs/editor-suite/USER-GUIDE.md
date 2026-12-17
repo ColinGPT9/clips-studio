@@ -211,6 +211,10 @@ Your key stays on this PC, stored like your other keys, and is sent only to Elev
 
 On ElevenLabs' free plan, videos may not earn money and must credit ElevenLabs; a paid plan allows videos that earn money. ElevenLabs speaks between 0.7x and 1.2x, so a faster or slower speed uses the nearest one. A dubbed sentence that runs long is sped up a little instead of being spoken (and paid for) twice.
 
+If you haven't picked an ElevenLabs voice, one of ElevenLabs' own ready-made voices speaks, never one of your cloned voices. To use one of your own voices, pick it.
+
+A dub in an ElevenLabs voice starts only from the Clips Kitty app itself, not from a script or plugin, and the job's log says how many characters each language's dub sent to ElevenLabs. **Hear this voice** for an ElevenLabs voice works only in Settings.
+
 ### Make a voice-over
 
 The voice-over tool is in the editor, in Concat's own **Text to speech** pane (the timeline's tray, or **File → Text to speech**).
@@ -223,6 +227,10 @@ The voice-over tool is in the editor, in Concat's own **Text to speech** pane (t
 To redo one line, select its piece (or one of its captions) on the timeline: the pane turns to that line with **Redo this line**. Change the words or the voice and press it. Only that line is spoken again; the later lines of that voice-over move to make room, and nothing else moves. If a later line would run into another piece, it stays where it is and the pane says so.
 
 If your clip's own captions show at the same time as the voice-over's, the pane says so: turn one caption lane off on the timeline if you only want one.
+
+With the built-in voice and ElevenLabs, each caption word starts within one video frame of the spoken word. Voicebox and VoiceStudio don't say when each word is spoken, so Clips Kitty times their words itself: in our tests about 87 in 100 words were within one frame and the rest were at most about 0.14 seconds off. If a caption looks early or late, drag it on the timeline. Voicebox has no speed setting, so a voice-over with Voicebox is always spoken at 1x, and the pane says so if you asked for another speed.
+
+A voice-over works on gaming split clips too: the voice track goes under all of the clip's picture lanes, which stay as they were.
 
 You can also ask AI Chat: "make a voice-over on this clip that says: ...". It uses your usual voice unless you name another, and it asks what to say if you don't tell it. AI Chat and other apps use ElevenLabs only when it is your voice in Settings → Voice, send at most 5,000 characters at a time, and say how many characters went to your ElevenLabs account. The pane says that too after each voice-over made with ElevenLabs.
 

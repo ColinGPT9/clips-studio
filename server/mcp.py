@@ -1350,7 +1350,9 @@ def _make_voiceover(args: dict) -> str:
             got = _request("POST", f"/editor/{project_id}/voiceover", {**body, "script": script, "agent": True},
                            timeout=VOICEOVER_TIMEOUT_S)
     except urllib.error.HTTPError as e:
-        if e.code >= 500:
+        # 502 is ElevenLabs refusing the request (a voice that is gone, a
+        # text it won't take): its plain sentence, like the 4xx ones.
+        if e.code >= 500 and e.code != 502:
             raise
         return _voice_refusal(e, "Nothing was changed." if line else "Nothing was added.")
     where = _clip_named(int(got["clip_id"]), got) if got.get("clip_id") is not None else "the editor project"

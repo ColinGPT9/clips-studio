@@ -204,7 +204,7 @@ def _el_key_problem(request: dict):
     key = request["headers"].get("xi-api-key", "")
     if not key:
         return _el_error(401, "missing_api_key", "No API key.")
-    if key == EL_KEY or key.startswith(("no-credits-", "busy-", "forbidden-", "scoped-")):
+    if key == EL_KEY or key.startswith(("no-credits-", "busy-", "forbidden-", "scoped-", "unusual-")):
         return None
     return _el_error(401, "invalid_api_key", f"Invalid API key {key}")   # it echoes the key: never shown
 
@@ -228,7 +228,9 @@ def elevenlabs(changes: dict | None = None, port: int = 0):
     with timestamps. Keys: EL_KEY works; "no-credits-..." lists voices but
     can't speak (402); "busy-..." can't speak (429 system_busy);
     "forbidden-..." is refused (403); "scoped-..." can speak but not read the
-    voice list (401 missing_permissions); anything else is refused (401)."""
+    voice list (401 missing_permissions); "unusual-..." lists voices but its
+    speech is blocked (401 detected_unusual_activity); anything else is
+    refused (401)."""
     import base64
 
     def voices(_body, request):
@@ -258,6 +260,8 @@ def elevenlabs(changes: dict | None = None, port: int = 0):
             return _el_error(429, "system_busy", "Busy.")
         if key.startswith("forbidden-"):
             return _el_error(403, "voice_access_denied", "No.")
+        if key.startswith("unusual-"):
+            return _el_error(401, "detected_unusual_activity", "Unusual activity detected. Free Tier usage disabled.")
         voice = request["path"].split("/")[3]
         if voice not in {v["voice_id"] for v in EL_VOICES}:
             return _el_error(404, "voice_not_found", "Voice not found.")

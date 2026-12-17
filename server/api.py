@@ -986,6 +986,17 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
             raise HTTPException(403, f"This needs the {session.HEADER} header. The desktop app sends it; a "
                                      f"script finds it in {session.path(data_dir)}.")
 
+    def _from_app(request: Request) -> bool:
+        """Whether a request is the desktop app's own: its session secret and
+        an Origin the app uses. What spends the person's paid voice
+        (ElevenLabs) on a route without a session guard asks this first, so
+        a web page or another program can't run up their bill."""
+        from plugins import session
+        from server.projects_api import local_origin
+
+        return (session.matches(desktop_session, request.headers.get(session.HEADER))
+                and local_origin(request.headers.get("origin"), request.headers.get("host")))
+
     # Account connections belong to the desktop engine. Watches, the UI and
     # other integrations share this service; no plugin implements OAuth.
     from server import connected_accounts_api
@@ -2665,10 +2676,10 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
         }
 
     @app.get("/voices/preview")
-    def preview_voice(language: str, voice: str | None = None):
+    def preview_voice(request: Request, language: str, voice: str | None = None):
         """A spoken sample of one voice. GET so the player can point at it
         directly — the app's CSP allows media from this API, not blobs."""
-        from voice import VoiceError, preview
+        from voice import VoiceError, is_paid, preview
 
         # Through the voice layer (voice/__init__.py preview): spoken IN the
         # language being auditioned, and written under previews/ by a name
@@ -2683,6 +2694,13 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
         owner = split(voice)[0]
         if owner not in ("", "piper", "kokoro") and owner != voice_settings.load(data_dir)["engine"]:
             raise HTTPException(400, "That voice belongs to a voice app that is not chosen in Settings.")
+        # A paid voice's sample is a paid call. An <audio> tag on any web page
+        # can point here with no CORS check, so ElevenLabs is spoken only for
+        # the app itself (its Settings player uses the guarded GET
+        # /voice/preview); anyone else gets a plain refusal and nothing is sent.
+        if is_paid(data_dir, language, voice) and not _from_app(request):
+            raise HTTPException(403, "ElevenLabs is a paid service on your own account, so its samples play only "
+                                     "in the Clips Kitty app's Settings. Nothing was sent to ElevenLabs.")
         try:
             out = preview(data_dir, language, voice)
         except VoiceError as e:
@@ -2690,7 +2708,7 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
         return FileResponse(out, media_type="audio/wav", headers={"Cache-Control": "no-store"})
 
     @app.post("/translate")
-    def translate_clips(body: TranslateIn):
+    def translate_clips(body: TranslateIn, request: Request):
         """Queue translation or export. Runs on finished clips only — the
         clips themselves are never modified.
 
@@ -2706,6 +2724,19 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
         stage = body.stage if body.stage in ("translate", "export") else "export"
         if stage == "export" and not body.folder:
             raise HTTPException(400, "choose an export folder")
+        if stage == "export" and body.dub and not _from_app(request):
+            # A dub in a paid voice (ElevenLabs) is a paid call for every
+            # sentence. This route is open to scripts and plugins, so such a
+            # dub is started only from the app itself, where the person picks
+            # it; the job log says how many characters it sent (review round 3).
+            from voice import is_paid
+
+            picked = body.voices or {}
+            if any(is_paid(data_dir, c, picked.get(c) if isinstance(picked.get(c), str) else None)
+                   for c in langs):
+                raise HTTPException(403, "ElevenLabs is a paid service on your own account, so a dub in an "
+                                         "ElevenLabs voice can only be started in the Clips Kitty app. Nothing "
+                                         "was queued.")
         if stage == "export" and (body.burn or body.dub or body.subtitles):
             # Burned subtitles and a dub are made from the clip's own window:
             # ask first for a clip whose file is an editor export (K2, E5).

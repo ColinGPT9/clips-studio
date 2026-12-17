@@ -545,3 +545,51 @@ def test_elevenlabs_speech_comes_with_its_own_word_times(env, monkeypatch):
         el.save_key(env.data_dir, EL_KEY)
         got = env.post("/voice/speak", {"text": "Two words.", "voice": "elevenlabs:v-adam", "words": True}).json()
     assert got["engine"] == "elevenlabs" and [w["word"] for w in got["words"]] == ["Two", "words."]
+
+
+# ---- fix round 3: paid calls only for the app itself -----------------------------------------------
+
+def test_the_open_sample_route_never_pays_elevenlabs_for_anyone_but_the_app(env, monkeypatch):
+    """An <audio> tag on any web page can point at GET /voices/preview, so
+    an ElevenLabs sample (a paid call) is made only for the app itself."""
+    from voice_fakes import EL_KEY, elevenlabs
+
+    from voice.engines import elevenlabs as el
+
+    with elevenlabs() as fake:
+        monkeypatch.setenv(el.ENV_URL, fake.base)
+        el.save_key(env.data_dir, EL_KEY)
+        assert env.post("/voice/engine", {"engine": "elevenlabs"}).status_code == 200
+        for query in ("language=en", "language=es&voice=elevenlabs:v-adam"):
+            for headers in ({}, {"Origin": "https://example.com"},
+                            {**env.ok, "Origin": "https://example.com"}):
+                r = env.client.get(f"/voices/preview?{query}", headers=headers)
+                assert r.status_code == 403, (query, headers)
+                assert "Nothing was sent to ElevenLabs" in r.json()["detail"]
+        assert fake.bodies("/v1/text-to-speech/v-rachel/with-timestamps") == []
+        assert fake.bodies("/v1/text-to-speech/v-adam/with-timestamps") == []
+        # The app itself (its session header) still hears it.
+        r = env.client.get("/voices/preview?language=en&voice=elevenlabs:v-adam", headers=env.ok)
+        assert r.status_code == 200 and r.content[:4] == b"RIFF"
+        # Free voices are as they were.
+        assert env.client.get("/voices/preview?language=en&voice=kokoro:af_heart").status_code == 200
+
+
+def test_a_dub_in_elevenlabs_is_started_only_by_the_app(env, monkeypatch, tmp_path):
+    from voice_fakes import EL_KEY
+
+    from voice.engines import elevenlabs as el
+
+    monkeypatch.setenv(el.ENV_URL, f"http://127.0.0.1:{closed_port()}")
+    el.save_key(env.data_dir, EL_KEY)
+    body = {"clip_ids": [1], "languages": ["es"], "stage": "export", "folder": str(tmp_path / "out"), "dub": True}
+    # The built-in voice: a script may start a dub as before.
+    assert env.client.post("/translate", json=body).status_code == 200
+    assert env.post("/voice/engine", {"engine": "elevenlabs"}).status_code == 200
+    r = env.client.post("/translate", json=body)
+    assert r.status_code == 403 and "Nothing was queued" in r.json()["detail"]
+    picked = env.client.post("/translate", json={**body, "voices": {"es": "elevenlabs:v-rachel"}})
+    assert picked.status_code == 403
+    # Without a dub nothing is paid for, and the app itself may dub.
+    assert env.client.post("/translate", json={**body, "dub": False, "subtitles": True}).status_code == 200
+    assert env.post("/translate", body).status_code == 200

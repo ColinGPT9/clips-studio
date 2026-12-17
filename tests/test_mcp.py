@@ -1091,7 +1091,9 @@ def test_make_voiceover_redoes_one_line():
 
 @pytest.mark.parametrize("status,message", [(409, "Open Voicebox to use it."),
                                             (402, "Your ElevenLabs account is out of credits. Add credits on "
-                                                  "ElevenLabs, or pick another voice.")])
+                                                  "ElevenLabs, or pick another voice."),
+                                            # ElevenLabs refusing the request (fix round 3): plain, not raw JSON
+                                            (502, "ElevenLabs refused the request: Voice not found.")])
 def test_make_voiceover_gives_the_engines_sentence_as_it_is(status, message):
     error = urllib.error.HTTPError("http://x/clips/12/voiceover", status, "No", {},
                                    io.BytesIO(json.dumps({"detail": {"message": message, "code": "x"}}).encode()))

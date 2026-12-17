@@ -428,3 +428,54 @@ def test_elevenlabs_error_text_never_carries_a_key():
     assert older not in message and "sk_" not in message and "[redacted]" in message
     _code, message = el._detail(_json.dumps({"detail": "echo my-own-key-123"}).encode(), "my-own-key-123")
     assert "my-own-key-123" not in message
+
+
+# ---- fix round 3 ---------------------------------------------------------------------------------------
+
+def test_with_no_voice_picked_a_ready_made_voice_speaks_never_a_cloned_one(data, standin, monkeypatch):
+    import voice_fakes
+
+    _builtin(monkeypatch)
+    el.save_key(data, EL_KEY)
+    voice.settings.update(data, engine="elevenlabs")
+    cloned_first = [dict(voice_fakes.EL_VOICES[2], verified_languages=[{"language": "fr"}]), *voice_fakes.EL_VOICES[:2]]
+    monkeypatch.setattr(voice_fakes, "EL_VOICES", cloned_first)
+    el._forget()
+    assert el.voices(data, "fr")[0]["voice"] == "v-any"            # listed first for French...
+    assert voice.route(data, "fr").voice_id == "elevenlabs:v-rachel"   # ...but never used unpicked
+    assert voice.voices(data, "fr")["default"] == "elevenlabs:v-rachel"
+    monkeypatch.setattr(voice_fakes, "EL_VOICES", cloned_first[:1])
+    el._forget()
+    with pytest.raises(VoiceError) as got:
+        voice.route(data, "fr")
+    assert got.value.code == "no_voice" and str(got.value) == el.PICK_VOICE
+    # Picked by the person, their own voice speaks.
+    assert voice.route(data, "fr", "elevenlabs:v-any").voice_id == "elevenlabs:v-any"
+
+
+def test_elevenlabs_blocking_unusual_activity_is_not_called_a_bad_key(data, standin, monkeypatch):
+    _builtin(monkeypatch)
+    el.save_key(data, "unusual-000000000")
+    with pytest.raises(VoiceError) as got:
+        voice.speak(data, "Hello.", language="en", voice="elevenlabs:v-rachel", strict=True)
+    assert got.value.code == "not_allowed" and str(got.value) == el.UNUSUAL
+    assert "key" not in str(got.value)
+
+
+def test_a_dub_counts_the_characters_it_sent_to_elevenlabs(data, standin, monkeypatch, tmp_path):
+    _builtin(monkeypatch)
+    el.save_key(data, EL_KEY)
+    speaker = voice.dub_speaker(data, "en", "elevenlabs:v-rachel")
+    assert speaker.paid_chars == 0
+    assert speaker.say("Hello there.", tmp_path / "a.wav") and speaker.say("Bye.", tmp_path / "b.wav")
+    assert speaker.paid_chars == len("Hello there.") + len("Bye.")
+    built_in = voice.dub_speaker(data, "en", "kokoro:af_heart")
+    assert built_in.say("Free.", tmp_path / "c.wav") and built_in.paid_chars == 0
+
+
+def test_is_paid_names_elevenlabs_without_contacting_it(data, monkeypatch):
+    monkeypatch.setenv(el.ENV_URL, f"http://127.0.0.1:{closed_port()}")
+    assert not voice.is_paid(data, "en")
+    assert voice.is_paid(data, "en", "elevenlabs:v-rachel")
+    voice.settings.update(data, engine="elevenlabs")
+    assert voice.is_paid(data, "xx") and not voice.is_paid(data, "en", "kokoro:af_heart")

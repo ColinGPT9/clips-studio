@@ -416,6 +416,10 @@ def dub(
     lanes = max(1, min(4, lanes, len(utterances)))
     with ThreadPoolExecutor(max_workers=lanes) as pool:
         done = list(pool.map(synth, enumerate(utterances)))  # map keeps order
+    if layer is not None and getattr(layer, "paid_chars", 0):
+        # A paid voice (ElevenLabs on the person's own account): the job log
+        # says how much this language's dub sent, made or not (review round 3).
+        print(f"      (This sent {layer.paid_chars:,} characters to ElevenLabs, on your own account.)")
     pieces: list[tuple[Path, float]] = [p for p in done if p is not None]
     if unspoken:
         # The voice failed part-way (the person's voice app closed or
