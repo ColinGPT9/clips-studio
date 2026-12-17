@@ -29,7 +29,7 @@ import { isInstallingUpdate, setupUpdater } from './updater'
 import { isMicrosoftStore } from './distribution'
 import { dropStalePartials } from './stalePartials'
 import { closeEditor, confirmQuitWhileExporting, editorRunning, setupEditor, watchEditorWindow } from './editor'
-import { noteEngineLog, openEngineLog } from './engineLog'
+import { noteEngineLog, noteOllamaLog, openEngineLog, shouldRestartEngine } from './engineLog'
 
 const API_PORT = 8765
 
@@ -314,9 +314,22 @@ function startOllama(): void {
   })
   // The child has its own handle on the file now.
   if (log !== null) closeSync(log)
-  ollama.on('error', (e) => console.error(`bundled Ollama could not start: ${e.message}`))
-  ollama.on('exit', (code) => {
-    if (code !== 0 && code !== null) console.error(`Ollama exited with code ${code}`)
+  // How it failed goes in ollama.log too: an installed app has no console,
+  // so these lines used to reach nobody (#341). Not when this app stopped it
+  // (stopChildren lets go of it first, and taskkill's exit code means nothing).
+  const child = ollama
+  const logDir = log === null ? null : join(dataDir, 'logs')
+  child.on('error', (e) => {
+    console.error(`bundled Ollama could not start: ${e.message}`)
+    if (logDir !== null) noteOllamaLog(logDir, `Clips Kitty could not start Ollama: ${e.message}`)
+  })
+  child.on('exit', (code) => {
+    if (code !== 0 && code !== null) {
+      console.error(`Ollama exited with code ${code}`)
+      if (logDir !== null && ollama === child && !quitting) {
+        noteOllamaLog(logDir, `--- Ollama exited with code ${code} ---`)
+      }
+    }
   })
 }
 
@@ -367,7 +380,9 @@ function setAsideBigOllamaLog(): void {
   }
 }
 
-function startBackend(): void {
+/** startBackend: `restart` is true for the one restart after the engine died
+ *  on start-up (see shouldRestartEngine), so it is never restarted again. */
+function startBackend(restart = false): void {
   // Windows gives a spawned process the system locale's encoding, which is
   // cp1252 on most Western installs — and printing a title with an emoji in
   // it then throws UnicodeEncodeError and kills the backend. A developer's
@@ -398,9 +413,8 @@ function startBackend(): void {
     const exe = join(process.resourcesPath, 'backend', 'api.exe')
     // Its stderr goes to engine.log beside ollama.log (see openEngineLog), so
     // an engine that dies before it answers leaves the reason behind.
-    const localAppData = process.env.LOCALAPPDATA ?? join(app.getPath('home'), 'AppData', 'Local')
-    const logDir = join(localAppData, 'Clips Studio', 'data', 'logs')
-    const log = openEngineLog(logDir)
+    const logDir = appLogsFolder()
+    const log = openEngineLog(logDir, restart)
     if (log !== null) engineLogDir = logDir
     // The backend is built as a console app so its prints have somewhere to
     // go (a windowed build gives it no stdout, and every print() then
@@ -420,14 +434,30 @@ function startBackend(): void {
       env: backendEnv
     })
   }
-  backend?.on('error', (e) => {
+  const child = backend
+  const startedAt = Date.now()
+  child?.on('error', (e) => {
     console.error(`backend could not start: ${e.message}`)
     if (engineLogDir !== null) noteEngineLog(engineLogDir, `Clips Kitty could not start the engine: ${e.message}`)
   })
-  backend?.on('exit', (code) => {
+  child?.on('exit', (code) => {
+    // Stopped by this app: stopChildren lets go of it before taskkill, whose
+    // exit code says nothing about the engine.
+    const stopping = quitting || backend !== child
     if (code !== 0 && code !== null) {
       console.error(`backend exited with code ${code}`)
-      if (engineLogDir !== null) noteEngineLog(engineLogDir, `--- the engine exited with code ${code} ---`)
+      if (engineLogDir !== null && !stopping) noteEngineLog(engineLogDir, `--- the engine exited with code ${code} ---`)
+    }
+    // The installed engine dying right after it started is restarted once
+    // (#341). Never again after that, so a broken install can't loop.
+    if (!app.isPackaged) return
+    if (shouldRestartEngine({ code, ranMs: Date.now() - startedAt, restarted: restart, stopping })) {
+      console.error('restarting the engine once')
+      if (engineLogDir !== null) {
+        noteEngineLog(engineLogDir, '--- it stopped within 30 seconds of starting, so Clips Kitty is starting it once more ---')
+      }
+      backend = null
+      startBackend(true)
     }
   })
 }
@@ -812,6 +842,26 @@ ipcMain.handle('read-clipboard-key', () => {
 })
 
 ipcMain.handle('get-downloads-path', () => app.getPath('downloads'))
+
+/** The folder engine.log and ollama.log are in: the default data folder's
+ *  logs, %LOCALAPPDATA%\Clips Studio\data\logs. */
+function appLogsFolder(): string {
+  const localAppData = process.env.LOCALAPPDATA ?? join(app.getPath('home'), 'AppData', 'Local')
+  return join(localAppData, 'Clips Studio', 'data', 'logs')
+}
+
+// Setup's "Open logs folder" when the engine isn't running (#341): the path
+// is fixed here, never taken from the page, so nothing else can be opened.
+ipcMain.handle('logs-folder', () => appLogsFolder())
+ipcMain.handle('open-logs-folder', async () => {
+  const dir = appLogsFolder()
+  try {
+    mkdirSync(dir, { recursive: true })
+  } catch {
+    // openPath says below whether it can be opened.
+  }
+  return (await shell.openPath(dir)) === ''
+})
 
 // The plugin-manager session secret, for this app's own pages only: the
 // window loads the bundled renderer (file:) or, in development, the Vite

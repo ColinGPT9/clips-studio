@@ -14,17 +14,23 @@ import { join } from 'node:path'
  *  (an engine left over from a crash may still hold it open), this run is
  *  added to it instead. Returns null when no log can be opened, and the
  *  engine then starts with its output thrown away, as it always used to. */
-export function openEngineLog(dir: string): number | null {
+export function openEngineLog(dir: string, restart = false): number | null {
   try {
     mkdirSync(dir, { recursive: true })
-    try {
-      renameSync(join(dir, 'engine.log'), join(dir, 'engine.prev.log'))
-    } catch {
-      // No log yet, or it is still held open: add to it this time.
+    // A restart after an early exit (see shouldRestartEngine) adds to this
+    // run's log: moving it aside would put the crash that caused the restart
+    // where the run before it was, and lose that one.
+    if (!restart) {
+      try {
+        renameSync(join(dir, 'engine.log'), join(dir, 'engine.prev.log'))
+      } catch {
+        // No log yet, or it is still held open: add to it this time.
+      }
     }
     const fd = openSync(join(dir, 'engine.log'), 'a')
     try {
-      writeSync(fd, `\n--- ${new Date().toISOString()} Clips Kitty started the engine ---\n`)
+      const what = restart ? 'restarted the engine once' : 'started the engine'
+      writeSync(fd, `\n--- ${new Date().toISOString()} Clips Kitty ${what} ---\n`)
     } catch {
       // Only a marker between runs; the log works without it.
     }
@@ -41,4 +47,37 @@ export function noteEngineLog(dir: string, line: string): void {
   } catch {
     // Only a note; the console has it too.
   }
+}
+
+/** Add a line of the app's own to Ollama's log (ollama.log in the same
+ *  folder), such as the bundled runtime failing to start or how it exited.
+ *  Until now only the console had those, which an installed app never shows. */
+export function noteOllamaLog(dir: string, line: string): void {
+  try {
+    appendFileSync(join(dir, 'ollama.log'), `${line}\n`)
+  } catch {
+    // Only a note; the console has it too.
+  }
+}
+
+/** How soon after starting an exit counts as the engine dying on start-up. */
+export const EARLY_EXIT_MS = 30_000
+
+/** Should an engine that just exited be started again?
+ *
+ *  Only once, only for a failure (a non-zero code), and only when it died
+ *  within EARLY_EXIT_MS of starting: something passing at start-up, such as
+ *  a port still held by an engine left over from a crash, or an antivirus
+ *  scan holding the files (#341). An engine that ran for a while and then
+ *  stopped is not restarted, and neither is one this app stopped itself or
+ *  that has already had its one restart, so this can never loop. */
+export function shouldRestartEngine(exit: {
+  code: number | null
+  ranMs: number
+  restarted: boolean
+  stopping: boolean
+}): boolean {
+  if (exit.stopping || exit.restarted) return false
+  if (exit.code === null || exit.code === 0) return false
+  return exit.ranMs >= 0 && exit.ranMs < EARLY_EXIT_MS
 }
