@@ -17,21 +17,6 @@ export const DEFAULT_CAPTION_STYLE: Required<CaptionStyle> = {
   safe_zone: 'tiktok'
 }
 
-/** Fonts on every stock Windows install, for the watermark's font picker
- *  (captions use the editor's presets and fonts only). */
-export const CAPTION_FONTS = [
-  'Arial',
-  'Arial Black',
-  'Impact',
-  'Verdana',
-  'Tahoma',
-  'Trebuchet MS',
-  'Segoe UI',
-  'Georgia',
-  'Comic Sans MS',
-  'Courier New'
-]
-
 /** The editor's Captions sheet: Small, Medium, Large. */
 const SIZES: [CaptionSize, string][] = [
   ['small', 'Small'],
