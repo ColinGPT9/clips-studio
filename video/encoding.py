@@ -27,6 +27,7 @@ import subprocess
 import threading
 import time
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass
 
 from core.binaries import ffmpeg, ffprobe
@@ -450,7 +451,22 @@ def source_probe(path) -> dict:
         return {}
 
 
-def ensure_h264_source(path, config: dict | None = None) -> bool:
+def media_duration(path) -> float:
+    """Length of a media file in seconds, 0.0 when FFprobe can't tell."""
+    try:
+        r = subprocess.run(
+            [ffprobe(), "-v", "error", "-show_entries", "format=duration",
+             "-of", "csv=p=0", str(path)],
+            capture_output=True, text=True, timeout=60,
+        )
+        seconds = float(r.stdout.strip())
+        return seconds if seconds > 0 and seconds != float("inf") else 0.0
+    except Exception:
+        return 0.0
+
+
+def ensure_h264_source(path, config: dict | None = None,
+                       on_progress: Callable[[float], None] | None = None) -> bool:
     """Transcode an AV1/VP9 source to H.264 IN PLACE (same filename) before
     the pipeline touches it. One decode + hardware-encode pass (a few
     minutes) beats software-decoding the same file dozens of times — the
@@ -459,7 +475,11 @@ def ensure_h264_source(path, config: dict | None = None) -> bool:
     Downloads prefer H.264 now, but local uploads and format fallbacks can
     still arrive in any codec, so every source is guarded here.
     Returns True if a transcode happened. Failure-safe: the original file
-    is kept untouched unless the new one fully succeeds."""
+    is kept untouched unless the new one fully succeeds.
+
+    `on_progress(fraction)`, about once a second, with how much of the video
+    is converted (0..1): on a laptop this pass can take an hour, and the bar
+    used to sit at 15% with a time left that only grew (#309)."""
     from pathlib import Path
 
     p = Path(path)
@@ -468,22 +488,47 @@ def ensure_h264_source(path, config: dict | None = None) -> bool:
         return False
     print(f"      Source is {codec} (slow to decode) — converting to H.264 once up front...")
     tmp = p.with_name(p.stem + ".h264.tmp.mp4")
+    duration = media_duration(p)
+    hwaccel = hwaccel_input_args()
+    encoder = video_encoder_args(config)
     # -pix_fmt yuv420p: 10-bit sources (HEVC main10, HDR phone video) are
     # not accepted by h264_nvenc — normalize to 8-bit while we're here.
-    base = [ffmpeg(), "-y", "-v", "error", *hwaccel_input_args(), "-i", str(p),
-            *video_encoder_args(config), "-pix_fmt", "yuv420p"]
+    # -progress pipe:1: how far it has got, read by run_until_done (#309).
+    base = [ffmpeg(), "-y", "-nostdin", "-v", "error", "-progress", "pipe:1", "-nostats",
+            *hwaccel, "-i", str(p), *encoder, "-pix_fmt", "yuv420p"]
     # Copy audio when the container allows it; re-encode as the fallback.
     # Cancel stops FFmpeg and unwinds the job (#309, #314, #332); the
     # original is kept, so the next run converts it again.
     from core.cancel import CancelledError, run_until_done
 
+    told = [0.0]
+
+    def written(seconds: float) -> None:
+        # Once a second is plenty for a bar, and keeps the event stream quiet.
+        now = time.monotonic()
+        if on_progress is None or duration <= 0 or now - told[0] < 1.0:
+            return
+        told[0] = now
+        on_progress(min(1.0, max(0.0, seconds / duration)))
+
+    encoder_name = encoder[encoder.index("-c:v") + 1] if "-c:v" in encoder else "default"
     for audio in (["-c:a", "copy"], ["-c:a", "aac", "-b:a", "192k"]):
+        started = time.monotonic()
         try:
-            r = run_until_done([*base, *audio, "-movflags", "+faststart", str(tmp)])
+            r = run_until_done([*base, *audio, "-movflags", "+faststart", str(tmp)],
+                               on_progress=written)
             if r.returncode == 0 and tmp.exists() and tmp.stat().st_size > 0:
                 tmp.replace(p)
-                print("      Converted to H.264 — all later stages decode at full speed")
+                took = time.monotonic() - started
+                speed = f", {duration / took:.1f}x realtime" if duration > 0 and took > 0 else ""
+                # For engine.log: which encoder and decoder a slow conversion
+                # used, and how fast it ran, answer "why did this take an hour?"
+                print(f"      Converted to H.264 in {took:.0f}s ({encoder_name}, "
+                      f"hwaccel {' '.join(hwaccel[1:2]) or 'none'}{speed}) — "
+                      "all later stages decode at full speed")
                 return True
+            print(f"      (H.264 conversion with audio {audio[1]} ended with code {r.returncode}: "
+                  f"{(r.stderr or '').strip()[-300:]})")
         except CancelledError:
             discard(tmp)
             raise

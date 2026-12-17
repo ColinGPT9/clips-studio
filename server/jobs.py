@@ -85,6 +85,15 @@ _STAGES = {
     "render": (0.78, 0.22, "Rendering clips"),
 }
 
+# The one-time H.264 conversion has no share of the bar (weight 0.0): taking
+# one would move every later stage. Its own percentage goes in the label, and
+# the time left is the conversion's alone, measured from when it started.
+# Extrapolating the whole job from a bar frozen at 15% gave an estimate that
+# only grew while it ran (#309). Kept identical to jobProgress.ts.
+CONVERT_STAGE = "converting source to H.264"
+# Below this share converted, a time left for the conversion is noise.
+CONVERT_ETA_FROM = 0.03
+
 
 class Worker(threading.Thread):
     def __init__(self, config: dict):
@@ -577,6 +586,7 @@ class Worker(threading.Thread):
         if stage is None:
             return  # 'done', 'publish' and unknown stages do not move the figure
         base, weight, label = stage
+        name = event.get("stage") or ""
         # As the app: a download with no byte figure yet is just starting.
         within = 0.0 if event.get("stage") in ("download", "download_retry") else 0.5
         if isinstance(event.get("fraction"), (int, float)):
@@ -595,16 +605,23 @@ class Worker(threading.Thread):
             label = {"ranking": f"Rating moments with {event['plugin']}",
                      "understand": f"Understanding moments with {event['plugin']}",
                      "edit": f"Suggesting edits with {event['plugin']}"}[event["stage"]]
+        converted = None
+        if name == CONVERT_STAGE and isinstance(event.get("fraction"), (int, float)):
+            converted = min(1.0, max(0.0, float(event["fraction"])))
+            label = f"{label} · {round(converted * 100)}%"
         with self._progress_lock:
             entry = self._progress.get(job_id)
             if entry is None:
                 return
+            if entry.get("stage") != name:
+                entry["stage_started"] = time.time()
+            entry["stage_fraction"] = converted
             # The part of the bar this pass owns: all of it, except in a job
             # that makes both formats (_both_formats).
             lo, hi = entry.get("span", (0.0, 1.0))
             fraction = min(0.99, lo + (hi - lo) * fraction)
             entry["fraction"] = max(entry["fraction"], fraction)  # never moves backwards
-            entry["stage"] = event.get("stage") or ""
+            entry["stage"] = name
             entry["label"] = label
 
     def progress_snapshot(self, job_id: int) -> dict | None:
@@ -618,7 +635,12 @@ class Worker(threading.Thread):
         elapsed = max(0.0, time.time() - entry["started"])
         fraction = entry["fraction"]
         eta = None
-        if fraction >= 0.06:  # below this an estimate is noise; the UI waits too
+        if entry["stage"] == CONVERT_STAGE:
+            converted = entry.get("stage_fraction")
+            if converted is not None and converted >= CONVERT_ETA_FROM:
+                spent = max(0.0, time.time() - entry.get("stage_started", entry["started"]))
+                eta = round(spent * (1 - converted) / converted)
+        elif fraction >= 0.06:  # below this an estimate is noise; the UI waits too
             eta = round(elapsed * (1 - fraction) / fraction)
         return {
             "stage": entry["stage"],

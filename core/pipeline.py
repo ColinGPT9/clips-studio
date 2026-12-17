@@ -221,7 +221,10 @@ def convert_slow_source(video, config: dict) -> None:
 
     if source_codec(video.path) in SLOW_SOURCE_CODECS:
         progress.emit(stage="converting source to H.264", video_id=video.video_id)
-        ensure_h264_source(video.path, config)
+        # How much is converted, about once a second: the window shows it and
+        # a time left for the conversion itself (#309).
+        ensure_h264_source(video.path, config, on_progress=lambda fraction: progress.emit(
+            stage="converting source to H.264", video_id=video.video_id, fraction=round(fraction, 4)))
 
 
 def _whole_duration(path: Path) -> float:
