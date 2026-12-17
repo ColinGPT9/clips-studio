@@ -602,6 +602,9 @@ def _run_ffmpeg_piped(cmd: list[str], ass_path: Path | None, produce) -> None:
         # short clip from the frames it has, which would look like a real one.
         proc.kill()
         proc.wait()
+        # Nor leave the half-written file: with no end card it sits at the
+        # clip's own name. Both callers end the command with the output.
+        Path(cmd[-1]).unlink(missing_ok=True)
         raise
     finally:
         try:

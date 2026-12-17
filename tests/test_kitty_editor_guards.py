@@ -544,3 +544,31 @@ def test_a_clip_opened_in_the_editor_but_never_exported_is_kept_by_make_clips_ag
     (registry.root(env.data_dir) / project["id"] / "kitty.json").write_text("{broken", encoding="utf-8")
     judged = {c["id"]: c for c in remake.classify(env.db, "vid1", data_dir=env.data_dir)}
     assert judged[opened]["reasons"] == before[opened]["reasons"]                 # an unreadable record names nothing
+
+
+# ---- a build beside the video being processed ---------------------------------------------------
+
+
+def test_a_project_build_finishes_when_the_video_being_processed_is_cancelled(env, monkeypatch):
+    """The project's base renders on the editor's build thread while the queue
+    processes a video. Cancelling that video stopped the build partway, and
+    the editor said "This project could not be made" (#364)."""
+    from core import cancel
+    from kitty_editor import build
+
+    def render_base(row, config, data_dir, work_dir, progress=None):
+        cancel.check_active()          # as the render does on every frame
+        work_dir.mkdir(parents=True, exist_ok=True)
+        out = work_dir / "base.mp4"
+        out.write_bytes(b"the whole window, framed")
+        return out
+
+    monkeypatch.setattr(build, "render_base", render_base)
+    cancel.set_active("another-video")
+    cancel.request_cancel("another-video")
+    try:
+        project = env.project(env.clip())
+    finally:
+        cancel.clear("another-video")
+        cancel.set_active(None)
+    assert project["state"] == "ready"

@@ -114,3 +114,100 @@ def test_a_render_that_is_not_cancelled_still_finishes(clip, tmp_path):
     finally:
         cancel.clear("other")
     assert out.exists() and out.stat().st_size > 1024
+
+
+# ---- work beside the video being processed --------------------------------------------------
+# An editor project build, a clip's preview and the Layout worker render on
+# threads of their own while a video is being processed. Cancelling that
+# video must not stop them partway: the editor said "This project could not
+# be made" for a build the person never cancelled.
+
+
+def _beside(work):
+    """Run work() on a plain thread that marked itself as not the active
+    video's, as server/kitty_editor_api.py run_builds does; what it raised."""
+    import threading
+
+    raised = []
+
+    def run():
+        cancel.ignore_active_video_here()
+        try:
+            work()
+        except BaseException as e:  # handed back to the test
+            raised.append(e)
+
+    thread = threading.Thread(target=run)
+    thread.start()
+    thread.join(60)
+    assert not thread.is_alive()
+    return raised
+
+
+def test_a_render_beside_a_cancelled_video_finishes(clip, tmp_path):
+    from video import cropper
+
+    out = tmp_path / "out.mp4"
+    cancel.set_active("vid")
+    cancel.request_cancel("vid")
+    raised = _beside(lambda: cropper._render_tracked(clip, [(0.0, 0.5), (3.0, 0.5)], out, None))
+    assert raised == []
+    assert out.exists() and out.stat().st_size > 1024
+
+
+def test_a_thread_started_by_work_beside_the_video_is_not_stopped_either():
+    """The basketball framing reads its frames on a thread of its own and is
+    handed a check to call there (sports/basketball/action.py)."""
+    import threading
+
+    cancel.set_active("vid")
+    cancel.request_cancel("vid")
+    outcome = []
+
+    def framing():
+        check = cancel.checker()
+        child = threading.Thread(target=lambda: outcome.append(check()))
+        child.start()
+        child.join(10)
+
+    assert _beside(framing) == []
+    assert outcome == [None]
+    # On the video's own threads the check still stops it.
+    with pytest.raises(cancel.CancelledError):
+        cancel.checker()()
+
+
+def test_not_the_active_video_puts_the_thread_back():
+    cancel.set_active("vid")
+    cancel.request_cancel("vid")
+    with cancel.not_the_active_video():
+        cancel.check_active()
+    with pytest.raises(cancel.CancelledError):
+        cancel.check_active()
+
+
+def test_a_cancelled_render_leaves_no_half_written_clip(tmp_path):
+    """With no end card the render writes straight to the clip's own name, so
+    the part FFmpeg wrote before the Cancel would sit there as a clip."""
+    from video import cropper
+
+    out = tmp_path / "clip_00001-00004.mp4"
+    w, h = 320, 240
+    cmd = [ffmpeg(), "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "bgr24",
+           "-s", f"{w}x{h}", "-r", "30", "-i", "-",
+           "-c:v", "libx264", "-preset", "ultrafast", "-f", "mpegts", str(out)]
+    frame = np.zeros((h, w, 3), np.uint8).tobytes()
+
+    def produce(write):
+        deadline = time.monotonic() + 20
+        while time.monotonic() < deadline:
+            for _ in range(30):
+                write(frame)
+            if out.exists() and out.stat().st_size > 0:
+                break
+        assert out.exists(), "FFmpeg never started writing"
+        raise cancel.CancelledError("vid")
+
+    with pytest.raises(cancel.CancelledError):
+        cropper._run_ffmpeg_piped(cmd, None, produce)
+    assert not out.exists()
