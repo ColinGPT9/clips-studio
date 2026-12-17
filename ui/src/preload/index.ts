@@ -33,6 +33,10 @@ contextBridge.exposeInMainWorld('studio', {
    *  arbitrary clipboard contents. */
   readClipboardKey: (): Promise<string> => ipcRenderer.invoke('read-clipboard-key'),
   getDownloadsPath: (): Promise<string> => ipcRenderer.invoke('get-downloads-path'),
+  // Where engine.log and ollama.log are, and a way to open that folder, for
+  // setup's message when the engine isn't running (#341).
+  logsFolder: (): Promise<string> => ipcRenderer.invoke('logs-folder'),
+  openLogsFolder: (): Promise<boolean> => ipcRenderer.invoke('open-logs-folder'),
   pickFolder: (): Promise<string | null> => ipcRenderer.invoke('pick-folder'),
   // Donation popup: PayPal in a small in-app window (no external browser).
   openDonateWindow: (): Promise<void> => ipcRenderer.invoke('open-donate-window'),

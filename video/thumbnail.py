@@ -23,7 +23,10 @@ The pure geometry and text fitting live in functions that touch neither
 OpenCV nor Pillow, so they are tested on a CI runner that has neither.
 """
 
+import logging
 from pathlib import Path
+
+log = logging.getLogger(__name__)
 
 # YouTube's own recommendation, and what Studio displays: 1280x720, 16:9.
 WIDTH, HEIGHT = 1280, 720
@@ -259,7 +262,9 @@ def _draw_title(draw, lines: list[str]) -> None:
     gap = 12
     heights = []
     for line in lines:
-        box = draw.textbbox((0, 0), line, font=font, stroke_width=3)
+        box = _arabic_bbox(draw, line, font)
+        if box is None:
+            box = draw.textbbox((0, 0), line, font=font, stroke_width=3)
         heights.append(box[3] - box[1])
     block = sum(heights) + gap * (len(lines) - 1)
     band_top = HEIGHT - block - 64
@@ -267,8 +272,67 @@ def _draw_title(draw, lines: list[str]) -> None:
 
     y = band_top
     for line, line_height in zip(lines, heights):
-        box = draw.textbbox((0, 0), line, font=font, stroke_width=3)
-        x = (WIDTH - (box[2] - box[0])) / 2
-        draw.text((x, y - box[1]), line, font=font, fill=(255, 255, 255),
-                  stroke_width=3, stroke_fill=(0, 0, 0))
+        if not _draw_arabic(draw, line, font, y):
+            box = draw.textbbox((0, 0), line, font=font, stroke_width=3)
+            x = (WIDTH - (box[2] - box[0])) / 2
+            draw.text((x, y - box[1]), line, font=font, fill=(255, 255, 255),
+                      stroke_width=3, stroke_fill=(0, 0, 0))
         y += line_height + gap
+
+
+# Unicode's Arabic blocks: letters, Arabic-Indic digits, punctuation, marks and
+# presentation forms. U+FEFF (the byte order mark) sits at the end of the last
+# block but is not Arabic, so the range stops at U+FEFC.
+_ARABIC_RANGES = (
+    (0x0600, 0x06FF),
+    (0x0750, 0x077F),
+    (0x0870, 0x08FF),
+    (0xFB50, 0xFDFF),
+    (0xFE70, 0xFEFC),
+)
+
+
+def _has_arabic(line: str) -> bool:
+    """True when the line holds any Arabic character."""
+    return any(low <= ord(char) <= high for char in line for low, high in _ARABIC_RANGES)
+
+
+def _arabic_bbox(draw, line: str, font):
+    """khatt's box for a line with Arabic in it.
+
+    Pillow lays Arabic out only where libraqm and FriBiDi are installed, which
+    the Windows wheels are not, so an Arabic hook came out with its letters
+    apart and in reverse order. khatt joins them, right to left. None for a
+    line without Arabic, or when khatt is missing or fails, and the caller
+    then measures and draws the line with Pillow exactly as before.
+    """
+    if not _has_arabic(line):
+        return None
+    try:
+        from khatt import pillow as khatt_pillow
+        return khatt_pillow.textbbox(draw, (0, 0), line, font=font, stroke_width=3)
+    except ImportError:
+        return None      # not installed: Pillow draws it, as it did before khatt
+    except Exception:
+        log.warning("khatt could not measure an Arabic title line; using Pillow",
+                    exc_info=True)
+        return None
+
+
+def _draw_arabic(draw, line: str, font, y: float) -> bool:
+    """Draw a line with Arabic in it through khatt, centred at height y.
+    False when the line has no Arabic or khatt can't draw it, so the caller
+    draws it with Pillow."""
+    box = _arabic_bbox(draw, line, font)
+    if box is None:
+        return False
+    try:
+        from khatt import pillow as khatt_pillow
+        x = (WIDTH - (box[2] - box[0])) / 2
+        khatt_pillow.text(draw, (x, y - box[1]), line, font=font, fill=(255, 255, 255),
+                          stroke_width=3, stroke_fill=(0, 0, 0))
+    except Exception:
+        log.warning("khatt could not draw an Arabic title line; using Pillow",
+                    exc_info=True)
+        return False
+    return True

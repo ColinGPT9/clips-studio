@@ -9,6 +9,7 @@ progress hook and render loop), raising CancelledError to unwind cleanly.
 import subprocess
 import threading
 import time
+from collections.abc import Callable
 from contextlib import contextmanager
 
 _lock = threading.Lock()
@@ -177,7 +178,8 @@ def run(cmd: list[str]) -> subprocess.CompletedProcess:
     return subprocess.CompletedProcess(cmd, proc.returncode, b"".join(chunks), errors[0] if errors else b"")
 
 
-def run_until_done(cmd: list[str], poll: float = 0.5) -> subprocess.CompletedProcess:
+def run_until_done(cmd: list[str], poll: float = 0.5,
+                   on_progress: Callable[[float], None] | None = None) -> subprocess.CompletedProcess:
     """subprocess.run(cmd, capture_output=True, text=True) for an FFmpeg pass
     that writes to a file, except that it stops FFmpeg and raises
     CancelledError as soon as the video being processed is cancelled.
@@ -187,12 +189,35 @@ def run_until_done(cmd: list[str], poll: float = 0.5) -> subprocess.CompletedPro
     one-time H.264 conversion of a long AV1 recording runs for an hour on a
     laptop, and Cancel and pause did nothing all that time (#309, #314,
     #332). Here the wait wakes every `poll` seconds to ask. Stderr is read
-    on a thread so a chatty FFmpeg never stalls on a full pipe."""
+    on a thread so a chatty FFmpeg never stalls on a full pipe.
+
+    `on_progress`, for a command given `-progress pipe:1`: called from this
+    thread, at most once a wake-up, with how many seconds of the output
+    FFmpeg has written so far (its out_time), so the window can show how far
+    a long pass has got (#309). Without it stdout is thrown away as before."""
     check_active()
-    proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+    proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL,
+                            stdout=subprocess.PIPE if on_progress else subprocess.DEVNULL,
+                            stderr=subprocess.PIPE)
     errors: list[bytes] = []
     reader = threading.Thread(target=lambda: errors.append(proc.stderr.read()), daemon=True)
     reader.start()
+    written = [-1.0]  # seconds of output so far, from the stdout thread
+    progress_reader = None
+    if on_progress:
+        progress_reader = threading.Thread(target=_read_progress, args=(proc.stdout, written), daemon=True)
+        progress_reader.start()
+    told = -1.0
+
+    def tell() -> None:
+        nonlocal told
+        if on_progress and written[0] > told:
+            told = written[0]
+            try:
+                on_progress(told)
+            except Exception:
+                pass  # a broken listener must never stop the pass
+
     try:
         while True:
             try:
@@ -200,10 +225,30 @@ def run_until_done(cmd: list[str], poll: float = 0.5) -> subprocess.CompletedPro
                 break
             except subprocess.TimeoutExpired:
                 check_active()
+                tell()
     except CancelledError:
         proc.kill()
         proc.wait()
         raise
+    if progress_reader is not None:
+        progress_reader.join(5)
+    tell()
     reader.join(5)
     stderr = errors[0].decode("utf-8", "replace") if errors else ""
     return subprocess.CompletedProcess(cmd, proc.returncode, "", stderr)
+
+
+def _read_progress(stream, written: list[float]) -> None:
+    """FFmpeg's `-progress` lines ("key=value", one block a second) into
+    written[0]: seconds of output so far. out_time_us is microseconds, and so
+    is out_time_ms despite its name (an old FFmpeg quirk kept for scripts);
+    N/A before the first frame is skipped."""
+    for raw in iter(stream.readline, b""):
+        key, _, value = raw.decode("utf-8", "replace").strip().partition("=")
+        if key in ("out_time_us", "out_time_ms"):
+            try:
+                micro = int(value)
+            except ValueError:
+                continue
+            if micro >= 0:
+                written[0] = max(written[0], micro / 1_000_000)

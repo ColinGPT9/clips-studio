@@ -218,3 +218,91 @@ def test_the_one_time_conversion_has_its_own_label(worker):
     snap = worker.progress_snapshot(7)
     assert snap["label"] == "Converting video to H.264 (one time)"
     assert snap["percent"] == 15
+
+
+def test_the_conversion_shows_its_own_share_and_time_left(worker):
+    """The conversion has no share of the bar, so its own percentage goes in
+    the label, and the time left is the conversion's alone, from its start:
+    extrapolating the whole job from a bar frozen at 15% made the time left
+    grow for as long as it ran (#309)."""
+    worker._record_progress(7, {"stage": "converting source to H.264"})
+    snap = worker.progress_snapshot(7)
+    assert snap["eta_seconds"] is None  # nothing converted yet: no guess
+    assert snap["label"] == "Converting video to H.264 (one time)"
+    worker._progress[7]["stage_started"] = time.time() - 30
+    worker._record_progress(7, {"stage": "converting source to H.264", "fraction": 0.25})
+    snap = worker.progress_snapshot(7)
+    assert snap["label"] == "Converting video to H.264 (one time) · 25%"
+    assert snap["percent"] == 15  # the bar keeps the stages it had
+    assert 85 <= snap["eta_seconds"] <= 95  # 30 s for a quarter: 90 s to go
+    worker._progress[7]["stage_started"] = time.time() - 60
+    worker._record_progress(7, {"stage": "converting source to H.264", "fraction": 0.5})
+    assert 55 <= worker.progress_snapshot(7)["eta_seconds"] <= 65
+
+
+def test_a_conversion_barely_started_claims_no_time_left(worker):
+    worker._progress[7]["started"] = time.time() - 3600  # a long wait before it
+    worker._record_progress(7, {"stage": "converting source to H.264", "fraction": 0.01})
+    assert worker.progress_snapshot(7)["eta_seconds"] is None
+
+
+def test_the_next_stage_goes_back_to_the_whole_job(worker):
+    worker._record_progress(7, {"stage": "converting source to H.264", "fraction": 0.9})
+    worker._record_progress(7, {"stage": "transcribe", "fraction": 0.5})
+    snap = worker.progress_snapshot(7)
+    assert snap["label"] == "Transcribing speech"
+    assert 255 <= snap["eta_seconds"] <= 275  # 100 s elapsed, 27.5% done: 264 s to go
+
+
+def _node_or_skip(tmp_path, script_body: str):
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("Node isn't available")
+    module = tmp_path / "jobProgress.ts"
+    module.write_text(JOB_PROGRESS.read_text(encoding="utf-8"), encoding="utf-8")
+    script = f"const m = await import({json.dumps(module.as_uri())});" + script_body
+    r = subprocess.run([node, "--experimental-strip-types", "--no-warnings", "--input-type=module", "-e", script],
+                       capture_output=True, text=True, timeout=120)
+    if r.returncode != 0 and "strip-types" in r.stderr:
+        pytest.skip("this Node can't run TypeScript directly")
+    assert r.returncode == 0, r.stderr
+    return json.loads(r.stdout)
+
+
+def test_the_app_shows_the_conversion_share_and_a_time_left_that_falls(tmp_path):
+    """applyEvent and etaSeconds in jobProgress.ts, run under Node: while the
+    bar is frozen at 15% for the conversion, the time left counts down with
+    the conversion instead of growing with the clock (#309)."""
+    out = _node_or_skip(tmp_path, """
+        const conv = 'converting source to H.264';
+        let p = m.applyEvent(m.emptyProgress, { type: 'job', status: 'running' });
+        p = m.applyEvent(p, { type: 'progress', stage: 'download', fraction: 1 });
+        p = m.applyEvent(p, { type: 'progress', stage: conv });
+        const t0 = p.stageStartedAt;
+        const start = p.startedAt;
+        // Time left before any share is known, long after the job started.
+        const before = m.etaSeconds({ ...p, startedAt: t0 - 600000 }, t0 + 120000);
+        const labels = [p.label], fractions = [p.fraction], etas = [];
+        // Converting steadily: 10% every 20 s.
+        for (const [f, sec] of [[0.1, 20], [0.2, 40], [0.4, 80], [0.8, 160]]) {
+          p = m.applyEvent(p, { type: 'progress', stage: conv, fraction: f });
+          labels.push(p.label); fractions.push(p.fraction);
+          etas.push(Math.round(m.etaSeconds(p, t0 + sec * 1000)));
+        }
+        const sameStart = p.stageStartedAt === t0;
+        p = m.applyEvent(p, { type: 'progress', stage: 'transcribe', fraction: 0 });
+        console.log(JSON.stringify({ before, labels, fractions, etas, sameStart,
+                                     after: p.label, afterStage: p.stage, kept: p.startedAt === start }));
+    """)
+    assert out["before"] is None
+    assert out["labels"] == ["Converting video to H.264 (one time)",
+                             "Converting video to H.264 (one time) · 10%",
+                             "Converting video to H.264 (one time) · 20%",
+                             "Converting video to H.264 (one time) · 40%",
+                             "Converting video to H.264 (one time) · 80%"]
+    assert all(f == pytest.approx(0.15) for f in out["fractions"])  # the bar keeps its stages
+    assert out["etas"] == [180, 160, 120, 40]
+    assert out["etas"] == sorted(out["etas"], reverse=True)
+    assert out["sameStart"] is True
+    assert out["after"] == "Transcribing speech" and out["afterStage"] == "transcribe"
+    assert out["kept"] is True

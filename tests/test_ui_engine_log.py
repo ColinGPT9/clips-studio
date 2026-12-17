@@ -115,7 +115,7 @@ def test_the_packaged_engine_writes_its_stderr_to_the_log():
     # stderr only: stdout carries a line for every request the engine serves.
     assert re.search(r"\[\s*'ignore'\s*,\s*'ignore'\s*,\s*log\s*\]", packaged)
     assert "stdio: 'ignore'," not in packaged
-    assert "backend?.on('error'" in body or "backend.on('error'" in body
+    assert "child?.on('error'" in body or "backend?.on('error'" in body
     assert "noteEngineLog(" in body
     # Dev mode still shows the engine in the developer's terminal.
     assert "stdio: 'inherit'" in body
@@ -126,3 +126,108 @@ def test_the_models_page_has_a_message_for_a_dead_engine():
     assert "offlineReason(" in src
     assert "engine isn" in src
     assert "Ollama isn’t reachable" in src
+
+
+# ---- #341 hardening: a restart once, Ollama's failures noted, setup says why --------------------
+
+def test_a_restart_adds_to_the_log_and_keeps_the_run_before(tmp_path):
+    logs = tmp_path / "logs"
+    _open_and_write(tmp_path, logs, "run before\n")
+    _open_and_write(tmp_path, logs, "crashed on start\n")
+    _run(tmp_path, MAIN / "engineLog.ts",
+         "const fs = await import('node:fs');"
+         f"const fd = m.openEngineLog({json.dumps(str(logs))}, true);"
+         "fs.writeSync(fd, 'second try\\n'); fs.closeSync(fd); console.log('null');")
+    text = (logs / "engine.log").read_text(encoding="utf-8")
+    assert "crashed on start" in text
+    assert "restarted the engine once" in text
+    assert text.endswith("second try\n")
+    assert (logs / "engine.prev.log").read_text(encoding="utf-8").endswith("run before\n")
+
+
+def test_ollama_failures_are_noted_in_its_log(tmp_path):
+    logs = tmp_path / "logs"
+    logs.mkdir()
+    (logs / "ollama.log").write_text("ollama output\n", encoding="utf-8")
+    _run(tmp_path, MAIN / "engineLog.ts",
+         f"m.noteOllamaLog({json.dumps(str(logs))}, 'Clips Kitty could not start Ollama: spawn EPERM');console.log('null');")
+    text = (logs / "ollama.log").read_text(encoding="utf-8")
+    assert text.startswith("ollama output\n")
+    assert text.rstrip().endswith("Clips Kitty could not start Ollama: spawn EPERM")
+    blocker = tmp_path / "blocked"
+    blocker.write_text("x", encoding="utf-8")
+    assert _run(tmp_path, MAIN / "engineLog.ts",
+                f"m.noteOllamaLog({json.dumps(str(blocker))}, 'x');console.log('true');") is True
+
+
+@pytest.mark.parametrize("code, ran_ms, restarted, stopping, expected", [
+    (1, 2_000, False, False, True),       # died on start-up: one more try
+    (3221225477, 29_000, False, False, True),  # a Windows crash code, still early
+    (1, 31_000, False, False, False),     # ran a while first: not a start-up failure
+    (1, 2_000, True, False, False),       # already had its one restart: never loops
+    (1, 2_000, False, True, False),       # this app stopped it (quit, update)
+    (0, 2_000, False, False, False),      # a clean exit is not a failure
+    (None, 2_000, False, False, False),   # killed by a signal
+])
+def test_the_engine_is_restarted_once_only_after_an_early_failure(tmp_path, code, ran_ms, restarted, stopping, expected):
+    exit_ = {"code": code, "ranMs": ran_ms, "restarted": restarted, "stopping": stopping}
+    assert _run(tmp_path, MAIN / "engineLog.ts",
+                f"console.log(JSON.stringify(m.shouldRestartEngine({json.dumps(exit_)})));") is expected
+
+
+def _function_body(src: str, name: str) -> str:
+    start = src.index(f"function {name}")
+    return src[start:src.index("\nfunction ", start + 1)]
+
+
+def test_start_backend_restarts_the_installed_engine_once():
+    body = _function_body((MAIN / "index.ts").read_text(encoding="utf-8"), "startBackend")
+    assert "function startBackend(restart = false)" in body
+    assert "openEngineLog(logDir, restart)" in body
+    assert "shouldRestartEngine({" in body and "restarted: restart" in body
+    assert "startBackend(true)" in body
+    # Only the installed engine; a developer's own Python is left alone.
+    assert body.index("if (!app.isPackaged) return") < body.index("startBackend(true)")
+    # Stopped by this app (stopChildren lets go of it first) is not a crash.
+    assert "backend !== child" in body and "quitting" in body
+    assert "starting it once more" in body
+
+
+def test_start_ollama_notes_its_failures_in_ollama_log():
+    body = _function_body((MAIN / "index.ts").read_text(encoding="utf-8"), "startOllama")
+    assert "noteOllamaLog(logDir, `Clips Kitty could not start Ollama" in body
+    assert "noteOllamaLog(logDir, `--- Ollama exited with code" in body
+    assert "ollama === child" in body
+    # No fallback to a system Ollama on the default port.
+    assert "11434" not in body
+
+
+def test_the_logs_folder_is_opened_by_main_from_a_fixed_path():
+    main = (MAIN / "index.ts").read_text(encoding="utf-8")
+    handler = main[main.index("ipcMain.handle('open-logs-folder'"):]
+    handler = handler[:handler.index("\n})\n")]
+    assert "shell.openPath(dir)" in handler
+    assert "appLogsFolder()" in handler
+    # The page passes nothing, so it can't name another folder to open.
+    assert "async () =>" in handler
+    preload = (ROOT / "ui" / "src" / "preload" / "index.ts").read_text(encoding="utf-8")
+    assert "openLogsFolder: (): Promise<boolean> => ipcRenderer.invoke('open-logs-folder')" in preload
+    assert "logsFolder: (): Promise<string> => ipcRenderer.invoke('logs-folder')" in preload
+
+
+def test_setup_says_when_the_engine_is_down_and_offers_its_logs():
+    src = (RENDERER / "components" / "SetupWizard.tsx").read_text(encoding="utf-8")
+    assert "give it a few seconds and try again" not in src
+    catch = src[src.index("const refresh = useCallback"):]
+    catch = catch[catch.index("} catch {"):catch.index("} finally {")]
+    assert "offlineReason(api.health)" in catch
+    assert "reason === 'engine'" in catch
+    assert "The Clips Kitty engine isn’t running" in catch
+    # The other branch: the engine answers, so it isn't called down.
+    assert "The Clips Kitty engine is running, but its setup check" in catch
+    assert "openLogsFolder" in src and "t('Open logs folder')" in src
+    # The button only with the engine-down message.
+    button = src.index("t('Open logs folder')")
+    assert src.rfind("offline === 'engine' && (", 0, button) != -1
+    # Just opened: most likely still starting, so no alarm yet.
+    assert "t('Starting the Clips Kitty engine…')" in src

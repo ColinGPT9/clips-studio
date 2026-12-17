@@ -12,6 +12,11 @@ export interface JobProgress {
   videoId: string
   /** Remote rendering only: where the current clip is ("on Gaming PC · rendering"). */
   remote?: string
+  /** The stage the last event was in, and when it started (ms). */
+  stage?: string
+  stageStartedAt?: number
+  /** The one-time H.264 conversion only: how much of it is done (0..1). */
+  stageFraction?: number
 }
 
 const STAGES: Record<string, { base: number; weight: number; label: string }> = {
@@ -39,6 +44,16 @@ const STAGES: Record<string, { base: number; weight: number; label: string }> = 
   edit: { base: 0.7, weight: 0.08, label: 'Suggesting edits' },
   render: { base: 0.78, weight: 0.22, label: 'Rendering clips' }
 }
+
+/** The one-time H.264 conversion has no share of the bar (weight 0.0):
+ *  taking one would move every later stage. Its own percentage goes in the
+ *  label, and the time left is the conversion's alone, measured from when it
+ *  started. Extrapolating the whole job from a bar frozen at 15% gave an
+ *  estimate that only grew while it ran (#309). Kept identical to
+ *  server/jobs.py. */
+export const CONVERT_STAGE = 'converting source to H.264'
+/** Below this share converted, a time left for the conversion is noise. */
+const CONVERT_ETA_FROM = 0.03
 
 /** A stage's label while a Marketplace plugin works in it, before its name. */
 const PLUGIN_LABELS: Record<'ranking' | 'understand' | 'edit', string> = {
@@ -87,6 +102,12 @@ export function applyEvent(p: JobProgress, e: StudioEvent): JobProgress {
   const videoId = e.video_id || p.videoId
   const stage = STAGES[e.stage ?? '']
   if (!stage) return { ...p, active: true, startedAt, title, videoId }
+  const stageName = e.stage ?? ''
+  const stageStartedAt = p.stage === stageName && p.stageStartedAt ? p.stageStartedAt : Date.now()
+  const converted =
+    stageName === CONVERT_STAGE && typeof e.fraction === 'number'
+      ? Math.min(1, Math.max(0, e.fraction))
+      : undefined
 
   // A download with no byte figure yet is just starting: a placeholder half
   // would hold the bar at 8% (it never moves backwards) and hide the real bytes.
@@ -108,7 +129,9 @@ export function applyEvent(p: JobProgress, e: StudioEvent): JobProgress {
       ? `Rendering clip ${e.clip}/${e.total}${remote ? ` · ${remote}` : ''}`
       : e.plugin && (e.stage === 'ranking' || e.stage === 'understand' || e.stage === 'edit')
         ? `${PLUGIN_LABELS[e.stage]} ${e.plugin}`
-        : stage.label
+        : converted !== undefined
+          ? `${stage.label} · ${Math.round(converted * 100)}%`
+          : stage.label
 
   return {
     active: true,
@@ -117,14 +140,24 @@ export function applyEvent(p: JobProgress, e: StudioEvent): JobProgress {
     fraction: Math.max(fraction, p.fraction), // progress never moves backwards
     startedAt,
     videoId,
-    ...(remote ? { remote } : {})
+    ...(remote ? { remote } : {}),
+    stage: stageName,
+    stageStartedAt,
+    ...(converted !== undefined ? { stageFraction: converted } : {})
   }
 }
 
 /** Remaining seconds, extrapolated from elapsed time vs fraction complete.
  *  Recomputed against a live clock, so it counts down between events. */
 export function etaSeconds(p: JobProgress, now: number): number | null {
-  if (!p.active || p.fraction < 0.06) return null // too early to estimate honestly
+  if (!p.active) return null
+  // The one-time conversion: its own time left, from its own start (#309).
+  if (p.stage === CONVERT_STAGE) {
+    const f = p.stageFraction
+    if (f === undefined || f < CONVERT_ETA_FROM || !p.stageStartedAt) return null
+    return Math.max(0, ((now - p.stageStartedAt) / 1000) * (1 - f) / f)
+  }
+  if (p.fraction < 0.06) return null // too early to estimate honestly
   const elapsed = (now - p.startedAt) / 1000
   return Math.max(0, (elapsed * (1 - p.fraction)) / p.fraction)
 }
