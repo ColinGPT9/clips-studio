@@ -3,10 +3,17 @@ import { api, errorText } from '../lib/api'
 import { isChecking, pullPercent, pullStep } from '../lib/modelPull'
 import { useEvents } from '../lib/useEvents'
 import { useEditorCover } from '../lib/editorCover'
+import { t } from '../lib/i18n'
+import { offlineReason } from '../lib/offlineReason'
 import type { ModelPull, Preflight, PreflightCheck, SystemStats } from '../lib/types'
 import OpenRouterPrompt from './OpenRouterPrompt'
 
 const DONE_KEY = 'setup-wizard-done'
+
+/** For this long after the window opens, an engine that doesn't answer is
+ *  taken to be still starting, which it can take a while to do on a slow PC
+ *  or the first time after installing. */
+const STARTING_MS = 20_000
 
 /** Has the wizard been completed on this machine? */
 export function setupDone(): boolean {
@@ -86,10 +93,16 @@ export default function SetupWizard({ onClose }: { onClose: () => void }): JSX.E
   const [pullRunning, setPullRunning] = useState(false)
   const [canRetry, setCanRetry] = useState(false)
   const [error, setError] = useState('')
+  // Why the setup check got no answer. 'engine': the engine itself isn't
+  // answering, so the message says so and offers its log (#341), instead of
+  // the old "give it a few seconds" that the reporter kept waiting on.
+  // 'starting': the same, but so soon after the window opened that it is most
+  // likely still starting. 'ollama': the engine answers but its check failed.
+  const [offline, setOffline] = useState<'engine' | 'starting' | 'ollama' | null>(null)
+  const openedAt = useRef(Date.now())
 
   const refresh = useCallback(async (): Promise<Preflight | null> => {
     setChecking(true)
-    setError('')
     try {
       // The recommendation comes from the SERVER, which owns the one hardware
       // table. Deciding it here as well produced advice that contradicted the
@@ -100,12 +113,20 @@ export default function SetupWizard({ onClose }: { onClose: () => void }): JSX.E
         api.models().catch(() => null)
       ])
       setPre(p)
+      setError('')
+      setOffline(null)
       if (s) setStats(s)
       if (m?.recommended) setRec(m.recommended)
       return p
-    } catch (e) {
+    } catch {
+      // The message stays up while the next looks run, rather than blinking
+      // off and on every five seconds.
+      const reason = await offlineReason(api.health)
+      setOffline(reason === 'engine' && Date.now() - openedAt.current < STARTING_MS ? 'starting' : reason)
       setError(
-        'Could not reach the Clips Kitty engine. If you just installed, give it a few seconds and try again.'
+        reason === 'engine'
+          ? t('The Clips Kitty engine isn’t running, so setup can’t check anything yet.')
+          : t('The Clips Kitty engine is running, but its setup check didn’t answer. Clips Kitty tries again by itself.')
       )
       return null
     } finally {
@@ -368,9 +389,26 @@ export default function SetupWizard({ onClose }: { onClose: () => void }): JSX.E
                   />
                 )
               })()}
-              {error && (
+              {error && offline === 'starting' && (
+                <p className="text-sm text-muted mt-4">{t('Starting the Clips Kitty engine…')}</p>
+              )}
+              {error && offline !== 'starting' && (
                 <div className="mt-4 bg-red-500/10 border border-red-500/30 text-red-400 text-sm rounded-lg px-4 py-2.5">
-                  {error}
+                  <p>{error}</p>
+                  {offline === 'engine' && (
+                    <>
+                      <p className="mt-1.5">
+                        {t('Restart Clips Kitty. If it happens again, check that your antivirus hasn’t blocked or removed api.exe, then reinstall. engine.log in the logs folder says why the engine stopped.')}
+                      </p>
+                      <button
+                        className="btn-ghost !py-1.5 mt-2"
+                        title={t('Opens the folder with engine.log and ollama.log. Attach them to a bug report so we can see what went wrong.')}
+                        onClick={() => void window.studio.openLogsFolder()}
+                      >
+                        {t('Open logs folder')}
+                      </button>
+                    </>
+                  )}
                 </div>
               )}
               {!pre && !error && <p className="text-sm text-muted mt-4">Checking…</p>}
