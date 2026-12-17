@@ -7,7 +7,6 @@ import { t } from '../lib/i18n'
 import { offlineReason } from '../lib/offlineReason'
 import type { ModelPull, Preflight, PreflightCheck, SystemStats } from '../lib/types'
 import OpenRouterPrompt from './OpenRouterPrompt'
-import { t } from '../lib/i18n'
 
 const DONE_KEY = 'setup-wizard-done'
 
