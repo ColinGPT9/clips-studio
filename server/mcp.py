@@ -1340,10 +1340,14 @@ def _make_voiceover(args: dict) -> str:
                     **({"line": line} if line else {})}
             got = _request("POST", f"/clips/{int(clip_id)}/voiceover", sent, timeout=VOICEOVER_TIMEOUT_S)
         elif line:
-            sent = {"text": script, **{k: body[k] for k in ("voice", "language", "speed") if k in body}}
+            # agent: the paid-voice limits for apps (ElevenLabs only when it
+            # is the chosen voice, 5,000 characters a call). The clip route
+            # applies them by itself.
+            sent = {"text": script, "agent": True,
+                    **{k: body[k] for k in ("voice", "language", "speed") if k in body}}
             got = _request("POST", f"/editor/{project_id}/voiceover/{line}/redo", sent, timeout=VOICEOVER_TIMEOUT_S)
         else:
-            got = _request("POST", f"/editor/{project_id}/voiceover", {**body, "script": script},
+            got = _request("POST", f"/editor/{project_id}/voiceover", {**body, "script": script, "agent": True},
                            timeout=VOICEOVER_TIMEOUT_S)
     except urllib.error.HTTPError as e:
         if e.code >= 500:
@@ -2084,7 +2088,9 @@ TOOLS: list[dict] = [
             "line (an id from an earlier answer) and put that line's new words in script. Uses the person's "
             "chosen voice (Settings > Voice) unless voice is given: leave voice out unless they named one. "
             "It never switches voice on its own: a closed voice app or an ElevenLabs key problem is reported. "
-            "ElevenLabs is paid from the person's own account, so never call this again after it was refused."
+            "ElevenLabs is paid from the person's own account: it is used only when it is their chosen voice, "
+            "at most 5,000 characters a call, and the answer says how many characters were sent. Never call "
+            "this again after it was refused."
         ),
         "inputSchema": {
             "type": "object",
@@ -2096,7 +2102,8 @@ TOOLS: list[dict] = [
                 "voice": {"type": "string", "description": "A voice id (kokoro:af_heart, voicebox:<id>, "
                           "voicestudio:<id>, elevenlabs:<id>) or a voice's name. Leave it out for the person's "
                           "default."},
-                "language": {"type": "string", "description": "Two-letter code. Default en."},
+                "language": {"type": "string", "description": "Two-letter code. Default en (for a redo: the "
+                             "line's own)."},
                 "start": {"type": "number", "description": "Seconds into the clip. Default: the editor's "
                           "playhead when the clip is open there, else 0."},
                 "captions": {"type": "boolean", "description": "Captions timed to the words. Default true."},

@@ -768,10 +768,14 @@ export const api = {
     fallback_to_builtin?: boolean
     elevenlabs_model?: string
   }) => voiceRequest<VoiceStatus>('/voice/engine', { method: 'POST', body: JSON.stringify(changes) }),
-  /** The chosen engine's voices for a language (or `engine`'s). */
-  voiceList: (language: string, engine?: string) =>
+  /** The chosen engine's voices for a language (or `engine`'s). `strict`:
+   *  never the built-in voices in place of a closed voice app (the
+   *  voice-over pane). */
+  voiceList: (language: string, engine?: string, strict = false) =>
     voiceRequest<VoiceList>(
-      `/voice/voices?language=${encodeURIComponent(language)}` + (engine ? `&engine=${encodeURIComponent(engine)}` : '')
+      `/voice/voices?language=${encodeURIComponent(language)}` +
+        (engine ? `&engine=${encodeURIComponent(engine)}` : '') +
+        (strict ? '&strict=true' : '')
     ),
   /** ElevenLabs on the person's own key: checked with ElevenLabs, then kept
    *  on this PC. No answer ever carries the key, only its last four. */

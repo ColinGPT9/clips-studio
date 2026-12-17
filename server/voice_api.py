@@ -167,13 +167,15 @@ def install(app, *, config: dict, data_dir: Path, session_secret: str) -> None:
         return status(data_dir)
 
     @app.get("/voice/voices", dependencies=guarded)
-    def voice_list(language: str, engine: str | None = None):
+    def voice_list(language: str, engine: str | None = None, strict: bool = False):
         """The voices for a language from the chosen engine, or from
         `engine`. A closed voice app answers with an empty list and a plain
-        `message`, not an error."""
+        `message`, not an error. `strict` (the editor's voice-over pane):
+        never the built-in voices in a closed app's place, even when they
+        may stand in for dubs."""
         from voice import voices
 
-        return voices(data_dir, language_of(language), engine)
+        return voices(data_dir, language_of(language), engine, strict=strict)
 
     def audio_answer(path: Path, spoken=None) -> dict:
         from voice import wav

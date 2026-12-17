@@ -397,3 +397,107 @@ def test_with_no_start_it_begins_at_the_editors_playhead(env):
     env.app.state.live_bridge = None
     assert env.client.post(f"/editor/{env.data.project_id}/voiceover",
                            json={"script": "Not shown."}).json()["start"] == 0.0
+
+
+# ---- fix round 1 -----------------------------------------------------------------------------------------
+
+def test_a_redo_by_clip_with_no_language_keeps_the_lines_own(env, monkeypatch):
+    from voice.engines import kokoro
+
+    monkeypatch.setattr(kokoro, "speaks", lambda language: language in ("en", "es"))
+    env.app.state.live_bridge = LiveBridge(env.data)
+    made = env.client.post("/clips/7/voiceover", json={"script": "Hola a todos.", "language": "es",
+                                                      "voice": "kokoro:ef_dora"}).json()
+    assert made["language"] == "es"
+    line = made["lines"][0]["line"]
+    again = env.client.post("/clips/7/voiceover", json={"script": "Hola otra vez.", "line": line})
+    assert again.status_code == 200, again.text
+    listed = env.client.get(f"/editor/{env.data.project_id}/voiceover").json()["lines"]
+    assert listed[0]["language"] == "es" and listed[0]["voice"] == "kokoro:ef_dora"
+    # A make by clip with no language is English, as before.
+    assert env.client.post("/clips/7/voiceover", json={"script": "Hello."}).json()["language"] == "en"
+
+
+def test_the_pane_never_gets_the_built_in_voices_for_a_closed_voice_app(env):
+    import voice
+    from voice import settings as voice_settings
+
+    env.app.state.live_bridge = LiveBridge(env.data)
+    voice_settings.update(env.data.data_dir, engine="voicebox", fallback_to_builtin=True)
+    loose = voice.voices(env.data.data_dir, "en", "voicebox")
+    strict = voice.voices(env.data.data_dir, "en", "voicebox", strict=True)
+    assert loose["voices"] and strict["voices"] == [] and strict["default"] is None
+    assert strict["message"] == "Open Voicebox to use it."
+    # A built-in voice sent with the pane's engine (Voicebox) is refused, never spoken.
+    r = env.client.post(f"/editor/{env.data.project_id}/voiceover",
+                        json={"script": "Hi.", "voice": "kokoro:af_heart", "engine": "voicebox"})
+    assert r.status_code == 409 and r.json()["detail"]["code"] == "wrong_engine"
+    # A voice named by its name looks only at the closed app: it says so.
+    r = env.client.post(f"/editor/{env.data.project_id}/voiceover", json={"script": "Hi.", "voice": "Heart"})
+    assert r.status_code == 409 and r.json()["detail"]["message"] == "Open Voicebox to use it."
+    assert env.spoken == [] and env.app.state.live_bridge.patches == []
+
+
+def test_apps_use_elevenlabs_only_when_chosen_capped_and_said(env, monkeypatch):
+    from server import voiceover_api
+    from voice import settings as voice_settings
+    from voice.engines import elevenlabs as el
+
+    env.app.state.live_bridge = LiveBridge(env.data)
+    with elevenlabs() as fake:
+        monkeypatch.setenv(el.ENV_URL, fake.base)
+        el.save_key(env.data.data_dir, EL_KEY)
+        # Settings say the built-in voice: an app can't pick ElevenLabs by id.
+        r = env.client.post("/clips/7/voiceover", json={"script": "Paid?", "voice": "elevenlabs:v-rachel"})
+        assert r.status_code == 409 and r.json()["detail"]["code"] == "not_chosen"
+        r = env.client.post(f"/editor/{env.data.project_id}/voiceover",
+                            json={"script": "Paid?", "voice": "elevenlabs:v-rachel", "agent": True})
+        assert r.status_code == 409 and r.json()["detail"]["code"] == "not_chosen"
+        voice_settings.update(env.data.data_dir, engine="elevenlabs")
+        long = "\n".join(["word " * 600] * 2)
+        r = env.client.post("/clips/7/voiceover", json={"script": long})
+        assert r.status_code == 400 and r.json()["detail"]["code"] == "too_long"
+        assert fake.bodies("/v1/text-to-speech/v-rachel/with-timestamps") == []
+        got = env.client.post("/clips/7/voiceover", json={"script": "One two.\nThree."}).json()
+        assert got["characters"] == len("One two.") + len("Three.")
+        assert voiceover_api.PAID_CHARS.format(n="14") in got["notes"]
+        # The pane itself is not capped, and says what it sent too.
+        pane = env.client.post(f"/editor/{env.data.project_id}/voiceover", json={"script": long}).json()
+        assert pane["characters"] > voiceover_api.AGENT_PAID_CHARS
+
+
+def test_a_failure_part_way_keeps_the_lines_already_spoken_for_the_next_try(env, monkeypatch):
+    from server import voiceover_api
+    from voice.base import VoiceError
+    from voice.engines import kokoro
+
+    env.app.state.live_bridge = LiveBridge(env.data)
+    real = kokoro.speak
+    fail = {"on": True}
+
+    def flaky(text, language, voice_name, out, speed=1.0, seed=None):
+        if fail["on"] and text == "This is the second line.":
+            raise VoiceError("The voice stopped.", "failed")
+        return real(text, language, voice_name, out, speed=speed, seed=seed)
+
+    monkeypatch.setattr(kokoro, "speak", flaky)
+    r = env.client.post(f"/editor/{env.data.project_id}/voiceover", json={"script": LINES})
+    assert r.status_code >= 400 and env.app.state.live_bridge.patches == []
+    folder = registry.folder(env.data.data_dir, env.data.project_id) / "voiceover"
+    kept = json.loads((folder / voiceover_api.TAKES_FILE).read_text(encoding="utf-8"))
+    assert len(kept) == 1 and len(list(folder.glob("*.wav"))) == 1
+    fail["on"] = False
+    before = len(env.spoken)
+    got = env.client.post(f"/editor/{env.data.project_id}/voiceover", json={"script": LINES}).json()
+    assert [s[1] for s in env.spoken[before:]] == LINES.splitlines()[1:]     # line 1 not spoken again
+    assert voiceover_api.REUSED.format(n=1) in got["notes"]
+    assert not (folder / voiceover_api.TAKES_FILE).exists()                   # used: no longer kept
+    assert len(list(folder.glob("*.wav"))) == 3
+
+
+def test_a_saved_project_that_cant_be_opened_is_said_before_anything_is_spoken(env):
+    for f in env.data.project_dir.iterdir():
+        f.unlink()
+    r = env.client.post(f"/editor/{env.data.project_id}/voiceover", json={"script": LINES})
+    assert r.status_code == 409 and r.json()["detail"]["code"] == "damaged"
+    assert env.spoken == [] and env.editor.calls == []

@@ -224,7 +224,9 @@ To redo one line, select its piece (or one of its captions) on the timeline: the
 
 If your clip's own captions show at the same time as the voice-over's, the pane says so: turn one caption lane off on the timeline if you only want one.
 
-You can also ask AI Chat: "make a voice-over on this clip that says: ...". It uses your usual voice unless you name another, and it asks what to say if you don't tell it.
+You can also ask AI Chat: "make a voice-over on this clip that says: ...". It uses your usual voice unless you name another, and it asks what to say if you don't tell it. AI Chat and other apps use ElevenLabs only when it is your voice in Settings → Voice, send at most 5,000 characters at a time, and say how many characters went to your ElevenLabs account. The pane says that too after each voice-over made with ElevenLabs.
+
+If a voice-over stops part-way (a voice app closed, ElevenLabs ran out of credits), the lines already spoken are kept for an hour. Press **Make voice-over** again with the same script and voice and they are used again instead of being spoken (and paid for) twice.
 
 ### Voices and videos that earn money
 
@@ -239,6 +241,7 @@ Some voices may not be used in videos that earn money. Clips Kitty marks those w
 - If the voice you picked can't speak when the dub is made, the dub ends as failed and tells you why. It never says it exported a dubbed video that wasn't made.
 - A voice-over never switches to another voice: with Voicebox or VoiceStudio closed it says **Open Voicebox to use it** (or VoiceStudio) and adds nothing, even if you allowed the built-in voice to stand in for dubs.
 - A voice-over's sound files are kept with the editor project, so they are still there when you open it again.
+- A voice-over stays on the clip's own tab. The tabs made on the Other languages page don't copy it: they have their own dub, and the voice-over's words aren't translated.
 
 ## The editor
 

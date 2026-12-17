@@ -267,12 +267,18 @@ def test_a_3_0_project_keeps_its_own_captions_as_the_clips(tmp_path):
     assert [c["id"] for c in languages.caption_items(timeline, {})] == ["c2", "c3"]
 
 
-def test_a_language_tab_copies_voice_over_pieces_as_plain_pieces(tmp_path):
+def test_a_language_tab_leaves_the_voice_over_on_the_clips_own_tab(tmp_path):
     applied = _three_line(tmp_path, _captioned_project())
     source = doc.view(applied)["timelines"][0]
+    voice_lanes = {t["id"] for t in source["tracks"] if t.get("kittyRole") in languages.VOICE_ROLES}
+    assert voice_lanes and [c for c in source["clips"] if "kittyVoice" in c]
     n = iter(range(100))
     tab = languages._tab_for(source, "es", {}, lambda p: f"new:z{p}{next(n)}", set(), False)
     assert not [c for c in tab["clips"] if "kittyVoice" in c]
+    assert not [t for t in tab["tracks"] if t.get("kittyRole") in languages.VOICE_ROLES]
+    kept = {c[doc.SOURCE] for c in tab["clips"]}
+    assert kept == {c["id"] for c in source["clips"] if "kittyVoice" not in c and c["trackId"] not in voice_lanes}
+    assert kept
 
 
 def test_only_the_voice_over_adds_voice_over_lines(tmp_path):

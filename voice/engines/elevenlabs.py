@@ -69,6 +69,10 @@ NOT_ALLOWED = "Your ElevenLabs plan or key can't use this voice or model."
 LIMITED = "ElevenLabs is busy or your plan's limit was reached. Try again in a minute."
 NO_VOICE = "That ElevenLabs voice is gone from your account. Pick another."
 UNREACHABLE = "Could not reach ElevenLabs. Check your internet connection."
+NEEDS_VOICES_READ = ("Your ElevenLabs key can't read your voices. On ElevenLabs, give the key the Voices "
+                     "permission (read), then save it again.")
+NEEDS_SPEECH = ("Your ElevenLabs key can't make speech. On ElevenLabs, give the key the Text to Speech "
+                "permission, then try again.")
 
 _sleep = time.sleep              # a test makes the retry wait instant
 _cache_lock = threading.Lock()
@@ -177,10 +181,18 @@ def _detail(body: bytes) -> tuple[str, str]:
     return code, " ".join(redact_secrets(message).split())[:200]
 
 
-def _refusal(status: int, code: str, message: str) -> VoiceError:
-    """An HTTP error as the plain sentence the person reads."""
+def _refusal(status: int, code: str, message: str, path: str = "") -> VoiceError:
+    """An HTTP error as the plain sentence the person reads. A key limited
+    to some permissions (ElevenLabs' scoped keys) is told which one it
+    lacks, not that it was refused."""
     if "quota" in code or "credits" in code or status == 402:
         return VoiceError(NO_CREDITS, "no_credits")
+    if status in (401, 403) and "missing_permission" in code:
+        if path.startswith("/v1/text-to-speech"):
+            return VoiceError(NEEDS_SPEECH, "not_allowed")
+        if path.startswith("/v2/voices"):
+            return VoiceError(NEEDS_VOICES_READ, "not_allowed")
+        return VoiceError(NOT_ALLOWED, "not_allowed")
     if status == 401:
         return VoiceError(BAD_KEY, "bad_key")
     if status == 403:
@@ -222,7 +234,7 @@ def _call(key: str, method: str, path: str, *, query: dict | None = None, body: 
         if e.code == 429 and retry and ("system_busy" in code or "rate_limit" in code):
             _sleep(2.0)
             return _call(key, method, path, query=query, body=body, timeout=timeout, retry=False)
-        raise _refusal(e.code, code, message) from None
+        raise _refusal(e.code, code, message, path) from None
     except VoiceError:
         raise
     except (urllib.error.URLError, OSError, ValueError, http.client.HTTPException) as e:
@@ -340,6 +352,11 @@ def clamp_speed(speed: float) -> float:
     return max(SPEED_MIN, min(SPEED_MAX, float(speed or 1.0)))
 
 
+def stitches(model: str | None) -> bool:
+    """Whether `model` takes previous_text / next_text (not Eleven v3)."""
+    return not str(model or "").lower().startswith("eleven_v3")
+
+
 _SENTENCE_END = re.compile(r"(?<=[.!?。！？])\s+")
 
 
@@ -398,6 +415,10 @@ def speak(data_dir, text: str, language: str, voice: str, out: Path, *, speed: f
             body["seed"] = int(seed) % (2 ** 32)
         before = pieces[n - 1] if n > 0 else previous_text
         after = pieces[n + 1] if n + 1 < len(pieces) else next_text
+        # Eleven v3 does not take the lines around (ElevenLabs' request
+        # stitching is not offered on it): those fields are left out.
+        if not stitches(model):
+            before = after = None
         if before:
             body["previous_text"] = before[-1000:]
         if after:

@@ -202,6 +202,27 @@ def test_each_refusal_is_its_own_plain_sentence(data, standin, tmp_path, key, vo
     assert not (tmp_path / "x.wav").exists()
 
 
+def test_a_key_without_the_voices_permission_is_told_which_it_needs(data, standin, tmp_path):
+    with pytest.raises(VoiceError) as got:
+        el.check_key("scoped-00000000000")
+    assert got.value.code == "not_allowed" and "Voices permission" in str(got.value)
+    assert "did not accept" not in str(got.value)
+    el.save_key(data, "scoped-00000000000")
+    el.speak(data, "Hi.", "en", "v-rachel", tmp_path / "x.wav")   # speaking needs no voice list
+    assert (tmp_path / "x.wav").exists()
+
+
+def test_eleven_v3_is_not_sent_the_lines_around(data, standin, tmp_path):
+    el.save_key(data, EL_KEY)
+    el.speak(data, "Two.", "en", "v-adam", tmp_path / "a.wav", previous_text="One.", next_text="Three.",
+             model="eleven_v3")
+    el.speak(data, "Two.", "en", "v-adam", tmp_path / "b.wav", previous_text="One.", next_text="Three.",
+             model="eleven_multilingual_v2")
+    v3, v2 = standin.bodies("/v1/text-to-speech/v-adam/with-timestamps")
+    assert "previous_text" not in v3 and "next_text" not in v3
+    assert v2["previous_text"] == "One." and v2["next_text"] == "Three."
+
+
 def test_busy_is_asked_once_more_then_said(data, standin, tmp_path):
     el.save_key(data, "busy-000000000000")
     with pytest.raises(VoiceError) as got:
@@ -365,3 +386,13 @@ def test_continuous_sound_keeps_whispers_times(tmp_path):
     wav = _bursts(tmp_path / "c.wav", [(0.0, 2.0)], 2.0)
     heard = [{"word": "all", "start": 0.2, "end": 0.7}, {"word": "one", "start": 0.7, "end": 1.4}]
     assert align.tighten(heard, wav) == heard
+
+
+def test_inside_connected_speech_an_early_start_moves_to_the_word_after_the_dip(tmp_path):
+    # Two words with only a 20 ms dip between them (no pause): Whisper starts
+    # the second one 120 ms early, on the tail of the first (fix round 1).
+    wav = _bursts(tmp_path / "d.wav", [(0.0, 0.60), (0.62, 1.30)], 1.4)
+    heard = [{"word": "first", "start": 0.0, "end": 0.50}, {"word": "second", "start": 0.50, "end": 1.30}]
+    got = align.tighten(heard, wav)
+    assert got[0]["start"] == 0.0
+    assert got[1]["start"] == pytest.approx(0.62, abs=0.017)        # within one frame at 60 fps
