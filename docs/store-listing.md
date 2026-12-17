@@ -100,7 +100,8 @@ WHAT YOU NEED
 • Windows 10 or 11, 64-bit
 • 16 GB of RAM. This is a requirement, not a suggestion: with less, a video is analysed and then rendering fails.
 • About 20 GB of disk, plus room for your videos
-• A graphics card is not required, but an NVIDIA one makes it substantially faster
+• Processor: Intel Core i3-9100 or AMD Ryzen 3 3200G (2019) or newer. PCs older than 2019 are not supported.
+• Graphics: an NVIDIA RTX 2060 (6 GB) or newer runs the AI on your PC. Without one it still works on the processor, or the AI can run in the cloud through OpenRouter on your own account.
 
 ABOUT THIS RELEASE
 
