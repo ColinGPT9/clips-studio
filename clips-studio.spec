@@ -45,10 +45,12 @@ hiddenimports = []
 #   espeakng_loader — the espeak-ng library and its phoneme data (18 MB),
 #                  found by kokoro_onnx through this package's own directory
 #   phonemizer   — the espeak bridge kokoro_onnx calls, imported by name
+#   khatt        - Arabic thumbnail titles (video/thumbnail.py); its fonts
+#                  are package data, read from its own directory
 for package in ("yt_dlp", "yt_dlp_ejs", "ultralytics", "faster_whisper", "ctranslate2",
                 "curl_cffi", "piper", "onnxruntime", "rapidocr_onnxruntime",
                 "shapely", "pyclipper", "nvidia.cublas",
-                "kokoro_onnx", "espeakng_loader", "phonemizer"):
+                "kokoro_onnx", "espeakng_loader", "phonemizer", "khatt"):
     pkg_datas, pkg_binaries, pkg_hidden = collect_all(package)
     datas += pkg_datas
     binaries += pkg_binaries
