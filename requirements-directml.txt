@@ -1,0 +1,24 @@
+# The release build's onnxruntime on Windows: Microsoft's onnxruntime-directml,
+# the same ONNX Runtime with the DirectML provider added. DirectML is how most
+# Windows apps and games reach any DirectX 12 graphics card, so one path runs
+# on AMD Radeon, Intel Arc and NVIDIA cards alike (core/dml.py, #227, #296).
+# It also runs everything the plain onnxruntime runs on the CPU (Kokoro,
+# RapidOCR, the voice-turn models, Silero VAD, Piper); 1.24.4 was checked to
+# give byte-identical output to 1.26 for all of them.
+#
+# It cannot go in requirements.txt: faster-whisper, Piper, Kokoro and RapidOCR
+# each declare the plain "onnxruntime", and both packages write the same
+# onnxruntime folder. So install it LAST, in place of the plain one:
+#
+#   pip install -r requirements.txt -r requirements-build.txt
+#   pip uninstall -y onnxruntime onnxruntime-directml
+#   pip install --no-deps --require-hashes -r requirements-directml.txt
+#
+# scripts/check_release_deps.py stops a Windows release build that skipped
+# this, or that has both packages in the same folder. Never pip install -U
+# afterwards: it would put the plain onnxruntime back over this one.
+# 1.24.4 is the newest onnxruntime-directml on PyPI (DirectML is in
+# "sustained engineering"); its DirectML.dll is under Microsoft's DirectML
+# licence (licences/Microsoft-DirectML-LICENSE.txt), redistributable inside
+# Windows applications.
+onnxruntime-directml==1.24.4 ; sys_platform == "win32" --hash=sha256:96642a787e5a6f33bf043521c0f06eb1eb663f6b830e5862a2026d03f9c90543

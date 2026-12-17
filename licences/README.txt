@@ -25,6 +25,15 @@ file, copied unchanged from its repository.
                            Kokoro-82M model and voice pack of the built-in voice
   Icons-NOTICE.md          Material Icons (Apache-2.0) and Lucide (ISC), copied
                            from third_party/icons/NOTICE.md
+  Microsoft-DirectML-LICENSE.txt
+                           Microsoft's licence terms for DirectML
+                           (DirectML.dll 1.15.4, inside the onnxruntime-directml
+                           package in resources/backend/_internal/onnxruntime/
+                           capi): the graphics path for AMD, Intel and NVIDIA
+                           cards. Copied unchanged from the Microsoft.AI.DirectML
+                           1.15.4 package (nuget.org), the version of that DLL.
+                           Redistributable inside Windows applications; not
+                           open source
 
 python/ holds the licences of eight bundled Python packages whose installed
 copies carry no licence file:

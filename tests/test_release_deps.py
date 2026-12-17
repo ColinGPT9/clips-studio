@@ -244,3 +244,71 @@ def test_the_spec_refuses_to_freeze_without_the_yolo_weights():
     block = spec[spec.index('for weights in ("yolov8n-pose.pt", "yolov8n.pt"):'):]
     block = block[: block.index("datas += [(str(ROOT / weights)")]
     assert "raise SystemExit" in block
+
+
+# ---- onnxruntime-directml on Windows (#227, #296) --------------------------------
+
+DML = ('onnxruntime-directml==1.24.4 ; sys_platform == "win32" '
+       '--hash=sha256:96642a787e5a6f33bf043521c0f06eb1eb663f6b830e5862a2026d03f9c90543\n')
+
+
+def test_the_real_directml_file_pins_one_hashed_version():
+    text = (ROOT / deps.DIRECTML_FILE).read_text(encoding="utf-8")
+    assert deps.directml_pin(text) == "1.24.4"
+    lines = deps.read_requirements(text)
+    assert len(lines) == 1 and "--hash=sha256:" in lines[0]
+
+
+def test_a_windows_build_needs_onnxruntime_directml_alone_with_its_dll():
+    ok = {"onnxruntime-directml": "1.24.4"}
+    assert deps.directml_problems(DML, ok, WINDOWS, files=(False, True)) == []
+    assert deps.directml_problems(DML, {}, WINDOWS)[0].startswith(
+        "onnxruntime-directml is not installed; requirements-directml.txt wants ==1.24.4. Run: pip uninstall")
+    assert deps.directml_problems(DML, {"onnxruntime-directml": "1.23.0"}, WINDOWS, files=(False, True)) == [
+        "onnxruntime-directml is 1.23.0; requirements-directml.txt wants ==1.24.4"]
+    clash = deps.directml_problems(DML, {**ok, "onnxruntime": "1.32.0"}, WINDOWS, files=(True, True))
+    assert len(clash) == 1 and "onnxruntime 1.32.0 is installed beside onnxruntime-directml" in clash[0]
+    assert "no capi/DirectML.dll" in deps.directml_problems(DML, ok, WINDOWS, files=(False, False))[0]
+
+
+def test_off_windows_the_plain_onnxruntime_is_right():
+    assert deps.directml_problems(DML, {}, LINUX) == []
+
+
+def test_onnxruntime_directml_meets_requirements_txts_onnxruntime_on_windows(tmp_path):
+    root = _fake_root(tmp_path, app="onnxruntime>=1.24.4,<2\n")
+    (root / deps.DIRECTML_FILE).write_text(DML, encoding="utf-8")
+    base = {"pyinstaller": "6.21.0"}
+    assert deps.check(root, installed={**base, "onnxruntime-directml": "1.24.4"}, version_info=(3, 11, 9),
+                      promised=(3, 11), environment=WINDOWS, directml_files=(False, True)) == []
+    # Linux keeps the plain package
+    assert deps.check(root, installed={**base, "onnxruntime": "1.32.0"}, version_info=(3, 11, 9),
+                      promised=(3, 11), environment=LINUX) == []
+    # Windows with only the plain package: the release would ship without DirectML
+    problems = deps.check(root, installed={**base, "onnxruntime": "1.32.0"}, version_info=(3, 11, 9),
+                          promised=(3, 11), environment=WINDOWS, directml_files=(False, False))
+    assert problems and problems[0].startswith("onnxruntime-directml is not installed")
+
+
+def test_the_floor_lets_the_directml_version_through():
+    from packaging.requirements import Requirement
+
+    line = next(l for l in deps.read_requirements((ROOT / "requirements.txt").read_text(encoding="utf-8"))
+                if Requirement(l).name == "onnxruntime")
+    assert Requirement(line).specifier.contains("1.24.4") and Requirement(line).specifier.contains("1.26.0")
+
+
+def test_the_spec_refuses_to_freeze_without_directml_dll():
+    spec = (ROOT / "clips-studio.spec").read_text(encoding="utf-8")
+    block = spec[spec.index('if sys.platform == "win32" and not any('):]
+    block = block[: block.index("# kokoro_onnx asks")]
+    assert 'directml.dll' in block and '"onnxruntime/capi"' in block and "raise SystemExit" in block
+    # after collect_all has filled `binaries`
+    assert spec.index("binaries += pkg_binaries") < spec.index('if sys.platform == "win32" and not any(')
+
+
+def test_the_release_steps_install_directml_last():
+    text = (ROOT / "docs" / "RELEASING.md").read_text(encoding="utf-8")
+    steps = text[text.index("## Build"):text.index("python scripts/build_installer.py")]
+    assert steps.index("pip install -r requirements.txt") < steps.index("pip uninstall -y onnxruntime") \
+        < steps.index("pip install --no-deps --require-hashes -r requirements-directml.txt")

@@ -1,0 +1,376 @@
+"""Run a stage two ways and compare the results against pass marks (#227, #296).
+
+    python scripts/gpu_parity.py                       # every stage, CPU vs DirectML
+    python scripts/gpu_parity.py --stage voice-segmentation --audio clip.mp4
+    python scripts/gpu_parity.py --device 0 --json out.json
+
+The plan (D:/clips_research/next-update/gpu-parity/PLAN.md, phases 1-3) moves
+the CUDA-only stages to ONNX models that run on DirectML on AMD and Intel
+cards. Before a stage ships, it is run on the developer's RTX 3060 both ways,
+its reference (CUDA, or ONNX Runtime on the CPU) and DirectML, and the two
+answers are held to the pass marks below. This file is the harness: the
+comparisons and their marks, and a small registry of stages. Phase 0 has the
+stages that already exist as ONNX models: a smoke model, and the two voice
+models behind the second speaker's caption colour. Later phases add theirs
+with @stage.
+
+Needs the onnxruntime-directml package for the DirectML side; with the plain
+onnxruntime it says so and exits 2. Exits 1 when a stage misses a mark.
+"""
+
+from __future__ import annotations
+
+import argparse
+import difflib
+import json
+import statistics
+import sys
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+# ---- pass marks (PLAN.md, approach-directml.md section 6) ---------------------------
+
+MARKS = {
+    "array_max_abs": 1e-3,        # raw model outputs, float32
+    "log_prob_max_abs": 0.05,     # log-softmax outputs; the decision taken from them is the real mark
+    "cosine_min": 0.999,          # voice vectors and other embeddings
+    "decision_agree_min": 0.995,  # per-frame decisions (speaking, who)
+    "box_iou_min": 0.95,          # a box matches when IoU >= this
+    "box_matched_min": 0.99,      # share of reference boxes matched
+    "conf_max_abs": 0.01,         # box confidence
+    "keypoint_px": 2.0,
+    "crop_centre_px": 4.0,
+    "prob_max_abs": 0.005,        # PANNs probabilities
+    "words_ratio_min": 0.98,      # Whisper: difflib word-sequence ratio
+    "word_time_median_s": 0.050,
+    "word_time_p95_s": 0.200,
+    "segments_rel": 0.02,
+    "score_corr_min": 0.99,       # TalkNet per-frame scores
+}
+
+
+@dataclass
+class Check:
+    name: str
+    value: float
+    mark: float
+    passed: bool
+    note: str = ""
+
+
+@dataclass
+class Report:
+    stage: str
+    reference: str
+    candidate: str
+    checks: list[Check] = field(default_factory=list)
+    seconds: dict = field(default_factory=dict)
+
+    @property
+    def passed(self) -> bool:
+        return bool(self.checks) and all(c.passed for c in self.checks)
+
+    def lines(self) -> list[str]:
+        head = f"{'PASS' if self.passed else 'FAIL'}  {self.stage}: {self.candidate} vs {self.reference}"
+        ref, cand = self.seconds.get("reference"), self.seconds.get("candidate")
+        if ref and cand:
+            head += f"  ({cand:.3f}s vs {ref:.3f}s, x{cand / ref:.2f})"
+        out = [head]
+        for c in self.checks:
+            out.append(f"   {'ok ' if c.passed else 'BAD'} {c.name}: {c.value:.6g} (mark {c.mark:g})"
+                       + (f"  {c.note}" if c.note else ""))
+        return out
+
+
+def _check(name: str, value: float, mark: float, at_least: bool, note: str = "") -> Check:
+    return Check(name, float(value), float(mark), value >= mark if at_least else value <= mark, note)
+
+
+# ---- comparisons -------------------------------------------------------------------
+
+
+def compare_arrays(ref, cand, mark: float = MARKS["array_max_abs"], name: str = "max abs diff") -> list[Check]:
+    import numpy as np
+
+    ref, cand = np.asarray(ref, dtype=np.float64), np.asarray(cand, dtype=np.float64)
+    if ref.shape != cand.shape:
+        return [Check("shape", 0, 0, False, f"{ref.shape} vs {cand.shape}")]
+    diff = float(np.max(np.abs(ref - cand))) if ref.size else 0.0
+    return [_check(name, diff, mark, at_least=False)]
+
+
+def compare_vectors(ref, cand, mark: float = MARKS["cosine_min"]) -> list[Check]:
+    """Row by row cosine similarity; the worst row must reach the mark."""
+    import numpy as np
+
+    ref, cand = np.atleast_2d(np.asarray(ref, np.float64)), np.atleast_2d(np.asarray(cand, np.float64))
+    if ref.shape != cand.shape:
+        return [Check("shape", 0, 0, False, f"{ref.shape} vs {cand.shape}")]
+    if not ref.size:
+        return [Check("rows", 0, 1, False, "nothing to compare")]
+    norms = np.linalg.norm(ref, axis=1) * np.linalg.norm(cand, axis=1)
+    both_zero = norms == 0
+    cos = np.where(both_zero, 1.0, (ref * cand).sum(1) / np.where(both_zero, 1.0, norms))
+    return [_check("min cosine", float(cos.min()), mark, at_least=True, note=f"{len(cos)} rows")]
+
+
+def compare_decisions(ref, cand, mark: float = MARKS["decision_agree_min"]) -> list[Check]:
+    """Share of positions where two label arrays agree exactly."""
+    import numpy as np
+
+    ref, cand = np.asarray(ref), np.asarray(cand)
+    if ref.shape != cand.shape:
+        return [Check("shape", 0, 0, False, f"{ref.shape} vs {cand.shape}")]
+    rows = ref.reshape(ref.shape[0], -1) if ref.ndim > 1 else ref.reshape(-1, 1)
+    other = cand.reshape(rows.shape)
+    agree = float(np.mean(np.all(rows == other, axis=1))) if rows.size else 1.0
+    return [_check("decisions agree", agree, mark, at_least=True, note=f"{rows.shape[0]} frames")]
+
+
+def iou(a, b) -> float:
+    """Boxes as (x1, y1, x2, y2)."""
+    w = max(0.0, min(a[2], b[2]) - max(a[0], b[0]))
+    h = max(0.0, min(a[3], b[3]) - max(a[1], b[1]))
+    inter = w * h
+    union = (a[2] - a[0]) * (a[3] - a[1]) + (b[2] - b[0]) * (b[3] - b[1]) - inter
+    return inter / union if union > 0 else 0.0
+
+
+def compare_boxes(ref: list, cand: list) -> list[Check]:
+    """ref/cand: per frame, a list of (x1, y1, x2, y2, conf, cls). Greedy
+    match by IoU within the same class; marks from PLAN phase 2."""
+    total = matched = 0
+    worst_conf = 0.0
+    for r_frame, c_frame in zip(ref, cand):
+        free = list(c_frame)
+        for r in r_frame:
+            total += 1
+            best, best_iou = None, 0.0
+            for c in free:
+                if int(c[5]) == int(r[5]):
+                    v = iou(r, c)
+                    if v > best_iou:
+                        best, best_iou = c, v
+            if best is not None and best_iou >= MARKS["box_iou_min"]:
+                matched += 1
+                free.remove(best)
+                worst_conf = max(worst_conf, abs(float(r[4]) - float(best[4])))
+    share = matched / total if total else 1.0
+    checks = [_check("boxes matched", share, MARKS["box_matched_min"], at_least=True, note=f"{total} boxes"),
+              _check("confidence diff", worst_conf, MARKS["conf_max_abs"], at_least=False)]
+    if len(ref) != len(cand):
+        checks.append(Check("frames", len(cand), len(ref), False, "frame counts differ"))
+    return checks
+
+
+def compare_words(ref: list[dict], cand: list[dict], ref_segments: int | None = None,
+                  cand_segments: int | None = None) -> list[Check]:
+    """Whisper words [{"word", "start", "end"}]: sequence ratio, then the
+    timing of the words both have."""
+    a = [w["word"].strip().lower() for w in ref]
+    b = [w["word"].strip().lower() for w in cand]
+    sm = difflib.SequenceMatcher(a=a, b=b, autojunk=False)
+    checks = [_check("word match", sm.ratio(), MARKS["words_ratio_min"], at_least=True, note=f"{len(a)} words")]
+    gaps = []
+    for block in sm.get_matching_blocks():
+        for k in range(block.size):
+            r, c = ref[block.a + k], cand[block.b + k]
+            gaps += [abs(r["start"] - c["start"]), abs(r["end"] - c["end"])]
+    if gaps:
+        gaps.sort()
+        p95 = gaps[min(len(gaps) - 1, int(round(0.95 * (len(gaps) - 1))))]
+        checks += [_check("word time median s", statistics.median(gaps), MARKS["word_time_median_s"], False),
+                   _check("word time p95 s", p95, MARKS["word_time_p95_s"], False)]
+    if ref_segments and cand_segments is not None:
+        rel = abs(cand_segments - ref_segments) / ref_segments
+        checks.append(_check("segment count diff", rel, MARKS["segments_rel"], False))
+    return checks
+
+
+def compare_probabilities(ref, cand, top: int = 5) -> list[Check]:
+    """PANNs-style (windows, classes) probabilities: max diff and the same
+    top-k classes per window."""
+    import numpy as np
+
+    ref, cand = np.atleast_2d(np.asarray(ref, np.float64)), np.atleast_2d(np.asarray(cand, np.float64))
+    if ref.shape != cand.shape:
+        return [Check("shape", 0, 0, False, f"{ref.shape} vs {cand.shape}")]
+    same = np.mean([set(np.argsort(-r)[:top]) == set(np.argsort(-c)[:top]) for r, c in zip(ref, cand)])
+    return compare_arrays(ref, cand, MARKS["prob_max_abs"], "max prob diff") + [
+        _check(f"same top-{top}", float(same), 1.0, at_least=True)]
+
+
+def compare_scores(ref, cand) -> list[Check]:
+    """TalkNet-style per-frame scores: correlation."""
+    import numpy as np
+
+    ref, cand = np.ravel(np.asarray(ref, np.float64)), np.ravel(np.asarray(cand, np.float64))
+    if ref.shape != cand.shape or ref.size < 2:
+        return [Check("shape", 0, 0, False, f"{ref.shape} vs {cand.shape}")]
+    corr = 1.0 if np.allclose(ref, cand) else float(np.corrcoef(ref, cand)[0, 1])
+    return [_check("score correlation", corr, MARKS["score_corr_min"], at_least=True)]
+
+
+# ---- running a stage both ways ---------------------------------------------------------
+
+STAGES: dict[str, callable] = {}
+
+
+def stage(name: str):
+    def register(fn):
+        STAGES[name] = fn
+        return fn
+    return register
+
+
+def cpu_session(model):
+    import onnxruntime as ort
+
+    return ort.InferenceSession(model if isinstance(model, (bytes, bytearray)) else str(model),
+                               providers=["CPUExecutionProvider"])
+
+
+def timed(fn):
+    start = time.perf_counter()
+    out = fn()
+    return out, time.perf_counter() - start
+
+
+def _both(session_for, run) -> tuple:
+    """Run `run(session)` on the CPU session and the DirectML session, after
+    one warm-up each (DirectML compiles a shape the first time it sees it)."""
+    ref_s, cand_s = session_for("cpu"), session_for("dml")
+    run(ref_s)
+    run(cand_s)
+    ref, t_ref = timed(lambda: run(ref_s))
+    cand, t_cand = timed(lambda: run(cand_s))
+    return ref, cand, {"reference": t_ref, "candidate": t_cand}
+
+
+@stage("smoke")
+def _smoke(device: int, audio: Path | None) -> Report:
+    import numpy as np
+    from onnxruntime.datasets import get_example
+
+    from core import dml
+
+    model = get_example("mul_1.onnx")
+    x = np.arange(1, 7, dtype=np.float32).reshape(3, 2)
+    ref, cand, secs = _both(lambda k: cpu_session(model) if k == "cpu" else dml.session(model, device),
+                            lambda s: s.run(None, {s.get_inputs()[0].name: x})[0])
+    return Report("smoke", "ORT CPU", f"DirectML #{device}", compare_arrays(ref, cand, 0.0), secs)
+
+
+def _voice_audio(audio: Path | None, seconds: float = 30.0):
+    from analysis import voice_turns as vt
+
+    if audio is None:
+        raise SystemExit("--audio is needed for the voice stages (any video or audio file with speech)")
+    wave = vt._pcm(Path(audio), 0.0, seconds)
+    if len(wave) < vt.CHUNK:
+        raise SystemExit(f"{audio}: needs at least {vt.CHUNK / vt.SAMPLE_RATE:.0f} s of sound")
+    return wave
+
+
+@stage("voice-segmentation")
+def _segmentation(device: int, audio: Path | None) -> Report:
+    """pyannote segmentation (who talks when), every 10 s chunk."""
+    import numpy as np
+
+    from analysis import voice_turns as vt
+    from core import dml
+
+    wave = _voice_audio(audio)
+    model = vt.weights_path(vt.SEGMENTER).read_bytes()
+    pieces = [wave[f:f + vt.CHUNK] for f in vt.chunk_starts(wave.size)]
+    pieces = [np.pad(p, (0, vt.CHUNK - p.size)) for p in pieces]
+
+    def run(s):
+        name = s.get_inputs()[0].name
+        return np.stack([s.run(None, {name: p[None, None, :].astype(np.float32)})[0][0] for p in pieces])
+
+    ref, cand, secs = _both(lambda k: cpu_session(model) if k == "cpu" else dml.session(model, device), run)
+    powerset = np.asarray(vt._POWERSET)
+    checks = compare_arrays(ref, cand, MARKS["log_prob_max_abs"], "max log-prob diff")
+    checks += compare_decisions(powerset[ref.argmax(-1)].reshape(-1, 3), powerset[cand.argmax(-1)].reshape(-1, 3))
+    return Report("voice-segmentation", "ORT CPU", f"DirectML #{device}", checks, secs)
+
+
+@stage("voice-embedding")
+def _embedding(device: int, audio: Path | None) -> Report:
+    """WeSpeaker voice vectors for 3 s windows."""
+    import numpy as np
+
+    from analysis import voice_turns as vt
+    from core import dml
+
+    wave = _voice_audio(audio)
+    model = vt.weights_path(vt.SPEAKER).read_bytes()
+    step = 3 * vt.SAMPLE_RATE
+    feats = [vt.fbank(wave[i:i + step])[None, :, :] for i in range(0, wave.size - step + 1, step)]
+
+    def run(s):
+        name = s.get_inputs()[0].name
+        return np.stack([s.run(None, {name: f})[0][0] for f in feats])
+
+    ref, cand, secs = _both(lambda k: cpu_session(model) if k == "cpu" else dml.session(model, device), run)
+    return Report("voice-embedding", "ORT CPU", f"DirectML #{device}", compare_vectors(ref, cand), secs)
+
+
+# ---- command line ----------------------------------------------------------------------
+
+
+def _device(explicit: int | None) -> tuple[int, str]:
+    """The DirectML card: --device, else what gpu_backend() picks when
+    DirectML is forced (the best real card, any make)."""
+    import os
+
+    from core import gpu
+
+    if explicit is not None:
+        return explicit, f"DXGI adapter {explicit}"
+    os.environ[gpu.BACKEND_ENV] = "directml"
+    try:
+        gpu._reset_backend()
+        kind, reason, index = gpu.gpu_backend()
+    finally:
+        os.environ.pop(gpu.BACKEND_ENV, None)
+        gpu._reset_backend()
+    if kind != "directml":
+        raise SystemExit(f"DirectML cannot run here: {reason}")
+    return index, reason
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument("--stage", default="all", choices=["all", *STAGES])
+    ap.add_argument("--device", type=int, default=None, help="DirectML device_id (DXGI order)")
+    ap.add_argument("--audio", type=Path, default=None, help="a file with speech, for the voice stages")
+    ap.add_argument("--json", type=Path, default=None)
+    args = ap.parse_args(argv)
+
+    from core import dml
+
+    if not dml.available():
+        print("This Python's onnxruntime has no DirectML provider (install onnxruntime-directml).")
+        return 2
+    device, card = _device(args.device)
+    print(f"DirectML on: {card} (device_id {device})")
+    names = [n for n in STAGES if args.stage in ("all", n) and (n == "smoke" or args.audio or args.stage == n)]
+    reports = [STAGES[n](device, args.audio) for n in names]
+    for r in reports:
+        print("\n".join(r.lines()))
+    if args.json:
+        args.json.write_text(json.dumps([{"stage": r.stage, "passed": r.passed, "seconds": r.seconds,
+                                          "checks": [c.__dict__ for c in r.checks]} for r in reports],
+                                        indent=1), encoding="utf-8")
+    return 0 if all(r.passed for r in reports) else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

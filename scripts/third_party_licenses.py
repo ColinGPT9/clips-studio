@@ -38,6 +38,7 @@ BY_HAND = {
     "nvidia-ml-py": "python/nvidia-ml-py-BSD-3-Clause.txt",
     "onnxruntime": "python/onnxruntime-MIT.txt",
     "onnxruntime-gpu": "python/onnxruntime-MIT.txt",
+    "onnxruntime-directml": "python/onnxruntime-MIT.txt",
     "rapidocr": "python/rapidocr-Apache-2.0.txt",
     "rapidocr-onnxruntime": "python/rapidocr-Apache-2.0.txt",
     "python-speech-features": "python/python_speech_features-MIT.txt",

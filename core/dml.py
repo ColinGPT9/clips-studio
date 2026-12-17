@@ -1,0 +1,120 @@
+"""DirectML: the one graphics path that works on any DirectX 12 card (#227, #296).
+
+Games and most Windows apps reach an AMD, Intel or NVIDIA card the same way,
+through DirectX. DirectML is DirectX's machine-learning layer, and ONNX
+Runtime's DirectML provider runs ONNX models on it. So one code path serves an
+AMD Radeon, an Intel Arc and an NVIDIA card alike, which is also what lets the
+developer's RTX 3060 test the exact AMD/Intel path for real.
+
+This module only makes sessions and picks the card. Which backend a stage uses
+is core/gpu.gpu_backend()'s answer: CUDA stays first on NVIDIA, DirectML is
+for AMD/Intel cards and for an NVIDIA card whose CUDA cannot run.
+
+Three rules from ONNX Runtime's DirectML documentation, kept here so no caller
+has to know them:
+
+- `device_id` counts adapters in DXGI's EnumAdapters1 order, and 0 is "the
+  default adapter". On a laptop or a Ryzen with built-in graphics that can be
+  the built-in graphics, so the index is always the DXGI place of the card we
+  chose (core/display_adapters.Adapter.dxgi_index), never 0 blindly. A list
+  that came from the registry fallback has no DXGI order: no DirectML then.
+- DirectML does not support memory-pattern optimisation or parallel execution,
+  so every session turns both off.
+- Any operator DirectML lacks runs on the CPU provider listed after it, so a
+  result is always computed; only its speed changes.
+
+Nothing here is imported by a plain clipping run.
+"""
+
+from __future__ import annotations
+
+import threading
+
+PROVIDER = "DmlExecutionProvider"
+CPU = "CPUExecutionProvider"
+
+_LOCK = threading.Lock()
+_SMOKE: dict[int, tuple[bool, str]] = {}
+
+
+def available() -> bool:
+    """Whether the installed ONNX Runtime has the DirectML provider at all.
+
+    False on the plain `onnxruntime` package (a source install that did not
+    swap in onnxruntime-directml), off Windows, and when ORT will not load.
+    """
+    try:
+        import onnxruntime as ort
+
+        return PROVIDER in ort.get_available_providers()
+    except Exception:
+        return False
+
+
+def session_options():
+    """SessionOptions DirectML needs: no memory patterns, one node at a time."""
+    import onnxruntime as ort
+
+    opts = ort.SessionOptions()
+    opts.enable_mem_pattern = False
+    opts.execution_mode = ort.ExecutionMode.ORT_SEQUENTIAL
+    return opts
+
+
+def providers(device_id: int) -> list:
+    """The provider list for a DirectML session on adapter `device_id`, with
+    the CPU behind it for any operator DirectML lacks."""
+    return [(PROVIDER, {"device_id": int(device_id)}), CPU]
+
+
+def session(model, device_id: int, opts=None):
+    """An InferenceSession on DirectML adapter `device_id`. `model` is a path
+    or the model's bytes. Raises when DirectML cannot be used, so the caller
+    can fall back to the CPU and say why."""
+    import onnxruntime as ort
+
+    if not available():
+        raise RuntimeError("this ONNX Runtime has no DirectML provider")
+    sess = ort.InferenceSession(model if isinstance(model, (bytes, bytearray)) else str(model),
+                               sess_options=opts or session_options(), providers=providers(device_id))
+    if PROVIDER not in sess.get_providers():
+        raise RuntimeError(f"DirectML did not start on adapter {device_id}")
+    return sess
+
+
+def _smoke_model() -> str:
+    """A model shipped inside every onnxruntime wheel (y = x * W), so the
+    smoke test needs no file of ours and no `onnx` package."""
+    from onnxruntime.datasets import get_example
+
+    return get_example("mul_1.onnx")
+
+
+def smoke(device_id: int) -> tuple[bool, str]:
+    """`(ok, reason)`: one tiny inference on DirectML adapter `device_id`,
+    checked against the right answer. Cached per adapter for the process.
+
+    A driver can list a card and still fail the first real inference, which is
+    the same gap core/gpu.xpu_usable() closes for Intel's PyTorch."""
+    with _LOCK:
+        if device_id in _SMOKE:
+            return _SMOKE[device_id]
+    try:
+        import numpy as np
+
+        sess = session(_smoke_model(), device_id)
+        x = np.arange(1, 7, dtype=np.float32).reshape(3, 2)
+        got = sess.run(None, {sess.get_inputs()[0].name: x})[0]
+        want = x * np.array([[1, 2], [3, 4], [5, 6]], dtype=np.float32)
+        result = (True, "ok") if np.allclose(got, want) else (False, "DirectML gave a wrong answer")
+    except Exception as e:
+        result = (False, f"DirectML test inference failed ({type(e).__name__}: {str(e)[:120]})")
+    with _LOCK:
+        _SMOKE[device_id] = result
+    return result
+
+
+def _reset() -> None:
+    """Forget smoke results (tests)."""
+    with _LOCK:
+        _SMOKE.clear()

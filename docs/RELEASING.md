@@ -8,8 +8,24 @@ How to turn a commit into something a creator can install.
 pip install torch torchvision --index-url https://download.pytorch.org/whl/cu130
 pip install -r requirements.txt -r requirements-build.txt
 pip install -U yt-dlp
+pip uninstall -y onnxruntime onnxruntime-directml
+pip install --no-deps --require-hashes -r requirements-directml.txt
 python scripts/build_installer.py
 ```
+
+**The onnxruntime lines go last.** The installer ships Microsoft's
+`onnxruntime-directml` (1.24.4, pinned with its hash in
+`requirements-directml.txt`): the same ONNX Runtime plus DirectML, the layer
+games and apps use to reach any DirectX 12 card, so AMD Radeon and Intel Arc
+cards get a GPU path like NVIDIA's (`core/dml.py`). faster-whisper, Piper,
+Kokoro and RapidOCR each pull in the plain `onnxruntime`, and both packages
+write the same `onnxruntime` folder, so the plain one is removed and the
+DirectML one installed without dependencies. Any later `pip install` that
+names one of those packages can put the plain one back: run the two lines
+again. The build check stops when `onnxruntime-directml` is missing, at
+another version, sharing its folder with the plain package, or without its
+`DirectML.dll`, and `clips-studio.spec` stops a freeze that would leave the
+DLL out. Its licence is `licences/Microsoft-DirectML-LICENSE.txt`.
 
 **The torch line goes first.** Installed after `requirements.txt`, it does
 nothing: ultralytics has already pulled the CPU-only torch from PyPI, and pip

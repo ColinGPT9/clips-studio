@@ -171,7 +171,18 @@ which Clips Kitty's Apache-2.0 licence does not change:
                                          piper-tts (github.com/elazarg/
                                          nakdimon), unmodified
   ONNX Runtime              MIT          runs the built-in voice, Piper's
-                                         voices and the OCR and voice models
+                                         voices and the OCR and voice models.
+                                         On Windows it is Microsoft's
+                                         onnxruntime-directml build
+  DirectML (DirectML.dll)   Microsoft    runs models on any DirectX 12
+                            DirectML     graphics card (AMD, Intel, NVIDIA);
+                            licence      inside onnxruntime-directml,
+                                         unmodified. Microsoft Software
+                                         License Terms for DirectX Machine
+                                         Learning, in licences/Microsoft-
+                                         DirectML-LICENSE.txt: may be
+                                         distributed in applications that run
+                                         on Windows; not open source
   keyring                   MIT          OS-protected Connected Accounts tokens
                                          on Linux and macOS only; Windows uses
                                          DPAPI, and keyring isn't installed there
