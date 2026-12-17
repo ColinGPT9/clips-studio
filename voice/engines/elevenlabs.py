@@ -159,11 +159,12 @@ def _opener(base: str) -> urllib.request.OpenerDirector:
     return opener
 
 
-def _detail(body: bytes) -> tuple[str, str]:
+def _detail(body: bytes, key: str = "") -> tuple[str, str]:
     """(code, message) from ElevenLabs' error body
     {"detail": {"type", "code", "message", "status"}}; ("", "") otherwise.
-    The message is scrubbed of anything that looks like a secret and cut to
-    200 characters."""
+    The message is scrubbed of the key itself, of any long run of hex digits
+    (ElevenLabs' older keys are 32 of them) and of anything else that looks
+    like a secret, and cut to 200 characters."""
     try:
         data = json.loads(body.decode("utf-8", "replace"))
     except ValueError:
@@ -178,6 +179,9 @@ def _detail(body: bytes) -> tuple[str, str]:
         return "", ""
     from core.scrub import redact_secrets
 
+    if key:
+        message = message.replace(key, "[redacted]")
+    message = re.sub(r"(?i)\b(?:sk_)?[0-9a-f]{32,}\b", "[redacted]", message)
     return code, " ".join(redact_secrets(message).split())[:200]
 
 
@@ -230,7 +234,7 @@ def _call(key: str, method: str, path: str, *, query: dict | None = None, body: 
             raw = e.read(1024 * 1024)
         except OSError:
             raw = b""
-        code, message = _detail(raw)
+        code, message = _detail(raw, key)
         if e.code == 429 and retry and ("system_busy" in code or "rate_limit" in code):
             _sleep(2.0)
             return _call(key, method, path, query=query, body=body, timeout=timeout, retry=False)
@@ -279,9 +283,9 @@ def _languages_of(voice: dict) -> set[str]:
 
 
 def voices(data_dir, language: str | None = None) -> list[dict]:
-    """The voices on the person's account, for `language` when ElevenLabs
-    lists the languages a voice was checked in (else every voice). Kept ten
-    minutes, so a voice-over of many lines asks once."""
+    """The voices on the person's account, those ElevenLabs lists as
+    checked in `language` first (every voice is offered). Kept ten minutes,
+    so a voice-over of many lines asks once."""
     key = load_key(data_dir)
     if not key:
         raise VoiceError(NO_KEY_FIRST, "no_key")
@@ -306,11 +310,16 @@ def voices(data_dir, language: str | None = None) -> list[dict]:
                 break
         with _cache_lock:
             _voices_cache[held_key] = (now, found)
-    out = []
-    for v in found:
+    # Every voice speaks every language of the multilingual models, so a
+    # voice ElevenLabs has not checked in `language` is still offered, after
+    # the ones it has (fix round 2: an account whose voices list only
+    # English would otherwise have no voice for a Spanish voice-over).
+    def checked(v: dict) -> bool:
         spoken = _languages_of(v)
-        if language and spoken and language not in spoken:
-            continue
+        return not language or not spoken or language in spoken
+
+    out = []
+    for v in sorted(found, key=lambda v: not checked(v)):
         labels = v.get("labels") if isinstance(v.get("labels"), dict) else {}
         out.append({
             "id": f"{ID}:{v['voice_id']}",

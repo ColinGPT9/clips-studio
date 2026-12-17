@@ -95,7 +95,8 @@ class Spoken:
     seed: int | None = None
     note: str = ""       # set when the built-in voice stood in for a closed voice app
     # When each word is said, when the engine reports it (ElevenLabs'
-    # character times): [{"word", "start", "end", "from", "to"}]; else None
+    # character times, or the built-in voice's phoneme times when asked
+    # with timed=True): [{"word", "start", "end", "from", "to"}]; else None
     # (voice/align.words works it out with this PC's Whisper).
     words: list | None = None
 
@@ -377,6 +378,11 @@ def _say(r: Route, s: dict, text: str, language: str, out: Path, voices_dir: Pat
     if r.engine == "piper":
         return piper.speak(text, language, r.native, out, voices_dir, speed=speed, length_scale=length_scale)
     if r.engine == "kokoro":
+        if got is not None and got.get("timed"):
+            timed: dict = {}
+            rate = kokoro.speak(text, language, r.native, out, speed=pace, seed=seed, timed=timed)
+            got["kokoro_words"] = timed.get("words")
+            return rate
         return kokoro.speak(text, language, r.native, out, speed=pace, seed=seed)
     if r.engine == "voicebox":
         return voicebox.speak(text, language, r.native or "", out, seed=seed)
@@ -385,7 +391,7 @@ def _say(r: Route, s: dict, text: str, language: str, out: Path, voices_dir: Pat
 
 def speak(data_dir, text: str, language: str = "en", voice: str | None = None, seed: int | None = None,
           speed: float = 1.0, out: Path | None = None, voices_dir: Path | None = None, strict: bool = False,
-          previous_text: str | None = None, next_text: str | None = None) -> Spoken:
+          previous_text: str | None = None, next_text: str | None = None, timed: bool = False) -> Spoken:
     """Speak `text` to a WAV file.
 
     `voice` is an id from voices(); None is the person's default. `speed` is
@@ -397,7 +403,9 @@ def speak(data_dir, text: str, language: str = "en", voice: str | None = None, s
     plain words why it could not. `strict`: never the built-in voice in
     place of a closed voice app (route). `previous_text` / `next_text`: the
     lines around this one, for ElevenLabs' flow between separately spoken
-    lines (the other engines ignore them).
+    lines (the other engines ignore them). `timed`: the built-in voice also
+    reports when each word is said (Spoken.words, from its own phoneme
+    times; fix round 2), so Whisper is not needed for it.
     """
     from voice import align, wav
     from voice.engines import piper
@@ -410,7 +418,7 @@ def speak(data_dir, text: str, language: str = "en", voice: str | None = None, s
         out = Path(data_dir) / "voice" / "spoken" / f"{_secrets.token_hex(16)}.wav"
     out = Path(out)
     out.parent.mkdir(parents=True, exist_ok=True)
-    got: dict = {}
+    got: dict = {"timed": bool(timed)}
     rate = _say(r, s, text, language, out, _voices_dir(data_dir, voices_dir), speed, seed, None,
                 data_dir=data_dir, got=got, neighbours=(previous_text, next_text))
     _rate, seconds = wav.info(out)
@@ -423,6 +431,8 @@ def speak(data_dir, text: str, language: str = "en", voice: str | None = None, s
     alignment = got.get("alignment")
     if alignment:
         words = align.from_characters(alignment["characters"], alignment["starts"], alignment["ends"], seconds)
+    elif got.get("kokoro_words"):
+        words = align.offsets(text, align.settle(got["kokoro_words"], out))
     return Spoken(out, rate, seconds, r.engine, voice_id, language, seed, r.note, words)
 
 

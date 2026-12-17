@@ -190,7 +190,7 @@ def offsets(text: str, words: list[dict]) -> list[dict]:
 
 
 def tighten(words: list[dict], wav_path, *, frame_ms: int = 5, quiet: float = 0.03,
-            gap_ms: int = 80, late_ms: int = 150) -> list[dict]:
+            gap_ms: int = 80, late_ms: int = 150, inner_gap_ms: int = 130) -> list[dict]:
     """Whisper's word edges made to sit on the sound itself (design review
     C2): after a pause Whisper starts the next word where the last one
     ended, in the silence, so its caption would show up to most of a second
@@ -202,7 +202,10 @@ def tighten(words: list[dict], wav_path, *, frame_ms: int = 5, quiet: float = 0.
     about a tenth of a second early, on the tail of the word before (fix
     round 1: 100 to 250 ms measured): such a word starts where the sound
     rises again after the dip between the two words (_dip_onset). Steady
-    sound with no dip keeps Whisper's times. Standard library only."""
+    sound with no dip keeps Whisper's times. A pause inside a word's span
+    counts as its start only when it lasts `inner_gap_ms` (fix round 2): the
+    silent hold of a p, t or k inside a word runs 80 to 90 ms and is not a
+    word start. Standard library only."""
     import wave
     from array import array
 
@@ -233,10 +236,13 @@ def tighten(words: list[dict], wav_path, *, frame_ms: int = 5, quiet: float = 0.
     # Where sound starts after a real pause (at least `gap_ms` of silence):
     # inside a word that is rare, between words after a pause it is the word.
     need = max(1, int(gap_ms / frame_ms))
-    onsets, run = [], need
+    inner_need = max(need, int(inner_gap_ms / frame_ms))
+    onsets, inner, run = [], [], inner_need
     for i, on in enumerate(loud):
         if on and run >= need:
             onsets.append(i)
+        if on and run >= inner_need:
+            inner.append(i)
         run = 0 if on else run + 1
 
     level = _levels(samples, rate, channels, frame_ms)
@@ -247,7 +253,7 @@ def tighten(words: list[dict], wav_path, *, frame_ms: int = 5, quiet: float = 0.
         # The word's own sound after a pause inside its span (Whisper started
         # it on the tail of the word before, or in the pause); else, when it
         # starts in silence, the first sound after.
-        hit = next((i for i in onsets if a < i <= b), None)
+        hit = next((i for i in inner if a < i <= b), None)
         if hit is None:
             # Whisper started it late: its sound began after a pause just
             # before (within `late_ms`, and after the word before began).
@@ -326,3 +332,126 @@ def _dip_onset(level: list[float], start: float, end: float, last: float, second
     while i + 1 < n and level[i] <= rise:
         i += 1
     return i
+
+
+# ---- the built-in voice's own word times (fix round 2) ---------------------
+
+_STRESS = "\u02c8\u02cc"   # the stress marks espeak-ng puts before a syllable
+
+
+def _sounds(phonemes: str) -> str:
+    """The phoneme letters compared between a word read alone and the whole
+    line: no spaces, stress marks or punctuation."""
+    return "".join(c for c in phonemes
+                   if not c.isspace() and c not in _STRESS and unicodedata.category(c)[0] != "P")
+
+
+def from_phonemes(text: str, word_phonemes: list[str], timings: list[tuple[str, float, float]],
+                  duration: float | None = None) -> list[dict] | None:
+    """Word times for the built-in voice from the model's own phoneme times
+    (kokoro-onnx create_timed: [(phoneme, start, end)] of the whole line).
+
+    espeak-ng reads a line differently from its words one by one ("of the"
+    becomes one sound group, a number becomes several words), so each word's
+    own reading (`word_phonemes`, one per word of `text.split()`) is matched
+    letter by letter onto the line's reading: a word starts at the first of
+    its letters found in the line. Words with nothing found share the time
+    between their neighbours (snap). None when less than half the words are
+    found: then Whisper times the line. Pure: no audio, no model."""
+    script = text.split()
+    if not script or len(word_phonemes) != len(script) or not timings:
+        return None
+    # The model gives a stress mark time of its own, before the letter it
+    # stresses: a letter's start is its stress mark's.
+    line: list[tuple[str, float, float]] = []
+    mark = None
+    for p, a, b in timings:
+        for c in str(p):
+            if c in _STRESS:
+                mark = float(a) if mark is None else mark
+            elif _sounds(c):
+                line.append((c, float(a) if mark is None else mark, float(b)))
+                mark = None
+            else:
+                mark = None
+    owner: list[int] = []
+    letters = []
+    for n, p in enumerate(word_phonemes):
+        for c in _sounds(str(p or "")):
+            letters.append(c)
+            owner.append(n)
+    if not line or not letters:
+        return None
+    matcher = SequenceMatcher(None, letters, [c for c, _a, _b in line], autojunk=False)
+    at = {i + k: j + k for i, j, size in matcher.get_matching_blocks() for k in range(size)}
+    lead: dict[int, int] = {}       # each word's first letter
+    first: dict[int, int] = {}      # each word's first found letter
+    last: dict[int, int] = {}       # where its last found letter is in the line
+    for i, n in enumerate(owner):
+        lead.setdefault(n, i)
+        if i in at:
+            first.setdefault(n, i)
+            last[n] = at[i]
+    if len(first) * 2 < len(script):
+        return None
+    heard, taken = [], -1
+    for n, word in enumerate(script):
+        if n not in first:
+            continue
+        # A word whose first letters were read differently in the line
+        # starts that many letters earlier, never inside the word before.
+        found = at[first[n]]
+        j = min(found, max(taken + 1, found - (first[n] - lead[n])))
+        heard.append({"word": word, "start": line[j][1], "end": line[max(j, last[n])][2]})
+        taken = max(j, last[n])
+    end = float(duration) if duration else line[-1][2]
+    return snap(text, heard, end)
+
+
+def settle(words: list[dict], wav_path, *, lag: float = 0.035, frame_ms: int = 5, quiet: float = 0.03,
+           reach: float = 0.08) -> list[dict]:
+    """The built-in voice's word times moved onto the sound: the model's
+    phoneme times run about 35 ms behind what is heard (measured, fix round
+    2), so each word starts `lag` earlier; a word with a pause just before it
+    (within `reach`) starts where its sound starts. Never before the word
+    before starts, never after its own end. Standard library only."""
+    import sys
+    import wave
+    from array import array
+
+    try:
+        with wave.open(str(wav_path), "rb") as w:
+            rate, width, channels = w.getframerate(), w.getsampwidth(), w.getnchannels()
+            raw = w.readframes(w.getnframes())
+    except (OSError, EOFError, wave.Error):
+        return words
+    if width != 2 or not rate:
+        return words
+    samples = array("h", raw[: len(raw) - len(raw) % 2])
+    if sys.byteorder == "big":
+        samples.byteswap()
+    step = max(1, int(rate * frame_ms / 1000)) * channels
+    energy = [max((abs(x) for x in samples[i:i + step]), default=0) for i in range(0, len(samples), step)]
+    peak = max(energy, default=0)
+    if not peak:
+        return words
+    loud = [e > quiet * peak for e in energy]
+    seconds = frame_ms / 1000.0
+    hold = max(1, int(0.015 / seconds))      # a pause is at least 15 ms of silence
+    out, last = [], 0.0
+    for word in words:
+        start, end = float(word["start"]), float(word["end"])
+        guess = start - lag
+        lo = max(0, int(max(start - reach, last) / seconds))
+        hi = min(len(loud) - 1, int(start / seconds))
+        onset = None
+        for i in range(max(lo, hold), hi + 1):
+            if loud[i] and not any(loud[i - hold:i]):
+                onset = i
+        if onset is not None:
+            guess = onset * seconds
+        start = min(max(guess, last), max(end - lag, last))
+        end = max(end - lag, start)
+        out.append({**word, "start": round(start, 3), "end": round(end, 3)})
+        last = start
+    return out

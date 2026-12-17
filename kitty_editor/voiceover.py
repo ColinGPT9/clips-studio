@@ -47,6 +47,8 @@ CLIP_CAPTIONS = "kittyCaptions"
 GAP_MS = 300                 # between one line and the next
 MAX_LINES = 60
 LINE_MAX = 5000              # characters a line (POST /voice/speak's limit)
+SPLIT_LINE = ("This line's sound was split into pieces on the timeline. Join them again (or delete the extra "
+              "pieces), then redo the line. Nothing was changed.")
 WORDS_PER_CAPTION = 3        # the clip build's default (captions.words_per_caption)
 MIN_CAPTION_MS = 50
 _SENTENCE = re.compile(r"[.!?。！？…]['\")\]]*$")
@@ -352,7 +354,13 @@ def redo_transform(line_id: str, spoken: dict, *, words_per_caption: int = WORDS
         if tl is None:
             raise Problem("That voice-over line is no longer in the project.")
         clips = tl["clips"]
-        sound = next(c for c in clips if part(c) and part(c).get("line") == line_id and part(c).get("part") == "sound")
+        pieces = [c for t in _timelines(view) for c in t.get("clips") or ()
+                  if part(c) and part(c).get("line") == line_id and part(c).get("part") == "sound"]
+        if len(pieces) > 1:
+            # The line's sound was split on the timeline: a new take in one
+            # half would leave the old words playing in the other.
+            raise Problem(SPLIT_LINE)
+        sound = pieces[0]
         mine = part(sound)
         take = mine.get("take")
         lane = str(sound.get("trackId"))

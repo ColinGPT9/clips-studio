@@ -26,6 +26,7 @@ from voice_fakes import EL_KEY, closed_port, elevenlabs, openai_server, voicebox
 from kitty_editor import doc, live, ops, registry
 
 LINES = "Welcome back.\nThis is the second line.\nAnd that is all."
+SECRET = "pane-session-secret-for-tests"
 
 
 def _tab():
@@ -120,7 +121,7 @@ def env(tmp_path, monkeypatch):
     el._forget()
     spoken = []
 
-    def kokoro_speak(text, language, voice_name, out, speed=1.0, seed=None):
+    def kokoro_speak(text, language, voice_name, out, speed=1.0, seed=None, timed=None):
         spoken.append(("kokoro", text, speed))
         out.parent.mkdir(parents=True, exist_ok=True)
         with wave.open(str(out), "wb") as w:
@@ -163,14 +164,19 @@ def env(tmp_path, monkeypatch):
 
     app = FastAPI()
     voiceover_api.install(app, config={"captions": {"words_per_caption": 3}}, db=DB, data_dir=data.data_dir,
-                          broadcaster=Broadcaster())
+                          broadcaster=Broadcaster(), session_secret=SECRET)
 
     class Env:
         pass
 
     e = Env()
+    # `client` is the editor's own pane (it sends the session header);
+    # `bare` is any other app on this PC.
+    from plugins import session
+
     e.app, e.client, e.data, e.spoken, e.whisper, e.editor, e.events = (
-        app, TestClient(app), data, spoken, whisper, editor, events)
+        app, TestClient(app, headers={session.HEADER: SECRET}), data, spoken, whisper, editor, events)
+    e.bare = TestClient(app)
     return e
 
 
@@ -475,10 +481,10 @@ def test_a_failure_part_way_keeps_the_lines_already_spoken_for_the_next_try(env,
     real = kokoro.speak
     fail = {"on": True}
 
-    def flaky(text, language, voice_name, out, speed=1.0, seed=None):
+    def flaky(text, language, voice_name, out, speed=1.0, seed=None, timed=None):
         if fail["on"] and text == "This is the second line.":
             raise VoiceError("The voice stopped.", "failed")
-        return real(text, language, voice_name, out, speed=speed, seed=seed)
+        return real(text, language, voice_name, out, speed=speed, seed=seed, timed=timed)
 
     monkeypatch.setattr(kokoro, "speak", flaky)
     r = env.client.post(f"/editor/{env.data.project_id}/voiceover", json={"script": LINES})
@@ -501,3 +507,92 @@ def test_a_saved_project_that_cant_be_opened_is_said_before_anything_is_spoken(e
     r = env.client.post(f"/editor/{env.data.project_id}/voiceover", json={"script": LINES})
     assert r.status_code == 409 and r.json()["detail"]["code"] == "damaged"
     assert env.spoken == [] and env.editor.calls == []
+
+
+# ---- fix round 2 -----------------------------------------------------------------------------------------
+
+def test_an_ask_without_the_session_header_is_an_apps_ask_whatever_it_says(env, monkeypatch):
+    from voice.engines import elevenlabs as el
+
+    env.app.state.live_bridge = LiveBridge(env.data)
+    with elevenlabs() as fake:
+        monkeypatch.setenv(el.ENV_URL, fake.base)
+        el.save_key(env.data.data_dir, EL_KEY)
+        # Settings say the built-in voice: without the pane's header, agent
+        # false does not unlock ElevenLabs, for a make or a redo.
+        r = env.bare.post(f"/editor/{env.data.project_id}/voiceover",
+                          json={"script": "Paid?", "voice": "elevenlabs:v-rachel", "agent": False})
+        assert r.status_code == 409 and r.json()["detail"]["code"] == "not_chosen"
+        made = env.client.post(f"/editor/{env.data.project_id}/voiceover", json={"script": "Free one."}).json()
+        line = made["lines"][0]["line"]
+        r = env.bare.post(f"/editor/{env.data.project_id}/voiceover/{line}/redo",
+                          json={"text": "Paid?", "voice": "elevenlabs:v-rachel"})
+        assert r.status_code == 409 and r.json()["detail"]["code"] == "not_chosen"
+        assert fake.bodies("/v1/text-to-speech/v-rachel/with-timestamps") == []
+        # The pane (with the header) may.
+        ok = env.client.post(f"/editor/{env.data.project_id}/voiceover",
+                             json={"script": "Paid.", "voice": "elevenlabs:v-rachel"})
+        assert ok.status_code == 200, ok.text
+        assert ok.json()["engine"] == "elevenlabs"
+
+
+def test_apps_have_an_hourly_elevenlabs_limit_across_calls(env, monkeypatch):
+    from server import voiceover_api
+    from voice import settings as voice_settings
+    from voice.engines import elevenlabs as el
+
+    monkeypatch.setattr(voiceover_api, "AGENT_PAID_HOUR", 30)
+    env.app.state.live_bridge = LiveBridge(env.data)
+    with elevenlabs() as fake:
+        monkeypatch.setenv(el.ENV_URL, fake.base)
+        el.save_key(env.data.data_dir, EL_KEY)
+        voice_settings.update(env.data.data_dir, engine="elevenlabs")
+        first = env.bare.post("/clips/7/voiceover", json={"script": "Twenty characters ok"})
+        assert first.status_code == 200, first.text
+        sent = len(fake.bodies("/v1/text-to-speech/v-rachel/with-timestamps"))
+        r = env.bare.post("/clips/7/voiceover", json={"script": "Another twenty chars"})
+        assert r.status_code == 429 and r.json()["detail"]["code"] == "hour_full"
+        assert "20 in the last hour" in r.json()["detail"]["message"]
+        assert len(fake.bodies("/v1/text-to-speech/v-rachel/with-timestamps")) == sent
+        # The person's own pane is not held to it.
+        assert env.client.post(f"/editor/{env.data.project_id}/voiceover",
+                               json={"script": "Another twenty chars"}).status_code == 200
+
+
+def test_a_redo_by_clip_keeps_to_the_line_limit_and_takes_speed_one(env):
+    from kitty_editor import voiceover
+
+    env.app.state.live_bridge = LiveBridge(env.data)
+    made = env.client.post("/clips/7/voiceover", json={"script": "Quick.", "speed": 1.2}).json()
+    line = made["lines"][0]["line"]
+    r = env.client.post("/clips/7/voiceover", json={"script": "x" * (voiceover.LINE_MAX + 1), "line": line})
+    assert r.status_code == 400 and r.json()["detail"]["code"] == "too_long"
+    kept = env.client.post("/clips/7/voiceover", json={"script": "Still quick.", "line": line})
+    assert kept.status_code == 200
+    assert env.spoken[-1] == ("kokoro", "Still quick.", 1.2)        # no speed: the line's own
+    one = env.client.post("/clips/7/voiceover", json={"script": "Now plain.", "line": line, "speed": 1})
+    assert one.status_code == 200
+    assert env.spoken[-1] == ("kokoro", "Now plain.", 1.0)          # an explicit 1 is 1
+
+
+def test_the_built_in_voice_gives_its_own_word_times_without_whisper(env, monkeypatch):
+    from voice.engines import kokoro
+
+    real = kokoro.speak
+
+    def timed_speak(text, language, voice_name, out, speed=1.0, seed=None, timed=None):
+        rate = real(text, language, voice_name, out, speed=speed, seed=seed)
+        if timed is not None:
+            n = len(text.split())
+            from voice import wav as wavs
+
+            length = wavs.info(out)[1]
+            timed["words"] = [{"word": w, "start": length * k / n, "end": length * (k + 1) / n}
+                              for k, w in enumerate(text.split())]
+        return rate
+
+    monkeypatch.setattr(kokoro, "speak", timed_speak)
+    env.app.state.live_bridge = LiveBridge(env.data)
+    got = env.client.post(f"/editor/{env.data.project_id}/voiceover", json={"script": "Timed by the model."})
+    assert got.status_code == 200, got.text
+    assert env.whisper == []                                    # no Whisper for the built-in voice

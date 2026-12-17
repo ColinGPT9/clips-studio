@@ -79,7 +79,10 @@ class EngineIn(BaseModel):
 class KeyIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    api_key: str = Field(min_length=1, max_length=300)
+    # No length limit here: a refused field would be repeated back in the
+    # answer, key and all. elevenlabs.check_key refuses an over-long key in
+    # plain words before anything is sent.
+    api_key: str = Field(min_length=1)
 
 
 class SpeakIn(BaseModel):

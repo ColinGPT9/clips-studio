@@ -1049,7 +1049,8 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
     # project as its own voice track (server/voiceover_api.py).
     from server import voiceover_api
 
-    voiceover_api.install(app, config=config, db=db, data_dir=data_dir, broadcaster=broadcaster)
+    voiceover_api.install(app, config=config, db=db, data_dir=data_dir, broadcaster=broadcaster,
+                          session_secret=desktop_session)
 
     # Streamer integrations such as the OBS plugin: hand over a finished stream,
     # find its VOD, report progress. Its own module for the same reason.

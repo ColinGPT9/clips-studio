@@ -55,7 +55,7 @@ def _builtin(monkeypatch):
     monkeypatch.setattr(kokoro, "readiness", lambda: (True, ""))
     monkeypatch.setattr(piper, "installed", lambda: True)
 
-    def kokoro_speak(text, language, voice_name, out, speed=1.0, seed=None):
+    def kokoro_speak(text, language, voice_name, out, speed=1.0, seed=None, timed=None):
         spoken.append(("kokoro", text))
         out.parent.mkdir(parents=True, exist_ok=True)
         with wave.open(str(out), "wb") as w:
@@ -129,12 +129,14 @@ def test_a_redirect_is_refused_so_the_key_goes_nowhere_else(data, monkeypatch):
 
 # ---- voices and models --------------------------------------------------------------------------
 
-def test_the_voices_are_read_page_by_page_and_filtered_by_language(data, standin):
+def test_the_voices_are_read_page_by_page_and_sorted_by_language(data, standin):
     el.save_key(data, EL_KEY)
     found = el.voices(data, "en")
     assert [v["id"] for v in found] == ["elevenlabs:v-rachel", "elevenlabs:v-adam", "elevenlabs:v-any"]
     assert len([r for r in standin.requests if r["path"] == "/v2/voices"]) == 2
-    assert [v["name"] for v in el.voices(data, "es")] == ["Rachel", "Any Language"]     # kept 10 minutes
+    # Checked in Spanish (or not checked at all) first; Adam, checked only in
+    # English, still offered: the multilingual models speak it with any voice.
+    assert [v["name"] for v in el.voices(data, "es")] == ["Rachel", "Any Language", "Adam"]     # kept 10 minutes
     assert len(standin.requests) == 2
     assert found[0]["country"] == "american" and found[0]["commercial_ok"] is None
 
@@ -396,3 +398,33 @@ def test_inside_connected_speech_an_early_start_moves_to_the_word_after_the_dip(
     got = align.tighten(heard, wav)
     assert got[0]["start"] == 0.0
     assert got[1]["start"] == pytest.approx(0.62, abs=0.017)        # within one frame at 60 fps
+
+
+# ---- fix round 2 ---------------------------------------------------------------------------------------
+
+def test_a_stop_consonants_hold_inside_a_word_is_not_its_start(tmp_path):
+    # "practice": sound, a 90 ms silent hold (the k), then "-tice". Whisper
+    # starts the word on its sound; the hold must not move it.
+    wav = _bursts(tmp_path / "k.wav", [(0.0, 0.40), (0.42, 0.70), (0.79, 1.10)], 1.2)
+    heard = [{"word": "of", "start": 0.0, "end": 0.40}, {"word": "practice", "start": 0.42, "end": 1.10}]
+    got = align.tighten(heard, wav)
+    assert got[1]["start"] == pytest.approx(0.42, abs=0.017)
+
+
+def test_elevenlabs_offers_every_voice_for_a_language_checked_ones_first(data, standin):
+    el.save_key(data, EL_KEY)
+    listed = el.voices(data, "es")
+    assert listed                                    # never empty only because no voice was checked in Spanish
+    ids = [v["voice"] for v in el.voices(data, "en")]
+    assert sorted(ids) == sorted(v["voice"] for v in listed)
+
+
+def test_elevenlabs_error_text_never_carries_a_key():
+    import json as _json
+
+    older = "0123456789abcdef0123456789abcdef"
+    body = _json.dumps({"detail": {"message": f"Bad request for key {older} and sk_{'a' * 48}"}}).encode()
+    _code, message = el._detail(body)
+    assert older not in message and "sk_" not in message and "[redacted]" in message
+    _code, message = el._detail(_json.dumps({"detail": "echo my-own-key-123"}).encode(), "my-own-key-123")
+    assert "my-own-key-123" not in message

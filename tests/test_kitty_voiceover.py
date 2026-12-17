@@ -446,3 +446,23 @@ def test_a_layout_change_keeps_the_voice_over_its_lanes_order_and_heard_captions
     assert tracks[0] == voice_tracks[0] and tracks[-1] == voice_tracks[1]
     kept = [c for c in after["timelines"][0]["clips"] if "kittyVoice" in c]
     assert kept == [c for c in tl["clips"] if "kittyVoice" in c]
+
+
+def test_redo_of_a_line_split_on_the_timeline_asks_to_join_it_first(tmp_path):
+    applied, made = _made(tmp_path)
+    second = made["lines"][1]
+    view = doc.view(applied)
+    clips = view["timelines"][0]["clips"]
+    sound = next(c for c in clips if (c.get("kittyVoice") or {}).get("line") == second["line"]
+                 and c["kittyVoice"]["part"] == "sound")
+    # Concat's split: two pieces, both still the line's.
+    half = round(float(sound["duration"]) / 2, 3)
+    other = copy.deepcopy(sound)
+    other["id"] = "new:half"
+    other["start"] = round(float(sound["start"]) + half, 3)
+    other["duration"] = half
+    other["sourceStart"] = half
+    sound["duration"] = half
+    clips.append(other)
+    with pytest.raises(voiceover.Problem, match="split into pieces"):
+        voiceover.redo_transform(second["line"], _line(tmp_path, 9, "Again.", 1.0))(view)
