@@ -474,6 +474,10 @@ def dub(
     return out_path
 
 
+# A language tab's voice lane is held under -1.5 dBFS (the renders' true peak).
+VOICE_LIMIT = 0.8414
+
+
 def _voice_track(pieces: list[tuple[Path, float]], out_path: Path) -> Path | None:
     """The spoken pieces alone, each delayed to its time, in one AAC file."""
     inputs: list[str] = []
@@ -484,7 +488,12 @@ def _voice_track(pieces: list[tuple[Path, float]], out_path: Path) -> Path | Non
         ms = int(start * 1000)
         chains.append(f"[{n}:a]adelay={ms}|{ms},volume=1.6[v{n}]")
         labels.append(f"[v{n}]")
-    chains.append(f"{''.join(labels)}amix=inputs={len(labels)}:normalize=0:dropout_transition=0[aout]")
+    # Its peaks held under the renders' true peak (a built-in dub's lines
+    # at 1.6 went over full scale, +1.6 dBTP: ux:voice-2), limited at a high
+    # rate so the peaks between samples are held too.
+    chains.append(f"{''.join(labels)}amix=inputs={len(labels)}:normalize=0:dropout_transition=0,"
+                  f"aresample=192000,alimiter=limit={VOICE_LIMIT}:attack=5:release=50:level=disabled,"
+                  f"aresample=48000[aout]")
     cmd = [ffmpeg(), "-y", "-v", "error", *inputs, "-filter_complex", ";".join(chains),
            "-map", "[aout]", "-vn", "-c:a", "aac", "-b:a", "160k", str(out_path.resolve())]
     out_path.parent.mkdir(parents=True, exist_ok=True)

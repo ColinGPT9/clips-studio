@@ -1482,7 +1482,7 @@ export const editorApi = {
   jobs: () => editorRequest<Job[]>('/jobs'),
   /** Other languages as tabs (KF): the languages with a tab, and those made but not added yet. */
   languages: (id: string) =>
-    editorRequest<{ tabs: { timeline: string; language: string }[]; pending: string[] }>(
+    editorRequest<{ tabs: { timeline: string; language: string }[]; pending: string[]; characters?: number }>(
       `/editor/projects/${id}/languages`
     ),
   /** names: each new tab's name, as the editor showed the language ("Spanish (Español)"). */

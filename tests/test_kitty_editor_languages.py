@@ -125,6 +125,35 @@ def test_prepare_then_apply_adds_translated_tabs(made):
     assert {t["language"] for t in languages.tabs(data, pid)["tabs"]} == {"es", "ja"}
 
 
+def test_the_tabs_answer_says_about_how_many_characters_a_dub_speaks(made):
+    """ux:voice-2: the editor says, beside Make, about how many characters a
+    paid dub sends: the clip's own captions, once per language."""
+    data, manifest = made
+    got = languages.tabs(data, manifest["id"])
+    assert got["characters"] == sum(len(w) for _, _, w in CAPTIONS)
+
+
+def test_voice_only_dub_holds_its_peaks(tmp_path, monkeypatch):
+    """ux:voice-2: a real built-in dub's lines at 1.6 reached +1.6 dBTP. The
+    language tab's voice lane is limited under the renders' true peak."""
+    from multilingual import dub
+
+    calls = []
+
+    class Done:
+        returncode = 0
+        stderr = ""
+
+    monkeypatch.setattr(dub.subprocess, "run", lambda cmd, **k: calls.append(cmd) or Done())
+    wav = tmp_path / "a.wav"
+    wav.write_bytes(b"x")
+    dub._voice_track([(wav, 0.5)], tmp_path / "es-voice.m4a")
+    graph = calls[0][calls[0].index("-filter_complex") + 1]
+    assert graph.endswith(f"amix=inputs=1:normalize=0:dropout_transition=0,aresample=192000,"
+                          f"alimiter=limit={dub.VOICE_LIMIT}:attack=5:release=50:level=disabled,aresample=48000[aout]")
+    assert abs(20 * __import__("math").log10(dub.VOICE_LIMIT) - (-1.5)) < 0.01
+
+
 def test_a_tab_is_named_as_the_editor_showed_the_language(made):
     data, manifest = made
     pid = manifest["id"]

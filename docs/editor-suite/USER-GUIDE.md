@@ -182,7 +182,7 @@ The built-in voices may be used in videos that earn money.
 
 In **Settings → Voice**:
 
-1. Pick who speaks: **Built-in**, **Voicebox**, **VoiceStudio**, **Another local voice app** or **ElevenLabs**.
+1. Pick who speaks: **Built-in**, **Voicebox**, **VoiceStudio**, **Another local voice app** or **ElevenLabs**. A click (or Space) saves your choice. With the arrow keys, the voice you stop on is saved after a moment, so moving through the list saves nothing on the way. A voice that can't work yet is not saved: **Another local voice app** is saved once you type its address and press **Save**, and ElevenLabs once its key works.
 2. Pick the voice you want as your usual one.
 3. Click **Hear this voice** to listen to a short sample.
 
@@ -205,7 +205,7 @@ ElevenLabs is a paid service. It uses your own ElevenLabs account and credits. C
 
 1. In **Settings → Voice**, pick **ElevenLabs**.
 2. Paste your key (in your ElevenLabs account, under API keys) and click **Save**. Clips Kitty checks it with ElevenLabs first, which costs no credits. A key that doesn't work is never saved. Until a key is saved and works, your voice (and your dubs) stay as they were: ElevenLabs becomes your voice only once its key works.
-3. The card then shows **Key ending ••••** and its last four characters. That is all it ever shows of it. **Remove** deletes it from this PC.
+3. The card then shows **Key ending ••••** and its last four characters. That is all it ever shows of it. **Remove** deletes it from this PC. If ElevenLabs is your voice then, your voice goes back to the one you used before it (or **Built-in**), and the card says so.
 
 Your key stays on this PC, stored like your other keys, and is sent only to ElevenLabs. What you ask it to say (the script of a voice-over, or a dub's sentences) goes to ElevenLabs, under their own terms. The built-in voice never speaks in ElevenLabs' place: if the key is missing, refused or your account is out of credits, Clips Kitty says so and adds nothing.
 
@@ -222,7 +222,9 @@ The voice-over tool is in the editor: **Voice-over from text**, Concat's own tex
 1. Open the clip on the Editor page and open **Voice-over from text**. Under **Clips Kitty voices**, pick **Voice from**, the language and the voice. Your choice in Settings → Voice is picked to begin with.
 2. Type or paste the script. Each line becomes its own piece, so you can redo one line later.
 3. Leave **Captions** on to get captions timed to the spoken words, in your clip's own caption style.
-4. Press **Make voice-over**. It starts at the playhead. Each line lands on a new voice track under the clip, with its captions on a lane at the top. One Ctrl+Z takes the whole voice-over back. Each line is brought to the same loudness as Clips Kitty's clips, so the voice is about as loud as the clip's own speech. The clip's own sound is not turned down: lower its volume on the timeline if you want the voice to stand out.
+4. Press **Make voice-over**. It starts at the playhead. Each line lands on a new voice track under the clip, with its captions on a lane at the top. One Ctrl+Z takes the whole voice-over back, and the pane then stops saying it was added. Each line is brought to the same loudness as Clips Kitty's clips, with its peaks held so it never clips, whichever voice speaks it, so the voice is about as loud as the clip's own speech. The clip's own sound is not turned down: lower its volume on the timeline if you want the voice to stand out.
+
+**Tab** goes through the pane in order: Script, Voice from, Language, Voice, Speed, Captions, then **Make voice-over**; **Shift+Tab** goes back the same way. A field out of sight scrolls into view. While the pane is open, **Voice from** says beside Voicebox or VoiceStudio when that app is closed (for example **Open Voicebox to use it.**).
 
 To redo one line, select its piece (or one of its captions) on the timeline: the pane turns to that line with **Redo this line**. Change the words or the voice and press it. Only that line is spoken again; the later lines of that voice-over move to make room, and nothing else moves. If a later line would run into another piece, it stays where it is and the pane says so.
 
@@ -232,7 +234,7 @@ With the built-in voice and ElevenLabs, each caption word starts within one vide
 
 A voice-over works on gaming split clips too: the voice track goes under all of the clip's picture lanes, which stay as they were.
 
-You can also ask AI Chat: "make a voice-over on this clip that says: ...". Or let it write the words: "draft a 20 second voice-over script for this clip and add it" reads what the clip says and writes the script itself. It uses your usual voice unless you name another, and it asks what to say if you give it neither words nor a clip to write about. AI Chat and other apps use ElevenLabs only when it is your voice in Settings → Voice, send at most 5,000 characters at a time, and say how many characters went to your ElevenLabs account. The pane says that too after each voice-over made with ElevenLabs.
+You can also ask AI Chat: "make a voice-over on this clip that says: ...". A voice-over from AI Chat or another app always goes on the clip's own tab, even while a language tab shows: the editor turns to the clip's own tab, and the answer says so. Or let it write the words: "draft a 20 second voice-over script for this clip and add it" reads what the clip says and writes the script itself. It uses your usual voice unless you name another, and it asks what to say if you give it neither words nor a clip to write about. AI Chat and other apps use ElevenLabs only when it is your voice in Settings → Voice, send at most 5,000 characters at a time, and say how many characters went to your ElevenLabs account. The pane says that too after each voice-over made with ElevenLabs.
 
 If a voice-over stops part-way (a voice app closed, ElevenLabs ran out of credits), the lines already spoken are kept for an hour. Press **Make voice-over** again with the same script and voice and they are used again instead of being spoken (and paid for) twice.
 
@@ -310,11 +312,12 @@ With only YouTube's direct upload turned on, **Publish** works too and the windo
 Subtitles and dubbing are made inside the editor, next to its captions. With a clip open, go to **Text & Captions** in the editor's Library and click **Other languages** under **Captions** (below **Auto captions**). There is nothing for them at the top of the Editor page any more.
 
 - Tick the languages you want (19 of them, each in its own name, for example **Español**). A language that already has a tab is ticked and greyed out, with **Has a tab**.
-- **Dub the voice** also speaks the translation with a voice, on a lane of its own, and turns the clip's own sound down. Pick a voice for each language on its row. A language with no voice gets the translated captions only, and its row says so.
+- **Dub the voice** also speaks the translation with a voice, on a lane of its own, and turns the clip's own sound down. Pick a voice for each language on its row. A language's **Voice** list shows the voices of your voice in Settings → Voice for that language (the built-in voices, your Voicebox, VoiceStudio or other voice app's, or your ElevenLabs voices). Change your voice in Settings → Voice and the lists follow when you come back to the Editor page, without reopening the clip. A language with no voice gets the translated captions only, and its row says so.
 - **Words to keep as they are**: names, sponsors and in-jokes the translator should leave alone. Click a kept word to let it be translated normally again.
 - The line under it says which model translates. If Qwen would translate better, it offers it (**Use it for translation**, or **Install and use**, about 4.7 GB, once).
+- Above **Make language tabs**, **Makes:** names every ticked language that will get a tab, also one you ticked last time that is scrolled out of sight. With an ElevenLabs dub it also says about how many characters the dub sends to ElevenLabs (the clip's captions, once for each language).
 - Click **Make language tabs**. A bar and a line say how far it is, and you can keep editing meanwhile. When it's done, the editor closes and opens again by itself (a few seconds), with a new tab for each language in its tab bar, and the page says **Added:** and the languages.
-- Each language's tab has the captions translated in the same look. Read and fix them there, and export each tab with the editor's own **Export**, like the rest of the editor.
+- Each language's tab has the captions translated in the same look, and the editor's Captions panel lists them there (for a language written in another font, such as Japanese, the panel may still say **No captions yet**; the captions are on the timeline). Read and fix them there, and export each tab with the editor's own **Export**, like the rest of the editor.
 - If something stops it (Ollama isn't running, no AI model is installed, Clips Kitty is still starting), the page says so in plain words, with **Try again**.
 - Clips Kitty remembers the languages and voices you picked last time.
 - **Other languages** is there for clips. A whole video or a file has no clip's captions to translate, so the row isn't there.

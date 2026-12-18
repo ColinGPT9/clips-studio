@@ -1368,9 +1368,14 @@ def _make_voiceover(args: dict) -> str:
     listed = " ".join(f'{n} "{x.get("text")}" (line {x.get("line")}).' for n, x in enumerate(lines, 1))
     count = f"{len(lines)}-line" if len(lines) != 1 else "one-line"
     captions = "with captions timed to the words" if got.get("captions") else "without captions"
+    # An app's voice-over always goes on the clip's own tab, never on a
+    # language tab (ux:voice-2): the answer says so, and when the editor was
+    # turned to that tab from another one.
+    tab = " on the clip's own tab" if got.get("own_tab") else ""
+    turned = " The editor now shows the clip's own tab." if got.get("switched") else ""
     return (f"Added a {count} voice-over to {where} at {_seconds(got.get('start'))} s "
-            f"({_seconds(got.get('length'))} s long) on its own voice track, spoken by {_voice_named(got)}, "
-            f"{captions}.{notes}{_shows(str(got.get('applied')))} Lines: {listed}")
+            f"({_seconds(got.get('length'))} s long) on its own voice track{tab}, spoken by {_voice_named(got)}, "
+            f"{captions}.{notes}{turned}{_shows(str(got.get('applied')))} Lines: {listed}")
 
 
 def _took(total_s) -> str:
@@ -2085,8 +2090,8 @@ TOOLS: list[dict] = [
         "name": "make_voiceover",
         "title": "Make a voice-over",
         "description": (
-            "Speak a script as a voice-over on a clip's Editor project: its own voice track, with captions "
-            "timed to the words. Each line of the script becomes its own piece. To redo just one line, set "
+            "Speak a script as a voice-over on a clip's Editor project: its own voice track on the clip's own "
+            "tab (never a language tab), with captions timed to the words. Each line of the script becomes its own piece. To redo just one line, set "
             "line (an id from an earlier answer) and put that line's new words in script. Uses the person's "
             "chosen voice (Settings > Voice) unless voice is given: leave voice out unless they named one. "
             "It never switches voice on its own: a closed voice app or an ElevenLabs key problem is reported. "

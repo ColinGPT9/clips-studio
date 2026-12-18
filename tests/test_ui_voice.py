@@ -97,10 +97,73 @@ def test_every_engine_has_a_tooltip_and_its_name_goes_through_t():
 
 def test_choosing_an_engine_saves_it_at_once():
     card = _flat(_source("components/VoiceCard.tsx"))
-    assert "void run(() => api.setVoice({ engine: e.id }))" in card
+    assert "void run(() => api.setVoice({ engine })).finally(() => setPicked(null))" in card
     assert "api.setVoice({ voices: { [shown]: e.target.value } })" in card
     assert "api.setVoice({ fallback_to_builtin: e.target.checked })" in card
     assert "api.setVoice({ custom_address: address.trim() })" in card
+
+
+# ---- ux:voice-2: a voice that cannot work yet is never saved ------------------------------------
+
+def _choose(card: str) -> str:
+    body = card[card.index("const choose = (e: VoiceEngine): void => {"):]
+    return body[:body.index("// The ElevenLabs part of the card")]
+
+
+def test_the_arrow_keys_save_only_the_voice_they_rest_on():
+    """ux:voice-2: from Built-in, ArrowDown four times saved Voicebox,
+    VoiceStudio and then "Another local voice app" with no address. The
+    arrow keys still move the checked radio (a normal radio group), but a
+    choice they pass is saved only after a pause; a click or Space saves at
+    once."""
+    card = _flat(_source("components/VoiceCard.tsx"))
+    assert "export const PICK_PAUSE_MS = 800" in card
+    radio = card[card.index('name="voice-engine"'):]
+    radio = radio[:radio.index("/>")]
+    assert "checked={showing === e.id}" in radio
+    assert "byArrow.current = k.key.startsWith('Arrow')" in radio
+    assert "onChange={() => choose(e)}" in radio
+    assert "const showing = picked ?? status.engine" in card
+    choose = _choose(card)
+    # The arrow keys' choice waits for the pause; a new key press clears the wait.
+    assert "const arrow = byArrow.current byArrow.current = false" in choose
+    assert "window.clearTimeout(waiting.current.timer)" in choose
+    assert ("if (arrow) { const timer = window.setTimeout(() => saveEngine(e.id), PICK_PAUSE_MS) "
+            "waiting.current = { timer, engine: e.id } return }") in choose
+    assert choose.rstrip().endswith("saveEngine(e.id) }")
+    # Landing back on the saved voice saves nothing.
+    assert "if (e.id === status.engine) { setPicked(null) return }" in choose
+    # A choice still waiting when the card closes is saved, not lost.
+    assert "void api.setVoice({ engine: held.engine }).catch(() => undefined)" in card
+
+
+def test_a_voice_that_needs_an_address_or_a_key_is_never_saved_before_it():
+    card = _flat(_source("components/VoiceCard.tsx"))
+    assert ("const needsSetup = (e: VoiceEngine): boolean => (e.id === 'elevenlabs' && !e.has_key) || "
+            "(e.id === 'custom' && !status.settings.custom_address)") in card
+    choose = _choose(card)
+    assert "if (needsSetup(e)) return" in choose
+    assert choose.index("if (needsSetup(e)) return") < choose.index("saveEngine(e.id)")
+    # Its box shows for the picked one; Save saves the address and the voice together.
+    assert "{showing === 'custom' && (" in card
+    assert "api.setVoice({ custom_address: address.trim(), engine: 'custom' })" in card
+    assert "{t('Enter its address and press Save. Your voice changes once it is saved.')}" in card
+    assert "const unchanged = customPending ? !address.trim() : address.trim() === status.settings.custom_address" in card
+
+
+def test_removing_the_key_of_the_usual_voice_goes_back_and_says_so():
+    card = _flat(_source("components/VoiceCard.tsx"))
+    remove = card[card.index("const removeKey"):]
+    remove = remove[:remove.index("const loadModels")]
+    assert "const next = await api.removeElevenLabsKey()" in remove
+    assert "setNotice((next as VoiceStatus & { message?: string }).message ?? '')" in remove
+    assert '<p className="text-xs text-muted" role="status" aria-live="polite"> {t(notice)} </p>' in card
+
+
+def test_the_pane_names_another_voice_app_as_settings_does():
+    module = _flat(_source("lib/editorVoice.ts"))
+    assert "name: t(e.name)," in module
+    assert "'Your voice app'" not in module
 
 
 def test_the_reachability_line_is_the_engines_own_words():
@@ -121,14 +184,10 @@ def test_choosing_elevenlabs_without_a_key_keeps_the_usual_voice():
     card = _flat(_source("components/VoiceCard.tsx"))
     onchange = card[card.index('name="voice-engine"'):]
     onchange = onchange[:onchange.index("/>")]
-    assert ("if (e.id === 'elevenlabs' && !e.has_key) { setElPending(true) return }"
-            in onchange.replace("// ElevenLabs with no key saved: only the key box opens. The "
-                                "// usual voice changes once a key is saved and works. ", ""))
-    # The early return comes before any save.
-    assert onchange.index("setElPending(true)") < onchange.index("api.setVoice({ engine: e.id })")
-    assert "checked={elPending ? e.id === 'elevenlabs' : status.engine === e.id}" in onchange
-    # The key box shows for a chosen-but-waiting ElevenLabs too.
-    assert "const elShown = !!eleven && (status.engine === 'elevenlabs' || elPending)" in card
+    assert "checked={showing === e.id}" in onchange
+    assert "const elPending = picked === 'elevenlabs' && !eleven?.has_key" in card
+    # The key box shows for a picked-but-waiting ElevenLabs too.
+    assert "const elShown = !!eleven && showing === 'elevenlabs'" in card
     assert "{elShown && eleven && (" in card
 
 
@@ -204,7 +263,7 @@ def test_each_engine_explanation_reaches_the_radio_itself():
 
 def test_the_address_box_and_standing_in_show_only_where_they_apply():
     card = _flat(_source("components/VoiceCard.tsx"))
-    assert "{status.engine === 'custom' && (" in card
+    assert "{showing === 'custom' && (" in card
     before, after = card.split("{t('Use the built-in voice when it is closed')}")
     assert before.rstrip().endswith("<span>")
     # Never for ElevenLabs: the built-in voice never stands in for it.
@@ -244,7 +303,7 @@ def test_no_control_is_disabled_while_a_change_is_saved():
     assert card.count("disabled={voices.length === 0}") == 2
     # Save stays in the tab order when there is nothing to save.
     assert "aria-disabled={unchanged}" in card
-    assert "if (!unchanged) void run(" in card
+    assert "if (unchanged) return" in card
 
 
 def test_the_app_may_play_sound_from_the_engine():
@@ -273,6 +332,26 @@ def test_the_default_is_offered_and_only_a_picked_voice_is_sent():
     assert "default: r.default," in module
     # Only a voice that is set is sent; none: the engine uses the default.
     assert "if (dub && voices) { for (const code of languages) if (voices[code]) picked[code] = voices[code] }" in module
+
+
+def test_a_paid_dub_tells_the_editor_its_service_and_about_how_many_characters():
+    """ux:voice-2: a language ticked earlier stayed ticked out of sight and
+    was dubbed (and, with ElevenLabs, paid for). The editor names every
+    ticked language beside Make and, for a paid dub, about how many
+    characters it sends: the app says who speaks the dub and the clip's
+    caption characters (GET .../languages "characters")."""
+    module = _flat(_source("lib/editorLanguages.ts"))
+    assert ("const paidDub = voice?.engine === 'elevenlabs' && voice.engines.some((e) => e.id === 'elevenlabs' "
+            "&& e.has_key)") in module
+    assert ("paid: paidDub ? { name: 'ElevenLabs', characters: Math.max(0, Math.round(tabs.characters ?? 0)) } "
+            ": null") in module
+    assert "api.voice().catch(() => null)" in module
+    for path in ("lib/editorLanguages.ts",):
+        assert "paid?: { name: string; characters: number } | null" in _source(path)
+    main = (ROOT / "ui" / "src" / "main" / "editorLanguages.ts").read_text(encoding="utf-8")
+    assert "paid?: { name: string; characters: number } | null" in main
+    engine = (ROOT / "kitty_editor" / "languages.py").read_text(encoding="utf-8")
+    assert '"characters": characters}' in engine
 
 
 # ---- the setup wizard ----------------------------------------------------------------------------

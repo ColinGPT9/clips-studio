@@ -200,7 +200,9 @@ def status(data_dir) -> dict:
             "licence_note": _LICENCE_NOTES[kind],
         })
     engines.append(_elevenlabs_status(data_dir))
-    return {"engine": s["engine"], "engines": engines, "settings": s}
+    # The voice used before ElevenLabs is the app's own note, not a setting.
+    return {"engine": s["engine"], "engines": engines,
+            "settings": {k: v for k, v in s.items() if k != "engine_before"}}
 
 
 def _elevenlabs_status(data_dir) -> dict:

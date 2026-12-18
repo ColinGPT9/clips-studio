@@ -254,12 +254,21 @@ def install(app, *, config: dict, data_dir: Path, session_secret: str) -> None:
 
     @app.delete("/voice/elevenlabs/key", dependencies=guarded)
     def remove_elevenlabs_key():
-        from voice import status
+        """Remove the key. ElevenLabs as the usual voice would not speak
+        without it: the voice goes back to the one used before ElevenLabs
+        (or Built-in), and `message` says so."""
+        from voice import ENGINE_NAMES, status
+        from voice import settings as voice_settings
         from voice.engines import elevenlabs
 
         if not elevenlabs.wipe_key(data_dir):
             raise HTTPException(500, {"message": "The key could not be removed. Try again.", "code": "failed"})
-        return status(data_dir)
+        back = voice_settings.without_elevenlabs(data_dir)
+        out = status(data_dir)
+        if back:
+            out["message"] = (f"The key is removed, so your voice is {ENGINE_NAMES.get(back, back)} again. "
+                              "Paste a key to use ElevenLabs.")
+        return out
 
     @app.get("/voice/elevenlabs/models", dependencies=guarded)
     def elevenlabs_models():

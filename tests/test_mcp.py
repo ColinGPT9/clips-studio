@@ -1078,6 +1078,22 @@ def test_make_voiceover_names_the_voice_and_lists_each_lines_id():
     assert "One undo there takes it back." in text
 
 
+def test_make_voiceover_says_it_went_on_the_clips_own_tab():
+    """ux:voice-2: an app's voice-over always goes on the clip's own tab,
+    never a language tab, and the answer says so (and that the editor was
+    turned to that tab, when it was)."""
+    got, _sent = _voice_call({"clip_id": 12, "script": "Here it comes."},
+                             {**VOICEOVER, "own_tab": True, "switched": True})
+    text = got["content"][0]["text"]
+    assert ('at 4 s (3 s long) on its own voice track on the clip\'s own tab, spoken by Heart' in text)
+    assert "The editor now shows the clip's own tab." in text
+    got, _sent = _voice_call({"clip_id": 12, "script": "Here it comes."}, {**VOICEOVER, "own_tab": True})
+    text = got["content"][0]["text"]
+    assert "on the clip's own tab" in text and "now shows" not in text
+    tool = next(t for t in mcp.TOOLS if t["name"] == "make_voiceover")
+    assert "on the clip's own tab (never a language tab)" in tool["description"]
+
+
 def test_make_voiceover_redoes_one_line():
     answer = {"project_id": "p1", "clip_id": 12, "clip_title": "Big Play", "line": "a" * 32, "text": "Here.",
               "duration": 0.6, "moved": 1, "voice_name": "Rachel", "engine_name": "ElevenLabs", "applied": "live",
