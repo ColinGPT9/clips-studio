@@ -339,7 +339,6 @@ def install(app, *, config, db, data_dir, publish_worker=None) -> None:
                     # Stable per clip, so a retry after a timeout cannot post
                     # the same clip to the same places twice.
                     idempotency_key=f"clips-kitty-{clip_id}-{clip['created_at']}",
-                    request_id=service.request_id_for(f"clips-kitty-{clip_id}-{clip['created_at']}"),
                 )
             except PublishError as e:
                 raise _fail(e) from e
@@ -487,7 +486,6 @@ def install(app, *, config, db, data_dir, publish_worker=None) -> None:
                         platforms=body.platforms,
                         fields=fields,
                         idempotency_key=f"clips-kitty-{clip_id}-{clip['created_at']}",
-                        request_id=service.request_id_for(f"clips-kitty-{clip_id}-{clip['created_at']}"),
                     )
                 except PublishError as e:
                     # One clip's problem must not cost the rest of the batch,

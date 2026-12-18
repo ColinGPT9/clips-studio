@@ -33,7 +33,9 @@ def _post_id(env, clip_id, platform="youtube"):
 
 def test_a_post_deleted_on_woopsocial_leaves_the_schedule_and_frees_its_slot(env):
     ids = [env.clip(i) for i in range(3)]
-    env.publish(ids, per_day=5)
+    # Three a day: the day is full, so a fourth clip only fits today if a
+    # slot is freed.
+    env.publish(ids, per_day=3, gap_hours=0.25)
     before = woop.committed_times(env.db)
     assert len(before) == 3
     env.woop.delete_post(_post_id(env, ids[1]))
@@ -47,10 +49,15 @@ def test_a_post_deleted_on_woopsocial_leaves_the_schedule_and_frees_its_slot(env
     assert ids[1] not in shown and ids[0] in shown
     after = woop.committed_times(env.db)
     assert len(after) == 2
-    # The next batch takes the freed slot.
+    # The next batch takes the freed place on the same day, not tomorrow.
     new = env.clip(9)
-    env.publish([new], per_day=5)
-    assert env.row(new)["scheduled_for"] == env.row(ids[1])["scheduled_for"]
+    env.publish([new], per_day=3, gap_hours=0.25)
+
+    def at(text):
+        return datetime.fromisoformat(text.replace("Z", "+00:00"))
+
+    gap = at(env.row(new)["scheduled_for"]) - at(env.row(ids[0])["scheduled_for"])
+    assert gap < timedelta(hours=3)
     # The clip itself is still in the library with its file.
     clip = env.db.get_clip(ids[1])
     assert clip is not None
