@@ -995,7 +995,10 @@ export interface GpuSpeech {
   folder: string
   size_bytes: number
   size_text: string
+  /** What a download would still fetch (less than size_bytes after a cut
+   *  or cancelled one, which carries on), and the same in words. */
   missing_bytes: number
+  missing_text: string
   download: {
     /** idle, starting, downloading, done, error or cancelled. */
     status: string
