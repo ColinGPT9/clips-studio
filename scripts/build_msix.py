@@ -58,6 +58,7 @@ from build_installer import (  # noqa: E402
     check_staged_bundles,
     check_tools,
     ensure_vendored,
+    export_vision_onnx,
     freeze_backend,
     python_problem,
     run,
@@ -266,6 +267,7 @@ def main() -> int:
     if not args.skip_backend:
         say("2/4", "fetching vendored binaries and freezing the Python engine")
         ensure_vendored()
+        export_vision_onnx()
         freeze_backend()
         smoke_test_backend()
     else:

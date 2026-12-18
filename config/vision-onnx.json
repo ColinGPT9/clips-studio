@@ -1,0 +1,45 @@
+{
+  "about": "ONNX copies of the YOLO weights for DirectML, made by scripts/export_vision_onnx.py. sha256 of each source .pt and each .onnx; the export settings and package versions that produced them.",
+  "settings": {
+    "dynamic": true,
+    "opset": 17,
+    "simplify": true,
+    "nms": false,
+    "batch": 1,
+    "device": "cpu",
+    "precision": "fp32",
+    "date": "1980-01-01T00:00:00+00:00"
+  },
+  "versions": {
+    "ultralytics": "8.4.116",
+    "torch": "2.13.0+cu130",
+    "onnx": "1.23.2",
+    "onnxslim": "0.1.100"
+  },
+  "models": {
+    "yolov8n-pose.onnx": {
+      "source": "yolov8n-pose.pt",
+      "source_size": 6832633,
+      "source_sha256": "c6fa93dd1ee4a2c18c900a45c1d864a1c6f7aba75d84f91648a30b7fb641d212",
+      "size": 13428208,
+      "sha256": "2be6120710c6027522aff5a27da0480ddc7560dfc800211560ecfa523e6b5340",
+      "required": true
+    },
+    "yolov8n.onnx": {
+      "source": "yolov8n.pt",
+      "source_size": 6549796,
+      "source_sha256": "f59b3d833e2ff32e194b5bb8e08d211dc7c5bdf144b90d2c8412c47ccfc83b36",
+      "size": 12846439,
+      "sha256": "d46b67808f4cc04cfea620d49b4d90a7a62c91860624965b49c1a6f4e0ee6ab5",
+      "required": true
+    },
+    "BODD_yolov8n_0001.onnx": {
+      "source": "BODD_yolov8n_0001.pt",
+      "source_size": 6151282,
+      "source_sha256": "dfe3534d51bb21024d1a400c37f0c1fbf0c8b96ea9a56a5f3cb5454813bfd641",
+      "size": 12263418,
+      "sha256": "dfee78cea27ecef78a9bf51d4cddad2296dce5c480327ebbe213a02899662609",
+      "required": false
+    }
+  }
+}
