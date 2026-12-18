@@ -237,18 +237,27 @@ def chosen_for(accounts: dict | None, platform: str) -> list[str]:
 
 
 def send_spec(*, title: str, text: str, overrides: dict | None, accounts: dict | None,
-              platform: str) -> str:
+              platform: str, plan: dict | None = None) -> str:
     """What one send asked for on one platform, kept on its row as JSON, so a
-    retry sends the same words, title and options to the same accounts."""
+    retry sends the same words, title and options to the same accounts.
+
+    `plan` ({per_day, gap_hours, day_start}) is the daily plan the send was
+    spread on, when it was: a send that waited for room goes out in the next
+    free slot of that plan, not all at once (publish_retry.retry_row)."""
     import json
 
     mine = (overrides or {}).get(platform)
-    return json.dumps({
+    spec = {
         "title": title or "",
         "text": text or "",
         "overrides": {platform: mine} if isinstance(mine, dict) and mine else {},
         "accounts": chosen_for(accounts, platform),
-    }, ensure_ascii=False)
+    }
+    if plan and int(plan.get("per_day") or 0) > 0:
+        spec["plan"] = {"per_day": int(plan["per_day"]),
+                        "gap_hours": float(plan.get("gap_hours") or 1),
+                        "day_start": str(plan.get("day_start") or "")}
+    return json.dumps(spec, ensure_ascii=False)
 
 
 def reusable_media(db, clip, project_id: str) -> str:
@@ -352,7 +361,7 @@ def record_outcomes(db, clip_id: int, clip, result, *, scheduled_for: str = "",
                 title=spec.get("title") or "", text=posts.for_platform(spec.get("text") or "",
                                                                         outcome.platform),
                 overrides=spec.get("overrides"), accounts=spec.get("accounts"),
-                platform=outcome.platform)
+                platform=outcome.platform, plan=spec.get("plan"))
         db.record_clip_publish(clip_id, outcome.platform, fields)
         if outcome.state == "failed":
             from server import publish_retry
@@ -398,14 +407,25 @@ def committed_times(db) -> list[str]:
     """
     rows = db.conn.execute(
         "SELECT clip_id, state, scheduled_for, updated_at FROM clip_publishes "
-        "WHERE state IN ('queued', 'processing', 'published', 'sending') "
+        "WHERE state IN ('queued', 'processing', 'published', 'sending', 'waiting_space') "
         "AND provider = 'woopsocial'"
     ).fetchall()
-    today = datetime.now(timezone.utc).date().isoformat()
+    now = datetime.now(timezone.utc)
+    today = now.date().isoformat()
     out: list[str] = []
     seen: set[tuple[int, str]] = set()
     for r in rows:
         when = r["scheduled_for"] or ""
+        if r["state"] == "waiting_space":
+            # A send waiting for room keeps its slot while that is still
+            # ahead: it goes out there once there is room. A slot already
+            # past holds nothing; the send takes the next free one then.
+            try:
+                ahead = datetime.fromisoformat(when.replace("Z", "+00:00")) > now
+            except ValueError:
+                ahead = False
+            if not ahead:
+                continue
         if r["state"] == "published":
             # Only today's posts matter; older ones spent an allowance that
             # has since reset.
@@ -551,6 +571,43 @@ def already_sent(db, clip, platforms: list[str], *, retrying: bool = False) -> s
     return {r["platform"] for r in rows} & set(platforms)
 
 
+def _resend_failed_only(db, data_dir: Path, clip_id: int, wanted: list[str],
+                        accounts: dict | None) -> tuple[list[str], dict | None]:
+    """A background re-send (a watched channel's) of a platform whose last
+    post failed: ask WoopSocial first, the way the retry worker does, and send
+    only to the accounts whose entry failed. With two channels where one
+    published and one failed, re-sending to every account would post the clip
+    a second time on the channel where it already went out.
+
+    Returns the platforms still to send and the accounts to send them to. A
+    platform that turns out settled (went out after all, re-posted on the
+    site, removed) is dropped, and so is one WoopSocial can't be asked about
+    right now: never a blind send."""
+    from publish.errors import PublishError
+    from server import publish_retry
+
+    keep: list[str] = []
+    out = dict(accounts) if accounts else None
+    for platform in wanted:
+        prior = publish_retry._row(db, clip_id, platform)
+        if (prior is None or prior["state"] != "failed"
+                or (prior["provider"] or "") != "woopsocial"):
+            keep.append(platform)
+            continue
+        try:
+            verdict, failed_ids = publish_retry._woop_settle_first(db, data_dir, prior)
+        except PublishError:
+            continue   # can't ask now: the next pass tries again
+        if verdict != "send":
+            continue
+        if failed_ids:
+            chosen = chosen_for(accounts, platform)
+            narrowed = [a for a in failed_ids if not chosen or a in chosen] or failed_ids
+            out = {**(out or {}), platform: narrowed}
+        keep.append(platform)
+    return keep, out
+
+
 # Every clip of the run is held from before the first upload until the
 # loop ends (core/in_use.py): each post is recorded only once its upload is
 # done, and Make clips again must not delete a clip still to be sent.
@@ -653,6 +710,8 @@ def publish_clips(
         db, len(clip_ids), per_day=per_day, gap_hours=gap_hours, start_at=start_at,
         day_start=day_start,
     )
+    # Kept with each send, so one that waits for room keeps to the plan.
+    plan = {"per_day": per_day, "gap_hours": gap_hours, "day_start": day_start} if per_day else None
 
     # Exceptions, keyed by clip id. JSON turns integer keys into strings on
     # the way in, so both are accepted rather than one silently missing.
@@ -681,13 +740,30 @@ def publish_clips(
         if not (clip["path"] and _Path(clip["path"]).exists()):
             skipped.append({"clip_id": clip_id, "reason": "no rendered file yet"})
             continue
+        send_accounts = accounts
         if once:
             sent = already_sent(db, clip, wanted, retrying=retrying)
             wanted = [p for p in wanted if p not in sent]
+            if not retrying:
+                wanted, send_accounts = _resend_failed_only(db, data_dir, clip_id, wanted,
+                                                            accounts)
             if not wanted:
                 # Not a slot: nothing is being sent.
                 skipped.append({"clip_id": clip_id, "reason": "already sent"})
                 continue
+        elif not retrying:
+            # A person's send: a platform where this clip still has a post
+            # waiting is left out, because the one row per clip and platform
+            # would be written over and that post would leave the schedule.
+            waiting = posts.still_waiting(db, clip_id, wanted)
+            if waiting:
+                wanted = [p for p in wanted if p not in waiting]
+                # Said even when the clip still goes to its other platforms,
+                # so nobody wonders where the left-out one went.
+                skipped.append({"clip_id": clip_id, "reason": posts.still_waiting_message(
+                    waiting, provider="woopsocial")})
+                if not wanted:
+                    continue
 
         # The title leads. Only YouTube has a title field, so everywhere else
         # it used to be discarded and the caption opened with the description:
@@ -775,7 +851,7 @@ def publish_clips(
                     "caption": text, "visibility": visibility[platform],
                     # And exactly what was asked for, for a retry.
                     "send_spec": send_spec(title=post_title, text=text, overrides=overrides,
-                                           accounts=accounts, platform=platform),
+                                           accounts=send_accounts, platform=platform, plan=plan),
                 })
 
             def on_media(media_id, clip_id=clip_id, targets=tuple(wanted), uploaded=uploaded):
@@ -786,8 +862,8 @@ def publish_clips(
         # Only a background run asks to hear about the media; a person's
         # publish calls start() exactly as it always has.
         extra = {"on_media": on_media} if on_media is not None else {}
-        if accounts:
-            extra["accounts"] = accounts
+        if send_accounts:
+            extra["accounts"] = send_accounts
         # The upload goes into the ledger as soon as it lands, and an earlier
         # upload of this clip that no post took is used instead of a new one.
         publisher.on_uploaded = upload_recorder(db, project_id=project_id, clip_id=clip_id,
@@ -820,6 +896,10 @@ def publish_clips(
                         "error_kind": "space",
                         "retry_at": publish_retry.space_retry_at(db, clip_id, platform),
                     })
+                # The waiting send keeps its slot (scheduled_for), so the
+                # rest of the run stays spread over the plan instead of all
+                # landing on one time.
+                slot += 1
             else:
                 skipped.append({"clip_id": clip_id, "reason": space_message(freed)})
             continue
@@ -841,7 +921,7 @@ def publish_clips(
         record_outcomes(db, clip_id, clip, result, scheduled_for=when, caption=text,
                         visibility=visibility, project_id=project_id, fresh=not keep_retries,
                         spec={"title": post_title, "text": text, "overrides": overrides,
-                              "accounts": accounts})
+                              "accounts": send_accounts, "plan": plan})
         record_upload(db, media_id=getattr(result, "media_id", ""), project_id=project_id,
                       clip_id=clip_id, clip=clip, post_id=result.request_id,
                       size=getattr(result, "media_bytes", 0))

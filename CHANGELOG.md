@@ -36,7 +36,8 @@ fixed were often broken in a way that only showed up on somebody else's machine.
 - **Failed posts are tried again.** A post that failed because the service was busy is retried
   up to three times; one that hit the day's limit goes once into the next free slot. Others
   show their reason and a Try again button. Clips Kitty checks with the service first, so a
-  post is never sent twice. (#347)
+  post is never sent twice. A post that waited for room goes out in its own slot, or the next
+  free one, so a backlog doesn't all post at once. (#347)
 
 ### Fixed
 
@@ -44,7 +45,9 @@ fixed were often broken in a way that only showed up on somebody else's machine.
   their sites used to stay in the schedule as it was sent, still holding a place in the
   posts-a-day plan. Now the schedule checks what is really there when it opens, every minute
   while it is open and every 15 minutes in the background: deleted posts leave it, moved times
-  show, and Upload-Post users see their posts there too. (#248)
+  show, and Upload-Post users see their posts there too. A clip that still has a post waiting
+  on a platform isn't sent there a second time until that post has gone out, so no scheduled
+  post drops out of the schedule. (#248)
 - **YouTube downloads no longer sit at one percentage forever.** When a download, or the look
   at the video before it, gets no data for a minute and a half, Clips Kitty now tries it once
   more over IPv4, carrying on from what it already downloaded, and the progress bar says

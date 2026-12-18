@@ -1227,6 +1227,15 @@ WoopSocial). `error_kind` says why a post failed: `transient`, `daily_limit`,
 retry is due (`""` for none). `freed` is true when the clip's copy on
 WoopSocial was freed; the clip itself is still in Clips Kitty.
 
+The schedule keeps one entry per clip and platform. So while a clip has a post
+on a platform that is `sending`, `queued`, `processing`, `waiting_space`, or
+`failed` with a `retry_at`, publishing that clip to that platform again
+(`POST /woopsocial/clips/{id}/publish`, `POST /uploadpost/clips/{id}/publish`)
+answers 400 with the reason, before anything is uploaded. The batch routes
+leave that platform out and say why in `skipped`. Once the post has gone out,
+failed for good or was removed on the service, the clip can be posted there
+again.
+
 `POST /publish/sync` with `{"provider": ""}` (or `woopsocial` / `upload_post`)
 reads what the services really have and updates the rows: a post deleted there
 becomes `removed` and leaves the schedule (its slot in the daily plan is free

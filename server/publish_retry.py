@@ -347,6 +347,30 @@ def daily_limit_slot(db, *, now=None) -> str:
     return slots[0] if slots else to_rfc3339(earliest)
 
 
+def waiting_slot(row, spec: dict | None, *, now=None) -> dict:
+    """When a send that waited for room goes out, as publish_clips timing.
+
+    Its own slot (scheduled_for) while that is still ahead, so a spread run
+    keeps its plan. A slot already past takes the next free slot of the plan
+    it was sent on (or the default daily plan), so a backlog that finds room
+    at once is spread again instead of all posting right now and running
+    into the platforms' daily limits. A send that was never given a time
+    (post now) still goes out now."""
+    from publish.schedule import MIN_LEAD_SECONDS
+    from server import woopsocial_service as woop
+
+    planned = (row["scheduled_for"] or "") if "scheduled_for" in row.keys() else ""
+    plan = (spec or {}).get("plan") or {}
+    if not planned and not plan:
+        return {}
+    at = _parse(planned) if planned else None
+    if at is not None and at > _utc(now) + timedelta(seconds=MIN_LEAD_SECONDS + 60):
+        return {"start_at": planned}
+    return {"per_day": int(plan.get("per_day") or woop.DEFAULT_PER_DAY),
+            "gap_hours": float(plan.get("gap_hours") or 1),
+            "day_start": str(plan.get("day_start") or "")}
+
+
 def spec_of(row) -> dict | None:
     """What the first send asked for (send_spec), None when it wasn't kept."""
     raw = (row["send_spec"] if "send_spec" in row.keys() else "") or ""
@@ -437,6 +461,8 @@ def retry_row(db, data_dir: Path, row, *, by_person: bool = False, now=None) -> 
     timing: dict = {}
     if kind == "daily_limit":
         timing = {"start_at": daily_limit_slot(db, now=now)}
+    elif row["state"] == "waiting_space":
+        timing = waiting_slot(row, spec, now=now)
     out = woop.publish_clips(
         db, data_dir, clip_ids=[clip_id], platforms=[platform], once=True, retrying=True,
         remember=False, accounts=accounts, keep_retries=not by_person,
