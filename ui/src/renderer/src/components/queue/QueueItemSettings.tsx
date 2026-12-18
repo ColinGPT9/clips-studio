@@ -16,6 +16,7 @@ import {
   usableFor
 } from '../../lib/steps'
 import { t } from '../../lib/i18n'
+import MaxClipsField, { cleanMaxClips, maxClipsApplies } from './MaxClipsField'
 
 /** Settings for ONE queued video, or for every video a watched channel posts.
  *
@@ -92,6 +93,7 @@ export default function QueueItemSettings({
   }
   const [captions, setCaptions] = useState(s.captions !== false)
   const [longClips, setLongClips] = useState(Boolean(s.long_clips))
+  const [maxClips, setMaxClips] = useState<number | undefined>(cleanMaxClips(s.max_clips))
   const [podcast, setPodcast] = useState(Boolean(s.podcast))
   const [verticalLive, setVerticalLive] = useState(Boolean(s.vertical_live))
   const [gamingScoring, setGamingScoring] = useState(Boolean(s.gaming_scoring))
@@ -141,6 +143,8 @@ export default function QueueItemSettings({
       }
       if (longClips) patch.long_clips = true
       else clear.push('long_clips')
+      if (maxClips !== undefined) patch.max_clips = maxClips
+      else clear.push('max_clips')
       if (podcast) patch.podcast = true
       else clear.push('podcast')
       if (verticalLive) patch.vertical_live = true
@@ -190,6 +194,7 @@ export default function QueueItemSettings({
   const current = JSON.stringify([
     captions,
     longClips,
+    maxClips,
     podcast,
     verticalLive,
     gamingScoring,
@@ -547,6 +552,12 @@ export default function QueueItemSettings({
             />
             {t('Also make 9:16 Shorts')}
           </label>
+        </div>
+      )}
+
+      {maxClipsApplies({ whole: wholeShown && whole, longform: longform ? { mode: longformMode } : null }) && (
+        <div className="flex items-center gap-3 flex-wrap">
+          <MaxClipsField value={maxClips} onChange={setMaxClips} />
         </div>
       )}
 

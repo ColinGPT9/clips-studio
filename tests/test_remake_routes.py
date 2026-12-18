@@ -147,9 +147,9 @@ def test_queued_forced_with_the_flag_for_the_videos_own_link(api):
     assert res.json() == {"job_id": job_id, "video_id": VID}
     row = db.get_job(job_id)
     assert (row["type"], row["status"], row["video_id"]) == ("process", "queued", VID)
-    # Checked as POST /jobs checks them: max_clips is held to 10.
+    # Checked as POST /jobs checks them: max_clips is held to 50.
     assert _queued(db, job_id) == {"url": URL, "force": True, "replace_untouched": True,
-                                   "max_clips": 10, "captions": True}
+                                   "max_clips": 50, "captions": True}
     assert {"type": "queue"} in events
 
 

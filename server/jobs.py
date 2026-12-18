@@ -95,6 +95,17 @@ CONVERT_STAGE = "converting source to H.264"
 CONVERT_ETA_FROM = 0.03
 
 
+def apply_max_clips(cfg: dict, n: int) -> None:
+    """A job's Max clips (#258) on its copy of the config: only the n
+    highest-scoring clips are kept, and the others are never rendered
+    (analysis/fusion.py). The rerank pool is at least as big as the ask, up to
+    10: ranking is batched, and one head-to-head call over 30 or 50 clips is
+    not reliable."""
+    cfg["clips"]["max_clips_per_video"] = n
+    pool = cfg.setdefault("scoring", {}).get("rerank_pool", 8)
+    cfg["scoring"]["rerank_pool"] = max(pool, min(n, 10))
+
+
 class Worker(threading.Thread):
     def __init__(self, config: dict):
         super().__init__(daemon=True, name="pipeline-worker")
@@ -357,11 +368,7 @@ class Worker(threading.Thread):
                         # carries them, on top of whatever the model writes.
                         cfg["clips"]["required_hashtags"] = list(payload["hashtags"])
                     if payload.get("max_clips"):
-                        n = int(payload["max_clips"])
-                        cfg["clips"]["max_clips_per_video"] = n
-                        # The rerank pool must be at least as big as the ask.
-                        pool = cfg.setdefault("scoring", {}).get("rerank_pool", 8)
-                        cfg["scoring"]["rerank_pool"] = max(pool, n)
+                        apply_max_clips(cfg, int(payload["max_clips"]))
                     if payload.get("caption_style"):
                         # Style chosen in the Generate bar: applied to every
                         # clip of this job (and persisted per clip).
