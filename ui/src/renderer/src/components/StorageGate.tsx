@@ -10,12 +10,16 @@ import { useEffect, useState, useSyncExternalStore, type ReactNode } from 'react
 import { api, errorText } from '../lib/api'
 import { t } from '../lib/i18n'
 import { closeMove, gb, moveState, stopText, subscribeMove } from '../lib/storageLocation'
+import { useEditorCover } from '../lib/editorCover'
 
 function fill(text: string, values: Record<string, string>): string {
   return text.replace(/\{(\w+)\}/g, (_m, k: string) => values[k] ?? '')
 }
 
 function Screen({ children }: { children: ReactNode }): JSX.Element {
+  // Clips Kitty Editor is a window of its own over the page: hidden while
+  // this is shown (lib/editorCover.ts).
+  useEditorCover(true)
   return (
     <div className="fixed inset-0 z-[100] bg-base flex items-center justify-center p-8">
       <div className="card max-w-lg w-full space-y-4">{children}</div>
@@ -139,6 +143,20 @@ function Finished(): JSX.Element {
         {t('OK')}
       </button>
     </Screen>
+  )
+}
+
+function Notice({ target, onClose }: { target: string; onClose: () => void }): JSX.Element {
+  useEditorCover(true)
+  return (
+    <div className="fixed top-0 inset-x-0 z-[90] bg-raised text-sm px-4 py-2 flex items-center gap-3">
+      <span className="flex-1">
+        {fill(t("Clips Kitty couldn't start from {target}, so it went back. Nothing was lost."), { target })}
+      </span>
+      <button className="btn-ghost !py-1" onClick={onClose}>
+        {t('OK')}
+      </button>
+    </div>
   )
 }
 
@@ -266,22 +284,13 @@ export default function StorageGate({ children }: { children: ReactNode }): JSX.
   return (
     <>
       {status?.notice && (
-        <div className="fixed top-0 inset-x-0 z-[90] bg-raised text-sm px-4 py-2 flex items-center gap-3">
-          <span className="flex-1">
-            {fill(t("Clips Kitty couldn't start from {target}, so it went back. Nothing was lost."), {
-              target: status.notice.target
-            })}
-          </span>
-          <button
-            className="btn-ghost !py-1"
-            onClick={() => {
-              void storage?.dismissNotice()
-              setStatus({ ...status, notice: null })
-            }}
-          >
-            {t('OK')}
-          </button>
-        </div>
+        <Notice
+          target={status.notice.target}
+          onClose={() => {
+            void storage?.dismissNotice()
+            setStatus({ ...status, notice: null })
+          }}
+        />
       )}
       {children}
     </>
