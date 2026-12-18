@@ -388,6 +388,12 @@ excludes = [
     "scikeras",
     "tensorflow",
     "keras",
+    # Build tools only: scripts/export_vision_onnx.py uses them to make the
+    # ONNX copies of the YOLO weights before this freeze. The app reads those
+    # files with ONNX Runtime alone, and ultralytics imports onnx inside its
+    # exporter, which the analyser would otherwise follow into the bundle.
+    "onnx",
+    "onnxslim",
 ]
 # keyring keeps Connected Accounts tokens outside Windows only; on Windows they
 # go through core/secrets (DPAPI). requirements.txt doesn't install it there,

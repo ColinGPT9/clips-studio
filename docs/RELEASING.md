@@ -8,6 +8,7 @@ How to turn a commit into something a creator can install.
 pip install torch torchvision --index-url https://download.pytorch.org/whl/cu130
 pip install -r requirements.txt -r requirements-build.txt
 pip install -U yt-dlp
+pip install --no-deps --require-hashes -r requirements-export.txt
 pip uninstall -y onnxruntime onnxruntime-directml
 pip install --no-deps --require-hashes -r requirements-directml.txt
 python scripts/build_installer.py
@@ -26,6 +27,14 @@ again. The build check stops when `onnxruntime-directml` is missing, at
 another version, sharing its folder with the plain package, or without its
 `DirectML.dll`, and `clips-studio.spec` stops a freeze that would leave the
 DLL out. Its licence is `licences/Microsoft-DirectML-LICENSE.txt`.
+
+**The ONNX copies of the YOLO weights are made during the build.**
+`requirements-export.txt` installs `onnx` and `onnxslim` for
+`scripts/export_vision_onnx.py`, which both build scripts run before freezing:
+it turns `yolov8n.pt`, `yolov8n-pose.pt` and the basketball detector into the
+`.onnx` files AMD and Intel cards run through DirectML, and stops the build
+when a file's sha256 differs from `config/vision-onnx.json`. The spec keeps
+both packages out of the installer.
 
 **The torch line goes first.** Installed after `requirements.txt`, it does
 nothing: ultralytics has already pulled the CPU-only torch from PyPI, and pip

@@ -21,6 +21,10 @@ config/client_secret.json
 
 # Auto-downloaded model weights (ultralytics fetches these on first run)
 *.pt
+# Their ONNX copies for AMD and Intel cards, made by scripts/export_vision_onnx.py
+# (the hashes are committed in config/vision-onnx.json, the files are not)
+/yolov8n*.onnx
+/BODD_yolov8n_*.onnx
 
 # Desktop app build artifacts
 ui/node_modules/

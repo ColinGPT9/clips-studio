@@ -213,6 +213,18 @@ def ensure_vendored() -> None:
         run([sys.executable, str(ROOT / "scripts" / script)], ROOT, f"{label} download")
 
 
+
+def export_vision_onnx() -> None:
+    """The ONNX copies of the YOLO weights, for AMD and Intel cards (DirectML).
+
+    Made here from the .pt files rather than committed, like every other model
+    file. scripts/export_vision_onnx.py exports them and stops the build when
+    a file differs from config/vision-onnx.json (the hashes the app checks
+    before it loads one). Needs onnx and onnxslim in the build Python
+    (requirements-export.txt); the spec keeps both out of the installer."""
+    print("    ONNX copies of the YOLO weights: exporting and checking against config/vision-onnx.json")
+    run([sys.executable, str(ROOT / "scripts" / "export_vision_onnx.py")], ROOT, "YOLO ONNX export")
+
 # The animations' folders, copied from vendor/ into build/ in the installed
 # layout and checked against their pins; release_bundles then refuses to pack
 # without them. (label, fetch script run with --stage)
@@ -469,6 +481,8 @@ def main() -> None:
         check_release_python()
     check_tools(args.skip_ui)
     ensure_vendored()
+    if not args.skip_backend:
+        export_vision_onnx()
 
     if args.skip_backend:
         print("\n=== 3/5: skipped (reusing existing backend)")
