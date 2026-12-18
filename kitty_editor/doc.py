@@ -519,6 +519,18 @@ def record_title(text, base: dict | None) -> dict:
             title["runs"] = runs
         else:
             title.pop("runs", None)
+    # Timed words (the voice-over's captions): written only when the view
+    # title carries them, so no other change's patch is touched (view_title
+    # never shows them; design review C8). Each: start and end in seconds of
+    # the title's own time, from and to in characters of its content.
+    if "words" in text:
+        words = [{"start": float(w["start"]), "end": float(w["end"]), "from": int(w["from"]), "to": int(w["to"]),
+                  **({"keyword": True} if w.get("keyword") else {})}
+                 for w in text.get("words") or () if isinstance(w, dict)]
+        if words:
+            title["words"] = words
+        else:
+            title.pop("words", None)
     return title
 
 
@@ -927,6 +939,12 @@ def patch(document: dict, before: dict, after: dict) -> dict:
                 for key in ("visible", "muted", "locked"):
                     if key in track:
                         rec[key] = track[key]
+                # A new caption lane in another lane's caption look (the
+                # voice-over's captions in the clip's): that lane's id as SOURCE.
+                source = track.get(SOURCE)
+                if isinstance(source, str) and isinstance(lanes_table.get(source), dict) \
+                        and isinstance(lanes_table[source].get("captions"), dict):
+                    rec["captions"] = copy.deepcopy(lanes_table[source]["captions"])
                 _put_kitty(rec, track, {})
                 out["lanes"]["put"][ref(lanes_table, tid, "t")] = rec
             elif track != was_tracks.get(tid):

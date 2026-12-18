@@ -42,6 +42,7 @@ import { areaToPhysical, throttled } from '../lib/editorBounds'
 import { useEditorCover, useEditorCoverHolds } from '../lib/editorCover'
 import { editorWhere } from '../lib/editorPlace'
 import { sendAnimationsOffer } from '../lib/editorAnimations'
+import { sendVoiceOffer } from '../lib/editorVoice'
 import { offerFor, sendOffer } from '../lib/editorLanguages'
 import { publishState } from '../lib/editorOpening'
 import { t } from '../lib/i18n'
@@ -528,6 +529,11 @@ function ProjectView({
   useEffect(() => {
     void sendAnimationsOffer().catch(() => undefined)
   }, [store.shownId, languagesOffered])
+  // Its Text to speech pane speaks with the app's voices (the voice-over
+  // tool) for every project it shows.
+  useEffect(() => {
+    void sendVoiceOffer().catch(() => undefined)
+  }, [store.shownId])
 
   // Layout (KG): there for a clip project with a layout to pick.
   const layout = shownProject?.layout ?? null

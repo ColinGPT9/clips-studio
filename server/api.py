@@ -986,6 +986,17 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
             raise HTTPException(403, f"This needs the {session.HEADER} header. The desktop app sends it; a "
                                      f"script finds it in {session.path(data_dir)}.")
 
+    def _from_app(request: Request) -> bool:
+        """Whether a request is the desktop app's own: its session secret and
+        an Origin the app uses. What spends the person's paid voice
+        (ElevenLabs) on a route without a session guard asks this first, so
+        a web page or another program can't run up their bill."""
+        from plugins import session
+        from server.projects_api import local_origin
+
+        return (session.matches(desktop_session, request.headers.get(session.HEADER))
+                and local_origin(request.headers.get("origin"), request.headers.get("host")))
+
     # Account connections belong to the desktop engine. Watches, the UI and
     # other integrations share this service; no plugin implements OAuth.
     from server import connected_accounts_api
@@ -1043,6 +1054,14 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
     from server import voice_api
 
     voice_api.install(app, config=config, data_dir=data_dir, session_secret=desktop_session)
+
+    # The voice-over tool (the editor's Text to speech pane, AI Chat and the
+    # MCP tool): a script spoken by the person's voice onto the clip's editor
+    # project as its own voice track (server/voiceover_api.py).
+    from server import voiceover_api
+
+    voiceover_api.install(app, config=config, db=db, data_dir=data_dir, broadcaster=broadcaster,
+                          session_secret=desktop_session)
 
     # Streamer integrations such as the OBS plugin: hand over a finished stream,
     # find its VOD, report progress. Its own module for the same reason.
@@ -2662,10 +2681,10 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
         }
 
     @app.get("/voices/preview")
-    def preview_voice(language: str, voice: str | None = None):
+    def preview_voice(request: Request, language: str, voice: str | None = None):
         """A spoken sample of one voice. GET so the player can point at it
         directly — the app's CSP allows media from this API, not blobs."""
-        from voice import VoiceError, preview
+        from voice import VoiceError, is_paid, preview
 
         # Through the voice layer (voice/__init__.py preview): spoken IN the
         # language being auditioned, and written under previews/ by a name
@@ -2680,6 +2699,13 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
         owner = split(voice)[0]
         if owner not in ("", "piper", "kokoro") and owner != voice_settings.load(data_dir)["engine"]:
             raise HTTPException(400, "That voice belongs to a voice app that is not chosen in Settings.")
+        # A paid voice's sample is a paid call. An <audio> tag on any web page
+        # can point here with no CORS check, so ElevenLabs is spoken only for
+        # the app itself (its Settings player uses the guarded GET
+        # /voice/preview); anyone else gets a plain refusal and nothing is sent.
+        if is_paid(data_dir, language, voice) and not _from_app(request):
+            raise HTTPException(403, "ElevenLabs is a paid service on your own account, so its samples play only "
+                                     "in the Clips Kitty app's Settings. Nothing was sent to ElevenLabs.")
         try:
             out = preview(data_dir, language, voice)
         except VoiceError as e:
@@ -2687,7 +2713,7 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
         return FileResponse(out, media_type="audio/wav", headers={"Cache-Control": "no-store"})
 
     @app.post("/translate")
-    def translate_clips(body: TranslateIn):
+    def translate_clips(body: TranslateIn, request: Request):
         """Queue translation or export. Runs on finished clips only — the
         clips themselves are never modified.
 
@@ -2703,6 +2729,19 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
         stage = body.stage if body.stage in ("translate", "export") else "export"
         if stage == "export" and not body.folder:
             raise HTTPException(400, "choose an export folder")
+        if stage == "export" and body.dub and not _from_app(request):
+            # A dub in a paid voice (ElevenLabs) is a paid call for every
+            # sentence. This route is open to scripts and plugins, so such a
+            # dub is started only from the app itself, where the person picks
+            # it; the job log says how many characters it sent (review round 3).
+            from voice import is_paid
+
+            picked = body.voices or {}
+            if any(is_paid(data_dir, c, picked.get(c) if isinstance(picked.get(c), str) else None)
+                   for c in langs):
+                raise HTTPException(403, "ElevenLabs is a paid service on your own account, so a dub in an "
+                                         "ElevenLabs voice can only be started in the Clips Kitty app. Nothing "
+                                         "was queued.")
         if stage == "export" and (body.burn or body.dub or body.subtitles):
             # Burned subtitles and a dub are made from the clip's own window:
             # ask first for a clip whose file is an editor export (K2, E5).
@@ -3687,7 +3726,7 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
                         "attachment": {"state": "refused", "name": att.name_of(body.attachment.path),
                                        "seconds": 0, "reason": e.reason}}
         # What happened to it in this exchange, and the job it became.
-        held: dict = {"outcome": None, "job": None, "open": None}
+        held: dict = {"outcome": None, "job": None, "open": None, "voiceover": None}
 
         # The plan tool's structured items go to the window, which turns them
         # into a Confirm button; the model only needs to describe the plan.
@@ -3792,12 +3831,17 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
                     # Not in the tool's schema: the model never sees or fills it.
                     arguments["progress_id"] = body.run
             aimed = ""
-            if name in ("add_animation", "remove_animations", "change_animation") and clip_unchosen(
+            if name == "make_voiceover" and held["voiceover"] is not None:
+                # Once per reply, made or refused: a model's second call would
+                # speak (and with ElevenLabs, pay for) it all again (C7).
+                return ("Not done: a voice-over was already asked for in this reply, so it was not asked "
+                        "for again."), None
+            if name in ("add_animation", "remove_animations", "change_animation", "make_voiceover") and clip_unchosen(
                     body.context or "", body.message):
                 # On the Editor page with no clip open and none named: never a
                 # clip the model chose by itself (it re-renders that clip).
                 return NO_CLIP_CHOSEN, None
-            if name in ("add_animation", "remove_animations", "change_animation"):
+            if name in ("add_animation", "remove_animations", "change_animation", "make_voiceover"):
                 # The clip open on the Editor page (its place line,
                 # lib/editorPlace.ts) unless the person typed a clip number:
                 # the animation is a layer of that clip's project (HF-L). Left
@@ -3806,6 +3850,10 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
 
                 aimed = aim_at_open_clip(arguments, body.context or "", body.message,
                                          lambda pid: project_exists(data_dir, pid))
+                if name == "make_voiceover":
+                    # Not in its schema: the routes take no in_editor.
+                    arguments.pop("in_editor", None)
+                    held["voiceover"] = "asked"
             kept_layer = ""
             if name == "add_animation" and arguments.get("replace_last") and not added_before(
                     body.history, arguments.get("clip_id")):

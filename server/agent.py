@@ -110,7 +110,18 @@ SYSTEM = (
     "An animation added on the Editor page shows in its preview at once. Never tell them to "
     "save or export to see it.\n"
     "To change an animation already added, use change_animation or add_animation with "
-    "replace_last; for a new one, leave replace_last out. Never say you added, changed or fixed something unless a tool did it in this turn."
+    "replace_last; for a new one, leave replace_last out. Never say you added, changed or fixed something unless a tool did it in this turn.\n"
+    # The voice-over tool (voice-over design C7): a clear ask only, the
+    # person's own voice unless they name one, never twice.
+    "For a voice-over, call make_voiceover only when they gave the words or a clear topic to write "
+    "them from; otherwise ask what it should say. Leave voice out unless they named one. If it is "
+    "refused, say why and do not call it again in this reply; if they ask again later, try again.\n"
+    # bb:voice-1 V8: "draft a 20 second voice-over script for this clip and
+    # add it" got "please give me the words" from gemma4:e4b every time.
+    "When they ask you to write or draft the voice-over for a clip, you write it, never ask them for "
+    "the words: read what the clip says with clip_captions, write the script about it (about 2.5 "
+    "words a second of the length they asked, one short sentence per line), then call make_voiceover "
+    "with it."
 )
 
 # The tools that only read: a reply after them alone changed nothing. Each
@@ -207,10 +218,10 @@ _REFUSES_OR_ASKS = re.compile(
     r"won't|already)\b", re.IGNORECASE)
 CHECK_ASKED = ("They asked for a change, but no tool ran in this reply, so nothing in the app changed. If a tool "
                "does what they asked, call it now. If none can, tell them so in one or two plain sentences. "
-               "Never say something changed unless a tool changed it.")
+               "Never say something changed unless a tool changed it. Write to the person, not about this note.")
 CHECK = ("No tool ran in this turn, so nothing in the app changed, but your reply says it did. If they asked "
          "for a change and no tool did it, call the tool now; if they asked a question, answer it and call "
-         "nothing.")
+         "nothing. Write to the person, not about this note.")
 # After a tool refused the change: the reply should say why, never try the
 # same thing again (a second 70-190 s render with the same refusal, R2).
 CHECK_REFUSED = ("Your reply says something changed, but the tool refused it, so nothing in the app changed. "

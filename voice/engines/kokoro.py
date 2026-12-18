@@ -190,9 +190,30 @@ def unload() -> None:
         _loaded = None
 
 
+def _word_times(engine, text: str, espeak: str, spoken) -> list[dict] | None:
+    """When each word of `text` is said, from the model's own phoneme times
+    (voice/align.from_phonemes); None when they can't be worked out (then
+    Whisper times the line). Each word is read alone by the same espeak-ng
+    voice to know which sounds are its own."""
+    from voice import align
+
+    try:
+        if not spoken:
+            return None
+        each = [engine.tokenizer.phonemize(word, espeak) for word in text.split()]
+        return align.from_phonemes(text, each, [(t.phoneme, t.start, t.end) for t in spoken])
+    except Exception:  # timing is a bonus: the speech itself is already made
+        return None
+
+
 def speak(text: str, language: str, voice: str | None, out: Path, speed: float = 1.0,
-          seed: int | None = None) -> int:
-    """Speak `text` into `out` (16-bit mono WAV). Returns the sample rate."""
+          seed: int | None = None, timed: dict | None = None) -> int:
+    """Speak `text` into `out` (16-bit mono WAV). Returns the sample rate.
+
+    With a dict as `timed`, its "words" is set to when each word is said
+    ([{"word", "start", "end"}], from the model's own phoneme times, before
+    voice/align.settle moves them onto the sound), or None. The sound is the
+    same either way: create() is create_timed() without the times."""
     if not speaks(language):
         raise VoiceError(f"The built-in voice does not speak this language ({language}).", "no_voice")
     ready, why = readiness()
@@ -214,7 +235,11 @@ def speak(text: str, language: str, voice: str | None, out: Path, speed: float =
     with _lock:
         try:
             engine = _session(folder, SEEDED_THREADS, seed) if seed is not None else _shared(folder)
-            samples, rate = engine.create(text, voice=name, speed=pace, lang=espeak)
+            if timed is None:
+                samples, rate = engine.create(text, voice=name, speed=pace, lang=espeak)
+            else:
+                samples, rate, spoken = engine.create_timed(text, voice=name, speed=pace, lang=espeak)
+                timed["words"] = _word_times(engine, text, espeak, spoken)
         except VoiceError:
             raise
         except Exception as e:  # the runtime's own errors carry nothing a person can act on

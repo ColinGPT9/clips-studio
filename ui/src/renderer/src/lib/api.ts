@@ -150,12 +150,14 @@ async function renderRequest<T>(
 /** A request that makes new files from a clip's own settings (Export in
  *  other languages): when a clip's file is a Clips Kitty Editor export the
  *  person is asked first, and "Make it anyway" sends it again with
- *  without_project_edits (lib/projectExportPrompt.ts). */
+ *  without_project_edits (lib/projectExportPrompt.ts). The session header
+ *  goes too: a dub in a paid voice (ElevenLabs) is started only by the app. */
 async function newFilesRequest<T>(path: string, body: Record<string, unknown>): Promise<T> {
+  const headers = await sessionHeaders()
   const res = await sendAskingFirstForNewFiles((goAhead) =>
     fetch(`${API_BASE}${path}`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers,
       body: JSON.stringify(goAhead ? { ...body, without_project_edits: true } : body)
     })
   )
@@ -200,7 +202,7 @@ export interface AIAppsState {
   } | null
 }
 
-async function sessionHeaders(): Promise<Record<string, string>> {
+export async function sessionHeaders(): Promise<Record<string, string>> {
   const headers: Record<string, string> = { 'Content-Type': 'application/json' }
   const secret = await (window.studio?.pluginSession?.() ?? Promise.resolve('')).catch(() => '')
   if (secret) headers['X-Clips-Kitty-Session'] = secret
@@ -788,10 +790,27 @@ export const api = {
     voices?: Record<string, string | null>
     custom_address?: string
     fallback_to_builtin?: boolean
+    elevenlabs_model?: string
   }) => voiceRequest<VoiceStatus>('/voice/engine', { method: 'POST', body: JSON.stringify(changes) }),
-  /** The chosen engine's voices for a language. */
-  voiceList: (language: string) =>
-    voiceRequest<VoiceList>(`/voice/voices?language=${encodeURIComponent(language)}`),
+  /** The chosen engine's voices for a language (or `engine`'s). `strict`:
+   *  never the built-in voices in place of a closed voice app (the
+   *  voice-over pane). */
+  voiceList: (language: string, engine?: string, strict = false) =>
+    voiceRequest<VoiceList>(
+      `/voice/voices?language=${encodeURIComponent(language)}` +
+        (engine ? `&engine=${encodeURIComponent(engine)}` : '') +
+        (strict ? '&strict=true' : '')
+    ),
+  /** ElevenLabs on the person's own key: checked with ElevenLabs, then kept
+   *  on this PC. No answer ever carries the key, only its last four. */
+  setElevenLabsKey: (apiKey: string) =>
+    voiceRequest<VoiceStatus & { message: string }>('/voice/elevenlabs/key', {
+      method: 'PUT',
+      body: JSON.stringify({ api_key: apiKey })
+    }),
+  removeElevenLabsKey: () => voiceRequest<VoiceStatus>('/voice/elevenlabs/key', { method: 'DELETE' }),
+  elevenLabsModels: () =>
+    voiceRequest<{ models: { id: string; name: string }[]; model: string; default: string }>('/voice/elevenlabs/models'),
   /** "Hear this voice": a short sample, as a URL an audio player can load. */
   voiceSample: async (language: string, voice?: string | null) => {
     const got = await voiceRequest<{ url: string }>(

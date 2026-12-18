@@ -47,6 +47,27 @@ def _sha(path: Path) -> str:
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
+def test_timed_speech_is_the_same_sound_with_each_words_time(kokoro, tmp_path):
+    """Fix round 2: the voice-over's captions come from the model's own
+    phoneme times. create_timed makes the same sound as create (same seed,
+    same bytes), and every word of the script gets a time, in order."""
+    from voice import align
+    from voice import wav as wavs
+
+    text = "That kind of timing comes from hours of practice in 2026."
+    plain, timed_out = tmp_path / "plain.wav", tmp_path / "timed.wav"
+    kokoro.speak(text, "en", "af_heart", plain, seed=11)
+    timed: dict = {}
+    kokoro.speak(text, "en", "af_heart", timed_out, seed=11, timed=timed)
+    assert _sha(plain) == _sha(timed_out)
+    words = timed["words"]
+    assert [w["word"] for w in words] == text.split()
+    settled = align.settle(words, timed_out)
+    starts = [w["start"] for w in settled]
+    assert starts == sorted(starts) and 0 <= starts[0] < 0.3
+    assert settled[-1]["end"] <= wavs.info(timed_out)[1] + 0.01
+
+
 def test_the_same_seed_gives_the_same_bytes(kokoro, tmp_path):
     from voice import wav
 
@@ -222,12 +243,18 @@ def test_loading_the_voice_layer_loads_no_heavy_library():
 def test_nothing_in_the_voice_layer_downloads_anything():
     """No Voicebox, no VoiceStudio, no model is fetched while the app runs:
     the layer has no downloader in it. (Piper's own on-demand voices are
-    Piper's, in multilingual/dub.py, as before.) Its only network code is
-    voice/net.py, which refuses every address that is not this PC."""
+    Piper's, in multilingual/dub.py, as before.) Its network code is
+    voice/net.py, which refuses every address that is not this PC, and
+    ElevenLabs on the person's own key (voice/engines/elevenlabs.py), which
+    reaches api.elevenlabs.io only (or a loopback stand-in) and fetches no
+    file: it speaks text into a WAV."""
     for path in sorted((ROOT / "voice").rglob("*.py")):
         source = path.read_text(encoding="utf-8")
         names = _imports(path)
         assert "requests" not in names and "httpx" not in names and "huggingface_hub" not in names, path.name
+        if path.name == "elevenlabs.py":
+            assert 'API = "https://api.elevenlabs.io"' in source and "net.local_base(given)" in source
+            continue
         if path.name != "net.py":
             assert not any(n.startswith("urllib.request") or n in ("socket", "http.client") for n in names), (
                 f"{path.relative_to(ROOT)} opens connections itself: only voice/net.py may")

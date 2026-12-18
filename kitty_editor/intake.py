@@ -205,7 +205,9 @@ def edited_captions(project_dir, record: dict, timeline_id=None) -> list[dict] |
     texts = []
     for item in items or ():
         try:
-            if isinstance(item, dict) and item.get("kind") == "text":
+            # A voice-over caption is never one of the clip's own lines, even
+            # at the same moment (design review C1).
+            if isinstance(item, dict) and item.get("kind") == "text" and not isinstance(item.get("kittyVoice"), dict):
                 text = item.get("text")
                 words = text.get("content") if isinstance(text, dict) else text
                 texts.append((str(item["id"]), float(item["start"]), float(item["start"]) + float(item["duration"]),
