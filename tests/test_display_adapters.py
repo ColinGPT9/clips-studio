@@ -81,6 +81,7 @@ def working_nvml(monkeypatch):
 
 
 def _api():
+    pytest.importorskip("fastapi")  # CI's light install has no fastapi
     from server import api
 
     return api
