@@ -337,6 +337,9 @@ def test_word_times_never_use_an_online_transcription_service(tmp_path, monkeypa
                     headers={"X-Clips-Kitty-Session": secret})
     assert r.status_code == 200, r.text
     assert "online" in asked and asked["online"] is None
+    # The app's settings go along, as clip jobs pass them: the AMD/Intel
+    # speech model is found in the data folder they name.
+    assert asked["config"]["paths"]["data_dir"] == str(data_dir)
 
 
 def test_speech_is_kept_when_only_its_word_times_fail(env, monkeypatch):

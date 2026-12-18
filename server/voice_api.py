@@ -203,7 +203,7 @@ def install(app, *, config: dict, data_dir: Path, session_secret: str) -> None:
                                            # Always this PC's own Whisper, whatever the
                                            # app's transcription setting: the spoken
                                            # sound is never sent to an online service.
-                                           online=None)
+                                           online=None, config=config)
             except Exception as e:  # the speech is made; only its word times are missing
                 out["words"] = None
                 out["words_error"] = f"The word times could not be worked out ({e.__class__.__name__})."

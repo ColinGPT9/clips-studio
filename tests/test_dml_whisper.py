@@ -340,6 +340,59 @@ def test_an_engine_failure_is_a_directml_error_but_a_wrong_call_is_not():
     assert guarded.device == "directml"
 
 
+class NaNAfter(Script):
+    """A card that starts returning NaN logits after `n` decoder steps, as a
+    bad driver can, without raising anything itself."""
+
+    def __init__(self, want, n=0, at="step", value=np.nan):
+        super().__init__(want)
+        self.n, self.at, self.value = n, at, value
+
+    def first(self, ids, hidden, cross_layers=()):
+        logits, cache, cross = super().first(ids, hidden, cross_layers)
+        if self.at == "first":
+            logits = np.full_like(logits, self.value)
+        return logits, cache, cross
+
+    def step(self, ids, cache):
+        logits, cache = super().step(ids, cache)
+        if self.at == "step" and self.steps > self.n:
+            logits = np.full_like(logits, self.value)
+        return logits, cache
+
+
+@pytest.mark.parametrize("value", [np.nan, np.inf])
+def test_nan_logits_from_a_step_are_a_directml_error_so_the_job_reruns_on_the_processor(value):
+    guarded = dw._GuardedEngine(engine(NaNAfter(after(3, [TS0, 100, 200, 300, TS0 + 50]), n=2, value=value)))
+    enc = guarded.encode(np.zeros((128, 3000), np.float32))
+    with pytest.raises(dw.DirectMLError, match="non-finite logits"):
+        guarded.generate(enc, [SOT_SEQ], suppress_tokens=[])
+    # Sampling (the temperature fallback) hits it too, instead of numpy's
+    # "Probabilities contain NaN".
+    with pytest.raises(dw.DirectMLError, match="non-finite logits"):
+        guarded.generate(enc, [SOT_SEQ], suppress_tokens=[], sampling_topk=0, sampling_temperature=0.4,
+                         num_hypotheses=2)
+
+
+def test_nan_logits_from_the_first_pass_are_a_directml_error_in_every_method():
+    guarded = dw._GuardedEngine(engine(NaNAfter(after(3, [TS0, 100]), at="first")))
+    enc = guarded.encode(np.zeros((128, 3000), np.float32))
+    with pytest.raises(dw.DirectMLError, match="non-finite logits"):
+        guarded.generate(enc, [SOT_SEQ], suppress_tokens=[])
+    with pytest.raises(dw.DirectMLError, match="non-finite logits"):
+        guarded.detect_language(enc)
+    with pytest.raises(dw.DirectMLError, match="non-finite logits"):
+        guarded.align(enc, SOT_SEQ, [[100, 200]], 1200)
+
+
+def test_finite_logits_still_decode_and_a_wrong_call_still_shows_as_itself():
+    guarded = dw._GuardedEngine(engine(NaNAfter(after(3, [TS0, 100, TS0 + 50]), n=1000)))
+    enc = guarded.encode(np.zeros((128, 3000), np.float32))
+    assert guarded.generate(enc, [SOT_SEQ], suppress_tokens=[])[0].sequences_ids == [[TS0, 100, TS0 + 50]]
+    with pytest.raises(TypeError):
+        guarded.generate(enc)
+
+
 # ---- where the files are --------------------------------------------------------------------
 
 

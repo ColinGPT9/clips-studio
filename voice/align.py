@@ -102,7 +102,7 @@ def snap(script: str, heard: list[dict], duration: float) -> list[dict]:
 
 
 def words(wav_path: Path, text: str, *, data_dir, language: str | None = None, model_size: str = "auto",
-          device: str = "auto", online: dict | None = None) -> list[dict]:
+          device: str = "auto", online: dict | None = None, config: dict | None = None) -> list[dict]:
     """Word times for speech made from `text`, through the app's own
     transcription (transcription/transcriber.py), snapped to the script.
 
@@ -111,7 +111,9 @@ def words(wav_path: Path, text: str, *, data_dir, language: str | None = None, m
     takes of the same script must never share one. `model_size` and `device`
     are the app's Whisper settings (config["whisper"]). `online` is the
     transcriber's online-service setting; POST /voice/speak always leaves it
-    None, so spoken sound is timed on this PC and sent nowhere."""
+    None, so spoken sound is timed on this PC and sent nowhere. `config` is
+    the app's settings, handed on as clip jobs hand them (where the AMD/Intel
+    speech model is kept)."""
     from core import progress
     from transcription.transcriber import transcribe
     from voice import wav as wav_files
@@ -125,7 +127,7 @@ def words(wav_path: Path, text: str, *, data_dir, language: str | None = None, m
     progress.set_thread_tags(stage="voice")
     try:
         segments = transcribe(wav_path, f"voice_{uuid.uuid4().hex}", scratch, model_size=model_size,
-                              device=device, language=language, online=online)
+                              device=device, language=language, online=online, config=config)
     finally:
         progress.set_thread_tags(**(before or {}))
         shutil.rmtree(scratch, ignore_errors=True)

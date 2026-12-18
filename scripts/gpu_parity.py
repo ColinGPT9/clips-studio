@@ -4,7 +4,7 @@
     python scripts/gpu_parity.py --stage voice-segmentation --audio clip.mp4
     python scripts/gpu_parity.py --device 0 --json out.json
 
-The plan (D:/clips_research/next-update/gpu-parity/PLAN.md, phases 1-3) moves
+The plan (PLAN.md in the research notes, phases 1-3) moves
 the CUDA-only stages to ONNX models that run on DirectML on AMD and Intel
 cards. Before a stage ships, it is run on the developer's RTX 3060 both ways,
 its reference (CUDA, or ONNX Runtime on the CPU) and DirectML, and the two
@@ -201,8 +201,8 @@ def compare_probabilities(ref, cand, top: int = 5) -> list[Check]:
     if ref.shape != cand.shape:
         return [Check("shape", 0, 0, False, f"{ref.shape} vs {cand.shape}")]
     same = np.mean([set(np.argsort(-r)[:top]) == set(np.argsort(-c)[:top]) for r, c in zip(ref, cand)])
-    return compare_arrays(ref, cand, MARKS["prob_max_abs"], "max prob diff") + [
-        _check(f"same top-{top}", float(same), 1.0, at_least=True)]
+    return [*compare_arrays(ref, cand, MARKS["prob_max_abs"], "max prob diff"),
+            _check(f"same top-{top}", float(same), 1.0, at_least=True)]
 
 
 def compare_scores(ref, cand) -> list[Check]:

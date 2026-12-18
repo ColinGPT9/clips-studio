@@ -386,6 +386,33 @@ def test_preflight_amd_card(fake, frozen):
     assert "NVIDIA" not in c.fix
 
 
+@pytest.mark.parametrize("state", ["ready", "offered", None])
+def test_preflight_amd_card_says_where_speech_to_text_runs(fake, frozen, monkeypatch, state):
+    from core import preflight
+
+    monkeypatch.setattr(preflight, "_gpu_speech_state", lambda config: state)
+    fake(META_VM, RX9070)
+    c = preflight.check_gpu({"paths": {}})
+    assert "AMD AMF" in c.fix and "Vulkan" in c.fix and "no AMD graphics card" in c.fix
+    if state == "ready":
+        assert "speech-to-text runs on it through DirectML" in c.fix
+        assert "Tracking and speaker detection still run on the processor" in c.fix
+        assert "Transcription" not in c.fix and "speech-to-text use it" in c.detail
+    else:
+        assert "Transcription, tracking and speaker detection run on the processor" in c.fix
+        assert ("once its model is downloaded" in c.fix) is (state == "offered")
+
+
+def test_preflight_without_settings_never_looks_for_the_speech_model(fake, frozen, monkeypatch):
+    from core import preflight
+
+    seen = []
+    monkeypatch.setattr(preflight, "_gpu_speech_state", lambda config: seen.append(config))
+    fake(META_VM, RX9070)
+    preflight.check_gpu()
+    assert seen == [None]
+
+
 def test_preflight_intel_card(fake, frozen):
     from core.preflight import check_gpu
 

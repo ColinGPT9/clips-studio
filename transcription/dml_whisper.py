@@ -94,9 +94,14 @@ def missing_files(folder: Path) -> list[str]:
     return [name for name in FILES if not (Path(folder) / name).is_file()]
 
 
-def missing_message(folder: Path) -> str:
+def missing_message(folder: Path, offered: bool = True) -> str:
+    """Why Whisper is not on the card. `offered`: whether the app offers the
+    download on this PC (Settings, under Setup); it does not on an NVIDIA
+    card whose CUDA can't run, nor when the files are kept in a folder of
+    the person's own."""
+    where = " (download them in Settings, under Setup)" if offered else ""
     return (f"Whisper on the graphics card (DirectML) needs its model files (about {DOWNLOAD_GB} GB) in "
-            f"{folder}, and they aren't there yet (download them in Settings, under Setup)")
+            f"{folder}, and they aren't there yet{where}")
 
 
 def metacommands_off(config: dict | None = None) -> bool:
@@ -345,6 +350,26 @@ class DmlWhisper:
         self.language_tokens = [f"<|{code}|>" for code in _LANGUAGE_CODES]
         self._id_to_token = tokenizer.id_to_token
 
+    # -- the runner's logits, checked ------------------------------------------
+
+    @staticmethod
+    def _finite(logits: np.ndarray, where: str) -> np.ndarray:
+        """A bad driver or an overheated card can hand back NaN or infinite
+        logits without any error. Decoding them would end in a confusing
+        failure much later ("Probabilities contain NaN"), so they count as the
+        card failing: DirectMLError, and the job reruns on the processor."""
+        if not np.isfinite(logits).all():
+            raise DirectMLError(f"DirectML returned non-finite logits from the decoder ({where})")
+        return logits
+
+    def _first(self, ids, hidden, cross_layers=()):
+        logits, cache, cross = self.runner.first(ids, hidden, cross_layers=cross_layers)
+        return self._finite(logits, "first"), cache, cross
+
+    def _step(self, ids, cache):
+        logits, cache = self.runner.step(ids, cache)
+        return self._finite(logits, "step"), cache
+
     # -- encode ---------------------------------------------------------------
 
     def encode(self, features, to_cpu: bool = False) -> Encoded:
@@ -370,7 +395,7 @@ class DmlWhisper:
     def detect_language(self, features: Encoded) -> list[list[tuple[str, float]]]:
         results = []
         for b in range(len(features)):
-            logits, _cache, _cross = self.runner.first(np.array([[self.sot]]), self._hidden(features, b))
+            logits, _cache, _cross = self._first(np.array([[self.sot]]), self._hidden(features, b))
             probs = softmax(logits[0, -1, self.language_ids].astype(np.float64))
             order = np.argsort(-probs, kind="stable")
             results.append([(self.language_tokens[i], float(probs[i])) for i in order])
@@ -443,7 +468,7 @@ class DmlWhisper:
                       suppress_blank, max_initial, max_length, length_penalty, rng) -> GenerationResult:
         timestamps = self.no_timestamps not in prompt
         ids = np.array([prompt] * rows, dtype=np.int64)
-        logits, cache, _cross = self.runner.first(ids, self._hidden(features, b, rows))
+        logits, cache, _cross = self._first(ids, self._hidden(features, b, rows))
         no_speech_prob = 0.0
         if self.sot in prompt:
             at_sot = logits[0, prompt.index(self.sot)]
@@ -478,7 +503,7 @@ class DmlWhisper:
                         done[r] = True
             if all(done):
                 break
-            logits, cache = self.runner.step(np.array(chosen, dtype=np.int64)[:, None], cache)
+            logits, cache = self._step(np.array(chosen, dtype=np.int64)[:, None], cache)
             last = logits[:, -1]
         scores = []
         for r in range(rows):
@@ -506,7 +531,7 @@ class DmlWhisper:
             tokens = [int(t) for t in tokens]
             ids = np.array([[*start, self.no_timestamps, *tokens, self.eot]], dtype=np.int64)
             item = b if len(features) > 1 else 0
-            logits, _cache, cross = self.runner.first(ids, self._hidden(features, item), cross_layers=layers)
+            logits, _cache, cross = self._first(ids, self._hidden(features, item), cross_layers=layers)
             # Softmax over the text tokens, read only where the text is.
             sampled = logits[0, len(start):len(start) + len(tokens), :self.eot]
             top = sampled.max(axis=-1)

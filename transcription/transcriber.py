@@ -133,10 +133,22 @@ def _load_directml(plan, config: dict | None):
     printed, so the caller carries on as before."""
     from transcription import dml_whisper
 
-    _when, card, index = plan
+    when, card, index = plan
     folder = dml_whisper.onnx_dir(config)
     if dml_whisper.missing_files(folder):
-        print(f"  Whisper: {dml_whisper.missing_message(folder)}. Transcribing on the CPU for now.")
+        # Settings offers the download only where DirectML comes first and the
+        # files go to the app's own folder (dml_whisper_download.offered):
+        # never to an NVIDIA card whose CUDA can't run ("instead_of_cpu").
+        offered = False
+        if when == "first":
+            try:
+                from transcription import dml_whisper_download
+
+                offered = folder == dml_whisper_download.target_dir(config)
+            except Exception:
+                offered = False
+        print(f"  Whisper: {dml_whisper.missing_message(folder, offered)}. Transcribing "
+              f"{'on the CPU for now' if offered else 'on the CPU'}.")
         return None
     try:
         model = dml_whisper.make_model(folder, index, no_metacommands=dml_whisper.metacommands_off(config))
