@@ -12,6 +12,22 @@ fixed were often broken in a way that only showed up on somebody else's machine.
 
 ### Added
 
+- **Choose which drive Clips Kitty keeps its files on.** Settings has a new card, "Where Clips
+  Kitty keeps its files", above Export location. Change folder... moves everything Clips Kitty
+  makes and downloads (your clips, source videos, editor projects, AI models and your library) to
+  another drive or folder, also on the Microsoft Store version. Clips Kitty pauses while it copies,
+  checks every file, and only then switches; your files stay where they were until the copy has
+  been checked, and stopping, a full drive or an unplugged drive leaves everything as it was, with
+  Carry on and Remove the partial copy in Settings. Afterwards it asks whether to remove the old
+  copy; only files that were copied and checked are removed, and anything changed since the move is
+  kept. Folders it can't safely use (Windows' own folders, OneDrive, network drives, FAT32 drives,
+  too little space) are refused with a sentence saying why. If the drive is missing when Clips
+  Kitty starts, it says where your files are and offers Try again and Find my files... instead of
+  starting an empty library. A folder you pick stays on the PC if you uninstall Clips Kitty: Setup's
+  "I already have a Clips Kitty folder..." and Settings' "Use the files in this folder" pick it up
+  again without copying. Exported clips keep going to your export folder. Clips Kitty Editor's own
+  downloads (its speech, voice and cut-out models) stay where they are for now. (#313)
+
 - **AMD and Intel graphics cards can download a speech-to-text model for the card.** On a PC
   with an AMD or Intel card, the setup wizard offers it (1.95 GB, ticked; it downloads when you
   press Continue), and Settings, under Setup, has a Download button with a progress bar and Cancel.

@@ -437,3 +437,60 @@ Coming in step V2
 ## AI clips in other shapes: square, 4:5 and more
 
 Coming in step 11
+
+## Where Clips Kitty keeps its files
+
+Everything Clips Kitty makes and downloads is in one folder: your clips, source videos, editor
+projects, AI models and your library. If C: is running out of space, move it to another drive.
+
+### Move it to another drive
+
+1. Open **Settings**. The card **Where Clips Kitty keeps its files** shows the folder, how big it
+   is and how much space its drive has.
+2. Press **Change folder...** and pick a folder, for example on D: or an external drive. If the
+   folder you pick has other files in it, Clips Kitty makes a "Clips Kitty" folder inside it.
+3. Clips Kitty says how much it will copy and about how long it takes. Press **Move**.
+4. Clips Kitty pauses and shows "Moving your files". Keep the PC on and the drive plugged in.
+5. When it is done it says where your files are now and asks whether to remove the old copy.
+   **Remove old copy** frees the space on C:. **Keep it for now** leaves it; Settings shows it
+   with a **Remove** button until you remove it.
+
+To go back, press **Use the default folder** in the same card.
+
+### Your files are safe while it moves
+
+- Nothing in the old folder is changed or deleted while it copies. Clips Kitty checks every copied
+  file and only then switches to the new folder.
+- Pressing **Stop**, a full drive or an unplugged drive leaves everything as it was. Settings then
+  shows **Carry on** (it picks up where it stopped) and **Remove the partial copy** (it deletes
+  only what it copied there).
+- Removing the old copy deletes only files that were copied and checked. A file that changed after
+  the move stays, and Clips Kitty lists it.
+
+### Folders it won't use
+
+Windows' own folders, the folder Clips Kitty is installed in, its app data folder, OneDrive and
+other synced folders, network drives, FAT32 drives (they can't hold files over 4 GB) and drives
+without enough space. Clips Kitty says which one in a sentence and lets you pick another.
+
+### When the drive is missing
+
+If the drive with your files is unplugged when Clips Kitty starts, it shows "Clips Kitty can't find
+its files" instead of starting an empty library. Plug the drive in and press **Try again**. If the
+drive came back as another letter, Clips Kitty finds it and offers **Use them**. **Find my
+files...** lets you point at the folder yourself.
+
+### After reinstalling
+
+A folder you picked stays on the PC when Clips Kitty is uninstalled (also the Microsoft Store
+version). After installing again, use **I already have a Clips Kitty folder...** on Setup's first
+page, or **Change folder...** in Settings and then **Use the files in this folder**. Nothing is
+copied. Your AI keys are not in that folder, so you enter them again.
+
+### Good to know
+
+- Exported clips keep going to your export folder (**Export location**, just below).
+- Clips Kitty Editor's own downloads (its speech, voice and cut-out models) stay where they are for
+  now.
+- If `paths.data_dir` is set in settings.yaml, or the `CLIPS_STUDIO_DATA_DIR` setting is used, the
+  card shows that folder and can't move it.

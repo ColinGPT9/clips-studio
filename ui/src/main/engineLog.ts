@@ -79,5 +79,8 @@ export function shouldRestartEngine(exit: {
 }): boolean {
   if (exit.stopping || exit.restarted) return false
   if (exit.code === null || exit.code === 0) return false
+  // 78: its data folder is missing or holds another library (main.py). A
+  // restart can't fix that; the page says what to do instead.
+  if (exit.code === 78) return false
   return exit.ranMs >= 0 && exit.ranMs < EARLY_EXIT_MS
 }

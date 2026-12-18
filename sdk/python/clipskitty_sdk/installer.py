@@ -321,7 +321,18 @@ def installed_app_file() -> Path | None:
     base = os.environ.get("LOCALAPPDATA")
     if not base and sys.platform == "win32":
         base = str(Path.home() / "AppData" / "Local")
-    return Path(base) / "Clips Studio" / "data" / "plugins" / SESSION_FILE if base else None
+    if not base:
+        return None
+    home = Path(base) / "Clips Studio"
+    # The person may have moved the data folder in Settings ("Where Clips
+    # Kitty keeps its files"): storage.json beside settings.yaml names it.
+    try:
+        moved = json.loads((home / "storage.json").read_text(encoding="utf-8")).get("path")
+    except (OSError, ValueError, AttributeError):
+        moved = None
+    if isinstance(moved, str) and os.path.isabs(moved):
+        return Path(moved) / "plugins" / SESSION_FILE
+    return home / "data" / "plugins" / SESSION_FILE
 
 
 def session_file(api: str, data_dir: str | os.PathLike | None = None) -> Path:

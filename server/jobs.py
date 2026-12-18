@@ -25,7 +25,7 @@ import time
 import traceback
 from pathlib import Path
 
-from core import cancel, progress, queue
+from core import cancel, progress, queue, storage_hold
 from core.cancel import CancelledError
 from core.paths import discard
 from core.prefetch import Prefetcher
@@ -215,7 +215,9 @@ class Worker(threading.Thread):
             # left alone — throwing away an hour of finished GPU work because
             # someone wants the queue to stop after this one would be its own
             # kind of broken.
-            if queue.is_paused(db):
+            # Also while the app gets ready to move the data folder
+            # (core/storage_hold.py): nothing new may start then.
+            if queue.is_paused(db) or storage_hold.held():
                 self._wake.wait(timeout=2.0)
                 self._wake.clear()
                 continue
@@ -510,6 +512,10 @@ class Worker(threading.Thread):
         db = StateDB(self.db_path)  # sqlite: one connection per thread
         try:
             while not self._halt.is_set():
+                if storage_hold.held():   # moving the data folder: start nothing new
+                    self._layout_wake.wait(timeout=1.0)
+                    self._layout_wake.clear()
+                    continue
                 try:
                     job = db.claim_next_job(only=LAYOUT_JOBS)
                 except Exception as e:   # the database busy for long: try again shortly

@@ -36,6 +36,7 @@ import YouTubeCard from '../components/YouTubeCard'
 import ConnectedAccountsCard from '../components/ConnectedAccountsCard'
 import RemoteRenderCard from '../components/RemoteRenderCard'
 import ExportSettingsCard from '../components/ExportSettingsCard'
+import StorageLocationCard from '../components/StorageLocationCard'
 import GpuSpeechRow, { useGpuSpeech } from '../components/GpuSpeechRow'
 import { Folder } from '../components/icons'
 
@@ -807,6 +808,10 @@ export default function Settings(): JSX.Element {
       <AppearanceCard />
 
       <NotificationsCard />
+
+      {/* Where the data folder is, and moving it to another drive (#313).
+          Directly above Export location: that one is where exports go. */}
+      <StorageLocationCard />
 
       <ExportFolderCard />
       {/* What the Export buttons make: Original (the clip's own file) unless

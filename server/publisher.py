@@ -26,6 +26,7 @@ import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+from core import storage_hold
 from core.state import StateDB
 from server import posts
 from server import youtube_service as service
@@ -94,6 +95,12 @@ class PublishWorker(threading.Thread):
             self._recover_campaign_sends(db)
 
             while not self._stop.is_set():
+                # Moving the data folder (core/storage_hold.py): no upload or
+                # provider call starts until it is done or called off.
+                if storage_hold.held():
+                    self._wake.wait(timeout=2.0)
+                    self._wake.clear()
+                    continue
                 self._run_due_verifications(db)
                 self._refresh_provider_posts(db)
                 self._refresh_missing_urls(db)

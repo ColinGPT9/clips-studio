@@ -9,6 +9,29 @@ declare module '*.png' {
   export default src
 }
 
+/** What the main process says about the data folder (ui/src/main/storageMove.ts). */
+interface StorageIpcStatus {
+  problem: {
+    status: string
+    path: string
+    found: string | null
+    older: { path: string; created?: string } | null
+  } | null
+  notice: { kind: 'went_back'; target: string; source: string } | null
+  moving: boolean
+  packaged: boolean
+}
+
+/** How a move of the data folder ended. */
+interface StorageMoveResult {
+  result: 'done' | 'stopped' | 'went_back' | 'busy'
+  reason?: string
+  detail?: string
+  target?: string
+  clips?: number
+  not_moved?: string[]
+}
+
 /** What the main process reports about updates. */
 interface UpdateState {
   // 'store': installed from the Microsoft Store, which updates the app itself.
@@ -54,6 +77,23 @@ interface Window {
     logsFolder: () => Promise<string>
     openLogsFolder: () => Promise<boolean>
     pickFolder: () => Promise<string | null>
+    /** Where Clips Kitty keeps its files (Settings, #313). Absent in the
+     *  browser shim and in a preload older than the renderer. */
+    storage?: {
+      status: () => Promise<StorageIpcStatus>
+      dismissNotice: () => Promise<void>
+      pickFolder: (purpose: 'move' | 'find' | 'existing') => Promise<string | null>
+      move: (target: string) => Promise<StorageMoveResult>
+      stop: () => Promise<boolean>
+      restart: () => Promise<boolean>
+      tryAgain: () => Promise<boolean>
+      useFound: () => Promise<boolean>
+      usePicked: (confirmOther: boolean) => Promise<{ ok: boolean; why?: string; path?: string }>
+      startEmpty: () => Promise<boolean>
+      openFolder: (path: string) => Promise<boolean>
+      onProgress: (handler: (event: Record<string, unknown>) => void) => () => void
+      onProblem: (handler: () => void) => () => void
+    }
     openDonateWindow: () => Promise<void>
     /** Desktop notification. Resolves false if the OS refused it. */
     notify: (title: string, body: string, action?: 'clip-approval') => Promise<boolean>
