@@ -2,6 +2,27 @@
 // affordances are exposed here, so the renderer never gains Node access.
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
 
+interface StorageStatus {
+  problem: {
+    status: string
+    path: string
+    found: string | null
+    older: { path: string; created?: string } | null
+  } | null
+  notice: { kind: 'went_back'; target: string; source: string } | null
+  moving: boolean
+  packaged: boolean
+}
+
+interface StorageMoveResult {
+  result: 'done' | 'stopped' | 'went_back' | 'busy'
+  reason?: string
+  detail?: string
+  target?: string
+  clips?: number
+  not_moved?: string[]
+}
+
 contextBridge.exposeInMainWorld('studio', {
   platform: process.platform,
   // Native audio-file picker (editor's background-music field).
@@ -38,6 +59,35 @@ contextBridge.exposeInMainWorld('studio', {
   logsFolder: (): Promise<string> => ipcRenderer.invoke('logs-folder'),
   openLogsFolder: (): Promise<boolean> => ipcRenderer.invoke('open-logs-folder'),
   pickFolder: (): Promise<string | null> => ipcRenderer.invoke('pick-folder'),
+  // Where Clips Kitty keeps its files (Settings, #313): moving the data
+  // folder, and the screen shown when a moved folder's drive is missing.
+  // Paths the main process acts on are only ones its own picker returned or
+  // the engine named (ui/src/main/storageMove.ts).
+  storage: {
+    status: (): Promise<StorageStatus> => ipcRenderer.invoke('storage:status'),
+    dismissNotice: (): Promise<void> => ipcRenderer.invoke('storage:dismiss-notice'),
+    pickFolder: (purpose: 'move' | 'find' | 'existing'): Promise<string | null> =>
+      ipcRenderer.invoke('storage:pick-folder', purpose),
+    move: (target: string): Promise<StorageMoveResult> => ipcRenderer.invoke('storage:move', target),
+    stop: (): Promise<boolean> => ipcRenderer.invoke('storage:stop'),
+    restart: (): Promise<boolean> => ipcRenderer.invoke('storage:restart'),
+    tryAgain: (): Promise<boolean> => ipcRenderer.invoke('storage:try-again'),
+    useFound: (): Promise<boolean> => ipcRenderer.invoke('storage:use-found'),
+    usePicked: (confirmOther: boolean): Promise<{ ok: boolean; why?: string; path?: string }> =>
+      ipcRenderer.invoke('storage:use-picked', confirmOther),
+    startEmpty: (): Promise<boolean> => ipcRenderer.invoke('storage:start-empty'),
+    openFolder: (path: string): Promise<boolean> => ipcRenderer.invoke('storage:open-folder', path),
+    onProgress: (handler: (event: Record<string, unknown>) => void): (() => void) => {
+      const listener = (_e: unknown, event: Record<string, unknown>): void => handler(event)
+      ipcRenderer.on('storage:progress', listener)
+      return () => ipcRenderer.removeListener('storage:progress', listener)
+    },
+    onProblem: (handler: () => void): (() => void) => {
+      const listener = (): void => handler()
+      ipcRenderer.on('storage:problem', listener)
+      return () => ipcRenderer.removeListener('storage:problem', listener)
+    }
+  },
   // Donation popup: PayPal in a small in-app window (no external browser).
   openDonateWindow: (): Promise<void> => ipcRenderer.invoke('open-donate-window'),
   // Desktop notification when a queued video finishes. Text only — the main

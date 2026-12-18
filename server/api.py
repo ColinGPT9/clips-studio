@@ -991,6 +991,13 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
             raise HTTPException(403, f"This needs the {session.HEADER} header. The desktop app sends it; a "
                                      f"script finds it in {session.path(data_dir)}.")
 
+    # Settings > "Where Clips Kitty keeps its files" (#313): where the data
+    # folder is and moving it (server/storage_api.py, core/storage_move.py).
+    from server import storage_api
+
+    storage_api.install(app, db=db, data_dir=data_dir, require_session=_require_session,
+                        editor_lane=editor_lane, app_version=app_version)
+
     # Account connections belong to the desktop engine. Watches, the UI and
     # other integrations share this service; no plugin implements OAuth.
     from server import connected_accounts_api

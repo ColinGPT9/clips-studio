@@ -16,7 +16,6 @@ import { execFileSync, spawn, type ChildProcess, type StdioOptions } from 'node:
 import { randomBytes } from 'node:crypto'
 import {
   closeSync,
-  existsSync,
   mkdirSync,
   openSync,
   readFileSync,
@@ -30,7 +29,16 @@ import { isInstallingUpdate, setupUpdater } from './updater'
 import { isMicrosoftStore } from './distribution'
 import { dropStalePartials } from './stalePartials'
 import { lastFolder, rememberFolder } from './pickerFolders'
-import { closeEditor, confirmQuitWhileExporting, editorRunning, setupEditor, watchEditorWindow } from './editor'
+import {
+  closeEditor,
+  confirmQuitWhileExporting,
+  editorExporting,
+  editorRunning,
+  setupEditor,
+  watchEditorWindow
+} from './editor'
+import { modelsFolder, STORAGE_EXIT_CODE } from './storageLocation'
+import { clearStaleCancel, currentFolder, localAppData, setupStorageMove, storageProblem, testPendingSwitch } from './storageMove'
 import { noteEngineLog, noteOllamaLog, openEngineLog, shouldRestartEngine } from './engineLog'
 import { setupMediaPermissions } from './mediaPermissions'
 
@@ -273,15 +281,16 @@ function startOllama(): void {
   // rather than in their user profile. This must match how data_dir resolves
   // in core/paths.py, or the engine and the runtime disagree about what is
   // downloaded.
-  const localAppData = process.env.LOCALAPPDATA ?? join(app.getPath('home'), 'AppData', 'Local')
-  const dataDir = join(localAppData, 'Clips Studio', 'data')
+  //
   // The 1.1.3 rename (d708b34) moved this folder to "Clips Kitty" while
   // core/paths.py rightly kept the data folder at "Clips Studio", so the two
   // stopped matching: models from earlier versions were stranded and fetched
   // again. Keep whichever folder already holds models, so 1.1.3 and 1.1.4
-  // installs keep theirs; otherwise use the data folder's own name.
-  const kittyModels = join(localAppData, 'Clips Kitty', 'data', 'models')
-  const models = existsSync(join(kittyModels, 'manifests')) ? kittyModels : join(dataDir, 'models')
+  // installs keep theirs; otherwise use the data folder's own name. A folder
+  // the person moved in Settings (storage.json) always uses <data>\models:
+  // ./storageLocation.ts modelsFolder.
+  const dataDir = join(localAppData(), 'Clips Studio', 'data')
+  const models = modelsFolder(localAppData(), currentFolder())
 
   // Unfinished downloads kept for resuming (OLLAMA_NOPRUNE below) that have
   // sat untouched for a week are deleted first, while Ollama isn't running.
@@ -447,6 +456,9 @@ function startBackend(restart = false): void {
     // Stopped by this app: stopChildren lets go of it before taskkill, whose
     // exit code says nothing about the engine.
     const stopping = quitting || backend !== child
+    // The folder the person moved to isn't there or isn't theirs (main.py
+    // checked before starting): the page shows "can't find its files".
+    if (code === STORAGE_EXIT_CODE && !stopping) mainWindow?.webContents.send('storage:problem')
     if (code !== 0 && code !== null) {
       console.error(`backend exited with code ${code}`)
       if (engineLogDir !== null && !stopping) noteEngineLog(engineLogDir, `--- the engine exited with code ${code} ---`)
@@ -870,8 +882,9 @@ ipcMain.handle('get-downloads-path', () => app.getPath('downloads'))
 /** The folder engine.log and ollama.log are in: the default data folder's
  *  logs, %LOCALAPPDATA%\Clips Studio\data\logs. */
 function appLogsFolder(): string {
-  const localAppData = process.env.LOCALAPPDATA ?? join(app.getPath('home'), 'AppData', 'Local')
-  return join(localAppData, 'Clips Studio', 'data', 'logs')
+  // Stays here when the data folder is moved: it is where to look when the
+  // moved folder's drive is missing.
+  return join(localAppData(), 'Clips Studio', 'data', 'logs')
 }
 
 // Setup's "Open logs folder" when the engine isn't running (#341): the path
@@ -986,8 +999,26 @@ if (!app.requestSingleInstanceLock()) {
     keepInTray = loadKeepInTray()
     // Ollama first: it takes a moment to bind its port, and starting it before
     // the engine means the first preflight is more likely to find it up.
-    startOllama()
-    startBackend()
+    // Not at all while the folder the person moved to is missing (a USB drive
+    // unplugged): the page shows "can't find its files" and starts them once
+    // the files are found (./storageMove.ts).
+    clearStaleCancel()
+    setupStorageMove({
+      window: () => mainWindow,
+      apiPort: API_PORT,
+      startChildren: () => {
+        startOllama()
+        startBackend()
+      },
+      stopChildren,
+      closeEditor,
+      editorExporting
+    })
+    if (!storageProblem()) {
+      startOllama()
+      startBackend()
+      void testPendingSwitch()
+    }
     // Only the app's own page may use the microphone (AI Chat), sound only;
     // every other permission a page asks for is refused (./mediaPermissions).
     setupMediaPermissions(session.defaultSession, process.env.ELECTRON_RENDERER_URL)

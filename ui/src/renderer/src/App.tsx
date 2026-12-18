@@ -19,6 +19,7 @@ import AssistantPanel, {
 import FeedbackHub from './components/FeedbackHub'
 import { Sparkle } from './components/icons'
 import ModelSwitcher from './components/ModelSwitcher'
+import StorageGate from './components/StorageGate'
 import SetupWizard, { setupDone } from './components/SetupWizard'
 import UpdateBanner from './components/UpdateBanner'
 import { activeLocale, t } from './lib/i18n'
@@ -90,10 +91,14 @@ export interface StudioTarget {
  *  (usePendingApprovals, for the Editor page's strip) read it, not its
  *  empty default. */
 export default function App(): JSX.Element {
+  // StorageGate: moving the data folder, and a moved folder's drive missing
+  // at start (Settings > Where Clips Kitty keeps its files, #313).
   return (
-    <ClipUpdatesProvider>
-      <Shell />
-    </ClipUpdatesProvider>
+    <StorageGate>
+      <ClipUpdatesProvider>
+        <Shell />
+      </ClipUpdatesProvider>
+    </StorageGate>
   )
 }
 

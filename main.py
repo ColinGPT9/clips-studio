@@ -58,6 +58,14 @@ if os.environ.get("CLIPSKITTY_SCRIPT_HOST") == "1":
     if _clipskitty_script_host.wants_host(sys.argv):
         sys.exit(_clipskitty_script_host.main(sys.argv[1:]))
 
+# Moving the data folder (Settings > "Where Clips Kitty keeps its files",
+# core/storage_move.py): run by the desktop app while the engine is stopped.
+# Handled before the heavy imports below; it needs nothing but the stdlib.
+if len(sys.argv) > 1 and sys.argv[1] == "move-storage":
+    from core import storage_move
+
+    sys.exit(storage_move.cli(sys.argv[2:]))
+
 import yaml
 
 from core.paths import resolve_data_dir, user_config_path
@@ -117,6 +125,12 @@ def load_config(path: Path) -> dict:
     if data_dir:
         config.setdefault("paths", {})["data_dir"] = data_dir
 
+    # What decided the folder, for Settings' "Where Clips Kitty keeps its
+    # files" card: an env or settings.yaml value pins it there.
+    from core import paths as core_paths
+
+    core_paths.ACTIVE_SOURCE = core_paths.data_dir_source(
+        (config.get("paths") or {}).get("data_dir") if not data_dir else None)
     config.setdefault("paths", {})["data_dir"] = str(resolve_data_dir(config))
     # Where a cloud backend finds the user's own API key (llm/providers/keys).
     # The path only; the key itself never enters the config.
@@ -206,7 +220,22 @@ def main() -> int:
     p_rw.add_argument("--run-job", type=Path, help=argparse.SUPPRESS)  # one job, in a child process
 
     args = parser.parse_args()
+    from core import paths as core_paths
+    from core import storage_move
+
+    # A move that switched folders just before a crash puts its settings.yaml
+    # in place first (core/storage_move.apply_settings).
+    storage_move.finish_pending(core_paths.storage_home())
     config = load_config(args.config)
+    # The folder the person moved to isn't there (a USB drive unplugged) or
+    # holds another library: never fall back to an empty one on C:. Electron
+    # checks this before starting the engine and shows "can't find its files".
+    if core_paths.ACTIVE_SOURCE == "pointer":
+        pointer = core_paths.read_pointer()
+        status = core_paths.storage_status(config["paths"]["data_dir"], pointer)
+        if status != "ok":
+            print(f"Clips Kitty can't use its files in {config['paths']['data_dir']} ({status}).", file=sys.stderr)
+            return core_paths.STORAGE_EXIT_CODE
     # Temp files go in <data>/tmp, for this process and every child it starts,
     # and what an earlier engine left there is removed (core/apptemp.py).
     from core import apptemp

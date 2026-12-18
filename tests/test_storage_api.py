@@ -1,0 +1,182 @@
+"""The engine's routes for "Where Clips Kitty keeps its files" (#313):
+server/storage_api.py on a small app of its own, a temporary data folder and
+a temporary home. The move itself is tests/test_storage_move.py."""
+
+from __future__ import annotations
+
+import threading
+
+import pytest
+
+pytest.importorskip("fastapi")
+pytest.importorskip("httpx")
+
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.testclient import TestClient
+
+from core import paths, queue, storage_hold, storage_move
+from core.state import StateDB
+
+SECRET = "s3cret"
+
+
+@pytest.fixture
+def setup(tmp_path, monkeypatch):
+    home = tmp_path / "home"
+    data = home / "data"
+    data.mkdir(parents=True)
+    monkeypatch.setenv(paths.STORAGE_HOME_ENV, str(home))
+    monkeypatch.delenv(paths.DATA_DIR_ENV, raising=False)
+    monkeypatch.setattr(paths, "ACTIVE_SOURCE", "default")
+    monkeypatch.setitem(storage_move.PROBES, "drive_type", lambda p: storage_move.DRIVE_FIXED)
+    monkeypatch.setitem(storage_move.PROBES, "filesystem", lambda p: "NTFS")
+    monkeypatch.setitem(storage_move.PROBES, "cloud", lambda p: False)
+    monkeypatch.setitem(storage_move.PROBES, "disk_free", lambda p: 10 ** 12)
+    db_path = data / "state.db"
+    StateDB(db_path).close()
+
+    def db():
+        return StateDB(db_path)
+
+    def require_session(request: Request):
+        if request.headers.get("X-Clips-Kitty-Session") != SECRET:
+            raise HTTPException(403, "session")
+
+    from server import storage_api
+
+    app = FastAPI()
+    storage_api.install(app, db=db, data_dir=data, require_session=require_session, app_version="1.0")
+    storage_hold.release()
+    yield TestClient(app), home, data, db
+    storage_hold.release()
+
+
+H = {"X-Clips-Kitty-Session": SECRET}
+
+
+def test_location_reports_the_folder_and_writes_the_marker(setup):
+    client, home, data, _db = setup
+    r = client.get("/storage/location?measure=1").json()
+    assert r["path"] == str(data) and r["source"] == "default" and r["pinned"] is False
+    assert r["default"] is True and r["status"] == "ok" and r["available"] is True
+    assert r["bytes"] > 0 and r["move"] is None
+    assert paths.read_marker(data)["app_version"] == "1.0"
+
+
+def test_posts_need_the_session(setup, tmp_path):
+    client, *_ = setup
+    assert client.post("/storage/location/check", json={"path": str(tmp_path / "E")}).status_code == 403
+    assert client.post("/storage/location/prepare").status_code == 403
+    assert client.post("/storage/location/remove-old").status_code == 403
+
+
+def test_check_answers(setup, tmp_path):
+    client, home, data, _db = setup
+    r = client.post("/storage/location/check", json={"path": str(tmp_path / "E")}, headers=H).json()
+    assert r["kind"] == "fine" and r["busy"] == [] and r["final"] == str(tmp_path / "E")
+    r = client.post("/storage/location/check", json={"path": str(data)}, headers=H).json()
+    assert r["kind"] == "refused" and r["reason"] == "same"
+    assert client.post("/storage/location/check", json={"path": "relative"}, headers=H).status_code == 400
+
+
+def test_busy_jobs_and_uploads_block_the_move(setup, tmp_path):
+    client, home, data, db = setup
+    d = db()
+    d.conn.execute("INSERT INTO jobs (type, payload, status, created_at, updated_at) "
+                   "VALUES ('process', '{}', 'running', 'now', 'now')")
+    d.conn.execute("INSERT INTO publish_jobs (clip_id, status, created_at, updated_at) "
+                   "VALUES (1, 'queued', 'now', 'now')")
+    d.conn.commit()
+    d.close()
+    r = client.post("/storage/location/check", json={"path": str(tmp_path / "E")}, headers=H).json()
+    kinds = {b["what"] for b in r["busy"]}
+    assert {"jobs", "uploads"} <= kinds
+    prep = client.post("/storage/location/prepare", headers=H).json()
+    assert prep["ready"] is False and not storage_hold.held()
+
+
+def test_queued_jobs_only_count_while_the_queue_runs(setup, tmp_path):
+    client, home, data, db = setup
+    d = db()
+    d.conn.execute("INSERT INTO jobs (type, payload, status, created_at, updated_at) "
+                   "VALUES ('process', '{}', 'queued', 'now', 'now')")
+    d.conn.commit()
+    queue.set_paused(d, True)
+    d.close()
+    assert client.post("/storage/location/prepare", headers=H).json()["ready"] is True
+    assert storage_hold.held()
+    client.post("/storage/location/resume", headers=H)
+    assert not storage_hold.held()
+    d = db()
+    queue.set_paused(d, False)
+    d.close()
+    assert client.post("/storage/location/prepare", headers=H).json()["busy"][0]["what"] == "jobs"
+
+
+def test_hold_stops_the_queue_worker_claiming(setup):
+    # The worker loop checks the hold before it claims (server/jobs.py); the
+    # hold itself is a process-wide flag.
+    storage_hold.hold()
+    assert storage_hold.held()
+    seen = []
+    t = threading.Thread(target=lambda: seen.append(storage_hold.held()))
+    t.start()
+    t.join()
+    assert seen == [True]
+    storage_hold.release()
+
+
+def test_use_an_existing_library(setup, tmp_path):
+    client, home, data, _db = setup
+    other = tmp_path / "F" / "Clips Kitty"
+    other.mkdir(parents=True)
+    StateDB(other / "state.db").close()
+    paths.write_json_atomic(other / paths.MARKER_NAME, {"data_id": "elsewhere", "generation": 0})
+    r = client.post("/storage/location/use", json={"path": str(other)}, headers=H)
+    assert r.status_code == 200, r.text
+    assert paths.read_pointer(home)["path"] == str(other)
+    # Not a library: refused, nothing written.
+    (home / paths.POINTER_NAME).unlink()
+    r = client.post("/storage/location/use", json={"path": str(tmp_path / "nothing")}, headers=H)
+    assert r.status_code == 409 and not (home / paths.POINTER_NAME).exists()
+
+
+def test_remove_old_and_forget_partial_only_when_ready(setup):
+    client, *_ = setup
+    assert client.post("/storage/location/remove-old", headers=H).status_code == 409
+    assert client.post("/storage/location/forget-partial", headers=H).status_code == 409
+
+
+def test_location_shows_a_stopped_move(setup, tmp_path):
+    client, home, data, _db = setup
+    paths.write_json_atomic(home / paths.JOURNAL_NAME, {"state": "stopped", "target": str(tmp_path / "E"),
+                                                         "source": str(data), "percent": 34, "reason": "cancelled"})
+    move = client.get("/storage/location").json()["move"]
+    assert move["state"] == "stopped" and move["percent"] == 34
+
+
+def test_pinned_folder_is_reported(setup, monkeypatch):
+    client, *_ = setup
+    monkeypatch.setattr(paths, "ACTIVE_SOURCE", "settings")
+    r = client.get("/storage/location").json()
+    assert r["pinned"] is True and r["source"] == "settings"
+
+
+def test_the_route_is_listed():
+    from server import api_stability as st
+
+    assert st.label("GET", "/storage/location") == st.EXPERIMENTAL
+    assert st.label("POST", "/storage/location/check") == st.INTERNAL
+
+
+def test_workers_take_nothing_while_held(tmp_path):
+    """The editor lane waits instead of taking a queued export while the hold
+    is on, and takes it once released."""
+    from server.editor_lane import EditorLane
+
+    lane = EditorLane(tmp_path)
+    storage_hold.hold()
+    try:
+        assert lane._take(block=False) is None
+    finally:
+        storage_hold.release()

@@ -151,6 +151,9 @@ ROUTES: dict[tuple[str, str], tuple[str, str, str]] = {
     ("PATCH", "/clips/{clip_id}"): (EXPERIMENTAL, "export", "Change a clip's title, schedule and other fields."),
     ("PATCH", "/jobs/{job_id}"): (EXPERIMENTAL, "progress", "Change a queued job's options."),
     ("POST", "/storage/cleanup"): (EXPERIMENTAL, "progress", "Remove leftover partial downloads and other temporary files."),
+    # Where the data folder is (Settings > "Where Clips Kitty keeps its
+    # files", #313). Moving it is the desktop app's, so those routes are internal.
+    ("GET", "/storage/location"): (EXPERIMENTAL, "readiness", "Where Clips Kitty keeps its files now, what decided it, and the drive's free space."),
     # docs/API.md documents this under thumbnails and also lists it among the
     # YouTube routes that "may change", so it is promised no more than that.
     ("POST", "/clips/{clip_id}/thumbnail"): (EXPERIMENTAL, "integrations", "Choose a clip's thumbnail."),
