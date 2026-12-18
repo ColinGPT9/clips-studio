@@ -12,8 +12,9 @@ fixed were often broken in a way that only showed up on somebody else's machine.
 
 ### Added
 
-- **Voice-overs in the editor.** Concat's own Text to speech pane in Clips Kitty Editor (the
-  timeline's tray, File → Text to speech) now speaks with your Clips Kitty voices: type or paste a
+- **Voice-overs in the editor.** Concat's own text to speech pane in Clips Kitty Editor, now named
+  **Voice-over from text** (the speaker on the timeline's tray, File → Voice-over from text), speaks
+  with your Clips Kitty voices: type or paste a
   script and press **Make voice-over**. Each line becomes its own piece on a new voice track under
   the clip, with captions timed to the spoken words on top, in your clip's own caption style. The
   whole voice-over is one step, so one Ctrl+Z takes it back. Select one line's piece and the pane

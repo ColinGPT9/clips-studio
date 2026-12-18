@@ -70,11 +70,11 @@ PAID_CHARS = "This sent {n} characters to ElevenLabs, on your own account."
 AGENT_NOT_CHOSEN = ("ElevenLabs is a paid service on your own account, so AI Chat and other apps can use it only "
                     "when it is your voice in Settings > Voice. Nothing was spoken.")
 AGENT_TOO_LONG = ("That script is {n} characters. ElevenLabs is paid, so AI Chat and other apps can send at most "
-                  "{cap} characters at a time. Make it shorter, or make it in the editor's Text to speech pane. "
+                  "{cap} characters at a time. Make it shorter, or make it in the editor's Voice-over from text pane. "
                   "Nothing was spoken.")
 AGENT_HOUR_FULL = ("ElevenLabs is paid, so AI Chat and other apps can send at most {cap} characters to it in an "
                    "hour. They have sent {spent} in the last hour, and this needs {n}. Make it in the editor's "
-                   "Text to speech pane, or ask again later. Nothing was spoken.")
+                   "Voice-over from text pane, or ask again later. Nothing was spoken.")
 LINE_TOO_LONG = "That line is {n} characters. Keep each line under {cap}. Nothing was changed."
 WRONG_ENGINE = "That voice is not one of {name}'s voices, so nothing was spoken. Pick one of its voices."
 AGENT_PAID_CHARS = 5000
