@@ -1658,14 +1658,50 @@ Installed builds ship the engine as `api.exe` in the app's `resources\backend` f
 the command there is `api.exe mcp`. `CLIPS_STUDIO_API` overrides the address if the engine
 is on another port.
 
-Twenty-seven tools. Processing: `queue_video`, `queue_local_file`, `start_queue`,
+Twenty-eight tools. Processing: `queue_video`, `queue_local_file`, `start_queue`,
 `job_status`, `queue_status`, `list_videos`, `list_clips`, `clip_captions`,
 `set_clip_text`, `export_clip`, `engine_status`. Scheduling through WoopSocial: `woopsocial_status`,
 `schedule_clips_plan`, `schedule_clips_execute`. Several platforms through Upload-Post:
 `uploadpost_status`, `uploadpost_publish`, `uploadpost_result`. YouTube: `youtube_status`,
 `publish_plan`, `publish_plan_execute`, `publish_status`. Where a clip went, any provider:
 `clip_posts`. Animations with HyperFrames: `hyperframes_catalog`, `hyperframes_guide`,
-`add_animation`, `change_animation`, `remove_animations`.
+`add_animation`, `change_animation`, `remove_animations`. Voice-overs: `make_voiceover`.
+
+`make_voiceover` (`script`, and `clip_id` or `project_id`; optional `voice`, `language`,
+`start`, `captions`, `speed`, `line`) speaks a script with the person's chosen voice (Settings >
+Voice: the built-in voice, their own Voicebox or VoiceStudio, or ElevenLabs on their own key)
+and puts it on the clip's editor project as its own voice track, one piece per script line, with
+captions timed to the words. Its answer names the voice that spoke and lists each line with its
+id; `line` with new words in `script` speaks just that line again (the later lines of the same
+voice-over move by the change in length, nothing else moves). It never switches voice on its own:
+a closed voice app, a missing or refused ElevenLabs key, an empty ElevenLabs account or an open
+window in the editor comes back as a plain sentence and nothing is added. A clip with no editor
+project is refused (open it on the Editor page once first). A redo with no `language` keeps the
+line's own. ElevenLabs is used through this tool only when it is the voice chosen in Settings >
+Voice, at most 5,000 characters a call and 20,000 characters an hour across every app's calls
+(the characters are held before speaking, so calls made at the same time can't pass it; the count
+is kept while the engine runs and starts again when it restarts), and the answer says how many
+characters were sent to the person's ElevenLabs account. With no voice picked, ElevenLabs speaks
+with one of its own ready-made voices, never one of the person's cloned voices. Voicebox has no
+speed setting, so with it the answer's `speed` is 1 and a note says so. Lines spoken before a
+failure are kept for an hour, so asking again with the same words and voice uses them instead of
+speaking (and paying for) them again. Caption timing: with the built-in voice and ElevenLabs each
+word starts within one frame of the spoken word; Voicebox and VoiceStudio give no word times, so
+the engine times them itself (in tests about 87% within one frame, the rest at most about 0.14 s
+off). It calls
+`POST /clips/{id}/voiceover` (or `POST /editor/{project_id}/voiceover` and
+`.../voiceover/{line}/redo`); these routes are internal, refuse a request from a web page, and
+change with the app. A call to them without the desktop app's session header is held to the same
+limits as the tool, whatever its `agent` says. These limits keep out apps that call the engine
+like any other program; a program that reads the desktop app's session secret (its file in the
+data folder is readable by plugins and local scripts) is treated as the app itself and is not
+limited.
+
+ElevenLabs on the older open routes: `GET /voices/preview` makes an ElevenLabs sample only for a
+request with the desktop app's session header and the app's own Origin (any other gets 403 and
+nothing is sent to ElevenLabs), and `POST /translate` with `dub` refuses (403, nothing queued) a
+dub that ElevenLabs would speak unless it has the same. A dub's job log says how many characters
+each language sent to ElevenLabs.
 
 The app's own AI Chat box uses the same tools with one difference for files on the PC: there
 `queue_local_file` is offered only while the person has attached a video to the message

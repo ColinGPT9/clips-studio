@@ -61,7 +61,7 @@ def _builtin(monkeypatch, kokoro_ready=True, piper_ready=True, spoken=None):
             w.writeframes(b"\x00\x10" * (rate // 2))
         return rate
 
-    def kokoro_speak(text, language, voice_name, out, speed=1.0, seed=None):
+    def kokoro_speak(text, language, voice_name, out, speed=1.0, seed=None, timed=None):
         spoken.append(("kokoro", text, language, voice_name, speed, seed))
         return write(out, 24000)
 
@@ -94,7 +94,8 @@ def test_a_voice_id_says_which_engine_speaks_it():
 
 def test_settings_default_to_the_built_in_voice_and_no_standing_in(tmp_path):
     assert voice_settings.load(tmp_path) == {"engine": "builtin", "voices": {}, "custom_address": "",
-                                             "custom_model": "", "fallback_to_builtin": False}
+                                             "custom_model": "", "fallback_to_builtin": False,
+                                             "elevenlabs_model": ""}
     assert not (tmp_path / voice_settings.FILE).exists(), "reading writes nothing"
 
 
@@ -238,10 +239,11 @@ def test_another_local_voice_app_speaks_at_its_address(quiet, monkeypatch):
 def test_status_never_raises_and_names_each_engine(quiet, monkeypatch):
     _builtin(monkeypatch, kokoro_ready=False)
     status = voice.status(quiet)
-    assert [e["id"] for e in status["engines"]] == ["builtin", "voicebox", "voicestudio", "custom"]
+    assert [e["id"] for e in status["engines"]] == ["builtin", "voicebox", "voicestudio", "custom", "elevenlabs"]
     assert [e["name"] for e in status["engines"]] == ["Built-in", "Voicebox", "VoiceStudio",
-                                                      "Another local voice app"]
-    builtin, vbx, vs, custom = status["engines"]
+                                                      "Another local voice app", "ElevenLabs"]
+    builtin, vbx, vs, custom, eleven = status["engines"]
+    assert (eleven["ready"], eleven["code"], eleven["has_key"], eleven["paid"]) == (False, "no_key", False, True)
     assert builtin["ready"] is True and builtin["code"] == "files_missing"
     assert builtin["message"] == "Voice files missing. Run: python scripts/fetch_kokoro.py"
     assert (vbx["ready"], vbx["code"], vbx["message"]) == (False, "not_running", "Open Voicebox to use it.")

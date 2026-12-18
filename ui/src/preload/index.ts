@@ -128,6 +128,14 @@ contextBridge.exposeInMainWorld('studio', {
       const handler = (_e: unknown, ask: Record<string, unknown>): void => fn(ask)
       ipcRenderer.on('editor:animations-ask', handler)
       return () => ipcRenderer.removeListener('editor:animations-ask', handler)
+    },
+    // The editor's Text to speech pane with the app's voices (the voice-over tool), the same way.
+    voice: (projectId: string, message: Record<string, unknown>): Promise<{ ok: boolean; delivered: boolean }> =>
+      ipcRenderer.invoke('editor:voice', projectId, message),
+    onVoiceAsk: (fn: (ask: Record<string, unknown>) => void): (() => void) => {
+      const handler = (_e: unknown, ask: Record<string, unknown>): void => fn(ask)
+      ipcRenderer.on('editor:voice-ask', handler)
+      return () => ipcRenderer.removeListener('editor:voice-ask', handler)
     }
   },
 

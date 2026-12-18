@@ -22,6 +22,38 @@ fixed were often broken in a way that only showed up on somebody else's machine.
   it too, also with the data folder moved. If the card ever hands back broken results, that video
   is transcribed again on the processor instead of failing. NVIDIA and processor-only PCs never
   see it. (#227, #296)
+- **Voice-overs in the editor.** Concat's own text to speech pane in Clips Kitty Editor, now named
+  **Voice-over from text** (the speaker on the timeline's tray, File → Voice-over from text), speaks
+  with your Clips Kitty voices: type or paste a
+  script and press **Make voice-over**. Each line becomes its own piece on a new voice track under
+  the clip, with captions timed to the spoken words on top, in your clip's own caption style. The
+  whole voice-over is one step, so one Ctrl+Z takes it back. Select one line's piece and the pane
+  turns to **Redo this line**: only that line is spoken again, the later lines of that voice-over
+  move to make room and nothing else on the timeline moves. It works on gaming split clips too:
+  the voice track goes under every picture lane and the clip's own lanes are left as they were. AI Chat
+  can make one too ("make a voice-over on this clip that says ...", or "draft a 20 second voice-over
+  script for this clip and add it", which reads the clip and writes the words), and so can Claude
+  or any app on Clips Kitty's MCP server, with its new `make_voiceover` tool. Each line is brought
+  to the loudness of Clips Kitty's clips, so the voice is about as loud as the clip's own speech.
+- **Pick who speaks a voice-over:** the built-in voice (Kokoro, with the older dubbing voices for
+  other languages), your own Voicebox or VoiceStudio while it is open, or **ElevenLabs on your own
+  key**. ElevenLabs is a paid service: it uses your own ElevenLabs account and credits. Paste your
+  key in Settings → Voice; it is checked with ElevenLabs, kept on this PC like your other keys,
+  sent only to ElevenLabs, and only its last four characters are ever shown. With no voice
+  picked, one of ElevenLabs' own ready-made voices speaks, never one of your cloned voices. Dubs
+  can use it too when you start them in the app, and the job's log says how many characters each
+  dub sent. Its samples play only in the app's Settings.
+  A voice-over never switches voice on its own: when Voicebox or VoiceStudio is closed, or your
+  ElevenLabs key is missing, refused or out of credits, the pane says so and adds nothing, even
+  if you let the built-in voice stand in for dubs. AI Chat and other apps use ElevenLabs only when
+  it is your chosen voice, at most 5,000 characters at a time and 20,000 in an hour, and every
+  voice-over made with it says how many characters it sent. If a voice-over stops part-way, the
+  lines already spoken are used again on your next try instead of being paid for twice. A
+  voice-over stays on the clip's own tab; language tabs don't copy it.
+- **How close the captions are to the words:** with the built-in voice and ElevenLabs, each
+  caption word starts within one video frame of the spoken word. Voicebox and VoiceStudio don't
+  say when each word is spoken, so Clips Kitty times their words itself: in our tests about 87 in
+  100 words were within one frame and the rest were at most about 0.14 seconds off.
 
 ### Fixed
 

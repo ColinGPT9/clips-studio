@@ -796,7 +796,7 @@ export interface Preflight {
 /** One of the four choices in Settings → Voice (GET /voice): the built-in
  *  voice, or a voice app the person runs on this PC. */
 export interface VoiceEngine {
-  id: 'builtin' | 'voicebox' | 'voicestudio' | 'custom'
+  id: 'builtin' | 'voicebox' | 'voicestudio' | 'custom' | 'elevenlabs'
   /** English; shown through t(). */
   name: string
   optional: boolean
@@ -811,6 +811,13 @@ export interface VoiceEngine {
   licence_note: string
   kokoro?: { ready: boolean; message: string; languages: string[] }
   piper?: { ready: boolean; languages: string[] }
+  /** ElevenLabs: a paid service on the person's own key (never stood in
+   *  for by the built-in voice). The key itself is never sent here: only
+   *  whether one is saved and its last four characters. */
+  cloud?: boolean
+  paid?: boolean
+  has_key?: boolean
+  key_tail?: string
 }
 
 export interface VoiceStatus {
@@ -822,6 +829,7 @@ export interface VoiceStatus {
     custom_address: string
     custom_model: string
     fallback_to_builtin: boolean
+    elevenlabs_model?: string
   }
 }
 

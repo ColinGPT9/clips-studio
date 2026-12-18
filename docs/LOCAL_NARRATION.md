@@ -5,7 +5,9 @@ WAV files with the app's built-in voice (Kokoro-82M, on the CPU). It speaks
 through the same voice layer as the app (`voice/`, see
 [`editor-suite/api/stepV1-voice.md`](editor-suite/api/stepV1-voice.md)). It
 does not run inside a game plugin, use a provider key, contact a speech API or
-change existing clip audio. ElevenLabs is not required.
+change existing clip audio. ElevenLabs is not required: this script always speaks with the built-in
+voice. (In the app, ElevenLabs is an optional voice on the person's own key, for dubs and the
+editor's voice-over tool, set in Settings > Voice; it is never used here.)
 
 The runtime is the MIT-licensed kokoro-onnx; the model weights are Apache-2.0.
 Voicebox uses the same Kokoro model, but nothing of Voicebox is installed or

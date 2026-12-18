@@ -135,10 +135,10 @@ def test_the_voice_routes_are_internal():
 # ---- GET /voice and POST /voice/engine --------------------------------------------------
 
 
-def test_status_names_the_four_engines_and_the_choice(env):
+def test_status_names_the_five_engines_and_the_choice(env):
     got = env.get("/voice").json()
     assert got["engine"] == "builtin"
-    assert [e["id"] for e in got["engines"]] == ["builtin", "voicebox", "voicestudio", "custom"]
+    assert [e["id"] for e in got["engines"]] == ["builtin", "voicebox", "voicestudio", "custom", "elevenlabs"]
     by_id = {e["id"]: e for e in got["engines"]}
     assert by_id["builtin"]["ready"] and by_id["builtin"]["code"] == "ok" and not by_id["builtin"]["optional"]
     assert by_id["voicebox"] == {**by_id["voicebox"], "ready": False, "code": "not_running",
@@ -147,7 +147,8 @@ def test_status_names_the_four_engines_and_the_choice(env):
     assert by_id["custom"]["code"] == "no_address"
     assert by_id["custom"]["licence_note"] and not by_id["voicebox"]["licence_note"]
     assert got["settings"] == {"engine": "builtin", "voices": {}, "custom_address": "", "custom_model": "",
-                               "fallback_to_builtin": False}
+                               "fallback_to_builtin": False, "elevenlabs_model": ""}
+    assert by_id["elevenlabs"]["code"] == "no_key" and by_id["elevenlabs"]["paid"] is True
     for engine in got["engines"]:
         assert set(engine) >= {"id", "name", "optional", "ready", "code", "message", "address", "version",
                                "languages", "licence_note"}
@@ -167,7 +168,8 @@ def test_choices_are_saved_and_what_is_left_out_stays(env):
     assert json.loads((env.data_dir / "voice_settings.json").read_text(encoding="utf-8"))["engine"] == "voicebox"
 
 
-@pytest.mark.parametrize("body", [{"engine": "elevenlabs"}, {"unknown": 1}, {"voices": {"english!": "x"}}])
+@pytest.mark.parametrize("body", [{"engine": "openai_cloud"}, {"unknown": 1}, {"voices": {"english!": "x"}},
+                                  {"elevenlabs_model": "../x"}])
 def test_a_choice_nobody_offers_is_refused(env, body):
     assert env.post("/voice/engine", body).status_code in (400, 422)
     assert not (env.data_dir / "voice_settings.json").exists()
@@ -475,3 +477,122 @@ def test_languages_say_which_can_be_dubbed(env):
     assert got["dubbing_available"] is True
     by_code = {entry["code"]: entry["can_dub"] for entry in got["languages"]}
     assert by_code["en"] is True and by_code["de"] is True
+
+
+# ---- ElevenLabs on the person's own key ---------------------------------------------------------
+
+EL_ROUTES = [("PUT", "/voice/elevenlabs/key", {"api_key": "x" * 20}), ("DELETE", "/voice/elevenlabs/key", None),
+             ("GET", "/voice/elevenlabs/models", None)]
+
+
+def test_the_elevenlabs_routes_need_the_session_and_the_apps_origin(env):
+    for method, path, body in EL_ROUTES:
+        assert env.client.request(method, path, json=body).status_code == 403, path
+        r = env.client.request(method, path, json=body, headers={**env.ok, "Origin": "https://example.com"})
+        assert r.status_code == 403, path
+
+
+def test_a_key_is_checked_before_it_is_kept_and_never_returned(env, monkeypatch):
+    from voice_fakes import EL_KEY, elevenlabs
+
+    from voice.engines import elevenlabs as el
+
+    monkeypatch.setattr(el, "_sleep", lambda s: None)
+    with elevenlabs() as fake:
+        monkeypatch.setenv(el.ENV_URL, fake.base)
+        bad = env.client.put("/voice/elevenlabs/key", json={"api_key": "bad-key-123456789"}, headers=env.ok)
+        assert bad.status_code == 400 and bad.json()["detail"]["code"] == "bad_key"
+        assert "bad-key-123456789" not in bad.text and not el.has_key(env.data_dir)
+        good = env.client.put("/voice/elevenlabs/key", json={"api_key": EL_KEY}, headers=env.ok)
+        assert good.status_code == 200 and EL_KEY not in good.text
+        row = next(e for e in good.json()["engines"] if e["id"] == "elevenlabs")
+        assert (row["has_key"], row["key_tail"], row["ready"]) == (True, "-000", True)
+        # A key that does not work never replaces one that does.
+        assert env.client.put("/voice/elevenlabs/key", json={"api_key": "bad-key-999999999"},
+                              headers=env.ok).status_code == 400
+        assert el.load_key(env.data_dir) == EL_KEY
+        models = env.get("/voice/elevenlabs/models").json()
+        assert models["model"] == "eleven_multilingual_v2" == models["models"][0]["id"]
+        assert EL_KEY not in env.get("/voice").text
+        gone = env.client.delete("/voice/elevenlabs/key", headers=env.ok)
+        assert gone.status_code == 200 and not el.has_key(env.data_dir)
+        assert next(e for e in gone.json()["engines"] if e["id"] == "elevenlabs")["code"] == "no_key"
+
+
+def test_elevenlabs_problems_have_their_own_status(env, monkeypatch):
+    from voice_fakes import elevenlabs
+
+    from voice.engines import elevenlabs as el
+
+    monkeypatch.setattr(el, "_sleep", lambda s: None)
+    with elevenlabs() as fake:
+        monkeypatch.setenv(el.ENV_URL, fake.base)
+        env.post("/voice/engine", {"engine": "elevenlabs"})
+        r = env.post("/voice/speak", {"text": "Hello.", "voice": "elevenlabs:v-rachel"})
+        assert r.status_code == 409 and r.json()["detail"]["code"] == "no_key"
+        for key, status, code in (("no-credits-0000000", 402, "no_credits"), ("busy-000000000000", 429, "limited"),
+                                  ("forbidden-0000000", 403, "not_allowed")):
+            el.save_key(env.data_dir, key)
+            r = env.post("/voice/speak", {"text": "Hello.", "voice": "elevenlabs:v-rachel"})
+            assert (r.status_code, r.json()["detail"]["code"]) == (status, code), key
+        assert env.spoken == []                 # the built-in voice never stood in
+
+
+def test_elevenlabs_speech_comes_with_its_own_word_times(env, monkeypatch):
+    from voice_fakes import EL_KEY, elevenlabs
+
+    from voice.engines import elevenlabs as el
+
+    with elevenlabs() as fake:
+        monkeypatch.setenv(el.ENV_URL, fake.base)
+        el.save_key(env.data_dir, EL_KEY)
+        got = env.post("/voice/speak", {"text": "Two words.", "voice": "elevenlabs:v-adam", "words": True}).json()
+    assert got["engine"] == "elevenlabs" and [w["word"] for w in got["words"]] == ["Two", "words."]
+
+
+# ---- fix round 3: paid calls only for the app itself -----------------------------------------------
+
+def test_the_open_sample_route_never_pays_elevenlabs_for_anyone_but_the_app(env, monkeypatch):
+    """An <audio> tag on any web page can point at GET /voices/preview, so
+    an ElevenLabs sample (a paid call) is made only for the app itself."""
+    from voice_fakes import EL_KEY, elevenlabs
+
+    from voice.engines import elevenlabs as el
+
+    with elevenlabs() as fake:
+        monkeypatch.setenv(el.ENV_URL, fake.base)
+        el.save_key(env.data_dir, EL_KEY)
+        assert env.post("/voice/engine", {"engine": "elevenlabs"}).status_code == 200
+        for query in ("language=en", "language=es&voice=elevenlabs:v-adam"):
+            for headers in ({}, {"Origin": "https://example.com"},
+                            {**env.ok, "Origin": "https://example.com"}):
+                r = env.client.get(f"/voices/preview?{query}", headers=headers)
+                assert r.status_code == 403, (query, headers)
+                assert "Nothing was sent to ElevenLabs" in r.json()["detail"]
+        assert fake.bodies("/v1/text-to-speech/v-rachel/with-timestamps") == []
+        assert fake.bodies("/v1/text-to-speech/v-adam/with-timestamps") == []
+        # The app itself (its session header) still hears it.
+        r = env.client.get("/voices/preview?language=en&voice=elevenlabs:v-adam", headers=env.ok)
+        assert r.status_code == 200 and r.content[:4] == b"RIFF"
+        # Free voices are as they were.
+        assert env.client.get("/voices/preview?language=en&voice=kokoro:af_heart").status_code == 200
+
+
+def test_a_dub_in_elevenlabs_is_started_only_by_the_app(env, monkeypatch, tmp_path):
+    from voice_fakes import EL_KEY
+
+    from voice.engines import elevenlabs as el
+
+    monkeypatch.setenv(el.ENV_URL, f"http://127.0.0.1:{closed_port()}")
+    el.save_key(env.data_dir, EL_KEY)
+    body = {"clip_ids": [1], "languages": ["es"], "stage": "export", "folder": str(tmp_path / "out"), "dub": True}
+    # The built-in voice: a script may start a dub as before.
+    assert env.client.post("/translate", json=body).status_code == 200
+    assert env.post("/voice/engine", {"engine": "elevenlabs"}).status_code == 200
+    r = env.client.post("/translate", json=body)
+    assert r.status_code == 403 and "Nothing was queued" in r.json()["detail"]
+    picked = env.client.post("/translate", json={**body, "voices": {"es": "elevenlabs:v-rachel"}})
+    assert picked.status_code == 403
+    # Without a dub nothing is paid for, and the app itself may dub.
+    assert env.client.post("/translate", json={**body, "dub": False, "subtitles": True}).status_code == 200
+    assert env.post("/translate", body).status_code == 200

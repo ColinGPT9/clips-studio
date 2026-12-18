@@ -199,7 +199,10 @@ def test_the_served_editor_routes_are_exactly_these_and_all_internal(env):
             ("GET", "/editor/live/{project_id}"), ("POST", "/editor/live/{project_id}/read"),
             ("POST", "/editor/live/{project_id}/apply"),
             # "Connect AI apps" (step K6).
-            ("GET", "/editor/ai-apps"), ("PUT", "/editor/ai-apps")}
+            ("GET", "/editor/ai-apps"), ("PUT", "/editor/ai-apps"),
+            # The voice-over tool (server/voiceover_api.py).
+            ("GET", "/editor/{project_id}/voiceover"), ("POST", "/editor/{project_id}/voiceover"),
+            ("POST", "/editor/{project_id}/voiceover/{line}/redo"), ("GET", "/editor/voiceover/progress")}
     assert {route for route in served if route[1].startswith("/editor/")} == mine
     for route in mine:
         assert st.label(*route) == st.INTERNAL

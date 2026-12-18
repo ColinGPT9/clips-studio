@@ -9,6 +9,13 @@ routes over voice/ (the voice layer).
 - POST /voice/speak     text to a WAV, with word times when asked
 - GET  /voice/preview   a spoken sample of one voice
 - GET  /voice/audio/{file}   the WAV a speak or preview answer points at
+- PUT  /voice/elevenlabs/key     save the person's ElevenLabs key, checked first
+- DELETE /voice/elevenlabs/key   remove it
+- GET  /voice/elevenlabs/models  ElevenLabs' speech models, for the picker
+
+The ElevenLabs key is never returned by any route: answers carry whether one
+is saved and its last four characters (`has_key`, `key_tail` on the engine's
+row), exactly as Settings > AI shows a provider key.
 
 Every route but the last is internal (server/api_stability.py) and guarded
 like the project routes: the desktop app's session secret in the
@@ -48,8 +55,11 @@ KEEP_SECONDS = 24 * 3600        # a spoken file is kept this long, then removed
 _TOKEN_FILE = re.compile(r"\A[0-9a-f]{32}\.wav\Z")
 _LANGUAGE = re.compile(r"\A[a-z]{2,3}\Z")
 
+# A refused ElevenLabs key is 400, never 401: the app's own sign-in handling
+# must never take it for its own session.
 _STATUS = {"not_running": 409, "files_missing": 409, "not_local": 400, "no_voice": 400,
-           "refused": 502, "failed": 500}
+           "refused": 502, "failed": 500, "no_key": 409, "bad_key": 400, "no_credits": 402,
+           "not_allowed": 403, "limited": 429}
 
 
 class EngineIn(BaseModel):
@@ -62,6 +72,17 @@ class EngineIn(BaseModel):
     custom_address: str | None = Field(default=None, max_length=300)
     custom_model: str | None = Field(default=None, max_length=120)
     fallback_to_builtin: bool | None = None
+    # ElevenLabs' model id ("" = its default, eleven_multilingual_v2).
+    elevenlabs_model: str | None = Field(default=None, max_length=80, pattern=r"^[A-Za-z0-9_.-]*$")
+
+
+class KeyIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    # No length limit here: a refused field would be repeated back in the
+    # answer, key and all. elevenlabs.check_key refuses an over-long key in
+    # plain words before anything is sent.
+    api_key: str = Field(min_length=1)
 
 
 class SpeakIn(BaseModel):
@@ -149,13 +170,15 @@ def install(app, *, config: dict, data_dir: Path, session_secret: str) -> None:
         return status(data_dir)
 
     @app.get("/voice/voices", dependencies=guarded)
-    def voice_list(language: str, engine: str | None = None):
+    def voice_list(language: str, engine: str | None = None, strict: bool = False):
         """The voices for a language from the chosen engine, or from
         `engine`. A closed voice app answers with an empty list and a plain
-        `message`, not an error."""
+        `message`, not an error. `strict` (the editor's voice-over pane):
+        never the built-in voices in a closed app's place, even when they
+        may stand in for dubs."""
         from voice import voices
 
-        return voices(data_dir, language_of(language), engine)
+        return voices(data_dir, language_of(language), engine, strict=strict)
 
     def audio_answer(path: Path, spoken=None) -> dict:
         from voice import wav
@@ -192,7 +215,10 @@ def install(app, *, config: dict, data_dir: Path, session_secret: str) -> None:
         except VoiceError as e:
             raise refused(e) from None
         out = audio_answer(spoken.path, spoken)
-        if body.words:
+        if body.words and spoken.words is not None:
+            # ElevenLabs said when each character is spoken: no Whisper.
+            out["words"] = [{k: w[k] for k in ("word", "start", "end")} for w in spoken.words]
+        elif body.words:
             from voice import align
 
             whisper = config.get("whisper") or {}
@@ -208,6 +234,47 @@ def install(app, *, config: dict, data_dir: Path, session_secret: str) -> None:
                 out["words"] = None
                 out["words_error"] = f"The word times could not be worked out ({e.__class__.__name__})."
         return out
+
+    @app.put("/voice/elevenlabs/key", dependencies=guarded)
+    def save_elevenlabs_key(body: KeyIn):
+        """Check the key with ElevenLabs (one read of the voice list, which
+        costs no credits), then keep it in the credential store. A key that
+        does not work never replaces one that does. Answers like GET /voice,
+        with a plain `message`."""
+        from voice import VoiceError, status
+        from voice.engines import elevenlabs
+
+        key = body.api_key.strip()
+        try:
+            elevenlabs.check_key(key)
+        except VoiceError as e:
+            raise refused(e) from None
+        elevenlabs.save_key(data_dir, key)
+        return {**status(data_dir), "message": "Your ElevenLabs key works and is saved on this PC."}
+
+    @app.delete("/voice/elevenlabs/key", dependencies=guarded)
+    def remove_elevenlabs_key():
+        from voice import status
+        from voice.engines import elevenlabs
+
+        if not elevenlabs.wipe_key(data_dir):
+            raise HTTPException(500, {"message": "The key could not be removed. Try again.", "code": "failed"})
+        return status(data_dir)
+
+    @app.get("/voice/elevenlabs/models", dependencies=guarded)
+    def elevenlabs_models():
+        """ElevenLabs' speech models for the picker (a request to ElevenLabs
+        with the saved key; it costs no credits)."""
+        from voice import VoiceError
+        from voice import settings as voice_settings
+        from voice.engines import elevenlabs
+
+        try:
+            found = elevenlabs.models(data_dir)
+        except VoiceError as e:
+            raise refused(e) from None
+        chosen = voice_settings.load(data_dir).get("elevenlabs_model") or elevenlabs.DEFAULT_MODEL
+        return {"models": found, "model": chosen, "default": elevenlabs.DEFAULT_MODEL}
 
     @app.get("/voice/preview", dependencies=guarded)
     def preview_voice(language: str, voice: str | None = None):

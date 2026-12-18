@@ -170,7 +170,7 @@ Clips Kitty doesn't come with music. To put music under a clip, import your own 
 
 ## AI voices
 
-Clips Kitty has a voice of its own. It speaks when you dub a clip into another language, and the voice-over tool will use it when that arrives. It runs on your PC and needs no account and no internet.
+Clips Kitty has a voice of its own. It speaks when you dub a clip into another language and when you make a voice-over in the editor. It runs on your PC and needs no account and no internet.
 
 ### The built-in voice
 
@@ -182,7 +182,7 @@ The built-in voices may be used in videos that earn money.
 
 In **Settings → Voice**:
 
-1. Pick who speaks: **Built-in**, **Voicebox**, **VoiceStudio** or **Another local voice app**.
+1. Pick who speaks: **Built-in**, **Voicebox**, **VoiceStudio**, **Another local voice app** or **ElevenLabs**.
 2. Pick the voice you want as your usual one.
 3. Click **Hear this voice** to listen to a short sample.
 
@@ -199,6 +199,43 @@ The app has to be open while Clips Kitty speaks. If it's closed, the card says s
 
 If your voice app has no voice for a language you dub into (for example only English voices, and a dub into Spanish), that language isn't dubbed and gets subtitles only. The editor's Other languages page says so under the voice before you start (for example **Voicebox has no voice for Spanish.**), and the job's log says it again.
 
+### ElevenLabs on your own key
+
+ElevenLabs is a paid service. It uses your own ElevenLabs account and credits. Clips Kitty has no ElevenLabs account of its own and never pays for it.
+
+1. In **Settings → Voice**, pick **ElevenLabs**.
+2. Paste your key (in your ElevenLabs account, under API keys) and click **Save**. Clips Kitty checks it with ElevenLabs first, which costs no credits. A key that doesn't work is never saved. Until a key is saved and works, your voice (and your dubs) stay as they were: ElevenLabs becomes your voice only once its key works.
+3. The card then shows **Key ending ••••** and its last four characters. That is all it ever shows of it. **Remove** deletes it from this PC.
+
+Your key stays on this PC, stored like your other keys, and is sent only to ElevenLabs. What you ask it to say (the script of a voice-over, or a dub's sentences) goes to ElevenLabs, under their own terms. The built-in voice never speaks in ElevenLabs' place: if the key is missing, refused or your account is out of credits, Clips Kitty says so and adds nothing.
+
+On ElevenLabs' free plan, videos may not earn money and must credit ElevenLabs; a paid plan allows videos that earn money. ElevenLabs speaks between 0.7x and 1.2x, so a faster or slower speed uses the nearest one. A dubbed sentence that runs long is sped up a little instead of being spoken (and paid for) twice.
+
+If you haven't picked an ElevenLabs voice, one of ElevenLabs' own ready-made voices speaks, never one of your cloned voices. To use one of your own voices, pick it.
+
+A dub in an ElevenLabs voice starts only from the Clips Kitty app itself, not from a script or plugin, and the job's log says how many characters each language's dub sent to ElevenLabs. **Hear this voice** for an ElevenLabs voice works only in Settings, and uses a few of your ElevenLabs credits the first time you hear each voice.
+
+### Make a voice-over
+
+The voice-over tool is in the editor: **Voice-over from text**, Concat's own text to speech pane (the speaker on the timeline's tray, or **File → Voice-over from text**). The microphone beside it, **Record Voiceover**, records your own voice instead.
+
+1. Open the clip on the Editor page and open **Voice-over from text**. Under **Clips Kitty voices**, pick **Voice from**, the language and the voice. Your choice in Settings → Voice is picked to begin with.
+2. Type or paste the script. Each line becomes its own piece, so you can redo one line later.
+3. Leave **Captions** on to get captions timed to the spoken words, in your clip's own caption style.
+4. Press **Make voice-over**. It starts at the playhead. Each line lands on a new voice track under the clip, with its captions on a lane at the top. One Ctrl+Z takes the whole voice-over back. Each line is brought to the same loudness as Clips Kitty's clips, so the voice is about as loud as the clip's own speech. The clip's own sound is not turned down: lower its volume on the timeline if you want the voice to stand out.
+
+To redo one line, select its piece (or one of its captions) on the timeline: the pane turns to that line with **Redo this line**. Change the words or the voice and press it. Only that line is spoken again; the later lines of that voice-over move to make room, and nothing else moves. If a later line would run into another piece, it stays where it is and the pane says so.
+
+If your clip's own captions show at the same time as the voice-over's, the pane says so: turn one caption lane off on the timeline if you only want one.
+
+With the built-in voice and ElevenLabs, each caption word starts within one video frame of the spoken word. Voicebox and VoiceStudio don't say when each word is spoken, so Clips Kitty times their words itself: in our tests about 87 in 100 words were within one frame and the rest were at most about 0.14 seconds off. If a caption looks early or late, drag it on the timeline. Voicebox has no speed setting, so a voice-over with Voicebox is always spoken at 1x, and the pane says so if you asked for another speed.
+
+A voice-over works on gaming split clips too: the voice track goes under all of the clip's picture lanes, which stay as they were.
+
+You can also ask AI Chat: "make a voice-over on this clip that says: ...". Or let it write the words: "draft a 20 second voice-over script for this clip and add it" reads what the clip says and writes the script itself. It uses your usual voice unless you name another, and it asks what to say if you give it neither words nor a clip to write about. AI Chat and other apps use ElevenLabs only when it is your voice in Settings → Voice, send at most 5,000 characters at a time, and say how many characters went to your ElevenLabs account. The pane says that too after each voice-over made with ElevenLabs.
+
+If a voice-over stops part-way (a voice app closed, ElevenLabs ran out of credits), the lines already spoken are kept for an hour. Press **Make voice-over** again with the same script and voice and they are used again instead of being spoken (and paid for) twice.
+
 ### Voices and videos that earn money
 
 Some voices may not be used in videos that earn money. Clips Kitty marks those with a small **not for monetised videos** tag. VoiceStudio's usual voice is one of them. For another local voice app, Clips Kitty can't tell, so check with the app the voice comes from.
@@ -210,6 +247,9 @@ Some voices may not be used in videos that earn money. Clips Kitty marks those w
 - Voicebox has no speed setting, so a dubbed sentence that runs long isn't spoken again faster, as it is with the built-in voices. Clips Kitty speeds the finished sentence up a little instead (or slows a short one down), without changing how high or low the voice sounds.
 - A voice you save as your usual one in Settings → Voice is the voice of your dubs in that language, unless you pick another on the editor's Other languages page.
 - If the voice you picked can't speak when the dub is made, the dub ends as failed and tells you why. It never says it exported a dubbed video that wasn't made.
+- A voice-over never switches to another voice: with Voicebox or VoiceStudio closed it says **Open Voicebox to use it** (or VoiceStudio) and adds nothing, even if you allowed the built-in voice to stand in for dubs.
+- A voice-over's sound files are kept with the editor project, so they are still there when you open it again.
+- A voice-over stays on the clip's own tab. The tabs made on the Other languages page don't copy it: they have their own dub, and the voice-over's words aren't translated.
 
 ## The editor
 
