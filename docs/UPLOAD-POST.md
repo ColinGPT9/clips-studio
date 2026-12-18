@@ -249,7 +249,11 @@ tries again by itself: up to three times for a busy service, and once, in the
 next free slot, for a full day. Hover the word "failed" to see when. When only
 you can fix it (a disconnected account, a missing field), press **Try again**
 once it is fixed. Before sending again, Clips Kitty checks with the service, so a
-post that went out after all is never posted twice.
+post that went out after all is never posted twice. A retry is the same post:
+the same words, title and settings (an unlisted video stays unlisted), to the
+same account you chose in Post to. A failure Clips Kitty only learns about long
+after the post was due (for example a weeks-old post the first time this version
+checks) is not sent again by itself; press **Try again** if you still want it.
 
 ### Room on WoopSocial
 
@@ -258,8 +262,12 @@ and that copy stays there after the post goes out. When the library has no room,
 Clips Kitty frees space by itself: it removes the WoopSocial copies of clips that
 are already posted, oldest first, only as many as the new clip needs, and carries
 on scheduling. Posts still waiting are never touched, nor anything you put on
-WoopSocial yourself. **Your clips stay in Clips Kitty**, so you can post any of
-them again later; it is simply uploaded again.
+WoopSocial yourself. The one failed post whose copy can go is one Clips Kitty
+already posted again for you and that went out. **Your clips stay in Clips
+Kitty**, so you can post any of them again later; it is simply uploaded again.
+When a post can't be made after its upload, that upload is used again on the
+next try instead of a new one each time. Which clips' copies were freed shows in
+Activity and in Settings → WoopSocial.
 
 Settings → WoopSocial shows how many of Clips Kitty's uploads are on WoopSocial,
 and has **Free up space**, which removes the copies of every posted clip after

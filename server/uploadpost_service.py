@@ -195,6 +195,19 @@ def record_outcomes(db, clip_id: int, clip, result, *, scheduled_for: str = "",
 TEST_URL_ENV = "CLIPS_KITTY_TEST_UPLOADPOST_URL"
 
 
+def send_key(clip_id: int) -> str:
+    """The Idempotency-Key of one send, made fresh for every send.
+
+    It used to be the clip's id and creation time, the same for every upload
+    of that clip, and the request id derived from it (publish/uploadpost.py
+    request_id_for) never changed either: a repost of the clip a week later
+    carried the first upload's request id and external id. Now each send has
+    its own, and the client's own retry of that one request still reuses it."""
+    import uuid
+
+    return f"clips-kitty-{int(clip_id)}-{uuid.uuid4().hex[:16]}"
+
+
 def check_profile(client, profile: str) -> None:
     """Refuse a profile that doesn't exist, instead of creating one by typo."""
     from publish.errors import PublishError

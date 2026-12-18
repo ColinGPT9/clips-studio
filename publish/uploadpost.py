@@ -710,8 +710,10 @@ def build_fields(
 
 def request_id_for(idempotency_key: str) -> str:
     """Our own Upload-Post request id, derived from the Idempotency-Key: a
-    repeat inside their 24-hour idempotency window replays the first answer,
-    and then carries the id they already know rather than a new random one."""
+    repeat of the same request (the client's own retry after a timeout)
+    replays the first answer and carries the id they already know. Callers
+    make the key fresh for every send (server/uploadpost_service.py
+    send_key), so every send has its own request id."""
     import hashlib
 
     return "ck-" + hashlib.sha256(idempotency_key.encode("utf-8")).hexdigest()[:24]

@@ -79,13 +79,18 @@ class WoopSocialError(PublishError):
 
 
 # What a full media library looks like. WoopSocial documents no storage error,
-# so this is a pattern rather than a code: a storage word AND a fullness word
-# (or a code naming STORAGE), never "credit". A 403 about a "workspace" or a
-# 429 "at capacity" must not match, so 401 and 429 are never storage, and
-# "space" counts only when it is not "workspace". A miss is the safe side: a
-# plain error, nothing freed.
-_STORAGE_WORD = re.compile(r"storage|disk|media library|(?<!work)space")
-_FULL_WORD = re.compile(r"full|limit|exceed|quota|insufficient|not enough|reached|no room")
+# so this is a pattern rather than a code: a code naming STORAGE, or a storage
+# word with a fullness word close to it in the same sentence ("storage limit
+# exceeded", "not enough space"), never "credit". "space" counts only as a
+# whole word, so "workspace", "whitespace", "namespace" and "spaces" never
+# match, and a validation error ("must not exceed 100 characters") has no
+# storage word at all. 401 and 429 are never storage. A miss is the safe side:
+# a plain error, nothing freed.
+_STORAGE_WORD = r"(?:storage|disk|media library|(?<![a-z])space(?![a-z]))"
+_FULL_WORD = r"(?:full|limit|exceed(?:s|ed)?|quota|insufficient|not enough|reached|no room|out of|used up)"
+_STORAGE_FULL = re.compile(
+    rf"{_STORAGE_WORD}[^.;:!?\n]{{0,40}}?{_FULL_WORD}|{_FULL_WORD}[^.;:!?\n]{{0,40}}?{_STORAGE_WORD}"
+)
 
 # Logged once per run, redacted, so the pattern can be checked against the
 # real answer the first time one arrives.
@@ -108,7 +113,7 @@ def _is_storage_full(status: int, code: str, text: str) -> bool:
         return False
     if "STORAGE" in code.upper():
         return True
-    return bool(_STORAGE_WORD.search(lowered) and _FULL_WORD.search(lowered))
+    return bool(_STORAGE_FULL.search(lowered))
 
 
 def _classify(status: int, payload: dict, body: str) -> PublishError:
@@ -405,6 +410,17 @@ class WoopSocialClient:
         return got.get("socialAccountPosts") or got.get("data") or []
 
 
+def _media_missing(e: Exception) -> bool:
+    """WoopSocial says the media a post names isn't there (deleted on the
+    site): a 404 MEDIA_NOT_FOUND, or a refused post whose message says so."""
+    if isinstance(e, MediaGone):
+        return True
+    if isinstance(e, StorageFull) or getattr(e, "retryable", False):
+        return False
+    text = f"{getattr(e, 'message', '')} {getattr(e, 'detail', '')}".lower()
+    return "media" in text and any(w in text for w in ("not found", "does not exist", "unknown"))
+
+
 def _readable_error(raw: str) -> str:
     """A delivery failure as a person should read it.
 
@@ -681,6 +697,13 @@ class WoopSocialPublisher:
         # when even that was not enough.
         self.freed = 0
         self._uploaded_bytes = 0
+        # Called with (media_id, bytes) the moment an upload lands, before any
+        # post exists, so the caller can keep it in its ledger. None: nothing.
+        self.on_uploaded: Callable[[str, int], None] | None = None
+        # An earlier upload of this same clip that no post took, to use
+        # instead of uploading again. Used by the next start() only; if
+        # WoopSocial no longer has it, the clip is uploaded afresh.
+        self.reuse_media = ""
 
     def start(
         self,
@@ -726,32 +749,55 @@ class WoopSocialPublisher:
         labels = {str(a.get("id") or ""): str(a.get("username") or "") for a in accounts}
 
         size = video.stat().st_size
-        try:
-            media_id = self._upload(video)
-        except StorageFull:
-            if not self._make_room(size):
-                raise
-            media_id = self._upload(video)   # a second "full" is raised as it is
-        if on_media is not None:
-            # Before the post exists, so a caller can find it again by its media
-            # if nothing after this line gets the chance to run.
-            on_media(media_id)
-        body = build_post(
-            media_id=media_id,
-            text=text,
-            accounts=accounts,
-            title=title,
-            scheduled_for=scheduled_for,
-            overrides=overrides,
-        )
-        try:
-            got = self.client.create_post(body)
-        except StorageFull:
-            # The upload just made is not in the app's ledger yet, so making
-            # room can never free it; the same media id is used again.
-            if not self._make_room(size):
-                raise
-            got = self.client.create_post(body)
+        reused, self.reuse_media = str(self.reuse_media or ""), ""
+
+        def fresh_upload() -> str:
+            try:
+                got_id = self._upload(video)
+            except StorageFull:
+                if not self._make_room(size):
+                    raise
+                got_id = self._upload(video)   # a second "full" is raised as it is
+            if self.on_uploaded is not None:
+                self.on_uploaded(got_id, self._uploaded_bytes)
+            return got_id
+
+        def create(got_id: str) -> dict:
+            if on_media is not None:
+                # Before the post exists, so a caller can find it again by its
+                # media if nothing after this line gets the chance to run.
+                on_media(got_id)
+            body = build_post(
+                media_id=got_id,
+                text=text,
+                accounts=accounts,
+                title=title,
+                scheduled_for=scheduled_for,
+                overrides=overrides,
+            )
+            try:
+                return self.client.create_post(body)
+            except StorageFull:
+                # Making room never frees an upload no post has taken yet (it
+                # has no post in the ledger), so the same media id is used again.
+                if not self._make_room(size):
+                    raise
+                return self.client.create_post(body)
+
+        if reused:
+            media_id = reused
+            self._uploaded_bytes = 0
+            try:
+                got = create(media_id)
+            except PublishError as e:
+                if not _media_missing(e):
+                    raise
+                # That upload is no longer on WoopSocial: upload afresh.
+                media_id = fresh_upload()
+                got = create(media_id)
+        else:
+            media_id = fresh_upload()
+            got = create(media_id)
         result = parse_post(got)
         result.media_id = media_id
         result.media_bytes = self._uploaded_bytes

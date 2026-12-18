@@ -32,12 +32,6 @@ from server import posts
 _locks = {"woopsocial": threading.Lock(), "upload_post": threading.Lock()}
 _last: dict[str, dict] = {}
 
-#: A pass that checks at least this many posts and finds every one "not
-#: found" removes nothing.
-MASS_404_MIN = 3
-MASS_404_NOTE = ("WoopSocial answered 'not found' for every post. Check the key in Settings.")
-UP_MASS_404_NOTE = ("Upload-Post answered 'not found' for every post. Check the key in Settings.")
-
 #: An Upload-Post post this far ahead is looked for on the schedule; one
 #: nearer or past is asked about through its status.
 UP_AHEAD_SECONDS = 60
@@ -247,11 +241,7 @@ def sync_woopsocial(db, data_dir: Path, *, now=None, client=None) -> dict:
 
     for post_id in gone:
         removed_rows += by_post[post_id]
-    mass = counts["checked"] >= MASS_404_MIN and len(gone) == counts["checked"]
-    if mass:
-        counts["notes"].append(MASS_404_NOTE)
-        print(f"  {MASS_404_NOTE}")
-    if removed_rows and key_ok and not mass:
+    if removed_rows and key_ok:
         for r in removed_rows:
             if r["provider_project"] and r["provider_project"] != project:
                 continue   # sent under another project: never removed from here
@@ -310,7 +300,6 @@ def sync_uploadpost(db, data_dir: Path, *, now=None, client=None) -> dict:
 
     schedules: dict[str, list[dict] | None] = {}
     gone: list = []
-    looked = 0
     for row in rows:
         counts["checked"] += 1
         profile = row["account_id"] or default_profile
@@ -350,7 +339,6 @@ def sync_uploadpost(db, data_dir: Path, *, now=None, client=None) -> dict:
             # Not on the schedule. Removed only when the schedule says 404 AND
             # its status says "not found": a job that already ran (or was moved
             # earlier there) may leave the schedule too.
-            looked += 1
             try:
                 client.schedule_get(job_id)
                 continue   # still there after all
@@ -380,11 +368,7 @@ def sync_uploadpost(db, data_dir: Path, *, now=None, client=None) -> dict:
             continue
         apply_status(row, payload)
 
-    mass = looked >= MASS_404_MIN and len(gone) == looked
-    if mass:
-        counts["notes"].append(UP_MASS_404_NOTE)
-        print(f"  {UP_MASS_404_NOTE}")
-    if gone and key_ok and not mass:
+    if gone and key_ok:
         for r in gone:
             db.record_clip_publish(int(r["clip_id"]), r["platform"], {
                 "state": "removed", "error": REMOVED_UP, "retry_at": "",

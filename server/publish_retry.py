@@ -48,6 +48,14 @@ SPACE_ATTEMPTS_FLAG = "publish_space_attempts"
 #: Retries run per worker pass, at most.
 PER_PASS = 5
 
+#: A failure first learned this long after the post was due gets no automatic
+#: retry (Try again only): for example the first sync after an update reading
+#: a post an older app left weeks ago. Sending it now would surprise people.
+LATE_FAILURE_SECONDS = 24 * 3600
+
+NO_SPEC_REASON = ("Clips Kitty doesn't have what this post said, so it isn't sent again by itself. "
+                  "Use Try again.")
+
 KINDS = ("transient", "daily_limit", "space", "needs_person", "unknown")
 
 
@@ -143,7 +151,9 @@ def after_failure(db, clip_id: int, platform: str, error: str, *, exc: Exception
     """Record why a post failed and when it will be tried again, if ever.
 
     Returns the kind. Watched channels' rows get the kind but no retry time
-    (the watch re-sends its own). A row already at its limit gets none."""
+    (the watch re-sends its own). A row already at its limit gets none, and
+    so does a failure learned more than a day after the post was due
+    (LATE_FAILURE_SECONDS)."""
     row = _row(db, clip_id, platform)
     if row is None:
         return ""
@@ -152,7 +162,8 @@ def after_failure(db, clip_id: int, platform: str, error: str, *, exc: Exception
         return ""
     kind = kind_of(provider, error, exc, after_post=after_post)
     retries = int(row["retries"] or 0) if "retries" in row.keys() else 0
-    when = "" if is_watch_row(db, row) else next_retry_at(kind, retries, now=now)
+    late = (_utc(now) - posts.due_time(row, now=now)).total_seconds() > LATE_FAILURE_SECONDS
+    when = "" if (is_watch_row(db, row) or late) else next_retry_at(kind, retries, now=now)
     db.record_clip_publish(clip_id, platform, {"error_kind": kind, "retry_at": when})
     return kind
 
@@ -336,12 +347,58 @@ def daily_limit_slot(db, *, now=None) -> str:
     return slots[0] if slots else to_rfc3339(earliest)
 
 
+def spec_of(row) -> dict | None:
+    """What the first send asked for (send_spec), None when it wasn't kept."""
+    raw = (row["send_spec"] if "send_spec" in row.keys() else "") or ""
+    if not raw:
+        return None
+    try:
+        got = json.loads(raw)
+    except (TypeError, ValueError):
+        return None
+    return got if isinstance(got, dict) else None
+
+
+def _spec_from_row(db, row) -> dict:
+    """For Try again on a row sent before send_spec was kept: the caption it
+    went out with, and YouTube's privacy as it was asked for, so a clip sent
+    unlisted or private never comes back public."""
+    platform = row["platform"]
+    clip = db.get_clip(int(row["clip_id"]))
+    title = ((clip["title"] or clip["hook"] or "") if clip is not None else "").strip()
+    overrides: dict = {}
+    seen = (row["visibility"] or "") if "visibility" in row.keys() else ""
+    if platform == "youtube" and seen in ("public", "unlisted", "private"):
+        overrides = {platform: {"privacy": seen}}
+    accounts = [a for a in (row["account_id"] or "").split(",") if a] if row["account_id"] else []
+    return {"title": title, "text": (row["caption"] or "") if "caption" in row.keys() else "",
+            "overrides": overrides, "accounts": accounts}
+
+
 def retry_row(db, data_dir: Path, row, *, by_person: bool = False, now=None) -> dict:
-    """Send one failed or waiting post again, after asking the service first."""
+    """Send one failed or waiting post again, after asking the service first.
+
+    The retry is the same post: the words, title and options the first send
+    asked for (send_spec), to the accounts it chose, never all of them when
+    there was a choice."""
     from publish.errors import PublishError
     from server import woopsocial_service as woop
 
     clip_id, platform, provider = int(row["clip_id"]), row["platform"], row["provider"]
+    if not by_person:
+        # Read again: the row may have been settled or claimed since the
+        # pass listed it (two platforms of one Upload-Post request, or a
+        # person's Try again in between).
+        fresh = _row(db, clip_id, platform)
+        if fresh is None or not fresh["retry_at"] or fresh["state"] not in ("failed", "waiting_space"):
+            return {"clip_id": clip_id, "platform": platform, "sent": False,
+                    "reason": "already settled"}
+        row = fresh
+    spec = spec_of(row)
+    if spec is None and provider == "woopsocial" and not by_person:
+        # Without what it said, a retry would rebuild a different post.
+        db.record_clip_publish(clip_id, platform, {"retry_at": ""})
+        return {"clip_id": clip_id, "platform": platform, "sent": False, "reason": NO_SPEC_REASON}
     kind = (row["error_kind"] or "") if "error_kind" in row.keys() else ""
     attempt = 1 if by_person else int(row["retries"] or 0) + 1
     # Claimed before anything is sent, so a slow pass can't pick it up twice,
@@ -367,13 +424,25 @@ def retry_row(db, data_dir: Path, row, *, by_person: bool = False, now=None) -> 
     if verdict == "stop":
         return {"clip_id": clip_id, "platform": platform, "sent": False, "reason": "already settled"}
 
-    accounts = {platform: failed_ids} if failed_ids else None
+    if spec is None:
+        spec = _spec_from_row(db, row)
+    chosen = [str(a) for a in spec.get("accounts") or [] if a]
+    if failed_ids:
+        # Only the accounts whose post failed, and never one outside the choice.
+        accounts = {platform: [a for a in failed_ids if not chosen or a in chosen] or failed_ids}
+    elif chosen:
+        accounts = {platform: chosen}
+    else:
+        accounts = None   # the first send had no choice: every account, as it did
     timing: dict = {}
     if kind == "daily_limit":
         timing = {"start_at": daily_limit_slot(db, now=now)}
     out = woop.publish_clips(
         db, data_dir, clip_ids=[clip_id], platforms=[platform], once=True, retrying=True,
-        remember=False, accounts=accounts, keep_retries=not by_person, **timing,
+        remember=False, accounts=accounts, keep_retries=not by_person,
+        overrides=spec.get("overrides") or None,
+        resend={"title": spec.get("title") or "", "text": spec.get("text") or ""},
+        **timing,
     )
     sent = bool(out.get("started"))
     if not sent and not by_person:
@@ -414,6 +483,14 @@ def _retry_uploadpost(db, data_dir: Path, row, *, attempt: int, by_person: bool)
             up.record_refresh(db, clip_id, fresh, known=db.publishes_for_request(request_id))
             return {"clip_id": clip_id, "platform": platform, "sent": False,
                     "reason": "already settled"}
+        rows = db.publishes_for_request(request_id)
+        # One retry re-sends every failed platform of the request, so the
+        # request's other rows are claimed with it: never a second retry call.
+        for other in rows:
+            if other["platform"] != platform and other["retry_at"]:
+                db.record_clip_publish(int(other["clip_id"]), other["platform"], {
+                    "retry_at": "", "retries": 0 if by_person else attempt,
+                })
         result = publisher.retry(request_id)
     except PublishError as e:
         return {"clip_id": clip_id, "platform": platform, "sent": False, "reason": e.message}

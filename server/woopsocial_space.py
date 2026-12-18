@@ -14,7 +14,9 @@ deleting **only** those copies, and only the ones nothing is waiting on:
   never the person's last one.
 
 Never deleted: the media of posts still waiting, sending, failed or due for a
-retry; anything the person put on WoopSocial by hand; anything that can't be
+retry (one exception: a failed post the app made whose clip the app has since
+posted again on that platform, and published, is no longer waiting on
+anything; see superseded); anything the person put on WoopSocial by hand; anything that can't be
 confirmed right now. And nothing in Clips Kitty is ever touched: the clip's
 file, its library row, its editor project and exports all stay, so it can be
 posted again later (a repost uploads it afresh; a freed id is never reused).
@@ -34,9 +36,10 @@ _lock = threading.Lock()
 
 BACKFILLED_FLAG = "woopsocial_media_backfilled"
 
-#: Free a little more than asked for, since sizes on WoopSocial's side may
-#: not match the bytes uploaded exactly.
-MARGIN = 1.05
+#: Where the freed line is also kept, beside the live event: the watched
+#: channels' Activity panel (server/automation.py registers it), so a
+#: background post that freed space still says so when nobody was looking.
+_activity_sink = None
 
 #: States in which a post still needs its media.
 WAITING_STATES = ("queued", "processing", "sending", "waiting_space", "failed")
@@ -111,6 +114,41 @@ def _clip_still_here(db, ledger) -> bool:
     return bool(clip is not None and clip["path"] and Path(clip["path"]).exists())
 
 
+def superseded(db, post_id: str, kid: dict) -> bool:
+    """A FAILED entry of a post the app made, for a clip the app has since
+    posted again on that platform and that went out (published).
+
+    WoopSocial keeps the failed post, and its media used to count as busy
+    for good, so every daily-limit failure kept a copy that only WoopSocial's
+    site could clear. Once the app's own new post has published, nothing is
+    waiting on the failed one. Anything else stays busy: a post the person
+    made on the site, a failure the app hasn't re-posted, or a re-post that
+    hasn't gone out yet."""
+    from publish.woopsocial import FROM_PLATFORM
+
+    if str(kid.get("deliveryStatus") or "").upper() != "FAILED" or not post_id:
+        return False
+    platform = FROM_PLATFORM.get(str(kid.get("platform") or "").upper(), "")
+    if not platform:
+        return False
+    mine = db.conn.execute(
+        "SELECT clip_id FROM woopsocial_media WHERE post_id = ? LIMIT 1", (post_id,)
+    ).fetchone()
+    if mine is None:
+        return False   # not a post the app made
+    if db.conn.execute(
+        "SELECT 1 FROM clip_publishes WHERE request_id = ? LIMIT 1", (post_id,)
+    ).fetchone() is not None:
+        return False   # the app still follows this post
+    again = db.conn.execute(
+        "SELECT state, request_id FROM clip_publishes WHERE clip_id = ? AND platform = ? "
+        "AND provider = 'woopsocial'",
+        (int(mine["clip_id"] or 0), platform),
+    ).fetchone()
+    return bool(again is not None and again["state"] == "published"
+                and again["request_id"] and again["request_id"] != post_id)
+
+
 def candidates(db, project_id: str) -> list:
     """Ledger rows that might be freed, oldest published first. Every one is
     checked again with WoopSocial before anything is deleted."""
@@ -129,7 +167,8 @@ def free_space(db, data_dir: Path, *, need_bytes: int | None, reason: str = "aut
     """Free the app's copies of posted clips on WoopSocial.
 
     `need_bytes` None frees every copy that qualifies (the button); a number
-    stops once that much (plus 5%) is freed. A dry run checks and lists, and
+    stops once that much is freed. No margin: if WoopSocial still says full,
+    the publisher asks once more (its second StorageFull path). A dry run checks and lists, and
     deletes nothing. Returns {freed: [{clip_id, title, bytes, media_id}],
     bytes, count, candidates}."""
     from publish.errors import MediaGone, PublishError
@@ -159,13 +198,15 @@ def free_space(db, data_dir: Path, *, need_bytes: int | None, reason: str = "aut
         try:
             busy: set[str] = set()
             for entry in client.open_posts(project_id):
+                if superseded(db, str(entry.get("postId") or ""), entry):
+                    continue
                 busy |= _media_of(entry)
         except PublishError:
             return {"freed": [], "bytes": 0, "count": 0, "candidates": len(pool),
                     "error": "Could not check WoopSocial's waiting posts."}
 
         total = 0
-        target = None if need_bytes is None else int(need_bytes * MARGIN)
+        target = None if need_bytes is None else int(need_bytes)
         for ledger in pool:
             if target is not None and total >= target and freed:
                 break
@@ -177,7 +218,11 @@ def free_space(db, data_dir: Path, *, need_bytes: int | None, reason: str = "aut
             except PublishError:
                 continue   # gone, or can't confirm now: leave it
             kids = _children(payload)
-            if not kids or any(str(c.get("deliveryStatus") or "").upper() != "PUBLISHED" for c in kids):
+            if not kids or any(
+                str(c.get("deliveryStatus") or "").upper() != "PUBLISHED"
+                and not superseded(db, ledger["post_id"], c)
+                for c in kids
+            ):
                 continue
             if media_id not in _media_of(payload):
                 continue
@@ -222,9 +267,21 @@ def freed_line(freed: list[dict]) -> str:
             "Your clips are still in Clips Kitty.")
 
 
+def set_activity_sink(sink) -> None:
+    """Register a callable(text) that keeps the freed line in an Activity list
+    that outlives the live event (the watched channels' panel)."""
+    global _activity_sink
+    _activity_sink = sink
+
+
 def _announce(reason: str, freed: list[dict]) -> None:
     line = freed_line(freed)
     print(f"  {line}")
+    if _activity_sink is not None:
+        try:
+            _activity_sink(line)
+        except Exception:
+            pass
     try:
         from server.events import broadcaster
 
