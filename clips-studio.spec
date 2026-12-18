@@ -279,6 +279,35 @@ for weights in ("yolov8n-pose.pt", "yolov8n.pt"):
                          "or the first clip waits on a download. Put it back, then build again.")
     datas += [(str(ROOT / weights), ".")]
 
+# Their ONNX copies, for AMD and Intel cards (core/yolo.py runs them on
+# DirectML). scripts/export_vision_onnx.py makes them before this freeze
+# (build_installer.py runs it); each must be the file config/vision-onnx.json
+# records, which is also what the app checks before it loads one. Without a
+# right copy those cards would track on the processor, so a build stops here.
+# E-BARD's copy goes in when its .pt does (below), checked the same way.
+import hashlib as _hashlib
+import json as _json
+
+_vision = _json.loads((ROOT / "config" / "vision-onnx.json").read_text(encoding="utf-8"))["models"]
+
+
+def _onnx_copy(name: str) -> Path:
+    path = ROOT / name
+    want = _vision[name]
+    if not path.is_file():
+        raise SystemExit(f"{name} is missing from {ROOT}. Run: python scripts/export_vision_onnx.py")
+    digest = _hashlib.sha256(path.read_bytes()).hexdigest()
+    if path.stat().st_size != want["size"] or digest != want["sha256"]:
+        raise SystemExit(f"{name} is not the file config/vision-onnx.json records. "
+                         "Run: python scripts/export_vision_onnx.py, and read what it says.")
+    return path
+
+
+for _name, _want in _vision.items():
+    if _want.get("required"):
+        datas += [(str(_onnx_copy(_name)), ".")]
+datas += [(str(ROOT / "config" / "vision-onnx.json"), "config")]
+
 # Active-speaker weights (TalkNet). Same reasoning as the YOLO ones: bundled
 # so an installed copy never fetches anything at runtime. Absent from a fresh
 # checkout until scripts/fetch_asd_model.py runs; the build carries on without
@@ -293,6 +322,7 @@ if _asd.exists():
 _bball = ROOT / "models" / "BODD_yolov8n_0001.pt"
 if _bball.exists():
     datas += [(str(_bball), ".")]
+    datas += [(str(_onnx_copy("BODD_yolov8n_0001.onnx")), ".")]
 
 # Game-sound weights (PANNs MobileNetV1, 24 MB), fetched by
 # scripts/fetch_panns.py. Without them a gaming stream is scored on chat and
@@ -388,6 +418,12 @@ excludes = [
     "scikeras",
     "tensorflow",
     "keras",
+    # Build tools only: scripts/export_vision_onnx.py uses them to make the
+    # ONNX copies of the YOLO weights before this freeze. The app reads those
+    # files with ONNX Runtime alone, and ultralytics imports onnx inside its
+    # exporter, which the analyser would otherwise follow into the bundle.
+    "onnx",
+    "onnxslim",
 ]
 # keyring keeps Connected Accounts tokens outside Windows only; on Windows they
 # go through core/secrets (DPAPI). requirements.txt doesn't install it there,

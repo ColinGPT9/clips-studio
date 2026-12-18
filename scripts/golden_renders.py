@@ -249,7 +249,14 @@ def force_cpu_tracking(reason: str = CPU_TRACKING) -> None:
     """Tracking on the CPU, by the app's own switch: core/gpu.py answers "no
     usable GPU", as it does on a PC without one. The YOLO model then stays on
     the CPU (video/tracker.py _get_model) and every inference is given the
-    CPU (torch_device()). FFmpeg is untouched: the encoder is chosen apart."""
+    CPU (torch_device()). FFmpeg is untouched: the encoder is chosen apart.
+
+    The ONNX stages are forced to the CPU too (CLIPS_KITTY_GPU_BACKEND=cpu):
+    in a Python with onnxruntime-directml, as the release build has, "no
+    usable CUDA" on an NVIDIA PC would otherwise move tracking to DirectML
+    (core/yolo.py), and the goldens must keep testing the CPU .pt path."""
+    import os
+
     from core import gpu
 
     def no_gpu() -> tuple[bool, str]:
@@ -257,8 +264,16 @@ def force_cpu_tracking(reason: str = CPU_TRACKING) -> None:
 
     gpu.cuda_usable = no_gpu
     gpu._DEVICE = "cpu"
-    if gpu.torch_device() != "cpu" or gpu.cuda_usable()[0]:
+    os.environ[gpu.BACKEND_ENV] = "cpu"
+    gpu._reset_backend()
+    if gpu.torch_device() != "cpu" or gpu.cuda_usable()[0] or gpu.gpu_backend()[0] != "cpu":
         raise SystemExit("Could not force CPU tracking: core/gpu.py has changed; update force_cpu_tracking()")
+    try:
+        from core import yolo
+    except ImportError:
+        yolo = None
+    if yolo is not None and yolo.directml_card() is not None:
+        raise SystemExit("Could not force CPU tracking: core/yolo.py still picks DirectML; update force_cpu_tracking()")
 
 
 def torch_used_cuda() -> bool:

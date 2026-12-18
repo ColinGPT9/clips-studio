@@ -213,6 +213,68 @@ def test_on_the_plain_onnxruntime_directml_is_simply_unavailable(monkeypatch):
     dml._reset()
 
 
+def test_the_newest_session_is_held_until_a_newer_one_is_made(monkeypatch):
+    """ONNX Runtime 1.24's DirectML provider breaks every other session when
+    the newest one is freed; core.dml holds the newest so that never happens."""
+    ort = pytest.importorskip("onnxruntime")
+    made = []
+
+    class Session:
+        def __init__(self, model, sess_options=None, providers=None):
+            made.append(self)
+
+        def get_providers(self):
+            return ["DmlExecutionProvider", "CPUExecutionProvider"]
+
+    monkeypatch.setattr(ort, "InferenceSession", Session)
+    monkeypatch.setattr(dml, "available", lambda: True)
+    monkeypatch.setattr(dml, "_NEWEST", None)
+    first = dml.session(b"model", 0)
+    assert dml._NEWEST is first
+    second = dml.session(b"model", 0)
+    assert dml._NEWEST is second and made == [first, second]
+
+
+def test_freeing_the_newest_real_session_leaves_the_others_working():
+    """The crash itself, in a child process (it kills the process it happens
+    in): two sessions on the card, the newer one dropped, the older one run.
+    Needs a model with real DirectML work in it: the ONNX copy of yolov8n
+    (scripts/export_vision_onnx.py); the tiny smoke model does not show it."""
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    from core.binaries import onnx_weights
+
+    if not dml.available():
+        pytest.skip("this onnxruntime has no DirectML provider")
+    model = onnx_weights("yolov8n.pt")
+    if model is None:
+        pytest.skip("yolov8n.onnx is not in this checkout")
+    da._reset()
+    card = da.best_adapter()
+    if card is None or card.dxgi_index is None:
+        pytest.skip("no DirectX 12 adapter with a DXGI index")
+    root = Path(__file__).resolve().parent.parent
+    code = (
+        "import gc, sys, numpy as np\n"
+        f"sys.path.insert(0, {str(root)!r})\n"
+        "from core import dml\n"
+        "x = np.zeros((1, 3, 64, 64), np.float32)\n"
+        "run = lambda s: s.run(None, {s.get_inputs()[0].name: x})[0]\n"
+        f"older = dml.session({model!r}, {card.dxgi_index})\n"
+        "run(older)\n"
+        f"newer = dml.session({model!r}, {card.dxgi_index})\n"
+        "run(newer)\n"
+        "del newer\n"
+        "gc.collect()\n"
+        "print(run(older).shape)\n"
+    )
+    done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=180)
+    assert done.returncode == 0, done.stderr[-800:]
+    assert "(1, 84, 84)" in done.stdout
+
+
 def test_real_directml_when_this_python_has_it():
     """Runs on the build Python (onnxruntime-directml) on a PC with a DX12
     adapter; skipped on the plain onnxruntime and in CI without a card."""

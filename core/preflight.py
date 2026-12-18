@@ -414,6 +414,21 @@ def _gpu_speech_state(config: dict | None) -> str | None:
     return "ready" if info["installed"] else "offered"
 
 
+def _gpu_tracking_state(config: dict | None) -> str | None:
+    """Whether tracking runs on an AMD/Intel card (core/yolo.py): "ready",
+    "missing" (its ONNX copy is not here), "failed" (DirectML failed earlier
+    in this run), "unsupported" (the DirectML backend cannot be set up in this
+    ultralytics), or None (not the DirectML path on this PC). Anything but
+    "ready" means tracking runs on the processor."""
+    try:
+        from core import yolo
+
+        detector = ((config or {}).get("tracking") or {}).get("detector") or "yolov8n-pose.pt"
+        return yolo.tracking_state(detector)
+    except Exception:
+        return None
+
+
 def check_gpu(config: dict | None = None) -> Check:
     """Not blocking: the app works on CPU, just slowly. Worth saying so
     plainly rather than letting someone conclude it's broken. `config` (the
@@ -504,7 +519,27 @@ def check_gpu(config: dict | None = None) -> Check:
         make, encoder = ("AMD", "AMD AMF") if card.vendor == "amd" else ("Intel", "Intel Quick Sync")
         tested = (f"The developer owns no {make} graphics card, so this has not been "
                   "tested on one: please send a report from the app saying how it went.")
-        if speech == "ready":
+        tracking = _gpu_tracking_state(config)
+        if tracking == "ready" and speech == "ready":
+            # Phase 2: tracking (people, heads, the facecam, the ball) runs on
+            # the card too; speaker detection follows in the next phase.
+            fix = (f"The AI model that picks and titles clips runs on this card through "
+                   f"Vulkan, and speech-to-text and tracking run on it through DirectML. Video "
+                   f"encoding uses {encoder}. Speaker detection still runs on the processor, "
+                   f"which works but is slower. {tested}")
+            detail = (f"{card.name} ({card.vram_gb:.0f} GB) found — the AI model, speech-to-text and "
+                      "tracking use it; speaker detection runs on the processor")
+        elif tracking == "ready":
+            until = ("; speech-to-text moves to this card once its model is downloaded "
+                     "(Settings, under Setup)") if speech == "offered" else ""
+            fix = (f"The AI model that picks and titles clips runs on this card through "
+                   f"Vulkan, and tracking runs on it through DirectML. Video encoding uses "
+                   f"{encoder}. Transcription and speaker detection run on the processor, which "
+                   f"works but is slower{until}. OpenRouter or cloud transcription (Settings, AI) "
+                   f"speed those up. {tested}")
+            detail = (f"{card.name} ({card.vram_gb:.0f} GB) found — the AI model and tracking use it; "
+                      "the rest runs on the processor")
+        elif speech == "ready":
             # Phase 1: Whisper runs on the card; tracking and speaker
             # detection follow in the next phases.
             fix = (f"The AI model that picks and titles clips runs on this card through "
@@ -523,6 +558,11 @@ def check_gpu(config: dict | None = None) -> Check:
                    f"{tested}")
             detail = (f"{card.name} ({card.vram_gb:.0f} GB) found — the AI model can use it; "
                       "the rest runs on the processor")
+        if tracking == "missing" and source:
+            # A source install that never made the ONNX copies of the YOLO weights.
+            from core.yolo import EXPORT_COMMAND
+
+            fix += f" To move tracking to this card, run: {EXPORT_COMMAND}"
     elif reason == NO_GPU and (built := _built_in_graphics()) is not None:
         fix = ("Clips Kitty works on the processor, more slowly. OpenRouter or "
                "cloud transcription (Settings, AI) are the faster option on this PC.")

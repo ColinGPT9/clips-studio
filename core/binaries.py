@@ -160,7 +160,11 @@ def yolo_weights(name: str) -> str:
     ultralytics downloads once and caches it, which is the right behaviour
     there.
     """
-    filename = Path(name).name
+    found = _find_weights(Path(name).name)
+    return found if found is not None else name
+
+
+def _find_weights(filename: str) -> str | None:
     # The repo root too: a checkout keeps these beside the code, and resolving
     # them absolutely means `python main.py` works from any directory rather
     # than only from the repo root.
@@ -171,7 +175,19 @@ def yolo_weights(name: str) -> str:
         candidate = root / filename
         if candidate.exists():
             return str(candidate)
-    return name
+    return None
+
+
+def onnx_weights(name: str) -> str | None:
+    """An absolute path to the ONNX copy of YOLO weights `name` ("yolov8n.pt"
+    or "yolov8n.onnx"), or None when it is not here.
+
+    The copies AMD and Intel cards run through DirectML (core/yolo.py), made
+    by scripts/export_vision_onnx.py and bundled beside the .pt files. Looked
+    for in the same places as yolo_weights(). Never a bare name: there is
+    nothing to download, so a missing copy means the .pt on the processor.
+    """
+    return _find_weights(Path(name).with_suffix(".onnx").name)
 
 
 # The built-in voice's two files. Named here, not imported from
