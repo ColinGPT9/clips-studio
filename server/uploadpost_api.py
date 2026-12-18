@@ -56,6 +56,11 @@ class PublishIn(BaseModel):
     scheduled_date: str = ""
     timezone: str = ""
     add_to_queue: bool = False
+    # "Post to": which Upload-Post profile. Empty uses the one in Settings.
+    # It must exist already; a publish never creates one.
+    profile: str = ""
+    # Keep that choice for next time (the Publish window sets it).
+    remember_profile: bool = False
 
 
 class BatchIn(BaseModel):
@@ -69,6 +74,8 @@ class BatchIn(BaseModel):
     start_at: str = ""
     timezone: str = ""
     add_to_queue: bool = False
+    profile: str = ""
+    remember_profile: bool = False
 
 
 class ConnectIn(BaseModel):
@@ -304,7 +311,9 @@ def install(app, *, config, db, data_dir, publish_worker=None) -> None:
             if standing:
                 description = f"{description}\n\n{standing}".strip()
 
-            publisher = UploadPostPublisher(_client(), settings.get("profile") or "")
+            client = _client()
+            profile = _chosen_profile(client, body.profile, settings)
+            publisher = UploadPostPublisher(client, profile)
             fields = (
                 build_fields(
                     title=body.title,
@@ -330,6 +339,7 @@ def install(app, *, config, db, data_dir, publish_worker=None) -> None:
                     # Stable per clip, so a retry after a timeout cannot post
                     # the same clip to the same places twice.
                     idempotency_key=f"clips-kitty-{clip_id}-{clip['created_at']}",
+                    request_id=service.request_id_for(f"clips-kitty-{clip_id}-{clip['created_at']}"),
                 )
             except PublishError as e:
                 raise _fail(e) from e
@@ -347,7 +357,8 @@ def install(app, *, config, db, data_dir, publish_worker=None) -> None:
             )
             if body.discord_destination_id is not None:
                 post_links.recover(d, completed_clip=clip_id, provider="upload_post")
-            service.save_settings(d, {"platforms": body.platforms})
+            service.save_settings(d, {"platforms": body.platforms,
+                                      **({"profile": profile} if body.remember_profile and body.profile else {})})
             return _publish_payload(d, clip_id, result.request_id)
         finally:
             d.close()
@@ -406,7 +417,9 @@ def install(app, *, config, db, data_dir, publish_worker=None) -> None:
                 )
 
             settings = service.load_settings(d)
-            publisher = UploadPostPublisher(_client(), settings.get("profile") or "")
+            client = _client()
+            profile = _chosen_profile(client, body.profile, settings)
+            publisher = UploadPostPublisher(client, profile)
             standing = (settings.get("common_description") or "").strip()
 
             # The first slot. Spacing runs from here, not from "now", so a
@@ -474,6 +487,7 @@ def install(app, *, config, db, data_dir, publish_worker=None) -> None:
                         platforms=body.platforms,
                         fields=fields,
                         idempotency_key=f"clips-kitty-{clip_id}-{clip['created_at']}",
+                        request_id=service.request_id_for(f"clips-kitty-{clip_id}-{clip['created_at']}"),
                     )
                 except PublishError as e:
                     # One clip's problem must not cost the rest of the batch,
@@ -493,7 +507,8 @@ def install(app, *, config, db, data_dir, publish_worker=None) -> None:
                     post_links.recover(d, completed_clip=clip_id, provider="upload_post")
                 started.append({"clip_id": clip_id, "request_id": result.request_id})
 
-            service.save_settings(d, {"platforms": body.platforms})
+            service.save_settings(d, {"platforms": body.platforms,
+                                      **({"profile": profile} if body.remember_profile and body.profile else {})})
             return {"started": started, "skipped": skipped}
         finally:
             d.close()
@@ -597,6 +612,18 @@ def install(app, *, config, db, data_dir, publish_worker=None) -> None:
         except (TypeError, ValueError):
             return []
         return [str(t).lstrip("#") for t in parsed if str(t).strip()] if isinstance(parsed, list) else []
+
+    def _chosen_profile(client, wanted: str, settings: dict) -> str:
+        """The "Post to" profile, checked against Upload-Post before any upload,
+        or the one in Settings when none was picked (as before)."""
+        wanted = (wanted or "").strip()
+        if not wanted:
+            return settings.get("profile") or ""
+        try:
+            service.check_profile(client, wanted)
+        except PublishError as e:
+            raise _fail(e) from e
+        return wanted
 
     def _publish_payload(d, clip_id: int, request_id: str) -> dict:
         rows = [dict(r) for r in d.clip_publishes(clip_id)]

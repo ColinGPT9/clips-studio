@@ -1,0 +1,435 @@
+"""Failed posts: a reason in plain words, a bounded retry, never a duplicate.
+
+Each failure gets a kind (kind_of):
+
+- ``transient``: the service or the network was briefly unwell. Retried
+  automatically up to three times, 30 minutes, 2 hours and 6 hours later.
+- ``daily_limit``: the day's posts on that platform were used. Retried once,
+  in the next free slot of the daily plan.
+- ``space``: no room on WoopSocial (server/woopsocial_space.py). A background
+  send waits and is tried again as posts go out, at most 6 times a day.
+- ``needs_person``: a key, a connection or a field only a person can fix.
+  Never retried automatically; the schedule shows Try again.
+- ``unknown``: anything else, including a timeout after the post may already
+  exist. Never retried automatically; Try again only.
+
+Before any retry the service is asked first. A WoopSocial post is sent again
+only when that platform's entry is still FAILED there, only to the accounts
+that failed, and not when the person already re-posted the same upload on
+WoopSocial's site. Upload-Post's own retry reuses the media it holds, so the
+platforms that worked are left alone.
+
+Watched channels already re-send rejected posts themselves
+(server/automation.py _retry_rejected_posts), so their failed rows get no
+automatic retry here: one owner, never two retries of the same post.
+
+Nothing here touches a clip in Clips Kitty.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+from server import posts
+
+#: Automatic retries of a transient failure, in seconds after the failure.
+TRANSIENT_DELAYS = (30 * 60, 2 * 3600, 6 * 3600)
+#: A daily limit is retried once, into the next free slot.
+DAILY_LIMIT_TRIES = 1
+#: A send waiting for room is tried again this long after the last try,
+#: and at most SPACE_PER_DAY times in any 24 hours.
+SPACE_WAIT_SECONDS = 30 * 60
+SPACE_PER_DAY = 6
+SPACE_ATTEMPTS_FLAG = "publish_space_attempts"
+
+#: Retries run per worker pass, at most.
+PER_PASS = 5
+
+KINDS = ("transient", "daily_limit", "space", "needs_person", "unknown")
+
+
+def _utc(now=None) -> datetime:
+    return posts.as_utc(now)
+
+
+def _stamp(when: datetime) -> str:
+    return when.astimezone(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
+
+
+def _parse(text: str) -> datetime | None:
+    if not text:
+        return None
+    try:
+        got = datetime.fromisoformat(str(text).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return got if got.tzinfo else got.replace(tzinfo=timezone.utc)
+
+
+def kind_of(provider: str, error_text: str, exc: Exception | None = None, *,
+            after_post: bool = False) -> str:
+    """What sort of failure this is, from the error and the exception class."""
+    from publish.errors import AuthRequired, NotConnected, QuotaExceeded, RateLimited, StorageFull
+
+    if isinstance(exc, StorageFull):
+        return "space"
+    text = (error_text or "").lower()
+    if isinstance(exc, (AuthRequired, NotConnected)):
+        return "needs_person"
+    if ("posting restricted" in text and "past 24 hours" in text) or (
+        "posts a day" in text and "were used" in text
+    ):
+        return "daily_limit"
+    if re.search(r"time(d)? ?out|deadline|did not respond in time", text):
+        # Before the post existed it is safe to send again; after, the
+        # platform may have posted it, so only a person decides.
+        return "unknown" if after_post else "transient"
+    if isinstance(exc, QuotaExceeded) or "monthly" in text or "allowance" in text:
+        return "needs_person"
+    if any(w in text for w in (
+        "api key", "not connected", "disconnected", "reconnect", "validation",
+        "required", "board", "social_account_not_connected", "permission", "unauthor",
+    )):
+        return "needs_person"
+    if isinstance(exc, RateLimited) or getattr(exc, "retryable", False):
+        return "transient"
+    if any(w in text for w in (
+        "status 429", "rate_limit", "rate limit", "server error", "could not reach",
+        "status 500", "status 502", "status 503", "temporarily", "try again later",
+    )):
+        return "transient"
+    return "unknown"
+
+
+def _row(db, clip_id: int, platform: str):
+    return db.conn.execute(
+        "SELECT * FROM clip_publishes WHERE clip_id = ? AND platform = ?",
+        (int(clip_id), platform),
+    ).fetchone()
+
+
+def is_watch_row(db, row) -> bool:
+    """Whether this post belongs to a watched channel's video. Those are
+    re-sent by the watch itself (_retry_rejected_posts)."""
+    video = (row["video_id"] if row is not None else "") or ""
+    if not video:
+        return False
+    try:
+        got = db.conn.execute(
+            "SELECT 1 FROM watch_items WHERE video_id = ? LIMIT 1", (video,)
+        ).fetchone()
+    except Exception:
+        return False
+    return got is not None
+
+
+def next_retry_at(kind: str, retries: int, *, now=None) -> str:
+    """When the next automatic retry of this kind is due, '' for none."""
+    current = _utc(now)
+    if kind == "transient" and retries < len(TRANSIENT_DELAYS):
+        return _stamp(current + timedelta(seconds=TRANSIENT_DELAYS[retries]))
+    if kind == "daily_limit" and retries < DAILY_LIMIT_TRIES:
+        # The send itself asks for the next free slot (schedule_times), so
+        # the retry only has to happen soon.
+        return _stamp(current + timedelta(minutes=5))
+    return ""
+
+
+def after_failure(db, clip_id: int, platform: str, error: str, *, exc: Exception | None = None,
+                  after_post: bool = False, now=None) -> str:
+    """Record why a post failed and when it will be tried again, if ever.
+
+    Returns the kind. Watched channels' rows get the kind but no retry time
+    (the watch re-sends its own). A row already at its limit gets none."""
+    row = _row(db, clip_id, platform)
+    if row is None:
+        return ""
+    provider = row["provider"] or ""
+    if provider not in ("woopsocial", "upload_post"):
+        return ""
+    kind = kind_of(provider, error, exc, after_post=after_post)
+    retries = int(row["retries"] or 0) if "retries" in row.keys() else 0
+    when = "" if is_watch_row(db, row) else next_retry_at(kind, retries, now=now)
+    db.record_clip_publish(clip_id, platform, {"error_kind": kind, "retry_at": when})
+    return kind
+
+
+# ---- waiting for room ---------------------------------------------------------
+
+
+def _space_attempts(db) -> dict:
+    try:
+        got = json.loads(db.get_flag(SPACE_ATTEMPTS_FLAG, "") or "{}")
+    except (TypeError, ValueError):
+        got = {}
+    return got if isinstance(got, dict) else {}
+
+
+def _space_key(clip_id: int, platform: str) -> str:
+    return f"{int(clip_id)}:{platform}"
+
+
+def space_tries_today(db, clip_id: int, platform: str, *, now=None) -> int:
+    current = _utc(now)
+    stamps = _space_attempts(db).get(_space_key(clip_id, platform)) or []
+    day_ago = current - timedelta(days=1)
+    return sum(1 for s in stamps if (_parse(s) or current) > day_ago)
+
+
+def note_space_try(db, clip_id: int, platform: str, *, now=None) -> None:
+    current = _utc(now)
+    data = _space_attempts(db)
+    key = _space_key(clip_id, platform)
+    day_ago = current - timedelta(days=1)
+    kept = [s for s in data.get(key) or [] if (_parse(s) or current) > day_ago]
+    kept.append(_stamp(current))
+    data[key] = kept[-SPACE_PER_DAY * 2:]
+    db.set_flag(SPACE_ATTEMPTS_FLAG, json.dumps(data))
+
+
+def space_retry_at(db, clip_id: int, platform: str, *, now=None) -> str:
+    """The next try of a send waiting for room: 30 minutes on, and no more
+    than SPACE_PER_DAY tries in 24 hours."""
+    current = _utc(now)
+    if space_tries_today(db, clip_id, platform, now=current) >= SPACE_PER_DAY:
+        stamps = sorted(_parse(s) for s in (_space_attempts(db).get(_space_key(clip_id, platform)) or [])
+                        if _parse(s))
+        recent = [s for s in stamps if s > current - timedelta(days=1)]
+        if recent:
+            return _stamp(recent[-SPACE_PER_DAY] + timedelta(days=1))
+    return _stamp(current + timedelta(seconds=SPACE_WAIT_SECONDS))
+
+
+def nudge_waiting(db, *, now=None) -> int:
+    """A post just went out, so there may be room: bring the sends waiting for
+    room forward to now, within their daily cap. Returns how many."""
+    current = _utc(now)
+    rows = db.conn.execute(
+        "SELECT clip_id, platform FROM clip_publishes WHERE state = 'waiting_space'"
+    ).fetchall()
+    moved = 0
+    for r in rows:
+        if space_tries_today(db, r["clip_id"], r["platform"], now=current) >= SPACE_PER_DAY:
+            continue
+        db.record_clip_publish(r["clip_id"], r["platform"], {"retry_at": _stamp(current)})
+        moved += 1
+    return moved
+
+
+# ---- running retries -----------------------------------------------------------
+
+
+def due(db, *, now=None, limit: int = PER_PASS) -> list:
+    """Rows whose automatic retry is due, oldest due first."""
+    current = _utc(now)
+    rows = db.conn.execute(
+        "SELECT * FROM clip_publishes WHERE retry_at != '' "
+        "AND state IN ('failed', 'waiting_space') AND provider IN ('woopsocial', 'upload_post')"
+    ).fetchall()
+    ready = [(t, r) for r in rows if (t := _parse(r["retry_at"])) is not None and t <= current]
+    ready.sort(key=lambda pair: pair[0])
+    return [r for _, r in ready[:limit]]
+
+
+def _say(event: dict) -> None:
+    try:
+        from server.events import broadcaster
+
+        broadcaster.publish(event)
+    except Exception:
+        pass
+
+
+def _title(db, clip_id: int) -> str:
+    clip = db.get_clip(int(clip_id))
+    if clip is None:
+        return f"Clip {clip_id}"
+    return (clip["title"] or clip["hook"] or f"Clip {clip_id}").strip()
+
+
+def _woop_children(payload: dict, platform: str) -> list[dict]:
+    from publish.woopsocial import FROM_PLATFORM
+
+    kids = payload.get("socialAccountPosts") or payload.get("socialAccounts") or payload.get("children") or []
+    return [
+        c for c in kids if isinstance(c, dict)
+        and FROM_PLATFORM.get(str(c.get("platform") or "").upper()) == platform
+    ]
+
+
+def _woop_settle_first(db, data_dir: Path, row) -> tuple[str, list[str]]:
+    """Ask WoopSocial before sending again.
+
+    Returns ("send", failed_account_ids) when the platform's entry is still
+    failed (or there is no post to ask about), or ("stop", []) after recording
+    what WoopSocial says instead."""
+    from publish.errors import PostGone
+    from publish.woopsocial import WoopSocialPublisher, parse_post
+    from server import woopsocial_service as woop
+
+    clip_id, platform = int(row["clip_id"]), row["platform"]
+    client = woop.make_client(data_dir)
+    project = woop.resolve_project(db, client)
+    failed_ids: list[str] = []
+    request_id = row["request_id"] or ""
+    if not request_id and row["media_id"]:
+        # Cut off after the upload: adopt the post first if one exists.
+        ledger = woop.ledger_row(db, row["media_id"])
+        publisher = WoopSocialPublisher(client, project)
+        found = (publisher.check(ledger["post_id"]) if ledger is not None and ledger["post_id"]
+                 else publisher.find_by_media(row["media_id"], [platform]))
+        if found is not None and found.outcomes:
+            woop.record_refresh(db, clip_id, found)
+            db.record_clip_publish(clip_id, platform, {"retry_at": ""})
+            return "stop", []
+    if request_id:
+        try:
+            payload = client.get_post(request_id)
+        except PostGone:
+            db.record_clip_publish(clip_id, platform, {
+                "state": "removed", "error": "Removed on WoopSocial.", "retry_at": "",
+            })
+            return "stop", []
+        kids = _woop_children(payload, platform)
+        failed = [c for c in kids if str(c.get("deliveryStatus") or "").upper() == "FAILED"]
+        if kids and not failed:
+            # Went out, or is going out, after all: record that and stop.
+            woop.record_refresh(db, clip_id, parse_post(payload))
+            db.record_clip_publish(clip_id, platform, {"retry_at": ""})
+            return "stop", []
+        failed_ids = [str(c.get("socialAccountId") or "") for c in failed if c.get("socialAccountId")]
+        # The person may have re-posted the same upload on WoopSocial's site.
+        media = {str(m.get("mediaId") or "")
+                 for item in payload.get("content") or [] for m in (item or {}).get("media") or []
+                 if m.get("mediaId")}
+        for account in failed_ids or [""]:
+            for entry in client.open_posts(project, ("NOT_STARTED", "SENDING", "PUBLISHED"),
+                                           account_id=account):
+                if str(entry.get("postId") or "") == request_id:
+                    continue
+                theirs = {str(m.get("mediaId") or "")
+                          for item in entry.get("content") or [] for m in (item or {}).get("media") or []}
+                if media & theirs:
+                    state = {"PUBLISHED": "published", "SENDING": "processing"}.get(
+                        str(entry.get("deliveryStatus") or "").upper(), "queued")
+                    db.record_clip_publish(clip_id, platform, {
+                        "state": state, "request_id": str(entry.get("postId") or ""),
+                        "post_url": str(entry.get("externalPostUrl") or ""), "error": "",
+                        "retry_at": "",
+                    })
+                    return "stop", []
+    return "send", failed_ids
+
+
+def daily_limit_slot(db, *, now=None) -> str:
+    """The next free slot of the daily plan at least a day from now: the
+    service counted the day's posts over the past 24 hours, so an earlier slot
+    would meet the same limit."""
+    from publish.schedule import daily_after, to_rfc3339
+    from server import woopsocial_service as woop
+
+    earliest = _utc(now) + timedelta(days=1)
+    slots = daily_after(woop.committed_times(db), 1, woop.DEFAULT_PER_DAY, 1, to_rfc3339(earliest))
+    return slots[0] if slots else to_rfc3339(earliest)
+
+
+def retry_row(db, data_dir: Path, row, *, by_person: bool = False, now=None) -> dict:
+    """Send one failed or waiting post again, after asking the service first."""
+    from publish.errors import PublishError
+    from server import woopsocial_service as woop
+
+    clip_id, platform, provider = int(row["clip_id"]), row["platform"], row["provider"]
+    kind = (row["error_kind"] or "") if "error_kind" in row.keys() else ""
+    attempt = 1 if by_person else int(row["retries"] or 0) + 1
+    # Claimed before anything is sent, so a slow pass can't pick it up twice,
+    # and counted, so no kind ever goes past its limit.
+    db.record_clip_publish(clip_id, platform, {"retry_at": "", "retries": 0 if by_person else attempt})
+    if row["state"] == "waiting_space":
+        note_space_try(db, clip_id, platform, now=now)
+
+    if provider == "upload_post":
+        return _retry_uploadpost(db, data_dir, row, attempt=attempt, by_person=by_person)
+
+    try:
+        verdict, failed_ids = ("send", []) if row["state"] == "waiting_space" else \
+            _woop_settle_first(db, data_dir, row)
+    except PublishError as e:
+        # Couldn't ask: try again at the next step rather than send blind.
+        if not by_person:
+            db.record_clip_publish(clip_id, platform, {
+                "retries": attempt - 1,
+                "retry_at": _stamp(_utc(now) + timedelta(minutes=30)),
+            })
+        return {"clip_id": clip_id, "platform": platform, "sent": False, "reason": e.message}
+    if verdict == "stop":
+        return {"clip_id": clip_id, "platform": platform, "sent": False, "reason": "already settled"}
+
+    accounts = {platform: failed_ids} if failed_ids else None
+    timing: dict = {}
+    if kind == "daily_limit":
+        timing = {"start_at": daily_limit_slot(db, now=now)}
+    out = woop.publish_clips(
+        db, data_dir, clip_ids=[clip_id], platforms=[platform], once=True, retrying=True,
+        remember=False, accounts=accounts, keep_retries=not by_person, **timing,
+    )
+    sent = bool(out.get("started"))
+    if not sent and not by_person:
+        after = _row(db, clip_id, platform)
+        if after is not None and after["state"] == "failed" and not after["retry_at"]:
+            # Refused before anything went out: keep the count, take the
+            # next step if there is one.
+            db.record_clip_publish(clip_id, platform, {
+                "retries": attempt,
+                "retry_at": next_retry_at(after["error_kind"] or kind, attempt, now=now),
+            })
+    limit = {"transient": len(TRANSIENT_DELAYS), "daily_limit": DAILY_LIMIT_TRIES,
+             "space": SPACE_PER_DAY}.get(kind, 1)
+    _say({"type": "publish_retry", "clip_id": clip_id, "title": _title(db, clip_id),
+          "platform": platform, "attempt": attempt, "of": limit, "sent": sent})
+    reason = (out.get("skipped") or [{}])[0].get("reason", "") if not sent else ""
+    return {"clip_id": clip_id, "platform": platform, "sent": sent, "reason": reason}
+
+
+def _retry_uploadpost(db, data_dir: Path, row, *, attempt: int, by_person: bool) -> dict:
+    """Upload-Post's own retry, after a fresh status read shows the platform
+    still failed. The media is reused; platforms that worked are left alone."""
+    from publish.errors import PublishError
+    from publish.uploadpost import UploadPostPublisher
+    from server import uploadpost_service as up
+
+    clip_id, platform = int(row["clip_id"]), row["platform"]
+    request_id = row["request_id"] or ""
+    if not request_id:
+        return {"clip_id": clip_id, "platform": platform, "sent": False,
+                "reason": "Clips Kitty can't follow this post. Check it on Upload-Post."}
+    publisher = UploadPostPublisher(up.make_client(data_dir), row["account_id"] or
+                                    up.load_settings(db).get("profile") or "")
+    try:
+        fresh = publisher.check(request_id, job_id=row["job_id"] or "")
+        mine = [o for o in fresh.outcomes if o.platform == platform]
+        if mine and mine[0].state != "failed":
+            up.record_refresh(db, clip_id, fresh, known=db.publishes_for_request(request_id))
+            return {"clip_id": clip_id, "platform": platform, "sent": False,
+                    "reason": "already settled"}
+        result = publisher.retry(request_id)
+    except PublishError as e:
+        return {"clip_id": clip_id, "platform": platform, "sent": False, "reason": e.message}
+    up.record_retry(db, clip_id, result, db.publishes_for_request(request_id))
+    _say({"type": "publish_retry", "clip_id": clip_id, "title": _title(db, clip_id),
+          "platform": platform, "attempt": attempt, "of": len(TRANSIENT_DELAYS), "sent": True})
+    return {"clip_id": clip_id, "platform": platform, "sent": True, "reason": ""}
+
+
+def run_due(db, data_dir: Path, *, now=None, limit: int = PER_PASS) -> list[dict]:
+    """Run the retries that are due. Contained: one failing never stops the rest."""
+    out = []
+    for row in due(db, now=now, limit=limit):
+        try:
+            out.append(retry_row(db, data_dir, row, now=now))
+        except Exception as e:   # a read or a send that blew up: next pass
+            out.append({"clip_id": row["clip_id"], "platform": row["platform"], "sent": False,
+                        "reason": str(e)[:200]})
+    return out

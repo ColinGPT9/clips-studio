@@ -8,6 +8,7 @@ import PublishedDiscordLinks from './PublishedDiscordLinks'
 import YouTubePanel from './YouTubePanel'
 import type { Clip } from '../lib/types'
 import type { YouTubeStatus } from '../lib/youtube'
+import type { WoopAccount } from '../lib/woopTargets'
 import {
   PROVIDER_LABEL,
   localZone,
@@ -58,6 +59,12 @@ export default function PublishAllDialog({
   const [platforms, setPlatforms] = useState<string[]>([])
   const [discordDestination, setDiscordDestination] = useState<number | null>(null)
   const [connected, setConnected] = useState<string[]>([])
+  // "Post to": which connected account each platform goes to (WoopSocial),
+  // or which profile (Upload-Post). Shown only when there is a choice.
+  const [accountList, setAccountList] = useState<WoopAccount[]>([])
+  const [accountChoice, setAccountChoice] = useState<Record<string, string>>({})
+  const [profiles, setProfiles] = useState<string[]>([])
+  const [profile, setProfile] = useState('')
   // A DAILY budget, because that is the shape posting limits take: WoopSocial
   // allows five YouTube posts a day, and sending 37 at once failed 32 of them.
   // One flat interval could not say "five a day, an hour apart" at all.
@@ -109,8 +116,12 @@ export default function PublishAllDialog({
 
   useEffect(() => {
     if (!providerReady || provider !== 'woopsocial') return
+    // Brought in step with WoopSocial first (read only there), so a post
+    // deleted on their site no longer counts as queued.
     api
-      .woopSocialSchedule()
+      .publishSync('woopsocial')
+      .catch(() => undefined)
+      .then(() => api.woopSocialSchedule())
       .then((got) =>
         setQueued(
           got.posts.filter(
@@ -130,11 +141,35 @@ export default function PublishAllDialog({
       .then((got) => {
         setConnected(got.connected)
         setPlatforms(got.connected.filter((p) => usable.some((x) => x.id === p)))
+        if ('accounts' in got && Array.isArray(got.accounts)) setAccountList(got.accounts)
       })
       .catch(() => {
         /* not connected yet; the picker still works */
       })
+    if (provider === 'woopsocial') {
+      api
+        .woopSocialStatus()
+        .then((got) => setAccountChoice(got.accounts || {}))
+        .catch(() => {
+          /* nothing remembered: every account, as before */
+        })
+    } else {
+      Promise.all([api.uploadPostProfiles(), api.uploadPostStatus()])
+        .then(([list, status]) => {
+          setProfiles(list.profiles.map((x) => x.username).filter(Boolean))
+          setProfile(status.profile || '')
+        })
+        .catch(() => {
+          /* one profile, from Settings, as before */
+        })
+    }
   }, [])
+
+  /** Connected accounts of one platform, when there is more than one. */
+  const choicesFor = (platform: string): WoopAccount[] => {
+    const mine = accountList.filter((a) => a.platform === platform)
+    return mine.length > 1 ? mine : []
+  }
 
   const toggle = (id: string): void =>
     setPlatforms((c) => (c.includes(id) ? c.filter((p) => p !== id) : [...c, id]))
@@ -199,11 +234,25 @@ export default function PublishAllDialog({
         provider === 'woopsocial'
           ? { per_day: spread ? perDay : 0, gap_hours: gapHours, exclude }
           : { every_hours: spread ? 24 / Math.max(1, perDay) : 0 }
+      // Only platforms that have a choice carry one; "all" is every account.
+      const accounts: Record<string, string> = {}
+      for (const p of platforms) {
+        if (choicesFor(p).length) accounts[p] = accountChoice[p] || 'all'
+      }
+      const target =
+        provider === 'woopsocial'
+          ? Object.keys(accounts).length
+            ? { accounts }
+            : {}
+          : profiles.length > 1 && profile
+            ? { profile, remember_profile: true }
+            : {}
       const got = await backend.batch({
         discord_destination_id: discordDestination,
         clip_ids: sending.map((c) => c.id),
         platforms,
         ...daily,
+        ...target,
         timezone: spread ? localZone() : ''
       })
       setDone({ started: got.started.length, skipped: got.skipped })
@@ -308,6 +357,55 @@ export default function PublishAllDialog({
                 })}
               </div>
             </div>
+
+            {provider === 'woopsocial' &&
+              platforms.filter((p) => choicesFor(p).length).map((p) => (
+                <label key={`to-${p}`} className="flex items-center gap-2 text-sm">
+                  <span
+                    className="label !mb-0 w-28 shrink-0"
+                    title={t('Which of your connected accounts this platform posts to.')}
+                  >
+                    {t('Post to')} ({platformLabel(p)})
+                  </span>
+                  <select
+                    className="input !py-1 text-sm flex-1"
+                    value={accountChoice[p] || 'all'}
+                    disabled={busy}
+                    onChange={(e) => setAccountChoice((c) => ({ ...c, [p]: e.target.value }))}
+                  >
+                    <option value="all">
+                      {t('All')} {platformLabel(p)} {t('accounts')}
+                    </option>
+                    {choicesFor(p).map((a) => (
+                      <option key={a.id} value={a.id}>
+                        {a.username ? `@${a.username.replace(/^@/, '')}` : a.id}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              ))}
+            {provider !== 'woopsocial' && profiles.length > 1 && (
+              <label className="flex items-center gap-2 text-sm">
+                <span
+                  className="label !mb-0 w-28 shrink-0"
+                  title={t('Which of your Upload-Post profiles these clips go out from.')}
+                >
+                  {t('Post to')}
+                </span>
+                <select
+                  className="input !py-1 text-sm flex-1"
+                  value={profile}
+                  disabled={busy}
+                  onChange={(e) => setProfile(e.target.value)}
+                >
+                  {profiles.map((name) => (
+                    <option key={name} value={name}>
+                      {name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
 
             <DiscordDestinationSelect value={discordDestination} onChange={setDiscordDestination} disabled={busy} />
 

@@ -1,83 +1,134 @@
-import { useEffect, useState } from 'react'
-import { api } from '../lib/api'
+import { useEffect, useRef, useState } from 'react'
+import { api, type SchedulePost } from '../lib/api'
 import { t } from '../lib/i18n'
 import { platformLabel } from '../lib/uploadpost'
 
-/** What is due, and what actually happened.
+/** What is due, and what actually happened, on WoopSocial and Upload-Post.
  *
  *  This exists because of a real run: 37 clips went out at once, five posted
- *  and thirty-two failed, and the app could say nothing about any of it. The
- *  rows sat at "processing" forever because nothing ever asked again, so a
- *  queue moving slowly looked exactly like a batch that had died. The answer
- *  was counting Shorts on YouTube by hand.
+ *  and thirty-two failed, and the app could say nothing about any of it.
  *
- *  Refresh asks the provider what became of everything still in the air. It
- *  is a button rather than a poll because these runs stretch over days: a
- *  timer would spend its life asking about posts due on Thursday.
+ *  The schedule is kept in step with the services: opening it reads what
+ *  they really have (a post deleted there leaves this list, a time moved
+ *  there shows here), and it reads again every minute while it is open.
+ *  That read never changes anything on the services. Refresh does the same
+ *  at once.
  */
 const STATE_STYLE: Record<string, string> = {
   published: 'text-success',
   failed: 'text-error',
   skipped: 'text-muted',
   processing: 'text-warn',
-  queued: 'text-warn'
+  queued: 'text-warn',
+  sending: 'text-warn',
+  waiting_space: 'text-warn'
 }
 
+const STATE_WORD: Record<string, string> = {
+  published: 'posted',
+  failed: 'failed',
+  skipped: 'skipped',
+  processing: 'sending',
+  queued: 'waiting',
+  sending: 'sending',
+  waiting_space: 'waiting for room'
+}
+
+const PROVIDER_LABEL: Record<string, string> = {
+  woopsocial: 'WoopSocial',
+  upload_post: 'Upload-Post'
+}
+
+/** How often the open window reads the services again. */
+const SYNC_EVERY_MS = 60_000
+
 export default function ScheduleView({ onClose }: { onClose: () => void }): JSX.Element {
-  const [posts, setPosts] = useState<
-    {
-      clip_id: number
-      platform: string
-      state: string
-      scheduled_for: string
-      post_url: string
-      error: string
-      title: string
-    }[]
-  >([])
+  const [posts, setPosts] = useState<SchedulePost[]>([])
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
   const [note, setNote] = useState('')
+  const [retrying, setRetrying] = useState<string>('')
+  const syncing = useRef(false)
 
   const load = async (): Promise<void> => {
     try {
-      const got = await api.woopSocialSchedule()
+      const got = await api.publishSchedule()
       setPosts(got.posts)
     } catch {
-      /* provider off or no key: an empty schedule is the honest answer */
+      /* no provider on, or no key: an empty schedule is the honest answer */
     } finally {
       setLoading(false)
     }
   }
 
+  /** Read the services and reload. `quiet` for the timer: no note unless
+   *  something changed. */
+  const sync = async (quiet: boolean): Promise<void> => {
+    if (syncing.current) return
+    syncing.current = true
+    if (!quiet) {
+      setBusy(true)
+      setNote('')
+    }
+    try {
+      const got = await api.publishSync()
+      const parts: string[] = []
+      if (got.removed) parts.push(`${got.removed} ${t('removed on the service')}`)
+      if (got.time_changed) parts.push(`${got.time_changed} ${t('moved to a new time')}`)
+      if (got.published) parts.push(`${got.published} ${t('posted')}`)
+      if (got.failed) parts.push(`${got.failed} ${t('failed')}`)
+      if (got.notes?.length) parts.push(got.notes.map((n) => t(n)).join(' '))
+      if (parts.length) setNote(parts.join(', ') + '.')
+      else if (!quiet) setNote(got.checked ? t('Up to date.') : t('Nothing is waiting.'))
+      await load()
+    } catch (e) {
+      if (!quiet) setNote(String(e).replace(/^Error:\s*/, ''))
+    } finally {
+      syncing.current = false
+      if (!quiet) setBusy(false)
+    }
+  }
+
   useEffect(() => {
-    void load()
+    void load().then(() => sync(true))
+    const timer = window.setInterval(() => void sync(true), SYNC_EVERY_MS)
+    return () => window.clearInterval(timer)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  const refresh = async (): Promise<void> => {
-    if (busy) return
-    setBusy(true)
+  const tryAgain = async (p: SchedulePost): Promise<void> => {
+    const key = `${p.clip_id}-${p.platform}`
+    setRetrying(key)
     setNote('')
     try {
-      const got = await api.woopSocialRefresh()
-      setNote(
-        got.checked === 0
-          ? t('Nothing is waiting.')
-          : `${t('Checked')} ${got.checked}, ${t('updated')} ${got.updated}, ${got.still_waiting} ${t('still waiting')}.`
-      )
+      const got = await api.woopSocialRetry(p.clip_id, [p.platform])
+      const first = got.results?.[0]
+      if (first && !first.sent && first.reason && first.reason !== 'already settled') {
+        setNote(first.reason)
+      }
       await load()
     } catch (e) {
       setNote(String(e).replace(/^Error:\s*/, ''))
     } finally {
-      setBusy(false)
+      setRetrying('')
     }
   }
 
   const done = posts.filter((p) => p.state === 'published').length
   const failed = posts.filter((p) => p.state === 'failed').length
-  const waiting = posts.filter(
-    (p) => p.state === 'queued' || p.state === 'processing' || p.state === 'sending'
+  const waiting = posts.filter((p) =>
+    ['queued', 'processing', 'sending', 'waiting_space'].includes(p.state)
   ).length
+
+  const reasonTip = (p: SchedulePost): string => {
+    const lines: string[] = []
+    if (p.error) lines.push(t(p.error))
+    if (p.retry_at) {
+      lines.push(`${t('Trying again at')} ${new Date(p.retry_at).toLocaleString()}`)
+    }
+    if (p.freed) lines.push(t('Its copy on WoopSocial was freed. The clip is still in Clips Kitty.'))
+    return lines.join('\n')
+  }
 
   return (
     <div
@@ -88,7 +139,7 @@ export default function ScheduleView({ onClose }: { onClose: () => void }): JSX.
       onClick={onClose}
     >
       <div
-        className="card w-full max-w-2xl space-y-3 max-h-[85vh] overflow-hidden flex flex-col"
+        className="card w-full max-w-3xl space-y-3 max-h-[85vh] overflow-hidden flex flex-col"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-start justify-between gap-4">
@@ -100,7 +151,11 @@ export default function ScheduleView({ onClose }: { onClose: () => void }): JSX.
                 : t('Nothing scheduled yet.')}
             </p>
           </div>
-          <button className="btn-ghost !py-1 !px-3 text-sm shrink-0" onClick={() => void refresh()}>
+          <button
+            className="btn-ghost !py-1 !px-3 text-sm shrink-0"
+            title={t('Checks WoopSocial and Upload-Post now. Nothing is changed there.')}
+            onClick={() => void sync(false)}
+          >
             {busy ? t('Checking…') : t('Refresh')}
           </button>
         </div>
@@ -114,42 +169,67 @@ export default function ScheduleView({ onClose }: { onClose: () => void }): JSX.
               {t('Publish some clips with a daily budget and they will appear here.')}
             </p>
           )}
-          {posts.map((p) => (
-            <div
-              key={`${p.clip_id}-${p.platform}`}
-              className="flex items-center gap-3 px-3 py-2 text-sm"
-            >
-              <span className="tabular-nums text-xs text-muted w-32 shrink-0">
-                {p.scheduled_for ? new Date(p.scheduled_for).toLocaleString() : '-'}
-              </span>
-              <span className="flex-1 min-w-0 truncate" title={p.title}>
-                {p.title}
-              </span>
-              <span className="text-xs text-muted shrink-0">{platformLabel(p.platform)}</span>
-              <span className={`text-xs shrink-0 w-20 ${STATE_STYLE[p.state] || 'text-muted'}`}>
-                {p.state}
-              </span>
-              {p.post_url ? (
-                <button
-                  className="text-xs text-accent shrink-0"
-                  onClick={() => void window.studio.openExternal(p.post_url)}
-                >
-                  {t('Open')}
-                </button>
-              ) : (
-                <span className="w-10 shrink-0" />
-              )}
-            </div>
-          ))}
+          {posts.map((p) => {
+            const key = `${p.clip_id}-${p.platform}`
+            const canRetry =
+              p.state === 'failed' &&
+              p.provider === 'woopsocial' &&
+              !p.retry_at &&
+              (p.error_kind === 'needs_person' || p.error_kind === 'unknown' || !p.error_kind)
+            const tip = reasonTip(p)
+            return (
+              <div key={key} className="px-3 py-2 text-sm">
+                <div className="flex items-center gap-3">
+                  <span className="tabular-nums text-xs text-muted w-32 shrink-0">
+                    {p.scheduled_for ? new Date(p.scheduled_for).toLocaleString() : '-'}
+                  </span>
+                  <span className="flex-1 min-w-0 truncate" title={p.title}>
+                    {p.title}
+                  </span>
+                  <span
+                    className="text-xs text-muted shrink-0"
+                    title={PROVIDER_LABEL[p.provider] || p.provider}
+                  >
+                    {platformLabel(p.platform)}
+                    {p.account_label ? ` · ${p.account_label}` : ''}
+                  </span>
+                  <span
+                    className={`text-xs shrink-0 w-28 ${STATE_STYLE[p.state] || 'text-muted'}`}
+                    title={tip || undefined}
+                  >
+                    {t(STATE_WORD[p.state] || p.state)}
+                  </span>
+                  {p.post_url ? (
+                    <button
+                      className="text-xs text-accent shrink-0"
+                      onClick={() => void window.studio.openExternal(p.post_url)}
+                    >
+                      {t('Open')}
+                    </button>
+                  ) : canRetry ? (
+                    <button
+                      className="text-xs text-accent shrink-0"
+                      disabled={retrying === key}
+                      title={t(
+                        'Sends this post again. WoopSocial is checked first, so it is never posted twice.'
+                      )}
+                      onClick={() => void tryAgain(p)}
+                    >
+                      {retrying === key ? t('Sending…') : t('Try again')}
+                    </button>
+                  ) : (
+                    <span className="w-10 shrink-0" />
+                  )}
+                </div>
+                {(p.state === 'failed' || p.state === 'waiting_space') && p.error && (
+                  <p className="text-xs text-muted mt-1 pl-[8.75rem]" title={tip || undefined}>
+                    {t(p.error)}
+                  </p>
+                )}
+              </div>
+            )
+          })}
         </div>
-
-        {failed > 0 && (
-          <p className="text-xs text-warn">
-            {t(
-              'Failed posts are usually the daily limit: WoopSocial allows five YouTube posts a day. Publish the rest with a daily budget rather than all at once.'
-            )}
-          </p>
-        )}
 
         <button className="btn-accent w-full !py-2" onClick={onClose}>
           {t('Done')}

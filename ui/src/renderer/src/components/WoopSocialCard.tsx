@@ -3,6 +3,7 @@ import { api } from '../lib/api'
 import { t } from '../lib/i18n'
 import { PLATFORMS, WOOPSOCIAL_PLATFORMS, platformLabel } from '../lib/uploadpost'
 import { woopTargetLabel, type WoopAccount } from '../lib/woopTargets'
+import WoopSocialSpace from './WoopSocialSpace'
 
 /** Settings for publishing through WoopSocial.
  *
@@ -454,6 +455,8 @@ export default function WoopSocialCard(): JSX.Element {
             />
             {t('Make a smaller copy when a clip is over 100 MB')}
           </label>
+
+          {status.has_key && status.enabled && <WoopSocialSpace />}
 
           <div className="text-[11px] text-muted">
             {t('Can publish to:')} {mine.map((p) => p.label).join(', ')}.{' '}

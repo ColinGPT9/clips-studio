@@ -96,6 +96,8 @@ class PublishWorker(threading.Thread):
             while not self._stop.is_set():
                 self._run_due_verifications(db)
                 self._refresh_provider_posts(db)
+                self._sync_open_posts(db)
+                self._run_due_retries(db)
                 self._refresh_missing_urls(db)
                 self._check_scheduled_youtube(db)
                 self._advance_campaigns(db)
@@ -190,6 +192,55 @@ class PublishWorker(threading.Thread):
                 )
         except Exception as e:
             print(f"  Could not check Upload-Post status: {e}")
+
+    #: How often the whole schedule is compared with the services, with no
+    #: due-time filter, so a post deleted or moved there days ahead shows.
+    SYNC_SECONDS = 15 * 60
+    #: How often due retries of failed posts are looked for.
+    RETRY_SECONDS = 60
+
+    def _sync_open_posts(self, db: StateDB) -> None:
+        """Keep the schedule in step with WoopSocial and Upload-Post
+        (server/publish_sync.py). Read only there; each provider is gated on
+        being switched on with a key, as the refresh above is, and contained."""
+        now = time.monotonic()
+        if now < getattr(self, "_next_sync", 0.0):
+            return
+        self._next_sync = now + self.SYNC_SECONDS
+        try:
+            from server import publish_sync
+
+            out = publish_sync.sync(db, self.data_dir)
+            if out.get("changed"):
+                print(f"  Schedule sync: {out['changed']} changed, {out['removed']} removed.")
+        except Exception as e:
+            print(f"  Could not sync the posting schedule: {e}")
+
+    def _run_due_retries(self, db: StateDB) -> None:
+        """Send failed posts again when their retry is due (server/publish_retry.py)."""
+        now = time.monotonic()
+        if now < getattr(self, "_next_retry", 0.0):
+            return
+        self._next_retry = now + self.RETRY_SECONDS
+        try:
+            from server import publish_retry
+            from server import uploadpost_service as up
+            from server import woopsocial_service as woop
+
+            woop_on = woop.is_enabled(db) and woop.has_key(self.data_dir)
+            up_on = up.is_enabled(db) and up.has_key(self.data_dir)
+            if not (woop_on or up_on):
+                return
+            rows = [r for r in publish_retry.due(db)
+                    if (r["provider"] == "woopsocial" and woop_on)
+                    or (r["provider"] == "upload_post" and up_on)]
+            for row in rows:
+                try:
+                    publish_retry.retry_row(db, self.data_dir, row)
+                except Exception as e:
+                    print(f"  Could not retry a post: {e}")
+        except Exception as e:
+            print(f"  Could not run post retries: {e}")
 
     #: How often to ask again about posts published without a link. Slower
     #: than the status check: these are live already, only the link is late.

@@ -206,6 +206,11 @@ class PlatformOutcome:
     post_id: str = ""
     post_url: str = ""
     error: str = ""
+    # Where it went, when the provider says: WoopSocial's socialAccountId and
+    # its socialAccountPostId (the one child), or the Upload-Post profile.
+    account_id: str = ""
+    account_label: str = ""
+    child_id: str = ""
 
     @property
     def skipped(self) -> bool:
@@ -226,6 +231,12 @@ class FanOutResult:
 
     request_id: str = ""
     outcomes: list[PlatformOutcome] = field(default_factory=list)
+    # Upload-Post's job id for a scheduled upload.
+    job_id: str = ""
+    # WoopSocial: the media id the post carries and the bytes uploaded for it,
+    # so the app's own uploads can be told from anything else in the library.
+    media_id: str = ""
+    media_bytes: int = 0
 
     @property
     def done(self) -> bool:
@@ -281,8 +292,10 @@ def _one_outcome(platform: str, entry: dict) -> PlatformOutcome:
         state = "queued"
     elif status in ("processing", "in_progress"):
         state = "processing"
-    elif status == "failed":
+    elif status in ("failed", "retryable"):
         state = "failed"
+    elif status == "skipped":
+        state = "skipped"
     else:
         state = "processing"
 
@@ -308,7 +321,10 @@ def parse_results(payload: dict) -> FanOutResult:
     as a clean success — which is exactly the bug this function exists to
     prevent.
     """
-    result = FanOutResult(request_id=str(payload.get("request_id") or ""))
+    result = FanOutResult(
+        request_id=str(payload.get("request_id") or ""),
+        job_id=str(payload.get("job_id") or ""),
+    )
     raw = payload.get("results")
 
     if isinstance(raw, dict):
@@ -448,7 +464,9 @@ class UploadPostClient:
                 payload = json.loads(body) if body else {}
             except ValueError:
                 payload = {}
-            raise _classify(int(e.code), payload if isinstance(payload, dict) else {}, body) from e
+            err = _classify(int(e.code), payload if isinstance(payload, dict) else {}, body)
+            err.status = int(e.code)   # so a caller can tell a plain 404 apart
+            raise err from e
         except urllib.error.URLError as e:
             err = UploadPostError(
                 "Could not reach Upload-Post. Check your internet connection.",
@@ -540,6 +558,7 @@ class UploadPostClient:
         fields: list[tuple[str, str]],
         thumbnail: Path | None = None,
         idempotency_key: str = "",
+        request_id: str = "",
     ) -> dict:
         """Start one upload that fans out to every platform in `platforms`.
 
@@ -549,6 +568,11 @@ class UploadPostClient:
         form: list[tuple[str, str]] = [("user", profile), ("async_upload", "true")]
         form += [("platform[]", p) for p in platforms]
         form += fields
+        if request_id:
+            # Our own id, so the upload can be found again even when its
+            # answer is lost: Upload-Post takes it as request_id and keeps it
+            # as external_id on a scheduled job.
+            form += [("request_id", request_id), ("external_id", request_id)]
 
         files: list[tuple[str, Path]] = [("video", video)]
         if thumbnail is not None:
@@ -563,10 +587,31 @@ class UploadPostClient:
             timeout=UPLOAD_TIMEOUT,
         )
 
-    def get_status(self, request_id: str) -> dict:
-        return self._request(
-            "GET", "/api/uploadposts/status", params={"request_id": request_id}
-        )
+    def get_status(self, request_id: str = "", *, job_id: str = "") -> dict:
+        params = {"job_id": job_id} if job_id else {"request_id": request_id}
+        return self._request("GET", "/api/uploadposts/status", params=params)
+
+    def schedule_list(self, profile: str, *, limit: int = 100, max_pages: int = 50) -> list[dict]:
+        """Every scheduled post of one profile, all pages (read only)."""
+        out: list[dict] = []
+        offset = 0
+        for _ in range(max_pages):
+            got = self._request(
+                "GET", "/api/uploadposts/schedule",
+                params={"profile_username": profile, "limit": limit, "offset": offset},
+            )
+            items = got.get("scheduled_posts") or []
+            out += [i for i in items if isinstance(i, dict)]
+            total = int(got.get("total") or 0)
+            offset += len(items)
+            if not items or offset >= total:
+                return out
+        raise UploadPostError("Upload-Post's schedule was longer than Clips Kitty reads in one go.")
+
+    def schedule_get(self, job_id: str) -> dict:
+        """One scheduled post. A 404 means it is not on the schedule."""
+        safe = urllib.parse.quote(str(job_id or ""), safe="")
+        return self._request("GET", f"/api/uploadposts/schedule/{safe}")
 
     def retry(self, request_id: str) -> dict:
         """Re-run only the platforms that failed. The media is not re-sent."""
@@ -687,6 +732,7 @@ class UploadPostPublisher:
         fields: list[tuple[str, str]],
         thumbnail: Path | None = None,
         idempotency_key: str = "",
+        request_id: str = "",
     ) -> FanOutResult:
         """Send the clip once, to every platform. Returns straight away.
 
@@ -712,18 +758,29 @@ class UploadPostPublisher:
             fields=fields,
             thumbnail=thumbnail,
             idempotency_key=idempotency_key,
+            **({"request_id": request_id} if request_id else {}),
         )
         result = parse_results(payload)
+        # A scheduled upload answers with a job id and, per their example, no
+        # request id: ours is the one to follow it by.
+        if not result.request_id and request_id:
+            result.request_id = request_id
+        for outcome in result.outcomes:
+            outcome.account_id = outcome.account_id or self.profile
+            outcome.account_label = outcome.account_label or self.profile
 
         # An async start answers with a request_id and no per-platform detail
         # yet. Seed a queued row for each destination so the UI has something
         # truthful to show before the first poll lands.
         if not result.outcomes:
-            result.outcomes = [PlatformOutcome(platform=p) for p in sorted(chosen)]
+            result.outcomes = [
+                PlatformOutcome(platform=p, account_id=self.profile, account_label=self.profile)
+                for p in sorted(chosen)
+            ]
         return result
 
-    def check(self, request_id: str) -> FanOutResult:
-        got = self.client.get_status(request_id)
+    def check(self, request_id: str, *, job_id: str = "") -> FanOutResult:
+        got = self.client.get_status(request_id, job_id=job_id) if job_id else self.client.get_status(request_id)
         result = parse_results(got)
         if not result.request_id:
             result.request_id = request_id

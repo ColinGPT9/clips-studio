@@ -938,6 +938,12 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
         publish_worker=publish_worker,
     )
 
+    # The posting schedule across both providers, kept in step with what the
+    # services really have.
+    from server import publish_api
+
+    publish_api.install(app, db=db, data_dir=data_dir)
+
     # Where a clip went, across every provider and the direct YouTube upload,
     # behind no provider's switch.
     from server import posts_api

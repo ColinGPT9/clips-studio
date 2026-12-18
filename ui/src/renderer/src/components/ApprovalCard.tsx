@@ -114,7 +114,7 @@ function ApprovalCard({item, onOpen}: {item: PendingApproval; onOpen: (videoId: 
     <h2 className="font-semibold">🐱 Clips Kitty · #{item.item_id}</h2>
     {item.thumbnail_url && <img className="max-h-28 rounded" src={`${API_BASE}${item.thumbnail_url}`} alt="Clip preview" />}
     <p>{item.line}</p>
-    <p className="text-xs text-muted">{item.platforms.map(platform => woopTargetLabel(platform, accounts)).join(', ')}{item.first_slot && ` · First slot: ${new Date(item.first_slot).toLocaleString()}`}</p>
+    <p className="text-xs text-muted">{item.platforms.map(platform => woopTargetLabel(platform, item.accounts?.[platform] ? accounts.filter(a => a.id === item.accounts?.[platform]) : accounts)).join(', ')}{item.first_slot && ` · First slot: ${new Date(item.first_slot).toLocaleString()}`}</p>
     {item.answer ? <p role="status">{item.state_text || (item.answer === 'approve' ? `✅ Approved ${place}…` : `⛔ Denied ${place}. The clips stay in your library.`)}</p>
       : <ApprovalActions itemId={item.item_id} showDMCA={status?.show_dmca ?? item.show_dmca} onChanged={() => void refresh()} />}
     <button className="text-xs text-accent underline" onClick={() => onOpen(item.video_id)}>{t('Open in Clips')}</button>

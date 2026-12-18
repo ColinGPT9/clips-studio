@@ -122,6 +122,9 @@ class PublishSettings(BaseModel):
     # pinterest.pinterestBoardId.
     overrides: dict = {}
     discord_destination_id: int | None = Field(default=None, ge=1)
+    # "Post to": {platform: WoopSocial account id}. A platform left out goes
+    # to every connected account of it, as before.
+    accounts: dict[str, str] = {}
 
 
 class AutomationPatch(BaseModel):
@@ -1116,6 +1119,8 @@ class ChannelWatcher(threading.Thread):
             day_start=settings.day_start if settings.spread else "",
             overrides=dict(settings.overrides),
             footer=render_footer(settings.footer, item, watch),
+            **({"accounts": {k: v for k, v in settings.accounts.items() if v}}
+               if any(settings.accounts.values()) else {}),
         )
 
     def _publish_failed(self, d: StateDB, item, settings, e: Exception) -> dict:

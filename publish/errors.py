@@ -39,6 +39,22 @@ class QuotaExceeded(PublishError):
         self.resets_at = resets_at
 
 
+class StorageFull(QuotaExceeded):
+    """The provider's media storage has no room for this upload.
+
+    Its own class so a caller can make room (server/woopsocial_space.py frees
+    the provider's copies of clips that are already posted) and try once
+    more. The clips themselves are never touched."""
+
+
+class PostGone(PublishError):
+    """The provider answered that this post does not exist (deleted there)."""
+
+
+class MediaGone(PublishError):
+    """The provider answered that this uploaded media does not exist."""
+
+
 class RateLimited(PublishError):
     """Too fast. Back off and try again shortly."""
 

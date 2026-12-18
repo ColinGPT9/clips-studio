@@ -34,7 +34,42 @@ function describeEvent(e: StudioEvent, exportsSaid: Map<string, ExportJob['statu
   // About two a second while an export runs: the feed tells only when one
   // starts and how it ended (Clip Studio has the progress bar).
   if (e.type === 'export') return e.export ? exportActivityLine(exportsSaid, e.export, t) : null
+  const publishing = publishActivityLine(e as unknown as Record<string, unknown>)
+  if (publishing !== undefined) return publishing
   return JSON.stringify(e)
+}
+
+/** The posting schedule's own lines (server/publish_sync.py, publish_retry.py,
+ *  woopsocial_space.py). undefined: not one of these events. */
+function publishActivityLine(e: Record<string, unknown>): string | null | undefined {
+  const n = (k: string): number => Number(e[k] || 0)
+  if (e.type === 'publish_space') {
+    const freed = (e.freed as { title?: string }[] | undefined) || []
+    if (!freed.length) return null
+    const names = freed
+      .slice(0, 5)
+      .map((f) => (f.title ? `"${f.title}"` : ''))
+      .filter(Boolean)
+      .join(', ')
+    const more = freed.length > 5 ? ` ${t('and')} ${freed.length - 5} ${t('more')}` : ''
+    return `${t('Freed space on WoopSocial: removed the copies of')} ${freed.length} ${t(
+      freed.length === 1 ? 'posted clip' : 'posted clips'
+    )}${names ? ` (${names}${more})` : ''}. ${t('Your clips are still in Clips Kitty.')}`
+  }
+  if (e.type === 'publish_sync') {
+    const where = e.provider === 'upload_post' ? 'Upload-Post' : 'WoopSocial'
+    const parts: string[] = []
+    if (n('removed')) parts.push(`${n('removed')} ${t('removed')}`)
+    if (n('time_changed')) parts.push(`${n('time_changed')} ${t('moved to a new time')}`)
+    if (n('published')) parts.push(`${n('published')} ${t('posted')}`)
+    if (n('failed')) parts.push(`${n('failed')} ${t('failed')}`)
+    if (!parts.length) return null
+    return `${t('Schedule updated from')} ${where}: ${parts.join(', ')}.`
+  }
+  if (e.type === 'publish_retry') {
+    return `${t('Trying again')} (${n('attempt')} ${t('of')} ${n('of')}): ${String(e.title || '')}`
+  }
+  return undefined
 }
 
 export default function Dashboard({

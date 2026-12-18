@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { api, errorText } from '../../lib/api'
 import { discord, type Destination } from '../../lib/campaigns'
 import type { Watch, WatchPublish } from '../../lib/types'
-import { WOOPSOCIAL_PLATFORMS } from '../../lib/uploadpost'
+import { WOOPSOCIAL_PLATFORMS, platformLabel } from '../../lib/uploadpost'
 import { t } from '../../lib/i18n'
 import WatchPlatformOptions, { type PlatformOverrides } from './WatchPlatformOptions'
 import WatchSchedule, { type ScheduleValue } from './WatchSchedule'
@@ -66,6 +66,7 @@ export default function WatchPublishSettings({
   const p = watch.publish
   const [mode, setMode] = useState(p.mode)
   const [platforms, setPlatforms] = useState<string[]>(p.platforms)
+  const [accounts, setAccounts] = useState<Record<string, string>>(p.accounts ?? {})
   const [schedule, setSchedule] = useState<ScheduleValue>({
     max_posts: p.max_posts ?? 0,
     spread: p.spread ?? true,
@@ -129,7 +130,8 @@ export default function WatchPublishSettings({
           ai_hashtags: aiHashtags,
           footer,
           discord_destination_id: discordDestination,
-          overrides
+          overrides,
+          accounts
         },
         backlog,
         ...(clipWatch ? { min_views: minViews, lookback_days: lookbackDays, max_pending: maxPending } : { min_minutes: minMinutes })
@@ -147,7 +149,7 @@ export default function WatchPublishSettings({
   // Every change saves itself a moment later: one panel, no button to forget.
   // Only real changes, compared with what was last saved.
   const current = JSON.stringify([
-    mode, platforms, schedule, hashtags, aiHashtags, footer, overrides, backlog, minMinutes, minViews, lookbackDays, maxPending, discordDestination
+    mode, platforms, schedule, hashtags, aiHashtags, footer, overrides, backlog, minMinutes, minViews, lookbackDays, maxPending, discordDestination, accounts
   ])
   const lastSaved = useRef(current)
   useEffect(() => {
@@ -242,6 +244,35 @@ export default function WatchPublishSettings({
                   ))}
                 </div>
               )}
+              {woop &&
+                platforms.map((id) => {
+                  const mine = woop.accounts.filter((a) => a.platform === id)
+                  if (mine.length < 2) return null
+                  return (
+                    <label key={`to-${id}`} className="flex items-center gap-2 text-sm">
+                      <span
+                        className="text-xs text-muted w-36 shrink-0"
+                        title={t('Which of your connected accounts this platform posts to.')}
+                      >
+                        {t('Post to')} ({platformLabel(id)})
+                      </span>
+                      <select
+                        className="input !py-1 text-sm flex-1"
+                        value={accounts[id] || ''}
+                        onChange={(e) => setAccounts((c) => ({ ...c, [id]: e.target.value }))}
+                      >
+                        <option value="">
+                          {t('All')} {platformLabel(id)} {t('accounts')}
+                        </option>
+                        {mine.map((a) => (
+                          <option key={a.id} value={a.id}>
+                            {a.username ? `@${a.username.replace(/^@/, '')}` : a.id}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  )
+                })}
             </div>
           )}
 
