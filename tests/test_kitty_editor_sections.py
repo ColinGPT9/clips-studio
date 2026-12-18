@@ -434,6 +434,46 @@ def test_the_sound_gain_never_takes_a_peak_past_the_target(monkeypatch, input_i,
     assert sections.loudness_gain("clip.mp4", 0.0, 10.0) == pytest.approx(expected, abs=1e-3)
 
 
+def test_a_clip_from_the_source_is_levelled_by_the_editors_own_loudness_effect():
+    """eng:save-loudness: the render's loudnorm (the same target) as the
+    editor's Normalize Loudness, first on each main lane piece of every tab,
+    before the piece's own volume; the picture copies, the music and the
+    captions get none. Taken off again (a levelled base video under the
+    pieces) only where it is ours: a Normalize Loudness the person set to
+    another target stays."""
+    from video.encoding import LOUDNESS_LUFS
+
+    lanes = sections.framing_specs("two_boxes", 1920, 1080)
+    placed = sections.finish_source(lanes, "D:/v/source.mp4", level=True)(_project())
+    assert sections.level_effect() == {"id": "concat.loudness", "params": {"target": LOUDNESS_LUFS}, "enabled": True}
+    for tab in placed["timelines"]:
+        main = [c for c in tab["clips"] if c.get("kittyRole") == "picture"]
+        assert len(main) == 2 and all(c["filters"] == [sections.level_effect()] for c in main)
+        assert all(c["volume"] == 0.8 for c in main)          # the piece's own volume, after it
+        others = [c for c in tab["clips"] if c.get("kittyRole") != "picture"]
+        assert others and not any(c.get("filters") for c in others)
+    # Not without level (a clip made with the levelling off).
+    plain = sections.finish_source(lanes, "D:/v/source.mp4")(_project())
+    assert not any(c.get("filters") for t in plain["timelines"] for c in t["clips"])
+
+    # Twice is once; the person's own effects stay after it.
+    project = _project()
+    project["timelines"][0]["clips"][0]["filters"] = [{"id": "concat.echo", "params": {}, "enabled": True}]
+    assert sections.level_main_lane(project, ["m1"], True) == 4
+    assert sections.level_main_lane(project, ["m1"], True) == 0
+    assert [e["id"] for e in project["timelines"][0]["clips"][0]["filters"]] == ["concat.loudness", "concat.echo"]
+    # Off: ours goes, the echo and a Normalize Loudness set by hand stay.
+    theirs = {"id": "concat.loudness", "params": {"target": -18.0}, "enabled": True}
+    project["timelines"][1]["clips"][0]["filters"] = [theirs]
+    assert sections.level_main_lane(project, ["m1"], False) == 3
+    assert project["timelines"][0]["clips"][0]["filters"] == [{"id": "concat.echo", "params": {}, "enabled": True}]
+    assert project["timelines"][1]["clips"][0]["filters"] == [theirs]
+    assert not any(c.get("filters") for c in project["timelines"][0]["clips"][1:])
+    # A piece with the person's own Normalize Loudness is never given a second one.
+    assert sections.level_main_lane(project, ["m1"], True) == 3
+    assert project["timelines"][1]["clips"][0]["filters"] == [theirs]
+
+
 # ---- step RF ----------------------------------------------------------------------------------
 
 def test_two_boxes_are_two_lanes_and_finish_source_cuts_places_and_tags(tmp_path):
