@@ -66,7 +66,14 @@ export default function QueueItemSettings({
   autoSave?: boolean
   /** A watched channel's publishing, and whether its preset makes Longform
    *  clips. Absent for a queued video. */
-  channel?: { mode: 'off' | 'ask' | 'auto'; max_posts: number; presetLongform: boolean }
+  channel?: {
+    mode: 'off' | 'ask' | 'auto'
+    max_posts: number
+    presetLongform: boolean
+    /** The preset's Longform mode, such as 'highlights' for Stream
+     *  highlights: used when this channel's own settings have no Longform. */
+    presetLongformMode?: string
+  }
   /** The Save button's words, and its words while it works, in English
    *  (shown through t()), for a panel whose Save does more than save. */
   saveLabel?: string
@@ -103,6 +110,16 @@ export default function QueueItemSettings({
   const [longform, setLongform] = useState(Boolean(s.longform))
   const [longformMode, setLongformMode] = useState(s.longform?.mode ?? 'short_clips')
   const [longformShorts, setLongformShorts] = useState(Boolean(s.longform?.shorts))
+  // Max clips is for separate clips: not one whole-video clip, nor Longform
+  // Highlights or Edited Stream, which make one long video. A watched
+  // channel's preset counts when its own settings have no Longform (Stream
+  // highlights is such a preset).
+  const longformInUse = longform
+    ? { mode: longformMode }
+    : channel?.presetLongformMode
+      ? { mode: channel.presetLongformMode }
+      : null
+  const maxClipsShown = maxClipsApplies({ whole: wholeShown && whole, longform: longformInUse })
   const [watermark, setWatermark] = useState(Boolean(s.watermark_profile_id))
   // A Marketplace pipeline is chosen when the video is added; here it can only
   // be kept or turned off, which the modes that pick moments their own way need.
@@ -143,7 +160,9 @@ export default function QueueItemSettings({
       }
       if (longClips) patch.long_clips = true
       else clear.push('long_clips')
-      if (maxClips !== undefined) patch.max_clips = maxClips
+      // A hidden Max clips sends nothing: Longform Highlights is one video
+      // built from every good moment, not from the top few.
+      if (maxClips !== undefined && maxClipsShown) patch.max_clips = maxClips
       else clear.push('max_clips')
       if (podcast) patch.podcast = true
       else clear.push('podcast')
@@ -555,7 +574,7 @@ export default function QueueItemSettings({
         </div>
       )}
 
-      {maxClipsApplies({ whole: wholeShown && whole, longform: longform ? { mode: longformMode } : null }) && (
+      {maxClipsShown && (
         <div className="flex items-center gap-3 flex-wrap">
           <MaxClipsField value={maxClips} onChange={setMaxClips} />
         </div>

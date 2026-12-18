@@ -109,3 +109,93 @@ def test_the_limit_keeps_the_top_scores_and_the_rest_are_over_limit(monkeypatch)
     assert sorted((c.start, c.end) for c in kept) == sorted((c.start, c.end) for c in best)
     left_out = [r.candidate for r in rejected if r.reason == "over_limit"]
     assert left_out and min(c.score for c in kept) >= max(c.score for c in left_out)
+
+
+# ---- Longform Highlights is one video: a job's cap never shrinks it ------------------
+
+
+def _longform_limit(monkeypatch, tmp_path, db, mode, max_clips):
+    """The max_clips_per_video Longform hands the scorer for a job that asked
+    for `max_clips`. Download, transcription and the scorer are stubbed."""
+    pytest.importorskip("numpy")
+    pytest.importorskip("cv2")
+    import analysis.fusion as fusion
+    import core.pipeline as pipeline
+    import llm.registry as registry
+    import transcription.transcriber as transcriber
+    from core.models import DownloadedVideo
+    from longform import process as longform
+
+    source = tmp_path / "talk.mp4"
+    source.write_bytes(b"not really a video")
+    monkeypatch.setattr(pipeline, "_cached_or_download", lambda *_a, **_k: DownloadedVideo(
+        video_id="local_talk", title="Talk", path=source, duration=600.0))
+    monkeypatch.setattr(pipeline, "convert_slow_source", lambda *_a, **_k: None)
+    monkeypatch.setattr(transcriber, "transcribe", lambda *_a, **_k: [])
+    monkeypatch.setattr(registry, "create_backend", lambda *_a, **_k: _Says())
+    seen = {}
+
+    def find(_path, _segments, _llm, cfg, **_kw):
+        seen["limit"] = cfg["clips"].get("max_clips_per_video")
+        return [], []
+
+    monkeypatch.setattr(fusion, "find_clips", find)
+    config = {"clips": {"captions": False, "max_clips_per_video": 0}, "paths": {"data_dir": str(tmp_path)},
+              "whisper": {"model": "tiny", "device": "cpu"}, "llm": {}, "scoring": {"rerank_pool": 8}}
+    apply_max_clips(config, max_clips)  # as the worker does for the job's copy
+    longform.process_longform("local:talk", config, db, {"mode": mode})
+    return seen["limit"], config
+
+
+def test_highlights_ignores_a_jobs_max_clips(monkeypatch, tmp_path, db):
+    limit, config = _longform_limit(monkeypatch, tmp_path, db, "highlights", 2)
+    assert limit == 0  # every moment over the bar, not the top two
+    assert config["clips"]["max_clips_per_video"] == 2  # only Longform's own copy changes
+
+
+def test_longform_separate_clips_keep_the_jobs_max_clips(monkeypatch, tmp_path, db):
+    limit, _config = _longform_limit(monkeypatch, tmp_path, db, "short_clips", 2)
+    assert limit == 2
+
+
+# ---- the screens: a hidden field sends nothing, and no screen caps without a field ----
+# There is no React test harness, so what the screens must keep doing is
+# checked in their source, as tests/test_ui_remake.py does.
+
+
+def _ui(relative):
+    from pathlib import Path
+
+    return (Path(__file__).resolve().parent.parent / "ui" / "src" / "renderer" / "src" / relative).read_text(
+        encoding="utf-8")
+
+
+def test_a_hidden_max_clips_is_never_sent():
+    field = _ui("components/queue/MaxClipsField.tsx")
+    assert "export function withoutUnusedMaxClips" in field
+    assert "if (o.max_clips !== undefined && maxClipsApplies(o)) return o" in field
+    add = _ui("components/queue/AddVideos.tsx")
+    # Both ways Add videos queues a video drop a Max clips its field hides.
+    assert "...withoutUnusedMaxClips(s.options)" in add and "...withoutUnusedMaxClips(slot.options)" in add
+    assert "url: s.url.trim(), ...s.options" not in add
+    assert "source_url: slot.sourceUrl?.trim() ?? '',\n            ...slot.options," not in add
+    watch = _ui("pages/Watch.tsx")
+    assert "options: withoutUnusedMaxClips(addClip)" in watch
+    panel = _ui("components/queue/QueueItemSettings.tsx")
+    assert "if (maxClips !== undefined && maxClipsShown) patch.max_clips = maxClips" in panel
+    assert "{maxClipsShown && (" in panel
+    # A watched channel on the Stream highlights preset counts as Highlights.
+    assert ": channel?.presetLongformMode" in panel
+    assert "presetLongformMode: automation.presets.find(" in _ui("components/watch/WatchCard.tsx")
+
+
+def test_the_remembered_limit_is_only_where_its_field_is():
+    add = _ui("components/queue/AddVideos.tsx")
+    seed = add[add.index("export function seedOptions()"):add.index("export function rememberedMaxClips()")]
+    # AI Chat and the Connected accounts card start from seedOptions() and
+    # show no Max clips, so it never carries one.
+    assert "max_clips" not in seed and "PREF.max_clips" not in seed
+    assert "max_clips: rememberedMaxClips()" in add  # Add videos' new rows
+    assert "max_clips: rememberedMaxClips()" in _ui("pages/Watch.tsx")  # adding a watched channel
+    assert "rememberedMaxClips" not in _ui("components/Assistant.tsx")
+    assert "rememberedMaxClips" not in _ui("components/ConnectedAccountsCard.tsx")

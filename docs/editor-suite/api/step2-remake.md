@@ -241,7 +241,7 @@ fields are ignored.
   (black-box S3).
 
 Checked exactly as `POST /jobs` checks its options (`_process_options`): the
-same clamps (`max_clips` 1-10, `min_score` 0-100), the same filter check and
+same clamps (`max_clips` 1-50, `min_score` 0-100), the same filter check and
 the same refusals of options that can't be combined, with the same messages.
 
 The queued job's payload, as `GET /queue` shows its `settings`:

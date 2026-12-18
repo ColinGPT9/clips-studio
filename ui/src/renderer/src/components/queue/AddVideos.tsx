@@ -7,7 +7,7 @@ import GamingLayoutEditor from '../GamingLayoutEditor'
 import SportFields from '../SportFields'
 import PipelineFields from '../PipelineFields'
 import StepFields from './StepFields'
-import MaxClipsField, { cleanMaxClips, maxClipsApplies } from './MaxClipsField'
+import MaxClipsField, { cleanMaxClips, maxClipsApplies, withoutUnusedMaxClips } from './MaxClipsField'
 import { useEditPlugins, usePipelines, useStepPlugins } from '../../lib/plugins'
 import { fittingSettings, type InstalledPlugin } from '../../lib/marketplace'
 import {
@@ -258,7 +258,7 @@ function rememberPlugins(o: JobOptions): void {
  *  its own way; a Pipeline not with Sports or Gaming scoring either, which
  *  pick the moments themselves. */
 function startingOptions(): JobOptions {
-  const o = seedOptions()
+  const o = withoutUnusedMaxClips({ ...seedOptions(), max_clips: rememberedMaxClips() })
   if (o.longform) return o
   const edit = rememberedChoices(PREF.edit)
   if (edit) o.edit = edit
@@ -352,9 +352,19 @@ export function seedOptions(): JobOptions {
     delete o.gaming_scoring
   }
   if (wm.enabled && wm.profileId) o.watermark_profile_id = wm.profileId
-  const most = cleanMaxClips(localStorage.getItem(PREF.max_clips))
-  if (most !== undefined) o.max_clips = most
   return o
+}
+
+/** Max clips as last chosen (#258), or undefined for Auto. Only for a form
+ *  that shows the Max clips field (Add videos, adding a watched channel):
+ *  seedOptions() leaves it out, so AI Chat and the Connected accounts card,
+ *  which show no such field, never cap a video without saying so. */
+export function rememberedMaxClips(): number | undefined {
+  try {
+    return cleanMaxClips(localStorage.getItem(PREF.max_clips))
+  } catch {
+    return undefined
+  }
 }
 
 /** Max clips as last chosen, for the next video; Auto forgets it. */
@@ -923,7 +933,7 @@ export default function AddVideos({ onAdded }: { onAdded?: () => void }): JSX.El
       const links = list.filter((s) => !s.path)
       if (links.length > 0) {
         const res = await api.createJobsBatch(
-          links.map((s) => ({ url: s.url.trim(), ...s.options, ...(force ? { force: true } : {}) }))
+          links.map((s) => ({ url: s.url.trim(), ...withoutUnusedMaxClips(s.options), ...(force ? { force: true } : {}) }))
         )
         ok += res.created.length
         for (const s of res.skipped) {
@@ -945,7 +955,7 @@ export default function AddVideos({ onAdded }: { onAdded?: () => void }): JSX.El
             title: slot.title,
             channel: channel.trim(),
             source_url: slot.sourceUrl?.trim() ?? '',
-            ...slot.options,
+            ...withoutUnusedMaxClips(slot.options),
             ...(force ? { force: true } : {})
           })
           // The same file clipped before: offered "Make clips again", as a link is.
