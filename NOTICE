@@ -276,6 +276,14 @@ Basketball Action Recognition Dataset for multi-label classification",
 Computer Vision and Image Understanding 267 (2026) 104713,
 https://doi.org/10.1016/j.cviu.2026.104713.
 
+ONNX copies. The installer also carries the YOLOv8n weights (yolov8n.pt,
+yolov8n-pose.pt) and the E-BARD weights (https://github.com/GabrieleGiudic/E-BARD,
+CC BY 4.0) converted to ONNX format at build time by
+scripts/export_vision_onnx.py, so AMD and Intel graphics cards can run them
+through DirectML. Only the file format changes: the E-BARD weights are still
+used unmodified (CC BY 4.0, section 2(a)(4)), and the YOLOv8n copies keep the
+AGPL-3.0 terms of their weights.
+
 FFmpeg is fetched at build time by scripts/fetch_ffmpeg.py rather than kept
 in this repository. The script is pinned to one release (FFmpeg 8.1.2, the
 gyan.dev essentials build) and checks the download's SHA-256 before using it.

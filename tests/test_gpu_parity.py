@@ -86,3 +86,62 @@ def test_without_directml_it_says_so(monkeypatch, capsys):
     monkeypatch.setattr(dml, "available", lambda: False)
     assert gp.main([]) == 2
     assert "no DirectML provider" in capsys.readouterr().out
+
+
+# ---- phase 2: the YOLO comparisons -----------------------------------------------------
+
+
+def test_crop_paths():
+    ref = {"mode": "track", "path": [(0.0, 0.5), (0.125, 0.52)]}
+    near = {"mode": "track", "path": [(0.0, 0.501), (0.125, 0.5215)]}  # 1.9 px and 2.9 px at 1920
+    far = {"mode": "track", "path": [(0.0, 0.5), (0.125, 0.523)]}      # 5.8 px
+    assert _passed(gp.compare_paths(ref, near, 1920))
+    assert not _passed(gp.compare_paths(ref, far, 1920))
+    assert not _passed(gp.compare_paths(ref, {"mode": "fit_blur"}, 1920))
+    assert not _passed(gp.compare_paths(ref, {"mode": "track", "path": [(0.0, 0.5)]}, 1920))
+
+
+def test_boxes_across_a_decision_cut_are_counted():
+    ref = [[(0, 0, 10, 10, 0.405, 0), (20, 20, 30, 30, 0.8, 0)]]
+    same_side = [[(0, 0, 10, 10, 0.409, 0), (20, 20, 30, 30, 0.8, 0)]]
+    flipped = [[(0, 0, 10, 10, 0.398, 0), (20, 20, 30, 30, 0.8, 0)]]
+    assert gp.near_cut_flips(ref, same_side) == (1, 0)
+    assert gp.near_cut_flips(ref, flipped) == (1, 1)
+    assert gp.near_cut_flips(ref, [[]]) == (1, 1)
+
+
+def test_keypoints():
+    box = [(0, 0, 100, 200, 0.9, 0)]
+    pts = np.zeros((1, 17, 3))
+    pts[0, :, 2] = 0.9
+    moved = pts.copy()
+    moved[0, 0, 0] += 1.5
+    far = pts.copy()
+    far[0, 0, 0] += 3.0
+    unsure = far.copy()
+    unsure[0, 0, 2] = 0.3  # the app ignores a keypoint under 0.5
+    assert _passed(gp.compare_keypoints([box], [pts], [box], [moved]))
+    assert not _passed(gp.compare_keypoints([box], [pts], [box], [far]))
+    assert _passed(gp.compare_keypoints([box], [pts], [box], [unsure]))
+
+
+def test_an_info_report_never_fails_the_run():
+    bad = gp.Check("x", 9, 1, False)
+    assert gp.Report("noise", "a", "b", [bad], info=True).passed
+    assert gp.Report("noise", "a", "b", [bad], info=True).lines()[0].startswith("INFO")
+    assert not gp.Report("real", "a", "b", [bad]).passed
+
+
+def test_the_vision_stages_are_registered():
+    assert {"yolo-pose", "yolo-detect", "yolo-sports", "tracker-crop"} <= set(gp.STAGES)
+
+
+def test_tf32_is_turned_off_for_the_reference_and_put_back():
+    """The vision marks hold DirectML against CUDA's exact fp32 maths."""
+    torch = pytest.importorskip("torch")
+    b = torch.backends
+    before = (b.cudnn.allow_tf32, b.cuda.matmul.allow_tf32)
+    with gp._TF32(False):
+        if torch.cuda.is_available():
+            assert (b.cudnn.allow_tf32, b.cuda.matmul.allow_tf32) == (False, False)
+    assert (b.cudnn.allow_tf32, b.cuda.matmul.allow_tf32) == before

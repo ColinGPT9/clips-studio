@@ -180,33 +180,45 @@ def _targets(samples: list[dict], lo: float, hi: float) -> tuple[list[float | No
     return targets, led
 
 
-def _model(name: str):
+def _model(name: str, augment: bool = False):
     """The detector for the ball and the players: its own cache, since the
-    face tracker's holds whichever model it was first asked for."""
+    face tracker's holds whichever model it was first asked for.
+
+    On an AMD or Intel card (core/yolo.py) the ONNX copy on DirectML.
+    `augment`: the caller will ask for test-time augmentation, which only the
+    .pt does, so under DirectML it gets the .pt on the CPU instead."""
+    from core import yolo
+
     with _models_lock:
-        if name not in _models:
-            from ultralytics import YOLO
+        # Only under DirectML does augmentation need a model of its own; it is
+        # loaded straight as the .pt, so no card session is made for nothing.
+        tta = bool(augment) and yolo.directml_card() is not None
+        key = (name, "augment") if tta else name
+        if key not in _models:
+            model = yolo.load(name, yolo.SPORTS, augment=tta)
+            if model is None:
+                from ultralytics import YOLO
 
-            from core.binaries import yolo_weights
-            from core.gpu import torch_device
+                from core.binaries import yolo_weights
+                from core.gpu import torch_device
 
-            model = YOLO(yolo_weights(name))
-            device = torch_device()
-            if device != "cpu":
-                model.to(device)
-            _models[name] = model
-        return _models[name]
+                model = YOLO(yolo_weights(name))
+                device = torch_device()
+                if device != "cpu":
+                    model.to(device)
+            _models[key] = model
+        return _models[key]
 
 
 def detect(model, frame, imgsz: int) -> tuple[list, list]:
     """(balls [(x, y, conf)], people [(x, y, w, h)]) in frame fractions."""
-    from core.gpu import torch_device
+    from core.yolo import device_for
     from video.tracker import _infer_lock
 
     h, w = frame.shape[:2]
     with _infer_lock:
         results = model.predict(frame, classes=[PERSON, BALL], conf=BALL_CONF, imgsz=imgsz,
-                                device=torch_device(), verbose=False)
+                                device=device_for(model), verbose=False)
     balls, people = [], []
     for r in results:
         for b in r.boxes:

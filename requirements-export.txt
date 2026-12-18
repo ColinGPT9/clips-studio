@@ -1,0 +1,20 @@
+# Build-time only: what scripts/export_vision_onnx.py needs, beyond
+# requirements.txt, to make the ONNX copies of the YOLO weights that AMD and
+# Intel cards run through DirectML (#227, #296). The installer build runs that
+# script (scripts/build_installer.py), and so does a source install on an AMD
+# or Intel PC that wants tracking on its graphics card. Install it after
+# requirements.txt, without dependencies (numpy, protobuf, sympy and the rest
+# come from requirements.txt):
+#
+#   pip install --no-deps --require-hashes -r requirements-export.txt
+#
+# Never part of the app: clips-studio.spec leaves onnx and onnxslim out of the
+# installer, and this file is kept apart from requirements-directml.txt, which
+# a release build swaps in. Pinned to the versions that produced the hashes in
+# config/vision-onnx.json; another version can give different bytes, and the
+# export then stops instead of shipping them. The hashes are for the Windows
+# wheels of the build's Python 3.11.
+onnx==1.23.2 --hash=sha256:a40265d62b7a614041593e11370d316880f9628eb5a0d49d9028c9c0e7f1cc08
+onnxslim==0.1.100 --hash=sha256:b906fbd190920664bed51fbe87f2d21e897ac3a04d9d47429fd37e71405d0fe9
+# onnx needs it, and requirements.txt does not bring it.
+ml_dtypes==0.7.0 --hash=sha256:15fa56d3b2b31fce16c13935ff8693f95c42620fe0f81e93d1f2cdee19425540

@@ -22,6 +22,14 @@ fixed were often broken in a way that only showed up on somebody else's machine.
   it too, also with the data folder moved. If the card ever hands back broken results, that video
   is transcribed again on the processor instead of failing. NVIDIA and processor-only PCs never
   see it. (#227, #296)
+- **Tracking runs on AMD and Intel graphics cards.** Following people and heads in every clip,
+  finding the facecam for gaming layouts, the reactions check, and the ball and players in soccer
+  and basketball now run on the card through DirectML instead of the processor. The installer
+  carries the files it needs (about 38 MB), so there is nothing to download. The card finds the
+  same people, heads and balls the processor does, so clips are framed the same way, only faster.
+  If the card fails partway through, or hands back broken results, that video carries on on the
+  processor. NVIDIA and processor-only PCs are unchanged. Speaker detection still runs on the
+  processor for now. (#227, #296)
 - **Voice-overs in the editor.** Concat's own text to speech pane in Clips Kitty Editor, now named
   **Voice-over from text** (the speaker on the timeline's tray, File → Voice-over from text), speaks
   with your Clips Kitty voices: type or paste a

@@ -403,6 +403,51 @@ def test_preflight_amd_card_says_where_speech_to_text_runs(fake, frozen, monkeyp
         assert ("once its model is downloaded" in c.fix) is (state == "offered")
 
 
+@pytest.mark.parametrize("speech", ["ready", "offered", None])
+def test_preflight_amd_card_says_tracking_runs_on_it(fake, frozen, monkeypatch, speech):
+    """Phase 2: with its ONNX copies in place, tracking runs on the card."""
+    from core import preflight
+
+    monkeypatch.setattr(preflight, "_gpu_speech_state", lambda config: speech)
+    monkeypatch.setattr(preflight, "_gpu_tracking_state", lambda config: "ready")
+    fake(META_VM, RX9070)
+    c = preflight.check_gpu({"paths": {}})
+    assert not c.ok and not c.blocking
+    assert "AMD AMF" in c.fix and "Vulkan" in c.fix and "no AMD graphics card" in c.fix
+    assert "speaker detection" in c.fix.lower() and "processor" in c.fix
+    if speech == "ready":
+        assert "speech-to-text and tracking run on it through DirectML" in c.fix
+        assert "the AI model, speech-to-text and tracking use it" in c.detail
+    else:
+        assert "tracking runs on it through DirectML" in c.fix
+        assert "Transcription and speaker detection run on the processor" in c.fix
+        assert "the AI model and tracking use it" in c.detail
+        assert ("once its model is downloaded" in c.fix) is (speech == "offered")
+
+
+@pytest.mark.parametrize("is_frozen", [True, False])
+def test_preflight_names_the_export_only_from_source(fake, monkeypatch, is_frozen):
+    from core import preflight
+
+    monkeypatch.setattr(sys, "frozen", is_frozen, raising=False)
+    monkeypatch.setattr(preflight, "_gpu_speech_state", lambda config: None)
+    monkeypatch.setattr(preflight, "_gpu_tracking_state", lambda config: "missing")
+    fake(META_VM, RX9070)
+    c = preflight.check_gpu({"paths": {}})
+    assert "Transcription, tracking and speaker detection run on the processor" in c.fix
+    assert ("scripts/export_vision_onnx.py" in c.fix) is (not is_frozen)
+
+
+def test_preflight_tracking_state_reads_the_tracker_setting(monkeypatch):
+    from core import preflight, yolo
+
+    seen = []
+    monkeypatch.setattr(yolo, "tracking_state", lambda detector: seen.append(detector) or "ready")
+    assert preflight._gpu_tracking_state({"tracking": {"detector": "yolov8n.pt"}}) == "ready"
+    assert preflight._gpu_tracking_state(None) == "ready"
+    assert seen == ["yolov8n.pt", "yolov8n-pose.pt"]
+
+
 def test_preflight_without_settings_never_looks_for_the_speech_model(fake, frozen, monkeypatch):
     from core import preflight
 

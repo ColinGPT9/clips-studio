@@ -252,6 +252,18 @@ def _xpu() -> dict:
         return {"usable": "?", "reason": f"could not check ({type(e).__name__})"}
 
 
+def _tracking() -> dict:
+    """Where the YOLO models run (core/yolo.py): "GPU (DirectML) on <card>"
+    on an AMD or Intel card, the CUDA/XPU/CPU answer elsewhere, and where each
+    model loaded in this run actually ran (a DirectML failure says why)."""
+    try:
+        from core import yolo
+
+        return yolo.describe()
+    except Exception as e:
+        return {"tracking": f"could not check ({type(e).__name__})"}
+
+
 def _ram_gb() -> float:
     try:
         import ctypes
@@ -363,6 +375,7 @@ def collect_diagnostics(config: dict, db, video_id: str | None = None) -> dict:
         "adapters": _adapters(),
         "cuda": _cuda(),
         "xpu": _xpu(),
+        "tracking": _tracking(),
         "ram_gb": _ram_gb(),
         "ai": _model_info(config),
         "ollama_gpu": _ollama_gpu(config),
