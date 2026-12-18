@@ -162,7 +162,9 @@ def test_the_settings_route_and_the_publish_route(tmp_path, monkeypatch):
             made.append(kwargs)
 
         def start(self, path, *, platforms, title, text, scheduled_for, overrides):
-            return FanOutResult(request_id="r1", outcomes=[PlatformOutcome(platform="youtube", state="queued")])
+            # Published, so publishing the same clip again is a repost and
+            # not a second send of a post still waiting.
+            return FanOutResult(request_id="r1", outcomes=[PlatformOutcome(platform="youtube", state="published")])
 
     monkeypatch.setattr("publish.woopsocial.WoopSocialPublisher", Publisher)
     monkeypatch.setattr(service, "has_key", lambda _d: True)
