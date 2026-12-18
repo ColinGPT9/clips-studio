@@ -116,7 +116,8 @@ def _clip_still_here(db, ledger) -> bool:
 
 def superseded(db, post_id: str, kid: dict) -> bool:
     """A FAILED entry of a post the app made, for a clip the app has since
-    posted again on that platform and that went out (published).
+    posted again on that platform, to the same account, and that went out
+    (published).
 
     WoopSocial keeps the failed post, and its media used to count as busy
     for good, so every daily-limit failure kept a copy that only WoopSocial's
@@ -141,12 +142,19 @@ def superseded(db, post_id: str, kid: dict) -> bool:
     ).fetchone() is not None:
         return False   # the app still follows this post
     again = db.conn.execute(
-        "SELECT state, request_id FROM clip_publishes WHERE clip_id = ? AND platform = ? "
-        "AND provider = 'woopsocial'",
+        "SELECT state, request_id, account_id FROM clip_publishes WHERE clip_id = ? "
+        "AND platform = ? AND provider = 'woopsocial'",
         (int(mine["clip_id"] or 0), platform),
     ).fetchone()
-    return bool(again is not None and again["state"] == "published"
-                and again["request_id"] and again["request_id"] != post_id)
+    if not (again is not None and again["state"] == "published"
+            and again["request_id"] and again["request_id"] != post_id):
+        return False
+    # Only a re-post that went to this entry's own account replaces it. The
+    # same clip published on channel2 says nothing about the post that failed
+    # on channel1: that one is still failed, so its copy stays.
+    account = str(kid.get("socialAccountId") or "")
+    covered = {a for a in str(again["account_id"] or "").split(",") if a}
+    return bool(account and account in covered)
 
 
 def candidates(db, project_id: str) -> list:

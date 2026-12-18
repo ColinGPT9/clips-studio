@@ -286,6 +286,12 @@ def install(app, *, config, db, data_dir, publish_worker=None) -> None:
                 raise HTTPException(
                     400, "This clip has no rendered file yet. Apply your edits first."
                 )
+            # One row per clip and platform: a second send while the first is
+            # still waiting would hide the first from the schedule and from
+            # sync. Checked before anything is uploaded.
+            waiting = posts.still_waiting(d, clip_id, body.platforms)
+            if waiting:
+                raise HTTPException(400, posts.still_waiting_message(waiting, provider="woopsocial"))
 
             settings = service.load_settings(d)
             text = body.description

@@ -361,3 +361,52 @@ def posts_for_clip(db, clip_id: int, *, now=None) -> list[dict]:
             "created_at": upload["uploaded_at"], "updated_at": upload["uploaded_at"],
         })
     return sorted(out, key=lambda p: (p["platform"], p["provider"]))
+
+
+#: A send to a platform that hasn't gone out yet, or that the retry worker
+#: still owns. clip_publishes keeps one row per clip and platform, so a second
+#: send there would write over this one: the earlier post would stay on the
+#: service but leave the schedule, and nothing would follow it any more.
+STILL_WAITING = ("queued", "processing", "sending", "waiting_space")
+
+PROVIDER_NAMES = {"woopsocial": "WoopSocial", "upload_post": "Upload-Post"}
+
+
+def still_waiting(db, clip_id: int, platforms) -> dict[str, str]:
+    """{platform: provider} for each of `platforms` this clip already has a
+    post waiting on (or a failed one with an automatic retry due). A
+    published, failed, removed or skipped row is not waiting: posting the clip
+    there again is a repost, and is fine."""
+    wanted = [str(p) for p in platforms]
+    if not wanted:
+        return {}
+    marks = ",".join("?" * len(STILL_WAITING))
+    rows = db.conn.execute(
+        f"SELECT platform, provider FROM clip_publishes WHERE clip_id = ? AND "
+        f"(state IN ({marks}) OR (state = 'failed' AND retry_at != ''))",
+        (int(clip_id), *STILL_WAITING),
+    ).fetchall()
+    return {r["platform"]: (r["provider"] or "") for r in rows if r["platform"] in wanted}
+
+
+_PLATFORM_LABELS = {"youtube": "YouTube", "tiktok": "TikTok", "linkedin": "LinkedIn",
+                    "x": "X"}
+
+
+def still_waiting_message(waiting: dict[str, str], *, provider: str = "") -> str:
+    """Why a send was refused, in plain words, naming where the earlier post
+    is waiting. The schedule shows it, and once it has gone out (or was
+    removed on the service) the clip can be posted there again. `provider` is
+    the one this send was for: WoopSocial can post one clip to every channel
+    of a platform in a single send, so it says how."""
+    names = ", ".join(_PLATFORM_LABELS.get(p, p.replace("_", " ").title())
+                      for p in sorted(waiting))
+    where = sorted({PROVIDER_NAMES.get(v, "") for v in waiting.values()} - {""})
+    through = f" (through {' and '.join(where)})" if where else ""
+    text = (f"This clip already has a post waiting to go out on {names}{through}. "
+            "You can post it there again once that post has gone out, or after "
+            "you remove it. It is in Schedule.")
+    if provider == "woopsocial":
+        text += (" To post one clip to all your channels on a platform, choose All "
+                 "accounts in Post to.")
+    return text
