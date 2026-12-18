@@ -106,9 +106,100 @@ def test_choosing_an_engine_saves_it_at_once():
 def test_the_reachability_line_is_the_engines_own_words():
     card = _flat(_source("components/VoiceCard.tsx"))
     assert "const line = list?.message || chosen?.message || ''" in card
-    assert "<span>{t(line)}</span>" in card
+    assert "<span>{t(shownLine)}</span>" in card
     # Nothing in the card writes that line itself.
     assert "to use it" not in card.replace('("Open Voicebox to use it.")', "")
+
+
+
+# ---- ux:voice: ElevenLabs is chosen only with a key that works -----------------------------------
+
+def test_choosing_elevenlabs_without_a_key_keeps_the_usual_voice():
+    """Clicking ElevenLabs, or passing it with the arrow keys, before a key
+    is saved only opens the key box: nothing is saved, so the usual voice
+    and the dubs stay as they are."""
+    card = _flat(_source("components/VoiceCard.tsx"))
+    onchange = card[card.index('name="voice-engine"'):]
+    onchange = onchange[:onchange.index("/>")]
+    assert ("if (e.id === 'elevenlabs' && !e.has_key) { setElPending(true) return }"
+            in onchange.replace("// ElevenLabs with no key saved: only the key box opens. The "
+                                "// usual voice changes once a key is saved and works. ", ""))
+    # The early return comes before any save.
+    assert onchange.index("setElPending(true)") < onchange.index("api.setVoice({ engine: e.id })")
+    assert "checked={elPending ? e.id === 'elevenlabs' : status.engine === e.id}" in onchange
+    # The key box shows for a chosen-but-waiting ElevenLabs too.
+    assert "const elShown = !!eleven && (status.engine === 'elevenlabs' || elPending)" in card
+    assert "{elShown && eleven && (" in card
+
+
+def test_elevenlabs_becomes_the_usual_voice_only_after_its_key_is_accepted():
+    card = _flat(_source("components/VoiceCard.tsx"))
+    save = card[card.index("const saveKey"):]
+    save = save[:save.index("const removeKey")]
+    # The key is saved (the engine checks it with ElevenLabs first), and only
+    # then is ElevenLabs made the usual voice.
+    assert save.index("await api.setElevenLabsKey(key)") < save.index("api.setVoice({ engine: 'elevenlabs' })")
+    assert "if (elPending && next.engine !== 'elevenlabs')" in save
+    # A refused key is shown right under the key box, not at the card's foot.
+    assert "(text) => setKeyError(text)" in save
+    box = card[card.index('id="voice-elevenlabs-key"'):]
+    assert box.index("{keyError && (") < box.index("{t('Default voice')}")
+    assert '<p className="text-xs text-red-400" role="alert"> {t(hereWording(keyError))}' in card
+
+
+def test_the_key_box_has_a_visible_label_and_a_placeholder():
+    card = _flat(_source("components/VoiceCard.tsx"))
+    assert '<label htmlFor="voice-elevenlabs-key" className="label block"> {t(\'Your ElevenLabs key\')} </label>' in card
+    assert "id=\"voice-elevenlabs-key\"" in card
+    assert ": t('Paste your key here')}" in card
+    assert "placeholder={eleven.has_key ? `${t('Key ending')} ••••${eleven.key_tail || ''}` : t('Paste your key here')}" in card
+
+
+def test_settings_says_its_own_words_for_the_elevenlabs_lines():
+    """The engine's lines send the person to Settings > Voice; in Settings
+    they point at the key box below instead, and there is no Check again
+    for ElevenLabs (it is not an app to open)."""
+    card = _source("components/VoiceCard.tsx")
+    flat = _flat(card)
+    assert "if (line.startsWith('Add your ElevenLabs key')) return 'Paste your ElevenLabs key below.'" in flat
+    assert ("if (line.startsWith('ElevenLabs did not accept your key')) return "
+            "'ElevenLabs did not accept your key. Paste it again below.'") in flat
+    assert "const shownLine = status.engine === 'elevenlabs' ? '' : line" in flat
+    assert "{chosen?.optional && !chosen.cloud && ( <button" in flat
+    # Each result line is announced (Save pressed with Enter says what happened).
+    assert flat.count('role="status" aria-live="polite"') >= 3
+    assert flat.count('role="alert"') == 2
+    # The card's own replacements never send the person to Settings > Voice.
+    words = card[card.index("export function hereWording"):]
+    words = words[:words.index("\n}\n")]
+    for said in re.findall(r"return '([^']*)'", words):
+        assert "Settings" not in said, said
+    assert "{t(hereWording(keyError))}" in flat and "{t(elLine)}" in flat
+
+
+def test_the_engine_lines_reworded_for_settings_match_the_engine():
+    """hereWording keys on the engine's own sentences: they must still start
+    that way in voice/engines/elevenlabs.py."""
+    source = (ROOT / "voice" / "engines" / "elevenlabs.py").read_text(encoding="utf-8")
+    assert re.search(r'^NO_KEY = "Add your ElevenLabs key', source, re.M)
+    assert re.search(r'^NO_KEY_FIRST = "Add your ElevenLabs key', source, re.M)
+    assert re.search(r'^BAD_KEY = "ElevenLabs did not accept your key', source, re.M)
+
+
+def test_hearing_an_elevenlabs_voice_says_it_uses_credits():
+    card = _flat(_source("components/VoiceCard.tsx"))
+    assert "const paidSample = status.engine === 'elevenlabs'" in card
+    assert ("title={paidSample ? t('Uses a few ElevenLabs credits the first time you hear each voice.') "
+            ": undefined}") in card
+
+
+def test_each_engine_explanation_reaches_the_radio_itself():
+    """A screen reader reads the radio's title: the explanation is not only
+    on the hover label."""
+    card = _flat(_source("components/VoiceCard.tsx"))
+    radio = card[card.index('name="voice-engine"'):]
+    radio = radio[:radio.index("onChange")]
+    assert "title={[t(TIP[e.id]), e.licence_note && t(e.licence_note)].filter(Boolean).join(' ')}" in radio
 
 
 def test_the_address_box_and_standing_in_show_only_where_they_apply():

@@ -204,7 +204,7 @@ If your voice app has no voice for a language you dub into (for example only Eng
 ElevenLabs is a paid service. It uses your own ElevenLabs account and credits. Clips Kitty has no ElevenLabs account of its own and never pays for it.
 
 1. In **Settings → Voice**, pick **ElevenLabs**.
-2. Paste your key (in your ElevenLabs account, under API keys) and click **Save**. Clips Kitty checks it with ElevenLabs first, which costs no credits. A key that doesn't work is never saved.
+2. Paste your key (in your ElevenLabs account, under API keys) and click **Save**. Clips Kitty checks it with ElevenLabs first, which costs no credits. A key that doesn't work is never saved. Until a key is saved and works, your voice (and your dubs) stay as they were: ElevenLabs becomes your voice only once its key works.
 3. The card then shows **Key ending ••••** and its last four characters. That is all it ever shows of it. **Remove** deletes it from this PC.
 
 Your key stays on this PC, stored like your other keys, and is sent only to ElevenLabs. What you ask it to say (the script of a voice-over, or a dub's sentences) goes to ElevenLabs, under their own terms. The built-in voice never speaks in ElevenLabs' place: if the key is missing, refused or your account is out of credits, Clips Kitty says so and adds nothing.
@@ -213,13 +213,13 @@ On ElevenLabs' free plan, videos may not earn money and must credit ElevenLabs; 
 
 If you haven't picked an ElevenLabs voice, one of ElevenLabs' own ready-made voices speaks, never one of your cloned voices. To use one of your own voices, pick it.
 
-A dub in an ElevenLabs voice starts only from the Clips Kitty app itself, not from a script or plugin, and the job's log says how many characters each language's dub sent to ElevenLabs. **Hear this voice** for an ElevenLabs voice works only in Settings.
+A dub in an ElevenLabs voice starts only from the Clips Kitty app itself, not from a script or plugin, and the job's log says how many characters each language's dub sent to ElevenLabs. **Hear this voice** for an ElevenLabs voice works only in Settings, and uses a few of your ElevenLabs credits the first time you hear each voice.
 
 ### Make a voice-over
 
-The voice-over tool is in the editor, in Concat's own **Text to speech** pane (the timeline's tray, or **File → Text to speech**).
+The voice-over tool is in the editor: **Voice-over from text**, Concat's own text to speech pane (the speaker on the timeline's tray, or **File → Voice-over from text**). The microphone beside it, **Record Voiceover**, records your own voice instead.
 
-1. Open the clip on the Editor page and open **Text to speech**. Under **Clips Kitty voices**, pick **Voice from**, the language and the voice. Your choice in Settings → Voice is picked to begin with.
+1. Open the clip on the Editor page and open **Voice-over from text**. Under **Clips Kitty voices**, pick **Voice from**, the language and the voice. Your choice in Settings → Voice is picked to begin with.
 2. Type or paste the script. Each line becomes its own piece, so you can redo one line later.
 3. Leave **Captions** on to get captions timed to the spoken words, in your clip's own caption style.
 4. Press **Make voice-over**. It starts at the playhead. Each line lands on a new voice track under the clip, with its captions on a lane at the top. One Ctrl+Z takes the whole voice-over back. Each line is brought to the same loudness as Clips Kitty's clips, so the voice is about as loud as the clip's own speech. The clip's own sound is not turned down: lower its volume on the timeline if you want the voice to stand out.
