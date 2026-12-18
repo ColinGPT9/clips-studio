@@ -7,7 +7,7 @@ import { t } from '../lib/i18n'
 import { offlineReason } from '../lib/offlineReason'
 import type { ModelPull, Preflight, PreflightCheck, SystemStats } from '../lib/types'
 import OpenRouterPrompt from './OpenRouterPrompt'
-import GpuSpeechRow, { speechDownloading, useGpuSpeech } from './GpuSpeechRow'
+import GpuSpeechRow, { speechDownloading, speechSize, useGpuSpeech } from './GpuSpeechRow'
 
 const DONE_KEY = 'setup-wizard-done'
 
@@ -328,6 +328,10 @@ export default function SetupWizard({ onClose }: { onClose: () => void }): JSX.E
     if (pre) void refreshSpeech()
   }, [pre, refreshSpeech])
   const offerSpeech = !!speech?.offered && !speech.installed
+  // One prompt for one download: while the box (or its progress row) is on
+  // screen, the setup check's own "Speech-to-text model" row, which points to
+  // Settings, is left out.
+  const speechShown = (c: PreflightCheck, shown: boolean): boolean => !(shown && c.name === 'gpu_speech')
   const next = (): void => {
     if (step === 1 && offerSpeech && speechTick && !speechDownloading(speech)) {
       void api
@@ -494,7 +498,7 @@ export default function SetupWizard({ onClose }: { onClose: () => void }): JSX.E
                       />
                       <span className="text-sm">
                         <span className="font-semibold">
-                          {`${t('Download speech-to-text for your graphics card')} (${speech?.size_text ?? ''})`}
+                          {`${t('Download speech-to-text for your graphics card')} (${speech ? speechSize(speech) : ''})`}
                         </span>
                         <span className="block text-xs text-muted mt-1 leading-relaxed">
                           {t('The same speech model NVIDIA cards use. Without it, speech-to-text runs on the processor, which is much slower. It downloads when you press Continue.')}
@@ -509,7 +513,7 @@ export default function SetupWizard({ onClose }: { onClose: () => void }): JSX.E
                   )}
 
                   <div className="mt-4">
-                    {pre.checks.map((c) => (
+                    {pre.checks.filter((c) => speechShown(c, offerSpeech)).map((c) => (
                       <CheckRow key={c.name} check={c} />
                     ))}
                   </div>
@@ -546,7 +550,7 @@ export default function SetupWizard({ onClose }: { onClose: () => void }): JSX.E
                     the app will tell you what it needs when you try to make a clip.
                   </p>
                   <div className="mt-4">
-                    {(pre?.checks ?? []).filter((c) => !c.ok).map((c) => (
+                    {(pre?.checks ?? []).filter((c) => !c.ok && speechShown(c, !!speech?.offered)).map((c) => (
                       <CheckRow key={c.name} check={c} />
                     ))}
                   </div>

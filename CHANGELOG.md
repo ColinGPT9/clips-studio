@@ -17,8 +17,11 @@ fixed were often broken in a way that only showed up on somebody else's machine.
   press Continue), and Settings, under Setup, has a Download button with a progress bar and Cancel.
   It is the same Whisper large-v3-turbo model NVIDIA cards use; until it is downloaded,
   speech-to-text runs on the processor as before. A cut or cancelled download carries on where it
-  stopped, every file is checked before it is used, and the next video uses the card without a
-  restart. NVIDIA and processor-only PCs never see it. (#227, #296)
+  stopped, and the button says how much is left; every file is checked before it is used, and the
+  next video uses the card without a restart. AI Chat's microphone and voice-over word timings use
+  it too, also with the data folder moved. If the card ever hands back broken results, that video
+  is transcribed again on the processor instead of failing. NVIDIA and processor-only PCs never
+  see it. (#227, #296)
 
 ### Fixed
 

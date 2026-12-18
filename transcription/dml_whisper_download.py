@@ -48,7 +48,7 @@ ENV_DIR = "CLIPS_KITTY_WHISPER_ONNX_DIR"
 MODEL_NAME = "large-v3-turbo"
 
 # (file, size in bytes, SHA-256): the fp16 export of openai/whisper-large-v3-turbo
-# made for phase 1 (D:/clips_build/whisper-export/onnx on the build machine).
+# made for phase 1 (the export folder on the build machine, research notes).
 MANIFEST: tuple[tuple[str, int, str], ...] = (
     ("encoder.onnx", 1_285_398_872, "3b2d8335e23d2077bb01dc898a485541528a010ca1189055d067367531fa1a7d"),
     ("decoder.onnx", 343_955_281, "742c39b0ae7992a7ec4a08091981f96796038002f65863c1248dc93a6458d2f7"),
@@ -107,6 +107,19 @@ def missing(folder: Path) -> list[tuple[str, int, str]]:
         if not ok:
             out.append((name, size, sha))
     return out
+
+
+def bytes_left(folder: Path) -> int:
+    """What is still to download into `folder`: the missing files, less what
+    their .part files already hold (a cut or cancelled download carries on)."""
+    left = 0
+    for name, size, _sha in missing(folder):
+        try:
+            have = (Path(folder) / f"{name}.part").stat().st_size
+        except OSError:
+            have = 0
+        left += size - min(have, size)
+    return left
 
 
 def base_url() -> str:
@@ -202,6 +215,14 @@ def fetch_file(url: str, folder: Path, name: str, size: int, sha: str, *, cancel
     h = hashlib.sha256()
     if have:
         _hash_existing(part, h, cancel)
+        if have == size and h.hexdigest() != sha:
+            # A full-size .part that fails its check is junk (an old or broken
+            # file): dropped, and the file downloaded again in this same click.
+            log.warning("%s.part was full size but damaged; downloading it again", name)
+            part.unlink(missing_ok=True)
+            on_bytes(-have)
+            have = 0
+            h = hashlib.sha256()
     if have < size:
         resp = _open(url, have)
         try:
@@ -309,10 +330,7 @@ class Download:
             raise _saving(e) from e
         todo = missing(folder)
         # Bytes already here: finished files, and the start of a cut download.
-        done = TOTAL_BYTES - sum(size for _n, size, _s in todo)
-        for name, size, _sha in todo:
-            part = folder / f"{name}.part"
-            done += min(part.stat().st_size, size) if part.exists() else 0
+        done = TOTAL_BYTES - bytes_left(folder)
         self._set(status="downloading", done=False, completed=done)
         needed = TOTAL_BYTES - done
         if needed:
@@ -374,6 +392,7 @@ def status(config: dict | None = None, job: Download | None = None) -> dict:
     folder = target_dir(config)
     custom = _custom_folder(config)
     left = missing(folder)
+    to_fetch = bytes_left(folder) if left else 0
     if custom is not None:
         from transcription import dml_whisper
 
@@ -389,7 +408,10 @@ def status(config: dict | None = None, job: Download | None = None) -> dict:
         "folder": str(custom or folder),
         "size_bytes": TOTAL_BYTES,
         "size_text": size_text(TOTAL_BYTES),
-        "missing_bytes": sum(size for _n, size, _s in left),
+        # What a download would still fetch: a cut or cancelled one carries
+        # on, so this is less than the full size once it has started.
+        "missing_bytes": to_fetch,
+        "missing_text": size_text(to_fetch) if to_fetch else "",
         "download": job.snapshot(),
     }
 

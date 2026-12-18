@@ -38,7 +38,9 @@ class _Server(http.server.ThreadingHTTPServer):
     # Windows lets a second socket share a port with SO_REUSEADDR, which would
     # send one test's requests to another's server when tests run in parallel.
     allow_reuse_address = False
-REAL_EXPORT = Path(os.environ.get("CLIPS_KITTY_TEST_REAL_ONNX_DIR") or "D:/clips_build/whisper-export/onnx")
+# The real export, only when a developer points at it (never a fixed path).
+_REAL_DIR = os.environ.get("CLIPS_KITTY_TEST_REAL_ONNX_DIR", "").strip()
+REAL_EXPORT = Path(_REAL_DIR) if _REAL_DIR else None
 
 
 # ---- the stand-in server --------------------------------------------------------------
@@ -236,6 +238,32 @@ def test_a_part_file_with_wrong_bytes_is_caught_by_the_check(small):
     assert state["status"] == "error" and "decoder.onnx arrived damaged" in state["error"]
     assert not (folder / "decoder.onnx.part").exists()            # so the next try starts it clean
     assert _run(dl.Download(), folder)["status"] == "done"
+
+
+def test_a_full_size_part_that_fails_its_check_is_downloaded_again_in_one_click(small):
+    server, folder, job = small
+    folder.mkdir(parents=True)
+    (folder / "decoder.onnx.part").write_bytes(_fake(300_000, 9))     # right size, wrong bytes
+    state = _run(job, folder)
+    assert state["status"] == "done" and state["error"] is None
+    assert state["completed"] == dl.TOTAL_BYTES
+    assert (folder / "decoder.onnx").read_bytes() == FAKE["decoder.onnx"]
+    assert ("decoder.onnx", None) in server.ranges                    # fetched whole, from the start
+    assert _files(folder) == sorted(FAKE)
+
+
+def test_bytes_left_counts_what_a_cut_download_already_has(small):
+    server, folder, job = small
+    assert dl.bytes_left(folder) == dl.TOTAL_BYTES
+    folder.mkdir(parents=True)
+    (folder / "encoder.onnx").write_bytes(FAKE["encoder.onnx"])
+    (folder / "decoder.onnx.part").write_bytes(FAKE["decoder.onnx"][:100_000])
+    expected = dl.TOTAL_BYTES - len(FAKE["encoder.onnx"]) - 100_000
+    assert dl.bytes_left(folder) == expected
+    _dw()                                       # status() reads the engine's folder setting (numpy)
+    info = dl.status({"paths": {"data_dir": str(folder.parents[2])}}, job)
+    assert info["missing_bytes"] == expected and info["missing_text"] == dl.size_text(expected)
+    assert info["size_bytes"] == dl.TOTAL_BYTES                        # the full size is still given
 
 
 def test_cancel_stops_and_keeps_what_came_so_resuming_works(small):
@@ -450,6 +478,18 @@ def test_preflight_shows_the_row_only_where_it_is_offered(card):
     assert row.ok and "AMD Radeon RX 9060 XT" in row.detail
 
 
+def test_preflight_says_what_is_left_after_a_cut_download(card):
+    from core import preflight
+
+    config = card(AMD)
+    folder = dl.target_dir(config)
+    folder.mkdir(parents=True)
+    with open(folder / "encoder.onnx.part", "wb") as f:
+        f.truncate(830_000_000)
+    row = preflight.check_gpu_speech(config)
+    assert not row.ok and "1.12 GB left of 1.95 GB" in row.detail
+
+
 def test_a_failing_speech_check_never_takes_preflight_down(monkeypatch):
     from core import preflight
 
@@ -538,8 +578,8 @@ def test_the_next_job_after_the_download_uses_the_card_without_a_restart(monkeyp
 # ---- the real files -------------------------------------------------------------------
 
 
-@pytest.mark.skipif(not (os.environ.get("CLIPS_KITTY_TEST_REAL_ONNX") == "1" and REAL_EXPORT.is_dir()),
-                    reason="set CLIPS_KITTY_TEST_REAL_ONNX=1 on the build machine (streams 1.95 GB)")
+@pytest.mark.skipif(not (REAL_EXPORT and REAL_EXPORT.is_dir()),
+                    reason="set CLIPS_KITTY_TEST_REAL_ONNX_DIR to the export folder (streams 1.95 GB)")
 def test_the_real_export_streams_through_and_passes_the_pinned_checks(monkeypatch, tmp_path):
     server = StandIn({name: REAL_EXPORT / name for name, _s, _h in dl.MANIFEST})
     try:

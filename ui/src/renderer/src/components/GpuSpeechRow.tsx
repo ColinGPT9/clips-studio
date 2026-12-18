@@ -12,6 +12,16 @@ function gb(bytes: number): string {
   return (bytes / 1e9).toFixed(2)
 }
 
+/** The download's size, or what is left of it after a cut or cancelled
+ *  download (it carries on where it stopped): "1.95 GB" or "1.12 GB left". */
+export function speechSize(info: GpuSpeech): string {
+  const left = info.missing_bytes
+  if (left > 0 && left < info.size_bytes && info.missing_text) {
+    return t('{size} left').replace('{size}', () => info.missing_text)
+  }
+  return info.size_text
+}
+
 /** The speech model for AMD and Intel cards (Whisper on DirectML): what the
  *  engine says about it, asked again every second while it downloads. Null
  *  until the engine answers, and on an engine too old to know the route. */
@@ -92,6 +102,9 @@ export default function GpuSpeechRow({
   return (
     <div className="text-sm" aria-label={t('Speech-to-text model')}>
       <p className="font-medium">{t('Speech-to-text model')}</p>
+      {info.card && (
+        <p className="text-xs text-muted mt-0.5">{`${t('Your graphics card:')} ${info.card}`}</p>
+      )}
       <p className="text-xs text-muted mt-0.5 leading-relaxed">
         {`${t('Speech-to-text runs on the processor until you download its graphics-card model')} (${info.size_text}). ${t('It is the same model NVIDIA cards use, and much faster.')}`}
       </p>
@@ -123,7 +136,7 @@ export default function GpuSpeechRow({
           </button>
         ) : (
           <button className="btn-accent !py-1.5" disabled={busy} onClick={() => void download()}>
-            {`${t('Download')} (${info.size_text})`}
+            {`${t('Download')} (${speechSize(info)})`}
           </button>
         )}
       </div>

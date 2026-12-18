@@ -754,13 +754,15 @@ processor-only PCs answer `"offered": false` and never download it.
 ```json
 {
   "offered": true, "installed": false, "card": "AMD Radeon RX 9060 XT",
-  "folder": "C:\\Users\\…\\Clips Studio\\data\\models\\whisper-onnx\\large-v3-turbo",
-  "size_bytes": 1949795296, "size_text": "1.95 GB", "missing_bytes": 1949795296,
+  "folder": "C:\\Users\\you\\AppData\\Local\\Clips Studio\\data\\models\\whisper-onnx\\large-v3-turbo",
+  "size_bytes": 1949795296, "size_text": "1.95 GB", "missing_bytes": 1537795296, "missing_text": "1.54 GB",
   "download": {"status": "downloading", "completed": 412000000, "total": 1949795296,
                "file": "encoder.onnx", "error": null, "done": false}
 }
 ```
 
+`missing_bytes` (and `missing_text`) is what a download would still fetch: less than the full
+size once a cut or cancelled download has started, since the next one carries on.
 `download.status` is `idle`, `starting`, `downloading`, `done`, `error` or `cancelled`;
 `error` is a plain sentence (no internet, not enough space, a damaged file, the files not at
 their address). Ask again while it runs; the app asks every second.

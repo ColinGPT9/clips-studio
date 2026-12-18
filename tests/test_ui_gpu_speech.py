@@ -49,7 +49,7 @@ def test_the_row_downloads_only_on_a_click():
 def test_the_wizard_offers_it_ticked_and_starts_it_from_continue_only():
     wizard = _source("components/SetupWizard.tsx")
     assert "const [speechTick, setSpeechTick] = useState(true)" in wizard
-    assert "Download speech-to-text for your graphics card" in wizard and "speech?.size_text" in wizard
+    assert "Download speech-to-text for your graphics card" in wizard and "speechSize(speech)" in wizard
     assert wizard.count("api\n        .gpuSpeechDownload()") + wizard.count("api.gpuSpeechDownload()") == 1
     start = wizard.index("const next = (): void => {")
     body = wizard[start:wizard.index("setStep((n) => n + 1)", start)]
@@ -76,3 +76,28 @@ def test_the_client_calls_the_engines_routes():
     for path in ("/models/gpu-speech", "/models/gpu-speech/download", "/models/gpu-speech/cancel"):
         assert f"'{path}'" in api
         assert f'"{path}"' in server
+
+
+def test_the_wizard_shows_one_prompt_for_one_download():
+    """While the box (or its progress row) is on screen, the setup check's own
+    "Speech-to-text model" row, which points to Settings, is left out."""
+    wizard = _source("components/SetupWizard.tsx")
+    assert "c.name === 'gpu_speech'" in wizard
+    assert "pre.checks.filter((c) => speechShown(c, offerSpeech))" in wizard
+    assert "speechShown(c, !!speech?.offered)" in wizard
+    # The box keeps its size and says when it downloads.
+    assert "speechSize(speech)" in wizard and "It downloads when you press Continue." in wizard
+
+
+def test_after_a_cut_download_the_button_says_what_is_left():
+    row = _source("components/GpuSpeechRow.tsx")
+    assert "export function speechSize(info: GpuSpeech): string" in row
+    assert "t('{size} left')" in row and "info.missing_text" in row
+    assert "{`${t('Download')} (${speechSize(info)})`}" in row
+    assert "missing_text: string" in _source("lib/types.ts")
+
+
+def test_the_row_names_the_card_before_the_download():
+    row = _source("components/GpuSpeechRow.tsx")
+    before = row[row.index("const stopped ="):]
+    assert "t('Your graphics card:')" in before and "info.card" in before
