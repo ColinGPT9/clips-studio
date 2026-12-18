@@ -188,6 +188,24 @@ def load(data_dir, project_id: str) -> dict:
         return _damaged(project_id, "This project's record can't be read.")
     if not isinstance(manifest, dict) or manifest.get("id") != project_id or manifest.get("kind") not in KINDS:
         return _damaged(project_id, "This project's record can't be read.")
+    return _rebased(manifest)
+
+
+def _rebased(manifest: dict) -> dict:
+    """The safety net of a moved library (Settings > "Where Clips Kitty keeps
+    its files"): a media path the move's rewrite missed still names the old
+    folder, and is read as the same place in the folder the library moved to
+    (core/paths.rebase). Only paths that no longer exist and start with a
+    folder the library moved from change; the next save of the manifest
+    keeps the corrected path."""
+    from core.paths import rebase
+
+    media = manifest.get("media")
+    if isinstance(media, list):
+        manifest["media"] = [rebase(m) if isinstance(m, str) else m for m in media]
+    clip = manifest.get("clip")
+    if isinstance(clip, dict) and isinstance(clip.get("file"), str) and clip["file"]:
+        clip["file"] = rebase(clip["file"])
     return manifest
 
 
