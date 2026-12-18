@@ -7,6 +7,7 @@ import GamingLayoutEditor from '../GamingLayoutEditor'
 import SportFields from '../SportFields'
 import PipelineFields from '../PipelineFields'
 import StepFields from './StepFields'
+import MaxClipsField, { cleanMaxClips, maxClipsApplies } from './MaxClipsField'
 import { useEditPlugins, usePipelines, useStepPlugins } from '../../lib/plugins'
 import { fittingSettings, type InstalledPlugin } from '../../lib/marketplace'
 import {
@@ -195,6 +196,8 @@ const PREF = {
   longform_mode: 'generate-longform-mode',
   longform_shorts: 'generate-longform-shorts',
   caption_style: 'generate-caption-style',
+  // Max clips (#258): a number, or absent for Auto.
+  max_clips: 'generate-max-clips',
   // The plugins last chosen, each as a list of choices: Suggest edits, the
   // Pipeline (a list of one) and Rate & understand's two steps (#138).
   edit: 'generate-edit',
@@ -349,7 +352,19 @@ export function seedOptions(): JobOptions {
     delete o.gaming_scoring
   }
   if (wm.enabled && wm.profileId) o.watermark_profile_id = wm.profileId
+  const most = cleanMaxClips(localStorage.getItem(PREF.max_clips))
+  if (most !== undefined) o.max_clips = most
   return o
+}
+
+/** Max clips as last chosen, for the next video; Auto forgets it. */
+function rememberMaxClips(value: number | undefined): void {
+  try {
+    if (value === undefined) localStorage.removeItem(PREF.max_clips)
+    else localStorage.setItem(PREF.max_clips, String(value))
+  } catch {
+    // Not remembered for next time; this video still gets it.
+  }
 }
 
 let counter = 0
@@ -1079,6 +1094,18 @@ export default function AddVideos({ onAdded }: { onAdded?: () => void }): JSX.El
                 )
                 return label
               })}
+
+              {maxClipsApplies(slot.options) && (
+                <MaxClipsField
+                  value={slot.options.max_clips}
+                  name={`${n + 1}`}
+                  onChange={(most) => {
+                    const { max_clips: _old, ...rest } = slot.options
+                    replaceOptions(slot.key, most === undefined ? rest : { ...rest, max_clips: most })
+                    rememberMaxClips(most)
+                  }}
+                />
+              )}
 
               {/* Always removable once it holds something. Hiding this on the
                   last row trapped a single uploaded file: its name is not an
