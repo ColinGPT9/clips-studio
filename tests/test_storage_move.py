@@ -867,6 +867,7 @@ def test_a_kept_old_copy_is_still_removed_after_a_second_move(home, tmp_path):
     storage_move.mark_done(home)
     journal = storage_move.read_journal(home)
     assert journal["earlier"][0]["source"] == str(data)
+    pytest.importorskip("fastapi")  # server.storage_api; CI's light install may lack it
     from server.storage_api import _old_copy_bytes
 
     assert _old_copy_bytes(journal) > 2 * 5000  # both copies' downloads at least
@@ -1136,6 +1137,7 @@ def test_a_move_back_with_the_old_copy_kept_never_removes_the_live_files(home, t
     storage_move.mark_done(home)
     _move(home, away, data)  # back into the default folder, over the kept old copy
     storage_move.mark_done(home)
+    pytest.importorskip("fastapi")  # server.storage_api; CI's light install may lack it
     from server.storage_api import _old_copy_bytes
 
     journal = storage_move.read_journal(home)
