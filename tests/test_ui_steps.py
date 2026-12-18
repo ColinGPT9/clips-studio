@@ -356,9 +356,11 @@ def test_watch_settings_autosave_key_holds_only_the_steps_switch():
     current = re.search(r"const current = JSON\.stringify\(\[(.*?)\]\)", panel, re.S)
     assert current
     items = [i.strip() for i in current.group(1).split(",") if i.strip()]
-    assert items == ["captions", "longClips", "podcast", "verticalLive", "gamingScoring", "gaming", "sport",
+    assert items == ["captions", "longClips", "maxClips", "podcast", "verticalLive", "gamingScoring", "gaming", "sport",
                      "longform", "longformMode", "longformShorts", "watermark", "pipeline", "stepsKept", "editKept",
                      "style"]
+    # Max clips likewise (#258), set from the settings as the panel opens.
+    assert "const [maxClips, setMaxClips] = useState<number | undefined>(cleanMaxClips(s.max_clips))" in panel
     assert "const [stepsKept, setStepsKept] = useState(Boolean(s.rate?.length || s.understand?.length))" in panel
     assert "const stepPlugins = useStepPlugins()" in panel
     # Suggest edits' switch likewise, set from the settings as the panel opens
