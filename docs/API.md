@@ -274,7 +274,7 @@ values in `config/settings.yaml`:
 | Field | Type | What it does |
 |---|---|---|
 | `force` | bool | process again even if this video is already done. A clip you edited is made again with its saved `render_opts` (below) |
-| `max_clips` | int | cap clips from this video |
+| `max_clips` | int | cap clips from this video, 1-50 (a larger number is held to 50): only the highest-scoring are made. Not used by Longform Highlights, which is one video of every moment over the bar |
 | `min_score` | int | quality bar, 0–100 |
 | `captions` | bool | burn captions in (default true) |
 | `caption_style` | object | font, size, colour, position, `words_per_caption`; `second_speaker` (bool) with `second_speaker_color` burns anyone but the main speaker in another colour; `animation` (`none`, `pop`, `fade`, `bounce`, `karaoke`, `slide`) and `safe_zone` (`off`, `tiktok`, `reels`, `shorts`), both off unless set. The font can be one of the fonts the app ships (`GET /fonts`). See [editor-suite/api/step3-captions.md](editor-suite/api/step3-captions.md) |

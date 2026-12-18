@@ -56,7 +56,7 @@ Pattern worth copying for an SDK/plugin host: every optional feature is a module
 |---|---|---|
 | `url` | `str` (required) | YouTube/Twitch/Kick link; `local:<vid>` is produced internally for imports |
 | `force` | `bool=False` | reprocess even if done |
-| `max_clips` | `int\|None` | clamped 1..10 in `_process_options` (`server/api.py:447-448`) |
+| `max_clips` | `int\|None` | clamped 1..50 (`MAX_CLIPS_LIMIT`) in `_process_options` (`server/api.py`); ignored by Longform Highlights |
 | `caption_style` | `dict\|None` | font/size/colour/position/`words_per_caption`/`second_speaker`… |
 | `captions` | `bool\|None` | burn captions (default true via config) |
 | `long_clips` | `bool\|None` | 61–180 s clips |

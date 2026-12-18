@@ -27,6 +27,18 @@ export function maxClipsApplies(o: {
   return mode !== 'highlights' && mode !== 'edited_stream'
 }
 
+/** These options without a Max clips that would not be used: a hidden field
+ *  never sends a number (Longform Highlights would otherwise be built from
+ *  only that many moments). An undefined max_clips is dropped too. */
+export function withoutUnusedMaxClips<
+  T extends { whole?: boolean; longform?: { mode: string } | null; max_clips?: number }
+>(o: T): T {
+  if (o.max_clips !== undefined && maxClipsApplies(o)) return o
+  if (!('max_clips' in o)) return o
+  const { max_clips: _unused, ...rest } = o
+  return rest as T
+}
+
 /** Max clips (#258): Auto keeps every clip that passes the quality bar, as
  *  always; a number keeps only that many, the highest-scoring, and the rest
  *  are never made, so the video is done sooner. */
