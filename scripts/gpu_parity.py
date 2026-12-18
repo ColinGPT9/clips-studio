@@ -15,9 +15,16 @@ comparisons and their marks, and a small registry of stages. Phase 0 has the
 stages that already exist as ONNX models: a smoke model, and the two voice
 models behind the second speaker's caption colour. Later phases add theirs
 with @stage. Phase 2 adds the YOLO stages (yolo-detect, yolo-pose,
-yolo-sports, tracker-crop): the reference there is the .pt as the app runs it
-today (CUDA on an NVIDIA card), with the same .onnx on ONNX Runtime's CPU as a
-second reference, to tell "the export changed it" from "DirectML changed it".
+yolo-sports, tracker-crop): the reference there is the .pt on CUDA with TF32
+off, that is the exact fp32 maths, with the same .onnx on ONNX Runtime's CPU
+as a second reference, to tell "the export changed it" from "DirectML changed
+it". The app's CUDA path leaves TF32 on (torch's default for convolutions on
+an RTX 30 card or newer), which rounds each convolution to about 1e-3; on the
+first measurements the CPU .pt, today's path for every PC without a usable
+GPU, missed that CUDA answer by exactly as much as DirectML did, while CUDA
+with TF32 off matched DirectML to 0.005 px. So the marks are held against the
+exact maths, and DirectML against CUDA as the app runs it is shown for
+information (INFO lines), with the speed figures.
 
 The clips the vision stages are meant to be run on (phase 2 plan, section 5):
 the gym tracking footage, a gaming stream with a facecam (each gaming split
@@ -371,6 +378,28 @@ def _frames(videos: list[Path], n: int = FRAMES_PER_VIDEO) -> list:
     return out
 
 
+class _TF32:
+    """Turn CUDA's TF32 rounding off (False) or on (True) for a block, then
+    put torch's settings back. Nothing happens without CUDA."""
+
+    def __init__(self, on: bool):
+        self.on, self.old = bool(on), None
+
+    def __enter__(self):
+        torch = sys.modules.get("torch")
+        if torch is not None and torch.cuda.is_available():
+            b = torch.backends
+            self.old = (b.cudnn.allow_tf32, b.cuda.matmul.allow_tf32)
+            b.cudnn.allow_tf32 = b.cuda.matmul.allow_tf32 = self.on
+        return self
+
+    def __exit__(self, *exc):
+        if self.old is not None:
+            torch = sys.modules["torch"]
+            torch.backends.cudnn.allow_tf32, torch.backends.cuda.matmul.allow_tf32 = self.old
+        return False
+
+
 def _three(name: str, device: int):
     """(reference .pt, its torch device, ORT-CPU .onnx, DirectML .onnx)."""
     from ultralytics import YOLO
@@ -450,34 +479,41 @@ def compare_keypoints(ref_boxes, ref_points, cand_boxes, cand_points) -> list[Ch
 
 def _yolo_report(stage_name: str, name: str, device: int, frames: list, sizes: list[int], **kw) -> list[Report]:
     ref, ref_device, second, cand = _three(name, device)
+    cuda = ref_device != "cpu"
+    exact = f".pt on {ref_device.upper()}" + (" (TF32 off)" if cuda else "")
     reports = []
+
+    def against(label, rb, rp, c_boxes, c_points, seconds, info=False):
+        checks = compare_boxes(rb, c_boxes) + compare_boxes(c_boxes, rb)[:1]
+        checks[-1] = Check("DirectML boxes matched", checks[-1].value, checks[-1].mark, checks[-1].passed,
+                           checks[-1].note)
+        if any(p is not None for p in rp):
+            checks += compare_keypoints(rb, rp, c_boxes, c_points)
+        near, flips = near_cut_flips(rb, c_boxes)
+        checks.append(Check("boxes across a decision cut", flips, 0, True,
+                            f"{near} boxes within {NEAR_CUT} of a cut (reported, not a mark)"))
+        return Report(f"{stage_name} {name} @{size}", label, f"DirectML #{device}", checks, seconds, info=info)
+
     for size in sizes:
-        r_boxes, r_points, t_ref = _run_yolo(ref, ref_device, frames, imgsz=size, **kw)
+        with _TF32(False):
+            r_boxes, r_points, t_exact = _run_yolo(ref, ref_device, frames, imgsz=size, **kw)
         s_boxes, s_points, _ = _run_yolo(second, "cpu", frames, imgsz=size, **kw)
         c_boxes, c_points, t_cand = _run_yolo(cand, "cpu", frames, imgsz=size, **kw)
-        for label, rb, rp in ((f".pt on {ref_device.upper()}", r_boxes, r_points),
-                              ("ONNX on ORT CPU", s_boxes, s_points)):
-            checks = compare_boxes(rb, c_boxes) + compare_boxes(c_boxes, rb)[:1]
-            checks[-1] = Check("DirectML boxes matched", checks[-1].value, checks[-1].mark, checks[-1].passed,
-                               checks[-1].note)
-            if any(p is not None for p in rp):
-                checks += compare_keypoints(rb, rp, c_boxes, c_points)
-            near, flips = near_cut_flips(rb, c_boxes)
-            checks.append(Check("boxes across a decision cut", flips, 0, True,
-                                f"{near} boxes within {NEAR_CUT} of a cut (reported, not a mark)"))
-            reports.append(Report(f"{stage_name} {name} @{size}", label, f"DirectML #{device}", checks,
-                                  {"reference": t_ref, "candidate": t_cand} if label.startswith(".pt") else {}))
-        if ref_device != "cpu":
-            # The reference's own noise: the same .pt on the processor. CUDA
-            # convolutions on an RTX 30 card use TF32, so the CUDA answer is
-            # itself a little off the exact one; a DirectML difference of the
-            # same size is that noise, not DirectML.
-            p_boxes, p_points, t_cpu = _run_yolo(_cpu_pt(name), "cpu", frames, imgsz=size, **kw)
-            checks = compare_boxes(r_boxes, p_boxes)
-            if any(p is not None for p in r_points):
-                checks += compare_keypoints(r_boxes, r_points, p_boxes, p_points)
-            reports.append(Report(f"{stage_name} {name} @{size} (noise floor)", f".pt on {ref_device.upper()}",
-                                  ".pt on CPU", checks, {"reference": t_ref, "candidate": t_cpu}, info=True))
+        reports.append(against(exact, r_boxes, r_points, c_boxes, c_points,
+                               {} if cuda else {"reference": t_exact, "candidate": t_cand}))
+        reports.append(against("ONNX on ORT CPU", s_boxes, s_points, c_boxes, c_points, {}))
+        if cuda:
+            # CUDA as the app runs it, TF32 on: the speed figure, and how far
+            # DirectML (and the exact maths) sit from that rounded answer.
+            with _TF32(True):
+                a_boxes, a_points, t_app = _run_yolo(ref, ref_device, frames, imgsz=size, **kw)
+            reports.append(against(".pt on CUDA as the app runs it (TF32 on)", a_boxes, a_points,
+                                   c_boxes, c_points, {"reference": t_app, "candidate": t_cand}, info=True))
+            checks = compare_boxes(a_boxes, r_boxes)
+            if any(p is not None for p in a_points):
+                checks += compare_keypoints(a_boxes, a_points, r_boxes, r_points)
+            reports.append(Report(f"{stage_name} {name} @{size} (TF32's own rounding)",
+                                  ".pt on CUDA (TF32 on)", exact, checks, info=True))
     return reports
 
 
@@ -521,10 +557,11 @@ def _yolo_sports(device: int, opts) -> list[Report]:
     return _yolo_report("yolo-sports", "BODD_yolov8n_0001.pt", device, frames, [960, 704], conf=0.10)
 
 
-def _with_backend(forced: str | None, fn, cpu_yolo: bool = False):
+def _with_backend(forced: str | None, fn, cpu_yolo: bool = False, tf32: bool | None = None):
     """Run fn with the tracker's model loaded fresh, DirectML forced or not.
-    `cpu_yolo`: the tracker's .pt on the CPU, everything else as today (the
-    reference's own noise: CUDA's TF32 against the exact maths)."""
+    `cpu_yolo`: the tracker's .pt on the CPU, everything else as today.
+    `tf32`: False for CUDA's exact fp32 maths (the reference), True or None
+    for torch's default, as the app runs."""
     import os
 
     from core import dml, gpu
@@ -540,7 +577,11 @@ def _with_backend(forced: str | None, fn, cpu_yolo: bool = False):
         if cpu_yolo:
             tracker._model, tracker._model_device = _cpu_pt("yolov8n-pose.pt"), "cpu"
         start = time.perf_counter()
-        out = fn()
+        if tf32 is None:
+            out = fn()
+        else:
+            with _TF32(tf32):
+                out = fn()
         return out, time.perf_counter() - start
     finally:
         os.environ.pop(gpu.BACKEND_ENV, None)
@@ -565,7 +606,8 @@ def compare_paths(ref: dict, cand: dict, width: int) -> list[Check]:
 @stage("tracker-crop")
 def _tracker_crop(device: int, opts) -> list[Report]:
     """End to end: the tracker's crop path (people videos) and gaming's
-    facecam (gaming videos), the app's own code, .pt as today vs DirectML."""
+    facecam (gaming videos), the app's own code: the .pt with CUDA's exact
+    maths (TF32 off) vs DirectML; CUDA as the app runs it is shown as INFO."""
     import cv2
 
     from gaming.detect import find_cam
@@ -578,23 +620,24 @@ def _tracker_crop(device: int, opts) -> list[Report]:
             width = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH) or 1920)
             height = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT) or 1080)
         track = partial(compute_tracking, Path(video), shot_aware=True)
-        ref, t_ref = _with_backend(None, track)
-        cand, t_cand = _with_backend("directml", track)
+        ref, t_exact = _with_backend(None, track, tf32=False)
+        # TF32 off on the DirectML side too: the stages still on CUDA there
+        # (speaker detection) then do the same maths, and only YOLO differs.
+        cand, t_cand = _with_backend("directml", track, tf32=False)
         checks = compare_paths(ref, cand, width)
-        if not all(c.passed for c in checks):
-            # Off the mark against CUDA: is it DirectML, or CUDA's own noise
-            # turned into a different decision by the tracker? The same run
-            # with the .pt on the CPU says which.
-            floor, t_floor = _with_backend(None, track, cpu_yolo=True)
-            reports.append(Report(f"tracker-crop {Path(video).name} (noise floor)", "tracker as today",
-                                  ".pt on CPU", compare_paths(ref, floor, width),
-                                  {"reference": t_ref, "candidate": t_floor}, info=True))
-            reports.append(Report(f"tracker-crop {Path(video).name} (vs the exact maths)", ".pt on CPU",
-                                  f"DirectML #{device}", compare_paths(floor, cand, width),
-                                  {"reference": t_floor, "candidate": t_cand}, info=True))
+        app, t_ref = _with_backend(None, track)
+        if app != ref:
+            # CUDA's TF32 rounding turned into a different tracker decision:
+            # shown for information, with how far DirectML is from it.
+            reports.append(Report(f"tracker-crop {Path(video).name} (TF32's own rounding)",
+                                  "tracker with TF32 off", "tracker as the app runs it (TF32 on)",
+                                  compare_paths(ref, app, width), {"reference": t_exact, "candidate": t_ref},
+                                  info=True))
+            reports.append(Report(f"tracker-crop {Path(video).name} (vs TF32 on)", "tracker as the app runs it",
+                                  f"DirectML #{device}", compare_paths(app, cand, width), info=True))
         if video in (opts.gaming or []):
-            r_cam, _ = _with_backend(None, partial(find_cam, Path(video)))
-            c_cam, _ = _with_backend("directml", partial(find_cam, Path(video)))
+            r_cam, _ = _with_backend(None, partial(find_cam, Path(video)), tf32=False)
+            c_cam, _ = _with_backend("directml", partial(find_cam, Path(video)), tf32=False)
             same = r_cam.streamer == c_cam.streamer and (r_cam.cam is None) == (c_cam.cam is None)
             checks.append(Check("same facecam", float(same), 1.0, same, r_cam.reason or ""))
             if same and r_cam.cam is not None:
@@ -602,7 +645,7 @@ def _tracker_crop(device: int, opts) -> list[Report]:
                     (r_cam.cam.box[0], c_cam.cam.box[0], r_cam.cam.box[1], c_cam.cam.box[1]),
                     (r_cam.cam.box[2], c_cam.cam.box[2], r_cam.cam.box[3], c_cam.cam.box[3])))
                 checks.append(_check("facecam box px", box, MARKS["crop_centre_px"], at_least=False))
-        reports.append(Report(f"tracker-crop {Path(video).name}", "tracker as today", f"DirectML #{device}",
+        reports.append(Report(f"tracker-crop {Path(video).name}", "tracker with TF32 off", f"DirectML #{device}",
                               checks, {"reference": t_ref, "candidate": t_cand}))
     return reports
 

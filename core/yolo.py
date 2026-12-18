@@ -31,9 +31,11 @@ never mark_gpu_unusable() (that is CUDA's switch and would move other stages):
   its sha256 is not the one in vision-onnx.json;
 - the backend cannot be registered (an ultralytics this code does not know);
 - DirectML cannot start, or the first test inference fails;
-- DirectML fails partway through a job: the same frame is run again on the
-  processor and the job goes on; dml.failed() then keeps that stage on the
-  processor for the rest of the run;
+- DirectML fails partway through a job (an ONNX Runtime error, or outputs
+  that hold NaN or infinity, which a bad driver can return without an error):
+  the same frame is run again on the processor and the job goes on;
+  dml.failed() then keeps that stage on the processor for the rest of the run.
+  An error that is not about the card (a bad frame) is raised as it is;
 - E-BARD with test-time augmentation on (sports.basketball ebard_tta):
   ultralytics only augments .pt models, and would silently skip it on ONNX.
 """
@@ -61,6 +63,7 @@ FAIL_ENV = "CLIPS_KITTY_TEST_DML_VISION_FAIL"
 _LOCK = threading.RLock()
 _REGISTERED: dict[str, int] = {}          # ONNX file (normalised path) -> DirectML device_id
 _BACKEND_CLASS = None                     # DmlOnnxBackend once installed
+_INSTALL_ERROR: str | None = None         # why it could not be installed, once tried
 _VERIFIED: dict[tuple, str | None] = {}   # (path, size, mtime) -> None when the hash matched, else why
 _MANIFEST: dict | None = None
 _ACTIVE: dict[str, str] = {}              # model file -> where it runs, for bug reports
@@ -186,10 +189,20 @@ def verified_onnx(name: str) -> tuple[str | None, str | None]:
 def _install():
     """Put DmlOnnxBackend in ultralytics' backend map, once. Raises when the
     map does not hold the ONNX backend this was written against."""
-    global _BACKEND_CLASS
+    global _BACKEND_CLASS, _INSTALL_ERROR
     with _LOCK:
         if _BACKEND_CLASS is not None:
             return _BACKEND_CLASS
+        try:
+            return _install_once()
+        except Exception as e:
+            _INSTALL_ERROR = str(e)[:120] or type(e).__name__
+            raise
+
+
+def _install_once():
+    global _BACKEND_CLASS
+    with _LOCK:
         # The guard: a requirement check that misses fails instead of running
         # pip with the app's own executable. ultralytics reads the variable
         # once, when it is first imported, so its copy is set too.
@@ -209,7 +222,9 @@ def _install():
             """ultralytics' ONNX backend, with DirectML for the files core.yolo
             registered. load_model sets exactly what ONNXBackend.load_model
             sets. forward() is the inherited one (a plain session.run, no IO
-            binding) on the session made for that input shape (SHAPE_SESSIONS)."""
+            binding) on the session made for that input shape (SHAPE_SESSIONS);
+            anything that goes wrong in it, and any output that is not a
+            finite number, is a DirectMLError, which predict() catches."""
 
             _dml_sessions = None  # input shape -> session; None: not a DirectML file
 
@@ -233,9 +248,19 @@ def _install():
                 self.use_io_binding = False
 
             def forward(self, im):
-                if self._dml_sessions is not None:
+                if self._dml_sessions is None:
+                    return super().forward(im)
+                from core.dml import DirectMLError
+
+                try:
                     self.session = _session_for(self, tuple(im.shape))
-                return super().forward(im)
+                    out = super().forward(im)
+                except DirectMLError:
+                    raise
+                except Exception as e:
+                    raise DirectMLError(f"{type(e).__name__}: {str(e)[:160]}") from e
+                _check_finite(out)
+                return out
 
         AutoBackend._BACKEND_MAP["onnx"] = DmlOnnxBackend
         _BACKEND_CLASS = DmlOnnxBackend
@@ -271,6 +296,21 @@ def _session_for(backend, shape: tuple):
         return sessions.setdefault(shape, made)
 
 
+def _check_finite(out) -> None:
+    """Raise DirectMLError when a DirectML output holds NaN or infinity. A
+    bad driver can return them without an error, and ultralytics' NMS would
+    quietly drop those boxes: the tracker would see no one for the whole
+    video. Whisper's DirectML path treats non-finite output the same way."""
+    import numpy as np
+
+    from core.dml import DirectMLError
+
+    for arr in out if isinstance(out, (list, tuple)) else [out]:
+        a = np.asarray(arr)
+        if a.dtype.kind == "f" and not np.isfinite(a).all():
+            raise DirectMLError("the card returned non-finite outputs (NaN or infinity)")
+
+
 def _injected(det: Detector | None, when: str) -> None:
     """The test hook (FAIL_ENV)."""
     want = str(os.environ.get(FAIL_ENV) or "").strip().lower()
@@ -279,7 +319,9 @@ def _injected(det: Detector | None, when: str) -> None:
     if when == "load" and want == "load":
         raise RuntimeError("injected DirectML failure while loading (test)")
     if when == "frame" and det is not None and want.isdigit() and det.frames >= int(want):
-        raise RuntimeError("injected DirectML failure partway through (test)")
+        from core.dml import DirectMLError
+
+        raise DirectMLError("injected DirectML failure partway through (test)")
 
 
 def _on_cpu(name: str, stage: str, why: str) -> Detector:
@@ -325,7 +367,8 @@ def load(name: str, stage: str = TRACKING, *, augment: bool = False) -> Detector
         _injected(None, "load")
         model = open_directml(name, index)
     except Exception as e:
-        why = f"{type(e).__name__}: {str(e)[:120]}"
+        err = e.__cause__ if isinstance(e, dml.DirectMLError) and e.__cause__ is not None else e
+        why = f"{type(err).__name__}: {str(err)[:120]}"
         dml.mark_failed(stage, why)
         return _on_cpu(name, stage, f"DirectML failed: {why}")
     from core.gpu import describe_backend
@@ -388,7 +431,12 @@ def predict(det, frame, device=None, **kw):
     """One inference. A Detector always predicts on its own torch device (the
     processor), whatever `device` the caller passed; on a DirectML failure it
     moves to the .pt on the processor and runs the same frame again. Any other
-    model is predicted exactly as asked."""
+    model is predicted exactly as asked.
+
+    Only a DirectMLError counts as DirectML failing: the backend's forward()
+    raises it for an ONNX Runtime error or a non-finite output. Anything else
+    (a bad frame, a wrong argument) is not about the card and is raised as it
+    is, the same as on the .pt path."""
     if not isinstance(det, Detector):
         return det.predict(frame, device=device, **kw)
     if det.kind != "directml":
@@ -396,12 +444,9 @@ def predict(det, frame, device=None, **kw):
     from core.dml import DirectMLError
 
     try:
-        try:
-            det.frames += 1
-            _injected(det, "frame")
-            return det.yolo.predict(frame, device=det.device, **kw)
-        except Exception as e:
-            raise DirectMLError(f"{type(e).__name__}: {str(e)[:160]}") from e
+        det.frames += 1
+        _injected(det, "frame")
+        return det.yolo.predict(frame, device=det.device, **kw)
     except DirectMLError as e:
         _fall_back(det, e.__cause__ or e)
         return det.yolo.predict(frame, device=det.device, **kw)
@@ -417,17 +462,31 @@ def device_for(model) -> str:
     return torch_device()
 
 
+def backend_ready() -> str | None:
+    """None when DmlOnnxBackend is (or can be) installed in ultralytics'
+    backend map, else why not. Tries the install once (it imports
+    ultralytics, a fraction of a second once torch is loaded)."""
+    try:
+        _install()
+        return None
+    except Exception:
+        return _INSTALL_ERROR or "the DirectML backend could not be set up"
+
+
 def tracking_state(detector: str = "yolov8n-pose.pt") -> str | None:
     """For preflight: "ready" (tracking will run on the card), "missing" (the
     ONNX copy is not here or not the right file), "failed" (DirectML failed
-    earlier in this run), or None when the backend is not DirectML."""
+    earlier in this run), "unsupported" (the backend cannot be set up in this
+    ultralytics), or None when the backend is not DirectML."""
     if directml_card() is None:
         return None
     from core import dml
 
     if dml.failed(TRACKING):
         return "failed"
-    return "missing" if verified_onnx(detector)[1] else "ready"
+    if verified_onnx(detector)[1]:
+        return "missing"
+    return "unsupported" if backend_ready() else "ready"
 
 
 def describe() -> dict:
@@ -441,7 +500,13 @@ def describe() -> dict:
             from core.gpu import describe_backend
 
             out["tracking"] = (describe_backend(("directml", chosen[0], chosen[1])) if state == "ready"
+                               else "CPU (the DirectML backend could not be set up)" if state == "unsupported"
                                else f"CPU (DirectML {state})")
+            # What actually ran this run wins over what should run.
+            with _LOCK:
+                ran = _ACTIVE.get("yolov8n-pose.pt")
+            if ran:
+                out["tracking"] = ran
         else:
             from core.gpu import describe_backend, gpu_status
 

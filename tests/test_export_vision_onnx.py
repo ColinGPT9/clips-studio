@@ -122,7 +122,7 @@ def test_record_then_check_passes(fake):
 def test_a_different_export_stops_the_build(fake, capsys):
     ev.run(fake["out"], True, fake["manifest"])
     fake["state"]["suffix"] = b"drift"
-    assert ev.run(fake["out"], False, fake["manifest"]) == 1
+    assert ev.run(fake["out"], False, fake["manifest"], force=True) == 1
     assert "differs from the recorded export" in capsys.readouterr().out
 
 
@@ -137,8 +137,47 @@ def test_version_differences_are_named(fake, capsys, monkeypatch):
     ev.run(fake["out"], True, fake["manifest"])
     fake["state"]["suffix"] = b"drift"
     monkeypatch.setattr(ev, "versions", lambda: {**VERSIONS, "onnxslim": "0.2.0"})
-    assert ev.run(fake["out"], False, fake["manifest"]) == 1
+    assert ev.run(fake["out"], False, fake["manifest"], force=True) == 1
     assert "onnxslim 0.2.0 (recorded 0.1.100)" in capsys.readouterr().out
+
+
+def test_copies_that_already_match_are_kept_without_exporting(fake, monkeypatch, capsys):
+    """A build PC whose torch or ultralytics moved on still builds: the
+    checked copies are kept, and neither the export nor its packages run."""
+    ev.run(fake["out"], True, fake["manifest"])
+    capsys.readouterr()
+
+    def no(*a, **k):
+        raise AssertionError("exported or prepared again")
+
+    monkeypatch.setattr(ev, "export_one", no)
+    monkeypatch.setattr(ev, "_prepare_ultralytics", no)
+    monkeypatch.setattr(ev, "versions", no)
+    assert ev.run(fake["out"], False, fake["manifest"]) == 0
+    assert capsys.readouterr().out.count("is already the recorded file, kept") == 3
+
+
+def test_only_a_wrong_or_missing_copy_is_exported_again(fake, capsys):
+    ev.run(fake["out"], True, fake["manifest"])
+    (fake["out"] / "yolov8n.onnx").write_bytes(b"damaged")
+    (fake["out"] / "yolov8n-pose.onnx").unlink()
+    capsys.readouterr()
+    assert ev.run(fake["out"], False, fake["manifest"]) == 0
+    out = capsys.readouterr().out
+    assert "yolov8n.pt: exporting" in out and "yolov8n-pose.pt: exporting" in out
+    assert "BODD_yolov8n_0001.onnx is already the recorded file" in out
+    assert (fake["out"] / "yolov8n.onnx").read_bytes() == b"onnx:weights of yolov8n.pt"
+
+
+def test_a_failed_check_changes_no_file(fake, capsys):
+    """Exports go to a scratch folder; a mismatch leaves the good copies."""
+    ev.run(fake["out"], True, fake["manifest"])
+    before = {p.name: p.read_bytes() for p in fake["out"].glob("*.onnx")}
+    fake["state"]["suffix"] = b"drift"
+    assert ev.run(fake["out"], False, fake["manifest"], force=True) == 1
+    assert "no file was changed" in capsys.readouterr().out
+    assert {p.name: p.read_bytes() for p in fake["out"].glob("*.onnx")} == before
+    assert sorted(p.name for p in fake["out"].iterdir()) == sorted(before)  # no scratch left
 
 
 def test_missing_required_weights_fail_but_the_basketball_ones_are_optional(fake):
@@ -200,3 +239,10 @@ def test_a_real_export_matches_the_manifest(tmp_path, monkeypatch):
     assert ev.sha256(out) == MANIFEST["models"]["yolov8n.onnx"]["sha256"]
     meta = {p.key: p.value for p in onnx.load(str(out)).metadata_props}
     assert meta["date"] == ev.FIXED_DATE
+
+
+def test_releasing_pins_the_recorded_torch():
+    """The copies' bytes depend on torch: the build installs the recorded one."""
+    text = (ROOT / "docs" / "RELEASING.md").read_text(encoding="utf-8")
+    torch = MANIFEST["versions"]["torch"].split("+")[0]
+    assert f"pip install torch=={torch} " in text

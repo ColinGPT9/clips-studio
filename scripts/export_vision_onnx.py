@@ -3,6 +3,7 @@
     python scripts/export_vision_onnx.py                  # export, check against the manifest
     python scripts/export_vision_onnx.py --write-manifest # export, record the hashes
     python scripts/export_vision_onnx.py --out DIR        # put the .onnx files somewhere else
+    python scripts/export_vision_onnx.py --force          # export again even when a copy matches
 
 The tracker, gaming's facecam finder, soccer and basketball all run YOLOv8n
 weights through ultralytics. On an NVIDIA card (CUDA), an Intel card with XPU,
@@ -28,8 +29,10 @@ ultralytics stamps the export time into the file's metadata, so two exports
 would never match. This script replaces that stamp with a constant, so the
 same .pt with the same torch, onnx and onnxslim gives the same bytes, and
 vision-onnx.json in config/ records the sha256 of each .pt in and each .onnx
-out. A plain run exports and stops (exit 1) if any hash differs from that
-record; the app checks the same hash before it loads a copy.
+out. A plain run keeps a copy that is already the recorded file, exports the
+rest into a scratch folder, and stops (exit 1), changing no file, if any hash
+differs from that record; the app checks the same hash before it loads a copy.
+--force exports every file again.
 
 Needs ultralytics and torch (requirements.txt) plus onnx and onnxslim
 (requirements-export.txt):
@@ -203,12 +206,29 @@ def export_one(pt: Path, out: Path) -> None:
         part.replace(out)
 
 
-def run(out_dir: Path, write_manifest: bool, manifest_path: Path = MANIFEST) -> int:
-    _prepare_ultralytics()
+def _matches(path: Path, want: dict | None) -> bool:
+    """Whether `path` is already the recorded file (size, then sha256)."""
+    if not want or not path.is_file():
+        return False
+    try:
+        return path.stat().st_size == int(want.get("size") or -1) and sha256(path) == want.get("sha256")
+    except OSError:
+        return False
+
+
+def run(out_dir: Path, write_manifest: bool, manifest_path: Path = MANIFEST, force: bool = False) -> int:
+    """Export, then check (or with write_manifest, record) the hashes.
+
+    A copy already in `out_dir` that is the recorded file, made from the
+    recorded .pt, is kept and not exported again (unless `force`): a build
+    PC whose torch or ultralytics has moved on still builds with the checked
+    files. Exports go to a scratch folder beside `out_dir` and are moved into
+    place only when every file matches the record, so a failed check never
+    overwrites good copies."""
     recorded = load_manifest(manifest_path).get("models", {})
-    now = versions()
     entries: dict[str, dict] = {}
     problems: list[str] = []
+    todo: list[tuple[str, bool, Path, str, dict | None]] = []
 
     for name, needed in MODELS:
         pt = find_weights(name)
@@ -224,37 +244,57 @@ def run(out_dir: Path, write_manifest: bool, manifest_path: Path = MANIFEST) -> 
             problems.append(f"{name} is not the recorded file (sha256 {pt_hash}, recorded {want['source_sha256']})")
             continue
         out = out_dir / onnx_name(name)
-        print(f"    {name}: exporting to {out.name}")
-        export_one(pt, out)
-        entry = {
-            "source": name,
-            "source_size": pt.stat().st_size,
-            "source_sha256": pt_hash,
-            "size": out.stat().st_size,
-            "sha256": sha256(out),
-            "required": needed,
-        }
-        entries[out.name] = entry
-        print(f"      {entry['size']:,} bytes, sha256 {entry['sha256']}")
-        if want and not write_manifest and want["sha256"] != entry["sha256"]:
-            problems.append(f"{out.name} differs from the recorded export (sha256 {entry['sha256']}, "
-                            f"recorded {want['sha256']})")
+        if not write_manifest and not force and _matches(out, want):
+            print(f"    {name}: {out.name} is already the recorded file, kept")
+            entries[out.name] = want
+            continue
+        todo.append((name, needed, pt, pt_hash, want))
 
-    if problems and not write_manifest:
-        was = load_manifest(manifest_path).get("versions", {})
-        differ = [f"{k} {now[k]} (recorded {was.get(k)})" for k in now if was.get(k) != now[k]]
-        print("\nThe export does not match config/vision-onnx.json:")
-        for p in problems:
-            print(f"  - {p}")
-        if differ:
-            print("Different package versions from the ones recorded: " + ", ".join(differ) + ". "
-                  "Export with the recorded versions, or re-record with --write-manifest and check "
-                  "the new files with scripts/gpu_parity.py before committing.")
-        return 1
-    if problems:
-        for p in problems:
-            print(f"  - {p}")
-        return 1
+    now: dict = {}
+    staged: list[tuple[Path, Path]] = []
+    if todo:
+        _prepare_ultralytics()
+        now = versions()
+        out_dir.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="vision-onnx-out-", dir=str(out_dir) if todo else None) as scratch:
+        for name, needed, pt, pt_hash, want in todo:
+            out = out_dir / onnx_name(name)
+            part = Path(scratch) / out.name
+            print(f"    {name}: exporting to {out.name}")
+            export_one(pt, part)
+            entry = {
+                "source": name,
+                "source_size": pt.stat().st_size,
+                "source_sha256": pt_hash,
+                "size": part.stat().st_size,
+                "sha256": sha256(part),
+                "required": needed,
+            }
+            entries[out.name] = entry
+            staged.append((part, out))
+            print(f"      {entry['size']:,} bytes, sha256 {entry['sha256']}")
+            if want and not write_manifest and want["sha256"] != entry["sha256"]:
+                problems.append(f"{out.name} differs from the recorded export (sha256 {entry['sha256']}, "
+                                f"recorded {want['sha256']})")
+
+        if problems:
+            if not write_manifest:
+                was = load_manifest(manifest_path).get("versions", {})
+                differ = [f"{k} {now[k]} (recorded {was.get(k)})" for k in now if was.get(k) != now[k]]
+                print("\nThe export does not match config/vision-onnx.json (no file was changed):")
+                for p in problems:
+                    print(f"  - {p}")
+                if differ:
+                    print("Different package versions from the ones recorded: " + ", ".join(differ) + ". "
+                          "Export with the recorded versions (docs/RELEASING.md), or re-record with "
+                          "--write-manifest and check the new files with scripts/gpu_parity.py before "
+                          "committing.")
+            else:
+                for p in problems:
+                    print(f"  - {p}")
+            return 1
+        for part, out in staged:
+            part.replace(out)
 
     if write_manifest:
         manifest = {
@@ -269,7 +309,7 @@ def run(out_dir: Path, write_manifest: bool, manifest_path: Path = MANIFEST) -> 
         manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
         print(f"\nRecorded {len(entries)} files in {manifest_path.name}")
     else:
-        print(f"\nAll {len(entries)} exports match config/vision-onnx.json")
+        print(f"\nAll {len(entries)} copies match config/vision-onnx.json")
     return 0
 
 
@@ -278,6 +318,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--out", type=Path, default=ROOT, help="folder for the .onnx files (default: the repo root)")
     parser.add_argument("--write-manifest", action="store_true",
                         help="record the hashes in config/vision-onnx.json instead of checking them")
+    parser.add_argument("--force", action="store_true",
+                        help="export again even when a copy is already the recorded file")
     parser.add_argument("--manifest", type=Path, default=MANIFEST, help=argparse.SUPPRESS)
     parser.add_argument("--append-path", action="append", default=[], metavar="DIR",
                         help="add DIR at the end of sys.path (onnx and onnxslim kept in another environment)")
@@ -285,7 +327,7 @@ def main(argv: list[str] | None = None) -> int:
     for extra in args.append_path:
         sys.path.append(str(Path(extra)))
     try:
-        return run(args.out.resolve(), args.write_manifest, args.manifest)
+        return run(args.out.resolve(), args.write_manifest, args.manifest, args.force)
     except ExportError as e:
         print(f"\n{e}")
         return 1

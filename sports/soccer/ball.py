@@ -190,8 +190,12 @@ def _model(name: str, augment: bool = False):
     from core import yolo
 
     with _models_lock:
-        if name not in _models:
-            model = yolo.load(name, yolo.SPORTS)
+        # Only under DirectML does augmentation need a model of its own; it is
+        # loaded straight as the .pt, so no card session is made for nothing.
+        tta = bool(augment) and yolo.directml_card() is not None
+        key = (name, "augment") if tta else name
+        if key not in _models:
+            model = yolo.load(name, yolo.SPORTS, augment=tta)
             if model is None:
                 from ultralytics import YOLO
 
@@ -202,14 +206,8 @@ def _model(name: str, augment: bool = False):
                 device = torch_device()
                 if device != "cpu":
                     model.to(device)
-            _models[name] = model
-        model = _models[name]
-        if augment and getattr(model, "kind", None) == "directml":
-            key = (name, "augment")
-            if key not in _models:
-                _models[key] = yolo.load(name, yolo.SPORTS, augment=True) or model
-            model = _models[key]
-        return model
+            _models[key] = model
+        return _models[key]
 
 
 def detect(model, frame, imgsz: int) -> tuple[list, list]:

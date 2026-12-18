@@ -417,7 +417,9 @@ def _gpu_speech_state(config: dict | None) -> str | None:
 def _gpu_tracking_state(config: dict | None) -> str | None:
     """Whether tracking runs on an AMD/Intel card (core/yolo.py): "ready",
     "missing" (its ONNX copy is not here), "failed" (DirectML failed earlier
-    in this run), or None (not the DirectML path on this PC)."""
+    in this run), "unsupported" (the DirectML backend cannot be set up in this
+    ultralytics), or None (not the DirectML path on this PC). Anything but
+    "ready" means tracking runs on the processor."""
     try:
         from core import yolo
 

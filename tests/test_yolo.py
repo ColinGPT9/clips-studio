@@ -40,7 +40,9 @@ class Result:
 
 class FakeYolo:
     """Records how it was made and every predict call. A path in `failing`
-    raises on predict (a DirectML failure when it is the .onnx)."""
+    raises on predict: for the .onnx a DirectMLError, as the real backend's
+    forward() raises for an ONNX Runtime error. The frame "bad" raises a
+    ValueError on any model (an error that is not about the card)."""
 
     made: ClassVar[list] = []
     failing: ClassVar[set] = set()
@@ -58,8 +60,13 @@ class FakeYolo:
 
     def predict(self, frame, **kw):
         self.calls.append((frame, kw))
+        if isinstance(frame, str) and frame == "bad":
+            raise ValueError("the frame is empty")
         if any(self.path.endswith(f) for f in type(self).failing):
-            raise RuntimeError("887A0005 the GPU device instance has been suspended")
+            error = RuntimeError("887A0005 the GPU device instance has been suspended")
+            if self.path.endswith(".onnx"):
+                raise dml.DirectMLError(f"RuntimeError: {error}") from error
+            raise error
         return [Result(Path(self.path).name)]
 
 
@@ -242,6 +249,30 @@ def test_a_failure_of_the_pt_after_the_swap_is_not_hidden(fake):
         det.predict("frame")
 
 
+def test_an_error_that_is_not_about_the_card_is_raised_as_it_is(fake):
+    """A bad frame raises on the .pt too: it must not move the stage to the
+    processor for the rest of the run."""
+    f = fake()
+    det = yolo.load("yolov8n-pose.pt")
+    with pytest.raises(ValueError, match="the frame is empty"):
+        det.predict("bad")
+    assert det.kind == "directml" and dml.failed(yolo.TRACKING) is None
+    assert det.predict("good")[0].src == "yolov8n-pose.onnx"
+    assert "failed partway" not in f.out.readouterr().out
+
+
+def test_non_finite_outputs_are_a_directml_error():
+    np = pytest.importorskip("numpy", reason="CI's light install has no numpy")
+    yolo._check_finite([np.zeros((1, 56, 8), np.float32), np.arange(3)])
+    for bad in (np.nan, np.inf, -np.inf):
+        out = np.zeros((1, 56, 8), np.float32)
+        out[0, 4, 2] = bad
+        with pytest.raises(dml.DirectMLError, match="non-finite"):
+            yolo._check_finite([out])
+    with pytest.raises(dml.DirectMLError):
+        yolo._check_finite(np.full((2, 2), np.nan, np.float32))
+
+
 def test_the_injected_failure_hook(fake, monkeypatch):
     fake()
     monkeypatch.setenv(yolo.FAIL_ENV, "2")
@@ -296,10 +327,35 @@ def test_registration_failure_uses_the_pt_without_marking_directml_failed(fake, 
         raise RuntimeError("ultralytics' ONNX backend is Something, not the one this version was built for")
 
     monkeypatch.setattr(yolo, "_install", refuse)
+    # Preflight and the bug report say so before any job, and after one.
+    assert yolo.tracking_state() == "unsupported"
+    assert yolo.describe()["tracking"] == "CPU (the DirectML backend could not be set up)"
     det = yolo.load("yolov8n-pose.pt")
     assert det.kind == "pt"
     assert "the DirectML backend could not be set up" in f.out.readouterr().out
     assert dml.failed(yolo.TRACKING) is None
+    assert yolo.describe()["tracking"].startswith("CPU (the DirectML backend could not be set up")
+
+
+def test_the_report_says_where_tracking_actually_ran(fake, monkeypatch):
+    f = fake()
+    det = yolo.load("yolov8n-pose.pt")
+    f.Yolo.failing.add("yolov8n-pose.onnx")
+    det.predict("frame")
+    assert yolo.describe()["tracking"].startswith("CPU (DirectML failed: RuntimeError: 887A0005")
+
+
+def test_a_failed_install_is_remembered_for_preflight(monkeypatch):
+    """The real _install: a backend map it does not know is reported."""
+    pytest.importorskip("torch", reason="CI's light install has no PyTorch")
+    pytest.importorskip("ultralytics", reason="CI's light install has no ultralytics")
+    from ultralytics.nn.autobackend import AutoBackend
+
+    monkeypatch.setattr(yolo, "_BACKEND_CLASS", None)
+    monkeypatch.setattr(yolo, "_INSTALL_ERROR", None)
+    monkeypatch.setitem(AutoBackend._BACKEND_MAP, "onnx", type("SomethingElse", (), {}))
+    assert "SomethingElse" in yolo.backend_ready()
+    assert "SomethingElse" in yolo._INSTALL_ERROR
 
 
 def test_test_time_augmentation_keeps_ebard_on_the_pt(fake):
@@ -311,6 +367,11 @@ def test_test_time_augmentation_keeps_ebard_on_the_pt(fake):
     f = fake()
     ball._models.clear()
     try:
+        # Asked for with augmentation only: no DirectML session is made.
+        tta_only = ball._model("BODD_yolov8n_0001.pt", augment=True)
+        assert tta_only.kind == "pt" and [Path(m.path).name for m in f.Yolo.made] == ["BODD_yolov8n_0001.pt"]
+        ball._models.clear()
+        yolo._reset()
         plain = ball._model("BODD_yolov8n_0001.pt")
         tta = ball._model("BODD_yolov8n_0001.pt", augment=True)
         assert plain.kind == "directml" and tta.kind == "pt" and tta.device == "cpu"
@@ -521,3 +582,62 @@ def test_an_onnx_file_nobody_registered_keeps_ultralytics_own_loading(real_copy,
     model.predict(real_copy.np.zeros((64, 64, 3), real_copy.np.uint8), device="cpu", verbose=False)
     assert model.predictor.model.backend.session.get_providers() == ["CPUExecutionProvider"]
     assert real_copy.asked, "ultralytics' own load_model ran (its requirement check is the sign)"
+
+
+def test_a_card_that_returns_nan_moves_the_job_to_the_processor(real_copy, monkeypatch):
+    """A bad driver can return NaN without an error; ultralytics' NMS would
+    drop those boxes and the tracker would see no one. It counts as DirectML
+    failing: the same frame reruns on the .pt on the processor."""
+    from ultralytics import YOLO
+
+    np = real_copy.np
+    state = {"nan": False}
+    real_session = dml.session
+
+    class Session:
+        def __init__(self, inner):
+            self.inner = inner
+
+        def __getattr__(self, attr):
+            return getattr(self.inner, attr)
+
+        def run(self, names, feeds, *a, **k):
+            out = self.inner.run(names, feeds, *a, **k)
+            return [np.full_like(o, np.nan) for o in out] if state["nan"] else out
+
+    monkeypatch.setattr(dml, "session", lambda *a, **k: Session(real_session(*a, **k)))
+    frame = (np.random.default_rng(1).random((360, 640, 3)) * 255).astype(np.uint8)
+    det = yolo.load("yolov8n.pt", yolo.SPORTS)
+    assert det.kind == "directml", det.why
+    state["nan"] = True
+    got = det.predict(frame, conf=0.01, imgsz=640, verbose=False)[0]
+    assert det.kind == "pt" and "non-finite" in dml.failed(yolo.SPORTS)
+    want = YOLO(real_copy.pt).predict(frame, conf=0.01, imgsz=640, device="cpu", verbose=False)[0]
+    assert len(got.boxes) == len(want.boxes)
+    # From the start (the load's test inference): the .pt on the processor.
+    dml._reset()
+    yolo._reset()
+    assert yolo.load("yolov8n.pt", yolo.TRACKING).kind == "pt"
+    assert "non-finite" in dml.failed(yolo.TRACKING)
+
+
+def test_an_onnx_runtime_error_in_forward_is_a_directml_error(real_copy, monkeypatch):
+    np = real_copy.np
+    det = yolo.load("yolov8n.pt", yolo.SPORTS)
+    assert det.kind == "directml", det.why
+    backend = det.yolo.predictor.model.backend
+
+    class Broken:
+        def __init__(self, inner):
+            self.inner = inner
+
+        def __getattr__(self, attr):
+            return getattr(self.inner, attr)
+
+        def run(self, *a, **k):
+            raise RuntimeError("887A0005 device removed")
+
+    for shape, session in list(backend._dml_sessions.items()):
+        backend._dml_sessions[shape] = Broken(session)
+    det.predict(np.zeros((360, 640, 3), np.uint8), conf=0.25, verbose=False)
+    assert det.kind == "pt" and "887A0005" in dml.failed(yolo.SPORTS)

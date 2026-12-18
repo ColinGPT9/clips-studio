@@ -134,3 +134,14 @@ def test_an_info_report_never_fails_the_run():
 
 def test_the_vision_stages_are_registered():
     assert {"yolo-pose", "yolo-detect", "yolo-sports", "tracker-crop"} <= set(gp.STAGES)
+
+
+def test_tf32_is_turned_off_for_the_reference_and_put_back():
+    """The vision marks hold DirectML against CUDA's exact fp32 maths."""
+    torch = pytest.importorskip("torch")
+    b = torch.backends
+    before = (b.cudnn.allow_tf32, b.cuda.matmul.allow_tf32)
+    with gp._TF32(False):
+        if torch.cuda.is_available():
+            assert (b.cudnn.allow_tf32, b.cuda.matmul.allow_tf32) == (False, False)
+    assert (b.cudnn.allow_tf32, b.cuda.matmul.allow_tf32) == before

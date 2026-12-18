@@ -25,6 +25,7 @@ config/client_secret.json
 # (the hashes are committed in config/vision-onnx.json, the files are not)
 /yolov8n*.onnx
 /BODD_yolov8n_*.onnx
+/vision-onnx-out-*/
 
 # Desktop app build artifacts
 ui/node_modules/
