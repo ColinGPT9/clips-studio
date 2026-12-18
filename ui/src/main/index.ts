@@ -38,7 +38,15 @@ import {
   watchEditorWindow
 } from './editor'
 import { modelsFolder, STORAGE_EXIT_CODE } from './storageLocation'
-import { clearStaleCancel, currentFolder, localAppData, setupStorageMove, storageProblem, testPendingSwitch } from './storageMove'
+import {
+  clearStaleCancel,
+  currentFolder,
+  isMoving,
+  localAppData,
+  setupStorageMove,
+  storageProblem,
+  testPendingSwitch
+} from './storageMove'
 import { noteEngineLog, noteOllamaLog, openEngineLog, shouldRestartEngine } from './engineLog'
 import { setupMediaPermissions } from './mediaPermissions'
 
@@ -1006,6 +1014,7 @@ if (!app.requestSingleInstanceLock()) {
     setupStorageMove({
       window: () => mainWindow,
       apiPort: API_PORT,
+      secret: SESSION_SECRET,
       startChildren: () => {
         startOllama()
         startBackend()
@@ -1048,6 +1057,23 @@ app.on('window-all-closed', () => {
 // then anyway).
 let askingToQuit = false
 app.on('before-quit', (event) => {
+  // Moving the library (Settings > "Where Clips Kitty keeps its files"):
+  // not while it runs. Stop is on the moving screen. Windows ending the
+  // session still gets through; the mover then stops by itself, saying so,
+  // and the old folder is used as before.
+  if (!quitting && !isInstallingUpdate() && isMoving()) {
+    event.preventDefault()
+    const win = mainWindow && !mainWindow.isDestroyed() ? mainWindow : null
+    if (win) {
+      win.show()
+      void dialog.showMessageBox(win, {
+        type: 'info',
+        message: 'Clips Kitty is moving your files.',
+        detail: 'Press Stop on the moving screen first, or wait until the move finishes. Your files stay where they are until the copy has been checked.'
+      })
+    }
+    return
+  }
   if (!quitting && !isInstallingUpdate()) {
     event.preventDefault()
     if (askingToQuit) return // quit asked for again while the question is up

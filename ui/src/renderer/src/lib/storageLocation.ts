@@ -51,6 +51,10 @@ export function refusalText(answer: StorageCheck): string {
       })
     case 'not_empty':
       return t('Pick an empty folder.')
+    case 'downloads':
+      return t('Windows can clean up old files in Downloads by itself. Pick another folder.')
+    case 'partial_left':
+      return t('An earlier move stopped part way. Carry on with it or remove the partial copy first.')
     default:
       return t("Clips Kitty can't use that folder. Pick another one.")
   }
@@ -89,6 +93,12 @@ export function stopText(reason: string | undefined, detail: string | undefined,
   switch (reason) {
     case 'cancelled':
       return t('You stopped the move. Your files are where they were.')
+    case 'app_closed':
+      return t('Clips Kitty was closed during the move, so it stopped. Your files are where they were.')
+    case 'busy':
+      return t('A move is already running.')
+    case 'partial_left':
+      return t('An earlier move stopped part way. Carry on with it or remove the partial copy first.')
     case 'no_space':
       return fill(t('{drive} ran out of space.'), { drive })
     case 'unplugged':

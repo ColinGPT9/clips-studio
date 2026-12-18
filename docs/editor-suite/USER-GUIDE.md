@@ -466,19 +466,29 @@ To go back, press **Use the default folder** in the same card.
   only what it copied there).
 - Removing the old copy deletes only files that were copied and checked. A file that changed after
   the move stays, and Clips Kitty lists it.
+- Clips Kitty can't be closed while it moves; press **Stop** first. Clips Kitty Editor's recent
+  projects and the app's file pickers follow the files to the new folder.
+- A folder linked into Clips Kitty's folder (a junction to your own videos) is never copied or
+  emptied: the new folder links to the same place.
 
 ### Folders it won't use
 
-Windows' own folders, the folder Clips Kitty is installed in, its app data folder, OneDrive and
-other synced folders, network drives, FAT32 drives (they can't hold files over 4 GB) and drives
-without enough space. Clips Kitty says which one in a sentence and lets you pick another.
+Windows' own folders (also Windows.old and the $ folders at the top of a drive), the folder
+Clips Kitty is installed in, anything in AppData, Downloads (Windows can clean it up by itself),
+OneDrive and other synced folders, network drives, FAT32 drives (they can't hold files over 4 GB)
+and drives without enough space. Clips Kitty says which one in a sentence and lets you pick
+another. While a move that stopped part way still has its partial copy, finish it with **Carry on**
+or remove it first.
 
 ### When the drive is missing
 
 If the drive with your files is unplugged when Clips Kitty starts, it shows "Clips Kitty can't find
 its files" instead of starting an empty library. Plug the drive in and press **Try again**. If the
 drive came back as another letter, Clips Kitty finds it and offers **Use them**. **Find my
-files...** lets you point at the folder yourself.
+files...** lets you point at the folder yourself. If you kept the old copy, **Use the older copy
+from (date)** starts from it; clips made after that date stay on the missing drive, untouched, and
+**Change folder...** then **Use the files in this folder** switches back to them once the drive is
+plugged in.
 
 ### After reinstalling
 

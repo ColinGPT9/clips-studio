@@ -109,3 +109,31 @@ async function save(text: string): Promise<void> {
     await fsp.rm(temp, { force: true }).catch(() => undefined)
   }
 }
+
+/**
+ * After the library moved to another folder (Settings > "Where Clips Kitty
+ * keeps its files"): every remembered folder that was inside it is moved
+ * the same way by `move`, so a picker opens in the new folder, not the old
+ * copy. Folders elsewhere are left as they are.
+ */
+export async function moveRememberedFolders(move: (folder: string) => string): Promise<void> {
+  try {
+    const current = await load()
+    let changed = false
+    for (const kind of KINDS) {
+      const folder = current[kind]
+      if (!folder) continue
+      const moved = move(folder)
+      if (moved !== folder && usable(moved)) {
+        current[kind] = moved
+        changed = true
+      }
+    }
+    if (!changed) return
+    const snapshot = JSON.stringify(current)
+    writing = writing.then(() => save(snapshot)).catch(() => undefined)
+    await writing
+  } catch {
+    // Only a convenience: the picker falls back to its default folder.
+  }
+}

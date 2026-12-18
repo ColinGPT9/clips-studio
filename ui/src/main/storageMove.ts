@@ -11,13 +11,18 @@ import { app, BrowserWindow, dialog, ipcMain, powerSaveBlocker, shell } from 'el
 import { spawn } from 'node:child_process'
 import { existsSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { editorConfigFolders } from './editor'
+import { moveRememberedFolders } from './pickerFolders'
 import {
   CANCEL_NAME,
   dataFolder,
-  findOnOtherDrives,
+  findOnOtherDrivesAsync,
   judgeFolder,
+  movedPrefix,
   readJournal,
+  readPointer,
   repoint,
+  rewriteRecents,
   startEmpty,
   storageHome,
   storageStatus,
@@ -28,6 +33,8 @@ import {
 interface Deps {
   window: () => BrowserWindow | null
   apiPort: number
+  /** The engine's session secret, for /storage/location/resume. */
+  secret: string
   startChildren: () => void
   stopChildren: () => void
   closeEditor: (waitMs: number) => Promise<void>
@@ -120,6 +127,44 @@ async function getJson(path: string): Promise<Record<string, unknown> | null> {
   }
 }
 
+/** Let the engine take new work again (the queue, scheduled posts, channel
+ *  watch): after a move was called off before the engine stopped, and once
+ *  a new folder passed its start test. */
+async function resumeEngine(): Promise<void> {
+  try {
+    await fetch(`http://127.0.0.1:${deps?.apiPort ?? 8765}/storage/location/resume`, {
+      method: 'POST',
+      headers: { 'X-Clips-Kitty-Session': deps?.secret ?? '' }
+    })
+  } catch {
+    // No engine answering: a new one starts with nothing held.
+  }
+}
+
+/** After a finished move: what this process and Clips Kitty Editor remember
+ *  by path follows the files (the editor's recent projects, the pickers'
+ *  last folders), so nothing opens the old copy by mistake. */
+async function followTheFiles(source: string, target: string): Promise<void> {
+  const olds = [source, ...(readPointer(home())?.previous ?? [])].filter((p) => !sameFolder(p, target))
+  for (const folder of editorConfigFolders()) {
+    try {
+      rewriteRecents(join(folder, 'recents.json'), olds, target)
+    } catch {
+      // Only a convenience: the editor still lists the project, and the
+      // app opens it from the library by id.
+    }
+  }
+  await moveRememberedFolders((folder) => movedPrefix(folder, olds, target))
+}
+
+/** A move that switched has passed its start test: the journal says done,
+ *  the engine may start new work, and remembered paths follow the files. */
+async function confirmSwitch(source: string, target: string): Promise<void> {
+  await runMover(['--mark-done'], () => undefined)
+  await resumeEngine()
+  await followTheFiles(source, target)
+}
+
 function sameFolder(a: unknown, b: unknown): boolean {
   if (typeof a !== 'string' || typeof b !== 'string') return false
   const norm = (p: string): string => p.replace(/[\\/]+$/, '').replace(/\//g, '\\').toLowerCase()
@@ -155,7 +200,7 @@ export async function testPendingSwitch(): Promise<void> {
   if (state !== 'switched' && state !== 'settings_applied') return
   const ok = await startTest(String(journal?.target ?? ''), journal?.clips)
   if (ok) {
-    await runMover(['--mark-done'], () => undefined)
+    await confirmSwitch(String(journal?.source ?? ''), String(journal?.target ?? ''))
     return
   }
   deps?.stopChildren()
@@ -164,12 +209,27 @@ export async function testPendingSwitch(): Promise<void> {
   deps?.startChildren()
 }
 
+/** Why a move can't start now, before the engine is asked to hold new
+ *  work: another move is running, or Clips Kitty Editor is exporting. */
+async function whyNotNow(): Promise<string | null> {
+  if (!deps || moving) return 'busy'
+  if (await deps.editorExporting()) return 'exporting'
+  return null
+}
+
 async function move(target: string): Promise<Record<string, unknown>> {
+  // Taken before anything is awaited, so two clicks can't start two moves.
   if (!deps || moving) return { result: 'busy' }
-  if (await deps.editorExporting()) return { result: 'stopped', reason: 'exporting' }
   moving = true
-  const blocker = powerSaveBlocker.start('prevent-app-suspension')
+  let blocker: number | null = null
   try {
+    if (await deps.editorExporting()) {
+      // The engine was told to hold new work (/prepare) and is not being
+      // stopped: let it carry on now, or nothing would start until a restart.
+      await resumeEngine()
+      return { result: 'stopped', reason: 'exporting' }
+    }
+    blocker = powerSaveBlocker.start('prevent-app-suspension')
     // The editor saves and closes first, then the engine and Ollama stop
     // (they would otherwise hold the files being copied).
     await deps.closeEditor(10000).catch(() => undefined)
@@ -190,7 +250,7 @@ async function move(target: string): Promise<Record<string, unknown>> {
     deps.startChildren()
     const ok = await startTest(target, last.clips)
     if (ok) {
-      await runMover(['--mark-done'], () => undefined)
+      await confirmSwitch(String(readJournal(home())?.source ?? ''), target)
       return { result: 'done', target, clips: last.clips, not_moved: last.not_moved ?? [] }
     }
     deps.stopChildren()
@@ -198,7 +258,7 @@ async function move(target: string): Promise<Record<string, unknown>> {
     deps.startChildren()
     return { result: 'went_back', target }
   } finally {
-    powerSaveBlocker.stop(blocker)
+    if (blocker !== null) powerSaveBlocker.stop(blocker)
     moving = false
   }
 }
@@ -217,10 +277,10 @@ function openable(path: unknown): boolean {
 export function setupStorageMove(options: Deps): void {
   deps = options
 
-  ipcMain.handle('storage:status', () => {
+  ipcMain.handle('storage:status', async () => {
     const problem = storageProblem()
     const folder = currentFolder()
-    if (problem && folder.pointer) lastFound = findOnOtherDrives(folder.pointer)
+    if (problem && folder.pointer) lastFound = await findOnOtherDrivesAsync(folder.pointer)
     return {
       problem: problem ? { ...problem, found: lastFound?.found ?? null, older: lastFound?.older ?? null } : null,
       notice,
@@ -244,6 +304,13 @@ export function setupStorageMove(options: Deps): void {
     if (result.canceled || !result.filePaths[0]) return null
     lastPicked = result.filePaths[0]
     return lastPicked
+  })
+
+  // Asked before /prepare, so a move that can't start never holds the
+  // engine's work in the first place.
+  ipcMain.handle('storage:can-move', async () => {
+    const why = await whyNotNow()
+    return why ? { ok: false, reason: why } : { ok: true }
   })
 
   ipcMain.handle('storage:move', async (_event, target: unknown) => {
@@ -301,6 +368,21 @@ export function setupStorageMove(options: Deps): void {
     if (storageProblem()) return { ok: false, why: 'none' }
     deps?.startChildren()
     return { ok: true }
+  })
+
+  // The live folder's drive is missing and an older copy of the library is
+  // still there (a kept old copy): use it, on the person's word. The newer
+  // files on the missing drive are not touched, and Settings can switch
+  // back to them when the drive is plugged in again.
+  ipcMain.handle('storage:use-older', () => {
+    const h = home()
+    const older = lastFound?.older?.path
+    const pointer = currentFolder().pointer
+    if (!h || !older || judgeFolder(older, pointer) !== 'older') return false
+    repoint(h, pointer, older)
+    if (storageProblem()) return false
+    deps?.startChildren()
+    return true
   })
 
   ipcMain.handle('storage:start-empty', () => {
