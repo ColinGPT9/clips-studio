@@ -14,6 +14,7 @@ import json
 import os
 import sqlite3
 import sys
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -420,7 +421,7 @@ def test_carry_on_drops_the_movers_copy_of_a_deleted_file(home, tmp_path, monkey
     data = home / "data"
     make_library(data)
     target = tmp_path / "E"
-    monkeypatch.setattr(storage_move, "_count_clips", lambda db: 0)  # this test deletes a clip file only
+    monkeypatch.setattr(storage_move, "_count_clips", lambda db, scratch=None: 0)  # this test deletes a clip file only
     real = storage_move._copy_file
 
     def stop_at_end(src, dst, prog, cancel, rel):
@@ -572,7 +573,7 @@ def test_move_back_writes_a_pointer_to_the_default(home, tmp_path, monkeypatch):
     (target / "logs" / "engine.log").write_text("the moved one", encoding="utf-8")
     answer = storage_move.check_target(data, data_dir=target, home=home, env={"LOCALAPPDATA": str(home.parent)},
                                        source_bytes=10)
-    assert answer["kind"] == "fine"
+    assert answer["kind"] == "fine", answer
     _move(home, target, data)
     pointer = paths.read_pointer(home)
     assert storage_move.same_folder(pointer["path"], data) and pointer["generation"] == 2
@@ -714,3 +715,434 @@ def test_the_command_checks_the_target_itself(home, tmp_path, capsys):
     assert paths.read_pointer(home)["path"] == str(tmp_path / "E")
     assert storage_move.cli(["--mark-done"]) == 0
     assert storage_move.read_journal(home)["state"] == "done"
+
+
+# === review round 1: the holes the first review found, each with the case that showed it ===
+
+WINDOWS = os.name == "nt"
+
+
+def _stop_after_first_copy(monkeypatch):
+    real = storage_move._copy_file
+    seen = []
+
+    def stop(src, dst, prog, cancel, rel):
+        real(src, dst, prog, cancel, rel)
+        seen.append(rel)
+        cancel.write_text("stop", encoding="utf-8")
+
+    monkeypatch.setattr(storage_move, "_copy_file", stop)
+    return real
+
+
+# --- the install folder (finding 7) -------------------------------------------------------------
+
+def test_the_install_folder_itself_is_never_a_target(home, tmp_path, monkeypatch):
+    install = tmp_path / "Clips Kitty"
+    exe = install / "resources" / "backend" / "api.exe"
+    exe.parent.mkdir(parents=True)
+    exe.write_bytes(b"")
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "executable", str(exe))
+    dirs = storage_move.install_dirs()
+    assert any(storage_move.same_folder(d, install) for d in dirs)
+    data = home / "data"
+    make_library(data)
+    # Picking the install folder gives <install>\Clips Kitty: refused, since
+    # an update or the uninstaller empties all of the install folder.
+    answer = _check(home, install, data, install_dirs=dirs)
+    assert answer["kind"] == "refused" and answer["reason"] == "install"
+
+
+# --- junctions on Python 3.11 (finding 8) -------------------------------------------------------
+
+def _junction(link: Path, to: Path) -> None:
+    import _winapi
+
+    _winapi.CreateJunction(str(to), str(link))
+
+
+@pytest.mark.skipif(not WINDOWS, reason="junctions are Windows only")
+def test_a_junction_is_seen_on_this_python(tmp_path):
+    real = tmp_path / "real"
+    real.mkdir()
+    _junction(tmp_path / "link", real)
+    assert storage_move._is_junction(str(tmp_path / "link"))
+    assert not storage_move._is_junction(str(real))
+
+
+@pytest.mark.skipif(not WINDOWS, reason="junctions are Windows only")
+def test_a_junction_to_the_persons_own_folder_is_never_emptied(home, tmp_path):
+    data = home / "data"
+    make_library(data)
+    mine = tmp_path / "MyVideos"
+    mine.mkdir()
+    (mine / "a.mp4").write_bytes(b"a" * 100)
+    (mine / "b.mp4").write_bytes(b"b" * 100)
+    (mine / "empty-folder").mkdir()
+    _junction(data / "my-downloads", mine)
+    target = tmp_path / "E"
+    _move(home, data, target)
+    storage_move.mark_done(home)
+    manifest = paths.read_json(target / storage_move.MANIFEST_NAME)
+    assert not any("my-downloads" in e["rel"] for e in manifest["files"])
+    # The copy has a junction leading to the same folder, not a copy of it.
+    assert storage_move._is_junction(str(target / "my-downloads"))
+    assert storage_move.same_folder(os.path.realpath(target / "my-downloads"), mine)
+    storage_move.remove_old(home)
+    assert (mine / "a.mp4").read_bytes() == b"a" * 100
+    assert (mine / "b.mp4").read_bytes() == b"b" * 100
+    assert (mine / "empty-folder").is_dir()
+
+
+@pytest.mark.skipif(not WINDOWS, reason="junctions are Windows only")
+def test_a_junction_inside_the_library_points_at_the_new_folder(home, tmp_path):
+    data = home / "data"
+    make_library(data)
+    _junction(data / "clips-link", data / "clips")
+    target = tmp_path / "E"
+    _move(home, data, target)
+    assert storage_move.same_folder(os.path.realpath(target / "clips-link"), target / "clips")
+
+
+# --- Carry on uses the partial copy as it is (findings 9 and 15) ---------------------------------
+
+def test_carry_on_resumes_in_the_same_folder(home, tmp_path, monkeypatch):
+    data = home / "data"
+    make_library(data)
+    target = tmp_path / "E" / "Lib"
+    real = _stop_after_first_copy(monkeypatch)
+    with pytest.raises(storage_move.MoveStopped):
+        _move(home, data, target)
+    assert any(target.iterdir())
+    answer = _check(home, target, data)
+    assert answer["kind"] == "fine" and storage_move.same_folder(answer["final"], target), answer
+    monkeypatch.setattr(storage_move, "_copy_file", real)
+    _move(home, data, answer["final"])
+    assert storage_move.same_folder(paths.read_pointer(home)["path"], target)
+    assert not (target / "Clips Kitty").exists()
+
+
+def test_carry_on_after_a_crash_between_marker_and_pointer(home, tmp_path):
+    data = home / "data"
+    make_library(data)
+    target = tmp_path / "E"
+    _move(home, data, target)
+    # As if killed after the marker but before the pointer: the journal says
+    # copying, the target has the new marker, the pointer is the old one.
+    (home / paths.POINTER_NAME).unlink()
+    journal = storage_move.read_journal(home)
+    journal["state"] = "stopped"
+    storage_move._write_journal(home, journal)
+    assert paths.read_marker(target)["generation"] == 1
+    answer = _check(home, target, data)
+    assert answer["kind"] == "fine" and storage_move.same_folder(answer["final"], target), answer
+
+
+def test_a_second_move_is_refused_while_a_partial_copy_is_left(home, tmp_path, monkeypatch):
+    data = home / "data"
+    make_library(data)
+    _stop_after_first_copy(monkeypatch)
+    with pytest.raises(storage_move.MoveStopped):
+        _move(home, data, tmp_path / "E")
+    before = storage_move.read_journal(home)
+    assert _check(home, tmp_path / "F", data)["reason"] == "partial_left"
+    with pytest.raises(storage_move.MoveStopped) as e:
+        storage_move.run_move(data, tmp_path / "F", home=home, extras=[], waits=NO_WAIT)
+    assert e.value.reason == "partial_left"
+    after = storage_move.read_journal(home)
+    assert after["target"] == before["target"] and after["state"] == "stopped"
+    assert not (tmp_path / "F").exists()
+
+
+# --- a kept old copy survives a second move (findings 4 and 19) ---------------------------------
+
+def test_a_kept_old_copy_is_still_removed_after_a_second_move(home, tmp_path):
+    data = home / "data"
+    make_library(data)
+    first, second = tmp_path / "E", tmp_path / "F"
+    _move(home, data, first)
+    storage_move.mark_done(home)
+    _move(home, first, second)
+    storage_move.mark_done(home)
+    journal = storage_move.read_journal(home)
+    assert journal["earlier"][0]["source"] == str(data)
+    from server.storage_api import _old_copy_bytes
+
+    assert _old_copy_bytes(journal) > 2 * 5000  # both copies' downloads at least
+    storage_move.remove_old(home)
+    for old in (data, first):
+        assert not (old / "clips" / "clip_0.mp4").exists()
+        assert not (old / "downloads" / "v.mp4").exists()
+    assert (second / "clips" / "clip_0.mp4").exists()
+    assert storage_move.read_journal(home) is None
+
+
+# --- leftovers after a finished move (finding 6) ------------------------------------------------
+
+def test_leftovers_go_after_done_and_remove(home, tmp_path):
+    data = home / "data"
+    make_library(data)
+    settings = home / "settings.yaml"
+    settings.write_text(f"paths:\n  export_dir: {data / 'exports'}\n", encoding="utf-8")
+    target = tmp_path / "E"
+    _move(home, data, target, settings=str(settings))
+    assert Path(str(settings) + storage_move.SETTINGS_BEFORE).exists()
+    storage_move.mark_done(home)
+    assert not Path(str(settings) + storage_move.SETTINGS_BEFORE).exists()
+    storage_move.remove_old(home)
+    assert not (data / "cache").exists() and not (data / "tmp").exists()
+    assert paths.read_marker(data) is None
+    # Electron's own logs stay where they are.
+    assert (data / "logs").is_dir()
+
+
+# --- the clip count never needs C: (finding 13) -------------------------------------------------
+
+def test_the_clip_count_copy_uses_the_target_not_temp(home, tmp_path, monkeypatch):
+    data = home / "data"
+    make_library(data)
+    held = sqlite3.connect(data / "state.db")
+    try:
+        held.execute("PRAGMA journal_mode=WAL")
+        held.execute("PRAGMA wal_autocheckpoint=0")
+        held.execute("INSERT INTO clips (path, render_opts) VALUES ('x', '{}')")
+        held.commit()
+        assert (data / "state.db-wal").stat().st_size > 0
+        monkeypatch.setattr(tempfile, "tempdir", str(tmp_path / "no-such-temp"))
+        result, _events = _move(home, data, tmp_path / "E")
+        assert result["clips"] == 4
+    finally:
+        held.close()
+
+
+# --- the legacy models folder in both places (finding 16) ---------------------------------------
+
+def test_the_same_manifest_in_both_models_folders_does_not_stop_the_move(home, tmp_path):
+    data = home / "data"
+    make_library(data)
+    (data / "models" / "manifests" / "gemma").write_text("from data", encoding="utf-8")
+    legacy = tmp_path / "Clips Kitty" / "data" / "models"
+    (legacy / "manifests").mkdir(parents=True)
+    (legacy / "manifests" / "gemma").write_text("the legacy one, in use", encoding="utf-8")
+    target = tmp_path / "E"
+    _move(home, data, target, extras=[(legacy, "models")])
+    assert (target / "models" / "manifests" / "gemma").read_text(encoding="utf-8") == "the legacy one, in use"
+    storage_move.mark_done(home)
+    storage_move.remove_old(home)
+    # The data folder's own file was not copied, so it is never removed.
+    assert (data / "models" / "manifests" / "gemma").read_text(encoding="utf-8") == "from data"
+
+
+# --- refused places (findings 12, 17, 18) -------------------------------------------------------
+
+def test_anything_under_appdata_is_refused(home, tmp_path):
+    data = home / "data"
+    make_library(data)
+    appdata = tmp_path / "AppData"
+    for sub in ("Local", "LocalLow", "Roaming"):
+        (appdata / sub).mkdir(parents=True)
+    env = {"LOCALAPPDATA": str(appdata / "Local"), "APPDATA": str(appdata / "Roaming")}
+    assert _check(home, appdata, data, env)["reason"] == "appdata"
+    assert _check(home, appdata / "LocalLow" / "x", data, env)["reason"] == "appdata"
+
+
+def test_folders_windows_cleans_are_refused(home, tmp_path):
+    data = home / "data"
+    make_library(data)
+    profile = tmp_path / "Me"
+    (profile / "Downloads").mkdir(parents=True)
+    env = {"USERPROFILE": str(profile)}
+    assert _check(home, profile / "Downloads" / "Clips", data, env)["reason"] == "downloads"
+    if WINDOWS:
+        drive = os.path.splitdrive(str(tmp_path))[0] + "\\"
+        assert _check(home, Path(drive) / "Windows.old" / "x", data, env)["reason"] == "windows"
+        assert _check(home, Path(drive) / "$WINDOWS.~BT" / "x", data, env)["reason"] == "windows"
+
+
+@pytest.mark.skipif(not WINDOWS, reason="symbolic links to a share are a Windows case")
+def test_a_link_to_a_share_is_refused(home, tmp_path, monkeypatch):
+    data = home / "data"
+    make_library(data)
+    monkeypatch.setattr(os.path, "realpath", lambda p, **kw: "\\\\server\\share\\x"
+                        if "netlink" in str(p) else os.path.abspath(str(p)))
+    assert _check(home, tmp_path / "netlink", data)["reason"] == "network"
+
+
+def test_a_folder_inside_the_real_data_folder_is_refused(home, tmp_path, monkeypatch):
+    data = home / "data"
+    make_library(data)
+    via = tmp_path / "via-link"
+    real_realpath = os.path.realpath
+
+    def realpath(p, **kw):
+        if storage_move.same_folder(p, via):
+            return str(data)
+        return real_realpath(p, **kw)
+
+    monkeypatch.setattr(os.path, "realpath", realpath)
+    answer = _check(home, data / "sub", via)
+    assert answer["kind"] == "refused" and answer["reason"] in ("nested", "not_empty")
+
+
+# --- an older copy, and a newer one (finding 10) ------------------------------------------------
+
+def test_a_newer_copy_of_this_library_can_be_used(home, tmp_path):
+    data = home / "data"
+    make_library(data)
+    newer = tmp_path / "E"
+    make_library(newer)
+    paths.write_json_atomic(newer / paths.MARKER_NAME, {"data_id": "lib-1", "generation": 3})
+    assert _check(home, newer, data)["kind"] == "library"
+    older = tmp_path / "F"
+    make_library(older)
+    paths.write_json_atomic(data / paths.MARKER_NAME, {"data_id": "lib-1", "generation": 2})
+    paths.write_json_atomic(older / paths.MARKER_NAME, {"data_id": "lib-1", "generation": 1})
+    assert _check(home, older, data)["kind"] == "older_copy"
+
+
+# --- Remove the partial copy after a stopped move back (finding 19) ------------------------------
+
+def test_a_stopped_move_back_keeps_the_older_copys_marker(home, tmp_path, monkeypatch):
+    data = home / "data"
+    make_library(data)
+    target = tmp_path / "E"
+    _move(home, data, target)
+    storage_move.mark_done(home)
+    old_marker = paths.read_marker(data)
+
+    def crash_at_switch(path):
+        raise storage_move.MoveStopped("copy_error", "stopped right before the switch")
+
+    # Back into the default folder, over the older copy; stops after the new
+    # marker was written there, right before the pointer.
+    monkeypatch.setattr(storage_move, "volume_serial", crash_at_switch)
+    with pytest.raises(storage_move.MoveStopped):
+        _move(home, target, data)
+    assert paths.read_marker(data)["generation"] == 2
+    storage_move.forget_partial(home)
+    assert paths.read_marker(data) == old_marker
+
+
+# --- nothing half made after a database failure (finding 19) ------------------------------------
+
+def test_a_failed_database_copy_leaves_no_temp_file(home, tmp_path, monkeypatch):
+    data = home / "data"
+    make_library(data)
+    target = tmp_path / "E"
+
+    class Failing:
+        def backup(self, other):
+            other.execute("CREATE TABLE half (x)")  # something written, then the failure
+            other.commit()
+            raise sqlite3.DatabaseError("disk I/O error")
+
+        def close(self):
+            pass
+
+    def enter(self):
+        self.con = Failing()
+        return self.con
+
+    monkeypatch.setattr(storage_move._ReadOnly, "__enter__", enter)
+    with pytest.raises((storage_move.MoveStopped, sqlite3.DatabaseError)):
+        _move(home, data, target)
+    assert not list(target.rglob("*.ckmove*"))
+
+
+# --- one mover at a time; stopping says why (findings 14 and 19) ---------------------------------
+
+def test_two_movers_never_run_at_once(home, tmp_path):
+    data = home / "data"
+    make_library(data)
+    with storage_move._MoverLock(home):
+        with pytest.raises(storage_move.MoveStopped) as e:
+            storage_move.run_move(data, tmp_path / "E", home=home, extras=[], waits=NO_WAIT)
+    assert e.value.reason == "busy"
+    _move(home, data, tmp_path / "E")  # free again afterwards
+
+
+def test_a_closed_app_stops_the_move_saying_so(home, tmp_path, monkeypatch):
+    data = home / "data"
+    make_library(data)
+    real = storage_move._copy_file
+
+    def closed(src, dst, prog, cancel, rel):
+        real(src, dst, prog, cancel, rel)
+        cancel.write_text("app_closed", encoding="utf-8")
+
+    monkeypatch.setattr(storage_move, "_copy_file", closed)
+    with pytest.raises(storage_move.MoveStopped) as e:
+        _move(home, data, tmp_path / "E")
+    assert e.value.reason == "app_closed"
+    assert paths.read_pointer(home) is None
+
+
+def test_the_command_reports_a_stop_before_it_began(home, tmp_path, monkeypatch, capsys):
+    data = home / "data"
+    make_library(data)
+    with storage_move._MoverLock(home):
+        code = storage_move.cli(["--to", str(tmp_path / "E"), "--source", str(data)])
+    assert code == 2
+    lines = [json.loads(x) for x in capsys.readouterr().out.splitlines() if x.startswith("{")]
+    assert lines[-1]["result"] == "stopped" and lines[-1]["reason"] == "busy"
+
+
+# --- the safety net for paths the rewrite missed (finding 2) ------------------------------------
+
+def test_a_missed_clip_path_is_found_in_the_new_folder(home, tmp_path):
+    from core.state import StateDB
+
+    old, new = tmp_path / "C" / "data", tmp_path / "E"
+    (new / "clips").mkdir(parents=True)
+    (new / "clips" / "a.mp4").write_bytes(b"v")
+    paths.write_json_atomic(home / paths.POINTER_NAME, {"version": 1, "path": str(new), "data_id": "x",
+                                                         "generation": 1, "previous": [str(old)]})
+    db = StateDB(new / "state.db")
+    try:
+        db.conn.execute("PRAGMA foreign_keys=OFF")
+        db.conn.execute("INSERT INTO clips (id, video_id, start_s, end_s, score, path, created_at) "
+                        "VALUES (1, 'v', 0, 1, 50, ?, 'now')", (str(old / "clips" / "a.mp4"),))
+        db.conn.commit()
+        row = db.get_clip(1)
+        assert storage_move.same_folder(row["path"], new / "clips" / "a.mp4")
+        assert storage_move.same_folder(_db_values(new / "state.db", "SELECT path FROM clips")[0],
+                                        new / "clips" / "a.mp4")
+    finally:
+        db.close()
+
+
+def test_an_editor_project_reads_missed_media_in_the_new_folder(home, tmp_path):
+    from kitty_editor import registry
+
+    old, new = tmp_path / "C" / "data", tmp_path / "E"
+    (new / "clips").mkdir(parents=True)
+    (new / "clips" / "a.mp4").write_bytes(b"v")
+    paths.write_json_atomic(home / paths.POINTER_NAME, {"version": 1, "path": str(new), "data_id": "x",
+                                                         "generation": 1, "previous": [str(old)]})
+    manifest = registry._rebased({"media": [str(old / "clips" / "a.mp4"), str(tmp_path / "elsewhere.mp4")],
+                                  "clip": {"file": str(old / "clips" / "a.mp4")}})
+    assert storage_move.same_folder(manifest["media"][0], new / "clips" / "a.mp4")
+    assert manifest["media"][1] == str(tmp_path / "elsewhere.mp4")
+    assert storage_move.same_folder(manifest["clip"]["file"], new / "clips" / "a.mp4")
+
+
+
+def test_a_move_back_with_the_old_copy_kept_never_removes_the_live_files(home, tmp_path):
+    data = home / "data"
+    shas = make_library(data)
+    away = tmp_path / "E"
+    _move(home, data, away)
+    storage_move.mark_done(home)
+    _move(home, away, data)  # back into the default folder, over the kept old copy
+    storage_move.mark_done(home)
+    from server.storage_api import _old_copy_bytes
+
+    journal = storage_move.read_journal(home)
+    live_files = sum(f.stat().st_size for f in data.rglob("*") if f.is_file())
+    assert _old_copy_bytes(journal) < live_files
+    storage_move.remove_old(home)
+    for rel, sha in shas.items():
+        assert _sha(data / rel) == sha
+        assert not (away / rel).exists()
+    assert paths.read_marker(data)["generation"] == 2

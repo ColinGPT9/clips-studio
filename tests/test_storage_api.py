@@ -180,3 +180,57 @@ def test_workers_take_nothing_while_held(tmp_path):
         assert lane._take(block=False) is None
     finally:
         storage_hold.release()
+
+
+# --- review round 1 ----------------------------------------------------------------------------
+
+def test_a_post_waiting_on_a_render_in_a_stopped_queue_does_not_block(setup, tmp_path):
+    client, home, data, db = setup
+    d = db()
+    d.conn.execute("INSERT INTO jobs (id, type, payload, status, created_at, updated_at) "
+                   "VALUES (7, 'process', '{}', 'queued', 'now', 'now')")
+    d.conn.execute("INSERT INTO publish_jobs (clip_id, after_job_id, status, created_at, updated_at) "
+                   "VALUES (1, 7, 'queued', 'now', 'now')")
+    d.conn.commit()
+    queue.set_paused(d, True)
+    d.close()
+    r = client.post("/storage/location/prepare", headers=H).json()
+    assert r["ready"] is True, r
+    client.post("/storage/location/resume", headers=H)
+    # With the queue running, the render and the post after it both count.
+    d = db()
+    queue.set_paused(d, False)
+    d.close()
+    kinds = {b["what"] for b in client.post("/storage/location/prepare", headers=H).json()["busy"]}
+    assert {"jobs", "uploads"} <= kinds
+
+
+def test_a_new_folder_starts_held_until_its_start_test_passes(tmp_path, monkeypatch):
+    home = tmp_path / "home"
+    data = tmp_path / "E"
+    data.mkdir(parents=True)
+    home.mkdir()
+    monkeypatch.setenv(paths.STORAGE_HOME_ENV, str(home))
+    monkeypatch.delenv(paths.DATA_DIR_ENV, raising=False)
+    paths.write_json_atomic(home / paths.JOURNAL_NAME, {"state": "settings_applied", "source": str(home / "data"),
+                                                        "target": str(data)})
+    StateDB(data / "state.db").close()
+
+    def require_session(request: Request):
+        if request.headers.get("X-Clips-Kitty-Session") != SECRET:
+            raise HTTPException(403, "session")
+
+    from server import storage_api
+
+    storage_hold.release()
+    try:
+        app = FastAPI()
+        storage_api.install(app, db=lambda: StateDB(data / "state.db"), data_dir=data,
+                            require_session=require_session, app_version="1.0")
+        assert storage_hold.held()
+        client = TestClient(app)
+        assert client.get("/storage/location").json()["clips"] == 0
+        client.post("/storage/location/resume", headers=H)
+        assert not storage_hold.held()
+    finally:
+        storage_hold.release()

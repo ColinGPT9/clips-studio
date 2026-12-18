@@ -47,8 +47,14 @@ def busy_list(db, *, data_dir, editor_lane=None) -> list[dict]:
         waiting = 0
         if not queue.is_paused(d):
             waiting = con.execute("SELECT COUNT(*) FROM jobs WHERE status = 'queued'").fetchone()[0]
+        # A post chained after a render that waits in a stopped queue is not
+        # uploading and won't start before the queue does: it carries on
+        # from the new folder like a post scheduled for later.
         uploads = con.execute(
-            "SELECT COUNT(*) FROM publish_jobs WHERE status IN ('queued', 'running')").fetchone()[0]
+            "SELECT COUNT(*) FROM publish_jobs p WHERE p.status = 'running' OR (p.status = 'queued' AND NOT ("
+            "  ? AND p.after_job_id != 0 AND EXISTS ("
+            "    SELECT 1 FROM jobs j WHERE j.id = p.after_job_id AND j.status = 'queued')))",
+            (1 if queue.is_paused(d) else 0,)).fetchone()[0]
     finally:
         d.close()
     if running + waiting:
@@ -103,6 +109,27 @@ def install(app, *, db, data_dir, require_session, editor_lane=None, app_version
         except OSError:
             pass
 
+    # A move that switched but whose start test has not passed yet: start
+    # nothing new (no post, no watch run, no queued video) until the app has
+    # checked this folder works and calls /resume. If the test fails, the app
+    # goes back to the old folder, and that folder must not miss anything
+    # this one did in between (a post would be published twice).
+    pending = storage_move.read_journal(home) if home is not None else None
+    if pending and pending.get("state") in ("switched", "settings_applied") and \
+            storage_move.same_folder(pending.get("target", ""), data_path):
+        storage_hold.hold()
+
+    def _clips_now():
+        # From the engine's own connection: never a copy of the live database.
+        try:
+            d = db()
+            try:
+                return int(d.conn.execute("SELECT COUNT(*) FROM clips").fetchone()[0])
+            finally:
+                d.close()
+        except Exception:
+            return None
+
     def _home() -> Path:
         home = paths.storage_home()
         if home is None:
@@ -127,7 +154,7 @@ def install(app, *, db, data_dir, require_session, editor_lane=None, app_version
             "status": paths.storage_status(data_path, paths.read_pointer()),
             "drive": os.path.splitdrive(str(data_path))[0],
             "free_bytes": free,
-            "clips": storage_move._count_clips(data_path / "state.db"),
+            "clips": _clips_now(),
             "move": None,
         }
         if measure:
@@ -199,13 +226,19 @@ def install(app, *, db, data_dir, require_session, editor_lane=None, app_version
 
 
 def _old_copy_bytes(journal: dict) -> int:
-    """What removing the old copy would free at most: the verified files
-    that are still there."""
-    manifest = paths.read_json(Path(journal["target"]) / storage_move.MANIFEST_NAME) or {}
+    """What removing the old copy (and any kept from earlier moves) would
+    free at most: the verified files that are still there."""
     total = 0
-    for entry in manifest.get("files") or []:
-        try:
-            total += os.stat(entry["src"]).st_size
-        except (OSError, KeyError, TypeError):
+    live = journal.get("target") or ""
+    for copy in [journal, *(journal.get("earlier") or [])]:
+        if not copy.get("target"):
             continue
+        manifest = paths.read_json(Path(copy["target"]) / storage_move.MANIFEST_NAME) or {}
+        for entry in manifest.get("files") or []:
+            if live and storage_move.is_inside(str(entry.get("src") or ""), live):
+                continue  # in the folder used now (a move back): never removed
+            try:
+                total += os.stat(entry["src"]).st_size
+            except (OSError, KeyError, TypeError):
+                continue
     return total
