@@ -5,7 +5,7 @@ How to turn a commit into something a creator can install.
 ## Build
 
 ```
-pip install torch torchvision --index-url https://download.pytorch.org/whl/cu130
+pip install torch==2.13.0 torchvision==0.28.0 --index-url https://download.pytorch.org/whl/cu130
 pip install -r requirements.txt -r requirements-build.txt
 pip install -U yt-dlp
 pip install --no-deps --require-hashes -r requirements-export.txt
@@ -34,7 +34,13 @@ DLL out. Its licence is `licences/Microsoft-DirectML-LICENSE.txt`.
 it turns `yolov8n.pt`, `yolov8n-pose.pt` and the basketball detector into the
 `.onnx` files AMD and Intel cards run through DirectML, and stops the build
 when a file's sha256 differs from `config/vision-onnx.json`. The spec keeps
-both packages out of the installer.
+both packages out of the installer. Copies already in the repo root that match
+the record are kept, so a build only exports what is missing or wrong, and a
+failed check changes no file. The bytes depend on the torch and ultralytics
+versions the record names (`versions` in `config/vision-onnx.json`): keep torch
+at the version on the first line above and ultralytics at that version too
+(`pip install ultralytics==<recorded>`), or re-record with
+`--write-manifest` and rerun `scripts/gpu_parity.py` before committing.
 
 **The torch line goes first.** Installed after `requirements.txt`, it does
 nothing: ultralytics has already pulled the CPU-only torch from PyPI, and pip

@@ -27,8 +27,9 @@ fixed were often broken in a way that only showed up on somebody else's machine.
   and basketball now run on the card through DirectML instead of the processor. The installer
   carries the files it needs (about 38 MB), so there is nothing to download. The card finds the
   same people, heads and balls the processor does, so clips are framed the same way, only faster.
-  If the card fails partway through, that video carries on on the processor. NVIDIA and processor-only PCs are unchanged. Speaker detection
-  still runs on the processor for now. (#227, #296)
+  If the card fails partway through, or hands back broken results, that video carries on on the
+  processor. NVIDIA and processor-only PCs are unchanged. Speaker detection still runs on the
+  processor for now. (#227, #296)
 
 ### Fixed
 
