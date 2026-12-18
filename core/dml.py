@@ -44,6 +44,15 @@ class DirectMLError(RuntimeError):
 
 _SMOKE: dict[int, tuple[bool, str]] = {}
 
+# ONNX Runtime 1.24's DirectML provider: freeing the most recently created
+# session breaks every other session on the card, and their next run is an
+# access violation that kills the engine (found in phase 2, when the tracker's
+# model outlived a newer one). Freeing an older session is harmless, and so is
+# freeing the newest once another has been made. So the newest session is
+# always held here until a newer one takes its place: at most one session
+# outlives its user, and none is ever freed while it is the newest.
+_NEWEST = None
+
 
 def available() -> bool:
     """Whether the installed ONNX Runtime has the DirectML provider at all.
@@ -84,8 +93,11 @@ def session(model, device_id: int, opts=None, options: dict | None = None):
 
     if not available():
         raise RuntimeError("this ONNX Runtime has no DirectML provider")
+    global _NEWEST
     sess = ort.InferenceSession(model if isinstance(model, (bytes, bytearray)) else str(model),
                                sess_options=opts or session_options(), providers=providers(device_id, options))
+    with _LOCK:
+        _NEWEST = sess
     if PROVIDER not in sess.get_providers():
         raise RuntimeError(f"DirectML did not start on adapter {device_id}")
     return sess

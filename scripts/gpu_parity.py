@@ -3,6 +3,8 @@
     python scripts/gpu_parity.py                       # every stage, CPU vs DirectML
     python scripts/gpu_parity.py --stage voice-segmentation --audio clip.mp4
     python scripts/gpu_parity.py --device 0 --json out.json
+    python scripts/gpu_parity.py --stage yolo-pose --video a.mp4 --video b.mp4
+    python scripts/gpu_parity.py --stage tracker-crop --video gym.mp4 --gaming stream.mp4
 
 The plan (PLAN.md in the research notes, phases 1-3) moves
 the CUDA-only stages to ONNX models that run on DirectML on AMD and Intel
@@ -12,7 +14,16 @@ answers are held to the pass marks below. This file is the harness: the
 comparisons and their marks, and a small registry of stages. Phase 0 has the
 stages that already exist as ONNX models: a smoke model, and the two voice
 models behind the second speaker's caption colour. Later phases add theirs
-with @stage.
+with @stage. Phase 2 adds the YOLO stages (yolo-detect, yolo-pose,
+yolo-sports, tracker-crop): the reference there is the .pt as the app runs it
+today (CUDA on an NVIDIA card), with the same .onnx on ONNX Runtime's CPU as a
+second reference, to tell "the export changed it" from "DirectML changed it".
+
+The clips the vision stages are meant to be run on (phase 2 plan, section 5):
+the gym tracking footage, a gaming stream with a facecam (each gaming split
+layout), a two-person talk clip, a soccer clip and a basketball clip. Give
+them with --video (people, pose, tracking), --gaming (facecam finding) and
+--sports (soccer and basketball detection).
 
 Needs the onnxruntime-directml package for the DirectML side; with the plain
 onnxruntime it says so and exits 2. Exits 1 when a stage misses a mark.
@@ -27,6 +38,7 @@ import statistics
 import sys
 import time
 from dataclasses import dataclass, field
+from functools import partial
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -70,13 +82,15 @@ class Report:
     candidate: str
     checks: list[Check] = field(default_factory=list)
     seconds: dict = field(default_factory=dict)
+    info: bool = False  # shown for context (a reference's own noise), never a pass or a fail
 
     @property
     def passed(self) -> bool:
-        return bool(self.checks) and all(c.passed for c in self.checks)
+        return self.info or (bool(self.checks) and all(c.passed for c in self.checks))
 
     def lines(self) -> list[str]:
-        head = f"{'PASS' if self.passed else 'FAIL'}  {self.stage}: {self.candidate} vs {self.reference}"
+        verdict = "INFO" if self.info else ("PASS" if self.passed else "FAIL")
+        head = f"{verdict}  {self.stage}: {self.candidate} vs {self.reference}"
         ref, cand = self.seconds.get("reference"), self.seconds.get("candidate")
         if ref and cand:
             head += f"  ({cand:.3f}s vs {ref:.3f}s, x{cand / ref:.2f})"
@@ -253,7 +267,7 @@ def _both(session_for, run) -> tuple:
 
 
 @stage("smoke")
-def _smoke(device: int, audio: Path | None) -> Report:
+def _smoke(device: int, opts) -> Report:
     import numpy as np
     from onnxruntime.datasets import get_example
 
@@ -278,14 +292,14 @@ def _voice_audio(audio: Path | None, seconds: float = 30.0):
 
 
 @stage("voice-segmentation")
-def _segmentation(device: int, audio: Path | None) -> Report:
+def _segmentation(device: int, opts) -> Report:
     """pyannote segmentation (who talks when), every 10 s chunk."""
     import numpy as np
 
     from analysis import voice_turns as vt
     from core import dml
 
-    wave = _voice_audio(audio)
+    wave = _voice_audio(opts.audio)
     model = vt.weights_path(vt.SEGMENTER).read_bytes()
     pieces = [wave[f:f + vt.CHUNK] for f in vt.chunk_starts(wave.size)]
     pieces = [np.pad(p, (0, vt.CHUNK - p.size)) for p in pieces]
@@ -302,14 +316,14 @@ def _segmentation(device: int, audio: Path | None) -> Report:
 
 
 @stage("voice-embedding")
-def _embedding(device: int, audio: Path | None) -> Report:
+def _embedding(device: int, opts) -> Report:
     """WeSpeaker voice vectors for 3 s windows."""
     import numpy as np
 
     from analysis import voice_turns as vt
     from core import dml
 
-    wave = _voice_audio(audio)
+    wave = _voice_audio(opts.audio)
     model = vt.weights_path(vt.SPEAKER).read_bytes()
     step = 3 * vt.SAMPLE_RATE
     feats = [vt.fbank(wave[i:i + step])[None, :, :] for i in range(0, wave.size - step + 1, step)]
@@ -320,6 +334,282 @@ def _embedding(device: int, audio: Path | None) -> Report:
 
     ref, cand, secs = _both(lambda k: cpu_session(model) if k == "cpu" else dml.session(model, device), run)
     return Report("voice-embedding", "ORT CPU", f"DirectML #{device}", compare_vectors(ref, cand), secs)
+
+
+# ---- phase 2: the YOLO models ----------------------------------------------------------
+#
+# Every vision model is YOLOv8n through ultralytics; on DirectML it is the ONNX
+# copy (core/yolo.py), with ultralytics' own letterbox, NMS and keypoints on
+# the CPU. Each model is checked at the input sizes the app really uses.
+
+# Confidence cuts the app takes decisions at (tracker 0.4, reactions 0.4,
+# people 0.35/0.5, the ball 0.10). A box within this of one is counted apart:
+# it is how a tiny difference could change a decision.
+CUTS = (0.10, 0.35, 0.4, 0.5)
+NEAR_CUT = 0.01
+FRAMES_PER_VIDEO = 24
+
+
+def _frames(videos: list[Path], n: int = FRAMES_PER_VIDEO) -> list:
+    """n frames spread evenly through each video (BGR, as the app reads them)."""
+    import cv2
+
+    from video.capture import video_capture
+
+    out = []
+    for video in videos:
+        with video_capture(video) as cap:
+            total = int(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
+            for i in range(n):
+                if total:
+                    cap.set(cv2.CAP_PROP_POS_FRAMES, int((i + 0.5) * total / n))
+                ok, frame = cap.read()
+                if ok:
+                    out.append(frame)
+    if not out:
+        raise SystemExit("no frames could be read from the videos given")
+    return out
+
+
+def _three(name: str, device: int):
+    """(reference .pt, its torch device, ORT-CPU .onnx, DirectML .onnx)."""
+    from ultralytics import YOLO
+
+    from core import yolo
+    from core.binaries import onnx_weights, yolo_weights
+    from core.gpu import torch_device
+
+    ref = YOLO(yolo_weights(name))
+    ref_device = torch_device()
+    if ref_device != "cpu":
+        ref.to(ref_device)
+    cand = yolo.open_directml(name, device)
+    second = yolo.open_directml(name, device)
+    # The same file and the same ultralytics code, on ONNX Runtime's CPU.
+    backend = second.predictor.model.backend
+    backend._dml_sessions, backend.session = None, cpu_session(onnx_weights(name))
+    return ref, ref_device, second, cand
+
+
+def _run_yolo(model, device: str, frames: list, **kw) -> tuple[list, list, float]:
+    """Per frame: boxes [(x1, y1, x2, y2, conf, cls)] and keypoints
+    [(n, 17, 3)] or None; plus the seconds per frame, after one warm-up per
+    frame size (DirectML compiles each new input shape once, as the app does
+    once per video)."""
+    for frame in {f.shape: f for f in frames}.values():
+        model.predict(frame, device=device, verbose=False, **kw)
+    boxes, points = [], []
+    start = time.perf_counter()
+    for frame in frames:
+        r = model.predict(frame, device=device, verbose=False, **kw)[0]
+        b = r.boxes
+        boxes.append([(*map(float, xyxy), float(c), int(k))
+                      for xyxy, c, k in zip(b.xyxy.cpu().numpy(), b.conf.cpu().numpy(), b.cls.cpu().numpy())])
+        kp = getattr(r, "keypoints", None)
+        points.append(kp.data.cpu().numpy() if kp is not None and kp.data is not None else None)
+    return boxes, points, (time.perf_counter() - start) / len(frames)
+
+
+def near_cut_flips(ref: list, cand: list) -> tuple[int, int]:
+    """(boxes within NEAR_CUT of a decision cut, of those the ones on
+    different sides of it), boxes paired by IoU as compare_boxes pairs them."""
+    near = flips = 0
+    for r_frame, c_frame in zip(ref, cand):
+        for r in r_frame:
+            cut = next((c for c in CUTS if abs(r[4] - c) <= NEAR_CUT), None)
+            if cut is None:
+                continue
+            near += 1
+            same = [c for c in c_frame if int(c[5]) == int(r[5])]
+            best = max(same, key=lambda c: iou(r, c), default=None)
+            if best is None or (best[4] >= cut) != (r[4] >= cut):
+                flips += 1
+    return near, flips
+
+
+def compare_keypoints(ref_boxes, ref_points, cand_boxes, cand_points) -> list[Check]:
+    """Keypoints both sides see with confidence over 0.5 (the ones the app
+    uses), on boxes matched by IoU: the worst distance in pixels."""
+    import numpy as np
+
+    worst, n = 0.0, 0
+    for rb, rp, cb, cp in zip(ref_boxes, ref_points, cand_boxes, cand_points):
+        if rp is None or cp is None:
+            continue
+        for i, r in enumerate(rb):
+            j = max(range(len(cb)), key=lambda k: iou(r, cb[k]), default=None)
+            if j is None or iou(r, cb[j]) < MARKS["box_iou_min"]:
+                continue
+            a, b = rp[i], cp[j]
+            seen = (a[:, 2] > 0.5) & (b[:, 2] > 0.5)
+            if seen.any():
+                n += int(seen.sum())
+                worst = max(worst, float(np.max(np.hypot(*(a[seen, :2] - b[seen, :2]).T))))
+    return [_check("keypoint px", worst, MARKS["keypoint_px"], at_least=False, note=f"{n} keypoints")]
+
+
+def _yolo_report(stage_name: str, name: str, device: int, frames: list, sizes: list[int], **kw) -> list[Report]:
+    ref, ref_device, second, cand = _three(name, device)
+    reports = []
+    for size in sizes:
+        r_boxes, r_points, t_ref = _run_yolo(ref, ref_device, frames, imgsz=size, **kw)
+        s_boxes, s_points, _ = _run_yolo(second, "cpu", frames, imgsz=size, **kw)
+        c_boxes, c_points, t_cand = _run_yolo(cand, "cpu", frames, imgsz=size, **kw)
+        for label, rb, rp in ((f".pt on {ref_device.upper()}", r_boxes, r_points),
+                              ("ONNX on ORT CPU", s_boxes, s_points)):
+            checks = compare_boxes(rb, c_boxes) + compare_boxes(c_boxes, rb)[:1]
+            checks[-1] = Check("DirectML boxes matched", checks[-1].value, checks[-1].mark, checks[-1].passed,
+                               checks[-1].note)
+            if any(p is not None for p in rp):
+                checks += compare_keypoints(rb, rp, c_boxes, c_points)
+            near, flips = near_cut_flips(rb, c_boxes)
+            checks.append(Check("boxes across a decision cut", flips, 0, True,
+                                f"{near} boxes within {NEAR_CUT} of a cut (reported, not a mark)"))
+            reports.append(Report(f"{stage_name} {name} @{size}", label, f"DirectML #{device}", checks,
+                                  {"reference": t_ref, "candidate": t_cand} if label.startswith(".pt") else {}))
+        if ref_device != "cpu":
+            # The reference's own noise: the same .pt on the processor. CUDA
+            # convolutions on an RTX 30 card use TF32, so the CUDA answer is
+            # itself a little off the exact one; a DirectML difference of the
+            # same size is that noise, not DirectML.
+            p_boxes, p_points, t_cpu = _run_yolo(_cpu_pt(name), "cpu", frames, imgsz=size, **kw)
+            checks = compare_boxes(r_boxes, p_boxes)
+            if any(p is not None for p in r_points):
+                checks += compare_keypoints(r_boxes, r_points, p_boxes, p_points)
+            reports.append(Report(f"{stage_name} {name} @{size} (noise floor)", f".pt on {ref_device.upper()}",
+                                  ".pt on CPU", checks, {"reference": t_ref, "candidate": t_cpu}, info=True))
+    return reports
+
+
+def _cpu_pt(name: str):
+    from ultralytics import YOLO
+
+    from core.binaries import yolo_weights
+
+    return YOLO(yolo_weights(name))
+
+
+def _need(paths: list[Path] | None, flag: str) -> list[Path]:
+    if not paths:
+        raise SystemExit(f"{flag} is needed for this stage (one or more video files)")
+    return paths
+
+
+@stage("yolo-pose")
+def _yolo_pose(device: int, opts) -> list[Report]:
+    """The tracker's model: people and their 17 keypoints, at 640."""
+    frames = _frames(_need(opts.video, "--video") + list(opts.gaming or []))
+    return _yolo_report("yolo-pose", "yolov8n-pose.pt", device, frames, [640], classes=[0], conf=0.10)
+
+
+@stage("yolo-detect")
+def _yolo_detect(device: int, opts) -> list[Report]:
+    """yolov8n: people for reactions and lead-ins (640), people and the ball
+    for soccer and basketball (1280)."""
+    frames = _frames(_need(opts.video, "--video") + list(opts.sports or []))
+    return _yolo_report("yolo-detect", "yolov8n.pt", device, frames, [640, 1280], classes=[0, 32], conf=0.10)
+
+
+@stage("yolo-sports")
+def _yolo_sports(device: int, opts) -> list[Report]:
+    """E-BARD's basketball detector (ball, rim, players) at 960 and 704."""
+    from core.binaries import yolo_weights
+
+    if not Path(yolo_weights("BODD_yolov8n_0001.pt")).is_file():
+        raise SystemExit("BODD_yolov8n_0001.pt is not here (scripts/fetch_basketball_model.py)")
+    frames = _frames(_need(opts.sports, "--sports"))
+    return _yolo_report("yolo-sports", "BODD_yolov8n_0001.pt", device, frames, [960, 704], conf=0.10)
+
+
+def _with_backend(forced: str | None, fn, cpu_yolo: bool = False):
+    """Run fn with the tracker's model loaded fresh, DirectML forced or not.
+    `cpu_yolo`: the tracker's .pt on the CPU, everything else as today (the
+    reference's own noise: CUDA's TF32 against the exact maths)."""
+    import os
+
+    from core import dml, gpu
+    from video import tracker
+
+    old = os.environ.pop(gpu.BACKEND_ENV, None)
+    try:
+        if forced:
+            os.environ[gpu.BACKEND_ENV] = forced
+        gpu._reset_backend()
+        dml._reset()
+        tracker._model = tracker._model_device = None
+        if cpu_yolo:
+            tracker._model, tracker._model_device = _cpu_pt("yolov8n-pose.pt"), "cpu"
+        start = time.perf_counter()
+        out = fn()
+        return out, time.perf_counter() - start
+    finally:
+        os.environ.pop(gpu.BACKEND_ENV, None)
+        if old is not None:
+            os.environ[gpu.BACKEND_ENV] = old
+        gpu._reset_backend()
+        tracker._model = tracker._model_device = None
+
+
+def compare_paths(ref: dict, cand: dict, width: int) -> list[Check]:
+    """Two compute_tracking results: same mode, same samples, crop centre
+    within crop_centre_px on every sample."""
+    if ref.get("mode") != cand.get("mode"):
+        return [Check("mode", 0, 0, False, f"{cand.get('mode')} vs {ref.get('mode')}")]
+    a, b = ref.get("path") or [], cand.get("path") or []
+    if len(a) != len(b):
+        return [Check("path samples", len(b), len(a), False, "sample counts differ")]
+    worst = max((abs(x[1] - y[1]) * width for x, y in zip(a, b)), default=0.0)
+    return [_check("crop centre px", worst, MARKS["crop_centre_px"], at_least=False, note=f"{len(a)} samples")]
+
+
+@stage("tracker-crop")
+def _tracker_crop(device: int, opts) -> list[Report]:
+    """End to end: the tracker's crop path (people videos) and gaming's
+    facecam (gaming videos), the app's own code, .pt as today vs DirectML."""
+    import cv2
+
+    from gaming.detect import find_cam
+    from video.capture import video_capture
+    from video.tracker import compute_tracking
+
+    reports = []
+    for video in _need(list(opts.video or []) + list(opts.gaming or []), "--video or --gaming"):
+        with video_capture(video) as cap:
+            width = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH) or 1920)
+            height = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT) or 1080)
+        track = partial(compute_tracking, Path(video), shot_aware=True)
+        ref, t_ref = _with_backend(None, track)
+        cand, t_cand = _with_backend("directml", track)
+        checks = compare_paths(ref, cand, width)
+        if not all(c.passed for c in checks):
+            # Off the mark against CUDA: is it DirectML, or CUDA's own noise
+            # turned into a different decision by the tracker? The same run
+            # with the .pt on the CPU says which.
+            floor, t_floor = _with_backend(None, track, cpu_yolo=True)
+            reports.append(Report(f"tracker-crop {Path(video).name} (noise floor)", "tracker as today",
+                                  ".pt on CPU", compare_paths(ref, floor, width),
+                                  {"reference": t_ref, "candidate": t_floor}, info=True))
+            reports.append(Report(f"tracker-crop {Path(video).name} (vs the exact maths)", ".pt on CPU",
+                                  f"DirectML #{device}", compare_paths(floor, cand, width),
+                                  {"reference": t_floor, "candidate": t_cand}, info=True))
+        if video in (opts.gaming or []):
+            r_cam, _ = _with_backend(None, partial(find_cam, Path(video)))
+            c_cam, _ = _with_backend("directml", partial(find_cam, Path(video)))
+            same = r_cam.streamer == c_cam.streamer and (r_cam.cam is None) == (c_cam.cam is None)
+            checks.append(Check("same facecam", float(same), 1.0, same, r_cam.reason or ""))
+            if same and r_cam.cam is not None:
+                box = max(max(abs(p - q) * width, abs(u - v) * height) for p, q, u, v in (
+                    (r_cam.cam.box[0], c_cam.cam.box[0], r_cam.cam.box[1], c_cam.cam.box[1]),
+                    (r_cam.cam.box[2], c_cam.cam.box[2], r_cam.cam.box[3], c_cam.cam.box[3])))
+                checks.append(_check("facecam box px", box, MARKS["crop_centre_px"], at_least=False))
+        reports.append(Report(f"tracker-crop {Path(video).name}", "tracker as today", f"DirectML #{device}",
+                              checks, {"reference": t_ref, "candidate": t_cand}))
+    return reports
+
+
+# The stages that need clips, and the flags that give them.
+NEEDS_MEDIA = {"voice-segmentation": "audio", "voice-embedding": "audio", "yolo-pose": "video",
+               "yolo-detect": "video", "yolo-sports": "sports", "tracker-crop": "video"}
 
 
 # ---- command line ----------------------------------------------------------------------
@@ -351,6 +641,9 @@ def main(argv=None) -> int:
     ap.add_argument("--stage", default="all", choices=["all", *STAGES])
     ap.add_argument("--device", type=int, default=None, help="DirectML device_id (DXGI order)")
     ap.add_argument("--audio", type=Path, default=None, help="a file with speech, for the voice stages")
+    ap.add_argument("--video", type=Path, action="append", help="a clip with people (repeatable)")
+    ap.add_argument("--gaming", type=Path, action="append", help="a gaming clip with a facecam (repeatable)")
+    ap.add_argument("--sports", type=Path, action="append", help="a soccer or basketball clip (repeatable)")
     ap.add_argument("--json", type=Path, default=None)
     args = ap.parse_args(argv)
 
@@ -361,8 +654,18 @@ def main(argv=None) -> int:
         return 2
     device, card = _device(args.device)
     print(f"DirectML on: {card} (device_id {device})")
-    names = [n for n in STAGES if args.stage in ("all", n) and (n == "smoke" or args.audio or args.stage == n)]
-    reports = [STAGES[n](device, args.audio) for n in names]
+    def wanted(n: str) -> bool:
+        if args.stage == n:
+            return True
+        if args.stage != "all":
+            return False
+        need = NEEDS_MEDIA.get(n)
+        return need is None or bool(getattr(args, need)) or (n == "tracker-crop" and bool(args.gaming))
+
+    reports = []
+    for n in filter(wanted, STAGES):
+        got = STAGES[n](device, args)
+        reports += got if isinstance(got, list) else [got]
     for r in reports:
         print("\n".join(r.lines()))
     if args.json:

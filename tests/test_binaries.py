@@ -198,7 +198,8 @@ def test_yolo_weights_are_never_loaded_by_bare_name():
             continue
         for n, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
             m = re.search(r"YOLO\(\s*([^)]*)\)", line)
-            if m and "yolo_weights" not in m.group(1):
+            # onnx_weights() never returns a bare name (core/yolo.py's ONNX copies).
+            if m and "yolo_weights" not in m.group(1) and "onnx_weights" not in m.group(1):
                 offenders.append(f"{path.relative_to(root)}:{n}")
 
     assert not offenders, (
