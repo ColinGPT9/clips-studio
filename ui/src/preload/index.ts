@@ -68,6 +68,7 @@ contextBridge.exposeInMainWorld('studio', {
     dismissNotice: (): Promise<void> => ipcRenderer.invoke('storage:dismiss-notice'),
     pickFolder: (purpose: 'move' | 'find' | 'existing'): Promise<string | null> =>
       ipcRenderer.invoke('storage:pick-folder', purpose),
+    canMove: (): Promise<{ ok: boolean; reason?: string }> => ipcRenderer.invoke('storage:can-move'),
     move: (target: string): Promise<StorageMoveResult> => ipcRenderer.invoke('storage:move', target),
     stop: (): Promise<boolean> => ipcRenderer.invoke('storage:stop'),
     restart: (): Promise<boolean> => ipcRenderer.invoke('storage:restart'),
@@ -75,6 +76,7 @@ contextBridge.exposeInMainWorld('studio', {
     useFound: (): Promise<boolean> => ipcRenderer.invoke('storage:use-found'),
     usePicked: (confirmOther: boolean): Promise<{ ok: boolean; why?: string; path?: string }> =>
       ipcRenderer.invoke('storage:use-picked', confirmOther),
+    useOlder: (): Promise<boolean> => ipcRenderer.invoke('storage:use-older'),
     startEmpty: (): Promise<boolean> => ipcRenderer.invoke('storage:start-empty'),
     openFolder: (path: string): Promise<boolean> => ipcRenderer.invoke('storage:open-folder', path),
     onProgress: (handler: (event: Record<string, unknown>) => void): (() => void) => {

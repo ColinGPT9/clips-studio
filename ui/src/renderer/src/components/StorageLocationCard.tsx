@@ -67,6 +67,17 @@ export default function StorageLocationCard(): JSX.Element | null {
     setBusy(true)
     setNote('')
     try {
+      // Checked before the engine is told to hold new work, so a move that
+      // can't start now never leaves the queue or scheduled posts held.
+      const can = await window.studio.storage?.canMove?.()
+      if (can && !can.ok) {
+        setNote(
+          can.reason === 'exporting'
+            ? stopText('exporting', '', target)
+            : t('A move is already running.')
+        )
+        return
+      }
       const ready = await api.storagePrepare()
       if (!ready.ready) {
         setAnswer((a) => (a ? { ...a, busy: ready.busy } : a))

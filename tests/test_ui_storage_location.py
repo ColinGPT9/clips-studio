@@ -219,3 +219,82 @@ def test_the_engine_is_not_restarted_for_a_missing_folder(tmp_path):
     assert r.returncode == 0, r.stderr
     assert json.loads(r.stdout) == [False, True]
     assert paths.STORAGE_EXIT_CODE == 78
+
+
+# --- review round 1 ----------------------------------------------------------------------------
+
+MAIN = ROOT / "ui" / "src" / "main"
+
+
+def test_moved_prefix_is_boundary_safe_like_core_paths(tmp_path):
+    body = "return data.cases.map(([v, olds, n]) => m.movedPrefix(v, olds, n))"
+    cases = [
+        ["C:\\Old\\data\\editor\\p1", ["C:\\Old\\data"], "E:\\Clips Kitty"],
+        ["c:/old/data", ["C:\\Old\\data"], "E:\\Clips Kitty"],
+        ["C:\\Old\\data2\\x", ["C:\\Old\\data"], "E:\\Clips Kitty"],
+        ["D:\\Videos", ["C:\\Old\\data"], "E:\\Clips Kitty"],
+    ]
+    got = _run(tmp_path, body, {"cases": cases})
+    assert got == ["E:\\Clips Kitty\\editor\\p1", "E:\\Clips Kitty", "C:\\Old\\data2\\x", "D:\\Videos"]
+    for (value, olds, new), electron in zip(cases, got):
+        python = paths.rewrite_prefix(value, olds[0], new, fold_case=True).replace("/", "\\")
+        assert electron.replace("/", "\\") == python
+
+
+def test_the_editors_recent_projects_follow_the_files(tmp_path):
+    recents = tmp_path / "recents.json"
+    recents.write_text(json.dumps([
+        {"path": "C:\\Old\\data\\editor\\projects\\a\\p\\Clip", "name": "a", "width": 1080},
+        {"path": "D:\\Mine\\b", "name": "b"},
+    ]), encoding="utf-8")
+    n = _run(tmp_path, "return m.rewriteRecents(data.file, ['C:\\\\Old\\\\data'], 'E:\\\\Clips Kitty')",
+             {"file": str(recents)})
+    assert n == 1
+    after = json.loads(recents.read_text(encoding="utf-8"))
+    assert after[0]["path"] == "E:\\Clips Kitty\\editor\\projects\\a\\p\\Clip" and after[0]["width"] == 1080
+    assert after[1]["path"] == "D:\\Mine\\b"
+    # No file, or not a list: nothing written.
+    assert _run(tmp_path, "return m.rewriteRecents(data.file, ['C:\\\\x'], 'E:\\\\y')",
+                {"file": str(tmp_path / "none.json")}) == 0
+
+
+def test_the_async_drive_search_gives_the_same_answer(tmp_path):
+    same = tmp_path / "same" / "Clips Kitty"
+    same.mkdir(parents=True)
+    paths.write_json_atomic(same / paths.MARKER_NAME, {"data_id": "lib-1", "generation": 2})
+    older = tmp_path / "older"
+    older.mkdir()
+    paths.write_json_atomic(older / paths.MARKER_NAME, {"data_id": "lib-1", "generation": 1})
+    # The drive letters stand in: the pointer path's first letter is swapped
+    # for each, so the candidates are built from a one-letter-prefixed path.
+    body = """
+      const pointer = { path: 'Q' + data.rest, data_id: 'lib-1', generation: 2, previous: [data.older] }
+      return await m.findOnOtherDrivesAsync(pointer, data.letter, 500)
+    """
+    rest = str(same)[1:]
+    got = _run(tmp_path, body, {"rest": rest, "letter": str(same)[0], "older": str(older)})
+    assert got["found"] == str(same) and got["older"]["path"] == str(older)
+
+
+def test_a_called_off_move_never_leaves_the_engine_held():
+    move = (MAIN / "storageMove.ts").read_text(encoding="utf-8")
+    body = move[move.index("async function move("):move.index("/** Folders the page may ask to open")]
+    exporting = body[body.index("editorExporting()"):body.index("blocker = powerSaveBlocker")]
+    assert "resumeEngine()" in exporting
+    # Taken before anything is awaited: no two moves at once.
+    assert body.index("moving = true") < body.index("await deps.editorExporting()")
+    assert "ipcMain.handle('storage:can-move'" in move
+    card = (ROOT / "ui" / "src" / "renderer" / "src" / "components" / "StorageLocationCard.tsx").read_text(
+        encoding="utf-8")
+    go = card[card.index("const go = async"):card.index("const useExisting")]
+    assert go.index("canMove") < go.index("storagePrepare")
+    # A finished move: the engine may start new work again, and what the
+    # editor and the pickers remember by path follows the files.
+    confirm = move[move.index("async function confirmSwitch"):move.index("function sameFolder")]
+    assert "--mark-done" in confirm and "resumeEngine()" in confirm and "followTheFiles" in confirm
+
+
+def test_quitting_during_a_move_is_refused():
+    index = (MAIN / "index.ts").read_text(encoding="utf-8")
+    quit_handler = index[index.index("app.on('before-quit'"):]
+    assert quit_handler.index("isMoving()") < quit_handler.index("confirmQuit(")

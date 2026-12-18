@@ -165,6 +165,7 @@ function Missing({ status, onFixed }: { status: StorageIpcStatus; onFixed: () =>
   const [note, setNote] = useState('')
   const [other, setOther] = useState<string | null>(null)
   const [emptyAsk, setEmptyAsk] = useState(false)
+  const [olderAsk, setOlderAsk] = useState(false)
   const storage = window.studio.storage!
   const heading =
     problem.status === 'other_library'
@@ -194,12 +195,43 @@ function Missing({ status, onFixed }: { status: StorageIpcStatus; onFixed: () =>
         </div>
       )}
       {!problem.found && problem.older && (
-        <p className="text-xs text-muted">
-          {fill(t('There is an older copy on {drive} from {date}. Your newer files are on the missing drive.'), {
-            drive: problem.older.path.slice(0, 2),
-            date: (problem.older.created || '').slice(0, 10)
-          })}
-        </p>
+        <div className="space-y-2">
+          <p className="text-xs text-muted">
+            {fill(t('There is an older copy on {drive} from {date}. Your newer files are on the missing drive.'), {
+              drive: problem.older.path.slice(0, 2),
+              date: (problem.older.created || '').slice(0, 10)
+            })}
+          </p>
+          {storage.useOlder &&
+            (olderAsk ? (
+              <div className="flex items-center gap-2 text-xs">
+                <span className="flex-1">
+                  {t(
+                    'Clips made after that are on the missing drive. They are not deleted: plug the drive in later and pick that folder in Settings to use them again.'
+                  )}
+                </span>
+                <button
+                  className="btn-accent !py-1"
+                  onClick={async () =>
+                    (await storage.useOlder?.()) ? onFixed() : setNote(t('Those files could not be used.'))
+                  }
+                >
+                  {t('Use it')}
+                </button>
+                <button className="btn-ghost !py-1" onClick={() => setOlderAsk(false)}>
+                  {t('Cancel')}
+                </button>
+              </div>
+            ) : (
+              <button
+                className="btn-ghost !py-1 text-xs"
+                title={t('Your newer files on the missing drive are not touched.')}
+                onClick={() => setOlderAsk(true)}
+              >
+                {fill(t('Use the older copy from {date}'), { date: (problem.older.created || '').slice(0, 10) })}
+              </button>
+            ))}
+        </div>
       )}
       {other && (
         <div className="flex items-center gap-2 text-sm">

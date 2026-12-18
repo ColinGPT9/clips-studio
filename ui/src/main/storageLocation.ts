@@ -11,7 +11,7 @@
 //
 // Pure functions on node:fs only (no electron import), so the tests can run
 // this module under Node directly.
-import { existsSync, readFileSync, statSync, writeFileSync, renameSync, mkdirSync } from 'node:fs'
+import { existsSync, promises as fsp, readFileSync, statSync, writeFileSync, renameSync, mkdirSync } from 'node:fs'
 import { dirname, isAbsolute, join, win32 } from 'node:path'
 
 export const POINTER_NAME = 'storage.json'
@@ -178,10 +178,14 @@ export function findOnOtherDrives(pointer: Pointer, letters = 'CDEFGHIJKLMNOPQRS
 
 /** findOnOtherDrives on a given list of folders (and the pointer's previous
  *  ones, which can only ever be "older"). */
-export function findAmong(pointer: Pointer, candidates: string[]): FindResult {
+export function findAmong(
+  pointer: Pointer,
+  candidates: string[],
+  markerOf: (folder: string) => Marker | null = readMarker
+): FindResult {
   const out: FindResult = { found: null, older: null }
   for (const candidate of [...candidates, ...pointer.previous]) {
-    const marker = readMarker(candidate)
+    const marker = markerOf(candidate)
     if (!marker || !pointer.data_id || marker.data_id !== pointer.data_id) continue
     const isPrevious = pointer.previous.some((p) => sameFolder(p, candidate))
     const generation = Number(marker.generation ?? 0)
@@ -252,4 +256,87 @@ export function startEmpty(home: string, pointer: Pointer | null, now = new Date
     moved_at: now.toISOString()
   })
   return folder
+}
+
+/** `value` moved onto `newRoot` when it is one of the `olds` folders or
+ *  inside one (either slash, any case), else unchanged. The same boundary
+ *  rule as core/paths.rewrite_prefix: C:\data never matches C:\data2. */
+export function movedPrefix(value: string, olds: string[], newRoot: string): string {
+  const norm = (p: string): string => p.replace(/\//g, '\\').replace(/\\+$/, '')
+  const v = norm(value)
+  const root = norm(newRoot)
+  for (const old of olds) {
+    const o = norm(old)
+    if (!o) continue
+    if (v.toLowerCase() === o.toLowerCase()) return root
+    if (v.toLowerCase().startsWith(`${o.toLowerCase()}\\`)) return root + v.slice(o.length)
+  }
+  return value
+}
+
+/** Clips Kitty Editor's recent projects (its recents.json: a list of
+ *  { path, ... }) moved with the library, so opening one opens the project
+ *  in the new folder and not the old copy. Returns how many changed. */
+export function rewriteRecents(file: string, olds: string[], newRoot: string): number {
+  let list: unknown
+  try {
+    list = JSON.parse(readFileSync(file, 'utf8'))
+  } catch {
+    return 0
+  }
+  if (!Array.isArray(list)) return 0
+  let changed = 0
+  const next = list.map((entry: unknown) => {
+    if (!entry || typeof entry !== 'object') return entry
+    const path = (entry as Record<string, unknown>).path
+    if (typeof path !== 'string') return entry
+    const moved = movedPrefix(path, olds, newRoot)
+    if (moved === path) return entry
+    changed++
+    return { ...(entry as Record<string, unknown>), path: moved }
+  })
+  if (changed) writeJsonAtomic(file, next)
+  return changed
+}
+
+/** findOnOtherDrives without ever holding up the window: every marker is
+ *  read off the main thread and a drive letter that does not answer within
+ *  `timeoutMs` (a disconnected network drive) counts as not there. */
+export async function findOnOtherDrivesAsync(
+  pointer: Pointer,
+  letters = 'CDEFGHIJKLMNOPQRSTUVWXYZ',
+  timeoutMs = 1500
+): Promise<FindResult> {
+  const rest = pointer.path.slice(1)
+  const candidates: string[] = []
+  if (/^[A-Za-z]:/.test(pointer.path)) {
+    for (const letter of letters) {
+      if (letter.toUpperCase() !== pointer.path[0].toUpperCase()) candidates.push(letter + rest)
+    }
+  }
+  const all = [...candidates, ...pointer.previous]
+  const markers = await Promise.all(
+    all.map(async (folder) => {
+      let timer: NodeJS.Timeout | undefined
+      const late = new Promise<null>((resolve) => {
+        timer = setTimeout(() => resolve(null), timeoutMs)
+      })
+      try {
+        const read = fsp.readFile(join(folder, MARKER_NAME), 'utf8').then(
+          (text) => {
+            const value = JSON.parse(text) as unknown
+            return value && typeof value === 'object' ? (value as Marker) : null
+          },
+          () => null
+        )
+        return await Promise.race([read, late])
+      } catch {
+        return null
+      } finally {
+        if (timer) clearTimeout(timer)
+      }
+    })
+  )
+  const known = new Map(all.map((folder, i) => [folder, markers[i]]))
+  return findAmong(pointer, candidates, (folder) => known.get(folder) ?? null)
 }

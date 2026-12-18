@@ -83,12 +83,16 @@ interface Window {
       status: () => Promise<StorageIpcStatus>
       dismissNotice: () => Promise<void>
       pickFolder: (purpose: 'move' | 'find' | 'existing') => Promise<string | null>
+      /** Absent in a preload older than the renderer. */
+      canMove?: () => Promise<{ ok: boolean; reason?: string }>
       move: (target: string) => Promise<StorageMoveResult>
       stop: () => Promise<boolean>
       restart: () => Promise<boolean>
       tryAgain: () => Promise<boolean>
       useFound: () => Promise<boolean>
       usePicked: (confirmOther: boolean) => Promise<{ ok: boolean; why?: string; path?: string }>
+      /** Absent in a preload older than the renderer. */
+      useOlder?: () => Promise<boolean>
       startEmpty: () => Promise<boolean>
       openFolder: (path: string) => Promise<boolean>
       onProgress: (handler: (event: Record<string, unknown>) => void) => () => void
