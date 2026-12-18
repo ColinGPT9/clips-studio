@@ -346,6 +346,7 @@ TikTok, Instagram Reels and YouTube Shorts draw their own buttons, top bar, user
 - The video of the old layout stays in the project until you close it, so an undo can still play it. It's tidied up when the project closes.
 - If the editor can't take the layout this way (an older editor, for example), it closes and opens again with the new layout, as before. Never while it is exporting, though: then the bar says **The editor is exporting. Try again when it finishes.**, your export goes on, and the layout is not put in until you pick it again.
 - **Layout…** works on the clip open in the editor. To change another clip's layout, open it in the editor first.
+- The clip keeps its loudness. Some layouts (**Letterbox**, **Center**, **Two boxes**, the gaming layouts, and often **Auto**) show the clip straight from the original video, whose sound is usually quieter than the clip Clips Kitty made. Clips Kitty then puts the editor's own **Normalize Loudness** effect on the clip's pieces, set to the same loudness as its clips, so what you save sounds as loud as the clip did. Your own volume changes still apply on top of it. If you don't want it, select a piece and remove the effect under **Audio effects**.
 
 ### Animations by hand
 

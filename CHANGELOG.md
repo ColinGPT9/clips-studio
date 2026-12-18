@@ -59,6 +59,14 @@ fixed were often broken in a way that only showed up on somebody else's machine.
 
 ### Fixed
 
+- **A clip saved from the editor is as loud as the clip Clips Kitty made.** After **Layout…**
+  (Letterbox, Center, Two boxes, a gaming layout, or Auto from the original video), or for a clip
+  opened straight from the original video, the editor played the original video's sound, which
+  Clips Kitty had not levelled, so what you saved was about 7 dB quieter (in our test, -21.5
+  against the clip's -15.2 LUFS). Those clips now carry the editor's own **Normalize Loudness**
+  effect on their pieces, at the same loudness as Clips Kitty's clips: the same test now saves at
+  -15.1 LUFS. A volume you turned down stays turned down. Whole videos and files were never
+  levelled, so they save at their own loudness as before.
 - **YouTube downloads no longer sit at one percentage forever.** When a download, or the look
   at the video before it, gets no data for a minute and a half, Clips Kitty now tries it once
   more over IPv4, carrying on from what it already downloaded, and the progress bar says

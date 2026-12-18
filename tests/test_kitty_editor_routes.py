@@ -1338,9 +1338,27 @@ def test_a_tracked_clip_opens_from_the_source_with_no_base_render(env, monkeypat
     # The one lane at the 9:16 Fill size, cut and placed by the framing
     # (the stand-in editor keeps no lanes: tests/test_kitty_editor_reframe.py).
     (lanes, video, _captions), more = placed[0]
-    assert {k: v for k, v in more.items() if k != "app"} == {"reframe": _rf_framing(), "layers": None, "caption_lanes": []}
+    assert {k: v for k, v in more.items() if k != "app"} == {"reframe": _rf_framing(), "layers": None, "caption_lanes": [],
+                                                            "level": True}
     assert Path(video) == Path(project["video_file"])
     assert [s["role"] for s in lanes] == ["picture"] and lanes[0]["scale"] == pytest.approx(3.160494)
+
+
+def test_a_clip_from_the_source_is_levelled_only_as_its_render_was(env, monkeypatch):
+    """eng:save-loudness: a clip opened straight from the source gets the
+    render's loudness levelling as the editor's Normalize Loudness on its
+    main lane (level=True), never as a volume measured against its peaks;
+    a clip made with the levelling off stays as the source is."""
+    from kitty_editor import reframe, sections
+
+    monkeypatch.setattr(reframe, "framing_for", lambda *a, **k: _rf_framing())
+    monkeypatch.setattr(sections, "loudness_gain", lambda *a: pytest.fail("not a volume any more"))
+    placed = []
+    monkeypatch.setattr(sections, "finish_source", lambda *a, **k: placed.append(k) or (lambda project: project))
+    env.open({"kind": "clip", "clip_id": env.clip({"crop": "track"})})
+    env.open({"kind": "clip", "clip_id": env.clip({"crop": "track", "normalize_audio": False},
+                                                  name="clip_00012-00057.mp4", start=12.0, end=57.0)})
+    assert [k["level"] for k in placed] == [True, False]
 
 
 def test_a_tracked_clip_whose_framing_cant_be_read_opens_from_its_framed_video(env):

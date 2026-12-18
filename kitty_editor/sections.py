@@ -394,6 +394,62 @@ def loudness_gain(source, start: float, length: float) -> float:
     return round(min(4.0, max(0.25, gain)), 4)
 
 
+# A clip's sound straight from the source is levelled in the editor as the
+# render levels it: the editor's own "Normalize Loudness" sound effect on
+# each piece of the main lane is the renders' loudnorm (video/encoding.py
+# LOUDNORM, the same target, true peak and range). A volume alone can't be
+# that: stopped at the source's peaks it left a clip about 7 LU quieter than
+# the one the app made (eng:save-loudness). The effect runs before the
+# piece's volume and fades (the editor's order, and the render's), so a lane
+# the person turns down stays turned down, and they can take it off.
+LEVEL_EFFECT = "concat.loudness"
+
+
+def level_effect() -> dict:
+    from video.encoding import LOUDNESS_LUFS
+
+    return {"id": LEVEL_EFFECT, "params": {"target": float(LOUDNESS_LUFS)}, "enabled": True}
+
+
+def _ours(effect) -> bool:
+    """A Normalize Loudness at the renders' target: the one level_main_lane
+    puts on (one the person set to another target is theirs)."""
+    from video.encoding import LOUDNESS_LUFS
+
+    if not isinstance(effect, dict) or effect.get("id") != LEVEL_EFFECT:
+        return False
+    try:
+        return abs(float((effect.get("params") or {}).get("target", LOUDNESS_LUFS)) - LOUDNESS_LUFS) < 0.05
+    except (TypeError, ValueError):
+        return False
+
+
+def level_main_lane(project: dict, media_ids, on: bool) -> int:
+    """The renders' loudness levelling (LEVEL_EFFECT) put first on each piece
+    of `media_ids` on every tab's main lane (on), or ours taken off them
+    (off: the video under them is already levelled, as a clip's own render
+    is). A piece that has any Normalize Loudness already keeps it as it is.
+    How many pieces changed."""
+    ids = {str(m) for m in media_ids or () if m}
+    done = 0
+    for timeline in _timelines(project):
+        lane = main_lane(timeline, ids)
+        if lane is None:
+            continue
+        for clip in timeline.get("clips") or ():
+            if not (isinstance(clip, dict) and str(clip.get("trackId")) == str(lane)
+                    and str(clip.get("mediaId")) in ids):
+                continue
+            chain = [e for e in clip.get("filters") or () if isinstance(e, dict)]
+            if on and not any(e.get("id") == LEVEL_EFFECT for e in chain):
+                clip["filters"] = [level_effect(), *chain]
+                done += 1
+            elif not on and any(_ours(e) for e in chain):
+                clip["filters"] = [e for e in chain if not _ours(e)]
+                done += 1
+    return done
+
+
 # A spoken take is levelled in its own file: brought to the renders' loudness
 # with a limiter holding its peaks, since speech peaks about 18 dB over its
 # loudness and a plain volume stopped at the peak about 6 LU short of the
@@ -681,13 +737,16 @@ def media_ids_for(project: dict, path) -> list[str]:
     return out
 
 
-def finish_source(lanes: list[dict], video, captions=None, reframe=None, layers=None, app=None, caption_lanes=None):
+def finish_source(lanes: list[dict], video, captions=None, reframe=None, layers=None, app=None, caption_lanes=None,
+                  level=False):
     """place() on a fresh build from the source, as one transform of the
     project (kitty_editor/saved.py patch_open, in the build's own session).
     With `reframe` (a clip's framing, step RF) the main lane is first cut at
     its camera shots; every piece that hides part of the source is then
-    tagged for the editor's slide (kitty_editor/reframe.py tag). Then
-    finish_clip's animation layers and phone preview app."""
+    tagged for the editor's slide (kitty_editor/reframe.py tag). `level`:
+    the main lane's pieces get the renders' loudness levelling
+    (level_main_lane), as the clip the app made had it. Then finish_clip's
+    animation layers and phone preview app."""
 
     def finish(project: dict) -> dict:
         import itertools
@@ -705,6 +764,8 @@ def finish_source(lanes: list[dict], video, captions=None, reframe=None, layers=
             reframing.split(project, reframe, mint, ids)
         place(project, lanes, ids, mint, captions=captions)
         reframing.tag(project, lanes, reframe)
+        if level:
+            level_main_lane(project, ids, True)
         if captions:
             for timeline in _timelines(project):
                 hear_captions(timeline, captions, ids)
