@@ -31,8 +31,9 @@ in Sample.people, so the player tracker sees one detector's boxes only.
 Not pure: numpy, cv2 and ultralytics are imported inside the functions, so
 importing the package stays cheap. Every model comes from
 sports.soccer.ball._model (one cached copy per weights file, resolved by
-core.binaries.yolo_weights) and every inference runs under the shared
-video.tracker._infer_lock on core.gpu.torch_device().
+core.binaries.yolo_weights, or its ONNX copy on DirectML through core/yolo.py)
+and every inference runs under the shared video.tracker._infer_lock on the
+device core.yolo.device_for gives (core.gpu.torch_device() for a .pt).
 """
 
 from __future__ import annotations
@@ -148,13 +149,14 @@ def _predict(model, frame, imgsz: int, conf: float, classes: list[int] | None, a
     """One inference, under the lock every detector in the app shares, on the
     device the app chose (`augment`: the model's own test-time augmentation,
     flipped and rescaled copies, about three times as long). Returns
-    [(class, conf, x0, y0, x1, y1)] in pixels."""
-    from core.gpu import torch_device
+    [(class, conf, x0, y0, x1, y1)] in pixels. The device comes from
+    core.yolo.device_for: a DirectML model's torch side stays on the CPU."""
+    from core.yolo import device_for
     from video.tracker import _infer_lock
 
     with _infer_lock:
         results = model.predict(frame, classes=classes, conf=conf, imgsz=imgsz,
-                                device=torch_device(), verbose=False, augment=augment)
+                                device=device_for(model), verbose=False, augment=augment)
     out = []
     for r in results:
         boxes = r.boxes
@@ -222,12 +224,12 @@ class PoseHeads:
         self.model, self.imgsz = _model(model), int(imgsz)
 
     def fill(self, frame, people: list[Person]) -> None:
-        from core.gpu import torch_device
+        from core.yolo import device_for
         from video.tracker import _infer_lock
 
         fh, fw = frame.shape[:2]
         with _infer_lock:
-            results = self.model.predict(frame, conf=PEOPLE_CONF, imgsz=self.imgsz, device=torch_device(),
+            results = self.model.predict(frame, conf=PEOPLE_CONF, imgsz=self.imgsz, device=device_for(self.model),
                                          verbose=False)
         heads = []
         for r in results:
@@ -266,7 +268,9 @@ class EbardSource:
 
         self.imgsz = int(imgsz)
         self.augment = bool(augment)
-        self.model = _model(path)
+        # With augmentation on, an AMD/Intel card gets the .pt on the CPU:
+        # ultralytics augments .pt models only (core/yolo.py).
+        self.model = _model(path, augment=self.augment)
         names = self.model.names
         names = names if isinstance(names, dict) else dict(enumerate(names))
         self.kind = {int(k): EBARD_NAMES.get(str(v).strip().lower()) for k, v in names.items()}

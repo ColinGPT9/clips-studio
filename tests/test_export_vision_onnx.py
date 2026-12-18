@@ -158,7 +158,7 @@ def test_missing_export_packages_say_how_to_install(monkeypatch):
         return real_import(name, *a, **k)
 
     monkeypatch.setattr("builtins.__import__", no_onnx)
-    with pytest.raises(ev.ExportError, match="requirements-export.txt"):
+    with pytest.raises(ev.ExportError, match=r"requirements-export\.txt"):
         ev._check_export_packages()
 
 

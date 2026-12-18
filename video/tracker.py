@@ -119,7 +119,8 @@ def model_device() -> str:
     Usually core.gpu.torch_device(), but "cpu" when the model failed its smoke
     test on the GPU while the rest of the process stayed there. Passing
     torch_device() instead would make ultralytics move the model back to the
-    card it just failed on.
+    card it just failed on. Also "cpu" for a DirectML model (core/yolo.py):
+    the card runs its ONNX copy, and ultralytics' torch side stays on the CPU.
     """
     from core.gpu import torch_device
 
@@ -130,6 +131,18 @@ def _get_model(model_name: str):
     global _model, _model_device
     with _infer_lock:
         if _model is None:
+            # AMD and Intel cards (and the path forced on any card): the ONNX
+            # copy on DirectML, or the .pt on the CPU when DirectML can't run
+            # (core/yolo.py says which, and why, in the log). Its pre- and
+            # post-processing always run on the CPU. None everywhere else:
+            # CUDA, XPU and the CPU below are exactly as they were.
+            from core import yolo
+
+            dml_model = yolo.load(model_name, yolo.TRACKING)
+            if dml_model is not None:
+                _model, _model_device = dml_model, dml_model.device
+                return _model
+
             from ultralytics import YOLO  # lazy: heavy import, pulls in torch
 
             from core.binaries import yolo_weights
