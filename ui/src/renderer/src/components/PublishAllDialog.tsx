@@ -156,8 +156,12 @@ export default function PublishAllDialog({
     } else {
       Promise.all([api.uploadPostProfiles(), api.uploadPostStatus()])
         .then(([list, status]) => {
-          setProfiles(list.profiles.map((x) => x.username).filter(Boolean))
-          setProfile(status.profile || '')
+          const names = list.profiles.map((x) => x.username).filter(Boolean)
+          setProfiles(names)
+          // This window's last choice, kept apart from Settings' profile (the
+          // one AI Chat and every other default send use).
+          const last = lastUploadPostProfile()
+          setProfile(last && names.includes(last) ? last : status.profile || '')
         })
         .catch(() => {
           /* one profile, from Settings, as before */
@@ -169,6 +173,12 @@ export default function PublishAllDialog({
   const choicesFor = (platform: string): WoopAccount[] => {
     const mine = accountList.filter((a) => a.platform === platform)
     return mine.length > 1 ? mine : []
+  }
+  /** The account chosen for a platform: a remembered one that is no longer
+   *  connected counts as "all", the same as the select shows. */
+  const pickedFor = (platform: string): string => {
+    const id = accountChoice[platform]
+    return typeof id === 'string' && choicesFor(platform).some((a) => a.id === id) ? id : 'all'
   }
 
   const toggle = (id: string): void =>
@@ -237,7 +247,7 @@ export default function PublishAllDialog({
       // Only platforms that have a choice carry one; "all" is every account.
       const accounts: Record<string, string> = {}
       for (const p of platforms) {
-        if (choicesFor(p).length) accounts[p] = accountChoice[p] || 'all'
+        if (choicesFor(p).length) accounts[p] = pickedFor(p)
       }
       const target =
         provider === 'woopsocial'
@@ -245,8 +255,9 @@ export default function PublishAllDialog({
             ? { accounts }
             : {}
           : profiles.length > 1 && profile
-            ? { profile, remember_profile: true }
+            ? { profile }
             : {}
+      if (provider !== 'woopsocial' && profiles.length > 1 && profile) rememberUploadPostProfile(profile)
       const got = await backend.batch({
         discord_destination_id: discordDestination,
         clip_ids: sending.map((c) => c.id),
@@ -369,7 +380,7 @@ export default function PublishAllDialog({
                   </span>
                   <select
                     className="input !py-1 text-sm flex-1"
-                    value={accountChoice[p] || 'all'}
+                    value={pickedFor(p)}
                     disabled={busy}
                     onChange={(e) => setAccountChoice((c) => ({ ...c, [p]: e.target.value }))}
                   >
@@ -627,4 +638,25 @@ function useFileSeconds(clip: Clip | null): number | null {
     }
   }, [id, version])
   return seconds
+}
+
+/** The Upload-Post profile this window last posted to. Kept on this computer
+ *  only, never written into Settings: choosing a profile for one batch must
+ *  not move where AI Chat and other default sends go. */
+const LAST_PROFILE_KEY = 'publish-all-upload-post-profile'
+
+function lastUploadPostProfile(): string {
+  try {
+    return localStorage.getItem(LAST_PROFILE_KEY) || ''
+  } catch {
+    return ''
+  }
+}
+
+function rememberUploadPostProfile(name: string): void {
+  try {
+    localStorage.setItem(LAST_PROFILE_KEY, name)
+  } catch {
+    /* private storage off: the window starts from Settings' profile */
+  }
 }
