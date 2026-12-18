@@ -297,6 +297,14 @@ def check_whisper(configured: str) -> Check:
     )
 
 
+def _left_text(info: dict) -> str:
+    """The download's size, or what is left of it after a cut or cancelled one."""
+    left = int(info.get("missing_bytes") or 0)
+    if 0 < left < int(info.get("size_bytes") or 0):
+        return f"{info.get('missing_text')} left of {info['size_text']}"
+    return str(info["size_text"])
+
+
 def check_gpu_speech(config: dict) -> Check | None:
     """The speech model for AMD and Intel cards (Whisper on DirectML), or None
     where it isn't used: NVIDIA and CPU-only PCs never get this row. Not
@@ -314,7 +322,7 @@ def check_gpu_speech(config: dict) -> Check | None:
                      detail=f"Speech-to-text runs on {info['card']}")
     return Check(name="gpu_speech", ok=False, blocking=False,
                  detail=("Speech-to-text runs on the processor until its graphics-card model is downloaded "
-                         f"({info['size_text']})"),
+                         f"({_left_text(info)})"),
                  fix=("Download it in Settings, under Setup: the same speech model NVIDIA cards use, and much faster "
                       "than the processor."))
 
@@ -389,9 +397,28 @@ def _built_in_graphics():
         return None
 
 
-def check_gpu() -> Check:
+def _gpu_speech_state(config: dict | None) -> str | None:
+    """Whether speech-to-text runs on an AMD/Intel card: "ready" (its model
+    is downloaded), "offered" (it can be downloaded), or None (not used on
+    this PC, or no settings given)."""
+    if config is None:
+        return None
+    try:
+        from transcription import dml_whisper_download as dl
+
+        info = dl.status(config)
+    except Exception:
+        return None
+    if not info["offered"]:
+        return None
+    return "ready" if info["installed"] else "offered"
+
+
+def check_gpu(config: dict | None = None) -> Check:
     """Not blocking: the app works on CPU, just slowly. Worth saying so
-    plainly rather than letting someone conclude it's broken."""
+    plainly rather than letting someone conclude it's broken. `config` (the
+    app's settings) lets the AMD/Intel text say whether speech-to-text runs
+    on the card yet."""
     from core.gpu import (
         LOW_MEMORY_HINT,
         NO_GPU,
@@ -410,6 +437,7 @@ def check_gpu() -> Check:
 
     device, reason = gpu_status()
     source = not getattr(sys, "frozen", False)
+    speech = None if device != "cpu" else _gpu_speech_state(config)
 
     # PyTorch not loading is not a GPU problem and has no CPU fallback:
     # transcription and tracking need it too. Telling someone to wait for a
@@ -465,22 +493,36 @@ def check_gpu() -> Check:
     elif intel:
         fix = ("Tracking, reactions and pose detection can use this Intel GPU "
                "when Clips Kitty runs from source with Intel's PyTorch (XPU) "
-               "build installed (see the README). Transcription stays on the "
-               "CPU because its engine (CTranslate2) has no Intel GPU path.")
+               "build installed (see the README). "
+               + ("Speech-to-text runs on this card through DirectML." if speech == "ready" else
+                  "Transcription stays on the CPU because its engine (CTranslate2) has no Intel GPU path."))
         detail = (f"{reason} — running on CPU" if intel.lower() in reason.lower()
                   else f"{intel} found, but {reason} — running on CPU")
     elif reason == NO_GPU and (card := _amd_intel_card()) is not None:
         # An AMD or Intel card PyTorch cannot see (#296, #227): it is there,
         # and the AI model uses it through Ollama's Vulkan backend.
         make, encoder = ("AMD", "AMD AMF") if card.vendor == "amd" else ("Intel", "Intel Quick Sync")
-        fix = (f"The AI model that picks and titles clips runs on this card through "
-               f"Vulkan. Video encoding uses {encoder}. Transcription, tracking and "
-               "speaker detection run on the processor, which works but is slower. "
-               "OpenRouter or cloud transcription (Settings, AI) speed those up. "
-               f"The developer owns no {make} graphics card, so this has not been "
-               "tested on one: please send a report from the app saying how it went.")
-        detail = (f"{card.name} ({card.vram_gb:.0f} GB) found — the AI model can use it; "
-                  "the rest runs on the processor")
+        tested = (f"The developer owns no {make} graphics card, so this has not been "
+                  "tested on one: please send a report from the app saying how it went.")
+        if speech == "ready":
+            # Phase 1: Whisper runs on the card; tracking and speaker
+            # detection follow in the next phases.
+            fix = (f"The AI model that picks and titles clips runs on this card through "
+                   f"Vulkan, and speech-to-text runs on it through DirectML. Video encoding "
+                   f"uses {encoder}. Tracking and speaker detection still run on the "
+                   f"processor, which works but is slower. {tested}")
+            detail = (f"{card.name} ({card.vram_gb:.0f} GB) found — the AI model and speech-to-text "
+                      "use it; tracking and speaker detection run on the processor")
+        else:
+            until = ("; speech-to-text moves to this card once its model is downloaded "
+                     "(Settings, under Setup)") if speech == "offered" else ""
+            fix = (f"The AI model that picks and titles clips runs on this card through "
+                   f"Vulkan. Video encoding uses {encoder}. Transcription, tracking and "
+                   f"speaker detection run on the processor, which works but is slower{until}. "
+                   "OpenRouter or cloud transcription (Settings, AI) speed those up. "
+                   f"{tested}")
+            detail = (f"{card.name} ({card.vram_gb:.0f} GB) found — the AI model can use it; "
+                      "the rest runs on the processor")
     elif reason == NO_GPU and (built := _built_in_graphics()) is not None:
         fix = ("Clips Kitty works on the processor, more slowly. OpenRouter or "
                "cloud transcription (Settings, AI) are the faster option on this PC.")
@@ -508,7 +550,8 @@ def check_gpu() -> Check:
         fix = ("The Intel card is present, so this is a driver or PyTorch "
                "build issue rather than missing hardware. Update the Intel "
                "graphics driver and reinstall Intel's PyTorch (XPU) build. "
-               "Transcription remains on the CPU either way.")
+               + ("Speech-to-text runs on the card through DirectML either way." if speech == "ready" else
+                  "Transcription remains on the CPU either way."))
         detail = f"{reason} — running on CPU"
     else:
         fix = ("Processing will run on the CPU, which works but is slower. "
@@ -572,7 +615,7 @@ def run(config: dict) -> Preflight:
         data_dir = llm.get("data_dir") or config.get("paths", {}).get("data_dir", "data")
         pf.checks.append(check_cloud_transcription(str(online.get("backend")), data_dir))
 
-    pf.checks.append(check_gpu())
+    pf.checks.append(check_gpu(config))
     try:
         pf.checks.append(check_voice())
     except Exception:  # a voice check must never take the other checks down with it

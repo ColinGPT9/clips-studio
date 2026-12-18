@@ -3581,7 +3581,7 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
         try:
             text = await run_in_threadpool(
                 dictation.text_from_audio, bytes(data), language=None,
-                device=str(whisper.get("device") or "auto"))
+                device=str(whisper.get("device") or "auto"), config=config)
         except dictation.DictationError as e:
             raise HTTPException(413 if e.code == "too_big" else 400,
                                 {"message": str(e), "code": e.code}) from None

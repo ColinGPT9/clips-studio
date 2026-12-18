@@ -110,18 +110,20 @@ class _Model:
         self._used = 0.0
         self._timer: threading.Timer | None = None
 
-    def _load(self, device: str):
+    def _load(self, device: str, config: dict | None = None):
         if self._loader is not None:
             return self._loader(device)
         from transcription.transcriber import _load_model
 
-        return _load_model("auto", device)
+        # The app's settings, as clip jobs pass them: the speech model for an
+        # AMD/Intel card is found in the data folder they name.
+        return _load_model("auto", device, config)
 
-    def run(self, samples, language: str | None, device: str) -> str:
+    def run(self, samples, language: str | None, device: str, config: dict | None = None) -> str:
         with self._lock:
             if self._model is None or self._device != device:
                 self._model = None
-                self._model = self._load(device)
+                self._model = self._load(device, config)
                 self._device = device
             try:
                 segments, _info = self._model.transcribe(
@@ -171,12 +173,14 @@ class _Model:
 _shared = _Model()
 
 
-def text_from_audio(data: bytes, *, language=None, device: str = "auto", model: _Model | None = None) -> str:
+def text_from_audio(data: bytes, *, language=None, device: str = "auto", model: _Model | None = None,
+                    config: dict | None = None) -> str:
     """The words in a recording, by this PC's own Whisper. DictationError
-    for a recording that is refused; other errors are the model's."""
+    for a recording that is refused; other errors are the model's. `config`
+    is the app's settings (where the AMD/Intel speech model is kept)."""
     check(data)
     samples = decode(data)
     dev = str(device or "auto").strip().lower()
     if dev not in ("auto", "cuda", "cpu"):
         dev = "auto"
-    return (model or _shared).run(samples, language_for(language), dev)
+    return (model or _shared).run(samples, language_for(language), dev, config)

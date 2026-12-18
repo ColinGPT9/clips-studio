@@ -907,17 +907,21 @@ def test_each_take_is_transcribed_under_its_own_name(monkeypatch, tmp_path):
     calls = []
     fake = types.ModuleType("transcription.transcriber")
 
-    def transcribe(path, video_id, transcript_dir, model_size="small", device="auto", language=None, online=None):
-        calls.append((path, video_id, transcript_dir, model_size, device, language))
+    def transcribe(path, video_id, transcript_dir, model_size="small", device="auto", language=None, online=None,
+                   config=None):
+        calls.append((path, video_id, transcript_dir, model_size, device, language, config))
         transcript_dir.mkdir(parents=True, exist_ok=True)
         (transcript_dir / f"{video_id}.json").write_text("{}", encoding="utf-8")
         return [types.SimpleNamespace(words=[{"word": "hello", "start": 0.1, "end": 0.5}])]
 
     fake.transcribe = transcribe
     monkeypatch.setitem(sys.modules, "transcription.transcriber", fake)
-    first = align.words(wav_path, "Hello", data_dir=tmp_path, language="en", model_size="auto", device="cpu")
+    settings = {"paths": {"data_dir": str(tmp_path / "elsewhere")}}
+    first = align.words(wav_path, "Hello", data_dir=tmp_path, language="en", model_size="auto", device="cpu",
+                        config=settings)
     align.words(wav_path, "Hello", data_dir=tmp_path, language="en")
     assert first == [{"word": "Hello", "start": 0.1, "end": 0.5}]
     assert calls[0][1] != calls[1][1] and calls[0][2] != calls[1][2]
-    assert calls[0][3:] == ("auto", "cpu", "en")
+    assert calls[0][3:] == ("auto", "cpu", "en", settings)   # the settings, as clip jobs pass them
+    assert calls[1][6] is None
     assert not list((tmp_path / "voice" / "align").iterdir()), "the scratch transcripts are removed"

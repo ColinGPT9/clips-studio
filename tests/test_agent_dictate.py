@@ -137,6 +137,20 @@ def test_the_apps_own_window_may_ask(env):
         assert env.post(wav_bytes(1.0), Origin=origin).status_code == 200
 
 
+def test_the_route_hands_the_apps_settings_to_whisper(env, monkeypatch):
+    """The speech model for an AMD/Intel card lives in the data folder the
+    settings name; dictation must look there, as clip jobs do."""
+    seen = {}
+
+    def run(samples, language, device, config=None):
+        seen["config"] = config
+        return "hello"
+
+    monkeypatch.setattr(dictation._shared, "run", run)
+    assert env.post(wav_bytes(1.0)).json() == {"text": "hello"}
+    assert seen["config"]["paths"]["data_dir"] == str(env.data_dir)
+
+
 def test_the_route_is_internal():
     from server import api_stability as st
 

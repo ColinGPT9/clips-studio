@@ -217,3 +217,55 @@ def test_dictation_finishes_on_the_cpu_when_directml_fails(monkeypatch):
     assert m.run([0.0] * 16000, None, "auto") == "hello"
     assert loads == ["auto", "cpu"] and dml.failed("transcription")
     dml._reset()
+
+
+def test_dictation_finds_the_model_in_a_custom_data_folder_like_clip_jobs(pc, monkeypatch, tmp_path):
+    """With the data folder moved (paths.data_dir), dictation must use the
+    speech model kept there, not look in the default folder and fall back to
+    the processor."""
+    from server import dictation
+    from transcription import dml_whisper
+
+    made = pc(AMD)
+    monkeypatch.delenv("CLIPS_KITTY_WHISPER_ONNX_DIR", raising=False)
+    config = {"paths": {"data_dir": str(tmp_path / "elsewhere")}}
+    inner = dml_whisper.make_model
+
+    def make_model(folder, index, **kw):
+        inner(folder, index, **kw)
+        return types.SimpleNamespace(
+            model=types.SimpleNamespace(device="directml"),
+            transcribe=lambda *a, **k: (iter([types.SimpleNamespace(text="hello")]), None))
+
+    monkeypatch.setattr(dml_whisper, "make_model", make_model)
+    model = dictation._Model(keep_seconds=0.01)
+    assert model.run([0.0] * 16000, None, "auto", config) == "hello"
+    folder = tmp_path / "elsewhere" / "models" / "whisper-onnx" / "large-v3-turbo"
+    assert [m[:3] for m in made] == [("dml", 1, str(folder))]
+
+
+def test_the_missing_model_log_points_to_settings_only_where_the_download_is_offered(pc, capsys, monkeypatch,
+                                                                                     tmp_path):
+    monkeypatch.delenv("CLIPS_KITTY_WHISPER_ONNX_DIR", raising=False)
+    config = {"paths": {"data_dir": str(tmp_path / "data")}}
+    pc(AMD, files=False)
+    transcriber._load_model("auto", "auto", config)
+    assert "download them in Settings, under Setup" in capsys.readouterr().out
+
+
+def test_an_nvidia_card_whose_cuda_fails_is_not_told_to_download_in_settings(pc, capsys, monkeypatch, tmp_path):
+    """Settings never offers the download to an NVIDIA card, so the log must
+    not send anyone there."""
+    monkeypatch.delenv("CLIPS_KITTY_WHISPER_ONNX_DIR", raising=False)
+    config = {"paths": {"data_dir": str(tmp_path / "data")}}
+    made = pc(NVIDIA_DML, cuda_works=False, files=False)
+    transcriber._load_model("auto", "auto", config)
+    out = capsys.readouterr().out
+    assert made == [("ct2", "cpu", "small")]
+    assert "aren't there yet" in out and "Settings" not in out
+
+
+def test_a_folder_of_ones_own_is_not_told_to_download_in_settings(pc, capsys):
+    pc(AMD, files=False)                         # the fixture sets CLIPS_KITTY_WHISPER_ONNX_DIR
+    transcriber._load_model("auto", "auto")
+    assert "Settings" not in capsys.readouterr().out
