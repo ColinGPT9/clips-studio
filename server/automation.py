@@ -591,6 +591,11 @@ class ChannelWatcher(threading.Thread):
         with self._activity_lock:
             return {"doing": self._doing, "events": list(self._activity)}
 
+    def note(self, text: str, kind: str = "info") -> None:
+        """A line from elsewhere in the app worth keeping in this panel (for
+        example the freed-space line of server/woopsocial_space.py)."""
+        self._say(text, kind)
+
     def _say(self, text: str, kind: str = "info", url: str = "") -> None:
         """One step worth seeing: in the page's live panel, and the log. `url`
         is the video found, or the post that went live, so the panel can link
@@ -1356,6 +1361,11 @@ def install(
         interval_minutes=interval_minutes, clock=clock, texts=texts,
         downloads=Path(data_dir) / "downloads" if data_dir is not None else None,
     )
+    # Freeing space on WoopSocial says so here too: the live event alone is
+    # lost when no Activity view is open (a watched channel posting at night).
+    from server import woopsocial_space
+
+    woopsocial_space.set_activity_sink(watcher.note)
 
     def load_watch(d: StateDB, watch_id: int):
         row = d.get_watch(watch_id)

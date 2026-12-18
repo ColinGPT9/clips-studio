@@ -158,7 +158,10 @@ def record_upload(db, *, media_id: str, project_id: str, clip_id: int, clip, pos
     db.conn.execute(
         "INSERT INTO woopsocial_media (media_id, project_id, clip_id, video_id, start_s, end_s, "
         "title, post_id, bytes, uploaded_at) VALUES (?,?,?,?,?,?,?,?,?,?) "
-        "ON CONFLICT(media_id) DO UPDATE SET post_id = excluded.post_id, "
+        # A second write for the same upload (the post it now carries) keeps
+        # the first time and size; an empty post id never blanks a known one.
+        "ON CONFLICT(media_id) DO UPDATE SET post_id = CASE WHEN excluded.post_id != '' "
+        "THEN excluded.post_id ELSE woopsocial_media.post_id END, "
         "clip_id = excluded.clip_id",
         (
             str(media_id), str(project_id or ""), int(clip_id),
@@ -223,9 +226,76 @@ def tags_of(clip) -> list[str]:
     return out
 
 
+def chosen_for(accounts: dict | None, platform: str) -> list[str]:
+    """The account ids "Post to" chose for one platform, [] for every one."""
+    want = (accounts or {}).get(platform)
+    if isinstance(want, str):
+        return [] if want in ("", "all") else [want]
+    if isinstance(want, (list, tuple)):
+        return [str(w) for w in want if str(w) not in ("", "all")]
+    return []
+
+
+def send_spec(*, title: str, text: str, overrides: dict | None, accounts: dict | None,
+              platform: str) -> str:
+    """What one send asked for on one platform, kept on its row as JSON, so a
+    retry sends the same words, title and options to the same accounts."""
+    import json
+
+    mine = (overrides or {}).get(platform)
+    return json.dumps({
+        "title": title or "",
+        "text": text or "",
+        "overrides": {platform: mine} if isinstance(mine, dict) and mine else {},
+        "accounts": chosen_for(accounts, platform),
+    }, ensure_ascii=False)
+
+
+def reusable_media(db, clip, project_id: str) -> str:
+    """An upload of this clip that the app made and no post took, to be used
+    again instead of uploading once more.
+
+    A send that failed after its upload (the post refused, or no room on
+    WoopSocial yet) used to leave that upload behind, one more on every try,
+    in storage nothing in the app could free. Now the upload is in the ledger
+    the moment it lands (post_id ''), and the next send of the same clip uses
+    it, provided the clip's file hasn't changed since. A copy that was freed
+    is never used again (freed_at)."""
+    from datetime import datetime as _dt
+    from pathlib import Path as _Path
+
+    if clip is None or not clip["path"]:
+        return ""
+    try:
+        changed = _dt.fromtimestamp(_Path(clip["path"]).stat().st_mtime).isoformat(timespec="seconds")
+    except OSError:
+        return ""
+    try:
+        row = db.conn.execute(
+            "SELECT media_id FROM woopsocial_media WHERE clip_id = ? AND project_id = ? "
+            "AND post_id = '' AND freed_at = '' AND uploaded_at >= ? "
+            "ORDER BY uploaded_at DESC LIMIT 1",
+            (int(clip["id"]), str(project_id or ""), changed),
+        ).fetchone()
+    except Exception:   # no ledger to read: upload as always
+        return ""
+    return str(row["media_id"]) if row is not None else ""
+
+
+def upload_recorder(db, *, project_id: str, clip_id: int, clip):
+    """The publisher's on_uploaded hook: the upload goes into the ledger the
+    moment it lands, before any post exists (post_id '')."""
+
+    def recorded(media_id: str, size: int) -> None:
+        record_upload(db, media_id=media_id, project_id=project_id, clip_id=clip_id, clip=clip,
+                      post_id="", size=size)
+
+    return recorded
+
+
 def record_outcomes(db, clip_id: int, clip, result, *, scheduled_for: str = "",
                     caption="", visibility="", project_id: str = "",
-                    fresh: bool = True) -> None:
+                    fresh: bool = True, spec: dict | None = None) -> None:
     """Write one row per platform for a fan-out that was just sent.
 
     Publish time only: this is what the post IS. The identity (video_id and
@@ -240,6 +310,9 @@ def record_outcomes(db, clip_id: int, clip, result, *, scheduled_for: str = "",
     links and leaves all of this alone. This is a send, so the row's clock
     starts again (created_at): a clip sent again to a platform is due from
     this send, not the first one.
+
+    `spec` ({title, text, overrides, accounts}) is what the send asked for;
+    it is kept per platform (send_spec) for an exact retry.
     """
     sent = posts.sent_stamp()
     for outcome in result.outcomes:
@@ -274,6 +347,12 @@ def record_outcomes(db, clip_id: int, clip, result, *, scheduled_for: str = "",
             fields["end_s"] = clip["end_s"] or 0
         if not fields["media_id"]:
             del fields["media_id"]   # a background send already wrote it
+        if spec is not None:
+            fields["send_spec"] = send_spec(
+                title=spec.get("title") or "", text=posts.for_platform(spec.get("text") or "",
+                                                                        outcome.platform),
+                overrides=spec.get("overrides"), accounts=spec.get("accounts"),
+                platform=outcome.platform)
         db.record_clip_publish(clip_id, outcome.platform, fields)
         if outcome.state == "failed":
             from server import publish_retry
@@ -499,6 +578,7 @@ def publish_clips(
     accounts: dict | None = None,
     retrying: bool = False,
     keep_retries: bool = False,
+    resend: dict | None = None,
 ) -> dict:
     """Publish a set of clips, optionally spaced out over time.
 
@@ -531,7 +611,9 @@ def publish_clips(
 
     `accounts` ({platform: account id}) is the "Post to" choice; empty sends
     to every connected account of each platform, as before. `retrying` is the
-    retry worker sending a row it owns (server/publish_retry.py).
+    retry worker sending a row it owns (server/publish_retry.py). `resend`
+    ({title, text}) is that worker sending exactly what the first send said,
+    instead of building the text again from the clip.
 
     When WoopSocial's storage is full, the app's own copies of clips that are
     already posted are freed (server/woopsocial_space.py, oldest first, only
@@ -614,6 +696,7 @@ def publish_clips(
         # opens with it, so nothing reads twice.
         headline = (clip["title"] or clip["hook"] or "").strip()
         body = (clip["description"] or "").strip()
+        post_title = (clip["title"] or clip["hook"] or f"Clip {clip_id}").strip()
         # What analysis/metadata.py used to write when the model failed. A
         # caption announcing it is a clip of someone else's video got TikTok
         # posts flagged as unoriginal, so an old one is never sent, and the
@@ -650,6 +733,10 @@ def publish_clips(
             tags = lead + [t for t in tags if t.lower() not in chosen]
         if tags:
             text = (text + "\n\n" + " ".join("#" + t for t in tags)).strip()
+        if resend is not None:
+            # A retry: the words and title the first send went out with.
+            text = str(resend.get("text") or text)
+            post_title = str(resend.get("title") or post_title)
 
         when = ""
         if slot_times:
@@ -686,6 +773,9 @@ def publish_clips(
                     # Kept from the start, so a post reconcile_sending adopts
                     # later still says what it said.
                     "caption": text, "visibility": visibility[platform],
+                    # And exactly what was asked for, for a retry.
+                    "send_spec": send_spec(title=post_title, text=text, overrides=overrides,
+                                           accounts=accounts, platform=platform),
                 })
 
             def on_media(media_id, clip_id=clip_id, targets=tuple(wanted), uploaded=uploaded):
@@ -698,6 +788,11 @@ def publish_clips(
         extra = {"on_media": on_media} if on_media is not None else {}
         if accounts:
             extra["accounts"] = accounts
+        # The upload goes into the ledger as soon as it lands, and an earlier
+        # upload of this clip that no post took is used instead of a new one.
+        publisher.on_uploaded = upload_recorder(db, project_id=project_id, clip_id=clip_id,
+                                                clip=clip)
+        publisher.reuse_media = reusable_media(db, clip, project_id)
         # The smaller copy is made inside start() and can outlast the window
         # reconcile_sending allows a send (STALE_SENDING_SECONDS), so with the
         # copy on, a background send is held as under way until start() is
@@ -708,7 +803,7 @@ def publish_clips(
                 result = publisher.start(
                     _Path(clip["path"]),
                     platforms=wanted,
-                    title=(clip["title"] or clip["hook"] or f"Clip {clip_id}").strip(),
+                    title=post_title,
                     text=text,
                     scheduled_for=when,
                     overrides=overrides or {},
@@ -744,7 +839,9 @@ def publish_clips(
             continue
 
         record_outcomes(db, clip_id, clip, result, scheduled_for=when, caption=text,
-                        visibility=visibility, project_id=project_id, fresh=not keep_retries)
+                        visibility=visibility, project_id=project_id, fresh=not keep_retries,
+                        spec={"title": post_title, "text": text, "overrides": overrides,
+                              "accounts": accounts})
         record_upload(db, media_id=getattr(result, "media_id", ""), project_id=project_id,
                       clip_id=clip_id, clip=clip, post_id=result.request_id,
                       size=getattr(result, "media_bytes", 0))

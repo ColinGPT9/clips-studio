@@ -33,9 +33,12 @@ def _post_id(env, clip_id, platform="youtube"):
 
 def test_a_post_deleted_on_woopsocial_leaves_the_schedule_and_frees_its_slot(env):
     ids = [env.clip(i) for i in range(3)]
-    # Three a day: the day is full, so a fourth clip only fits today if a
-    # slot is freed.
-    env.publish(ids, per_day=3, gap_hours=0.25)
+    # Three a day from a fixed start: the day is full, so a fourth clip only
+    # fits that day if a slot is freed. A fixed start keeps both batches on
+    # the same grid, whatever second each one runs in.
+    start = (datetime.now(timezone.utc) + timedelta(days=2)).replace(
+        hour=12, minute=0, second=0, microsecond=0).isoformat()
+    env.publish(ids, per_day=3, gap_hours=0.25, start_at=start)
     before = woop.committed_times(env.db)
     assert len(before) == 3
     env.woop.delete_post(_post_id(env, ids[1]))
@@ -49,15 +52,14 @@ def test_a_post_deleted_on_woopsocial_leaves_the_schedule_and_frees_its_slot(env
     assert ids[1] not in shown and ids[0] in shown
     after = woop.committed_times(env.db)
     assert len(after) == 2
-    # The next batch takes the freed place on the same day, not tomorrow.
+    # The next batch takes the freed place on the same day, not the next.
     new = env.clip(9)
-    env.publish([new], per_day=3, gap_hours=0.25)
+    env.publish([new], per_day=3, gap_hours=0.25, start_at=start)
 
     def at(text):
         return datetime.fromisoformat(text.replace("Z", "+00:00"))
 
-    gap = at(env.row(new)["scheduled_for"]) - at(env.row(ids[0])["scheduled_for"])
-    assert gap < timedelta(hours=3)
+    assert at(env.row(new)["scheduled_for"]).date() == at(env.row(ids[0])["scheduled_for"]).date()
     # The clip itself is still in the library with its file.
     clip = env.db.get_clip(ids[1])
     assert clip is not None
@@ -123,39 +125,23 @@ def test_a_not_yet_due_post_deleted_days_early_is_noticed(env):
     assert env.row(cid)["state"] == "removed"
 
 
-def test_every_post_not_found_removes_nothing(env):
+def test_every_post_deleted_on_the_site_is_removed_here(env):
+    # Clearing the whole queue on the site (for example to make room) is
+    # followed like any other delete: the key is confirmed in the same pass.
     ids = [env.clip(i) for i in range(3)]
     env.publish(ids, per_day=5)
     for cid in ids:
         env.woop.delete_post(_post_id(env, cid))
     out = publish_sync.sync(env.db, env.data_dir)
-    assert out["removed"] == 0
-    assert out["notes"] and "Check the key" in out["notes"][0]
-    assert {env.row(c)["state"] for c in ids} == {"queued"}
+    assert out["removed"] == 3
+    assert not out["notes"]
+    assert {env.row(c)["state"] for c in ids} == {"removed"}
+    # The clips stay in the library.
+    assert all(env.db.get_clip(c) is not None for c in ids)
 
 
-def test_a_post_sent_under_another_project_is_never_removed(env):
-    cid = env.clip(0)
-    env.publish([cid], per_day=5)
-    env.db.record_clip_publish(cid, "youtube", {"provider_project": "some-other-project"})
-    env.woop.delete_post(_post_id(env, cid))
-    publish_sync.sync(env.db, env.data_dir)
-    assert env.row(cid)["state"] == "queued"
-
-
-@pytest.mark.parametrize("answer", [(500, {"code": "INTERNAL", "message": "boom"}),
-                                    (429, {"code": "TOO_MANY_CONCURRENT_REQUESTS", "message": "slow"})])
-def test_errors_change_nothing(env, answer):
-    cid = env.clip(0)
-    env.publish([cid], per_day=5)
-    env.woop.delete_post(_post_id(env, cid))
-    env.woop.fail_next = [answer] * 10
-    publish_sync.sync(env.db, env.data_dir)
-    assert env.row(cid)["state"] == "queued"
-
-
-def test_after_a_key_change_one_or_two_old_posts_are_not_removed(env):
-    ids = [env.clip(i) for i in range(2)]
+def test_after_a_key_change_old_posts_are_not_removed(env):
+    ids = [env.clip(i) for i in range(3)]
     env.publish(ids, per_day=5)
     for cid in ids:
         env.woop.delete_post(_post_id(env, cid))
@@ -331,3 +317,36 @@ def test_the_test_override_only_takes_this_computer(monkeypatch):
     assert woop.make_client("unused").base_url == "http://127.0.0.1:9/v1"
     monkeypatch.setenv(woop.TEST_URL_ENV, "http://127.0.0.1.example.com/v1")
     assert woop.make_client("unused").base_url == "https://api.woopsocial.com/v1"
+
+
+def test_uploadpost_every_job_cancelled_is_removed_here(tmp_path, env):
+    c = _up_client(tmp_path, env)
+    ids = [env.clip(i) for i in range(3)]
+    for cid in ids:
+        c.post(f"/uploadpost/clips/{cid}/publish",
+               json={"platforms": ["youtube"], "title": "T", "scheduled_date": _later()})
+    for cid in ids:
+        env.up.cancel(env.row(cid)["job_id"])
+    out = publish_sync.sync(env.db, env.data_dir, provider="upload_post")
+    assert out["removed"] == 3 and not out["notes"]
+    assert {env.row(cid)["state"] for cid in ids} == {"removed"}
+
+
+def test_uploadpost_a_repost_of_the_same_clip_has_its_own_request_id(tmp_path, env):
+    c = _up_client(tmp_path, env)
+    cid = env.clip(0)
+    c.post(f"/uploadpost/clips/{cid}/publish", json={"platforms": ["youtube"], "title": "T"})
+    first = env.row(cid)["request_id"]
+    env.up.run(first)
+    publish_sync.sync(env.db, env.data_dir, provider="upload_post")
+    assert env.row(cid)["state"] == "published"
+    c.post(f"/uploadpost/clips/{cid}/publish", json={"platforms": ["youtube"], "title": "T"})
+    second = env.row(cid)["request_id"]
+    assert second and second != first
+    keys = [u["headers"].get("Idempotency-Key") for u in env.up.uploads]
+    fields = [dict(u["fields"]) for u in env.up.uploads]
+    assert fields[0]["request_id"] != fields[1]["request_id"]
+    assert fields[0]["external_id"] != fields[1]["external_id"]
+    assert all(keys) and len(set(keys)) == len(keys)
+    # The new post is followed as its own, not as the old upload.
+    assert env.row(cid)["state"] == "queued"

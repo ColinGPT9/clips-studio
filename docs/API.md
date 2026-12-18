@@ -1234,9 +1234,9 @@ again), a time moved there shows here, and published or failed posts get their
 link or reason. It sends **only GET requests** to the services and never changes
 anything there. It answers
 `{"checked", "changed", "removed", "published", "failed", "time_changed", "errors", "notes"}`.
-Nothing is marked removed when every post of a pass (three or more) answered
-"not found", when the key could not be confirmed in the same pass, or when the
-post was sent under another WoopSocial project. An Upload-Post post counts as
+Nothing is marked removed when the key could not be confirmed in the same pass,
+or when the post was sent under another WoopSocial project. Posts deleted on
+the site are followed however many there are, all of them included. An Upload-Post post counts as
 removed only when its schedule entry answers 404 **and** its status answers
 "not found". The app also runs this every 15 minutes in the background, and
 every minute while the Posting schedule is open. `GET /woopsocial/schedule`

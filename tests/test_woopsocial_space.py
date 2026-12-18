@@ -67,10 +67,17 @@ def test_storage_full_is_recognised(status, payload):
     (429, {"message": "server at capacity, limit reached"}, RateLimited),
     (402, {"message": "insufficient credits"}, QuotaExceeded),
     (401, {"message": "storage full"}, AuthRequired),
+    # Validation errors that only look like storage words.
+    (400, {"message": "title must not exceed 100 characters and cannot be only whitespace"},
+     None),
+    (400, {"message": "Caption has too many spaces; limit 2200"}, None),
+    (400, {"message": "Namespace limit reached"}, None),
 ])
 def test_other_errors_are_not_storage(status, payload, kind):
     got = ws._classify(status, payload, "")
-    assert isinstance(got, kind) and not isinstance(got, StorageFull)
+    assert not isinstance(got, StorageFull)
+    if kind is not None:
+        assert isinstance(got, kind)
 
 
 # ---- freeing when an upload finds it full ----------------------------------------
@@ -359,3 +366,84 @@ def test_no_woopsocial_caveats_in_the_new_words():
         lowered = text.lower()
         for word in words:
             assert word not in lowered, word
+
+
+def test_one_upload_of_the_same_size_frees_one_copy_not_two(env):
+    old = [env.clip(i, size=4000) for i in range(3)]
+    env.publish(old, per_day=5)
+    _published(env, old)
+    env.woop.fill(env.woop.used())    # exactly full
+    new = env.clip(7, size=4000)
+    out = env.publish([new], per_day=5)
+    assert [s["clip_id"] for s in out["started"]] == [new]
+    assert [r["clip_id"] for r in env.ledger() if r["freed_at"]] == [old[0]]
+
+
+def test_the_freed_line_is_kept_in_the_activity_panel(env, monkeypatch):
+    said: list[str] = []
+    monkeypatch.setattr(woopsocial_space, "_activity_sink", said.append)
+    old = [env.clip(i, size=4000) for i in range(2)]
+    env.publish(old, per_day=5)
+    _published(env, old)
+    woopsocial_space.free_space(env.db, env.data_dir, need_bytes=1, reason="auto")
+    assert len(said) == 1
+    assert "Your clips are still in Clips Kitty." in said[0]
+    assert '"Clip hook 0"' in said[0]
+
+
+def test_the_watcher_registers_the_activity_panel(tmp_path, monkeypatch):
+    pytest.importorskip("fastapi")
+    from fastapi import FastAPI
+
+    from core.state import StateDB
+    from server import automation
+
+    monkeypatch.setattr(woopsocial_space, "_activity_sink", None)
+
+    class Quiet:
+        def publish(self, _e):
+            pass
+
+    automation.install(FastAPI(), db=lambda: StateDB(tmp_path / "s.db"), worker=None,
+                       broadcaster=Quiet(), options_from=lambda o: o,
+                       publisher=lambda *a, **k: {})
+    assert woopsocial_space._activity_sink is not None
+
+
+def test_a_failed_post_the_app_posted_again_and_published_is_freed(env):
+    cid = env.clip(0)
+    env.publish([cid], per_day=5)
+    first_post = _post(env, cid)
+    first_media = env.ledger()[0]["media_id"]
+    env.woop.set_status(first_post, "FAILED", error="WoopSocial had a server error.")
+    from datetime import datetime, timedelta, timezone
+
+    from server import publish_sync
+
+    publish_sync.sync(env.db, env.data_dir)
+    # Before the retry has published, the failed post's copy stays.
+    out = woopsocial_space.free_space(env.db, env.data_dir, need_bytes=None, reason="button")
+    assert out["count"] == 0 and first_media in env.woop.media
+    publish_retry.run_due(env.db, env.data_dir, now=datetime.now(timezone.utc) + timedelta(hours=1))
+    second_post = _post(env, cid)
+    assert second_post != first_post
+    # Sent again but not out yet: still kept.
+    out = woopsocial_space.free_space(env.db, env.data_dir, need_bytes=None, reason="button")
+    assert first_media in env.woop.media
+    env.woop.set_status(second_post, "PUBLISHED")
+    out = woopsocial_space.free_space(env.db, env.data_dir, need_bytes=None, reason="button")
+    assert first_media not in env.woop.media
+    assert first_media in [f["media_id"] for f in out["freed"]]
+    # The clip is untouched and still in the app.
+    assert env.db.get_clip(cid) is not None and Path(env.db.get_clip(cid)["path"]).exists()
+
+
+def test_a_failed_post_made_by_hand_with_the_apps_upload_is_never_freed(env):
+    cid = env.clip(0)
+    env.publish([cid], per_day=5)
+    media = env.ledger()[0]["media_id"]
+    env.woop.set_status(_post(env, cid), "PUBLISHED")
+    theirs = env.woop.make_post_by_hand(media, "acct1", status="FAILED")
+    assert theirs
+    out = woopsocial_space.free_space(env.db, env.data_dir, need_bytes=None, reason="button")
+    assert out["count"] == 0 and media in env.woop.media

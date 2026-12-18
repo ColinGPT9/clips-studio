@@ -317,6 +317,11 @@ def install(app, *, config, db, data_dir, publish_worker=None) -> None:
                                    platforms=body.platforms, provider="woopsocial", title=body.title.strip())
             except ValueError as e:
                 raise HTTPException(400, str(e)) from e
+            # The upload is in the ledger the moment it lands, and an earlier
+            # upload of this clip that no post took is used again.
+            publisher.on_uploaded = service.upload_recorder(d, project_id=project, clip_id=clip_id,
+                                                            clip=clip)
+            publisher.reuse_media = service.reusable_media(d, clip, project)
             try:
                 result = publisher.start(
                     Path(clip["path"]),
@@ -338,6 +343,8 @@ def install(app, *, config, db, data_dir, publish_worker=None) -> None:
                 d, clip_id, clip, result, scheduled_for=when, caption=text,
                 visibility=posts.visibilities("woopsocial", body.platforms, body.overrides),
                 project_id=project,
+                spec={"title": body.title.strip(), "text": text, "overrides": body.overrides,
+                      "accounts": chosen},
             )
             service.record_upload(d, media_id=result.media_id, project_id=project, clip_id=clip_id,
                                   clip=clip, post_id=result.request_id, size=result.media_bytes)

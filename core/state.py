@@ -910,9 +910,12 @@ class StateDB:
         #   child_id: WoopSocial's socialAccountPostId;
         #   error_kind: transient | daily_limit | space | needs_person | unknown;
         #   retry_at: UTC time of the next automatic retry, '' for none;
-        #   retries: automatic retries made for this send.
+        #   retries: automatic retries made for this send;
+        #   send_spec: JSON of exactly what the send asked for (title, text,
+        #     this platform's options, the accounts chosen), so a retry sends
+        #     the same post to the same accounts and never rebuilds it.
         for column in ("account_id", "account_label", "provider_project", "job_id",
-                       "child_id", "error_kind", "retry_at"):
+                       "child_id", "error_kind", "retry_at", "send_spec"):
             if column not in publish_cols:
                 self.conn.execute(
                     f"ALTER TABLE clip_publishes ADD COLUMN {column} TEXT NOT NULL DEFAULT ''"
