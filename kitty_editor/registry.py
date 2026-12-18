@@ -191,15 +191,27 @@ def load(data_dir, project_id: str) -> dict:
     return _rebased(manifest)
 
 
-def _rebased(manifest: dict) -> dict:
-    """The safety net of a moved library (Settings > "Where Clips Kitty keeps
-    its files"): a media path the move's rewrite missed still names the old
-    folder, and is read as the same place in the folder the library moved to
-    (core/paths.rebase). Only paths that no longer exist and start with a
-    folder the library moved from change; the next save of the manifest
-    keeps the corrected path."""
-    from core.paths import rebase
+# The safety net of a moved library (Settings > "Where Clips Kitty keeps its
+# files"): set by the app (server/kitty_editor_api.py hands in
+# core.paths.rebase), so this package keeps to the standard library.
+_rebase_path = None
 
+
+def set_path_rebase(fn) -> None:
+    """How a stored path that no longer exists is found in the folder the
+    library moved to (core.paths.rebase), or None for none."""
+    global _rebase_path
+    _rebase_path = fn
+
+
+def _rebased(manifest: dict) -> dict:
+    """A media path the move's rewrite missed still names the old folder,
+    and is read as the same place in the folder the library moved to. Only
+    paths that no longer exist and start with a folder the library moved
+    from change; the next save of the manifest keeps the corrected path."""
+    rebase = _rebase_path
+    if rebase is None:
+        return manifest
     media = manifest.get("media")
     if isinstance(media, list):
         manifest["media"] = [rebase(m) if isinstance(m, str) else m for m in media]

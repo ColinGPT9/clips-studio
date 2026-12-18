@@ -1121,8 +1121,12 @@ def test_an_editor_project_reads_missed_media_in_the_new_folder(home, tmp_path):
     (new / "clips" / "a.mp4").write_bytes(b"v")
     paths.write_json_atomic(home / paths.POINTER_NAME, {"version": 1, "path": str(new), "data_id": "x",
                                                          "generation": 1, "previous": [str(old)]})
-    manifest = registry._rebased({"media": [str(old / "clips" / "a.mp4"), str(tmp_path / "elsewhere.mp4")],
-                                  "clip": {"file": str(old / "clips" / "a.mp4")}})
+    registry.set_path_rebase(paths.rebase)
+    try:
+        manifest = registry._rebased({"media": [str(old / "clips" / "a.mp4"), str(tmp_path / "elsewhere.mp4")],
+                                      "clip": {"file": str(old / "clips" / "a.mp4")}})
+    finally:
+        registry.set_path_rebase(None)
     assert storage_move.same_folder(manifest["media"][0], new / "clips" / "a.mp4")
     assert manifest["media"][1] == str(tmp_path / "elsewhere.mp4")
     assert storage_move.same_folder(manifest["clip"]["file"], new / "clips" / "a.mp4")
