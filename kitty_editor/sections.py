@@ -394,6 +394,97 @@ def loudness_gain(source, start: float, length: float) -> float:
     return round(min(4.0, max(0.25, gain)), 4)
 
 
+# A spoken take is levelled in its own file: brought to the renders' loudness
+# with a limiter holding its peaks, since speech peaks about 18 dB over its
+# loudness and a plain volume stopped at the peak about 6 LU short of the
+# clip's own speech (ux:voice-2). The limit is the renders' true peak
+# (video/encoding.py LOUDNESS_PEAK), held at four times the take's rate so the
+# peaks between its samples stay under it too.
+SPEECH_LIMIT_DB = -1.5
+SPEECH_MOST_GAIN_DB = 24.0
+
+
+def _measure(source, start: float = 0.0, length: float | None = None) -> tuple[float | None, float]:
+    """(integrated loudness in LUFS or None, true peak in dBTP) of a sound
+    file, from FFmpeg's loudnorm measurement."""
+    import json
+    import re
+    import subprocess
+
+    from core.binaries import ffmpeg
+
+    window = ["-ss", f"{max(0.0, start):.3f}", "-t", f"{max(0.1, length):.3f}"] if length is not None else []
+    try:
+        done = subprocess.run(
+            [ffmpeg(), "-hide_banner", "-nostats", *window, "-i", str(source), "-vn",
+             "-af", "loudnorm=print_format=json", "-f", "null", "-"],
+            capture_output=True, text=True, timeout=120, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        found = re.search(r"\{[^{}]*\"input_i\"[^{}]*\}", done.stderr or "")
+        stats = json.loads(found.group(0)) if found else {}
+        measured = float(stats["input_i"]) if found else None
+        peak = float(stats.get("input_tp", "-inf"))
+    except Exception:          # no FFmpeg, no sound, an unreadable file
+        return None, float("-inf")
+    return measured, peak
+
+
+def level_speech(path) -> bool:
+    """Bring a spoken take (a WAV the app made) to the renders' loudness in
+    its own file, its peaks held under the target's true peak by a limiter,
+    so it plays at volume 1 about as loud as the clip's own speech. True
+    when the file was levelled; False when it can't be measured (silence,
+    no FFmpeg) or levelling failed: the file is left as it was."""
+    import os
+    import subprocess
+    import wave
+    from pathlib import Path
+
+    from core.binaries import ffmpeg
+    from video.encoding import LOUDNESS_LUFS
+
+    path = Path(path)
+    measured, _peak = _measure(path)
+    if measured is None or measured < -70:
+        return False
+    try:
+        with wave.open(str(path), "rb") as w:
+            rate, frames = w.getframerate(), w.getnframes()
+    except Exception:          # not a plain PCM WAV: FFmpeg keeps its rate and length
+        rate, frames = 0, 0
+    # Exactly as long as before, to the sample: the word times and the
+    # piece's length were taken from it.
+    keep = f",aresample={int(rate)},apad=whole_len={frames},atrim=end_sample={frames}" if frames else ""
+    gain_db = max(-SPEECH_MOST_GAIN_DB, min(SPEECH_MOST_GAIN_DB, LOUDNESS_LUFS - measured))
+    limit = round(10 ** (SPEECH_LIMIT_DB / 20), 4)
+    part = path.with_name(path.stem + ".level.wav")
+    # Up to four times over: the limiter takes some of the loudness it was
+    # given, which the next pass, measured again, gives back (real speech
+    # lands within half a LU in two).
+    for _ in range(4):
+        try:
+            done = subprocess.run(
+                [ffmpeg(), "-hide_banner", "-v", "error", "-y", "-i", str(path),
+                 # Limited at four times the take's rate, so the peaks
+                 # between its samples are held too.
+                 "-af", f"aresample={4 * int(rate or 24000)},volume={gain_db:.2f}dB,"
+                        f"alimiter=limit={limit}:attack=5:release=50:level=disabled{keep}",
+                 *(["-ar", str(int(rate))] if rate else []), "-c:a", "pcm_s16le", str(part)],
+                capture_output=True, text=True, timeout=120,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            if done.returncode != 0 or not part.is_file():
+                part.unlink(missing_ok=True)
+                return False
+            os.replace(part, path)
+        except Exception:
+            part.unlink(missing_ok=True)
+            return False
+        measured, _peak = _measure(path)
+        if measured is None or abs(LOUDNESS_LUFS - measured) <= 0.5:
+            break
+        gain_db = max(-6.0, min(6.0, LOUDNESS_LUFS - measured))
+    return True
+
+
 # ---- the project file ------------------------------------------------------------------------
 
 def _timelines(project: dict) -> list[dict]:

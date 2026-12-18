@@ -20,6 +20,15 @@ import type { VoiceEngine, VoiceList, VoiceOption, VoiceStatus } from '../lib/ty
  *  usual voice (and the dubs) stay as they are until the key is saved and
  *  ElevenLabs accepts it, then ElevenLabs becomes the usual voice.
  *
+ *  A voice that cannot work yet is never saved (ux:voice-2): "Another local
+ *  voice app" is saved only once its address is entered and saved, and
+ *  ElevenLabs only once its key works. The arrow keys move the checked
+ *  radio as in any radio group, but a choice is saved on a click or Space,
+ *  or once the arrow keys rest on it for a moment (PICK_PAUSE_MS), so
+ *  passing through the list saves nothing. Removing the ElevenLabs key
+ *  while it is the usual voice goes back to the voice used before it, and
+ *  the card says so.
+ *
  *  Explanations are tooltips. The one line of text is whether the chosen
  *  voice app can be reached, in the engine's own words.
  *
@@ -37,6 +46,9 @@ const TIP: Record<VoiceEngine['id'], string> = {
   custom: 'Uses another voice app that runs on this PC. Enter its address below.',
   elevenlabs: 'Uses ElevenLabs with your own key. A paid service: it uses your own ElevenLabs account and credits.'
 }
+
+/** How long the arrow keys rest on a voice before it is saved. */
+export const PICK_PAUSE_MS = 800
 
 function message(e: unknown): string {
   return e instanceof Error ? e.message : String(e)
@@ -74,9 +86,12 @@ export default function VoiceCard(): JSX.Element {
   const [elKey, setElKey] = useState('')
   const [elNote, setElNote] = useState('')
   const [elModels, setElModels] = useState<{ id: string; name: string }[]>([])
-  // ElevenLabs was chosen while no key is saved: the key box shows, and the
-  // usual voice is kept until a key is saved and works.
-  const [elPending, setElPending] = useState(false)
+  // The radio checked but not saved yet: a voice that needs its address or
+  // its key first (its box shows; the usual voice is kept until it works),
+  // or one the arrow keys are passing (saved once they rest on it).
+  const [picked, setPicked] = useState<VoiceEngine['id'] | null>(null)
+  // A plain line about a change the card made by itself (the key removed).
+  const [notice, setNotice] = useState('')
   // Why the key was not saved, shown right under the key box.
   const [keyError, setKeyError] = useState('')
   // Bumped after every change, so the voice list follows it.
@@ -84,6 +99,10 @@ export default function VoiceCard(): JSX.Element {
   const card = useRef<HTMLDivElement>(null)
   // The same as `busy`, readable at once by a second key press.
   const working = useRef(false)
+  // The last key on a radio was an arrow key: its change waits for a pause.
+  const byArrow = useRef(false)
+  // The arrow keys' choice waiting for its pause.
+  const waiting = useRef<{ timer: number; engine: VoiceEngine['id'] } | null>(null)
 
   /** Start a change, unless one is running. */
   const begin = (): boolean => {
@@ -125,7 +144,28 @@ export default function VoiceCard(): JSX.Element {
 
   useEffect(() => {
     void run(() => api.voice())
+    // Leaving the card while the arrow keys rest on a voice keeps that
+    // choice: it is saved now rather than lost.
+    return () => {
+      const held = waiting.current
+      if (!held) return
+      window.clearTimeout(held.timer)
+      waiting.current = null
+      void api.setVoice({ engine: held.engine }).catch(() => undefined)
+    }
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
+
+  /** Save `engine` as the usual voice (the arrow keys rested on it, or it
+   *  was clicked). Waits for a change still being saved. */
+  const saveEngine = (engine: VoiceEngine['id']): void => {
+    if (working.current) {
+      const timer = window.setTimeout(() => saveEngine(engine), 200)
+      waiting.current = { timer, engine }
+      return
+    }
+    waiting.current = null
+    void run(() => api.setVoice({ engine })).finally(() => setPicked(null))
+  }
 
   const builtin = status?.engines.find((e) => e.id === 'builtin')
   // Every language a voice here can speak. A voice app does not say which
@@ -162,10 +202,45 @@ export default function VoiceCard(): JSX.Element {
 
   const chosen = status.engines.find((e) => e.id === status.engine)
   const eleven = status.engines.find((e) => e.id === 'elevenlabs')
+  // The radio that shows as checked: the one picked, else the saved one.
+  const showing = picked ?? status.engine
+  // A voice that can't work until something is entered: nothing is saved
+  // for it until then.
+  const needsSetup = (e: VoiceEngine): boolean =>
+    (e.id === 'elevenlabs' && !e.has_key) || (e.id === 'custom' && !status.settings.custom_address)
+  const elPending = picked === 'elevenlabs' && !eleven?.has_key
+  const customPending = picked === 'custom' && !status.settings.custom_address
+
+  const choose = (e: VoiceEngine): void => {
+    const arrow = byArrow.current
+    byArrow.current = false
+    if (waiting.current) {
+      window.clearTimeout(waiting.current.timer)
+      waiting.current = null
+    }
+    setPlayer('')
+    setKeyError('')
+    setNotice('')
+    // Back on the saved one: nothing to save.
+    if (e.id === status.engine) {
+      setPicked(null)
+      return
+    }
+    setPicked(e.id)
+    // ElevenLabs with no key, another voice app with no address: only its
+    // box opens. The usual voice changes once it is entered and works.
+    if (needsSetup(e)) return
+    if (arrow) {
+      const timer = window.setTimeout(() => saveEngine(e.id), PICK_PAUSE_MS)
+      waiting.current = { timer, engine: e.id }
+      return
+    }
+    saveEngine(e.id)
+  }
 
   // The ElevenLabs part of the card shows while ElevenLabs is the usual
-  // voice, or while it was chosen and waits for its key.
-  const elShown = !!eleven && (status.engine === 'elevenlabs' || elPending)
+  // voice, or while it is picked (and, with no key, waits for one).
+  const elShown = !!eleven && showing === 'elevenlabs'
   const saveKey = (): void => {
     const key = elKey.trim()
     if (!key) return
@@ -178,14 +253,22 @@ export default function VoiceCard(): JSX.Element {
       // Chosen before the key was saved: ElevenLabs becomes the usual voice
       // only now, with a key that ElevenLabs accepted.
       if (elPending && next.engine !== 'elevenlabs') next = await api.setVoice({ engine: 'elevenlabs' })
-      setElPending(false)
+      setPicked(null)
       return next
     }, (text) => setKeyError(text))
   }
   const removeKey = (): void => {
     setElNote('')
     setKeyError('')
-    void run(() => api.removeElevenLabsKey())
+    setNotice('')
+    // ElevenLabs as the usual voice with no key would not speak: the engine
+    // goes back to the voice used before it and says so.
+    void run(async () => {
+      const next = await api.removeElevenLabsKey()
+      setPicked(null)
+      setNotice((next as VoiceStatus & { message?: string }).message ?? '')
+      return next
+    })
   }
   const loadModels = (): void => {
     api
@@ -203,9 +286,16 @@ export default function VoiceCard(): JSX.Element {
   const shownLine = status.engine === 'elevenlabs' ? '' : line
   const paidSample = status.engine === 'elevenlabs'
 
-  const unchanged = address.trim() === status.settings.custom_address
+  // With "Another local voice app" picked but not saved yet, Save saves its
+  // address and makes it the usual voice in one go.
+  const unchanged = customPending ? !address.trim() : address.trim() === status.settings.custom_address
   const saveAddress = (): void => {
-    if (!unchanged) void run(() => api.setVoice({ custom_address: address.trim() }))
+    if (unchanged) return
+    if (customPending) {
+      void run(() => api.setVoice({ custom_address: address.trim(), engine: 'custom' })).finally(() => setPicked(null))
+      return
+    }
+    void run(() => api.setVoice({ custom_address: address.trim() }))
   }
 
   const hear = async (): Promise<void> => {
@@ -235,21 +325,13 @@ export default function VoiceCard(): JSX.Element {
               type="radio"
               name="voice-engine"
               className="size-4 accent-[#38BDF8] shrink-0"
-              checked={elPending ? e.id === 'elevenlabs' : status.engine === e.id}
+              checked={showing === e.id}
               title={[t(TIP[e.id]), e.licence_note && t(e.licence_note)].filter(Boolean).join(' ')}
-              onChange={() => {
-                if (working.current) return
-                setPlayer('')
-                setKeyError('')
-                // ElevenLabs with no key saved: only the key box opens. The
-                // usual voice changes once a key is saved and works.
-                if (e.id === 'elevenlabs' && !e.has_key) {
-                  setElPending(true)
-                  return
-                }
-                setElPending(false)
-                void run(() => api.setVoice({ engine: e.id }))
+              onKeyDown={(k) => {
+                // The arrow keys move the checked radio; Space chooses at once.
+                byArrow.current = k.key.startsWith('Arrow')
               }}
+              onChange={() => choose(e)}
             />
             <span>{t(e.name)}</span>
             {e.optional && e.ready && <span className="text-[11px] text-success">● {t('Ready')}</span>}
@@ -257,7 +339,13 @@ export default function VoiceCard(): JSX.Element {
         ))}
       </div>
 
-      {status.engine === 'custom' && (
+      {customPending && (
+        <p className="text-xs text-muted" role="status" aria-live="polite">
+          {t('Enter its address and press Save. Your voice changes once it is saved.')}
+        </p>
+      )}
+
+      {showing === 'custom' && (
         <div className="flex items-center gap-2">
           <input
             className="input flex-1 !py-1 text-sm min-w-0"
@@ -278,6 +366,12 @@ export default function VoiceCard(): JSX.Element {
             {t('Save')}
           </button>
         </div>
+      )}
+
+      {notice && (
+        <p className="text-xs text-muted" role="status" aria-live="polite">
+          {t(notice)}
+        </p>
       )}
 
       {shownLine && (

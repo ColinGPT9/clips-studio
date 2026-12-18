@@ -456,3 +456,77 @@ def test_two_boxes_are_two_lanes_and_finish_source_cuts_places_and_tags(tmp_path
     placed = sections.finish_source(sections.framing_specs("letterbox", 1920, 1080), "D:/v/source.mp4")(_project())
     assert len([c for c in placed["timelines"][0]["clips"] if c["kind"] == "video"]) == 2
     assert not any("kittyReframe" in c for c in placed["timelines"][0]["clips"])
+
+
+# ---- a spoken take levelled in its own file (ux:voice-2) ----------------------------------------
+
+def _speech_like(path, seconds=2.0, rate=24000):
+    """A quiet take with speech's shape: a tone in bursts, its peaks far
+    over its loudness (as a voice's are), well under the renders' target."""
+    import math
+    import wave
+
+    frames = bytearray()
+    for n in range(int(rate * seconds)):
+        t = n / rate
+        burst = 0.5 if (t * 4) % 1 < 0.03 else 0.03
+        value = int(burst * 32767 * math.sin(2 * math.pi * 220 * t))
+        frames += value.to_bytes(2, "little", signed=True)
+    with wave.open(str(path), "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(rate)
+        w.writeframes(bytes(frames))
+    return path
+
+
+def _ffmpeg_or_skip():
+    import shutil
+    import subprocess
+
+    from core import binaries
+
+    try:
+        exe = binaries.ffmpeg()
+        subprocess.run([exe, "-hide_banner", "-version"], capture_output=True, check=True, timeout=30)
+    except Exception:
+        pytest.skip("FFmpeg is not here")
+    if not shutil.which(exe) and not __import__("os").path.exists(exe):
+        pytest.skip("FFmpeg is not here")
+
+
+def test_a_spoken_take_is_levelled_to_the_target_without_going_over_its_peak(tmp_path):
+    """A plain volume stopped at the peaks about 6 LU under the clip's
+    speech; the take is brought to -14 LUFS with a limiter, its true peak
+    at or under the renders' -1.5 dBTP, and keeps its length to the sample."""
+    _ffmpeg_or_skip()
+    from video.encoding import LOUDNESS_LUFS, LOUDNESS_PEAK
+    from voice import wav
+
+    take = _speech_like(tmp_path / "take.wav")
+    before = wav.info(take)
+    measured, peak = sections._measure(take)
+    assert measured < LOUDNESS_LUFS - 6
+    # The old way: the most a plain volume can give stops at the peak.
+    plain = sections.loudness_gain(take, 0.0, before[1])
+    assert 20 * __import__("math").log10(plain) < LOUDNESS_LUFS - measured - 3
+    assert sections.level_speech(take) is True
+    measured, peak = sections._measure(take)
+    assert abs(measured - LOUDNESS_LUFS) <= 1.0, measured
+    assert peak <= LOUDNESS_PEAK + 0.2, peak
+    assert wav.info(take) == before
+
+
+def test_silence_is_left_as_it_is(tmp_path):
+    _ffmpeg_or_skip()
+    import wave
+
+    take = tmp_path / "quiet.wav"
+    with wave.open(str(take), "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(24000)
+        w.writeframes(b"\x00\x00" * 24000)
+    data = take.read_bytes()
+    assert sections.level_speech(take) is False
+    assert take.read_bytes() == data

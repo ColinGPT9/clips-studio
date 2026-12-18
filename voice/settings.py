@@ -36,6 +36,9 @@ DEFAULTS: dict = {
     "fallback_to_builtin": False,
     # ElevenLabs' speech model ("" = eleven_multilingual_v2, their default).
     "elevenlabs_model": "",
+    # The voice used before ElevenLabs became the usual one: where the voice
+    # goes back to when the ElevenLabs key is removed (not a setting).
+    "engine_before": "",
 }
 
 _lock = threading.Lock()
@@ -59,6 +62,8 @@ def _clean(value: dict) -> dict:
         if isinstance(value.get(key), str):
             out[key] = value[key].strip()[:300]
     out["fallback_to_builtin"] = value.get("fallback_to_builtin") is True
+    if value.get("engine_before") in ENGINES and value.get("engine_before") != "elevenlabs":
+        out["engine_before"] = value["engine_before"]
     return out
 
 
@@ -96,5 +101,24 @@ def update(data_dir, **changes) -> dict:
                     else:
                         current["voices"].pop(str(language), None)
             elif key in current:
+                if key == "engine" and value == "elevenlabs" and current["engine"] != "elevenlabs":
+                    current["engine_before"] = current["engine"]
                 current[key] = value
         return save(data_dir, current)
+
+
+def without_elevenlabs(data_dir) -> str | None:
+    """ElevenLabs is the usual voice and its key is gone: the voice goes back
+    to the one used before it (Built-in when that one can't work without
+    its address). Returns the engine gone back to, or None when ElevenLabs
+    was not the usual voice."""
+    with _lock:
+        current = load(data_dir)
+        if current["engine"] != "elevenlabs":
+            return None
+        before = current.get("engine_before") or "builtin"
+        if before == "custom" and not current.get("custom_address"):
+            before = "builtin"
+        current["engine"] = before
+        save(data_dir, current)
+        return before

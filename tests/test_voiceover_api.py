@@ -670,12 +670,32 @@ def test_voicebox_never_reports_a_speed_it_did_not_use(env, monkeypatch):
     assert plain["speed"] == 1.0 and not any("speed setting" in n for n in plain["notes"])
 
 
+def test_each_spoken_line_is_levelled_in_its_own_file(env, monkeypatch):
+    """ux:voice-2: a plain volume stopped at the take's peaks, about 6 LU
+    under the clip's speech. Each take (whichever engine spoke it) is
+    levelled in its own file, so its piece plays at volume 1."""
+    from kitty_editor import sections
+
+    levelled = []
+    monkeypatch.setattr(sections, "level_speech", lambda path: levelled.append(Path(path).suffix) or True)
+    monkeypatch.setattr(sections, "loudness_gain", lambda *a: pytest.fail("not measured for a volume"))
+    bridge = LiveBridge(env.data)
+    env.app.state.live_bridge = bridge
+    r = env.client.post(f"/editor/{env.data.project_id}/voiceover", json={"script": LINES, "start": 2.0})
+    assert r.status_code == 200, r.text
+    assert levelled == [".wav"] * len(LINES.splitlines())
+    for c in _voice_items(bridge.view(), "sound"):
+        assert "volume" not in c or c["volume"] == pytest.approx(1.0)
+
+
 def test_each_spoken_line_is_brought_to_the_renders_loudness(env, monkeypatch):
     """bb:voice-1: a built-in line was about 10 LU under the clip's speech.
-    Each take's measured volume goes on its piece; a kept take keeps it."""
+    A take that can't be levelled in its file gets the volume that brings
+    it nearest on its piece; a kept take keeps it."""
     from kitty_editor import sections
 
     measured = []
+    monkeypatch.setattr(sections, "level_speech", lambda path: False)
     monkeypatch.setattr(sections, "loudness_gain",
                         lambda path, start, length: measured.append((Path(path).suffix, start)) or 3.2)
     bridge = LiveBridge(env.data)
@@ -685,3 +705,44 @@ def test_each_spoken_line_is_brought_to_the_renders_loudness(env, monkeypatch):
     assert measured == [(".wav", 0.0)] * len(LINES.splitlines())
     for c in _voice_items(bridge.view(), "sound"):
         assert c["volume"] == pytest.approx(3.2)
+
+
+# ---- ux:voice-2: an app's voice-over goes on the clip's own tab ------------------------------------
+
+def test_an_apps_voice_over_goes_on_the_clips_own_tab_with_a_language_tab_showing(env):
+    from kitty_editor import languages
+
+    bridge = LiveBridge(env.data)
+    env.app.state.live_bridge = bridge
+    before = bridge.view()
+    after = copy.deepcopy(before)
+    n = iter(range(100))
+    tab = languages._tab_for(after["timelines"][0], "es", {"c2": "subtítulo", "c3": "otro"},
+                             lambda p: f"new:z{p}{next(n)}", set(), False)
+    after["timelines"].append(tab)
+    after["activeTimelineId"] = tab["id"]
+    m = iter(range(5000, 6000))
+    bridge.document = apply_patch(bridge.document, doc.patch(bridge.document, before, after), lambda p: f"{p}{next(m)}")
+    spanish = bridge.view()["timelines"][1]["id"]
+    assert bridge.view()["activeTimelineId"] == spanish
+    got = env.bare.post("/clips/7/voiceover", json={"script": "An app asked for this."})
+    assert got.status_code == 200, got.text
+    answer = got.json()
+    assert answer["own_tab"] is True and answer["switched"] is True
+    view = bridge.view()
+    assert view["activeTimelineId"] == "tl1"
+    assert _voice_items(view, "sound"), "on the clip's own tab"
+    assert not [c for c in view["timelines"][1]["clips"] if isinstance(c.get("kittyVoice"), dict)]
+    assert len(bridge.patches) == 1, "one undo step"
+    # A redo of that line by the app finds it there, whichever tab shows.
+    line = answer["lines"][0]["line"]
+    redo = env.bare.post("/clips/7/voiceover", json={"script": "Said again.", "line": line})
+    assert redo.status_code == 200, redo.text
+
+
+def test_the_panes_voice_over_stays_on_the_shown_tab(env):
+    bridge = LiveBridge(env.data)
+    env.app.state.live_bridge = bridge
+    got = env.client.post(f"/editor/{env.data.project_id}/voiceover", json={"script": "From the pane.", "start": 1.0})
+    assert got.status_code == 200, got.text
+    assert got.json()["own_tab"] is False and got.json()["switched"] is False

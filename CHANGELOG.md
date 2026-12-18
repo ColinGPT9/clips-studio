@@ -23,8 +23,11 @@ fixed were often broken in a way that only showed up on somebody else's machine.
   the voice track goes under every picture lane and the clip's own lanes are left as they were. AI Chat
   can make one too ("make a voice-over on this clip that says ...", or "draft a 20 second voice-over
   script for this clip and add it", which reads the clip and writes the words), and so can Claude
-  or any app on Clips Kitty's MCP server, with its new `make_voiceover` tool. Each line is brought
-  to the loudness of Clips Kitty's clips, so the voice is about as loud as the clip's own speech.
+  or any app on Clips Kitty's MCP server, with its new `make_voiceover` tool; theirs always goes on
+  the clip's own tab, never a language tab, and the answer says so. Each line is brought to the
+  loudness of Clips Kitty's clips with its peaks held, whichever voice speaks it, so the voice is
+  about as loud as the clip's own speech (in our test with the built-in voice, within 1 LU) and
+  never clips. Tab goes through every field of the pane in order, Script to Make voice-over.
 - **Pick who speaks a voice-over:** the built-in voice (Kokoro, with the older dubbing voices for
   other languages), your own Voicebox or VoiceStudio while it is open, or **ElevenLabs on your own
   key**. ElevenLabs is a paid service: it uses your own ElevenLabs account and credits. Paste your
@@ -40,6 +43,15 @@ fixed were often broken in a way that only showed up on somebody else's machine.
   voice-over made with it says how many characters it sent. If a voice-over stops part-way, the
   lines already spoken are used again on your next try instead of being paid for twice. A
   voice-over stays on the clip's own tab; language tabs don't copy it.
+  In Settings → Voice, a voice is saved only once it can work: **Another local voice app** once
+  its address is saved, ElevenLabs once its key works, and moving through the list with the arrow
+  keys saves only the voice you stop on. Removing the ElevenLabs key while it is your voice goes
+  back to the voice you used before it, and the card says so.
+- **The Other languages page says what it will make.** Above **Make language tabs** it names every
+  ticked language, also one you ticked last time that is scrolled out of sight, and with an
+  ElevenLabs dub about how many characters it will send. A language's **Voice** list follows a
+  change in Settings → Voice without reopening the clip, and the Captions panel lists a language
+  tab's translated captions.
 - **How close the captions are to the words:** with the built-in voice and ElevenLabs, each
   caption word starts within one video frame of the spoken word. Voicebox and VoiceStudio don't
   say when each word is spoken, so Clips Kitty times their words itself: in our tests about 87 in

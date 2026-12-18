@@ -90,6 +90,10 @@ export type LanguagesMessage =
       model: ModelState
       ready: { ok: boolean; text: string }
       busy: { text: string; fraction: number | null } | null
+      /** A dub spoken by a paid service (ElevenLabs on the person's own key):
+       *  its name, and about how many characters one language's dub sends
+       *  (the clip's captions). The editor says it beside Make. */
+      paid?: { name: string; characters: number } | null
     }
   | { kind: 'voices'; re: number; language: string; voices: VoiceRow[]; default: string | null; message: string }
   | { kind: 'glossary'; re: number; protected: string[]; ignored: string[] }
@@ -294,12 +298,16 @@ async function answerOptions(projectId: string, re: number, params: Record<strin
       return
     }
     const clipId = project.clip?.id
-    const [list, tabs, state, glossary] = await Promise.all([
+    const [list, tabs, state, glossary, voice] = await Promise.all([
       api.languages(),
       editorApi.languages(projectId),
       readiness(),
-      clipId === undefined ? Promise.resolve(null) : api.glossary(clipId).catch(() => null)
+      clipId === undefined ? Promise.resolve(null) : api.glossary(clipId).catch(() => null),
+      // Who speaks a dub: ElevenLabs costs the person's own credits, so the
+      // editor says about how many characters a make sends.
+      api.voice().catch(() => null)
     ])
+    const paidDub = voice?.engine === 'elevenlabs' && voice.engines.some((e) => e.id === 'elevenlabs' && e.has_key)
     message = {
       kind: 'options',
       re,
@@ -314,7 +322,8 @@ async function answerOptions(projectId: string, re: number, params: Record<strin
       glossary: glossary ? { protected: glossary.protected, ignored: glossary.ignored } : null,
       model: state.model,
       ready: state.ready,
-      busy: making.get(projectId) ?? null
+      busy: making.get(projectId) ?? null,
+      paid: paidDub ? { name: 'ElevenLabs', characters: Math.max(0, Math.round(tabs.characters ?? 0)) } : null
     }
   } catch (e) {
     message = { kind: 'failed', re, ...failure(projectId, e) }
