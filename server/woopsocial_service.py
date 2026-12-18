@@ -591,7 +591,10 @@ def _resend_failed_only(db, data_dir: Path, clip_id: int, wanted: list[str],
     for platform in wanted:
         prior = publish_retry._row(db, clip_id, platform)
         if (prior is None or prior["state"] != "failed"
-                or (prior["provider"] or "") != "woopsocial"):
+                or (prior["provider"] or "") != "woopsocial"
+                or "," not in (prior["account_id"] or "")):
+            # Only a post that went to several accounts can have gone out on
+            # some of them; one that went to a single account is sent as before.
             keep.append(platform)
             continue
         try:

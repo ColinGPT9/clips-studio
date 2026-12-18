@@ -165,9 +165,21 @@ def test_only_the_platform_that_failed_is_sent_again(db, tmp_path, woop):
 
 def test_a_person_publishing_again_still_means_it(db, tmp_path, woop):
     ids = clips(db, tmp_path, 1)
+    woop.outcome = {"youtube": "published"}
     publish(db, tmp_path, ids)
     publish(db, tmp_path, ids)
     assert len(woop.posts) == 2
+
+
+def test_a_person_publishing_again_while_the_post_waits_is_left_out(db, tmp_path, woop):
+    """One row per clip and platform: a second send while the first still
+    waits would hide the first from the schedule, so it is left out and the
+    person is told why."""
+    ids = clips(db, tmp_path, 1)
+    publish(db, tmp_path, ids)
+    out = publish(db, tmp_path, ids)
+    assert len(woop.posts) == 1
+    assert "already has a post waiting" in out["skipped"][0]["reason"]
 
 
 def test_a_re_rendered_clip_counts_as_already_sent(db, tmp_path, woop):
