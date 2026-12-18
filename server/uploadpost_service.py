@@ -111,7 +111,11 @@ def key_tail(data_dir: Path) -> str:
 def make_client(data_dir: Path):
     """Build a client from the stored key. Raises if there is no key."""
     from publish.uploadpost import UploadPostClient
+    from server.woopsocial_service import loopback_override
 
+    base = loopback_override(TEST_URL_ENV)
+    if base:
+        return UploadPostClient(load_key(data_dir), base_url=base)
     return UploadPostClient(load_key(data_dir))
 
 
@@ -169,12 +173,47 @@ def record_outcomes(db, clip_id: int, clip, result, *, scheduled_for: str = "",
             "scheduled_for": scheduled_for or "",
             "caption": posts.for_platform(caption, outcome.platform),
             "visibility": posts.for_platform(visibility, outcome.platform),
+            # Where it went and Upload-Post's job id for a scheduled upload, so
+            # the schedule can be kept in step (server/publish_sync.py). A
+            # send starts the retry bookkeeping again.
+            "account_id": getattr(outcome, "account_id", "") or "",
+            "account_label": getattr(outcome, "account_label", "") or "",
+            "job_id": getattr(result, "job_id", "") or "",
+            "error_kind": "",
+            "retry_at": "",
+            "retries": 0,
         }
         if clip is not None:
             fields["video_id"] = clip["video_id"] or ""
             fields["start_s"] = clip["start_s"] or 0
             fields["end_s"] = clip["end_s"] or 0
         db.record_clip_publish(clip_id, outcome.platform, fields)
+
+
+# For tests and the desktop test rounds only: a stand-in Upload-Post on this
+# computer, honoured only for 127.0.0.1 / localhost.
+TEST_URL_ENV = "CLIPS_KITTY_TEST_UPLOADPOST_URL"
+
+
+def request_id_for(idempotency_key: str) -> str:
+    """Our own Upload-Post request id, derived from the Idempotency-Key, so a
+    repeat inside their 24-hour window carries the id they already know."""
+    import hashlib
+
+    return "ck-" + hashlib.sha256(idempotency_key.encode("utf-8")).hexdigest()[:24]
+
+
+def check_profile(client, profile: str) -> None:
+    """Refuse a profile that doesn't exist, instead of creating one by typo."""
+    from publish.errors import PublishError
+
+    names = set()
+    for entry in client.list_profiles():
+        name = entry.get("username") if isinstance(entry, dict) else entry
+        if name:
+            names.add(str(name))
+    if profile not in names:
+        raise PublishError(f"There's no Upload-Post profile called {profile}.")
 
 
 def record_refresh(db, clip_id: int, result, *, known=None) -> int:

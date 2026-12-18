@@ -1201,6 +1201,81 @@ Nothing here calls out to anything: the faces come from the Haar cascades
 already bundled for the tracker, the frames from the bundled FFmpeg's decoder,
 and the type from a font already on the machine.
 
+### The posting schedule on WoopSocial and Upload-Post
+
+These routes serve the desktop app's Posting schedule and Settings and are
+**internal** (they may change with those screens). Each answers 404 unless the
+provider it needs is switched on.
+
+`GET /publish/schedule?provider=` lists every post still in the plan, from both
+providers (`provider` narrows it to `woopsocial` or `upload_post`), soonest
+first. Posts with no time that are still waiting, failed or waiting for room
+are listed after them. Posts removed on the service are left out.
+
+```json
+{"posts": [{"clip_id": 80, "platform": "youtube", "provider": "woopsocial",
+            "state": "queued", "scheduled_for": "2026-12-19T14:00:00Z",
+            "account_label": "mychannel", "post_url": "", "error": "",
+            "error_kind": "", "retries": 0, "retry_at": "", "freed": false,
+            "request_id": "post123", "title": "..."}]}
+```
+
+`state` is one of `sending`, `queued`, `processing`, `published`, `failed`,
+`skipped` or `waiting_space` (a background send waiting for room on
+WoopSocial). `error_kind` says why a post failed: `transient`, `daily_limit`,
+`space`, `needs_person` or `unknown`. `retry_at` is when the next automatic
+retry is due (`""` for none). `freed` is true when the clip's copy on
+WoopSocial was freed; the clip itself is still in Clips Kitty.
+
+`POST /publish/sync` with `{"provider": ""}` (or `woopsocial` / `upload_post`)
+reads what the services really have and updates the rows: a post deleted there
+becomes `removed` and leaves the schedule (its slot in the daily plan is free
+again), a time moved there shows here, and published or failed posts get their
+link or reason. It sends **only GET requests** to the services and never changes
+anything there. It answers
+`{"checked", "changed", "removed", "published", "failed", "time_changed", "errors", "notes"}`.
+Nothing is marked removed when every post of a pass (three or more) answered
+"not found", when the key could not be confirmed in the same pass, or when the
+post was sent under another WoopSocial project. An Upload-Post post counts as
+removed only when its schedule entry answers 404 **and** its status answers
+"not found". The app also runs this every 15 minutes in the background, and
+every minute while the Posting schedule is open. `GET /woopsocial/schedule`
+(WoopSocial's posts only) and `POST /woopsocial/refresh` keep working for older
+callers; the refresh now also runs the sync and adds `removed` and
+`time_changed` to its answer.
+
+`GET /woopsocial/space` counts the copies Clips Kitty itself uploaded to
+WoopSocial's media library, from its own records (no request to WoopSocial):
+`{"copies", "bytes", "bytes_unknown", "freeable_hint", "recently_freed"}`.
+WoopSocial reports no total or limit, so none is given.
+
+`POST /woopsocial/space/free` with `{"dry_run": true}` lists the copies that
+could be freed; `{"dry_run": false}` frees them. A copy qualifies only when
+Clips Kitty uploaded it, WoopSocial reports its post published on every account
+right now, no post still waiting, sending or failed on WoopSocial uses it, and
+its clip is still in Clips Kitty with its file. **Nothing in Clips Kitty is ever
+deleted**: the clip, its file, its editor project and exports all stay, and
+posting it again uploads it afresh. When an upload or a post finds WoopSocial's
+storage full, the app frees the oldest such copies itself, only as many as the
+clip needs, and tries once more. This route is not offered to AI Chat or MCP.
+
+`POST /woopsocial/retry` with `{"clip_id": 80, "platforms": ["youtube"]}` sends a
+failed post again (the schedule's Try again). WoopSocial is asked first: a post
+that went out after all, or that was posted again on WoopSocial's site with the
+same upload, is recorded instead of being sent twice, and only the accounts that
+failed are sent to.
+
+**Choosing the account.** `POST /woopsocial/clips/{clip_id}/publish`,
+`/woopsocial/batch` and `/woopsocial/batch/plan` take
+`"accounts": {"youtube": "<account id or username>"}`. A platform left out (or
+given `"all"`) goes to every connected account of it, as before. An account that
+isn't connected is refused with a 400 before anything is uploaded. The plan
+answers `accounts` (the ids it resolved) and `account_labels` (their names).
+`POST /uploadpost/clips/{clip_id}/publish` and `/uploadpost/batch` take
+`"profile"`: an existing Upload-Post profile (a name that doesn't exist is
+refused with a 400; it is never created). `"remember_profile": true` keeps the
+choice in Settings.
+
 ## Watched channels
 
 Clips Kitty watches a YouTube, Twitch or Kick channel. When the channel posts,
@@ -1344,6 +1419,7 @@ PATCH takes any of the following, and changes only what it is sent:
 | `publish.hashtags` | The creator's own, set once. They lead every caption, ahead of the AI's, so nothing trims them off. |
 | `publish.ai_hashtags` | `false` leaves out the hashtags the AI chose, so only the ones above are used. |
 | `publish.footer` | Optional text under each caption. Links and "clipped from" wording can get TikTok posts flagged as unoriginal content. |
+| `publish.accounts` | "Post to": `{"youtube": "<WoopSocial account id>"}`. A platform left out goes to every connected account of it, as before. |
 | `publish.overrides` | Per platform, the fields WoopSocial takes: `youtube.privacy` (`public`, `unlisted`, `private`); `tiktok.privacyLevel` (`PUBLIC_TO_EVERYONE`, `FOLLOWER_OF_CREATOR`, `MUTUAL_FOLLOW_FRIENDS`, `SELF_ONLY`) and the booleans `allowComment`, `allowDuet`, `allowStitch`, `isYourBrand`, `isBrandedContent`; `instagram.postType` (`REEL`, `STORY`); `facebook.postType` (`REEL`, `VIDEO`, `STORY`); `pinterest.pinterestBoardId`. |
 | `backlog` | What to do when several videos appeared while Clips Kitty wasn't watching: `newest` (default), `all`, `day` (the last 24 hours) or `none`. Videos that aren't taken are listed as `skipped`, never dropped. |
 | `min_minutes` | Shorter videos (Shorts) are skipped. |
@@ -1911,6 +1987,18 @@ types:
 {"type": "automation"}
 {"type": "clip_replaced", "old": 812, "new": 845, "video_id": "aB3dEfGhIjK"}
 ```
+
+Three more come from the posting schedule (WoopSocial and Upload-Post):
+
+```json
+{"type": "publish_sync", "provider": "woopsocial", "removed": 1, "time_changed": 0, "published": 2, "failed": 0}
+{"type": "publish_space", "reason": "auto", "message": "Freed space on WoopSocial: ...", "freed": [{"clip_id": 80, "title": "...", "bytes": 41000000}]}
+{"type": "publish_retry", "clip_id": 80, "title": "...", "platform": "youtube", "attempt": 1, "of": 3, "sent": true}
+```
+
+`publish_sync` comes only when a sync changed something. `publish_space` lists
+the clips whose WoopSocial copies were freed (`reason` is `auto` or `button`);
+the clips themselves are still in Clips Kitty.
 
 - **`queue`** carries no data. It means "something changed, re-fetch
   `GET /queue`". You will see it often; it is the cheapest way for the server

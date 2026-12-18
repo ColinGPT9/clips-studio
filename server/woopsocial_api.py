@@ -20,9 +20,9 @@ from pydantic import BaseModel, Field
 
 from campaigns import post_links
 from core import in_use
-from publish.errors import PublishError
+from publish.errors import PublishError, StorageFull
 from publish.woopsocial import FROM_PLATFORM
-from server import posts
+from server import posts, publish_retry, publish_sync, woopsocial_space
 from server import woopsocial_service as service
 from server.feedback import redact
 
@@ -65,6 +65,9 @@ class BatchIn(BaseModel):
     # flat every_hours behaviour for anything already calling it.
     per_day: int = 0
     gap_hours: float = 1
+    # "Post to": {platform: account id or username}. A platform left out goes
+    # to every connected account of it, as before.
+    accounts: dict[str, str] = {}
 
 
 class PublishIn(BaseModel):
@@ -75,6 +78,16 @@ class PublishIn(BaseModel):
     tags: list[str] = []
     overrides: dict[str, dict] = {}
     scheduled_date: str = ""
+    accounts: dict[str, str] = {}
+
+
+class SpaceFreeIn(BaseModel):
+    dry_run: bool = True
+
+
+class RetryIn(BaseModel):
+    clip_id: int
+    platforms: list[str] = []
 
 
 def install(app, *, config, db, data_dir, publish_worker=None) -> None:
@@ -112,6 +125,35 @@ def install(app, *, config, db, data_dir, publish_worker=None) -> None:
         if found:
             service.save_settings(d, {"project_id": found})
         return found
+
+    def _resolve_accounts(client, project: str, wanted: dict[str, str]) -> tuple[dict, dict]:
+        """Turn {platform: id or username} into ids, with the names to show.
+
+        An unknown name is refused before anything is uploaded."""
+        if not wanted:
+            return {}, {}
+        rows = client.social_accounts(project)
+        ids: dict[str, str] = {}
+        labels: dict[str, str] = {}
+        for platform, value in wanted.items():
+            value = str(value or "").strip()
+            if value in ("", "all"):
+                continue
+            match = None
+            for row in rows:
+                if FROM_PLATFORM.get(str(row.get("platform") or "").upper()) != platform:
+                    continue
+                name = str(row.get("username") or "")
+                if value in (str(row.get("id") or ""), name, name.lstrip("@"), "@" + name.lstrip("@")):
+                    match = row
+                    break
+            if match is None:
+                raise HTTPException(
+                    400, "That account isn't connected to WoopSocial any more. Pick another in Post to."
+                )
+            ids[platform] = str(match.get("id") or "")
+            labels[platform] = str(match.get("username") or "")
+        return ids, labels
 
     # ---- status and settings --------------------------------------------
 
@@ -261,7 +303,15 @@ def install(app, *, config, db, data_dir, publish_worker=None) -> None:
             client = _client()
             # The smaller copy only for a creator who turned it on.
             shrink = {"smaller_copy": True} if settings.get("smaller_copy") else {}
-            publisher = WoopSocialPublisher(client, _project(d, client), **shrink)
+            project = _project(d, client)
+            publisher = WoopSocialPublisher(client, project, **shrink)
+            # A full WoopSocial library frees the app's copies of clips that
+            # are already posted, then tries once more. Clips stay in the app.
+            publisher.on_storage_full = woopsocial_space.room_maker(d, data_path)
+            try:
+                chosen, _labels = _resolve_accounts(client, project, body.accounts)
+            except PublishError as e:
+                raise _fail(e) from e
             try:
                 post_links.prepare(d, destination_id=body.discord_destination_id, clip_id=clip_id,
                                    platforms=body.platforms, provider="woopsocial", title=body.title.strip())
@@ -275,7 +325,10 @@ def install(app, *, config, db, data_dir, publish_worker=None) -> None:
                     text=text,
                     scheduled_for=when,
                     overrides=body.overrides,
+                    **({"accounts": chosen} if chosen else {}),
                 )
+            except StorageFull as e:
+                raise HTTPException(400, service.space_message(publisher.freed)) from e
             except PublishError as e:
                 raise _fail(e) from e
 
@@ -284,10 +337,14 @@ def install(app, *, config, db, data_dir, publish_worker=None) -> None:
             service.record_outcomes(
                 d, clip_id, clip, result, scheduled_for=when, caption=text,
                 visibility=posts.visibilities("woopsocial", body.platforms, body.overrides),
+                project_id=project,
             )
+            service.record_upload(d, media_id=result.media_id, project_id=project, clip_id=clip_id,
+                                  clip=clip, post_id=result.request_id, size=result.media_bytes)
             if body.discord_destination_id is not None:
                 post_links.recover(d, completed_clip=clip_id, provider="woopsocial")
-            service.save_settings(d, {"platforms": body.platforms})
+            service.save_settings(d, {"platforms": body.platforms,
+                                      **({"accounts": chosen} if body.accounts else {})})
             return _payload(d, clip_id, result.request_id)
         finally:
             d.close()
@@ -349,11 +406,20 @@ def install(app, *, config, db, data_dir, publish_worker=None) -> None:
                     item["publish_at"] = when
 
             connected: list[str] = []
+            account_labels: dict[str, str] = {}
+            accounts: dict[str, str] = {}
             try:
                 client = _client()
-                connected = client.connected_platforms(_project(d, client))
-            except (HTTPException, PublishError):
+                project = _project(d, client)
+                connected = client.connected_platforms(project)
+                if body.accounts:
+                    accounts, account_labels = _resolve_accounts(client, project, body.accounts)
+            except PublishError:
                 # Worth planning anyway — the person may be about to connect.
+                warnings.append("Could not check which accounts are connected.")
+            except HTTPException as e:
+                if body.accounts and e.status_code == 400 and "Post to" in str(e.detail):
+                    raise
                 warnings.append("Could not check which accounts are connected.")
             if connected:
                 for p in platforms:
@@ -372,6 +438,10 @@ def install(app, *, config, db, data_dir, publish_worker=None) -> None:
                 "hashtags": [h.lstrip("#").strip() for h in body.hashtags if h.strip()],
                 "items": items,
                 "warnings": warnings,
+                # "Post to": the account ids the execute sends, and their names
+                # for the approval card. Empty: every connected account.
+                "accounts": accounts,
+                "account_labels": account_labels,
             }
         finally:
             d.close()
@@ -403,10 +473,19 @@ def install(app, *, config, db, data_dir, publish_worker=None) -> None:
                 post_links.validate_destination(d, body.discord_destination_id)
             except ValueError as e:
                 raise HTTPException(400, str(e)) from e
+            chosen: dict = {}
+            if body.accounts:
+                try:
+                    client = _client()
+                    chosen, _labels = _resolve_accounts(client, _project(d, client), body.accounts)
+                except PublishError as e:
+                    raise _fail(e) from e
             try:
                 return service.publish_clips(
                     d,
                     data_path,
+                    # None when no choice was sent, so the remembered one stays.
+                    accounts=chosen if body.accounts else None,
                     clip_ids=body.clip_ids,
                     platforms=body.platforms,
                     hashtags=body.hashtags,
@@ -437,19 +516,79 @@ def install(app, *, config, db, data_dir, publish_worker=None) -> None:
             try:
                 # The newest 60 in flight, as this has always checked; the
                 # background refresh is the one that picks the due ones.
-                return service.refresh_in_flight(d, data_path, ids=service.in_flight(d)[:60])
+                out = service.refresh_in_flight(d, data_path, ids=service.in_flight(d)[:60])
             except PublishError as e:
                 raise _fail(e) from e
+            # Then the full sync, so posts deleted or moved on WoopSocial show
+            # here too (server/publish_sync.py). Read only.
+            synced = publish_sync.sync(d, data_path, provider="woopsocial")
+            return {**out, "removed": synced.get("removed", 0),
+                    "time_changed": synced.get("time_changed", 0)}
         finally:
             d.close()
 
     @app.get("/woopsocial/schedule")
     def schedule():
-        """Everything with a time on it, soonest first."""
+        """WoopSocial's posts with a time on them, soonest first. Kept for old
+        callers; /publish/schedule lists every provider's."""
         d = db()
         try:
             _guard(d)
-            return {"posts": service.upcoming(d)}
+            return {"posts": service.upcoming(d, provider="woopsocial")}
+        finally:
+            d.close()
+
+    # ---- room on WoopSocial ----------------------------------------------
+
+    @app.get("/woopsocial/space")
+    def space():
+        """The app's own uploads on WoopSocial, from its ledger alone (no
+        request to WoopSocial). WoopSocial reports no total or plan size."""
+        d = db()
+        try:
+            _guard(d)
+            return woopsocial_space.summary(d, service.load_settings(d).get("project_id") or "")
+        finally:
+            d.close()
+
+    @app.post("/woopsocial/space/free")
+    def space_free(body: SpaceFreeIn):
+        """Free the app's copies of clips that are already posted ("Free up
+        space"). A dry run lists them and deletes nothing. Clips in Clips
+        Kitty are never touched. Not an AI Chat or MCP tool."""
+        d = db()
+        try:
+            _guard(d)
+            _client()
+            try:
+                out = woopsocial_space.free_space(d, data_path, need_bytes=None, reason="button",
+                                                  dry_run=body.dry_run)
+            except PublishError as e:
+                raise _fail(e) from e
+            return {**out, "dry_run": body.dry_run}
+        finally:
+            d.close()
+
+    @app.post("/woopsocial/retry")
+    def retry_posts(body: RetryIn):
+        """Try a failed post again (the schedule's Try again). WoopSocial is
+        asked first, so a post that went out after all is never sent twice."""
+        d = db()
+        try:
+            _guard(d)
+            _client()
+            rows = [r for r in d.clip_publishes(body.clip_id)
+                    if r["provider"] == "woopsocial" and r["state"] in ("failed", "waiting_space")
+                    and (not body.platforms or r["platform"] in body.platforms)]
+            if not rows:
+                raise HTTPException(400, "Nothing failed on that clip.")
+            results = []
+            for row in rows:
+                try:
+                    results.append(publish_retry.retry_row(d, data_path, row, by_person=True))
+                except PublishError as e:
+                    raise _fail(e) from e
+            return {"results": results, **_payload(d, body.clip_id, "")}
         finally:
             d.close()
 

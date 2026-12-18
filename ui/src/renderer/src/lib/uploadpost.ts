@@ -19,6 +19,8 @@ export type UploadPostStatus = {
    *  affiliate claim is shown anywhere — just a plain signup link. */
   affiliate_url: string
   storage: string
+  /** WoopSocial only: the remembered "Post to" choice, platform to account id. */
+  accounts?: Record<string, string>
 }
 
 /** sending | queued | processing | published | failed | skipped. 'sending' is
@@ -36,6 +38,8 @@ export type PublishState =
   | 'scheduled'
   | 'checking'
   | 'private'
+  | 'removed'
+  | 'waiting_space'
 
 export type PlatformRow = {
   clip_id: number

@@ -23,8 +23,28 @@ fixed were often broken in a way that only showed up on somebody else's machine.
   is transcribed again on the processor instead of failing. NVIDIA and processor-only PCs never
   see it. (#227, #296)
 
+- **Choose which channel a post goes to.** With two accounts of one platform connected to
+  WoopSocial, the Publish window, watched channels and AI Chat can send a post to one of them
+  instead of both, and the schedule shows where each post goes. With Upload-Post, pick which
+  profile to post from; a profile that doesn't exist is refused instead of being created by a
+  typo. (#359)
+- **Clips Kitty makes room on WoopSocial by itself.** When WoopSocial's media library has no
+  room, Clips Kitty removes its own copies of clips that are already posted, oldest first and
+  only as many as needed, and scheduling carries on. Posts still waiting are never touched.
+  Your clips stay in Clips Kitty, so you can post them again later. Settings → WoopSocial also
+  has a Free up space button. (#347)
+- **Failed posts are tried again.** A post that failed because the service was busy is retried
+  up to three times; one that hit the day's limit goes once into the next free slot. Others
+  show their reason and a Try again button. Clips Kitty checks with the service first, so a
+  post is never sent twice. (#347)
+
 ### Fixed
 
+- **The posting schedule matches WoopSocial and Upload-Post.** A post deleted or moved on
+  their sites used to stay in the schedule as it was sent, still holding a place in the
+  posts-a-day plan. Now the schedule checks what is really there when it opens, every minute
+  while it is open and every 15 minutes in the background: deleted posts leave it, moved times
+  show, and Upload-Post users see their posts there too. (#248)
 - **YouTube downloads no longer sit at one percentage forever.** When a download, or the look
   at the video before it, gets no data for a minute and a half, Clips Kitty now tries it once
   more over IPv4, carrying on from what it already downloaded, and the progress bar says

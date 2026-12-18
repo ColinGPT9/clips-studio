@@ -232,6 +232,49 @@ Upload-Post actually returned one.
 Upload-Post's own retry, which reuses the clip it already has. It does not
 upload again, so the platforms that worked cannot end up posted twice.
 
+### The posting schedule
+
+**Clip Studio → Schedule** lists every post still planned, through WoopSocial
+and Upload-Post, soonest first, with where it goes ("YouTube · mychannel").
+It keeps itself in step with the services: when it opens, and every minute
+while it is open, it checks what is really there. A post you deleted on
+WoopSocial's or Upload-Post's site leaves the list, and its place in your
+posts-a-day plan is free for the next clip. A time you changed there shows
+here. Checking never changes anything on the services. The app also checks
+every 15 minutes in the background.
+
+A failed post shows its reason. When the reason is one that usually passes (the
+service was busy, or the day's posts on that platform were used), Clips Kitty
+tries again by itself: up to three times for a busy service, and once, in the
+next free slot, for a full day. Hover the word "failed" to see when. When only
+you can fix it (a disconnected account, a missing field), press **Try again**
+once it is fixed. Before sending again, Clips Kitty checks with the service, so a
+post that went out after all is never posted twice.
+
+### Room on WoopSocial
+
+Every clip posted through WoopSocial is first uploaded to its media library,
+and that copy stays there after the post goes out. When the library has no room,
+Clips Kitty frees space by itself: it removes the WoopSocial copies of clips that
+are already posted, oldest first, only as many as the new clip needs, and carries
+on scheduling. Posts still waiting are never touched, nor anything you put on
+WoopSocial yourself. **Your clips stay in Clips Kitty**, so you can post any of
+them again later; it is simply uploaded again.
+
+Settings → WoopSocial shows how many of Clips Kitty's uploads are on WoopSocial,
+and has **Free up space**, which removes the copies of every posted clip after
+asking. Recently freed lists them. If a clip run by a watched channel finds no
+room yet, it shows "Waiting for room on WoopSocial" and goes out as your
+scheduled posts are published.
+
+### Choosing the account
+
+With more than one account of a platform connected (two YouTube channels, say),
+the Publish window shows **Post to** under the platforms: pick one, or all of
+them. With Upload-Post and more than one profile, Post to picks the profile.
+Watched channels have the same choice in their publishing settings. With one
+account there is nothing to pick and nothing changes.
+
 ## What each platform supports
 
 Not every platform takes every field. Clips Kitty hides controls a platform

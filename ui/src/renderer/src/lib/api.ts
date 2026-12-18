@@ -1108,6 +1108,9 @@ export const api = {
       scheduled_date?: string
       timezone?: string
       add_to_queue?: boolean
+      /** "Post to": an existing Upload-Post profile; empty uses Settings'. */
+      profile?: string
+      remember_profile?: boolean
     }
   ) =>
     request<FanOut>(`/uploadpost/clips/${clipId}/publish`, {
@@ -1132,6 +1135,8 @@ export const api = {
     start_at?: string
     timezone?: string
     add_to_queue?: boolean
+    profile?: string
+    remember_profile?: boolean
   }) =>
     request<{
       started: { clip_id: number; request_id: string }[]
@@ -1178,6 +1183,8 @@ export const api = {
       tags?: string[]
       overrides?: Record<string, Record<string, string>>
       scheduled_date?: string
+      /** "Post to": platform to account id ("all" or absent: every account). */
+      accounts?: Record<string, string>
     }
   ) =>
     request<FanOut>(`/woopsocial/clips/${clipId}/publish`, {
@@ -1204,6 +1211,8 @@ export const api = {
     exclude?: Record<string, string[]>
     /** Added to every clip in the run, on top of each clip's own. */
     hashtags?: string[]
+    /** "Post to": platform to account id ("all" or absent: every account). */
+    accounts?: Record<string, string>
   }) =>
     request<{
       started: { clip_id: number; request_id: string; scheduled_for: string }[]
@@ -1232,6 +1241,35 @@ export const api = {
       '/woopsocial/refresh',
       { method: 'POST' }
     ),
+
+  /** Every provider's posts still in the plan, soonest first. Posts removed
+   *  on the service are left out. */
+  publishSchedule: (provider = '') =>
+    request<{ posts: SchedulePost[] }>(
+      `/publish/schedule${provider ? `?provider=${encodeURIComponent(provider)}` : ''}`
+    ),
+  /** Read what WoopSocial and Upload-Post really have and update the rows.
+   *  Read only on the services' side. */
+  publishSync: (provider = '') =>
+    request<PublishSyncResult>('/publish/sync', {
+      method: 'POST',
+      body: JSON.stringify({ provider })
+    }),
+  /** The app's own uploads on WoopSocial, from its own records. */
+  woopSocialSpace: () => request<WoopSpace>('/woopsocial/space'),
+  /** "Free up space": removes the WoopSocial copies of clips already posted.
+   *  A dry run only counts them. Clips in Clips Kitty are never touched. */
+  woopSocialFreeSpace: (dryRun: boolean) =>
+    request<WoopFreeResult>('/woopsocial/space/free', {
+      method: 'POST',
+      body: JSON.stringify({ dry_run: dryRun })
+    }),
+  /** Try a failed post again; WoopSocial is asked first so nothing posts twice. */
+  woopSocialRetry: (clipId: number, platforms: string[] = []) =>
+    request<FanOut & { results: { sent: boolean; reason: string }[] }>('/woopsocial/retry', {
+      method: 'POST',
+      body: JSON.stringify({ clip_id: clipId, platforms })
+    }),
 
   // ---- watched channels ----
   // A channel posts, its video is queued once, and its clips are published,
@@ -1534,4 +1572,50 @@ export const editorApi = {
       `/editor/projects/${id}/languages/apply`,
       { method: 'POST' }
     )
+}
+
+export interface SchedulePost {
+  clip_id: number
+  platform: string
+  state: string
+  scheduled_for: string
+  post_url: string
+  error: string
+  title: string
+  provider: string
+  request_id: string
+  account_label: string
+  error_kind: string
+  retries: number
+  retry_at: string
+  /** The WoopSocial copy of this clip was freed (the clip is still here). */
+  freed: boolean
+}
+
+export interface PublishSyncResult {
+  checked: number
+  changed: number
+  removed: number
+  published: number
+  failed: number
+  time_changed: number
+  errors: number
+  notes: string[]
+}
+
+export interface WoopSpace {
+  copies: number
+  bytes: number
+  bytes_unknown: number
+  freeable_hint: number
+  recently_freed: { clip_id: number; title: string; freed_at: string; reason: string }[]
+}
+
+export interface WoopFreeResult {
+  freed: { clip_id: number; title: string; bytes: number }[]
+  bytes: number
+  count: number
+  candidates: number
+  dry_run: boolean
+  error?: string
 }

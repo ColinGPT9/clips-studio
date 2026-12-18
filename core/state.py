@@ -901,6 +901,48 @@ class StateDB:
                 self.conn.execute(
                     f"ALTER TABLE clip_publishes ADD COLUMN {column} TEXT NOT NULL DEFAULT ''"
                 )
+        # Keeping the schedule in step with WoopSocial and Upload-Post, and
+        # retrying failed posts (server/publish_sync.py, publish_retry.py):
+        #   account_id / account_label: where the post went (WoopSocial's
+        #     socialAccountId or the Upload-Post profile) and its name then;
+        #   provider_project: the WoopSocial project it was sent under;
+        #   job_id: Upload-Post's id for a scheduled upload;
+        #   child_id: WoopSocial's socialAccountPostId;
+        #   error_kind: transient | daily_limit | space | needs_person | unknown;
+        #   retry_at: UTC time of the next automatic retry, '' for none;
+        #   retries: automatic retries made for this send.
+        for column in ("account_id", "account_label", "provider_project", "job_id",
+                       "child_id", "error_kind", "retry_at"):
+            if column not in publish_cols:
+                self.conn.execute(
+                    f"ALTER TABLE clip_publishes ADD COLUMN {column} TEXT NOT NULL DEFAULT ''"
+                )
+        if "retries" not in publish_cols:
+            self.conn.execute(
+                "ALTER TABLE clip_publishes ADD COLUMN retries INTEGER NOT NULL DEFAULT 0"
+            )
+        # The copies the app itself uploaded to WoopSocial's media library, one
+        # row per media id. clip_publishes keeps one row per clip and platform
+        # and overwrites it on a re-send, so the ids would otherwise be lost.
+        # This is about WoopSocial's copy only: deleting a clip leaves it, and
+        # freeing a copy (server/woopsocial_space.py) never touches the clip.
+        self.conn.execute(
+            """CREATE TABLE IF NOT EXISTS woopsocial_media (
+                media_id     TEXT PRIMARY KEY,
+                project_id   TEXT NOT NULL DEFAULT '',
+                clip_id      INTEGER NOT NULL DEFAULT 0,
+                video_id     TEXT NOT NULL DEFAULT '',
+                start_s      REAL NOT NULL DEFAULT 0,
+                end_s        REAL NOT NULL DEFAULT 0,
+                title        TEXT NOT NULL DEFAULT '',
+                post_id      TEXT NOT NULL DEFAULT '',
+                bytes        INTEGER NOT NULL DEFAULT 0,
+                uploaded_at  TEXT NOT NULL,
+                published_at TEXT NOT NULL DEFAULT '',
+                freed_at     TEXT NOT NULL DEFAULT '',
+                freed_reason TEXT NOT NULL DEFAULT ''
+            )"""
+        )
         creator_cols = {r["name"] for r in self.conn.execute("PRAGMA table_info(creators)")}
         if "default_branding_id" not in creator_cols:
             self.conn.execute("ALTER TABLE creators ADD COLUMN default_branding_id INTEGER")
@@ -1248,6 +1290,11 @@ class StateDB:
         none."""
         self.conn.execute(
             "UPDATE OR IGNORE clip_publishes SET clip_id = ? WHERE clip_id = ?",
+            (int(new_id), int(old_id)),
+        )
+        # The app's WoopSocial uploads follow too (their last known clip).
+        self.conn.execute(
+            "UPDATE woopsocial_media SET clip_id = ? WHERE clip_id = ?",
             (int(new_id), int(old_id)),
         )
         self.conn.execute(

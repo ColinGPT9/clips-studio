@@ -783,6 +783,8 @@ def _uploadpost_publish(args: dict) -> str:
             body[key] = args[key]
     if args.get("add_to_queue"):
         body["add_to_queue"] = True
+    if args.get("profile"):
+        body["profile"] = str(args["profile"])
 
     out = _request("POST", f"/uploadpost/clips/{int(clip_id)}/publish", body)
     rows = out.get("platforms") or []
@@ -819,7 +821,18 @@ def _woopsocial_status(_args: dict) -> str:
         return "WoopSocial is on but no API key is saved. The person adds theirs in Settings."
     platforms = status.get("platforms") or []
     last = f" Last used: {', '.join(platforms)}." if platforms else ""
-    return f"WoopSocial is connected.{last}"
+    # The connected accounts by name, so a request like "on my second YouTube
+    # channel" can be passed to schedule_clips_plan as accounts.
+    names = ""
+    try:
+        got = _request("GET", "/woopsocial/connections")
+        accounts = [f"{a.get('platform')}: {a.get('username') or a.get('id')}"
+                    for a in got.get("accounts") or []]
+        if accounts:
+            names = " Connected accounts: " + "; ".join(accounts) + "."
+    except Exception:
+        names = ""
+    return f"WoopSocial is connected.{last}{names}"
 
 
 def _schedule_clips_plan(args: dict) -> str:
@@ -851,6 +864,8 @@ def _schedule_clips_plan(args: dict) -> str:
     }
     if args.get("start_at"):
         body["start_at"] = args["start_at"]
+    if isinstance(args.get("accounts"), dict) and args["accounts"]:
+        body["accounts"] = {str(k): str(v) for k, v in args["accounts"].items() if v}
 
     out = _request("POST", "/woopsocial/batch/plan", body)
     items = out.get("items") or []
@@ -859,7 +874,10 @@ def _schedule_clips_plan(args: dict) -> str:
             "; ".join(out.get("warnings") or []) or "no rendered clips."
         )
 
-    where = ", ".join(out.get("platforms") or [])
+    labels = out.get("account_labels") or {}
+    where = ", ".join(
+        f"{p} ({labels[p]})" if labels.get(p) else p for p in (out.get("platforms") or [])
+    )
     every = out.get("every_hours") or 0
     per_day = out.get("per_day") or 0
     if per_day:
@@ -928,6 +946,8 @@ def _schedule_clips_execute(args: dict) -> str:
     }
     if args.get("start_at"):
         body["start_at"] = args["start_at"]
+    if isinstance(args.get("accounts"), dict) and args["accounts"]:
+        body["accounts"] = {str(k): str(v) for k, v in args["accounts"].items() if v}
     out = _request("POST", "/woopsocial/batch", body)
     started = out.get("started") or []
     skipped = out.get("skipped") or []
@@ -1411,6 +1431,13 @@ TOOLS: list[dict] = [
                     "items": {"type": "string"},
                     "description": "Added to every clip in the run. The # is optional.",
                 },
+                "accounts": {
+                    "type": "object",
+                    "additionalProperties": {"type": "string"},
+                    "description": "Which account each platform posts to, by username or id, "
+                    "e.g. {\"youtube\": \"mysecondchannel\"}. Leave a platform out to post "
+                    "to every connected account of it. woopsocial_status lists the accounts.",
+                },
             },
         },
         "handler": _schedule_clips_plan,
@@ -1432,6 +1459,13 @@ TOOLS: list[dict] = [
                 "every_hours": {"type": "number"},
                 "start_at": {"type": "string"},
                 "hashtags": {"type": "array", "items": {"type": "string"}},
+                "accounts": {
+                    "type": "object",
+                    "additionalProperties": {"type": "string"},
+                    "description": "Which account each platform posts to, by username or id, "
+                    "e.g. {\"youtube\": \"mysecondchannel\"}. Leave a platform out to post "
+                    "to every connected account of it. woopsocial_status lists the accounts.",
+                },
             },
             "required": ["clip_ids"],
         },
@@ -1477,6 +1511,11 @@ TOOLS: list[dict] = [
                 "add_to_queue": {
                     "type": "boolean",
                     "description": "Next free slot of their queue. Cannot be used with scheduled_date.",
+                },
+                "profile": {
+                    "type": "string",
+                    "description": "Which Upload-Post profile to post from. Leave out for the one "
+                    "in Settings. It must already exist.",
                 },
             },
             "required": ["clip_id", "platforms"],
