@@ -708,6 +708,15 @@ def build_fields(
     return fields
 
 
+def request_id_for(idempotency_key: str) -> str:
+    """Our own Upload-Post request id, derived from the Idempotency-Key: a
+    repeat inside their 24-hour idempotency window replays the first answer,
+    and then carries the id they already know rather than a new random one."""
+    import hashlib
+
+    return "ck-" + hashlib.sha256(idempotency_key.encode("utf-8")).hexdigest()[:24]
+
+
 class UploadPostPublisher:
     """Publishes one clip to several platforms in a single upload.
 
@@ -732,7 +741,6 @@ class UploadPostPublisher:
         fields: list[tuple[str, str]],
         thumbnail: Path | None = None,
         idempotency_key: str = "",
-        request_id: str = "",
     ) -> FanOutResult:
         """Send the clip once, to every platform. Returns straight away.
 
@@ -758,8 +766,11 @@ class UploadPostPublisher:
             fields=fields,
             thumbnail=thumbnail,
             idempotency_key=idempotency_key,
-            **({"request_id": request_id} if request_id else {}),
+            # Our own request id, derived from the Idempotency-Key, so the
+            # upload can be followed even when its answer carries none.
+            **({"request_id": request_id_for(idempotency_key)} if idempotency_key else {}),
         )
+        request_id = request_id_for(idempotency_key) if idempotency_key else ""
         result = parse_results(payload)
         # A scheduled upload answers with a job id and, per their example, no
         # request id: ours is the one to follow it by.

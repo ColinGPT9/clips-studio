@@ -219,7 +219,7 @@ def test_publishing_records_one_row_per_platform(client, monkeypatch, tmp_path):
 
     from publish import uploadpost as up
 
-    def fake_start(self, video, *, platforms, fields, thumbnail=None, idempotency_key="", request_id=""):
+    def fake_start(self, video, *, platforms, fields, thumbnail=None, idempotency_key=""):
         return up.FanOutResult(
             request_id="req-7",
             outcomes=[up.PlatformOutcome(platform=p) for p in platforms],
@@ -317,7 +317,7 @@ def _mock_start(monkeypatch):
 
     sent = {}
 
-    def fake_start(self, video, *, platforms, fields, thumbnail=None, idempotency_key="", request_id=""):
+    def fake_start(self, video, *, platforms, fields, thumbnail=None, idempotency_key=""):
         sent['fields'] = fields
         sent['platforms'] = platforms
         return up.FanOutResult(
@@ -508,7 +508,7 @@ def test_a_batch_starts_one_fan_out_per_clip(client, monkeypatch, tmp_path):
 
     seen = []
 
-    def fake_start(self, video, *, platforms, fields, thumbnail=None, idempotency_key="", request_id=""):
+    def fake_start(self, video, *, platforms, fields, thumbnail=None, idempotency_key=""):
         seen.append(dict(fields))
         return up.FanOutResult(
             request_id=f"req-{len(seen)}",
@@ -539,7 +539,7 @@ def test_a_batch_spaces_posts_out_rather_than_firing_at_once(client, monkeypatch
 
     times = []
 
-    def fake_start(self, video, *, platforms, fields, thumbnail=None, idempotency_key="", request_id=""):
+    def fake_start(self, video, *, platforms, fields, thumbnail=None, idempotency_key=""):
         times.append(dict(fields).get("scheduled_date"))
         return up.FanOutResult(request_id="r", outcomes=[])
 
@@ -610,7 +610,7 @@ def test_a_batch_carries_each_clips_own_hashtags(client, monkeypatch, tmp_path):
 
     sent = {}
 
-    def fake_start(self, video, *, platforms, fields, thumbnail=None, idempotency_key="", request_id=""):
+    def fake_start(self, video, *, platforms, fields, thumbnail=None, idempotency_key=""):
         sent["fields"] = fields
         return up.FanOutResult(request_id="r", outcomes=[])
 
@@ -695,7 +695,7 @@ def test_a_spaced_batch_records_each_posts_time_and_caption(client, monkeypatch,
 
     from publish import uploadpost as up
 
-    def fake_start(self, video, *, platforms, fields, thumbnail=None, idempotency_key="", request_id=""):
+    def fake_start(self, video, *, platforms, fields, thumbnail=None, idempotency_key=""):
         return up.FanOutResult(request_id=f"r{video.name}",
                                outcomes=[up.PlatformOutcome(platform=p) for p in platforms])
 

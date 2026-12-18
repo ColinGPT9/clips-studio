@@ -195,14 +195,6 @@ def record_outcomes(db, clip_id: int, clip, result, *, scheduled_for: str = "",
 TEST_URL_ENV = "CLIPS_KITTY_TEST_UPLOADPOST_URL"
 
 
-def request_id_for(idempotency_key: str) -> str:
-    """Our own Upload-Post request id, derived from the Idempotency-Key, so a
-    repeat inside their 24-hour window carries the id they already know."""
-    import hashlib
-
-    return "ck-" + hashlib.sha256(idempotency_key.encode("utf-8")).hexdigest()[:24]
-
-
 def check_profile(client, profile: str) -> None:
     """Refuse a profile that doesn't exist, instead of creating one by typo."""
     from publish.errors import PublishError
