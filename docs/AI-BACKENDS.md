@@ -177,13 +177,14 @@ Every request made to OpenRouter carries three headers:
 ```
 HTTP-Referer: https://colingpt9.github.io/clips-studio/
 X-OpenRouter-Title: Clips Kitty
-X-OpenRouter-Categories: video-gen
+X-OpenRouter-Categories: video-gen,audio-gen
 ```
 
 They credit the usage to Clips Kitty in OpenRouter's app rankings. They identify
-the app, not you. `video-gen` is the category in OpenRouter's Creative section
-that fits; a bare `creative` is not a category, and OpenRouter drops values it
-does not recognise. They are built in one place, `llm/providers/openrouter.py`,
+the app, not you. `video-gen` and `audio-gen` are the categories in OpenRouter's
+Creative section that fit (the app makes videos, and voice-overs and dubs for
+them); it takes two at most. A bare `creative` is not a category, and OpenRouter
+drops values it does not recognise. They are built in one place, `llm/providers/openrouter.py`,
 and put on every OpenRouter request (chat, models, key check, transcription and
 every retry). They are the app's identity, not a setting, and a test fails if
 any request goes out without them. The app never makes a request of its own to

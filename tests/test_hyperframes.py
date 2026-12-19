@@ -25,7 +25,7 @@ from video import hyperframes as hf
 ATTRIBUTION = {
     "HTTP-Referer": "https://colingpt9.github.io/clips-studio/",
     "X-OpenRouter-Title": "Clips Kitty",
-    "X-OpenRouter-Categories": "video-gen",
+    "X-OpenRouter-Categories": "video-gen,audio-gen",
 }
 
 GOOD_HTML = """<!doctype html>

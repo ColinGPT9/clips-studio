@@ -5,8 +5,10 @@ headers, which is how its usage is credited to Clips Kitty in OpenRouter's app
 rankings. They are the app's identity, not a user setting, and they are built
 here and nowhere else: SPEC.extra_headers hands them to llm/providers/http.py,
 which puts them on every request (chat, models, key check, transcription and
-every retry). `video-gen` is the category in OpenRouter's Creative section
-that fits; a bare "creative" is not a category and would be dropped.
+every retry). `video-gen` and `audio-gen` are the categories in OpenRouter's
+Creative section that fit: the app makes videos, and voice-overs and dubs for
+them. OpenRouter takes two categories per request at most, and a bare
+"creative" is not a category and would be dropped.
 
 The website (web/lib/openrouter.ts) sends its own set, with its own origin and
 the title "Clips Kitty Web", from the visitor's browser.
@@ -17,14 +19,14 @@ from llm.providers.base import ModelInfo, ProviderSpec
 SITE = "https://openrouter.ai"
 APP_URL = "https://colingpt9.github.io/clips-studio/"
 APP_TITLE = "Clips Kitty"
-APP_CATEGORY = "video-gen"
+APP_CATEGORIES = "video-gen,audio-gen"
 
 
 def attribution_headers() -> dict:
     return {
         "HTTP-Referer": APP_URL,
         "X-OpenRouter-Title": APP_TITLE,
-        "X-OpenRouter-Categories": APP_CATEGORY,
+        "X-OpenRouter-Categories": APP_CATEGORIES,
     }
 
 

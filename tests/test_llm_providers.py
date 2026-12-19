@@ -24,7 +24,7 @@ KEY = "sk-or-v1-" + "a1b2c3d4" * 8
 ATTRIBUTION = {
     "HTTP-Referer": "https://colingpt9.github.io/clips-studio/",
     "X-OpenRouter-Title": "Clips Kitty",
-    "X-OpenRouter-Categories": "video-gen",
+    "X-OpenRouter-Categories": "video-gen,audio-gen",
 }
 
 
