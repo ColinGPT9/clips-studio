@@ -299,11 +299,28 @@ def library_info(folder, scratch=None) -> dict | None:
 
 
 def folder_bytes(root, skip_top=SKIP_TOP) -> int:
-    total = 0
+    return folder_stats(root, skip_top=skip_top)["bytes"]
+
+
+def folder_stats(root, skip_top=SKIP_TOP, compare_to=None) -> dict:
+    """{bytes, files} of what a move copies from `root`, and {copy_bytes,
+    copy_files}: the part that still has to be copied when `compare_to`
+    already holds some of it unchanged (a stopped move's partial copy, or a
+    move back into the default folder over the old copy it kept). Without
+    `compare_to` the copy figures are the whole."""
+    out = {"bytes": 0, "files": 0, "copy_bytes": 0, "copy_files": 0}
+    there = Path(compare_to) if compare_to is not None and Path(compare_to).is_dir() else None
+    loose = _fat_like(there) if there is not None else False
     for f in _walk(Path(root), skip_top):
-        if f["kind"] == "file":
-            total += f["size"]
-    return total
+        if f["kind"] != "file":
+            continue
+        out["bytes"] += f["size"]
+        out["files"] += 1
+        if there is not None and _same_file(f, str(there / f["rel"]), loose):
+            continue
+        out["copy_bytes"] += f["size"]
+        out["copy_files"] += 1
+    return out
 
 
 def install_dirs() -> tuple[str, ...]:
@@ -460,7 +477,11 @@ def check_target(picked, *, data_dir, home=None, source_bytes: int | None = None
         return refused("not_writable")
 
     # Is there room?
-    size = folder_bytes(data_dir) if source_bytes is None else int(source_bytes)
+    if source_bytes is None:
+        stats = folder_stats(data_dir, compare_to=final if estimate else None)
+    else:
+        stats = {"bytes": int(source_bytes), "files": 0, "copy_bytes": int(source_bytes), "copy_files": 0}
+    size = stats["bytes"]
     need = size + max(2 * 1024 ** 3, size // 20)
     try:
         free = int(PROBES["disk_free"](str(parent)))
@@ -472,7 +493,10 @@ def check_target(picked, *, data_dir, home=None, source_bytes: int | None = None
     return {
         "kind": "fine", "final": str(final), "bytes": size, "need_bytes": need, "free_bytes": free,
         "drive": drive, "removable": PROBES["drive_type"](text) == DRIVE_REMOVABLE, "default": is_default,
-        "seconds": estimate_seconds(parent, size) if estimate else None, "over_older_copy": over_older,
+        "files": stats["files"], "copy_bytes": stats["copy_bytes"], "copy_files": stats["copy_files"],
+        "seconds": estimate_seconds(parent, stats["copy_bytes"], files=stats["copy_files"],
+                                    check_bytes=size, check_files=stats["files"]) if estimate else None,
+        "over_older_copy": over_older,
     }
 
 
@@ -492,9 +516,24 @@ def _library_answer(folder: Path, info: dict, data_dir) -> dict:
     return {"kind": "library", "final": str(folder), "library": info}
 
 
-def estimate_seconds(folder: Path, size: int) -> list[int] | None:
-    """[low, high] seconds to copy `size` bytes, from writing up to 64 MB to
-    `folder` for at most about a second. None when that can't be measured."""
+# What one file costs on top of its bytes, in seconds: opening, closing,
+# copying its times and Windows' virus check of a new file. Thousands of small
+# files (animation previews, logs, thumbnails) take far longer than their
+# size says. The high end is what a library of 12,000 small files took.
+FILE_SECONDS = (0.006, 0.03)
+# A file counts as this many bytes in the progress screen's time left.
+FILE_COST_BYTES = 1024 * 1024
+# Checking the copy (reads of both sides) takes about this share of the copy.
+CHECK_SHARE = 0.5
+
+
+def estimate_seconds(folder: Path, size: int, files: int = 0, check_bytes: int | None = None,
+                     check_files: int | None = None) -> list[int] | None:
+    """[low, high] seconds for the whole move: copying `size` bytes in
+    `files` files, then checking the copy (`check_bytes` in `check_files`,
+    the whole library, reads only). The byte speed comes from writing up to
+    64 MB to `folder` for at most about a second. None when that can't be
+    measured."""
     probe = folder / f".clips-kitty-speed-{uuid.uuid4().hex[:8]}"
     block = os.urandom(4 * 1024 * 1024)
     written, start = 0, time.monotonic()
@@ -514,8 +553,14 @@ def estimate_seconds(folder: Path, size: int) -> list[int] | None:
         except OSError:
             pass
     rate = written / took  # bytes a second, writes only: reading halves it at worst
-    low = int(size / rate) + 5
-    return [low, low * 2 + 10]
+    check_bytes = size if check_bytes is None else check_bytes
+    check_files = files if check_files is None else check_files
+    copy_low = size / rate + files * FILE_SECONDS[0]
+    check_low = check_bytes / (2 * rate) + check_files * FILE_SECONDS[0] / 3
+    low = int(copy_low + check_low) + 5
+    copy_high = 2 * size / rate + files * FILE_SECONDS[1]
+    check_high = check_bytes / rate + check_files * FILE_SECONDS[1] / 3
+    return [low, max(low * 2, int(copy_high + check_high)) + 10]
 
 
 # ---------------------------------------------------------------------------
@@ -641,23 +686,44 @@ def extras_for(source: Path, home: Path | None, pointer: dict | None) -> list[tu
 # ---------------------------------------------------------------------------
 
 class _Progress:
-    def __init__(self, emit, total: int):
+    """Progress of one stage (copy, paths, verify) for the full-window screen.
+
+    The time left counts files as well as bytes (FILE_COST_BYTES each), so a
+    run of small files does not make it climb. It is only given once the
+    stage has run for a few seconds, so the first guesses don't jump about.
+    `after` is how much longer the stages still to come take, as a share of
+    this one (the copy is followed by its check)."""
+
+    SETTLE_S = 4.0
+
+    def __init__(self, emit, total: int, files: int = 0, after: float = 0.0):
         self.emit = emit or (lambda _e: None)
         self.total = max(total, 1)
         self.done = 0
+        self.files_total = files
+        self.files_done = 0
+        self.after = after
         self.started = time.monotonic()
         self.last = 0.0
+
+    def eta(self, now: float) -> int | None:
+        took = now - self.started
+        done = self.done + self.files_done * FILE_COST_BYTES
+        total = self.total + self.files_total * FILE_COST_BYTES
+        if took < self.SETTLE_S or done <= 0:
+            return None
+        rate = done / took
+        left = max(total - done, 0) / rate + self.after * total / rate
+        return int(left)
 
     def step(self, phase: str, file: str = "", force: bool = False) -> None:
         now = time.monotonic()
         if not force and now - self.last < 0.5:
             return
         self.last = now
-        took = now - self.started
-        rate = self.done / took if took > 0 and self.done else 0
-        eta = int((self.total - self.done) / rate) if rate else None
         self.emit({"phase": phase, "done_bytes": self.done, "total_bytes": self.total,
-                   "file": file, "eta_s": eta})
+                   "done_files": self.files_done, "total_files": self.files_total,
+                   "file": file, "eta_s": self.eta(now)})
 
 
 def _cancelled(cancel: Path) -> MoveStopped:
@@ -713,6 +779,12 @@ class _MoverLock:
         self.fd = None
 
 
+def _no_space(e: BaseException) -> bool:
+    """The drive is full: errno ENOSPC, or Windows' ERROR_DISK_FULL (112) /
+    ERROR_HANDLE_DISK_FULL (39)."""
+    return isinstance(e, OSError) and (e.errno == errno.ENOSPC or getattr(e, "winerror", None) in (39, 112))
+
+
 def _retry(fn, what: str, target_root: Path, waits=None):
     waits = RETRY_WAIT if waits is None else waits
     last = None
@@ -723,7 +795,7 @@ def _retry(fn, what: str, target_root: Path, waits=None):
             return fn()
         except OSError as e:
             last = e
-            if e.errno == errno.ENOSPC or getattr(e, "winerror", None) == 112:
+            if _no_space(e):
                 raise MoveStopped("no_space", what) from e
     if not Path(target_root.anchor or os.sep).exists() or not target_root.exists():
         raise MoveStopped("unplugged", what) from last
@@ -1029,8 +1101,15 @@ def _run_locked(source, target, home, settings, emit, extras, waits, pointer) ->
     _write_journal(home, journal)
 
     try:
-        result = _move(source, target, home, settings, emit, extras, cancel, journal, data_id, generation,
-                       pointer, to_default, waits)
+        try:
+            result = _move(source, target, home, settings, emit, extras, cancel, journal, data_id, generation,
+                           pointer, to_default, waits)
+        except OSError as e:
+            # A full drive outside a file copy (the marker, the manifest, a
+            # rewritten path file while checking) says so like one during it.
+            if _no_space(e):
+                raise MoveStopped("no_space", str(e)) from e
+            raise
     except MoveStopped as stop:
         journal["state"] = "stopped"
         journal["reason"] = stop.reason
@@ -1064,7 +1143,8 @@ def _move(source, target, home, settings, emit, extras, cancel, journal, data_id
     entries += extra_entries
     files = [(root, e) for root, _rel, e in entries if e["kind"] == "file"]
     total = sum(e["size"] for _r, e in files)
-    prog = _Progress(emit, total)
+    # The copy is followed by checking it, which reads every file again.
+    prog = _Progress(emit, total, files=len(files), after=CHECK_SHARE)
     loose = _fat_like(target)
 
     target.mkdir(parents=True, exist_ok=True)
@@ -1092,7 +1172,8 @@ def _move(source, target, home, settings, emit, extras, cancel, journal, data_id
     # copy
     sqlite_files, links_made, not_moved, copied_instead = [], {}, [], []
     stamps = {}
-    for root, e in files:
+    for index, (root, e) in enumerate(files):
+        prog.files_done = index
         rel = e["rel"]
         dst = str(target / rel)
         if e["size"] >= 16 and _is_sqlite(e["src"]):
@@ -1175,12 +1256,16 @@ def _move(source, target, home, settings, emit, extras, cancel, journal, data_id
     prog.step("database", force=True)
 
     # paths (in the copy only), each file checked against its source first
-    emit({"phase": "paths"})
+    to_rewrite = [(root, e) for root, e in files
+                  if e["rel"].lower().endswith(REWRITE_SUFFIXES) and e["size"] <= REWRITE_MAX]
+    emit({"phase": "paths", "done_files": 0, "total_files": len(to_rewrite)})
+    fixing = _Progress(emit, sum(e["size"] for _r, e in to_rewrite), files=len(to_rewrite))
     rewritten = set()
-    for root, e in files:
+    for index, (root, e) in enumerate(to_rewrite):
         rel = e["rel"]
-        if not rel.lower().endswith(REWRITE_SUFFIXES) or e["size"] > REWRITE_MAX:
-            continue
+        fixing.files_done = index + 1
+        fixing.done += e["size"]
+        fixing.step("paths", rel)
         if any(rel == s["rel"] for _r, s in sqlite_files):
             continue
         dst = str(target / rel)
@@ -1218,11 +1303,13 @@ def _move(source, target, home, settings, emit, extras, cancel, journal, data_id
                 pass
 
     # verify: its own progress, so the bar moves while the copy is checked
-    emit({"phase": "verify", "done_bytes": 0, "total_bytes": max(total, 1)})
-    checking = _Progress(emit, total)
+    emit({"phase": "verify", "done_bytes": 0, "total_bytes": max(total, 1), "done_files": 0,
+          "total_files": len(files)})
+    checking = _Progress(emit, total, files=len(files))
     manifest = []
-    for root, e in files:
+    for index, (root, e) in enumerate(files):
         rel = e["rel"]
+        checking.files_done = index + 1
         if to_default and rel.lower().startswith("logs/") and rel not in written:
             continue
         if cancel.exists():
@@ -1546,6 +1633,16 @@ def _tidy_old_folder(home: Path, copy: dict, live: Path) -> None:
             (source / paths.MARKER_NAME).unlink()
         except OSError:
             pass
+    # Its logs: a move into the default folder keeps the app's own logs there
+    # and skips these, so they are never in the manifest. They are only old
+    # logs, and left behind they would make the folder look in use ("other
+    # files") the next time someone picks it. Never <home>/data/logs, which
+    # Electron writes whatever folder the library is in.
+    logs = source / "logs"
+    app_logs = home / "data" / "logs"
+    if logs.is_dir() and not _is_link_or_junction(logs) and not same_folder(logs, app_logs) and \
+            not is_inside(app_logs, logs) and not is_inside(live, logs) and not apptemp.others_running(source):
+        _remove_tree_no_links(logs)
     roots = [source] + [Path(p) for p, _r in copy.get("extras") or []]
     for r in roots:
         _remove_empty_dirs(r, keep=[home / "data" / "logs"], lone=SKIP_NAMES)
@@ -1850,13 +1947,14 @@ def cli(argv: list[str]) -> int:
             emit({"result": "stopped", "reason": e.reason, "detail": e.detail})
         return 2
     except Exception as e:  # a bug: the pointer was not written, say what happened
+        reason = "no_space" if _no_space(e) else "copy_error"
         journal = read_journal(home) or {}
         if journal.get("state") == "copying":
             journal["state"] = "stopped"
-            journal["reason"] = "copy_error"
+            journal["reason"] = reason
             journal["detail"] = str(e)
             _write_journal(home, journal)
-        emit({"result": "stopped", "reason": "copy_error", "detail": str(e)})
+        emit({"result": "stopped", "reason": reason, "detail": str(e)})
         return 2
     return 0
 
