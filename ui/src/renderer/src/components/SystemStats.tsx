@@ -1,7 +1,12 @@
 import { useEffect, useState } from 'react'
 import { api } from '../lib/api'
 import { t } from '../lib/i18n'
+import { openStorageCard } from '../lib/storageLocation'
 import type { GpuStats, SystemStats as Stats } from '../lib/types'
+
+function fill(text: string, values: Record<string, string>): string {
+  return text.replace(/\{(\w+)\}/g, (_m, k: string) => values[k] ?? '')
+}
 
 function gb(bytes: number): string {
   return `${(bytes / 1e9).toFixed(1)} GB`
@@ -102,7 +107,15 @@ export default function SystemStats({ compact = false }: { compact?: boolean }):
                 : 'CPU-only'
           }
         />
-        <Inline label="Storage" value={`${gb(stats.data_dir_bytes)} (${gb(stats.disk_free_bytes)} free)`} />
+        <button
+          type="button"
+          className="whitespace-nowrap hover:underline"
+          title={t('Where Clips Kitty keeps its files. Running out of space? Move them to another drive in Settings.')}
+          onClick={openStorageCard}
+        >
+          <span className="text-muted">{t('Storage')}</span>{' '}
+          <span className="font-semibold">{`${gb(stats.data_dir_bytes)} (${fill(t('{free} free'), { free: gb(stats.disk_free_bytes) })})`}</span>
+        </button>
       </div>
     )
   }
@@ -127,7 +140,14 @@ export default function SystemStats({ compact = false }: { compact?: boolean }):
       ) : (
         <Widget label="GPU" value="—" sub="CPU-only mode" />
       )}
-      <Widget label="Storage" value={gb(stats.data_dir_bytes)} sub={`${gb(stats.disk_free_bytes)} free`} />
+      <button
+        type="button"
+        className="flex-1 min-w-36 text-left"
+        title={t('Where Clips Kitty keeps its files. Running out of space? Move them to another drive in Settings.')}
+        onClick={openStorageCard}
+      >
+        <Widget label="Storage" value={gb(stats.data_dir_bytes)} sub={fill(t('{free} free'), { free: gb(stats.disk_free_bytes) })} />
+      </button>
     </div>
   )
 }

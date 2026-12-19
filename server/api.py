@@ -38,6 +38,11 @@ API_VERSION = 1
 
 # The app_state key the default export preset (Settings → Export) is kept under.
 EXPORT_SETTING = "export_settings"
+# The most clips one video can be asked for (Max clips, #258). 10 was too few
+# for a 2-3 hour stream, where Auto often keeps dozens; past 50 a cap stops
+# saving any waiting and Auto is the better choice. Clips over the cap are
+# never rendered: the highest-scoring ones are kept (analysis/fusion.py).
+MAX_CLIPS_LIMIT = 50
 
 # ---- request bodies ----------------------------------------------------------
 
@@ -601,7 +606,7 @@ def _process_options(body, into: dict | None = None, data_dir: Path | None = Non
     if getattr(body, "whole", None) is not None:
         payload["whole"] = body.whole
     if getattr(body, "max_clips", None) is not None:
-        payload["max_clips"] = max(1, min(10, body.max_clips))
+        payload["max_clips"] = max(1, min(MAX_CLIPS_LIMIT, body.max_clips))
     if getattr(body, "caption_style", None):
         payload["caption_style"] = body.caption_style
     if getattr(body, "captions", None) is not None:
@@ -996,6 +1001,13 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
 
         return (session.matches(desktop_session, request.headers.get(session.HEADER))
                 and local_origin(request.headers.get("origin"), request.headers.get("host")))
+
+    # Settings > "Where Clips Kitty keeps its files" (#313): where the data
+    # folder is and moving it (server/storage_api.py, core/storage_move.py).
+    from server import storage_api
+
+    storage_api.install(app, db=db, data_dir=data_dir, require_session=_require_session,
+                        editor_lane=editor_lane, app_version=app_version)
 
     # Account connections belong to the desktop engine. Watches, the UI and
     # other integrations share this service; no plugin implements OAuth.

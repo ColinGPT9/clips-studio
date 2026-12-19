@@ -30,9 +30,9 @@ import { app, BrowserWindow, dialog, ipcMain, screen, shell, type IpcMainInvokeE
 import { spawn, type ChildProcess } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { connect, createServer } from 'node:net'
-import { join, win32 } from 'node:path'
+import { dirname, join, win32 } from 'node:path'
 import { GIVE_BACK_TRIES_MS, keysReturn, type AppAsk } from './editorFocus'
-import { applyShortcutDefaults, editorSettingsPath } from './editorKeys'
+import { applyShortcutDefaults, EDITOR_IDENTIFIER, editorSettingsPath } from './editorKeys'
 import { placeEditorPlatforms } from './editorPlatforms'
 import { hasLanguagesPage, isFinal, isStatus, validAsk, validMessage, type HostAsk } from './editorLanguages'
 import { hasAnimationsPage, isAnimStatus, validAnimAsk, validAnimMessage, type AnimHostAsk } from './editorAnimations'
@@ -329,6 +329,8 @@ const LOST_CALL = new Set(['timeout', 'connection', 'closed'])
 /** An editor asked to close that had not left when the wait ended (it
  *  leaves by itself once it has saved). */
 let lingering = 0
+/** The editor program last started, for editorConfigFolders. */
+let lastExe: string | null = null
 
 function alive(pid: number): boolean {
   try {
@@ -443,6 +445,7 @@ async function start(projectId: string, exportFolder: string): Promise<{ ok: boo
   // No editor runs here (one at a time, and this is only reached with none),
   // nor one that was asked to close and had not left yet: its settings file
   // is not being written by it. Otherwise the table waits for the next start.
+  lastExe = exe
   if (ed === null && !(lingering && alive(lingering))) shortcutDefaults(exe)
   // The Phone preview's apps and safe zones, as data the editor reads
   // (editorPlatforms.ts), at the same moment; written only when they changed.
@@ -981,6 +984,17 @@ async function replayLanguages(target: Running, projectId: string): Promise<void
 }
 
 // ---- what the rest of the main process uses ---------------------------------
+
+/** The folders Clips Kitty Editor may keep its own settings and recent
+ *  projects in: %APPDATA%\com.clipskitty.editor, and the portable folder
+ *  beside the program last started when it has one (editorKeys.ts). */
+export function editorConfigFolders(): string[] {
+  const out: string[] = []
+  if (process.env.APPDATA) out.push(join(process.env.APPDATA, EDITOR_IDENTIFIER))
+  const settings = lastExe ? editorSettingsPath(lastExe, process.env) : null
+  if (settings && !out.includes(dirname(settings))) out.push(dirname(settings))
+  return out
+}
 
 export function editorRunning(): boolean {
   return ed !== null

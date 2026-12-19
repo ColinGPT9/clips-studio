@@ -280,7 +280,8 @@ export default function WatchCard({
             channel={{
               mode: watch.publish.mode,
               max_posts: watch.publish.max_posts,
-              presetLongform: Boolean(automation.presets.find((p) => p.id === watch.preset)?.options?.longform)
+              presetLongform: Boolean(automation.presets.find((p) => p.id === watch.preset)?.options?.longform),
+              presetLongformMode: automation.presets.find((p) => p.id === watch.preset)?.options?.longform?.mode
             }}
           />
         </div>

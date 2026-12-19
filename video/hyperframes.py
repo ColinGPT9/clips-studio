@@ -141,7 +141,8 @@ def cache_dir(root: Path) -> Path:
     uses for the app's data. When CLIPS_STUDIO_DATA_DIR moves the data folder
     (main.py's override, resolved the way core/paths.py resolves it), the cache
     moves with it, into <data>/hyperframes-cache, so a copy run with its own
-    data folder never writes into the real user's."""
+    data folder never writes into the real user's. So does a folder the person
+    moved to in Settings (storage.json, core/paths.read_pointer)."""
     override = os.environ.get("CLIPS_STUDIO_HYPERFRAMES_CACHE")
     if override:
         return Path(override)
@@ -151,6 +152,13 @@ def cache_dir(root: Path) -> Path:
             from core.paths import resolve_data_dir
 
             return resolve_data_dir({"paths": {"data_dir": data_dir}}) / "hyperframes-cache"
+        # Moved in Settings ("Where Clips Kitty keeps its files"): the cache
+        # went with the data folder, into <data>/hyperframes-cache.
+        from core.paths import read_pointer
+
+        pointer = read_pointer()
+        if pointer is not None:
+            return Path(pointer["path"]) / "hyperframes-cache"
         base = Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local")
         return base / "Clips Studio" / "hyperframes-cache"
     return Path(root) / "cache"

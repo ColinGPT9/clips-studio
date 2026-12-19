@@ -8,8 +8,9 @@ import WatchLive from '../components/watch/WatchLive'
 import ConnectedAccountsCard, { type WatchChoices } from '../components/ConnectedAccountsCard'
 import { useWoopAccounts } from '../components/watch/WatchPublishSettings'
 import WatchSchedule, { type ScheduleValue } from '../components/watch/WatchSchedule'
-import { seedOptions, withoutPipelineInSteps } from '../components/queue/AddVideos'
+import { rememberedMaxClips, seedOptions, withoutPipelineInSteps } from '../components/queue/AddVideos'
 import PipelineFields from '../components/PipelineFields'
+import MaxClipsField, { maxClipsApplies, withoutUnusedMaxClips } from '../components/queue/MaxClipsField'
 import { usePipelines } from '../lib/plugins'
 import type { JobOptions } from '../lib/types'
 import { WOOPSOCIAL_PLATFORMS } from '../lib/uploadpost'
@@ -78,7 +79,10 @@ export default function Watch({
   })
   // How its clips are made: the Generate bar's own settings to start with,
   // which is what "my settings" means everywhere else in the app.
-  const [addClip, setAddClip] = useState<JobOptions>(() => seedOptions())
+  // The Generate settings, with Max clips as last chosen: this form shows it.
+  const [addClip, setAddClip] = useState<JobOptions>(() =>
+    withoutUnusedMaxClips({ ...seedOptions(), max_clips: rememberedMaxClips() })
+  )
   const gamingPipelines = usePipelines()
   // Marketplace changes can remove the detector while this form stays open.
   // Wait for the installed list, then return to Gaming's built-in finder.
@@ -191,7 +195,7 @@ export default function Watch({
         .filter(Boolean),
       ai_hashtags: !addOnlyMine
     },
-    options: addClip
+    options: withoutUnusedMaxClips(addClip)
   })
 
   const add = async (): Promise<void> => {
@@ -514,6 +518,16 @@ export default function Watch({
                 {t(label)}
               </label>
             ))}
+            {!clipWatch && maxClipsApplies(addClip) && (
+              <MaxClipsField
+                value={addClip.max_clips}
+                label={t('Max clips for this channel')}
+                onChange={(most) => {
+                  const { max_clips: _old, ...rest } = addClip
+                  setAddClip(most === undefined ? rest : { ...rest, max_clips: most })
+                }}
+              />
+            )}
             <span className="text-xs text-muted">
               {t('Starts from your Generate settings. Caption style and more are in Clip settings after you add it.')}
             </span>

@@ -130,6 +130,7 @@ COVER_RULES = {
     "components/SetupWizard.tsx": "cover",          # full-window wizard
     "components/editor/ProjectExportPrompt.tsx": "cover",
     "components/ApprovalCard.tsx": "approvals",     # cards at the bottom right: the strip's button instead
+    "components/StorageGate.tsx": "cover",          # moving the data folder, a missing folder (#313)
 }
 # Rendered from App.tsx but drawn only in the page's flow or the sidebar.
 IN_FLOW = {"components/UpdateBanner.tsx", "components/ModelSwitcher.tsx"}

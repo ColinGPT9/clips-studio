@@ -54,7 +54,7 @@ Made a video's clips with a setting you didn't want, like 60+ second clips? You 
 
 ### Making clips again
 
-The **Make clips again…** button is no longer on the **Clips** page. To make a video's clips again, paste its link or add its file again on the **Dashboard**: Clips Kitty says the video was already processed and offers **Make clips again** with the settings you chose. That keeps the existing clips and adds the new ones beside them.
+The **Make clips again…** button is no longer on the **Clips** page. To make a video's clips again, paste its link or add its file again on the **Dashboard**: Clips Kitty says the video was already processed and offers **Process again** with the settings you chose. That keeps the existing clips and adds the new ones beside them.
 
 ### Your cuts stay where they were
 
@@ -474,6 +474,93 @@ Coming in step 10
 
 Coming in step V2
 
+## Choose how many clips a video gives
+
+Each video on the **Dashboard** has **Max clips**. **Auto** makes every clip that passes the
+quality bar, as before. Pick a number, for example 3, to get at most that many: the
+highest-scoring clips are kept and the others are not made, so the video finishes sooner.
+
+- The queue card shows the limit, for example "Max 3 clips".
+- Your choice stays for the next videos until you set it back to **Auto**.
+- A watched channel has its own **Max clips**, which starts from your Dashboard choice.
+- Longform **Highlights** and **Edited Stream** make one long video, so they have no Max clips.
+- AI Chat can set it too when you ask it for a number of clips.
+
 ## AI clips in other shapes: square, 4:5 and more
 
 Coming in step 11
+
+## Where Clips Kitty keeps its files
+
+Everything Clips Kitty makes and downloads is in one folder: your clips, source videos, editor
+projects, AI models and your library. If C: is running out of space, move it to another drive.
+
+### Move it to another drive
+
+1. Open **Settings**. The card **Where Clips Kitty keeps its files** shows the folder, how big it
+   is and how much space its drive has. The Dashboard's **Storage** figure and the **Storage**
+   clean-up card in Settings lead there too.
+2. Press **Change folder...** and pick a folder, for example on D: or an external drive. If the
+   folder you pick has other files in it, Clips Kitty makes a "Clips Kitty" folder inside it.
+3. Clips Kitty says how much it will copy and about how long it takes. Press **Move**. The
+   queue, scheduled posts and watched channels wait until the move is done.
+4. Clips Kitty pauses and shows "Moving your files", with how many files are done and the time
+   left, also while it checks the copy. Many small files take longer than their size says. Keep
+   the PC on and the drive plugged in.
+5. When it is done it says where your files are now and asks whether to remove the old copy.
+   **Remove old copy** frees the space on C:. **Keep it for now** leaves it; Settings shows it
+   with a **Remove** button (and **Open old copy**) until you remove it.
+
+To go back, press **Use the default folder** in the same card. Files still in the default folder
+from before are reused, not copied again.
+
+### Your files are safe while it moves
+
+- Nothing in the old folder is changed or deleted while it copies. Clips Kitty checks every copied
+  file and only then switches to the new folder.
+- Pressing **Stop**, a full drive or an unplugged drive leaves everything as it was, and Clips
+  Kitty says which one it was. **Open Settings** goes to the card, which then shows **Carry on**
+  (it picks up where it stopped) and **Remove the partial copy** (it deletes only what it copied
+  there; a folder you picked that was already there stays). If the drive ran out of space, free
+  up space on it before **Carry on**.
+- Removing the old copy deletes only files that were copied and checked. A file that changed after
+  the move stays, and Clips Kitty lists it.
+- Clips Kitty can't be closed while it moves; press **Stop** first. Clips Kitty Editor's recent
+  projects and the app's file pickers follow the files to the new folder.
+- A folder linked into Clips Kitty's folder (a junction to your own videos) is never copied or
+  emptied: the new folder links to the same place.
+
+### Folders it won't use
+
+Windows' own folders (also Windows.old and the $ folders at the top of a drive), the folder
+Clips Kitty is installed in, anything in AppData, Downloads (Windows can clean it up by itself),
+OneDrive and other synced folders, network drives, FAT32 drives (they can't hold files over 4 GB)
+and drives without enough space. Clips Kitty says which one in a sentence and lets you pick
+another. While a move that stopped part way still has its partial copy, finish it with **Carry on**
+or remove it first.
+
+### When the drive is missing
+
+If the drive with your files is unplugged when Clips Kitty starts, it shows "Clips Kitty can't find
+its files" instead of starting an empty library. Plug the drive in and press **Try again**. If the
+drive came back as another letter, Clips Kitty finds it and offers **Use them**. **Find my
+files...** lets you point at the folder yourself, also when you renamed it; your clips and editor
+projects then open from there. If you kept the old copy, **Use the older copy
+from (date)** starts from it; clips made after that date stay on the missing drive, untouched, and
+**Change folder...** then **Use the files in this folder** switches back to them once the drive is
+plugged in.
+
+### After reinstalling
+
+A folder you picked stays on the PC when Clips Kitty is uninstalled (also the Microsoft Store
+version). After installing again, use **I already have a Clips Kitty folder...** on Setup's first
+page, or **Change folder...** in Settings and then **Use the files in this folder**. Nothing is
+copied. Your AI keys are not in that folder, so you enter them again.
+
+### Good to know
+
+- Exported clips keep going to your export folder (**Export location**, just below).
+- Clips Kitty Editor's own downloads (its speech, voice and cut-out models) stay where they are for
+  now.
+- If `paths.data_dir` is set in settings.yaml, or the `CLIPS_STUDIO_DATA_DIR` setting is used, the
+  card shows that folder and can't move it.

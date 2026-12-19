@@ -44,6 +44,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from core import storage_hold
 from core.paths import discard
 from core.state import _now
 from server.events import broadcaster
@@ -236,7 +237,8 @@ class EditorLane(threading.Thread):
 
     def _take(self, *, block: bool) -> LaneJob | None:
         with self._cond:
-            while not self._queue:
+            # Moving the data folder (core/storage_hold.py): start nothing new.
+            while not self._queue or storage_hold.held():
                 if self._stopping or not block:
                     return None
                 self._cond.wait(timeout=2.0)

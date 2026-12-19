@@ -36,6 +36,8 @@ import YouTubeCard from '../components/YouTubeCard'
 import ConnectedAccountsCard from '../components/ConnectedAccountsCard'
 import RemoteRenderCard from '../components/RemoteRenderCard'
 import ExportSettingsCard from '../components/ExportSettingsCard'
+import StorageLocationCard from '../components/StorageLocationCard'
+import { openStorageCard } from '../lib/storageLocation'
 import GpuSpeechRow, { useGpuSpeech } from '../components/GpuSpeechRow'
 import { Folder } from '../components/icons'
 
@@ -229,6 +231,17 @@ function StorageCard(): JSX.Element {
               'These are the biggest thing on disk and are NOT touched - editing, re-rendering and translated burns all read them. Delete a video from the Dashboard to remove its source along with its clips.'
             )}
           </p>
+          <p className="text-[11px] text-muted/80">
+            {t('Running out of space?')}{' '}
+            <button
+              type="button"
+              className="text-accent underline"
+              title={t('Opens Where Clips Kitty keeps its files, above.')}
+              onClick={openStorageCard}
+            >
+              {t("Move Clips Kitty's files to another drive")}
+            </button>
+          </p>
         </>
       )}
     </div>
@@ -288,7 +301,7 @@ function VideoStorageCard(): JSX.Element {
             <div className="flex-1 min-w-0">
               <p className="truncate">{v.title}</p>
               <p className="text-muted">
-                {v.clips} {t('clips')} · {t('source')} {GB(v.source_bytes)} ·{' '}
+                {v.clips} {v.clips === 1 ? t('clip') : t('clips')} · {t('source')} {GB(v.source_bytes)} ·{' '}
                 {t('clips')} {GB(v.clip_bytes)}
               </p>
             </div>
@@ -807,6 +820,10 @@ export default function Settings(): JSX.Element {
       <AppearanceCard />
 
       <NotificationsCard />
+
+      {/* Where the data folder is, and moving it to another drive (#313).
+          Directly above Export location: that one is where exports go. */}
+      <StorageLocationCard />
 
       <ExportFolderCard />
       {/* What the Export buttons make: Original (the clip's own file) unless

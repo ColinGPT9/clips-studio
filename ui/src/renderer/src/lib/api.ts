@@ -187,6 +187,60 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
  *  plugins.ts, which can't be imported here: plugins.ts imports this file).
  *  Without one (the browser shim) no header is sent: Original exports work as
  *  always, and the engine answers anything else with its own refusal. */
+/** GET /storage/location (server/storage_api.py). */
+export interface StorageLocation {
+  path: string
+  source: 'env' | 'settings' | 'pointer' | 'default'
+  pinned: boolean
+  available: boolean
+  default: boolean
+  default_path: string
+  status: string
+  drive: string
+  free_bytes: number | null
+  clips: number | null
+  bytes?: number
+  move: {
+    state: string
+    source: string
+    target: string
+    percent?: number
+    reason?: string
+    detail?: string
+    bytes?: number
+    clips?: number
+    not_moved?: string[]
+    old_bytes?: number
+  } | null
+}
+
+export interface StorageBusy {
+  what: 'jobs' | 'uploads' | 'model_download' | 'speech_download' | 'exports' | 'elsewhere'
+  count: number
+}
+
+/** POST /storage/location/check: can a folder take the library. */
+export interface StorageCheck {
+  kind: 'fine' | 'library' | 'older_copy' | 'refused'
+  final: string
+  reason?: string
+  bytes?: number
+  need_bytes?: number
+  free_bytes?: number
+  drive?: string
+  removable?: boolean
+  default?: boolean
+  seconds?: [number, number] | null
+  /** Files in the library, and the part a move still has to copy (less
+   *  than the whole when the folder already holds an unchanged copy: a
+   *  stopped move's partial copy, or the old copy kept in the default folder). */
+  files?: number
+  copy_bytes?: number
+  copy_files?: number
+  library?: { data_id: string; created?: string; generation: number; clips: number | null }
+  busy: StorageBusy[]
+}
+
 /** GET/PUT /editor/ai-apps (server/ai_apps_api.py). */
 export interface AIAppsState {
   on: boolean
@@ -777,6 +831,26 @@ export const api = {
     }>(`/voices?language=${encodeURIComponent(language)}`),
   // Settings → Voice: the built-in voice, or the person's own voice app.
   // The engine talks to that app; this window never does.
+  // Where Clips Kitty keeps its files (Settings, #313): server/storage_api.py.
+  // The changing routes take the session header, like the voice routes.
+  storageLocation: (measure = false) =>
+    request<StorageLocation>(`/storage/location${measure ? '?measure=1' : ''}`),
+  storageCheck: (path: string) =>
+    voiceRequest<StorageCheck>('/storage/location/check', { method: 'POST', body: JSON.stringify({ path }) }),
+  storagePrepare: () =>
+    voiceRequest<{ ready: boolean; busy: StorageBusy[] }>('/storage/location/prepare', { method: 'POST' }),
+  storageResume: () => voiceRequest<{ ok: boolean }>('/storage/location/resume', { method: 'POST' }),
+  storageUse: (path: string) =>
+    voiceRequest<{ path: string; clips: number | null }>('/storage/location/use', {
+      method: 'POST',
+      body: JSON.stringify({ path })
+    }),
+  storageRemoveOld: () =>
+    voiceRequest<{ freed_bytes: number; removed: number; kept: string[] }>('/storage/location/remove-old', {
+      method: 'POST'
+    }),
+  storageForgetPartial: () =>
+    voiceRequest<{ removed: number }>('/storage/location/forget-partial', { method: 'POST' }),
   voice: () => voiceRequest<VoiceStatus>('/voice'),
   /** Settings → AI → Connect AI apps (step K6): the switch that lets the
    *  person's own AI apps edit the project open on the Editor page, and the
