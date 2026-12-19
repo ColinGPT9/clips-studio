@@ -153,7 +153,60 @@ def failed(stage: str) -> str | None:
 
 
 def _reset() -> None:
-    """Forget smoke results and failed stages (tests)."""
+    """Forget smoke results, failed stages and hash checks (tests)."""
     with _LOCK:
         _SMOKE.clear()
         _FAILED.clear()
+        _VERIFIED.clear()
+
+
+# The ONNX copies phase 3 added (TalkNet's talknet.onnx and later ones) are
+# checked here against their manifest in config/, once per file per run, the
+# same check core/yolo.verified_onnx makes for the YOLO copies.
+_VERIFIED: dict[tuple, str | None] = {}
+
+
+def verified_copy(filename: str, manifest_path) -> tuple[str | None, str | None]:
+    """(path, None) when the ONNX copy `filename` is installed (looked for
+    where core/binaries finds the YOLO copies) and is the file the manifest at
+    `manifest_path` records, else (None, why)."""
+    import hashlib
+    import json
+    import os
+    from pathlib import Path
+
+    from core import binaries
+
+    found = binaries.onnx_weights(filename)
+    if found is None:
+        return None, f"{filename} is not installed"
+    try:
+        entry = (json.loads(Path(manifest_path).read_text(encoding="utf-8")).get("models") or {}).get(filename)
+    except (OSError, ValueError):
+        entry = None
+    if not entry:
+        return None, f"{filename} is not listed in {Path(manifest_path).name}"
+    path = Path(found)
+    try:
+        st = path.stat()
+    except OSError as e:
+        return None, f"{filename} cannot be read ({type(e).__name__})"
+    key = (os.path.normcase(os.path.abspath(path)), st.st_size, st.st_mtime_ns, entry.get("sha256"))
+    with _LOCK:
+        if key in _VERIFIED:
+            why = _VERIFIED[key]
+            return (None, why) if why else (str(path), None)
+    if st.st_size != int(entry.get("size") or -1):
+        why = f"{filename} is not the file this version expects (size)"
+    else:
+        try:
+            digest = hashlib.sha256()
+            with open(path, "rb") as f:
+                for block in iter(lambda: f.read(1 << 20), b""):
+                    digest.update(block)
+            why = None if digest.hexdigest() == entry.get("sha256") else f"{filename} is not the file this version expects"
+        except OSError as e:
+            why = f"{filename} cannot be read ({type(e).__name__})"
+    with _LOCK:
+        _VERIFIED[key] = why
+    return (None, why) if why else (str(path), None)

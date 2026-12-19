@@ -1,0 +1,47 @@
+{
+  "about": "ONNX copy of the TalkNet-ASD weights and scoring head for DirectML, made by scripts/export_talknet_onnx.py. sha256 of the source checkpoint and of the .onnx; the export settings and package versions that produced it.",
+  "settings": {
+    "opset": 17,
+    "exporter": "torchscript",
+    "constant_folding": true,
+    "inputs": {
+      "mfcc": [
+        "n",
+        "4t",
+        13
+      ],
+      "faces": [
+        "n",
+        "t",
+        112,
+        112
+      ],
+      "around": [
+        4,
+        112,
+        112
+      ]
+    },
+    "outputs": {
+      "scores": [
+        "n*t"
+      ]
+    },
+    "device": "cpu",
+    "precision": "fp32"
+  },
+  "versions": {
+    "torch": "2.13.0+cu130",
+    "onnx": "1.23.2"
+  },
+  "models": {
+    "talknet.onnx": {
+      "source": "pretrain_TalkSet.model",
+      "source_size": 63227827,
+      "source_sha256": "d985ddd07dca08864a28337726f5b7d91b6426bebc7327f0e9b21cf9ff1cc937",
+      "size": 63170203,
+      "sha256": "73879e2259ab7f2a79be87df6293dc5dfef07bc2b9239be6aafac774bfd2f138",
+      "required": false
+    }
+  }
+}

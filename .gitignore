@@ -26,6 +26,10 @@ config/client_secret.json
 /yolov8n*.onnx
 /BODD_yolov8n_*.onnx
 /vision-onnx-out-*/
+# Speaker detection's ONNX copy, made by scripts/export_talknet_onnx.py
+# (the hash is committed in config/talknet-onnx.json, the file is not)
+/talknet.onnx
+/talknet-onnx-out-*/
 
 # Desktop app build artifacts
 ui/node_modules/

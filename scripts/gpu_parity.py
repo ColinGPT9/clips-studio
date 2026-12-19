@@ -5,6 +5,7 @@
     python scripts/gpu_parity.py --device 0 --json out.json
     python scripts/gpu_parity.py --stage yolo-pose --video a.mp4 --video b.mp4
     python scripts/gpu_parity.py --stage tracker-crop --video gym.mp4 --gaming stream.mp4
+    python scripts/gpu_parity.py --stage talknet --video gym.mp4 --gaming stream.mp4
 
 The plan (PLAN.md in the research notes, phases 1-3) moves
 the CUDA-only stages to ONNX models that run on DirectML on AMD and Intel
@@ -14,7 +15,9 @@ answers are held to the pass marks below. This file is the harness: the
 comparisons and their marks, and a small registry of stages. Phase 0 has the
 stages that already exist as ONNX models: a smoke model, and the two voice
 models behind the second speaker's caption colour. Later phases add theirs
-with @stage. Phase 2 adds the YOLO stages (yolo-detect, yolo-pose,
+with @stage. Phase 3 adds talknet (speaker detection: scores and the
+tracker's verdicts on the faces it found, PyTorch on CUDA with TF32 off
+against talknet.onnx on DirectML). Phase 2 adds the YOLO stages (yolo-detect, yolo-pose,
 yolo-sports, tracker-crop): the reference there is the .pt on CUDA with TF32
 off, that is the exact fp32 maths, with the same .onnx on ONNX Runtime's CPU
 as a second reference, to tell "the export changed it" from "DirectML changed
@@ -650,9 +653,160 @@ def _tracker_crop(device: int, opts) -> list[Report]:
     return reports
 
 
+# ---- phase 3: speaker detection (TalkNet) -----------------------------------------------
+
+
+def _talknet_inputs(video: Path, gaming: bool = False) -> list[tuple[str, list[tuple]]]:
+    """Every (faces, pcm) the app hands asd.score_track for `video`, grouped
+    by stretch (one group = the same moment, one call per face), recorded
+    with CUDA's exact maths: the tracker's ("tracker", two or more faces on
+    screen) and, for a gaming clip, the facecam finder's ("gaming", every
+    face, alone or not)."""
+    import numpy as np
+
+    from video import asd
+
+    groups: list[tuple[str, list[tuple]]] = []
+    last = [None]
+    kind = ["tracker"]
+    real = asd.score_track
+
+    def record(faces, pcm):
+        if last[0] is not pcm:  # one audio chunk goes to every face of a stretch
+            groups.append((kind[0], []))
+            last[0] = pcm
+        groups[-1][1].append((np.array(faces), np.array(pcm)))
+        return real(faces, pcm)
+
+    from gaming.detect import find_cam
+    from video.tracker import compute_tracking
+
+    asd.score_track = record
+    try:
+        _with_backend(None, partial(compute_tracking, Path(video), shot_aware=True), tf32=False)
+        if gaming:
+            kind[0], last[0] = "gaming", None
+            _with_backend(None, partial(find_cam, Path(video)), tf32=False)
+    finally:
+        asd.score_track = real
+    return groups
+
+
+def _talknet_scores(groups, runner) -> tuple[list[list], float]:
+    """Each call's scores through `runner` (asd's own windows and batching),
+    after one warm-up call, and the seconds the rest took."""
+    from video import asd
+
+    asd._runner = runner
+    try:
+        if groups and groups[0][1]:
+            asd.score_track(*groups[0][1][0])
+        start = time.perf_counter()
+        out = [[asd.score_track(f, p) for f, p in g] for _kind, g in groups]
+        return out, time.perf_counter() - start
+    finally:
+        asd._runner = None
+
+
+def talknet_verdicts(groups, scores) -> list:
+    """Who speaks on every frame TalkNet decides something, by the app's own
+    rules. Tracker stretches: video/tracker._asd_verdict on frames with two or
+    more faces (the winner must lead by _ASD_LEAD; None when nobody does).
+    Gaming stretches: which faces reach gaming.detect.SPEAK_LOGIT on frames
+    with a face. A face counts as on screen where its crop has pixels."""
+    from gaming.detect import SPEAK_LOGIT
+    from video.tracker import _asd_verdict
+
+    out = []
+    for (kind, g), s in zip(groups, scores):
+        frames = min(len(x) for x in s)
+        seen = [f.reshape(len(f), -1)[:frames].any(axis=1) for f, _p in g]
+        for j in range(frames):
+            here = {k: float(s[k][j]) for k in range(len(g)) if seen[k][j]}
+            if kind == "gaming" and here:
+                out.append(tuple(k for k, v in here.items() if v >= SPEAK_LOGIT))
+            elif len(here) >= 2:
+                out.append(_asd_verdict(here, set(here), True))
+    return out
+
+
+def compare_talknet(groups, ref, cand) -> list[Check]:
+    """Score correlation over every frame, and the same speaking face (or the
+    same "nobody clearly") on at least decision_agree_min of decided frames."""
+    import numpy as np
+
+    flat_r = np.concatenate([np.ravel(x) for g in ref for x in g]) if ref else np.zeros(0)
+    flat_c = np.concatenate([np.ravel(x) for g in cand for x in g]) if cand else np.zeros(0)
+    checks = compare_scores(flat_r, flat_c)
+    checks += compare_arrays(flat_r, flat_c, mark=float("inf"), name="max score diff (shown)")
+    vr, vc = talknet_verdicts(groups, ref), talknet_verdicts(groups, cand)
+    if len(vr) != len(vc):
+        return [*checks, Check("decided frames", len(vc), len(vr), False, "frame counts differ")]
+    agree = sum(a == b for a, b in zip(vr, vc)) / len(vr) if vr else 1.0
+    checks.append(_check("same speaking face", agree, MARKS["decision_agree_min"], at_least=True,
+                         note=f"{len(vr)} frames decided, {sum(bool(v) or v == 0 for v in vr)} naming a face"))
+    return checks
+
+
+@stage("talknet")
+def _talknet(device: int, opts) -> list[Report]:
+    """TalkNet's scores and verdicts on the faces the tracker found:
+    PyTorch on CUDA with TF32 off (the exact maths) against talknet.onnx on
+    DirectML, with ONNX Runtime on the CPU as a second reference; CUDA as the
+    app runs it and PyTorch on the processor shown as INFO, with the speed."""
+    from core import binaries
+    from video import asd
+
+    path = binaries.onnx_weights(asd.ONNX_FILE)
+    if path is None:
+        raise SystemExit("talknet.onnx is not here (scripts/export_talknet_onnx.py)")
+    if not asd.available():
+        raise SystemExit("the TalkNet weights are not here (scripts/fetch_asd_model.py)")
+    cuda = asd._torch_model("cuda")
+    cpu = asd._torch_model("cpu")
+    on_card = asd._DirectML(asd.open_directml(path, device), f"DirectML #{device}")
+    on_cpu = asd._DirectML(cpu_session(path), "ORT CPU")
+    on_cpu.call_frames = asd._BATCH_FRAMES
+    reports = []
+    for video in _need(list(opts.video or []) + list(opts.gaming or []), "--video or --gaming"):
+        groups = _talknet_inputs(video, gaming=video in (opts.gaming or []))
+        name = Path(video).name
+        if not groups:
+            reports.append(Report(f"talknet {name}", "-", "-", [Check("contested stretches", 0, 1, False,
+                                                                     "TalkNet never ran on this clip")]))
+            continue
+        with _TF32(False):
+            ref, t_ref = _talknet_scores(groups, cuda)
+        with _TF32(True):
+            app, t_app = _talknet_scores(groups, cuda)
+        dml_s, t_dml = _talknet_scores(groups, on_card)
+        ort_s, t_ort = _talknet_scores(groups, on_cpu)
+        cpu_s, t_cpu = _talknet_scores(groups, cpu)
+        calls = sum(len(g) for _k, g in groups)
+        frames = sum(len(f) for _k, g in groups for f, _p in g)
+        note = f"{len(groups)} stretches, {calls} face tracks, {frames} frames"
+        reports.append(Report(f"talknet {name}", "PyTorch CUDA, TF32 off", f"DirectML #{device}",
+                              compare_talknet(groups, ref, dml_s),
+                              {"reference": t_ref, "candidate": t_dml}))
+        reports[-1].checks[-1].note += f"; {note}"
+        reports.append(Report(f"talknet {name}", "ONNX Runtime CPU (same .onnx)", f"DirectML #{device}",
+                              compare_talknet(groups, ort_s, dml_s), {"reference": t_ort,
+                                                                              "candidate": t_dml}))
+        reports.append(Report(f"talknet {name}", "PyTorch CUDA, TF32 off", "PyTorch CUDA as the app runs it",
+                              compare_talknet(groups, ref, app), {"reference": t_ref, "candidate": t_app},
+                              info=True))
+        reports.append(Report(f"talknet {name}", "PyTorch CUDA as the app runs it", f"DirectML #{device}",
+                              compare_talknet(groups, app, dml_s), {"reference": t_app,
+                                                                            "candidate": t_dml}, info=True))
+        reports.append(Report(f"talknet {name}", "PyTorch CUDA, TF32 off", "PyTorch on the processor",
+                              compare_talknet(groups, ref, cpu_s), {"reference": t_ref, "candidate": t_cpu},
+                              info=True))
+    return reports
+
+
 # The stages that need clips, and the flags that give them.
 NEEDS_MEDIA = {"voice-segmentation": "audio", "voice-embedding": "audio", "yolo-pose": "video",
-               "yolo-detect": "video", "yolo-sports": "sports", "tracker-crop": "video"}
+               "yolo-detect": "video", "yolo-sports": "sports", "tracker-crop": "video", "talknet": "video"}
 
 
 # ---- command line ----------------------------------------------------------------------

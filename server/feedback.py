@@ -255,13 +255,24 @@ def _xpu() -> dict:
 def _tracking() -> dict:
     """Where the YOLO models run (core/yolo.py): "GPU (DirectML) on <card>"
     on an AMD or Intel card, the CUDA/XPU/CPU answer elsewhere, and where each
-    model loaded in this run actually ran (a DirectML failure says why)."""
+    model loaded in this run actually ran (a DirectML failure says why), with
+    where speaker detection ran."""
     try:
         from core import yolo
 
-        return yolo.describe()
+        out = yolo.describe()
     except Exception as e:
-        return {"tracking": f"could not check ({type(e).__name__})"}
+        out = {"tracking": f"could not check ({type(e).__name__})"}
+    try:
+        # Speaker detection (video/asd.py), once it has loaded in this run.
+        from video import asd
+
+        ran = asd.ran_on()
+        if ran:
+            out["speaker_detection"] = ran
+    except Exception:
+        pass
+    return out
 
 
 def _ram_gb() -> float:
