@@ -577,9 +577,10 @@ def install(app, *, db, data_dir: Path, session_secret: str, broadcaster, config
         progress(0.3, force=True)
         plan, captions = _clip_plan(row, opts, home, length, (sections.W_OUT, sections.H_OUT))
         plan["notes"] = [n for n in plan["notes"] if n != build.NOTE_FRAMING]
-        if opts.get("normalize_audio", True):
-            # The base's loudness levelling, as the main lane's volume.
-            plan["volume"] = round(plan["volume"] * sections.loudness_gain(source, start, length), 4)
+        # The base's loudness levelling, as the editor's Even Loudness on the
+        # main lane's pieces (sections.level_main_lane), one gain measured
+        # once for the whole clip, not a volume.
+        level = sections.level_gain(source, start, length) if opts.get("normalize_audio", True) else None
         progress(0.5, force=True)
         with build.open_session(exe, home, [source.parent, animations.animations_dir(data_dir)]) as editor_session:
             app = phone.app_for(_caption_style(opts), gaming, canvas)
@@ -587,7 +588,7 @@ def install(app, *, db, data_dir: Path, session_secret: str, broadcaster, config
                 editor_session, home, manifest["name"], canvas, source, plan, window=(start, length), frame=False,
                 finish=lambda project, made: sections.finish_source(
                     lanes, source, captions, reframe=framing, layers=made.get("animation_ids"), app=app,
-                    caption_lanes=made.get("caption_lanes"))(project))
+                    caption_lanes=made.get("caption_lanes"), level=level)(project))
         progress(0.9, force=True)
         print(f"  Editor project {manifest['id']}: the editor's project made in {time.monotonic() - began:.1f} s")
         _drop_old_video(manifest, source)

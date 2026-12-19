@@ -159,14 +159,21 @@ def tabs(data_dir, project_id: str) -> dict:
     """The languages this project has a tab for (each tab still in the
     saved project), and those made but not yet added."""
     manifest = registry.load(data_dir, project_id)
+    characters = 0
     try:
-        present = {t.get("id") for t in _timelines(read_project(manifest))}
+        project = read_project(manifest)
+        present = {t.get("id") for t in _timelines(project)}
+        # About how many characters one language's dub speaks: the clip's
+        # own captions (the editor says it beside Make when a paid voice
+        # speaks the dub).
+        own = source_timeline(project, manifest)
+        characters = sum(len(_words(c) or "") for c in caption_items(own, manifest)) if own else 0
     except (OSError, ValueError, TypeError):
         present = set()
     have = [{"timeline": tab, "language": code} for tab, code in (manifest.get("languages") or {}).items()
             if tab in present]
     pending = _read_pending(data_dir, project_id)
-    return {"tabs": have, "pending": sorted((pending or {}).get("languages") or {})}
+    return {"tabs": have, "pending": sorted((pending or {}).get("languages") or {}), "characters": characters}
 
 
 def _read_pending(data_dir, project_id: str) -> dict | None:
@@ -293,9 +300,19 @@ def _tab_for(source: dict, code: str, texts: dict, mint, music: set[str], ducked
     tab["tracks"] = [t for t in tab.get("tracks") or () if not (isinstance(t, dict) and t.get("id") in voice_lanes)]
     tab["clips"] = [c for c in tab.get("clips") or ()
                     if not (isinstance(c, dict) and (voiceover_part(c) or c.get("trackId") in voice_lanes))]
+    # The copy keeps its lanes' caption look (doc.patch copies it from
+    # SOURCE), so the editor's Captions panel lists the translated captions
+    # on the language tab (ux:voice-2: it said "No captions yet" there).
+    # Not for a language written in another font (its captions get theirs
+    # below; the lane's look would bring the old font back on a restyle).
+    families = {str((c.get("text") or {}).get("fontFamily") or "Hanken Grotesk") for c in tab.get("clips") or ()
+                if isinstance(c, dict) and c.get("kind") == "text" and isinstance(c.get("text"), dict)}
+    same_font = all(font_for_language(family, code) == family for family in families)
     lanes = {}
     for track in tab.get("tracks") or ():
         if isinstance(track, dict):
+            if same_font:
+                track[doc.SOURCE] = track.get(doc.SOURCE) or track.get("id")
             lanes[track.get("id")] = track["id"] = mint("t")
     copies: dict[str, str] = {}
     for clip in tab.get("clips") or ():

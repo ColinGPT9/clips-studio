@@ -340,3 +340,54 @@ def test_a_piece_the_editor_cut_keeps_its_source_through_each_layout_change(made
     project = _read(project_dir)
     assert starts(project) == pytest.approx([START, START + 4.0])
     assert _cuts(project) == cuts and _captions(project) == words
+
+
+def _main_pieces(project: dict) -> list:
+    tl = project["timelines"][0]
+    main = next(t["id"] for t in tl["tracks"] if t.get("kittyRole") in sections.MAIN_ROLES)
+    return sorted((c for c in tl["clips"] if c["trackId"] == main), key=lambda c: c["start"])
+
+
+def test_a_layout_from_the_source_levels_the_sound_as_the_clips_render_did(made, monkeypatch):
+    """eng:save-loudness, fix:voice-fix-1: a layout that puts the clip on the
+    source (from a base video, which the render levelled) puts the render's
+    levelling on the main lane as the editor's Even Loudness, one gain
+    measured once for the clip's window and the same on every piece; back on
+    a base video it comes off. A change that stays on the same video leaves
+    the sound as the person left it (their volume, or the effect taken off)."""
+    data, manifest, row, project_dir, bases = made
+    windows = []
+    monkeypatch.setattr(sections, "level_gain", lambda source, start, length: windows.append((start, length)) or 7.5)
+    loud = sections.level_effect(7.5)
+    _change(data, manifest, row, {"crop": "center"})                    # source to source: as it was
+    assert all(c["filters"] == [] for c in _main_pieces(_read(project_dir)))
+    _change(data, manifest, row, {"crop": "track"})                     # to a base video
+    assert all(not c.get("filters") for c in _main_pieces(_read(project_dir)))
+    _change(data, manifest, row, {"crop": "letterbox"})                 # back on the source
+    pieces = _main_pieces(_read(project_dir))
+    assert len(pieces) == 2 and all(c["filters"] == [loud] and c["volume"] == 1.0 for c in pieces)
+    assert windows and all(w == windows[0] for w in windows)
+
+    # The person turns the clip down and takes the levelling off one piece.
+    def by_hand(document):
+        for c in _main_pieces(document):
+            c["volume"] = 0.5
+        _main_pieces(document)[0]["filters"] = []
+        return document
+    write_project(project_dir, by_hand(_read(project_dir)))
+    _change(data, manifest, row, {"crop": "center"})                    # source to source
+    pieces = _main_pieces(_read(project_dir))
+    assert [c["volume"] for c in pieces] == [0.5, 0.5]
+    assert [c.get("filters") or [] for c in pieces] == [[], [loud]]
+    _change(data, manifest, row, {"crop": "track"})                     # a levelled base: ours comes off
+    pieces = _main_pieces(_read(project_dir))
+    assert [c["volume"] for c in pieces] == [0.5, 0.5] and not any(c.get("filters") for c in pieces)
+
+
+def test_a_clip_made_without_levelling_stays_as_the_source_is(made, monkeypatch):
+    data, manifest, row, project_dir, bases = made
+    monkeypatch.setattr(sections, "level_gain", lambda *a: pytest.fail("not measured with the levelling off"))
+    row = {**row, "render_opts": json.dumps({"gaming": GAMING, "normalize_audio": False})}
+    _change(data, manifest, row, {"crop": "track"})
+    _change(data, manifest, row, {"crop": "letterbox"})
+    assert all(not c.get("filters") for c in _main_pieces(_read(project_dir)))

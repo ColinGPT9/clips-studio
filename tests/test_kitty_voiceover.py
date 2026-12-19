@@ -530,3 +530,70 @@ def test_each_piece_is_brought_to_the_loudness_target_and_a_redo_keeps_a_hand_ch
         line_id, _line(tmp_path, 9, "Quiet line again.", 1.0, volume=2.0)))
     assert redone["items"][iid].get("sound", {}).get("volume", 1.0) == pytest.approx(1.0)   # 1.7 / 3.4 * 2
     assert redone["items"][iid]["kittyVoice"]["gain"] == pytest.approx(2.0)
+
+
+# ---- ux:voice-2 --------------------------------------------------------------------------------
+
+def _with_language_tab(code: str = "es") -> tuple[dict, str]:
+    """The captioned clip with a language tab made as the app makes one,
+    shown; and that tab's id."""
+    d = _captioned_project()
+
+    def add(view: dict) -> dict:
+        source = view["timelines"][0]
+        n = iter(range(100))
+        tab = languages._tab_for(source, code, {"c2": "las palabras", "c3": "más de ellas"},
+                                 lambda p: f"new:z{p}{next(n)}", set(), False)
+        view["timelines"].append(tab)
+        view["activeTimelineId"] = tab["id"]
+        return view
+
+    applied, _command, _refs = _apply(d, add, kind="languages")
+    tabs = doc.view(applied)["timelines"]
+    return applied, tabs[1]["id"]
+
+
+def test_an_apps_voice_over_goes_on_the_clips_own_tab_and_turns_the_editor_to_it(tmp_path):
+    """ux:voice-2: make_voiceover from another app, with a Spanish tab
+    showing, put the English line on the Spanish tab over its dub."""
+    d, spanish = _with_language_tab()
+    assert d["view"]["showing"] == spanish
+    manifest = {"languages": {spanish: "es"}}
+    result: dict = {}
+    lines = [_line(tmp_path, 1, "An app asked for this line.", 1.6)]
+    applied, _command, _refs = _apply(d, voiceover.make_transform(lines, 1.0, result=result, manifest=manifest,
+                                                                  on_own_tab=True))
+    view = doc.view(applied)
+    own = view["timelines"][0]
+    assert [c for c in own["clips"] if "kittyVoice" in c], "on the clip's own tab"
+    assert not [c for c in view["timelines"][1]["clips"] if "kittyVoice" in c], "never on the language tab"
+    assert view["activeTimelineId"] == own["id"] and result["switched"] is True
+    assert result["timeline"] == own["id"]
+    # Already on the own tab: nothing to turn.
+    again: dict = {}
+    _apply(applied, voiceover.make_transform([_line(tmp_path, 2, "Once more.", 1.0)], 5.0, result=again,
+                                             manifest=manifest, on_own_tab=True))
+    assert again["switched"] is False
+
+
+def test_the_pane_still_puts_a_voice_over_on_the_tab_it_shows(tmp_path):
+    d, spanish = _with_language_tab()
+    applied, _command, _refs = _apply(d, voiceover.make_transform([_line(tmp_path, 1, "Hola.", 1.0)], 1.0))
+    view = doc.view(applied)
+    assert view["activeTimelineId"] == spanish
+    assert [c for c in view["timelines"][1]["clips"] if "kittyVoice" in c]
+
+
+def test_a_language_tabs_caption_lane_keeps_the_caption_look(tmp_path):
+    """ux:voice-2: on a language tab the editor's Captions panel said "No
+    captions yet": the copied lane had no caption look, which is how the
+    editor knows a caption lane."""
+    d, spanish = _with_language_tab("es")
+    source_look = d["lanes"]["T2"]["captions"]
+    copied = [lane for _lid, lane in doc.lanes_of(d, spanish) if lane.get("captions")]
+    assert len(copied) == 1
+    assert copied[0]["captions"] == source_look
+    # A language written in another font keeps no lane look: a restyle there
+    # would bring the old font back over its own.
+    d, japanese = _with_language_tab("ja")
+    assert not [lane for _lid, lane in doc.lanes_of(d, japanese) if lane.get("captions")]

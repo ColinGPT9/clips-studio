@@ -51,6 +51,9 @@ from server.projects_api import local_origin
 # One request's text. About five minutes of speech; a longer script is
 # spoken in parts (the voice-over tool does that by scene).
 TEXT_MAX = 5000
+# Removing the ElevenLabs key while it is the usual voice: the sentence the
+# app looks up in its own words, `{name}` the voice it went back to.
+REMOVED_KEY_BACK = "The key is removed, so your voice is {name} again. Paste a key to use ElevenLabs."
 KEEP_SECONDS = 24 * 3600        # a spoken file is kept this long, then removed
 _TOKEN_FILE = re.compile(r"\A[0-9a-f]{32}\.wav\Z")
 _LANGUAGE = re.compile(r"\A[a-z]{2,3}\Z")
@@ -254,12 +257,24 @@ def install(app, *, config: dict, data_dir: Path, session_secret: str) -> None:
 
     @app.delete("/voice/elevenlabs/key", dependencies=guarded)
     def remove_elevenlabs_key():
-        from voice import status
+        """Remove the key. ElevenLabs as the usual voice would not speak
+        without it: the voice goes back to the one used before ElevenLabs
+        (or Built-in), and `message` says so."""
+        from voice import ENGINE_NAMES, status
+        from voice import settings as voice_settings
         from voice.engines import elevenlabs
 
         if not elevenlabs.wipe_key(data_dir):
             raise HTTPException(500, {"message": "The key could not be removed. Try again.", "code": "failed"})
-        return status(data_dir)
+        back = voice_settings.without_elevenlabs(data_dir)
+        out = status(data_dir)
+        if back:
+            # A fixed sentence with the voice's name as `{name}` (in
+            # `back_name`), so the app can look the sentence up in its own
+            # words; `message` is the same in English, for other callers.
+            out["back_name"] = ENGINE_NAMES.get(back, back)
+            out["message"] = REMOVED_KEY_BACK.replace("{name}", out["back_name"])
+        return out
 
     @app.get("/voice/elevenlabs/models", dependencies=guarded)
     def elevenlabs_models():

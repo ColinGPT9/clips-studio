@@ -517,6 +517,30 @@ def test_a_key_is_checked_before_it_is_kept_and_never_returned(env, monkeypatch)
         gone = env.client.delete("/voice/elevenlabs/key", headers=env.ok)
         assert gone.status_code == 200 and not el.has_key(env.data_dir)
         assert next(e for e in gone.json()["engines"] if e["id"] == "elevenlabs")["code"] == "no_key"
+        assert "message" not in gone.json(), "ElevenLabs was not the usual voice: nothing else changed"
+
+
+def test_removing_the_key_of_the_usual_voice_goes_back_to_the_one_before(env, monkeypatch):
+    """ux:voice-2: Remove key while ElevenLabs was the usual voice left it
+    with no key; now the voice used before it comes back, in plain words."""
+    from voice_fakes import EL_KEY, elevenlabs
+
+    from voice.engines import elevenlabs as el
+
+    monkeypatch.setattr(el, "_sleep", lambda s: None)
+    with elevenlabs() as fake:
+        monkeypatch.setenv(el.ENV_URL, fake.base)
+        assert env.client.post("/voice/engine", json={"engine": "voicestudio"}, headers=env.ok).status_code == 200
+        assert env.client.put("/voice/elevenlabs/key", json={"api_key": EL_KEY}, headers=env.ok).status_code == 200
+        chosen = env.client.post("/voice/engine", json={"engine": "elevenlabs"}, headers=env.ok).json()
+        assert chosen["engine"] == "elevenlabs" and "engine_before" not in chosen["settings"]
+        gone = env.client.delete("/voice/elevenlabs/key", headers=env.ok).json()
+    assert gone["engine"] == "voicestudio"
+    assert gone["message"] == "The key is removed, so your voice is VoiceStudio again. Paste a key to use ElevenLabs."
+    # The app looks the fixed sentence up in its own words and puts the name in.
+    assert gone["back_name"] == "VoiceStudio"
+    from server import voice_api
+    assert voice_api.REMOVED_KEY_BACK.replace("{name}", gone["back_name"]) == gone["message"]
 
 
 def test_elevenlabs_problems_have_their_own_status(env, monkeypatch):

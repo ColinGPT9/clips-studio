@@ -379,13 +379,18 @@ def install(app, *, config: dict, db, data_dir, broadcaster=None, session_secret
                 write_takes(folder, {k: v for k, v in kept.items() if k not in keys})
 
     def loudness(path, duration) -> float:
-        """The volume that brings a take to the renders' loudness target
-        (-14 LUFS, as the clip's own sound is): a built-in voice line was
-        about 10 LU under the streamer's speech (bb:voice-1). 1 when it
-        can't be measured."""
+        """A take brought to the renders' loudness (-14 LUFS, as the clip's
+        own sound is), whichever engine spoke it: levelled in its own file
+        with a limiter on its peaks (sections.level_speech), so its piece
+        plays at volume 1. A plain volume stopped at the peaks, about 6 LU
+        under the clip's speech (ux:voice-2). When the file can't be
+        levelled, the volume that brings it nearest (or 1 when it can't be
+        measured)."""
         from kitty_editor import sections
 
         try:
+            if sections.level_speech(path):
+                return 1.0
             return sections.loudness_gain(path, 0.0, float(duration or 0.0))
         except Exception:
             return 1.0
@@ -608,7 +613,7 @@ def install(app, *, config: dict, db, data_dir, broadcaster=None, session_secret
         transform = voiceover.make_transform(
             spoken, start or 0.0, captions=captions, look=look_for(manifest, language),
             words_per_caption=int((config.get("captions") or {}).get("words_per_caption") or 3), result=result,
-            manifest=manifest)
+            manifest=manifest, on_own_tab=agent)
         try:
             applied = put_in(project_id, transform, "the voice-over")
         except HTTPException as e:
@@ -636,6 +641,7 @@ def install(app, *, config: dict, db, data_dir, broadcaster=None, session_secret
                 "engine_name": ENGINE_WORDS.get(engine, engine), "language": language, "speed": speed,
                 "start": round(start or 0.0, 3), "length": round(end - (start or 0.0), 3), "captions": captions,
                 "applied": applied, "notes": notes, "characters": characters,
+                "own_tab": bool(agent), "switched": bool(result.get("switched")),
                 "clip_id": (manifest.get("clip") or {}).get("id")}
 
     def redo(project_id: str, line_id: str, *, text: str, voice: str | None, language: str | None,
@@ -654,6 +660,14 @@ def install(app, *, config: dict, db, data_dir, broadcaster=None, session_secret
             raise refuse(400, LINE_TOO_LONG.format(n=f"{len(text):,}", cap=f"{voiceover.LINE_MAX:,}"), "too_long")
         view = current_view(project_id, manifest)
         line = next((x for x in voiceover.lines_of(view) if x["line"] == line_id), None) if view else None
+        if line is None and view and agent:
+            # AI Chat or another app: its voice-overs are on the clip's own
+            # tab, whichever tab shows.
+            try:
+                own = voiceover.own_tab(view, manifest).get("id")
+                line = next((x for x in voiceover.lines_of(view, own) if x["line"] == line_id), None)
+            except voiceover.Problem:
+                line = None
         if line is None:
             raise refuse(404, "That voice-over line is no longer in the project.", "no_line")
         language = language_of(language or line.get("language") or "en")

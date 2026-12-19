@@ -95,8 +95,28 @@ def test_a_voice_id_says_which_engine_speaks_it():
 def test_settings_default_to_the_built_in_voice_and_no_standing_in(tmp_path):
     assert voice_settings.load(tmp_path) == {"engine": "builtin", "voices": {}, "custom_address": "",
                                              "custom_model": "", "fallback_to_builtin": False,
-                                             "elevenlabs_model": ""}
+                                             "elevenlabs_model": "", "engine_before": ""}
     assert not (tmp_path / voice_settings.FILE).exists(), "reading writes nothing"
+
+
+def test_removing_the_elevenlabs_key_goes_back_to_the_voice_before_it(tmp_path):
+    """ux:voice-2: Remove key while ElevenLabs is the usual voice left it
+    with no key. The voice used before it is remembered (not a setting)."""
+    assert voice_settings.without_elevenlabs(tmp_path) is None, "not the usual voice: nothing changes"
+    voice_settings.update(tmp_path, engine="voicestudio")
+    voice_settings.update(tmp_path, engine="elevenlabs")
+    assert voice_settings.load(tmp_path)["engine_before"] == "voicestudio"
+    voice_settings.update(tmp_path, engine="elevenlabs")
+    assert voice_settings.load(tmp_path)["engine_before"] == "voicestudio", "choosing it again keeps it"
+    assert voice_settings.without_elevenlabs(tmp_path) == "voicestudio"
+    assert voice_settings.load(tmp_path)["engine"] == "voicestudio"
+    # Another voice app with no address can't work: Built-in instead.
+    voice_settings.update(tmp_path, engine="custom")
+    voice_settings.update(tmp_path, engine="elevenlabs")
+    assert voice_settings.without_elevenlabs(tmp_path) == "builtin"
+    # Nothing remembered: Built-in.
+    (tmp_path / voice_settings.FILE).write_text('{"engine": "elevenlabs"}', encoding="utf-8")
+    assert voice_settings.without_elevenlabs(tmp_path) == "builtin"
 
 
 def test_settings_are_kept_and_a_damaged_file_is_the_defaults(tmp_path):
@@ -540,7 +560,7 @@ def test_a_voice_app_that_sends_silence_gives_no_dub_and_says_why(quiet, monkeyp
         server = voicebox({("POST", "/generate/stream"): silence})
     else:
         server = openai_server({("POST", "/v1/audio/speech"): silence})
-    name = {"voicebox": "Voicebox", "custom": "Your voice app"}[engine]
+    name = {"voicebox": "Voicebox", "custom": "Another local voice app"}[engine]
     with server as fake:
         monkeypatch.setenv("CLIPS_STUDIO_VOICEBOX_URL", fake.base)
         voice_settings.update(quiet, engine=engine, custom_address=fake.base)

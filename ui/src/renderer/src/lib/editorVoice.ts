@@ -137,7 +137,8 @@ export function engineRow(e: VoiceEngine): Record<string, unknown> {
   const paid = e.id === 'elevenlabs'
   return {
     id: e.id,
-    name: t(e.id === 'custom' ? 'Your voice app' : e.name),
+    // The same name as Settings > Voice gives it ("Another local voice app").
+    name: t(e.name),
     ready: e.ready,
     code: e.code,
     message: e.ready ? '' : t(e.message || 'It cannot speak right now.'),

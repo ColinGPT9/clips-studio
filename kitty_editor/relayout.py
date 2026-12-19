@@ -113,7 +113,10 @@ def prepare(data_dir, project_id: str, body: dict, *, row, config: dict, progres
     if not info["video"]:
         raise ValueError(SOURCE_GONE)
     width, height = int(info["width"]), int(info["height"])
-    pending = {"layout": choice, "start": start, "length": length}
+    # Whether the clip's sound was levelled (core.pipeline: normalize_audio),
+    # so a layout from the source levels it too (transform).
+    pending = {"layout": choice, "start": start, "length": length,
+               "level": bool(opts.get("normalize_audio", True))}
     if choice["kind"] == "gaming":
         settings = choice["gaming"]
         cached = manifest.get("heads") if isinstance(manifest.get("heads"), dict) else {}
@@ -155,6 +158,10 @@ def prepare(data_dir, project_id: str, body: dict, *, row, config: dict, progres
         os.replace(made, target)
         pending.update(video=str(target), clock="base", lanes=sections.framing_specs("track", 1080, 1920),
                        base_key=build.base_key(auto_row, config, data_dir))
+    if pending.get("clock") == "source" and pending["level"]:
+        # One gain for the whole clip, measured here once, so every piece
+        # (and every piece a cut makes later) gets the same (transform).
+        pending["level_gain"] = sections.level_gain(source, start, length)
     _write_json(folder(data_dir, project_id) / PENDING, pending)
     return {"layout": choice}
 
@@ -242,6 +249,12 @@ def transform(project: dict, pending: dict, manifest: dict, mint, *, video_ids: 
         reframe.split(project, framing, mint, set(video_ids))
     sections.place(project, pending["lanes"], set(video_ids), mint, captions=manifest.get("captions"))
     reframe.tag(project, pending["lanes"], framing)
+    if before != after:
+        # The source's sound is levelled in the editor as the clip's render
+        # levelled it; a base video already is (sections.level_main_lane).
+        # The same clock keeps the pieces' sound as the person left it.
+        gain = pending.get("level_gain") if after == "source" and pending.get("level", True) else None
+        sections.level_main_lane(project, video_ids, gain)
     return project
 
 
