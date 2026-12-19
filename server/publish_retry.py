@@ -288,10 +288,26 @@ def _woop_settle_first(db, data_dir: Path, row) -> tuple[str, list[str]]:
     request_id = row["request_id"] or ""
     if not request_id and row["media_id"]:
         # Cut off after the upload: adopt the post first if one exists.
-        ledger = woop.ledger_row(db, row["media_id"])
+        # A copy shared with another platform's post (reusable_media) names
+        # that post in the ledger, and other rows follow it: it is not this
+        # platform's post. As in reconcile_sending, only this platform's
+        # outcomes count, and posts other rows follow are passed over.
+        media_id = row["media_id"]
+        ledger = woop.ledger_row(db, media_id)
         publisher = WoopSocialPublisher(client, project)
-        found = (publisher.check(ledger["post_id"]) if ledger is not None and ledger["post_id"]
-                 else publisher.find_by_media(row["media_id"], [platform]))
+        known = {r["request_id"] for r in db.conn.execute(
+            "SELECT request_id FROM clip_publishes WHERE media_id = ? AND request_id != ''",
+            (media_id,),
+        ).fetchall()}
+        found = None
+        if ledger is not None and ledger["post_id"] and ledger["post_id"] not in known:
+            found = publisher.check(ledger["post_id"])
+            found.outcomes = [o for o in found.outcomes if o.platform == platform]
+            known.add(ledger["post_id"])
+        if found is None or not found.outcomes:
+            found = publisher.find_by_media(media_id, [platform], skip=known)
+            if found is not None:
+                found.outcomes = [o for o in found.outcomes if o.platform == platform]
         if found is not None and found.outcomes:
             woop.record_refresh(db, clip_id, found)
             db.record_clip_publish(clip_id, platform, {"retry_at": ""})

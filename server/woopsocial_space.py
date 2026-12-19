@@ -136,6 +136,15 @@ def superseded(db, post_id: str, kid: dict) -> bool:
         "SELECT clip_id FROM woopsocial_media WHERE post_id = ? LIMIT 1", (post_id,)
     ).fetchone()
     if mine is None:
+        # A copy shared by the posts of one clip on several platforms names
+        # only the newest of them in post_id; the app's earlier posts on it
+        # are in earlier_posts. A post on the app's copy that is in neither
+        # was made by hand on the site, and stays busy.
+        mine = db.conn.execute(
+            "SELECT clip_id FROM woopsocial_media WHERE "
+            "instr(',' || earlier_posts || ',', ',' || ? || ',') > 0 LIMIT 1", (post_id,)
+        ).fetchone()
+    if mine is None:
         return False   # not a post the app made
     if db.conn.execute(
         "SELECT 1 FROM clip_publishes WHERE request_id = ? LIMIT 1", (post_id,)
