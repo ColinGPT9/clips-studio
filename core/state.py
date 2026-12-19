@@ -946,6 +946,15 @@ class StateDB:
                 freed_reason TEXT NOT NULL DEFAULT ''
             )"""
         )
+        media_cols = {r["name"] for r in self.conn.execute("PRAGMA table_info(woopsocial_media)")}
+        if "earlier_posts" not in media_cols:
+            # One copy can carry the posts of one clip on several platforms
+            # (server/woopsocial_service.py reusable_media). post_id names the
+            # newest; the app's earlier posts on it are kept here, comma
+            # separated, so the space code still knows them as the app's own.
+            self.conn.execute(
+                "ALTER TABLE woopsocial_media ADD COLUMN earlier_posts TEXT NOT NULL DEFAULT ''"
+            )
         creator_cols = {r["name"] for r in self.conn.execute("PRAGMA table_info(creators)")}
         if "default_branding_id" not in creator_cols:
             self.conn.execute("ALTER TABLE creators ADD COLUMN default_branding_id INTEGER")

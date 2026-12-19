@@ -160,7 +160,13 @@ def record_upload(db, *, media_id: str, project_id: str, clip_id: int, clip, pos
         "title, post_id, bytes, uploaded_at) VALUES (?,?,?,?,?,?,?,?,?,?) "
         # A second write for the same upload (the post it now carries) keeps
         # the first time and size; an empty post id never blanks a known one.
-        "ON CONFLICT(media_id) DO UPDATE SET post_id = CASE WHEN excluded.post_id != '' "
+        # A copy shared by another post of the clip keeps the post it named
+        # before in earlier_posts: still one the app made.
+        "ON CONFLICT(media_id) DO UPDATE SET earlier_posts = CASE WHEN excluded.post_id != '' "
+        "AND woopsocial_media.post_id != '' AND woopsocial_media.post_id != excluded.post_id "
+        "THEN ltrim(woopsocial_media.earlier_posts || ',' || woopsocial_media.post_id, ',') "
+        "ELSE woopsocial_media.earlier_posts END, "
+        "post_id = CASE WHEN excluded.post_id != '' "
         "THEN excluded.post_id ELSE woopsocial_media.post_id END, "
         "clip_id = excluded.clip_id",
         (
@@ -957,10 +963,18 @@ def publish_clips(
             skipped.append({"clip_id": clip_id, "reason": e.message})
             if once and not (uploaded and e.retryable):
                 # Refused outright, or stopped before the upload landed: no
-                # post exists, so it is safe to send again.
+                # post exists, so it is safe to send again. A copy shared
+                # with another platform's post is not this row's: it lets go
+                # of it, so the copy is freed with that post and a retry
+                # shares or uploads afresh.
+                shared = ledger_row(db, reuse) if reuse else None
+                drop = {"media_id": ""} if shared is not None and shared["post_id"] else {}
                 for platform in wanted:
+                    now_row = publish_retry._row(db, clip_id, platform) if drop else None
+                    current = (now_row["media_id"] or "") if now_row is not None else ""
                     db.record_clip_publish(
-                        clip_id, platform, {"state": "failed", "error": e.message[:300]}
+                        clip_id, platform, {"state": "failed", "error": e.message[:300],
+                                            **(drop if current == reuse else {})}
                     )
                     publish_retry.after_failure(db, clip_id, platform, e.message, exc=e)
             # A timeout after the upload may or may not have created the post.
