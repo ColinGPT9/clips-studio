@@ -601,7 +601,10 @@ used before.
 ### What Test checks
 
 - **Your local server is answering:** something answers at the address.
-- **Models found:** the server lists your model.
+- **Models found:** the server lists your model. If it says Clips Kitty can't use the model names,
+  rename the model in your server app with only letters, numbers, dots, dashes and underscores: names
+  with spaces, brackets or backslashes don't work. llama-server may use the model file's whole path as
+  the name; start it with `--alias` and a short name, such as `--alias my-model`.
 - **Clip picking will work:** the model answered in the form Clips Kitty needs to pick clips. If
   it says the model can't pick clips, try a bigger or newer model (instruct models of 7B or more
   usually manage it). If it says the context length is too short, see the next part.

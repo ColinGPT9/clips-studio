@@ -263,6 +263,14 @@ def test_the_sidebar_and_the_box_follow_the_switch_and_name_no_key():
     assert "openAISetup('local_server')" in sidebar
 
 
+def test_ai_chat_rechecks_after_a_test_an_address_and_a_key():
+    card = (UI / "components" / "LocalServerCard.tsx").read_text(encoding="utf-8")
+    for call in ("api.testLocalServer()", ".saveLocalServer({ address: value })", "api.putLocalServerKey(key)",
+                 "api.deleteLocalServerKey()", "api.saveLocalServer({ model })", "api.useLocalServer(on)"):
+        after = card[card.index(call):]
+        assert "tellTheApp()" in after[:260], call
+
+
 def test_only_the_chosen_sources_models_are_listed(tmp_path):
     body = """
     const [groups, value] = data;

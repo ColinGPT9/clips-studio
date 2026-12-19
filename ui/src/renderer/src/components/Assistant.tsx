@@ -146,12 +146,17 @@ export default function Assistant({
 
   // The list can take a few seconds (each provider with a key is asked), so
   // the box checks its current model first and the list fills in after.
+  const listSeq = useRef(0)
   const loadModels = useCallback((): void => {
     const seq = pickSeq.current
+    // Only the newest list counts: one asked for before the app's AI was
+    // changed can come back last.
+    const mine = ++listSeq.current
     setLoadingModels(true)
     api
       .agentModels()
       .then((list) => {
+        if (mine !== listSeq.current) return
         setModels(list)
         // The first usable model, in order, when the remembered one is gone.
         if (list.default && seq === pickSeq.current) checkStatus(list.default)
@@ -159,7 +164,9 @@ export default function Assistant({
       .catch(() => {
         /* engine not answering: the status line already says so */
       })
-      .finally(() => setLoadingModels(false))
+      .finally(() => {
+        if (mine === listSeq.current) setLoadingModels(false)
+      })
   }, [checkStatus])
 
   useEffect(() => {

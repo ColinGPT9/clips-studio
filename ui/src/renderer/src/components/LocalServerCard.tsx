@@ -4,6 +4,12 @@ import { api } from '../lib/api'
 import { t } from '../lib/i18n'
 import type { LocalServerTest, LocalServerView } from '../lib/types'
 
+/** The sidebar, the Dashboard and AI Chat (docked beside Settings) re-check:
+ *  what AI Chat can do depends on the address, the key and the last Test. */
+function tellTheApp(): void {
+  window.dispatchEvent(new Event(AI_CHANGED))
+}
+
 function message(e: unknown): string {
   return t(e instanceof Error ? e.message : String(e))
 }
@@ -21,6 +27,8 @@ export default function LocalServerCard(): JSX.Element {
   const [listError, setListError] = useState('')
   // The saved model is not one this server lists (the address was changed).
   const [notice, setNotice] = useState('')
+  // Some of its models have names the app can't use.
+  const [note, setNote] = useState('')
   const [needsKey, setNeedsKey] = useState(false)
   const [key, setKey] = useState('')
   const [error, setError] = useState('')
@@ -41,26 +49,39 @@ export default function LocalServerCard(): JSX.Element {
     return Date.now() - refusedAt.current > 1000
   }
 
+  // The address last shown from the engine. `load` also runs on every
+  // AI_CHANGED, and must not undo an address being typed or a ticked box.
+  const shown = useRef('')
   const load = useCallback(async () => {
     try {
       const next = await api.localServer()
+      const before = shown.current
+      shown.current = next.address
       setView(next)
-      setAddress(next.address)
-      setNeedsKey(next.has_key)
+      setAddress((typed) => (typed.trim() === before ? next.address : typed))
+      if (next.has_key) setNeedsKey(true)
     } catch {
       // an engine without the feature: nothing to show
     }
   }, [])
 
+  // An address where nothing runs takes seconds to say so: its late answer
+  // must not empty the list of the address saved since.
+  const asked = useRef(0)
   const refreshModels = useCallback(async () => {
     if (!(await addressSaved())) return
+    const mine = ++asked.current
     setListError('')
     setNotice('')
+    setNote('')
     try {
       const listed = await api.localServerModels()
+      if (mine !== asked.current) return
       setModels(listed.models)
       setNotice(listed.notice ? t(listed.notice) : '')
+      setNote(listed.note ? t(listed.note) : '')
     } catch (e) {
+      if (mine !== asked.current) return
       setModels([])
       setListError(message(e))
     }
@@ -122,7 +143,11 @@ export default function LocalServerCard(): JSX.Element {
     setError('')
     saving.current = api
       .saveLocalServer({ address: value })
-      .then(setView)
+      .then((next) => {
+        shown.current = next.address
+        setView(next)
+        tellTheApp()
+      })
       .catch((e: unknown) => {
         setError(message(e))
         setAddress(view.address)
@@ -135,7 +160,7 @@ export default function LocalServerCard(): JSX.Element {
 
   const chooseModel = async (model: string): Promise<void> => {
     setResult(null)
-    if (await run(() => api.saveLocalServer({ model }))) window.dispatchEvent(new Event(AI_CHANGED))
+    if (await run(() => api.saveLocalServer({ model }))) tellTheApp()
   }
 
   const test = async (): Promise<void> => {
@@ -146,7 +171,7 @@ export default function LocalServerCard(): JSX.Element {
       setError('')
       setResult(null)
       setResult(await api.testLocalServer())
-      await load()
+      tellTheApp() // green or not; this section's own "Last test" follows too
     } catch (e) {
       setError(message(e))
     } finally {
@@ -156,7 +181,7 @@ export default function LocalServerCard(): JSX.Element {
 
   const use = async (on: boolean): Promise<void> => {
     const ok = await run(async () => (await api.useLocalServer(on)).local_server_view)
-    if (ok) window.dispatchEvent(new Event(AI_CHANGED))
+    if (ok) tellTheApp()
   }
 
   const tested = view && view.model ? view.tested[view.model] : undefined
@@ -210,7 +235,10 @@ export default function LocalServerCard(): JSX.Element {
               disabled={busy}
               onChange={(e) => {
                 setNeedsKey(e.target.checked)
-                if (!e.target.checked && view.has_key) void run(() => api.deleteLocalServerKey())
+                if (e.target.checked || !view.has_key) return
+                void run(() => api.deleteLocalServerKey()).then((ok) => {
+                  if (ok) tellTheApp()
+                })
               }}
             />
             {t('This server needs a key')}
@@ -231,7 +259,9 @@ export default function LocalServerCard(): JSX.Element {
                 className="btn-ghost text-sm"
                 disabled={busy || !key.trim()}
                 onClick={async () => {
-                  if (await run(() => api.putLocalServerKey(key))) setKey('')
+                  if (!(await run(() => api.putLocalServerKey(key)))) return
+                  setKey('')
+                  tellTheApp()
                 }}
               >
                 {t('Save')}
@@ -271,6 +301,7 @@ export default function LocalServerCard(): JSX.Element {
           </div>
           {listError && <p className="text-xs text-muted">{listError}</p>}
           {notice && <p className="text-xs text-red-400">{notice}</p>}
+          {note && <p className="text-xs text-muted">{note}</p>}
           {testing && (
             <p className="text-xs text-muted">{t('The first answer can take a minute while your server loads the model.')}</p>
           )}

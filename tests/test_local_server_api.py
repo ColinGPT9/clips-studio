@@ -193,6 +193,30 @@ def test_changing_the_address_says_the_model_is_not_there(env):
     assert env.config["llm"]["backend"] == "local_server/other-model"
 
 
+def test_models_left_out_for_their_names_are_said(env):
+    s = env.standin("path_names")
+    env.put("/ai/local-server", {"address": s.address})
+    out = env.get("/ai/local-server/models").json()
+    assert out == {"models": [], "notice": ls.BAD_NAMES, "note": ""}
+    s2 = env.standin("some_bad_names")
+    env.put("/ai/local-server", {"address": s2.address})
+    out = env.get("/ai/local-server/models").json()
+    assert len(out["models"]) == 2 and out["notice"] == "" and out["note"] == ls.SOME_BAD_NAMES
+
+
+def test_saving_the_key_asks_for_ai_chats_list_again(env):
+    s = env.standin("needs_key")
+    env.put("/ai/local-server", {"address": s.address, "model": "standin-small"})
+    picker = box(env)
+
+    def group():
+        return next(g for g in picker.groups() if g["id"] == "local_server")
+
+    assert group()["message"] and not group()["models"]
+    env.put("/ai/local-server/key", {"api_key": KEY})
+    assert group()["models"] and not group()["message"]
+
+
 def test_summary_while_in_use_does_not_say_turn_it_on(env):
     s = env.standin("good")
     env.put("/ai/local-server", {"address": s.address, "model": "standin-small"})

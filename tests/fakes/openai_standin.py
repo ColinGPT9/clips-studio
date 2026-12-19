@@ -23,6 +23,8 @@ llama-server and Ollama's /v1 answer, in one of these modes:
     needs_key       401 without the right Bearer
     redirect        302 to somewhere else
     empty           lists no models
+    path_names      lists one model, under its file's path (llama-server -m)
+    some_bad_names  the usual models and one with spaces in its name
 
 Run by hand, from the repository: python tests/fakes/openai_standin.py 8935 good
 """
@@ -36,6 +38,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 MODELS = ["standin-7b-instruct", "standin-small"]
+PATH_NAME = "C:\\models\\qwen2.5-7b-instruct-q4_k_m.gguf"
 KEY = "standin-key-1234567890"
 CLIP_JSON = {"clips": [{"start": 12.0, "end": 41.0, "score": 82, "title": "The moment it went wrong"}]}
 
@@ -80,7 +83,8 @@ class StandIn:
                 if not self._gate():
                     return
                 if self.path.rstrip("/") == "/v1/models":
-                    models = [] if owner.mode == "empty" else MODELS
+                    models = {"empty": [], "path_names": [PATH_NAME],
+                              "some_bad_names": [*MODELS, "Llama 3 (8B)"]}.get(owner.mode, MODELS)
                     self._send(200, {"object": "list", "data": [{"id": m, "object": "model"} for m in models]})
                 else:
                     self._send(404, {"error": {"message": "not found"}})
