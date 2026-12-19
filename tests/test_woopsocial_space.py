@@ -197,9 +197,11 @@ def test_still_full_after_freeing(env):
     env.woop.fill(env.woop.used())   # even after freeing a, a 3000-byte clip doesn't fit
     big = env.clip(5, size=6000)
     out = env.publish([big], per_day=5)
-    reason = out["skipped"][0]["reason"]
-    assert reason.startswith("There is no room on WoopSocial for this clip yet.")
-    assert "freed the copies of 1 posted clip" in reason
+    # A person's clip isn't dropped: it waits in the schedule.
+    assert out["skipped"] == []
+    reason = out["waiting"][0]["reason"]
+    assert reason == woop.WAITING_FOR_ROOM
+    assert env.row(big)["state"] == "waiting_space" and env.row(big)["retry_at"]
     assert "upgrade" not in reason.lower() and "plan" not in reason.lower()
 
     # A background run waits for room instead.
@@ -358,7 +360,7 @@ def test_no_woopsocial_caveats_in_the_new_words():
     words = ["upgrade", "plan limit", "only 1 gb", "1 gb", "free plan", "paid plan", "not enough on"]
     texts = [
         (ROOT / "server/woopsocial_space.py").read_text(encoding="utf-8"),
-        woop.space_message(0), woop.space_message(3), woop.WAITING_FOR_ROOM,
+        woop.WAITING_FOR_ROOM,
         (ROOT / "ui/src/renderer/src/components/ScheduleView.tsx").read_text(encoding="utf-8"),
         (ROOT / "ui/src/renderer/src/components/WoopSocialSpace.tsx").read_text(encoding="utf-8"),
     ]

@@ -952,6 +952,9 @@ def _schedule_clips_execute(args: dict) -> str:
     started = out.get("started") or []
     skipped = out.get("skipped") or []
     lines = [f"Scheduled {len(started)} clip(s)."]
+    for row in out.get("waiting") or []:
+        # In the schedule, and sent by the app itself: not to be sent again.
+        lines.append(f"  clip {row['clip_id']} not sent yet, it is in Schedule: {row['reason']}")
     for row in skipped:
         lines.append(f"  clip {row['clip_id']} skipped: {row['reason']}")
     return chr(10).join(lines)

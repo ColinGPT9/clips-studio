@@ -955,6 +955,25 @@ class StateDB:
             self.conn.execute(
                 "ALTER TABLE woopsocial_media ADD COLUMN earlier_posts TEXT NOT NULL DEFAULT ''"
             )
+        # Posts that went out and whose clip was then sent to the same platform
+        # again: clip_publishes keeps one row per clip and platform, so the
+        # earlier post and its link are kept here for the posting schedule.
+        self.conn.execute(
+            """CREATE TABLE IF NOT EXISTS clip_publishes_past (
+                id            INTEGER PRIMARY KEY,
+                clip_id       INTEGER NOT NULL,
+                platform      TEXT NOT NULL,
+                provider      TEXT NOT NULL DEFAULT '',
+                title         TEXT NOT NULL DEFAULT '',
+                post_url      TEXT NOT NULL DEFAULT '',
+                request_id    TEXT NOT NULL DEFAULT '',
+                media_id      TEXT NOT NULL DEFAULT '',
+                account_label TEXT NOT NULL DEFAULT '',
+                scheduled_for TEXT NOT NULL DEFAULT '',
+                created_at    TEXT NOT NULL,
+                updated_at    TEXT NOT NULL
+            )"""
+        )
         creator_cols = {r["name"] for r in self.conn.execute("PRAGMA table_info(creators)")}
         if "default_branding_id" not in creator_cols:
             self.conn.execute("ALTER TABLE creators ADD COLUMN default_branding_id INTEGER")
@@ -1302,6 +1321,10 @@ class StateDB:
         none."""
         self.conn.execute(
             "UPDATE OR IGNORE clip_publishes SET clip_id = ? WHERE clip_id = ?",
+            (int(new_id), int(old_id)),
+        )
+        self.conn.execute(
+            "UPDATE clip_publishes_past SET clip_id = ? WHERE clip_id = ?",
             (int(new_id), int(old_id)),
         )
         # The app's WoopSocial uploads follow too (their last known clip).
@@ -1840,7 +1863,8 @@ class StateDB:
         status poll leaves it alone. A write that sends the clip again passes
         `created_at` (the publish-time writers do), so a post's waiting windows
         count from this send rather than the first one (server/posts.py
-        due_time).
+        due_time). A post that already went out is copied to
+        clip_publishes_past first, so a repost never loses its link.
         """
         allowed = {r["name"] for r in self.conn.execute("PRAGMA table_info(clip_publishes)")}
         row = {
@@ -1849,6 +1873,19 @@ class StateDB:
         }
         row["updated_at"] = _now()
         sent = str(fields.get("created_at") or "")
+        if sent:
+            # One with a link went out at least somewhere, even where the row
+            # says "failed" (two channels, one posted and one failed).
+            self.conn.execute(
+                "INSERT INTO clip_publishes_past (clip_id, platform, provider, title, post_url, "
+                "request_id, media_id, account_label, scheduled_for, created_at, updated_at) "
+                "SELECT p.clip_id, p.platform, p.provider, COALESCE(NULLIF(c.title, ''), c.hook, ''), "
+                "p.post_url, p.request_id, p.media_id, p.account_label, p.scheduled_for, "
+                "p.created_at, p.updated_at FROM clip_publishes p LEFT JOIN clips c ON c.id = p.clip_id "
+                "WHERE p.clip_id = ? AND p.platform = ? AND p.request_id != '' "
+                "AND p.request_id != ? AND (p.state = 'published' OR p.post_url != '')",
+                (clip_id, platform, str(fields.get("request_id") or "")),
+            )
 
         columns = ", ".join(["clip_id", "platform", "created_at", *row])
         placeholders = ", ".join("?" for _ in range(len(row) + 3))

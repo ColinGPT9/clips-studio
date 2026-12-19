@@ -32,10 +32,12 @@ fixed were often broken in a way that only showed up on somebody else's machine.
   room, Clips Kitty removes its own copies of clips that are already posted, oldest first and
   only as many as needed, and scheduling carries on. Posts still waiting are never touched.
   Your clips stay in Clips Kitty, so you can post them again later. Settings → WoopSocial also
-  has a Free up space button. (#347)
+  has a Free up space button. If there is still no room, the clip waits in the schedule and
+  goes out by itself once there is. (#347)
 - **Failed posts are tried again.** A post that failed because the service was busy is retried
-  up to three times; one that hit the day's limit goes once into the next free slot. Others
-  show their reason and a Try again button. Clips Kitty checks with the service first, so a
+  up to three times; one that hit the day's limit goes once into the next free slot. Failed
+  posts show their reason, when they are tried again and a Try again button, on Upload-Post
+  too. Clips Kitty checks with the service first, so a
   failed post that went out after all is not sent again. A post to several platforms that is
   sent again uses one copy of the clip on WoopSocial for all of them. A post that waited for
   room goes out in its own slot, or the next free one, on the plan it was set to, so a backlog
@@ -47,7 +49,9 @@ fixed were often broken in a way that only showed up on somebody else's machine.
   their sites used to stay in the schedule as it was sent, still holding a place in the
   posts-a-day plan. Now the schedule checks what is really there when it opens, every minute
   while it is open and every 15 minutes in the background: deleted posts leave it, moved times
-  show, and Upload-Post users see their posts there too. A clip that still has a post waiting
+  show, and Upload-Post users see their posts there too. Posts that went out keep their link
+  there, also the ones sent right away. "Space them out" now follows the posts a day and the
+  hours you set on Upload-Post too. A clip that still has a post waiting
   on a platform isn't sent there a second time until that post has gone out, so no scheduled
   post drops out of the schedule. (#248)
 - **YouTube downloads no longer sit at one percentage forever.** When a download, or the look

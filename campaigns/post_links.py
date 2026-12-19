@@ -132,8 +132,8 @@ def recover(db, *, completed_clip: int = 0, provider: str = "") -> None:
                 if row["state"] in ALIVE:
                     _attach(db, destination_id=intent["destination_id"], clip_id=int(row["clip_id"]),
                             platforms=[platform], provider=intent["provider"], title=intent["title"])
-                elif row["state"] not in ("failed", "skipped"):
-                    continue
+                elif row["state"] not in ("failed", "skipped") or row["retry_at"]:
+                    continue   # not settled yet, or about to be sent again
                 del intent["before"][platform]
             if intent["before"]:
                 db.conn.execute("UPDATE app_state SET value = ? WHERE key = ?",

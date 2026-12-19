@@ -20,6 +20,12 @@ const STACKED_CARD_FLOOR = 224
 
 type SortMode = 'newest' | 'channel'
 
+/** The feed, kept while the app shows another page. */
+let keptLog: string[] = []
+/** The posting schedule's events the feed has shown (server/events.py gives
+ *  each an id), so reading back what was missed never repeats one. */
+const shownEvents = new Set<string>()
+
 /** The Activity feed's line for an event, or null when it has nothing new to
  *  say. `exportsSaid`: what the feed has said about each export. */
 function describeEvent(e: StudioEvent, exportsSaid: Map<string, ExportJob['status']>): string | null {
@@ -34,6 +40,8 @@ function describeEvent(e: StudioEvent, exportsSaid: Map<string, ExportJob['statu
   // About two a second while an export runs: the feed tells only when one
   // starts and how it ended (Clip Studio has the progress bar).
   if (e.type === 'export') return e.export ? exportActivityLine(exportsSaid, e.export, t) : null
+  // The watched channels' own live lines, shown on their page.
+  if ((e.type as string) === 'automation') return null
   const publishing = publishActivityLine(e as unknown as Record<string, unknown>)
   if (publishing !== undefined) return publishing
   return JSON.stringify(e)
@@ -82,7 +90,7 @@ export default function Dashboard({
   // The app's model when it runs in the cloud ("OpenRouter · model"), so the
   // chip names the provider as the sidebar does. "" on this PC.
   const [cloudModel, setCloudModel] = useState('')
-  const [log, setLog] = useState<string[]>([])
+  const [log, setLog] = useState<string[]>(keptLog)
   const [sort, setSort] = useState<SortMode>('newest')
   const [channelFilter, setChannelFilter] = useState<{
     creatorId: number | null
@@ -239,11 +247,19 @@ export default function Dashboard({
     return () => observer.disconnect()
   }, [])
 
-  useEvents((e) => {
-    lastEventAt.current = Date.now()
+  useEffect(() => {
+    keptLog = log
+  }, [log])
+
+  /** Put an event in the Activity feed, once. */
+  const say = (e: StudioEvent): void => {
+    if (e.event_id) {
+      if (shownEvents.has(e.event_id)) return
+      shownEvents.add(e.event_id)
+    }
     const msg = describeEvent(e, exportsSaid.current)
     if (msg !== null) {
-      const line = `${new Date().toLocaleTimeString()}  ${msg}`
+      const line = `${(e.at ? new Date(e.at * 1000) : new Date()).toLocaleTimeString()}  ${msg}`
       setLog((prev) => {
         // Skip consecutive duplicates: only log when the message actually
         // changes, so a stage that emits every second doesn't spam the feed.
@@ -254,6 +270,22 @@ export default function Dashboard({
         return [...prev, line].slice(-200)
       })
     }
+  }
+
+  // What the posting schedule did while this page was away (room freed from
+  // the Publish window or Settings, posts sent again).
+  useEffect(() => {
+    api
+      .publishActivity()
+      .then((got) => got.events.forEach(say))
+      .catch(() => {
+        /* backend not up yet, or an older one: only what comes from now on */
+      })
+  }, [])
+
+  useEvents((e) => {
+    lastEventAt.current = Date.now()
+    say(e)
     if (e.type === 'job' && (e.status === 'done' || e.status === 'failed')) refresh()
   })
 

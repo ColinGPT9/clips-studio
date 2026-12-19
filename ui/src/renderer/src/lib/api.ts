@@ -41,6 +41,7 @@ export interface AgentModelList {
   default: string
 }
 import type {
+  StudioEvent,
   AIModelList,
   AISignIn,
   AIStatus,
@@ -1132,6 +1133,9 @@ export const api = {
     clip_ids: number[]
     platforms: string[]
     every_hours?: number
+    /** A daily plan around the posts already scheduled, as WoopSocial's. */
+    per_day?: number
+    gap_hours?: number
     start_at?: string
     timezone?: string
     add_to_queue?: boolean
@@ -1217,6 +1221,9 @@ export const api = {
     request<{
       started: { clip_id: number; request_id: string; scheduled_for: string }[]
       skipped: { clip_id: number; reason: string }[]
+      /** Kept in the schedule and sent by the app itself: waiting for room,
+       *  or tried again after a hiccup. */
+      waiting?: { clip_id: number; reason: string; scheduled_for: string }[]
     }>('/woopsocial/batch', { method: 'POST', body: JSON.stringify(body) }),
 
   /** What is due, soonest first. Only rows that were given a time. */
@@ -1250,11 +1257,20 @@ export const api = {
     ),
   /** Read what WoopSocial and Upload-Post really have and update the rows.
    *  Read only on the services' side. */
-  publishSync: (provider = '') =>
+  publishSync: (provider = '', retryWaiting = false) =>
     request<PublishSyncResult>('/publish/sync', {
       method: 'POST',
-      body: JSON.stringify({ provider })
+      body: JSON.stringify({ provider, retry_waiting: retryWaiting })
     }),
+  /** When the next `count` clips would go out on a daily plan: the times the
+   *  batch routes use, around the posts already scheduled. */
+  publishSlots: (provider: string, count: number, perDay: number, gapHours: number) =>
+    request<{ times: string[]; queued: number }>(
+      `/publish/slots?provider=${provider}&count=${count}&per_day=${perDay}&gap_hours=${gapHours}`
+    ),
+  /** What the posting schedule did lately, for an Activity feed that wasn't
+   *  open when it happened. */
+  publishActivity: () => request<{ events: StudioEvent[] }>('/publish/activity'),
   /** The app's own uploads on WoopSocial, from its own records. */
   woopSocialSpace: () => request<WoopSpace>('/woopsocial/space'),
   /** "Free up space": removes the WoopSocial copies of clips already posted.
@@ -1264,9 +1280,10 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ dry_run: dryRun })
     }),
-  /** Try a failed post again; WoopSocial is asked first so nothing posts twice. */
-  woopSocialRetry: (clipId: number, platforms: string[] = []) =>
-    request<FanOut & { results: { sent: boolean; reason: string }[] }>('/woopsocial/retry', {
+  /** Try a failed or waiting post again, on either provider; the service is
+   *  asked first so nothing posts twice. */
+  publishRetry: (clipId: number, platforms: string[] = []) =>
+    request<{ results: { sent: boolean; reason: string }[] }>('/publish/retry', {
       method: 'POST',
       body: JSON.stringify({ clip_id: clipId, platforms })
     }),
@@ -1579,6 +1596,8 @@ export interface SchedulePost {
   platform: string
   state: string
   scheduled_for: string
+  /** When a post with no set time was sent ('' for one with a time). */
+  sent_at: string
   post_url: string
   error: string
   title: string

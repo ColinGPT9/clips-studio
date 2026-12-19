@@ -20,7 +20,7 @@ from pydantic import BaseModel, Field
 
 from campaigns import post_links
 from core import in_use
-from publish.errors import PublishError, StorageFull
+from publish.errors import PublishError
 from publish.woopsocial import FROM_PLATFORM
 from server import posts, publish_retry, publish_sync, woopsocial_space
 from server import woopsocial_service as service
@@ -326,10 +326,16 @@ def install(app, *, config, db, data_dir, publish_worker=None) -> None:
             # The upload is in the ledger the moment it lands, and an earlier
             # upload of this clip that no post took, or the copy another
             # platform's post of it uses, is used again.
+            reuse = service.reusable_media(d, clip, project, platforms=body.platforms)
+            landed = [reuse] if reuse else []
             publisher.on_uploaded = service.upload_recorder(d, project_id=project, clip_id=clip_id,
-                                                            clip=clip)
-            publisher.reuse_media = service.reusable_media(d, clip, project,
-                                                           platforms=body.platforms)
+                                                            clip=clip, landed=landed)
+            publisher.reuse_media = reuse
+            visibility = posts.visibilities("woopsocial", body.platforms, body.overrides)
+            spec = {"title": body.title.strip(), "text": text, "overrides": body.overrides,
+                    "accounts": chosen}
+            remember = {"platforms": body.platforms,
+                        **({"accounts": chosen} if body.accounts else {})}
             try:
                 result = publisher.start(
                     Path(clip["path"]),
@@ -340,26 +346,29 @@ def install(app, *, config, db, data_dir, publish_worker=None) -> None:
                     overrides=body.overrides,
                     **({"accounts": chosen} if chosen else {}),
                 )
-            except StorageFull as e:
-                raise HTTPException(400, service.space_message(publisher.freed)) from e
             except PublishError as e:
-                raise _fail(e) from e
+                # No room, or the service was busy: it stays in the schedule
+                # and goes out from there.
+                kept = service.keep_unsent(
+                    d, clip_id, clip, body.platforms, e, scheduled_for=when, caption=text,
+                    visibility=visibility, spec=spec, project_id=project,
+                    media_id=landed[-1] if landed else "")
+                if not kept:
+                    raise _fail(e) from e
+                service.save_settings(d, remember)
+                return {**_payload(d, clip_id, ""), "waiting": kept}
 
             # Publish time: the post's identity, its time, its text and the
             # visibility asked for. With no time the post is due now.
             service.record_outcomes(
                 d, clip_id, clip, result, scheduled_for=when, caption=text,
-                visibility=posts.visibilities("woopsocial", body.platforms, body.overrides),
-                project_id=project,
-                spec={"title": body.title.strip(), "text": text, "overrides": body.overrides,
-                      "accounts": chosen},
+                visibility=visibility, project_id=project, spec=spec,
             )
             service.record_upload(d, media_id=result.media_id, project_id=project, clip_id=clip_id,
                                   clip=clip, post_id=result.request_id, size=result.media_bytes)
             if body.discord_destination_id is not None:
                 post_links.recover(d, completed_clip=clip_id, provider="woopsocial")
-            service.save_settings(d, {"platforms": body.platforms,
-                                      **({"accounts": chosen} if body.accounts else {})})
+            service.save_settings(d, remember)
             return _payload(d, clip_id, result.request_id)
         finally:
             d.close()
@@ -592,17 +601,13 @@ def install(app, *, config, db, data_dir, publish_worker=None) -> None:
         try:
             _guard(d)
             _client()
-            rows = [r for r in d.clip_publishes(body.clip_id)
-                    if r["provider"] == "woopsocial" and r["state"] in ("failed", "waiting_space")
-                    and (not body.platforms or r["platform"] in body.platforms)]
-            if not rows:
+            try:
+                results = publish_retry.retry_clip(d, data_path, body.clip_id, body.platforms,
+                                                   providers=("woopsocial",))
+            except PublishError as e:
+                raise _fail(e) from e
+            if results is None:
                 raise HTTPException(400, "Nothing failed on that clip.")
-            results = []
-            for row in rows:
-                try:
-                    results.append(publish_retry.retry_row(d, data_path, row, by_person=True))
-                except PublishError as e:
-                    raise _fail(e) from e
             return {"results": results, **_payload(d, body.clip_id, "")}
         finally:
             d.close()

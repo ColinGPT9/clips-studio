@@ -1209,23 +1209,33 @@ provider it needs is switched on.
 
 `GET /publish/schedule?provider=` lists every post still in the plan, from both
 providers (`provider` narrows it to `woopsocial` or `upload_post`), soonest
-first. Posts with no time that are still waiting, failed or waiting for room
-are listed after them. Posts removed on the service are left out.
+first. Posts sent without a time are listed by `sent_at`, when they were sent;
+one waiting for room with no time comes last. A clip posted to a platform again
+keeps its earlier post in the list. Posts removed on the service are left out.
+With more than 200, the oldest posted ones are left out first.
 
 ```json
 {"posts": [{"clip_id": 80, "platform": "youtube", "provider": "woopsocial",
-            "state": "queued", "scheduled_for": "2026-12-19T14:00:00Z",
+            "state": "queued", "scheduled_for": "2026-12-19T14:00:00Z", "sent_at": "",
             "account_label": "mychannel", "post_url": "", "error": "",
             "error_kind": "", "retries": 0, "retry_at": "", "freed": false,
             "request_id": "post123", "title": "..."}]}
 ```
 
 `state` is one of `sending`, `queued`, `processing`, `published`, `failed`,
-`skipped` or `waiting_space` (a background send waiting for room on
+`skipped` or `waiting_space` (a send waiting for room on
 WoopSocial). `error_kind` says why a post failed: `transient`, `daily_limit`,
 `space`, `needs_person` or `unknown`. `retry_at` is when the next automatic
 retry is due (`""` for none). `freed` is true when the clip's copy on
-WoopSocial was freed; the clip itself is still in Clips Kitty.
+WoopSocial was freed; the clip itself is still in Clips Kitty. For a post to two
+accounts of a platform where one went out and one failed, `account_label` says
+which: `"Posted on @one, failed on @two"`.
+
+When WoopSocial has no room, or was busy, a clip someone publishes isn't dropped:
+it stays in the schedule and goes out from there. `POST /woopsocial/batch` lists
+those clips in `waiting` (`[{"clip_id", "reason", "scheduled_for"}]`), apart from
+`skipped`, and `POST /woopsocial/clips/{id}/publish` answers 200 with the reason
+in `waiting`. Don't send them again.
 
 The schedule keeps one entry per clip and platform. So while a clip has a post
 on a platform that is `sending`, `queued`, `processing`, `waiting_space`, or
@@ -1248,7 +1258,8 @@ or when the post was sent under another WoopSocial project. Posts deleted on
 the site are followed however many there are, all of them included. An Upload-Post post counts as
 removed only when its schedule entry answers 404 **and** its status answers
 "not found". The app also runs this every 15 minutes in the background, and
-every minute while the Posting schedule is open. `GET /woopsocial/schedule`
+every minute while the Posting schedule is open. `"retry_waiting": true` (the
+Refresh button) also tries the posts waiting for room again now. `GET /woopsocial/schedule`
 (WoopSocial's posts only) and `POST /woopsocial/refresh` keep working for older
 callers; the refresh now also runs the sync and adds `removed` and
 `time_changed` to its answer.
@@ -1268,11 +1279,23 @@ posting it again uploads it afresh. When an upload or a post finds WoopSocial's
 storage full, the app frees the oldest such copies itself, only as many as the
 clip needs, and tries once more. This route is not offered to AI Chat or MCP.
 
-`POST /woopsocial/retry` with `{"clip_id": 80, "platforms": ["youtube"]}` sends a
-failed post again (the schedule's Try again). WoopSocial is asked first: a post
-that went out after all, or that was posted again on WoopSocial's site with the
-same upload, is recorded instead of being sent twice, and only the accounts that
-failed are sent to.
+`POST /publish/retry` with `{"clip_id": 80, "platforms": ["youtube"]}` sends a
+failed or waiting post again, on either provider (the schedule's Try again). The
+service is asked first: a post that went out after all, or that was posted again
+on WoopSocial's site with the same upload, is recorded instead of being sent
+twice, and only the accounts that failed are sent to. Upload-Post's own retry is
+used there, with the clip it already has. It answers
+`{"results": [{"clip_id", "platform", "sent", "reason"}]}`.
+`POST /woopsocial/retry` does the same for WoopSocial's posts only.
+
+`GET /publish/slots?provider=woopsocial&count=3&per_day=5&gap_hours=1` answers when
+the next clips would go out on a daily plan, around the posts already scheduled
+(`{"times": ["..."], "queued": 2}`): what the Publish window shows before its Yes.
+`provider` is `woopsocial` or `upload_post`; both batch routes take `per_day` and
+`gap_hours` and use the same plan.
+
+`GET /publish/activity` lists the last 50 posting schedule events (see WebSocket
+events) since the app started, oldest first.
 
 **Choosing the account.** `POST /woopsocial/clips/{clip_id}/publish`,
 `/woopsocial/batch` and `/woopsocial/batch/plan` take
@@ -2004,6 +2027,9 @@ Three more come from the posting schedule (WoopSocial and Upload-Post):
 {"type": "publish_space", "reason": "auto", "message": "Freed space on WoopSocial: ...", "freed": [{"clip_id": 80, "title": "...", "bytes": 41000000}]}
 {"type": "publish_retry", "clip_id": 80, "title": "...", "platform": "youtube", "attempt": 1, "of": 3, "sent": true}
 ```
+
+Each also carries `at` (unix seconds) and `event_id`, and the last 50 can be read
+back from `GET /publish/activity`.
 
 `publish_sync` comes only when a sync changed something. `publish_space` lists
 the clips whose WoopSocial copies were freed (`reason` is `auto` or `button`);
