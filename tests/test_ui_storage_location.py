@@ -327,3 +327,38 @@ def test_find_my_files_rewrites_the_editors_recents():
     assert "relocated: true" in found and "followTheFiles(before.path, found)" in found
     older = text[text.index("ipcMain.handle('storage:use-older'"):text.index("ipcMain.handle('storage:start-empty'")]
     assert "relocated" not in older
+
+
+# --- usability round 1 (ux:storage-1): what the screens say and how they are reached ----------
+
+RENDERER = ROOT / "ui" / "src" / "renderer" / "src"
+
+
+def _src(rel: str) -> str:
+    return (RENDERER / rel).read_text(encoding="utf-8")
+
+
+def test_the_full_window_screens_are_dialogs_that_take_the_keyboard():
+    gate = _src("components/StorageGate.tsx")
+    assert 'role="dialog"' in gate and 'aria-modal="true"' in gate and "aria-labelledby" in gate
+    assert "data-autofocus" in gate  # "Keep it for now", never "Remove old copy", gets the keyboard
+    # No raw file paths flash by: a count of files instead.
+    assert "p.file" not in gate and "filesText(" in gate
+    # Every stage that takes a while gives a time, the check of the copy too.
+    assert "phase === 'verify' || phase === 'paths'" in gate
+
+
+def test_the_card_is_reachable_and_its_confirm_closes_with_escape():
+    card = _src("components/StorageLocationCard.tsx")
+    assert "'Escape'" in card and 'aria-live="polite"' in card
+    assert "aria-expanded={explain}" in card  # the (i) works from the keyboard
+    assert "Open old copy" in card  # not a second "Open folder"
+    for rel in ("components/SystemStats.tsx", "pages/Settings.tsx", "components/StorageGate.tsx"):
+        assert "openStorageCard" in _src(rel), rel
+    assert "storageCardWanted()" in _src("App.tsx")  # survives the reload after a stopped move
+
+
+def test_a_full_drive_is_named_whatever_the_stop_was_called():
+    lib = _src("lib/storageLocation.ts")
+    assert "reason === 'copy_error' && isNoSpace(detail)" in lib
+    assert "errno 28" in lib.lower()

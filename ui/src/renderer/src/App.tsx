@@ -20,6 +20,7 @@ import FeedbackHub from './components/FeedbackHub'
 import { Sparkle } from './components/icons'
 import ModelSwitcher from './components/ModelSwitcher'
 import StorageGate from './components/StorageGate'
+import { storageCardWanted } from './lib/storageLocation'
 import SetupWizard, { setupDone } from './components/SetupWizard'
 import UpdateBanner from './components/UpdateBanner'
 import { activeLocale, t } from './lib/i18n'
@@ -103,7 +104,9 @@ export default function App(): JSX.Element {
 }
 
 function Shell(): JSX.Element {
-  const [page, setPage] = useState<Page>('dashboard')
+  // Asked to open Settings at the storage card before a reload (OK after a
+  // move stopped, lib/storageLocation.ts): start there.
+  const [page, setPage] = useState<Page>(() => (storageCardWanted() ? 'settings' : 'dashboard'))
   // The AI Chat panel, for the sidebar button's pressed look, and its side,
   // for what sits at the bottom right.
   const assistant = useSyncExternalStore(subscribePanel, panelState)

@@ -6,23 +6,55 @@
 // * Done: the files are in the new folder; remove the old copy or keep it.
 // * "Clips Kitty can't find its files": a moved folder's drive is missing at
 //   start. Electron did not start the engine (ui/src/main/storageMove.ts).
-import { useEffect, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { api, errorText } from '../lib/api'
 import { t } from '../lib/i18n'
-import { closeMove, gb, localDay, moveState, stopText, subscribeMove } from '../lib/storageLocation'
+import {
+  closeMove,
+  filesText,
+  gb,
+  leftText,
+  localDay,
+  moveState,
+  openStorageCard,
+  stopText,
+  subscribeMove
+} from '../lib/storageLocation'
 import { useEditorCover } from '../lib/editorCover'
 
 function fill(text: string, values: Record<string, string>): string {
   return text.replace(/\{(\w+)\}/g, (_m, k: string) => values[k] ?? '')
 }
 
-function Screen({ children }: { children: ReactNode }): JSX.Element {
+function Screen({ title, children }: { title: ReactNode; children: ReactNode }): JSX.Element {
   // Clips Kitty Editor is a window of its own over the page: hidden while
   // this is shown (lib/editorCover.ts).
   useEditorCover(true)
+  const box = useRef<HTMLDivElement>(null)
+  const heading = useId()
+  // A screen reader hears that a dialog opened, and the keyboard starts on
+  // its first button.
+  // A button that deletes nothing goes first where there is one.
+  useEffect(() => {
+    const first =
+      box.current?.querySelector<HTMLButtonElement>('button[data-autofocus]:not([disabled])') ??
+      box.current?.querySelector<HTMLButtonElement>('button:not([disabled])')
+    first?.focus()
+  }, [])
   return (
     <div className="fixed inset-0 z-[100] bg-base flex items-center justify-center p-8">
-      <div className="card max-w-lg w-full space-y-4">{children}</div>
+      <div
+        ref={box}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={heading}
+        className="card max-w-lg w-full space-y-4"
+      >
+        <h2 id={heading} className="text-xl font-bold">
+          {title}
+        </h2>
+        {children}
+      </div>
     </div>
   )
 }
@@ -32,31 +64,58 @@ function Moving(): JSX.Element {
   const p = move.progress ?? {}
   const done = Number(p.done_bytes ?? 0)
   const total = Number(p.total_bytes ?? move.bytes ?? 0)
-  const eta = typeof p.eta_s === 'number' ? Math.max(1, Math.round(p.eta_s / 60)) : null
+  const doneFiles = Number(p.done_files ?? 0)
+  const totalFiles = Number(p.total_files ?? 0)
   const phase = String(p.phase ?? '')
   // Every file is copied by the time its paths are updated and it switches,
   // so the bar shows full then; the check of the copy has a bar of its own.
-  const copied = phase === 'paths' || phase === 'switch' || phase === 'starting'
-  const pct = copied ? 100 : total > 0 ? Math.min(100, Math.round((100 * done) / total)) : 0
-  const left = eta === null ? '' : eta === 1 ? t('about 1 minute left') : fill(t('about {n} minutes left'), { n: String(eta) })
+  const copied = phase === 'paths' || phase === 'switch' || phase === 'starting' || phase === 'database'
+  const pct =
+    phase === 'paths'
+      ? totalFiles > 0
+        ? Math.min(100, Math.round((100 * doneFiles) / totalFiles))
+        : 100
+      : copied
+        ? 100
+        : total > 0
+          ? Math.min(100, Math.round((100 * done) / total))
+          : 0
+  const timed = phase === 'copy' || phase === 'verify' || phase === 'paths'
+  const left = timed ? leftText(p.eta_s) : ''
+  const working = timed && !left ? t('Working out the time left…') : ''
+  // Longer than the confirm said: say why, so nobody thinks it is stuck.
+  const said = move.seconds ? move.seconds[1] : null
+  const slower = phase === 'copy' && typeof p.eta_s === 'number' && said !== null && p.eta_s > said
   const line =
     phase === 'starting'
-      ? t('Starting Clips Kitty from the new folder…')
+      ? move.toDefault
+        ? t('Starting Clips Kitty from the default folder…')
+        : t('Starting Clips Kitty from the new folder…')
       : phase === 'verify'
         ? fill(t('Checking the copy… {done} of {total}'), { done: gb(done), total: gb(total) })
-        : phase === 'paths' || phase === 'database' || phase === 'switch'
-          ? t('Checking the copy…')
-          : `${fill(t('Moving your files… {done} of {total}'), { done: gb(done), total: gb(total) })}${
-              left ? ` · ${left}` : ''
-            }`
+        : phase === 'paths'
+          ? t('Updating your projects for the new folder…')
+          : phase === 'database' || phase === 'switch'
+            ? t('Checking the copy…')
+            : phase === 'measure' || !phase
+              ? t('Counting your files…')
+              : fill(t('Moving your files… {done} of {total}'), { done: gb(done), total: gb(total) })
   return (
-    <Screen>
-      <h2 className="text-xl font-bold">{t('Moving your files')}</h2>
-      <p className="text-sm">{line}</p>
-      <div className="h-2 rounded bg-raised overflow-hidden">
+    <Screen title={t('Moving your files')}>
+      <p className="text-sm" aria-live="polite">
+        {line}
+      </p>
+      <div className="h-2 rounded bg-raised overflow-hidden" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
         <div className="h-full bg-accent transition-all" style={{ width: `${pct}%` }} />
       </div>
-      <p className="text-xs text-muted truncate">{String(p.file ?? '')}</p>
+      <p className="text-xs text-muted tabular-nums">
+        {[totalFiles > 0 && timed ? filesText(doneFiles, totalFiles) : '', left || working].filter(Boolean).join(' · ')}
+      </p>
+      {slower && (
+        <p className="text-xs">
+          {t('This takes longer than first thought, because of many small files or a slower drive. It is still working.')}
+        </p>
+      )}
       <p className="text-xs text-muted">{t('Keep the PC on and the drive plugged in until this finishes.')}</p>
       <button className="btn-ghost" disabled={phase === 'starting'} onClick={() => window.studio.storage?.stop()}>
         {t('Stop')}
@@ -75,8 +134,7 @@ function Finished(): JSX.Element {
   }
   if (move.phase === 'done') {
     return (
-      <Screen>
-        <h2 className="text-xl font-bold">{fill(t('Your files are now in {target}.'), { target: move.target })}</h2>
+      <Screen title={fill(t('Your files are now in {target}.'), { target: move.target })}>
         <p className="text-sm">
           {fill(t('Remove the old copy from {drive} to free {size}?'), {
             drive: move.source.slice(0, 2),
@@ -115,7 +173,7 @@ function Finished(): JSX.Element {
               {busy ? t('Removing…') : t('Remove old copy')}
             </button>
           )}
-          <button className="btn-ghost" disabled={busy} onClick={close}>
+          <button className="btn-ghost" data-autofocus disabled={busy} onClick={close}>
             {note ? t('Done') : t('Keep it for now')}
           </button>
         </div>
@@ -124,8 +182,7 @@ function Finished(): JSX.Element {
   }
   if (move.phase === 'went_back') {
     return (
-      <Screen>
-        <h2 className="text-xl font-bold">{t('Your files were not moved')}</h2>
+      <Screen title={t('Your files were not moved')}>
         <p className="text-sm">
           {fill(t("Clips Kitty couldn't start from {target}, so it went back to {drive}. Nothing was lost."), {
             target: move.target,
@@ -139,14 +196,20 @@ function Finished(): JSX.Element {
     )
   }
   return (
-    <Screen>
-      <h2 className="text-xl font-bold">{t('The move stopped')}</h2>
+    <Screen title={t('The move stopped')}>
       <p className="text-sm">{stopText(move.result?.reason, move.result?.detail, move.target)}</p>
       <p className="text-xs text-muted">
         {t('Settings shows Carry on and Remove the partial copy under Where Clips Kitty keeps its files.')}
       </p>
-      <button className="btn-ghost" onClick={close}>
-        {t('OK')}
+      <button
+        className="btn-ghost"
+        onClick={() => {
+          // Straight to the card that offers Carry on (it survives the reload).
+          openStorageCard()
+          close()
+        }}
+      >
+        {t('Open Settings')}
       </button>
     </Screen>
   )
@@ -180,8 +243,7 @@ function Missing({ status, onFixed }: { status: StorageIpcStatus; onFixed: () =>
         ? t('That folder has an older copy of your library')
         : t("Clips Kitty can't find its files")
   return (
-    <Screen>
-      <h2 className="text-xl font-bold">{heading}</h2>
+    <Screen title={heading}>
       <p className="text-sm">
         {fill(t('They are in {path}. If that drive is unplugged, plug it in and press Try again.'), {
           path: problem.path
