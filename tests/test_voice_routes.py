@@ -534,6 +534,10 @@ def test_removing_the_key_of_the_usual_voice_goes_back_to_the_one_before(env, mo
         gone = env.client.delete("/voice/elevenlabs/key", headers=env.ok).json()
     assert gone["engine"] == "voicestudio"
     assert gone["message"] == "The key is removed, so your voice is VoiceStudio again. Paste a key to use ElevenLabs."
+    # The app looks the fixed sentence up in its own words and puts the name in.
+    assert gone["back_name"] == "VoiceStudio"
+    from server import voice_api
+    assert voice_api.REMOVED_KEY_BACK.replace("{name}", gone["back_name"]) == gone["message"]
 
 
 def test_elevenlabs_problems_have_their_own_status(env, monkeypatch):

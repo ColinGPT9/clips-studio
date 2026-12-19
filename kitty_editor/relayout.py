@@ -158,6 +158,10 @@ def prepare(data_dir, project_id: str, body: dict, *, row, config: dict, progres
         os.replace(made, target)
         pending.update(video=str(target), clock="base", lanes=sections.framing_specs("track", 1080, 1920),
                        base_key=build.base_key(auto_row, config, data_dir))
+    if pending.get("clock") == "source" and pending["level"]:
+        # One gain for the whole clip, measured here once, so every piece
+        # (and every piece a cut makes later) gets the same (transform).
+        pending["level_gain"] = sections.level_gain(source, start, length)
     _write_json(folder(data_dir, project_id) / PENDING, pending)
     return {"layout": choice}
 
@@ -249,7 +253,8 @@ def transform(project: dict, pending: dict, manifest: dict, mint, *, video_ids: 
         # The source's sound is levelled in the editor as the clip's render
         # levelled it; a base video already is (sections.level_main_lane).
         # The same clock keeps the pieces' sound as the person left it.
-        sections.level_main_lane(project, video_ids, after == "source" and bool(pending.get("level", True)))
+        gain = pending.get("level_gain") if after == "source" and pending.get("level", True) else None
+        sections.level_main_lane(project, video_ids, gain)
     return project
 
 

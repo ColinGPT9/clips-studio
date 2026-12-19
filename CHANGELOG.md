@@ -25,9 +25,11 @@ fixed were often broken in a way that only showed up on somebody else's machine.
   script for this clip and add it", which reads the clip and writes the words), and so can Claude
   or any app on Clips Kitty's MCP server, with its new `make_voiceover` tool; theirs always goes on
   the clip's own tab, never a language tab, and the answer says so. Each line is brought to the
-  loudness of Clips Kitty's clips with its peaks held, whichever voice speaks it, so the voice is
-  about as loud as the clip's own speech (in our test with the built-in voice, within 1 LU) and
-  never clips. Tab goes through every field of the pane in order, Script to Make voice-over.
+  loudness of Clips Kitty's clips with its own peaks held, whichever voice speaks it, so the voice
+  is about as loud as the clip's own speech (in our test with the built-in voice, within 1 LU).
+  The clip's own sound is not turned down, so where the two play together the saved video is
+  louder and its peaks can go over the top: lower the clip's volume on the timeline under the
+  voice. Tab goes through every field of the pane in order, Script to Make voice-over.
 - **Pick who speaks a voice-over:** the built-in voice (Kokoro, with the older dubbing voices for
   other languages), your own Voicebox or VoiceStudio while it is open, or **ElevenLabs on your own
   key**. ElevenLabs is a paid service: it uses your own ElevenLabs account and credits. Paste your
@@ -51,7 +53,8 @@ fixed were often broken in a way that only showed up on somebody else's machine.
   ticked language, also one you ticked last time that is scrolled out of sight, and with an
   ElevenLabs dub about how many characters it will send. A language's **Voice** list follows a
   change in Settings → Voice without reopening the clip, and the Captions panel lists a language
-  tab's translated captions.
+  tab's translated captions (for a language written in another font, such as Japanese, the panel
+  may still say **No captions yet**; the captions are on the timeline).
 - **How close the captions are to the words:** with the built-in voice and ElevenLabs, each
   caption word starts within one video frame of the spoken word. Voicebox and VoiceStudio don't
   say when each word is spoken, so Clips Kitty times their words itself: in our tests about 87 in
@@ -63,10 +66,13 @@ fixed were often broken in a way that only showed up on somebody else's machine.
   (Letterbox, Center, Two boxes, a gaming layout, or Auto from the original video), or for a clip
   opened straight from the original video, the editor played the original video's sound, which
   Clips Kitty had not levelled, so what you saved was about 7 dB quieter (in our test, -21.5
-  against the clip's -15.2 LUFS). Those clips now carry the editor's own **Normalize Loudness**
-  effect on their pieces, at the same loudness as Clips Kitty's clips: the same test now saves at
-  -15.1 LUFS. A volume you turned down stays turned down. Whole videos and files were never
-  levelled, so they save at their own loudness as before.
+  against the clip's -15.2 LUFS). Those clips now carry the editor's new **Even Loudness** effect
+  on their pieces: one setting worked out once for the whole clip, the same on every piece, so a
+  cut (yours, or Auto's at each camera shot) never changes the sound, and its peaks are held so
+  nothing clips. In a newer test, a clip Clips Kitty made at -15.8 LUFS saves at -14.8 LUFS after
+  Two boxes, and still at -14.8 LUFS with its sound cut every 2.5 seconds, never more than 0.6 dB
+  louder or quieter than the uncut save at any moment. A volume you turned down stays turned
+  down. Whole videos and files were never levelled, so they save at their own loudness as before.
 - **YouTube downloads no longer sit at one percentage forever.** When a download, or the look
   at the video before it, gets no data for a minute and a half, Clips Kitty now tries it once
   more over IPv4, carrying on from what it already downloaded, and the progress bar says

@@ -395,41 +395,66 @@ def loudness_gain(source, start: float, length: float) -> float:
 
 
 # A clip's sound straight from the source is levelled in the editor as the
-# render levels it: the editor's own "Normalize Loudness" sound effect on
-# each piece of the main lane is the renders' loudnorm (video/encoding.py
-# LOUDNORM, the same target, true peak and range). A volume alone can't be
-# that: stopped at the source's peaks it left a clip about 7 LU quieter than
-# the one the app made (eng:save-loudness). The effect runs before the
-# piece's volume and fades (the editor's order, and the render's), so a lane
-# the person turns down stays turned down, and they can take it off.
-LEVEL_EFFECT = "concat.loudness"
+# render levels it, with the editor's "Even Loudness" sound effect on each
+# piece of the main lane: one fixed gain, measured once for the whole clip,
+# and a limiter at -1.5 dB run at 192 kHz (so the peaks between samples are
+# held too). A volume alone can't be that: stopped at the source's peaks it
+# left a clip about 7 LU quieter than the one the app made (eng:save-loudness).
+# Nor can the editor's Normalize Loudness, a one-pass loudnorm that levels
+# each piece on its own: every cut (Auto from the source cuts at each camera
+# shot, and a cut by hand copies the piece's effects) jumped by up to 6 LU and
+# let peaks over -1 dBTP through just after it (fix:voice-fix-1). The effect
+# runs before the piece's volume and fades (the editor's order), so a lane the
+# person turns down stays turned down, and they can take it off.
+LEVEL_EFFECT = "concat.clip-loudness"
+# The editor's own Normalize Loudness: a piece the person gave it keeps it,
+# and gets no Even Loudness on top.
+NORMALIZE_EFFECT = "concat.loudness"
+LEVEL_MOST_GAIN_DB = 24.0
+# The package's chain (the fork's concat.clip-loudness effect.toml), to
+# measure the window through exactly what the editor will run.
+LEVEL_CHAIN = ("aresample=192000,volume={gain:.2f}dB,alimiter=limit=0.8414:attack=5:release=50:level=disabled:latency=1,"
+               "asoftclip=type=hard:threshold=0.8414")
 
 
-def level_effect() -> dict:
-    from video.encoding import LOUDNESS_LUFS
-
-    return {"id": LEVEL_EFFECT, "params": {"target": float(LOUDNESS_LUFS)}, "enabled": True}
+def level_effect(gain_db: float) -> dict:
+    return {"id": LEVEL_EFFECT, "params": {"gain": float(gain_db)}, "enabled": True}
 
 
 def _ours(effect) -> bool:
-    """A Normalize Loudness at the renders' target: the one level_main_lane
-    puts on (one the person set to another target is theirs)."""
+    return isinstance(effect, dict) and effect.get("id") == LEVEL_EFFECT
+
+
+def level_gain(source, start: float, length: float) -> float | None:
+    """The one gain in dB (to the half dB, the effect's step) that brings the
+    window [start, start + length] of `source` to the renders' loudness
+    through the Even Loudness chain, limiter included: measured once without
+    it, then again through it, since the limiter takes back some of what it
+    was given. None when the window can't be measured (no sound, no FFmpeg):
+    the clip is then left as the source is."""
     from video.encoding import LOUDNESS_LUFS
 
-    if not isinstance(effect, dict) or effect.get("id") != LEVEL_EFFECT:
-        return False
-    try:
-        return abs(float((effect.get("params") or {}).get("target", LOUDNESS_LUFS)) - LOUDNESS_LUFS) < 0.05
-    except (TypeError, ValueError):
-        return False
+    measured, _peak = _measure(source, start, length)
+    if measured is None or measured < -70:
+        return None
+    most = LEVEL_MOST_GAIN_DB
+    gain = max(-most, min(most, LOUDNESS_LUFS - measured))
+    for _ in range(3):
+        after, _peak = _measure(source, start, length, chain=LEVEL_CHAIN.format(gain=gain))
+        if after is None or abs(LOUDNESS_LUFS - after) <= 0.5:
+            break
+        gain = max(-most, min(most, gain + (LOUDNESS_LUFS - after)))
+    return round(gain * 2) / 2
 
 
-def level_main_lane(project: dict, media_ids, on: bool) -> int:
-    """The renders' loudness levelling (LEVEL_EFFECT) put first on each piece
-    of `media_ids` on every tab's main lane (on), or ours taken off them
-    (off: the video under them is already levelled, as a clip's own render
-    is). A piece that has any Normalize Loudness already keeps it as it is.
-    How many pieces changed."""
+def level_main_lane(project: dict, media_ids, gain_db: float | None) -> int:
+    """Even Loudness (LEVEL_EFFECT) at `gain_db` put first on each piece of
+    `media_ids` on every tab's main lane, the same gain on every piece (one
+    that has ours already is set to it); or, with None, ours taken off them
+    (the video under them is already levelled, as a clip's own render is, or
+    the clip was made with the levelling off). A piece with the person's own
+    Normalize Loudness keeps it and gets no Even Loudness. How many pieces
+    changed."""
     ids = {str(m) for m in media_ids or () if m}
     done = 0
     for timeline in _timelines(project):
@@ -441,11 +466,17 @@ def level_main_lane(project: dict, media_ids, on: bool) -> int:
                     and str(clip.get("mediaId")) in ids):
                 continue
             chain = [e for e in clip.get("filters") or () if isinstance(e, dict)]
-            if on and not any(e.get("id") == LEVEL_EFFECT for e in chain):
-                clip["filters"] = [level_effect(), *chain]
-                done += 1
-            elif not on and any(_ours(e) for e in chain):
-                clip["filters"] = [e for e in chain if not _ours(e)]
+            if gain_db is None:
+                if any(_ours(e) for e in chain):
+                    clip["filters"] = [e for e in chain if not _ours(e)]
+                    done += 1
+            elif any(_ours(e) for e in chain):
+                for e in chain:
+                    if _ours(e) and (e.get("params") or {}).get("gain") != float(gain_db):
+                        e["params"] = {**(e.get("params") or {}), "gain": float(gain_db)}
+                        done += 1
+            elif not any(e.get("id") == NORMALIZE_EFFECT for e in chain):
+                clip["filters"] = [level_effect(gain_db), *chain]
                 done += 1
     return done
 
@@ -458,11 +489,16 @@ def level_main_lane(project: dict, media_ids, on: bool) -> int:
 # peaks between its samples stay under it too.
 SPEECH_LIMIT_DB = -1.5
 SPEECH_MOST_GAIN_DB = 24.0
+# A take quieter than this is not speech worth raising (real takes measure
+# about -25 to -40 LUFS): a broken, hiss-only answer from a voice app is left
+# as it came rather than brought up to full loudness (fix:voice-fix-1).
+SPEECH_QUIETEST_LUFS = -50.0
 
 
-def _measure(source, start: float = 0.0, length: float | None = None) -> tuple[float | None, float]:
+def _measure(source, start: float = 0.0, length: float | None = None, chain: str = "") -> tuple[float | None, float]:
     """(integrated loudness in LUFS or None, true peak in dBTP) of a sound
-    file, from FFmpeg's loudnorm measurement."""
+    file, from FFmpeg's loudnorm measurement; through `chain` first when
+    given."""
     import json
     import re
     import subprocess
@@ -473,7 +509,7 @@ def _measure(source, start: float = 0.0, length: float | None = None) -> tuple[f
     try:
         done = subprocess.run(
             [ffmpeg(), "-hide_banner", "-nostats", *window, "-i", str(source), "-vn",
-             "-af", "loudnorm=print_format=json", "-f", "null", "-"],
+             "-af", f"{chain + ',' if chain else ''}loudnorm=print_format=json", "-f", "null", "-"],
             capture_output=True, text=True, timeout=120, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         found = re.search(r"\{[^{}]*\"input_i\"[^{}]*\}", done.stderr or "")
         stats = json.loads(found.group(0)) if found else {}
@@ -500,7 +536,7 @@ def level_speech(path) -> bool:
 
     path = Path(path)
     measured, _peak = _measure(path)
-    if measured is None or measured < -70:
+    if measured is None or measured < SPEECH_QUIETEST_LUFS:
         return False
     try:
         with wave.open(str(path), "rb") as w:
@@ -511,6 +547,7 @@ def level_speech(path) -> bool:
     # piece's length were taken from it.
     keep = f",aresample={int(rate)},apad=whole_len={frames},atrim=end_sample={frames}" if frames else ""
     gain_db = max(-SPEECH_MOST_GAIN_DB, min(SPEECH_MOST_GAIN_DB, LOUDNESS_LUFS - measured))
+    given = gain_db           # all the passes together stay within SPEECH_MOST_GAIN_DB
     limit = round(10 ** (SPEECH_LIMIT_DB / 20), 4)
     part = path.with_name(path.stem + ".level.wav")
     # Up to four times over: the limiter takes some of the loudness it was
@@ -538,6 +575,10 @@ def level_speech(path) -> bool:
         if measured is None or abs(LOUDNESS_LUFS - measured) <= 0.5:
             break
         gain_db = max(-6.0, min(6.0, LOUDNESS_LUFS - measured))
+        gain_db = max(-SPEECH_MOST_GAIN_DB - given, min(SPEECH_MOST_GAIN_DB - given, gain_db))
+        if abs(gain_db) < 0.05:
+            break
+        given += gain_db
     return True
 
 
@@ -738,14 +779,15 @@ def media_ids_for(project: dict, path) -> list[str]:
 
 
 def finish_source(lanes: list[dict], video, captions=None, reframe=None, layers=None, app=None, caption_lanes=None,
-                  level=False):
+                  level=None):
     """place() on a fresh build from the source, as one transform of the
     project (kitty_editor/saved.py patch_open, in the build's own session).
     With `reframe` (a clip's framing, step RF) the main lane is first cut at
     its camera shots; every piece that hides part of the source is then
     tagged for the editor's slide (kitty_editor/reframe.py tag). `level`:
-    the main lane's pieces get the renders' loudness levelling
-    (level_main_lane), as the clip the app made had it. Then finish_clip's
+    the gain in dB (level_gain) of the Even Loudness every main lane piece
+    gets (level_main_lane), as the clip the app made was levelled; None for
+    none. Then finish_clip's
     animation layers and phone preview app."""
 
     def finish(project: dict) -> dict:
@@ -764,8 +806,8 @@ def finish_source(lanes: list[dict], video, captions=None, reframe=None, layers=
             reframing.split(project, reframe, mint, ids)
         place(project, lanes, ids, mint, captions=captions)
         reframing.tag(project, lanes, reframe)
-        if level:
-            level_main_lane(project, ids, True)
+        if level is not None:
+            level_main_lane(project, ids, level)
         if captions:
             for timeline in _timelines(project):
                 hear_captions(timeline, captions, ids)

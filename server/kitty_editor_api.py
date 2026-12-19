@@ -569,9 +569,10 @@ def install(app, *, db, data_dir: Path, session_secret: str, broadcaster, config
         progress(0.3, force=True)
         plan, captions = _clip_plan(row, opts, home, length, (sections.W_OUT, sections.H_OUT))
         plan["notes"] = [n for n in plan["notes"] if n != build.NOTE_FRAMING]
-        # The base's loudness levelling, as the editor's Normalize Loudness on
-        # the main lane's pieces (sections.level_main_lane), not a volume.
-        level = bool(opts.get("normalize_audio", True))
+        # The base's loudness levelling, as the editor's Even Loudness on the
+        # main lane's pieces (sections.level_main_lane), one gain measured
+        # once for the whole clip, not a volume.
+        level = sections.level_gain(source, start, length) if opts.get("normalize_audio", True) else None
         progress(0.5, force=True)
         with build.open_session(exe, home, [source.parent, animations.animations_dir(data_dir)]) as editor_session:
             app = phone.app_for(_caption_style(opts), gaming, canvas)

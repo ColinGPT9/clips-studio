@@ -164,7 +164,9 @@ export default function VoiceCard(): JSX.Element {
       return
     }
     waiting.current = null
-    void run(() => api.setVoice({ engine })).finally(() => setPicked(null))
+    // A newer pick made while this one was being saved (a voice whose
+    // address or key box is open now) is left as it is.
+    void run(() => api.setVoice({ engine })).finally(() => setPicked((now) => (now === engine ? null : now)))
   }
 
   const builtin = status?.engines.find((e) => e.id === 'builtin')
@@ -266,7 +268,17 @@ export default function VoiceCard(): JSX.Element {
     void run(async () => {
       const next = await api.removeElevenLabsKey()
       setPicked(null)
-      setNotice((next as VoiceStatus & { message?: string }).message ?? '')
+      const back = next as VoiceStatus & { message?: string; back_name?: string }
+      // A fixed sentence with the voice's name put in after it is looked up,
+      // so it reads in the app's language.
+      setNotice(
+        back.back_name
+          ? t('The key is removed, so your voice is {name} again. Paste a key to use ElevenLabs.').replace(
+              '{name}',
+              () => back.back_name ?? ''
+            )
+          : (back.message ?? '')
+      )
       return next
     })
   }
@@ -292,7 +304,9 @@ export default function VoiceCard(): JSX.Element {
   const saveAddress = (): void => {
     if (unchanged) return
     if (customPending) {
-      void run(() => api.setVoice({ custom_address: address.trim(), engine: 'custom' })).finally(() => setPicked(null))
+      void run(() => api.setVoice({ custom_address: address.trim(), engine: 'custom' })).finally(() =>
+        setPicked((now) => (now === 'custom' ? null : now))
+      )
       return
     }
     void run(() => api.setVoice({ custom_address: address.trim() }))
@@ -370,7 +384,7 @@ export default function VoiceCard(): JSX.Element {
 
       {notice && (
         <p className="text-xs text-muted" role="status" aria-live="polite">
-          {t(notice)}
+          {notice}
         </p>
       )}
 
