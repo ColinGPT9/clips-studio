@@ -1067,6 +1067,13 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
 
     voice_api.install(app, config=config, data_dir=data_dir, session_secret=desktop_session)
 
+    # Settings > Advanced settings > Local server (LM Studio and others, #363):
+    # an OpenAI-compatible server the person already runs. Guarded like voice.
+    from server import local_server_api
+
+    local_server_api.install(app, config=config, db=db, data_dir=data_dir, settings_path=settings_path,
+                             session_secret=desktop_session, ai_status=app.state.ai_status)
+
     # The voice-over tool (the editor's Text to speech pane, AI Chat and the
     # MCP tool): a script spoken by the person's voice onto the clip's editor
     # project as its own voice track (server/voiceover_api.py).
@@ -4120,6 +4127,10 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
     @app.post("/models/activate")
     def activate_model(body: ModelIn):
         from llm.manager import installed_models, switch_model
+
+        if body.tag.strip().startswith("local_server/"):
+            # Only the Local server switch in Advanced settings turns it on.
+            raise HTTPException(400, "Turn the local server on in Settings > Advanced settings.")
 
         try:
             installed = {m["name"] for m in installed_models(ollama_host)}

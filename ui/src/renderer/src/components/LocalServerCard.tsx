@@ -1,0 +1,306 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { LOCAL_SERVER_HINT } from '../lib/aiSetup'
+import { api } from '../lib/api'
+import { t } from '../lib/i18n'
+import type { LocalServerTest, LocalServerView } from '../lib/types'
+
+/** Fired when the app's AI changes here or in the AI card, so each follows. */
+export const AI_CHANGED = 'clips-kitty-ai-changed'
+/** Opens Advanced settings with this section expanded (AI Chat, preflight). */
+export const OPEN_LOCAL_SERVER = 'clips-kitty-open-local-server'
+
+function message(e: unknown): string {
+  return t(e instanceof Error ? e.message : String(e))
+}
+
+/** Settings > Advanced settings > Local server (LM Studio and others), #363.
+ *  An AI app the person already runs on this PC or their home network. Closed
+ *  by default: the normal setup is Ollama in the AI card, and nothing here
+ *  changes until the switch is turned on. Clips Kitty installs, downloads and
+ *  starts nothing: it only connects. The engine makes every request. */
+export default function LocalServerCard(): JSX.Element {
+  const [open, setOpen] = useState(false)
+  const [view, setView] = useState<LocalServerView | null>(null)
+  const [address, setAddress] = useState('')
+  const [models, setModels] = useState<{ id: string; name: string }[]>([])
+  const [listError, setListError] = useState('')
+  const [needsKey, setNeedsKey] = useState(false)
+  const [key, setKey] = useState('')
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [testing, setTesting] = useState(false)
+  const [result, setResult] = useState<LocalServerTest | null>(null)
+  const ref = useRef<HTMLDivElement>(null)
+
+  const load = useCallback(async () => {
+    try {
+      const next = await api.localServer()
+      setView(next)
+      setAddress(next.address)
+      setNeedsKey(next.has_key)
+    } catch {
+      // an engine without the feature: nothing to show
+    }
+  }, [])
+
+  const refreshModels = useCallback(async () => {
+    setListError('')
+    try {
+      setModels((await api.localServerModels()).models)
+    } catch (e) {
+      setModels([])
+      setListError(message(e))
+    }
+  }, [])
+
+  useEffect(() => {
+    void load()
+    const follow = (): void => void load()
+    const reveal = (): void => {
+      setOpen(true)
+      setTimeout(() => ref.current?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 50)
+    }
+    window.addEventListener(AI_CHANGED, follow)
+    window.addEventListener(OPEN_LOCAL_SERVER, reveal)
+    try {
+      if (sessionStorage.getItem(LOCAL_SERVER_HINT)) {
+        sessionStorage.removeItem(LOCAL_SERVER_HINT)
+        reveal()
+      }
+    } catch {
+      // storage unavailable: Settings still opens, just with the section closed
+    }
+    return () => {
+      window.removeEventListener(AI_CHANGED, follow)
+      window.removeEventListener(OPEN_LOCAL_SERVER, reveal)
+    }
+  }, [load])
+
+  useEffect(() => {
+    if (open && view) void refreshModels()
+    // Only when opened, or when the saved address changes.
+  }, [open, view?.address])
+
+  const run = async (fn: () => Promise<LocalServerView | null>): Promise<boolean> => {
+    setBusy(true)
+    setError('')
+    try {
+      const next = await fn()
+      if (next) setView(next)
+      return true
+    } catch (e) {
+      setError(message(e))
+      return false
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const saveAddress = async (): Promise<void> => {
+    const value = address.trim()
+    if (!view || value === view.address) return
+    setResult(null)
+    const ok = await run(() => api.saveLocalServer({ address: value }))
+    if (!ok) setAddress(view.address)
+  }
+
+  const chooseModel = async (model: string): Promise<void> => {
+    setResult(null)
+    if (await run(() => api.saveLocalServer({ model }))) window.dispatchEvent(new Event(AI_CHANGED))
+  }
+
+  const test = async (): Promise<void> => {
+    if (testing) return // a second press while one runs is ignored
+    setTesting(true)
+    setError('')
+    setResult(null)
+    try {
+      setResult(await api.testLocalServer())
+      await load()
+    } catch (e) {
+      setError(message(e))
+    } finally {
+      setTesting(false)
+    }
+  }
+
+  const use = async (on: boolean): Promise<void> => {
+    const ok = await run(async () => (await api.useLocalServer(on)).local_server_view)
+    if (ok) window.dispatchEvent(new Event(AI_CHANGED))
+  }
+
+  const tested = view && view.model ? view.tested[view.model] : undefined
+
+  return (
+    <div ref={ref} className="space-y-3 border-t border-raised/60 pt-3">
+      <button
+        type="button"
+        className="flex items-center gap-2 text-sm font-medium"
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+        title={t(
+          'Use an AI app you already run, like LM Studio or Jan, instead of Ollama. For people who already have one set up.'
+        )}
+      >
+        <span aria-hidden>{open ? '▾' : '▸'}</span>
+        {t('Local server (LM Studio and others)')}
+        {view?.in_use && <span className="text-xs text-success">{t('in use')}</span>}
+      </button>
+
+      {open && !view && <p className="text-sm text-muted">{t('Loading…')}</p>}
+
+      {open && view && (
+        <div className="space-y-3 pl-5">
+          <label className="block space-y-1">
+            <span
+              className="text-sm"
+              title={t(
+                'Where your server app listens. Common ones: LM Studio 1234, Jan 1337, KoboldCpp 5001, llama-server 8080, Ollama 11434.'
+              )}
+            >
+              {t('Address')}
+            </span>
+            <input
+              className="input !py-1 text-sm"
+              value={address}
+              placeholder={view.default_address}
+              disabled={busy}
+              onChange={(e) => setAddress(e.target.value)}
+              onBlur={() => void saveAddress()}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') void saveAddress()
+              }}
+            />
+          </label>
+
+          <label className="flex items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              checked={needsKey}
+              disabled={busy}
+              onChange={(e) => {
+                setNeedsKey(e.target.checked)
+                if (!e.target.checked && view.has_key) void run(() => api.deleteLocalServerKey())
+              }}
+            />
+            {t('This server needs a key')}
+          </label>
+          {needsKey && (
+            <div className="flex gap-2 items-center">
+              <input
+                type="password"
+                className="input !py-1 text-sm"
+                value={key}
+                placeholder={view.has_key ? `••••${view.key_tail}` : t('Server key')}
+                aria-label={t('Server key')}
+                disabled={busy}
+                onChange={(e) => setKey(e.target.value)}
+              />
+              <button
+                type="button"
+                className="btn-ghost text-sm"
+                disabled={busy || !key.trim()}
+                onClick={async () => {
+                  if (await run(() => api.putLocalServerKey(key))) setKey('')
+                }}
+              >
+                {t('Save')}
+              </button>
+            </div>
+          )}
+
+          <div className="flex gap-2 items-center">
+            <select
+              className="input !py-1 text-sm"
+              value={view.model}
+              aria-label={t('Model')}
+              disabled={busy}
+              onChange={(e) => void chooseModel(e.target.value)}
+            >
+              <option value="">{t('Pick a model')}</option>
+              {view.model && !models.some((m) => m.id === view.model) && (
+                <option value={view.model}>{view.model}</option>
+              )}
+              {models.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.name}
+                </option>
+              ))}
+            </select>
+            <button
+              type="button"
+              className="btn-ghost text-sm"
+              disabled={busy}
+              onClick={() => void refreshModels()}
+            >
+              {t('Refresh')}
+            </button>
+            <button type="button" className="btn-ghost text-sm" disabled={busy} onClick={() => void test()}>
+              {testing ? t('Testing...') : t('Test')}
+            </button>
+          </div>
+          {listError && <p className="text-xs text-muted">{listError}</p>}
+          {testing && (
+            <p className="text-xs text-muted">{t('The first answer can take a minute while your server loads the model.')}</p>
+          )}
+
+          {result && (
+            <ul className="space-y-1 text-xs" aria-label={t('Test results')}>
+              {result.steps.map((s) => (
+                <li key={s.id} className={s.ok ? 'text-success' : 'text-red-400'}>
+                  <span
+                    aria-hidden
+                    title={
+                      s.id === 'json' && !s.ok
+                        ? t('Clip picking needs answers in JSON. Instruct models of 7B or more usually manage it.')
+                        : undefined
+                    }
+                  >
+                    {s.ok ? '✓' : '✗'}
+                  </span>{' '}
+                  {t(s.message)}
+                </li>
+              ))}
+              <li className="text-ink">{t(result.summary)}</li>
+            </ul>
+          )}
+          {!result && tested && (
+            <p className="text-xs text-muted">
+              {t('Last test:')} {tested.json ? t('clip picking works') : t('clip picking does not work')},{' '}
+              {tested.tools === true
+                ? t('AI Chat works')
+                : tested.tools === false
+                  ? t('AI Chat does not work')
+                  : t('AI Chat not checked')}
+            </p>
+          )}
+
+          <label
+            className="flex items-center gap-2 text-sm"
+            title={t(
+              'When on, Clips Kitty uses this server instead of the AI chosen above. Choosing another AI above turns this off.'
+            )}
+          >
+            <input
+              type="checkbox"
+              checked={view.in_use}
+              disabled={busy || (!view.in_use && !view.model)}
+              onChange={(e) => void use(e.target.checked)}
+            />
+            {t('Use for clip picking and AI Chat')}
+          </label>
+          <p className="text-xs text-muted">
+            {t(view.privacy)}
+            {view.loopback === false && (
+              <>
+                {' '}
+                {t('Your transcripts go to the computer at this address on your network.')}
+              </>
+            )}
+          </p>
+          {error && <p className="text-xs text-red-400">{error}</p>}
+        </div>
+      )}
+    </div>
+  )
+}

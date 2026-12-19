@@ -25,16 +25,24 @@ export default function Models(): JSX.Element {
   // A cloud provider in use on the user's own key: local models are then
   // only needed to switch back, and Ollama not running is not a problem.
   const [cloud, setCloud] = useState('')
+  // The person's own local server (Advanced settings), by model, or ''.
+  const [server, setServer] = useState('')
   useEffect(() => {
     api
       .ai()
       .then((s) => {
         const label = s.providers.find((p) => p.id === s.active.provider)?.label
-        setCloud(s.active.local ? '' : `${label ?? s.active.provider} (${s.active.model})`)
+        setServer(s.active.server ? s.active.model : '')
+        setCloud(s.active.local || s.active.server ? '' : `${label ?? s.active.provider} (${s.active.model})`)
       })
       .catch(() => setCloud(''))
   }, [])
-  const cloudNote = cloud && (
+  const cloudNote = server ? (
+    <div className="card text-sm">
+      {t("You're using your local server")} (<span className="text-ink">{server}</span>),{' '}
+      {t('chosen in Advanced settings. Local models are only needed if you switch back to running AI with Ollama.')}
+    </div>
+  ) : cloud && (
     <div className="card text-sm">
       You&apos;re using <span className="text-ink">{cloud}</span> with your own API key, chosen in{' '}
       <button className="text-accent hover:underline" onClick={() => window.dispatchEvent(new Event('open-settings'))}>

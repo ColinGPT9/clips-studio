@@ -930,10 +930,33 @@ export interface AISignIn {
 }
 
 export interface AIStatus {
-  active: { provider: string; model: string; local: boolean }
+  /** `server` is true while the person's own local server (Settings >
+   *  Advanced settings > Local server) picks the clips. */
+  active: { provider: string; model: string; local: boolean; server?: boolean }
   transcription: { backend: string; model: string }
   providers: AIProvider[]
   signin?: AISignIn[]
+  local_server?: { label: string; model: string; in_use: boolean }
+}
+
+/** Settings > Advanced settings > Local server. Never carries the key. */
+export interface LocalServerView {
+  address: string
+  default_address: string
+  model: string
+  in_use: boolean
+  has_key: boolean
+  key_tail: string
+  tested: Record<string, { json: boolean; tools: boolean | null; at: number }>
+  privacy: string
+  /** True on this PC, false on another machine on the network, null when the address can't be used. */
+  loopback: boolean | null
+}
+
+export interface LocalServerTest {
+  ok: boolean
+  steps: { id: 'reachable' | 'models' | 'json' | 'tools'; ok: boolean; message: string }[]
+  summary: string
 }
 
 export interface AIModel {

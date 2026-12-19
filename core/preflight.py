@@ -247,6 +247,27 @@ def check_cloud_ai(provider: str, model: str, data_dir) -> Check:
     return Check(name="ai", ok=True, detail=f"{spec.label} · {model} (your API key)")
 
 
+def check_local_server(model: str, data_dir) -> Check:
+    """The person's own local server (Settings > Advanced settings): is the
+    address allowed, a model chosen, and does something answer there? A
+    half-second connect, no request: a check on every page load must not
+    make the server load a model."""
+    from llm.providers import local_server as ls
+
+    fix = "Start your local server, or turn it off in Settings > Advanced settings."
+    try:
+        target = ls.target_for(data_dir)
+    except ls.NotAllowed as e:
+        return Check(name="ai", ok=False, detail=str(e), fix=fix)
+    if not model:
+        return Check(name="ai", ok=False, detail=ls.PICK_MODEL, fix=fix)
+    if not ls.reachable(target, 0.5):
+        from llm.providers.http import NOT_RUNNING
+
+        return Check(name="ai", ok=False, detail=NOT_RUNNING.format(where=target.where), fix=fix)
+    return Check(name="ai", ok=True, detail=f"Local server · {model}")
+
+
 def check_cloud_transcription(provider: str, data_dir) -> Check:
     """Online transcription on the user's own key: is the key saved?"""
     from llm.providers.catalog import get
@@ -638,6 +659,9 @@ def run(config: dict) -> Preflight:
         # gemma:7b made the check demand a model nobody had chosen.
         model = (llm.get("backend") or config.get("model") or "").split("/")[-1]
         pf.checks += check_ollama(host, model)
+    elif provider == "local_server":
+        data_dir = llm.get("data_dir") or config.get("paths", {}).get("data_dir", "data")
+        pf.checks.append(check_local_server(cloud_model, data_dir))
     else:
         # A cloud model on the user's own key needs neither Ollama nor a
         # download, so neither is checked: only that the key and model are set.

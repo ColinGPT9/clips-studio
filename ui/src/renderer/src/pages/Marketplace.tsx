@@ -1692,7 +1692,7 @@ function useCloudAI(): string {
       .then((s) => {
         const label = (id: string): string => s.providers.find((p) => p.id === id)?.label ?? id
         const parts: string[] = []
-        if (!s.active.local) parts.push(`${t('AI')}: ${label(s.active.provider)}`)
+        if (!s.active.local && !s.active.server) parts.push(`${t('AI')}: ${label(s.active.provider)}`)
         if (s.transcription.backend !== 'local') parts.push(`${t('transcription')}: ${label(s.transcription.backend)}`)
         if (live) setCloud(parts.join(', '))
       })

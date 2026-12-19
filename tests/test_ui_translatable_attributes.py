@@ -24,6 +24,7 @@ FILES = (
     "components/ExportSettingsCard.tsx",
     "components/ExportProgress.tsx",
     "components/VoiceCard.tsx",
+    "components/LocalServerCard.tsx",
     "components/Assistant.tsx",
     "components/AssistantModelPicker.tsx",
     "components/AssistantPanel.tsx",

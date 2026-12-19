@@ -22,13 +22,13 @@ from fastapi.responses import HTMLResponse
 from pydantic import BaseModel
 
 from core.scrub import redact_secrets
-from llm.providers import keys, oauth
+from llm.providers import keys, local_server, oauth
 from llm.providers.adapters import adapter_for
 from llm.providers.base import LLMError
 from llm.providers.catalog import PROVIDERS, get
 from llm.providers.speech import list_stt_models
 from llm.signin import catalog as signin
-from llm.spec import LOCAL, is_local, parse_spec
+from llm.spec import LOCAL, LOCAL_SERVER, is_local, parse_spec
 
 # The local entry the UI lists first. Not a ProviderSpec: nothing about it is
 # a key, a bill or a request leaving the PC.
@@ -216,8 +216,15 @@ def install(app, *, config, db, data_dir, settings_path) -> None:
     def status() -> dict:
         provider, model = parse_spec(config["llm"].get("backend") or "")
         transcription = config.get("transcription") or {}
+        active = {"provider": provider, "model": model, "local": provider == LOCAL}
+        if provider == LOCAL_SERVER:
+            # The person's own server (Settings > Advanced settings > Local
+            # server): not a cloud key, not Ollama.
+            active["server"] = True
         return {
-            "active": {"provider": provider, "model": model, "local": provider == LOCAL},
+            "active": active,
+            "local_server": {"label": "Local server", "model": local_server.load(data_path)["model"],
+                             "in_use": provider == LOCAL_SERVER},
             "transcription": {"backend": str(transcription.get("backend") or "local"),
                               "model": str(transcription.get("model") or "")},
             "providers": [LOCAL_ENTRY] + [
@@ -231,6 +238,9 @@ def install(app, *, config, db, data_dir, settings_path) -> None:
             # (llm/signin/). Only the ones whose runtime this build has.
             "signin": [_plan_view(plan) for plan in signin.all_for(data_path) if plan.available()],
         }
+
+    # The local server's switch answers with the same status (server/local_server_api.py).
+    app.state.ai_status = status
 
     @app.get("/ai")
     def ai_status():
@@ -343,6 +353,10 @@ def install(app, *, config, db, data_dir, settings_path) -> None:
         provider = body.provider.strip()
         model = body.model.strip()
         current = config["llm"].get("backend") or ""
+        if provider == LOCAL_SERVER:
+            # Only the Local server switch in Advanced settings turns it on, so
+            # what was in use before is always remembered.
+            raise HTTPException(400, "Turn the local server on in Settings > Advanced settings.")
         d = db()
         try:
             if provider == LOCAL:

@@ -296,6 +296,7 @@ class Worker(threading.Thread):
                     # model downloaded every video in it.
                     self._check_plan(db, cfg, payload)
                     self._check_local_model(db, vid, cfg["llm"], payload)
+                    self._check_local_server(db, vid, cfg["llm"], payload)
                     # Never race a half-written prefetch of THIS video; once it's
                     # settled, kick off the download of the NEXT queued video so
                     # it overlaps this job's GPU work.
@@ -1163,6 +1164,37 @@ class Worker(threading.Thread):
             # _with_usable_model finds the model that arrived meanwhile.
             return
         raise missing_model(configured)
+
+    @staticmethod
+    def _check_local_server(db: StateDB, vid: str | None, llm_cfg: dict, payload: dict) -> None:
+        """A job on the person's own local server (Settings > Advanced
+        settings) is checked before anything is downloaded: nothing answering
+        at its address ends the job now, saying so. Never a switch to another
+        AI. Same skips as _check_local_model: the jobs that need no model."""
+        from llm.spec import LOCAL_SERVER, parse_spec
+
+        if parse_spec(llm_cfg.get("backend") or "")[0] != LOCAL_SERVER:
+            return
+        if payload.get("pipeline") and not payload.get("longform"):
+            return
+        longform = payload.get("longform") or {}
+        if longform.get("mode") == "edited_stream":
+            made = vid and not payload.get("force") and db.shorts_made(vid)
+            if not longform.get("shorts") or made:
+                return
+        if (vid and not payload.get("longform") and not payload.get("force")
+                and db.shorts_made(vid)):
+            return
+        from llm.providers import http
+        from llm.providers import local_server as ls
+        from llm.providers.base import LLMError
+
+        try:
+            target = ls.target_for(llm_cfg.get("data_dir"))
+        except ls.NotAllowed as e:
+            raise LLMError("not_configured", str(e)) from None
+        if not ls.reachable(target):
+            raise LLMError("network", http.NOT_RUNNING.format(where=target.where))
 
     def _span(self, job_id: int) -> tuple[float, float] | None:
         with self._progress_lock:

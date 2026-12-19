@@ -1,0 +1,498 @@
+"""Settings > Advanced settings > Local server (LM Studio and others), #363.
+
+An OpenAI-compatible server the person already runs on this PC or their
+home network: LM Studio, Jan, llama.cpp's llama-server, KoboldCpp, or
+Ollama's own /v1. Clips Kitty installs, downloads and starts nothing: it only
+connects to what is already there.
+
+It is used exactly like a cloud provider (the chat_completions adapter,
+CloudBackend's shape), with three differences:
+
+- the address is checked here before every request: only loopback and
+  private-network addresses, and the request goes to the IP that passed the
+  check (never the typed text), so a name can't move it somewhere else;
+- http.send's local path: no proxy, no redirects, a size cap, no retries when
+  nothing answers, and sentences about a local server, not the internet;
+- an answer that can't be read as JSON, four times in a row, stops the job
+  with a plain sentence instead of keeping neutral clips.
+
+The choice is `llm.backend = "local_server/<model>"`, written by the
+section's switch only. The rest (address, model, the last Test per model,
+the backend that was in use before) is one small JSON file in the data
+folder: an installed build never receives new settings.yaml keys. The
+optional key is in the app's credential store (llm/providers/keys.py).
+"""
+
+from __future__ import annotations
+
+import copy
+import ipaddress
+import json
+import os
+import re
+import socket
+import threading
+import time
+from dataclasses import dataclass, replace
+from pathlib import Path
+from urllib.parse import urlsplit
+
+from llm.base import ChatTurn, LLMBackend
+from llm.providers import keys
+from llm.providers.adapters import chat_completions
+from llm.providers.base import LLMError, ModelInfo, ProviderSpec
+from llm.spec import LOCAL_SERVER
+
+FILE = "local_server.json"
+DEFAULT_ADDRESS = "http://127.0.0.1:1234"
+MAX_MODELS = 500
+# A model id goes into the `model:` line of settings.yaml unquoted.
+MODEL_ID = re.compile(r"^[A-Za-z0-9._:/@+-]{1,200}$")
+# Four unreadable JSON answers in a row (two window batches with their retry).
+NO_JSON_LIMIT = 4
+
+DEFAULTS: dict = {"address": DEFAULT_ADDRESS, "model": "", "previous_backend": "", "tested": {}}
+
+PRIVACY = "Runs on your own computer or network. Nothing is sent to Clips Kitty or a cloud service."
+
+# ---- the sentences people see (the UI translates them by their English) ----
+
+NOT_SET_UP = "Enter your local server's address and pick a model first."
+NOT_ALLOWED = ("Only a server on this computer or your home network can be used here. For cloud AI, use "
+               "the AI card above.")
+NOT_HTTP = "Use an address that starts with http://, like http://127.0.0.1:1234."
+OWN_PORT = "That address is Clips Kitty itself. Enter the address your server app shows."
+BAD_MODEL_NAME = "This model name can't be used. Rename it in your local server, or pick another."
+PICK_MODEL = "Pick a model first."
+REACHABLE = "Your local server is answering at {where}."
+MODELS_FOUND = "{n} model(s) found."
+NO_MODELS = "Your server is running but lists no models. Load or download a model in your server app first."
+MODEL_GONE = "Your server doesn't list {model} any more. Pick a model from the list."
+JSON_OK = "Clip picking will work with {model}."
+NO_JSON = ("{model} didn't answer in the way Clips Kitty needs, so it can't pick clips. Try a bigger or "
+           "newer model.")
+TOOLS_OK = "AI Chat can use {model}."
+NO_TOOLS = ("AI Chat can't use {model}. Clip picking can still use it. For AI Chat, pick a model your "
+            "server app marks for tool use.")
+ALL_OK = 'Everything works. Turn on "Use for clip picking and AI Chat" to use it.'
+JSON_ONLY = "Works for clip picking, not for AI Chat."
+
+SPEC = ProviderSpec(
+    id=LOCAL_SERVER,
+    label="Local server",
+    adapter="chat_completions",
+    base_url="",
+    key_label="Server key",
+    key_url="",
+    pricing_url="",
+    privacy=PRIVACY,
+    local=True,
+    timeout=600,
+    tier=1,
+)
+
+# Ports that are Clips Kitty's own on this PC (the engine, the remote-render
+# gateway): a loopback address on one of them is refused, so the key and the
+# transcript never go to the app's own API by a mistyped port. Filled in by
+# server/local_server_api.py.
+OWN_PORTS: set[int] = set()
+
+_lock = threading.Lock()
+
+
+class NotAllowed(ValueError):
+    """The address can't be used; str(e) is the sentence to show."""
+
+
+# ---- the address rule --------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Target:
+    ip: str              # the checked IP the request goes to
+    port: int
+    path: str            # "/v1" unless the person typed one
+    host_header: str     # "" for an IP; "<name>:<port>" for a .local name
+    where: str           # how the person wrote it, host:port, for sentences
+
+    @property
+    def base(self) -> str:
+        host = f"[{self.ip}]" if ":" in self.ip else self.ip
+        return f"http://{host}:{self.port}{self.path}"
+
+    @property
+    def loopback(self) -> bool:
+        return ipaddress.ip_address(self.ip).is_loopback
+
+
+_V4_ALLOWED = [ipaddress.ip_network(n) for n in ("127.0.0.0/8", "10.0.0.0/8", "172.16.0.0/12",
+                                                  "192.168.0.0/16")]
+
+
+def _allowed_ip(ip: ipaddress._BaseAddress) -> bool:
+    if isinstance(ip, ipaddress.IPv6Address):
+        if ip.ipv4_mapped is not None:
+            ip = ip.ipv4_mapped
+        else:
+            return ip == ipaddress.IPv6Address("::1")
+    return any(ip in net for net in _V4_ALLOWED)
+
+
+def _resolve(name: str, port: int) -> list[str]:
+    infos = socket.getaddrinfo(name, port, type=socket.SOCK_STREAM)
+    return sorted({str(info[4][0]).split("%")[0] for info in infos})
+
+
+# Replaced in tests: no test looks a name up for real.
+resolver = _resolve
+
+
+def server_base(address: str) -> Target:
+    """Where `address` points, checked, or NotAllowed with the sentence.
+
+    Accepts "127.0.0.1:1234", "http://localhost:1234", "http://[::1]:8080/v1",
+    "http://192.168.1.20:1234", "http://studio-pc.local:1234". Refuses https,
+    a user name, anything that isn't a plain IP, "localhost" or a *.local
+    name, and any address outside loopback and the private ranges.
+    """
+    text = (address or "").strip()
+    if not text:
+        raise NotAllowed(NOT_SET_UP)
+    if "\\" in text or any(ord(c) < 33 or ord(c) == 127 for c in text):
+        raise NotAllowed(NOT_ALLOWED)
+    if "://" not in text:
+        text = "http://" + text
+    try:
+        parts = urlsplit(text)
+        port = parts.port
+    except ValueError:
+        raise NotAllowed(NOT_ALLOWED) from None
+    if parts.scheme.lower() != "http":
+        raise NotAllowed(NOT_HTTP)
+    if "@" in parts.netloc or parts.username is not None or parts.password is not None:
+        raise NotAllowed(NOT_ALLOWED)
+    raw_host = parts.hostname or ""
+    if "%" in raw_host or "%" in parts.netloc:
+        raise NotAllowed(NOT_ALLOWED)  # IPv6 zone ids
+    host = raw_host.lower()
+    if host.endswith("."):
+        host = host[:-1]
+    if not host:
+        raise NotAllowed(NOT_ALLOWED)
+    port = 80 if port is None else port
+    if not 1 <= port <= 65535:
+        raise NotAllowed(NOT_ALLOWED)
+    shown_host = f"[{host}]" if ":" in host else host
+    where = f"{shown_host}:{port}"
+    path = parts.path.rstrip("/") or "/v1"
+
+    host_header = ""
+    if host == "localhost":
+        ip_text = "127.0.0.1"  # never looked up
+    elif host.endswith(".local") and len(host) > len(".local"):
+        try:
+            found = resolver(host, port)
+        except (OSError, UnicodeError):
+            found = []
+        ips = []
+        for value in found:
+            try:
+                ips.append(ipaddress.ip_address(value))
+            except ValueError:
+                raise NotAllowed(NOT_ALLOWED) from None
+        if not ips or not all(_allowed_ip(ip) for ip in ips):
+            raise NotAllowed(NOT_ALLOWED)
+        ip_text = str(ips[0].ipv4_mapped or ips[0]) if isinstance(ips[0], ipaddress.IPv6Address) else str(ips[0])
+        host_header = f"{host}:{port}"
+    else:
+        try:
+            ip = ipaddress.ip_address(host)
+        except ValueError:
+            raise NotAllowed(NOT_ALLOWED) from None
+        if not _allowed_ip(ip):
+            raise NotAllowed(NOT_ALLOWED)
+        if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+            ip = ip.ipv4_mapped
+        ip_text = str(ip)
+    target = Target(ip=ip_text, port=port, path=path, host_header=host_header, where=where)
+    if target.loopback and port in OWN_PORTS:
+        raise NotAllowed(OWN_PORT)
+    return target
+
+
+def spec_for(target: Target) -> ProviderSpec:
+    """The provider spec for one request: the checked IP in the address, the
+    typed name only in the Host header."""
+    header = {"Host": target.host_header} if target.host_header else {}
+    return replace(SPEC, base_url=target.base, where=target.where, extra_headers=lambda: dict(header))
+
+
+# ---- the store -----------------------------------------------------------
+
+
+def _path(data_dir) -> Path:
+    return Path(data_dir) / FILE
+
+
+def _clean(value) -> dict:
+    out = copy.deepcopy(DEFAULTS)
+    if not isinstance(value, dict):
+        return out
+    if isinstance(value.get("address"), str):
+        out["address"] = value["address"].strip()[:300]
+    model = value.get("model")
+    if isinstance(model, str) and (not model or MODEL_ID.match(model)):
+        out["model"] = model
+    prev = value.get("previous_backend")
+    if isinstance(prev, str) and len(prev) <= 300 and "\n" not in prev:
+        out["previous_backend"] = prev.strip()
+    tested = value.get("tested")
+    if isinstance(tested, dict):
+        for name, result in list(tested.items())[:MAX_MODELS]:
+            if isinstance(name, str) and MODEL_ID.match(name) and isinstance(result, dict):
+                tools = result.get("tools")
+                out["tested"][name] = {"json": result.get("json") is True,
+                                       "tools": tools if isinstance(tools, bool) else None,
+                                       "at": float(result.get("at") or 0)}
+    return out
+
+
+def load(data_dir) -> dict:
+    if data_dir is None:
+        return copy.deepcopy(DEFAULTS)
+    try:
+        return _clean(json.loads(_path(data_dir).read_text(encoding="utf-8")))
+    except (OSError, ValueError):
+        return copy.deepcopy(DEFAULTS)
+
+
+def save(data_dir, value: dict) -> dict:
+    merged = _clean(value)
+    path = _path(data_dir)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    part = path.with_name(path.name + ".part")
+    part.write_text(json.dumps(merged, ensure_ascii=False, indent=2), encoding="utf-8")
+    os.replace(part, path)
+    return merged
+
+
+def update(data_dir, **changes) -> dict:
+    with _lock:
+        current = load(data_dir)
+        for key, value in changes.items():
+            if value is not None and key in current:
+                current[key] = value
+        return save(data_dir, current)
+
+
+def record_test(data_dir, model: str, json_ok: bool, tools: bool | None) -> dict:
+    with _lock:
+        current = load(data_dir)
+        current["tested"][model] = {"json": json_ok, "tools": tools, "at": time.time()}
+        return save(data_dir, current)
+
+
+def tools_known(data_dir, model: str) -> bool | None:
+    """What the last Test said about AI Chat for `model`: True, False, or
+    None when it hasn't been tested."""
+    result = load(data_dir)["tested"].get(model)
+    return None if result is None else result.get("tools")
+
+
+def valid_model(model: str) -> bool:
+    return bool(MODEL_ID.match(model or ""))
+
+
+def target_for(data_dir) -> Target:
+    return server_base(load(data_dir)["address"])
+
+
+def reachable(target: Target, seconds: float = 2.0) -> bool:
+    """Whether something accepts a connection at the checked address."""
+    try:
+        with socket.create_connection((target.ip, target.port), timeout=seconds):
+            return True
+    except OSError:
+        return False
+
+
+# ---- the backend -------------------------------------------------------------
+
+
+def _readable_json(text: str) -> bool:
+    start, end = text.find("{"), text.rfind("}")
+    if start < 0 or end <= start:
+        start, end = text.find("["), text.rfind("]")
+        if start < 0 or end <= start:
+            return False
+    try:
+        json.loads(text[start:end + 1])
+        return True
+    except ValueError:
+        return False
+
+
+class LocalServerBackend(LLMBackend):
+    supports_schema = True
+
+    def __init__(self, model: str, data_dir):
+        self.model = model
+        self.data_dir = data_dir
+        self._unreadable = 0
+        self._count_lock = threading.Lock()
+
+    def _keyed(self) -> tuple[ProviderSpec, str]:
+        # The address is read and checked at the moment of the request, as a
+        # cloud backend reads its key: a .local name is looked up again and
+        # pinned to the IP that passed, every time.
+        if not self.model or self.data_dir is None:
+            raise LLMError("not_configured", NOT_SET_UP)
+        try:
+            target = target_for(self.data_dir)
+        except NotAllowed as e:
+            raise LLMError("not_configured", str(e)) from None
+        return spec_for(target), keys.load_key(self.data_dir, LOCAL_SERVER)
+
+    def generate(self, prompt: str, *, json_mode: bool = False, schema: dict | None = None) -> str:
+        spec, key = self._keyed()
+        text = chat_completions.generate(spec, key, self.model, prompt, json_mode=json_mode, schema=schema)
+        if json_mode or schema:
+            with self._count_lock:
+                if _readable_json(text):
+                    self._unreadable = 0
+                else:
+                    self._unreadable += 1
+                    if self._unreadable >= NO_JSON_LIMIT:
+                        raise LLMError("bad_response", NO_JSON.format(model=self.model))
+        return text
+
+    def chat(self, messages: list[dict], tools: list[dict]) -> ChatTurn:
+        spec, key = self._keyed()
+        return chat_completions.chat(spec, key, self.model, messages, tools)
+
+    @property
+    def name(self) -> str:
+        return f"{LOCAL_SERVER}/{self.model}"
+
+    def __repr__(self) -> str:
+        return f"LocalServerBackend({self.name})"
+
+
+# ---- listing and testing -------------------------------------------------------
+
+
+def list_models(data_dir, target: Target | None = None) -> list[ModelInfo]:
+    target = target or target_for(data_dir)
+    models = chat_completions.list_models(spec_for(target), keys.load_key(data_dir, LOCAL_SERVER))
+    return [m for m in models if valid_model(m.id)][:MAX_MODELS]
+
+
+_TEST_SCHEMA = {
+    "type": "object",
+    "properties": {"clips": {"type": "array", "items": {
+        "type": "object",
+        "properties": {"start": {"type": "number"}, "end": {"type": "number"},
+                       "score": {"type": "number"}, "title": {"type": "string"}},
+        "required": ["start", "end", "score", "title"], "additionalProperties": False}}},
+    "required": ["clips"],
+    "additionalProperties": False,
+}
+
+_TEST_TOOL = [{"type": "function", "function": {
+    "name": "say_ok", "description": "Say that everything is fine.",
+    "parameters": {"type": "object", "properties": {}, "required": []}}}]
+
+
+def _test_prompt() -> str:
+    """About a real chunk's size (some 6,000 tokens), so a server loaded with
+    a short context says so here rather than in the middle of a job."""
+    lines = []
+    for i in range(240):
+        minute, second = divmod(i * 7, 60)
+        lines.append(f"[{minute:02d}:{second:02d}] and then we went back to the start of the map, "
+                     f"which is where the whole thing really started to go wrong for us, honestly")
+    return ("You pick the best short clips from a stream transcript. Answer with JSON only, in the shape "
+            '{"clips": [{"start": seconds, "end": seconds, "score": 0-100, "title": "..."}]}. '
+            "Pick one clip.\n\nTranscript:\n" + "\n".join(lines))
+
+
+def run_test(data_dir, model: str = "") -> dict:
+    """The Test button: reachable, models, clip picking (JSON), AI Chat
+    (tools). Returns {ok, steps: [{id, ok, message}], summary, tools}."""
+    settings = load(data_dir)
+    model = (model or settings["model"]).strip()
+    steps: list[dict] = []
+
+    def done(summary: str) -> dict:
+        ok = bool(steps) and all(s["ok"] for s in steps) and len(steps) == 4
+        return {"ok": ok, "steps": steps, "summary": summary}
+
+    try:
+        target = server_base(settings["address"])
+    except NotAllowed as e:
+        steps.append({"id": "reachable", "ok": False, "message": str(e)})
+        return done(str(e))
+    chat_completions.forget_format(LOCAL_SERVER, model)
+    from llm.providers import http
+
+    if not reachable(target):
+        message = http.NOT_RUNNING.format(where=target.where)
+        steps.append({"id": "reachable", "ok": False, "message": message})
+        return done(message)
+    try:
+        listed = list_models(data_dir, target)
+    except LLMError as e:
+        steps.append({"id": "reachable", "ok": False, "message": e.message})
+        return done(e.message)
+    steps.append({"id": "reachable", "ok": True, "message": REACHABLE.format(where=target.where)})
+
+    if not listed:
+        steps.append({"id": "models", "ok": False, "message": NO_MODELS})
+        return done(NO_MODELS)
+    if not model:
+        steps.append({"id": "models", "ok": False, "message": PICK_MODEL})
+        return done(PICK_MODEL)
+    if not valid_model(model):
+        steps.append({"id": "models", "ok": False, "message": BAD_MODEL_NAME})
+        return done(BAD_MODEL_NAME)
+    if model not in {m.id for m in listed}:
+        message = MODEL_GONE.format(model=model)
+        steps.append({"id": "models", "ok": False, "message": message})
+        return done(message)
+    steps.append({"id": "models", "ok": True, "message": MODELS_FOUND.format(n=len(listed))})
+
+    spec, key = spec_for(target), keys.load_key(data_dir, LOCAL_SERVER)
+    json_ok = False
+    try:
+        answer = chat_completions.generate(spec, key, model, _test_prompt(), json_mode=True, schema=_TEST_SCHEMA)
+        json_ok = _readable_json(answer)
+        message = JSON_OK.format(model=model) if json_ok else NO_JSON.format(model=model)
+    except LLMError as e:
+        message = NO_JSON.format(model=model) if e.kind == "rejected" else e.message
+    steps.append({"id": "json", "ok": json_ok, "message": message})
+    if not json_ok and not reachable(target, 1.0):
+        record_test(data_dir, model, False, None)
+        return done(message)
+
+    tools_ok: bool | None = False
+    try:
+        turn = chat_completions.chat(spec, key, model, [
+            {"role": "system", "content": "You can call tools. When asked to call one, call it."},
+            {"role": "user", "content": "Call say_ok."}], _TEST_TOOL)
+        tools_ok = any(c.name == "say_ok" for c in turn.tool_calls)
+        tool_message = TOOLS_OK.format(model=model) if tools_ok else NO_TOOLS.format(model=model)
+    except LLMError as e:
+        if e.kind in ("rejected", "model_unavailable"):
+            tool_message = NO_TOOLS.format(model=model)
+        else:
+            tools_ok, tool_message = None, e.message
+    steps.append({"id": "tools", "ok": bool(tools_ok), "message": tool_message})
+    record_test(data_dir, model, json_ok, tools_ok)
+
+    if json_ok and tools_ok:
+        summary = ALL_OK
+    elif json_ok:
+        summary = JSON_ONLY
+    else:
+        summary = steps[2]["message"]
+    return done(summary)

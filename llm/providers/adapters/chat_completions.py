@@ -49,7 +49,7 @@ def generate(spec: ProviderSpec, key: str, model: str, prompt: str, *,
         if formats[index]:
             body["response_format"] = formats[index]
         try:
-            data = send(spec, key, "POST", "/chat/completions", json_body=spec.body_extras(body))
+            data = _send_generate(spec, key, body)
         except LLMError as e:
             # Only a refusal of the format is worth another try with a looser
             # one. The prompt asks for the same JSON either way, and every
@@ -70,6 +70,25 @@ def generate(spec: ProviderSpec, key: str, model: str, prompt: str, *,
         _working_format[(spec.id, model)] = index
         return _text(spec, data)
     raise last or LLMError("rejected", f"{spec.label} refused every way of asking for this answer.")
+
+
+def _send_generate(spec: ProviderSpec, key: str, body: dict) -> dict:
+    try:
+        return send(spec, key, "POST", "/chat/completions", json_body=spec.body_extras(body))
+    except LLMError as e:
+        # A local server may cap the output limit below what is asked; asked
+        # again with the old limit, as chat already does. Cloud: unchanged.
+        if not (spec.local and _limit_refused(e)):
+            raise
+        return send(spec, key, "POST", "/chat/completions",
+                    json_body=spec.body_extras({**body, "max_tokens": CHAT_FALLBACK_TOKENS}))
+
+
+def forget_format(provider: str, model: str = "") -> None:
+    """Ask a (provider, model) for the strictest format again next time: its
+    server may have been swapped behind the same address."""
+    for key in [k for k in _working_format if k[0] == provider and (not model or k[1] == model)]:
+        _working_format.pop(key, None)
 
 
 def chat(spec: ProviderSpec, key: str, model: str, messages: list[dict], tools: list[dict]) -> ChatTurn:

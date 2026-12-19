@@ -844,6 +844,31 @@ A cloud provider's failure fails the job with a message that says what to do
 (bad key, out of credit, rate limited, model not offered). Nothing ever falls
 back to another provider or to the local model.
 
+#### The person's own local server: `/ai/local-server`
+
+An OpenAI-compatible server the person already runs on this PC or their home
+network (LM Studio, Jan, llama-server, KoboldCpp, Ollama's `/v1`), set up in
+Settings > Advanced settings. These routes are internal: they need the
+`X-Clips-Kitty-Session` header and refuse a request from a web page, like the
+voice routes. The engine makes every request to the server; the key is never in
+an answer (`has_key`, `key_tail` only).
+
+| Route | What it does |
+|---|---|
+| `GET /ai/local-server` | `{"address", "default_address", "model", "in_use", "has_key", "key_tail", "tested", "privacy", "loopback"}`. `tested` is the last Test per model: `{"json", "tools", "at"}`. |
+| `PUT /ai/local-server` `{"address"?, "model"?}` | Saves them. Only `http://` on loopback (127.x, `localhost`, `::1`), 10.x, 172.16-31.x, 192.168.x or a `*.local` name that resolves only to those; anything else is `400` with a plain sentence. With `/v1` added when no path is given. |
+| `PUT /ai/local-server/key` `{"api_key"}` | Saves the optional key. |
+| `DELETE /ai/local-server/key` | Removes it. |
+| `GET /ai/local-server/models` | `{"models": [{"id", "name", "tools"}]}` from the server's `/models`; `409` when nothing answers. |
+| `POST /ai/local-server/test` `{"model"?}` | `{"ok", "steps": [{"id": "reachable" \| "models" \| "json" \| "tools", "ok", "message"}], "summary"}`. Spends one short generation and one tool call on the server. |
+| `POST /ai/local-server/use` `{"on"}` | On: `model` becomes `local_server/<model>` and the previous choice is remembered. Off: back to it (or Ollama when its key or sign-in has gone). Answers with `GET /ai`'s body. |
+
+While it is in use, `GET /ai` has `"active": {"provider": "local_server", "model", "local": false,
+"server": true}` and `"local_server": {"label", "model", "in_use": true}`. `POST /ai/activate` and
+`POST /models/activate` refuse a `local_server` choice (`400`): only the switch turns it on. A
+server that is not running fails a job before anything is downloaded, with a plain message, and
+nothing falls back to another AI.
+
 ## Languages and export
 
 ### `GET /languages`

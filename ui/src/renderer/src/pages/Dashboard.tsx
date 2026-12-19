@@ -86,7 +86,7 @@ export default function Dashboard({
     try {
       setVideos(await api.videos())
       setSettings(await api.settings())
-      setCloudModel(await api.ai().then(cloudModelLabel).catch(() => ''))
+      setCloudModel(await api.ai().then((s) => cloudModelLabel(s, t)).catch(() => ''))
       // An expanded row keeps the clips it fetched when it was opened, so
       // after a re-render it would go on showing the previous version. Re-read
       // whichever row is open rather than leaving it stale.

@@ -12,6 +12,14 @@ fixed were often broken in a way that only showed up on somebody else's machine.
 
 ### Added
 
+- **Use an AI app you already run.** Settings, Advanced settings has a new section, "Local server
+  (LM Studio and others)", for people who already run LM Studio, Jan, llama-server, KoboldCpp or
+  another OpenAI-compatible server on their PC or home network. Enter the address, pick a model,
+  press Test (it says whether clip picking and AI Chat will work with that model), then turn on
+  "Use for clip picking and AI Chat". Only addresses on this PC or your home network are accepted.
+  Clips Kitty installs, downloads and starts nothing; a server that stops makes the job stop with a
+  plain message, never a switch to another AI. The normal setup and the AI card are unchanged. (#363)
+
 - **Choose how many clips a video gives.** Each video on the Dashboard has **Max clips**. **Auto**
   makes every clip that passes the quality bar, as before. Pick a number, for example 3, and only
   the highest-scoring clips are made, so the video finishes sooner. The queue card shows the limit,
