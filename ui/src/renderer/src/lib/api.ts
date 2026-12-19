@@ -964,7 +964,7 @@ export const api = {
     }),
   deleteLocalServerKey: () => voiceRequest<LocalServerView>('/ai/local-server/key', { method: 'DELETE' }),
   localServerModels: () =>
-    voiceRequest<{ notice?: string; models: { id: string; name: string; tools: boolean | null }[] }>(
+    voiceRequest<{ notice?: string; note?: string; models: { id: string; name: string; tools: boolean | null }[] }>(
       '/ai/local-server/models'
     ),
   testLocalServer: (model = '') =>

@@ -188,7 +188,7 @@ def install(app, *, config: dict, db, data_dir, settings_path, session_secret: s
 
             raise HTTPException(409, http.NOT_RUNNING_AT.format(where=target.where))
         try:
-            listed = ls.list_models(data_path, target)
+            listed, unusable = ls.listed_models(data_path, target)
         except LLMError as e:
             raise HTTPException(400, redact_secrets(e.message)[:500]) from None
         saved = ls.load(data_path)
@@ -196,7 +196,8 @@ def install(app, *, config: dict, db, data_dir, settings_path, session_secret: s
         # The address was changed, or the model was removed: said here. Never
         # another model picked for the person.
         gone = bool(model and listed and model not in {m.id for m in listed})
-        return {"notice": ls.MODEL_GONE.format(model=model) if gone else "",
+        notice = ls.MODEL_GONE.format(model=model) if gone else ls.BAD_NAMES if unusable and not listed else ""
+        return {"notice": notice, "note": ls.SOME_BAD_NAMES if unusable and listed else "",
                 "models": [{"id": m.id, "name": m.name or m.id, "tools": (tested.get(m.id) or {}).get("tools")}
                            for m in listed]}
 

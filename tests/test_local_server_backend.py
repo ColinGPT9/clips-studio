@@ -496,6 +496,14 @@ def test_test_button_empty_and_missing_model(data, standin):
     assert ls.run_test(data)["summary"] == ls.MODEL_GONE.format(model="gone-model")
 
 
+def test_a_server_whose_model_names_cannot_be_used_is_not_called_empty(data, standin):
+    s = standin("path_names")
+    ls.update(data, address=s.address)
+    out = ls.run_test(data)
+    assert out["summary"] == ls.BAD_NAMES and "--alias" in ls.BAD_NAMES
+    assert [(step["id"], step["ok"]) for step in out["steps"]] == [("reachable", True), ("models", False)]
+
+
 def test_test_button_key_refused(data, standin):
     s = standin("needs_key")
     ls.update(data, address=s.address, model="standin-small")

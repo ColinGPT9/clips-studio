@@ -177,6 +177,7 @@ class Box:
         import json
         import time
 
+        from llm.providers import keys
         from llm.providers import local_server as ls
         from llm.providers.base import LLMError
         from llm.providers.http import NOT_RUNNING
@@ -187,7 +188,9 @@ class Box:
         group = {"id": LOCAL_SERVER, "label": LOCAL_SERVER_LABEL, "tier": 1, "local": False,
                  "has_key": True, "settings": False, "message": "", "models": []}
         # The Test results too: a Test that just said "no tools" counts now.
-        stamp = json.dumps([saved["address"], saved["model"], saved["tested"]], sort_keys=True)
+        # And the key: a list refused without it is asked for again.
+        stamp = json.dumps([saved["address"], saved["model"], saved["tested"],
+                            keys.key_tail(self.data_dir, LOCAL_SERVER)], sort_keys=True)
         with self._lock:
             cached = self._server_cache
         if cached and cached[1] != stamp:

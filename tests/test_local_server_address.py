@@ -80,17 +80,30 @@ def test_clips_kitty_own_port_refused_on_loopback_only(monkeypatch):
     assert ls.server_base("http://192.168.1.2:8765").port == 8765
 
 
-def test_local_name_allowed_only_when_every_address_is_private(monkeypatch):
-    answers = {"studio.local": ["192.168.1.20"], "mixed.local": ["192.168.1.20", "8.8.8.8"],
-               "public.local": ["8.8.8.8"]}
+def test_local_name_uses_only_its_private_addresses(monkeypatch):
+    answers = {"studio.local": ["192.168.1.20"], "public.local": ["8.8.8.8"], "none.local": [],
+               "v6.local": ["fe80::1", "2001:4860:4860::8888", "::"], "odd.local": ["not an address"],
+               # What Windows answers for a PC's own name, in any order.
+               "pc.local": ["fe80::1", "2001:4860:4860::8888", "192.168.1.20"],
+               "mixed.local": ["8.8.8.8", "192.168.1.20"]}
     monkeypatch.setattr(ls, "resolver", lambda name, port: answers[name])
     target = ls.server_base("http://studio.local:1234")
     assert target.base == "http://192.168.1.20:1234/v1"
     assert target.host_header == "studio.local:1234"
     assert target.where == "studio.local:1234"
-    for name in ("mixed.local", "public.local"):
+    for name in ("pc.local", "mixed.local"):
+        assert ls.server_base(f"http://{name}:1234").base == "http://192.168.1.20:1234/v1"
+    for name in ("public.local", "none.local", "v6.local", "odd.local"):
         with pytest.raises(ls.NotAllowed):
             ls.server_base(f"http://{name}:1234")
+
+
+def test_a_names_addresses_keep_windows_order(monkeypatch):
+    # The first one is used: sorted as text, a virtual switch's 172.x would
+    # come before the network's 192.168.x.
+    found = [(0, 0, 0, "", (ip, 1234)) for ip in ("fe80::1%12", "192.168.1.20", "172.28.0.1", "192.168.1.20")]
+    monkeypatch.setattr(ls.socket, "getaddrinfo", lambda *a, **k: found)
+    assert ls._resolve("pc.local", 1234) == ["fe80::1", "192.168.1.20", "172.28.0.1"]
 
 
 def test_local_name_is_pinned_to_the_ip_that_passed(monkeypatch):

@@ -70,6 +70,12 @@ PICK_MODEL = "Pick a model first."
 REACHABLE = "Your local server is answering at {where}."
 MODELS_FOUND = "{n} model(s) found."
 NO_MODELS = "Your server is running but lists no models. Load or download a model in your server app first."
+# The server does list models, but every name is one MODEL_ID refuses.
+BAD_NAMES = ("Your server is running, but Clips Kitty can't use its model names. Rename the model in your "
+             "server app with only letters, numbers, dots, dashes and underscores. For llama-server, "
+             "start it with --alias and a short name.")
+SOME_BAD_NAMES = ("Some of your server's models are not in this list: their names have spaces or other "
+                  "characters Clips Kitty can't use.")
 MODEL_GONE = "Your server doesn't list {model} any more. Pick a model from the list."
 JSON_OK = "Clip picking will work with {model}."
 NO_JSON = ("{model} didn't answer in the way Clips Kitty needs, so it can't pick clips. Try a bigger or "
@@ -147,7 +153,8 @@ def _allowed_ip(ip: ipaddress._BaseAddress) -> bool:
 
 def _resolve(name: str, port: int) -> list[str]:
     infos = socket.getaddrinfo(name, port, type=socket.SOCK_STREAM)
-    return sorted({str(info[4][0]).split("%")[0] for info in infos})
+    # In Windows' own order: the address most likely to answer comes first.
+    return list(dict.fromkeys(str(info[4][0]).split("%")[0] for info in infos))
 
 
 # Replaced in tests: no test looks a name up for real.
@@ -201,13 +208,18 @@ def server_base(address: str) -> Target:
             found = resolver(host, port)
         except (OSError, UnicodeError):
             found = []
+        # Windows also answers a PC's name with its fe80:: and public IPv6
+        # addresses. Only an allowed one is ever used: the request goes to
+        # that IP, never to the name.
         ips = []
         for value in found:
             try:
-                ips.append(ipaddress.ip_address(value))
+                ip = ipaddress.ip_address(value)
             except ValueError:
-                raise NotAllowed(NOT_ALLOWED) from None
-        if not ips or not all(_allowed_ip(ip) for ip in ips):
+                continue
+            if _allowed_ip(ip):
+                ips.append(ip)
+        if not ips:
             raise NotAllowed(NOT_ALLOWED)
         ip_text = str(ips[0].ipv4_mapped or ips[0]) if isinstance(ips[0], ipaddress.IPv6Address) else str(ips[0])
         host_header = f"{host}:{port}"
@@ -447,9 +459,16 @@ class LocalServerBackend(LLMBackend):
 
 
 def list_models(data_dir, target: Target | None = None) -> list[ModelInfo]:
+    return listed_models(data_dir, target)[0]
+
+
+def listed_models(data_dir, target: Target | None = None) -> tuple[list[ModelInfo], int]:
+    """The models that can be used, and how many more the server lists under a
+    name that can't (llama-server's can be the model file's whole path)."""
     target = target or target_for(data_dir)
     models = chat_completions.list_models(spec_for(target), keys.load_key(data_dir, LOCAL_SERVER))
-    return [m for m in models if valid_model(m.id)][:MAX_MODELS]
+    usable = [m for m in models if valid_model(m.id)]
+    return usable[:MAX_MODELS], len(models) - len(usable)
 
 
 _TEST_SCHEMA = {
@@ -522,15 +541,16 @@ def run_test(data_dir, model: str = "", *, in_use: str = "", chat: tuple | None 
         steps.append({"id": "reachable", "ok": False, "message": message})
         return done(message)
     try:
-        listed = list_models(data_dir, target)
+        listed, unusable = listed_models(data_dir, target)
     except LLMError as e:
         steps.append({"id": "reachable", "ok": False, "message": e.message})
         return done(e.message)
     steps.append({"id": "reachable", "ok": True, "message": REACHABLE.format(where=target.where)})
 
     if not listed:
-        steps.append({"id": "models", "ok": False, "message": NO_MODELS})
-        return done(NO_MODELS)
+        message = BAD_NAMES if unusable else NO_MODELS
+        steps.append({"id": "models", "ok": False, "message": message})
+        return done(message)
     if not model:
         steps.append({"id": "models", "ok": False, "message": PICK_MODEL})
         return done(PICK_MODEL)
