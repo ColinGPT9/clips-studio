@@ -70,7 +70,7 @@ def test_parts_are_placed_in_video_time_and_the_overlap_is_not_doubled(audio, mo
     assert [(w["word"], w["start"]) for w in words] == [
         ("Hello", 0.5), ("there.", 0.9), ("Welcome", 181.0), ("back", 181.4), ("Bye!", 363.0)]
     assert len(audio) == 3  # cancel checked before every part
-    assert all(c["headers"]["X-OpenRouter-Categories"] == "video-gen" for c in calls)
+    assert all(c["headers"]["X-OpenRouter-Categories"] == "video-gen,audio-gen" for c in calls)
     assert calls[0]["json"]["timestamp_granularities"] == ["segment", "word"]
     assert KEY not in json.dumps(calls[0]["json"])
 

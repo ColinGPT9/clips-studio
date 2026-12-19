@@ -95,7 +95,7 @@ def test_no_route_can_change_the_openrouter_attribution(env):
     assert openrouter.attribution_headers() == before == {
         "HTTP-Referer": "https://colingpt9.github.io/clips-studio/",
         "X-OpenRouter-Title": "Clips Kitty",
-        "X-OpenRouter-Categories": "video-gen",
+        "X-OpenRouter-Categories": "video-gen,audio-gen",
     }
 
 
