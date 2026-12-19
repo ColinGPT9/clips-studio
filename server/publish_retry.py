@@ -468,6 +468,9 @@ def retry_row(db, data_dir: Path, row, *, by_person: bool = False, now=None) -> 
         remember=False, accounts=accounts, keep_retries=not by_person,
         overrides=spec.get("overrides") or None,
         resend={"title": spec.get("title") or "", "text": spec.get("text") or ""},
+        # The plan it was spread on stays on the row when it goes at a set
+        # time, so a send that waits for room again keeps to it.
+        keep_plan=spec.get("plan") or None,
         **timing,
     )
     sent = bool(out.get("started"))

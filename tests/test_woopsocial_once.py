@@ -55,9 +55,9 @@ class FakeWoop:
                     raise Crash()
                 return fake.result(post)
 
-            def find_by_media(self, media_id, platforms):
+            def find_by_media(self, media_id, platforms, skip=()):
                 for post in fake.posts:
-                    if post["media"] == media_id:
+                    if post["media"] == media_id and post["id"] not in set(skip):
                         return fake.result(post)
                 return None
 

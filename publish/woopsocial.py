@@ -870,12 +870,16 @@ class WoopSocialPublisher:
             result.request_id = post_id
         return result
 
-    def find_by_media(self, media_id: str, platforms: list[str]) -> FanOutResult | None:
+    def find_by_media(self, media_id: str, platforms: list[str],
+                      skip=()) -> FanOutResult | None:
         """The post that carries this uploaded clip, if one was ever created.
 
         Answers the one question a crash between creating a post and recording
         it leaves open. WoopSocial takes no reference of ours, but every post
-        names its media, and each upload is used by exactly one post."""
+        names its media. One upload can be shared by the posts of one clip on
+        different platforms, so only these platforms' accounts are read, and
+        posts already known (`skip`, post ids) are passed over."""
+        skip = {str(s) for s in skip if s}
         wanted = {PLATFORMS[p] for p in platforms if p in PLATFORMS}
         accounts = [
             str(a.get("id") or "")
@@ -885,6 +889,7 @@ class WoopSocialPublisher:
         for entry in self.client.social_account_posts(accounts):
             for item in entry.get("content") or []:
                 for media in (item or {}).get("media") or []:
-                    if str((media or {}).get("mediaId") or "") == media_id and entry.get("postId"):
+                    if (str((media or {}).get("mediaId") or "") == media_id and entry.get("postId")
+                            and str(entry["postId"]) not in skip):
                         return self.check(str(entry["postId"]))
         return None

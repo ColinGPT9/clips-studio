@@ -36,8 +36,10 @@ fixed were often broken in a way that only showed up on somebody else's machine.
 - **Failed posts are tried again.** A post that failed because the service was busy is retried
   up to three times; one that hit the day's limit goes once into the next free slot. Others
   show their reason and a Try again button. Clips Kitty checks with the service first, so a
-  post is never sent twice. A post that waited for room goes out in its own slot, or the next
-  free one, so a backlog doesn't all post at once. (#347)
+  failed post that went out after all is not sent again. A post to several platforms that is
+  sent again uses one copy of the clip on WoopSocial for all of them. A post that waited for
+  room goes out in its own slot, or the next free one, on the plan it was set to, so a backlog
+  doesn't all post at once. (#347)
 
 ### Fixed
 

@@ -324,10 +324,12 @@ def install(app, *, config, db, data_dir, publish_worker=None) -> None:
             except ValueError as e:
                 raise HTTPException(400, str(e)) from e
             # The upload is in the ledger the moment it lands, and an earlier
-            # upload of this clip that no post took is used again.
+            # upload of this clip that no post took, or the copy another
+            # platform's post of it uses, is used again.
             publisher.on_uploaded = service.upload_recorder(d, project_id=project, clip_id=clip_id,
                                                             clip=clip)
-            publisher.reuse_media = service.reusable_media(d, clip, project)
+            publisher.reuse_media = service.reusable_media(d, clip, project,
+                                                           platforms=body.platforms)
             try:
                 result = publisher.start(
                     Path(clip["path"]),

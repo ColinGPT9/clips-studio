@@ -260,16 +260,29 @@ def send_spec(*, title: str, text: str, overrides: dict | None, accounts: dict |
     return json.dumps(spec, ensure_ascii=False)
 
 
-def reusable_media(db, clip, project_id: str) -> str:
-    """An upload of this clip that the app made and no post took, to be used
-    again instead of uploading once more.
+#: States of another platform's post whose copy of the clip a send may use
+#: too. A failed post's copy is left alone: WoopSocial keeps that post, and its
+#: copy is freed only once the app's re-post has gone out (superseded).
+SHARE_STATES = ("queued", "processing", "sending", "waiting_space", "published")
+
+
+def reusable_media(db, clip, project_id: str, platforms=None) -> str:
+    """A copy of this clip already on WoopSocial, to be used again instead of
+    uploading once more.
 
     A send that failed after its upload (the post refused, or no room on
     WoopSocial yet) used to leave that upload behind, one more on every try,
     in storage nothing in the app could free. Now the upload is in the ledger
     the moment it lands (post_id ''), and the next send of the same clip uses
-    it, provided the clip's file hasn't changed since. A copy that was freed
-    is never used again (freed_at)."""
+    it, provided the clip's file hasn't changed since.
+
+    With `platforms` (the ones this send goes to), the copy another platform's
+    post of this clip is using is taken too: WoopSocial takes one media id in
+    several posts, so a post to two platforms sent again one platform at a
+    time (the retry worker, Try again) needs one copy, not one per platform.
+    Never a copy this send's own platforms used before, nor one a failed post
+    uses. A copy that was freed is never used again (freed_at), and neither
+    is one uploaded before the clip's file last changed."""
     from datetime import datetime as _dt
     from pathlib import Path as _Path
 
@@ -286,9 +299,31 @@ def reusable_media(db, clip, project_id: str) -> str:
             "ORDER BY uploaded_at DESC LIMIT 1",
             (int(clip["id"]), str(project_id or ""), changed),
         ).fetchone()
+        if row is not None:
+            return str(row["media_id"])
+        if not platforms:
+            return ""
+        rows = [r for r in db.clip_publishes(int(clip["id"])) if r["provider"] == "woopsocial"]
     except Exception:   # no ledger to read: upload as always
         return ""
-    return str(row["media_id"]) if row is not None else ""
+    wanted = set(platforms)
+    own = [r for r in rows if r["platform"] in wanted]
+    avoid_media = {r["media_id"] for r in own if r["media_id"]}
+    avoid_media |= {r["media_id"] for r in rows if r["media_id"] and r["state"] == "failed"}
+    avoid_posts = {r["request_id"] for r in own if r["request_id"]}
+    others = sorted((r for r in rows if r["platform"] not in wanted and r["media_id"]
+                     and r["state"] in SHARE_STATES), key=lambda r: r["updated_at"] or "",
+                    reverse=True)
+    for other in others:
+        media_id = other["media_id"]
+        if media_id in avoid_media or (other["request_id"] or "") in avoid_posts:
+            continue
+        ledger = ledger_row(db, media_id)
+        if (ledger is None or ledger["freed_at"] or ledger["project_id"] != str(project_id or "")
+                or (ledger["uploaded_at"] or "") < changed or ledger["post_id"] in avoid_posts):
+            continue
+        return str(media_id)
+    return ""
 
 
 def upload_recorder(db, *, project_id: str, clip_id: int, clip):
@@ -639,6 +674,7 @@ def publish_clips(
     retrying: bool = False,
     keep_retries: bool = False,
     resend: dict | None = None,
+    keep_plan: dict | None = None,
 ) -> dict:
     """Publish a set of clips, optionally spaced out over time.
 
@@ -673,7 +709,10 @@ def publish_clips(
     to every connected account of each platform, as before. `retrying` is the
     retry worker sending a row it owns (server/publish_retry.py). `resend`
     ({title, text}) is that worker sending exactly what the first send said,
-    instead of building the text again from the clip.
+    instead of building the text again from the clip. `keep_plan`
+    ({per_day, gap_hours, day_start}) is the daily plan that first send was
+    spread on, kept on the rows when this send goes at a set time
+    (`start_at`), so one that waits for room again still keeps to it.
 
     When WoopSocial's storage is full, the app's own copies of clips that are
     already posted are freed (server/woopsocial_space.py, oldest first, only
@@ -715,6 +754,8 @@ def publish_clips(
     )
     # Kept with each send, so one that waits for room keeps to the plan.
     plan = {"per_day": per_day, "gap_hours": gap_hours, "day_start": day_start} if per_day else None
+    if plan is None and keep_plan and int(keep_plan.get("per_day") or 0) > 0:
+        plan = dict(keep_plan)
 
     # Exceptions, keyed by clip id. JSON turns integer keys into strings on
     # the way in, so both are accepted rather than one silently missing.
@@ -838,6 +879,9 @@ def publish_clips(
 
             post_links.prepare(db, destination_id=discord_destination_id, clip_id=clip_id,
                                platforms=wanted, provider="woopsocial")
+        # Read before this send's own rows are written: a copy its platforms
+        # used before is never the one it shares (reusable_media).
+        reuse = reusable_media(db, clip, project_id, platforms=wanted)
         uploaded: list[str] = []
         on_media = None
         if once:
@@ -848,7 +892,9 @@ def publish_clips(
                     "video_id": clip["video_id"] or "",
                     "start_s": clip["start_s"] or 0, "end_s": clip["end_s"] or 0,
                     "state": "sending", "post_id": "", "post_url": "", "error": "",
-                    "request_id": "", "media_id": "", "scheduled_for": when,
+                    # A shared copy is marked busy from here on, so making
+                    # room never frees it under this send (woopsocial_space).
+                    "request_id": "", "media_id": reuse, "scheduled_for": when,
                     # Kept from the start, so a post reconcile_sending adopts
                     # later still says what it said.
                     "caption": text, "visibility": visibility[platform],
@@ -871,7 +917,7 @@ def publish_clips(
         # upload of this clip that no post took is used instead of a new one.
         publisher.on_uploaded = upload_recorder(db, project_id=project_id, clip_id=clip_id,
                                                 clip=clip)
-        publisher.reuse_media = reusable_media(db, clip, project_id)
+        publisher.reuse_media = reuse
         # The smaller copy is made inside start() and can outlast the window
         # reconcile_sending allows a send (STALE_SENDING_SECONDS), so with the
         # copy on, a background send is held as under way until start() is
@@ -981,7 +1027,7 @@ def reconcile_sending(db, data_dir: Path, *, older_than: float = STALE_SENDING_S
     never_sent = "Clips Kitty stopped before this was sent. It is safe to send again."
     for (clip_id, media_id), group in groups.items():
         platforms = [r["platform"] for r in group]
-        found = None
+        found: list = []
         if media_id:
             try:
                 if publisher is None:
@@ -992,18 +1038,36 @@ def reconcile_sending(db, data_dir: Path, *, older_than: float = STALE_SENDING_S
                 # is freed only once its post was published, so a freed copy
                 # means the post exists and must never be sent again.
                 ledger = ledger_row(db, media_id)
-                if ledger is not None and ledger["post_id"]:
-                    found = publisher.check(ledger["post_id"])
-                else:
-                    found = publisher.find_by_media(media_id, platforms)
+                # A copy shared with another platform's post (reusable_media)
+                # names that post in the ledger, and other rows follow it:
+                # it is not this send's post, so this send's own is looked
+                # for by its media on its own platforms, those posts left out.
+                known = {r["request_id"] for r in db.conn.execute(
+                    "SELECT request_id FROM clip_publishes WHERE media_id = ? AND request_id != ''",
+                    (media_id,),
+                ).fetchall()}
+                if ledger is not None and ledger["post_id"] and ledger["post_id"] not in known:
+                    got = publisher.check(ledger["post_id"])
+                    got.outcomes = [o for o in got.outcomes if o.platform in platforms]
+                    found.append(got)
+                    known.add(ledger["post_id"])
+                covered = {o.platform for got in found for o in got.outcomes}
+                left = [p for p in platforms if p not in covered]
+                if left:
+                    got = publisher.find_by_media(media_id, left, skip=known)
+                    if got is not None:
+                        got.outcomes = [o for o in got.outcomes if o.platform in left]
+                        found.append(got)
             except PublishError:
                 continue  # unreachable now; a later refresh tries again
-        if found is not None and found.outcomes:
+        for got in found:
+            if not got.outcomes:
+                continue
             # The "sending" row already holds the post's identity, caption and
             # time; adopting it only learns the post's id and state.
-            record_refresh(db, clip_id, found)
+            record_refresh(db, clip_id, got)
             adopted += 1
-            platforms = [p for p in platforms if p not in {o.platform for o in found.outcomes}]
+            platforms = [p for p in platforms if p not in {o.platform for o in got.outcomes}]
         for platform in platforms:
             db.record_clip_publish(clip_id, platform, {"state": "failed", "error": never_sent})
             failed += 1
