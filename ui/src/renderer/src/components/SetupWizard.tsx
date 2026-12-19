@@ -7,6 +7,7 @@ import { t } from '../lib/i18n'
 import { offlineReason } from '../lib/offlineReason'
 import type { ModelPull, Preflight, PreflightCheck, SystemStats } from '../lib/types'
 import OpenRouterPrompt from './OpenRouterPrompt'
+import ExistingFolderLink from './ExistingFolderLink'
 import GpuSpeechRow, { speechDownloading, speechSize, useGpuSpeech } from './GpuSpeechRow'
 
 const DONE_KEY = 'setup-wizard-done'
@@ -384,6 +385,7 @@ export default function SetupWizard({ onClose }: { onClose: () => void }): JSX.E
                 This takes about a minute. We&apos;ll check everything is installed, then pick
                 an AI model that suits your graphics card.
               </p>
+              <ExistingFolderLink />
             </>
           )}
 

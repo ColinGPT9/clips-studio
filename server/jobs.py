@@ -25,7 +25,7 @@ import time
 import traceback
 from pathlib import Path
 
-from core import cancel, progress, queue
+from core import cancel, progress, queue, storage_hold
 from core.cancel import CancelledError
 from core.paths import discard
 from core.prefetch import Prefetcher
@@ -93,6 +93,17 @@ _STAGES = {
 CONVERT_STAGE = "converting source to H.264"
 # Below this share converted, a time left for the conversion is noise.
 CONVERT_ETA_FROM = 0.03
+
+
+def apply_max_clips(cfg: dict, n: int) -> None:
+    """A job's Max clips (#258) on its copy of the config: only the n
+    highest-scoring clips are kept, and the others are never rendered
+    (analysis/fusion.py). The rerank pool is at least as big as the ask, up to
+    10: ranking is batched, and one head-to-head call over 30 or 50 clips is
+    not reliable."""
+    cfg["clips"]["max_clips_per_video"] = n
+    pool = cfg.setdefault("scoring", {}).get("rerank_pool", 8)
+    cfg["scoring"]["rerank_pool"] = max(pool, min(n, 10))
 
 
 class Worker(threading.Thread):
@@ -204,7 +215,9 @@ class Worker(threading.Thread):
             # left alone — throwing away an hour of finished GPU work because
             # someone wants the queue to stop after this one would be its own
             # kind of broken.
-            if queue.is_paused(db):
+            # Also while the app gets ready to move the data folder
+            # (core/storage_hold.py): nothing new may start then.
+            if queue.is_paused(db) or storage_hold.held():
                 self._wake.wait(timeout=2.0)
                 self._wake.clear()
                 continue
@@ -357,11 +370,7 @@ class Worker(threading.Thread):
                         # carries them, on top of whatever the model writes.
                         cfg["clips"]["required_hashtags"] = list(payload["hashtags"])
                     if payload.get("max_clips"):
-                        n = int(payload["max_clips"])
-                        cfg["clips"]["max_clips_per_video"] = n
-                        # The rerank pool must be at least as big as the ask.
-                        pool = cfg.setdefault("scoring", {}).get("rerank_pool", 8)
-                        cfg["scoring"]["rerank_pool"] = max(pool, n)
+                        apply_max_clips(cfg, int(payload["max_clips"]))
                     if payload.get("caption_style"):
                         # Style chosen in the Generate bar: applied to every
                         # clip of this job (and persisted per clip).
@@ -503,6 +512,10 @@ class Worker(threading.Thread):
         db = StateDB(self.db_path)  # sqlite: one connection per thread
         try:
             while not self._halt.is_set():
+                if storage_hold.held():   # moving the data folder: start nothing new
+                    self._layout_wake.wait(timeout=1.0)
+                    self._layout_wake.clear()
+                    continue
                 try:
                     job = db.claim_next_job(only=LAYOUT_JOBS)
                 except Exception as e:   # the database busy for long: try again shortly

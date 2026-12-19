@@ -31,7 +31,7 @@ from typing import Literal
 from fastapi import HTTPException
 from pydantic import BaseModel, Field
 
-from core import in_use, queue
+from core import in_use, queue, storage_hold
 from core.state import StateDB
 
 ENABLED_KEY = "automation_enabled"
@@ -630,6 +630,10 @@ class ChannelWatcher(threading.Thread):
             self._wake.clear()
 
     def tick(self) -> None:
+        # Moving the data folder (core/storage_hold.py): no watch run or post
+        # starts until it is done or called off.
+        if storage_hold.held():
+            return
         now = self._clock()
         d = self._db()
         try:

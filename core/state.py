@@ -2265,7 +2265,20 @@ class StateDB:
         ).fetchall()
 
     def get_clip(self, clip_id: int) -> sqlite3.Row | None:
-        return self.conn.execute("SELECT * FROM clips WHERE id = ?", (clip_id,)).fetchone()
+        row = self.conn.execute("SELECT * FROM clips WHERE id = ?", (clip_id,)).fetchone()
+        if row is not None and row["path"]:
+            # The safety net of a moved library (Settings > "Where Clips
+            # Kitty keeps its files"): a clip path the move's rewrite missed
+            # still names the old folder. When the file is found at the same
+            # place in the folder the library moved to, the row is put right.
+            from core.paths import rebase
+
+            moved = rebase(row["path"])
+            if moved != row["path"] and os.path.isfile(moved):
+                self.conn.execute("UPDATE clips SET path = ? WHERE id = ?", (moved, row["id"]))
+                self.conn.commit()
+                row = self.conn.execute("SELECT * FROM clips WHERE id = ?", (clip_id,)).fetchone()
+        return row
 
     # ---- clipping campaigns (campaigns/) ---------------------------------------
     #

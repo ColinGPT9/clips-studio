@@ -118,6 +118,11 @@ def process_longform(url: str, config: dict, db: StateDB, options: dict) -> None
     if not isinstance(cfg.get("scoring"), dict):
         cfg["scoring"] = {}
     cfg["scoring"]["selection"] = cfg["scoring"].get("longform_selection", 1)
+    if mode == "highlights":
+        # Max clips (#258) caps separate clips. Highlights is one video built
+        # from every moment over the bar, so a job's cap (AI Chat, MCP, a
+        # remembered choice) never makes it a two-moment video.
+        cfg["clips"]["max_clips_per_video"] = 0
     # The installed model when the one in settings isn't downloaded, as the
     # Shorts path does: otherwise Ollama answers 404 and the run fails (#118).
     llm = create_backend(_with_usable_model(config["llm"]))

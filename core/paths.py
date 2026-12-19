@@ -6,6 +6,7 @@ numpy, OpenCV, PyTorch. That is a heavy question for a simple answer, and it
 made the rule impossible to test without a GPU-sized environment.
 """
 
+import json
 import os
 import re
 import shutil
@@ -16,7 +17,7 @@ from pathlib import Path
 _REPO_ROOT = Path(__file__).resolve().parent.parent
 
 
-def resolve_data_dir(config: dict) -> Path:
+def _resolve_unmoved(raw: Path) -> Path:
     """The absolute directory for this install's data.
 
     `data_dir` ships as the relative path "data", and it used to be resolved
@@ -31,7 +32,6 @@ def resolve_data_dir(config: dict) -> Path:
     a stable base instead — per-user app data for an installed build, the
     repo folder for a checkout.
     """
-    raw = Path(str((config.get("paths") or {}).get("data_dir") or "data"))
     if raw.is_absolute():
         return raw
 
@@ -361,3 +361,358 @@ def discard(path: Path | None) -> bool:
         # handle this process failed to close — a bug, just not a fatal one.
         print(f"      (could not remove {path.name}: {e})")
         return False
+
+
+# ---------------------------------------------------------------------------
+# Where the data folder is when the person moved it (Settings > "Where Clips
+# Kitty keeps its files", #313). core/storage_move.py does the moving; this is
+# only the answer to "where is it now", stdlib only like the rest of this file.
+#
+# The answer lives in a small pointer file, storage.json, in the app's "home"
+# (%LOCALAPPDATA%\Clips Studio for an installed build, where settings.yaml is).
+# The data folder itself carries a marker, .clips-kitty-data.json, with the
+# library's id, so a drive that comes back under another letter, or an empty
+# folder at the old path, is told apart from the real library.
+# ---------------------------------------------------------------------------
+
+POINTER_NAME = "storage.json"
+MARKER_NAME = ".clips-kitty-data.json"
+JOURNAL_NAME = "storage-move.json"
+STORAGE_HOME_ENV = "CLIPS_KITTY_STORAGE_HOME"
+DATA_DIR_ENV = "CLIPS_STUDIO_DATA_DIR"
+
+# What decided this process's data folder ("env", "settings", "pointer" or
+# "default"), set by main.py load_config before it resolves the folder.
+ACTIVE_SOURCE: str | None = None
+
+# What `serve` exits with when its data folder can't be used (Electron's
+# shouldRestartEngine leaves it alone and shows the "can't find" screen).
+STORAGE_EXIT_CODE = 78
+
+
+def _local_app_data() -> Path:
+    return Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local")
+
+
+def storage_home() -> Path | None:
+    """The folder storage.json, the move journal and (installed) settings.yaml
+    live in, or None where the folder can't be moved (a plain checkout).
+
+    CLIPS_KITTY_STORAGE_HOME wins, for checkouts and tests. An installed build
+    uses %LOCALAPPDATA%\\Clips Studio: the same folder user_config_path() keeps
+    settings.yaml in. On the Store build Windows redirects that path into the
+    package's own folder for every process the app starts, so Electron, the
+    engine and the mover all see the same file."""
+    given = os.environ.get(STORAGE_HOME_ENV)
+    if given:
+        return Path(given)
+    if getattr(sys, "frozen", False):
+        return _local_app_data() / "Clips Studio"
+    return None
+
+
+def default_data_dir() -> Path:
+    """The data folder when nothing moved or pinned it."""
+    given = os.environ.get(STORAGE_HOME_ENV)
+    if given:
+        return Path(given) / "data"
+    if getattr(sys, "frozen", False):
+        return _local_app_data() / "Clips Studio" / "data"
+    return _REPO_ROOT / "data"
+
+
+def read_json(path: Path) -> dict | None:
+    """A small JSON object from disk, or None when it is missing or broken."""
+    try:
+        value = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError, UnicodeDecodeError):
+        return None
+    return value if isinstance(value, dict) else None
+
+
+def write_json_atomic(path: Path, value: dict) -> None:
+    """Write `value` as JSON through a temp file and os.replace, so a reader
+    sees the old file or the new one and never half of one."""
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(value, f, indent=2)
+        f.flush()
+        try:
+            os.fsync(f.fileno())
+        except OSError:
+            pass
+    os.replace(tmp, path)
+
+
+def read_pointer(home: Path | None = None) -> dict | None:
+    """storage.json as {path, data_id, generation, previous, aliases, ...}, or
+    None when there is none. A file that is there but broken counts as none and
+    says so on stderr: the default folder is the safe reading of it."""
+    home = storage_home() if home is None else home
+    if home is None:
+        return None
+    file = Path(home) / POINTER_NAME
+    if not file.exists():
+        return None
+    value = read_json(file)
+    if value is None or not isinstance(value.get("path"), str) or not os.path.isabs(value["path"]):
+        print(f"      (ignoring {file.name}: it isn't a valid storage pointer)", file=sys.stderr)
+        return None
+    value.setdefault("previous", [])
+    value.setdefault("aliases", [])
+    try:
+        value["generation"] = int(value.get("generation") or 0)
+    except (TypeError, ValueError):
+        value["generation"] = 0
+    return value
+
+
+def resolve_data_dir(config: dict) -> Path:
+    """The absolute directory for this install's data (see _resolve_unmoved for
+    the rules that came first). Order: CLIPS_STUDIO_DATA_DIR (main.py puts it in
+    paths.data_dir) and an absolute paths.data_dir in settings.yaml win, then
+    the folder the person moved to in Settings (storage.json), then the
+    default. A pointer whose folder is missing is still the answer: falling back
+    to the default would start an empty library on C: and new clips would land
+    there (storage_status says why the engine won't start instead)."""
+    raw = Path(str((config.get("paths") or {}).get("data_dir") or "data"))
+    if raw.is_absolute():
+        return raw
+    if str(raw) in ("data", "data/", "data\\"):
+        pointer = read_pointer()
+        if pointer is not None:
+            return Path(pointer["path"])
+        if os.environ.get(STORAGE_HOME_ENV):
+            return default_data_dir()
+    return _resolve_unmoved(raw)
+
+
+def data_dir_source(raw_setting, env: dict | None = None) -> str:
+    """What decided the data folder: "env", "settings", "pointer" or
+    "default". `raw_setting` is paths.data_dir as settings.yaml has it, before
+    main.py resolves it. The Settings card shows the folder as pinned for the
+    first two."""
+    env = os.environ if env is None else env
+    if env.get(DATA_DIR_ENV):
+        return "env"
+    if raw_setting and os.path.isabs(str(raw_setting)):
+        return "settings"
+    if read_pointer() is not None:
+        return "pointer"
+    return "default"
+
+
+def read_marker(data_dir) -> dict | None:
+    """The data folder's marker, or None."""
+    return read_json(Path(data_dir) / MARKER_NAME)
+
+
+def marker_generation(marker: dict | None) -> int:
+    try:
+        return int((marker or {}).get("generation") or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
+def storage_status(data_dir, pointer: dict | None = None) -> str:
+    """"ok", "missing" (the folder or its drive is gone, or nothing of Clips
+    Kitty's is in it), "other_library" (another library's marker) or
+    "older_copy" (an older copy of this library, typically a kept old copy).
+    Without a pointer there is nothing to check and the answer is "ok"."""
+    if pointer is None:
+        return "ok"
+    folder = Path(data_dir)
+    try:
+        if not folder.is_dir():
+            return "missing"
+    except OSError:
+        return "missing"
+    marker = read_marker(folder)
+    want = pointer.get("data_id")
+    if marker is None:
+        # A pointer without an id is "Start with an empty library": the
+        # engine gives the new folder its marker when it starts.
+        return "missing" if want else "ok"
+    if want and marker.get("data_id") != want:
+        return "other_library"
+    if marker_generation(marker) < int(pointer.get("generation") or 0):
+        return "older_copy"
+    return "ok"
+
+
+def ensure_marker(data_dir, app_version: str = "") -> dict | None:
+    """Give a data folder its marker on the first start that finds none.
+    Returns the marker, or None when the folder can't be written."""
+    folder = Path(data_dir)
+    marker = read_marker(folder)
+    if marker is not None and marker.get("data_id"):
+        return marker
+    import datetime
+    import uuid
+
+    marker = {
+        "data_id": str(uuid.uuid4()),
+        "created": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
+        "app_version": app_version,
+        "generation": 0,
+    }
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        write_json_atomic(folder / MARKER_NAME, marker)
+    except OSError:
+        return None
+    return marker
+
+
+# Characters a path can't continue with: anything after the old root that is
+# one of these (or the end) means the old root ended there. A letter, digit or
+# space does not, so C:\data never matches inside C:\data2 or C:\data old.
+_PATH_END = "\\\\/\"'\r\n\t\x00|<>*?"
+
+
+def _forms(root: str) -> list[tuple[str, str]]:
+    """(spelling of a root, its separator) in the forms stored text uses:
+    backslashes, forward slashes and JSON-escaped backslashes."""
+    plain = root.rstrip("\\/")
+    back = plain.replace("/", "\\")
+    fwd = plain.replace("\\", "/")
+    out = [(back, "\\"), (fwd, "/"), (back.replace("\\", "\\\\"), "\\\\")]
+    seen, unique = set(), []
+    for form, sep in out:
+        if form and form not in seen:
+            seen.add(form)
+            unique.append((form, sep))
+    return unique
+
+
+def rewrite_prefix(text: str, old: str, new: str, fold_case: bool | None = None) -> str:
+    """`text` with every path that starts at the root `old` moved to `new`.
+
+    Boundary-safe (only where `old` ends at a separator, a quote or the end),
+    in every slash style and in JSON-escaped form, case-insensitive on Windows.
+    Used for the library database, the JSON files under data and settings.yaml,
+    so all three agree on what was rewritten."""
+    if not text or not old:
+        return text
+    fold = (os.name == "nt") if fold_case is None else fold_case
+    flags = re.IGNORECASE if fold else 0
+    new_plain = new.rstrip("\\/")
+    for form, sep in _forms(old):
+        if sep == "\\\\":
+            replacement = new_plain.replace("/", "\\").replace("\\", "\\\\")
+        elif sep == "/":
+            replacement = new_plain.replace("\\", "/")
+        else:
+            replacement = new_plain.replace("/", "\\")
+        pattern = re.compile(r"(?<![A-Za-z0-9])" + re.escape(form) + "(?=[" + re.escape(_PATH_END) + "]|$)", flags)
+        text = pattern.sub(lambda _m, r=replacement: r, text)
+    return text
+
+
+def root_aliases(root) -> list[str]:
+    """Every spelling of a folder that stored paths may use: as given, made
+    absolute, resolved, Windows' short (8.3) and long names, without a \\\\?\\
+    prefix, and on the Store build the package's own LocalCache form (where
+    Windows really keeps %LOCALAPPDATA% for the app). Duplicates removed."""
+    given = str(root).rstrip("\\/")
+    found = [given]
+
+    def add(value):
+        if value:
+            found.append(str(value).rstrip("\\/"))
+
+    try:
+        add(os.path.abspath(given))
+    except (OSError, ValueError):
+        pass
+    try:
+        add(os.path.realpath(given))
+    except (OSError, ValueError):
+        pass
+    for value in list(found):
+        if value.startswith("\\\\?\\"):
+            add(value[4:])
+    if os.name == "nt":
+        for value in list(found):
+            add(_win_path_name(value, short=True))
+            add(_win_path_name(value, short=False))
+        add(_package_local_form(given))
+    seen, out = set(), []
+    for value in found:
+        key = os.path.normcase(value)
+        if key not in seen:
+            seen.add(key)
+            out.append(value)
+    return out
+
+
+def _win_path_name(path: str, short: bool) -> str | None:  # pragma: no cover - Windows only
+    try:
+        import ctypes
+
+        fn = ctypes.windll.kernel32.GetShortPathNameW if short else ctypes.windll.kernel32.GetLongPathNameW
+        buf = ctypes.create_unicode_buffer(1024)
+        n = fn(str(path), buf, 1024)
+        return buf.value if 0 < n < 1024 else None
+    except Exception:
+        return None
+
+
+def package_family_name() -> str | None:  # pragma: no cover - Windows only
+    """The Store package's family name when this process runs packaged."""
+    if os.name != "nt":
+        return None
+    try:
+        import ctypes
+
+        length = ctypes.c_uint32(0)
+        fn = ctypes.windll.kernel32.GetCurrentPackageFamilyName
+        if fn(ctypes.byref(length), None) != 122:  # ERROR_INSUFFICIENT_BUFFER
+            return None
+        buf = ctypes.create_unicode_buffer(length.value)
+        if fn(ctypes.byref(length), buf) != 0:
+            return None
+        return buf.value or None
+    except Exception:
+        return None
+
+
+def _package_local_form(path: str) -> str | None:
+    """%LOCALAPPDATA%\\X as the Store package really stores it:
+    %LOCALAPPDATA%\\Packages\\<family>\\LocalCache\\Local\\X."""
+    family = package_family_name()
+    if not family:
+        return None
+    base = str(_local_app_data()).rstrip("\\/")
+    if os.path.normcase(path).startswith(os.path.normcase(base + os.sep)):
+        rest = path[len(base) + 1:]
+        if not rest.lower().startswith("packages" + os.sep):
+            return os.path.join(base, "Packages", family, "LocalCache", "Local", rest)
+    return None
+
+
+def rebase(stored) -> str:
+    """A stored absolute path that no longer exists, moved onto the current
+    data folder when it starts with a folder the library was moved FROM. For
+    anything the move's rewrite missed. Anything else comes back unchanged."""
+    if not stored:
+        return stored
+    text = str(stored)
+    try:
+        if os.path.exists(text):
+            return text
+    except (OSError, ValueError):
+        return text
+    pointer = read_pointer()
+    if pointer is None:
+        return text
+    new_root = pointer["path"]
+    for old in list(pointer.get("previous") or []):
+        if not isinstance(old, str) or not old:
+            continue
+        moved = rewrite_prefix(text, old, new_root)
+        if moved != text:
+            return moved
+    return text

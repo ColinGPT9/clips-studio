@@ -110,8 +110,14 @@ Easy to lose an hour to, so it is near the top:
 
 | How it is running | Where its database and videos live |
 |---|---|
-| Installed build | `%LOCALAPPDATA%\Clips Studio\data` |
+| Installed build | `%LOCALAPPDATA%\Clips Studio\data`, or the folder chosen in Settings > Where Clips Kitty keeps its files |
 | A source checkout | `<repo>/data` |
+
+`GET /storage/location` (below) answers which one this engine uses. Settings >
+"Where Clips Kitty keeps its files" can move an installed build's data folder to
+another drive; the folder chosen is kept in `%LOCALAPPDATA%\Clips Studio\storage.json`.
+`CLIPS_STUDIO_DATA_DIR` and an absolute `paths.data_dir` in settings.yaml still
+win over that, in that order.
 
 These are **separate libraries with separate databases**. A checkout resolves
 the relative `paths.data_dir` against the repo, not the working directory, so a
@@ -252,6 +258,32 @@ be measured, not because the card is idle. `display_adapter` names AMD or
 Intel graphics built into the processor (`{"name", "vendor", "vram_total",
 "integrated": true}`) when `gpu` is `null`, and is `null` otherwise.
 
+### `GET /storage/location`
+
+Experimental. Where this engine keeps its files, and what decided that.
+
+```json
+{
+  "path": "E:\\Clips Kitty", "source": "pointer", "pinned": false, "available": true,
+  "default": false, "default_path": "C:\\Users\\you\\AppData\\Local\\Clips Studio\\data",
+  "status": "ok", "drive": "E:", "free_bytes": 310000000000, "clips": 214, "move": null
+}
+```
+
+`source` is `env` (`CLIPS_STUDIO_DATA_DIR`), `settings` (an absolute
+`paths.data_dir`), `pointer` (moved in Settings) or `default`; `pinned` is true
+for the first two, and Settings can't move a pinned folder. `available` is false
+in a source checkout, where the folder can't be moved from Settings. `?measure=1`
+adds `bytes`, the folder's size (it walks the whole folder, so it can take a few
+seconds). `move` describes a move that stopped or a kept old copy, for the
+Settings card. Moving itself (`/storage/location/check`, `prepare`, `resume`,
+`use`, `remove-old`, `forget-partial`) is internal: it needs the desktop app's
+session header and runs with the engine stopped.
+
+When the folder chosen in Settings is missing (a USB drive unplugged) or holds
+another library, the engine does not start: `main.py` exits with code 78 and
+says why on stderr. It never falls back to an empty library somewhere else.
+
 ## Submitting work
 
 ### `POST /jobs`
@@ -274,7 +306,7 @@ values in `config/settings.yaml`:
 | Field | Type | What it does |
 |---|---|---|
 | `force` | bool | process again even if this video is already done. A clip you edited is made again with its saved `render_opts` (below) |
-| `max_clips` | int | cap clips from this video |
+| `max_clips` | int | cap clips from this video, 1-50 (a larger number is held to 50): only the highest-scoring are made. Not used by Longform Highlights, which is one video of every moment over the bar |
 | `min_score` | int | quality bar, 0–100 |
 | `captions` | bool | burn captions in (default true) |
 | `caption_style` | object | font, size, colour, position, `words_per_caption`; `second_speaker` (bool) with `second_speaker_color` burns anyone but the main speaker in another colour; `animation` (`none`, `pop`, `fade`, `bounce`, `karaoke`, `slide`) and `safe_zone` (`off`, `tiktok`, `reels`, `shorts`), both off unless set. The font can be one of the fonts the app ships (`GET /fonts`). See [editor-suite/api/step3-captions.md](editor-suite/api/step3-captions.md) |

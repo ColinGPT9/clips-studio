@@ -4,7 +4,7 @@
 
 API version **1** (`GET /health` → `api_version`). The engine listens on `http://127.0.0.1:8765`. How to call it, with examples and the gotchas, is in [`docs/API.md`](../API.md); what the labels promise is in [API](api.md).
 
-335 routes: **60 stable**, **53 experimental**, 222 internal.
+342 routes: **60 stable**, **54 experimental**, 228 internal.
 
 | Label | Promise |
 |---|---|
@@ -20,6 +20,7 @@ Details: [`docs/API.md` › Readiness](../API.md#readiness).
 |---|---|---|
 | `GET /health` | stable | Liveness, app version and API version. |
 | `GET /health/preflight` | stable | Whether a job can actually run here: FFmpeg, Ollama, model, Whisper, GPU, disk. |
+| `GET /storage/location` | experimental | Where Clips Kitty keeps its files now, what decided it, and the drive's free space. |
 | `GET /system/stats` | stable | CPU, memory, disk and GPU use. |
 
 ## Submitting work
@@ -245,7 +246,7 @@ Everything else. Grouped by the first part of the path; the module is where it i
 | `/remote-render` | `GET /remote-render`<br>`PUT /remote-render`<br>`POST /remote-render/jobs/{job_id}/retry`<br>`POST /remote-render/pairing-code`<br>`PUT /remote-render/this-pc`<br>`POST /remote-render/this-pc/unpair`<br>`POST /remote-render/videos/{video_id}/render-locally`<br>`DELETE /remote-render/workers/{worker_id}`<br>`POST /remote-render/workers/{worker_id}/hold` | `remote_render.service` |
 | `/settings` | `GET /settings`<br>`PATCH /settings` | `server.api` |
 | `/sources` | `GET /sources/frame`<br>`GET /sources/people`<br>`GET /sources/snap`<br>`GET /sources/suggest` | `server.api` |
-| `/storage` | `GET /storage`<br>`GET /storage/videos` | `server.api` |
+| `/storage` | `GET /storage`<br>`POST /storage/location/check`<br>`POST /storage/location/forget-partial`<br>`POST /storage/location/prepare`<br>`POST /storage/location/remove-old`<br>`POST /storage/location/resume`<br>`POST /storage/location/use`<br>`GET /storage/videos` | `server.api`, `server.storage_api` |
 | `/text-updates` | `GET /text-updates/channels`<br>`DELETE /text-updates/credentials`<br>`PUT /text-updates/discord-bot`<br>`GET /text-updates/pending`<br>`PATCH /text-updates/settings`<br>`GET /text-updates/status`<br>`POST /text-updates/test` | `server.text_updates_api` |
 | `/uploadpost` | `POST /uploadpost/batch`<br>`GET /uploadpost/capabilities`<br>`GET /uploadpost/clips/{clip_id}`<br>`POST /uploadpost/clips/{clip_id}/publish`<br>`POST /uploadpost/connect`<br>`GET /uploadpost/connections`<br>`DELETE /uploadpost/key`<br>`PUT /uploadpost/key`<br>`GET /uploadpost/profiles`<br>`POST /uploadpost/refresh/{request_id}`<br>`POST /uploadpost/retry/{request_id}`<br>`PATCH /uploadpost/settings`<br>`GET /uploadpost/status` | `server.uploadpost_api` |
 | `/videos` | `GET /videos/local/shape`<br>`DELETE /videos/{video_id}`<br>`GET /videos/{video_id}/remake`<br>`POST /videos/{video_id}/remake` | `server.api` |

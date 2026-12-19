@@ -168,6 +168,11 @@ def supported() -> bool:
 def install(app, *, db, data_dir: Path, session_secret: str, broadcaster, config: dict,
             clip_captions=None, wake_layout=None, live_bridge=None) -> None:
     data_dir = Path(data_dir)
+    # A moved library: media paths its rewrite missed are found in the new
+    # folder (Settings > "Where Clips Kitty keeps its files", core/paths.py).
+    from core.paths import rebase
+
+    registry.set_path_rebase(rebase)
     # Live edits on the project the editor shows (step KL,
     # server/editor_live_api.py): None when they are off.
     bridge = live_bridge
