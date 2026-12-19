@@ -560,7 +560,7 @@ def test_a_voice_app_that_sends_silence_gives_no_dub_and_says_why(quiet, monkeyp
         server = voicebox({("POST", "/generate/stream"): silence})
     else:
         server = openai_server({("POST", "/v1/audio/speech"): silence})
-    name = {"voicebox": "Voicebox", "custom": "Your voice app"}[engine]
+    name = {"voicebox": "Voicebox", "custom": "Another local voice app"}[engine]
     with server as fake:
         monkeypatch.setenv("CLIPS_STUDIO_VOICEBOX_URL", fake.base)
         voice_settings.update(quiet, engine=engine, custom_address=fake.base)
