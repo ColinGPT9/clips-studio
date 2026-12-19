@@ -282,7 +282,10 @@ CC BY 4.0) converted to ONNX format at build time by
 scripts/export_vision_onnx.py, so AMD and Intel graphics cards can run them
 through DirectML. Only the file format changes: the E-BARD weights are still
 used unmodified (CC BY 4.0, section 2(a)(4)), and the YOLOv8n copies keep the
-AGPL-3.0 terms of their weights.
+AGPL-3.0 terms of their weights. In the same way, the TalkNet-ASD weights
+(pretrain_TalkSet.model, MIT, (c) 2021 Tao Ruijie) are converted to ONNX
+format at build time by scripts/export_talknet_onnx.py (talknet.onnx); the
+weights are unchanged and keep their MIT terms.
 
 FFmpeg is fetched at build time by scripts/fetch_ffmpeg.py rather than kept
 in this repository. The script is pinned to one release (FFmpeg 8.1.2, the

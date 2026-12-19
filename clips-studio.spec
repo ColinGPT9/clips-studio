@@ -315,6 +315,18 @@ datas += [(str(ROOT / "config" / "vision-onnx.json"), "config")]
 _asd = ROOT / "models" / "pretrain_TalkSet.model"
 if _asd.exists():
     datas += [(str(_asd), ".")]
+    # Its ONNX copy for AMD and Intel cards (video/asd.py runs it on
+    # DirectML), made by scripts/export_talknet_onnx.py before this freeze and
+    # checked against config/talknet-onnx.json like the YOLO copies.
+    _talknet = _json.loads((ROOT / "config" / "talknet-onnx.json").read_text(encoding="utf-8"))["models"]
+    _want = _talknet["talknet.onnx"]
+    _copy = ROOT / "talknet.onnx"
+    if not _copy.is_file():
+        raise SystemExit(f"talknet.onnx is missing from {ROOT}. Run: python scripts/export_talknet_onnx.py")
+    if _copy.stat().st_size != _want["size"] or _hashlib.sha256(_copy.read_bytes()).hexdigest() != _want["sha256"]:
+        raise SystemExit("talknet.onnx is not the file config/talknet-onnx.json records. "
+                         "Run: python scripts/export_talknet_onnx.py, and read what it says.")
+    datas += [(str(_copy), "."), (str(ROOT / "config" / "talknet-onnx.json"), "config")]
 
 # The basketball detector (E-BARD's YOLOv8n, 6 MB), fetched by
 # scripts/fetch_basketball_model.py, for sports/basketball/crop. Without it a

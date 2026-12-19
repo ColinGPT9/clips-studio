@@ -41,6 +41,10 @@ versions the record names (`versions` in `config/vision-onnx.json`): keep torch
 at the version on the first line above and ultralytics at that version too
 (`pip install ultralytics==<recorded>`), or re-record with
 `--write-manifest` and rerun `scripts/gpu_parity.py` before committing.
+The speaker-detection model gets the same treatment from
+`scripts/export_talknet_onnx.py` (`talknet.onnx`, checked against
+`config/talknet-onnx.json`, needs `onnx` only); it is skipped when the TalkNet
+weights are not in `models/`.
 
 **The torch line goes first.** Installed after `requirements.txt`, it does
 nothing: ultralytics has already pulled the CPU-only torch from PyPI, and pip
