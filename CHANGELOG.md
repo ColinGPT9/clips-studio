@@ -28,8 +28,8 @@ fixed were often broken in a way that only showed up on somebody else's machine.
   loudness of Clips Kitty's clips with its own peaks held, whichever voice speaks it, so the voice
   is about as loud as the clip's own speech (in our test with the built-in voice, within 1 LU).
   The clip's own sound is not turned down, so where the two play together the saved video is
-  louder and its peaks can go over the top: lower the clip's volume on the timeline under the
-  voice. Tab goes through every field of the pane in order, Script to Make voice-over.
+  louder: lower the clip's volume on the timeline under the voice if you want the voice to stand
+  out. When the Save replaces the clip, its peaks are held just under the top (see below). Tab goes through every field of the pane in order, Script to Make voice-over.
 - **Pick who speaks a voice-over:** the built-in voice (Kokoro, with the older dubbing voices for
   other languages), your own Voicebox or VoiceStudio while it is open, or **ElevenLabs on your own
   key**. ElevenLabs is a paid service: it uses your own ElevenLabs account and credits. Paste your
@@ -72,10 +72,18 @@ fixed were often broken in a way that only showed up on somebody else's machine.
   held under the top. In our tests a clip Clips Kitty made at -15.8 LUFS saves at -14.8 LUFS after
   Two boxes, and another made at -16.0 LUFS also saves at -14.8 LUFS, so a saved clip can be
   about 1 dB louder than the one it replaces. With its sound cut every 2.5 seconds it still saves
-  at -14.8 LUFS, but the editor's save can let a very short peak go a little over the top right
-  at a cut (in our test +0.3 dBTP, against -1.1 dBTP uncut). That comes from how the editor joins
-  pieces at a cut, with or without Even Loudness, and is usually too short to hear. A volume you turned down stays turned
-  down. Whole videos and files were never levelled, so they save at their own loudness as before.
+  at -14.8 LUFS. A volume you turned down stays turned down. Whole videos and files were never
+  levelled, so they save at their own loudness as before.
+- **A clip's Save no longer peaks over the top.** Right at a cut, the editor's save could let a
+  very short peak go a little over full volume (in our tests up to +0.3 dBTP), and a voice-over on
+  top of the clip's own sound could reach it too (0.0 to +0.5 dBTP). When an editor Save comes
+  back in as the clip's video, Clips Kitty now measures its sound, and only when a peak is over
+  -1 dBTP runs it once through a limiter that holds peaks just under the top (-1.3 to -1.5 dBTP in
+  our tests, the loudness within 0.1 LU). The picture is copied untouched, with the same length
+  and the sound in sync. It takes about a second or two; a Save with nothing over is left exactly
+  as the editor made it. This is Clips Kitty's own step, so it stays when the editor is updated.
+  If it can't run, your Save still lands as the editor made it. Whole videos, files and language
+  tabs saved to your export folder are not changed.
 - **YouTube downloads no longer sit at one percentage forever.** When a download, or the look
   at the video before it, gets no data for a minute and a half, Clips Kitty now tries it once
   more over IPv4, carrying on from what it already downloaded, and the progress bar says

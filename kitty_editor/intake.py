@@ -436,6 +436,12 @@ def _take_in(data_dir: Path, project_id: str, name: str, folder, open_db, publis
                         _move(source, target)
                     except OSError as e:
                         raise Failed("The export could not be moved into Clips Kitty's folder.") from e
+                    # The Save's peaks held just under full volume (a cut's
+                    # join or a voice-over can go over): only when one is
+                    # over, the picture untouched; never fails the Save.
+                    from kitty_editor import peaks
+
+                    peaks.hold(target)
                     if not unchanged:
                         entry = {"file": name, "at": registry.now(), "result": "kept_beside",
                                  "path": str(target), "seconds": seconds, "clip_id": int(row["id"])}
