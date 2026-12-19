@@ -9,7 +9,7 @@
 import { useEffect, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { api, errorText } from '../lib/api'
 import { t } from '../lib/i18n'
-import { closeMove, gb, moveState, stopText, subscribeMove } from '../lib/storageLocation'
+import { closeMove, gb, localDay, moveState, stopText, subscribeMove } from '../lib/storageLocation'
 import { useEditorCover } from '../lib/editorCover'
 
 function fill(text: string, values: Record<string, string>): string {
@@ -34,15 +34,21 @@ function Moving(): JSX.Element {
   const total = Number(p.total_bytes ?? move.bytes ?? 0)
   const eta = typeof p.eta_s === 'number' ? Math.max(1, Math.round(p.eta_s / 60)) : null
   const phase = String(p.phase ?? '')
-  const pct = total > 0 ? Math.min(100, Math.round((100 * done) / total)) : 0
+  // Every file is copied by the time its paths are updated and it switches,
+  // so the bar shows full then; the check of the copy has a bar of its own.
+  const copied = phase === 'paths' || phase === 'switch' || phase === 'starting'
+  const pct = copied ? 100 : total > 0 ? Math.min(100, Math.round((100 * done) / total)) : 0
+  const left = eta === null ? '' : eta === 1 ? t('about 1 minute left') : fill(t('about {n} minutes left'), { n: String(eta) })
   const line =
     phase === 'starting'
       ? t('Starting Clips Kitty from the new folder…')
-      : phase === 'verify' || phase === 'paths' || phase === 'database' || phase === 'switch'
-        ? t('Checking the copy…')
-        : `${fill(t('Moving your files… {done} of {total}'), { done: gb(done), total: gb(total) })}${
-            eta ? ` · ${fill(t('about {n} minutes left'), { n: String(eta) })}` : ''
-          }`
+      : phase === 'verify'
+        ? fill(t('Checking the copy… {done} of {total}'), { done: gb(done), total: gb(total) })
+        : phase === 'paths' || phase === 'database' || phase === 'switch'
+          ? t('Checking the copy…')
+          : `${fill(t('Moving your files… {done} of {total}'), { done: gb(done), total: gb(total) })}${
+              left ? ` · ${left}` : ''
+            }`
   return (
     <Screen>
       <h2 className="text-xl font-bold">{t('Moving your files')}</h2>
@@ -199,7 +205,7 @@ function Missing({ status, onFixed }: { status: StorageIpcStatus; onFixed: () =>
           <p className="text-xs text-muted">
             {fill(t('There is an older copy on {drive} from {date}. Your newer files are on the missing drive.'), {
               drive: problem.older.path.slice(0, 2),
-              date: (problem.older.created || '').slice(0, 10)
+              date: localDay(problem.older.created)
             })}
           </p>
           {storage.useOlder &&
@@ -228,7 +234,7 @@ function Missing({ status, onFixed }: { status: StorageIpcStatus; onFixed: () =>
                 title={t('Your newer files on the missing drive are not touched.')}
                 onClick={() => setOlderAsk(true)}
               >
-                {fill(t('Use the older copy from {date}'), { date: (problem.older.created || '').slice(0, 10) })}
+                {fill(t('Use the older copy from {date}'), { date: localDay(problem.older.created) })}
               </button>
             ))}
         </div>

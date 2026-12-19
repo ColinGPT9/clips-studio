@@ -326,7 +326,7 @@ def check_target(picked, *, data_dir, home=None, source_bytes: int | None = None
     * "older_copy": an older copy of THIS library (only a move back may copy
       over it, and only into the default folder)
     * "refused": {reason, ...}, reason one of same, nested, install, windows,
-      appdata, cloud, network, fat32, not_writable, no_space, not_empty
+      appdata, home, cloud, network, fat32, not_writable, no_space, not_empty
 
     Checked on the FINAL path: an empty picked folder is used as it is; a
     drive root or a folder with other files in it gets a "Clips Kitty" folder
@@ -408,7 +408,10 @@ def check_target(picked, *, data_dir, home=None, source_bytes: int | None = None
                 if above and os.path.basename(above).lower() == "appdata" and under(candidate, above):
                     return refused("appdata")
             if home is not None and under(candidate, home):
-                return refused("appdata")
+                # The folder Clips Kitty keeps its settings and pointer in
+                # (in AppData on an installed build, so refused just above
+                # there; a checkout's or a test's own home lands here).
+                return refused("home")
         for name in ("OneDrive", "OneDriveConsumer", "OneDriveCommercial"):
             if under(candidate, env.get(name)):
                 return refused("cloud")
@@ -1015,7 +1018,9 @@ def _run_locked(source, target, home, settings, emit, extras, waits, pointer) ->
             earlier = [*(journal.get("earlier") or []),
                        {k: journal.get(k) for k in ("source", "target", "extras")}]
         journal = {"version": 1, "source": str(source), "target": str(target), "data_id": data_id,
-                   "generation": generation, "started": _now(), "extras": [[str(p), r] for p, r in extras]}
+                   "generation": generation, "started": _now(), "extras": [[str(p), r] for p, r in extras],
+                   # The person's own folder stays when a partial copy is removed.
+                   "target_existed": target.is_dir()}
         if earlier:
             journal["earlier"] = earlier
     journal["state"] = "copying"
@@ -1212,8 +1217,9 @@ def _move(source, target, home, settings, emit, extras, cancel, journal, data_id
             except OSError:
                 pass
 
-    # verify
-    emit({"phase": "verify"})
+    # verify: its own progress, so the bar moves while the copy is checked
+    emit({"phase": "verify", "done_bytes": 0, "total_bytes": max(total, 1)})
+    checking = _Progress(emit, total)
     manifest = []
     for root, e in files:
         rel = e["rel"]
@@ -1221,6 +1227,8 @@ def _move(source, target, home, settings, emit, extras, cancel, journal, data_id
             continue
         if cancel.exists():
             raise _cancelled(cancel)
+        checking.done += e["size"]
+        checking.step("verify", rel)
         dst = str(target / rel)
         is_db = any(rel == s["rel"] for _r, s in sqlite_files)
         try:
@@ -1667,7 +1675,17 @@ def forget_partial(home) -> dict:
             paths.write_json_atomic(target / paths.MARKER_NAME, before)
         except OSError:
             pass
-    _remove_empty_dirs(target)
+    if journal.get("target_existed"):
+        # A folder the person picked that was already there stays (emptied
+        # of only what the mover wrote); folders the mover made inside go.
+        try:
+            inside = [e.path for e in os.scandir(_long(str(target))) if e.is_dir(follow_symlinks=False)]
+        except OSError:
+            inside = []
+        for sub in inside:
+            _remove_empty_dirs(Path(sub))
+    else:
+        _remove_empty_dirs(target)
     settings = journal.get("settings_after")
     if settings:
         try:
@@ -1679,6 +1697,72 @@ def forget_partial(home) -> dict:
     except OSError:
         pass
     return {"removed": removed}
+
+
+RELOCATED_KEY = "relocated_from"
+
+
+def settle_relocated(home, data_dir, settings=None) -> dict | None:
+    """After "Find my files..." or "Use them" (the same library found under
+    another path: a renamed folder, a drive back under another letter), the
+    pointer names where the library is now and, in `relocated_from`, where
+    it was. What the library stores still names that old place: the library
+    database's paths, the editor projects' records and project files, a kept
+    old copy's journal, settings.yaml values. Put right once, here, at the
+    engine's start before anything opens them, exactly as a move rewrites
+    its copy. Only paths inside the old place change; the files themselves
+    are never moved or deleted.
+
+    Returns {"rewritten": n} when it ran, None when there was nothing to do.
+    A failure leaves `relocated_from` in the pointer, so the next start tries
+    again (core.paths.rebase covers anything in between)."""
+    if home is None:
+        return None
+    home = Path(home)
+    pointer = paths.read_pointer(home)
+    if pointer is None or not pointer.get(RELOCATED_KEY):
+        return None
+    live = Path(str(data_dir))
+    if not same_folder(pointer["path"], live) or not live.is_dir():
+        return None
+    olds = []
+    for old in pointer.get(RELOCATED_KEY) or []:
+        if isinstance(old, str) and old and not same_folder(old, live) and not is_inside(live, old):
+            olds += paths.root_aliases(old)
+    olds = list(dict.fromkeys(olds))
+    changed = 0
+    if olds:
+        for e in _walk(live):
+            if e["kind"] != "file":
+                continue
+            src = e["src"]
+            try:
+                if _is_sqlite(src):
+                    changed += rewrite_database(src, olds, str(live))
+                elif e["rel"].lower().endswith(REWRITE_SUFFIXES) and e["size"] <= REWRITE_MAX:
+                    if _rewrite_text_file(src, olds, str(live), {}):
+                        changed += 1
+            except (MoveStopped, OSError, sqlite3.Error):
+                continue  # left as it was: rebase still finds it
+        if settings is not None and Path(settings).is_file():
+            try:
+                if _rewrite_text_file(str(settings), olds, str(live), {}):
+                    changed += 1
+            except (MoveStopped, OSError):
+                pass
+        journal = read_journal(home)
+        if journal:
+            moved_journal = False
+            for copy in [journal, *(journal.get("earlier") or [])]:
+                if isinstance(copy, dict) and copy.get("target") and \
+                        any(same_folder(copy["target"], o) for o in olds):
+                    copy["target"] = str(live)
+                    moved_journal = True
+            if moved_journal:
+                _write_journal(home, journal)
+    pointer.pop(RELOCATED_KEY, None)
+    paths.write_json_atomic(home / paths.POINTER_NAME, pointer)
+    return {"rewritten": changed}
 
 
 def use_existing(home, folder, *, current_data_dir) -> dict:

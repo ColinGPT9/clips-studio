@@ -12,6 +12,17 @@ function fill(text: string, values: Record<string, string>): string {
   return text.replace(/\{(\w+)\}/g, (_m, k: string) => values[k] ?? '')
 }
 
+/** The day of a stored time (the engine writes UTC, "2026-12-19T01:05:00+00:00")
+ *  as this PC's own date, YYYY-MM-DD. Text that is not a time is cut to its
+ *  first 10 characters, as before. */
+export function localDay(iso: string | null | undefined): string {
+  if (!iso) return ''
+  const when = new Date(iso)
+  if (Number.isNaN(when.getTime())) return iso.slice(0, 10)
+  const two = (n: number): string => String(n).padStart(2, '0')
+  return `${when.getFullYear()}-${two(when.getMonth() + 1)}-${two(when.getDate())}`
+}
+
 /** "about 9 minutes" style, from the engine's [low, high] seconds. */
 export function durationText(seconds: [number, number] | null | undefined): string {
   if (!seconds) return ''
@@ -34,7 +45,9 @@ export function refusalText(answer: StorageCheck): string {
     case 'windows':
       return t('Windows uses that folder. Pick another one.')
     case 'appdata':
-      return t("That folder is inside Clips Kitty's app data. Pick a folder on another drive.")
+      return t('That folder is inside AppData, where Windows keeps app files. Pick a folder outside AppData, for example on another drive.')
+    case 'home':
+      return t('Clips Kitty keeps its own settings in that folder. Pick a folder outside it, for example on another drive.')
     case 'cloud':
       return t('OneDrive and other synced folders can upload every video and remove files from this PC. Pick a folder outside them.')
     case 'network':

@@ -236,6 +236,14 @@ def main() -> int:
         if status != "ok":
             print(f"Clips Kitty can't use its files in {config['paths']['data_dir']} ({status}).", file=sys.stderr)
             return core_paths.STORAGE_EXIT_CODE
+        # The same library found under a new path ("Find my files...", a
+        # drive back under another letter): what it stores follows it, once.
+        settled = storage_move.settle_relocated(core_paths.storage_home(), config["paths"]["data_dir"],
+                                                settings=args.config)
+        if settled and settled["rewritten"]:
+            print(f"      (library found in its new place: {settled['rewritten']} stored path(s) updated)",
+                  file=sys.stderr)
+            config = load_config(args.config)
     # Temp files go in <data>/tmp, for this process and every child it starts,
     # and what an earlier engine left there is removed (core/apptemp.py).
     from core import apptemp

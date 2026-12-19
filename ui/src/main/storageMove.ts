@@ -345,12 +345,14 @@ export function setupStorageMove(options: Deps): void {
     return true
   })
 
-  ipcMain.handle('storage:use-found', () => {
+  ipcMain.handle('storage:use-found', async () => {
     const h = home()
     const found = lastFound?.found
     if (!h || !found) return false
-    repoint(h, currentFolder().pointer, found)
+    const before = currentFolder().pointer
+    repoint(h, before, found, { relocated: true })
     if (storageProblem()) return false
+    if (before) await followTheFiles(before.path, found)
     deps?.startChildren()
     return true
   })
@@ -358,14 +360,18 @@ export function setupStorageMove(options: Deps): void {
   // "Find my files...": a folder the picker just returned. Its marker must
   // be this library's (not an older copy), or another valid library, which
   // the page asks about first ({ confirm: true }).
-  ipcMain.handle('storage:use-picked', (_event, confirmOther: unknown) => {
+  ipcMain.handle('storage:use-picked', async (_event, confirmOther: unknown) => {
     const h = home()
     if (!h || !lastPicked) return { ok: false, why: 'none' }
     const verdict = judgeFolder(lastPicked, currentFolder().pointer)
     if (verdict === 'none' || verdict === 'older') return { ok: false, why: verdict }
     if (verdict === 'other' && confirmOther !== true) return { ok: false, why: 'other', path: lastPicked }
-    repoint(h, currentFolder().pointer, lastPicked)
+    const before = currentFolder().pointer
+    const picked = lastPicked
+    // The same library under a new path: what it stores follows it.
+    repoint(h, before, picked, { relocated: verdict === 'same' })
     if (storageProblem()) return { ok: false, why: 'none' }
+    if (before && verdict === 'same') await followTheFiles(before.path, picked)
     deps?.startChildren()
     return { ok: true }
   })

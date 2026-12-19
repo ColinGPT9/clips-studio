@@ -5,7 +5,7 @@
 import { useEffect, useState } from 'react'
 import { api, errorText, type StorageCheck, type StorageLocation } from '../lib/api'
 import { t } from '../lib/i18n'
-import { busyText, durationText, gb, refusalText, startMove, stopText } from '../lib/storageLocation'
+import { busyText, durationText, gb, localDay, refusalText, startMove, stopText } from '../lib/storageLocation'
 import { Folder } from './icons'
 
 const TOOLTIP =
@@ -168,7 +168,12 @@ export default function StorageLocationCard(): JSX.Element | null {
           <button
             className="btn-ghost"
             disabled={!canMove || busy || !!stopped}
-            title={pinnedWhy || t('Pick another drive or folder for your clips, videos, projects and AI models.')}
+            title={
+              pinnedWhy ||
+              (stopped
+                ? t('A move stopped part way. Carry on with it or remove its partial copy first.')
+                : t('Pick another drive or folder for your clips, videos, projects and AI models.'))
+            }
             onClick={choose}
           >
             <Folder className="mr-1.5" />
@@ -277,7 +282,7 @@ export default function StorageLocationCard(): JSX.Element | null {
             <>
               <p>
                 {fill(t('This folder already has a Clips Kitty library (created {date}, {n} clips).'), {
-                  date: (answer.library?.created || '').slice(0, 10),
+                  date: localDay(answer.library?.created),
                   n: String(answer.library?.clips ?? 0)
                 })}
               </p>
