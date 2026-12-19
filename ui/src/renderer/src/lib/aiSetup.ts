@@ -7,9 +7,14 @@
 
 const HINT = 'ai-setup'
 
+/** The Local server section in Advanced settings, opened and scrolled to
+ *  (AI Chat's "Open Settings" for a local-server model). Not the AI card. */
+export const LOCAL_SERVER_HINT = 'local-server-open'
+
 export function openAISetup(provider = 'openrouter'): void {
   try {
-    sessionStorage.setItem(HINT, provider)
+    if (provider === 'local_server') sessionStorage.setItem(LOCAL_SERVER_HINT, '1')
+    else sessionStorage.setItem(HINT, provider)
   } catch {
     // storage unavailable: Settings still opens, just without the preselection
   }

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { cloudModelLabel } from '../lib/activeModel'
 import { api } from '../lib/api'
+import { t } from '../lib/i18n'
 import { openAISetup } from '../lib/aiSetup'
 import { speedNote } from '../lib/modelSpeed'
 import type { InstalledModel } from '../lib/types'
@@ -17,7 +18,7 @@ export default function ModelSwitcher(): JSX.Element {
 
   const refresh = async (): Promise<void> => {
     try {
-      setCloud(cloudModelLabel(await api.ai()))
+      setCloud(cloudModelLabel(await api.ai(), t))
     } catch {
       setCloud('')
     }

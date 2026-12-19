@@ -44,6 +44,8 @@ import type {
   AIModelList,
   AISignIn,
   AIStatus,
+  LocalServerTest,
+  LocalServerView,
   AutomationActivity,
   AutomationStatus,
   BrandingProfile,
@@ -949,6 +951,26 @@ export const api = {
     request<{ ok: boolean; kind?: string; message: string }>(`/ai/signin/${provider}/test`, {
       method: 'POST',
       body: JSON.stringify({ model })
+    }),
+  // Settings > Advanced settings > Local server (LM Studio and others), #363.
+  // Guarded by the session secret, like the voice routes.
+  localServer: () => voiceRequest<LocalServerView>('/ai/local-server'),
+  saveLocalServer: (patch: { address?: string; model?: string }) =>
+    voiceRequest<LocalServerView>('/ai/local-server', { method: 'PUT', body: JSON.stringify(patch) }),
+  putLocalServerKey: (apiKey: string) =>
+    voiceRequest<LocalServerView>('/ai/local-server/key', {
+      method: 'PUT',
+      body: JSON.stringify({ api_key: apiKey })
+    }),
+  deleteLocalServerKey: () => voiceRequest<LocalServerView>('/ai/local-server/key', { method: 'DELETE' }),
+  localServerModels: () =>
+    voiceRequest<{ models: { id: string; name: string; tools: boolean | null }[] }>('/ai/local-server/models'),
+  testLocalServer: (model = '') =>
+    voiceRequest<LocalServerTest>('/ai/local-server/test', { method: 'POST', body: JSON.stringify({ model }) }),
+  useLocalServer: (on: boolean) =>
+    voiceRequest<AIStatus & { local_server_view: LocalServerView }>('/ai/local-server/use', {
+      method: 'POST',
+      body: JSON.stringify({ on })
     }),
   activateAI: (provider: string, model = '') =>
     request<AIStatus>('/ai/activate', {

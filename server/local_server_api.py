@@ -1,0 +1,244 @@
+"""Settings > Advanced settings > Local server (LM Studio and others), #363:
+the routes over llm/providers/local_server.py.
+
+- GET    /ai/local-server          address, model, in use, key saved, last Tests
+- PUT    /ai/local-server          save the address and/or the model
+- PUT    /ai/local-server/key      save the optional key
+- DELETE /ai/local-server/key      remove it
+- GET    /ai/local-server/models   the models the server lists
+- POST   /ai/local-server/test     the Test button
+- POST   /ai/local-server/use      the "Use for clip picking and AI Chat" switch
+
+Every route is internal (server/api_stability.py) and guarded like the voice
+routes: the desktop app's session secret in the X-Clips-Kitty-Session header
+and an Origin that is the app's own. They point the engine at a machine on
+the person's network, so a web page must not reach them. The key is never in
+any answer: only whether one is saved and its last four characters.
+
+The engine makes every request to the server; the window never does.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from fastapi import Depends, HTTPException, Request
+from pydantic import BaseModel, ConfigDict, Field
+
+from core.scrub import redact_secrets
+from llm.providers import keys
+from llm.providers import local_server as ls
+from llm.providers.adapters import chat_completions
+from llm.providers.base import LLMError
+from llm.spec import LOCAL, LOCAL_SERVER, is_local, parse_spec
+from plugins import session
+from server.projects_api import local_origin
+
+ENTER_KEY = "Enter the key, or leave it empty if your server doesn't ask for one."
+
+
+class SettingsIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    address: str | None = Field(default=None, max_length=300)
+    model: str | None = Field(default=None, max_length=200)
+
+
+class KeyIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    # No length limit: a refused field would be repeated back, key and all.
+    api_key: str = ""
+
+
+class TestIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    model: str = Field(default="", max_length=200)
+
+
+class UseIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    on: bool
+
+
+def install(app, *, config: dict, db, data_dir, settings_path, session_secret: str, ai_status) -> None:
+    """`ai_status()` is GET /ai's answer (server/ai_api.py), returned by the
+    switch so the AI card and the Dashboard chip can follow at once."""
+    data_path = Path(data_dir)
+
+    def _own_ports(request: Request) -> None:
+        ports = {request.url.port or 8765}
+        try:
+            from remote_render import settings as rr
+
+            ports.add(int(rr.load(data_path).get("port") or 0))
+        except Exception:
+            pass
+        ls.OWN_PORTS.update(p for p in ports if p)
+
+    def guard(request: Request) -> None:
+        if not session.matches(session_secret, request.headers.get(session.HEADER)):
+            raise HTTPException(403, f"This needs the {session.HEADER} header. The desktop app sends it; a "
+                                     f"script finds it in {session.path(data_path)}.")
+        if not local_origin(request.headers.get("origin"), request.headers.get("host")):
+            raise HTTPException(403, "The local server can only be set up from the Clips Kitty app on this PC.")
+        _own_ports(request)
+
+    guarded = [Depends(guard)]
+
+    def in_use() -> bool:
+        return parse_spec(config["llm"].get("backend") or "")[0] == LOCAL_SERVER
+
+    def view() -> dict:
+        saved = ls.load(data_path)
+        return {
+            "address": saved["address"],
+            "default_address": ls.DEFAULT_ADDRESS,
+            "model": saved["model"],
+            "in_use": in_use(),
+            "has_key": keys.has_key(data_path, LOCAL_SERVER),
+            "key_tail": keys.key_tail(data_path, LOCAL_SERVER),
+            "tested": saved["tested"],
+            "privacy": ls.PRIVACY,
+            "loopback": _loopback(saved["address"]),
+        }
+
+    def _loopback(address: str) -> bool | None:
+        try:
+            return ls.server_base(address).loopback
+        except ls.NotAllowed:
+            return None
+
+    def _switch(spec_text: str) -> None:
+        from llm.manager import switch_model
+
+        config["llm"]["backend"] = switch_model(settings_path, spec_text)
+
+    @app.get("/ai/local-server", dependencies=guarded)
+    def local_server_view():
+        return view()
+
+    @app.put("/ai/local-server", dependencies=guarded)
+    def local_server_save(body: SettingsIn):
+        saved = ls.load(data_path)
+        changes: dict = {}
+        if body.address is not None:
+            address = body.address.strip()
+            try:
+                ls.server_base(address)
+            except ls.NotAllowed as e:
+                raise HTTPException(400, str(e)) from None
+            changes["address"] = address
+        if body.model is not None:
+            model = body.model.strip()
+            if model and not ls.valid_model(model):
+                raise HTTPException(400, ls.BAD_MODEL_NAME)
+            changes["model"] = model
+        if changes.get("address", saved["address"]) != saved["address"] or \
+                changes.get("model", saved["model"]) != saved["model"]:
+            chat_completions.forget_format(LOCAL_SERVER)
+        saved = ls.update(data_path, **changes)
+        if in_use() and saved["model"] and f"{LOCAL_SERVER}/{saved['model']}" != config["llm"].get("backend"):
+            _switch(f"{LOCAL_SERVER}/{saved['model']}")
+        return view()
+
+    @app.put("/ai/local-server/key", dependencies=guarded)
+    def local_server_key(body: KeyIn):
+        key = (body.api_key or "").strip()
+        if not key:
+            raise HTTPException(400, ENTER_KEY)
+        keys.save_key(data_path, LOCAL_SERVER, key)
+        return view()
+
+    @app.delete("/ai/local-server/key", dependencies=guarded)
+    def local_server_key_delete():
+        keys.wipe_key(data_path, LOCAL_SERVER)
+        return view()
+
+    @app.get("/ai/local-server/models", dependencies=guarded)
+    def local_server_models():
+        try:
+            target = ls.target_for(data_path)
+        except ls.NotAllowed as e:
+            raise HTTPException(400, str(e)) from None
+        if not ls.reachable(target):
+            from llm.providers import http
+
+            raise HTTPException(409, http.NOT_RUNNING.format(where=target.where))
+        try:
+            listed = ls.list_models(data_path, target)
+        except LLMError as e:
+            raise HTTPException(400, redact_secrets(e.message)[:500]) from None
+        tested = ls.load(data_path)["tested"]
+        return {"models": [{"id": m.id, "name": m.name or m.id, "tools": (tested.get(m.id) or {}).get("tools")}
+                           for m in listed]}
+
+    @app.post("/ai/local-server/test", dependencies=guarded)
+    def local_server_test(body: TestIn):
+        model = body.model.strip()
+        if model and not ls.valid_model(model):
+            raise HTTPException(400, ls.BAD_MODEL_NAME)
+        return ls.run_test(data_path, model)
+
+    def _usable(spec_text: str) -> bool:
+        """Whether the backend that was in use before can still run: its key
+        is still saved, its plan still signed in."""
+        provider, model = parse_spec(spec_text)
+        if not model or provider == LOCAL_SERVER:
+            return False
+        if provider == LOCAL:
+            return True
+        from llm.providers.catalog import get
+        from llm.signin import catalog as signin
+
+        if signin.is_signin(provider):
+            plan = signin.get(provider, data_path)
+            try:
+                return bool(plan is not None and plan.available() and plan.status().get("signed_in"))
+            except Exception:
+                return False
+        spec = get(provider)
+        return spec is not None and keys.has_key(data_path, spec.id)
+
+    @app.post("/ai/local-server/use", dependencies=guarded)
+    def local_server_use(body: UseIn):
+        from server.ai_api import LAST_LOCAL_FLAG
+
+        saved = ls.load(data_path)
+        current = config["llm"].get("backend") or ""
+        if body.on:
+            try:
+                ls.server_base(saved["address"])
+            except ls.NotAllowed as e:
+                raise HTTPException(400, str(e)) from None
+            if not saved["model"]:
+                raise HTTPException(400, ls.PICK_MODEL)
+            if parse_spec(current)[0] != LOCAL_SERVER:
+                ls.update(data_path, previous_backend=current)
+                if is_local(current):
+                    d = db()
+                    try:
+                        d.set_flag(LAST_LOCAL_FLAG, parse_spec(current)[1])
+                    finally:
+                        d.close()
+            _switch(f"{LOCAL_SERVER}/{saved['model']}")
+        elif in_use():
+            previous = saved["previous_backend"]
+            if _usable(previous):
+                provider, model = parse_spec(previous)
+                # Ollama's line is written as the bare tag, as the AI card does.
+                _switch(model if provider == LOCAL else previous)
+            else:
+                from llm.manager import resolve_usable_model
+
+                d = db()
+                try:
+                    tag = (d.get_flag(LAST_LOCAL_FLAG)
+                           or resolve_usable_model(config["llm"].get("ollama_host", "http://localhost:11434"), "")
+                           or "gemma:7b")
+                finally:
+                    d.close()
+                _switch(tag)
+        return {**ai_status(), "local_server_view": view()}

@@ -1,0 +1,338 @@
+"""The Local server backend (#363) against a stand-in OpenAI-compatible server
+on 127.0.0.1 (tests/fakes/openai_standin.py), through the real socket, the
+real http.send local path and the real address rule. Not LM Studio."""
+
+import socket
+import sys
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent / "fakes"))
+
+from openai_standin import KEY, StandIn
+
+from llm.providers import http, keys
+from llm.providers import local_server as ls
+from llm.providers.adapters import chat_completions
+from llm.providers.base import LLMError
+from llm.registry import create_backend
+
+
+@pytest.fixture
+def data(tmp_path, monkeypatch):
+    monkeypatch.setattr(http, "sleep", lambda s: None)
+    monkeypatch.setattr(ls, "OWN_PORTS", set())
+    chat_completions._working_format.clear()
+    folder = tmp_path / "data"
+    folder.mkdir()
+    return folder
+
+
+@pytest.fixture
+def standin():
+    servers = []
+
+    def start(mode="good", **kw):
+        s = StandIn(mode, **kw).start()
+        servers.append(s)
+        return s
+
+    yield start
+    for s in servers:
+        s.stop()
+
+
+def closed_port() -> int:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def point(data, address, model="standin-7b-instruct"):
+    ls.update(data, address=address, model=model)
+    return create_backend({"backend": f"local_server/{model}", "data_dir": str(data)})
+
+
+def test_registry_builds_the_local_backend_and_ollama_is_unchanged(data):
+    from llm.ollama_backend import OllamaBackend
+
+    backend = create_backend({"backend": "local_server/x", "data_dir": str(data)})
+    assert isinstance(backend, ls.LocalServerBackend) and backend.name == "local_server/x"
+    ollama = create_backend({"backend": "ollama/gemma:7b", "ollama_host": "http://127.0.0.1:11434"})
+    assert isinstance(ollama, OllamaBackend)
+    from llm.providers.catalog import PROVIDERS
+
+    assert "local_server" not in PROVIDERS
+
+
+def test_good_server_answers_json_and_tools(data, standin):
+    s = standin("good")
+    backend = point(data, s.address)
+    text = backend.generate("pick clips", json_mode=True, schema={"type": "object"})
+    assert '"clips"' in text
+    turn = backend.chat([{"role": "user", "content": "Call say_ok."}],
+                        [{"type": "function", "function": {"name": "say_ok", "parameters": {"type": "object"}}}])
+    assert [c.name for c in turn.tool_calls] == ["say_ok"]
+    # No key saved: no Authorization header at all. No proxy: the stand-in got it.
+    assert all(r["auth"] is None for r in s.requests)
+
+
+def test_key_sent_as_bearer_when_saved(data, standin):
+    s = standin("needs_key")
+    backend = point(data, s.address)
+    with pytest.raises(LLMError) as e:
+        backend.generate("x")
+    assert e.value.message == http.KEY_REFUSED
+    keys.save_key(data, "local_server", KEY)
+    assert backend.generate("x")
+    assert s.requests[-1]["auth"] == f"Bearer {KEY}"
+
+
+def test_not_running_is_said_at_once_with_one_attempt(data, monkeypatch):
+    slept = []
+    monkeypatch.setattr(http, "sleep", slept.append)
+    port = closed_port()
+    backend = point(data, f"http://127.0.0.1:{port}")
+    with pytest.raises(LLMError) as e:
+        backend.generate("x", json_mode=True)
+    assert e.value.kind == "network"
+    assert e.value.message == http.NOT_RUNNING.format(where=f"127.0.0.1:{port}")
+    assert slept == []
+    for word in ("internet", "credit", "Settings →"):
+        assert word not in e.value.message
+
+
+def test_redirect_is_never_followed(data, standin):
+    s = standin("redirect")
+    backend = point(data, s.address)
+    with pytest.raises(LLMError) as e:
+        backend.generate("x")
+    assert e.value.message == http.REDIRECTED
+    assert len(s.requests) == 1
+
+
+def test_slow_server_says_too_slow_once(data, standin, monkeypatch):
+    s = standin("slow", slow_seconds=2.0)
+    monkeypatch.setattr(ls, "SPEC", ls.SPEC.__class__(**{**ls.SPEC.__dict__, "timeout": 0.5}))
+    backend = point(data, s.address)
+    with pytest.raises(LLMError) as e:
+        backend.generate("x")
+    assert e.value.message == http.TOO_SLOW
+    assert len(s.requests) == 1
+
+
+def test_small_context_is_named(data, standin):
+    s = standin("small_context")
+    backend = point(data, s.address)
+    with pytest.raises(LLMError) as e:
+        backend.generate("x", json_mode=True)
+    assert e.value.message == http.CONTEXT_TOO_SMALL
+
+
+def test_server_errors_retried_three_times(data, monkeypatch):
+    calls = []
+
+    def fake(method, url, **kw):
+        calls.append(url)
+        return http.LocalAnswer(503, {}, b'{"error": {"message": "loading model"}}')
+
+    monkeypatch.setattr(http, "local_transport", fake)
+    backend = point(data, "http://127.0.0.1:1234")
+    with pytest.raises(LLMError) as e:
+        backend.generate("x")
+    assert len(calls) == 3 and e.value.message == http.SERVER_ERROR.format(status=503)
+    assert calls[0] == "http://127.0.0.1:1234/v1/chat/completions"
+
+
+def test_answer_over_the_cap_is_stopped(data, monkeypatch, standin):
+    s = standin("good")
+    monkeypatch.setattr(http, "LOCAL_MAX_BYTES", 100)
+    backend = point(data, s.address)
+    with pytest.raises(LLMError) as e:
+        backend.generate("x")
+    assert e.value.message == http.TOO_BIG
+
+
+def test_json_object_refused_falls_back_like_lm_studio(data, standin):
+    s = standin("no_json_object")
+    backend = point(data, s.address)
+    assert '"clips"' in backend.generate("x", json_mode=True, schema={"type": "object"})
+
+
+def test_generate_max_tokens_refusal_retried_lower_local_only(data, monkeypatch):
+    bodies = []
+
+    def fake(method, url, *, json=None, **kw):
+        bodies.append(json)
+        if json["max_tokens"] > 4096:
+            return http.LocalAnswer(400, {}, b'{"error": {"message": "max_tokens must be at most 4096"}}')
+        return http.LocalAnswer(200, {}, b'{"choices": [{"message": {"content": "ok"}}]}')
+
+    monkeypatch.setattr(http, "local_transport", fake)
+    backend = point(data, "http://127.0.0.1:1234")
+    assert backend.generate("x") == "ok"
+    assert [b["max_tokens"] for b in bodies] == [8192, 4096]
+
+
+def test_four_unreadable_answers_stop_the_job_and_a_readable_one_resets(data, standin):
+    s = standin("prose")
+    backend = point(data, s.address)
+    for _ in range(3):
+        backend.generate("x", json_mode=True)
+    s.mode = "good"
+    backend.generate("x", json_mode=True)  # resets
+    s.mode = "prose"
+    for _ in range(3):
+        backend.generate("x", json_mode=True)
+    with pytest.raises(LLMError) as e:
+        backend.generate("x", json_mode=True)
+    assert e.value.message == ls.NO_JSON.format(model="standin-7b-instruct")
+    # Plain text answers never count.
+    fresh = point(data, s.address)
+    for _ in range(6):
+        fresh.generate("x")
+
+
+def test_clip_picking_runs_on_the_stand_in(data, standin):
+    pytest.importorskip("numpy")
+    from analysis.highlights import score_windows
+    from core.models import Segment
+
+    s = standin("good")
+    backend = point(data, s.address)
+    segments = [Segment(start=i * 5.0, end=i * 5.0 + 5, text=f"line {i} of the stream") for i in range(20)]
+    scored = score_windows(segments, backend, [(10.0, 40.0)])
+    assert scored and scored[0].score == 82
+
+
+def test_clip_picking_with_prose_fails_the_job_plainly(data, standin):
+    pytest.importorskip("numpy")
+    from analysis.highlights import score_windows
+    from core.models import Segment
+
+    s = standin("prose")
+    backend = point(data, s.address)
+    segments = [Segment(start=i * 5.0, end=i * 5.0 + 5, text=f"line {i}") for i in range(20)]
+    with pytest.raises(LLMError) as e:
+        score_windows(segments, backend, [(0.0, 20.0), (30.0, 60.0)], batch=1)
+    assert "can't pick clips" in e.value.message
+
+
+def test_server_killed_mid_run_says_not_running_and_builds_no_other_backend(data, standin, monkeypatch):
+    from llm.ollama_backend import OllamaBackend
+    from llm.providers.cloud_backend import CloudBackend
+
+    built = []
+    monkeypatch.setattr(OllamaBackend, "__init__", lambda self, *a, **k: built.append("ollama"))
+    monkeypatch.setattr(CloudBackend, "__init__", lambda self, *a, **k: built.append("cloud"))
+    s = standin("good")
+    backend = point(data, s.address)
+    backend.generate("x", json_mode=True)
+    s.stop()
+    with pytest.raises(LLMError) as e:
+        backend.generate("x", json_mode=True)
+    assert e.value.kind == "network" and "Couldn't reach a local server" in e.value.message
+    assert built == []
+
+
+def test_ai_chat_run_cloud_calls_a_tool_on_the_stand_in(data, standin):
+    from server.agent import run_cloud
+
+    s = standin("good")
+    backend = point(data, s.address)
+    ran = []
+
+    def call_tool(name, arguments):
+        ran.append(name)
+        return "done", None
+
+    tools = [{"name": "queue_status", "description": "What is queued.",
+              "inputSchema": {"type": "object", "properties": {}}}]
+    try:
+        run_cloud("What's in the queue?", [], tools, call_tool, backend)
+    except Exception:
+        pass  # the stand-in calls the tool on every turn; only the call matters here
+    assert ran and ran[0] == "queue_status"
+
+
+# ---- the Test button -------------------------------------------------------------
+
+
+def messages(result):
+    return [(s["id"], s["ok"], s["message"]) for s in result["steps"]]
+
+
+def test_test_button_all_green(data, standin):
+    s = standin("good")
+    ls.update(data, address=s.address, model="standin-7b-instruct")
+    result = ls.run_test(data)
+    assert result["ok"] is True and result["summary"] == ls.ALL_OK
+    assert messages(result) == [
+        ("reachable", True, ls.REACHABLE.format(where=f"127.0.0.1:{s.port}")),
+        ("models", True, ls.MODELS_FOUND.format(n=2)),
+        ("json", True, ls.JSON_OK.format(model="standin-7b-instruct")),
+        ("tools", True, ls.TOOLS_OK.format(model="standin-7b-instruct")),
+    ]
+    assert ls.tools_known(data, "standin-7b-instruct") is True
+
+
+def test_test_button_no_tools(data, standin):
+    s = standin("no_tools")
+    ls.update(data, address=s.address, model="standin-small")
+    result = ls.run_test(data)
+    assert result["ok"] is False and result["summary"] == ls.JSON_ONLY
+    assert result["steps"][3] == {"id": "tools", "ok": False, "message": ls.NO_TOOLS.format(model="standin-small")}
+    assert ls.tools_known(data, "standin-small") is False
+
+
+def test_test_button_prose(data, standin):
+    s = standin("prose")
+    ls.update(data, address=s.address, model="standin-small")
+    result = ls.run_test(data)
+    assert result["steps"][2]["message"] == ls.NO_JSON.format(model="standin-small")
+    assert result["summary"] == ls.NO_JSON.format(model="standin-small")
+    assert result["steps"][3]["ok"] is False
+
+
+def test_test_button_not_running(data):
+    port = closed_port()
+    ls.update(data, address=f"http://127.0.0.1:{port}", model="m")
+    result = ls.run_test(data)
+    assert messages(result) == [("reachable", False, http.NOT_RUNNING.format(where=f"127.0.0.1:{port}"))]
+
+
+def test_test_button_small_context(data, standin):
+    s = standin("small_context")
+    ls.update(data, address=s.address, model="standin-small")
+    assert ls.run_test(data)["steps"][2]["message"] == http.CONTEXT_TOO_SMALL
+
+
+def test_test_button_empty_and_missing_model(data, standin):
+    s = standin("empty")
+    ls.update(data, address=s.address, model="standin-small")
+    assert ls.run_test(data)["summary"] == ls.NO_MODELS
+    s2 = standin("good")
+    ls.update(data, address=s2.address, model="gone-model")
+    assert ls.run_test(data)["summary"] == ls.MODEL_GONE.format(model="gone-model")
+
+
+def test_test_button_key_refused(data, standin):
+    s = standin("needs_key")
+    ls.update(data, address=s.address, model="standin-small")
+    assert ls.run_test(data)["summary"] == http.KEY_REFUSED
+    keys.save_key(data, "local_server", KEY)
+    assert ls.run_test(data)["ok"] is True
+
+
+def test_test_button_public_address(data):
+    ls.save(data, {"address": "http://8.8.8.8:1234", "model": "m"})
+    assert ls.run_test(data)["summary"] == ls.NOT_ALLOWED
+
+
+def test_store_survives_junk_and_keeps_defaults(data):
+    (data / ls.FILE).write_text("{not json", encoding="utf-8")
+    assert ls.load(data)["address"] == ls.DEFAULT_ADDRESS
+    ls.save(data, {"address": "http://127.0.0.1:1", "model": "bad model name!", "tested": {"x": "y"}})
+    saved = ls.load(data)
+    assert saved["model"] == "" and saved["tested"] == {}
