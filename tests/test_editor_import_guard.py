@@ -325,7 +325,7 @@ def test_the_worker_and_the_database_never_import_the_package():
 
 KITTY = ROOT / "kitty_editor"
 KITTY_FILES = ("__init__.py", "animations.py", "automation.py", "build.py", "doc.py", "fastbase.py", "intake.py",
-               "languages.py", "live.py", "ops.py", "phone.py", "registry.py", "relayout.py", "saved.py",
+               "languages.py", "live.py", "ops.py", "peaks.py", "phone.py", "registry.py", "relayout.py", "saved.py",
                "sections.py", "reframe.py", "voiceover.py")
 KITTY_ASKS_INSIDE_A_FUNCTION = {
     "registry.py": {"core.binaries"},
@@ -357,6 +357,8 @@ KITTY_ASKS_INSIDE_A_FUNCTION = {
     # a missing animation taken off, a live layout's old video taken out of the bin.
     "animations.py": {"core.binaries"},
     "live.py": {"core.binaries"},
+    # A clip Save's last peak hold: FFmpeg and FFprobe.
+    "peaks.py": {"core.binaries"},
 }
 
 
