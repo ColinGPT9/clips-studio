@@ -39,9 +39,11 @@ OLLAMA_DOWN = "Ollama isn't running, so this PC's models aren't listed."
 OLLAMA_EMPTY = "No models are installed yet. Install one on the Models page."
 LOCAL_SERVER_LABEL = "Local server"
 LOCAL_SERVER_UNTESTED = "Tool use not checked yet. Press Test in Settings > Advanced settings."
-# How long the local server's list is kept: opening AI Chat with the server
-# stopped must not stall the box on every look.
+# How long the local server's list is kept while it answers, and how long "it
+# isn't running" is: opening AI Chat with the server stopped must not stall
+# the box on every look, but one that was just started should show.
 LOCAL_SERVER_CACHE_SECONDS = 30.0
+LOCAL_SERVER_DOWN_SECONDS = 5.0
 OLLAMA_NOT_ANSWERING = ("Ollama isn't answering right now, so this PC's models can't be checked. Try again "
                         "in a moment. If it keeps saying this, restart Clips Kitty, or choose a model with "
                         "your own key in the list.")
@@ -172,27 +174,35 @@ class Box:
         """The "Local server" group, when an address and a model are saved
         (in use or not). Not marked local: the "first model on this PC that
         can use tools" fallback never picks it by itself."""
+        import json
         import time
 
         from llm.providers import local_server as ls
         from llm.providers.base import LLMError
+        from llm.providers.http import NOT_RUNNING
 
         saved = ls.load(self.data_dir)
         if not saved["model"]:
             return None
         group = {"id": LOCAL_SERVER, "label": LOCAL_SERVER_LABEL, "tier": 1, "local": False,
                  "has_key": True, "settings": False, "message": "", "models": []}
-        stamp = f"{saved['address']}|{saved['model']}"
+        # The Test results too: a Test that just said "no tools" counts now.
+        stamp = json.dumps([saved["address"], saved["model"], saved["tested"]], sort_keys=True)
         with self._lock:
             cached = self._server_cache
-        if cached and cached[1] == stamp and time.monotonic() - cached[0] < LOCAL_SERVER_CACHE_SECONDS:
-            return {**cached[2], "models": [dict(m) for m in cached[2]["models"]]}
+        if cached and cached[1] != stamp:
+            cached = None
+        age = time.monotonic() - cached[0] if cached else 0.0
+        if cached and cached[2]["message"] and age < LOCAL_SERVER_DOWN_SECONDS:
+            return {**cached[2], "models": []}
         try:
             target = ls.server_base(saved["address"])
             if not ls.reachable(target, 2.0):
-                from llm.providers.http import NOT_RUNNING
-
-                group["message"] = NOT_RUNNING.format(where=target.where)
+                group["message"] = NOT_RUNNING
+            elif cached and not cached[2]["message"] and age < LOCAL_SERVER_CACHE_SECONDS:
+                # Still answering (a running server says so at once): its list
+                # is kept, so it is not asked for it on every look.
+                return {**cached[2], "models": [dict(m) for m in cached[2]["models"]]}
             else:
                 tested = saved["tested"]
                 for m in ls.list_models(self.data_dir, target):
@@ -407,10 +417,15 @@ class Box:
         if ls.tools_known(self.data_dir, model) is False:
             out["reason"] = ls.NO_TOOLS.format(model=model)
             return out
-        if not ls.reachable(target, 2.0):
-            from llm.providers.http import NOT_RUNNING
+        from llm.providers.http import CONTEXT_TOO_SMALL, NOT_RUNNING
 
-            out["reason"] = NOT_RUNNING.format(where=target.where)
+        if ls.context_short(self.data_dir, model):
+            # The last Test: the tool list would be cut, and the model would
+            # answer as if it had no tools.
+            out["reason"] = CONTEXT_TOO_SMALL
+            return out
+        if not ls.reachable(target, 2.0):
+            out["reason"] = NOT_RUNNING
             return out
         # Untested: tried. run_cloud's own nudge handles an answer with no tool call.
         return {**out, "ready": True, "settings": ""}

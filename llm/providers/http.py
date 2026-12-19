@@ -10,6 +10,7 @@ rate-limited provider is retried a few times, honouring Retry-After; nothing
 is ever retried against a different provider.
 """
 
+import threading
 import time
 
 import requests
@@ -178,8 +179,13 @@ def _int(value) -> int:
 LOCAL_MAX_BYTES = 8 * 1024 * 1024
 LOCAL_CONNECT_SECONDS = 5
 
-NOT_RUNNING = ("Couldn't reach a local server at {where}. Open LM Studio (or your server app), start its "
-               "server, then press Test again.")
+# What a job, AI Chat and preflight say. Never the address: a job's error is
+# kept in Activity and the log, and can end up in a problem report.
+NOT_RUNNING = ("Couldn't reach a local server at the address in Settings > Advanced settings. Open LM Studio "
+               "(or your server app), start its server, then try again.")
+# The Local server section's own answer, next to the address it shows.
+NOT_RUNNING_AT = ("Couldn't reach a local server at {where}. Open LM Studio (or your server app), start its "
+                  "server, then press Test again.")
 TOO_SLOW = ("Your local server took too long to answer. The model may be too big for this computer; "
             "try a smaller one.")
 REDIRECTED = "The server sent the request somewhere else, so it was stopped."
@@ -188,10 +194,10 @@ KEY_REFUSED = ("Your local server asked for a key and didn't accept this one. Ch
                "server's settings.")
 MODEL_NOT_FOUND = ("Your local server doesn't have this model. Pick a model from the list in Settings > "
                    "Advanced settings.")
-NOT_OPENAI = ("Something answered at {where}, but not like an OpenAI-compatible server. Check the address "
+NOT_OPENAI = ("Something answered there, but not like an OpenAI-compatible server. Check the address "
               "and port in Settings > Advanced settings.")
-CONTEXT_TOO_SMALL = ("The model is loaded with too short a context length for Clips Kitty. Raise it to 8192 "
-                     "or more in your server's settings, then press Test again.")
+CONTEXT_TOO_SMALL = ("The model is loaded with too short a context length for Clips Kitty. Raise it in your "
+                     "server app (8192 for clip picking, 16384 to use AI Chat too), then press Test again.")
 SERVER_ERROR = "Your local server had a problem answering ({status}). Check its window or log, then try again."
 REFUSED = "Your local server refused the request."
 
@@ -232,12 +238,59 @@ def _session():
 
 
 def _local_request(method, url, *, headers, json=None, params=None, timeout=TIMEOUT) -> LocalAnswer:
+    """One request, never longer in all than its read timeout. requests counts
+    that timeout again for every read, so a server sending a byte now and then
+    would hold a job for hours. The request runs in its own thread, which is
+    left behind (and its connection closed) when the time is up: that also
+    covers a server that trickles its headers."""
+    total = timeout[1] if isinstance(timeout, tuple) else timeout
+    out: dict = {}
+    gave_up = threading.Event()
+
+    def work() -> None:
+        try:
+            out["answer"] = _read_answer(method, url, headers, json, params, timeout, out, gave_up)
+        except Exception as e:  # handed to the caller below
+            out["error"] = e
+
+    worker = threading.Thread(target=work, name="local-server-request", daemon=True)
+    worker.start()
+    worker.join(total)
+    if worker.is_alive():
+        gave_up.set()
+        response = out.get("response")
+        if response is not None:
+            # Not response.close(): that waits for the reading thread's lock.
+            _hang_up(response)
+        raise requests.exceptions.ReadTimeout("the whole answer took too long")
+    if "error" in out:
+        raise out["error"]
+    return out["answer"]
+
+
+def _hang_up(response) -> None:
+    """End a response another thread is still reading, so that thread ends."""
+    import socket
+
+    # Where the socket is depends on whether the server keeps the connection.
+    for find in (lambda: response.raw.connection.sock, lambda: response.raw._fp.fp.raw._sock):
+        try:
+            find().shutdown(socket.SHUT_RDWR)
+            return
+        except Exception:
+            continue  # already gone, or not there
+
+
+def _read_answer(method, url, headers, json, params, timeout, out: dict, gave_up) -> LocalAnswer:
     # allow_redirects is a per-request argument in requests: set on the
     # Session it would do nothing.
     with _session().request(method, url, headers=headers, json=json, params=params, timeout=timeout,
                             allow_redirects=False, stream=True) as response:
+        out["response"] = response
         chunks, size = [], 0
         for chunk in response.iter_content(64 * 1024):
+            if gave_up.is_set():
+                break
             size += len(chunk)
             if size > LOCAL_MAX_BYTES:
                 raise TooBig()
@@ -254,20 +307,19 @@ def _send_local(spec: ProviderSpec, key: str, method: str, path: str, *,
     url = spec.base_url.rstrip("/") + path
     headers = {**({"Authorization": f"Bearer {key}"} if key else {}), **spec.extra_headers()}
     read_seconds = spec.timeout or TIMEOUT
-    where = spec.where or spec.label
     error: LLMError | None = None
     for attempt in range(1, ATTEMPTS + 1):
         try:
             response = local_transport(method, url, headers=headers, json=json_body, params=params,
                                        timeout=(LOCAL_CONNECT_SECONDS, read_seconds))
         except requests.exceptions.ConnectTimeout:
-            raise LLMError("network", NOT_RUNNING.format(where=where)) from None
+            raise LLMError("network", NOT_RUNNING) from None
         except requests.Timeout:
             raise LLMError("provider_down", TOO_SLOW) from None
         except TooBig:
             raise LLMError("bad_response", TOO_BIG) from None
         except requests.RequestException:
-            raise LLMError("network", NOT_RUNNING.format(where=where)) from None
+            raise LLMError("network", NOT_RUNNING) from None
         status = response.status_code
         if 300 <= status < 400:
             raise LLMError("rejected", REDIRECTED)
@@ -276,21 +328,21 @@ def _send_local(spec: ProviderSpec, key: str, method: str, path: str, *,
             return body if isinstance(body, dict) else {"data": body}
         if status < 300:
             status = _int(_error_in(body).get("code")) or 502
-        error = local_error_from(spec, status, body, path)
+        error = local_error_from(spec, status, body, path, key)
         if status < 500:
             raise error
         if attempt < ATTEMPTS:
             sleep(min(2.0 * attempt, MAX_WAIT))
-    raise error or LLMError("network", NOT_RUNNING.format(where=where))
+    raise error or LLMError("network", NOT_RUNNING)
 
 
-def local_error_from(spec: ProviderSpec, status: int, body, path: str = "") -> LLMError:
+def local_error_from(spec: ProviderSpec, status: int, body, path: str = "", key: str = "") -> LLMError:
     """A local server's error in the app's words: no "internet", no "credit",
     no "Settings -> AI" (none of those is what's wrong)."""
     err = _error_in(body) or (body if isinstance(body, dict) else {})
-    detail = redact_secrets(str(err.get("message") or err.get("detail") or "")).strip()[:240]
+    detail = _without_key(str(err.get("message") or err.get("detail") or ""), key)
+    detail = redact_secrets(detail).strip()[:240]
     low = detail.lower()
-    where = spec.where or spec.label
     if status in (401, 403):
         return LLMError("invalid_key", KEY_REFUSED)
     if "max_tokens" in low or "max_completion_tokens" in low or "max tokens" in low:
@@ -301,10 +353,21 @@ def local_error_from(spec: ProviderSpec, status: int, body, path: str = "") -> L
         return LLMError("bad_response", CONTEXT_TOO_SMALL)
     if status == 404:
         if path == spec.models_path:
-            return LLMError("model_unavailable", NOT_OPENAI.format(where=where))
+            return LLMError("model_unavailable", NOT_OPENAI)
         if "tool" in low:
             return LLMError("rejected", REFUSED + _said(detail))
         return LLMError("model_unavailable", MODEL_NOT_FOUND + _said(detail))
     if status >= 500:
         return LLMError("provider_down", SERVER_ERROR.format(status=status))
     return LLMError("rejected", REFUSED + _said(detail))
+
+
+def _without_key(text: str, key: str) -> str:
+    """The server's own words without the person's key in them. redact_secrets
+    knows the shapes of real API keys; a local server's key can be any word."""
+    key = (key or "").strip()
+    if not key or key not in text:
+        return text
+    # A one-to-three-letter "key" is in half the words there are: nothing of
+    # the sentence would survive taking it out, so nothing of it is kept.
+    return text.replace(key, "[your key]") if len(key) > 3 else ""

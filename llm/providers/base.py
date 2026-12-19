@@ -132,9 +132,6 @@ class ProviderSpec:
     # Seconds a request may take; 0 is http.TIMEOUT. A local model loading on
     # first use can take longer than a cloud answer.
     timeout: float = 0
-    # How the person wrote the server's address ("127.0.0.1:1234"), for the
-    # sentences a local server's errors are said in.
-    where: str = ""
 
     def in_region(self, region: str) -> "ProviderSpec":
         """This provider at the address of one of its regions. Unknown or

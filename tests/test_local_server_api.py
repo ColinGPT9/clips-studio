@@ -179,7 +179,42 @@ def test_models_route_when_nothing_runs(env):
     port = closed_port()
     env.put("/ai/local-server", {"address": f"http://127.0.0.1:{port}"})
     r = env.get("/ai/local-server/models")
-    assert r.status_code == 409 and r.json()["detail"] == http.NOT_RUNNING.format(where=f"127.0.0.1:{port}")
+    assert r.status_code == 409 and r.json()["detail"] == http.NOT_RUNNING_AT.format(where=f"127.0.0.1:{port}")
+
+
+def test_changing_the_address_says_the_model_is_not_there(env):
+    s = env.standin("good")
+    env.put("/ai/local-server", {"address": s.address, "model": "standin-small"})
+    env.post("/ai/local-server/use", {"on": True})
+    assert env.get("/ai/local-server/models").json()["notice"] == ""
+    env.put("/ai/local-server", {"model": "other-model"})
+    assert env.get("/ai/local-server/models").json()["notice"] == ls.MODEL_GONE.format(model="other-model")
+    # Said, never swapped for another model.
+    assert env.config["llm"]["backend"] == "local_server/other-model"
+
+
+def test_summary_while_in_use_does_not_say_turn_it_on(env):
+    s = env.standin("good")
+    env.put("/ai/local-server", {"address": s.address, "model": "standin-small"})
+    env.post("/ai/local-server/use", {"on": True})
+    assert env.post("/ai/local-server/test", {}).json()["summary"] == ls.ALL_OK_IN_USE
+
+
+@pytest.mark.parametrize("model", ["m:", "a/b:", ":"])
+def test_a_model_name_settings_yaml_cannot_hold_is_refused(env, model):
+    yaml = pytest.importorskip("yaml")
+    r = env.put("/ai/local-server", {"model": model})
+    assert r.status_code == 400 and r.json()["detail"] == ls.BAD_MODEL_NAME
+    assert not ls.valid_model("m\n")
+    for good in ("a:b", "org/m@q4", "-m", "@m", "m+x", "gemma4:e4b"):
+        assert ls.valid_model(good)
+        assert yaml.safe_load(f"model: local_server/{good}\n")["model"] == f"local_server/{good}"
+
+
+def test_the_pages_own_port_in_development_is_refused(env, monkeypatch):
+    monkeypatch.setenv("ELECTRON_RENDERER_URL", "http://localhost:5280")
+    r = env.put("/ai/local-server", {"address": "http://127.0.0.1:5280"})
+    assert r.status_code == 400 and r.json()["detail"] == ls.OWN_PORT
 
 
 # ---- AI Chat's picker and check (server/agent_box.py) -----------------------------
@@ -228,6 +263,30 @@ def test_check_ready_and_not_running(env):
     assert checked["ready"] is False and "Couldn't reach a local server" in checked["reason"]
 
 
+def test_picker_follows_a_new_test_result_and_a_stopped_server_at_once(env):
+    s = env.standin("good")
+    ls.update(env.data, address=s.address, model="standin-small")
+    b = box(env)
+    assert all(m["tools"] for m in b._server_group()["models"])
+    asked = len(s.requests)
+    b._server_group()
+    assert len(s.requests) == asked  # the list itself is kept
+    ls.record_test(env.data, "standin-small", True, False)
+    small = next(m for m in b._server_group()["models"] if m["name"] == "standin-small")
+    assert small["tools"] is False
+    s.stop()
+    env.servers.remove(s)
+    assert b._server_group()["message"] == http.NOT_RUNNING
+
+
+def test_check_refuses_a_model_whose_context_is_too_short(env):
+    s = env.standin("cuts")
+    ls.update(env.data, address=s.address, model="standin-small")
+    ls.run_test(env.data)
+    checked = box(env).check("local_server/standin-small")
+    assert checked["ready"] is False and checked["reason"] == http.CONTEXT_TOO_SMALL
+
+
 # ---- preflight and the job check --------------------------------------------------
 
 
@@ -254,7 +313,11 @@ def test_job_check_stops_before_download_and_skips_like_ollamas(env):
     cfg = {"backend": "local_server/m", "data_dir": str(env.data)}
     with pytest.raises(LLMError) as e:
         Worker._check_local_server(DB(), "vid", cfg, {})
-    assert e.value.kind == "network"
+    assert e.value.kind == "network" and "127.0.0.1" not in e.value.message
+    (env.data / ls.FILE).write_text("{broken", encoding="utf-8")
+    with pytest.raises(LLMError) as e:
+        Worker._check_local_server(DB(), "vid", cfg, {})
+    assert e.value.message == ls.NOT_SET_UP
     Worker._check_local_server(DB(), "vid", cfg, {"pipeline": "x"})  # a plugin pipeline: no model needed
     Worker._check_local_server(DB(), "vid", {"backend": "ollama/gemma:7b"}, {})  # Ollama: untouched
 

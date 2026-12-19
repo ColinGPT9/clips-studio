@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { cloudModelLabel } from '../lib/activeModel'
 import { api } from '../lib/api'
 import { t } from '../lib/i18n'
-import { openAISetup } from '../lib/aiSetup'
+import { AI_CHANGED, openAISetup } from '../lib/aiSetup'
 import { speedNote } from '../lib/modelSpeed'
 import type { InstalledModel } from '../lib/types'
 
@@ -15,10 +15,14 @@ export default function ModelSwitcher(): JSX.Element {
   const [vram, setVram] = useState<number | null>(null)
   // A cloud model on the user's own key, as "OpenRouter · model", or "".
   const [cloud, setCloud] = useState('')
+  // The person's own local server: no key, and set in Advanced settings.
+  const [server, setServer] = useState(false)
 
   const refresh = async (): Promise<void> => {
     try {
-      setCloud(cloudModelLabel(await api.ai(), t))
+      const status = await api.ai()
+      setCloud(cloudModelLabel(status, t))
+      setServer(!!status.active.server)
     } catch {
       setCloud('')
     }
@@ -34,7 +38,11 @@ export default function ModelSwitcher(): JSX.Element {
   useEffect(() => {
     refresh()
     const id = setInterval(refresh, 30000)
-    return () => clearInterval(id)
+    window.addEventListener(AI_CHANGED, refresh)
+    return () => {
+      clearInterval(id)
+      window.removeEventListener(AI_CHANGED, refresh)
+    }
   }, [])
 
   // Read the card once, so the note can warn when a model will not fit it —
@@ -69,11 +77,13 @@ export default function ModelSwitcher(): JSX.Element {
         <button
           className="input mt-1 text-sm text-left truncate"
           title={cloud}
-          onClick={() => window.dispatchEvent(new Event('open-settings'))}
+          onClick={() => (server ? openAISetup('local_server') : window.dispatchEvent(new Event('open-settings')))}
         >
           {cloud}
         </button>
-        <p className="mt-1 px-2 text-[11px] leading-snug text-muted">Your own key · change in Settings</p>
+        <p className="mt-1 px-2 text-[11px] leading-snug text-muted">
+          {server ? t('Your own server · change in Advanced settings') : t('Your own key · change in Settings')}
+        </p>
       </div>
     )
   }

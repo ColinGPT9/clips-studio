@@ -31,8 +31,9 @@ def data(tmp_path, monkeypatch):
 
 def test_test_button(data):
     from llm.providers import local_server as ls
+    from server.local_server_api import chat_turn
 
-    result = ls.run_test(data)
+    result = ls.run_test(data, chat=chat_turn())
     for step in result["steps"]:
         print(f"  {'OK ' if step['ok'] else 'NO '} {step['id']}: {step['message']}")
     print(f"  summary: {result['summary']}")
@@ -71,7 +72,7 @@ def test_clip_picking(data):
 
 def test_ai_chat_turn(data):
     from llm.registry import create_backend
-    from server.agent import run_cloud
+    from server.agent import box_tools, run_cloud
 
     backend = create_backend({"backend": f"local_server/{MODEL}", "data_dir": str(data)})
     ran = []
@@ -82,8 +83,8 @@ def test_ai_chat_turn(data):
 
     from server.mcp import TOOLS
 
-    # AI Chat's own tool list (server/mcp.py), with a stand-in for running them.
-    tools = [t for t in TOOLS if t["name"] in ("queue_status", "list_videos", "list_clips", "job_status")]
+    # AI Chat's whole tool list, as the app sends it, with a stand-in for running them.
+    tools = box_tools(TOOLS, False)
     answer = run_cloud("Use the queue_status tool to check my queue, then tell me what's in it.", [], tools,
                        call_tool, backend)
     print(f"  steps: {answer.get('steps')}")

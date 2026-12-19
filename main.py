@@ -339,6 +339,10 @@ def main() -> int:
             install_tolerant_https_default()
             if args.host != "127.0.0.1":
                 print(f"  WARNING: binding {args.host} — this API has no authentication.")
+            # The local server choice never accepts the app's own address.
+            from llm.providers import local_server
+
+            local_server.OWN_PORTS.add(int(args.port))
             uvicorn.run(create_app(config, args.config), host=args.host, port=args.port)
             return 0
 

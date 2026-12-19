@@ -2,8 +2,10 @@
 on 127.0.0.1 (tests/fakes/openai_standin.py), through the real socket, the
 real http.send local path and the real address rule. Not LM Studio."""
 
+import json as _json
 import socket
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -97,8 +99,10 @@ def test_not_running_is_said_at_once_with_one_attempt(data, monkeypatch):
     with pytest.raises(LLMError) as e:
         backend.generate("x", json_mode=True)
     assert e.value.kind == "network"
-    assert e.value.message == http.NOT_RUNNING.format(where=f"127.0.0.1:{port}")
+    assert e.value.message == http.NOT_RUNNING
     assert slept == []
+    # A job's error is kept, and can end up in a problem report.
+    assert "127.0.0.1" not in e.value.message and str(port) not in e.value.message
     for word in ("internet", "credit", "Settings →"):
         assert word not in e.value.message
 
@@ -128,6 +132,145 @@ def test_small_context_is_named(data, standin):
     with pytest.raises(LLMError) as e:
         backend.generate("x", json_mode=True)
     assert e.value.message == http.CONTEXT_TOO_SMALL
+
+
+# ---- a context length that is too short ------------------------------------------
+
+LONG = "[00:10] and then we went back to the start of the map, honestly\n" * 200
+
+
+def test_a_prompt_cut_without_an_error_is_an_error(data, standin):
+    backend = point(data, standin("cuts").address)
+    with pytest.raises(LLMError) as e:
+        backend.generate(LONG, json_mode=True, schema={"type": "object"})
+    assert e.value.message == http.CONTEXT_TOO_SMALL
+    # A short prompt, and a count that fits a long one, are left alone.
+    assert backend.generate("pick clips", json_mode=True)
+    assert point(data, standin("good").address).generate(LONG, json_mode=True)
+
+
+@pytest.mark.parametrize("mode", ["full", "half_json"])
+def test_an_answer_with_no_room_left_names_the_context_not_the_cloud(data, standin, mode):
+    s = standin(mode)
+    with pytest.raises(LLMError) as e:
+        point(data, s.address).generate("x", json_mode=True, schema={"type": "object"})
+    assert e.value.message == http.CONTEXT_TOO_SMALL
+    assert len(s.requests) == 1
+
+
+def _answers(monkeypatch, content, completion):
+    bodies = []
+
+    def fake(method, url, *, json=None, **kw):
+        bodies.append(json)
+        return http.LocalAnswer(200, {}, _json.dumps({
+            "choices": [{"message": {"content": content}, "finish_reason": "length"}],
+            "usage": {"prompt_tokens": 100, "completion_tokens": completion}}).encode())
+
+    monkeypatch.setattr(http, "local_transport", fake)
+    return bodies
+
+
+def test_running_on_to_the_output_limit_is_not_called_a_short_context(data, monkeypatch):
+    bodies = _answers(monkeypatch, "   ", 8192)
+    backend = point(data, "http://127.0.0.1:1234")
+    with pytest.raises(LLMError) as e:
+        backend.generate("x", json_mode=True, schema={"type": "object"})
+    assert e.value.message == chat_completions.RAN_ON
+    # The strict format was given up for the looser one first, as for a cloud model.
+    assert [b["response_format"]["type"] for b in bodies] == ["json_schema", "json_object"]
+
+
+def test_a_cloud_provider_keeps_its_own_words_and_is_never_judged_by_usage(monkeypatch):
+    from llm.providers.catalog import get
+
+    spec = get("openrouter")
+    reply = {"choices": [{"message": {"content": "{}"}, "finish_reason": "stop"}], "usage": {"prompt_tokens": 5}}
+    monkeypatch.setattr(chat_completions, "send", lambda *a, **k: reply)
+    assert chat_completions.generate(spec, "k", "m", LONG) == "{}"
+    reply["choices"][0] = {"message": {"content": ""}, "finish_reason": "length"}
+    with pytest.raises(LLMError) as e:
+        chat_completions.generate(spec, "k", "m", LONG)
+    assert "larger output limit" in e.value.message
+
+
+def test_ai_chat_says_so_when_its_tool_list_was_cut(data, standin):
+    pytest.importorskip("fastapi")
+    from server.local_server_api import chat_turn
+
+    messages, tools = chat_turn()
+    backend = point(data, standin("cuts").address)
+    with pytest.raises(LLMError) as e:
+        backend.chat(messages, tools)
+    assert e.value.message == chat_completions.TOOLS_CUT
+
+
+def test_the_tests_prompt_is_longer_than_4096_tokens_and_inside_8192():
+    assert ls._TEST_LEAST_TOKENS > 4096
+    # 3 characters a token is the worst case measured for text like this.
+    assert len(ls._test_prompt()) / 3 < 8192 - 500
+
+
+# ---- limits, the key, the saved file ----------------------------------------------
+
+
+def test_a_trickling_answer_ends_at_the_time_limit(data, standin, monkeypatch):
+    s = standin("trickle")
+    monkeypatch.setattr(ls, "SPEC", ls.SPEC.__class__(**{**ls.SPEC.__dict__, "timeout": 1.0}))
+    backend = point(data, s.address)
+    began = time.monotonic()
+    with pytest.raises(LLMError) as e:
+        backend.generate("x")
+    assert e.value.message == http.TOO_SLOW
+    assert time.monotonic() - began < 4
+    assert s.hung_up.wait(5)  # the connection is closed, not left running
+
+
+@pytest.mark.parametrize("key", ["lmpass12", "my-lmstudio-pass", "abc"])
+def test_the_key_echoed_by_the_server_is_taken_out(data, standin, key):
+    keys.save_key(data, "local_server", key)
+    with pytest.raises(LLMError) as e:
+        point(data, standin("echo_key").address).generate("x")
+    assert e.value.message.startswith(http.REFUSED) and key not in e.value.message
+
+
+def test_a_lost_settings_file_is_refused_not_sent_to_the_default_address(data, monkeypatch):
+    sent = []
+    monkeypatch.setattr(http, "local_transport", lambda *a, **k: sent.append(a))
+    backend = point(data, "http://192.168.1.20:1234")
+    for text in ("{not json", "[]", "{}"):
+        (data / ls.FILE).write_text(text, encoding="utf-8")
+        with pytest.raises(LLMError) as e:
+            backend.generate("x")
+        assert e.value.kind == "not_configured" and e.value.message == ls.NOT_SET_UP
+    (data / ls.FILE).unlink()
+    with pytest.raises(LLMError):
+        backend.generate("x")
+    assert sent == []
+
+
+def test_json_in_the_wrong_shape_stops_the_job_too(data, standin):
+    pytest.importorskip("numpy")
+    from analysis.highlights import score_windows
+    from core.models import Segment
+
+    backend = point(data, standin("wrong_shape").address)
+    segments = [Segment(start=i * 5.0, end=i * 5.0 + 5, text=f"line {i}") for i in range(20)]
+    with pytest.raises(LLMError) as e:
+        score_windows(segments, backend, [(0.0, 20.0), (30.0, 60.0)], batch=1)
+    assert e.value.message == ls.NO_JSON.format(model="standin-7b-instruct")
+
+
+@pytest.mark.parametrize("text, usable", [
+    ('{"clips": []}', True),                                             # really no clips
+    ('ok: {"clips": [{"start": 1, "end": "9", "score": 5}]}', True),     # words missing: callers manage
+    ('{"clips": [{"title": "x"}]}', False),
+    ('{"clips": "none"}', False),
+    ('{"clip": []}', False),
+    ('[{"start": 1}]', False),
+])
+def test_what_counts_as_a_usable_answer(text, usable):
+    assert ls._readable_json(text, ls._TEST_SCHEMA) is usable
 
 
 def test_server_errors_retried_three_times(data, monkeypatch):
@@ -299,13 +442,49 @@ def test_test_button_not_running(data):
     port = closed_port()
     ls.update(data, address=f"http://127.0.0.1:{port}", model="m")
     result = ls.run_test(data)
-    assert messages(result) == [("reachable", False, http.NOT_RUNNING.format(where=f"127.0.0.1:{port}"))]
+    assert messages(result) == [("reachable", False, http.NOT_RUNNING_AT.format(where=f"127.0.0.1:{port}"))]
 
 
 def test_test_button_small_context(data, standin):
     s = standin("small_context")
     ls.update(data, address=s.address, model="standin-small")
     assert ls.run_test(data)["steps"][2]["message"] == http.CONTEXT_TOO_SMALL
+
+
+def test_test_button_when_the_prompt_is_cut(data, standin):
+    """Ollama's /v1 at 4,096: every answer is a 200, and the Test said all was well."""
+    pytest.importorskip("fastapi")
+    from server.local_server_api import chat_turn
+
+    s = standin("cuts")
+    ls.update(data, address=s.address, model="standin-small")
+    result = ls.run_test(data, chat=chat_turn())
+    assert result["ok"] is False and result["summary"] == http.CONTEXT_TOO_SMALL
+    assert messages(result)[2:] == [("json", False, http.CONTEXT_TOO_SMALL), ("tools", False, ls.TOOLS_SHORT)]
+    assert ls.context_short(data, "standin-small") is True
+    assert ls.tools_known(data, "standin-small") is None  # not "this model can't"
+    s.mode = "good"
+    assert ls.run_test(data, chat=chat_turn())["ok"] is True
+    assert ls.context_short(data, "standin-small") is False
+
+
+def test_test_button_sends_ai_chats_whole_tool_list(data, standin):
+    from server.agent import box_tools, tool_specs
+    pytest.importorskip("fastapi")
+    from server.local_server_api import chat_turn
+    from server.mcp import TOOLS
+
+    s = standin("good")
+    ls.update(data, address=s.address, model="standin-small")
+    assert ls.run_test(data, chat=chat_turn())["ok"] is True
+    assert s.requests[-1]["body"]["tools"] == tool_specs(box_tools(TOOLS, False))
+
+
+def test_test_summary_when_already_in_use(data, standin):
+    s = standin("good")
+    ls.update(data, address=s.address, model="standin-small")
+    assert ls.run_test(data, in_use="standin-small")["summary"] == ls.ALL_OK_IN_USE
+    assert ls.run_test(data, in_use="standin-7b-instruct")["summary"] == ls.ALL_OK
 
 
 def test_test_button_empty_and_missing_model(data, standin):

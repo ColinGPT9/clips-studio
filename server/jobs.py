@@ -1190,11 +1190,11 @@ class Worker(threading.Thread):
         from llm.providers.base import LLMError
 
         try:
-            target = ls.target_for(llm_cfg.get("data_dir"))
+            target = ls.target_in_use(llm_cfg.get("data_dir"))
         except ls.NotAllowed as e:
             raise LLMError("not_configured", str(e)) from None
         if not ls.reachable(target):
-            raise LLMError("network", http.NOT_RUNNING.format(where=target.where))
+            raise LLMError("network", http.NOT_RUNNING)
 
     def _span(self, job_id: int) -> tuple[float, float] | None:
         with self._progress_lock:

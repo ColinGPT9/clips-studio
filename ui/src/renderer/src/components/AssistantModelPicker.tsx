@@ -7,7 +7,7 @@ import {
   settingsProvider,
   shortName,
   sourceModels,
-  SOURCES,
+  sourcesFor,
   startProvider,
   startSource,
   type DropdownId,
@@ -27,7 +27,8 @@ import { t } from '../lib/i18n'
  *  starts on the source of the model in use. With Ollama chosen only Ollama
  *  models are listed; with OpenRouter only OpenRouter's; with Provider key,
  *  the providers with a key or a sign-in, then only that provider's models
- *  (one with no key opens Settings → AI, as Settings does).
+ *  (one with no key opens Settings → AI, as Settings does). Someone with a
+ *  local server set up in Advanced settings has "Local server" as well.
  *
  *  Changing the source never changes the model by itself: it only shows that
  *  source's list, and the model changes when one is picked from it. Choosing
@@ -89,7 +90,8 @@ export default function AssistantModelPicker({
   const holds = list.chosen || inSource
   const empty = list.sections.length === 0
   const boxOnly = t('It only changes this box: your clips are still picked by the model chosen in the sidebar.')
-  const sourceInfo = SOURCES.find((s) => s.id === source) ?? SOURCES[0]
+  const sources = sourcesFor(groups, value)
+  const sourceInfo = sources.find((s) => s.id === source) ?? sources[0]
 
   const fullName = (): string => {
     for (const section of list.sections) {
@@ -127,7 +129,7 @@ export default function AssistantModelPicker({
           setSource(e.target.value as DropdownId)
         }}
       >
-        {SOURCES.map((s) => (
+        {sources.map((s) => (
           <option key={s.id} value={s.id} title={t(s.tooltip)}>
             {t(s.name)}
           </option>

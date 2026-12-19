@@ -20,7 +20,9 @@ The engine makes every request to the server; the window never does.
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from fastapi import Depends, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
@@ -63,13 +65,31 @@ class UseIn(BaseModel):
     on: bool
 
 
+def chat_turn() -> tuple[list[dict], list[dict]]:
+    """A real AI Chat turn for the Test: its own instructions and its whole
+    tool list, which is what a short context length cuts."""
+    from server.agent import _opening, box_tools, tool_specs
+    from server.mcp import TOOLS
+
+    return (_opening("Use the queue_status tool to check what's in my queue.", [], ""),
+            tool_specs(box_tools(TOOLS, False)))
+
+
+def _page_port() -> int:
+    """The port the window's page comes from in development (Vite), or 0."""
+    try:
+        return urlsplit(os.environ.get("ELECTRON_RENDERER_URL") or "").port or 0
+    except ValueError:
+        return 0
+
+
 def install(app, *, config: dict, db, data_dir, settings_path, session_secret: str, ai_status) -> None:
     """`ai_status()` is GET /ai's answer (server/ai_api.py), returned by the
     switch so the AI card and the Dashboard chip can follow at once."""
     data_path = Path(data_dir)
 
     def _own_ports(request: Request) -> None:
-        ports = {request.url.port or 8765}
+        ports = {request.url.port or 8765, _page_port()}
         try:
             from remote_render import settings as rr
 
@@ -166,13 +186,18 @@ def install(app, *, config: dict, db, data_dir, settings_path, session_secret: s
         if not ls.reachable(target):
             from llm.providers import http
 
-            raise HTTPException(409, http.NOT_RUNNING.format(where=target.where))
+            raise HTTPException(409, http.NOT_RUNNING_AT.format(where=target.where))
         try:
             listed = ls.list_models(data_path, target)
         except LLMError as e:
             raise HTTPException(400, redact_secrets(e.message)[:500]) from None
-        tested = ls.load(data_path)["tested"]
-        return {"models": [{"id": m.id, "name": m.name or m.id, "tools": (tested.get(m.id) or {}).get("tools")}
+        saved = ls.load(data_path)
+        tested, model = saved["tested"], saved["model"]
+        # The address was changed, or the model was removed: said here. Never
+        # another model picked for the person.
+        gone = bool(model and listed and model not in {m.id for m in listed})
+        return {"notice": ls.MODEL_GONE.format(model=model) if gone else "",
+                "models": [{"id": m.id, "name": m.name or m.id, "tools": (tested.get(m.id) or {}).get("tools")}
                            for m in listed]}
 
     @app.post("/ai/local-server/test", dependencies=guarded)
@@ -180,7 +205,8 @@ def install(app, *, config: dict, db, data_dir, settings_path, session_secret: s
         model = body.model.strip()
         if model and not ls.valid_model(model):
             raise HTTPException(400, ls.BAD_MODEL_NAME)
-        return ls.run_test(data_path, model)
+        used = parse_spec(config["llm"].get("backend") or "")[1] if in_use() else ""
+        return ls.run_test(data_path, model, in_use=used, chat=chat_turn())
 
     def _usable(spec_text: str) -> bool:
         """Whether the backend that was in use before can still run: its key

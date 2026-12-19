@@ -1,13 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { LOCAL_SERVER_HINT } from '../lib/aiSetup'
+import { AI_CHANGED, LOCAL_SERVER_HINT, OPEN_LOCAL_SERVER } from '../lib/aiSetup'
 import { api } from '../lib/api'
 import { t } from '../lib/i18n'
 import type { LocalServerTest, LocalServerView } from '../lib/types'
-
-/** Fired when the app's AI changes here or in the AI card, so each follows. */
-export const AI_CHANGED = 'clips-kitty-ai-changed'
-/** Opens Advanced settings with this section expanded (AI Chat, preflight). */
-export const OPEN_LOCAL_SERVER = 'clips-kitty-open-local-server'
 
 function message(e: unknown): string {
   return t(e instanceof Error ? e.message : String(e))
@@ -24,6 +19,8 @@ export default function LocalServerCard(): JSX.Element {
   const [address, setAddress] = useState('')
   const [models, setModels] = useState<{ id: string; name: string }[]>([])
   const [listError, setListError] = useState('')
+  // The saved model is not one this server lists (the address was changed).
+  const [notice, setNotice] = useState('')
   const [needsKey, setNeedsKey] = useState(false)
   const [key, setKey] = useState('')
   const [error, setError] = useState('')
@@ -31,6 +28,18 @@ export default function LocalServerCard(): JSX.Element {
   const [testing, setTesting] = useState(false)
   const [result, setResult] = useState<LocalServerTest | null>(null)
   const ref = useRef<HTMLDivElement>(null)
+  // The address being saved. Leaving the field saves it, often by clicking
+  // the next thing (Test), so nothing is switched off while it saves: that
+  // lost the click. What was clicked waits for the save instead.
+  const saving = useRef<Promise<void>>(Promise.resolve())
+  const refusedAt = useRef(0)
+  /** Waits for an address being saved. False when it was just refused: the
+   *  click that left the field was meant for the address typed, not for the
+   *  old one, and the refusal must stay on screen. */
+  const addressSaved = async (): Promise<boolean> => {
+    await saving.current
+    return Date.now() - refusedAt.current > 1000
+  }
 
   const load = useCallback(async () => {
     try {
@@ -44,9 +53,13 @@ export default function LocalServerCard(): JSX.Element {
   }, [])
 
   const refreshModels = useCallback(async () => {
+    if (!(await addressSaved())) return
     setListError('')
+    setNotice('')
     try {
-      setModels((await api.localServerModels()).models)
+      const listed = await api.localServerModels()
+      setModels(listed.models)
+      setNotice(listed.notice ? t(listed.notice) : '')
     } catch (e) {
       setModels([])
       setListError(message(e))
@@ -57,16 +70,18 @@ export default function LocalServerCard(): JSX.Element {
     void load()
     const follow = (): void => void load()
     const reveal = (): void => {
+      try {
+        sessionStorage.removeItem(LOCAL_SERVER_HINT)
+      } catch {
+        // nothing to clear
+      }
       setOpen(true)
       setTimeout(() => ref.current?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 50)
     }
     window.addEventListener(AI_CHANGED, follow)
     window.addEventListener(OPEN_LOCAL_SERVER, reveal)
     try {
-      if (sessionStorage.getItem(LOCAL_SERVER_HINT)) {
-        sessionStorage.removeItem(LOCAL_SERVER_HINT)
-        reveal()
-      }
+      if (sessionStorage.getItem(LOCAL_SERVER_HINT)) reveal()
     } catch {
       // storage unavailable: Settings still opens, just with the section closed
     }
@@ -78,13 +93,14 @@ export default function LocalServerCard(): JSX.Element {
 
   useEffect(() => {
     if (open && view) void refreshModels()
-    // Only when opened, or when the saved address changes.
-  }, [open, view?.address])
+    // Only when opened, or when the saved address or model changes.
+  }, [open, view?.address, view?.model])
 
   const run = async (fn: () => Promise<LocalServerView | null>): Promise<boolean> => {
     setBusy(true)
-    setError('')
     try {
+      if (!(await addressSaved())) return false
+      setError('')
       const next = await fn()
       if (next) setView(next)
       return true
@@ -96,12 +112,25 @@ export default function LocalServerCard(): JSX.Element {
     }
   }
 
-  const saveAddress = async (): Promise<void> => {
+  const sent = useRef('')
+  const saveAddress = (): void => {
     const value = address.trim()
-    if (!view || value === view.address) return
+    // Enter saves, and leaving the field after it must not save again.
+    if (!view || value === view.address || value === sent.current) return
+    sent.current = value
     setResult(null)
-    const ok = await run(() => api.saveLocalServer({ address: value }))
-    if (!ok) setAddress(view.address)
+    setError('')
+    saving.current = api
+      .saveLocalServer({ address: value })
+      .then(setView)
+      .catch((e: unknown) => {
+        setError(message(e))
+        setAddress(view.address)
+        refusedAt.current = Date.now()
+      })
+      .finally(() => {
+        sent.current = ''
+      })
   }
 
   const chooseModel = async (model: string): Promise<void> => {
@@ -112,9 +141,10 @@ export default function LocalServerCard(): JSX.Element {
   const test = async (): Promise<void> => {
     if (testing) return // a second press while one runs is ignored
     setTesting(true)
-    setError('')
-    setResult(null)
     try {
+      if (!(await addressSaved())) return
+      setError('')
+      setResult(null)
       setResult(await api.testLocalServer())
       await load()
     } catch (e) {
@@ -166,9 +196,9 @@ export default function LocalServerCard(): JSX.Element {
               placeholder={view.default_address}
               disabled={busy}
               onChange={(e) => setAddress(e.target.value)}
-              onBlur={() => void saveAddress()}
+              onBlur={saveAddress}
               onKeyDown={(e) => {
-                if (e.key === 'Enter') void saveAddress()
+                if (e.key === 'Enter') saveAddress()
               }}
             />
           </label>
@@ -240,6 +270,7 @@ export default function LocalServerCard(): JSX.Element {
             </button>
           </div>
           {listError && <p className="text-xs text-muted">{listError}</p>}
+          {notice && <p className="text-xs text-red-400">{notice}</p>}
           {testing && (
             <p className="text-xs text-muted">{t('The first answer can take a minute while your server loads the model.')}</p>
           )}
@@ -266,7 +297,13 @@ export default function LocalServerCard(): JSX.Element {
           )}
           {!result && tested && (
             <p className="text-xs text-muted">
-              {t('Last test:')} {tested.json ? t('clip picking works') : t('clip picking does not work')},{' '}
+              {t('Last test:')}{' '}
+              {tested.json
+                ? t('clip picking works')
+                : tested.short
+                  ? t('the context length is too short')
+                  : t('clip picking does not work')}
+              ,{' '}
               {tested.tools === true
                 ? t('AI Chat works')
                 : tested.tools === false
