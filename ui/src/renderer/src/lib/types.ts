@@ -947,7 +947,7 @@ export interface LocalServerView {
   in_use: boolean
   has_key: boolean
   key_tail: string
-  tested: Record<string, { json: boolean; tools: boolean | null; at: number }>
+  tested: Record<string, { json: boolean; tools: boolean | null; short?: boolean; at: number }>
   privacy: string
   /** True on this PC, false on another machine on the network, null when the address can't be used. */
   loopback: boolean | null

@@ -10,12 +10,21 @@ llama-server and Ollama's /v1 answer, in one of these modes:
     prose           answers in plain text, never JSON
     no_json_object  400 on response_format json_object/json_schema (LM Studio's shape)
     small_context   400 about the context length
+    cuts            drops part of a long prompt and answers 200 (Ollama's /v1
+                    at 4,096): only usage.prompt_tokens shows it, and the
+                    tool list never reaches the model
+    full            the prompt fits, the answer doesn't: finish_reason length,
+                    nothing written
+    half_json       the same, with half a JSON answer written
+    wrong_shape     JSON, but not the JSON asked for
+    echo_key        400 repeating the Authorization header back
+    trickle         one byte of the answer every 0.2 s
     slow            sleeps past a short timeout
     needs_key       401 without the right Bearer
     redirect        302 to somewhere else
     empty           lists no models
 
-Run by hand: python -m tests.fakes.openai_standin 8935 good
+Run by hand, from the repository: python tests/fakes/openai_standin.py 8935 good
 """
 
 from __future__ import annotations
@@ -36,6 +45,7 @@ class StandIn:
         self.mode = mode
         self.slow_seconds = slow_seconds
         self.requests: list[dict] = []
+        self.hung_up = threading.Event()
         owner = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -92,6 +102,30 @@ class StandIn:
                     self._send(400, {"error": {"message": "the request exceeds the available context size, "
                                                           "try increasing the context size (n_ctx)"}})
                     return
+                if mode == "echo_key":
+                    self._send(400, {"error": {"message": "wrong key " + self.headers.get("Authorization", "")}})
+                    return
+                if mode == "trickle":
+                    self.send_response(200)
+                    self.send_header("Content-Length", "100000")
+                    self.end_headers()
+                    try:
+                        for _ in range(100):
+                            self.wfile.write(b" ")
+                            self.wfile.flush()
+                            time.sleep(0.2)
+                    except OSError:
+                        owner.hung_up.set()
+                    return
+                if mode in ("full", "half_json"):
+                    self._send(200, _answer('{"clips": [{"start": 1' if mode == "half_json" else "",
+                                            usage=(3423, 673), finish="length"))
+                    return
+                if mode == "cuts" and length > 8000:
+                    content = ("I do not have a tool called queue_status." if body.get("tools")
+                               else json.dumps(CLIP_JSON))
+                    self._send(200, _answer(content, usage=(2051, 40)))
+                    return
                 if body.get("tools"):
                     if mode == "no_tools":
                         self._send(400, {"error": {"message": "this model does not support tools"}})
@@ -112,7 +146,10 @@ class StandIn:
                 if mode == "prose":
                     self._send(200, _answer("Here are some great moments from the stream, no JSON today."))
                     return
-                self._send(200, _answer(json.dumps(CLIP_JSON)))
+                if mode == "wrong_shape":
+                    self._send(200, _answer('{"foo": 1}'))
+                    return
+                self._send(200, _answer(json.dumps(CLIP_JSON), usage=(length // 4, 60)))
 
         self.server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
         self.port = self.server.server_address[1]
@@ -131,12 +168,16 @@ class StandIn:
         self.server.server_close()
 
 
-def _answer(content, tool_calls=None) -> dict:
+def _answer(content, tool_calls=None, usage=None, finish="") -> dict:
     message: dict = {"role": "assistant", "content": content}
     if tool_calls:
         message["tool_calls"] = tool_calls
-    return {"id": "x", "object": "chat.completion",
-            "choices": [{"index": 0, "message": message, "finish_reason": "tool_calls" if tool_calls else "stop"}]}
+    out = {"id": "x", "object": "chat.completion",
+           "choices": [{"index": 0, "message": message,
+                        "finish_reason": finish or ("tool_calls" if tool_calls else "stop")}]}
+    if usage:
+        out["usage"] = {"prompt_tokens": usage[0], "completion_tokens": usage[1], "total_tokens": sum(usage)}
+    return out
 
 
 if __name__ == "__main__":

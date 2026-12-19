@@ -13,8 +13,10 @@ CloudBackend's shape), with three differences:
   check (never the typed text), so a name can't move it somewhere else;
 - http.send's local path: no proxy, no redirects, a size cap, no retries when
   nothing answers, and sentences about a local server, not the internet;
-- an answer that can't be read as JSON, four times in a row, stops the job
-  with a plain sentence instead of keeping neutral clips.
+- an answer that isn't the JSON asked for, four times in a row, stops the job
+  with a plain sentence instead of keeping neutral clips;
+- a prompt the server cut short to fit its context length is an error, not an
+  answer (chat_completions._check_room).
 
 The choice is `llm.backend = "local_server/<model>"`, written by the
 section's switch only. The rest (address, model, the last Test per model,
@@ -47,7 +49,8 @@ FILE = "local_server.json"
 DEFAULT_ADDRESS = "http://127.0.0.1:1234"
 MAX_MODELS = 500
 # A model id goes into the `model:` line of settings.yaml unquoted.
-MODEL_ID = re.compile(r"^[A-Za-z0-9._:/@+-]{1,200}$")
+# Not ending in ":", which YAML reads as a key: the app could not start.
+MODEL_ID = re.compile(r"[A-Za-z0-9._:/@+-]{0,199}[A-Za-z0-9._/@+-]\Z")
 # Four unreadable JSON answers in a row (two window batches with their retry).
 NO_JSON_LIMIT = 4
 
@@ -75,6 +78,8 @@ TOOLS_OK = "AI Chat can use {model}."
 NO_TOOLS = ("AI Chat can't use {model}. Clip picking can still use it. For AI Chat, pick a model your "
             "server app marks for tool use.")
 ALL_OK = 'Everything works. Turn on "Use for clip picking and AI Chat" to use it.'
+ALL_OK_IN_USE = "Everything works. Clip picking and AI Chat use this model."
+TOOLS_SHORT = "AI Chat needs a longer context length too."
 JSON_ONLY = "Works for clip picking, not for AI Chat."
 
 SPEC = ProviderSpec(
@@ -92,9 +97,11 @@ SPEC = ProviderSpec(
 )
 
 # Ports that are Clips Kitty's own on this PC (the engine, the remote-render
-# gateway): a loopback address on one of them is refused, so the key and the
-# transcript never go to the app's own API by a mistyped port. Filled in by
-# server/local_server_api.py.
+# gateway, the page's own server in development): a loopback address on one of
+# them is refused, so the key and the transcript never go to the app's own API
+# by a mistyped port. Filled in when the engine starts (main.py) and by
+# server/local_server_api.py. The editor's port is not here: it is a new
+# random one at every start, known to the app window alone.
 OWN_PORTS: set[int] = set()
 
 _lock = threading.Lock()
@@ -224,7 +231,7 @@ def spec_for(target: Target) -> ProviderSpec:
     """The provider spec for one request: the checked IP in the address, the
     typed name only in the Host header."""
     header = {"Host": target.host_header} if target.host_header else {}
-    return replace(SPEC, base_url=target.base, where=target.where, extra_headers=lambda: dict(header))
+    return replace(SPEC, base_url=target.base, extra_headers=lambda: dict(header))
 
 
 # ---- the store -----------------------------------------------------------
@@ -253,17 +260,24 @@ def _clean(value) -> dict:
                 tools = result.get("tools")
                 out["tested"][name] = {"json": result.get("json") is True,
                                        "tools": tools if isinstance(tools, bool) else None,
+                                       "short": result.get("short") is True,
                                        "at": float(result.get("at") or 0)}
     return out
 
 
-def load(data_dir) -> dict:
+def _read(data_dir) -> dict | None:
+    """What is saved, or None when there is no file or it can't be read."""
     if data_dir is None:
-        return copy.deepcopy(DEFAULTS)
+        return None
     try:
-        return _clean(json.loads(_path(data_dir).read_text(encoding="utf-8")))
+        value = json.loads(_path(data_dir).read_text(encoding="utf-8"))
     except (OSError, ValueError):
-        return copy.deepcopy(DEFAULTS)
+        return None
+    return _clean(value) if isinstance(value, dict) and isinstance(value.get("address"), str) else None
+
+
+def load(data_dir) -> dict:
+    return _read(data_dir) or copy.deepcopy(DEFAULTS)
 
 
 def save(data_dir, value: dict) -> dict:
@@ -285,10 +299,12 @@ def update(data_dir, **changes) -> dict:
         return save(data_dir, current)
 
 
-def record_test(data_dir, model: str, json_ok: bool, tools: bool | None) -> dict:
+def record_test(data_dir, model: str, json_ok: bool, tools: bool | None, short: bool = False) -> dict:
+    """`short`: the model's context length was too short, which the person can
+    change, so it is not the same as "this model can't"."""
     with _lock:
         current = load(data_dir)
-        current["tested"][model] = {"json": json_ok, "tools": tools, "at": time.time()}
+        current["tested"][model] = {"json": json_ok, "tools": tools, "short": short, "at": time.time()}
         return save(data_dir, current)
 
 
@@ -299,12 +315,27 @@ def tools_known(data_dir, model: str) -> bool | None:
     return None if result is None else result.get("tools")
 
 
+def context_short(data_dir, model: str) -> bool:
+    """Whether the last Test found `model`'s context length too short."""
+    return bool((load(data_dir)["tested"].get(model) or {}).get("short"))
+
+
 def valid_model(model: str) -> bool:
     return bool(MODEL_ID.match(model or ""))
 
 
 def target_for(data_dir) -> Target:
+    """Where the section's address points: the default until one is saved."""
     return server_base(load(data_dir)["address"])
+
+
+def target_in_use(data_dir) -> Target:
+    """Where a job or AI Chat goes. A lost or unreadable settings file is
+    refused: the default address would be a server nobody chose."""
+    saved = _read(data_dir)
+    if saved is None:
+        raise NotAllowed(NOT_SET_UP)
+    return server_base(saved["address"])
 
 
 def reachable(target: Target, seconds: float = 2.0) -> bool:
@@ -319,16 +350,50 @@ def reachable(target: Target, seconds: float = 2.0) -> bool:
 # ---- the backend -------------------------------------------------------------
 
 
-def _readable_json(text: str) -> bool:
+_JSON_TYPES = {"array": list, "object": dict, "string": str}
+
+
+def _readable_json(text: str, schema: dict | None = None) -> bool:
+    """Whether the answer holds JSON the caller can use: with a `schema`, an
+    object with its required fields, and a list whose entries have theirs
+    ({"foo": 1} is JSON, but no clip can be read from it). An empty list is a
+    real answer: no clips."""
     start, end = text.find("{"), text.rfind("}")
     if start < 0 or end <= start:
         start, end = text.find("["), text.rfind("]")
         if start < 0 or end <= start:
             return False
     try:
-        json.loads(text[start:end + 1])
-        return True
+        value = json.loads(text[start:end + 1])
     except ValueError:
+        return False
+    properties = (schema or {}).get("properties") or {}
+    if not properties:
+        return True
+    if not isinstance(value, dict):
+        return False
+    for name in schema.get("required") or []:
+        rule = properties.get(name) or {}
+        expected = _JSON_TYPES.get(rule.get("type"), object)
+        if name not in value or not isinstance(value[name], expected):
+            return False
+        if expected is list and value[name] and not any(_has_numbers(v, rule.get("items")) for v in value[name]):
+            return False
+    return True
+
+
+def _has_numbers(entry, rule: dict | None) -> bool:
+    """Whether one list entry has the numbers its rule requires (a clip's
+    start, end, score). Its words may be missing: the callers manage without."""
+    properties = (rule or {}).get("properties") or {}
+    needed = [n for n in ("start", "end", "score") if n in properties]
+    if not needed:
+        return True
+    if not isinstance(entry, dict):
+        return False
+    try:
+        return all(float(entry[n]) == float(entry[n]) for n in needed)
+    except (KeyError, TypeError, ValueError):
         return False
 
 
@@ -348,7 +413,7 @@ class LocalServerBackend(LLMBackend):
         if not self.model or self.data_dir is None:
             raise LLMError("not_configured", NOT_SET_UP)
         try:
-            target = target_for(self.data_dir)
+            target = target_in_use(self.data_dir)
         except NotAllowed as e:
             raise LLMError("not_configured", str(e)) from None
         return spec_for(target), keys.load_key(self.data_dir, LOCAL_SERVER)
@@ -358,7 +423,7 @@ class LocalServerBackend(LLMBackend):
         text = chat_completions.generate(spec, key, self.model, prompt, json_mode=json_mode, schema=schema)
         if json_mode or schema:
             with self._count_lock:
-                if _readable_json(text):
+                if _readable_json(text, schema):
                     self._unreadable = 0
                 else:
                     self._unreadable += 1
@@ -403,22 +468,39 @@ _TEST_TOOL = [{"type": "function", "function": {
     "parameters": {"type": "object", "properties": {}, "required": []}}}]
 
 
+_TEST_LINES = 160
+# The fewest tokens _test_prompt can come to, over 4,096 on purpose: its lines
+# are about 35 tokens each (25 short everyday words, commas and a time), and
+# no tokenizer gets one under 27. A server that counted fewer cut it.
+_TEST_LEAST_TOKENS = _TEST_LINES * 27
+
+
 def _test_prompt() -> str:
-    """About a real chunk's size (some 6,000 tokens), so a server loaded with
-    a short context says so here rather than in the middle of a job."""
+    """Longer than a 4,096-token context, the usual default, and well inside
+    8,192, which is what a real chunk needs: a server loaded with a short
+    context is found here rather than in the middle of a job. The first line
+    is new each time, so no server can answer from what it kept."""
     lines = []
-    for i in range(240):
+    for i in range(_TEST_LINES):
         minute, second = divmod(i * 7, 60)
         lines.append(f"[{minute:02d}:{second:02d}] and then we went back to the start of the map, "
                      f"which is where the whole thing really started to go wrong for us, honestly")
-    return ("You pick the best short clips from a stream transcript. Answer with JSON only, in the shape "
+    return (f"Test {time.time_ns()}. You pick the best short clips from a stream transcript. Answer with JSON only, in the shape "
             '{"clips": [{"start": seconds, "end": seconds, "score": 0-100, "title": "..."}]}. '
             "Pick one clip.\n\nTranscript:\n" + "\n".join(lines))
 
 
-def run_test(data_dir, model: str = "") -> dict:
+_TEST_CHAT = [{"role": "system", "content": "You can call tools. When asked to call one, call it."},
+              {"role": "user", "content": "Call say_ok."}]
+
+
+def run_test(data_dir, model: str = "", *, in_use: str = "", chat: tuple | None = None) -> dict:
     """The Test button: reachable, models, clip picking (JSON), AI Chat
-    (tools). Returns {ok, steps: [{id, ok, message}], summary, tools}."""
+    (tools). Returns {ok, steps: [{id, ok, message}], summary}.
+
+    `in_use` is the model the app uses from this server now, if any. `chat` is
+    (messages, tools) of a real AI Chat turn, from the route: its tool list is
+    most of what a short context has no room for."""
     settings = load(data_dir)
     model = (model or settings["model"]).strip()
     steps: list[dict] = []
@@ -436,7 +518,7 @@ def run_test(data_dir, model: str = "") -> dict:
     from llm.providers import http
 
     if not reachable(target):
-        message = http.NOT_RUNNING.format(where=target.where)
+        message = http.NOT_RUNNING_AT.format(where=target.where)
         steps.append({"id": "reachable", "ok": False, "message": message})
         return done(message)
     try:
@@ -462,35 +544,48 @@ def run_test(data_dir, model: str = "") -> dict:
     steps.append({"id": "models", "ok": True, "message": MODELS_FOUND.format(n=len(listed))})
 
     spec, key = spec_for(target), keys.load_key(data_dir, LOCAL_SERVER)
-    json_ok = False
+    json_ok = short = False
     try:
-        answer = chat_completions.generate(spec, key, model, _test_prompt(), json_mode=True, schema=_TEST_SCHEMA)
-        json_ok = _readable_json(answer)
+        answer = chat_completions.generate(spec, key, model, _test_prompt(), json_mode=True, schema=_TEST_SCHEMA,
+                                           least_tokens=_TEST_LEAST_TOKENS)
+        json_ok = _readable_json(answer, _TEST_SCHEMA)
         message = JSON_OK.format(model=model) if json_ok else NO_JSON.format(model=model)
     except LLMError as e:
+        short = e.message == http.CONTEXT_TOO_SMALL
         message = NO_JSON.format(model=model) if e.kind == "rejected" else e.message
     steps.append({"id": "json", "ok": json_ok, "message": message})
     if not json_ok and not reachable(target, 1.0):
         record_test(data_dir, model, False, None)
         return done(message)
+    if short:
+        # AI Chat's tool list is longer still: asking would only say it can't
+        # use tools, which is not what's wrong.
+        steps.append({"id": "tools", "ok": False, "message": TOOLS_SHORT})
+        record_test(data_dir, model, False, None, short=True)
+        return done(message)
 
     tools_ok: bool | None = False
+    chat_messages, tools = chat or (_TEST_CHAT, _TEST_TOOL)
+    names = {t["function"]["name"] for t in tools}
     try:
-        turn = chat_completions.chat(spec, key, model, [
-            {"role": "system", "content": "You can call tools. When asked to call one, call it."},
-            {"role": "user", "content": "Call say_ok."}], _TEST_TOOL)
-        tools_ok = any(c.name == "say_ok" for c in turn.tool_calls)
+        turn = chat_completions.chat(spec, key, model, chat_messages, tools)
+        tools_ok = any(c.name in names for c in turn.tool_calls)
         tool_message = TOOLS_OK.format(model=model) if tools_ok else NO_TOOLS.format(model=model)
     except LLMError as e:
-        if e.kind in ("rejected", "model_unavailable"):
+        if e.message == http.CONTEXT_TOO_SMALL:
+            tools_ok, short, tool_message = None, True, e.message
+        elif e.kind in ("rejected", "model_unavailable") or e.message == chat_completions.TOOLS_CUT:
+            # The clip-picking prompt fitted, so nothing was cut here: the
+            # server left the tool list out, as it does for a model that has
+            # no place for one.
             tool_message = NO_TOOLS.format(model=model)
         else:
             tools_ok, tool_message = None, e.message
     steps.append({"id": "tools", "ok": bool(tools_ok), "message": tool_message})
-    record_test(data_dir, model, json_ok, tools_ok)
+    record_test(data_dir, model, json_ok, tools_ok, short=short)
 
     if json_ok and tools_ok:
-        summary = ALL_OK
+        summary = ALL_OK_IN_USE if in_use == model else ALL_OK
     elif json_ok:
         summary = JSON_ONLY
     else:

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
-import { openAISetup } from '../lib/aiSetup'
+import { AI_CHANGED, openAISetup } from '../lib/aiSetup'
 import { api, type AgentModelList, type EditorShape } from '../lib/api'
 import {
   afterStoppedRun,
@@ -163,8 +163,20 @@ export default function Assistant({
   }, [checkStatus])
 
   useEffect(() => {
-    checkStatus()
-    loadModels()
+    const read = (): void => {
+      checkStatus()
+      loadModels()
+    }
+    read()
+    // The app's AI was changed in Settings: the box follows it at once,
+    // unless it has a choice of its own. Counted like a pick, so a slow
+    // answer asked for before the change can't put the old model back.
+    const follow = (): void => {
+      pickSeq.current += 1
+      read()
+    }
+    window.addEventListener(AI_CHANGED, follow)
+    return () => window.removeEventListener(AI_CHANGED, follow)
   }, [checkStatus, loadModels])
 
   const chooseModel = async (spec: string): Promise<void> => {

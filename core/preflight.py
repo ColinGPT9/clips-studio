@@ -256,7 +256,7 @@ def check_local_server(model: str, data_dir) -> Check:
 
     fix = "Start your local server, or turn it off in Settings > Advanced settings."
     try:
-        target = ls.target_for(data_dir)
+        target = ls.target_in_use(data_dir)
     except ls.NotAllowed as e:
         return Check(name="ai", ok=False, detail=str(e), fix=fix)
     if not model:
@@ -264,7 +264,7 @@ def check_local_server(model: str, data_dir) -> Check:
     if not ls.reachable(target, 0.5):
         from llm.providers.http import NOT_RUNNING
 
-        return Check(name="ai", ok=False, detail=NOT_RUNNING.format(where=target.where), fix=fix)
+        return Check(name="ai", ok=False, detail=NOT_RUNNING, fix=fix)
     return Check(name="ai", ok=True, detail=f"Local server · {model}")
 
 

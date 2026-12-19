@@ -1,9 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { api, errorText } from '../lib/api'
-import { clearAISetupHint, peekAISetupHint } from '../lib/aiSetup'
+import { AI_CHANGED, clearAISetupHint, peekAISetupHint } from '../lib/aiSetup'
 import { t } from '../lib/i18n'
 import type { AIModel, AIProvider, AISignIn, AIStatus } from '../lib/types'
-import { AI_CHANGED } from './LocalServerCard'
 import { forgetAIStatus } from '../lib/useAIStatus'
 
 /** Settings → AI: where the AI work and the transcription run.

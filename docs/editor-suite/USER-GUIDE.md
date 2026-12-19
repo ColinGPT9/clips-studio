@@ -587,7 +587,7 @@ install, download or start any of these: it only connects to one that is already
    | Jan | `http://127.0.0.1:1337` |
    | KoboldCpp | `http://127.0.0.1:5001` |
    | llama-server | `http://127.0.0.1:8080` |
-   | Ollama | `http://127.0.0.1:11434` |
+   | Ollama (raise its context length first, see below) | `http://127.0.0.1:11434` |
 
 4. If your server asks for a key, tick **This server needs a key** and paste it. Most don't.
 5. Pick a model from the list (**Refresh** asks the server again), then press **Test**.
@@ -604,12 +604,24 @@ used before.
 - **Models found:** the server lists your model.
 - **Clip picking will work:** the model answered in the form Clips Kitty needs to pick clips. If
   it says the model can't pick clips, try a bigger or newer model (instruct models of 7B or more
-  usually manage it). If it says the context length is too short, raise it to 8192 or more in your
-  server's settings.
+  usually manage it). If it says the context length is too short, see the next part.
 - **AI Chat can use the model:** the model can use tools, which AI Chat needs. If not, clip
   picking still works; for AI Chat pick a model your server app marks for tool use.
 
 The first answer can take a minute while your server loads the model.
+
+### If it says the context length is too short
+
+The context length is how much text the model can read at once. Many apps start at 4096, which is
+less than one part of a video. Set it to **8192** for clip picking, or **16384** to use AI Chat too,
+then press **Test** again. A longer one uses more graphics memory.
+
+- **LM Studio:** the **Context Length** setting when you load the model.
+- **llama-server:** start it with `-c 16384`.
+- **KoboldCpp:** **Context Size** in its start window.
+- **Ollama:** the **Context length** slider in the Ollama app's settings, or set
+  `OLLAMA_CONTEXT_LENGTH` to `16384` before starting it. If you only want Ollama, you don't need a
+  local server here: choose it in the AI card, and Clips Kitty sets the length for you.
 
 ### Good to know
 
@@ -627,7 +639,7 @@ The first answer can take a minute while your server loads the model.
 - Two things keep their own AI, as they do when you use cloud AI: Marketplace pipelines (their
   titles fall back to plain ones) and the clip-update texts, which keep using a Gemma model in
   Ollama if one is installed.
+- If you change the address and the new server doesn't have the model you picked, the section says
+  so. Pick one from the list; Clips Kitty doesn't choose another by itself.
 - Settings like the model's context length or graphics card use are set in your server app, not in
   Clips Kitty.
-- Tested against Ollama's own OpenAI-compatible server and a stand-in test server. LM Studio and
-  the other apps speak the same language, but they weren't run for this test.
