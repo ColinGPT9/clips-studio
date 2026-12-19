@@ -133,6 +133,7 @@ def daily_after(
     now: datetime | None = None,
     *,
     local_start: bool = False,
+    freed: list[str] | tuple[str, ...] = (),
 ) -> list[str]:
     """`count` times that fit AROUND what is already scheduled.
 
@@ -150,6 +151,13 @@ def daily_after(
     date of each candidate when a late run extends across midnight.
     `local_start` preserves a chosen local clock time through daylight saving
     changes; convert each day's wall time through the OS timezone separately.
+
+    A gap inside a day's run (a post deleted or moved away between two others)
+    is used too. The grid counts from now, seconds included, so it misses a
+    gap exactly as wide as the spacing; the gap's own time is one spacing
+    after the post before it. `freed` is the times of posts that were deleted,
+    which also covers the first or last one of a day. Both obey the same
+    daily budget and spacing as any other slot.
     """
     if count < 1:
         return []
@@ -177,6 +185,20 @@ def daily_after(
     occupied.sort()
     gap = timedelta(hours=gap_hours)
 
+    open_slots: set[datetime] = set()
+    for before, after in zip(occupied, occupied[1:], strict=False):
+        if after - before > gap * per_day:
+            continue  # from one day's run to the next, not a gap in a run
+        at = before + gap
+        while at + gap <= after:
+            open_slots.add(at)
+            at += gap
+    for value in freed:
+        try:
+            open_slots.add(parse(value))
+        except (PublishError, ValueError):
+            continue
+
     out: list[datetime] = []
     day_offset = 0
     # A guard rather than `while True`: a pathological `used` should not spin
@@ -184,10 +206,13 @@ def daily_after(
     while len(out) < count and day_offset < 400:
         when = ((local_anchor + timedelta(days=day_offset)).astimezone(timezone.utc)
                 if local_anchor is not None else first + timedelta(days=day_offset))
-        for slot in range(per_day):
+        slots = {when + gap * slot for slot in range(per_day)}
+        # With a chosen start time the gaps stay inside that day's run.
+        until = when + (gap * (per_day - 1) if local_start else timedelta(days=1))
+        slots |= {at for at in open_slots if when <= at and (at <= until if local_start else at < until)}
+        for at in sorted(slots):
             if len(out) >= count:
                 break
-            at = when + gap * slot
             if used.get(at.date(), 0) >= per_day:
                 continue
             position = bisect_left(occupied, at)

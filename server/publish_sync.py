@@ -394,17 +394,22 @@ def _is_404(e) -> bool:
 # ---- both ---------------------------------------------------------------------
 
 
-def sync(db, data_dir: Path, *, provider: str | None = None, now=None) -> dict:
+def sync(db, data_dir: Path, *, provider: str | None = None, now=None,
+         include_off: bool = False) -> dict:
     """Sync one provider or every one that is set up. One at a time per
-    provider: a second caller waits for the running pass and gets its result."""
+    provider: a second caller waits for the running pass and gets its result.
+
+    `include_off` (the schedule window) also reads a provider that was
+    switched off but still has a key and posts on their way: those go out
+    there all the same, and the window lists them."""
     from server import uploadpost_service as up
     from server import woopsocial_service as woop
 
     total = _empty()
     jobs = []
-    if provider in (None, "", "woopsocial") and woop.is_enabled(db) and woop.has_key(data_dir):
+    if provider in (None, "", "woopsocial") and (woop.is_enabled(db) or include_off) and woop.has_key(data_dir):
         jobs.append(("woopsocial", sync_woopsocial))
-    if provider in (None, "", "upload_post") and up.is_enabled(db) and up.has_key(data_dir):
+    if provider in (None, "", "upload_post") and (up.is_enabled(db) or include_off) and up.has_key(data_dir):
         jobs.append(("upload_post", sync_uploadpost))
     for name, fn in jobs:
         lock = _locks[name]

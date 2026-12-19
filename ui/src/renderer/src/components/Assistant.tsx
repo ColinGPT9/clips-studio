@@ -33,6 +33,7 @@ import { insertAtCursor } from '../lib/dictation'
 import { editorStore, openInEditor } from '../lib/editor'
 import { t } from '../lib/i18n'
 import { CHECKING, isChecking, pullPercent } from '../lib/modelPull'
+import { platformLabel } from '../lib/uploadpost'
 import { useEvents } from '../lib/useEvents'
 import AssistantModelPicker from './AssistantModelPicker'
 import MicButton from './MicButton'
@@ -416,6 +417,8 @@ export default function Assistant({
           gap_hours?: number
           start_at?: string
           hashtags?: string[]
+          accounts?: Record<string, string>
+          account_labels?: Record<string, string>
         }
         setSchedule(
           p.provider === 'woopsocial'
@@ -425,7 +428,9 @@ export default function Assistant({
                 per_day: p.per_day || 0,
                 gap_hours: p.gap_hours || 1,
                 start_at: p.start_at || '',
-                hashtags: p.hashtags || []
+                hashtags: p.hashtags || [],
+                accounts: p.accounts || {},
+                account_labels: p.account_labels || {}
               }
             : null
         )
@@ -461,14 +466,20 @@ export default function Assistant({
           // The start the card's times were worked out from, so "tomorrow
           // at 9" is not sent as "now".
           start_at: schedule.start_at || undefined,
-          hashtags: schedule.hashtags
+          hashtags: schedule.hashtags,
+          // The channel the card names, never every connected one instead.
+          accounts: Object.keys(schedule.accounts).length ? schedule.accounts : undefined
         })
+        const named = (id: number): string => {
+          const title = plan.find((i) => i.clip_id === id)?.title
+          return title ? `"${title}"` : `${t('Clip')} ${id}`
+        }
         const parts = [`${t('Scheduled')} ${res.started.length}.`]
         for (const row of res.waiting ?? []) {
-          parts.push(`${t('Not sent yet')}, ${t('Clip')} ${row.clip_id}: ${t(row.reason)}`)
+          parts.push(`${t('Not sent yet')}, ${named(row.clip_id)}: ${t(row.reason)}`)
         }
         for (const row of res.skipped) {
-          parts.push(`${t('Skipped clip')} ${row.clip_id}: ${row.reason}`)
+          parts.push(`${t('Skipped')} ${named(row.clip_id)}: ${t(row.reason)}`)
         }
         addTurn({ role: 'assistant', text: parts.join(' ') })
         setPlan(null)
@@ -674,7 +685,12 @@ export default function Assistant({
         <div className="mt-2 border border-accent/40 rounded-lg p-2 space-y-1 min-h-0 overflow-y-auto">
           <p className="text-xs font-medium">
             {schedule
-              ? `${plan.length} ${t('clips ready to post to')} ${schedule.platforms.join(', ')}${
+              ? `${plan.length} ${t('clips ready to post to')} ${schedule.platforms
+                  .map((p) => {
+                    const account = schedule.account_labels[p]
+                    return account ? `${platformLabel(p)} (@${account.replace(/^@/, '')})` : platformLabel(p)
+                  })
+                  .join(', ')}${
                   schedule.per_day
                     ? `, ${schedule.per_day} ${t('a day')}`
                     : schedule.every_hours
@@ -690,7 +706,9 @@ export default function Assistant({
           )}
           {plan.slice(0, 6).map((item) => (
             <p key={item.clip_id} className="text-[11px] text-muted">
-              {item.title.slice(0, 48)} · {item.publish_at || t('as soon as it uploads')}
+              {item.title.slice(0, 48)} · {item.publish_at
+                ? new Date(item.publish_at).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' })
+                : t('as soon as it uploads')}
             </p>
           ))}
           {planNote && <p className="text-[11px] text-warn">{planNote}</p>}

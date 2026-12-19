@@ -50,15 +50,19 @@ export default function ScheduleView({ onClose }: { onClose: () => void }): JSX.
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
   const [note, setNote] = useState('')
-  const [retrying, setRetrying] = useState<string>('')
+  // Every row being sent again. A second one of the same clip waits for the
+  // first in the app, so each press counts and each says "Sending…".
+  const [retrying, setRetrying] = useState<string[]>([])
   const syncing = useRef(false)
 
-  const load = async (): Promise<void> => {
+  const load = async (): Promise<SchedulePost[]> => {
     try {
       const got = await api.publishSchedule()
       setPosts(got.posts)
+      return got.posts
     } catch {
       /* no provider on, or no key: an empty schedule is the honest answer */
+      return []
     } finally {
       setLoading(false)
     }
@@ -81,9 +85,11 @@ export default function ScheduleView({ onClose }: { onClose: () => void }): JSX.
       if (got.published) parts.push(`${got.published} ${t('posted')}`)
       if (got.failed) parts.push(`${got.failed} ${t('failed')}`)
       if (got.notes?.length) parts.push(got.notes.map((n) => t(n)).join(' '))
+      const now = await load()
+      // A post waiting for room has nothing to check on the service yet.
+      const any = got.checked > 0 || now.some((p) => p.state === 'waiting_space')
       if (parts.length) setNote(parts.join(', ') + '.')
-      else if (!quiet) setNote(got.checked ? t('Up to date.') : t('Nothing is waiting.'))
-      await load()
+      else if (!quiet) setNote(any ? t('Up to date.') : t('Nothing is waiting.'))
     } catch (e) {
       if (!quiet) setNote(String(e).replace(/^Error:\s*/, ''))
     } finally {
@@ -101,7 +107,7 @@ export default function ScheduleView({ onClose }: { onClose: () => void }): JSX.
 
   const tryAgain = async (p: SchedulePost): Promise<void> => {
     const key = `${p.clip_id}-${p.platform}`
-    setRetrying(key)
+    setRetrying((now) => [...now, key])
     setNote('')
     try {
       const got = await api.publishRetry(p.clip_id, [p.platform])
@@ -113,7 +119,7 @@ export default function ScheduleView({ onClose }: { onClose: () => void }): JSX.
     } catch (e) {
       setNote(String(e).replace(/^Error:\s*/, ''))
     } finally {
-      setRetrying('')
+      setRetrying((now) => now.filter((k) => k !== key))
     }
   }
 
@@ -216,13 +222,13 @@ export default function ScheduleView({ onClose }: { onClose: () => void }): JSX.
                   {canRetry && (
                     <button
                       className="text-xs text-accent shrink-0"
-                      disabled={retrying === key}
+                      disabled={retrying.includes(key)}
                       title={t(
                         'Sends this post again. The service is checked first, so a post that went out is not sent twice.'
                       )}
                       onClick={() => void tryAgain(p)}
                     >
-                      {retrying === key ? t('Sending…') : t('Try again')}
+                      {retrying.includes(key) ? t('Sending…') : t('Try again')}
                     </button>
                   )}
                   {!p.post_url && !canRetry && <span className="w-10 shrink-0" />}

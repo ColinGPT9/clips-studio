@@ -87,6 +87,10 @@ export interface ChatSchedule {
   /** When the first post goes out, as the plan worked it out. Empty means now. */
   start_at: string
   hashtags: string[]
+  /** The account chosen for a platform (its id), and its name for the card.
+   *  A platform left out goes to every connected account of it. */
+  accounts: Record<string, string>
+  account_labels: Record<string, string>
 }
 
 export interface ChatState {

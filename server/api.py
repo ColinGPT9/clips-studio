@@ -3875,6 +3875,10 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
                             "hashtags": arguments.get("hashtags") or [],
                             **_spacing(arguments),
                             **({"start_at": arguments["start_at"]} if arguments.get("start_at") else {}),
+                            # The chosen account, or the button would post to
+                            # every connected one.
+                            **({"accounts": {str(k): str(v) for k, v in arguments["accounts"].items() if v}}
+                               if isinstance(arguments.get("accounts"), dict) else {}),
                         },
                     )
                 except Exception:

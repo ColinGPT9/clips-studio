@@ -60,7 +60,8 @@ def install(app, *, db, data_dir) -> None:
         d = db()
         try:
             _guard(d)
-            out = publish_sync.sync(d, data_path, provider=body.provider or None)
+            out = publish_sync.sync(d, data_path, provider=body.provider or None,
+                                    include_off=not body.provider)
             if body.retry_waiting and woop.is_enabled(d):
                 publish_retry.nudge_waiting(d)
             return out

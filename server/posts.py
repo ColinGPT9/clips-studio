@@ -421,7 +421,7 @@ def still_waiting_message(waiting: dict[str, str], *, provider: str = "") -> str
     through = f" (through {' and '.join(where)})" if where else ""
     text = (f"This clip already has a post waiting to go out on {names}{through}. "
             "You can post it there again once that post has gone out, or after "
-            "you remove it. It is in Schedule.")
+            f"you delete it on {' or '.join(where) or 'the service'}. It is in Schedule.")
     if provider == "woopsocial":
         text += (" To post one clip to all your channels on a platform, choose All "
                  "accounts in Post to.")
