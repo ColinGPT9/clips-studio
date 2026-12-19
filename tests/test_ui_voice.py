@@ -97,7 +97,7 @@ def test_every_engine_has_a_tooltip_and_its_name_goes_through_t():
 
 def test_choosing_an_engine_saves_it_at_once():
     card = _flat(_source("components/VoiceCard.tsx"))
-    assert "void run(() => api.setVoice({ engine })).finally(() => setPicked(null))" in card
+    assert "void run(() => api.setVoice({ engine })).finally(() => setPicked((now) => (now === engine ? null : now)))" in card
     assert "api.setVoice({ voices: { [shown]: e.target.value } })" in card
     assert "api.setVoice({ fallback_to_builtin: e.target.checked })" in card
     assert "api.setVoice({ custom_address: address.trim() })" in card
@@ -156,8 +156,20 @@ def test_removing_the_key_of_the_usual_voice_goes_back_and_says_so():
     remove = card[card.index("const removeKey"):]
     remove = remove[:remove.index("const loadModels")]
     assert "const next = await api.removeElevenLabsKey()" in remove
-    assert "setNotice((next as VoiceStatus & { message?: string }).message ?? '')" in remove
-    assert '<p className="text-xs text-muted" role="status" aria-live="polite"> {t(notice)} </p>' in card
+    # fix:voice-fix-1: a fixed sentence looked up in the app's words, the
+    # voice's name put in after, never a whole sentence the server built.
+    assert ("t('The key is removed, so your voice is {name} again. Paste a key to use ElevenLabs.').replace( "
+            "'{name}', () => back.back_name ?? '' )") in remove
+    assert '<p className="text-xs text-muted" role="status" aria-live="polite"> {notice} </p>' in card
+
+
+def test_a_save_that_finishes_leaves_a_newer_pick_alone():
+    """fix:voice-fix-1: Voicebox being saved, then "Another local voice app"
+    picked before the save answers: its address box stays open, the radio
+    stays on it. Only the pick that was saved is cleared."""
+    card = _flat(_source("components/VoiceCard.tsx"))
+    assert ".finally(() => setPicked(null))" not in card
+    assert "setPicked((now) => (now === 'custom' ? null : now))" in card
 
 
 def test_the_pane_names_another_voice_app_as_settings_does():
