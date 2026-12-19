@@ -100,10 +100,17 @@ export function busyText(busy: StorageBusy[]): string {
   return `${t('Wait for these to finish first:')} ${parts.filter(Boolean).join(', ')}.`
 }
 
+/** A copy error that was really a full drive (a journal written before the
+ *  mover named it "no_space" on every path). */
+export function isNoSpace(detail: string | undefined): boolean {
+  return /errno 28|no space left|not enough space|disk is full|winerror 112|winerror 39/i.test(detail || '')
+}
+
 /** Why a move stopped, in one sentence. `target` names the drive. */
 export function stopText(reason: string | undefined, detail: string | undefined, target: string): string {
   const drive = /^[A-Za-z]:/.test(target) ? target.slice(0, 2) : t('The drive')
-  switch (reason) {
+  const why = reason === 'copy_error' && isNoSpace(detail) ? 'no_space' : reason
+  switch (why) {
     case 'cancelled':
       return t('You stopped the move. Your files are where they were.')
     case 'app_closed':
@@ -113,7 +120,10 @@ export function stopText(reason: string | undefined, detail: string | undefined,
     case 'partial_left':
       return t('An earlier move stopped part way. Carry on with it or remove the partial copy first.')
     case 'no_space':
-      return fill(t('{drive} ran out of space.'), { drive })
+      return fill(
+        t('{drive} ran out of space. Free up space on it and press Carry on, or remove the partial copy and pick another drive.'),
+        { drive }
+      )
     case 'unplugged':
       return fill(t('{drive} was unplugged.'), { drive })
     case 'in_use':
@@ -152,11 +162,25 @@ export interface MoveState {
   source: string
   target: string
   bytes: number
+  /** The confirm's [low, high] seconds, so the progress screen can say why
+   *  when it takes longer than that. */
+  seconds: [number, number] | null
+  /** Moving back into the default folder. */
+  toDefault: boolean
   progress: Record<string, unknown> | null
   result: StorageMoveResult | null
 }
 
-let state: MoveState = { phase: 'idle', source: '', target: '', bytes: 0, progress: null, result: null }
+let state: MoveState = {
+  phase: 'idle',
+  source: '',
+  target: '',
+  bytes: 0,
+  seconds: null,
+  toDefault: false,
+  progress: null,
+  result: null
+}
 const listeners = new Set<() => void>()
 
 function set(next: Partial<MoveState>): void {
@@ -175,10 +199,24 @@ export function subscribeMove(listener: () => void): () => void {
 
 /** Start the move: the page must already have had an empty busy list from
  *  /storage/location/prepare. Resolves when it is done, stopped or went back. */
-export async function startMove(source: string, target: string, bytes: number): Promise<void> {
+export async function startMove(
+  source: string,
+  target: string,
+  bytes: number,
+  more: { seconds?: [number, number] | null; toDefault?: boolean } = {}
+): Promise<void> {
   const storage = window.studio.storage
   if (!storage) return
-  set({ phase: 'moving', source, target, bytes, progress: null, result: null })
+  set({
+    phase: 'moving',
+    source,
+    target,
+    bytes,
+    seconds: more.seconds ?? null,
+    toDefault: !!more.toDefault,
+    progress: null,
+    result: null
+  })
   const off = storage.onProgress((event) => set({ progress: event }))
   try {
     const result = await storage.move(target)
@@ -198,4 +236,56 @@ export async function startMove(source: string, target: string, bytes: number): 
 
 export function closeMove(): void {
   set({ phase: 'idle', progress: null, result: null })
+}
+
+// ---- the way to the Settings card -------------------------------------------
+
+const CARD_KEY = 'storage-location-card'
+export const STORAGE_CARD_EVENT = 'open-storage-location'
+
+/** Open Settings at "Where Clips Kitty keeps its files" (the Dashboard's
+ *  Storage line, the Storage clean-up card, OK after a move stopped). Kept
+ *  in sessionStorage too, so it survives the reload after a move. */
+export function openStorageCard(): void {
+  try {
+    sessionStorage.setItem(CARD_KEY, '1')
+  } catch {
+    // no sessionStorage: the event below still opens it
+  }
+  window.dispatchEvent(new Event('open-settings'))
+  window.dispatchEvent(new Event(STORAGE_CARD_EVENT))
+}
+
+/** Whether the card was asked for (the app starts on Settings then). */
+export function storageCardWanted(): boolean {
+  try {
+    return sessionStorage.getItem(CARD_KEY) === '1'
+  } catch {
+    return false
+  }
+}
+
+/** The same, and forget the ask: the card has been shown. */
+export function takeStorageCard(): boolean {
+  const wanted = storageCardWanted()
+  try {
+    sessionStorage.removeItem(CARD_KEY)
+  } catch {
+    // nothing kept
+  }
+  return wanted
+}
+
+/** "1,240 of 12,500 files" for the progress screen. */
+export function filesText(done: number, total: number): string {
+  const n = (v: number): string => v.toLocaleString()
+  return fill(t('{done} of {total} files'), { done: n(done), total: n(total) })
+}
+
+/** "about 3 minutes left", or '' when there is no estimate yet. */
+export function leftText(seconds: unknown): string {
+  if (typeof seconds !== 'number') return ''
+  const minutes = Math.max(1, Math.round(seconds / 60))
+  if (seconds < 45) return t('less than a minute left')
+  return minutes === 1 ? t('about 1 minute left') : fill(t('about {n} minutes left'), { n: String(minutes) })
 }

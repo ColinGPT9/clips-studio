@@ -229,6 +229,12 @@ export interface StorageCheck {
   removable?: boolean
   default?: boolean
   seconds?: [number, number] | null
+  /** Files in the library, and the part a move still has to copy (less
+   *  than the whole when the folder already holds an unchanged copy: a
+   *  stopped move's partial copy, or the old copy kept in the default folder). */
+  files?: number
+  copy_bytes?: number
+  copy_files?: number
   library?: { data_id: string; created?: string; generation: number; clips: number | null }
   busy: StorageBusy[]
 }

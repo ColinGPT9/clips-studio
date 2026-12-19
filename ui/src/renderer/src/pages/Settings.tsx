@@ -37,6 +37,7 @@ import ConnectedAccountsCard from '../components/ConnectedAccountsCard'
 import RemoteRenderCard from '../components/RemoteRenderCard'
 import ExportSettingsCard from '../components/ExportSettingsCard'
 import StorageLocationCard from '../components/StorageLocationCard'
+import { openStorageCard } from '../lib/storageLocation'
 import GpuSpeechRow, { useGpuSpeech } from '../components/GpuSpeechRow'
 import { Folder } from '../components/icons'
 
@@ -229,6 +230,17 @@ function StorageCard(): JSX.Element {
             {t(
               'These are the biggest thing on disk and are NOT touched - editing, re-rendering and translated burns all read them. Delete a video from the Dashboard to remove its source along with its clips.'
             )}
+          </p>
+          <p className="text-[11px] text-muted/80">
+            {t('Running out of space?')}{' '}
+            <button
+              type="button"
+              className="text-accent underline"
+              title={t('Opens Where Clips Kitty keeps its files, above.')}
+              onClick={openStorageCard}
+            >
+              {t("Move Clips Kitty's files to another drive")}
+            </button>
           </p>
         </>
       )}

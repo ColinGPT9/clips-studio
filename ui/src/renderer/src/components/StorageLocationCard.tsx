@@ -2,14 +2,31 @@
 // everything Clips Kitty makes and downloads, and a way to move it to
 // another drive. The move itself runs in the main process with the engine
 // stopped; StorageGate shows it full-window.
-import { useEffect, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { api, errorText, type StorageCheck, type StorageLocation } from '../lib/api'
 import { t } from '../lib/i18n'
-import { busyText, durationText, gb, localDay, refusalText, startMove, stopText } from '../lib/storageLocation'
+import {
+  busyText,
+  durationText,
+  gb,
+  isNoSpace,
+  localDay,
+  refusalText,
+  startMove,
+  stopText,
+  STORAGE_CARD_EVENT,
+  takeStorageCard
+} from '../lib/storageLocation'
 import { Folder } from './icons'
 
 const TOOLTIP =
   'Everything Clips Kitty makes and downloads is kept here: your clips, source videos, editor projects, AI models and your library. Pick another drive if C: is running out of space. Exported clips keep going to your export folder below. Files in a folder you pick stay on this PC even if you uninstall Clips Kitty.'
+
+// The free space shown is read again this often while Settings is open.
+const FREE_EVERY_MS = 15000
+
+const samePath = (a: string, b: string): boolean =>
+  a.replace(/[\\/]+$/, '').toLowerCase() === b.replace(/[\\/]+$/, '').toLowerCase()
 
 function fill(text: string, values: Record<string, string>): string {
   return text.replace(/\{(\w+)\}/g, (_m, k: string) => values[k] ?? '')
@@ -19,12 +36,63 @@ export default function StorageLocationCard(): JSX.Element | null {
   const [info, setInfo] = useState<StorageLocation | null>(null)
   const [answer, setAnswer] = useState<StorageCheck | null>(null)
   const [busy, setBusy] = useState(false)
+  // What the card is doing while busy, said in the live region below.
+  const [doing, setDoing] = useState('')
   const [note, setNote] = useState('')
+  const [explain, setExplain] = useState(false)
+  // The folder last picked, to say when the files go into a folder inside it.
+  const [picked, setPicked] = useState('')
+  const card = useRef<HTMLDivElement>(null)
+  const changeButton = useRef<HTMLButtonElement>(null)
+  const answerBox = useRef<HTMLDivElement>(null)
+  const explainId = useId()
 
   const load = (): void => {
     api.storageLocation(true).then(setInfo).catch(() => setInfo(null))
   }
   useEffect(load, [])
+
+  // The drive's free space goes stale while Settings stays open (other
+  // programs write too): read it again now and then, without measuring the
+  // whole folder again.
+  useEffect(() => {
+    const fresh = (): void => {
+      api
+        .storageLocation(false)
+        .then((now) => setInfo((was) => (was ? { ...was, free_bytes: now.free_bytes, drive: now.drive } : was)))
+        .catch(() => undefined)
+    }
+    const id = setInterval(fresh, FREE_EVERY_MS)
+    window.addEventListener('focus', fresh)
+    return () => {
+      clearInterval(id)
+      window.removeEventListener('focus', fresh)
+    }
+  }, [])
+
+  // Asked for from elsewhere (the Dashboard's Storage line, the Storage
+  // card, OK after a move stopped): show it and start the keyboard there.
+  useEffect(() => {
+    if (!info) return
+    const show = (): void => {
+      if (!takeStorageCard()) return
+      card.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+      card.current?.focus({ preventScroll: true })
+    }
+    show()
+    window.addEventListener(STORAGE_CARD_EVENT, show)
+    return () => window.removeEventListener(STORAGE_CARD_EVENT, show)
+  }, [!!info])
+
+  // A confirm that opens takes the keyboard; closing it gives it back to
+  // "Change folder…".
+  useEffect(() => {
+    if (answer) answerBox.current?.querySelector<HTMLButtonElement>('button:not([disabled])')?.focus()
+  }, [answer?.kind, answer?.final])
+  const closeAnswer = (): void => {
+    setAnswer(null)
+    setTimeout(() => changeButton.current?.focus(), 0)
+  }
 
   if (!info) {
     return (
@@ -47,7 +115,9 @@ export default function StorageLocationCard(): JSX.Element | null {
   const move = info.move
 
   const check = async (path: string): Promise<void> => {
+    setPicked(path)
     setBusy(true)
+    setDoing(t('Checking the folder…'))
     setNote('')
     try {
       setAnswer(await api.storageCheck(path))
@@ -55,12 +125,13 @@ export default function StorageLocationCard(): JSX.Element | null {
       setNote(errorText(e))
     } finally {
       setBusy(false)
+      setDoing('')
     }
   }
 
   const choose = async (): Promise<void> => {
-    const picked = await window.studio.storage?.pickFolder('move')
-    if (picked) await check(picked)
+    const folder = await window.studio.storage?.pickFolder('move')
+    if (folder) await check(folder)
   }
 
   const go = async (target: string): Promise<void> => {
@@ -84,8 +155,10 @@ export default function StorageLocationCard(): JSX.Element | null {
         return
       }
       const bytes = answer?.bytes ?? info.bytes ?? 0
+      const seconds = answer?.seconds ?? null
+      const toDefault = !!answer?.default
       setAnswer(null)
-      await startMove(info.path, target, bytes)
+      await startMove(info.path, target, bytes, { seconds, toDefault })
     } catch (e) {
       setNote(errorText(e))
       await api.storageResume().catch(() => undefined)
@@ -108,6 +181,7 @@ export default function StorageLocationCard(): JSX.Element | null {
 
   const removeOld = async (): Promise<void> => {
     setBusy(true)
+    setDoing(t('Removing…'))
     setNote('')
     try {
       const r = await api.storageRemoveOld()
@@ -125,33 +199,56 @@ export default function StorageLocationCard(): JSX.Element | null {
       setNote(errorText(e))
     } finally {
       setBusy(false)
+      setDoing('')
     }
   }
 
   const forgetPartial = async (): Promise<void> => {
     setBusy(true)
+    setDoing(t('Removing…'))
     setNote('')
     try {
       await api.storageForgetPartial()
+      setNote(t('Removed the partial copy. Your files are where they were.'))
       load()
     } catch (e) {
       setNote(errorText(e))
     } finally {
       setBusy(false)
+      setDoing('')
     }
   }
 
   const stopped = move && (move.state === 'stopped' || move.state === 'start_failed' || move.state === 'copying')
   const oldCopy = move && move.state === 'done' && (move.old_bytes ?? 0) > 0
+  const stoppedForSpace = !!move && (move.reason === 'no_space' || (move.reason === 'copy_error' && isNoSpace(move.detail)))
 
   return (
-    <div className="card space-y-3" aria-label={t('Where Clips Kitty keeps its files')}>
+    <div
+      ref={card}
+      tabIndex={-1}
+      className="card space-y-3 outline-none"
+      aria-label={t('Where Clips Kitty keeps its files')}
+    >
       <h3 className="font-semibold flex items-center gap-1.5">
         {t('Where Clips Kitty keeps its files')}
-        <span className="text-muted cursor-help text-xs" title={t(TOOLTIP)} aria-label={t(TOOLTIP)}>
+        <button
+          type="button"
+          className="text-muted cursor-help text-xs"
+          title={t(TOOLTIP)}
+          aria-label={t('What is kept here?')}
+          aria-expanded={explain}
+          aria-controls={explainId}
+          onClick={() => setExplain((v) => !v)}
+        >
           (i)
-        </span>
+        </button>
       </h3>
+      {explain && (
+        <p id={explainId} className="text-xs text-muted">
+          {t(TOOLTIP)}
+        </p>
+      )}
       <div>
         <p className="text-sm break-all" title={info.path}>
           {info.path}
@@ -166,6 +263,7 @@ export default function StorageLocationCard(): JSX.Element | null {
       {!answer && (
         <div className="flex flex-wrap items-center gap-2">
           <button
+            ref={changeButton}
             className="btn-ghost"
             disabled={!canMove || busy || !!stopped}
             title={
@@ -179,11 +277,23 @@ export default function StorageLocationCard(): JSX.Element | null {
             <Folder className="mr-1.5" />
             {t('Change folder…')}
           </button>
-          <button className="btn-ghost" onClick={() => window.studio.storage?.openFolder(info.path)}>
+          <button
+            className="btn-ghost"
+            title={fill(t('Opens {path} in File Explorer.'), { path: info.path })}
+            onClick={() => window.studio.storage?.openFolder(info.path)}
+          >
             {t('Open folder')}
           </button>
           {canMove && !info.default && !stopped && (
-            <button className="text-xs text-accent underline" disabled={busy} onClick={() => check(info.default_path)}>
+            <button
+              className="text-xs text-accent underline"
+              disabled={busy}
+              title={fill(
+                t('Moves your files back to {path}, where Clips Kitty keeps them when nothing else is chosen. Files still there from before are reused, not copied again.'),
+                { path: info.default_path }
+              )}
+              onClick={() => check(info.default_path)}
+            >
               {t('Use the default folder')}
             </button>
           )}
@@ -207,8 +317,17 @@ export default function StorageLocationCard(): JSX.Element | null {
           )}
           <div className="flex gap-2">
             {move.state !== 'start_failed' && (
-              <button className="btn-accent !py-1" disabled={busy || !canMove} onClick={() => check(move.target)}>
-                {t('Carry on')}
+              <button
+                className="btn-accent !py-1"
+                disabled={busy || !canMove}
+                title={
+                  stoppedForSpace
+                    ? t('Free up space on that drive first, or the move stops again.')
+                    : t('Copies the rest. Files already copied are not copied again.')
+                }
+                onClick={() => check(move.target)}
+              >
+                {busy && doing === t('Checking the folder…') ? t('Checking…') : t('Carry on')}
               </button>
             )}
             <button
@@ -239,19 +358,54 @@ export default function StorageLocationCard(): JSX.Element | null {
           >
             {busy ? t('Removing…') : t('Remove')}
           </button>
-          <button className="btn-ghost !py-1" onClick={() => window.studio.storage?.openFolder(move.source)}>
-            {t('Open folder')}
+          <button
+            className="btn-ghost !py-1"
+            title={fill(t('Opens the old copy in File Explorer: {path}'), { path: move.source })}
+            onClick={() => window.studio.storage?.openFolder(move.source)}
+          >
+            {t('Open old copy')}
           </button>
         </div>
       )}
 
+      <div aria-live="polite" className="space-y-2">
       {answer && (
-        <div className="border-t border-raised/60 pt-2 space-y-2 text-sm">
+        <div
+          ref={answerBox}
+          role="group"
+          aria-label={t('Move your files')}
+          className="border-t border-raised/60 pt-2 space-y-2 text-sm"
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') {
+              e.stopPropagation()
+              closeAnswer()
+            }
+          }}
+        >
           {answer.kind === 'fine' && (
             <>
               <p>
                 {fill(t('Move {size} to {target}?'), { size: gb(answer.bytes), target: answer.final })}
               </p>
+              <p className="text-xs text-muted">
+                {t('This moves your clips, source videos, editor projects and AI models. The queue, scheduled posts and watched channels wait until it is done.')}
+              </p>
+              {answer.copy_bytes !== undefined &&
+                answer.bytes !== undefined &&
+                answer.copy_bytes < answer.bytes && (
+                  <p className="text-xs text-muted">
+                    {answer.copy_bytes === 0
+                      ? t('Every file is already there from before, so nothing has to be copied again.')
+                      : fill(t('Most files are already there from before, so only {size} is copied.'), {
+                          size: gb(answer.copy_bytes)
+                        })}
+                  </p>
+                )}
+              {picked && !samePath(picked, answer.final) && !answer.default && (
+                <p className="text-xs text-muted">
+                  {t('Clips Kitty keeps its files in a folder of their own inside the one you picked.')}
+                </p>
+              )}
               <p className="text-xs text-muted">
                 {fill(
                   t('Clips Kitty pauses while it copies ({time}). Your files stay where they are until the copy has been checked.'),
@@ -272,7 +426,7 @@ export default function StorageLocationCard(): JSX.Element | null {
                     {t('Move')}
                   </button>
                 )}
-                <button className="btn-ghost !py-1" onClick={() => setAnswer(null)}>
+                <button className="btn-ghost !py-1" onClick={closeAnswer}>
                   {t('Cancel')}
                 </button>
               </div>
@@ -293,7 +447,7 @@ export default function StorageLocationCard(): JSX.Element | null {
                 <button className="btn-accent !py-1" disabled={busy} onClick={() => useExisting(answer.final)}>
                   {t('Use the files in this folder')}
                 </button>
-                <button className="btn-ghost !py-1" onClick={() => setAnswer(null)}>
+                <button className="btn-ghost !py-1" onClick={closeAnswer}>
                   {t('Cancel')}
                 </button>
               </div>
@@ -310,7 +464,7 @@ export default function StorageLocationCard(): JSX.Element | null {
                 <button className="btn-ghost !py-1" disabled={busy} onClick={choose}>
                   {t('Choose another folder')}
                 </button>
-                <button className="btn-ghost !py-1" onClick={() => setAnswer(null)}>
+                <button className="btn-ghost !py-1" onClick={closeAnswer}>
                   {t('Cancel')}
                 </button>
               </div>
@@ -318,7 +472,9 @@ export default function StorageLocationCard(): JSX.Element | null {
           )}
         </div>
       )}
+      {doing && <p className="text-xs text-muted">{doing}</p>}
       {note && <p className="text-xs text-muted">{note}</p>}
+      </div>
     </div>
   )
 }
