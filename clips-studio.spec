@@ -313,20 +313,27 @@ datas += [(str(ROOT / "config" / "vision-onnx.json"), "config")]
 # checkout until scripts/fetch_asd_model.py runs; the build carries on without
 # it and the tracker falls back to mouth-motion.
 _asd = ROOT / "models" / "pretrain_TalkSet.model"
+
+
+def _recorded_copy(name, manifest, script):
+    """The datas lines for an ONNX copy and its manifest; stops the freeze
+    when the copy is missing or not the recorded file."""
+    want = _json.loads((ROOT / "config" / manifest).read_text(encoding="utf-8"))["models"][name]
+    copy = ROOT / name
+    if not copy.is_file():
+        raise SystemExit(f"{name} is missing from {ROOT}. Run: python scripts/{script}")
+    if copy.stat().st_size != want["size"] or _hashlib.sha256(copy.read_bytes()).hexdigest() != want["sha256"]:
+        raise SystemExit(f"{name} is not the file config/{manifest} records. "
+                         f"Run: python scripts/{script}, and read what it says.")
+    return [(str(copy), "."), (str(ROOT / "config" / manifest), "config")]
+
+
 if _asd.exists():
     datas += [(str(_asd), ".")]
     # Its ONNX copy for AMD and Intel cards (video/asd.py runs it on
     # DirectML), made by scripts/export_talknet_onnx.py before this freeze and
     # checked against config/talknet-onnx.json like the YOLO copies.
-    _talknet = _json.loads((ROOT / "config" / "talknet-onnx.json").read_text(encoding="utf-8"))["models"]
-    _want = _talknet["talknet.onnx"]
-    _copy = ROOT / "talknet.onnx"
-    if not _copy.is_file():
-        raise SystemExit(f"talknet.onnx is missing from {ROOT}. Run: python scripts/export_talknet_onnx.py")
-    if _copy.stat().st_size != _want["size"] or _hashlib.sha256(_copy.read_bytes()).hexdigest() != _want["sha256"]:
-        raise SystemExit("talknet.onnx is not the file config/talknet-onnx.json records. "
-                         "Run: python scripts/export_talknet_onnx.py, and read what it says.")
-    datas += [(str(_copy), "."), (str(ROOT / "config" / "talknet-onnx.json"), "config")]
+    datas += _recorded_copy("talknet.onnx", "talknet-onnx.json", "export_talknet_onnx.py")
 
 # The basketball detector (E-BARD's YOLOv8n, 6 MB), fetched by
 # scripts/fetch_basketball_model.py, for sports/basketball/crop. Without it a
@@ -342,6 +349,8 @@ if _bball.exists():
 _panns = ROOT / "models" / "panns_mobilenetv1.pth"
 if _panns.exists():
     datas += [(str(_panns), ".")]
+    # Its ONNX copy for AMD and Intel cards (analysis/panns.py).
+    datas += _recorded_copy("panns.onnx", "panns-onnx.json", "export_panns_onnx.py")
 
 # Voice models (pyannote segmentation 6 MB, WeSpeaker ResNet34-LM 27 MB),
 # fetched by scripts/fetch_voice_model.py, for analysis/voice_turns.py. Without

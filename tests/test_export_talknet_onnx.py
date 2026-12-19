@@ -21,6 +21,7 @@ if str(SCRIPTS) not in sys.path:
     sys.path.insert(0, str(SCRIPTS))
 
 import export_talknet_onnx as et  # noqa: E402
+import onnx_copy  # noqa: E402
 
 MANIFEST = json.loads((ROOT / "config" / "talknet-onnx.json").read_text(encoding="utf-8"))
 VERSIONS = {"torch": "2.13.0", "onnx": "1.23.2"}
@@ -96,8 +97,8 @@ def fake(tmp_path, monkeypatch):
         state["exports"] += 1
         dest.write_bytes(b"onnx:" + src.read_bytes() + state["suffix"])
 
-    monkeypatch.setattr(et, "_check_export_packages", lambda: None)
-    monkeypatch.setattr(et, "versions", lambda: dict(VERSIONS))
+    monkeypatch.setattr(onnx_copy, "check_export_packages", lambda: None)
+    monkeypatch.setattr(onnx_copy, "versions", lambda: dict(VERSIONS))
     monkeypatch.setattr(et, "export_one", export_one)
     monkeypatch.setattr(et, "find_weights", lambda: weights if weights.exists() else None)
     return {"weights": weights, "out": tmp_path / "out", "manifest": tmp_path / "talknet-onnx.json",
@@ -170,11 +171,11 @@ def test_the_real_export_is_the_recorded_file(exported):
 
     weights, out = exported
     entry = MANIFEST["models"]["talknet.onnx"]
-    if et.sha256(weights) != entry["source_sha256"]:
+    if onnx_copy.sha256(weights) != entry["source_sha256"]:
         pytest.skip("not the recorded weights")
     if torch.__version__ != MANIFEST["versions"]["torch"]:
         pytest.skip(f"torch {torch.__version__}, the record was made with {MANIFEST['versions']['torch']}")
-    assert et.sha256(out) == entry["sha256"] and out.stat().st_size == entry["size"]
+    assert onnx_copy.sha256(out) == entry["sha256"] and out.stat().st_size == entry["size"]
 
 
 def test_the_copy_gives_pytorchs_scores_for_every_window_shape(exported):

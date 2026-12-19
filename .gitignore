@@ -30,6 +30,10 @@ config/client_secret.json
 # (the hash is committed in config/talknet-onnx.json, the file is not)
 /talknet.onnx
 /talknet-onnx-out-*/
+# Game sounds' ONNX copy, made by scripts/export_panns_onnx.py (its hash is in
+# config/panns-onnx.json)
+/panns.onnx
+/panns-onnx-out-*/
 
 # Desktop app build artifacts
 ui/node_modules/

@@ -50,9 +50,6 @@ environment's site-packages). Nothing is installed while this runs.
 
 from __future__ import annotations
 
-import argparse
-import hashlib
-import json
 import math
 import sys
 import tempfile
@@ -60,6 +57,12 @@ import warnings
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+if str(ROOT / "scripts") not in sys.path:
+    sys.path.insert(0, str(ROOT / "scripts"))
+
+import onnx_copy  # noqa: E402
+from onnx_copy import ExportError  # noqa: E402
+
 MANIFEST = ROOT / "config" / "talknet-onnx.json"
 
 SOURCE = "pretrain_TalkSet.model"
@@ -80,20 +83,6 @@ SETTINGS = {
 EXAMPLE_WINDOWS = 2
 EXAMPLE_FRAMES = 25
 
-INSTALL_HINT = "pip install --no-deps --require-hashes -r requirements-export.txt"
-
-
-class ExportError(RuntimeError):
-    pass
-
-
-def sha256(path: Path) -> str:
-    digest = hashlib.sha256()
-    with open(path, "rb") as f:
-        for block in iter(lambda: f.read(1 << 20), b""):
-            digest.update(block)
-    return digest.hexdigest()
-
 
 def find_weights() -> Path | None:
     """The checkpoint the app itself would load (video.asd.weights_path)."""
@@ -103,26 +92,6 @@ def find_weights() -> Path | None:
 
     found = asd.weights_path()
     return found if found.is_file() else None
-
-
-def load_manifest(path: Path = MANIFEST) -> dict:
-    if not path.is_file():
-        return {"models": {}}
-    return json.loads(path.read_text(encoding="utf-8"))
-
-
-def versions() -> dict:
-    import onnx
-    import torch
-
-    return {"torch": torch.__version__, "onnx": onnx.__version__}
-
-
-def _check_export_packages() -> None:
-    try:
-        import onnx  # noqa: F401
-    except ImportError:
-        raise ExportError(f"onnx not installed. Run: {INSTALL_HINT}") from None
 
 
 def _attention_class():
@@ -244,7 +213,6 @@ def example_inputs():
 
 def export_one(weights: Path, out: Path) -> None:
     """Export the scoring graph of `weights` to `out`, then check it."""
-    import onnx
     import torch
 
     module = scoring_graph(weights)
@@ -263,110 +231,23 @@ def export_one(weights: Path, out: Path) -> None:
                 output_names=["scores"],
                 dynamic_axes={"mfcc": {0: "n", 1: "t4"}, "faces": {0: "n", 1: "t"}, "scores": {0: "nt"}},
             )
-        model = onnx.load(str(raw))
-        for tensor in model.graph.initializer:
-            if tensor.data_type == onnx.TensorProto.FLOAT16:
-                raise ExportError(f"fp16 weights in the export ({tensor.name}); it must be fp32")
-        onnx.checker.check_model(model)
-        out.parent.mkdir(parents=True, exist_ok=True)
-        part = out.with_name(out.name + ".part")
-        part.write_bytes(raw.read_bytes())
-        part.replace(out)
-
-
-def _matches(path: Path, want: dict | None) -> bool:
-    """Whether `path` is already the recorded file (size, then sha256)."""
-    if not want or not path.is_file():
-        return False
-    try:
-        return path.stat().st_size == int(want.get("size") or -1) and sha256(path) == want.get("sha256")
-    except OSError:
-        return False
+        onnx_copy.check_and_move(raw, out)
 
 
 def run(out_dir: Path, write_manifest: bool, manifest_path: Path = MANIFEST, force: bool = False) -> int:
-    """Export, then check (or with write_manifest, record) the hash. The rules
-    are export_vision_onnx.run's: a copy that is already the recorded file is
-    kept; a fresh export goes to a scratch folder and moves into place only
-    when it matches the record, so a failed check never overwrites a good copy.
-    No weights here (they are an optional download): nothing to do, exit 0."""
-    want = load_manifest(manifest_path).get("models", {}).get(TARGET)
-    weights = find_weights()
-    if weights is None:
-        print(f"    {SOURCE}: not here, skipped (optional; scripts/fetch_asd_model.py fetches it)")
-        return 0
-    source_hash = sha256(weights)
-    if want and not write_manifest and want["source_sha256"] != source_hash:
-        print(f"\n{SOURCE} is not the recorded file (sha256 {source_hash}, recorded {want['source_sha256']}); "
-              "no file was changed")
-        return 1
-    out = out_dir / TARGET
-    if not write_manifest and not force and _matches(out, want):
-        print(f"    {SOURCE}: {TARGET} is already the recorded file, kept")
-        return 0
-
-    _check_export_packages()
-    now = versions()
-    out_dir.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix="talknet-onnx-out-", dir=str(out_dir)) as scratch:
-        part = Path(scratch) / TARGET
-        print(f"    {SOURCE}: exporting to {TARGET}")
-        export_one(weights, part)
-        entry = {
-            "source": SOURCE,
-            "source_size": weights.stat().st_size,
-            "source_sha256": source_hash,
-            "size": part.stat().st_size,
-            "sha256": sha256(part),
-            "required": False,
-        }
-        print(f"      {entry['size']:,} bytes, sha256 {entry['sha256']}")
-        if want and not write_manifest and want["sha256"] != entry["sha256"]:
-            was = load_manifest(manifest_path).get("versions", {})
-            differ = [f"{k} {now[k]} (recorded {was.get(k)})" for k in now if was.get(k) != now[k]]
-            print(f"\n{TARGET} differs from the recorded export (sha256 {entry['sha256']}, recorded "
-                  f"{want['sha256']}); no file was changed.")
-            if differ:
-                print("Different package versions from the ones recorded: " + ", ".join(differ) + ". "
-                      "Export with the recorded versions (docs/RELEASING.md), or re-record with "
-                      "--write-manifest and check the new file with scripts/gpu_parity.py before committing.")
-            return 1
-        part.replace(out)
-
-    if write_manifest:
-        manifest = {
-            "about": "ONNX copy of the TalkNet-ASD weights and scoring head for DirectML, made by "
-                     "scripts/export_talknet_onnx.py. sha256 of the source checkpoint and of the .onnx; the "
-                     "export settings and package versions that produced it.",
-            "settings": SETTINGS | {"precision": "fp32"},
-            "versions": now,
-            "models": {TARGET: entry},
-        }
-        manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
-        print(f"\nRecorded {TARGET} in {manifest_path.name}")
-    else:
-        print(f"\n{TARGET} matches {manifest_path.name}")
-    return 0
+    """Export, then check (or with write_manifest, record) the hash: onnx_copy.run."""
+    return onnx_copy.run(
+        onnx_copy.Copy(
+            source=SOURCE, target=TARGET, settings=SETTINGS, scratch="talknet-onnx-out-",
+            fetch="scripts/fetch_asd_model.py",
+            about="ONNX copy of the TalkNet-ASD weights and scoring head for DirectML, made by "
+                  "scripts/export_talknet_onnx.py. sha256 of the source checkpoint and of the .onnx; the "
+                  "export settings and package versions that produced it."),
+        find_weights(), export_one, out_dir, write_manifest, manifest_path, force)
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--out", type=Path, default=ROOT, help="folder for talknet.onnx (default: the repo root)")
-    parser.add_argument("--write-manifest", action="store_true",
-                        help="record the hashes in config/talknet-onnx.json instead of checking them")
-    parser.add_argument("--force", action="store_true",
-                        help="export again even when the copy is already the recorded file")
-    parser.add_argument("--manifest", type=Path, default=MANIFEST, help=argparse.SUPPRESS)
-    parser.add_argument("--append-path", action="append", default=[], metavar="DIR",
-                        help="add DIR at the end of sys.path (onnx kept in another environment)")
-    args = parser.parse_args(argv)
-    for extra in args.append_path:
-        sys.path.append(str(Path(extra)))
-    try:
-        return run(args.out.resolve(), args.write_manifest, args.manifest, args.force)
-    except ExportError as e:
-        print(f"\n{e}")
-        return 1
+    return onnx_copy.main(__doc__.splitlines()[0], TARGET, MANIFEST, ROOT, run, argv)
 
 
 if __name__ == "__main__":

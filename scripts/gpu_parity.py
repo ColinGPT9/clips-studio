@@ -6,6 +6,7 @@
     python scripts/gpu_parity.py --stage yolo-pose --video a.mp4 --video b.mp4
     python scripts/gpu_parity.py --stage tracker-crop --video gym.mp4 --gaming stream.mp4
     python scripts/gpu_parity.py --stage talknet --video gym.mp4 --gaming stream.mp4
+    python scripts/gpu_parity.py --stage panns --gaming stream.mp4
 
 The plan (PLAN.md in the research notes, phases 1-3) moves
 the CUDA-only stages to ONNX models that run on DirectML on AMD and Intel
@@ -17,7 +18,9 @@ stages that already exist as ONNX models: a smoke model, and the two voice
 models behind the second speaker's caption colour. Later phases add theirs
 with @stage. Phase 3 adds talknet (speaker detection: scores and the
 tracker's verdicts on the faces it found, PyTorch on CUDA with TF32 off
-against talknet.onnx on DirectML). Phase 2 adds the YOLO stages (yolo-detect, yolo-pose,
+against talknet.onnx on DirectML) and panns (game sounds: the 527
+probabilities of every second and the moments named from them, against the
+same exact reference). Phase 2 adds the YOLO stages (yolo-detect, yolo-pose,
 yolo-sports, tracker-crop): the reference there is the .pt on CUDA with TF32
 off, that is the exact fp32 maths, with the same .onnx on ONNX Runtime's CPU
 as a second reference, to tell "the export changed it" from "DirectML changed
@@ -804,9 +807,110 @@ def _talknet(device: int, opts) -> list[Report]:
     return reports
 
 
+# ---- phase 3: game sounds (PANNs) -------------------------------------------------------
+
+
+def top_labels_tied(ref, cand, top: int = 5) -> tuple[int, float]:
+    """(windows whose top-k classes differ, the largest gap in the reference
+    between a class that left the top k and one that took its place): a tiny
+    gap is a tie the last decimals decided, not a different sound."""
+    import numpy as np
+
+    n, worst = 0, 0.0
+    for r, c in zip(np.asarray(ref, np.float64), np.asarray(cand, np.float64)):
+        a, b = set(np.argsort(-r)[:top].tolist()), set(np.argsort(-c)[:top].tolist())
+        if a != b:
+            n += 1
+            worst = max(worst, max(r[i] for i in a - b) - min(r[i] for i in b - a))
+    return n, worst
+
+
+@stage("panns")
+def _panns(device: int, opts) -> list[Report]:
+    """PANNs on every second of a gaming stream's own sound, in the windows
+    the app's listen() makes: PyTorch on CUDA with TF32 off against panns.onnx
+    on DirectML, with ONNX Runtime on the CPU as a second reference; CUDA as
+    the app runs it and PyTorch on the processor shown as INFO, with the speed."""
+    import numpy as np
+
+    from analysis import game_audio, gaming, panns
+    from core import binaries
+
+    path = binaries.onnx_weights(panns.ONNX_FILE)
+    if path is None:
+        raise SystemExit("panns.onnx is not here (scripts/export_panns_onnx.py)")
+    if not panns.available():
+        raise SystemExit("the PANNs weights are not here (scripts/fetch_panns.py)")
+    cuda, cpu = panns._Torch(panns._torch_model("cuda"), "cuda"), panns._Torch(panns._torch_model("cpu"), "cpu")
+    on_card = panns._DirectML(panns.open_directml(path, device), cpu.model, f"DirectML #{device}")
+    on_cpu = panns._DirectML(cpu_session(path), cpu.model, "ORT CPU")
+    know = gaming.knowledge()
+    groups, genres = know["sound_groups"], know["genre_sounds"]
+    reports = []
+    for video in _need(list(opts.gaming or []) + list(opts.video or []), "--gaming or --video"):
+        name = f"panns {Path(video).name}"
+        sound = list(game_audio._pcm_chunks(Path(video), game_audio.CHUNK_SECONDS))
+        batches: list = []
+
+        def keep(windows, batches=batches):
+            batches.append(windows)
+            return np.zeros((len(windows), panns.CLASSES), np.float32)
+
+        game_audio.listen(Path(video), groups, tag=keep, chunks=sound)
+        if not batches:
+            reports.append(Report(name, "-", "-", [Check("seconds of sound", 0, 1, False, "no sound here")]))
+            continue
+
+        def run(runner, batches=batches):
+            panns._runner = runner
+            try:
+                for windows in {len(b): b for b in batches}.values():  # each shape compiles once
+                    panns.tag(windows)
+                return timed(lambda: np.concatenate([panns.tag(windows) for windows in batches]))
+            finally:
+                panns._runner = None
+
+        def moments(probs, batches=batches, sound=sound):
+            """What the app takes from the sound, for every kind of game:
+            (the moments named to the model, the per-second evidence)."""
+            rows = iter(np.split(probs, np.cumsum([len(b) for b in batches])[:-1]))
+            heard = game_audio.listen(Path("-"), groups, tag=lambda w: next(rows), chunks=sound)
+            got = {g: game_audio.sound_signal(heard, groups, g, genres) for g in genres}
+            return ({g: s.events for g, s in got.items()},
+                    np.concatenate([np.concatenate([s.game, s.people]) for s in got.values()]))
+
+        def compare(ref, cand):
+            checks = compare_probabilities(ref, cand)
+            n, gap = top_labels_tied(ref, cand)
+            checks[-1].note = f"{len(ref)} seconds; {n} differ, by at most {gap:.2g} in the reference"
+            (a, ev_a), (b, ev_b) = moments(ref), moments(cand)
+            checks.append(Check("same moments named", float(a == b), 1.0, a == b,
+                                f"{sum(map(len, a.values()))} over {len(a)} kinds of game"))
+            checks += compare_arrays(ev_a, ev_b, mark=float("inf"), name="max evidence diff (shown)")
+            return checks
+
+        with _TF32(False):
+            ref, t_ref = run(cuda)
+        with _TF32(True):
+            app, t_app = run(cuda)
+        dml_p, t_dml = run(on_card)
+        ort_p, t_ort = run(on_cpu)
+        cpu_p, t_cpu = run(cpu)
+        card, exact, as_app = f"DirectML #{device}", "PyTorch CUDA, TF32 off", "PyTorch CUDA as the app runs it"
+        for a, b, x, y, tx, ty, info in (
+                (exact, card, ref, dml_p, t_ref, t_dml, False),
+                ("ONNX Runtime CPU (same .onnx)", card, ort_p, dml_p, t_ort, t_dml, False),
+                (exact, as_app, ref, app, t_ref, t_app, True),
+                (as_app, card, app, dml_p, t_app, t_dml, True),
+                (exact, "PyTorch on the processor", ref, cpu_p, t_ref, t_cpu, True)):
+            reports.append(Report(name, a, b, compare(x, y), {"reference": tx, "candidate": ty}, info=info))
+    return reports
+
+
 # The stages that need clips, and the flags that give them.
 NEEDS_MEDIA = {"voice-segmentation": "audio", "voice-embedding": "audio", "yolo-pose": "video",
-               "yolo-detect": "video", "yolo-sports": "sports", "tracker-crop": "video", "talknet": "video"}
+               "yolo-detect": "video", "yolo-sports": "sports", "tracker-crop": "video", "talknet": "video",
+               "panns": "gaming"}
 
 
 # ---- command line ----------------------------------------------------------------------

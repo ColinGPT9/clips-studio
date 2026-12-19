@@ -1,0 +1,38 @@
+{
+  "about": "ONNX copy of the PANNs MobileNetV1 weights (from bn0 on) for DirectML, made by scripts/export_panns_onnx.py. sha256 of the source checkpoint and of the .onnx; the export settings and package versions that produced it.",
+  "settings": {
+    "opset": 17,
+    "exporter": "torchscript",
+    "constant_folding": true,
+    "inputs": {
+      "logmel": [
+        "n",
+        1,
+        "time",
+        64
+      ]
+    },
+    "outputs": {
+      "probs": [
+        "n",
+        527
+      ]
+    },
+    "device": "cpu",
+    "precision": "fp32"
+  },
+  "versions": {
+    "torch": "2.13.0+cu130",
+    "onnx": "1.23.2"
+  },
+  "models": {
+    "panns.onnx": {
+      "source": "panns_mobilenetv1.pth",
+      "source_size": 23639473,
+      "source_sha256": "5f1d094310e439620b63d377e89e69bc663b782f1c242c0695ceb5db6db4271f",
+      "size": 19228138,
+      "sha256": "504a82f1b5846a5b9294190a542ac1ff73c76f6de89d2de825ef61773693e74b",
+      "required": false
+    }
+  }
+}

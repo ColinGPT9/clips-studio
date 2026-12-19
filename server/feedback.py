@@ -256,22 +256,19 @@ def _tracking() -> dict:
     """Where the YOLO models run (core/yolo.py): "GPU (DirectML) on <card>"
     on an AMD or Intel card, the CUDA/XPU/CPU answer elsewhere, and where each
     model loaded in this run actually ran (a DirectML failure says why), with
-    where speaker detection ran."""
+    where speaker detection and game sounds ran."""
     try:
         from core import yolo
 
         out = yolo.describe()
     except Exception as e:
         out = {"tracking": f"could not check ({type(e).__name__})"}
-    try:
-        # Speaker detection (video/asd.py), once it has loaded in this run.
-        from video import asd
-
-        ran = asd.ran_on()
+    # Speaker detection and game sounds, once each has loaded in this run.
+    for name, module in (("speaker_detection", "video.asd"), ("game_sounds", "analysis.panns")):
+        loaded = sys.modules.get(module)
+        ran = loaded.ran_on() if loaded else None
         if ran:
-            out["speaker_detection"] = ran
-    except Exception:
-        pass
+            out[name] = ran
     return out
 
 
