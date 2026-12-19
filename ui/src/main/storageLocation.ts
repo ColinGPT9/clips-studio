@@ -215,12 +215,32 @@ function writeJsonAtomic(file: string, value: unknown): void {
 }
 
 /** Point storage.json at `folder` (found on another letter, or picked), the
- *  old path kept in `previous` so it can be found again. */
-export function repoint(home: string, pointer: Pointer | null, folder: string): Pointer {
+ *  old path kept in `previous` so it can be found again.
+ *
+ *  `relocated`: `folder` is this very library under a new path (a renamed
+ *  folder, a drive back under another letter), not an older copy or another
+ *  library. The old path then also goes in `relocated_from`, and the engine
+ *  moves what the library stores (clip paths, editor projects, a kept old
+ *  copy's record) onto the new path at its next start
+ *  (core/storage_move.settle_relocated). */
+export function repoint(
+  home: string,
+  pointer: Pointer | null,
+  folder: string,
+  opts: { relocated?: boolean } = {}
+): Pointer {
   const marker = readMarker(folder)
   const previous = [...(pointer ? [pointer.path] : []), ...(pointer?.previous ?? [])].filter(
     (p, i, all) => !sameFolder(p, folder) && all.findIndex((q) => sameFolder(q, p)) === i
   )
+  const earlier = Array.isArray(pointer?.relocated_from)
+    ? (pointer.relocated_from as unknown[]).filter((p): p is string => typeof p === 'string')
+    : []
+  const relocatedFrom = opts.relocated
+    ? [...(pointer ? [pointer.path, ...(pointer.aliases ?? [])] : []), ...earlier].filter(
+        (p, i, all) => !sameFolder(p, folder) && all.findIndex((q) => sameFolder(q, p)) === i
+      )
+    : []
   const next: Pointer = {
     ...(pointer ?? {}),
     version: 1,
@@ -231,6 +251,8 @@ export function repoint(home: string, pointer: Pointer | null, folder: string): 
     aliases: [folder],
     moved_at: new Date().toISOString()
   }
+  delete next.relocated_from
+  if (relocatedFrom.length) next.relocated_from = relocatedFrom
   writeJsonAtomic(join(home, POINTER_NAME), next)
   return next
 }

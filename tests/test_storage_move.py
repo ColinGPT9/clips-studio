@@ -337,9 +337,11 @@ def test_move_copies_checks_and_switches(home, tmp_path):
     assert storage_move.read_journal(home)["state"] == "settings_applied"
     # Ollama's resumable partial keeps its time (dropStalePartials goes by it).
     assert (target / "models/blobs/sha256-abc-partial").stat().st_mtime_ns == 1_600_000_000_000_000_000
-    # Progress: JSON-able, bytes never go down.
-    done = [e["done_bytes"] for e in events if "done_bytes" in e]
+    # Progress: JSON-able, bytes never go down (the copy, then the check of it).
+    done = [e["done_bytes"] for e in events if "done_bytes" in e and e.get("phase") != "verify"]
     assert done == sorted(done)
+    checked = [e["done_bytes"] for e in events if "done_bytes" in e and e.get("phase") == "verify"]
+    assert checked and checked == sorted(checked)
     json.dumps(events)
     assert paths.resolve_data_dir({"paths": {"data_dir": "data"}}) == target
     assert paths.storage_status(target, pointer) == "ok"
@@ -1152,3 +1154,132 @@ def test_a_move_back_with_the_old_copy_kept_never_removes_the_live_files(home, t
         assert _sha(data / rel) == sha
         assert not (away / rel).exists()
     assert paths.read_marker(data)["generation"] == 2
+
+
+# --- desktop test round 1 (bb-storage-1) ---------------------------------------------------------
+
+def _rename_and_find(home, tmp_path, *, keep_old=True):
+    """Move to B, keep the old copy, then B renamed to C and "Find my files..."
+    picked C (the pointer as storageMove.ts writes it)."""
+    data = home / "data"
+    shas = make_library(data)
+    b = tmp_path / "B"
+    _move(home, data, b)
+    storage_move.mark_done(home)
+    c = tmp_path / "C"
+    os.rename(b, c)
+    pointer = paths.read_pointer(home)
+    pointer.update({"path": str(c), "previous": [str(b), *pointer["previous"]], "aliases": [str(c)],
+                    "relocated_from": [str(b)]})
+    paths.write_json_atomic(home / paths.POINTER_NAME, pointer)
+    return data, b, c, shas
+
+
+def test_a_found_library_under_a_new_path_takes_its_stored_paths_along(home, tmp_path):
+    data, b, c, shas = _rename_and_find(home, tmp_path)
+    settings = home / "settings.yaml"
+    settings.write_text(f"whisper:\n  onnx_dir: {b / 'models' / 'w'}\n", encoding="utf-8")
+    proj = c / "editor" / "projects" / "p1" / "manifest.json"
+    paths.write_json_atomic(proj, {"id": "p1", "kind": "clip", "project_dir": str(b / "editor" / "projects" / "p1"
+                                                                                  / "p" / "Clip")})
+    before = {rel: _sha(c / rel) for rel in shas}
+    result = storage_move.settle_relocated(home, c, settings=str(settings))
+    assert result and result["rewritten"] > 0
+    # The library database, a side database, the editor's project record and its project file.
+    for value in _db_values(c / "state.db", "SELECT path FROM clips"):
+        assert storage_move.is_inside(value, c), value
+    assert all(storage_move.is_inside(v, c) for v in _db_values(c / "stream-workflows.sqlite3", "SELECT p FROM n"))
+    assert storage_move.is_inside(json.loads(proj.read_text(encoding="utf-8"))["project_dir"], c)
+    concat = c / "editor" / "projects" / "p1" / "p" / "Clip" / "project.concat"
+    assert str(b) not in concat.read_text(encoding="utf-8").replace("\\\\", "\\")
+    assert str(c / "models" / "w") in settings.read_text(encoding="utf-8")
+    # Nothing moved or deleted: every clip is where it was, unchanged, and so is the old copy.
+    assert {rel: _sha(c / rel) for rel in shas} == before
+    for rel, sha in shas.items():
+        assert _sha(data / rel) == sha
+    # Done once: the pointer no longer asks for it.
+    assert "relocated_from" not in paths.read_pointer(home)
+    assert storage_move.settle_relocated(home, c, settings=str(settings)) is None
+
+
+def test_after_find_my_files_the_old_copy_is_still_offered_and_removable(home, tmp_path):
+    data, b, c, shas = _rename_and_find(home, tmp_path)
+    storage_move.settle_relocated(home, c)
+    journal = storage_move.read_journal(home)
+    assert storage_move.same_folder(journal["target"], c)
+    pytest.importorskip("fastapi")
+    from server.storage_api import _old_copy_bytes
+
+    assert _old_copy_bytes(storage_move.read_journal(home)) > 0
+    freed = storage_move.remove_old(home)
+    assert freed["freed_bytes"] > 0
+    for rel, sha in shas.items():
+        assert _sha(c / rel) == sha  # the live library is untouched
+        assert not (data / rel).exists()
+
+
+def test_settle_does_nothing_without_a_relocation(home, tmp_path):
+    data = home / "data"
+    make_library(data)
+    target = tmp_path / "E"
+    _move(home, data, target)
+    storage_move.mark_done(home)
+    snapshot = _tree(target)
+    assert storage_move.settle_relocated(home, target) is None
+    assert _tree(target) == snapshot
+    assert storage_move.settle_relocated(None, target) is None
+
+
+def test_an_editor_project_opens_from_a_renamed_folder(tmp_path):
+    from kitty_editor import registry
+
+    lib = tmp_path / "C"
+    home_dir = lib / "editor" / "projects" / "p1"
+    (home_dir / "p" / "Flash Flood").mkdir(parents=True)
+    stale = str(tmp_path / "B" / "editor" / "projects" / "p1" / "p" / "Flash Flood")
+    paths.write_json_atomic(home_dir / "manifest.json", {"id": "p1", "kind": "clip", "project_dir": stale})
+    found = registry._found_here({"project_dir": stale}, home_dir)
+    assert storage_move.same_folder(found["project_dir"], home_dir / "p" / "Flash Flood")
+    here = str(home_dir / "p" / "Flash Flood")
+    assert registry._found_here({"project_dir": here}, home_dir)["project_dir"] == here
+    gone = str(tmp_path / "B" / "x" / "p" / "Other")
+    assert registry._found_here({"project_dir": gone}, home_dir)["project_dir"] == gone
+
+
+def test_removing_a_partial_copy_keeps_the_folder_the_person_picked(home, tmp_path, monkeypatch):
+    data = home / "data"
+    make_library(data)
+    picked = tmp_path / "picked"
+    picked.mkdir()
+
+    def crash_at_switch(path):
+        raise storage_move.MoveStopped("copy_error", "stopped right before the switch")
+
+    monkeypatch.setattr(storage_move, "volume_serial", crash_at_switch)
+    with pytest.raises(storage_move.MoveStopped):
+        _move(home, data, picked)
+    assert storage_move.read_journal(home)["target_existed"] is True
+    storage_move.forget_partial(home)
+    assert picked.is_dir() and not any(picked.iterdir())
+    # A folder the mover made itself still goes.
+    made = tmp_path / "made"
+    with pytest.raises(storage_move.MoveStopped):
+        _move(home, data, made)
+    storage_move.forget_partial(home)
+    assert not made.exists()
+
+
+def test_the_check_of_the_copy_reports_progress(home, tmp_path):
+    data = home / "data"
+    make_library(data)
+    _result, events = _move(home, data, tmp_path / "E")
+    checks = [e for e in events if e.get("phase") == "verify"]
+    assert checks and all("done_bytes" in e and "total_bytes" in e for e in checks)
+
+
+def test_the_folder_clips_kitty_keeps_its_settings_in_is_named_as_such(home, tmp_path):
+    data = home / "data"
+    make_library(data)
+    (home / "settings.yaml").write_text("x: 1\n", encoding="utf-8")
+    answer = _check(home, home, data, {})
+    assert answer["kind"] == "refused" and answer["reason"] == "home"

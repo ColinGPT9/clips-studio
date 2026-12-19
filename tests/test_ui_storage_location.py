@@ -298,3 +298,32 @@ def test_quitting_during_a_move_is_refused():
     index = (MAIN / "index.ts").read_text(encoding="utf-8")
     quit_handler = index[index.index("app.on('before-quit'"):]
     assert quit_handler.index("isMoving()") < quit_handler.index("confirmQuit(")
+
+
+# --- desktop test round 1 (bb-storage-1) ---------------------------------------------------------
+
+def test_find_my_files_marks_only_the_same_library_as_relocated(tmp_path):
+    home = tmp_path / "home"
+    home.mkdir()
+    lib = tmp_path / "C"
+    lib.mkdir()
+    paths.write_json_atomic(lib / paths.MARKER_NAME, {"data_id": "lib-1", "generation": 1})
+    pointer = {"path": "X:\\B", "data_id": "lib-1", "generation": 1, "previous": ["X:\\A"], "aliases": ["X:\\B"]}
+    body = ("return [m.repoint(data.home, data.pointer, data.lib, {relocated: true}),"
+            " m.repoint(data.home, data.pointer, data.lib)]")
+    same, plain = _run(tmp_path, body, {"home": str(home), "pointer": pointer, "lib": str(lib)})
+    assert same["relocated_from"] == ["X:\\B"] and same["path"] == str(lib)
+    assert "X:\\B" in same["previous"] and "X:\\A" in same["previous"]
+    assert "relocated_from" not in plain
+    # What Python reads from the pointer the app wrote last.
+    assert "relocated_from" not in paths.read_pointer(home)
+
+
+def test_find_my_files_rewrites_the_editors_recents():
+    text = (MAIN / "storageMove.ts").read_text(encoding="utf-8")
+    picked = text[text.index("ipcMain.handle('storage:use-picked'"):text.index("ipcMain.handle('storage:use-older'")]
+    assert "relocated: verdict === 'same'" in picked and "followTheFiles(before.path, picked)" in picked
+    found = text[text.index("ipcMain.handle('storage:use-found'"):text.index("ipcMain.handle('storage:use-picked'")]
+    assert "relocated: true" in found and "followTheFiles(before.path, found)" in found
+    older = text[text.index("ipcMain.handle('storage:use-older'"):text.index("ipcMain.handle('storage:start-empty'")]
+    assert "relocated" not in older
