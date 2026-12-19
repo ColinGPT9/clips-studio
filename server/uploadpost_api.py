@@ -75,6 +75,9 @@ class BatchIn(BaseModel):
     # apart, around the Upload-Post posts already scheduled. 0: every_hours.
     per_day: int = 0
     gap_hours: float = 1
+    # {clip id: platforms it should NOT go to}, as WoopSocial's batch takes it:
+    # the Publish window's per-clip switches.
+    exclude: dict[str, list[str]] = {}
     start_at: str = ""
     timezone: str = ""
     add_to_queue: bool = False
@@ -463,10 +466,15 @@ def install(app, *, config, db, data_dir, publish_worker=None) -> None:
                 if not (clip["path"] and Path(clip["path"]).exists()):
                     skipped.append({"clip_id": clip_id, "reason": "no rendered file yet"})
                     continue
+                off = set(body.exclude.get(str(clip_id)) or [])
+                going = [p for p in body.platforms if p not in off]
+                if not going:
+                    skipped.append({"clip_id": clip_id, "reason": "excluded from every platform"})
+                    continue
                 # One upload goes to every chosen platform, so a clip with a
                 # post still waiting on any of them is left out whole rather
                 # than hiding that post (one row per clip and platform).
-                waiting = posts.still_waiting(d, clip_id, body.platforms)
+                waiting = posts.still_waiting(d, clip_id, going)
                 if waiting:
                     skipped.append({"clip_id": clip_id, "reason": posts.still_waiting_message(
                         waiting, provider="upload_post")})
@@ -510,13 +518,13 @@ def install(app, *, config, db, data_dir, publish_worker=None) -> None:
 
                 try:
                     post_links.prepare(d, destination_id=body.discord_destination_id, clip_id=clip_id,
-                                       platforms=body.platforms, provider="upload_post", title=title)
+                                       platforms=going, provider="upload_post", title=title)
                 except ValueError as e:
                     raise HTTPException(400, str(e)) from e
                 try:
                     result = publisher.start(
                         Path(clip["path"]),
-                        platforms=body.platforms,
+                        platforms=going,
                         fields=fields,
                         idempotency_key=service.send_key(clip_id),
                     )
@@ -529,10 +537,10 @@ def install(app, *, config, db, data_dir, publish_worker=None) -> None:
                 service.record_outcomes(
                     d, clip_id, clip, result, scheduled_for=when,
                     caption=service.captions(
-                        body.platforms, title=title, description=description,
+                        going, title=title, description=description,
                         tags=tags, overrides=body.overrides,
                     ),
-                    visibility=posts.visibilities("upload_post", body.platforms, body.overrides),
+                    visibility=posts.visibilities("upload_post", going, body.overrides),
                 )
                 if body.discord_destination_id is not None:
                     post_links.recover(d, completed_clip=clip_id, provider="upload_post")

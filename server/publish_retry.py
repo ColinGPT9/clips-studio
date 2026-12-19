@@ -30,6 +30,8 @@ from __future__ import annotations
 
 import json
 import re
+import threading
+from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -54,6 +56,30 @@ PER_PASS = 5
 #: retry (Try again only): for example the first sync after an update reading
 #: a post an older app left weeks ago. Sending it now would surprise people.
 LATE_FAILURE_SECONDS = 24 * 3600
+
+#: A send that waited keeps its own slot when that is at least this far ahead:
+#: time for the upload, after which WoopSocial must get a time still to come.
+OWN_SLOT_LEAD_SECONDS = 5 * 60
+
+#: One retry of a clip at a time, whoever asks (two presses at once, two
+#: programs, the worker): the second finds what the first one did, so nothing
+#: is sent twice and its platforms share the copy the first one uploaded.
+_clip_locks: dict[int, threading.Lock] = {}
+_clip_locks_guard = threading.Lock()
+
+
+@contextmanager
+def _one_at_a_time(clip_id: int, *, wait: bool):
+    """Yields whether this clip's turn was got; `wait=False` doesn't queue."""
+    with _clip_locks_guard:
+        lock = _clip_locks.setdefault(int(clip_id), threading.Lock())
+    got = lock.acquire(blocking=wait)
+    try:
+        yield got
+    finally:
+        if got:
+            lock.release()
+
 
 NO_SPEC_REASON = ("Clips Kitty doesn't have what this post said, so it isn't sent again by itself. "
                   "Use Try again.")
@@ -305,15 +331,23 @@ def _woop_settle_first(db, data_dir: Path, row) -> tuple[str, list[str]]:
         found = None
         if ledger is not None and ledger["post_id"] and ledger["post_id"] not in known:
             found = publisher.check(ledger["post_id"])
-            found.outcomes = [o for o in found.outcomes if o.platform == platform]
             known.add(ledger["post_id"])
-        if found is None or not found.outcomes:
+        if found is None or not any(o.platform == platform for o in found.outcomes):
             found = publisher.find_by_media(media_id, [platform], skip=known)
-            if found is not None:
-                found.outcomes = [o for o in found.outcomes if o.platform == platform]
-        if found is not None and found.outcomes:
-            woop.record_refresh(db, clip_id, found)
-            db.record_clip_publish(clip_id, platform, {"retry_at": ""})
+        if found is not None and any(o.platform == platform for o in found.outcomes):
+            # One send makes one post for all its platforms, so the post goes
+            # to every row of that send now. Left for the next row's own
+            # retry, it would be passed over as one this row follows, and
+            # that platform would be posted to twice.
+            same_send = {platform} | {r["platform"] for r in db.conn.execute(
+                "SELECT platform FROM clip_publishes WHERE clip_id = ? AND media_id = ? "
+                "AND request_id = '' AND state = 'failed' AND provider = 'woopsocial'",
+                (clip_id, media_id),
+            ).fetchall()}
+            found.outcomes = [o for o in found.outcomes if o.platform in same_send]
+            for outcome in found.outcomes:
+                db.record_clip_publish(clip_id, outcome.platform, {"retry_at": ""})
+            woop.adopt_post(db, clip_id, media_id, found)
             return "stop", []
     if request_id:
         try:
@@ -369,13 +403,12 @@ def daily_limit_slot(db, *, now=None) -> str:
 def waiting_slot(row, spec: dict | None, *, now=None) -> dict:
     """When a send that waited for room goes out, as publish_clips timing.
 
-    Its own slot (scheduled_for) while that is still ahead, so a spread run
+    Its own slot (scheduled_for) while there is still time for it, so a spread run
     keeps its plan. A slot already past takes the next free slot of the plan
     it was sent on (or the default daily plan), so a backlog that finds room
     at once is spread again instead of all posting right now and running
     into the platforms' daily limits. A send that was never given a time
     (post now) still goes out now."""
-    from publish.schedule import MIN_LEAD_SECONDS
     from server import woopsocial_service as woop
 
     planned = (row["scheduled_for"] or "") if "scheduled_for" in row.keys() else ""
@@ -383,7 +416,7 @@ def waiting_slot(row, spec: dict | None, *, now=None) -> dict:
     if not planned and not plan:
         return {}
     at = _parse(planned) if planned else None
-    if at is not None and at > _utc(now) + timedelta(seconds=MIN_LEAD_SECONDS + 60):
+    if at is not None and at > _utc(now) + timedelta(seconds=OWN_SLOT_LEAD_SECONDS):
         return {"start_at": planned}
     return {"per_day": int(plan.get("per_day") or woop.DEFAULT_PER_DAY),
             "gap_hours": float(plan.get("gap_hours") or 1),
@@ -418,7 +451,35 @@ def _spec_from_row(db, row) -> dict:
             "overrides": overrides, "accounts": accounts}
 
 
+def _keep_together(db, clip_id: int, platform: str, planned: str) -> None:
+    """A send that waited past its slot took another one: the clip's other
+    platforms still waiting for that same slot take the same new time, so one
+    clip isn't spread over two slots of the plan."""
+    row = _row(db, clip_id, platform)
+    new = (row["scheduled_for"] or "") if row is not None else ""
+    if not planned or not new or new == planned:
+        return
+    for other in db.conn.execute(
+        "SELECT platform FROM clip_publishes WHERE clip_id = ? AND platform != ? "
+        "AND provider = 'woopsocial' AND request_id = '' AND scheduled_for = ? "
+        "AND state IN ('failed', 'waiting_space')",
+        (clip_id, platform, planned),
+    ).fetchall():
+        db.record_clip_publish(clip_id, other["platform"], {"scheduled_for": new})
+
+
 def retry_row(db, data_dir: Path, row, *, by_person: bool = False, now=None) -> dict:
+    """Send one failed or waiting post again (_retry_row), one at a time per
+    clip. A person's press waits for its turn; the worker leaves the row for
+    its next pass."""
+    with _one_at_a_time(row["clip_id"], wait=by_person) as mine:
+        if not mine:
+            return {"clip_id": int(row["clip_id"]), "platform": row["platform"], "sent": False,
+                    "reason": "already being sent"}
+        return _retry_row(db, data_dir, row, by_person=by_person, now=now)
+
+
+def _retry_row(db, data_dir: Path, row, *, by_person: bool, now) -> dict:
     """Send one failed or waiting post again, after asking the service first.
 
     The retry is the same post: the words, title and options the first send
@@ -428,15 +489,13 @@ def retry_row(db, data_dir: Path, row, *, by_person: bool = False, now=None) -> 
     from server import woopsocial_service as woop
 
     clip_id, platform, provider = int(row["clip_id"]), row["platform"], row["provider"]
-    if not by_person:
-        # Read again: the row may have been settled or claimed since the
-        # pass listed it (two platforms of one Upload-Post request, or a
-        # person's Try again in between).
-        fresh = _row(db, clip_id, platform)
-        if fresh is None or not fresh["retry_at"] or fresh["state"] not in ("failed", "waiting_space"):
-            return {"clip_id": clip_id, "platform": platform, "sent": False,
-                    "reason": "already settled"}
-        row = fresh
+    # Read again: the row may have been settled, sent or claimed since it was
+    # listed (two platforms of one request, or another press in between).
+    fresh = _row(db, clip_id, platform)
+    if (fresh is None or fresh["state"] not in ("failed", "waiting_space")
+            or not (by_person or fresh["retry_at"])):
+        return {"clip_id": clip_id, "platform": platform, "sent": False, "reason": "already settled"}
+    row = fresh
     spec = spec_of(row)
     if spec is None and provider == "woopsocial" and not by_person:
         # Without what it said, a retry would rebuild a different post.
@@ -478,11 +537,13 @@ def retry_row(db, data_dir: Path, row, *, by_person: bool = False, now=None) -> 
     else:
         accounts = None   # the first send had no choice: every account, as it did
     timing: dict = {}
+    planned = ""
     if kind == "daily_limit":
         timing = {"start_at": daily_limit_slot(db, now=now)}
     elif row["state"] == "waiting_space" or not (row["request_id"] or ""):
         # It never reached the service, so it still goes out at its own time.
         timing = waiting_slot(row, spec, now=now)
+        planned = row["scheduled_for"] or ""
     out = woop.publish_clips(
         db, data_dir, clip_ids=[clip_id], platforms=[platform], once=True, retrying=True,
         remember=False, accounts=accounts, keep_retries=not by_person,
@@ -494,6 +555,7 @@ def retry_row(db, data_dir: Path, row, *, by_person: bool = False, now=None) -> 
         **timing,
     )
     sent = bool(out.get("started"))
+    _keep_together(db, clip_id, platform, planned)
     if not sent and not by_person:
         after = _row(db, clip_id, platform)
         if after is not None and after["state"] == "failed" and not after["retry_at"]:

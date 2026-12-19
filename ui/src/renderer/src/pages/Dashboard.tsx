@@ -160,6 +160,18 @@ export default function Dashboard({
     if (el && logPinned.current) el.scrollTop = el.scrollHeight
   }, [log])
 
+  // The feed's box settles after the page opens (the cards above it load),
+  // so it keeps to the newest line when its size changes too.
+  useEffect(() => {
+    const el = logRef.current
+    if (!el || typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(() => {
+      if (logPinned.current) el.scrollTop = el.scrollHeight
+    })
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [])
+
   useEffect(() => {
     const el = poolRef.current
     if (!el || typeof ResizeObserver === 'undefined') return

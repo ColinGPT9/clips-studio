@@ -50,8 +50,10 @@ fixed were often broken in a way that only showed up on somebody else's machine.
   posts-a-day plan. Now the schedule checks what is really there when it opens, every minute
   while it is open and every 15 minutes in the background: deleted posts leave it, moved times
   show, and Upload-Post users see their posts there too. Posts that went out keep their link
-  there, also the ones sent right away. "Space them out" now follows the posts a day and the
-  hours you set on Upload-Post too. A clip that still has a post waiting
+  there, also the ones sent right away. A slot that becomes free, also between two other posts,
+  goes to the next clip you publish. "Space them out" now follows the posts a day and the
+  hours you set on Upload-Post too, and a clip switched off for one platform in the Publish
+  window is no longer sent there. A clip that still has a post waiting
   on a platform isn't sent there a second time until that post has gone out, so no scheduled
   post drops out of the schedule. (#248)
 - **YouTube downloads no longer sit at one percentage forever.** When a download, or the look

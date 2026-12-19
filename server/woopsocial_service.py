@@ -222,6 +222,19 @@ def keep_unsent(db, clip_id: int, clip, platforms, error, *, scheduled_for: str,
     return said
 
 
+def adopt_post(db, clip_id: int, media_id: str, got) -> None:
+    """A post that turned out to exist on WoopSocial (its answer never came)
+    becomes the post of this clip's rows on the platforms it covers.
+
+    The ledger learns it too: until then the copy counts as one no post uses,
+    which is never freed and would be offered to the next send."""
+    record_refresh(db, clip_id, got)
+    ledger = ledger_row(db, media_id)
+    if ledger is not None and got.request_id and ledger["post_id"] != got.request_id:
+        record_upload(db, media_id=media_id, project_id=ledger["project_id"], clip_id=clip_id,
+                      clip=db.get_clip(clip_id), post_id=got.request_id, size=0)
+
+
 def ledger_row(db, media_id: str):
     if not media_id:
         return None
@@ -539,6 +552,17 @@ def committed_times(db, provider: str = "woopsocial") -> list[str]:
     return out
 
 
+def freed_times(db, provider: str = "woopsocial") -> list[str]:
+    """The slots of posts deleted on the service, so the next clip can have
+    them. daily_after leaves out any that is past or no longer fits."""
+    rows = db.conn.execute(
+        "SELECT DISTINCT scheduled_for FROM clip_publishes "
+        "WHERE state = 'removed' AND scheduled_for != '' AND provider = ?",
+        (provider,),
+    ).fetchall()
+    return [r["scheduled_for"] for r in rows]
+
+
 def slots_ahead(db, provider: str = "woopsocial") -> int:
     """How many posts still to come hold a place in the daily plan."""
     now = datetime.now(timezone.utc)
@@ -614,6 +638,7 @@ def schedule_times(db, count: int, *, per_day: int, gap_hours: float = 1,
         float(gap_hours or 1),
         to_rfc3339(first),
         local_start=bool(day_start and not start_at),
+        freed=[] if start_at else freed_times(db, provider),
     )
 
 
@@ -1172,7 +1197,7 @@ def reconcile_sending(db, data_dir: Path, *, older_than: float = STALE_SENDING_S
                 continue
             # The "sending" row already holds the post's identity, caption and
             # time; adopting it only learns the post's id and state.
-            record_refresh(db, clip_id, got)
+            adopt_post(db, clip_id, media_id, got)
             adopted += 1
             platforms = [p for p in platforms if p not in {o.platform for o in got.outcomes}]
         for platform in platforms:

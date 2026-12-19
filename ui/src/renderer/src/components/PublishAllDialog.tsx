@@ -247,13 +247,7 @@ export default function PublishAllDialog({
         const off = excluded[c.id] || []
         if (off.length) exclude[String(c.id)] = off
       }
-      // Both providers take the daily budget; only WoopSocial's batch takes
-      // the per-clip exceptions.
-      const daily = {
-        per_day: spread ? perDay : 0,
-        gap_hours: gapHours,
-        ...(provider === 'woopsocial' ? { exclude } : {})
-      }
+      const daily = { per_day: spread ? perDay : 0, gap_hours: gapHours, exclude }
       // Only platforms that have a choice carry one; "all" is every account.
       const accounts: Record<string, string> = {}
       for (const p of platforms) {

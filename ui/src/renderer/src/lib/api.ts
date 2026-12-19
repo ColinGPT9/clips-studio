@@ -1136,6 +1136,8 @@ export const api = {
     /** A daily plan around the posts already scheduled, as WoopSocial's. */
     per_day?: number
     gap_hours?: number
+    /** Clip id to the platforms it should skip, as WoopSocial's. */
+    exclude?: Record<string, string[]>
     start_at?: string
     timezone?: string
     add_to_queue?: boolean
