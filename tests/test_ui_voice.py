@@ -159,7 +159,7 @@ def test_removing_the_key_of_the_usual_voice_goes_back_and_says_so():
     # fix:voice-fix-1: a fixed sentence looked up in the app's words, the
     # voice's name put in after, never a whole sentence the server built.
     assert ("t('The key is removed, so your voice is {name} again. Paste a key to use ElevenLabs.').replace( "
-            "'{name}', () => back.back_name ?? '' )") in remove
+            "'{name}', () => (back.back_name ? t(back.back_name) : '') )") in remove
     assert '<p className="text-xs text-muted" role="status" aria-live="polite"> {notice} </p>' in card
 
 
@@ -176,6 +176,11 @@ def test_the_pane_names_another_voice_app_as_settings_does():
     module = _flat(_source("lib/editorVoice.ts"))
     assert "name: t(e.name)," in module
     assert "'Your voice app'" not in module
+    # check:voice-fix-2: the error sentences and the address box use the same name.
+    card = _flat(_source("components/VoiceCard.tsx"))
+    assert "Your voice app" not in card
+    for name in ("voice/__init__.py", "voice/engines/openai_local.py"):
+        assert '"Your voice app"' not in (ROOT / name).read_text(encoding="utf-8")
 
 
 def test_the_reachability_line_is_the_engines_own_words():

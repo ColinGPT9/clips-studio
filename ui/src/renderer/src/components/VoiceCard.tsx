@@ -275,7 +275,7 @@ export default function VoiceCard(): JSX.Element {
         back.back_name
           ? t('The key is removed, so your voice is {name} again. Paste a key to use ElevenLabs.').replace(
               '{name}',
-              () => back.back_name ?? ''
+              () => (back.back_name ? t(back.back_name) : '')
             )
           : (back.message ?? '')
       )
@@ -369,7 +369,7 @@ export default function VoiceCard(): JSX.Element {
             onKeyDown={(e) => e.key === 'Enter' && saveAddress()}
             spellCheck={false}
             autoComplete="off"
-            aria-label={t("Your voice app's address")}
+            aria-label={t("Another local voice app's address")}
             title={t('The address your voice app shows. It has to be on this PC.')}
           />
           <button

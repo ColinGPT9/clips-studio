@@ -68,10 +68,13 @@ fixed were often broken in a way that only showed up on somebody else's machine.
   Clips Kitty had not levelled, so what you saved was about 7 dB quieter (in our test, -21.5
   against the clip's -15.2 LUFS). Those clips now carry the editor's new **Even Loudness** effect
   on their pieces: one setting worked out once for the whole clip, the same on every piece, so a
-  cut (yours, or Auto's at each camera shot) never changes the sound, and its peaks are held so
-  nothing clips. In a newer test, a clip Clips Kitty made at -15.8 LUFS saves at -14.8 LUFS after
-  Two boxes, and still at -14.8 LUFS with its sound cut every 2.5 seconds, never more than 0.6 dB
-  louder or quieter than the uncut save at any moment. A volume you turned down stays turned
+  cut (yours, or Auto's at each camera shot) keeps the same loudness, and each piece's peaks are
+  held under the top. In our tests a clip Clips Kitty made at -15.8 LUFS saves at -14.8 LUFS after
+  Two boxes, and another made at -16.0 LUFS also saves at -14.8 LUFS, so a saved clip can be
+  about 1 dB louder than the one it replaces. With its sound cut every 2.5 seconds it still saves
+  at -14.8 LUFS, but the editor's save can let a very short peak go a little over the top right
+  at a cut (in our test +0.3 dBTP, against -1.1 dBTP uncut). That comes from how the editor joins
+  pieces at a cut, with or without Even Loudness, and is usually too short to hear. A volume you turned down stays turned
   down. Whole videos and files were never levelled, so they save at their own loudness as before.
 - **YouTube downloads no longer sit at one percentage forever.** When a download, or the look
   at the video before it, gets no data for a minute and a half, Clips Kitty now tries it once
