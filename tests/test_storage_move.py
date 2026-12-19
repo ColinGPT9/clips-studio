@@ -337,8 +337,9 @@ def test_move_copies_checks_and_switches(home, tmp_path):
     assert storage_move.read_journal(home)["state"] == "settings_applied"
     # Ollama's resumable partial keeps its time (dropStalePartials goes by it).
     assert (target / "models/blobs/sha256-abc-partial").stat().st_mtime_ns == 1_600_000_000_000_000_000
-    # Progress: JSON-able, bytes never go down (the copy, then the check of it).
-    done = [e["done_bytes"] for e in events if "done_bytes" in e and e.get("phase") != "verify"]
+    # Progress: JSON-able, bytes never go down in the copy (updating the
+    # paths and the check of the copy count their own).
+    done = [e["done_bytes"] for e in events if "done_bytes" in e and e.get("phase") not in ("verify", "paths")]
     assert done == sorted(done)
     checked = [e["done_bytes"] for e in events if "done_bytes" in e and e.get("phase") == "verify"]
     assert checked and checked == sorted(checked)
@@ -1283,3 +1284,123 @@ def test_the_folder_clips_kitty_keeps_its_settings_in_is_named_as_such(home, tmp
     (home / "settings.yaml").write_text("x: 1\n", encoding="utf-8")
     answer = _check(home, home, data, {})
     assert answer["kind"] == "refused" and answer["reason"] == "home"
+
+
+# --- usability round 1 (ux:storage-1) ------------------------------------------------------------
+
+def test_the_estimate_counts_files_as_well_as_bytes(tmp_path):
+    few = storage_move.estimate_seconds(tmp_path, 10 ** 9, files=100)
+    many = storage_move.estimate_seconds(tmp_path, 10 ** 9, files=12000)
+    assert few and many
+    # 12,000 small files take minutes whatever their size (about 248 s in ux:storage-1).
+    assert many[0] > few[0] and many[1] >= 300
+    assert many[0] <= many[1]
+
+
+def test_the_check_says_how_much_is_left_to_copy(home, tmp_path, monkeypatch):
+    data = home / "data"
+    make_library(data)
+    target = tmp_path / "E"
+    answer = storage_move.check_target(target, data_dir=data, home=home, env={})
+    assert answer["kind"] == "fine"
+    assert answer["files"] > 0 and answer["copy_files"] == answer["files"]
+    assert answer["copy_bytes"] == answer["bytes"]
+    # A stopped move's partial copy: what is there unchanged is not counted again.
+    real = storage_move._copy_file
+    calls = {"n": 0}
+
+    def stop_after_two(src, dst, prog, cancel, rel):
+        calls["n"] += 1
+        if calls["n"] == 3:
+            cancel.write_text("stop", encoding="utf-8")
+        return real(src, dst, prog, cancel, rel)
+
+    monkeypatch.setattr(storage_move, "_copy_file", stop_after_two)
+    with pytest.raises(storage_move.MoveStopped):
+        _move(home, data, target)
+    again = storage_move.check_target(target, data_dir=data, home=home, env={})
+    assert again["kind"] == "fine", again
+    assert again["copy_files"] < again["files"] and again["copy_bytes"] < again["bytes"]
+
+
+def test_the_time_left_waits_and_counts_files(monkeypatch):
+    clock = {"now": 100.0}
+    monkeypatch.setattr(storage_move.time, "monotonic", lambda: clock["now"])
+    events = []
+    prog = storage_move._Progress(events.append, 10 * 1024 * 1024, files=1000)
+    prog.done = 1024 * 1024
+    prog.files_done = 10
+    clock["now"] += 1.0
+    prog.step("copy", force=True)
+    assert events[-1]["eta_s"] is None  # too early to guess
+    assert events[-1]["done_files"] == 10 and events[-1]["total_files"] == 1000
+    clock["now"] += 9.0  # 10 s for 1 MB and 10 files: the 990 files left dominate
+    prog.step("copy", force=True)
+    eta = events[-1]["eta_s"]
+    # By bytes alone it would say 90 s; files bring it near 10 s x 99.
+    assert eta is not None and eta > 500
+    assert "file" in events[-1]
+
+
+def test_a_full_drive_while_checking_says_no_space(home, tmp_path, monkeypatch):
+    data = home / "data"
+    make_library(data)
+    target = tmp_path / "E"
+    real = paths.write_json_atomic
+
+    def full(path, value, *a, **kw):
+        if Path(path).name == storage_move.MANIFEST_NAME:
+            raise OSError(28, "No space left on device")
+        return real(path, value, *a, **kw)
+
+    monkeypatch.setattr(paths, "write_json_atomic", full)
+    old_tree = _tree(data)
+    with pytest.raises(storage_move.MoveStopped) as e:
+        _move(home, data, target)
+    assert e.value.reason == "no_space"
+    journal = storage_move.read_journal(home)
+    assert journal["state"] == "stopped" and journal["reason"] == "no_space"
+    assert not (home / paths.POINTER_NAME).exists()
+    assert _tree(data) == old_tree
+
+
+def test_the_command_names_a_full_drive_too(home, tmp_path, monkeypatch, capsys):
+    data = home / "data"
+    make_library(data)
+
+    def boom(*a, **kw):
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(storage_move, "run_move", boom)
+    assert storage_move.cli(["--to", str(tmp_path / "E")]) == 2
+    last = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
+    assert last["reason"] == "no_space"
+
+
+def test_remove_old_leaves_no_logs_behind_after_a_move_back(home, tmp_path):
+    data = home / "data"
+    shas = make_library(data)
+    away = tmp_path / "E"
+    _move(home, data, away)
+    storage_move.mark_done(home)
+    storage_move.remove_old(home)
+    # Used from the new folder: it writes logs of its own, one with the same
+    # name as a log the default folder keeps.
+    (away / "logs" / "agent.jsonl").write_text("from away", encoding="utf-8")
+    (data / "logs").mkdir(exist_ok=True)
+    (data / "logs" / "agent.jsonl").write_text("the app's own", encoding="utf-8")
+    (data / "logs" / "engine.log").write_text("keep me", encoding="utf-8")
+    _move(home, away, data)
+    storage_move.mark_done(home)
+    storage_move.remove_old(home)
+    assert not (away / "logs").exists()
+    assert not away.exists() or not any(away.iterdir())
+    # The app's own logs in the default folder are never touched.
+    assert (data / "logs" / "engine.log").read_text(encoding="utf-8") == "keep me"
+    assert (data / "logs" / "agent.jsonl").read_text(encoding="utf-8") == "the app's own"
+    for rel, sha in shas.items():
+        assert _sha(data / rel) == sha
+    # Picking the same folder again uses it as it is, not a folder inside it.
+    away.mkdir(exist_ok=True)
+    answer = storage_move.check_target(away, data_dir=data, home=home, env={})
+    assert answer["kind"] == "fine" and storage_move.same_folder(answer["final"], away), answer
