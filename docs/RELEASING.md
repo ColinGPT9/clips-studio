@@ -44,7 +44,9 @@ at the version on the first line above and ultralytics at that version too
 The speaker-detection model gets the same treatment from
 `scripts/export_talknet_onnx.py` (`talknet.onnx`, checked against
 `config/talknet-onnx.json`, needs `onnx` only); it is skipped when the TalkNet
-weights are not in `models/`.
+weights are not in `models/`. So does the game-sound model, from
+`scripts/export_panns_onnx.py` (`panns.onnx`, checked against
+`config/panns-onnx.json`).
 
 **The torch line goes first.** Installed after `requirements.txt`, it does
 nothing: ultralytics has already pulled the CPU-only torch from PyPI, and pip

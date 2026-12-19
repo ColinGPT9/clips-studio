@@ -160,7 +160,7 @@ def _reset() -> None:
         _VERIFIED.clear()
 
 
-# The ONNX copies phase 3 added (TalkNet's talknet.onnx and later ones) are
+# The ONNX copies phase 3 added (talknet.onnx and panns.onnx) are
 # checked here against their manifest in config/, once per file per run, the
 # same check core/yolo.verified_onnx makes for the YOLO copies.
 _VERIFIED: dict[tuple, str | None] = {}
