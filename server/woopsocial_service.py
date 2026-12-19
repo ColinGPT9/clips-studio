@@ -286,8 +286,8 @@ def reusable_media(db, clip, project_id: str, platforms=None) -> str:
     post of this clip is using is taken too: WoopSocial takes one media id in
     several posts, so a post to two platforms sent again one platform at a
     time (the retry worker, Try again) needs one copy, not one per platform.
-    Never a copy this send's own platforms used before, nor one a failed post
-    uses. A copy that was freed is never used again (freed_at), and neither
+    Never a copy this send's own platforms posted on before, nor one a failed
+    post uses (a copy a row holds with no post on it is not used by any post). A copy that was freed is never used again (freed_at), and neither
     is one uploaded before the clip's file last changed."""
     from datetime import datetime as _dt
     from pathlib import Path as _Path
@@ -314,8 +314,12 @@ def reusable_media(db, clip, project_id: str, platforms=None) -> str:
         return ""
     wanted = set(platforms)
     own = [r for r in rows if r["platform"] in wanted]
-    avoid_media = {r["media_id"] for r in own if r["media_id"]}
-    avoid_media |= {r["media_id"] for r in rows if r["media_id"] and r["state"] == "failed"}
+    # Only a copy a post was made on counts. A row can hold a copy with no
+    # post on it (WoopSocial was full or refused at post creation, after the
+    # upload landed): nothing on WoopSocial uses that copy, so it is shared.
+    avoid_media = {r["media_id"] for r in own if r["media_id"] and r["request_id"]}
+    avoid_media |= {r["media_id"] for r in rows
+                    if r["media_id"] and r["request_id"] and r["state"] == "failed"}
     avoid_posts = {r["request_id"] for r in own if r["request_id"]}
     others = sorted((r for r in rows if r["platform"] not in wanted and r["media_id"]
                      and r["state"] in SHARE_STATES), key=lambda r: r["updated_at"] or "",

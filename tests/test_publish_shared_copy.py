@@ -406,3 +406,128 @@ def test_settling_a_row_on_a_shared_copy_still_finds_its_own_post(env):
     assert verdict == "stop"
     assert env.row(cid, "tiktok")["request_id"] == made
     assert env.row(cid)["request_id"] != made
+
+
+def _account(env, platform):
+    return next(a["id"] for a in env.woop.accounts if a["platform"] == platform.upper())
+
+
+def _refuse_first_create(monkeypatch, status, body):
+    """WoopSocial refuses the first post creation, after the upload landed."""
+    from publish import woopsocial as woop_client
+
+    real = woop_client.WoopSocialClient.create_post
+    calls = {"n": 0}
+
+    def refuse_once(self, post):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise woop_client._classify(status, body, "")
+        return real(self, post)
+
+    monkeypatch.setattr(woop_client.WoopSocialClient, "create_post", refuse_once)
+
+
+def test_a_post_refused_at_creation_then_try_again_on_both_rows_uses_one_copy(env, monkeypatch):
+    pytest.importorskip("fastapi")
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from core.state import StateDB
+    from server import woopsocial_api
+
+    cid = env.clip(0, size=3000)
+    _refuse_first_create(monkeypatch, 403, {"code": "FORBIDDEN", "message": "caption refused"})
+    env.publish([cid], platforms=TWO, once=True)
+    assert {env.row(cid, p)["state"] for p in TWO} == {"failed"}
+    assert _uploads(env) == 1
+    app = FastAPI()
+    woopsocial_api.install(app, config={}, db=lambda: StateDB(env.tmp / "state.db"),
+                           data_dir=env.data_dir)
+
+    got = TestClient(app).post("/woopsocial/retry", json={"clip_id": cid})
+
+    assert got.status_code == 200, got.text
+    assert [r["sent"] for r in got.json()["results"]] == [True, True]
+    assert _uploads(env) == 1
+    assert len({env.row(cid, p)["media_id"] for p in TWO}) == 1
+    assert all(env.row(cid, p)["request_id"] for p in TWO)
+
+
+def test_a_post_refused_for_the_days_limit_then_the_retry_worker_uses_one_copy(env, monkeypatch):
+    cid = env.clip(0, size=3000)
+    _refuse_first_create(monkeypatch, 400, {
+        "code": "VALIDATION_FAILED",
+        "message": "Posting restricted: limit reached in the past 24 hours"})
+    env.publish([cid], platforms=TWO, once=True)
+    assert all(env.row(cid, p)["retry_at"] for p in TWO)
+
+    out = publish_retry.run_due(env.db, env.data_dir, now=_later(60 * 24 * 2))
+
+    assert [r["sent"] for r in out] == [True, True]
+    assert _uploads(env) == 1
+    assert len({env.row(cid, p)["media_id"] for p in TWO}) == 1
+
+
+def test_two_platforms_told_full_at_post_creation_share_the_one_copy(env):
+    cid = env.clip(0, size=3000)
+    env.woop.full_on_post = True
+    env.publish([cid], platforms=TWO, once=True)
+    assert {env.row(cid, p)["state"] for p in TWO} == {"waiting_space"}
+    assert _uploads(env) == 1
+    for p in TWO:
+        env.db.record_clip_publish(cid, p, {"retry_at": "2000-01-01T00:00:00Z"})
+
+    out = publish_retry.run_due(env.db, env.data_dir, now=_later(600))
+
+    assert [r["sent"] for r in out] == [True, True]
+    assert _uploads(env) == 1
+    assert len({env.row(cid, p)["media_id"] for p in TWO}) == 1
+
+
+def test_a_send_that_waited_on_a_shared_copy_posts_on_that_copy(env):
+    cid = env.clip(0, size=3000)
+    env.publish([cid], platforms=("youtube",), once=True)
+    env.woop.set_status(env.row(cid)["request_id"], "PUBLISHED")
+    publish_sync.sync_woopsocial(env.db, env.data_dir)
+    shared = env.row(cid)["media_id"]
+    env.woop.full_on_post = True
+    env.publish([cid], platforms=("tiktok",), once=True)
+    assert env.row(cid, "tiktok")["state"] == "waiting_space"
+    assert env.row(cid, "tiktok")["media_id"] == shared
+    woopsocial_space.free_space(env.db, env.data_dir, need_bytes=None, reason="button")
+    assert shared in env.woop.media   # kept while a post waits on it
+    env.db.record_clip_publish(cid, "tiktok", {"retry_at": "2000-01-01T00:00:00Z"})
+
+    out = publish_retry.run_due(env.db, env.data_dir, now=_later(600))
+
+    assert [r["sent"] for r in out] == [True]
+    assert env.row(cid, "tiktok")["request_id"]
+    assert env.row(cid, "tiktok")["media_id"] == shared
+    assert _uploads(env) == 1
+
+
+def test_one_platform_of_a_post_failed_and_sent_again_frees_both_copies(env):
+    """YouTube published on the post, TikTok's entry failed and was sent again
+    on a new copy, which published. YouTube's row still following the post
+    must not keep TikTok's failed entry, and so the first copy, busy for good."""
+    cid = env.clip(0, size=3000)
+    env.publish([cid], platforms=TWO, once=True)
+    first = env.row(cid)["request_id"]
+    assert env.row(cid, "tiktok")["request_id"] == first
+    env.woop.set_status(first, "PUBLISHED", account_id=_account(env, "youtube"))
+    env.woop.set_status(first, "FAILED", error="platform server error, try again later",
+                        account_id=_account(env, "tiktok"))
+    publish_sync.sync_woopsocial(env.db, env.data_dir)
+    assert env.row(cid, "tiktok")["retry_at"]
+    publish_retry.run_due(env.db, env.data_dir, now=_later(60 * 24))
+    again = env.row(cid, "tiktok")["request_id"]
+    assert again and again != first
+    env.woop.set_status(again, "PUBLISHED", account_id=_account(env, "tiktok"))
+    publish_sync.sync_woopsocial(env.db, env.data_dir)
+
+    out = woopsocial_space.free_space(env.db, env.data_dir, need_bytes=None, reason="button")
+
+    assert out["count"] == 2
+    assert not env.woop.media
+    assert os.path.exists(env.db.get_clip(cid)["path"])

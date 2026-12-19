@@ -147,9 +147,13 @@ def superseded(db, post_id: str, kid: dict) -> bool:
     if mine is None:
         return False   # not a post the app made
     if db.conn.execute(
-        "SELECT 1 FROM clip_publishes WHERE request_id = ? LIMIT 1", (post_id,)
+        "SELECT 1 FROM clip_publishes WHERE request_id = ? AND platform = ? LIMIT 1",
+        (post_id, platform),
     ).fetchone() is not None:
-        return False   # the app still follows this post
+        # The app still follows this post on this platform. Another platform's
+        # row on the same post (YouTube published while TikTok failed) says
+        # nothing about this failed entry.
+        return False
     again = db.conn.execute(
         "SELECT state, request_id, account_id FROM clip_publishes WHERE clip_id = ? "
         "AND platform = ? AND provider = 'woopsocial'",
