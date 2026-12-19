@@ -100,6 +100,7 @@ def test_try_again_on_both_rows_shares_one_copy(env):
 
 
 def test_try_again_route_shares_one_copy(env):
+    pytest.importorskip("fastapi")
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
 
