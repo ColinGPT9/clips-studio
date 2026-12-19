@@ -434,6 +434,121 @@ def test_the_sound_gain_never_takes_a_peak_past_the_target(monkeypatch, input_i,
     assert sections.loudness_gain("clip.mp4", 0.0, 10.0) == pytest.approx(expected, abs=1e-3)
 
 
+def test_a_clip_from_the_source_is_levelled_by_one_gain_on_every_piece():
+    """eng:save-loudness, fix:voice-fix-1: the render's levelling as the
+    editor's Even Loudness, first on each main lane piece of every tab with
+    one gain for the whole clip (not a Normalize Loudness, which levels each
+    piece on its own and jumps at every cut), before the piece's own volume;
+    the picture copies, the music and the captions get none. Taken off
+    again (a levelled base video under the pieces) only where it is ours."""
+    lanes = sections.framing_specs("two_boxes", 1920, 1080)
+    placed = sections.finish_source(lanes, "D:/v/source.mp4", level=6.5)(_project())
+    assert sections.level_effect(6.5) == {"id": "concat.clip-loudness", "params": {"gain": 6.5}, "enabled": True}
+    for tab in placed["timelines"]:
+        main = [c for c in tab["clips"] if c.get("kittyRole") == "picture"]
+        assert len(main) == 2 and all(c["filters"] == [sections.level_effect(6.5)] for c in main)
+        assert all(c["volume"] == 0.8 for c in main)          # the piece's own volume, after it
+        others = [c for c in tab["clips"] if c.get("kittyRole") != "picture"]
+        assert others and not any(c.get("filters") for c in others)
+    # Not without a gain (a clip made with the levelling off, or not measured).
+    plain = sections.finish_source(lanes, "D:/v/source.mp4")(_project())
+    assert not any(c.get("filters") for t in plain["timelines"] for c in t["clips"])
+
+    # Twice is once; the person's own effects stay after it.
+    project = _project()
+    project["timelines"][0]["clips"][0]["filters"] = [{"id": "concat.echo", "params": {}, "enabled": True}]
+    assert sections.level_main_lane(project, ["m1"], 4.0) == 4
+    assert sections.level_main_lane(project, ["m1"], 4.0) == 0
+    assert [e["id"] for e in project["timelines"][0]["clips"][0]["filters"]] == ["concat.clip-loudness", "concat.echo"]
+    # A new gain is the same on every piece again.
+    assert sections.level_main_lane(project, ["m1"], 5.5) == 4
+    gains = {e["params"]["gain"] for t in project["timelines"] for c in t["clips"]
+             for e in c.get("filters") or () if e["id"] == "concat.clip-loudness"}
+    assert gains == {5.5}
+    # Off: ours goes, the echo and a Normalize Loudness set by hand stay.
+    theirs = {"id": "concat.loudness", "params": {"target": -18.0}, "enabled": True}
+    project["timelines"][1]["clips"][0]["filters"] = [theirs]
+    assert sections.level_main_lane(project, ["m1"], None) == 3
+    assert project["timelines"][0]["clips"][0]["filters"] == [{"id": "concat.echo", "params": {}, "enabled": True}]
+    assert project["timelines"][1]["clips"][0]["filters"] == [theirs]
+    assert not any(c.get("filters") for c in project["timelines"][0]["clips"][1:])
+    # A piece with the person's own Normalize Loudness is never given ours on top.
+    assert sections.level_main_lane(project, ["m1"], 4.0) == 3
+    assert project["timelines"][1]["clips"][0]["filters"] == [theirs]
+
+
+def test_the_level_gain_is_measured_through_the_editors_own_chain(monkeypatch):
+    """The window measured once plain, then through the Even Loudness chain
+    (the limiter takes some back), and the gain to the half dB; None for a
+    window that can't be measured or is silent."""
+    from video.encoding import LOUDNESS_LUFS
+
+    asked = []
+
+    def measure(source, start=0.0, length=None, chain=""):
+        asked.append((start, length, chain))
+        if not chain:
+            return -24.0, -3.0
+        gain = float(chain.split("volume=")[1].split("dB")[0])
+        return -24.0 + gain - (2.0 if gain > 9 else 0.0), -1.5     # the limiter takes 2 LU of a big gain
+    monkeypatch.setattr(sections, "_measure", measure)
+    gain = sections.level_gain("D:/v/source.mp4", 30.0, 20.0)
+    assert gain == 12.0
+    assert all(a[:2] == (30.0, 20.0) for a in asked)
+    assert asked[1][2] == sections.LEVEL_CHAIN.format(gain=LOUDNESS_LUFS + 24.0)
+    monkeypatch.setattr(sections, "_measure", lambda *a, **k: (None, float("-inf")))
+    assert sections.level_gain("D:/v/source.mp4", 0.0, 5.0) is None
+    monkeypatch.setattr(sections, "_measure", lambda *a, **k: (-80.0, -60.0))
+    assert sections.level_gain("D:/v/source.mp4", 0.0, 5.0) is None
+
+
+def test_the_level_chain_is_the_editor_packages_chain():
+    """LEVEL_CHAIN is what the fork's concat.clip-loudness runs, to the
+    letter (its fixtures), so the gain measured is the gain heard."""
+    assert sections.LEVEL_CHAIN.format(gain=-24.0) == (
+        "aresample=192000,volume=-24.00dB,alimiter=limit=0.8414:attack=5:release=50:level=disabled:latency=1,"
+        "asoftclip=type=hard:threshold=0.8414")
+
+
+def test_a_cut_lane_with_one_gain_holds_its_peaks_and_level_at_the_cuts(tmp_path):
+    """fix:voice-fix-1 on real sound: the window cut into 2.5 s pieces, each
+    run through the Even Loudness chain at the one gain, joined again, lands
+    within 1 LU of the target and under -1 dBTP; and each piece's 0.4 s
+    loudness right after a cut is within 1 LU of the uncut sound's there (a
+    per-piece loudnorm was up to 6.5 LU off)."""
+    _ffmpeg_or_skip()
+    import subprocess
+
+    from core.binaries import ffmpeg
+    from video.encoding import LOUDNESS_LUFS
+
+    source = _speech_like(tmp_path / "source.wav", seconds=10.0)
+    gain = sections.level_gain(source, 0.0, 10.0)
+    assert gain is not None and gain > 3
+    chain = sections.LEVEL_CHAIN.format(gain=gain)
+    pieces = []
+    for n in range(4):
+        piece = tmp_path / f"p{n}.wav"
+        subprocess.run([ffmpeg(), "-hide_banner", "-v", "error", "-y", "-ss", f"{n * 2.5}", "-t", "2.5", "-i", str(source),
+                        "-af", f"{chain},aresample=48000", "-c:a", "pcm_s16le", str(piece)], check=True, timeout=60)
+        pieces.append(piece)
+    joined = tmp_path / "joined.wav"
+    listing = tmp_path / "list.txt"
+    listing.write_text("".join(f"file '{p.as_posix()}'\n" for p in pieces), encoding="utf-8")
+    subprocess.run([ffmpeg(), "-hide_banner", "-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", str(listing),
+                    "-c", "copy", str(joined)], check=True, timeout=60)
+    whole = tmp_path / "whole.wav"
+    subprocess.run([ffmpeg(), "-hide_banner", "-v", "error", "-y", "-i", str(source),
+                    "-af", f"{chain},aresample=48000", "-c:a", "pcm_s16le", str(whole)], check=True, timeout=60)
+    measured, peak = sections._measure(joined)
+    assert abs(measured - LOUDNESS_LUFS) <= 1.0, measured
+    assert peak <= -1.0, peak
+    for cut in (2.5, 5.0, 7.5):
+        a, _ = sections._measure(joined, cut, 0.4)
+        b, _ = sections._measure(whole, cut, 0.4)
+        assert a is not None and b is not None and abs(a - b) <= 1.0, (cut, a, b)
+
+
 # ---- step RF ----------------------------------------------------------------------------------
 
 def test_two_boxes_are_two_lanes_and_finish_source_cuts_places_and_tags(tmp_path):
@@ -456,3 +571,95 @@ def test_two_boxes_are_two_lanes_and_finish_source_cuts_places_and_tags(tmp_path
     placed = sections.finish_source(sections.framing_specs("letterbox", 1920, 1080), "D:/v/source.mp4")(_project())
     assert len([c for c in placed["timelines"][0]["clips"] if c["kind"] == "video"]) == 2
     assert not any("kittyReframe" in c for c in placed["timelines"][0]["clips"])
+
+
+# ---- a spoken take levelled in its own file (ux:voice-2) ----------------------------------------
+
+def _speech_like(path, seconds=2.0, rate=24000):
+    """A quiet take with speech's shape: a tone in bursts, its peaks far
+    over its loudness (as a voice's are), well under the renders' target."""
+    import math
+    import wave
+
+    frames = bytearray()
+    for n in range(int(rate * seconds)):
+        t = n / rate
+        burst = 0.5 if (t * 4) % 1 < 0.03 else 0.03
+        value = int(burst * 32767 * math.sin(2 * math.pi * 220 * t))
+        frames += value.to_bytes(2, "little", signed=True)
+    with wave.open(str(path), "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(rate)
+        w.writeframes(bytes(frames))
+    return path
+
+
+def _ffmpeg_or_skip():
+    import shutil
+    import subprocess
+
+    from core import binaries
+
+    try:
+        exe = binaries.ffmpeg()
+        subprocess.run([exe, "-hide_banner", "-version"], capture_output=True, check=True, timeout=30)
+    except Exception:
+        pytest.skip("FFmpeg is not here")
+    if not shutil.which(exe) and not __import__("os").path.exists(exe):
+        pytest.skip("FFmpeg is not here")
+
+
+def test_a_spoken_take_is_levelled_to_the_target_without_going_over_its_peak(tmp_path):
+    """A plain volume stopped at the peaks about 6 LU under the clip's
+    speech; the take is brought to -14 LUFS with a limiter, its true peak
+    at or under the renders' -1.5 dBTP, and keeps its length to the sample."""
+    _ffmpeg_or_skip()
+    from video.encoding import LOUDNESS_LUFS, LOUDNESS_PEAK
+    from voice import wav
+
+    take = _speech_like(tmp_path / "take.wav")
+    before = wav.info(take)
+    measured, peak = sections._measure(take)
+    assert measured < LOUDNESS_LUFS - 6
+    # The old way: the most a plain volume can give stops at the peak.
+    plain = sections.loudness_gain(take, 0.0, before[1])
+    assert 20 * __import__("math").log10(plain) < LOUDNESS_LUFS - measured - 3
+    assert sections.level_speech(take) is True
+    measured, peak = sections._measure(take)
+    assert abs(measured - LOUDNESS_LUFS) <= 1.0, measured
+    assert peak <= LOUDNESS_PEAK + 0.2, peak
+    assert wav.info(take) == before
+
+
+def test_a_nearly_silent_take_is_not_raised_to_full_loudness(tmp_path):
+    """fix:voice-fix-1: hiss at about -60 LUFS (a broken take) is left as it
+    came, not raised by up to 24 dB or more over the passes."""
+    _ffmpeg_or_skip()
+    import subprocess
+
+    from core.binaries import ffmpeg
+
+    take = tmp_path / "hiss.wav"
+    subprocess.run([ffmpeg(), "-hide_banner", "-v", "error", "-y", "-f", "lavfi", "-i",
+                    "anoisesrc=d=2:a=0.0006:c=white:r=24000", "-c:a", "pcm_s16le", str(take)], check=True, timeout=60)
+    measured, _ = sections._measure(take)
+    assert measured < sections.SPEECH_QUIETEST_LUFS, measured
+    data = take.read_bytes()
+    assert sections.level_speech(take) is False
+    assert take.read_bytes() == data
+
+
+def test_silence_is_left_as_it_is(tmp_path):
+    _ffmpeg_or_skip()
+    import wave
+
+    take = tmp_path / "quiet.wav"
+    with wave.open(str(take), "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(24000)
+        w.writeframes(b"\x00\x00" * 24000)
+    data = take.read_bytes()
+    assert sections.level_speech(take) is False
+    assert take.read_bytes() == data

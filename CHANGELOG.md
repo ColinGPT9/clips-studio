@@ -63,8 +63,13 @@ fixed were often broken in a way that only showed up on somebody else's machine.
   the voice track goes under every picture lane and the clip's own lanes are left as they were. AI Chat
   can make one too ("make a voice-over on this clip that says ...", or "draft a 20 second voice-over
   script for this clip and add it", which reads the clip and writes the words), and so can Claude
-  or any app on Clips Kitty's MCP server, with its new `make_voiceover` tool. Each line is brought
-  to the loudness of Clips Kitty's clips, so the voice is about as loud as the clip's own speech.
+  or any app on Clips Kitty's MCP server, with its new `make_voiceover` tool; theirs always goes on
+  the clip's own tab, never a language tab, and the answer says so. Each line is brought to the
+  loudness of Clips Kitty's clips with its own peaks held, whichever voice speaks it, so the voice
+  is about as loud as the clip's own speech (in our test with the built-in voice, within 1 LU).
+  The clip's own sound is not turned down, so where the two play together the saved video is
+  louder: lower the clip's volume on the timeline under the voice if you want the voice to stand
+  out. When the Save replaces the clip, its peaks are held just under the top (see below). Tab goes through every field of the pane in order, Script to Make voice-over.
 - **Pick who speaks a voice-over:** the built-in voice (Kokoro, with the older dubbing voices for
   other languages), your own Voicebox or VoiceStudio while it is open, or **ElevenLabs on your own
   key**. ElevenLabs is a paid service: it uses your own ElevenLabs account and credits. Paste your
@@ -80,6 +85,16 @@ fixed were often broken in a way that only showed up on somebody else's machine.
   voice-over made with it says how many characters it sent. If a voice-over stops part-way, the
   lines already spoken are used again on your next try instead of being paid for twice. A
   voice-over stays on the clip's own tab; language tabs don't copy it.
+  In Settings → Voice, a voice is saved only once it can work: **Another local voice app** once
+  its address is saved, ElevenLabs once its key works, and moving through the list with the arrow
+  keys saves only the voice you stop on. Removing the ElevenLabs key while it is your voice goes
+  back to the voice you used before it, and the card says so.
+- **The Other languages page says what it will make.** Above **Make language tabs** it names every
+  ticked language, also one you ticked last time that is scrolled out of sight, and with an
+  ElevenLabs dub about how many characters it will send. A language's **Voice** list follows a
+  change in Settings → Voice without reopening the clip, and the Captions panel lists a language
+  tab's translated captions (for a language written in another font, such as Japanese, the panel
+  may still say **No captions yet**; the captions are on the timeline).
 - **How close the captions are to the words:** with the built-in voice and ElevenLabs, each
   caption word starts within one video frame of the spoken word. Voicebox and VoiceStudio don't
   say when each word is spoken, so Clips Kitty times their words itself: in our tests about 87 in
@@ -87,6 +102,28 @@ fixed were often broken in a way that only showed up on somebody else's machine.
 
 ### Fixed
 
+- **A clip saved from the editor is as loud as the clip Clips Kitty made.** After **Layout…**
+  (Letterbox, Center, Two boxes, a gaming layout, or Auto from the original video), or for a clip
+  opened straight from the original video, the editor played the original video's sound, which
+  Clips Kitty had not levelled, so what you saved was about 7 dB quieter (in our test, -21.5
+  against the clip's -15.2 LUFS). Those clips now carry the editor's new **Even Loudness** effect
+  on their pieces: one setting worked out once for the whole clip, the same on every piece, so a
+  cut (yours, or Auto's at each camera shot) keeps the same loudness, and each piece's peaks are
+  held under the top. In our tests a clip Clips Kitty made at -15.8 LUFS saves at -14.8 LUFS after
+  Two boxes, and another made at -16.0 LUFS also saves at -14.8 LUFS, so a saved clip can be
+  about 1 dB louder than the one it replaces. With its sound cut every 2.5 seconds it still saves
+  at -14.8 LUFS. A volume you turned down stays turned down. Whole videos and files were never
+  levelled, so they save at their own loudness as before.
+- **A clip's Save no longer peaks over the top.** Right at a cut, the editor's save could let a
+  very short peak go a little over full volume (in our tests up to +0.3 dBTP), and a voice-over on
+  top of the clip's own sound could reach it too (0.0 to +0.5 dBTP). When an editor Save comes
+  back in as the clip's video, Clips Kitty now measures its sound, and only when a peak is over
+  -1 dBTP runs it once through a limiter that holds peaks just under the top (-1.3 to -1.5 dBTP in
+  our tests, the loudness within 0.1 LU). The picture is copied untouched, with the same length
+  and the sound in sync. It takes about a second or two; a Save with nothing over is left exactly
+  as the editor made it. This is Clips Kitty's own step, so it stays when the editor is updated.
+  If it can't run, your Save still lands as the editor made it. Whole videos, files and language
+  tabs saved to your export folder are not changed.
 - **YouTube downloads no longer sit at one percentage forever.** When a download, or the look
   at the video before it, gets no data for a minute and a half, Clips Kitty now tries it once
   more over IPv4, carrying on from what it already downloaded, and the progress bar says

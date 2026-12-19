@@ -200,7 +200,9 @@ def status(data_dir) -> dict:
             "licence_note": _LICENCE_NOTES[kind],
         })
     engines.append(_elevenlabs_status(data_dir))
-    return {"engine": s["engine"], "engines": engines, "settings": s}
+    # The voice used before ElevenLabs is the app's own note, not a setting.
+    return {"engine": s["engine"], "engines": engines,
+            "settings": {k: v for k, v in s.items() if k != "engine_before"}}
 
 
 def _elevenlabs_status(data_dir) -> dict:
@@ -317,7 +319,7 @@ def route(data_dir, language: str, voice_id: str | None = None, strict: bool = F
                                  "Settings.", "no_voice")
     if engine in OPTIONAL:
         got = _optional_status(engine, s)
-        name = ENGINE_NAMES[engine] if engine != "custom" else "Your voice app"
+        name = ENGINE_NAMES[engine] if engine != "custom" else "Another local voice app"
         if not got["ready"]:
             if strict or not s["fallback_to_builtin"]:
                 raise VoiceError(got.get("message") or f"{name} is not running.",
@@ -509,7 +511,7 @@ def voices(data_dir, language: str, engine: str | None = None, voices_dir: Path 
     if not found and not message and engine in OPTIONAL:
         from multilingual.languages import english_name
 
-        name = ENGINE_NAMES[engine] if engine != "custom" else "Your voice app"
+        name = ENGINE_NAMES[engine] if engine != "custom" else "Another local voice app"
         message, code = f"{name} has no voice for {english_name(language)}.", "no_voice"
     default = None
     if found:
@@ -594,7 +596,7 @@ class DubSpeaker:
         if self.route.engine == "kokoro":
             return "The built-in voice"
         if self.route.engine == "custom":
-            return "Your voice app"
+            return "Another local voice app"
         return ENGINE_NAMES.get(self.route.engine, "The voice")
 
     def say(self, text: str, out: Path, length_scale: float | None = None) -> bool:

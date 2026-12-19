@@ -96,12 +96,22 @@ def _timelines(view: dict) -> list[dict]:
     return [t for t in view.get("timelines") or () if isinstance(t, dict)]
 
 
-def active(view: dict) -> dict:
+def active(view: dict, timeline: str | None = None) -> dict:
+    """The tab shown (or the tab `timeline`, when the project has it)."""
     found = _timelines(view)
     if not found:
         raise Problem("This project has no timeline to put a voice-over on.")
     shown = view.get("activeTimelineId")
-    return next((t for t in found if t.get("id") == shown), found[0])
+    return next((t for t in found if timeline and t.get("id") == timeline),
+                next((t for t in found if t.get("id") == shown), found[0]))
+
+
+def own_tab(view: dict, manifest: dict | None) -> dict:
+    """The clip's own tab: never a language tab (kitty_editor/languages.py
+    source_timeline), else the tab shown."""
+    from kitty_editor import languages
+
+    return languages.source_timeline(view, manifest or {}) or active(view)
 
 
 def part(clip) -> dict | None:
@@ -109,11 +119,11 @@ def part(clip) -> dict | None:
     return value if isinstance(value, dict) else None
 
 
-def lines_of(view: dict) -> list[dict]:
-    """The voice-over lines on the shown tab, in time order:
-    [{"line", "take", "item", "text", "start", "duration", "voice",
-    "language", "speed", "engine", "n", "captions"}]."""
-    tl = active(view)
+def lines_of(view: dict, timeline: str | None = None) -> list[dict]:
+    """The voice-over lines on the shown tab (or on the tab `timeline`), in
+    time order: [{"line", "take", "item", "text", "start", "duration",
+    "voice", "language", "speed", "engine", "n", "captions"}]."""
+    tl = active(view, timeline)
     clips = [c for c in tl.get("clips") or () if isinstance(c, dict)]
     captioned = {part(c).get("line") for c in clips if part(c) and part(c).get("part") == "caption"}
     out = []
@@ -271,7 +281,7 @@ def _gain(value) -> float:
 
 def make_transform(lines: list[dict], start: float, *, captions: bool = True, look: dict | None = None,
                    words_per_caption: int = WORDS_PER_CAPTION, take: str | None = None, result: dict | None = None,
-                   manifest: dict | None = None):
+                   manifest: dict | None = None, on_own_tab: bool = False):
     """transform(view) -> view that puts a voice-over in. `lines`: one per
     script line, in order: {"text", "path" (the WAV in the project's
     folder), "duration" (seconds), "words" ([{"word", "start", "end",
@@ -283,7 +293,11 @@ def make_transform(lines: list[dict], start: float, *, captions: bool = True, lo
     "lines" [{"line", "item", "text", "start", "duration"}], "overlap"
     (the clip's own captions show at the same time). `manifest` (the
     project's registry record) finds the clip's own captions in a project
-    made before their lane was tagged."""
+    made before their lane was tagged. `on_own_tab` (a voice-over asked by
+    AI Chat or another app): it always goes on the clip's own tab, never on
+    a language tab (whose words and dub are another language), and the
+    editor is turned to that tab when another one shows, so it is seen
+    there; `result` "switched" says so."""
     take = take or new_id()
     prepared = []
     for n, line in enumerate(lines):
@@ -291,7 +305,10 @@ def make_transform(lines: list[dict], start: float, *, captions: bool = True, lo
                          "length_ms": max(1, int(float(line["duration"]) * 1000))})   # never past the file's end
 
     def transform(view: dict) -> dict:
-        tl = active(view)
+        tl = own_tab(view, manifest) if on_own_tab else active(view)
+        switched = on_own_tab and view.get("activeTimelineId") not in (None, tl.get("id"))
+        if switched:
+            view["activeTimelineId"] = tl.get("id")
         tracks = [t for t in tl.get("tracks") or () if isinstance(t, dict)]
         clips = tl.setdefault("clips", [])
         first = max(0, ms(start))
@@ -345,6 +362,7 @@ def make_transform(lines: list[dict], start: float, *, captions: bool = True, lo
             at += p["length_ms"] + GAP_MS
         if result is not None:
             result.update({"take": take, "lines": done, "voice_lane": voice_lane, "caption_lane": caption_lane,
+                           "timeline": tl.get("id"), "switched": bool(switched),
                            "overlap": bool(captions) and clip_captions_overlap(tl, first, total_end, manifest)})
         return view
 

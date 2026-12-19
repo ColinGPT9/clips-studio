@@ -208,7 +208,7 @@ def speak(kind: str, settings: dict, text: str, language: str, voice: str, out: 
         raise VoiceError(str(e), "not_local") from None
     if not net.listening(base):
         raise VoiceError(CLOSED[kind], "not_running")
-    name = NAMES[kind] if kind == VOICESTUDIO else "Your voice app"
+    name = NAMES[kind]
     model = str(settings.get("custom_model") or "").strip() if kind == CUSTOM else ""
     answers: list[bytes] = []
     for piece in split_text(text):
