@@ -521,7 +521,7 @@ export default function Watch({
             {!clipWatch && maxClipsApplies(addClip) && (
               <MaxClipsField
                 value={addClip.max_clips}
-                name={t('Watched channel')}
+                label={t('Max clips for this channel')}
                 onChange={(most) => {
                   const { max_clips: _old, ...rest } = addClip
                   setAddClip(most === undefined ? rest : { ...rest, max_clips: most })

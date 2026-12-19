@@ -54,7 +54,7 @@ Made a video's clips with a setting you didn't want, like 60+ second clips? You 
 
 ### Making clips again
 
-The **Make clips again…** button is no longer on the **Clips** page. To make a video's clips again, paste its link or add its file again on the **Dashboard**: Clips Kitty says the video was already processed and offers **Make clips again** with the settings you chose. That keeps the existing clips and adds the new ones beside them.
+The **Make clips again…** button is no longer on the **Clips** page. To make a video's clips again, paste its link or add its file again on the **Dashboard**: Clips Kitty says the video was already processed and offers **Process again** with the settings you chose. That keeps the existing clips and adds the new ones beside them.
 
 ### Your cuts stay where they were
 
@@ -434,6 +434,18 @@ Coming in step 10
 
 Coming in step V2
 
+## Choose how many clips a video gives
+
+Each video on the **Dashboard** has **Max clips**. **Auto** makes every clip that passes the
+quality bar, as before. Pick a number, for example 3, to get at most that many: the
+highest-scoring clips are kept and the others are not made, so the video finishes sooner.
+
+- The queue card shows the limit, for example "Max 3 clips".
+- Your choice stays for the next videos until you set it back to **Auto**.
+- A watched channel has its own **Max clips**, which starts from your Dashboard choice.
+- Longform **Highlights** and **Edited Stream** make one long video, so they have no Max clips.
+- AI Chat can set it too when you ask it for a number of clips.
+
 ## AI clips in other shapes: square, 4:5 and more
 
 Coming in step 11
@@ -463,7 +475,7 @@ To go back, press **Use the default folder** in the same card.
   file and only then switches to the new folder.
 - Pressing **Stop**, a full drive or an unplugged drive leaves everything as it was. Settings then
   shows **Carry on** (it picks up where it stopped) and **Remove the partial copy** (it deletes
-  only what it copied there).
+  only what it copied there; a folder you picked that was already there stays).
 - Removing the old copy deletes only files that were copied and checked. A file that changed after
   the move stays, and Clips Kitty lists it.
 - Clips Kitty can't be closed while it moves; press **Stop** first. Clips Kitty Editor's recent
@@ -485,7 +497,8 @@ or remove it first.
 If the drive with your files is unplugged when Clips Kitty starts, it shows "Clips Kitty can't find
 its files" instead of starting an empty library. Plug the drive in and press **Try again**. If the
 drive came back as another letter, Clips Kitty finds it and offers **Use them**. **Find my
-files...** lets you point at the folder yourself. If you kept the old copy, **Use the older copy
+files...** lets you point at the folder yourself, also when you renamed it; your clips and editor
+projects then open from there. If you kept the old copy, **Use the older copy
 from (date)** starts from it; clips made after that date stay on the missing drive, untouched, and
 **Change folder...** then **Use the files in this folder** switches back to them once the drive is
 plugged in.

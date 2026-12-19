@@ -1108,7 +1108,9 @@ export default function AddVideos({ onAdded }: { onAdded?: () => void }): JSX.El
               {maxClipsApplies(slot.options) && (
                 <MaxClipsField
                   value={slot.options.max_clips}
-                  name={`${n + 1}`}
+                  label={
+                    slots.length > 1 ? t('Max clips for video {n}').replace('{n}', String(n + 1)) : undefined
+                  }
                   onChange={(most) => {
                     const { max_clips: _old, ...rest } = slot.options
                     replaceOptions(slot.key, most === undefined ? rest : { ...rest, max_clips: most })

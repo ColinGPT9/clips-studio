@@ -289,7 +289,7 @@ function VideoStorageCard(): JSX.Element {
             <div className="flex-1 min-w-0">
               <p className="truncate">{v.title}</p>
               <p className="text-muted">
-                {v.clips} {t('clips')} · {t('source')} {GB(v.source_bytes)} ·{' '}
+                {v.clips} {v.clips === 1 ? t('clip') : t('clips')} · {t('source')} {GB(v.source_bytes)} ·{' '}
                 {t('clips')} {GB(v.clip_bytes)}
               </p>
             </div>

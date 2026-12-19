@@ -45,12 +45,13 @@ export function withoutUnusedMaxClips<
 export default function MaxClipsField({
   value,
   onChange,
-  name
+  label
 }: {
   value: number | undefined
   onChange: (value: number | undefined) => void
-  /** Added to the field's name for screen readers, such as the video's number. */
-  name?: string
+  /** The field's whole name for screen readers when "Max clips" alone is
+   *  not enough (several videos on the page): "Max clips for video 2". */
+  label?: string
 }): JSX.Element {
   const current = cleanMaxClips(value)
   const steps = current !== undefined && !STEPS.includes(current) ? [...STEPS, current].sort((a, b) => a - b) : STEPS
@@ -58,7 +59,7 @@ export default function MaxClipsField({
     <label
       className="flex items-center gap-2 text-sm shrink-0 whitespace-nowrap"
       title={t(
-        'Auto makes every clip that passes the quality bar. Pick a number to get at most that many: the highest-scoring clips are kept and the others are not made, so the video finishes sooner.'
+        'Auto makes every clip that passes the quality bar. Pick a number to get at most that many: the highest-scoring clips are kept and the others are not made, so the video finishes sooner. Your choice stays for the next videos until you change it.'
       )}
     >
       {t('Max clips')}
@@ -66,7 +67,7 @@ export default function MaxClipsField({
         className="input !w-24"
         value={current === undefined ? '' : String(current)}
         onChange={(e) => onChange(cleanMaxClips(e.target.value === '' ? undefined : Number(e.target.value)))}
-        aria-label={name ? `${t('Max clips')} ${name}` : t('Max clips')}
+        aria-label={label || t('Max clips')}
       >
         <option value="">{t('Auto')}</option>
         {steps.map((n) => (
