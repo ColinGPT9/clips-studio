@@ -76,12 +76,18 @@ export default function PublishAllDialog({
   // are work.
   const [dropped, setDropped] = useState<Set<number>>(new Set())
   const [excluded, setExcluded] = useState<Record<number, string[]>>({})
-  // How much is already spoken for. A new batch queues behind it, so the
-  // estimate has to as well or it promises a date that cannot happen.
-  const [queued, setQueued] = useState(0)
+  // When these clips would go out and how many posts are already scheduled,
+  // asked of the app: the same plan the batch uses, so the window never
+  // promises a date that cannot happen.
+  const [slots, setSlots] = useState<{ times: string[]; queued: number } | null>(null)
+  const [synced, setSynced] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const [done, setDone] = useState<{ started: number; skipped: { clip_id: number; reason: string }[] } | null>(null)
+  const [done, setDone] = useState<{
+    started: number
+    skipped: { clip_id: number; reason: string }[]
+    waiting: { clip_id: number; reason: string }[]
+  } | null>(null)
   // The keyboard starts in the window and stays in it; Escape is Cancel
   // (never while it publishes, as Cancel is off then); closed, it goes back
   // to the button that opened it (F1 U-1, lib/useDialogFocus.ts).
@@ -95,6 +101,7 @@ export default function PublishAllDialog({
       ? { connections: api.woopSocialConnections, batch: api.woopSocialBatch }
       : { connections: api.uploadPostConnections, batch: api.uploadPostBatch }
   const usable = platformsFor(provider)
+  const planProvider = provider === 'woopsocial' ? 'woopsocial' : 'upload_post'
 
   // YouTube's direct upload needs its account and settings (one clip only).
   const single = clips.length === 1
@@ -115,23 +122,13 @@ export default function PublishAllDialog({
   }, [])
 
   useEffect(() => {
-    if (!providerReady || provider !== 'woopsocial') return
-    // Brought in step with WoopSocial first (read only there), so a post
-    // deleted on their site no longer counts as queued.
-    api
-      .publishSync('woopsocial')
+    if (!providerReady) return
+    // Brought in step with the service first (read only there), so a post
+    // deleted on their site no longer holds a place in the plan.
+    void api
+      .publishSync(planProvider)
       .catch(() => undefined)
-      .then(() => api.woopSocialSchedule())
-      .then((got) =>
-        setQueued(
-          got.posts.filter(
-            (x) => x.state === 'queued' || x.state === 'processing' || x.state === 'sending'
-          ).length
-        )
-      )
-      .catch(() => {
-        /* no schedule yet is the same as nothing queued */
-      })
+      .then(() => setSynced(true))
   }, [])
 
   useEffect(() => {
@@ -193,20 +190,35 @@ export default function PublishAllDialog({
   // a post, and must not take a slot out of the day's budget either.
   const sending = chosen.filter((c) => going(c.id).length > 0)
 
-  // Posts already queued come first, so this batch starts after them. Mirrors
-  // schedule.daily_after(), which fills each day to per_day and then rolls
-  // over, rather than approximating it — a preview that disagrees with what
-  // gets sent is worse than no preview.
-  const daysBefore = spread && perDay > 0 ? Math.floor(queued / perDay) : 0
-  const totalDays =
-    spread && perDay > 0 ? Math.ceil((queued + sending.length) / perDay) : 1
-  const days = Math.max(1, totalDays - daysBefore)
-  const startAt =
-    spread && queued > 0 ? new Date(Date.now() + daysBefore * 86_400_000) : null
-  const finishAt =
-    spread && sending.length > 1
-      ? new Date(Date.now() + Math.max(0, totalDays - 1) * 86_400_000)
-      : null
+  // The plan, as the batch will send it (GET /publish/slots): the days already
+  // full and the posts already scheduled are stepped around.
+  useEffect(() => {
+    if (!providerReady || !synced || !spread || !sending.length) {
+      setSlots(null)
+      return
+    }
+    let live = true
+    const timer = window.setTimeout(() => {
+      api
+        .publishSlots(planProvider, sending.length, perDay, gapHours)
+        .then((got) => live && setSlots(got))
+        .catch(() => live && setSlots(null)) // Publish says why
+    }, 200)
+    return () => {
+      live = false
+      window.clearTimeout(timer)
+    }
+  }, [synced, spread, sending.length, perDay, gapHours])
+  const times = (slots?.times ?? []).map((x) => new Date(x))
+  const queued = slots?.queued ?? 0
+  const startAt = times[0] ?? null
+  const finishAt = times.length > 1 ? times[times.length - 1] : null
+  const days = new Set(times.map((x) => x.toDateString())).size
+
+  const titleOf = (id: number): string => {
+    const clip = clips.find((c) => c.id === id)
+    return clip?.title || clip?.hook || `${t('Clip')} ${id}`
+  }
 
   const toggleClip = (id: number): void =>
     setDropped((c) => {
@@ -235,15 +247,13 @@ export default function PublishAllDialog({
         const off = excluded[c.id] || []
         if (off.length) exclude[String(c.id)] = off
       }
-      // Only WoopSocial understands a daily budget; Upload-Post's batch has
-      // its own loop and would accept per_day and then ignore it, firing
-      // everything at once. For that provider the budget becomes the nearest
-      // flat interval it does honour, so the daily ceiling is still roughly
-      // respected instead of silently abandoned.
-      const daily =
-        provider === 'woopsocial'
-          ? { per_day: spread ? perDay : 0, gap_hours: gapHours, exclude }
-          : { every_hours: spread ? 24 / Math.max(1, perDay) : 0 }
+      // Both providers take the daily budget; only WoopSocial's batch takes
+      // the per-clip exceptions.
+      const daily = {
+        per_day: spread ? perDay : 0,
+        gap_hours: gapHours,
+        ...(provider === 'woopsocial' ? { exclude } : {})
+      }
       // Only platforms that have a choice carry one; "all" is every account.
       const accounts: Record<string, string> = {}
       for (const p of platforms) {
@@ -266,7 +276,11 @@ export default function PublishAllDialog({
         ...target,
         timezone: spread ? localZone() : ''
       })
-      setDone({ started: got.started.length, skipped: got.skipped })
+      setDone({
+        started: got.started.length,
+        skipped: got.skipped,
+        waiting: (got as { waiting?: { clip_id: number; reason: string }[] }).waiting ?? []
+      })
     } catch (e) {
       setError(String(e).replace(/^Error:\s*/, ''))
     } finally {
@@ -318,16 +332,30 @@ export default function PublishAllDialog({
           </div>
         ) : done ? (
           <div className="space-y-2 text-sm">
-            <p className="text-success">
-              ✓ {done.started} {done.started === 1 ? t('clip') : t('clips')} {t('sent to')}{' '}
-              {platforms.length} {platforms.length === 1 ? t('platform') : t('platforms')}.
-            </p>
+            {done.started > 0 ? (
+              <p className="text-success">
+                ✓ {done.started} {done.started === 1 ? t('clip') : t('clips')} {t('sent to')}{' '}
+                {platforms.length} {platforms.length === 1 ? t('platform') : t('platforms')}.
+              </p>
+            ) : (
+              !done.waiting.length && <p className="text-warn">{t('Nothing was sent.')}</p>
+            )}
+            {done.waiting.length > 0 && (
+              <div className="text-xs text-ink space-y-0.5">
+                <p>{t('Not sent yet. Find these in Schedule')}:</p>
+                {done.waiting.map((s) => (
+                  <p key={s.clip_id}>
+                    {titleOf(s.clip_id)}: {t(s.reason)}
+                  </p>
+                ))}
+              </div>
+            )}
             {done.skipped.length > 0 && (
               <div className="text-xs text-warn space-y-0.5">
                 <p>{t('Skipped')}:</p>
                 {done.skipped.map((s) => (
                   <p key={s.clip_id}>
-                    {t('Clip')} {s.clip_id}: {s.reason}
+                    {titleOf(s.clip_id)}: {t(s.reason)}
                   </p>
                 ))}
               </div>
@@ -542,8 +570,8 @@ export default function PublishAllDialog({
               )}
               {startAt && (
                 <p className="text-muted">
-                  {t('Starts')} {startAt.toLocaleDateString()}, {t('after the')} {queued}{' '}
-                  {t('already queued.')}
+                  {t('Starts')} {startAt.toLocaleString([], { dateStyle: 'short', timeStyle: 'short' })}
+                  {queued > 0 ? `, ${t('around the')} ${queued} ${t('already scheduled.')}` : '.'}
                 </p>
               )}
               <p className="text-muted">{t('Uploads cannot be taken back.')}</p>

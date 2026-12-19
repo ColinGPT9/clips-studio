@@ -71,6 +71,10 @@ class BatchIn(BaseModel):
     # Spacing. Zero with no start_at means every clip goes at once, which is
     # only sensible for a handful.
     every_hours: float = 0
+    # A daily plan, as WoopSocial's batch takes it: this many a day, this far
+    # apart, around the Upload-Post posts already scheduled. 0: every_hours.
+    per_day: int = 0
+    gap_hours: float = 1
     start_at: str = ""
     timezone: str = ""
     add_to_queue: bool = False
@@ -400,6 +404,7 @@ def install(app, *, config, db, data_dir, publish_worker=None) -> None:
             schedule_fields,
             validate_schedule,
         )
+        from server.woopsocial_service import schedule_times
 
         if not body.clip_ids:
             raise HTTPException(400, "No clips were chosen.")
@@ -440,6 +445,15 @@ def install(app, *, config, db, data_dir, publish_worker=None) -> None:
                         else PublishError("That start time could not be read.")
                     ) from e
 
+            slots: list[str] = []
+            if body.per_day and not body.add_to_queue:
+                try:
+                    slots = schedule_times(d, len(body.clip_ids), per_day=body.per_day,
+                                           gap_hours=body.gap_hours, start_at=body.start_at,
+                                           provider="upload_post")
+                except PublishError as e:
+                    raise _fail(e) from e
+
             started, skipped = [], []
             for index, clip_id in enumerate(body.clip_ids):
                 clip = d.get_clip(clip_id)
@@ -467,6 +481,11 @@ def install(app, *, config, db, data_dir, publish_worker=None) -> None:
                 when = ""
                 if body.add_to_queue:
                     timing = schedule_fields(add_to_queue=True)
+                elif slots:
+                    # Only a clip that was sent uses a slot of the day.
+                    when = datetime.fromisoformat(
+                        slots[len(started)].replace("Z", "+00:00")).isoformat()
+                    timing = schedule_fields(scheduled_date=when, timezone=body.timezone)
                 elif body.start_at or (body.every_hours and index):
     # With no start time the first clip goes out now, unscheduled:
     # a time of "now" is already past when Upload-Post reads it.

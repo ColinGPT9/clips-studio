@@ -182,12 +182,21 @@ def record_outcomes(db, clip_id: int, clip, result, *, scheduled_for: str = "",
             "error_kind": "",
             "retry_at": "",
             "retries": 0,
+            # WoopSocial's, from an earlier post of this clip: not this post's.
+            "media_id": "",
+            "child_id": "",
+            "provider_project": "",
+            "send_spec": "",
         }
         if clip is not None:
             fields["video_id"] = clip["video_id"] or ""
             fields["start_s"] = clip["start_s"] or 0
             fields["end_s"] = clip["end_s"] or 0
         db.record_clip_publish(clip_id, outcome.platform, fields)
+        if outcome.state == "failed":
+            from server import publish_retry
+
+            publish_retry.after_failure(db, clip_id, outcome.platform, outcome.error)
 
 
 # For tests and the desktop test rounds only: a stand-in Upload-Post on this
@@ -232,7 +241,7 @@ def record_refresh(db, clip_id: int, result, *, known=None) -> int:
     """
     outcomes = result.outcomes if known is None else posts.news(known, result)
     for outcome in outcomes:
-        db.record_clip_publish(clip_id, outcome.platform, {
+        posts.write_refresh(db, clip_id, outcome.platform, {
             "state": outcome.state,
             "post_id": outcome.post_id,
             "post_url": outcome.post_url,

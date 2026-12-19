@@ -116,9 +116,9 @@ def _say(counts: dict, provider: str) -> None:
 # ---- WoopSocial -------------------------------------------------------------
 
 
-def _apply_children(db, row, kids: list[dict], counts: dict) -> str:
+def _apply_children(db, row, kids: list[dict], counts: dict, labels: dict | None = None) -> str:
     """Write what this row's children say. Returns the row's new state."""
-    from publish.woopsocial import _readable_error, combined_state
+    from publish.woopsocial import _readable_error, combined_state, split_label
     from server import publish_retry
 
     state = combined_state(_DELIVERY.get(str(k.get("deliveryStatus") or "").upper(), "processing")
@@ -133,6 +133,11 @@ def _apply_children(db, row, kids: list[dict], counts: dict) -> str:
         fields["error"] = _readable_error(str(failed[0].get("errorMessage") or "")) or "Failed on WoopSocial."
     elif state in ("queued", "processing", "published"):
         fields["error"] = ""
+    if len(kids) > 1:
+        def names(group):
+            return [(labels or {}).get(str(k.get("socialAccountId") or ""), "") for k in group]
+
+        fields["account_label"] = split_label(names(published), names(failed), len(kids))
     if len(kids) == 1 and kids[0].get("socialAccountPostId") and not row["child_id"]:
         fields["child_id"] = str(kids[0]["socialAccountPostId"])
     if state == "queued" and len(kids) == 1:
@@ -184,8 +189,10 @@ def sync_woopsocial(db, data_dir: Path, *, now=None, client=None) -> dict:
     # The key and project are confirmed in this pass before anything can be
     # marked removed: after a key change every old post answers "not found".
     key_ok = False
+    labels: dict[str, str] = {}
     try:
-        client.social_accounts(project)
+        labels = {str(a.get("id") or ""): str(a.get("username") or "")
+                  for a in client.social_accounts(project)}
         key_ok = True
     except PublishError:
         counts["errors"] += 1
@@ -228,7 +235,7 @@ def sync_woopsocial(db, data_dir: Path, *, now=None, client=None) -> dict:
                     removed_rows.append(r)   # that one child was deleted there
                 continue
             before = r["state"]
-            after = _apply_children(db, r, mine, counts)
+            after = _apply_children(db, r, mine, counts, labels)
             if after == "published" and before != "published":
                 became_published += 1
         if kids and all(str(k.get("deliveryStatus") or "").upper() == "PUBLISHED" for k in kids):

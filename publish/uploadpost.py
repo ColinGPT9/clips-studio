@@ -256,6 +256,10 @@ class FanOutResult:
 _ID_FIELDS = ("post_id", "video_id", "publish_id", "container_id", "video_urn", "id")
 
 
+#: What a failed post says when Upload-Post's answer has no reason in it.
+NO_REASON = "Failed on Upload-Post, which gave no reason."
+
+
 def _one_outcome(platform: str, entry: dict) -> PlatformOutcome:
     if not isinstance(entry, dict):
         return PlatformOutcome(platform=platform, state="failed", error=str(entry)[:300])
@@ -304,7 +308,9 @@ def _one_outcome(platform: str, entry: dict) -> PlatformOutcome:
         state=state,
         post_id=post_id,
         post_url=str(entry.get("url") or entry.get("post_url") or ""),
-        error=str(entry.get("error") or entry.get("message") or "")[:300] if state == "failed" else "",
+        # Said even when they give no reason, so a failed post is never just "failed".
+        error=(str(entry.get("error") or entry.get("message") or "")[:300] or NO_REASON)
+        if state == "failed" else "",
     )
 
 

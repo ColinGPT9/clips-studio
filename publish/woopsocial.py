@@ -539,8 +539,21 @@ def build_post(
     }
 
 
-def parse_post(payload: dict) -> FanOutResult:
+def split_label(published: list[str], failed: list[str], total: int) -> str:
+    """Where a post to several accounts of one platform went: which account has
+    it and which doesn't when it split, else just how many accounts."""
+    if published and failed and all(published) and all(failed):
+        def names(group):
+            return ", ".join("@" + n.lstrip("@") for n in group)
+
+        return f"Posted on {names(published)}, failed on {names(failed)}"
+    return f"{total} accounts"
+
+
+def parse_post(payload: dict, labels: dict[str, str] | None = None) -> FanOutResult:
     """Normalise a post response into the same per-platform shape as Upload-Post.
+
+    `labels` ({account id: name}) names the accounts, when they are known.
 
     Both providers report through `FanOutResult`, so everything above this —
     the database rows, the UI, the status polling — stays provider-agnostic.
@@ -585,6 +598,7 @@ def parse_post(payload: dict) -> FanOutResult:
                 ),
                 error=_readable_error(str(error)) if state == "failed" else "",
                 account_id=str(child.get("socialAccountId") or ""),
+                account_label=(labels or {}).get(str(child.get("socialAccountId") or ""), ""),
                 child_id=str(child.get("socialAccountPostId") or ""),
             )
         )
@@ -630,7 +644,8 @@ def combine_outcomes(outcomes: list[PlatformOutcome]) -> list[PlatformOutcome]:
             post_url=first.post_url,
             error=failed[0].error if failed else "",
             account_id=",".join(o.account_id for o in group if o.account_id),
-            account_label=f"{len(group)} accounts",
+            account_label=split_label([o.account_label for o in published],
+                                      [o.account_label for o in failed], len(group)),
             child_id=",".join(o.child_id for o in group if o.child_id),
         ))
     out.sort(key=lambda o: o.platform)
@@ -865,7 +880,16 @@ class WoopSocialPublisher:
 
     def check(self, post_id: str) -> FanOutResult:
         # A post deleted on WoopSocial raises PostGone (404 POST_NOT_FOUND).
-        result = parse_post(self.client.get_post(post_id))
+        payload = self.client.get_post(post_id)
+        result = parse_post(payload)
+        if any(o.state == "failed" and o.post_url for o in result.outcomes):
+            # Two accounts, one posted and one failed: say which is which.
+            try:
+                accounts = self.client.social_accounts(self.project_id)
+            except PublishError:
+                accounts = []
+            result = parse_post(payload, {str(a.get("id") or ""): str(a.get("username") or "")
+                                          for a in accounts})
         if not result.request_id:
             result.request_id = post_id
         return result

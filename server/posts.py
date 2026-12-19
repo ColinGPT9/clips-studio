@@ -154,6 +154,22 @@ def news(rows, result) -> list:
     return out
 
 
+def write_refresh(db, clip_id: int, platform: str, fields: dict) -> None:
+    """Write what a status check learned about one post. One that has just
+    turned out to have failed also gets its kind and its automatic retry
+    (publish_retry.after_failure), as the schedule sync gives it: whichever
+    check hears of a failure first, the post is handled the same."""
+    if fields.get("state") != "failed":
+        db.record_clip_publish(clip_id, platform, fields)
+        return
+    from server import publish_retry
+
+    before = publish_retry._row(db, clip_id, platform)
+    db.record_clip_publish(clip_id, platform, fields)
+    if before is None or before["state"] != "failed":
+        publish_retry.after_failure(db, clip_id, platform, fields.get("error") or "")
+
+
 # ---- the visibility a post asked for ---------------------------------------
 
 # Which override key carries the privacy, per provider and platform. Every other

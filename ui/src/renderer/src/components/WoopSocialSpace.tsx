@@ -20,6 +20,9 @@ function size(bytes: number): string {
   return `${Math.max(1, Math.round(bytes / 1e3))} KB`
 }
 
+const nothingToFree = (): string =>
+  t('Nothing to free right now. Free up space removes the copies of clips that are already posted.')
+
 export default function WoopSocialSpace(): JSX.Element | null {
   const [space, setSpace] = useState<WoopSpace | null>(null)
   const [busy, setBusy] = useState(false)
@@ -44,8 +47,7 @@ export default function WoopSocialSpace(): JSX.Element | null {
     try {
       const dry = await api.woopSocialFreeSpace(true)
       if (dry.error) setNote(t(dry.error))
-      else if (!dry.count)
-        setNote(t('Nothing to free: every copy on WoopSocial belongs to a post that is still waiting.'))
+      else if (!dry.count) setNote(nothingToFree())
       else setConfirm({ count: dry.count, bytes: dry.bytes })
     } catch (e) {
       setNote(String(e).replace(/^Error:\s*/, ''))
@@ -62,7 +64,7 @@ export default function WoopSocialSpace(): JSX.Element | null {
       setNote(
         done.count
           ? `${t('Freed space on WoopSocial:')} ${done.count} ${t(done.count === 1 ? 'copy' : 'copies')}. ${t('Your clips are still in Clips Kitty.')}`
-          : t('Nothing to free: every copy on WoopSocial belongs to a post that is still waiting.')
+          : nothingToFree()
       )
       await load()
     } catch (e) {

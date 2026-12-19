@@ -39,9 +39,11 @@ from server import posts
 TRANSIENT_DELAYS = (30 * 60, 2 * 3600, 6 * 3600)
 #: A daily limit is retried once, into the next free slot.
 DAILY_LIMIT_TRIES = 1
-#: A send waiting for room is tried again this long after the last try,
-#: and at most SPACE_PER_DAY times in any 24 hours.
-SPACE_WAIT_SECONDS = 30 * 60
+#: A send waiting for room is tried again this long after the last try (by how
+#: many tries it had in the past 24 hours), and at most SPACE_PER_DAY times in
+#: any 24 hours. The waits grow, so the day's tries aren't used up before a
+#: post goes out and makes room (nudge_waiting).
+SPACE_WAITS = (30 * 60, 3600, 2 * 3600, 4 * 3600, 6 * 3600, 6 * 3600)
 SPACE_PER_DAY = 6
 SPACE_ATTEMPTS_FLAG = "publish_space_attempts"
 
@@ -202,16 +204,17 @@ def note_space_try(db, clip_id: int, platform: str, *, now=None) -> None:
 
 
 def space_retry_at(db, clip_id: int, platform: str, *, now=None) -> str:
-    """The next try of a send waiting for room: 30 minutes on, and no more
-    than SPACE_PER_DAY tries in 24 hours."""
+    """The next try of a send waiting for room: 30 minutes on at first, then
+    longer, and no more than SPACE_PER_DAY tries in 24 hours."""
     current = _utc(now)
-    if space_tries_today(db, clip_id, platform, now=current) >= SPACE_PER_DAY:
+    tries = space_tries_today(db, clip_id, platform, now=current)
+    if tries >= SPACE_PER_DAY:
         stamps = sorted(_parse(s) for s in (_space_attempts(db).get(_space_key(clip_id, platform)) or [])
                         if _parse(s))
         recent = [s for s in stamps if s > current - timedelta(days=1)]
         if recent:
             return _stamp(recent[-SPACE_PER_DAY] + timedelta(days=1))
-    return _stamp(current + timedelta(seconds=SPACE_WAIT_SECONDS))
+    return _stamp(current + timedelta(seconds=SPACE_WAITS[min(tries, len(SPACE_WAITS) - 1)]))
 
 
 def nudge_waiting(db, *, now=None) -> int:
@@ -444,7 +447,7 @@ def retry_row(db, data_dir: Path, row, *, by_person: bool = False, now=None) -> 
     # Claimed before anything is sent, so a slow pass can't pick it up twice,
     # and counted, so no kind ever goes past its limit.
     db.record_clip_publish(clip_id, platform, {"retry_at": "", "retries": 0 if by_person else attempt})
-    if row["state"] == "waiting_space":
+    if row["state"] == "waiting_space" and not by_person:
         note_space_try(db, clip_id, platform, now=now)
 
     if provider == "upload_post":
@@ -477,7 +480,8 @@ def retry_row(db, data_dir: Path, row, *, by_person: bool = False, now=None) -> 
     timing: dict = {}
     if kind == "daily_limit":
         timing = {"start_at": daily_limit_slot(db, now=now)}
-    elif row["state"] == "waiting_space":
+    elif row["state"] == "waiting_space" or not (row["request_id"] or ""):
+        # It never reached the service, so it still goes out at its own time.
         timing = waiting_slot(row, spec, now=now)
     out = woop.publish_clips(
         db, data_dir, clip_ids=[clip_id], platforms=[platform], once=True, retrying=True,
@@ -543,6 +547,16 @@ def _retry_uploadpost(db, data_dir: Path, row, *, attempt: int, by_person: bool)
     _say({"type": "publish_retry", "clip_id": clip_id, "title": _title(db, clip_id),
           "platform": platform, "attempt": attempt, "of": len(TRANSIENT_DELAYS), "sent": True})
     return {"clip_id": clip_id, "platform": platform, "sent": True, "reason": ""}
+
+
+def retry_clip(db, data_dir: Path, clip_id: int, platforms=(), *,
+               providers=("woopsocial", "upload_post")) -> list[dict] | None:
+    """A person's Try again: every failed or waiting post of one clip, on the
+    platforms named (all of them when none are). None: nothing to try."""
+    rows = [r for r in db.clip_publishes(clip_id)
+            if r["provider"] in providers and r["state"] in ("failed", "waiting_space")
+            and (not platforms or r["platform"] in platforms)]
+    return [retry_row(db, data_dir, r, by_person=True) for r in rows] or None
 
 
 def run_due(db, data_dir: Path, *, now=None, limit: int = PER_PASS) -> list[dict]:

@@ -1254,6 +1254,10 @@ export interface StudioEvent {
   type: 'progress' | 'job' | 'model_pull' | 'queue' | 'publish' | 'automation' | 'clip_replaced' | 'export'
   /** export only: the export job as it is now. */
   export?: ExportJob
+  /** The posting schedule's events only (server/events.py): when it happened
+   *  (unix seconds) and its id, so it is told once. */
+  at?: number
+  event_id?: string
   // Clips Kitty Editor (editor suite K2) also sends 'editor_project' (a
   // project being made), 'clip_file_replaced' (an export taken in as a clip's
   // video), 'editor_export' (an export saved to a folder) and

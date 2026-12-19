@@ -42,6 +42,9 @@ const PROVIDER_LABEL: Record<string, string> = {
 /** How often the open window reads the services again. */
 const SYNC_EVERY_MS = 60_000
 
+/** Posted on one channel and failed on another: the label says which. */
+const split = (p: SchedulePost): boolean => p.account_label.startsWith('Posted on ')
+
 export default function ScheduleView({ onClose }: { onClose: () => void }): JSX.Element {
   const [posts, setPosts] = useState<SchedulePost[]>([])
   const [loading, setLoading] = useState(true)
@@ -71,7 +74,7 @@ export default function ScheduleView({ onClose }: { onClose: () => void }): JSX.
       setNote('')
     }
     try {
-      const got = await api.publishSync()
+      const got = await api.publishSync('', !quiet)
       const parts: string[] = []
       if (got.removed) parts.push(`${got.removed} ${t('removed on the service')}`)
       if (got.time_changed) parts.push(`${got.time_changed} ${t('moved to a new time')}`)
@@ -101,7 +104,7 @@ export default function ScheduleView({ onClose }: { onClose: () => void }): JSX.
     setRetrying(key)
     setNote('')
     try {
-      const got = await api.woopSocialRetry(p.clip_id, [p.platform])
+      const got = await api.publishRetry(p.clip_id, [p.platform])
       const first = got.results?.[0]
       if (first && !first.sent && first.reason && first.reason !== 'already settled') {
         setNote(first.reason)
@@ -120,14 +123,17 @@ export default function ScheduleView({ onClose }: { onClose: () => void }): JSX.
     ['queued', 'processing', 'sending', 'waiting_space'].includes(p.state)
   ).length
 
-  const reasonTip = (p: SchedulePost): string => {
-    const lines: string[] = []
-    if (p.error) lines.push(t(p.error))
+  /** The line under a post that isn't out: where it split (two channels, one
+   *  posted and one failed), why it failed, and when it is tried again. */
+  const reasonLine = (p: SchedulePost): string => {
+    if (p.state !== 'failed' && p.state !== 'waiting_space') return ''
+    const parts: string[] = []
+    if (split(p)) parts.push(`${p.account_label}.`)
+    if (p.error) parts.push(t(p.error))
     if (p.retry_at) {
-      lines.push(`${t('Trying again at')} ${new Date(p.retry_at).toLocaleString()}`)
+      parts.push(`${t('Trying again at')} ${new Date(p.retry_at).toLocaleString()}.`)
     }
-    if (p.freed) lines.push(t('Its copy on WoopSocial was freed. The clip is still in Clips Kitty.'))
-    return lines.join('\n')
+    return parts.join(' ')
   }
 
   return (
@@ -171,17 +177,17 @@ export default function ScheduleView({ onClose }: { onClose: () => void }): JSX.
           )}
           {posts.map((p) => {
             const key = `${p.clip_id}-${p.platform}`
-            const canRetry =
-              p.state === 'failed' &&
-              p.provider === 'woopsocial' &&
-              !p.retry_at &&
-              (p.error_kind === 'needs_person' || p.error_kind === 'unknown' || !p.error_kind)
-            const tip = reasonTip(p)
+            const canRetry = p.state === 'failed' || p.state === 'waiting_space'
+            const reason = reasonLine(p)
+            const tip = p.freed
+              ? t('Its copy on WoopSocial was freed. The clip is still in Clips Kitty.')
+              : reason
+            const when = p.scheduled_for || p.sent_at
             return (
-              <div key={key} className="px-3 py-2 text-sm">
+              <div key={`${key}-${p.provider}-${p.request_id}`} className="px-3 py-2 text-sm">
                 <div className="flex items-center gap-3">
                   <span className="tabular-nums text-xs text-muted w-32 shrink-0">
-                    {p.scheduled_for ? new Date(p.scheduled_for).toLocaleString() : '-'}
+                    {when ? new Date(when).toLocaleString() : '-'}
                   </span>
                   <span className="flex-1 min-w-0 truncate" title={p.title}>
                     {p.title}
@@ -191,7 +197,7 @@ export default function ScheduleView({ onClose }: { onClose: () => void }): JSX.
                     title={PROVIDER_LABEL[p.provider] || p.provider}
                   >
                     {platformLabel(p.platform)}
-                    {p.account_label ? ` · ${p.account_label}` : ''}
+                    {p.account_label && !split(p) ? ` · ${p.account_label}` : ''}
                   </span>
                   <span
                     className={`text-xs shrink-0 w-28 ${STATE_STYLE[p.state] || 'text-muted'}`}
@@ -199,33 +205,29 @@ export default function ScheduleView({ onClose }: { onClose: () => void }): JSX.
                   >
                     {t(STATE_WORD[p.state] || p.state)}
                   </span>
-                  {p.post_url ? (
+                  {p.post_url && (
                     <button
                       className="text-xs text-accent shrink-0"
                       onClick={() => void window.studio.openExternal(p.post_url)}
                     >
                       {t('Open')}
                     </button>
-                  ) : canRetry ? (
+                  )}
+                  {canRetry && (
                     <button
                       className="text-xs text-accent shrink-0"
                       disabled={retrying === key}
                       title={t(
-                        'Sends this post again. WoopSocial is checked first, so it is never posted twice.'
+                        'Sends this post again. The service is checked first, so a post that went out is not sent twice.'
                       )}
                       onClick={() => void tryAgain(p)}
                     >
                       {retrying === key ? t('Sending…') : t('Try again')}
                     </button>
-                  ) : (
-                    <span className="w-10 shrink-0" />
                   )}
+                  {!p.post_url && !canRetry && <span className="w-10 shrink-0" />}
                 </div>
-                {(p.state === 'failed' || p.state === 'waiting_space') && p.error && (
-                  <p className="text-xs text-muted mt-1 pl-[8.75rem]" title={tip || undefined}>
-                    {t(p.error)}
-                  </p>
-                )}
+                {reason && <p className="text-xs text-muted mt-1 pl-[8.75rem]">{reason}</p>}
               </div>
             )
           })}

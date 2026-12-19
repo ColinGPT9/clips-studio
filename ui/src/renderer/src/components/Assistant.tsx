@@ -464,6 +464,9 @@ export default function Assistant({
           hashtags: schedule.hashtags
         })
         const parts = [`${t('Scheduled')} ${res.started.length}.`]
+        for (const row of res.waiting ?? []) {
+          parts.push(`${t('Not sent yet')}, ${t('Clip')} ${row.clip_id}: ${t(row.reason)}`)
+        }
         for (const row of res.skipped) {
           parts.push(`${t('Skipped clip')} ${row.clip_id}: ${row.reason}`)
         }

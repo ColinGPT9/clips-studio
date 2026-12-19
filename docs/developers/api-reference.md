@@ -4,7 +4,7 @@
 
 API version **1** (`GET /health` → `api_version`). The engine listens on `http://127.0.0.1:8765`. How to call it, with examples and the gotchas, is in [`docs/API.md`](../API.md); what the labels promise is in [API](api.md).
 
-332 routes: **60 stable**, **53 experimental**, 219 internal.
+335 routes: **60 stable**, **53 experimental**, 222 internal.
 
 | Label | Promise |
 |---|---|
@@ -240,7 +240,7 @@ Everything else. Grouped by the first part of the path; the module is where it i
 | `/media` | `GET /media/preview/{clip_id}` | `server.api` |
 | `/models` | `GET /models/gpu-speech`<br>`POST /models/gpu-speech/cancel`<br>`POST /models/gpu-speech/download`<br>`GET /models/pulls`<br>`DELETE /models/{tag:path}` | `server.api` |
 | `/projects` | `POST /projects`<br>`DELETE /projects/{project_id}`<br>`GET /projects/{project_id}`<br>`POST /projects/{project_id}/ops`<br>`POST /projects/{project_id}/redo`<br>`GET /projects/{project_id}/revisions`<br>`POST /projects/{project_id}/undo` | `server.projects_api` |
-| `/publish` | `GET /publish/schedule`<br>`POST /publish/sync`<br>`POST /publish/{job_id}/cancel` | `server.publish_api`, `server.youtube_api` |
+| `/publish` | `GET /publish/activity`<br>`POST /publish/retry`<br>`GET /publish/schedule`<br>`GET /publish/slots`<br>`POST /publish/sync`<br>`POST /publish/{job_id}/cancel` | `server.publish_api`, `server.youtube_api` |
 | `/queue` | `POST /queue/clear` | `server.api` |
 | `/remote-render` | `GET /remote-render`<br>`PUT /remote-render`<br>`POST /remote-render/jobs/{job_id}/retry`<br>`POST /remote-render/pairing-code`<br>`PUT /remote-render/this-pc`<br>`POST /remote-render/this-pc/unpair`<br>`POST /remote-render/videos/{video_id}/render-locally`<br>`DELETE /remote-render/workers/{worker_id}`<br>`POST /remote-render/workers/{worker_id}/hold` | `remote_render.service` |
 | `/settings` | `GET /settings`<br>`PATCH /settings` | `server.api` |

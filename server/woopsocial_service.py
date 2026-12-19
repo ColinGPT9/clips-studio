@@ -130,19 +130,6 @@ def make_client(data_dir: Path):
     return WoopSocialClient(load_key(data_dir))
 
 
-def space_message(freed: int) -> str:
-    """What a person's own Publish says when WoopSocial still has no room
-    after Clips Kitty freed what it could. Facts only."""
-    if freed:
-        noun = "clip" if freed == 1 else "clips"
-        return (
-            "There is no room on WoopSocial for this clip yet. Clips Kitty freed the "
-            f"copies of {freed} posted {noun}. More room opens as your scheduled posts go out."
-        )
-    return ("There is no room on WoopSocial for this clip yet. More room opens as your "
-            "scheduled posts go out.")
-
-
 WAITING_FOR_ROOM = ("Waiting for room on WoopSocial. Clips Kitty tries again as your "
                     "scheduled posts go out.")
 
@@ -179,6 +166,60 @@ def record_upload(db, *, media_id: str, project_id: str, clip_id: int, clip, pos
         ),
     )
     db.conn.commit()
+
+
+def keep_unsent(db, clip_id: int, clip, platforms, error, *, scheduled_for: str, caption: str,
+                visibility, spec: dict, project_id: str, media_id: str = "") -> str:
+    """A person's own Publish that WoopSocial didn't take: keep it in the
+    schedule when it can still go out, instead of dropping it.
+
+    - No room: it waits, and the retry worker sends it once there is room.
+    - The service was busy, or the day's posts were used: the usual automatic
+      retry (publish_retry.next_retry_at), which asks WoopSocial first.
+    - No clear answer after the upload landed (`media_id`): "sending", so
+      reconcile_sending finds out whether the post exists. Never sent blind.
+
+    Anything only a person can fix writes nothing: they are looking at the
+    reason. Returns what to tell them, '' when nothing was kept. Only rows are
+    written; the clip is never touched."""
+    from publish.errors import StorageFull
+    from server import publish_retry
+
+    full = isinstance(error, StorageFull)
+    message = error.message[:300]
+    kind = publish_retry.kind_of("woopsocial", message, error, after_post=bool(media_id))
+    # A watched channel re-sends its own failed posts, so no retry from here.
+    watched = publish_retry.is_watch_row(db, clip)
+    when = "" if full or watched else publish_retry.next_retry_at(kind, 0)
+    unsure = bool(media_id) and error.retryable and not when
+    if not (full or when or unsure):
+        return ""
+    fields = {
+        "provider": "woopsocial", "created_at": posts.sent_stamp(),
+        "video_id": clip["video_id"] or "", "start_s": clip["start_s"] or 0,
+        "end_s": clip["end_s"] or 0, "post_id": "", "post_url": "", "request_id": "",
+        "scheduled_for": scheduled_for or "", "caption": caption, "account_id": "",
+        "account_label": "", "child_id": "", "job_id": "", "provider_project": project_id or "",
+        "media_id": media_id or "", "retries": 0, "retry_at": when,
+        "state": "failed", "error": message, "error_kind": kind,
+    }
+    said = f"{message} Clips Kitty tries again by itself."
+    if full:
+        said = WAITING_FOR_ROOM
+        fields.update(state="waiting_space", error=said, error_kind="space")
+    elif unsure:
+        said = f"{message} Clips Kitty is checking whether it went out."
+        fields.update(state="sending", error="", error_kind="")
+    for platform in platforms:
+        if full:
+            fields["retry_at"] = publish_retry.space_retry_at(db, clip_id, platform)
+        db.record_clip_publish(clip_id, platform, {
+            **fields, "visibility": posts.for_platform(visibility, platform),
+            "send_spec": send_spec(title=spec.get("title") or "", text=spec.get("text") or "",
+                                   overrides=spec.get("overrides"), accounts=spec.get("accounts"),
+                                   platform=platform, plan=spec.get("plan")),
+        })
+    return said
 
 
 def ledger_row(db, media_id: str):
@@ -336,11 +377,14 @@ def reusable_media(db, clip, project_id: str, platforms=None) -> str:
     return ""
 
 
-def upload_recorder(db, *, project_id: str, clip_id: int, clip):
+def upload_recorder(db, *, project_id: str, clip_id: int, clip, landed: list | None = None):
     """The publisher's on_uploaded hook: the upload goes into the ledger the
-    moment it lands, before any post exists (post_id '')."""
+    moment it lands, before any post exists (post_id ''). `landed` collects
+    its id, for a send that fails after it (keep_unsent)."""
 
     def recorded(media_id: str, size: int) -> None:
+        if landed is not None:
+            landed.append(media_id)
         record_upload(db, media_id=media_id, project_id=project_id, clip_id=clip_id, clip=clip,
                       post_id="", size=size)
 
@@ -388,6 +432,7 @@ def record_outcomes(db, clip_id: int, clip, result, *, scheduled_for: str = "",
             "child_id": getattr(outcome, "child_id", "") or "",
             "provider_project": project_id or "",
             "media_id": getattr(result, "media_id", "") or "",
+            "job_id": "",   # Upload-Post's, from an earlier post of this clip
             "error_kind": "",
             "retry_at": "",
         }
@@ -427,17 +472,20 @@ def record_refresh(db, clip_id: int, result, *, known=None) -> int:
     """
     outcomes = result.outcomes if known is None else posts.news(known, result)
     for outcome in outcomes:
-        db.record_clip_publish(clip_id, outcome.platform, {
+        fields = {
             "state": outcome.state,
             "post_id": outcome.post_id,
             "post_url": outcome.post_url,
             "error": outcome.error,
             "request_id": result.request_id,
-        })
+        }
+        if "," in getattr(outcome, "account_id", ""):
+            fields["account_label"] = outcome.account_label   # which channel has it
+        posts.write_refresh(db, clip_id, outcome.platform, fields)
     return len(outcomes)
 
 
-def committed_times(db) -> list[str]:
+def committed_times(db, provider: str = "woopsocial") -> list[str]:
     """Every slot already spoken for, so a new batch queues behind them.
 
     A daily budget is per day, not per batch: without this, publishing a
@@ -447,13 +495,17 @@ def committed_times(db) -> list[str]:
 
     Counted: anything still queued or processing with a time on it, and
     anything published today, which has already spent part of today's
-    allowance. Not counted: failures, which hold nothing, and other providers'
-    posts, which spend their own allowance rather than WoopSocial's.
+    allowance. Not counted: failures, which hold nothing (except one that never
+    reached the service and is tried again for its slot), and other providers'
+    posts, which spend their own allowance rather than this one's.
     """
     rows = db.conn.execute(
         "SELECT clip_id, state, scheduled_for, updated_at FROM clip_publishes "
-        "WHERE state IN ('queued', 'processing', 'published', 'sending', 'waiting_space') "
-        "AND provider = 'woopsocial'"
+        "WHERE (state IN ('queued', 'processing', 'published', 'sending', 'waiting_space') "
+        "OR (state = 'failed' AND retry_at != '' AND request_id = '')) AND provider = ? "
+        "UNION ALL SELECT clip_id, 'published', scheduled_for, updated_at "
+        "FROM clip_publishes_past WHERE provider = ?",
+        (provider, provider),
     ).fetchall()
     now = datetime.now(timezone.utc)
     today = now.date().isoformat()
@@ -461,7 +513,7 @@ def committed_times(db) -> list[str]:
     seen: set[tuple[int, str]] = set()
     for r in rows:
         when = r["scheduled_for"] or ""
-        if r["state"] == "waiting_space":
+        if r["state"] in ("waiting_space", "failed"):
             # A send waiting for room keeps its slot while that is still
             # ahead: it goes out there once there is room. A slot already
             # past holds nothing; the send takes the next free one then.
@@ -485,6 +537,13 @@ def committed_times(db) -> list[str]:
             seen.add(identity)
             out.append(when)
     return out
+
+
+def slots_ahead(db, provider: str = "woopsocial") -> int:
+    """How many posts still to come hold a place in the daily plan."""
+    now = datetime.now(timezone.utc)
+    moments = [posts._parse(when, naive_is_local=False) for when in committed_times(db, provider)]
+    return sum(1 for m in moments if m is not None and m > now)
 
 
 # The start of the description analysis/metadata.py wrote when the model could
@@ -518,12 +577,15 @@ def first_slot_at(day_start: str, *, now: datetime | None = None) -> datetime:
 
 
 def schedule_times(db, count: int, *, per_day: int, gap_hours: float = 1,
-                   start_at: str = "", day_start: str = "") -> list[str]:
+                   start_at: str = "", day_start: str = "",
+                   provider: str = "woopsocial") -> list[str]:
     """When each of `count` posts goes out on a daily budget.
 
     One copy for the publish and for the plan shown before it, so the plan a
     person agrees to is the schedule that is sent. `day_start` ("HH:MM", local)
     puts each day's first post at that time; empty starts as soon as allowed.
+    `provider` is whose posts already hold slots (Upload-Post's batch uses the
+    same plan, around its own posts).
     """
     from datetime import timedelta
 
@@ -546,7 +608,7 @@ def schedule_times(db, count: int, *, per_day: int, gap_hours: float = 1,
     # rather than on top of it; an explicit start_at is an instruction, so it
     # still wins.
     return daily_after(
-        [] if start_at else committed_times(db),
+        [] if start_at else committed_times(db, provider),
         int(count),
         int(per_day),
         float(gap_hours or 1),
@@ -727,8 +789,10 @@ def publish_clips(
     When WoopSocial's storage is full, the app's own copies of clips that are
     already posted are freed (server/woopsocial_space.py, oldest first, only
     as much as needed) and the send is tried once more. The clips themselves
-    stay in Clips Kitty. A background send that still finds no room waits
-    ("waiting_space") and the retry worker sends it once there is room.
+    stay in Clips Kitty. A send that still finds no room waits
+    ("waiting_space") and the retry worker sends it once there is room. A
+    person's send kept that way, or kept for a retry (keep_unsent), comes back
+    in `waiting`, apart from the `skipped` ones nothing more happens to.
     """
     from datetime import datetime, timedelta
     from datetime import timezone as tz
@@ -778,6 +842,7 @@ def publish_clips(
 
     started: list[dict] = []
     skipped: list[dict] = []
+    waiting_now: list[dict] = []
     slot = 0
     for index, clip_id in enumerate(clip_ids):
         clip = db.get_clip(clip_id)
@@ -925,9 +990,14 @@ def publish_clips(
             extra["accounts"] = send_accounts
         # The upload goes into the ledger as soon as it lands, and an earlier
         # upload of this clip that no post took is used instead of a new one.
+        landed = [reuse] if reuse else []
         publisher.on_uploaded = upload_recorder(db, project_id=project_id, clip_id=clip_id,
-                                                clip=clip)
+                                                clip=clip, landed=landed)
         publisher.reuse_media = reuse
+        asked = {"title": post_title, "text": text, "overrides": overrides,
+                 "accounts": send_accounts, "plan": plan}
+        kept = {"scheduled_for": when, "caption": text, "visibility": visibility,
+                "spec": asked, "project_id": project_id}
         # The smaller copy is made inside start() and can outlast the window
         # reconcile_sending allows a send (STALE_SENDING_SECONDS), so with the
         # copy on, a background send is held as under way until start() is
@@ -944,9 +1014,8 @@ def publish_clips(
                     overrides=overrides or {},
                     **extra,
                 )
-        except StorageFull:
+        except StorageFull as e:
             # Still no room after freeing what could be freed.
-            freed = int(getattr(publisher, "freed", 0) or 0)
             if once:
                 skipped.append({"clip_id": clip_id, "reason": WAITING_FOR_ROOM})
                 for platform in wanted:
@@ -955,15 +1024,24 @@ def publish_clips(
                         "error_kind": "space",
                         "retry_at": publish_retry.space_retry_at(db, clip_id, platform),
                     })
-                # The waiting send keeps its slot (scheduled_for), so the
-                # rest of the run stays spread over the plan instead of all
-                # landing on one time.
-                slot += 1
             else:
-                skipped.append({"clip_id": clip_id, "reason": space_message(freed)})
+                waiting_now.append({"clip_id": clip_id, "scheduled_for": when,
+                                    "reason": keep_unsent(db, clip_id, clip, wanted, e, **kept,
+                                                          media_id=landed[-1] if landed else "")})
+            # The waiting send keeps its slot (scheduled_for), so the rest of
+            # the run stays spread over the plan instead of all landing on
+            # one time.
+            slot += 1
             continue
         except PublishError as e:
             # One clip's problem must not cost the rest of the batch.
+            if not once:
+                reason = keep_unsent(db, clip_id, clip, wanted, e, **kept,
+                                     media_id=landed[-1] if landed else "")
+                if reason:
+                    waiting_now.append({"clip_id": clip_id, "scheduled_for": when, "reason": reason})
+                    slot += 1
+                    continue
             skipped.append({"clip_id": clip_id, "reason": e.message})
             if once and not (uploaded and e.retryable):
                 # Refused outright, or stopped before the upload landed: no
@@ -981,14 +1059,25 @@ def publish_clips(
                                             **(drop if current == reuse else {})}
                     )
                     publish_retry.after_failure(db, clip_id, platform, e.message, exc=e)
+            elif once and retrying and not publish_retry.is_watch_row(db, clip):
+                # The service was busy after the upload landed. The retry
+                # worker looks for a post with this upload before it sends
+                # again, so the next try needn't wait to be settled first.
+                kind = publish_retry.kind_of("woopsocial", e.message, e, after_post=True)
+                for platform in wanted:
+                    now_row = publish_retry._row(db, clip_id, platform)
+                    if publish_retry.next_retry_at(kind, int(now_row["retries"] or 0)):
+                        db.record_clip_publish(clip_id, platform,
+                                               {"state": "failed", "error": e.message[:300]})
+                        publish_retry.after_failure(db, clip_id, platform, e.message, exc=e,
+                                                    after_post=True)
             # A timeout after the upload may or may not have created the post.
             # That row stays "sending" for reconcile_sending to settle.
             continue
 
         record_outcomes(db, clip_id, clip, result, scheduled_for=when, caption=text,
                         visibility=visibility, project_id=project_id, fresh=not keep_retries,
-                        spec={"title": post_title, "text": text, "overrides": overrides,
-                              "accounts": send_accounts, "plan": plan})
+                        spec=asked)
         record_upload(db, media_id=getattr(result, "media_id", ""), project_id=project_id,
                       clip_id=clip_id, clip=clip, post_id=result.request_id,
                       size=getattr(result, "media_bytes", 0))
@@ -1002,7 +1091,7 @@ def publish_clips(
     if remember:
         save_settings(db, {"platforms": platforms,
                            **({"accounts": dict(accounts)} if accounts is not None else {})})
-    return {"started": started, "skipped": skipped}
+    return {"started": started, "skipped": skipped, "waiting": waiting_now}
 
 
 def reconcile_sending(db, data_dir: Path, *, older_than: float = STALE_SENDING_SECONDS) -> dict:
@@ -1236,49 +1325,76 @@ def upcoming(db, *, limit: int = 200, provider: str | None = "", every_state: bo
 
     Posts removed on the service are left out: they are not in the plan any
     more. `provider` narrows it to one provider ('' or None: all of them,
-    as before). `every_state` also lists posts with no time that are still
-    waiting, failed or waiting for room, so nothing unfinished is hidden.
+    as before). `every_state` also lists posts with no time: the ones still
+    waiting, failed or waiting for room, so nothing unfinished is hidden, and
+    the ones that went out right away, at the time they were sent (`sent_at`),
+    so their link is there too. It also lists a clip's earlier posts on a
+    platform it was sent to again (clip_publishes_past). When there are more
+    than `limit`, the oldest posted ones are left out first.
     """
     where = ["p.state != 'removed'"]
     params: list = []
     if every_state:
-        where.append("(p.scheduled_for != '' OR p.state IN "
-                     "('queued', 'processing', 'sending', 'failed', 'waiting_space'))")
+        where.append("(p.scheduled_for != '' OR p.state != 'skipped')")
     else:
         where.append("p.scheduled_for != ''")
     if provider:
         where.append("p.provider = ?")
         params.append(provider)
-    rows = db.conn.execute(
+    freed = ("LEFT JOIN woopsocial_media m ON m.media_id = p.media_id AND p.media_id != '' "
+             "AND p.provider = 'woopsocial' ")
+    rows = [dict(r) for r in db.conn.execute(
         "SELECT p.*, c.title, c.hook, m.freed_at AS freed_at "
-        "FROM clip_publishes p LEFT JOIN clips c ON c.id = p.clip_id "
-        "LEFT JOIN woopsocial_media m ON m.media_id = p.media_id AND p.media_id != '' "
-        f"WHERE {' AND '.join(where)} "
-        "ORDER BY CASE WHEN p.scheduled_for = '' THEN 1 ELSE 0 END, p.scheduled_for ASC LIMIT ?",
-        (*params, int(limit)),
-    ).fetchall()
+        f"FROM clip_publishes p LEFT JOIN clips c ON c.id = p.clip_id {freed}"
+        f"WHERE {' AND '.join(where)} ORDER BY p.scheduled_for ASC LIMIT ?",
+        (*params, -1 if every_state else int(limit)),
+    ).fetchall()]
+    if every_state:
+        for r in db.conn.execute(
+            "SELECT p.*, 'published' AS state, m.freed_at AS freed_at "
+            f"FROM clip_publishes_past p {freed}" + ("WHERE p.provider = ?" if provider else ""),
+            params,
+        ).fetchall():
+            row = dict(r)
+            # One that split over two channels went out on the first part.
+            row["account_label"] = (row["account_label"].split(", failed on ")[0]
+                                    .removeprefix("Posted on ").replace("@", ""))
+            rows.append(row)
     out = []
     for r in rows:
-        keys = r.keys()
+        sent_at = ""
+        if not r["scheduled_for"] and r["state"] != "waiting_space":
+            sent_at = posts.due_time(r).isoformat(timespec="seconds").replace("+00:00", "Z")
         out.append(
             {
                 "clip_id": r["clip_id"],
                 "platform": r["platform"],
                 "state": r["state"],
                 "scheduled_for": r["scheduled_for"],
+                "sent_at": sent_at,
                 "post_url": r["post_url"] or "",
-                "error": r["error"] or "",
-                "title": (r["title"] or r["hook"] or f"Clip {r['clip_id']}"),
+                "error": r.get("error") or "",
+                "title": (r.get("title") or r.get("hook") or f"Clip {r['clip_id']}"),
                 "provider": r["provider"] or "",
                 "request_id": r["request_id"] or "",
-                "account_label": (r["account_label"] if "account_label" in keys else "") or "",
-                "error_kind": (r["error_kind"] if "error_kind" in keys else "") or "",
-                "retries": int((r["retries"] if "retries" in keys else 0) or 0),
-                "retry_at": (r["retry_at"] if "retry_at" in keys else "") or "",
+                "account_label": r.get("account_label") or "",
+                "error_kind": r.get("error_kind") or "",
+                "retries": int(r.get("retries") or 0),
+                "retry_at": r.get("retry_at") or "",
                 "freed": bool(r["freed_at"]),
             }
         )
-    return out
+    if not every_state:
+        return out
+
+    def moment(p: dict) -> str:
+        got = posts._parse(p["scheduled_for"] or p["sent_at"], naive_is_local=False)
+        return got.isoformat() if got else "9"   # no time yet: last
+
+    finished = [p for p in out if p["state"] in ("published", "skipped")]
+    going = [p for p in out if p["state"] not in ("published", "skipped")]
+    finished.sort(key=moment, reverse=True)
+    return sorted(going + finished[:max(0, int(limit) - len(going))], key=moment)
 
 
 def status_payload(db, data_dir: Path) -> dict:
