@@ -111,7 +111,11 @@ def key_tail(data_dir: Path) -> str:
 def make_client(data_dir: Path):
     """Build a client from the stored key. Raises if there is no key."""
     from publish.uploadpost import UploadPostClient
+    from server.woopsocial_service import loopback_override
 
+    base = loopback_override(TEST_URL_ENV)
+    if base:
+        return UploadPostClient(load_key(data_dir), base_url=base)
     return UploadPostClient(load_key(data_dir))
 
 
@@ -169,12 +173,73 @@ def record_outcomes(db, clip_id: int, clip, result, *, scheduled_for: str = "",
             "scheduled_for": scheduled_for or "",
             "caption": posts.for_platform(caption, outcome.platform),
             "visibility": posts.for_platform(visibility, outcome.platform),
+            # Where it went and Upload-Post's job id for a scheduled upload, so
+            # the schedule can be kept in step (server/publish_sync.py). A
+            # send starts the retry bookkeeping again.
+            "account_id": getattr(outcome, "account_id", "") or "",
+            "account_label": getattr(outcome, "account_label", "") or "",
+            "job_id": getattr(result, "job_id", "") or "",
+            "error_kind": "",
+            "retry_at": "",
+            "retries": 0,
+            # WoopSocial's, from an earlier post of this clip: not this post's.
+            "media_id": "",
+            "child_id": "",
+            "provider_project": "",
+            "send_spec": "",
         }
         if clip is not None:
             fields["video_id"] = clip["video_id"] or ""
             fields["start_s"] = clip["start_s"] or 0
             fields["end_s"] = clip["end_s"] or 0
         db.record_clip_publish(clip_id, outcome.platform, fields)
+        if outcome.state == "failed":
+            from server import publish_retry
+
+            publish_retry.after_failure(db, clip_id, outcome.platform, outcome.error)
+
+
+# For tests and the desktop test rounds only: a stand-in Upload-Post on this
+# computer, honoured only for 127.0.0.1 / localhost.
+TEST_URL_ENV = "CLIPS_KITTY_TEST_UPLOADPOST_URL"
+
+
+def send_key(clip_id: int) -> str:
+    """The Idempotency-Key of one send, made fresh for every send.
+
+    It used to be the clip's id and creation time, the same for every upload
+    of that clip, and the request id derived from it (publish/uploadpost.py
+    request_id_for) never changed either: a repost of the clip a week later
+    carried the first upload's request id and external id. Now each send has
+    its own, and the client's own retry of that one request still reuses it."""
+    import uuid
+
+    return f"clips-kitty-{int(clip_id)}-{uuid.uuid4().hex[:16]}"
+
+
+def check_profile(client, profile: str) -> str:
+    """The profile's own name, matched without "@" and in any letter case.
+    One that doesn't exist is refused, instead of created by typo."""
+    from publish import targets
+    from publish.errors import PublishError
+
+    try:
+        entries = client.list_profiles()
+    except PublishError as e:
+        raise targets.unread(e, "Upload-Post") from e
+    names = []
+    for entry in entries:
+        name = entry.get("username") if isinstance(entry, dict) else entry
+        if name:
+            names.append(str(name))
+    if profile in names:
+        return profile
+    plain = profile.lstrip("@").strip().casefold()
+    hits = [n for n in names if n.lstrip("@").casefold() == plain]
+    if len(hits) == 1:
+        return hits[0]
+    there = f" Profiles there: {', '.join(names[:8])}." if names else ""
+    raise PublishError(f"There's no Upload-Post profile called {profile}, so nothing was posted.{there}")
 
 
 def record_refresh(db, clip_id: int, result, *, known=None) -> int:
@@ -188,7 +253,7 @@ def record_refresh(db, clip_id: int, result, *, known=None) -> int:
     """
     outcomes = result.outcomes if known is None else posts.news(known, result)
     for outcome in outcomes:
-        db.record_clip_publish(clip_id, outcome.platform, {
+        posts.write_refresh(db, clip_id, outcome.platform, {
             "state": outcome.state,
             "post_id": outcome.post_id,
             "post_url": outcome.post_url,

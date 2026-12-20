@@ -592,6 +592,20 @@ def _unlink_best_effort(path: Path, root: Path) -> bool:
         return False
 
 
+def _pin_then(d, payload: dict, data_dir) -> None:
+    """A job's "publish when done" keeps the exact accounts from now on
+    (woopsocial_service.pin_then). A channel that isn't connected is refused."""
+    if not isinstance(payload.get("then"), dict) or payload["then"].get("pinned"):
+        return
+    from publish.errors import PublishError
+    from server import woopsocial_service as woop
+
+    try:
+        payload["then"] = woop.pin_then(d, Path(data_dir), payload["then"])
+    except PublishError as e:
+        raise HTTPException(400, f"then: {e.message}") from e
+
+
 def _process_options(body, into: dict | None = None, data_dir: Path | None = None) -> dict:
     """Turn job options into the payload the worker reads.
 
@@ -943,6 +957,12 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
         publish_worker=publish_worker,
     )
 
+    # The posting schedule across both providers, kept in step with what the
+    # services really have.
+    from server import publish_api
+
+    publish_api.install(app, db=db, data_dir=data_dir)
+
     # Where a clip went, across every provider and the direct YouTube upload,
     # behind no provider's switch.
     from server import posts_api
@@ -1284,6 +1304,7 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
             # video id (a channel page, a live URL, a typo). The column is NOT
             # NULL, so passing None through turns a perfectly ordinary link
             # into a 500 — the pipeline is what should report a bad URL.
+            _pin_then(d, payload, data_dir)
             job_id = d.add_job("process", json.dumps(payload), video_id=vid or "")
         finally:
             d.close()
@@ -1398,6 +1419,7 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
             # force is part of the job, as for a pasted link: without it "Make clips
             # again" on an uploaded file finished at once, with nothing made.
             payload = _process_options(body, {"url": f"local:{vid}", "force": body.force}, data_dir=data_dir)
+            _pin_then(d, payload, data_dir)
             job_id = d.add_job("process", json.dumps(payload), video_id=vid, title=title)
         finally:
             d.close()
@@ -1523,6 +1545,8 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
             current = json.loads(row["payload"]) if row["payload"] else {}
             keep = {k: current[k] for k in ("url", "force") if k in current}
             payload = _process_options(body, {**current, **keep}, data_dir=data_dir)
+            if getattr(body, "then", None):
+                _pin_then(d, payload, data_dir)
             queue.update_settings(d, job_id, payload)
         finally:
             d.close()
@@ -1611,6 +1635,7 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
                 # get the identical clamps and filter validation.
                 try:
                     payload = _process_options(item, {"url": url, "force": item.force}, data_dir=data_dir)
+                    _pin_then(d, payload, data_dir)
                 except HTTPException as e:
                     skipped.append({"url": url, "reason": "bad_option", "detail": str(e.detail)[:200]})
                     continue
@@ -2003,6 +2028,7 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
             if not src["usable"]:
                 raise HTTPException(400, _GONE[src["kind"]])
             payload = _process_options(body, {"url": src["url"], "force": True}, data_dir=data_dir)
+            _pin_then(d, payload, data_dir)
             payload["replace_untouched"] = True
             if queue.duplicate_of(d, video_id) is not None:
                 raise HTTPException(409, "This video is already waiting or being made. Let that finish "
@@ -3718,12 +3744,15 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
             ATTACHED_NUDGE,
             NO_CLIP_CHOSEN,
             OPEN_ATTACHED,
+            PLAN_LINE,
             added_before,
             aim_at_open_clip,
             animation_failure,
+            apart_from_plans,
             box_tools,
             clip_unchosen,
             guarded_call,
+            plan_note,
             refusal_text,
             run,
             run_cloud,
@@ -3889,6 +3918,7 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
                     arguments.pop("in_editor", None)
                     held["voiceover"] = "asked"
             kept_layer = ""
+            structured = None
             if name == "add_animation" and arguments.get("replace_last") and not added_before(
                     body.history, arguments.get("clip_id")):
                 # gemma4:e4b set replace_last on a fresh add, which would have
@@ -3898,7 +3928,16 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
                 kept_layer = (" Its other layers were kept: this chat had added no animation to that clip "
                               "to replace.")
             try:
-                text = tool["handler"](arguments)
+                if name == "schedule_clips_plan":
+                    # The same plan for the model's words and for the window's
+                    # card. With several channels connected on a platform the
+                    # card has a tick box for each (channel_rule "card"): the
+                    # person chooses there, nothing is read out of the chat.
+                    from server.mcp import plan_clips
+
+                    text, structured = plan_clips(arguments, "card")
+                else:
+                    text = tool["handler"](arguments)
                 if not str(text).startswith("Added"):
                     kept_layer = ""
                 # After the tool's own words, so a refusal still reads as one
@@ -3929,44 +3968,29 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
                 # from it anyway. The console gets the whole thing.
                 traceback.print_exc()
                 return "That did not work: something failed inside the app.", None
-            structured = None
-            if name == "schedule_clips_plan":
-                # The same call the tool just made, for the items rather than
-                # the prose, so the window can offer one button instead of
-                # asking the person to retype what the model just said.
-                from server.mcp import _request as _api
-                from server.mcp import _spacing
-
-                try:
-                    clip_ids = list(arguments.get("clip_ids") or [])
-                    if not clip_ids and arguments.get("video_id"):
-                        clips = _api("GET", f"/videos/{arguments['video_id']}/clips") or []
-                        clip_ids = [c["id"] for c in clips if c.get("path")]
-                    structured = _api(
-                        "POST",
-                        "/woopsocial/batch/plan",
-                        {
-                            "clip_ids": clip_ids,
-                            "platforms": arguments.get("platforms") or ["youtube"],
-                            "hashtags": arguments.get("hashtags") or [],
-                            **_spacing(arguments),
-                            **({"start_at": arguments["start_at"]} if arguments.get("start_at") else {}),
-                        },
-                    )
-                except Exception:
-                    structured = None
             if name == "publish_plan":
                 # Same call the tool just made, for the items rather than the
                 # prose. Through server.mcp's own client so there is one place
-                # that knows where the engine listens.
+                # that knows where the engine listens. The tool refuses a plan
+                # with a channel, so no card either: its button would upload
+                # to the default channel instead of the chosen one.
+                from publish import targets
                 from server.mcp import _request as _api
 
                 try:
-                    structured = _api(
-                        "POST",
-                        "/publish/plan",
-                        {k: v for k, v in arguments.items() if v is not None},
-                    )
+                    if targets.choice_from_args(arguments) is None:
+                        structured = _api(
+                            "POST",
+                            "/publish/plan",
+                            {k: v for k, v in arguments.items() if v is not None},
+                        )
+                        yt = _api("GET", "/youtube/status") or {}
+                        title = (yt.get("channel") or {}).get("title")
+                        if title and len(yt.get("accounts") or ()) > 1:
+                            # This card has no channel to choose: it says where it goes.
+                            structured["warnings"] = [
+                                *(structured.get("warnings") or []),
+                                f"This goes to {title}, your default YouTube channel."]
                 except Exception:
                     structured = None
             return text, structured
@@ -3977,6 +4001,23 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
             videos does right after adding. An animation that was asked for
             and not made carries the app's own reason (`animation_failed`),
             which the window shows under the reply."""
+            plan = answer.get("plan") or {}
+            if plan.get("provider") == "woopsocial" and plan.get("items"):
+                # Sent back with the next message (historyFor's `plan`).
+                d = db()
+                try:
+                    clips = {i["clip_id"]: d.get_clip(i["clip_id"]) for i in plan["items"]}
+                finally:
+                    d.close()
+                answer["plan_note"] = plan_note(plan, {k: c["video_id"] for k, c in clips.items() if c})
+            if plan.get("items") and (plan.get("channels") or plan.get("accounts_read") is False):
+                # The card says where the posts go, and the person can change
+                # it there: the model's own sentence could name a channel that
+                # isn't ticked. So the app writes this line (the window in its
+                # own language), after what else the reply did.
+                done = apart_from_plans(answer.get("steps") or [])
+                answer["plan_line"] = {"before": done}
+                answer["reply"] = "\n\n".join(x for x in (done, PLAN_LINE) if x)
             failed = animation_failure(answer.get("steps") or [])
             if failed:
                 answer["animation_failed"] = failed

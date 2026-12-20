@@ -36,6 +36,9 @@ import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
 
+from publish import targets
+from publish.errors import PublishError
+
 # The version this server prefers. A client asking for an older one gets that
 # version back if we know it, per the spec's version negotiation.
 PROTOCOL_VERSION = "2025-06-18"
@@ -329,11 +332,29 @@ def _queue_video(args: dict) -> str:
     # second and the clips appear an hour later. The job carries the second
     # half so it survives the wait (server/jobs.py runs it on completion).
     if args.get("publish_when_done"):
-        body["then"] = {
-            "action": "publish",
-            "platforms": list(args["publish_when_done"]),
-        }
-    out = _request("POST", "/jobs", body)
+        try:
+            platforms = targets.read_platforms(args["publish_when_done"])
+            choice = targets.read_accounts(targets.choice_from_args(args))
+            if "" in choice:
+                choice = targets.keep_choice(choice, platforms)
+            targets.settle_platforms(platforms, choice, default="")
+            _refuse_open_channels(args, platforms)
+        except PublishError as e:
+            return f"That was refused, and nothing was queued: {e.message}"
+        body["then"] = {"action": "publish", "platforms": platforms,
+                        **({"accounts": choice} if choice else {})}
+    try:
+        out = _request("POST", "/jobs", body)
+    except urllib.error.HTTPError as e:
+        # The engine keeps the exact channels from now on, and refuses one
+        # that isn't connected: said, never queued without it.
+        if e.code != 400 or "then" not in body:
+            raise
+        try:
+            detail = str(json.loads(e.read() or b"{}").get("detail") or "")
+        except (ValueError, AttributeError):
+            detail = ""
+        return f"That was refused, and nothing was queued: {detail.removeprefix('then: ')}"
     if out.get("job_id") is None:
         if out.get("already_processed"):
             return (
@@ -348,6 +369,25 @@ def _queue_video(args: dict) -> str:
         f"Queued as job {out['job_id']}. A long stream takes a while, so poll job_status "
         "rather than waiting on this call."
     )
+
+
+def _refuse_open_channels(args: dict, platforms: list[str]) -> None:
+    """"Publish when done" posts with no card, so on a platform with several
+    connected channels the call has to say which, or "all"."""
+    said = targets.read_accounts(targets.choice_from_args(args), keep_all=True)
+    if said.get("") or all(p in said for p in platforms):
+        return
+    status = _request("GET", "/woopsocial/status") or {}
+    if not (status.get("enabled") and status.get("has_key")):
+        return   # nothing to post through yet: said when the job is done
+    try:
+        rows = (_request("GET", "/woopsocial/connections") or {}).get("accounts") or []
+    except Exception:
+        raise targets.AccountChoiceError(
+            "The channels connected to WoopSocial could not be read. Try again in a moment.") from None
+    still = targets.left_open(said, rows, platforms, said)
+    if still:
+        raise targets.ask_which(still)
 
 
 def _queue_local_file(args: dict) -> str:
@@ -773,7 +813,7 @@ def _uploadpost_publish(args: dict) -> str:
     clip_id = args.get("clip_id")
     if not clip_id:
         return "Which clip? Give clip_id."
-    platforms = [p for p in (args.get("platforms") or []) if p]
+    platforms = args.get("platforms") or []
     if not platforms:
         return "Which platforms? Give a list, e.g. ['youtube', 'tiktok']."
 
@@ -783,6 +823,13 @@ def _uploadpost_publish(args: dict) -> str:
             body[key] = args[key]
     if args.get("add_to_queue"):
         body["add_to_queue"] = True
+    try:
+        body["platforms"] = targets.read_platforms(platforms)
+        wanted = targets.read_profile(targets.choice_from_args(args))
+    except PublishError as e:
+        return f"That was refused: {e.message}"
+    if wanted:
+        body["profile"] = wanted
 
     out = _request("POST", f"/uploadpost/clips/{int(clip_id)}/publish", body)
     rows = out.get("platforms") or []
@@ -819,11 +866,29 @@ def _woopsocial_status(_args: dict) -> str:
         return "WoopSocial is on but no API key is saved. The person adds theirs in Settings."
     platforms = status.get("platforms") or []
     last = f" Last used: {', '.join(platforms)}." if platforms else ""
-    return f"WoopSocial is connected.{last}"
+    # The connected accounts by name, so a request like "on my second YouTube
+    # channel" can be passed to schedule_clips_plan as accounts.
+    names = ""
+    try:
+        got = _request("GET", "/woopsocial/connections")
+        accounts = [f"{a.get('platform')}: {a.get('username') or a.get('id')}"
+                    for a in got.get("accounts") or []]
+        if accounts:
+            names = " Connected accounts: " + "; ".join(accounts) + "."
+    except Exception:
+        names = ""
+    return f"WoopSocial is connected.{last}{names}"
 
 
 def _schedule_clips_plan(args: dict) -> str:
-    """Work out a posting schedule. Creates nothing and publishes nothing.
+    return plan_clips(args, "named")[0]
+
+
+def plan_clips(args: dict, channel_rule: str) -> tuple[str, dict | None]:
+    """Work out a posting schedule: (the words for the model, the plan or
+    None). Creates nothing and publishes nothing. `channel_rule` is the batch
+    routes': "named" refuses a plan that leaves several channels open, "card"
+    is AI Chat, where the person ticks them.
 
     The half of batch publishing a model is allowed to run. Turning a
     video's clips into a month of posts is exactly the sort of thing worth
@@ -841,25 +906,25 @@ def _schedule_clips_plan(args: dict) -> str:
         return (
             "Which clips? Give clip_ids, or a video_id to take every rendered clip "
             "from that video."
-        )
+        ), None
 
-    body = {
-        "clip_ids": clip_ids,
-        "platforms": [p for p in (args.get("platforms") or ["youtube"]) if p],
-        "hashtags": [h for h in (args.get("hashtags") or []) if h],
-        **_spacing(args),
-    }
-    if args.get("start_at"):
-        body["start_at"] = args["start_at"]
-
+    try:
+        body = {**schedule_body(args, clip_ids), "channel_rule": channel_rule}
+    except PublishError as e:
+        return f"That was refused: {e.message}", None
     out = _request("POST", "/woopsocial/batch/plan", body)
     items = out.get("items") or []
     if not items:
         return "Nothing to schedule: " + (
             "; ".join(out.get("warnings") or []) or "no rendered clips."
-        )
+        ), out
 
-    where = ", ".join(out.get("platforms") or [])
+    labels = out.get("account_labels") or {}
+    boxes = out.get("channels") or {}
+    where = ", ".join(
+        f"{p} ({labels[p]})" if labels.get(p) else f"{p} (no channel ticked yet)" if p in boxes else p
+        for p in (out.get("platforms") or [])
+    )
     every = out.get("every_hours") or 0
     per_day = out.get("per_day") or 0
     if per_day:
@@ -888,12 +953,56 @@ def _schedule_clips_plan(args: dict) -> str:
         lines.append("  adding to every one: " + " ".join("#" + t for t in tags))
     for warning in out.get("warnings") or []:
         lines.append(f"  warning: {warning}")
-    lines += [
-        "",
-        "Show this to the person and get a clear yes before anything is posted. "
-        + "Posts cannot be taken back, and they go to their real accounts.",
-    ]
-    return chr(10).join(lines)
+    if boxes:
+        lines += ["", "The person ticks the channels on the plan card and presses its button. "
+                      "Say the card is ready, and don't say which channel it goes to."]
+    else:
+        lines += [
+            "",
+            "Show this to the person and get a clear yes before anything is posted. "
+            + "Posts cannot be taken back, and they go to their real accounts.",
+        ]
+        if out.get("accounts") and out.get("accounts_read") is not False:
+            # The exact channels of this plan, so a channel connected or
+            # swapped before the yes never gets these posts.
+            lines.append("When it is agreed, call schedule_clips_execute with the same clips and "
+                         f"accounts {json.dumps(out['accounts'])}.")
+    return chr(10).join(lines), out
+
+
+def schedule_body(args: dict, clip_ids: list) -> dict:
+    """What the batch routes are sent for a tool call, one reading of it for
+    the plan, its card (server/api.py) and the send. The channel is read in
+    any form a model writes it (publish/targets.py) and refused with a
+    PublishError when it can't be, never left out. "all" goes along as it is:
+    every account said out loud is not the same as none said."""
+    choice = targets.read_accounts(targets.choice_from_args(args), keep_all=True)
+    platforms = targets.read_platforms(args.get("platforms"))
+    if platforms:
+        targets.settle_platforms(platforms, targets.without_all(choice))
+        choice = {p: names for p, names in choice.items() if not p or p in platforms}
+    else:
+        platforms = targets.settle_platforms([], choice)
+    hashtags = args.get("hashtags") or []
+    body = {
+        "clip_ids": clip_ids,
+        "platforms": platforms,
+        "hashtags": [h for h in (hashtags.split() if isinstance(hashtags, str) else hashtags) if h],
+        **_spacing(args),
+    }
+    if args.get("start_at"):
+        body["start_at"] = args["start_at"]
+    if choice:
+        by_platform = {p: names[0] if len(names) == 1 else names for p, names in choice.items()}
+        # Names without a platform: the engine looks up whose they are.
+        loose = by_platform.pop("", None)
+        if loose is None:
+            body["accounts"] = by_platform
+        elif by_platform:
+            raise targets.AccountChoiceError(f"Say which platform each channel is on. {targets.HOW}")
+        else:
+            body["accounts"] = {platforms[0]: loose} if len(platforms) == 1 else loose
+    return body
 
 
 def _spacing(args: dict) -> dict:
@@ -920,24 +1029,33 @@ def _schedule_clips_execute(args: dict) -> str:
     """Carry out a schedule. Offered to the model since 2026-09-22 (HUMAN_ONLY
     in server/agent.py is empty on purpose), so the tool description asks for
     the plan and a clear yes first."""
-    body = {
-        "clip_ids": list(args.get("clip_ids") or []),
-        "platforms": [p for p in (args.get("platforms") or ["youtube"]) if p],
-        "hashtags": [h for h in (args.get("hashtags") or []) if h],
-        **_spacing(args),
-    }
-    if args.get("start_at"):
-        body["start_at"] = args["start_at"]
+    try:
+        body = {**schedule_body(args, list(args.get("clip_ids") or [])), "channel_rule": "named"}
+    except PublishError as e:
+        return f"That was refused: {e.message}"
     out = _request("POST", "/woopsocial/batch", body)
     started = out.get("started") or []
     skipped = out.get("skipped") or []
     lines = [f"Scheduled {len(started)} clip(s)."]
+    for row in out.get("waiting") or []:
+        # In the schedule, and sent by the app itself: not to be sent again.
+        lines.append(f"  clip {row['clip_id']} not sent yet, it is in Schedule: {row['reason']}")
     for row in skipped:
         lines.append(f"  clip {row['clip_id']} skipped: {row['reason']}")
     return chr(10).join(lines)
 
 
 def _publish_plan(args: dict) -> str:
+    try:
+        wanted = targets.choice_from_args(args)
+    except PublishError as e:
+        return f"That was refused: {e.message}"
+    if wanted is not None:
+        # The direct upload has one channel, the default one in Settings.
+        return ("That was refused: this plan always posts to the default YouTube channel, so it can't take a "
+                "channel. youtube_status names that channel. If it is the one asked for, call publish_plan again "
+                "without the channel. If not, use schedule_clips_plan with accounts, or ask the person to change "
+                "the default channel in Settings.")
     body = {"clip_ids": list(args.get("clip_ids") or [])}
     for key in ("start_at", "every_hours", "privacy"):
         if args.get(key) is not None:
@@ -1492,6 +1610,15 @@ TOOLS: list[dict] = [
                     "items": {"type": "string"},
                     "description": "Added to every clip in the run. The # is optional.",
                 },
+                "accounts": {
+                    "type": "object",
+                    "additionalProperties": {"type": "string"},
+                    "description": "Which account each platform posts to, by username or id, "
+                    "e.g. {\"youtube\": \"mysecondchannel\"}, commas between several. Always set "
+                    "it when the person names a channel, and write \"all\" when they want every "
+                    "connected account of a platform. If they didn't say, leave it out, never "
+                    "guess. woopsocial_status lists the accounts.",
+                },
             },
         },
         "handler": _schedule_clips_plan,
@@ -1513,6 +1640,15 @@ TOOLS: list[dict] = [
                 "every_hours": {"type": "number"},
                 "start_at": {"type": "string"},
                 "hashtags": {"type": "array", "items": {"type": "string"}},
+                "accounts": {
+                    "type": "object",
+                    "additionalProperties": {"type": "string"},
+                    "description": "Which account each platform posts to, by username or id, "
+                    "e.g. {\"youtube\": \"mysecondchannel\"}, commas between several. Always set "
+                    "it when the person names a channel, and write \"all\" when they want every "
+                    "connected account of a platform. If they didn't say, leave it out, never "
+                    "guess. woopsocial_status lists the accounts.",
+                },
             },
             "required": ["clip_ids"],
         },
@@ -1558,6 +1694,11 @@ TOOLS: list[dict] = [
                 "add_to_queue": {
                     "type": "boolean",
                     "description": "Next free slot of their queue. Cannot be used with scheduled_date.",
+                },
+                "profile": {
+                    "type": "string",
+                    "description": "Which Upload-Post profile to post from. Leave out for the one "
+                    "in Settings. It must already exist.",
                 },
             },
             "required": ["clip_id", "platforms"],
@@ -1727,6 +1868,15 @@ TOOLS: list[dict] = [
                         "they ask you to process a video AND publish it: the "
                         "clips do not exist yet while you are replying, so "
                         "there is nothing to publish until the job completes."
+                    ),
+                },
+                "accounts": {
+                    "type": "object",
+                    "additionalProperties": {"type": "string"},
+                    "description": (
+                        "With publish_when_done: which account each platform posts to, by "
+                        "username or id, e.g. {\"youtube\": \"mysecondchannel\"}, or \"all\". "
+                        "Needed when several accounts of a platform are connected."
                     ),
                 },
                 "watermark": {

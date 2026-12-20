@@ -2,11 +2,11 @@ import { useEffect, useRef, useState } from 'react'
 import { api, errorText } from '../../lib/api'
 import { discord, type Destination } from '../../lib/campaigns'
 import type { Watch, WatchPublish } from '../../lib/types'
-import { WOOPSOCIAL_PLATFORMS } from '../../lib/uploadpost'
+import { WOOPSOCIAL_PLATFORMS, platformLabel } from '../../lib/uploadpost'
 import { t } from '../../lib/i18n'
 import WatchPlatformOptions, { type PlatformOverrides } from './WatchPlatformOptions'
 import WatchSchedule, { type ScheduleValue } from './WatchSchedule'
-import { woopTargetLabel, type WoopAccount } from '../../lib/woopTargets'
+import { keptIds, watchPick, woopTargetLabel, type WoopAccount } from '../../lib/woopTargets'
 
 /** Whether WoopSocial can publish, and which accounts it has. Null while
  *  loading. Shared by the add form and each channel's settings, so both offer
@@ -66,6 +66,7 @@ export default function WatchPublishSettings({
   const p = watch.publish
   const [mode, setMode] = useState(p.mode)
   const [platforms, setPlatforms] = useState<string[]>(p.platforms)
+  const [accounts, setAccounts] = useState<Record<string, string | string[]>>(p.accounts ?? {})
   const [schedule, setSchedule] = useState<ScheduleValue>({
     max_posts: p.max_posts ?? 0,
     spread: p.spread ?? true,
@@ -129,7 +130,8 @@ export default function WatchPublishSettings({
           ai_hashtags: aiHashtags,
           footer,
           discord_destination_id: discordDestination,
-          overrides
+          overrides,
+          accounts
         },
         backlog,
         ...(clipWatch ? { min_views: minViews, lookback_days: lookbackDays, max_pending: maxPending } : { min_minutes: minMinutes })
@@ -147,7 +149,7 @@ export default function WatchPublishSettings({
   // Every change saves itself a moment later: one panel, no button to forget.
   // Only real changes, compared with what was last saved.
   const current = JSON.stringify([
-    mode, platforms, schedule, hashtags, aiHashtags, footer, overrides, backlog, minMinutes, minViews, lookbackDays, maxPending, discordDestination
+    mode, platforms, schedule, hashtags, aiHashtags, footer, overrides, backlog, minMinutes, minViews, lookbackDays, maxPending, discordDestination, accounts
   ])
   const lastSaved = useRef(current)
   useEffect(() => {
@@ -242,6 +244,61 @@ export default function WatchPublishSettings({
                   ))}
                 </div>
               )}
+              {woop &&
+                platforms.map((id) => {
+                  const mine = woop.accounts.filter((a) => a.platform === id)
+                  // One that isn't connected any more is shown as such: its
+                  // clips wait for a new pick, they never go to all of them.
+                  // "All" is the accounts connected when it was saved: one
+                  // connected since is not in it until picked again.
+                  const value = watchPick(id, woop.accounts, accounts[id])
+                  const gone = value === 'gone'
+                  const kept = mine.filter((a) => keptIds(accounts[id]).includes(a.id))
+                  if (mine.length < 2 && !['gone', 'kept', 'pick'].includes(value)) return null
+                  return (
+                    <label key={`to-${id}`} className="flex items-center gap-2 text-sm">
+                      <span
+                        className="text-xs text-muted w-36 shrink-0"
+                        title={t('Which of your connected accounts this platform posts to.')}
+                      >
+                        {t('Post to')} ({platformLabel(id)})
+                      </span>
+                      <select
+                        className="input !py-1 text-sm flex-1"
+                        value={value}
+                        onChange={(e) => {
+                          const picked = e.target.value
+                          const all = mine.map((a) => a.id)
+                          setAccounts((c) => ({ ...c, [id]: picked === '' ? all : picked }))
+                        }}
+                      >
+                        {gone && (
+                          <option value="gone" disabled>
+                            {t('Not connected any more. Pick an account.')}
+                          </option>
+                        )}
+                        {value === 'pick' && (
+                          <option value="pick" disabled>
+                            {t('Pick an account')}
+                          </option>
+                        )}
+                        {value === 'kept' && (
+                          <option value="kept">
+                            {kept.map((a) => `@${(a.username || a.id).replace(/^@/, '')}`).join(', ')}
+                          </option>
+                        )}
+                        <option value="">
+                          {t('All')} {platformLabel(id)} {t('accounts')}
+                        </option>
+                        {mine.map((a) => (
+                          <option key={a.id} value={a.id}>
+                            {a.username ? `@${a.username.replace(/^@/, '')}` : a.id}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  )
+                })}
             </div>
           )}
 

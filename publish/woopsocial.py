@@ -29,12 +29,16 @@ import urllib.request
 from collections.abc import Callable
 from pathlib import Path
 
+from publish import targets
 from publish.errors import (
     AuthRequired,
+    MediaGone,
     NotConnected,
+    PostGone,
     PublishError,
     QuotaExceeded,
     RateLimited,
+    StorageFull,
 )
 from publish.multipart import encode as _encode_multipart
 from publish.uploadpost import FanOutResult, PlatformOutcome
@@ -75,10 +79,63 @@ class WoopSocialError(PublishError):
     """A WoopSocial failure that is not one of the shared classes."""
 
 
+# What a full media library looks like. WoopSocial documents no storage error,
+# so this is a pattern rather than a code: a code naming STORAGE, or a storage
+# word with a fullness word close to it in the same sentence ("storage limit
+# exceeded", "not enough space"), never "credit". "space" counts only as a
+# whole word, so "workspace", "whitespace", "namespace" and "spaces" never
+# match, and a validation error ("must not exceed 100 characters") has no
+# storage word at all. 401 and 429 are never storage. A miss is the safe side:
+# a plain error, nothing freed.
+_STORAGE_WORD = r"(?:storage|disk|media library|(?<![a-z])space(?![a-z]))"
+_FULL_WORD = r"(?:full|limit|exceed(?:s|ed)?|quota|insufficient|not enough|reached|no room|out of|used up)"
+_STORAGE_FULL = re.compile(
+    rf"{_STORAGE_WORD}[^.;:!?\n]{{0,40}}?{_FULL_WORD}|{_FULL_WORD}[^.;:!?\n]{{0,40}}?{_STORAGE_WORD}"
+)
+
+# Logged once per run, redacted, so the pattern can be checked against the
+# real answer the first time one arrives.
+_storage_logged = False
+
+
+def _code_of(payload: dict) -> str:
+    code = payload.get("code") or ""
+    inner = payload.get("error")
+    if not code and isinstance(inner, dict):
+        code = inner.get("code") or ""
+    return str(code)
+
+
+def _is_storage_full(status: int, code: str, text: str) -> bool:
+    if not ((400 <= status < 500 and status not in (401, 429)) or status == 507):
+        return False
+    lowered = text.lower()
+    if "credit" in lowered:
+        return False
+    if "STORAGE" in code.upper():
+        return True
+    return bool(_STORAGE_FULL.search(lowered))
+
+
 def _classify(status: int, payload: dict, body: str) -> PublishError:
+    global _storage_logged
+    inner = payload.get("error")
     detail = str(
-        payload.get("message") or payload.get("error_message") or payload.get("error") or payload.get("detail") or body
+        payload.get("message") or payload.get("error_message")
+        or (inner.get("message") if isinstance(inner, dict) else inner)
+        or payload.get("detail") or body
     )[:500]
+    code = _code_of(payload)
+
+    if _is_storage_full(status, code, f"{code} {detail} {body}"):
+        if not _storage_logged:
+            _storage_logged = True
+            print(f"  WoopSocial storage answer ({status}): {code} {detail[:300]}")
+        return StorageFull("There is no room left on WoopSocial for this clip.", detail=detail)
+    if status == 404 and code.upper() == "POST_NOT_FOUND":
+        return PostGone("Removed on WoopSocial.", detail=detail)
+    if status == 404 and code.upper() == "MEDIA_NOT_FOUND":
+        return MediaGone("That upload is no longer on WoopSocial.", detail=detail)
 
     if status == 401 or status == 403:
         return AuthRequired(
@@ -196,9 +253,9 @@ class WoopSocialClient:
                 parsed = json.loads(body) if body else {}
             except ValueError:
                 parsed = {}
-            raise _classify(
-                int(e.code), parsed if isinstance(parsed, dict) else {}, body
-            ) from e
+            err = _classify(int(e.code), parsed if isinstance(parsed, dict) else {}, body)
+            err.status = int(e.code)   # so a caller can tell a plain 404 apart
+            raise err from e
         except urllib.error.URLError as e:
             err = WoopSocialError(
                 "Could not reach WoopSocial. Check your internet connection.",
@@ -297,6 +354,50 @@ class WoopSocialClient:
     def get_post(self, post_id: str) -> dict:
         return self._request("GET", f"/posts/{_safe_id(post_id)}")
 
+    def _paged(self, path: str, params: dict, *, key: str, max_pages: int = 50) -> list[dict]:
+        """Every item of a cursor-paged list, following nextCursor."""
+        out: list[dict] = []
+        cursor = ""
+        for _ in range(max_pages):
+            got = self._request("GET", path, params={**params, "cursor": cursor or None})
+            if isinstance(got, list):
+                out.extend(i for i in got if isinstance(i, dict))
+                return out
+            items = got.get(key) or got.get("data") or []
+            out.extend(i for i in items if isinstance(i, dict))
+            cursor = str(got.get("nextCursor") or "")
+            if not cursor:
+                return out
+        # Ran past the page cap: say so rather than hand back a partial list
+        # that a caller could read as complete.
+        raise WoopSocialError("WoopSocial's list was longer than Clips Kitty reads in one go.")
+
+    def posts_by_ids(self, project_id: str, post_ids: list[str]) -> list[dict]:
+        """One entry per target account for each of these posts (read only).
+
+        Asked in groups of 50, the most the filter is meant to carry."""
+        ids = [_safe_id(str(p)) for p in post_ids if p]
+        out: list[dict] = []
+        for i in range(0, len(ids), 50):
+            out += self._paged(
+                "/social-account-posts",
+                {"projectId": project_id, "postId": ",".join(ids[i:i + 50]), "limit": 100},
+                key="socialAccountPosts",
+            )
+        return out
+
+    def open_posts(self, project_id: str, statuses=("NOT_STARTED", "SENDING", "FAILED"),
+                   account_id: str = "") -> list[dict]:
+        """Every post entry in these delivery states, all pages (read only)."""
+        params = {"projectId": project_id, "deliveryStatus": ",".join(statuses), "limit": 100}
+        if account_id:
+            params["socialAccountId"] = _safe_id(account_id)
+        return self._paged("/social-account-posts", params, key="socialAccountPosts")
+
+    def delete_media(self, media_id: str) -> None:
+        """Delete one upload from the media library. Never a clip in the app."""
+        self._request("DELETE", f"/media/{_safe_id(media_id)}")
+
     def social_account_posts(self, account_ids: list[str], *, limit: int = 100) -> list[dict]:
         """The newest posts on some connected accounts, one entry per account."""
         ids = ",".join(_safe_id(str(a)) for a in account_ids if a)
@@ -308,6 +409,17 @@ class WoopSocialClient:
         if isinstance(got, list):
             return got
         return got.get("socialAccountPosts") or got.get("data") or []
+
+
+def _media_missing(e: Exception) -> bool:
+    """WoopSocial says the media a post names isn't there (deleted on the
+    site): a 404 MEDIA_NOT_FOUND, or a refused post whose message says so."""
+    if isinstance(e, MediaGone):
+        return True
+    if isinstance(e, StorageFull) or getattr(e, "retryable", False):
+        return False
+    text = f"{getattr(e, 'message', '')} {getattr(e, 'detail', '')}".lower()
+    return "media" in text and any(w in text for w in ("not found", "does not exist", "unknown"))
 
 
 def _readable_error(raw: str) -> str:
@@ -428,8 +540,21 @@ def build_post(
     }
 
 
-def parse_post(payload: dict) -> FanOutResult:
+def split_label(published: list[str], failed: list[str], total: int) -> str:
+    """Where a post to several accounts of one platform went: which account has
+    it and which doesn't when it split, else just how many accounts."""
+    if published and failed and all(published) and all(failed):
+        def names(group):
+            return ", ".join("@" + n.lstrip("@") for n in group)
+
+        return f"Posted on {names(published)}, failed on {names(failed)}"
+    return f"{total} accounts"
+
+
+def parse_post(payload: dict, labels: dict[str, str] | None = None) -> FanOutResult:
     """Normalise a post response into the same per-platform shape as Upload-Post.
+
+    `labels` ({account id: name}) names the accounts, when they are known.
 
     Both providers report through `FanOutResult`, so everything above this —
     the database rows, the UI, the status polling — stays provider-agnostic.
@@ -473,10 +598,86 @@ def parse_post(payload: dict) -> FanOutResult:
                     child.get("externalPostUrl") or child.get("permalink") or child.get("url") or ""
                 ),
                 error=_readable_error(str(error)) if state == "failed" else "",
+                account_id=str(child.get("socialAccountId") or ""),
+                account_label=(labels or {}).get(str(child.get("socialAccountId") or ""), ""),
+                child_id=str(child.get("socialAccountPostId") or ""),
             )
         )
-    result.outcomes.sort(key=lambda o: o.platform)
+    result.outcomes = combine_outcomes(result.outcomes)
     return result
+
+
+def combined_state(states) -> str:
+    """One state for several children of one platform: failed if any failed,
+    else still going if any is not done, else published."""
+    states = list(states)
+    if any(s == "failed" for s in states):
+        return "failed"
+    if any(s in ("queued", "processing") for s in states):
+        return "processing" if any(s == "processing" for s in states) else "queued"
+    return "published" if states else "queued"
+
+
+def combine_outcomes(outcomes: list[PlatformOutcome]) -> list[PlatformOutcome]:
+    """One outcome per platform.
+
+    A post sent to every account of a platform (two YouTube channels, say) has
+    a child per account, and the app keeps one row per clip and platform.
+    Before, the last child silently won, so a failure on one channel could be
+    hidden by the other's success. Now: failed if any failed, the first
+    published link, and "2 accounts" as where it went."""
+    by_platform: dict[str, list[PlatformOutcome]] = {}
+    for o in outcomes:
+        by_platform.setdefault(o.platform, []).append(o)
+    out: list[PlatformOutcome] = []
+    for platform, group in by_platform.items():
+        if len(group) == 1:
+            out.append(group[0])
+            continue
+        state = combined_state(o.state for o in group)
+        published = [o for o in group if o.state == "published"]
+        failed = [o for o in group if o.state == "failed"]
+        first = published[0] if published else group[0]
+        out.append(PlatformOutcome(
+            platform=platform,
+            state=state,
+            post_id=first.post_id,
+            post_url=first.post_url,
+            error=failed[0].error if failed else "",
+            account_id=",".join(o.account_id for o in group if o.account_id),
+            account_label=split_label([o.account_label for o in published],
+                                      [o.account_label for o in failed], len(group)),
+            child_id=",".join(o.child_id for o in group if o.child_id),
+        ))
+    out.sort(key=lambda o: o.platform)
+    return out
+
+
+def pick_accounts(accounts: list[dict], chosen) -> list[dict]:
+    """Keep only the chosen accounts of each platform that has a choice.
+
+    `chosen` maps a platform to an account id or name, or a list of them, in
+    any form publish/targets.py reads. A platform left out, or given "" /
+    "all", keeps every account of it. One that can't be understood or isn't
+    connected is refused: falling back to all of them would post to a channel
+    the person did not pick."""
+    choice = targets.read_accounts(chosen)
+    rows = account_rows(accounts)
+    platforms = list(dict.fromkeys([r["platform"] for r in rows if r["platform"]] + [p for p in choice if p]))
+    picked = targets.match_accounts(choice, rows, platforms)
+    keep = {r["id"] for p, group in picked.items() for r in group}
+    by_id = {r["id"]: r["platform"] for r in rows}
+    return [a for a in accounts
+            if by_id.get(str(a.get("id") or ""), "") not in picked or str(a.get("id") or "") in keep]
+
+
+def account_rows(accounts: list[dict]) -> list[dict]:
+    """WoopSocial's accounts with the app's platform keys, for publish/targets.py."""
+    return [
+        {"id": str(a.get("id") or ""), "username": str(a.get("username") or ""),
+         "platform": FROM_PLATFORM.get(str(a.get("platform") or "").upper(), "")}
+        for a in accounts
+    ]
 
 
 class WoopSocialPublisher:
@@ -497,6 +698,22 @@ class WoopSocialPublisher:
         self.client = client
         self.project_id = project_id
         self.smaller_copy = smaller_copy
+        # Called with the bytes wanted when WoopSocial answers that its storage
+        # is full; returns how many of the app's own copies of already-posted
+        # clips it freed (server/woopsocial_space.py). Unset, a full library is
+        # reported as it always was.
+        self.on_storage_full: Callable[[int], int] | None = None
+        # How many copies the last start() had freed, for the message shown
+        # when even that was not enough.
+        self.freed = 0
+        self._uploaded_bytes = 0
+        # Called with (media_id, bytes) the moment an upload lands, before any
+        # post exists, so the caller can keep it in its ledger. None: nothing.
+        self.on_uploaded: Callable[[str, int], None] | None = None
+        # An earlier upload of this same clip that no post took, to use
+        # instead of uploading again. Used by the next start() only; if
+        # WoopSocial no longer has it, the clip is uploaded afresh.
+        self.reuse_media = ""
 
     def start(
         self,
@@ -508,7 +725,15 @@ class WoopSocialPublisher:
         scheduled_for: str = "",
         overrides: dict[str, dict] | None = None,
         on_media: Callable[[str], None] | None = None,
+        accounts: dict | None = None,
     ) -> FanOutResult:
+        """Upload the clip and create one post for it.
+
+        `accounts` ({platform: account id, or a list of ids}) narrows a
+        platform to the accounts chosen in "Post to". A platform with no
+        choice goes to every connected account of it, as before. A chosen id
+        that is not connected is refused, never widened to all accounts."""
+        self.freed = 0
         if not self.project_id:
             raise NotConnected(
                 "No WoopSocial project is set up yet. Open Manage Social Accounts "
@@ -518,38 +743,90 @@ class WoopSocialPublisher:
         if not wanted:
             raise WoopSocialError("Pick at least one platform WoopSocial can post to.")
 
+        chosen = {k: v for k, v in targets.read_accounts(accounts).items() if not k or k in wanted}
         accounts = [
             a
             for a in self.client.social_accounts(self.project_id)
             if FROM_PLATFORM.get(str(a.get("platform") or "").upper()) in wanted
         ]
+        if chosen:
+            accounts = pick_accounts(accounts, chosen)
         if not accounts:
             raise NotConnected(
                 "None of those platforms are connected to WoopSocial yet. "
                 "Open Manage Social Accounts to connect them."
             )
+        labels = {str(a.get("id") or ""): str(a.get("username") or "") for a in accounts}
 
-        media_id = self._upload(video)
-        if on_media is not None:
-            # Before the post exists, so a caller can find it again by its media
-            # if nothing after this line gets the chance to run.
-            on_media(media_id)
-        got = self.client.create_post(
-            build_post(
-                media_id=media_id,
+        size = video.stat().st_size
+        reused, self.reuse_media = str(self.reuse_media or ""), ""
+
+        def fresh_upload() -> str:
+            try:
+                got_id = self._upload(video)
+            except StorageFull:
+                if not self._make_room(size):
+                    raise
+                got_id = self._upload(video)   # a second "full" is raised as it is
+            if self.on_uploaded is not None:
+                self.on_uploaded(got_id, self._uploaded_bytes)
+            return got_id
+
+        def create(got_id: str) -> dict:
+            if on_media is not None:
+                # Before the post exists, so a caller can find it again by its
+                # media if nothing after this line gets the chance to run.
+                on_media(got_id)
+            body = build_post(
+                media_id=got_id,
                 text=text,
                 accounts=accounts,
                 title=title,
                 scheduled_for=scheduled_for,
                 overrides=overrides,
             )
-        )
+            try:
+                return self.client.create_post(body)
+            except StorageFull:
+                # Making room never frees an upload no post has taken yet (it
+                # has no post in the ledger), so the same media id is used again.
+                if not self._make_room(size):
+                    raise
+                return self.client.create_post(body)
+
+        if reused:
+            media_id = reused
+            self._uploaded_bytes = 0
+            try:
+                got = create(media_id)
+            except PublishError as e:
+                if not _media_missing(e):
+                    raise
+                # That upload is no longer on WoopSocial: upload afresh.
+                media_id = fresh_upload()
+                got = create(media_id)
+        else:
+            media_id = fresh_upload()
+            got = create(media_id)
         result = parse_post(got)
+        result.media_id = media_id
+        result.media_bytes = self._uploaded_bytes
+        for outcome in result.outcomes:
+            if outcome.account_id and not outcome.account_label:
+                outcome.account_label = labels.get(outcome.account_id, "")
         if not result.outcomes:
-            linked = {
-                FROM_PLATFORM[str(a["platform"]).upper()] for a in accounts
-            }
-            result.outcomes = [PlatformOutcome(platform=p) for p in sorted(linked)]
+            linked: dict[str, list[dict]] = {}
+            for a in accounts:
+                linked.setdefault(FROM_PLATFORM[str(a["platform"]).upper()], []).append(a)
+            result.outcomes = [
+                PlatformOutcome(
+                    platform=p,
+                    account_id=",".join(str(a.get("id") or "") for a in group),
+                    account_label=(str(group[0].get("username") or "") if len(group) == 1
+                                   else f"{len(group)} accounts"),
+                )
+                for p, group in sorted(linked.items())
+            ]
         # A platform the user asked for with no connected account is skipped,
         # not failed — the same distinction Upload-Post makes.
         for missing in sorted(wanted - {o.platform for o in result.outcomes}):
@@ -563,11 +840,23 @@ class WoopSocialPublisher:
         result.outcomes.sort(key=lambda o: o.platform)
         return result
 
+    def _make_room(self, need_bytes: int) -> bool:
+        """Ask the caller to free space; True when anything was freed."""
+        if self.on_storage_full is None:
+            return False
+        try:
+            freed = int(self.on_storage_full(int(need_bytes)) or 0)
+        except PublishError:
+            freed = 0
+        self.freed += freed
+        return freed > 0
+
     def _upload(self, video: Path) -> str:
         """Upload the clip, or with smaller_copy on, a copy under the limit
         of one that is over it. The copy is made in a temporary folder and
         deleted once it is uploaded, or once the upload failed."""
         if not self.smaller_copy or video.stat().st_size <= SINGLE_UPLOAD_MAX_BYTES:
+            self._uploaded_bytes = video.stat().st_size
             return self.client.upload_media(video, self.project_id)
         from video import export_presets
 
@@ -581,20 +870,35 @@ class WoopSocialPublisher:
                     f"That clip is {size_mb} MB, over the 100 MB WoopSocial takes, and a smaller "
                     f"copy couldn't be made: {e}"
                 ) from e
+            self._uploaded_bytes = copy.stat().st_size
             return self.client.upload_media(copy, self.project_id)
 
     def check(self, post_id: str) -> FanOutResult:
-        result = parse_post(self.client.get_post(post_id))
+        # A post deleted on WoopSocial raises PostGone (404 POST_NOT_FOUND).
+        payload = self.client.get_post(post_id)
+        result = parse_post(payload)
+        if any(o.state == "failed" and o.post_url for o in result.outcomes):
+            # Two accounts, one posted and one failed: say which is which.
+            try:
+                accounts = self.client.social_accounts(self.project_id)
+            except PublishError:
+                accounts = []
+            result = parse_post(payload, {str(a.get("id") or ""): str(a.get("username") or "")
+                                          for a in accounts})
         if not result.request_id:
             result.request_id = post_id
         return result
 
-    def find_by_media(self, media_id: str, platforms: list[str]) -> FanOutResult | None:
+    def find_by_media(self, media_id: str, platforms: list[str],
+                      skip=()) -> FanOutResult | None:
         """The post that carries this uploaded clip, if one was ever created.
 
         Answers the one question a crash between creating a post and recording
         it leaves open. WoopSocial takes no reference of ours, but every post
-        names its media, and each upload is used by exactly one post."""
+        names its media. One upload can be shared by the posts of one clip on
+        different platforms, so only these platforms' accounts are read, and
+        posts already known (`skip`, post ids) are passed over."""
+        skip = {str(s) for s in skip if s}
         wanted = {PLATFORMS[p] for p in platforms if p in PLATFORMS}
         accounts = [
             str(a.get("id") or "")
@@ -604,6 +908,7 @@ class WoopSocialPublisher:
         for entry in self.client.social_account_posts(accounts):
             for item in entry.get("content") or []:
                 for media in (item or {}).get("media") or []:
-                    if str((media or {}).get("mediaId") or "") == media_id and entry.get("postId"):
+                    if (str((media or {}).get("mediaId") or "") == media_id and entry.get("postId")
+                            and str(entry["postId"]) not in skip):
                         return self.check(str(entry["postId"]))
         return None

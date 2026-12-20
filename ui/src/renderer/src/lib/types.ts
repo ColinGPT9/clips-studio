@@ -1322,6 +1322,10 @@ export interface StudioEvent {
   type: 'progress' | 'job' | 'model_pull' | 'queue' | 'publish' | 'automation' | 'clip_replaced' | 'export'
   /** export only: the export job as it is now. */
   export?: ExportJob
+  /** The posting schedule's events only (server/events.py): when it happened
+   *  (unix seconds) and its id, so it is told once. */
+  at?: number
+  event_id?: string
   // Clips Kitty Editor (editor suite K2) also sends 'editor_project' (a
   // project being made), 'clip_file_replaced' (an export taken in as a clip's
   // video), 'editor_export' (an export saved to a folder) and
@@ -1480,6 +1484,10 @@ export interface WatchPublish {
   footer: string
   overrides: Record<string, Record<string, string | boolean>>
   discord_destination_id?: number | null
+  /** "Post to": platform to WoopSocial account id, or the exact ids ("All"
+   *  is the ones connected when it was saved). Absent or "": an older
+   *  version's "every account", kept as ids the first time they are read. */
+  accounts?: Record<string, string | string[]>
 }
 
 export interface Watch {

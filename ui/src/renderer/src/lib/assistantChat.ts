@@ -29,6 +29,9 @@ export interface ChatTurn {
   action?: { kind: 'remake'; path: string; name: string }
   /** Under a status line: an example that fills the message box. */
   suggest?: string
+  /** The engine's note on the plan card this reply made, sent back with the
+   *  next message so a change to the plan keeps the rest. Not shown. */
+  planNote?: string
   /** Under a reply: the app's own line when an animation it asked for was
    *  not made, with the reason (never sent back to the model). */
   notice?: string
@@ -76,6 +79,13 @@ export interface AnimProgress {
   at: number
 }
 
+/** A connected channel on the plan card, with its tick. */
+export interface PlanChannel {
+  id: string
+  name: string
+  ticked: boolean
+}
+
 /** A social-platform schedule is a different plan from a YouTube one:
  *  different confirm, different wording. Null means the YouTube kind. */
 export interface ChatSchedule {
@@ -87,6 +97,14 @@ export interface ChatSchedule {
   /** When the first post goes out, as the plan worked it out. Empty means now. */
   start_at: string
   hashtags: string[]
+  /** The account chosen for a platform (its id, or several). A platform left
+   *  out goes to every connected account of it. */
+  accounts: Record<string, string | string[]>
+  /** For the card: the names of the accounts each platform goes to. */
+  account_labels: Record<string, string>
+  /** The channels to tick, for each platform with several connected. What is
+   *  ticked is what gets posted; nothing ticked means pick one first. */
+  channels: Record<string, PlanChannel[]>
 }
 
 export interface ChatState {
@@ -198,22 +216,134 @@ export function animationNotice(
   return `${lead} ${tr(reason)}`
 }
 
+/** AI Chat's reply when the plan card has channels to tick: the card says
+ *  where the posts go, never the model (server/agent.py PLAN_LINE). `before`
+ *  is what else that reply did, in the tools' own words. */
+export function planLine(before: string, tr: (s: string) => string): string {
+  const line = tr(
+    'The plan is on the card below. Nothing has been posted yet. It goes to the channels on the card, when you press its button.'
+  )
+  return [before, line].filter(Boolean).join('\n\n')
+}
+
+/** The platforms on the card that still need a channel ticked. */
+export function openPlatforms(schedule: ChatSchedule | null): string[] {
+  return Object.entries(schedule?.channels ?? {})
+    .filter(([, group]) => !group.some((c) => c.ticked))
+    .map(([platform]) => platform)
+}
+
+export function tickChannel(schedule: ChatSchedule, platform: string, id: string, ticked: boolean): ChatSchedule {
+  const group = schedule.channels[platform] ?? []
+  return {
+    ...schedule,
+    channels: { ...schedule.channels, [platform]: group.map((c) => (c.id === id ? { ...c, ticked } : c)) }
+  }
+}
+
+/** The accounts the button sends: exactly the ticked ones. */
+export function planAccounts(schedule: ChatSchedule): Record<string, string | string[]> {
+  const out = { ...schedule.accounts }
+  for (const [platform, group] of Object.entries(schedule.channels)) {
+    const ids = group.filter((c) => c.ticked).map((c) => c.id)
+    out[platform] = ids.length === 1 ? ids[0] : ids
+  }
+  return out
+}
+
+/** The account names a platform goes to, for the card's first line. */
+export function planNames(schedule: ChatSchedule, platform: string): string {
+  const group = schedule.channels[platform]
+  const names = group
+    ? group.filter((c) => c.ticked).map((c) => c.name)
+    : [schedule.account_labels[platform]].filter(Boolean)
+  return names.map((n) => `@${n.replace(/^@/, '')}`).join(', ')
+}
+
+/** After the button was refused: the card's channels as they are connected
+ *  now. Where a ticked one is gone, or a platform had no boxes yet, nothing is
+ *  ticked: the person picks again. */
+export function freshChannels(
+  schedule: ChatSchedule,
+  connected: { id: string; platform: string; username: string }[]
+): ChatSchedule {
+  const channels: Record<string, PlanChannel[]> = {}
+  const accounts = { ...schedule.accounts }
+  for (const platform of schedule.platforms) {
+    const now = connected.filter((a) => a.platform === platform)
+    const had = schedule.channels[platform]
+    const chosen = had ? had.filter((c) => c.ticked).map((c) => c.id) : [accounts[platform] ?? []].flat()
+    const gone = chosen.some((id) => !now.some((a) => a.id === id))
+    if (!now.length && had) channels[platform] = had // all gone: the send says so
+    // One channel, the one this plan was made for: nothing to tick. With
+    // none kept (connected since the plan, or not known then), it is ticked
+    // by the person first.
+    if (!now.length || (!had && now.length < 2 && chosen.length && !gone)) continue
+    delete accounts[platform]
+    channels[platform] = now.map((a) => ({
+      id: a.id,
+      name: a.username || a.id,
+      ticked: !gone && chosen.includes(a.id)
+    }))
+  }
+  return { ...schedule, accounts, channels }
+}
+
+/** What AI Chat says after "Schedule these". A clip that went out on one
+ *  platform and was left out on another is one clip, not one sent and one
+ *  skipped. */
+export function scheduledWords(
+  res: {
+    started: { clip_id: number }[]
+    waiting?: { clip_id: number; reason: string }[]
+    skipped: { clip_id: number; reason: string }[]
+  },
+  named: (id: number) => string,
+  tr: (s: string) => string
+): string {
+  const count = res.started.length
+  const parts = [`${tr('Scheduled')} ${count} ${tr(count === 1 ? 'clip' : 'clips')}.`]
+  const going = new Set([...res.started, ...(res.waiting ?? [])].map((r) => r.clip_id))
+  for (const row of res.waiting ?? []) parts.push(`${tr('Not sent yet')}, ${named(row.clip_id)}: ${tr(row.reason)}`)
+  for (const row of res.skipped) {
+    const lead = going.has(row.clip_id) ? `${tr('Not on every platform')},` : tr('Skipped')
+    parts.push(`${lead} ${named(row.clip_id)}: ${tr(row.reason)}`)
+  }
+  return parts.join(' ')
+}
+
 /** A tool result that says nothing changed: a refusal or a list of effects
  *  to pick from. Mirrors server/agent.py _NOTHING_CHANGED. */
 const NOTHING_CHANGED =
   /^(?:That was refused|Already tried in this reply|Not done|Not queued|Nothing was added|Nothing to change|That did not work|There is no tool|No ready-made effect|The AI model on this PC picks|Missing argument|The engine refused|Could not reach|This clip isn't open|That animation was)/i
+
+/** The plan card was cancelled or sent: no turn carries its note any more,
+ *  so the next message never tells the model a card is on the screen. */
+export function withoutPlanNotes(turns: ChatTurn[]): ChatTurn[] {
+  return turns.map((turn) => {
+    if (!turn.planNote) return turn
+    const { planNote: _dropped, ...rest } = turn
+    return rest
+  })
+}
 
 /** The earlier turns as the engine wants them: the words, and for each
  *  reply from the model its tool steps (name, whether it did something, the
  *  clip), so AI Chat knows what really changed (N6). Never the raw results. */
 export function historyFor(
   turns: ChatTurn[]
-): { role: string; content: string; steps?: { tool: string; ok: boolean; clip?: number }[] }[] {
+): {
+  role: string
+  content: string
+  steps?: { tool: string; ok: boolean; clip?: number }[]
+  plan?: string
+}[] {
   return turns.map((turn) => {
     if (turn.role !== 'assistant' || !turn.steps) return { role: turn.role, content: turn.text }
     return {
       role: turn.role,
       content: turn.text,
+      ...(turn.planNote ? { plan: turn.planNote } : {}),
       steps: turn.steps.map((s) => ({
         tool: s.tool,
         ok: !NOTHING_CHANGED.test(String(s.result ?? '').trim()),

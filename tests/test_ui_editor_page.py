@@ -553,7 +553,7 @@ def test_the_clips_pages_publish_shows_like_the_editors():
     assert "onPublish={() => void openPublish(() => setPublishOne(clip))}" in studio
     assert "onClick={() => void openPublish(() => setPublishing(true))}" in studio
     bar = studio[studio.index("onClick={() => void openPublish(() => setPublishing(true))}") - 400:]
-    assert bar.index("Publish all (") < bar.index("{publishReady && (")   # Publish all is outside the rule
+    assert bar.index("Publish all (") < bar.index("{publishSetup.schedule && (")   # Publish all is outside the rule
     opener = studio[studio.index("const openPublish = async"):]
     opener = opener[:opener.index("open()") + len("open()")]
     assert "setPublishSetup(await readPublishSetup())" in opener and "open()" in opener
@@ -576,7 +576,7 @@ def test_the_clips_pages_schedule_follows_a_newly_connected_account():
     assert "document.addEventListener('visibilitychange', onVisible)" in effect
     assert "window.removeEventListener('focus', read)" in effect
     assert "document.removeEventListener('visibilitychange', onVisible)" in effect
-    assert "{publishReady && (" in studio                     # Schedule still follows the setup
+    assert "{publishSetup.schedule && (" in studio                     # Schedule follows the setup
 
 
 def test_the_strip_keeps_projects_on_one_line_and_the_notice_gives_way_first():

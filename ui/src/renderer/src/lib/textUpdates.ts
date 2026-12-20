@@ -24,6 +24,8 @@ export interface PendingApproval {
   title: string
   line: string
   platforms: string[]
+  /** "Post to": platform to the chosen WoopSocial account id. */
+  accounts?: Record<string, string | string[]>
   first_slot: string
   thumbnail_url: string
   answer: string

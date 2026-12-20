@@ -1,3 +1,4 @@
+import type { historyFor } from './assistantChat'
 import type { WoopAccount } from './woopTargets'
 
 /** Whether the AI Chat box can run, on which model, and if not why. */
@@ -41,6 +42,7 @@ export interface AgentModelList {
   default: string
 }
 import type {
+  StudioEvent,
   AIModelList,
   AISignIn,
   AIStatus,
@@ -178,7 +180,8 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   })
   if (!res.ok) {
     const body = await res.text().catch(() => '')
-    throw new Error(`${res.status} ${path}: ${body.slice(0, 200)}`)
+    // JSON is kept whole, so errorText() can read the app's own sentence.
+    throw new Error(`${res.status} ${path}: ${body.slice(0, body.startsWith('{') ? 2000 : 200)}`)
   }
   return res.json() as Promise<T>
 }
@@ -552,7 +555,7 @@ export const api = {
     message: string,
     /** The words so far; each reply also carries its tool steps (name,
      *  whether it changed something, the clip), never their raw results. */
-    history: { role: string; content: string; steps?: { tool: string; ok: boolean; clip?: number }[] }[],
+    history: ReturnType<typeof historyFor>,
     /** The Generate bar's current toggles, so a job the assistant queues
      *  behaves like one started by hand. */
     defaults?: JobOptions,
@@ -577,6 +580,11 @@ export const api = {
       /** An animation asked for in this reply and not made or changed: the
        *  app's own reason (server/agent.py animation_failure). */
       animation_failed?: { tool: string; reason: string }
+      /** The plan card has channels to tick: the app writes the reply
+       *  (assistantChat.ts planLine), after what else was done. */
+      plan_line?: { before: string }
+      /** The plan for the next message (assistantChat.ts historyFor). */
+      plan_note?: string
     }>('/agent/chat', {
       method: 'POST',
       body: JSON.stringify({ message, history, defaults, model, context, run, ...extra })
@@ -1239,6 +1247,9 @@ export const api = {
       scheduled_date?: string
       timezone?: string
       add_to_queue?: boolean
+      /** "Post to": an existing Upload-Post profile; empty uses Settings'. */
+      profile?: string
+      remember_profile?: boolean
     }
   ) =>
     request<FanOut>(`/uploadpost/clips/${clipId}/publish`, {
@@ -1260,9 +1271,16 @@ export const api = {
     clip_ids: number[]
     platforms: string[]
     every_hours?: number
+    /** A daily plan around the posts already scheduled, as WoopSocial's. */
+    per_day?: number
+    gap_hours?: number
+    /** Clip id to the platforms it should skip, as WoopSocial's. */
+    exclude?: Record<string, string[]>
     start_at?: string
     timezone?: string
     add_to_queue?: boolean
+    profile?: string
+    remember_profile?: boolean
   }) =>
     request<{
       started: { clip_id: number; request_id: string }[]
@@ -1309,6 +1327,8 @@ export const api = {
       tags?: string[]
       overrides?: Record<string, Record<string, string>>
       scheduled_date?: string
+      /** "Post to": platform to account id ("all" or absent: every account). */
+      accounts?: Record<string, string>
     }
   ) =>
     request<FanOut>(`/woopsocial/clips/${clipId}/publish`, {
@@ -1335,10 +1355,18 @@ export const api = {
     exclude?: Record<string, string[]>
     /** Added to every clip in the run, on top of each clip's own. */
     hashtags?: string[]
+    /** "Post to": platform to account id, or several ("all" or absent: every
+     *  account). */
+    accounts?: Record<string, string | string[]>
+    /** 'card': a platform with several accounts and none ticked is refused. */
+    channel_rule?: 'card'
   }) =>
     request<{
       started: { clip_id: number; request_id: string; scheduled_for: string }[]
       skipped: { clip_id: number; reason: string }[]
+      /** Kept in the schedule and sent by the app itself: waiting for room,
+       *  or tried again after a hiccup. */
+      waiting?: { clip_id: number; reason: string; scheduled_for: string }[]
     }>('/woopsocial/batch', { method: 'POST', body: JSON.stringify(body) }),
 
   /** What is due, soonest first. Only rows that were given a time. */
@@ -1363,6 +1391,53 @@ export const api = {
       '/woopsocial/refresh',
       { method: 'POST' }
     ),
+
+  /** Every provider's posts still in the plan, soonest first. Posts removed
+   *  on the service are left out. */
+  publishSchedule: (provider = '') =>
+    request<{ posts: SchedulePost[] }>(
+      `/publish/schedule${provider ? `?provider=${encodeURIComponent(provider)}` : ''}`
+    ),
+  /** Read what WoopSocial and Upload-Post really have and update the rows.
+   *  Read only on the services' side. */
+  publishSync: (provider = '', retryWaiting = false) =>
+    request<PublishSyncResult>('/publish/sync', {
+      method: 'POST',
+      body: JSON.stringify({ provider, retry_waiting: retryWaiting })
+    }),
+  /** When the next `count` clips would go out on a daily plan: the times the
+   *  batch routes use, around the posts already scheduled. */
+  publishSlots: (provider: string, count: number, perDay: number, gapHours: number) =>
+    request<{ times: string[]; queued: number }>(
+      `/publish/slots?provider=${provider}&count=${count}&per_day=${perDay}&gap_hours=${gapHours}`
+    ),
+  /** What the posting schedule did lately, for an Activity feed that wasn't
+   *  open when it happened. */
+  publishActivity: () => request<{ events: StudioEvent[] }>('/publish/activity'),
+  /** The app's own uploads on WoopSocial, from its own records. */
+  woopSocialSpace: () => request<WoopSpace>('/woopsocial/space'),
+  /** "Free up space": removes the WoopSocial copies of clips already posted.
+   *  A dry run only counts them. Clips in Clips Kitty are never touched. */
+  woopSocialFreeSpace: (dryRun: boolean) =>
+    request<WoopFreeResult>('/woopsocial/space/free', {
+      method: 'POST',
+      body: JSON.stringify({ dry_run: dryRun })
+    }),
+  /** Try a failed or waiting post again, on either provider; the service is
+   *  asked first so nothing posts twice. */
+  publishRetry: (clipId: number, platforms: string[] = [], accounts?: Record<string, string>) =>
+    request<{
+      results: {
+        sent: boolean
+        reason: string
+        platform?: string
+        /** The channels to pick from, when the post can't tell by itself. */
+        choose?: { id: string; name: string }[]
+      }[]
+    }>('/publish/retry', {
+      method: 'POST',
+      body: JSON.stringify({ clip_id: clipId, platforms, ...(accounts ? { accounts } : {}) })
+    }),
 
   // ---- watched channels ----
   // A channel posts, its video is queued once, and its clips are published,
@@ -1665,4 +1740,54 @@ export const editorApi = {
       `/editor/projects/${id}/languages/apply`,
       { method: 'POST' }
     )
+}
+
+export interface SchedulePost {
+  clip_id: number
+  platform: string
+  state: string
+  scheduled_for: string
+  /** When a post with no set time was sent ('' for one with a time). */
+  sent_at: string
+  post_url: string
+  error: string
+  title: string
+  provider: string
+  request_id: string
+  account_label: string
+  error_kind: string
+  retries: number
+  retry_at: string
+  /** The WoopSocial copy of this clip was freed (the clip is still here). */
+  freed: boolean
+}
+
+export interface PublishSyncResult {
+  checked: number
+  changed: number
+  removed: number
+  published: number
+  failed: number
+  time_changed: number
+  errors: number
+  notes: string[]
+}
+
+export interface WoopSpace {
+  copies: number
+  bytes: number
+  bytes_unknown: number
+  freeable_hint: number
+  recently_freed: { clip_id: number; title: string; freed_at: string; reason: string }[]
+}
+
+export interface WoopFreeResult {
+  freed: { clip_id: number; title: string; bytes: number }[]
+  bytes: number
+  /** Copies freed, and how many clips they are copies of. */
+  count: number
+  clips: number
+  candidates: number
+  dry_run: boolean
+  error?: string
 }

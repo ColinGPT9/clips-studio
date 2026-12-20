@@ -10,6 +10,7 @@ in the middle of. A person pressing Publish (once=False) is unaffected.
 from pathlib import Path
 
 import pytest
+from fakes.woop_accounts import AccountsOnly
 
 from core.state import StateDB
 from publish import woopsocial as ws
@@ -40,7 +41,7 @@ class FakeWoop:
                 pass
 
             def start(self, video, *, platforms, title, text, scheduled_for="",
-                      overrides=None, on_media=None):
+                      overrides=None, on_media=None, accounts=None):
                 if fake.fail_before_upload:
                     raise fake.fail_before_upload
                 media = f"m{len(fake.posts) + 1}"
@@ -55,14 +56,14 @@ class FakeWoop:
                     raise Crash()
                 return fake.result(post)
 
-            def find_by_media(self, media_id, platforms):
+            def find_by_media(self, media_id, platforms, skip=()):
                 for post in fake.posts:
-                    if post["media"] == media_id:
+                    if post["media"] == media_id and post["id"] not in set(skip):
                         return fake.result(post)
                 return None
 
         monkeypatch.setattr(ws, "WoopSocialPublisher", Publisher)
-        monkeypatch.setattr(service, "make_client", lambda _d: object())
+        monkeypatch.setattr(service, "make_client", lambda _d: AccountsOnly())
         monkeypatch.setattr(service, "resolve_project", lambda _db, _c: "proj1")
 
     def result(self, post):
@@ -165,9 +166,21 @@ def test_only_the_platform_that_failed_is_sent_again(db, tmp_path, woop):
 
 def test_a_person_publishing_again_still_means_it(db, tmp_path, woop):
     ids = clips(db, tmp_path, 1)
+    woop.outcome = {"youtube": "published"}
     publish(db, tmp_path, ids)
     publish(db, tmp_path, ids)
     assert len(woop.posts) == 2
+
+
+def test_a_person_publishing_again_while_the_post_waits_is_left_out(db, tmp_path, woop):
+    """One row per clip and platform: a second send while the first still
+    waits would hide the first from the schedule, so it is left out and the
+    person is told why."""
+    ids = clips(db, tmp_path, 1)
+    publish(db, tmp_path, ids)
+    out = publish(db, tmp_path, ids)
+    assert len(woop.posts) == 1
+    assert "already has a post waiting" in out["skipped"][0]["reason"]
 
 
 def test_a_re_rendered_clip_counts_as_already_sent(db, tmp_path, woop):

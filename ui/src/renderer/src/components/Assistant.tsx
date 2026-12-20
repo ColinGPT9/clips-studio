@@ -1,22 +1,31 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { SERVER_ID } from '../lib/agentModels'
 import { AI_CHANGED, openAISetup } from '../lib/aiSetup'
-import { api, type AgentModelList, type EditorShape } from '../lib/api'
+import { api, errorText, type AgentModelList, type EditorShape } from '../lib/api'
 import {
   afterStoppedRun,
   animationNotice,
   chatState,
+  freshChannels,
   historyFor,
   newRunId,
+  openPlatforms,
+  planAccounts,
+  planLine,
+  planNames,
   plainReply,
   progressView,
+  scheduledWords,
   stopProgress,
   subscribeChat,
+  tickChannel,
   updateChat,
   watchProgress,
+  withoutPlanNotes,
   type AttachedVideo,
   type ChatSchedule,
-  type ChatTurn
+  type ChatTurn,
+  type PlanChannel
 } from '../lib/assistantChat'
 import {
   attachPath,
@@ -34,6 +43,7 @@ import { insertAtCursor } from '../lib/dictation'
 import { editorStore, openInEditor } from '../lib/editor'
 import { t } from '../lib/i18n'
 import { CHECKING, isChecking, pullPercent } from '../lib/modelPull'
+import { platformLabel } from '../lib/uploadpost'
 import { useEvents } from '../lib/useEvents'
 import AssistantModelPicker from './AssistantModelPicker'
 import MicButton from './MicButton'
@@ -408,7 +418,9 @@ export default function Assistant({
       } else {
         // An animation that wasn't made: the app's own line under the reply.
         const notice = animationNotice(res.animation_failed, t)
-        addTurn({ role: 'assistant', text: plainReply(res.reply) || t('Done.'), steps, ...(notice ? { notice } : {}) })
+        const reply = res.plan_line ? planLine(res.plan_line.before, t) : plainReply(res.reply)
+        addTurn({ role: 'assistant', text: reply || t('Done.'), steps, ...(notice ? { notice } : {}),
+          ...(res.plan_note ? { planNote: res.plan_note } : {}) })
         if (video) runStatusLast(line)
       }
       if (video) {
@@ -441,6 +453,9 @@ export default function Assistant({
           gap_hours?: number
           start_at?: string
           hashtags?: string[]
+          accounts?: Record<string, string | string[]>
+          account_labels?: Record<string, string>
+          channels?: Record<string, PlanChannel[]>
         }
         setSchedule(
           p.provider === 'woopsocial'
@@ -450,7 +465,10 @@ export default function Assistant({
                 per_day: p.per_day || 0,
                 gap_hours: p.gap_hours || 1,
                 start_at: p.start_at || '',
-                hashtags: p.hashtags || []
+                hashtags: p.hashtags || [],
+                accounts: p.accounts || {},
+                account_labels: p.account_labels || {},
+                channels: p.channels || {}
               }
             : null
         )
@@ -468,8 +486,11 @@ export default function Assistant({
     }
   }
 
+  // Platforms on the card where no channel is ticked: the button waits.
+  const unticked = openPlatforms(schedule)
+
   const confirmPlan = async (): Promise<void> => {
-    if (!plan || chatState().busy) return
+    if (!plan || chatState().busy || openPlatforms(schedule).length) return
     setBusy(true)
     try {
       // A social-platform schedule goes through the batch route; a YouTube
@@ -486,13 +507,18 @@ export default function Assistant({
           // The start the card's times were worked out from, so "tomorrow
           // at 9" is not sent as "now".
           start_at: schedule.start_at || undefined,
-          hashtags: schedule.hashtags
+          hashtags: schedule.hashtags,
+          // Exactly the ticked channels. The engine checks them again now, and
+          // posts nothing if one isn't there or a platform was left open.
+          accounts: planAccounts(schedule),
+          channel_rule: 'card'
         })
-        const parts = [`${t('Scheduled')} ${res.started.length}.`]
-        for (const row of res.skipped) {
-          parts.push(`${t('Skipped clip')} ${row.clip_id}: ${row.reason}`)
+        const named = (id: number): string => {
+          const title = plan.find((i) => i.clip_id === id)?.title
+          return title ? `"${title}"` : `${t('Clip')} ${id}`
         }
-        addTurn({ role: 'assistant', text: parts.join(' ') })
+        updateChat((now) => ({ turns: withoutPlanNotes(now.turns) }))
+        addTurn({ role: 'assistant', text: scheduledWords(res, named, t) })
         setPlan(null)
         setSchedule(null)
         return
@@ -503,7 +529,12 @@ export default function Assistant({
       addTurn({ role: 'assistant', text: parts.join(' ') })
       setPlan(null)
     } catch (e) {
-      setPlanNote(String(e).replace(/^Error:\s*/, ''))
+      setPlanNote(t(errorText(e)))
+      if (schedule) {
+        // The boxes follow what is connected now, so the person can pick again.
+        const got = await api.woopSocialConnections().catch(() => null)
+        if (got) setSchedule(freshChannels(schedule, got.accounts ?? []))
+      }
     } finally {
       setBusy(false)
     }
@@ -700,14 +731,23 @@ export default function Assistant({
         <div className="mt-2 border border-accent/40 rounded-lg p-2 space-y-1 min-h-0 overflow-y-auto">
           <p className="text-xs font-medium">
             {schedule
-              ? `${plan.length} ${t('clips ready to post to')} ${schedule.platforms.join(', ')}${
+              ? `${plan.length} ${t(plan.length === 1 ? 'clip ready to post to' : 'clips ready to post to')} ${schedule.platforms
+                  .map((p) => {
+                    const names = planNames(schedule, p)
+                    return names ? `${platformLabel(p)} (${names})` : platformLabel(p)
+                  })
+                  .join(', ')}${
                   schedule.per_day
                     ? `, ${schedule.per_day} ${t('a day')}`
                     : schedule.every_hours
                       ? `, ${t('one every')} ${schedule.every_hours}h`
                       : ''
                 }. ${t('Nothing has been posted yet.')}`
-              : `${plan.length} ${t('clips ready to upload. Nothing has been uploaded yet.')}`}
+              : `${plan.length} ${t(
+                  plan.length === 1
+                    ? 'clip ready to upload. Nothing has been uploaded yet.'
+                    : 'clips ready to upload. Nothing has been uploaded yet.'
+                )}`}
           </p>
           {schedule && schedule.hashtags.length > 0 && (
             <p className="text-[11px] text-muted">
@@ -716,18 +756,60 @@ export default function Assistant({
           )}
           {plan.slice(0, 6).map((item) => (
             <p key={item.clip_id} className="text-[11px] text-muted">
-              {item.title.slice(0, 48)} · {item.publish_at || t('as soon as it uploads')}
+              {item.title.slice(0, 48)} · {item.publish_at
+                ? new Date(item.publish_at).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' })
+                : t('as soon as it uploads')}
             </p>
           ))}
+          {schedule &&
+            Object.entries(schedule.channels).map(([platform, group]) => (
+              <div
+                key={`to-${platform}`}
+                role="group"
+                aria-label={`${t('Post to')} (${platformLabel(platform)})`}
+                className="pt-1 space-y-1"
+              >
+                <p className="label" title={t('Which of your connected accounts this platform posts to.')}>
+                  {t('Post to')} ({platformLabel(platform)})
+                </p>
+                <div className="flex flex-wrap gap-x-3 gap-y-1">
+                  {group.map((c) => (
+                    <label key={c.id} className="flex items-center gap-1.5 text-xs cursor-pointer min-w-0">
+                      <input
+                        type="checkbox"
+                        checked={c.ticked}
+                        disabled={busy}
+                        onChange={(e) => setSchedule(tickChannel(schedule, platform, c.id, e.target.checked))}
+                      />
+                      <span className="break-all">@{c.name.replace(/^@/, '')}</span>
+                    </label>
+                  ))}
+                </div>
+                {unticked.includes(platform) && (
+                  <p className="text-xs text-warn">
+                    {t('Which {platform} channel?').replace('{platform}', () => platformLabel(platform))}
+                  </p>
+                )}
+              </div>
+            ))}
           {planNote && <p className="text-[11px] text-warn">{planNote}</p>}
           <div className="flex gap-2 pt-1">
-            <button className="btn-accent !py-1 text-xs" disabled={busy} onClick={confirmPlan}>
+            <button
+              className="btn-accent !py-1 text-xs"
+              disabled={busy || unticked.length > 0}
+              title={unticked.length ? t('Pick a channel first.') : undefined}
+              onClick={confirmPlan}
+            >
               {schedule ? t('Schedule these') : t('Upload these')}
             </button>
             <button
               className="btn-ghost !py-1 text-xs"
               disabled={busy}
-              onClick={() => { setPlan(null); setSchedule(null) }}
+              onClick={() => {
+                setPlan(null)
+                setSchedule(null)
+                updateChat((now) => ({ turns: withoutPlanNotes(now.turns) }))
+              }}
             >
               {t('Cancel')}
             </button>

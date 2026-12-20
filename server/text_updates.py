@@ -291,7 +291,9 @@ class TextUpdates:
             publish = json.loads(watch['publish']) if watch else {}
         except (ValueError, TypeError):
             publish = {}
-        detail = {**dict(item), 'platforms': publish.get('platforms') or [], 'first_slot': '', 'thumbnail_url': ''}
+        detail = {**dict(item), 'platforms': publish.get('platforms') or [], 'first_slot': '', 'thumbnail_url': '',
+                  # "Post to": the account chosen per platform, so the card names it.
+                  'accounts': {k: v for k, v in (publish.get('accounts') or {}).items() if v}}
         clips = d.clips_for_video(item['video_id'])
         if clips:
             detail['thumbnail_url'] = f"/clips/{clips[0]['id']}/source-frame"
@@ -351,6 +353,7 @@ class TextUpdates:
                 continue
             detail = self._details(d, item)
             out.append({**{k: detail[k] for k in ('title', 'platforms', 'first_slot', 'thumbnail_url', 'video_id')},
+                        'accounts': detail.get('accounts') or {},
                         'item_id': item['id'], 'line': row['line'], 'answer': row['answer'],
                         'state_text': self.real_state(d, item['id']) if row['answer'] else '',
                         'answered_where': row['answered_where'], 'show_dmca': settings(d)['show_dmca']})

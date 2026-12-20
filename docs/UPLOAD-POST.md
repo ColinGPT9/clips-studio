@@ -158,8 +158,9 @@ forty-eight posts.
 
 Leave **Space them out** on. Posting a dozen clips at the same moment reads as
 spam to every platform involved and spends the per-account daily limit at
-once. The spacing uses Upload-Post's scheduler, so it carries on after you
-close Clips Kitty.
+once. The posts a day and the hours apart are kept around the posts already
+scheduled, and a place freed by a deleted post is used again. The spacing uses
+Upload-Post's scheduler, so it carries on after you close Clips Kitty.
 
 *Publish all* is not the same button as *Export all* next to it. Export writes
 files to a folder and you can delete them. This posts publicly and cannot be
@@ -231,6 +232,60 @@ Upload-Post actually returned one.
 **Retry the ones that failed** re-runs only the failures, through
 Upload-Post's own retry, which reuses the clip it already has. It does not
 upload again, so the platforms that worked cannot end up posted twice.
+
+### The posting schedule
+
+**Clip Studio → Schedule** lists every post still planned, through WoopSocial
+and Upload-Post, soonest first, with where it goes ("YouTube · mychannel").
+It keeps itself in step with the services: when it opens, and every minute
+while it is open, it checks what is really there. A post you deleted on
+WoopSocial's or Upload-Post's site leaves the list, and its place in your
+posts-a-day plan is free for the next clip. A time you changed there shows
+here. Checking never changes anything on the services. The app also checks
+every 15 minutes in the background. Posts that went out stay in the list with
+**Open**, also the ones sent right away and the earlier posts of a clip you
+posted again.
+
+A failed post shows its reason. When the reason is one that usually passes (the
+service was busy, or the day's posts on that platform were used), Clips Kitty
+tries again by itself: up to three times for a busy service, and once, in the
+next free slot, for a full day. The line under the post says when. When only
+you can fix it (a disconnected account, a missing field), press **Try again**
+once it is fixed. Before sending again, Clips Kitty checks with the service, so a
+post that went out after all is never posted twice. A retry is the same post:
+the same words, title and settings (an unlisted video stays unlisted), to the
+same account you chose in Post to. A failure Clips Kitty only learns about long
+after the post was due (for example a weeks-old post the first time this version
+checks) is not sent again by itself; press **Try again** if you still want it.
+
+### Room on WoopSocial
+
+Every clip posted through WoopSocial is first uploaded to its media library,
+and that copy stays there after the post goes out. When the library has no room,
+Clips Kitty frees space by itself: it removes the WoopSocial copies of clips that
+are already posted, oldest first, only as many as the new clip needs, and carries
+on scheduling. Posts still waiting are never touched, nor anything you put on
+WoopSocial yourself. The one failed post whose copy can go is one Clips Kitty
+already posted again for you and that went out. **Your clips stay in Clips
+Kitty**, so you can post any of them again later; it is simply uploaded again.
+When a post can't be made after its upload, that upload is used again on the
+next try instead of a new one each time. Which clips' copies were freed shows in
+Activity and in Settings → WoopSocial.
+
+Settings → WoopSocial shows how many of Clips Kitty's uploads are on WoopSocial,
+and has **Free up space**, which removes the copies of every posted clip after
+asking. Recently freed lists them. If there is no room for a clip yet, it isn't
+dropped: Schedule shows it as "waiting for room" and it goes out by itself as
+your scheduled posts are published. After making room yourself, press **Refresh**
+or **Try again** in Schedule to send it now.
+
+### Choosing the account
+
+With more than one account of a platform connected (two YouTube channels, say),
+the Publish window shows **Post to** under the platforms: pick one, or all of
+them. With Upload-Post and more than one profile, Post to picks the profile.
+Watched channels have the same choice in their publishing settings. With one
+account there is nothing to pick and nothing changes.
 
 ## What each platform supports
 

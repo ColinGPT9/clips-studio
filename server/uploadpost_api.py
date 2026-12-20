@@ -56,6 +56,11 @@ class PublishIn(BaseModel):
     scheduled_date: str = ""
     timezone: str = ""
     add_to_queue: bool = False
+    # "Post to": which Upload-Post profile. Empty uses the one in Settings.
+    # It must exist already; a publish never creates one.
+    profile: str = ""
+    # Keep that choice for next time (the Publish window sets it).
+    remember_profile: bool = False
 
 
 class BatchIn(BaseModel):
@@ -66,9 +71,18 @@ class BatchIn(BaseModel):
     # Spacing. Zero with no start_at means every clip goes at once, which is
     # only sensible for a handful.
     every_hours: float = 0
+    # A daily plan, as WoopSocial's batch takes it: this many a day, this far
+    # apart, around the Upload-Post posts already scheduled. 0: every_hours.
+    per_day: int = 0
+    gap_hours: float = 1
+    # {clip id: platforms it should NOT go to}, as WoopSocial's batch takes it:
+    # the Publish window's per-clip switches.
+    exclude: dict[str, list[str]] = {}
     start_at: str = ""
     timezone: str = ""
     add_to_queue: bool = False
+    profile: str = ""
+    remember_profile: bool = False
 
 
 class ConnectIn(BaseModel):
@@ -289,6 +303,12 @@ def install(app, *, config, db, data_dir, publish_worker=None) -> None:
                 raise HTTPException(
                     400, "This clip has no rendered file yet. Apply your edits first."
                 )
+            # One row per clip and platform: a second send while the first is
+            # still waiting would hide the first from the schedule and from
+            # sync. Checked before anything is uploaded.
+            waiting = posts.still_waiting(d, clip_id, body.platforms)
+            if waiting:
+                raise HTTPException(400, posts.still_waiting_message(waiting, provider="upload_post"))
 
             thumbnail = None
             if body.thumbnail:
@@ -304,7 +324,9 @@ def install(app, *, config, db, data_dir, publish_worker=None) -> None:
             if standing:
                 description = f"{description}\n\n{standing}".strip()
 
-            publisher = UploadPostPublisher(_client(), settings.get("profile") or "")
+            client = _client()
+            profile = _chosen_profile(client, body.profile, settings)
+            publisher = UploadPostPublisher(client, profile)
             fields = (
                 build_fields(
                     title=body.title,
@@ -327,9 +349,9 @@ def install(app, *, config, db, data_dir, publish_worker=None) -> None:
                     platforms=body.platforms,
                     fields=fields,
                     thumbnail=thumbnail,
-                    # Stable per clip, so a retry after a timeout cannot post
-                    # the same clip to the same places twice.
-                    idempotency_key=f"clips-kitty-{clip_id}-{clip['created_at']}",
+                    # New for every send: a repost of the same clip later is a
+                    # new upload with its own request id, never the old one's.
+                    idempotency_key=service.send_key(clip_id),
                 )
             except PublishError as e:
                 raise _fail(e) from e
@@ -347,7 +369,8 @@ def install(app, *, config, db, data_dir, publish_worker=None) -> None:
             )
             if body.discord_destination_id is not None:
                 post_links.recover(d, completed_clip=clip_id, provider="upload_post")
-            service.save_settings(d, {"platforms": body.platforms})
+            service.save_settings(d, {"platforms": body.platforms,
+                                      **({"profile": profile} if body.remember_profile and body.profile else {})})
             return _publish_payload(d, clip_id, result.request_id)
         finally:
             d.close()
@@ -384,6 +407,7 @@ def install(app, *, config, db, data_dir, publish_worker=None) -> None:
             schedule_fields,
             validate_schedule,
         )
+        from server.woopsocial_service import schedule_times
 
         if not body.clip_ids:
             raise HTTPException(400, "No clips were chosen.")
@@ -406,7 +430,9 @@ def install(app, *, config, db, data_dir, publish_worker=None) -> None:
                 )
 
             settings = service.load_settings(d)
-            publisher = UploadPostPublisher(_client(), settings.get("profile") or "")
+            client = _client()
+            profile = _chosen_profile(client, body.profile, settings)
+            publisher = UploadPostPublisher(client, profile)
             standing = (settings.get("common_description") or "").strip()
 
             # The first slot. Spacing runs from here, not from "now", so a
@@ -422,6 +448,15 @@ def install(app, *, config, db, data_dir, publish_worker=None) -> None:
                         else PublishError("That start time could not be read.")
                     ) from e
 
+            slots: list[str] = []
+            if body.per_day and not body.add_to_queue:
+                try:
+                    slots = schedule_times(d, len(body.clip_ids), per_day=body.per_day,
+                                           gap_hours=body.gap_hours, start_at=body.start_at,
+                                           provider="upload_post")
+                except PublishError as e:
+                    raise _fail(e) from e
+
             started, skipped = [], []
             for index, clip_id in enumerate(body.clip_ids):
                 clip = d.get_clip(clip_id)
@@ -430,6 +465,19 @@ def install(app, *, config, db, data_dir, publish_worker=None) -> None:
                     continue
                 if not (clip["path"] and Path(clip["path"]).exists()):
                     skipped.append({"clip_id": clip_id, "reason": "no rendered file yet"})
+                    continue
+                off = set(body.exclude.get(str(clip_id)) or [])
+                going = [p for p in body.platforms if p not in off]
+                if not going:
+                    skipped.append({"clip_id": clip_id, "reason": "excluded from every platform"})
+                    continue
+                # One upload goes to every chosen platform, so a clip with a
+                # post still waiting on any of them is left out whole rather
+                # than hiding that post (one row per clip and platform).
+                waiting = posts.still_waiting(d, clip_id, going)
+                if waiting:
+                    skipped.append({"clip_id": clip_id, "reason": posts.still_waiting_message(
+                        waiting, provider="upload_post")})
                     continue
 
                 title = (clip["title"] or clip["hook"] or f"Clip {clip_id}").strip()
@@ -441,6 +489,11 @@ def install(app, *, config, db, data_dir, publish_worker=None) -> None:
                 when = ""
                 if body.add_to_queue:
                     timing = schedule_fields(add_to_queue=True)
+                elif slots:
+                    # Only a clip that was sent uses a slot of the day.
+                    when = datetime.fromisoformat(
+                        slots[len(started)].replace("Z", "+00:00")).isoformat()
+                    timing = schedule_fields(scheduled_date=when, timezone=body.timezone)
                 elif body.start_at or (body.every_hours and index):
     # With no start time the first clip goes out now, unscheduled:
     # a time of "now" is already past when Upload-Post reads it.
@@ -465,15 +518,15 @@ def install(app, *, config, db, data_dir, publish_worker=None) -> None:
 
                 try:
                     post_links.prepare(d, destination_id=body.discord_destination_id, clip_id=clip_id,
-                                       platforms=body.platforms, provider="upload_post", title=title)
+                                       platforms=going, provider="upload_post", title=title)
                 except ValueError as e:
                     raise HTTPException(400, str(e)) from e
                 try:
                     result = publisher.start(
                         Path(clip["path"]),
-                        platforms=body.platforms,
+                        platforms=going,
                         fields=fields,
-                        idempotency_key=f"clips-kitty-{clip_id}-{clip['created_at']}",
+                        idempotency_key=service.send_key(clip_id),
                     )
                 except PublishError as e:
                     # One clip's problem must not cost the rest of the batch,
@@ -484,16 +537,17 @@ def install(app, *, config, db, data_dir, publish_worker=None) -> None:
                 service.record_outcomes(
                     d, clip_id, clip, result, scheduled_for=when,
                     caption=service.captions(
-                        body.platforms, title=title, description=description,
+                        going, title=title, description=description,
                         tags=tags, overrides=body.overrides,
                     ),
-                    visibility=posts.visibilities("upload_post", body.platforms, body.overrides),
+                    visibility=posts.visibilities("upload_post", going, body.overrides),
                 )
                 if body.discord_destination_id is not None:
                     post_links.recover(d, completed_clip=clip_id, provider="upload_post")
                 started.append({"clip_id": clip_id, "request_id": result.request_id})
 
-            service.save_settings(d, {"platforms": body.platforms})
+            service.save_settings(d, {"platforms": body.platforms,
+                                      **({"profile": profile} if body.remember_profile and body.profile else {})})
             return {"started": started, "skipped": skipped}
         finally:
             d.close()
@@ -597,6 +651,17 @@ def install(app, *, config, db, data_dir, publish_worker=None) -> None:
         except (TypeError, ValueError):
             return []
         return [str(t).lstrip("#") for t in parsed if str(t).strip()] if isinstance(parsed, list) else []
+
+    def _chosen_profile(client, wanted: str, settings: dict) -> str:
+        """The "Post to" profile, checked against Upload-Post before any upload,
+        or the one in Settings when none was picked (as before)."""
+        wanted = (wanted or "").strip()
+        if not wanted:
+            return settings.get("profile") or ""
+        try:
+            return service.check_profile(client, wanted)
+        except PublishError as e:
+            raise _fail(e) from e
 
     def _publish_payload(d, clip_id: int, request_id: str) -> dict:
         rows = [dict(r) for r in d.clip_publishes(clip_id)]

@@ -49,6 +49,11 @@ HUMAN_ONLY: set[str] = {"publish_plan_execute", "schedule_clips_execute", "uploa
 # The planning tools whose structured result the window turns into a card.
 PLAN_TOOLS = ("publish_plan", "schedule_clips_plan")
 
+# AI Chat's reply when its plan card has channels to tick. The window says it
+# in its own language (lib/assistantChat.ts planLine).
+PLAN_LINE = ("The plan is on the card below. Nothing has been posted yet. "
+             "It goes to the channels on the card, when you press its button.")
+
 # queue_video's argument for "publish when processing finishes". Taken out of
 # what the model sees and out of what it sends: it would post with no click.
 DEFERRED_PUBLISH = "publish_when_done"
@@ -452,6 +457,17 @@ def refused_something(steps: list[dict]) -> bool:
                for s in steps)
 
 
+def apart_from_plans(steps: list[dict]) -> str:
+    """What a reply did besides making a plan, in the tools' own words: each
+    change, and each change that was refused and never worked."""
+    lines = []
+    for i, s in enumerate(steps):
+        worked_later = any(_changed(t) and t.get("tool") == s.get("tool") for t in steps[i + 1:])
+        if _changed(s) or (_refused(s) and not worked_later):
+            lines.append(str(s.get("result") or "").strip())
+    return "\n\n".join(x for x in dict.fromkeys(lines) if x)
+
+
 def _refused(step: dict) -> bool:
     return step.get("tool") not in READ_ONLY and bool(_NOTHING_CHANGED.match(str(step.get("result") or "").strip()))
 
@@ -590,6 +606,21 @@ def _call_key(name: str, args: dict) -> str:
         return name + repr(args)
 
 
+def plan_note(plan: dict, videos: dict) -> str:
+    """The plan card in the tool's own terms, for the next message, so "also
+    add that clip" keeps its clips and times. Never its channel: what is
+    ticked on one card is not carried over to the next. `videos` is {clip id:
+    video id}."""
+    items = plan.get("items") or []
+    call = {"clip_ids": [i["clip_id"] for i in items]}
+    call |= {k: plan[k] for k in ("platforms", "per_day", "gap_hours", "every_hours", "start_at", "hashtags")
+             if plan.get(k) and (k != "gap_hours" or plan.get("per_day"))}
+    names = ", ".join(f'{i["clip_id"]} is "{str(i.get("title") or "")[:60]}"' for i in items[:20])
+    ids = list(dict.fromkeys(v for v in videos.values() if v))
+    return (f"schedule_clips_plan {json.dumps(call, ensure_ascii=False)}. Clip {names}. "
+            f"list_clips shows the other clips of the same video ({', '.join(ids[:3])}).")
+
+
 def history_line(history: list[dict]) -> str:
     """One system line about earlier replies' tool steps (the window sends
     each past reply's steps beside its text): the model sees what really
@@ -610,6 +641,9 @@ def history_line(history: list[dict]) -> str:
     parts = []
     if did:
         parts.append("Earlier replies that changed something: " + "; ".join(did) + ".")
+    if replies[-1].get("plan"):
+        parts.append(f"The plan card on the screen now: {str(replies[-1]['plan'])[:2500]} When they change it, call "
+                     "schedule_clips_plan again with these same arguments plus the change.")
     if idle:
         parts.append(("Reply " if len(idle) == 1 else "Replies ") + ", ".join(idle) + " changed nothing.")
     return " ".join(parts)
@@ -761,12 +795,12 @@ def _without_html(schema: dict) -> dict:
 
 
 def _without_deferred_publish(schema: dict) -> dict:
-    """The schema with publish_when_done taken out, so the model never sees it.
-    A copy: the MCP server's own TOOLS keep it for outside agents."""
+    """The schema with publish_when_done (and its accounts) taken out, so the
+    model never sees it. A copy: the MCP server's own TOOLS keep it for outside agents."""
     props = (schema or {}).get("properties") or {}
     if DEFERRED_PUBLISH not in props:
         return schema
-    return {**schema, "properties": {k: v for k, v in props.items() if k != DEFERRED_PUBLISH}}
+    return {**schema, "properties": {k: v for k, v in props.items() if k not in (DEFERRED_PUBLISH, "accounts")}}
 
 
 # The engine's posting refusals, as the step that makes posting work. The
@@ -1148,7 +1182,10 @@ def _exchange(messages: list[dict], specs: list[dict], call_tool, ask, model_nam
                     refused[key] = str(result)[:600]
                     if gate and _GATE_REFUSAL.search(str(result)):
                         refused[gate] = refused[key]
-            if name in PLAN_TOOLS and structured:
+            if name in PLAN_TOOLS:
+                # The last plan asked for, or none: when the model tries again
+                # with the channel and that is refused, the card must not be
+                # the first try's, which goes to every channel.
                 plan = structured
             steps.append({"tool": name, "arguments": args, "result": result[:400]})
             messages.append(turn["tool_message"](name, call_id, result[:TOOL_OUTPUT_LIMIT]))

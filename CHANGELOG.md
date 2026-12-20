@@ -127,6 +127,31 @@ fixed were often broken in a way that only showed up on somebody else's machine.
   say when each word is spoken, so Clips Kitty times their words itself: in our tests about 87 in
   100 words were within one frame and the rest were at most about 0.14 seconds off.
 
+- **Choose which channel a post goes to.** With two accounts of one platform connected to
+  WoopSocial, the Publish window, watched channels and AI Chat can send a post to one of them
+  instead of both, and the schedule shows where each post goes. With Upload-Post, pick which
+  profile to post from; a profile that doesn't exist is refused instead of being created by a
+  typo. A channel you chose stays the only one: if it can't be found or checked, nothing is
+  posted and Clips Kitty says why. With several channels connected, AI Chat's plan card shows them
+  as tick boxes, and only the ticked ones get the post. Other apps that post through Clips Kitty
+  have to say which channel, or all of them. Every post keeps the channels it was made for, so
+  a channel you connect later never gets an older post, also when it waits or is tried again; if
+  its channel is gone, the schedule says so and Try again lets you pick another. (#359)
+- **Clips Kitty makes room on WoopSocial by itself.** When WoopSocial's media library has no
+  room, Clips Kitty removes its own copies of clips that are already posted, oldest first and
+  only as many as needed, and scheduling carries on. Posts still waiting are never touched.
+  Your clips stay in Clips Kitty, so you can post them again later. Settings → WoopSocial also
+  has a Free up space button. If there is still no room, the clip waits in the schedule and
+  goes out by itself once there is. (#347)
+- **Failed posts are tried again.** A post that failed because the service was busy is retried
+  up to three times; one that hit the day's limit goes once into the next free slot. Failed
+  posts show their reason, when they are tried again and a Try again button, on Upload-Post
+  too. Clips Kitty checks with the service first, so a
+  failed post that went out after all is not sent again. A post to several platforms that is
+  sent again uses one copy of the clip on WoopSocial for all of them. A post that waited for
+  room goes out in its own slot, or the next free one, on the plan it was set to, so a backlog
+  doesn't all post at once. (#347)
+
 ### Fixed
 
 - **A clip saved from the editor is as loud as the clip Clips Kitty made.** After **Layout…**
@@ -160,6 +185,17 @@ fixed were often broken in a way that only showed up on somebody else's machine.
 - **A video whose job failed says so on the Dashboard.** It kept saying "queued" or "transcribed"
   until the next start. The Queue page still has the reason.
 
+- **The posting schedule matches WoopSocial and Upload-Post.** A post deleted or moved on
+  their sites used to stay in the schedule as it was sent, still holding a place in the
+  posts-a-day plan. Now the schedule checks what is really there when it opens, every minute
+  while it is open and every 15 minutes in the background: deleted posts leave it, moved times
+  show, and Upload-Post users see their posts there too. Posts that went out keep their link
+  there, also the ones sent right away. A slot that becomes free, also between two other posts,
+  goes to the next clip you publish. "Space them out" now follows the posts a day and the
+  hours you set on Upload-Post too, and a clip switched off for one platform in the Publish
+  window is no longer sent there. A clip that still has a post waiting
+  on a platform isn't sent there a second time until that post has gone out, so no scheduled
+  post drops out of the schedule. (#248)
 - **YouTube downloads no longer sit at one percentage forever.** When a download, or the look
   at the video before it, gets no data for a minute and a half, Clips Kitty now tries it once
   more over IPv4, carrying on from what it already downloaded, and the progress bar says
