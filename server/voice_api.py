@@ -12,6 +12,10 @@ routes over voice/ (the voice layer).
 - PUT  /voice/elevenlabs/key     save the person's ElevenLabs key, checked first
 - DELETE /voice/elevenlabs/key   remove it
 - GET  /voice/elevenlabs/models  ElevenLabs' speech models, for the picker
+- GET  /voice/openrouter/models  OpenRouter's voice makers and today's prices
+
+OpenRouter's key is the one of Settings > AI: it is saved and removed with
+that card's routes (server/ai_api.py), never here.
 
 The ElevenLabs key is never returned by any route: answers carry whether one
 is saved and its last four characters (`has_key`, `key_tail` on the engine's
@@ -62,7 +66,7 @@ _LANGUAGE = re.compile(r"\A[a-z]{2,3}\Z")
 # must never take it for its own session.
 _STATUS = {"not_running": 409, "files_missing": 409, "not_local": 400, "no_voice": 400,
            "refused": 502, "failed": 500, "no_key": 409, "bad_key": 400, "no_credits": 402,
-           "not_allowed": 403, "limited": 429}
+           "not_allowed": 403, "limited": 429, "model_gone": 409}
 
 
 class EngineIn(BaseModel):
@@ -70,13 +74,15 @@ class EngineIn(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    engine: str | None = None                      # builtin, voicebox, voicestudio or custom
+    engine: str | None = None                      # one of voice/settings.py's ENGINES
     voices: dict[str, str | None] | None = None    # {language: voice id}; null clears one
     custom_address: str | None = Field(default=None, max_length=300)
     custom_model: str | None = Field(default=None, max_length=120)
     fallback_to_builtin: bool | None = None
     # ElevenLabs' model id ("" = its default, eleven_multilingual_v2).
     elevenlabs_model: str | None = Field(default=None, max_length=80, pattern=r"^[A-Za-z0-9_.-]*$")
+    # OpenRouter's voice maker, one the app offers ("" = the usual one).
+    openrouter_model: str | None = Field(default=None, max_length=120)
 
 
 class KeyIn(BaseModel):
@@ -155,6 +161,12 @@ def install(app, *, config: dict, data_dir: Path, session_secret: str) -> None:
             raise HTTPException(400, {"message": f"engine is one of {', '.join(voice_settings.ENGINES)}.",
                                       "code": "failed"})
         changes = body.model_dump(exclude_unset=True)
+        if changes.get("openrouter_model"):
+            from voice.engines.openrouter_models import BY_ID
+
+            if changes["openrouter_model"] not in BY_ID:
+                raise HTTPException(400, {"message": "Clips Kitty does not offer that voice maker.",
+                                          "code": "model_gone"})
         address = changes.get("custom_address")
         if address:
             try:
@@ -219,7 +231,7 @@ def install(app, *, config: dict, data_dir: Path, session_secret: str) -> None:
             raise refused(e) from None
         out = audio_answer(spoken.path, spoken)
         if body.words and spoken.words is not None:
-            # ElevenLabs said when each character is spoken: no Whisper.
+            # The service said when each character is spoken: no Whisper.
             out["words"] = [{k: w[k] for k in ("word", "start", "end")} for w in spoken.words]
         elif body.words:
             from voice import align
@@ -290,6 +302,18 @@ def install(app, *, config: dict, data_dir: Path, session_secret: str) -> None:
             raise refused(e) from None
         chosen = voice_settings.load(data_dir).get("elevenlabs_model") or elevenlabs.DEFAULT_MODEL
         return {"models": found, "model": chosen, "default": elevenlabs.DEFAULT_MODEL}
+
+    @app.get("/voice/openrouter/models", dependencies=guarded)
+    def openrouter_models():
+        """The voice makers offered through OpenRouter, each with about what
+        a one-minute voice-over costs at OpenRouter's price now. One it no
+        longer lists is not there. Reads OpenRouter's public list (no key is
+        sent, nothing is paid); when it can't be reached, only the chosen one
+        without a price, and `message` says so."""
+        from voice import settings as voice_settings
+        from voice.engines import openrouter
+
+        return openrouter.models(voice_settings.load(data_dir))
 
     @app.get("/voice/preview", dependencies=guarded)
     def preview_voice(language: str, voice: str | None = None):

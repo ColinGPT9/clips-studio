@@ -90,7 +90,7 @@ export type LanguagesMessage =
       model: ModelState
       ready: { ok: boolean; text: string }
       busy: { text: string; fraction: number | null } | null
-      /** A dub spoken by a paid service (ElevenLabs on the person's own key):
+      /** A dub spoken by a paid service (ElevenLabs, OpenRouter) on the person's own key:
        *  its name, and about how many characters one language's dub sends
        *  (the clip's captions). The editor says it beside Make. */
       paid?: { name: string; characters: number } | null
@@ -303,11 +303,12 @@ async function answerOptions(projectId: string, re: number, params: Record<strin
       editorApi.languages(projectId),
       readiness(),
       clipId === undefined ? Promise.resolve(null) : api.glossary(clipId).catch(() => null),
-      // Who speaks a dub: ElevenLabs costs the person's own credits, so the
+      // Who speaks a dub: a paid voice costs the person's own credits, so the
       // editor says about how many characters a make sends.
       api.voice().catch(() => null)
     ])
-    const paidDub = voice?.engine === 'elevenlabs' && voice.engines.some((e) => e.id === 'elevenlabs' && e.has_key)
+    // (ElevenLabs, or OpenRouter with a voice maker that is not free.)
+    const paidDub = voice?.engines.find((e) => e.id === voice.engine && e.cloud && e.paid && e.has_key)
     message = {
       kind: 'options',
       re,
@@ -323,7 +324,7 @@ async function answerOptions(projectId: string, re: number, params: Record<strin
       model: state.model,
       ready: state.ready,
       busy: making.get(projectId) ?? null,
-      paid: paidDub ? { name: 'ElevenLabs', characters: Math.max(0, Math.round(tabs.characters ?? 0)) } : null
+      paid: paidDub ? { name: paidDub.name, characters: Math.max(0, Math.round(tabs.characters ?? 0)) } : null
     }
   } catch (e) {
     message = { kind: 'failed', re, ...failure(projectId, e) }

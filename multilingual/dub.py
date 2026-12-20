@@ -345,7 +345,7 @@ def dub(
 
     layer = None
     if data_dir is not None or _names_another_engine(voice_id):
-        from voice import VoiceError, can_dub, dub_plan
+        from voice import VoiceError, can_dub, dub_plan, paid_service
 
         try:
             layer, routed = dub_plan(data_dir, language, voice_id, voices_dir)
@@ -353,7 +353,7 @@ def dub(
             if e.code != "no_voice":
                 print(f"      ({e})")
                 _note_problem(problems, language, str(e))
-            elif can_dub(data_dir, language):
+            elif can_dub(data_dir, language) or paid_service(data_dir, language, voice_id) == "openrouter":
                 # The voice that was picked (the person's voice app, or a
                 # voice id) has nothing for this language. A language no
                 # voice at all speaks is said by the caller instead.
@@ -417,9 +417,11 @@ def dub(
     with ThreadPoolExecutor(max_workers=lanes) as pool:
         done = list(pool.map(synth, enumerate(utterances)))  # map keeps order
     if layer is not None and getattr(layer, "paid_chars", 0):
-        # A paid voice (ElevenLabs on the person's own account): the job log
-        # says how much this language's dub sent, made or not (review round 3).
-        print(f"      (This sent {layer.paid_chars:,} characters to ElevenLabs, on your own account.)")
+        # A paid voice (ElevenLabs or OpenRouter on the person's own account):
+        # the job log says how much this language's dub sent, made or not
+        # (review round 3).
+        service = getattr(layer, "paid_name", "") or "ElevenLabs"
+        print(f"      (This sent {layer.paid_chars:,} characters to {service}, on your own account.)")
     pieces: list[tuple[Path, float]] = [p for p in done if p is not None]
     if unspoken:
         # The voice failed part-way (the person's voice app closed or

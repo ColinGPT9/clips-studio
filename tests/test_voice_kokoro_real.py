@@ -247,13 +247,18 @@ def test_nothing_in_the_voice_layer_downloads_anything():
     voice/net.py, which refuses every address that is not this PC, and
     ElevenLabs on the person's own key (voice/engines/elevenlabs.py), which
     reaches api.elevenlabs.io only (or a loopback stand-in) and fetches no
-    file: it speaks text into a WAV."""
+    file: it speaks text into a WAV. OpenRouter (voice/engines/openrouter.py)
+    is the same, at the address of its provider entry."""
     for path in sorted((ROOT / "voice").rglob("*.py")):
         source = path.read_text(encoding="utf-8")
         names = _imports(path)
         assert "requests" not in names and "httpx" not in names and "huggingface_hub" not in names, path.name
         if path.name == "elevenlabs.py":
             assert 'API = "https://api.elevenlabs.io"' in source and "net.local_base(given)" in source
+            continue
+        if path.name == "openrouter.py":
+            assert "openrouter.SPEC.base_url" in source and "http://" not in source
+            assert "urlretrieve" not in source and "fetch_https" not in source
             continue
         if path.name != "net.py":
             assert not any(n.startswith("urllib.request") or n in ("socket", "http.client") for n in names), (

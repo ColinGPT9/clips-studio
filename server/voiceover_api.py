@@ -10,8 +10,8 @@ track, with captions timed to the words; one line spoken again on its own.
 
 The voice is the person's choice in Settings > Voice (voice/): the built-in
 voice (Kokoro, Piper for other languages), their own Voicebox or VoiceStudio
-(or another voice app on this PC), or ElevenLabs on their own key. Routing
-is strict: a closed voice app or an ElevenLabs key problem is said in plain
+(or another voice app on this PC), or ElevenLabs or OpenRouter on their own
+key. Routing is strict: a closed voice app or a key problem is said in plain
 words and nothing is added; the built-in voice never stands in.
 
 Where it goes: the editor's window when it shows the project (ONE kittyPatch
@@ -25,15 +25,16 @@ own, server/projects_api.local_origin), as the voice routes do. AI Chat and
 the MCP server call them without the session header, as they call the
 animation routes; only the editor's own Text to speech pane sends it (fix
 round 2). Every ask without it (and `agent`, and every ask by clip) is an
-app's: it may use ElevenLabs only when it is the voice chosen in Settings >
-Voice, at most AGENT_PAID_CHARS characters a call and AGENT_PAID_HOUR in any
-hour across all apps' calls; every answer that used ElevenLabs says how many
-characters it sent.
+app's: it may use ElevenLabs or OpenRouter only when it is the voice chosen in
+Settings > Voice (of OpenRouter, only the chosen voice maker), at most
+AGENT_PAID_CHARS characters a call and AGENT_PAID_HOUR in any hour across all
+apps' calls, counted for each service; every answer that used one says how
+many characters it sent.
 
 A line that was spoken but could not be put in (a later line failed, the
 editor refused) is kept for an hour in the project's voiceover folder
 (takes.json): asking again with the same words, voice, language and speed
-uses it instead of speaking (and, with ElevenLabs, paying for) it again.
+uses it instead of speaking (and, with a paid voice, paying for) it again.
 
 Nothing here is used by a clipping run.
 """
@@ -75,6 +76,22 @@ AGENT_TOO_LONG = ("That script is {n} characters. ElevenLabs is paid, so AI Chat
 AGENT_HOUR_FULL = ("ElevenLabs is paid, so AI Chat and other apps can send at most {cap} characters to it in an "
                    "hour. They have sent {spent} in the last hour, and this needs {n}. Make it in the editor's "
                    "Voice-over from text pane, or ask again later. Nothing was spoken.")
+# The same for OpenRouter. A free voice has a daily allowance instead of a price.
+OR_SPEED_NOTE = "{name} speaks between {low}x and {high}x, so {speed}x was used."
+OR_NO_SPEED = "{name} has no speed setting, so it spoke at its usual speed (1x)."
+OR_PAID_CHARS = "This sent {n} characters to OpenRouter, on your own account."
+OR_NOT_CHOSEN = ("OpenRouter uses your own account, so AI Chat and other apps can use it only when it is your voice in "
+                 "Settings > Voice. Nothing was spoken.")
+OR_OTHER_MAKER = ("That voice is from {name}, which is not your chosen voice maker in Settings > Voice. Nothing was "
+                  "spoken.")
+OR_OTHER_LINE = ("That line uses {name}, which is not your chosen voice maker in Settings > Voice. Nothing was "
+                 "spoken.")
+OR_TOO_LONG = ("That script is {n} characters. {why}, so AI Chat and other apps can send at most {cap} characters at a "
+               "time. Make it shorter, or make it in the editor's Voice-over from text pane. Nothing was spoken.")
+OR_HOUR_FULL = ("{why}, so AI Chat and other apps can send at most {cap} characters to it in an hour. They have sent "
+                "{spent} in the last hour, and this needs {n}. Make it in the editor's Voice-over from text pane, or "
+                "ask again later. Nothing was spoken.")
+OR_WHY = {False: "OpenRouter is paid", True: "This free voice has a daily limit"}
 LINE_TOO_LONG = "That line is {n} characters. Keep each line under {cap}. Nothing was changed."
 WRONG_ENGINE = "That voice is not one of {name}'s voices, so nothing was spoken. Pick one of its voices."
 AGENT_PAID_CHARS = 5000
@@ -88,8 +105,9 @@ _RUN = re.compile(r"^[A-Za-z0-9-]{1,64}$")
 _PIPER_ID = re.compile(r"^[a-z]{2,3}_[A-Z]{2}-[A-Za-z0-9_]+-[a-z_]+(#\d+)?$")
 PROGRESS_KEEP_S = 600
 ENGINE_WORDS = {"kokoro": "the built-in voice", "piper": "the built-in voice", "voicebox": "Voicebox",
-                "voicestudio": "VoiceStudio", "custom": "your voice app", "elevenlabs": "ElevenLabs"}
-ENGINES = ("builtin", "voicebox", "voicestudio", "custom", "elevenlabs")
+                "voicestudio": "VoiceStudio", "custom": "your voice app", "elevenlabs": "ElevenLabs",
+                "openrouter": "OpenRouter"}
+ENGINES = ("builtin", "voicebox", "voicestudio", "custom", "elevenlabs", "openrouter")
 
 
 def engine_group(engine: str) -> str:
@@ -110,7 +128,7 @@ class MakeIn(BaseModel):
     progress_id: str | None = Field(default=None, max_length=64)
     # The engine picked in the editor's pane: a voice of another is refused.
     engine: str | None = Field(default=None, max_length=40)
-    # Set by AI Chat and the MCP server: ElevenLabs' limits for apps apply.
+    # Set by AI Chat and the MCP server: the paid voices' limits for apps apply.
     agent: bool = False
 
 
@@ -174,7 +192,8 @@ def install(app, *, config: dict, db, data_dir, broadcaster=None, session_secret
     runs = Runs()
     app.state.voiceover_runs = runs
 
-    # [when, characters] apps sent (or hold, while speaking) to ElevenLabs.
+    # [when, characters, service] apps sent (or hold, while speaking) to
+    # ElevenLabs or OpenRouter.
     paid: list[list] = []
     paid_lock = threading.Lock()
 
@@ -185,19 +204,20 @@ def install(app, *, config: dict, db, data_dir, broadcaster=None, session_secret
 
         return bool(session_secret) and session.matches(session_secret, request.headers.get(session.HEADER))
 
-    def reserve(characters: int) -> list:
-        """Hold `characters` of the apps' hourly ElevenLabs budget before
+    def reserve(characters: int, service: str = "elevenlabs", free: bool = False) -> list:
+        """Hold `characters` of the apps' hourly budget for `service` before
         anything is spoken, under the lock, so asks made at the same time
         can't all pass the check (review round 3). HTTPException when the
         hour's budget can't take them. settle() puts back what was not sent."""
         now = time.monotonic()
         with paid_lock:
             paid[:] = [e for e in paid if now - e[0] < 3600]
-            spent = sum(e[1] for e in paid)
+            spent = sum(e[1] for e in paid if e[2] == service)
             if spent + characters > AGENT_PAID_HOUR:
-                raise refuse(429, AGENT_HOUR_FULL.format(cap=f"{AGENT_PAID_HOUR:,}", spent=f"{spent:,}",
-                                                         n=f"{characters:,}"), "hour_full")
-            entry = [now, int(characters)]
+                said = AGENT_HOUR_FULL if service == "elevenlabs" else OR_HOUR_FULL
+                raise refuse(429, said.format(cap=f"{AGENT_PAID_HOUR:,}", spent=f"{spent:,}", n=f"{characters:,}",
+                                              why=OR_WHY[free]), "hour_full")
+            entry = [now, int(characters), service]
             paid.append(entry)
             return entry
 
@@ -290,7 +310,7 @@ def install(app, *, config: dict, db, data_dir, broadcaster=None, session_secret
         got = voices(data_dir, language, strict=True)
         listed = got.get("voices") or []
         if not listed and got.get("message"):
-            # The chosen voice app is closed (or ElevenLabs has a problem):
+            # The chosen voice app is closed (or a paid voice has a problem):
             # that, not "no voice called that".
             raise refuse(409, str(got["message"]), str(got.get("code") or "not_running"))
         wanted = given.casefold()
@@ -305,6 +325,13 @@ def install(app, *, config: dict, db, data_dir, broadcaster=None, session_secret
     def voice_name(voice_id: str, engine: str, language: str) -> str:
         from voice import voices
 
+        if engine == "openrouter":
+            # From our own table: the line may be of another maker than the
+            # one chosen now.
+            from voice.base import split
+            from voice.engines import openrouter
+
+            return openrouter.voice_name(split(voice_id)[1])
         choice = "builtin" if engine in ("kokoro", "piper") else engine
         try:
             for v in voices(data_dir, language, choice).get("voices") or ():
@@ -313,6 +340,15 @@ def install(app, *, config: dict, db, data_dir, broadcaster=None, session_secret
         except Exception:
             pass
         return ""
+
+    def engine_words(voice_id: str, engine: str) -> str:
+        """Who spoke, as the answer names it."""
+        if engine == "openrouter":
+            from voice.base import split
+            from voice.engines import openrouter
+
+            return f"{openrouter.short_name(openrouter.parts(split(voice_id)[1])[0])} on OpenRouter"
+        return ENGINE_WORDS.get(engine, engine)
 
     def take_key(text: str, voice_id, language: str, speed: float) -> str:
         import hashlib
@@ -403,9 +439,9 @@ def install(app, *, config: dict, db, data_dir, broadcaster=None, session_secret
         voice, language and speed is used instead. VoiceError stops it: the
         lines already spoken are kept for the next try (keep_takes), so a
         paid voice is not paid twice. Each entry's `fresh` is whether it was
-        spoken now. `on_paid(characters)` is told each line ElevenLabs
+        spoken now. `on_paid(characters)` is told each line a paid voice
         spoke now (an app's ask: the hourly limit counts it)."""
-        from voice import align, speak
+        from voice import CLOUD, align, speak
 
         total = total or len(texts)
         whisper = config.get("whisper") or {}
@@ -432,7 +468,7 @@ def install(app, *, config: dict, db, data_dir, broadcaster=None, session_secret
                 spoken = speak(data_dir, text, language=language, voice=voice_id, speed=speed, out=out, strict=True, timed=True,
                                previous_text=texts[n - 1] if n > 0 else None,
                                next_text=texts[n + 1] if n + 1 < len(texts) else None)
-                if on_paid is not None and spoken.engine == "elevenlabs":
+                if on_paid is not None and spoken.engine in CLOUD:
                     on_paid(len(text))
                 words = spoken.words
                 if words is None:
@@ -466,18 +502,38 @@ def install(app, *, config: dict, db, data_dir, broadcaster=None, session_secret
         return made, notes
 
     def paid_note(spoken: list[dict]) -> tuple[int, str]:
-        """(characters sent to ElevenLabs now, the line that says so)."""
-        sent = sum(len(m["text"]) for m in spoken if m.get("fresh") and m.get("engine") == "elevenlabs")
-        return sent, (PAID_CHARS.format(n=f"{sent:,}") if sent else "")
+        """(characters sent to a paid voice now, the line that says so)."""
+        from voice import CLOUD
 
-    def agent_limits(engine: str, characters: int) -> list | None:
-        """What AI Chat and the MCP server may spend: ElevenLabs only when
-        it is the chosen engine, AGENT_PAID_CHARS a call and AGENT_PAID_HOUR
-        an hour. The characters are held (reserve) before speaking; the
-        caller settles the hold with what was really sent."""
+        sent = sum(len(m["text"]) for m in spoken if m.get("fresh") and m.get("engine") in CLOUD)
+        said = OR_PAID_CHARS if spoken and spoken[0].get("engine") == "openrouter" else PAID_CHARS
+        return sent, (said.format(n=f"{sent:,}") if sent else "")
+
+    def agent_limits(r, characters: int, line: bool = False) -> list | None:
+        """What AI Chat and the MCP server may spend: ElevenLabs or
+        OpenRouter only when it is the chosen engine (and of OpenRouter only
+        the chosen maker: another can cost many times more), AGENT_PAID_CHARS
+        a call and AGENT_PAID_HOUR an hour. The characters are held (reserve)
+        before speaking; the caller settles the hold with what was really
+        sent."""
         from voice import settings as voice_settings
 
-        if engine != "elevenlabs":
+        if r.engine == "openrouter":
+            from voice.engines import openrouter
+
+            s = voice_settings.load(data_dir)
+            if s["engine"] != "openrouter":
+                raise refuse(409, OR_NOT_CHOSEN, "not_chosen")
+            model_id = openrouter.parts(r.native)[0]
+            if model_id != openrouter.chosen_id(s):
+                said = OR_OTHER_LINE if line else OR_OTHER_MAKER
+                raise refuse(409, said.format(name=openrouter.short_name(model_id)), "not_chosen")
+            free = openrouter.BY_ID[model_id].free
+            if characters > AGENT_PAID_CHARS:
+                raise refuse(400, OR_TOO_LONG.format(n=f"{characters:,}", cap=f"{AGENT_PAID_CHARS:,}",
+                                                     why=OR_WHY[free]), "too_long")
+            return reserve(characters, "openrouter", free)
+        if r.engine != "elevenlabs":
             return None
         if voice_settings.load(data_dir).get("engine") != "elevenlabs":
             raise refuse(409, AGENT_NOT_CHOSEN, "not_chosen")
@@ -564,9 +620,19 @@ def install(app, *, config: dict, db, data_dir, broadcaster=None, session_secret
                 traceback.print_exc()
         return 0.0
 
-    def clamp(engine: str, speed: float) -> tuple[float, str]:
-        from voice.engines import elevenlabs
+    def clamp(r, speed: float) -> tuple[float, str]:
+        from voice.engines import elevenlabs, openrouter
 
+        engine = r.engine
+        if engine == "openrouter":
+            model = openrouter.BY_ID[openrouter.parts(r.native)[0]]
+            used = openrouter.clamp_speed(model, speed)
+            if abs(used - speed) <= 1e-6:
+                return used, ""
+            if not model.speed:
+                return used, OR_NO_SPEED.format(name=model.name)
+            return used, OR_SPEED_NOTE.format(name=model.name, low=f"{model.speed[0]:g}", high=f"{model.speed[1]:g}",
+                                              speed=f"{used:g}")
         if engine == "voicebox":
             # Voicebox has no speed setting: the answer says 1x, never a
             # speed that was not used (review round 3).
@@ -593,17 +659,18 @@ def install(app, *, config: dict, db, data_dir, broadcaster=None, session_secret
         except VoiceError as e:
             raise voice_refusal(e) from e
         same_engine(engine, r.engine)
-        speed, speed_note = clamp(r.engine, speed)
+        speed, speed_note = clamp(r, speed)
         if start is None:
             start = playhead(project_id, manifest)
         folder = registry.folder(data_dir, project_id) / "voiceover"
-        hold = agent_limits(r.engine, sum(len(t) for t in texts)) if agent else None
+        hold = agent_limits(r, sum(len(t) for t in texts)) if agent else None
         sent = [0]
         runs.set(run, f"Speaking line 1 of {len(texts)}", 0.0)
         try:
             spoken, notes = speak_lines(texts, voice_id=r.voice_id or None, language=language, speed=speed,
                                         folder=folder, run=run, on_paid=lambda n: sent.__setitem__(0, sent[0] + n))
         except VoiceError as e:
+            sent[0] += e.sent        # may have been billed although it failed
             runs.set(run, str(e), None, finished=True)
             raise voice_refusal(e) from e
         finally:
@@ -638,7 +705,7 @@ def install(app, *, config: dict, db, data_dir, broadcaster=None, session_secret
         end = (lines[-1]["start"] + lines[-1]["duration"]) if lines else 0.0
         return {"project_id": project_id, "take": result.get("take"), "lines": lines, "voice": voice_id,
                 "voice_name": voice_name(voice_id, engine, language), "engine": engine,
-                "engine_name": ENGINE_WORDS.get(engine, engine), "language": language, "speed": speed,
+                "engine_name": engine_words(voice_id, engine), "language": language, "speed": speed,
                 "start": round(start or 0.0, 3), "length": round(end - (start or 0.0), 3), "captions": captions,
                 "applied": applied, "notes": notes, "characters": characters,
                 "own_tab": bool(agent), "switched": bool(result.get("switched")),
@@ -677,14 +744,15 @@ def install(app, *, config: dict, db, data_dir, broadcaster=None, session_secret
         except VoiceError as e:
             raise voice_refusal(e) from e
         same_engine(engine, r.engine)
-        speed, speed_note = clamp(r.engine, float(speed if speed is not None else line.get("speed") or 1.0))
+        speed, speed_note = clamp(r, float(speed if speed is not None else line.get("speed") or 1.0))
         folder = registry.folder(data_dir, project_id) / "voiceover"
-        hold = agent_limits(r.engine, len(text)) if agent else None
+        hold = agent_limits(r, len(text), line=not voice) if agent else None
         sent = [0]
         try:
             spoken, notes = speak_lines([text], voice_id=r.voice_id or None, language=language, speed=speed,
                                         folder=folder, run=run, on_paid=lambda n: sent.__setitem__(0, sent[0] + n))
         except VoiceError as e:
+            sent[0] += e.sent
             runs.set(run, str(e), None, finished=True)
             raise voice_refusal(e) from e
         finally:
@@ -715,7 +783,7 @@ def install(app, *, config: dict, db, data_dir, broadcaster=None, session_secret
                 "start": round(result.get("start") or 0.0, 3), "duration": round(result.get("duration") or 0.0, 3),
                 "moved": result.get("moved", 0), "stopped": result.get("stopped"), "voice": spoken[0]["voice"],
                 "voice_name": voice_name(spoken[0]["voice"], engine, language), "engine": engine,
-                "engine_name": ENGINE_WORDS.get(engine, engine), "applied": applied, "notes": notes,
+                "engine_name": engine_words(spoken[0]["voice"], engine), "applied": applied, "notes": notes,
                 "characters": characters, "clip_id": (manifest.get("clip") or {}).get("id")}
 
     def run_of(value) -> str:
@@ -741,6 +809,17 @@ def install(app, *, config: dict, db, data_dir, broadcaster=None, session_secret
             line = voiceover.line_by_item(view, item) if item else None
         except voiceover.Problem:
             lines, line = [], None
+        for each in [*lines, *([line] if line else [])]:
+            if each.get("engine") == "openrouter":
+                # What the pane needs to list a voice of another maker than
+                # the chosen one, so a redo keeps the line's own voice.
+                from voice.base import split
+                from voice.engines import openrouter
+
+                model_id = openrouter.parts(split(each["voice"])[1])[0]
+                model = openrouter.BY_ID.get(model_id)
+                each.update(voice_name=voice_name(each["voice"], "openrouter", str(each.get("language") or "en")),
+                            maker=openrouter.short_name(model_id), free=bool(model and model.free))
         return {"lines": lines, "line": line}
 
     @app.post("/editor/{project_id}/voiceover", dependencies=guarded)

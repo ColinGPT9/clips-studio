@@ -2,7 +2,8 @@
 // tool): its asks answered with the engine's voice routes. The pane is
 // Concat's own, in the editor (the fork's PATCHES.md, section 22); it lists
 // the voices of Settings > Voice (the built-in voice, the person's own
-// Voicebox or VoiceStudio or other voice app, ElevenLabs on their own key),
+// Voicebox or VoiceStudio or other voice app, ElevenLabs or OpenRouter on
+// their own key),
 // and the engine speaks the script and puts it on the project as its own
 // voice track, one undo step (server/voiceover_api.py).
 //
@@ -135,6 +136,20 @@ export async function sendVoiceOffer(): Promise<void> {
  *  reason; the pane never swaps it for another. */
 export function engineRow(e: VoiceEngine): Record<string, unknown> {
   const paid = e.id === 'elevenlabs'
+  if (e.id === 'openrouter') {
+    // Its chosen voice maker is named, and says itself what it takes. A free
+    // one is not called paid.
+    return {
+      id: e.id,
+      name: e.model_name ? `${t(e.name)} · ${e.model_name}` : t(e.name),
+      ready: e.ready,
+      code: e.code,
+      message: e.ready ? '' : t(e.message || 'It cannot speak right now.'),
+      paid: e.paid !== false,
+      pace: !!e.pace,
+      speed: e.speed ?? SPEEDS
+    }
+  }
   return {
     id: e.id,
     // The same name as Settings > Voice gives it ("Another local voice app").
@@ -149,11 +164,18 @@ export function engineRow(e: VoiceEngine): Record<string, unknown> {
 }
 
 /** The languages the pane offers: every language a voice here can speak,
- *  named in the app's language. */
-export function languageRows(status: { engines: VoiceEngine[] }): { code: string; name: string }[] {
+ *  named in the app's language. OpenRouter's voice maker can speak more than
+ *  the built-in voice: its languages are there while it is the usual voice. */
+export function languageRows(status: { engine?: string; engines: VoiceEngine[] }): { code: string; name: string }[] {
   const builtin = status.engines.find((e) => e.id === 'builtin')
+  const openRouter = status.engine === 'openrouter' ? status.engines.find((e) => e.id === 'openrouter') : undefined
   const codes = sortByLabel([
-    ...new Set(['en', ...(builtin?.kokoro?.languages ?? []), ...(builtin?.piper?.languages ?? [])])
+    ...new Set([
+      'en',
+      ...(builtin?.kokoro?.languages ?? []),
+      ...(builtin?.piper?.languages ?? []),
+      ...(openRouter?.languages ?? [])
+    ])
   ])
   return codes.map((code) => ({ code, name: languageLabel(code) }))
 }
@@ -191,17 +213,59 @@ async function voicesFor(engine: string, language: string): Promise<VoiceList> {
   return api.voiceList(language, engine, true)
 }
 
+interface SpokenLine {
+  voice?: string
+  language?: string
+  engine?: string
+  voice_name?: string
+  maker?: string
+  free?: boolean
+}
+
+/** The OpenRouter voices this project's voice-over already uses that are not
+ *  in the list (another voice maker was chosen since). The pane keeps a
+ *  line's voice on a redo only when the list has it: without these, a redo
+ *  would quietly speak in the new maker's voice. */
+export function usedVoiceRows(
+  lines: SpokenLine[],
+  listed: { id: string }[],
+  language: string
+): Record<string, unknown>[] {
+  const have = new Set(listed.map((v) => v.id))
+  const out: Record<string, unknown>[] = []
+  for (const line of lines) {
+    if (line.engine !== 'openrouter' || !line.voice || have.has(line.voice)) continue
+    if (line.language && line.language !== language) continue
+    have.add(line.voice)
+    out.push({
+      id: line.voice,
+      label: line.voice_name || line.voice,
+      detail: [line.maker, !line.free && t('uses your credit')].filter(Boolean).join(' · '),
+      ready: true
+    })
+  }
+  return out
+}
+
 async function answerVoices(id: string, re: number, params: Record<string, unknown>): Promise<void> {
   const engine = text(params.engine, 40)
   const language = languageOf(params.language) || 'en'
   try {
     const got = await voicesFor(engine, language)
+    const used =
+      engine === 'openrouter'
+        ? usedVoiceRows(
+            (await call<{ lines?: SpokenLine[] }>(`/editor/${id}/voiceover`).catch(() => null))?.lines ?? [],
+            got.voices,
+            language
+          )
+        : []
     await tell(id, {
       kind: 'voices',
       re,
       engine,
       language,
-      voices: got.voices.slice(0, 300).map(voiceRow),
+      voices: [...got.voices.slice(0, 300 - used.length).map(voiceRow), ...used].slice(0, 300),
       default: got.default ?? '',
       message: got.message ? t(got.message) : '',
       code: got.code ?? 'ok'
@@ -223,7 +287,7 @@ async function voiceToUse(engine: string, voice: string, language: string): Prom
   throw new RouteError(t(got?.message || 'Pick a voice first.'), got?.code || 'no_voice')
 }
 
-const ENGINES = ['builtin', 'voicebox', 'voicestudio', 'custom', 'elevenlabs']
+const ENGINES = ['builtin', 'voicebox', 'voicestudio', 'custom', 'elevenlabs', 'openrouter']
 
 /** The engine picked in the pane, sent so the engine refuses a voice of
  *  any other (a closed voice app is never spoken for by another). */

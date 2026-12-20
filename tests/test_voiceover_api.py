@@ -1,7 +1,7 @@
 """The voice-over tool's routes (server/voiceover_api.py), end to end with
 each of the four voices: the built-in voice (stood in for: no model files),
-Voicebox and VoiceStudio (stand-in servers on loopback) and ElevenLabs (a
-stand-in with a made-up key).
+Voicebox and VoiceStudio (stand-in servers on loopback), ElevenLabs and
+OpenRouter (stand-ins with a made-up key).
 
 - the editor shows the project: the voice-over goes in through the live
   bridge as ONE kittyPatch (kind "voiceover");
@@ -746,3 +746,114 @@ def test_the_panes_voice_over_stays_on_the_shown_tab(env):
     got = env.client.post(f"/editor/{env.data.project_id}/voiceover", json={"script": "From the pane.", "start": 1.0})
     assert got.status_code == 200, got.text
     assert got.json()["own_tab"] is False and got.json()["switched"] is False
+
+
+# ---- OpenRouter ------------------------------------------------------------------------------------------
+
+HEYGEN, FREE = "heygen/heygen-voice-1-turbo", "heygen/heygen-voice-1-turbo:free"
+OR_SPEECH = "/api/v1/audio/speech"
+
+
+@pytest.fixture
+def router(env, monkeypatch):
+    """The env with a stand-in OpenRouter, HeyGen's paid model chosen."""
+    from voice_fakes import OR_KEY, openrouter, use_openrouter
+
+    from llm.providers import keys
+    from voice import settings as voice_settings
+
+    env.app.state.live_bridge = LiveBridge(env.data)
+    with openrouter() as fake:
+        use_openrouter(monkeypatch, fake.base)
+        keys.save_key(env.data.data_dir, "openrouter", OR_KEY)
+        voice_settings.update(env.data.data_dir, engine="openrouter", openrouter_model=HEYGEN)
+        env.fake = fake
+        env.choose = lambda **k: voice_settings.update(env.data.data_dir, **k)
+        yield env
+
+
+def test_openrouter_makes_a_voice_over_with_its_own_word_times(router):
+    got = router.client.post(f"/editor/{router.data.project_id}/voiceover", json={"script": LINES, "speed": 1.4}).json()
+    assert got["engine"] == "openrouter" and got["voice"] == f"openrouter:{HEYGEN}|nadine"
+    assert (got["voice_name"], got["engine_name"]) == ("Nadine", "HeyGen Voice Turbo on OpenRouter")
+    assert got["speed"] == 1.0
+    assert got["notes"][0] == "HeyGen Voice Turbo has no speed setting, so it spoke at its usual speed (1x)."
+    sent = sum(len(x) for x in LINES.split("\n"))
+    assert f"This sent {sent} characters to OpenRouter, on your own account." in got["notes"]
+    assert router.whisper == [] and router.spoken == []
+    assert [b["input"] for b in router.fake.bodies(OR_SPEECH)] == LINES.split("\n")
+    assert len(router.app.state.live_bridge.patches) == 1
+
+
+def test_a_maker_with_no_word_times_is_timed_on_this_pc(router):
+    router.choose(openrouter_model="google/gemini-3.8-flash-tts")
+    got = router.client.post(f"/editor/{router.data.project_id}/voiceover", json={"script": "One line."}).json()
+    assert got["voice_name"] == "Kore" and router.whisper == ["One line."]
+
+
+def test_a_line_of_another_maker_is_redone_in_its_own_voice_from_the_pane_only(router):
+    pid = router.data.project_id
+    line = router.client.post(f"/editor/{pid}/voiceover", json={"script": "First words."}).json()["lines"][0]["line"]
+    router.choose(openrouter_model=FREE)
+    (seen,) = router.client.get(f"/editor/{pid}/voiceover").json()["lines"]
+    assert (seen["voice_name"], seen["maker"], seen["free"]) == ("Nadine", "HeyGen Voice Turbo", False)
+    r = router.bare.post(f"/editor/{pid}/voiceover/{line}/redo", json={"text": "New words."})
+    assert r.status_code == 409 and r.json()["detail"] == {
+        "message": "That line uses HeyGen Voice Turbo, which is not your chosen voice maker in Settings > Voice. "
+                   "Nothing was spoken.", "code": "not_chosen"}
+    assert len(router.fake.bodies(OR_SPEECH)) == 1
+    got = router.client.post(f"/editor/{pid}/voiceover/{line}/redo",
+                             json={"text": "New words.", "voice": seen["voice"], "engine": "openrouter"}).json()
+    assert got["voice"] == f"openrouter:{HEYGEN}|nadine"
+    assert router.fake.bodies(OR_SPEECH)[-1]["model"] == HEYGEN
+
+
+def test_apps_use_openrouter_only_when_chosen_and_only_the_chosen_maker(router, monkeypatch):
+    from server import voiceover_api
+
+    def ask(**body):
+        r = router.bare.post("/clips/7/voiceover", json={"script": "Paid?", **body})
+        return r.status_code, r.json()["detail"]["code"] if r.status_code != 200 else "", r
+
+    router.choose(engine="builtin")
+    assert ask(voice=f"openrouter:{HEYGEN}|bram")[:2] == (409, "not_chosen")
+    router.choose(engine="openrouter")
+    # A dearer maker than the one picked, named by its id.
+    status, code, r = ask(voice="openrouter:elevenlabs/eleven-v3|george")
+    assert (status, code) == (409, "not_chosen") and "ElevenLabs v3" in r.json()["detail"]["message"]
+    status, code, r = ask(script="\n".join(["word " * 600] * 2))
+    assert (status, code) == (400, "too_long") and "OpenRouter is paid" in r.json()["detail"]["message"]
+    assert router.fake.bodies(OR_SPEECH) == []
+    assert ask()[0] == 200
+    monkeypatch.setattr(voiceover_api, "AGENT_PAID_HOUR", 8)
+    assert ask()[:2] == (429, "hour_full")
+    router.choose(openrouter_model=FREE)
+    assert "This free voice has a daily limit" in ask()[2].json()["detail"]["message"]
+
+
+def test_an_app_that_keeps_asking_after_failures_runs_into_its_limit(router, monkeypatch):
+    """A failed request may have been billed: it counts for the hour."""
+    from voice_fakes import or_error
+
+    from server import voiceover_api
+
+    monkeypatch.setattr(voiceover_api, "AGENT_PAID_HOUR", 30)
+    router.fake.routes[("POST", OR_SPEECH)] = or_error(500, "Down.")
+    first = router.bare.post("/clips/7/voiceover", json={"script": "Twenty characters ok"})
+    assert first.status_code == 502, first.text
+    assert router.bare.post("/clips/7/voiceover", json={"script": "Twenty characters ok"}).status_code == 429
+    assert len(router.fake.bodies(OR_SPEECH)) == 1
+
+
+@pytest.mark.parametrize("key,status,code", [("no-credits-00000", 402, "no_credits"), ("gone-0000000000", 409, "model_gone"),
+                                             ("bad-key-12345678", 400, "bad_key"), ("", 409, "no_key")])
+def test_an_openrouter_problem_says_so_and_adds_nothing(router, key, status, code):
+    from llm.providers import keys
+
+    keys.wipe_key(router.data.data_dir, "openrouter")
+    if key:
+        keys.save_key(router.data.data_dir, "openrouter", key)
+    router.choose(fallback_to_builtin=True)
+    r = router.client.post(f"/editor/{router.data.project_id}/voiceover", json={"script": LINES})
+    assert r.status_code == status and r.json()["detail"]["code"] == code, r.text
+    assert router.spoken == [] and router.app.state.live_bridge.patches == []
