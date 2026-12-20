@@ -181,6 +181,12 @@ export default function VoiceCard(): JSX.Element {
 
   const builtin = status?.engines.find((e) => e.id === 'builtin')
   const orRow = status?.engines.find((e) => e.id === 'openrouter')
+  // Picked here and waiting for its key, which then came from the AI card:
+  // OpenRouter becomes the usual voice, as when the key is saved here.
+  useEffect(() => {
+    if (orRow?.has_key && picked === 'openrouter' && status?.engine !== 'openrouter') saveEngine('openrouter')
+  }, [orRow?.has_key]) // eslint-disable-line react-hooks/exhaustive-deps
+
   // Every language a voice here can speak. A voice app does not say which
   // languages its voices speak, so it is offered the same list. OpenRouter's
   // voice maker does: its languages are there while it is the usual voice.

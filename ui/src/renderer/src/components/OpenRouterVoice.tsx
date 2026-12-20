@@ -104,10 +104,9 @@ function AddKey({ usual, run, onSaved }: { usual: boolean; run: Run; onSaved: ()
       api
         .ai()
         .then((s) => {
-          if (!s.providers.find((p) => p.id === 'openrouter')?.has_key) return
-          window.clearInterval(timer)
-          setWaiting(false)
-          void run(speakWithIt, setError)
+          // Not stopped here: a change the card is busy saving would drop this
+          // one. With the key this part of the card goes, and the timer with it.
+          if (s.providers.find((p) => p.id === 'openrouter')?.has_key) void run(speakWithIt, setError)
         })
         .catch(() => undefined)
     }, LOOK_EVERY_MS)

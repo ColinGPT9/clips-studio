@@ -482,3 +482,6 @@ def test_the_two_cards_tell_each_other_about_the_one_key():
     assert "onKeyChanged('ai'," in ai and "t('Your voice is {name} again.')" in ai
     assert "onKeyChanged('voice', () => void run(() => api.voice()))" in _flat(_source("components/VoiceCard.tsx"))
     assert "tellKeyChanged('voice')" in _source("components/OpenRouterVoice.tsx")
+    # Picked here, the key then saved on the other card: the voice follows.
+    assert ("if (orRow?.has_key && picked === 'openrouter' && status?.engine !== 'openrouter') saveEngine('openrouter') "
+            "}, [orRow?.has_key])") in _flat(_source("components/VoiceCard.tsx"))
