@@ -453,6 +453,37 @@ def test_a_posting_refusal_reaches_the_model_as_the_next_step(client, monkeypatc
     assert out["host"].startswith("http://127.0.0.1")
 
 
+@pytest.mark.parametrize("extra,card", [
+    ({}, True),
+    ({"accounts": None, "channel": ""}, True),                 # nothing was chosen
+    ({"accounts": {"youtube": "channel2"}}, False),
+    ({"channel": "channel2"}, False),
+    ({"account": "channel2", "channel": "channel1"}, False),   # two different ones: it raises
+])
+def test_a_direct_youtube_plan_with_a_channel_gives_no_card(client, monkeypatch, extra, card):
+    # This upload always goes to the default channel and its card names none,
+    # so its button must not be there when the tool refused the channel.
+    from server import agent, mcp
+
+    http_client, _ = client
+    plan = {"items": [{"clip_id": 39, "title": "A clip", "publish_at": None}], "warnings": []}
+    asked = []
+    monkeypatch.setattr(mcp, "_request", lambda method, path, body=None, timeout=None: asked.append(path) or plan)
+    out = {}
+
+    def fake_run(message, history, tools, call_tool, host, model, num_ctx=16384, context="", **_):
+        out["text"], out["card"] = call_tool("publish_plan", {"clip_ids": [39], **extra})
+        return {"reply": "ok", "steps": [], "plan": out["card"], "model": model}
+
+    monkeypatch.setattr(agent, "run", fake_run)
+    r = http_client.post("/agent/chat", json={"message": "post clip 39 to YouTube, only on channel2",
+                                              "model": "ollama/gemma4:e4b"})
+    assert r.status_code == 200, r.text
+    assert r.json()["plan"] == (plan if card else None)
+    assert out["text"].startswith("This is the plan." if card else "That was refused: ")
+    assert card or "/publish/plan" not in asked
+
+
 def test_an_animation_on_a_clip_nobody_chose_is_refused_on_the_editor_page(client, monkeypatch):
     from server import agent, mcp
 

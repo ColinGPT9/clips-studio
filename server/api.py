@@ -3874,15 +3874,19 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
             if name == "publish_plan":
                 # Same call the tool just made, for the items rather than the
                 # prose. Through server.mcp's own client so there is one place
-                # that knows where the engine listens.
+                # that knows where the engine listens. The tool refuses a plan
+                # with a channel, so no card either: its button would upload
+                # to the default channel instead of the chosen one.
+                from publish import targets
                 from server.mcp import _request as _api
 
                 try:
-                    structured = _api(
-                        "POST",
-                        "/publish/plan",
-                        {k: v for k, v in arguments.items() if v is not None},
-                    )
+                    if targets.choice_from_args(arguments) is None:
+                        structured = _api(
+                            "POST",
+                            "/publish/plan",
+                            {k: v for k, v in arguments.items() if v is not None},
+                        )
                 except Exception:
                     structured = None
             return text, structured
