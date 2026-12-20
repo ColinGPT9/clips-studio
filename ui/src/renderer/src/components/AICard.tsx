@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { api, errorText } from '../lib/api'
-import { AI_CHANGED, clearAISetupHint, peekAISetupHint } from '../lib/aiSetup'
+import { AI_CHANGED, clearAISetupHint, peekAISetupHint, tellAIChanged } from '../lib/aiSetup'
 import { t } from '../lib/i18n'
 import type { AIModel, AIProvider, AISignIn, AIStatus } from '../lib/types'
 import { forgetAIStatus } from '../lib/useAIStatus'
@@ -72,7 +72,7 @@ export default function AICard({ onOpenModels }: { onOpenModels?: () => void }):
       if (next) setStatus(next)
       if (done) setNotice(done)
       forgetAIStatus() // the OpenRouter suggestions elsewhere follow the new choice
-      if (next) window.dispatchEvent(new Event(AI_CHANGED)) // the Local server section follows
+      if (next) tellAIChanged() // the Local server section follows
       return true
     } catch (e) {
       setError(errorText(e))

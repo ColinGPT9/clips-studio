@@ -257,10 +257,45 @@ def test_a_local_server_is_its_own_source_never_a_provider_key(tmp_path):
 def test_the_sidebar_and_the_box_follow_the_switch_and_name_no_key():
     sidebar = (UI / "components" / "ModelSwitcher.tsx").read_text(encoding="utf-8")
     box = (UI / "components" / "Assistant.tsx").read_text(encoding="utf-8")
-    for source in (sidebar, box):
+    pages = [(UI / "pages" / name).read_text(encoding="utf-8") for name in ("Models.tsx", "Dashboard.tsx")]
+    for source in (sidebar, box, *pages):
         assert "window.addEventListener(AI_CHANGED" in source
     assert "t('Your own server · change in Advanced settings')" in sidebar
     assert "openAISetup('local_server')" in sidebar
+
+
+def test_every_way_to_change_the_apps_ai_tells_the_app():
+    # "Use" on the Models page didn't: AI Chat stayed on the local server, and
+    # asked it, until a restart.
+    callers = 0
+    for path in UI.rglob("*.tsx"):
+        source = path.read_text(encoding="utf-8")
+        for part in source.split("api.activateModel(")[1:]:
+            callers += 1
+            assert "tellAIChanged()" in part[:120], path.name
+    assert callers == 2  # the Models page and the sidebar
+    card = (UI / "components" / "AICard.tsx").read_text(encoding="utf-8")
+    assert "if (next) tellAIChanged()" in card
+    for part in card.split("api.activateAI(")[:-1]:
+        assert "run(" in part[-60:]
+    # Changed by something else (a tool using the API): the sidebar's own look tells it.
+    sidebar = (UI / "components" / "ModelSwitcher.tsx").read_text(encoding="utf-8")
+    assert "refresh().then((changed) => changed && tellAIChanged())" in sidebar
+
+
+def test_the_local_server_section_shows_no_outdated_test_or_hidden_key():
+    from llm.providers import local_server as ls
+
+    card = (UI / "components" / "LocalServerCard.tsx").read_text(encoding="utf-8")
+    # The last line follows the switch as it is now, in the engine's own words.
+    ends = card[card.index("const summary ="):]
+    assert ends.index("view?.in_use") < ends.index(f"t('{ls.ALL_OK_IN_USE}')") < ends.index(f"t('{ls.ALL_OK}')")
+    save = card[card.index("const saveKey"):card.index("const chooseModel")]
+    assert "setResult(null)" in save
+    untick = card[card.index("setNeedsKey(e.target.checked)"):]
+    assert "setKey('')" in untick[:120]
+    follow = card[card.index("const got = await answer"):card.index("const test = async")]
+    assert "void refreshModels()" in follow
 
 
 def test_ai_chat_rechecks_after_a_test_an_address_and_a_key():

@@ -1,5 +1,6 @@
 import { t } from '../lib/i18n'
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { AI_CHANGED, tellAIChanged } from '../lib/aiSetup'
 import { api, errorText } from '../lib/api'
 import { foldPullEvent, mergePulls, pullText } from '../lib/modelPull'
 import { offlineReason } from '../lib/offlineReason'
@@ -27,7 +28,7 @@ export default function Models(): JSX.Element {
   const [cloud, setCloud] = useState('')
   // The person's own local server (Advanced settings), by model, or ''.
   const [server, setServer] = useState('')
-  useEffect(() => {
+  const readAI = useCallback((): void => {
     api
       .ai()
       .then((s) => {
@@ -62,7 +63,18 @@ export default function Models(): JSX.Element {
   }, [])
 
   useEffect(() => {
-    refresh()
+    // "Use" below, or the sidebar beside this page: the note above the list
+    // and the "active" mark follow together.
+    const follow = (): void => {
+      readAI()
+      void refresh()
+    }
+    follow()
+    window.addEventListener(AI_CHANGED, follow)
+    return () => window.removeEventListener(AI_CHANGED, follow)
+  }, [readAI, refresh])
+
+  useEffect(() => {
     // Best-effort: with no reading, the notes still describe relative speed,
     // they just cannot warn that a model will not fit the card.
     api
@@ -108,6 +120,7 @@ export default function Models(): JSX.Element {
     setBusy(tag)
     try {
       await api.activateModel(tag)
+      tellAIChanged() // this page, the sidebar and AI Chat read it again
       await refresh()
     } finally {
       setBusy(null)

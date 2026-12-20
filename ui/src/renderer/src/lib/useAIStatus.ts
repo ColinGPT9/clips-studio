@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { AI_CHANGED } from './aiSetup'
 import { api } from './api'
 import type { AIStatus } from './types'
 
@@ -11,6 +12,7 @@ const FRESH_MS = 30_000
 export function forgetAIStatus(): void {
   cached = null
 }
+window.addEventListener(AI_CHANGED, forgetAIStatus)
 
 export function useAIStatus(): AIStatus | null {
   const [status, setStatus] = useState<AIStatus | null>(null)

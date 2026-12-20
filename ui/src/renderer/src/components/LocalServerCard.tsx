@@ -1,14 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { AI_CHANGED, LOCAL_SERVER_HINT, OPEN_LOCAL_SERVER } from '../lib/aiSetup'
+import { AI_CHANGED, LOCAL_SERVER_HINT, OPEN_LOCAL_SERVER, tellAIChanged as tellTheApp } from '../lib/aiSetup'
 import { api } from '../lib/api'
 import { t } from '../lib/i18n'
 import type { LocalServerTest, LocalServerView } from '../lib/types'
 
-/** The sidebar, the Dashboard and AI Chat (docked beside Settings) re-check:
- *  what AI Chat can do depends on the address, the key and the last Test. */
-function tellTheApp(): void {
-  window.dispatchEvent(new Event(AI_CHANGED))
-}
+// tellTheApp: the sidebar and AI Chat (docked beside Settings) re-check. What
+// AI Chat can do depends on the address, the key and the last Test too.
 
 /** The Test that is running, and the address it is about. Kept outside the
  *  section, so leaving Settings and coming back shows it and its answer. */
@@ -171,6 +168,7 @@ export default function LocalServerCard(): JSX.Element {
     if (!key.trim()) return true
     if (!(await run(() => api.putLocalServerKey(key)))) return false
     setKey('')
+    setResult(null) // that Test was without this key
     tellTheApp()
     void refreshModels() // a list refused without the key comes now
     return true
@@ -191,6 +189,7 @@ export default function LocalServerCard(): JSX.Element {
       // The address can be changed while a Test runs: this is about the old one.
       if (shown.current === at) setResult(got)
       tellTheApp() // green or not; this section's own "Last test" follows too
+      void refreshModels() // and the list and its notes: the server's models may have changed
     } catch (e) {
       setError(message(e))
     } finally {
@@ -228,6 +227,19 @@ export default function LocalServerCard(): JSX.Element {
     const ok = await run(async () => (await api.useLocalServer(on)).local_server_view)
     if (ok) tellTheApp()
   }
+
+  // A Test where everything worked ends with what to do next, and that depends
+  // on the switch as it is now, not as it was when the Test ran.
+  const summary = !result
+    ? ''
+    : !result.ok
+      ? t(result.summary)
+      : view?.in_use
+        ? t('Everything works. Clip picking and AI Chat use this model.')
+        : t('Everything works. Turn on "Use for clip picking and AI Chat" to use it.')
+
+  /** The Test's own lines already have this sentence: not twice. */
+  const saidByTest = (line: string): boolean => !!result?.steps.some((s) => t(s.message) === line)
 
   const tested = view && view.model ? view.tested[view.model] : undefined
 
@@ -280,9 +292,12 @@ export default function LocalServerCard(): JSX.Element {
               disabled={busy}
               onChange={(e) => {
                 setNeedsKey(e.target.checked)
+                setKey('') // a key typed and then hidden must not be saved
                 if (e.target.checked || !view.has_key) return
                 void run(() => api.deleteLocalServerKey()).then((ok) => {
-                  if (ok) tellTheApp()
+                  if (!ok) return
+                  setResult(null) // that Test was with the key
+                  tellTheApp()
                 })
               }}
             />
@@ -340,7 +355,11 @@ export default function LocalServerCard(): JSX.Element {
               type="button"
               className="btn-ghost text-sm"
               disabled={busy}
-              onClick={() => void (key.trim() ? saveKey() : refreshModels())}
+              onClick={() => {
+                if (key.trim()) return void saveKey()
+                setResult((was) => (was?.ok ? was : null)) // the server may be well by now
+                void refreshModels()
+              }}
             >
               {t('Refresh')}
             </button>
@@ -348,8 +367,8 @@ export default function LocalServerCard(): JSX.Element {
               {testing ? t('Testing...') : t('Test')}
             </button>
           </div>
-          {listError && !result?.steps.some((s) => t(s.message) === listError) && <p className="text-xs text-muted">{listError}</p>}
-          {notice && <p className="text-xs text-red-400">{notice}</p>}
+          {listError && !saidByTest(listError) && <p className="text-xs text-muted">{listError}</p>}
+          {notice && !saidByTest(notice) && <p className="text-xs text-red-400">{notice}</p>}
           {note && <p className="text-xs text-muted">{note}</p>}
           {testing && (
             <p className="text-xs text-muted">{t('The first answer can take a minute while your server loads the model.')}</p>
@@ -374,7 +393,7 @@ export default function LocalServerCard(): JSX.Element {
               ))}
               {/* A Test that stopped early sums up with the line just above. */}
               {!result.steps.some((s) => s.message === result.summary) && (
-                <li className="text-ink">{t(result.summary)}</li>
+                <li className="text-ink">{summary}</li>
               )}
             </ul>
           )}

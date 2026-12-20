@@ -11,9 +11,15 @@ const HINT = 'ai-setup'
  *  (AI Chat's "Open Settings" for a local-server model). Not the AI card. */
 export const LOCAL_SERVER_HINT = 'local-server-open'
 
-/** Fired when the app's AI changes in the Local server section or the AI card,
- *  so the sidebar, AI Chat and each other follow at once. */
+/** Fired when the app's AI changes, wherever that was: the Local server
+ *  section, the AI card, the Models page or the sidebar. The sidebar, the
+ *  Dashboard, the Models page, AI Chat and Settings then follow at once. */
 export const AI_CHANGED = 'clips-kitty-ai-changed'
+
+export function tellAIChanged(): void {
+  window.dispatchEvent(new Event(AI_CHANGED))
+}
+
 /** Opens the Local server section when Settings is already on screen. */
 export const OPEN_LOCAL_SERVER = 'clips-kitty-open-local-server'
 

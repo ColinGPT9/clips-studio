@@ -5,6 +5,7 @@ import { Trash } from '../components/icons'
 import ProcessingBar from '../components/ProcessingBar'
 import SystemStats from '../components/SystemStats'
 import { cloudModelLabel } from '../lib/activeModel'
+import { AI_CHANGED } from '../lib/aiSetup'
 import { api } from '../lib/api'
 import { exportActivityLine } from '../lib/exportJobs'
 import { useEvents } from '../lib/useEvents'
@@ -82,11 +83,15 @@ export default function Dashboard({
   // never polls.
   const busy = videos.some((v) => v.status !== 'done' && v.status !== 'failed')
 
+  const readModel = async (): Promise<void> => {
+    setSettings(await api.settings())
+    setCloudModel(await api.ai().then((s) => cloudModelLabel(s, t)).catch(() => ''))
+  }
+
   const refresh = async (): Promise<void> => {
     try {
       setVideos(await api.videos())
-      setSettings(await api.settings())
-      setCloudModel(await api.ai().then((s) => cloudModelLabel(s, t)).catch(() => ''))
+      await readModel()
       // An expanded row keeps the clips it fetched when it was opened, so
       // after a re-render it would go on showing the previous version. Re-read
       // whichever row is open rather than leaving it stale.
@@ -101,6 +106,10 @@ export default function Dashboard({
 
   useEffect(() => {
     refresh()
+    // The sidebar beside this page changed the model: the chip follows.
+    const follow = (): void => void readModel().catch(() => {})
+    window.addEventListener(AI_CHANGED, follow)
+    return () => window.removeEventListener(AI_CHANGED, follow)
   }, [])
 
   useEffect(() => {
