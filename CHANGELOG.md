@@ -28,7 +28,8 @@ fixed were often broken in a way that only showed up on somebody else's machine.
   instead of both, and the schedule shows where each post goes. With Upload-Post, pick which
   profile to post from; a profile that doesn't exist is refused instead of being created by a
   typo. A channel you chose stays the only one: if it can't be found or checked, nothing is
-  posted and Clips Kitty says why. (#359)
+  posted and Clips Kitty says why. AI Chat asks which channel when its plan leaves out the one
+  you named. (#359)
 - **Clips Kitty makes room on WoopSocial by itself.** When WoopSocial's media library has no
   room, Clips Kitty removes its own copies of clips that are already posted, oldest first and
   only as many as needed, and scheduling carries on. Posts still waiting are never touched.

@@ -1,3 +1,4 @@
+import type { WhichChannel } from './assistantChat'
 import type { WoopAccount } from './woopTargets'
 
 /** Whether the AI Chat box can run, on which model, and if not why. */
@@ -511,6 +512,9 @@ export const api = {
       /** An animation asked for in this reply and not made or changed: the
        *  app's own reason (server/agent.py animation_failure). */
       animation_failed?: { tool: string; reason: string }
+      /** The plan left out the channel the person named: nothing is planned,
+       *  and the reply asks which one (server/channel_ask.py). */
+      which_channel?: WhichChannel
     }>('/agent/chat', {
       method: 'POST',
       body: JSON.stringify({ message, history, defaults, model, context, run, ...extra })

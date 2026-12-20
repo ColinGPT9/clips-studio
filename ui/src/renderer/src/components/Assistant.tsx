@@ -4,11 +4,13 @@ import { api, errorText, type AgentModelList, type EditorShape } from '../lib/ap
 import {
   afterStoppedRun,
   animationNotice,
+  channelQuestion,
   chatState,
   historyFor,
   newRunId,
   plainReply,
   progressView,
+  scheduledWords,
   stopProgress,
   subscribeChat,
   updateChat,
@@ -384,7 +386,8 @@ export default function Assistant({
       } else {
         // An animation that wasn't made: the app's own line under the reply.
         const notice = animationNotice(res.animation_failed, t)
-        addTurn({ role: 'assistant', text: plainReply(res.reply) || t('Done.'), steps, ...(notice ? { notice } : {}) })
+        const reply = res.which_channel ? channelQuestion(res.which_channel, t) : plainReply(res.reply)
+        addTurn({ role: 'assistant', text: reply || t('Done.'), steps, ...(notice ? { notice } : {}) })
         if (video) runStatusLast(line)
       }
       if (video) {
@@ -475,14 +478,7 @@ export default function Assistant({
           const title = plan.find((i) => i.clip_id === id)?.title
           return title ? `"${title}"` : `${t('Clip')} ${id}`
         }
-        const parts = [`${t('Scheduled')} ${res.started.length}.`]
-        for (const row of res.waiting ?? []) {
-          parts.push(`${t('Not sent yet')}, ${named(row.clip_id)}: ${t(row.reason)}`)
-        }
-        for (const row of res.skipped) {
-          parts.push(`${t('Skipped')} ${named(row.clip_id)}: ${t(row.reason)}`)
-        }
-        addTurn({ role: 'assistant', text: parts.join(' ') })
+        addTurn({ role: 'assistant', text: scheduledWords(res, named, t) })
         setPlan(null)
         setSchedule(null)
         return

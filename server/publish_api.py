@@ -2,8 +2,9 @@
 
 /publish/schedule lists every provider's posts, so someone who only uses
 Upload-Post sees theirs too; /publish/sync reads what the services really
-have (server/publish_sync.py) and updates the app's rows. Both answer 404
-unless at least one provider is switched on.
+have (server/publish_sync.py) and updates the app's rows, and answers 404
+unless at least one provider is switched on. The schedule is the app's own
+record, so it is there either way.
 """
 
 from pathlib import Path
@@ -42,12 +43,12 @@ def install(app, *, db, data_dir) -> None:
     def publish_schedule(provider: str = ""):
         """Every post still in the plan, soonest first, with where it goes,
         why it failed and when it is tried again. Posts removed on the
-        service are left out."""
+        service are left out. Read with every provider switched off too: a
+        post that failed before must stay findable."""
         if provider not in ("", "woopsocial", "upload_post"):
             raise HTTPException(400, "Unknown provider.")
         d = db()
         try:
-            _guard(d)
             return {"posts": woop.upcoming(d, provider=provider, every_state=True)}
         finally:
             d.close()

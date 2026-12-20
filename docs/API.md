@@ -1205,7 +1205,9 @@ and the type from a font already on the machine.
 
 These routes serve the desktop app's Posting schedule and Settings and are
 **internal** (they may change with those screens). Each answers 404 unless the
-provider it needs is switched on.
+provider it needs is switched on, except `GET /publish/schedule` and
+`POST /publish/retry`: posts made earlier stay readable, and a retry says what
+to turn on.
 
 `GET /publish/schedule?provider=` lists every post still in the plan, from both
 providers (`provider` narrows it to `woopsocial` or `upload_post`), soonest
@@ -1803,6 +1805,14 @@ video's tools and reads the words as it reads them for a link: write a clear ins
 may get a question back. Posting always needs the person's click on the plan card. If the
 model fails after the video was queued, the reply still carries the `attachment` (status
 200, the failure as `reply`), so the window can follow and stop the run.
+
+In AI Chat a plan never leaves out a channel the person named. When their message has the
+exact name of a connected channel, several are connected on that platform, and the model's
+`schedule_clips_plan` or `publish_plan` says nothing about the channel, the call is refused
+with what to send (`accounts` with a name, or `"all"`). Left out a second time, the reply
+carries no `plan`: it asks which channel, and `which_channel` holds
+`{"channels": {"YouTube": ["name", ...]}, "default": "", "before": ""}` for the window.
+A message that names no channel is planned for every connected one, which the card names.
 
 ### Animations (HyperFrames)
 
