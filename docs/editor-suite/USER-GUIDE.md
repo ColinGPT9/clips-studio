@@ -230,7 +230,8 @@ Good to know:
 - **Languages:** ElevenLabs v3 speaks all 19 languages Clips Kitty offers, the others a few less. If a voice maker doesn't speak a language, the card says so, and a dub into it is not made.
 - **Speed:** Gemini and HeyGen have no speed setting, so they speak at 1x. The others each have a range, and a speed outside it uses the nearest one.
 - **If OpenRouter stops offering a voice maker,** it leaves the list. If it was yours, Clips Kitty says so and speaks with nothing else until you pick another.
-- The built-in voice never speaks in OpenRouter's place. If the key is refused, your credits run out or you're offline, Clips Kitty says so and adds nothing.
+- The built-in voice never speaks in OpenRouter's place. If the key is refused, your credits run out or you're offline, Clips Kitty says so and adds nothing. Press **Make voice-over** to try again.
+- **If OpenRouter refuses the key,** the card says so and **Ready** goes away. Click **Remove** and paste the key again, or sign in again.
 - If OpenRouter takes too long to answer, Clips Kitty does not ask again by itself, because the first try may have been charged. Look at your activity on OpenRouter before you try again.
 - After a voice-over, the pane says about how many cents it used, or **Free** and how many of the day's free requests it took.
 - To remove the key, click **Remove** in the Voice card, or in Settings → AI. It is one key, so AI that runs on OpenRouter stops working too. If OpenRouter was your voice, your voice goes back to the one you used before it.
@@ -264,7 +265,7 @@ If a voice-over stops part-way (a voice app closed, ElevenLabs ran out of credit
 
 ### Voices and videos that earn money
 
-Some voices may not be used in videos that earn money. Clips Kitty marks those with a small **not for monetised videos** tag. VoiceStudio's usual voice is one of them. For another local voice app, Clips Kitty can't tell, so check with the app the voice comes from. For OpenRouter, the line under **Voice maker** says whom to check with. After a voice-over with the free voice, the pane says it is not for videos that earn money.
+Some voices may not be used in videos that earn money. Clips Kitty marks those with a small **not for monetised videos** tag. VoiceStudio's usual voice is one of them. For another local voice app, Clips Kitty can't tell, so check with the app the voice comes from. For OpenRouter, the line under **Voice maker** says whom to check with. With the free voices, the pane says under **Voice** that they are not for videos that earn money, and again after a voice-over.
 
 ### Good to know
 

@@ -213,6 +213,18 @@ async function voicesFor(engine: string, language: string): Promise<VoiceList> {
   return api.voiceList(language, engine, true)
 }
 
+/** What the pane says under Voice before anything is made: the app's own
+ *  line, else that none of these voices may earn money (the free ones). The
+ *  closed choice shows only the voice's name, so the voice's own detail is
+ *  not enough. */
+export function voicesLine(list: Pick<VoiceList, 'voices' | 'message' | 'engine'>): string {
+  if (list.message) return t(list.message)
+  if (!list.voices.length || !list.voices.every((v) => v.commercial_ok === false)) return ''
+  return list.engine === 'openrouter'
+    ? t('Free voices. Not for videos that earn money.')
+    : t('These voices are not for videos that earn money.')
+}
+
 interface SpokenLine {
   voice?: string
   language?: string
@@ -240,7 +252,7 @@ export function usedVoiceRows(
     out.push({
       id: line.voice,
       label: line.voice_name || line.voice,
-      detail: [line.maker, !line.free && t('uses your credit')].filter(Boolean).join(' · '),
+      detail: [line.maker, line.free ? t('not for monetised videos') : t('uses your credit')].filter(Boolean).join(' · '),
       ready: true
     })
   }
@@ -267,7 +279,7 @@ async function answerVoices(id: string, re: number, params: Record<string, unkno
       language,
       voices: [...got.voices.slice(0, 300 - used.length).map(voiceRow), ...used].slice(0, 300),
       default: got.default ?? '',
-      message: got.message ? t(got.message) : '',
+      message: voicesLine(got),
       code: got.code ?? 'ok'
     })
   } catch (e) {
@@ -331,6 +343,14 @@ function pollProgress(id: string, re: number, run: string, lines: number): () =>
   }
 }
 
+/** Why a make or a redo failed. No Try again beside it (`retry`): in the
+ *  editor that button only reads the voices again, so it would take the
+ *  message away and make nothing. The voices stay as they are, and Make
+ *  voice-over (or Redo this line) is the way to try again. */
+function tellNotMade(id: string, re: number, err: RouteError): Promise<boolean> {
+  return tell(id, { kind: 'failed', re, text: err.message, code: err.code ?? 'failed', retry: false })
+}
+
 interface MadeAnswer {
   lines?: { line: string }[]
   start?: number
@@ -374,8 +394,7 @@ async function answerMake(id: string, re: number, params: Record<string, unknown
     })
   } catch (e) {
     stop()
-    const err = e as RouteError
-    await tell(id, { kind: 'failed', re, text: err.message, code: err.code ?? 'failed', retry: true })
+    await tellNotMade(id, re, e as RouteError)
   }
 }
 
@@ -402,8 +421,7 @@ async function answerRedo(id: string, re: number, params: Record<string, unknown
     await tell(id, { kind: 'done', re, action: 'redo', lines: 1, text: t('Line redone.'), note: noteOf(got) })
   } catch (e) {
     stop()
-    const err = e as RouteError
-    await tell(id, { kind: 'failed', re, text: err.message, code: err.code ?? 'failed', retry: true })
+    await tellNotMade(id, re, e as RouteError)
   }
 }
 

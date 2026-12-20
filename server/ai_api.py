@@ -183,6 +183,11 @@ def install(app, *, config, db, data_dir, settings_path) -> None:
     def _forget_models(provider_id: str) -> None:
         for kind in ("text", "stt"):
             models_cache.pop((provider_id, kind), None)
+        if provider_id == "openrouter":
+            # Settings > Voice speaks with the same key.
+            from voice.engines import openrouter
+
+            openrouter.key_checked()
 
     def _save_transcription(backend: str, model: str) -> None:
         write_transcription(settings_path, backend, model)

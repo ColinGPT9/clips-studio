@@ -39,6 +39,7 @@ export default function OpenRouterVoice({
   usual,
   language,
   version,
+  refused,
   run,
   onSaved,
   onRemoved
@@ -48,6 +49,8 @@ export default function OpenRouterVoice({
   usual: boolean
   language: string
   version: number
+  /** Say that OpenRouter refused the key (not said elsewhere in the card). */
+  refused: boolean
   run: Run
   onSaved: () => void
   /** The key is gone; `back` names the voice used again, '' when OpenRouter
@@ -65,6 +68,11 @@ export default function OpenRouterVoice({
       {row.has_key ? (
         <>
           <SavedKey row={row} run={run} onRemoved={onRemoved} />
+          {refused && (
+            <p className="text-xs text-warn" role="status">
+              {openRouterWords('OpenRouter did not accept your key.', language)}
+            </p>
+          )}
           <Makers row={row} language={language} version={version} run={run} />
         </>
       ) : (
@@ -249,7 +257,7 @@ function SavedKey({ row, run, onRemoved }: { row: VoiceEngine; run: Run; onRemov
           </>
         ) : (
           <>
-            <span className="text-success">
+            <span className={row.key_refused ? 'text-muted' : 'text-success'}>
               {t('Key ending')} ••••{row.key_tail || ''}
             </span>
             <span className="text-muted">{t('Same key as in Settings > AI.')}</span>

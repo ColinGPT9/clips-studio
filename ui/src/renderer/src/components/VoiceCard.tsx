@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { api } from '../lib/api'
 import { activeLocale, languageLabel, sortByLabel, t } from '../lib/i18n'
-import { needsCredits, onKeyChanged, openRouterWords } from '../lib/openRouterVoice'
+import { keyRefused, needsCredits, onKeyChanged, openRouterWords } from '../lib/openRouterVoice'
 import type { VoiceEngine, VoiceList, VoiceOption, VoiceStatus } from '../lib/types'
 import OpenRouterVoice, { AddCredits } from './OpenRouterVoice'
 
@@ -348,9 +348,13 @@ export default function VoiceCard(): JSX.Element {
     if (!begin()) return
     try {
       setPlayer(await api.voiceSample(shown, list?.default))
+      // It speaks: a key refused before works again.
+      if (orRow?.key_refused) await api.voice().then(setStatus, () => undefined)
     } catch (e) {
       setPlayer('')
       setError(message(e))
+      // The key may be refused since: "Ready" goes.
+      if (status.engine === 'openrouter') await api.voice().then(setStatus, () => undefined)
     } finally {
       end(null)
     }
@@ -381,7 +385,7 @@ export default function VoiceCard(): JSX.Element {
             />
             <span>{t(e.name)}</span>
             {e.id === 'builtin' && <span className="text-[11px] text-muted">{t('Free')}</span>}
-            {e.optional && e.ready && <span className="text-[11px] text-success">● {t('Ready')}</span>}
+            {e.optional && e.ready && !e.key_refused && <span className="text-[11px] text-success">● {t('Ready')}</span>}
           </label>
         ))}
       </div>
@@ -524,6 +528,7 @@ export default function VoiceCard(): JSX.Element {
           usual={status.engine === 'openrouter'}
           language={shown}
           version={version}
+          refused={!!orRow.key_refused && !keyRefused(error)}
           run={run}
           onSaved={() => setPicked(null)}
           onRemoved={(back) => {

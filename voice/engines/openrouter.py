@@ -102,6 +102,7 @@ _free_lock = threading.Lock()
 _free_next = [0.0]
 _kept_lock = threading.Lock()
 _kept_parts: dict[str, tuple[float, bytes, tuple | None]] = {}   # request -> (when, WAV, character times)
+_refused_key = [""]              # the mark (_key_mark) of the key OpenRouter refused last
 
 _VOICE = re.compile(r"[A-Za-z0-9 ._:()'-]{1,120}")
 
@@ -122,6 +123,16 @@ def has_key(data_dir) -> bool:
     from llm.providers import keys
 
     return keys.has_key(data_dir, ID)
+
+
+def _key_mark(key: str) -> str:
+    return hashlib.sha256(f"{base_url()}|{key}".encode()).hexdigest() if key else ""
+
+
+def key_checked() -> None:
+    """The key was saved after OpenRouter took it, or removed: an earlier
+    refusal no longer counts, not even of the same key."""
+    _refused_key[0] = ""
 
 
 def short_name(model_id: str) -> str:
@@ -149,7 +160,10 @@ def _gone(model_id: str) -> VoiceError:
 
 def status(data_dir, settings: dict) -> dict:
     """OpenRouter's row for GET /voice: from the stored key, the saved
-    choice, our own table and the list as last read (no request)."""
+    choice, our own table and the list as last read (no request).
+    `key_refused`: OpenRouter refused this key the last time it was asked to
+    speak. `ready` stays true then, so that trying again stays possible once
+    the key works again at OpenRouter."""
     model_id = chosen_id(settings)
     model = BY_ID.get(model_id)
     key = has_key(data_dir)
@@ -163,6 +177,7 @@ def status(data_dir, settings: dict) -> dict:
 
     return {"ready": code == "ok", "code": code, "message": message, "has_key": key,
             "key_tail": keys.key_tail(data_dir, ID) if key else "",
+            "key_refused": bool(_refused_key[0] and _refused_key[0] == _key_mark(load_key(data_dir))),
             "model": model_id, "model_name": short_name(model_id),
             "free": bool(model and model.free), "paid": not (model and model.free),
             "pace": bool(model and model.speed),
@@ -691,8 +706,11 @@ def _ask(key: str, model: Model, body: dict) -> tuple[bytes, str, bool]:
             _free_turn()
         try:
             got, kind = _call("POST", "/audio/speech", key=key, body=body, timeout=SPEECH_TIMEOUT_S, sent=sent)
+            _refused_key[0] = ""
             return got, kind, "timestamp_granularities" in body
         except _Refused as e:
+            if e.status == 401:
+                _refused_key[0] = _key_mark(key)
             if tried:
                 raise _plain(e, model, sent) from None
             tried = True

@@ -394,6 +394,33 @@ def test_a_refused_or_missing_key_says_so_and_is_never_shown(data, standin, capl
     assert OR_KEY not in shown and "abababab" not in shown
 
 
+def test_a_refused_key_is_remembered_until_it_is_taken_again(data, standin):
+    """ux:orvoice-2: the card still said Ready. `ready` itself stays: the
+    editor offers no make for a voice that is not."""
+    speaks = standin.routes[("POST", SPEECH)]
+    choose(data, HEYGEN)
+    assert row(data)["key_refused"] is False
+    answer(standin, or_error(402, "no credits"))
+    refused(data, HEYGEN)
+    assert row(data)["key_refused"] is False, "only a refused key"
+    answer(standin, or_error(401, "No auth"))
+    refused(data, HEYGEN)
+    got = row(data)
+    assert got["key_refused"] and got["ready"] and OR_KEY not in json.dumps(got)
+    # Another key, and the first one again: still the refused one.
+    choose(data, HEYGEN, key="another-made-up-key-1")
+    assert row(data)["key_refused"] is False
+    choose(data, HEYGEN)
+    assert row(data)["key_refused"]
+    engine.key_checked()
+    assert row(data)["key_refused"] is False
+    refused(data, HEYGEN)
+    assert row(data)["key_refused"]
+    standin.routes[("POST", SPEECH)] = speaks
+    say(data, HEYGEN)
+    assert row(data)["key_refused"] is False, "it spoke"
+
+
 @pytest.mark.parametrize("status", [429, 503, 404, 402, 500])
 def test_an_error_inside_a_200_is_never_asked_again_and_counts_as_sent(data, standin, status):
     choose(data, HEYGEN)

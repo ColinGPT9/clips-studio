@@ -818,6 +818,8 @@ export interface VoiceEngine {
   paid?: boolean
   has_key?: boolean
   key_tail?: string
+  /** OpenRouter refused the saved key the last time a voice was asked for. */
+  key_refused?: boolean
   /** OpenRouter: what its chosen voice maker is and takes (`paid` too).
    *  `languages` are that maker's; `speed` is null when it has none. */
   model?: string
