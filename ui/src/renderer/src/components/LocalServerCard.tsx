@@ -100,6 +100,8 @@ export default function LocalServerCard(): JSX.Element {
       if (mine !== asked.current) return
       setModels([])
       setListError(message(e))
+      // A green Test is about a server that answered then: not beside "Couldn't reach".
+      setResult((was) => (was?.ok ? null : was))
     }
   }, [])
 
@@ -448,7 +450,7 @@ export default function LocalServerCard(): JSX.Element {
                 )}
               </ul>
             )}
-            {!result && tested && (
+            {!result && tested && !listError && (
               <p className="text-xs text-muted">
                 {t('Last test:')}{' '}
                 {tested.json
