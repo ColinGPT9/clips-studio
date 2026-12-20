@@ -63,6 +63,8 @@ PRIVACY = "Runs on your own computer or network. Nothing is sent to Clips Kitty 
 NOT_SET_UP = "Enter your local server's address and pick a model first."
 NOT_ALLOWED = ("Only a server on this computer or your home network can be used here. For cloud AI, use "
                "the AI card above.")
+NAME_NOT_FOUND = ("Your local server's computer wasn't found on your network. Check that it is on and that its "
+                  "name in Settings > Advanced settings is right, or use its IP address instead.")
 NOT_HTTP = "Use an address that starts with http://, like http://127.0.0.1:1234."
 OWN_PORT = "That address is Clips Kitty itself. Enter the address your server app shows."
 BAD_MODEL_NAME = "This model name can't be used. Rename it in your local server, or pick another."
@@ -114,7 +116,16 @@ _lock = threading.Lock()
 
 
 class NotAllowed(ValueError):
-    """The address can't be used; str(e) is the sentence to show."""
+    """The address can't be used; str(e) is the sentence to show, and `kind`
+    the LLMError kind it is for a job."""
+
+    kind = "not_configured"
+
+
+class NameNotFound(NotAllowed):
+    """A .local name no computer on the network answers to now."""
+
+    kind = "network"
 
 
 # ---- the address rule --------------------------------------------------------
@@ -161,14 +172,9 @@ def _resolve(name: str, port: int) -> list[str]:
 resolver = _resolve
 
 
-def server_base(address: str) -> Target:
-    """Where `address` points, checked, or NotAllowed with the sentence.
-
-    Accepts "127.0.0.1:1234", "http://localhost:1234", "http://[::1]:8080/v1",
-    "http://192.168.1.20:1234", "http://studio-pc.local:1234". Refuses https,
-    a user name, anything that isn't a plain IP, "localhost" or a *.local
-    name, and any address outside loopback and the private ranges.
-    """
+def _read_address(address: str) -> tuple[str, int, str]:
+    """(host, port, path) as typed, or NotAllowed. Nothing is looked up: the
+    host is an allowed IP ("localhost" is 127.0.0.1) or a *.local name."""
     text = (address or "").strip()
     if not text:
         raise NotAllowed(NOT_SET_UP)
@@ -196,18 +202,65 @@ def server_base(address: str) -> Target:
     port = 80 if port is None else port
     if not 1 <= port <= 65535:
         raise NotAllowed(NOT_ALLOWED)
-    shown_host = f"[{host}]" if ":" in host else host
-    where = f"{shown_host}:{port}"
-    path = parts.path.rstrip("/") or "/v1"
+    if host != "localhost" and not _is_local_name(host):
+        try:
+            ip = ipaddress.ip_address(host)
+        except ValueError:
+            raise NotAllowed(NOT_ALLOWED) from None
+        if not _allowed_ip(ip):
+            raise NotAllowed(NOT_ALLOWED)
+    return host, port, parts.path.rstrip("/") or "/v1"
 
+
+def _is_local_name(host: str) -> bool:
+    return host.endswith(".local") and len(host) > len(".local")
+
+
+def _plain_ip(host: str) -> str:
+    """`host` ("localhost" or an IP) as the one IP a request goes to."""
+    ip = ipaddress.ip_address("127.0.0.1" if host == "localhost" else host)
+    return str(getattr(ip, "ipv4_mapped", None) or ip)
+
+
+def server_id(address: str) -> tuple[str, int] | None:
+    """Which server an address means (host and port), without looking a name
+    up; None when it can't be used. The saved key and the Test results belong
+    to one server."""
+    try:
+        host, port, _path = _read_address(address)
+    except NotAllowed:
+        return None
+    return (host if _is_local_name(host) else _plain_ip(host)), port
+
+
+def on_this_pc(address: str) -> bool | None:
+    """Whether the address is this PC, for the section's privacy line; None
+    when it can't be used. Nothing is looked up: the section must not wait for
+    a computer that is off."""
+    server = server_id(address)
+    if server is None:
+        return None
+    return not _is_local_name(server[0]) and ipaddress.ip_address(server[0]).is_loopback
+
+
+def server_base(address: str) -> Target:
+    """Where `address` points, checked, or NotAllowed with the sentence.
+
+    Accepts "127.0.0.1:1234", "http://localhost:1234", "http://[::1]:8080/v1",
+    "http://192.168.1.20:1234", "http://studio-pc.local:1234". Refuses https,
+    a user name, anything that isn't a plain IP, "localhost" or a *.local
+    name, and any address outside loopback and the private ranges.
+    """
+    host, port, path = _read_address(address)
+    where = f"[{host}]:{port}" if ":" in host else f"{host}:{port}"
     host_header = ""
-    if host == "localhost":
-        ip_text = "127.0.0.1"  # never looked up
-    elif host.endswith(".local") and len(host) > len(".local"):
+    if _is_local_name(host):
         try:
             found = resolver(host, port)
         except (OSError, UnicodeError):
             found = []
+        if not found:
+            raise NameNotFound(NAME_NOT_FOUND)
         # Windows also answers a PC's name with its fe80:: and public IPv6
         # addresses. Only an allowed one is ever used: the request goes to
         # that IP, never to the name.
@@ -221,18 +274,10 @@ def server_base(address: str) -> Target:
                 ips.append(ip)
         if not ips:
             raise NotAllowed(NOT_ALLOWED)
-        ip_text = str(ips[0].ipv4_mapped or ips[0]) if isinstance(ips[0], ipaddress.IPv6Address) else str(ips[0])
+        ip_text = _plain_ip(str(ips[0]))
         host_header = f"{host}:{port}"
     else:
-        try:
-            ip = ipaddress.ip_address(host)
-        except ValueError:
-            raise NotAllowed(NOT_ALLOWED) from None
-        if not _allowed_ip(ip):
-            raise NotAllowed(NOT_ALLOWED)
-        if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
-            ip = ip.ipv4_mapped
-        ip_text = str(ip)
+        ip_text = _plain_ip(host)  # "localhost" is never looked up
     target = Target(ip=ip_text, port=port, path=path, host_header=host_header, where=where)
     if target.loopback and port in OWN_PORTS:
         raise NotAllowed(OWN_PORT)
@@ -311,11 +356,15 @@ def update(data_dir, **changes) -> dict:
         return save(data_dir, current)
 
 
-def record_test(data_dir, model: str, json_ok: bool, tools: bool | None, short: bool = False) -> dict:
-    """`short`: the model's context length was too short, which the person can
+def record_test(data_dir, address: str, model: str, json_ok: bool, tools: bool | None, short: bool = False) -> dict:
+    """`address` is the one that was tested: when the person has moved to
+    another server since, the result says nothing about it and is not kept.
+    `short`: the model's context length was too short, which the person can
     change, so it is not the same as "this model can't"."""
     with _lock:
         current = load(data_dir)
+        if server_id(current["address"]) != server_id(address):
+            return current
         current["tested"][model] = {"json": json_ok, "tools": tools, "short": short, "at": time.time()}
         return save(data_dir, current)
 
@@ -427,7 +476,7 @@ class LocalServerBackend(LLMBackend):
         try:
             target = target_in_use(self.data_dir)
         except NotAllowed as e:
-            raise LLMError("not_configured", str(e)) from None
+            raise LLMError(e.kind, str(e)) from None
         return spec_for(target), keys.load_key(self.data_dir, LOCAL_SERVER)
 
     def generate(self, prompt: str, *, json_mode: bool = False, schema: dict | None = None) -> str:
@@ -462,11 +511,13 @@ def list_models(data_dir, target: Target | None = None) -> list[ModelInfo]:
     return listed_models(data_dir, target)[0]
 
 
-def listed_models(data_dir, target: Target | None = None) -> tuple[list[ModelInfo], int]:
+def listed_models(data_dir, target: Target | None = None, key: str | None = None) -> tuple[list[ModelInfo], int]:
     """The models that can be used, and how many more the server lists under a
-    name that can't (llama-server's can be the model file's whole path)."""
+    name that can't (llama-server's can be the model file's whole path).
+    `key`: the one saved for `target`, when the caller has read it already."""
     target = target or target_for(data_dir)
-    models = chat_completions.list_models(spec_for(target), keys.load_key(data_dir, LOCAL_SERVER))
+    key = keys.load_key(data_dir, LOCAL_SERVER) if key is None else key
+    models = chat_completions.list_models(spec_for(target), key)
     usable = [m for m in models if valid_model(m.id)]
     return usable[:MAX_MODELS], len(models) - len(usable)
 
@@ -522,6 +573,9 @@ def run_test(data_dir, model: str = "", *, in_use: str = "", chat: tuple | None 
     most of what a short context has no room for."""
     settings = load(data_dir)
     model = (model or settings["model"]).strip()
+    # Read once, with the address: one saved for another server while this
+    # runs must not go to this one.
+    key = keys.load_key(data_dir, LOCAL_SERVER)
     steps: list[dict] = []
 
     def done(summary: str) -> dict:
@@ -541,7 +595,7 @@ def run_test(data_dir, model: str = "", *, in_use: str = "", chat: tuple | None 
         steps.append({"id": "reachable", "ok": False, "message": message})
         return done(message)
     try:
-        listed, unusable = listed_models(data_dir, target)
+        listed, unusable = listed_models(data_dir, target, key)
     except LLMError as e:
         steps.append({"id": "reachable", "ok": False, "message": e.message})
         return done(e.message)
@@ -563,7 +617,7 @@ def run_test(data_dir, model: str = "", *, in_use: str = "", chat: tuple | None 
         return done(message)
     steps.append({"id": "models", "ok": True, "message": MODELS_FOUND.format(n=len(listed))})
 
-    spec, key = spec_for(target), keys.load_key(data_dir, LOCAL_SERVER)
+    spec, address = spec_for(target), settings["address"]
     json_ok = short = False
     try:
         answer = chat_completions.generate(spec, key, model, _test_prompt(), json_mode=True, schema=_TEST_SCHEMA,
@@ -575,13 +629,13 @@ def run_test(data_dir, model: str = "", *, in_use: str = "", chat: tuple | None 
         message = NO_JSON.format(model=model) if e.kind == "rejected" else e.message
     steps.append({"id": "json", "ok": json_ok, "message": message})
     if not json_ok and not reachable(target, 1.0):
-        record_test(data_dir, model, False, None)
+        record_test(data_dir, address, model, False, None)
         return done(message)
     if short:
         # AI Chat's tool list is longer still: asking would only say it can't
         # use tools, which is not what's wrong.
         steps.append({"id": "tools", "ok": False, "message": TOOLS_SHORT})
-        record_test(data_dir, model, False, None, short=True)
+        record_test(data_dir, address, model, False, None, short=True)
         return done(message)
 
     tools_ok: bool | None = False
@@ -602,7 +656,7 @@ def run_test(data_dir, model: str = "", *, in_use: str = "", chat: tuple | None 
         else:
             tools_ok, tool_message = None, e.message
     steps.append({"id": "tools", "ok": bool(tools_ok), "message": tool_message})
-    record_test(data_dir, model, json_ok, tools_ok, short=short)
+    record_test(data_dir, address, model, json_ok, tools_ok, short=short)
 
     if json_ok and tools_ok:
         summary = ALL_OK_IN_USE if in_use == model else ALL_OK

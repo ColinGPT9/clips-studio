@@ -193,6 +193,64 @@ def test_changing_the_address_says_the_model_is_not_there(env):
     assert env.config["llm"]["backend"] == "local_server/other-model"
 
 
+def test_another_host_or_port_forgets_the_key_and_the_tests(env):
+    address = "http://127.0.0.1:1234"
+    env.put("/ai/local-server", {"address": address, "model": "m"})
+    env.put("/ai/local-server/key", {"api_key": KEY})
+    ls.record_test(env.data, address, "m", True, True)
+    # The same server written another way, and another model: both are kept.
+    for same in ({"address": "localhost:1234/v1"}, {"address": "http://127.0.0.1:1234/"}, {"model": "n"}):
+        view = env.put("/ai/local-server", same).json()
+        assert view["has_key"] is True and view["tested"]["m"]["json"] is True
+    # A refused address changes nothing.
+    assert env.put("/ai/local-server", {"address": "http://8.8.8.8:1234"}).status_code == 400
+    assert env.get("/ai/local-server").json()["has_key"] is True
+    for other in ("http://127.0.0.1:1235", "http://192.168.1.20:1235"):
+        view = env.put("/ai/local-server", {"address": other}).json()
+        assert view["has_key"] is False and view["tested"] == {} and not keys.load_key(env.data, "local_server")
+        env.put("/ai/local-server/key", {"api_key": KEY})
+        ls.record_test(env.data, other, "m", True, True)
+
+
+def test_a_test_that_ends_after_the_address_changed_is_not_kept(env, monkeypatch):
+    s = env.standin("needs_key")
+    env.put("/ai/local-server", {"address": s.address, "model": "standin-small"})
+    env.put("/ai/local-server/key", {"api_key": KEY})
+    real = chat_completions.generate
+
+    def moved_meanwhile(*a, **kw):
+        env.put("/ai/local-server", {"address": "http://127.0.0.1:1"})
+        env.put("/ai/local-server/key", {"api_key": "the-new-servers-key"})
+        return real(*a, **kw)
+
+    monkeypatch.setattr(chat_completions, "generate", moved_meanwhile)
+    assert env.post("/ai/local-server/test", {}).json()["ok"] is True
+    assert env.get("/ai/local-server").json()["tested"] == {}
+    assert {r["auth"] for r in s.requests} == {f"Bearer {KEY}"}  # never the other server's key
+
+
+def test_a_local_name_is_not_looked_up_to_show_the_section_and_not_found_is_said(env, monkeypatch):
+    ls.save(env.data, {"address": "http://studio-pc.local:1234", "model": "m"})
+    asked = []
+
+    def gone(name, port):
+        asked.append(name)
+        raise socket.gaierror(11001, "getaddrinfo failed")
+
+    monkeypatch.setattr(ls, "resolver", gone)
+    view = env.get("/ai/local-server").json()
+    assert view["loopback"] is False and asked == []
+    r = env.get("/ai/local-server/models")
+    assert r.status_code == 400 and r.json()["detail"] == ls.NAME_NOT_FOUND
+    assert env.post("/ai/local-server/test", {}).json()["summary"] == ls.NAME_NOT_FOUND
+    with pytest.raises(LLMError) as e:
+        ls.LocalServerBackend("m", env.data).generate("x")
+    assert e.value.message == ls.NAME_NOT_FOUND and e.value.kind == "network"
+    # Found, but only at a public address: that is what "not allowed" means.
+    monkeypatch.setattr(ls, "resolver", lambda n, p: ["8.8.8.8"])
+    assert env.post("/ai/local-server/test", {}).json()["summary"] == ls.NOT_ALLOWED
+
+
 def test_models_left_out_for_their_names_are_said(env):
     s = env.standin("path_names")
     env.put("/ai/local-server", {"address": s.address})
@@ -295,7 +353,7 @@ def test_picker_follows_a_new_test_result_and_a_stopped_server_at_once(env):
     asked = len(s.requests)
     b._server_group()
     assert len(s.requests) == asked  # the list itself is kept
-    ls.record_test(env.data, "standin-small", True, False)
+    ls.record_test(env.data, s.address, "standin-small", True, False)
     small = next(m for m in b._server_group()["models"] if m["name"] == "standin-small")
     assert small["tools"] is False
     s.stop()

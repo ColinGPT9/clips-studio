@@ -122,14 +122,8 @@ def install(app, *, config: dict, db, data_dir, settings_path, session_secret: s
             "key_tail": keys.key_tail(data_path, LOCAL_SERVER),
             "tested": saved["tested"],
             "privacy": ls.PRIVACY,
-            "loopback": _loopback(saved["address"]),
+            "loopback": ls.on_this_pc(saved["address"]),
         }
-
-    def _loopback(address: str) -> bool | None:
-        try:
-            return ls.server_base(address).loopback
-        except ls.NotAllowed:
-            return None
 
     def _switch(spec_text: str) -> None:
         from llm.manager import switch_model
@@ -151,6 +145,12 @@ def install(app, *, config: dict, db, data_dir, settings_path, session_secret: s
             except ls.NotAllowed as e:
                 raise HTTPException(400, str(e)) from None
             changes["address"] = address
+            if ls.server_id(address) != ls.server_id(saved["address"]):
+                # Another server: the key was never meant for it, and the
+                # Test results say nothing about its models. The key goes
+                # first, so it can't reach the new address.
+                keys.wipe_key(data_path, LOCAL_SERVER)
+                changes["tested"] = {}
         if body.model is not None:
             model = body.model.strip()
             if model and not ls.valid_model(model):
@@ -179,6 +179,7 @@ def install(app, *, config: dict, db, data_dir, settings_path, session_secret: s
 
     @app.get("/ai/local-server/models", dependencies=guarded)
     def local_server_models():
+        key = keys.load_key(data_path, LOCAL_SERVER)
         try:
             target = ls.target_for(data_path)
         except ls.NotAllowed as e:
@@ -188,7 +189,7 @@ def install(app, *, config: dict, db, data_dir, settings_path, session_secret: s
 
             raise HTTPException(409, http.NOT_RUNNING_AT.format(where=target.where))
         try:
-            listed, unusable = ls.listed_models(data_path, target)
+            listed, unusable = ls.listed_models(data_path, target, key)
         except LLMError as e:
             raise HTTPException(400, redact_secrets(e.message)[:500]) from None
         saved = ls.load(data_path)
