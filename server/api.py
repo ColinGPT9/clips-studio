@@ -994,7 +994,7 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
     def _from_app(request: Request) -> bool:
         """Whether a request is the desktop app's own: its session secret and
         an Origin the app uses. What spends the person's paid voice
-        (ElevenLabs) on a route without a session guard asks this first, so
+        (ElevenLabs, OpenRouter) on a route without a session guard asks this first, so
         a web page or another program can't run up their bill."""
         from plugins import session
         from server.projects_api import local_origin
@@ -2696,7 +2696,7 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
     def preview_voice(request: Request, language: str, voice: str | None = None):
         """A spoken sample of one voice. GET so the player can point at it
         directly — the app's CSP allows media from this API, not blobs."""
-        from voice import VoiceError, is_paid, preview
+        from voice import VoiceError, paid_service, preview
 
         # Through the voice layer (voice/__init__.py preview): spoken IN the
         # language being auditioned, and written under previews/ by a name
@@ -2712,10 +2712,14 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
         if owner not in ("", "piper", "kokoro") and owner != voice_settings.load(data_dir)["engine"]:
             raise HTTPException(400, "That voice belongs to a voice app that is not chosen in Settings.")
         # A paid voice's sample is a paid call. An <audio> tag on any web page
-        # can point here with no CORS check, so ElevenLabs is spoken only for
+        # can point here with no CORS check, so such a voice is spoken only for
         # the app itself (its Settings player uses the guarded GET
         # /voice/preview); anyone else gets a plain refusal and nothing is sent.
-        if is_paid(data_dir, language, voice) and not _from_app(request):
+        service = paid_service(data_dir, language, voice)
+        if service == "openrouter" and not _from_app(request):
+            raise HTTPException(403, "OpenRouter uses your own account, so its samples play only in the Clips "
+                                     "Kitty app's Settings. Nothing was sent to OpenRouter.")
+        if service and not _from_app(request):
             raise HTTPException(403, "ElevenLabs is a paid service on your own account, so its samples play only "
                                      "in the Clips Kitty app's Settings. Nothing was sent to ElevenLabs.")
         try:
@@ -2742,15 +2746,19 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
         if stage == "export" and not body.folder:
             raise HTTPException(400, "choose an export folder")
         if stage == "export" and body.dub and not _from_app(request):
-            # A dub in a paid voice (ElevenLabs) is a paid call for every
+            # A dub in a paid voice (ElevenLabs, OpenRouter) is a paid call for every
             # sentence. This route is open to scripts and plugins, so such a
             # dub is started only from the app itself, where the person picks
             # it; the job log says how many characters it sent (review round 3).
-            from voice import is_paid
+            from voice import paid_service
 
             picked = body.voices or {}
-            if any(is_paid(data_dir, c, picked.get(c) if isinstance(picked.get(c), str) else None)
-                   for c in langs):
+            services = {paid_service(data_dir, c, picked.get(c) if isinstance(picked.get(c), str) else None)
+                        for c in langs}
+            if "openrouter" in services:
+                raise HTTPException(403, "OpenRouter uses your own account, so a dub in an OpenRouter voice can only "
+                                         "be started in the Clips Kitty app. Nothing was queued.")
+            if "elevenlabs" in services:
                 raise HTTPException(403, "ElevenLabs is a paid service on your own account, so a dub in an "
                                          "ElevenLabs voice can only be started in the Clips Kitty app. Nothing "
                                          "was queued.")

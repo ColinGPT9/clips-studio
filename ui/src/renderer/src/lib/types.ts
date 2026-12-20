@@ -796,7 +796,7 @@ export interface Preflight {
 /** One of the four choices in Settings → Voice (GET /voice): the built-in
  *  voice, or a voice app the person runs on this PC. */
 export interface VoiceEngine {
-  id: 'builtin' | 'voicebox' | 'voicestudio' | 'custom' | 'elevenlabs'
+  id: 'builtin' | 'voicebox' | 'voicestudio' | 'custom' | 'elevenlabs' | 'openrouter'
   /** English; shown through t(). */
   name: string
   optional: boolean
@@ -818,6 +818,37 @@ export interface VoiceEngine {
   paid?: boolean
   has_key?: boolean
   key_tail?: string
+  /** OpenRouter: what its chosen voice maker is and takes (`paid` too).
+   *  `languages` are that maker's; `speed` is null when it has none. */
+  model?: string
+  model_name?: string
+  free?: boolean
+  pace?: boolean
+  speed?: { min: number; max: number } | null
+}
+
+/** About what a one-minute voice-over costs, from OpenRouter's live price. */
+export interface VoiceMakerPrice {
+  kind: 'free' | 'under_cent' | 'cents' | 'unknown'
+  cents: number | null
+}
+
+/** GET /voice/openrouter/models: the voice makers offered through OpenRouter. */
+export interface VoiceMakers {
+  models: {
+    id: string
+    name: string
+    /** null when OpenRouter could not be reached. */
+    price: VoiceMakerPrice | null
+    free: boolean
+    languages: string[]
+    /** English; shown through t(). */
+    licence_note: string
+    commercial_ok: boolean | null
+  }[]
+  model: string
+  default: string
+  message: string
 }
 
 export interface VoiceStatus {
@@ -830,6 +861,7 @@ export interface VoiceStatus {
     custom_model: string
     fallback_to_builtin: boolean
     elevenlabs_model?: string
+    openrouter_model?: string
   }
 }
 
@@ -934,6 +966,9 @@ export interface AIStatus {
   transcription: { backend: string; model: string }
   providers: AIProvider[]
   signin?: AISignIn[]
+  /** After removing the OpenRouter key while OpenRouter was the usual voice:
+   *  the name of the voice it went back to. */
+  voice_back?: string
 }
 
 export interface AIModel {

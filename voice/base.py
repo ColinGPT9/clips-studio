@@ -11,11 +11,12 @@ voice whatever engine is picked later:
     voicestudio:<voice id>   a voice in the person's own VoiceStudio
     custom:<voice id>        a voice of another local voice app
     elevenlabs:<voice id>    a voice on the person's own ElevenLabs account
+    openrouter:<model>|<voice>   a voice of an OpenRouter model, on their own OpenRouter key
 """
 
 from __future__ import annotations
 
-PREFIXES = ("kokoro", "voicebox", "voicestudio", "custom", "elevenlabs")
+PREFIXES = ("kokoro", "voicebox", "voicestudio", "custom", "elevenlabs", "openrouter")
 
 
 class VoiceError(RuntimeError):
@@ -30,11 +31,16 @@ class VoiceError(RuntimeError):
     ElevenLabs adds "no_key" (no key saved), "bad_key" (ElevenLabs refused
     the key), "no_credits" (the account is out of credits), "not_allowed"
     (the plan or key can't use that voice or model) and "limited" (busy, or
-    the plan's limit reached)."""
+    the plan's limit reached). OpenRouter has the same, and "model_gone" (it
+    no longer offers the chosen model).
 
-    def __init__(self, message: str, code: str = "failed"):
+    `sent` is how many characters a paid service may have counted although
+    the speech failed (OpenRouter only; 0 everywhere else)."""
+
+    def __init__(self, message: str, code: str = "failed", sent: int = 0):
         super().__init__(message)
         self.code = code
+        self.sent = int(sent)
         self.plain = str(message)
 
 

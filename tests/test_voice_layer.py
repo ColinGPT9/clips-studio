@@ -95,7 +95,7 @@ def test_a_voice_id_says_which_engine_speaks_it():
 def test_settings_default_to_the_built_in_voice_and_no_standing_in(tmp_path):
     assert voice_settings.load(tmp_path) == {"engine": "builtin", "voices": {}, "custom_address": "",
                                              "custom_model": "", "fallback_to_builtin": False,
-                                             "elevenlabs_model": "", "engine_before": ""}
+                                             "elevenlabs_model": "", "openrouter_model": "", "engine_before": ""}
     assert not (tmp_path / voice_settings.FILE).exists(), "reading writes nothing"
 
 
@@ -259,10 +259,12 @@ def test_another_local_voice_app_speaks_at_its_address(quiet, monkeypatch):
 def test_status_never_raises_and_names_each_engine(quiet, monkeypatch):
     _builtin(monkeypatch, kokoro_ready=False)
     status = voice.status(quiet)
-    assert [e["id"] for e in status["engines"]] == ["builtin", "voicebox", "voicestudio", "custom", "elevenlabs"]
+    assert [e["id"] for e in status["engines"]] == ["builtin", "voicebox", "voicestudio", "custom", "elevenlabs",
+                                                    "openrouter"]
     assert [e["name"] for e in status["engines"]] == ["Built-in", "Voicebox", "VoiceStudio",
-                                                      "Another local voice app", "ElevenLabs"]
-    builtin, vbx, vs, custom, eleven = status["engines"]
+                                                      "Another local voice app", "ElevenLabs", "OpenRouter"]
+    builtin, vbx, vs, custom, eleven, router = status["engines"]
+    assert (router["ready"], router["code"], router["has_key"], router["paid"]) == (False, "no_key", False, True)
     assert (eleven["ready"], eleven["code"], eleven["has_key"], eleven["paid"]) == (False, "no_key", False, True)
     assert builtin["ready"] is True and builtin["code"] == "files_missing"
     assert builtin["message"] == "Voice files missing. Run: python scripts/fetch_kokoro.py"
