@@ -15,6 +15,7 @@ import socket
 import subprocess
 import sys
 import threading
+import time
 import wave
 from pathlib import Path
 
@@ -262,6 +263,63 @@ def test_an_answer_with_no_speech_in_it_says_so_and_counts_as_sent(data, standin
     assert len(standin.bodies(SPEECH)) == 1
 
 
+@pytest.mark.parametrize("a,b", [(0, 0), (-5, -4), (0, 600), (120, 720), (7, 7)],
+                         ids=["zero", "negative", "milliseconds", "later-milliseconds", "equal"])
+def test_impossible_times_are_left_to_whisper(data, standin, a, b):
+    choose(data, HEYGEN)
+    pcm, _times = or_tone("Two words.", 44100)
+    times = [{"text": c, "start": a + (b - a) * n / 10, "end": a + (b - a) * (n + 1) / 10}
+             for n, c in enumerate("Two words.")]
+    answer(standin, json_answer({"audio": base64.b64encode(pcm).decode(), "media_type": "audio/pcm",
+                                 "characters": times}))
+    assert voice.speak(data, "Two words.", "en").words is None
+
+
+@pytest.mark.parametrize("kind,sound", [
+    ("application/octet-stream", b"<html>" + b"x" * 5000), ("image/png", b"\x89PNG\r\n\x1a\n" + b"abcd" * 400)])
+def test_what_is_not_said_to_be_pcm_is_never_played_as_raw_samples(data, standin, kind, sound):
+    choose(data, HEYGEN)
+    answer(standin, (200, kind, sound))
+    assert refused(data, HEYGEN).args[0] == engine.NO_SPEECH
+
+
+@needs_ffmpeg
+@pytest.mark.parametrize("kind", ["audio/mpeg", "audio/pcm", ""])
+@pytest.mark.parametrize("gapless", [True, False])
+def test_an_mp3_where_pcm_was_asked_is_read_as_an_mp3(data, standin, kind, gapless):
+    choose(data, HEYGEN)
+    answer(standin, (200, kind, mp3_bytes(or_tone("Hello there.", 24000)[0], 24000, gapless)))
+    rate, _alignment = say(data, HEYGEN, timed=False)
+    with wave.open(str(data / "out.wav"), "rb") as w:
+        assert rate == 24000 and w.getnframes() / rate == pytest.approx(0.72, abs=0.12)
+
+
+def test_raw_samples_that_look_like_one_mp3_frame_stay_raw():
+    from voice import wav
+
+    assert not wav.says_its_format(b"\xff\xfb\x90\x00" * 2000)
+    assert not wav.says_its_format(or_tone("Hello there.", 44100)[0])
+
+
+@needs_ffmpeg
+@pytest.mark.parametrize("rate", [24000, 44100])
+@pytest.mark.parametrize("gapless", [True, False])
+def test_word_times_follow_the_silence_an_mp3_starts_with(data, standin, rate, gapless):
+    """Without the header that says how long it is, the silence stays in the
+    sound: the times move with it."""
+    choose(data, GROK)
+    pcm, times = or_tone("Hello there.", rate)
+    answer(standin, json_answer({"audio": base64.b64encode(mp3_bytes(pcm, rate, gapless)).decode(),
+                                 "media_type": "audio/mpeg", "characters": times}))
+    said = voice.speak(data, "Hello there.", "en", out=data / "out.wav")
+    with wave.open(str(data / "out.wav"), "rb") as w:
+        frames = w.readframes(w.getnframes())
+    first = next(i for i in range(0, len(frames), 2)
+                 if abs(int.from_bytes(frames[i:i + 2], "little", signed=True)) > 4000) / 2 / rate
+    assert said.words[0]["start"] == pytest.approx(first, abs=0.006)
+    assert (first > 0.02) == (not gapless), "the case this is about"
+
+
 @needs_ffmpeg
 def test_the_silence_an_mp3_starts_with_is_small(data):
     """The encoder's silence is taken off when the file says how long it is;
@@ -370,13 +428,71 @@ def test_the_free_model_is_never_asked_again(data, standin, got, words):
 
 def test_a_404_to_a_timed_request_is_asked_once_more_without_times(data, standin):
     choose(data, HEYGEN)
-    answer_when(standin, lambda body: "timestamp_granularities" in body, or_error(404, "No endpoints found."))
+    no_times = or_error(404, "No endpoints found that support the requested timestamp granularities.")
+    answer_when(standin, lambda body: "timestamp_granularities" in body, no_times)
     assert voice.speak(data, "Hi there.", "en").words is None
     assert len(standin.bodies(SPEECH)) == 2
     # At most one second try in all: a 429 to it is final.
-    answer(standin, or_error(404, "No endpoints found."), or_error(429, "Busy."))
+    answer(standin, no_times, or_error(429, "Busy."))
     assert refused(data, HEYGEN).code == "limited"
     assert len(standin.bodies(SPEECH)) == 4
+
+
+@pytest.mark.parametrize("start,code", [("gone-", "model_gone"), ("privacy-", "not_allowed")])
+@pytest.mark.parametrize("model", [HEYGEN, FREE])
+def test_a_404_about_anything_else_is_not_asked_again(data, standin, model, start, code):
+    choose(data, model, key=f"{start}0000000000")
+    e = refused(data, model)
+    assert (e.code, e.sent) == (code, 0) and len(standin.bodies(SPEECH)) == 1
+
+
+def test_an_answer_that_drips_is_stopped_at_the_deadline(data, monkeypatch):
+    """Each byte ends the silence, so the socket's own time limit never does."""
+    choose(data, GEMINI)
+    with socket.socket() as server:
+        server.bind(("127.0.0.1", 0))
+        server.listen(1)
+        use_openrouter(monkeypatch, f"http://127.0.0.1:{server.getsockname()[1]}")
+        monkeypatch.setattr(engine, "SPEECH_TIMEOUT_S", 0.4)
+        engine._list_held[engine.base_url()] = (engine._clock(), None)
+
+        def drip():
+            conn, _ = server.accept()
+            conn.recv(65536)
+            conn.sendall(b"HTTP/1.1 200 OK\r\nContent-Type: audio/wav\r\nContent-Length: 1000\r\n\r\n")
+            try:
+                for _ in range(100):
+                    conn.sendall(b"x")
+                    time.sleep(0.05)
+            except OSError:
+                pass
+            conn.close()
+
+        threading.Thread(target=drip, daemon=True).start()
+        began = time.monotonic()
+        e = refused(data, GEMINI)
+        assert "it may have counted" in str(e) and e.sent == 12 and time.monotonic() - began < 3
+
+
+def test_an_answer_shorter_than_it_says_is_cut_off_not_used(data, monkeypatch):
+    choose(data, GEMINI)
+    sound = wav_bytes(0.5)
+    with socket.socket() as server:
+        server.bind(("127.0.0.1", 0))
+        server.listen(1)
+        use_openrouter(monkeypatch, f"http://127.0.0.1:{server.getsockname()[1]}")
+        engine._list_held[engine.base_url()] = (engine._clock(), None)
+
+        def serve():
+            conn, _ = server.accept()
+            conn.recv(65536)
+            conn.sendall(b"HTTP/1.1 200 OK\r\nContent-Type: audio/wav\r\nContent-Length: "
+                         + str(len(sound) + 1000).encode() + b"\r\n\r\n" + sound)
+            conn.close()
+
+        threading.Thread(target=serve, daemon=True).start()
+        e = refused(data, GEMINI)
+        assert "it may have counted" in str(e) and e.sent == 12
 
 
 def test_no_connection_costs_nothing(data, monkeypatch):
@@ -468,6 +584,37 @@ def test_a_second_part_that_fails_counts_the_first_one_too(data, standin):
     answer_when(standin, lambda body: not body["input"].startswith("Sentence number 0 "), or_error(400, "No."))
     e = refused(data, HEYGEN, text=LONG)
     assert e.sent == len(standin.bodies(SPEECH)[0]["input"]) > 0
+
+
+def test_finished_parts_are_not_paid_for_again_on_the_next_try(data, standin):
+    choose(data, HEYGEN)
+    real = standin.routes[("POST", SPEECH)]
+    answer_when(standin, lambda body: not body["input"].startswith("Sentence number 0 "), or_error(502, "No."))
+    with pytest.raises(VoiceError) as failed:
+        voice.speak(data, LONG, "en")
+    first, second = (b["input"] for b in standin.bodies(SPEECH))
+    assert failed.value.sent == len(LONG)
+    standin.routes[("POST", SPEECH)] = real
+    said = voice.speak(data, LONG, "en")
+    assert [b["input"] for b in standin.bodies(SPEECH)] == [first, second, second]
+    assert said.sent == len(second), "only what was sent now is counted"
+    assert [w["word"] for w in said.words] == LONG.split()
+    assert all(w["start"] == pytest.approx(w["from"] * 0.06, abs=0.01) for w in said.words)
+    assert voice.speak(data, LONG, "en").sent == len(LONG), "once it worked, asking again makes a new take"
+
+
+def test_kept_parts_end_after_an_hour_and_have_a_limit(tmp_path, monkeypatch):
+    now = [1000.0]
+    monkeypatch.setattr(engine, "_clock", lambda: now[0])
+    monkeypatch.setattr(engine, "_kept_parts", {})
+    part = tmp_path / "a.wav"
+    part.write_bytes(b"x" * 100)
+    engine._keep([("a", part, None)])
+    now[0] += engine.KEEP_S + 1
+    assert engine._take("a") is None
+    monkeypatch.setattr(engine, "KEEP_BYTES", 250)
+    engine._keep([(name, part, None) for name in "abc"])
+    assert engine._take("a") is None and engine._take("c") == (b"x" * 100, None) and engine._take("c") is None
 
 
 def test_free_requests_start_three_seconds_apart(monkeypatch):
@@ -717,6 +864,33 @@ def test_a_sample_is_made_once(data, standin):
     assert voice.preview(data, "en") == first and len(standin.bodies(SPEECH)) == 1
     assert voice.preview(data, "es") != first
     assert voice.preview(data, "en", f"openrouter:{FREE}|nadine") != first
+
+
+def test_a_sample_asked_for_four_times_at_once_is_made_once(data, standin):
+    choose(data, HEYGEN)
+    real = standin.routes[("POST", SPEECH)]
+
+    def slow(body, request):
+        time.sleep(0.3)
+        return real(body, request)
+
+    slow.wants_request = True
+    standin.routes[("POST", SPEECH)] = slow
+    got = []
+
+    def ask():
+        try:
+            got.append(voice.preview(data, "en"))
+        except Exception as e:
+            got.append(e)
+
+    threads = [threading.Thread(target=ask) for _ in range(4)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert len(got) == 4 and len({str(g) for g in got}) == 1 and got[0].is_file()
+    assert len(standin.bodies(SPEECH)) == 1
 
 
 def test_a_dub_sentence_is_spoken_once_and_counted(data, standin, tmp_path):

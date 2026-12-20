@@ -173,6 +173,24 @@ class Worker(threading.Thread):
         except Exception:
             pass  # housekeeping must never take down the worker
 
+    def _hold_paid_dubs(self, db: StateDB) -> None:
+        """A dub in a paid voice that the app was closed in the middle of
+        waits for the person's Retry: run again, all of its sentences are
+        paid for again, and nobody asked for that."""
+        for job in db.conn.execute("SELECT id, payload FROM jobs WHERE status = 'running' AND type IN "
+                                   "('translate', 'editor_languages')").fetchall():
+            from voice import ENGINE_NAMES, paid_dub
+
+            try:
+                services = paid_dub(self.config["paths"]["data_dir"], json.loads(job["payload"] or "{}"))
+            except (ValueError, AttributeError):
+                continue         # settings that can't be read: the job itself says so
+            if services:
+                names = " and ".join(ENGINE_NAMES[s] for s in sorted(services))
+                db.finish_job(job["id"], "failed", f"Clips Kitty was closed while it made this dub. Retry makes the "
+                                                   f"whole dub again with {names} on your own account, so it waits "
+                                                   "for you.")
+
     def run(self) -> None:
         db = StateDB(self.db_path)  # sqlite: one connection per thread
         # A Make clips again the app was closed in the middle of: every clip
@@ -183,6 +201,7 @@ class Worker(threading.Thread):
 
         try:
             remake.recover(db, Path(self.config["paths"]["data_dir"]), busy=self.clips_in_use)
+            self._hold_paid_dubs(db)
             requeued = db.recover_interrupted_jobs()
             if requeued:
                 print(f"Re-queued {requeued} interrupted job(s)")

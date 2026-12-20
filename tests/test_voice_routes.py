@@ -744,3 +744,57 @@ def test_openrouter_speaks_only_for_the_app_on_the_open_routes(router, tmp_path,
     r = router.client.get(f"/voices/preview?language=en&voice=openrouter:{model}|bram", headers=router.ok)
     assert r.status_code == 200 and r.content[:4] == b"RIFF"
     assert router.post("/translate", body).status_code == 200
+
+
+@pytest.mark.parametrize("engine", ["openrouter", "elevenlabs"])
+def test_a_failed_paid_dub_is_run_again_only_by_the_app(router, engine):
+    """Retry starts the dub, and the paying, as POST /translate does."""
+    from core.state import StateDB
+
+    paid = {"clip_ids": [1], "languages": ["es"], "stage": "export", "dub": True,
+            "voices": {"es": f"{engine}:heygen/heygen-voice-1-turbo|bram"}}
+    db = StateDB(router.data_dir / "state.db")
+    try:
+        def failed(kind, payload):
+            job_id = db.add_job(kind, json.dumps(payload))
+            db.finish_job(job_id, "failed", "No.")
+            return job_id
+
+        for kind in ("translate", "editor_languages"):
+            job = failed(kind, paid)
+            for headers in ({}, {"Origin": "https://example.com"}, {**router.ok, "Origin": "https://example.com"}):
+                r = router.client.post(f"/jobs/{job}/retry", headers=headers)
+                assert r.status_code == 403 and "Nothing was queued" in r.json()["detail"]
+            assert db.get_job(job)["status"] == "failed"
+            assert router.client.post(f"/jobs/{job}/retry", headers=router.ok).status_code == 200
+        for free in ({**paid, "dub": False}, {**paid, "voices": {"es": "kokoro:ef_dora"}}, {**paid, "stage": "translate"}):
+            assert router.client.post(f"/jobs/{failed('translate', free)}/retry").status_code == 200
+        assert router.client.post("/jobs/99999/retry").status_code == 409
+    finally:
+        db.close()
+
+
+def test_a_paid_dub_the_app_was_closed_in_waits_for_the_person(tmp_path):
+    from core.state import StateDB
+
+    jobs = pytest.importorskip("server.jobs")
+    worker = jobs.Worker({"paths": {"data_dir": str(tmp_path)}})
+    db = StateDB(tmp_path / "state.db")
+    try:
+        def running(kind, **payload):
+            job_id = db.add_job(kind, json.dumps({"languages": ["es"], "dub": True, **payload}))
+            db.conn.execute("UPDATE jobs SET status = 'running' WHERE id = ?", (job_id,))
+            db.conn.commit()
+            return job_id
+
+        paid = running("translate", stage="export", voices={"es": "openrouter:heygen/heygen-voice-1-turbo|bram"})
+        tab = running("editor_languages", voices={"es": "elevenlabs:v-rachel"})
+        rest = [running("translate", stage="export", voices={"es": "kokoro:ef_dora"}),
+                running("translate", stage="export", dub=False, voices={"es": "elevenlabs:v-rachel"}), running("render")]
+        worker._hold_paid_dubs(db)
+        assert db.recover_interrupted_jobs() == len(rest)
+        assert [db.get_job(j)["status"] for j in (paid, tab, *rest)] == ["failed"] * 2 + ["queued"] * 3
+        assert "Retry makes the whole dub again with OpenRouter on your own account" in db.get_job(paid)["error"]
+        assert "ElevenLabs" in db.get_job(tab)["error"]
+    finally:
+        db.close()

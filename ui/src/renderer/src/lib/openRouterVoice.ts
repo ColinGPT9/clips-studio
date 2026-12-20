@@ -42,6 +42,14 @@ export function openRouterWords(line: string, language: string): string {
   return line
 }
 
+/** A key the Voice card's own box was given and OpenRouter refused: the
+ *  route's line sends the person to Settings > AI, but the box is here. */
+export function keyBoxWords(line: string): string {
+  return /^OpenRouter didn't accept the API key\./.test(line)
+    ? t('OpenRouter did not accept your key. Paste it again.')
+    : line
+}
+
 const KEY_CHANGED = 'openrouter-key-changed'
 type Card = 'ai' | 'voice'
 

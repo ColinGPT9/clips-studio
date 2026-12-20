@@ -412,9 +412,11 @@ export const api = {
     }),
   /** `standard`: run it again without Vertical Live (for a video it refused
    *  as not 9:16). */
-  retryJob: (jobId: number, standard = false) =>
+  retryJob: async (jobId: number, standard = false) =>
     request<{ job_id: number }>(`/jobs/${jobId}/retry${standard ? '?standard=true' : ''}`, {
-      method: 'POST'
+      method: 'POST',
+      // A dub in a paid voice runs again only for the app itself.
+      headers: await sessionHeaders()
     }),
   deleteJob: (jobId: number) =>
     request<{ deleted: number }>(`/jobs/${jobId}`, { method: 'DELETE' }),

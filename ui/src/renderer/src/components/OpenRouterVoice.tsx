@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { api, errorText } from '../lib/api'
 import { t } from '../lib/i18n'
-import { openRouterWords, priceWords, tellKeyChanged } from '../lib/openRouterVoice'
+import { keyBoxWords, openRouterWords, priceWords, tellKeyChanged } from '../lib/openRouterVoice'
 import type { VoiceEngine, VoiceMakers, VoiceStatus } from '../lib/types'
 
 /** The OpenRouter part of Settings → Voice: its key when there is none yet,
@@ -71,7 +71,7 @@ function AddKey({ usual, run, onSaved }: { usual: boolean; run: Run; onSaved: ()
       try {
         await api.putAIKey('openrouter', typed)
       } catch (e) {
-        throw new Error(errorText(e))
+        throw new Error(keyBoxWords(errorText(e)))
       }
       setKey('')
       return speakWithIt()

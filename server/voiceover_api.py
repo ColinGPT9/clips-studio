@@ -469,7 +469,7 @@ def install(app, *, config: dict, db, data_dir, broadcaster=None, session_secret
                                previous_text=texts[n - 1] if n > 0 else None,
                                next_text=texts[n + 1] if n + 1 < len(texts) else None)
                 if on_paid is not None and spoken.engine in CLOUD:
-                    on_paid(len(text))
+                    on_paid(len(text) if spoken.sent is None else spoken.sent)
                 words = spoken.words
                 if words is None:
                     runs.set(run, "Timing the words", (first + n + 0.5) / (total + 1))
