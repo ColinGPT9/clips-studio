@@ -174,7 +174,8 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   })
   if (!res.ok) {
     const body = await res.text().catch(() => '')
-    throw new Error(`${res.status} ${path}: ${body.slice(0, 200)}`)
+    // JSON is kept whole, so errorText() can read the app's own sentence.
+    throw new Error(`${res.status} ${path}: ${body.slice(0, body.startsWith('{') ? 2000 : 200)}`)
   }
   return res.json() as Promise<T>
 }
@@ -1217,8 +1218,9 @@ export const api = {
     exclude?: Record<string, string[]>
     /** Added to every clip in the run, on top of each clip's own. */
     hashtags?: string[]
-    /** "Post to": platform to account id ("all" or absent: every account). */
-    accounts?: Record<string, string>
+    /** "Post to": platform to account id, or several ("all" or absent: every
+     *  account). */
+    accounts?: Record<string, string | string[]>
   }) =>
     request<{
       started: { clip_id: number; request_id: string; scheduled_for: string }[]
@@ -1635,7 +1637,9 @@ export interface WoopSpace {
 export interface WoopFreeResult {
   freed: { clip_id: number; title: string; bytes: number }[]
   bytes: number
+  /** Copies freed, and how many clips they are copies of. */
   count: number
+  clips: number
   candidates: number
   dry_run: boolean
   error?: string

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type RefObject } from 'react'
-import { api } from '../lib/api'
+import { api, errorText } from '../lib/api'
 import { t } from '../lib/i18n'
 import { useDialogFocus } from '../lib/useDialogFocus'
 import DiscordDestinationSelect from './DiscordDestinationSelect'
@@ -8,7 +8,7 @@ import PublishedDiscordLinks from './PublishedDiscordLinks'
 import YouTubePanel from './YouTubePanel'
 import type { Clip } from '../lib/types'
 import type { YouTubeStatus } from '../lib/youtube'
-import type { WoopAccount } from '../lib/woopTargets'
+import { pickedAccount, type WoopAccount } from '../lib/woopTargets'
 import {
   PROVIDER_LABEL,
   localZone,
@@ -65,6 +65,9 @@ export default function PublishAllDialog({
   const [accountChoice, setAccountChoice] = useState<Record<string, string>>({})
   const [profiles, setProfiles] = useState<string[]>([])
   const [profile, setProfile] = useState('')
+  // Nothing is sent before the accounts and the kept choice are read: without
+  // them a chosen channel would quietly become every channel.
+  const [targets, setTargets] = useState<'loading' | 'ok' | 'failed'>('loading')
   // A DAILY budget, because that is the shape posting limits take: WoopSocial
   // allows five YouTube posts a day, and sending 37 at once failed 32 of them.
   // One flat interval could not say "five a day, an hour apart" at all.
@@ -131,26 +134,24 @@ export default function PublishAllDialog({
       .then(() => setSynced(true))
   }, [])
 
-  useEffect(() => {
-    if (!providerReady) return
-    backend
-      .connections()
-      .then((got) => {
-        setConnected(got.connected)
-        setPlatforms(got.connected.filter((p) => usable.some((x) => x.id === p)))
-        if ('accounts' in got && Array.isArray(got.accounts)) setAccountList(got.accounts)
-      })
-      .catch(() => {
+  const readTargets = (): void => {
+    setTargets('loading')
+    const connections = backend.connections().then((got) => {
+      setConnected(got.connected)
+      setPlatforms(got.connected.filter((p) => usable.some((x) => x.id === p)))
+      if ('accounts' in got && Array.isArray(got.accounts)) setAccountList(got.accounts)
+    })
+    if (provider === 'woopsocial') {
+      Promise.all([connections, api.woopSocialStatus()])
+        .then(([, status]) => {
+          setAccountChoice(status.accounts || {})
+          setTargets('ok')
+        })
+        .catch(() => setTargets('failed'))
+    } else {
+      connections.catch(() => {
         /* not connected yet; the picker still works */
       })
-    if (provider === 'woopsocial') {
-      api
-        .woopSocialStatus()
-        .then((got) => setAccountChoice(got.accounts || {}))
-        .catch(() => {
-          /* nothing remembered: every account, as before */
-        })
-    } else {
       Promise.all([api.uploadPostProfiles(), api.uploadPostStatus()])
         .then(([list, status]) => {
           const names = list.profiles.map((x) => x.username).filter(Boolean)
@@ -158,25 +159,30 @@ export default function PublishAllDialog({
           // This window's last choice, kept apart from Settings' profile (the
           // one AI Chat and every other default send use).
           const last = lastUploadPostProfile()
-          setProfile(last && names.includes(last) ? last : status.profile || '')
+          setProfile(last || status.profile || '')
+          setTargets('ok')
         })
-        .catch(() => {
-          /* one profile, from Settings, as before */
-        })
+        .catch(() => setTargets('failed'))
     }
+  }
+  useEffect(() => {
+    if (providerReady) readTargets()
   }, [])
 
-  /** Connected accounts of one platform, when there is more than one. */
-  const choicesFor = (platform: string): WoopAccount[] => {
-    const mine = accountList.filter((a) => a.platform === platform)
-    return mine.length > 1 ? mine : []
-  }
-  /** The account chosen for a platform: a remembered one that is no longer
-   *  connected counts as "all", the same as the select shows. */
-  const pickedFor = (platform: string): string => {
-    const id = accountChoice[platform]
-    return typeof id === 'string' && choicesFor(platform).some((a) => a.id === id) ? id : 'all'
-  }
+  /** The account chosen for a platform: its id, 'all', or 'gone' for one that
+   *  isn't connected any more, which has to be picked again. */
+  const pickedFor = (platform: string): string =>
+    pickedAccount(platform, accountList, accountChoice[platform])
+  /** Connected accounts of one platform, when there is something to choose. */
+  const choicesFor = (platform: string): WoopAccount[] =>
+    accountList.filter((a) => a.platform === platform)
+  const hasChoice = (platform: string): boolean =>
+    choicesFor(platform).length > 1 || pickedFor(platform) === 'gone'
+  const profileGone = profiles.length > 0 && !!profile && !profiles.includes(profile)
+  /** A chosen channel can't be used: nothing is posted until it is picked. */
+  const mustPick =
+    targets === 'ok' &&
+    (provider === 'woopsocial' ? platforms.some((p) => pickedFor(p) === 'gone') : profileGone)
 
   const toggle = (id: string): void =>
     setPlatforms((c) => (c.includes(id) ? c.filter((p) => p !== id) : [...c, id]))
@@ -237,7 +243,7 @@ export default function PublishAllDialog({
     })
 
   const run = async (): Promise<void> => {
-    if (busy || !platforms.length || !sending.length) return
+    if (busy || !platforms.length || !sending.length || targets !== 'ok' || mustPick) return
     setBusy(true)
     setError('')
     try {
@@ -251,14 +257,14 @@ export default function PublishAllDialog({
       // Only platforms that have a choice carry one; "all" is every account.
       const accounts: Record<string, string> = {}
       for (const p of platforms) {
-        if (choicesFor(p).length) accounts[p] = pickedFor(p)
+        if (hasChoice(p) || pickedFor(p) !== 'all') accounts[p] = pickedFor(p)
       }
       const target =
         provider === 'woopsocial'
           ? Object.keys(accounts).length
             ? { accounts }
             : {}
-          : profiles.length > 1 && profile
+          : profiles.length > 0 && profile
             ? { profile }
             : {}
       if (provider !== 'woopsocial' && profiles.length > 1 && profile) rememberUploadPostProfile(profile)
@@ -276,7 +282,7 @@ export default function PublishAllDialog({
         waiting: (got as { waiting?: { clip_id: number; reason: string }[] }).waiting ?? []
       })
     } catch (e) {
-      setError(String(e).replace(/^Error:\s*/, ''))
+      setError(t(errorText(e)))
     } finally {
       setBusy(false)
     }
@@ -392,7 +398,7 @@ export default function PublishAllDialog({
             </div>
 
             {provider === 'woopsocial' &&
-              platforms.filter((p) => choicesFor(p).length).map((p) => (
+              platforms.filter(hasChoice).map((p) => (
                 <label key={`to-${p}`} className="flex items-center gap-2 text-sm">
                   <span
                     className="label !mb-0 w-28 shrink-0"
@@ -406,6 +412,11 @@ export default function PublishAllDialog({
                     disabled={busy}
                     onChange={(e) => setAccountChoice((c) => ({ ...c, [p]: e.target.value }))}
                   >
+                    {pickedFor(p) === 'gone' && (
+                      <option value="gone" disabled>
+                        {t('Pick an account')}
+                      </option>
+                    )}
                     <option value="all">
                       {t('All')} {platformLabel(p)} {t('accounts')}
                     </option>
@@ -417,7 +428,7 @@ export default function PublishAllDialog({
                   </select>
                 </label>
               ))}
-            {provider !== 'woopsocial' && profiles.length > 1 && (
+            {provider !== 'woopsocial' && (profiles.length > 1 || profileGone) && (
               <label className="flex items-center gap-2 text-sm">
                 <span
                   className="label !mb-0 w-28 shrink-0"
@@ -431,6 +442,11 @@ export default function PublishAllDialog({
                   disabled={busy}
                   onChange={(e) => setProfile(e.target.value)}
                 >
+                  {profileGone && (
+                    <option value={profile} disabled>
+                      {t('Pick a profile')}
+                    </option>
+                  )}
                   {profiles.map((name) => (
                     <option key={name} value={name}>
                       {name}
@@ -438,6 +454,22 @@ export default function PublishAllDialog({
                   ))}
                 </select>
               </label>
+            )}
+
+            {mustPick && (
+              <p className="text-xs text-warn">
+                {provider === 'woopsocial'
+                  ? t("The account you chose before isn't connected any more. Pick one in Post to.")
+                  : t("The profile you chose before isn't there any more. Pick one in Post to.")}
+              </p>
+            )}
+            {targets === 'failed' && (
+              <p className="text-xs text-warn">
+                {t('Your connected accounts could not be read, so nothing can be posted yet.')}{' '}
+                <button className="underline" onClick={readTargets}>
+                  {t('Try again')}
+                </button>
+              </p>
             )}
 
             <DiscordDestinationSelect value={discordDestination} onChange={setDiscordDestination} disabled={busy} />
@@ -579,7 +611,7 @@ export default function PublishAllDialog({
               </button>
               <button
                 className="btn-accent flex-1 !py-2"
-                disabled={busy || !platforms.length || !sending.length}
+                disabled={busy || !platforms.length || !sending.length || targets !== 'ok' || mustPick}
                 onClick={() => void run()}
               >
                 {busy

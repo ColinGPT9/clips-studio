@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { openAISetup } from '../lib/aiSetup'
-import { api, type AgentModelList, type EditorShape } from '../lib/api'
+import { api, errorText, type AgentModelList, type EditorShape } from '../lib/api'
 import {
   afterStoppedRun,
   animationNotice,
@@ -417,7 +417,7 @@ export default function Assistant({
           gap_hours?: number
           start_at?: string
           hashtags?: string[]
-          accounts?: Record<string, string>
+          accounts?: Record<string, string | string[]>
           account_labels?: Record<string, string>
         }
         setSchedule(
@@ -467,7 +467,8 @@ export default function Assistant({
           // at 9" is not sent as "now".
           start_at: schedule.start_at || undefined,
           hashtags: schedule.hashtags,
-          // The channel the card names, never every connected one instead.
+          // The channel the card names, never every connected one instead. The
+          // engine checks it again now, and posts nothing if it isn't there.
           accounts: Object.keys(schedule.accounts).length ? schedule.accounts : undefined
         })
         const named = (id: number): string => {
@@ -492,7 +493,7 @@ export default function Assistant({
       addTurn({ role: 'assistant', text: parts.join(' ') })
       setPlan(null)
     } catch (e) {
-      setPlanNote(String(e).replace(/^Error:\s*/, ''))
+      setPlanNote(t(errorText(e)))
     } finally {
       setBusy(false)
     }
@@ -685,7 +686,7 @@ export default function Assistant({
         <div className="mt-2 border border-accent/40 rounded-lg p-2 space-y-1 min-h-0 overflow-y-auto">
           <p className="text-xs font-medium">
             {schedule
-              ? `${plan.length} ${t('clips ready to post to')} ${schedule.platforms
+              ? `${plan.length} ${t(plan.length === 1 ? 'clip ready to post to' : 'clips ready to post to')} ${schedule.platforms
                   .map((p) => {
                     const account = schedule.account_labels[p]
                     return account ? `${platformLabel(p)} (@${account.replace(/^@/, '')})` : platformLabel(p)
@@ -697,7 +698,11 @@ export default function Assistant({
                       ? `, ${t('one every')} ${schedule.every_hours}h`
                       : ''
                 }. ${t('Nothing has been posted yet.')}`
-              : `${plan.length} ${t('clips ready to upload. Nothing has been uploaded yet.')}`}
+              : `${plan.length} ${t(
+                  plan.length === 1
+                    ? 'clip ready to upload. Nothing has been uploaded yet.'
+                    : 'clips ready to upload. Nothing has been uploaded yet.'
+                )}`}
           </p>
           {schedule && schedule.hashtags.length > 0 && (
             <p className="text-[11px] text-muted">

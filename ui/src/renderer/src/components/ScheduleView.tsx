@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { api, type SchedulePost } from '../lib/api'
+import { api, errorText, type SchedulePost } from '../lib/api'
 import { t } from '../lib/i18n'
 import { platformLabel } from '../lib/uploadpost'
 
@@ -91,7 +91,7 @@ export default function ScheduleView({ onClose }: { onClose: () => void }): JSX.
       if (parts.length) setNote(parts.join(', ') + '.')
       else if (!quiet) setNote(any ? t('Up to date.') : t('Nothing is waiting.'))
     } catch (e) {
-      if (!quiet) setNote(String(e).replace(/^Error:\s*/, ''))
+      if (!quiet) setNote(errorText(e))
     } finally {
       syncing.current = false
       if (!quiet) setBusy(false)
@@ -117,7 +117,7 @@ export default function ScheduleView({ onClose }: { onClose: () => void }): JSX.
       }
       await load()
     } catch (e) {
-      setNote(String(e).replace(/^Error:\s*/, ''))
+      setNote(errorText(e))
     } finally {
       setRetrying((now) => now.filter((k) => k !== key))
     }

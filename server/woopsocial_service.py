@@ -296,6 +296,21 @@ def chosen_for(accounts: dict | None, platform: str) -> list[str]:
     return []
 
 
+def remembered_accounts(settings: dict, platforms, chosen: dict | None) -> dict:
+    """The "Post to" choice to offer next time: this send's, with the other
+    platforms' kept. The window offers one account or all of them, so a send
+    to several leaves what it offered before."""
+    kept = settings.get("accounts")
+    out = dict(kept) if isinstance(kept, dict) else {}
+    for platform in platforms:
+        want = (chosen or {}).get(platform)
+        if isinstance(want, str) and want:
+            out[platform] = want
+        elif not want:
+            out.pop(platform, None)
+    return out
+
+
 def send_spec(*, title: str, text: str, overrides: dict | None, accounts: dict | None,
               platform: str, plan: dict | None = None) -> str:
     """What one send asked for on one platform, kept on its row as JSON, so a
@@ -716,6 +731,7 @@ def _resend_failed_only(db, data_dir: Path, clip_id: int, wanted: list[str],
     site, removed) is dropped, and so is one WoopSocial can't be asked about
     right now: never a blind send."""
     from publish.errors import PublishError
+    from publish.woopsocial import FROM_PLATFORM, pick_accounts
     from server import publish_retry
 
     keep: list[str] = []
@@ -737,7 +753,21 @@ def _resend_failed_only(db, data_dir: Path, clip_id: int, wanted: list[str],
             continue
         if failed_ids:
             chosen = chosen_for(accounts, platform)
-            narrowed = [a for a in failed_ids if not chosen or a in chosen] or failed_ids
+            narrowed = [a for a in failed_ids if not chosen or a in chosen]
+            if not narrowed:
+                # The channel was changed since: only to the one chosen now,
+                # and not again where that post already went out.
+                try:
+                    client = make_client(data_dir)
+                    rows = [a for a in client.social_accounts(resolve_project(db, client))
+                            if FROM_PLATFORM.get(str(a.get("platform") or "").upper()) == platform]
+                    now_ids = [str(a["id"]) for a in pick_accounts(rows, {platform: chosen})]
+                except PublishError:
+                    continue   # can't check it now: nothing is sent
+                before = (prior["account_id"] or "").split(",")
+                narrowed = [a for a in now_ids if a in failed_ids or a not in before]
+                if not narrowed:
+                    continue
             out = {**(out or {}), platform: narrowed}
         keep.append(platform)
     return keep, out
@@ -823,10 +853,15 @@ def publish_clips(
     from datetime import timezone as tz
     from pathlib import Path as _Path
 
+    from publish import targets
     from publish.errors import PublishError, StorageFull
     from publish.woopsocial import WoopSocialPublisher
     from server import publish_retry, woopsocial_space
 
+    if accounts:
+        # In one form ({platform: name or names}) before any row is written:
+        # a choice this can't read is refused, never taken as every account.
+        accounts = targets.keep_choice(targets.read_accounts(accounts), platforms)
     client = make_client(data_dir)
     settings = load_settings(db)
     # Only a creator who turned the smaller copy on gets it; everyone else's
@@ -1115,7 +1150,8 @@ def publish_clips(
 
     if remember:
         save_settings(db, {"platforms": platforms,
-                           **({"accounts": dict(accounts)} if accounts is not None else {})})
+                           **({"accounts": remembered_accounts(settings, platforms, accounts)}
+                              if accounts is not None else {})})
     return {"started": started, "skipped": skipped, "waiting": waiting_now}
 
 

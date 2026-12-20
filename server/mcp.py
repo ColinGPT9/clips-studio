@@ -36,6 +36,9 @@ import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
 
+from publish import targets
+from publish.errors import PublishError
+
 # The version this server prefers. A client asking for an older one gets that
 # version back if we know it, per the spec's version negotiation.
 PROTOCOL_VERSION = "2025-06-18"
@@ -329,10 +332,16 @@ def _queue_video(args: dict) -> str:
     # second and the clips appear an hour later. The job carries the second
     # half so it survives the wait (server/jobs.py runs it on completion).
     if args.get("publish_when_done"):
-        body["then"] = {
-            "action": "publish",
-            "platforms": list(args["publish_when_done"]),
-        }
+        try:
+            platforms = targets.read_platforms(args["publish_when_done"])
+            choice = targets.read_accounts(targets.choice_from_args(args))
+            if "" in choice:
+                choice = targets.keep_choice(choice, platforms)
+            targets.settle_platforms(platforms, choice, default="")
+        except PublishError as e:
+            return f"That was refused, and nothing was queued: {e.message}"
+        body["then"] = {"action": "publish", "platforms": platforms,
+                        **({"accounts": choice} if choice else {})}
     out = _request("POST", "/jobs", body)
     if out.get("job_id") is None:
         if out.get("already_processed"):
@@ -773,7 +782,7 @@ def _uploadpost_publish(args: dict) -> str:
     clip_id = args.get("clip_id")
     if not clip_id:
         return "Which clip? Give clip_id."
-    platforms = [p for p in (args.get("platforms") or []) if p]
+    platforms = args.get("platforms") or []
     if not platforms:
         return "Which platforms? Give a list, e.g. ['youtube', 'tiktok']."
 
@@ -783,8 +792,13 @@ def _uploadpost_publish(args: dict) -> str:
             body[key] = args[key]
     if args.get("add_to_queue"):
         body["add_to_queue"] = True
-    if args.get("profile"):
-        body["profile"] = str(args["profile"])
+    try:
+        body["platforms"] = targets.read_platforms(platforms)
+        wanted = targets.read_profile(targets.choice_from_args(args))
+    except PublishError as e:
+        return f"That was refused: {e.message}"
+    if wanted:
+        body["profile"] = wanted
 
     out = _request("POST", f"/uploadpost/clips/{int(clip_id)}/publish", body)
     rows = out.get("platforms") or []
@@ -856,17 +870,10 @@ def _schedule_clips_plan(args: dict) -> str:
             "from that video."
         )
 
-    body = {
-        "clip_ids": clip_ids,
-        "platforms": [p for p in (args.get("platforms") or ["youtube"]) if p],
-        "hashtags": [h for h in (args.get("hashtags") or []) if h],
-        **_spacing(args),
-    }
-    if args.get("start_at"):
-        body["start_at"] = args["start_at"]
-    if isinstance(args.get("accounts"), dict) and args["accounts"]:
-        body["accounts"] = {str(k): str(v) for k, v in args["accounts"].items() if v}
-
+    try:
+        body = schedule_body(args, clip_ids)
+    except PublishError as e:
+        return f"That was refused: {e.message}"
     out = _request("POST", "/woopsocial/batch/plan", body)
     items = out.get("items") or []
     if not items:
@@ -914,6 +921,35 @@ def _schedule_clips_plan(args: dict) -> str:
     return chr(10).join(lines)
 
 
+def schedule_body(args: dict, clip_ids: list) -> dict:
+    """What the batch routes are sent for a tool call, one reading of it for
+    the plan, its card (server/api.py) and the send. The channel is read in
+    any form a model writes it (publish/targets.py) and refused with a
+    PublishError when it can't be, never left out."""
+    choice = targets.read_accounts(targets.choice_from_args(args))
+    platforms = targets.settle_platforms(targets.read_platforms(args.get("platforms")), choice)
+    hashtags = args.get("hashtags") or []
+    body = {
+        "clip_ids": clip_ids,
+        "platforms": platforms,
+        "hashtags": [h for h in (hashtags.split() if isinstance(hashtags, str) else hashtags) if h],
+        **_spacing(args),
+    }
+    if args.get("start_at"):
+        body["start_at"] = args["start_at"]
+    if choice:
+        by_platform = {p: names[0] if len(names) == 1 else names for p, names in choice.items()}
+        # Names without a platform: the engine looks up whose they are.
+        loose = by_platform.pop("", None)
+        if loose is None:
+            body["accounts"] = by_platform
+        elif by_platform:
+            raise targets.AccountChoiceError(f"Say which platform each channel is on. {targets.HOW}")
+        else:
+            body["accounts"] = {platforms[0]: loose} if len(platforms) == 1 else loose
+    return body
+
+
 def _spacing(args: dict) -> dict:
     """How far apart the posts go, as the batch routes take it.
 
@@ -938,16 +974,10 @@ def _schedule_clips_execute(args: dict) -> str:
     """Carry out a schedule. Offered to the model since 2026-09-22 (HUMAN_ONLY
     in server/agent.py is empty on purpose), so the tool description asks for
     the plan and a clear yes first."""
-    body = {
-        "clip_ids": list(args.get("clip_ids") or []),
-        "platforms": [p for p in (args.get("platforms") or ["youtube"]) if p],
-        "hashtags": [h for h in (args.get("hashtags") or []) if h],
-        **_spacing(args),
-    }
-    if args.get("start_at"):
-        body["start_at"] = args["start_at"]
-    if isinstance(args.get("accounts"), dict) and args["accounts"]:
-        body["accounts"] = {str(k): str(v) for k, v in args["accounts"].items() if v}
+    try:
+        body = schedule_body(args, list(args.get("clip_ids") or []))
+    except PublishError as e:
+        return f"That was refused: {e.message}"
     out = _request("POST", "/woopsocial/batch", body)
     started = out.get("started") or []
     skipped = out.get("skipped") or []
@@ -961,6 +991,16 @@ def _schedule_clips_execute(args: dict) -> str:
 
 
 def _publish_plan(args: dict) -> str:
+    try:
+        wanted = targets.choice_from_args(args)
+    except PublishError as e:
+        return f"That was refused: {e.message}"
+    if wanted is not None:
+        # The direct upload has one channel, the default one in Settings.
+        return ("That was refused: this plan always posts to the default YouTube channel, so it can't take a "
+                "channel. youtube_status names that channel. If it is the one asked for, call publish_plan again "
+                "without the channel. If not, use schedule_clips_plan with accounts, or ask the person to change "
+                "the default channel in Settings.")
     body = {"clip_ids": list(args.get("clip_ids") or [])}
     for key in ("start_at", "every_hours", "privacy"):
         if args.get(key) is not None:
@@ -1438,7 +1478,8 @@ TOOLS: list[dict] = [
                     "type": "object",
                     "additionalProperties": {"type": "string"},
                     "description": "Which account each platform posts to, by username or id, "
-                    "e.g. {\"youtube\": \"mysecondchannel\"}. Leave a platform out to post "
+                    "e.g. {\"youtube\": \"mysecondchannel\"}. Always set it when the person names "
+                    "a channel. Leave a platform out to post "
                     "to every connected account of it. woopsocial_status lists the accounts.",
                 },
             },
@@ -1466,7 +1507,8 @@ TOOLS: list[dict] = [
                     "type": "object",
                     "additionalProperties": {"type": "string"},
                     "description": "Which account each platform posts to, by username or id, "
-                    "e.g. {\"youtube\": \"mysecondchannel\"}. Leave a platform out to post "
+                    "e.g. {\"youtube\": \"mysecondchannel\"}. Always set it when the person names "
+                    "a channel. Leave a platform out to post "
                     "to every connected account of it. woopsocial_status lists the accounts.",
                 },
             },

@@ -6,7 +6,7 @@ import { WOOPSOCIAL_PLATFORMS, platformLabel } from '../../lib/uploadpost'
 import { t } from '../../lib/i18n'
 import WatchPlatformOptions, { type PlatformOverrides } from './WatchPlatformOptions'
 import WatchSchedule, { type ScheduleValue } from './WatchSchedule'
-import { woopTargetLabel, type WoopAccount } from '../../lib/woopTargets'
+import { pickedAccount, woopTargetLabel, type WoopAccount } from '../../lib/woopTargets'
 
 /** Whether WoopSocial can publish, and which accounts it has. Null while
  *  loading. Shared by the add form and each channel's settings, so both offer
@@ -247,7 +247,10 @@ export default function WatchPublishSettings({
               {woop &&
                 platforms.map((id) => {
                   const mine = woop.accounts.filter((a) => a.platform === id)
-                  if (mine.length < 2) return null
+                  // One that isn't connected any more is shown as such: its
+                  // clips wait for a new pick, they never go to all of them.
+                  const gone = pickedAccount(id, woop.accounts, accounts[id]) === 'gone'
+                  if (mine.length < 2 && !gone) return null
                   return (
                     <label key={`to-${id}`} className="flex items-center gap-2 text-sm">
                       <span
@@ -258,9 +261,14 @@ export default function WatchPublishSettings({
                       </span>
                       <select
                         className="input !py-1 text-sm flex-1"
-                        value={accounts[id] || ''}
+                        value={gone ? 'gone' : accounts[id] || ''}
                         onChange={(e) => setAccounts((c) => ({ ...c, [id]: e.target.value }))}
                       >
+                        {gone && (
+                          <option value="gone" disabled>
+                            {t('Not connected any more. Pick an account.')}
+                          </option>
+                        )}
                         <option value="">
                           {t('All')} {platformLabel(id)} {t('accounts')}
                         </option>

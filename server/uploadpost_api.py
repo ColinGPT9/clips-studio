@@ -659,10 +659,9 @@ def install(app, *, config, db, data_dir, publish_worker=None) -> None:
         if not wanted:
             return settings.get("profile") or ""
         try:
-            service.check_profile(client, wanted)
+            return service.check_profile(client, wanted)
         except PublishError as e:
             raise _fail(e) from e
-        return wanted
 
     def _publish_payload(d, clip_id: int, request_id: str) -> dict:
         rows = [dict(r) for r in d.clip_publishes(clip_id)]

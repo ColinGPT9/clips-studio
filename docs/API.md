@@ -1277,7 +1277,8 @@ its clip is still in Clips Kitty with its file. **Nothing in Clips Kitty is ever
 deleted**: the clip, its file, its editor project and exports all stay, and
 posting it again uploads it afresh. When an upload or a post finds WoopSocial's
 storage full, the app frees the oldest such copies itself, only as many as the
-clip needs, and tries once more. This route is not offered to AI Chat or MCP.
+clip needs, and tries once more. The answer's `count` is how many copies, `clips`
+how many clips they are copies of. This route is not offered to AI Chat or MCP.
 
 `POST /publish/retry` with `{"clip_id": 80, "platforms": ["youtube"]}` sends a
 failed or waiting post again, on either provider (the schedule's Try again). The
@@ -1285,7 +1286,8 @@ service is asked first: a post that went out after all, or that was posted again
 on WoopSocial's site with the same upload, is recorded instead of being sent
 twice, and only the accounts that failed are sent to. Upload-Post's own retry is
 used there, with the clip it already has. It answers
-`{"results": [{"clip_id", "platform", "sent", "reason"}]}`.
+`{"results": [{"clip_id", "platform", "sent", "reason"}]}`, or a 400 that says so
+when the post's service is switched off.
 `POST /woopsocial/retry` does the same for WoopSocial's posts only.
 
 `GET /publish/slots?provider=woopsocial&count=3&per_day=5&gap_hours=1` answers when
@@ -1300,9 +1302,16 @@ events) since the app started, oldest first.
 **Choosing the account.** `POST /woopsocial/clips/{clip_id}/publish`,
 `/woopsocial/batch` and `/woopsocial/batch/plan` take
 `"accounts": {"youtube": "<account id or username>"}`. A platform left out (or
-given `"all"`) goes to every connected account of it, as before. An account that
-isn't connected is refused with a 400 before anything is uploaded. The plan
-answers `accounts` (the ids it resolved) and `account_labels` (their names).
+given `"all"`) goes to every connected account of it, as before. Several accounts
+go in a list: `{"youtube": ["one", "two"]}`. Names may start with `@`, and the
+letter case of names and platforms doesn't matter; a bare name, a list of names and
+`{"platform": "youtube", "username": "one"}` are read too. An account that isn't
+connected, a choice that can't be understood and one that can't be checked because
+WoopSocial doesn't answer are refused with a 400 before anything is uploaded: a
+chosen account never becomes every account. The plan answers `accounts` (the ids it
+resolved, or the names as given with a warning when the accounts can't be read just
+then; the batch checks them) and `account_labels` (the names of the accounts each
+platform goes to).
 `POST /uploadpost/clips/{clip_id}/publish` and `/uploadpost/batch` take
 `"profile"`: an existing Upload-Post profile (a name that doesn't exist is
 refused with a 400; it is never created). `"remember_profile": true` keeps the
