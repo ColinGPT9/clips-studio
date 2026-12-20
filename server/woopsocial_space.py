@@ -191,7 +191,7 @@ def free_space(db, data_dir: Path, *, need_bytes: int | None, reason: str = "aut
     stops once that much is freed. No margin: if WoopSocial still says full,
     the publisher asks once more (its second StorageFull path). A dry run checks and lists, and
     deletes nothing. Returns {freed: [{clip_id, title, bytes, media_id}],
-    bytes, count, candidates}."""
+    bytes, count (copies), clips (how many clips those are of), candidates}."""
     from publish.errors import MediaGone, PublishError
     from server import woopsocial_service as woop
 
@@ -212,7 +212,7 @@ def free_space(db, data_dir: Path, *, need_bytes: int | None, reason: str = "aut
         pool = candidates(db, project_id)
         freed: list[dict] = []
         if not pool:
-            return {"freed": [], "bytes": 0, "count": 0, "candidates": 0}
+            return {"freed": [], "bytes": 0, "count": 0, "clips": 0, "candidates": 0}
 
         # Every media id a post still waiting, sending or failed uses, read
         # once, in full. If it can't be read completely, nothing is freed.
@@ -223,7 +223,7 @@ def free_space(db, data_dir: Path, *, need_bytes: int | None, reason: str = "aut
                     continue
                 busy |= _media_of(entry)
         except PublishError:
-            return {"freed": [], "bytes": 0, "count": 0, "candidates": len(pool),
+            return {"freed": [], "bytes": 0, "count": 0, "clips": 0, "candidates": len(pool),
                     "error": "Could not check WoopSocial's waiting posts."}
 
         total = 0
@@ -274,17 +274,27 @@ def free_space(db, data_dir: Path, *, need_bytes: int | None, reason: str = "aut
 
     if freed and not dry_run:
         _announce(reason, freed)
-    return {"freed": freed, "bytes": total, "count": len(freed), "candidates": len(pool)}
+    return {"freed": freed, "bytes": total, "count": len(freed), "clips": len(clips_of(freed)),
+            "candidates": len(pool)}
+
+
+def clips_of(freed: list[dict]) -> list[dict]:
+    """One entry per clip: a clip posted more than once has a copy for each."""
+    seen: dict = {}
+    for f in freed:
+        seen.setdefault(f.get("clip_id") or f.get("media_id") or id(f), f)
+    return list(seen.values())
 
 
 def freed_line(freed: list[dict]) -> str:
     """The Activity line: which clips' copies were freed, and that the clips
     themselves are still in the app."""
-    names = ", ".join(f'"{f["title"]}"' for f in freed[:5] if f.get("title"))
-    more = f" and {len(freed) - 5} more" if len(freed) > 5 else ""
-    noun = "clip" if len(freed) == 1 else "clips"
+    clips = clips_of(freed)
+    names = ", ".join(f'"{f["title"]}"' for f in clips[:5] if f.get("title"))
+    more = f" and {len(clips) - 5} more" if len(clips) > 5 else ""
+    noun = "clip" if len(clips) == 1 else "clips"
     what = f" ({names}{more})" if names else ""
-    return (f"Freed space on WoopSocial: removed the copies of {len(freed)} posted {noun}{what}. "
+    return (f"Freed space on WoopSocial: removed the copies of {len(clips)} posted {noun}{what}. "
             "Your clips are still in Clips Kitty.")
 
 
@@ -308,7 +318,7 @@ def _announce(reason: str, freed: list[dict]) -> None:
 
         broadcaster.publish({
             "type": "publish_space", "reason": reason, "message": line,
-            "freed": [{k: f[k] for k in ("clip_id", "title", "bytes")} for f in freed],
+            "freed": [{k: f[k] for k in ("clip_id", "title", "bytes")} for f in clips_of(freed)],
         })
     except Exception:
         pass
@@ -344,8 +354,8 @@ def summary(db, project_id: str = "") -> dict:
         (*args, *WAITING_STATES),
     ).fetchone()[0]
     recent = db.conn.execute(
-        "SELECT clip_id, title, freed_at, freed_reason FROM woopsocial_media "
-        "WHERE freed_at != '' ORDER BY freed_at DESC LIMIT 20"
+        "SELECT clip_id, title, MAX(freed_at) AS freed_at, freed_reason FROM woopsocial_media "
+        "WHERE freed_at != '' GROUP BY CASE WHEN clip_id > 0 THEN clip_id ELSE media_id END ORDER BY freed_at DESC LIMIT 20"
     ).fetchall()
     return {
         "copies": int(row["n"] or 0),

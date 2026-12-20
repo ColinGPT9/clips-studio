@@ -383,8 +383,8 @@ def test_a_daily_plan_shows_the_slots_that_will_be_used(client, monkeypatch, tmp
         def projects(self):
             return [{"id": "proj1"}]
 
-        def connected_platforms(self, project_id):
-            return ["youtube"]
+        def social_accounts(self, project_id):
+            return [{"id": "a1", "platform": "YOUTUBE", "username": "one"}]
 
     monkeypatch.setattr(service, "make_client", lambda _p: FakeClient())
     ids = _clips(client, tmp_path, 4)
@@ -415,8 +415,8 @@ def test_a_plans_start_time_reaches_the_batch_it_confirms(client, monkeypatch, t
         def projects(self):
             return [{"id": "proj1"}]
 
-        def connected_platforms(self, project_id):
-            return ["youtube"]
+        def social_accounts(self, project_id):
+            return [{"id": "a1", "platform": "YOUTUBE", "username": "one"}]
 
     monkeypatch.setattr(service, "make_client", lambda _p: FakeClient())
     ids = _clips(client, tmp_path, 2)

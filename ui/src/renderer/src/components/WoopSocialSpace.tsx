@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { api, type WoopSpace } from '../lib/api'
+import { api, errorText, type WoopSpace } from '../lib/api'
 import { t } from '../lib/i18n'
 
 /** Settings, WoopSocial: the app's own uploads there, and "Free up space".
@@ -48,9 +48,9 @@ export default function WoopSocialSpace(): JSX.Element | null {
       const dry = await api.woopSocialFreeSpace(true)
       if (dry.error) setNote(t(dry.error))
       else if (!dry.count) setNote(nothingToFree())
-      else setConfirm({ count: dry.count, bytes: dry.bytes })
+      else setConfirm({ count: dry.clips, bytes: dry.bytes })
     } catch (e) {
-      setNote(String(e).replace(/^Error:\s*/, ''))
+      setNote(errorText(e))
     } finally {
       setBusy(false)
     }
@@ -68,7 +68,7 @@ export default function WoopSocialSpace(): JSX.Element | null {
       )
       await load()
     } catch (e) {
-      setNote(String(e).replace(/^Error:\s*/, ''))
+      setNote(errorText(e))
     } finally {
       setBusy(false)
     }
@@ -82,7 +82,7 @@ export default function WoopSocialSpace(): JSX.Element | null {
       <div className="flex items-center justify-between gap-3">
         <p className="text-xs text-muted">
           {space.copies
-            ? `${t("Clips Kitty's uploads on WoopSocial:")} ${space.copies} ${t(space.copies === 1 ? 'clip' : 'clips')}, ${about}${size(space.bytes)}.`
+            ? `${t("Clips Kitty's uploads on WoopSocial:")} ${space.copies} ${t(space.copies === 1 ? 'copy' : 'copies')}, ${about}${size(space.bytes)}.`
             : t("Clips Kitty's uploads on WoopSocial: none yet.")}
         </p>
         <button

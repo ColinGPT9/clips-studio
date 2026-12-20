@@ -497,6 +497,10 @@ def _retry_row(db, data_dir: Path, row, *, by_person: bool, now) -> dict:
         return {"clip_id": clip_id, "platform": platform, "sent": False, "reason": "already settled"}
     row = fresh
     spec = spec_of(row)
+    if spec is None and by_person and (row["send_spec"] if "send_spec" in row.keys() else ""):
+        # What it asked for is there and can't be read, the channel with it.
+        return {"clip_id": clip_id, "platform": platform, "sent": False,
+                "reason": "Clips Kitty can't read which channel this post was for. Publish the clip again."}
     if spec is None and provider == "woopsocial" and not by_person:
         # Without what it said, a retry would rebuild a different post.
         db.record_clip_publish(clip_id, platform, {"retry_at": ""})

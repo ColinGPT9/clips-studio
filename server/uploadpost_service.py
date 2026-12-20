@@ -217,17 +217,29 @@ def send_key(clip_id: int) -> str:
     return f"clips-kitty-{int(clip_id)}-{uuid.uuid4().hex[:16]}"
 
 
-def check_profile(client, profile: str) -> None:
-    """Refuse a profile that doesn't exist, instead of creating one by typo."""
+def check_profile(client, profile: str) -> str:
+    """The profile's own name, matched without "@" and in any letter case.
+    One that doesn't exist is refused, instead of created by typo."""
+    from publish import targets
     from publish.errors import PublishError
 
-    names = set()
-    for entry in client.list_profiles():
+    try:
+        entries = client.list_profiles()
+    except PublishError as e:
+        raise targets.unread(e, "Upload-Post") from e
+    names = []
+    for entry in entries:
         name = entry.get("username") if isinstance(entry, dict) else entry
         if name:
-            names.add(str(name))
-    if profile not in names:
-        raise PublishError(f"There's no Upload-Post profile called {profile}.")
+            names.append(str(name))
+    if profile in names:
+        return profile
+    plain = profile.lstrip("@").strip().casefold()
+    hits = [n for n in names if n.lstrip("@").casefold() == plain]
+    if len(hits) == 1:
+        return hits[0]
+    there = f" Profiles there: {', '.join(names[:8])}." if names else ""
+    raise PublishError(f"There's no Upload-Post profile called {profile}, so nothing was posted.{there}")
 
 
 def record_refresh(db, clip_id: int, result, *, known=None) -> int:

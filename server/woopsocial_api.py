@@ -20,8 +20,9 @@ from pydantic import BaseModel, Field
 
 from campaigns import post_links
 from core import in_use
+from publish import targets
 from publish.errors import PublishError
-from publish.woopsocial import FROM_PLATFORM
+from publish.woopsocial import FROM_PLATFORM, PLATFORMS, account_rows
 from server import posts, publish_retry, publish_sync, woopsocial_space
 from server import woopsocial_service as service
 from server.feedback import redact
@@ -66,8 +67,10 @@ class BatchIn(BaseModel):
     per_day: int = 0
     gap_hours: float = 1
     # "Post to": {platform: account id or username}. A platform left out goes
-    # to every connected account of it, as before.
-    accounts: dict[str, str] = {}
+    # to every connected account of it, as before. Other forms an app or a
+    # model may send are read too (publish/targets.py); what can't be
+    # understood is refused, never left out.
+    accounts: dict | list | str | None = None
 
 
 class PublishIn(BaseModel):
@@ -78,7 +81,7 @@ class PublishIn(BaseModel):
     tags: list[str] = []
     overrides: dict[str, dict] = {}
     scheduled_date: str = ""
-    accounts: dict[str, str] = {}
+    accounts: dict | list | str | None = None   # as BatchIn.accounts
 
 
 class SpaceFreeIn(BaseModel):
@@ -126,34 +129,30 @@ def install(app, *, config, db, data_dir, publish_worker=None) -> None:
             service.save_settings(d, {"project_id": found})
         return found
 
-    def _resolve_accounts(client, project: str, wanted: dict[str, str]) -> tuple[dict, dict]:
-        """Turn {platform: id or username} into ids, with the names to show.
+    def _read_targets(platforms, accounts, *, default: str = "") -> tuple[list[str], dict]:
+        """The platforms and the account choice of a request, checked against
+        each other. Refused with a 400 when either can't be understood."""
+        try:
+            choice = targets.read_accounts(accounts)
+            return targets.settle_platforms(
+                targets.read_platforms(platforms, supported=PLATFORMS, service="WoopSocial"),
+                choice, default=default), choice
+        except PublishError as e:
+            raise _fail(e) from e
 
-        An unknown name is refused before anything is uploaded."""
-        if not wanted:
-            return {}, {}
-        rows = client.social_accounts(project)
-        ids: dict[str, str] = {}
-        labels: dict[str, str] = {}
-        for platform, value in wanted.items():
-            value = str(value or "").strip()
-            if value in ("", "all"):
-                continue
-            match = None
-            for row in rows:
-                if FROM_PLATFORM.get(str(row.get("platform") or "").upper()) != platform:
-                    continue
-                name = str(row.get("username") or "")
-                if value in (str(row.get("id") or ""), name, name.lstrip("@"), "@" + name.lstrip("@")):
-                    match = row
-                    break
-            if match is None:
-                raise HTTPException(
-                    400, "That account isn't connected to WoopSocial any more. Pick another in Post to."
-                )
-            ids[platform] = str(match.get("id") or "")
-            labels[platform] = str(match.get("username") or "")
-        return ids, labels
+    def _resolve_accounts(client, project: str, choice: dict, platforms: list[str]) -> dict:
+        """Turn the choice (targets.read_accounts) into {platform: id, or a
+        list of ids}. An account that isn't connected is refused before
+        anything is uploaded, and so is a choice that can't be checked."""
+        if not choice:
+            return {}
+        try:
+            rows = client.social_accounts(project)
+        except PublishError as e:
+            raise targets.unread(e, "WoopSocial") from e
+        picked = targets.match_accounts(choice, account_rows(rows), platforms)
+        return {p: group[0]["id"] if len(group) == 1 else [a["id"] for a in group]
+                for p, group in picked.items()}
 
     # ---- status and settings --------------------------------------------
 
@@ -280,7 +279,8 @@ def install(app, *, config, db, data_dir, publish_worker=None) -> None:
                 raise HTTPException(404, "no such clip")
             if not body.title.strip():
                 raise HTTPException(400, "A title is required.")
-            if not body.platforms:
+            platforms, choice = _read_targets(body.platforms, body.accounts)
+            if not platforms:
                 raise HTTPException(400, "Pick at least one platform.")
             if not (clip["path"] and Path(clip["path"]).exists()):
                 raise HTTPException(
@@ -289,7 +289,7 @@ def install(app, *, config, db, data_dir, publish_worker=None) -> None:
             # One row per clip and platform: a second send while the first is
             # still waiting would hide the first from the schedule and from
             # sync. Checked before anything is uploaded.
-            waiting = posts.still_waiting(d, clip_id, body.platforms)
+            waiting = posts.still_waiting(d, clip_id, platforms)
             if waiting:
                 raise HTTPException(400, posts.still_waiting_message(waiting, provider="woopsocial"))
 
@@ -309,37 +309,41 @@ def install(app, *, config, db, data_dir, publish_worker=None) -> None:
             client = _client()
             # The smaller copy only for a creator who turned it on.
             shrink = {"smaller_copy": True} if settings.get("smaller_copy") else {}
-            project = _project(d, client)
+            try:
+                project = _project(d, client)
+            except PublishError as e:
+                raise _fail(e) from e
             publisher = WoopSocialPublisher(client, project, **shrink)
             # A full WoopSocial library frees the app's copies of clips that
             # are already posted, then tries once more. Clips stay in the app.
             publisher.on_storage_full = woopsocial_space.room_maker(d, data_path)
             try:
-                chosen, _labels = _resolve_accounts(client, project, body.accounts)
+                chosen = _resolve_accounts(client, project, choice, platforms)
             except PublishError as e:
                 raise _fail(e) from e
             try:
                 post_links.prepare(d, destination_id=body.discord_destination_id, clip_id=clip_id,
-                                   platforms=body.platforms, provider="woopsocial", title=body.title.strip())
+                                   platforms=platforms, provider="woopsocial", title=body.title.strip())
             except ValueError as e:
                 raise HTTPException(400, str(e)) from e
             # The upload is in the ledger the moment it lands, and an earlier
             # upload of this clip that no post took, or the copy another
             # platform's post of it uses, is used again.
-            reuse = service.reusable_media(d, clip, project, platforms=body.platforms)
+            reuse = service.reusable_media(d, clip, project, platforms=platforms)
             landed = [reuse] if reuse else []
             publisher.on_uploaded = service.upload_recorder(d, project_id=project, clip_id=clip_id,
                                                             clip=clip, landed=landed)
             publisher.reuse_media = reuse
-            visibility = posts.visibilities("woopsocial", body.platforms, body.overrides)
+            visibility = posts.visibilities("woopsocial", platforms, body.overrides)
             spec = {"title": body.title.strip(), "text": text, "overrides": body.overrides,
                     "accounts": chosen}
-            remember = {"platforms": body.platforms,
-                        **({"accounts": chosen} if body.accounts else {})}
+            remember = {"platforms": platforms,
+                        **({"accounts": service.remembered_accounts(settings, platforms, chosen)}
+                           if body.accounts else {})}
             try:
                 result = publisher.start(
                     Path(clip["path"]),
-                    platforms=body.platforms,
+                    platforms=platforms,
                     title=body.title.strip(),
                     text=text,
                     scheduled_for=when,
@@ -350,7 +354,7 @@ def install(app, *, config, db, data_dir, publish_worker=None) -> None:
                 # No room, or the service was busy: it stays in the schedule
                 # and goes out from there.
                 kept = service.keep_unsent(
-                    d, clip_id, clip, body.platforms, e, scheduled_for=when, caption=text,
+                    d, clip_id, clip, platforms, e, scheduled_for=when, caption=text,
                     visibility=visibility, spec=spec, project_id=project,
                     media_id=landed[-1] if landed else "")
                 if not kept:
@@ -393,7 +397,7 @@ def install(app, *, config, db, data_dir, publish_worker=None) -> None:
             clip_ids = list(body.clip_ids)
             if not clip_ids:
                 raise HTTPException(400, "No clips were chosen.")
-            platforms = body.platforms or ["youtube"]
+            platforms, choice = _read_targets(body.platforms, body.accounts, default="youtube")
 
             start = datetime.now(tz.utc) + timedelta(minutes=2)
             if body.start_at:
@@ -429,26 +433,41 @@ def install(app, *, config, db, data_dir, publish_worker=None) -> None:
                 for item, when in zip(items, slots, strict=False):
                     item["publish_at"] = when
 
-            connected: list[str] = []
-            account_labels: dict[str, str] = {}
-            accounts: dict[str, str] = {}
+            # The choice is in the answer from here on. Matched to the
+            # connected accounts when those can be read; as it was asked for
+            # when they can't, and then the send checks it (never "everyone").
+            rows: list[dict] | None = None
             try:
                 client = _client()
-                project = _project(d, client)
-                connected = client.connected_platforms(project)
-                if body.accounts:
-                    accounts, account_labels = _resolve_accounts(client, project, body.accounts)
-            except PublishError:
-                # Worth planning anyway — the person may be about to connect.
-                warnings.append("Could not check which accounts are connected.")
-            except HTTPException as e:
-                if body.accounts and e.status_code == 400 and "Post to" in str(e.detail):
-                    raise
-                warnings.append("Could not check which accounts are connected.")
-            if connected:
+                rows = account_rows(client.social_accounts(_project(d, client)))
+            except (PublishError, HTTPException):
+                rows = None
+            account_labels: dict[str, str] = {}
+            try:
+                if rows is None:
+                    accounts = targets.keep_choice(choice, platforms)
+                    account_labels = {p: targets.named(names) for p, names in accounts.items()}
+                else:
+                    picked = targets.match_accounts(choice, rows, platforms)
+                    accounts = {p: g[0]["id"] if len(g) == 1 else [a["id"] for a in g]
+                                for p, g in picked.items()}
+                    for p in platforms:
+                        # With no choice too: the card names every channel.
+                        going = picked.get(p) or [a for a in rows if a["platform"] == p]
+                        if going:
+                            account_labels[p] = targets.named([a["username"] or a["id"] for a in going])
+            except PublishError as e:
+                raise _fail(e) from e
+            if rows is None:
+                # Worth planning anyway: the person may be about to connect.
+                warnings.append(
+                    "Could not check which accounts are connected. They are checked again before anything "
+                    "is posted, and nothing goes out if the chosen account isn't there."
+                    if accounts else "Could not check which accounts are connected.")
+            elif rows:
                 for p in platforms:
-                    if p not in connected:
-                        warnings.append(f"{p} is not connected yet and would be skipped.")
+                    if p not in account_labels:
+                        warnings.append(f"{targets.platform_label(p)} is not connected yet and would be skipped.")
 
             return {
                 "provider": "woopsocial",
@@ -462,8 +481,9 @@ def install(app, *, config, db, data_dir, publish_worker=None) -> None:
                 "hashtags": [h.lstrip("#").strip() for h in body.hashtags if h.strip()],
                 "items": items,
                 "warnings": warnings,
-                # "Post to": the account ids the execute sends, and their names
-                # for the approval card. Empty: every connected account.
+                # "Post to": the account ids the execute sends (a platform left
+                # out has no choice: every account of it), and for the card the
+                # names of the accounts each platform goes to.
                 "accounts": accounts,
                 "account_labels": account_labels,
             }
@@ -482,7 +502,8 @@ def install(app, *, config, db, data_dir, publish_worker=None) -> None:
 
         if not body.clip_ids:
             raise HTTPException(400, "No clips were chosen.")
-        if not body.platforms:
+        platforms, choice = _read_targets(body.platforms, body.accounts)
+        if not platforms:
             raise HTTPException(400, "Pick at least one platform.")
         if body.start_at:
             try:
@@ -498,10 +519,10 @@ def install(app, *, config, db, data_dir, publish_worker=None) -> None:
             except ValueError as e:
                 raise HTTPException(400, str(e)) from e
             chosen: dict = {}
-            if body.accounts:
+            if choice:
                 try:
                     client = _client()
-                    chosen, _labels = _resolve_accounts(client, _project(d, client), body.accounts)
+                    chosen = _resolve_accounts(client, _project(d, client), choice, platforms)
                 except PublishError as e:
                     raise _fail(e) from e
             try:
@@ -511,7 +532,7 @@ def install(app, *, config, db, data_dir, publish_worker=None) -> None:
                     # None when no choice was sent, so the remembered one stays.
                     accounts=chosen if body.accounts else None,
                     clip_ids=body.clip_ids,
-                    platforms=body.platforms,
+                    platforms=platforms,
                     hashtags=body.hashtags,
                     every_hours=body.every_hours,
                     start_at=body.start_at,

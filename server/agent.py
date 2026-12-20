@@ -1137,7 +1137,10 @@ def _exchange(messages: list[dict], specs: list[dict], call_tool, ask, model_nam
                     refused[key] = str(result)[:600]
                     if gate and _GATE_REFUSAL.search(str(result)):
                         refused[gate] = refused[key]
-            if name in PLAN_TOOLS and structured:
+            if name in PLAN_TOOLS:
+                # The last plan asked for, or none: when the model tries again
+                # with the channel and that is refused, the card must not be
+                # the first try's, which goes to every channel.
                 plan = structured
             steps.append({"tool": name, "arguments": args, "result": result[:400]})
             messages.append(turn["tool_message"](name, call_id, result[:TOOL_OUTPUT_LIMIT]))

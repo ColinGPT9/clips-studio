@@ -101,8 +101,8 @@ def install(app, *, db, data_dir) -> None:
         service is asked first, so one that went out is never sent twice."""
         d = db()
         try:
-            _guard(d)
-            on = [name for name, service in (("woopsocial", woop), ("upload_post", up))
+            services = {"woopsocial": woop, "upload_post": up}
+            on = [name for name, service in services.items()
                   if service.is_enabled(d) and service.has_key(data_path)]
             try:
                 results = publish_retry.retry_clip(d, data_path, body.clip_id, body.platforms,
@@ -110,6 +110,21 @@ def install(app, *, db, data_dir) -> None:
             except PublishError as e:
                 raise HTTPException(400, redact(e.message)[:500]) from e
             if results is None:
+                # A failed post on a service that is off still shows in the
+                # schedule, so say what stops it and how to carry on.
+                for row in d.clip_publishes(body.clip_id):
+                    name = row["provider"]
+                    if (name not in services or name in on
+                            or row["state"] not in ("failed", "waiting_space")
+                            or (body.platforms and row["platform"] not in body.platforms)):
+                        continue
+                    label = {"woopsocial": "WoopSocial", "upload_post": "Upload-Post"}[name]
+                    if not services[name].is_enabled(d):
+                        raise HTTPException(400, f"{label} is switched off, so this was not sent. "
+                                                 "Turn it on in Settings, then press Try again.")
+                    raise HTTPException(400, f"{label} has no API key saved, so this was not sent. "
+                                             "Add your key in Settings, then press Try again.")
+                _guard(d)
                 raise HTTPException(400, "Nothing failed on that clip.")
             return {"results": results}
         finally:

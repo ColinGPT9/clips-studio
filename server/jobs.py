@@ -1052,7 +1052,14 @@ class Worker(threading.Thread):
                     print(f"  Publish skipped: Clips Kitty made these clips without {', '.join(names)}, "
                           "so they wait for you to publish them.")
                     return
-            platforms = list(then.get("platforms") or [])
+            from publish import targets
+
+            # A channel named for it is kept, or the publish stops here with
+            # the reason: never "every channel" instead.
+            platforms = targets.read_platforms(then.get("platforms"))
+            choice = targets.read_accounts(targets.choice_from_args(then))
+            platforms = targets.settle_platforms(platforms, choice, default="")
+            choice = targets.keep_choice(choice, platforms)
             every_hours = float(then.get("every_hours") or 0)
             per_day = int(then.get("per_day") or 0)
             if not every_hours and not per_day:
@@ -1069,6 +1076,7 @@ class Worker(threading.Thread):
                 every_hours=every_hours,
                 per_day=per_day,
                 gap_hours=float(then.get("gap_hours") or 1),
+                **({"accounts": choice} if choice else {}),
                 # Nobody is watching this one either, so a clip already sent
                 # stays sent, and the publish dialog's platforms stay put.
                 once=True,

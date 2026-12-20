@@ -29,6 +29,7 @@ import urllib.request
 from collections.abc import Callable
 from pathlib import Path
 
+from publish import targets
 from publish.errors import (
     AuthRequired,
     MediaGone,
@@ -652,37 +653,31 @@ def combine_outcomes(outcomes: list[PlatformOutcome]) -> list[PlatformOutcome]:
     return out
 
 
-def pick_accounts(accounts: list[dict], chosen: dict) -> list[dict]:
+def pick_accounts(accounts: list[dict], chosen) -> list[dict]:
     """Keep only the chosen accounts of each platform that has a choice.
 
-    `chosen` maps a platform to one account id or a list of them. A platform
-    left out, or given "" / "all", keeps every account of it. An id that is
-    not among the connected accounts is refused: falling back to all of them
-    would post to a channel the person did not pick."""
-    keep: list[dict] = []
-    by_platform: dict[str, list[dict]] = {}
-    for a in accounts:
-        by_platform.setdefault(FROM_PLATFORM.get(str(a.get("platform") or "").upper(), ""), []).append(a)
-    for platform, group in by_platform.items():
-        want = chosen.get(platform) if isinstance(chosen, dict) else None
-        if isinstance(want, str):
-            want = [] if want in ("", "all") else [want]
-        if not want:
-            keep += group
-            continue
-        ids = {str(a.get("id") or "") for a in group}
-        missing = [w for w in want if str(w) not in ids]
-        if missing:
-            raise NotConnected(
-                "That account isn't connected to WoopSocial any more. Pick another in Post to."
-            )
-        keep += [a for a in group if str(a.get("id") or "") in {str(w) for w in want}]
-    for platform, want in (chosen or {}).items():
-        if platform not in by_platform and want not in ("", "all", None, []):
-            raise NotConnected(
-                "That account isn't connected to WoopSocial any more. Pick another in Post to."
-            )
-    return keep
+    `chosen` maps a platform to an account id or name, or a list of them, in
+    any form publish/targets.py reads. A platform left out, or given "" /
+    "all", keeps every account of it. One that can't be understood or isn't
+    connected is refused: falling back to all of them would post to a channel
+    the person did not pick."""
+    choice = targets.read_accounts(chosen)
+    rows = account_rows(accounts)
+    platforms = list(dict.fromkeys([r["platform"] for r in rows if r["platform"]] + [p for p in choice if p]))
+    picked = targets.match_accounts(choice, rows, platforms)
+    keep = {r["id"] for p, group in picked.items() for r in group}
+    by_id = {r["id"]: r["platform"] for r in rows}
+    return [a for a in accounts
+            if by_id.get(str(a.get("id") or ""), "") not in picked or str(a.get("id") or "") in keep]
+
+
+def account_rows(accounts: list[dict]) -> list[dict]:
+    """WoopSocial's accounts with the app's platform keys, for publish/targets.py."""
+    return [
+        {"id": str(a.get("id") or ""), "username": str(a.get("username") or ""),
+         "platform": FROM_PLATFORM.get(str(a.get("platform") or "").upper(), "")}
+        for a in accounts
+    ]
 
 
 class WoopSocialPublisher:
@@ -748,7 +743,7 @@ class WoopSocialPublisher:
         if not wanted:
             raise WoopSocialError("Pick at least one platform WoopSocial can post to.")
 
-        chosen = {k: v for k, v in (accounts or {}).items() if k in wanted}
+        chosen = {k: v for k, v in targets.read_accounts(accounts).items() if not k or k in wanted}
         accounts = [
             a
             for a in self.client.social_accounts(self.project_id)

@@ -72,7 +72,7 @@ def test_an_unknown_account_is_refused_before_any_upload(tmp_path, env2):
     r = c.post(f"/woopsocial/clips/{cid}/publish",
                json={"platforms": ["youtube"], "title": "T", "accounts": {"youtube": "nobody"}})
     assert r.status_code == 400
-    assert "Pick another in Post to" in r.json()["detail"]
+    assert "nothing was posted. Connected now: @channel1, @channel2." in r.json()["detail"]
     assert not env2.woop.requests("POST", "/media")
     with pytest.raises(NotConnected):
         ws.pick_accounts([{"id": "a1", "platform": "YOUTUBE"}], {"youtube": "gone"})

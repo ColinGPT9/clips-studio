@@ -3859,28 +3859,16 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
                 # the prose, so the window can offer one button instead of
                 # asking the person to retype what the model just said.
                 from server.mcp import _request as _api
-                from server.mcp import _spacing
+                from server.mcp import schedule_body
 
                 try:
                     clip_ids = list(arguments.get("clip_ids") or [])
                     if not clip_ids and arguments.get("video_id"):
                         clips = _api("GET", f"/videos/{arguments['video_id']}/clips") or []
                         clip_ids = [c["id"] for c in clips if c.get("path")]
-                    structured = _api(
-                        "POST",
-                        "/woopsocial/batch/plan",
-                        {
-                            "clip_ids": clip_ids,
-                            "platforms": arguments.get("platforms") or ["youtube"],
-                            "hashtags": arguments.get("hashtags") or [],
-                            **_spacing(arguments),
-                            **({"start_at": arguments["start_at"]} if arguments.get("start_at") else {}),
-                            # The chosen account, or the button would post to
-                            # every connected one.
-                            **({"accounts": {str(k): str(v) for k, v in arguments["accounts"].items() if v}}
-                               if isinstance(arguments.get("accounts"), dict) else {}),
-                        },
-                    )
+                    # The same body, the chosen channel included, or the
+                    # button would post to every connected one.
+                    structured = _api("POST", "/woopsocial/batch/plan", schedule_body(arguments, clip_ids))
                 except Exception:
                     structured = None
             if name == "publish_plan":
