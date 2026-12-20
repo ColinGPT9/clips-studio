@@ -338,6 +338,7 @@ def _queue_video(args: dict) -> str:
             if "" in choice:
                 choice = targets.keep_choice(choice, platforms)
             targets.settle_platforms(platforms, choice, default="")
+            _refuse_open_channels(args, platforms)
         except PublishError as e:
             return f"That was refused, and nothing was queued: {e.message}"
         body["then"] = {"action": "publish", "platforms": platforms,
@@ -357,6 +358,25 @@ def _queue_video(args: dict) -> str:
         f"Queued as job {out['job_id']}. A long stream takes a while, so poll job_status "
         "rather than waiting on this call."
     )
+
+
+def _refuse_open_channels(args: dict, platforms: list[str]) -> None:
+    """"Publish when done" posts with no card, so on a platform with several
+    connected channels the call has to say which, or "all"."""
+    said = targets.read_accounts(targets.choice_from_args(args), keep_all=True)
+    if said.get("") or all(p in said for p in platforms):
+        return
+    status = _request("GET", "/woopsocial/status") or {}
+    if not (status.get("enabled") and status.get("has_key")):
+        return   # nothing to post through yet: said when the job is done
+    try:
+        rows = (_request("GET", "/woopsocial/connections") or {}).get("accounts") or []
+    except Exception:
+        raise targets.AccountChoiceError(
+            "The channels connected to WoopSocial could not be read. Try again in a moment.") from None
+    still = targets.left_open(said, rows, platforms, said)
+    if still:
+        raise targets.ask_which(still)
 
 
 def _queue_local_file(args: dict) -> str:
@@ -850,7 +870,14 @@ def _woopsocial_status(_args: dict) -> str:
 
 
 def _schedule_clips_plan(args: dict) -> str:
-    """Work out a posting schedule. Creates nothing and publishes nothing.
+    return plan_clips(args, "named")[0]
+
+
+def plan_clips(args: dict, channel_rule: str) -> tuple[str, dict | None]:
+    """Work out a posting schedule: (the words for the model, the plan or
+    None). Creates nothing and publishes nothing. `channel_rule` is the batch
+    routes': "named" refuses a plan that leaves several channels open, "card"
+    is AI Chat, where the person ticks them.
 
     The half of batch publishing a model is allowed to run. Turning a
     video's clips into a month of posts is exactly the sort of thing worth
@@ -868,22 +895,24 @@ def _schedule_clips_plan(args: dict) -> str:
         return (
             "Which clips? Give clip_ids, or a video_id to take every rendered clip "
             "from that video."
-        )
+        ), None
 
     try:
-        body = schedule_body(args, clip_ids)
+        body = {**schedule_body(args, clip_ids), "channel_rule": channel_rule}
     except PublishError as e:
-        return f"That was refused: {e.message}"
+        return f"That was refused: {e.message}", None
     out = _request("POST", "/woopsocial/batch/plan", body)
     items = out.get("items") or []
     if not items:
         return "Nothing to schedule: " + (
             "; ".join(out.get("warnings") or []) or "no rendered clips."
-        )
+        ), out
 
     labels = out.get("account_labels") or {}
+    boxes = out.get("channels") or {}
     where = ", ".join(
-        f"{p} ({labels[p]})" if labels.get(p) else p for p in (out.get("platforms") or [])
+        f"{p} ({labels[p]})" if labels.get(p) else f"{p} (no channel ticked yet)" if p in boxes else p
+        for p in (out.get("platforms") or [])
     )
     every = out.get("every_hours") or 0
     per_day = out.get("per_day") or 0
@@ -913,21 +942,31 @@ def _schedule_clips_plan(args: dict) -> str:
         lines.append("  adding to every one: " + " ".join("#" + t for t in tags))
     for warning in out.get("warnings") or []:
         lines.append(f"  warning: {warning}")
-    lines += [
-        "",
-        "Show this to the person and get a clear yes before anything is posted. "
-        + "Posts cannot be taken back, and they go to their real accounts.",
-    ]
-    return chr(10).join(lines)
+    if boxes:
+        lines += ["", "The person ticks the channels on the plan card and presses its button. "
+                      "Say the card is ready, and don't say which channel it goes to."]
+    else:
+        lines += [
+            "",
+            "Show this to the person and get a clear yes before anything is posted. "
+            + "Posts cannot be taken back, and they go to their real accounts.",
+        ]
+    return chr(10).join(lines), out
 
 
 def schedule_body(args: dict, clip_ids: list) -> dict:
     """What the batch routes are sent for a tool call, one reading of it for
     the plan, its card (server/api.py) and the send. The channel is read in
     any form a model writes it (publish/targets.py) and refused with a
-    PublishError when it can't be, never left out."""
-    choice = targets.read_accounts(targets.choice_from_args(args))
-    platforms = targets.settle_platforms(targets.read_platforms(args.get("platforms")), choice)
+    PublishError when it can't be, never left out. "all" goes along as it is:
+    every account said out loud is not the same as none said."""
+    choice = targets.read_accounts(targets.choice_from_args(args), keep_all=True)
+    platforms = targets.read_platforms(args.get("platforms"))
+    if platforms:
+        targets.settle_platforms(platforms, targets.without_all(choice))
+        choice = {p: names for p, names in choice.items() if not p or p in platforms}
+    else:
+        platforms = targets.settle_platforms([], choice)
     hashtags = args.get("hashtags") or []
     body = {
         "clip_ids": clip_ids,
@@ -975,7 +1014,7 @@ def _schedule_clips_execute(args: dict) -> str:
     in server/agent.py is empty on purpose), so the tool description asks for
     the plan and a clear yes first."""
     try:
-        body = schedule_body(args, list(args.get("clip_ids") or []))
+        body = {**schedule_body(args, list(args.get("clip_ids") or [])), "channel_rule": "named"}
     except PublishError as e:
         return f"That was refused: {e.message}"
     out = _request("POST", "/woopsocial/batch", body)
@@ -1478,9 +1517,10 @@ TOOLS: list[dict] = [
                     "type": "object",
                     "additionalProperties": {"type": "string"},
                     "description": "Which account each platform posts to, by username or id, "
-                    "e.g. {\"youtube\": \"mysecondchannel\"}. Always set it when the person names "
-                    "a channel. Leave a platform out, or write \"all\", to post "
-                    "to every connected account of it. woopsocial_status lists the accounts.",
+                    "e.g. {\"youtube\": \"mysecondchannel\"}, commas between several. Always set "
+                    "it when the person names a channel, and write \"all\" when they want every "
+                    "connected account of a platform. If they didn't say, leave it out, never "
+                    "guess. woopsocial_status lists the accounts.",
                 },
             },
         },
@@ -1507,9 +1547,10 @@ TOOLS: list[dict] = [
                     "type": "object",
                     "additionalProperties": {"type": "string"},
                     "description": "Which account each platform posts to, by username or id, "
-                    "e.g. {\"youtube\": \"mysecondchannel\"}. Always set it when the person names "
-                    "a channel. Leave a platform out, or write \"all\", to post "
-                    "to every connected account of it. woopsocial_status lists the accounts.",
+                    "e.g. {\"youtube\": \"mysecondchannel\"}, commas between several. Always set "
+                    "it when the person names a channel, and write \"all\" when they want every "
+                    "connected account of a platform. If they didn't say, leave it out, never "
+                    "guess. woopsocial_status lists the accounts.",
                 },
             },
             "required": ["clip_ids"],
@@ -1730,6 +1771,15 @@ TOOLS: list[dict] = [
                         "they ask you to process a video AND publish it: the "
                         "clips do not exist yet while you are replying, so "
                         "there is nothing to publish until the job completes."
+                    ),
+                },
+                "accounts": {
+                    "type": "object",
+                    "additionalProperties": {"type": "string"},
+                    "description": (
+                        "With publish_when_done: which account each platform posts to, by "
+                        "username or id, e.g. {\"youtube\": \"mysecondchannel\"}, or \"all\". "
+                        "Needed when several accounts of a platform are connected."
                     ),
                 },
                 "watermark": {

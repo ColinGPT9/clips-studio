@@ -37,7 +37,7 @@ def install(app, *, db, data_dir) -> None:
 
     def _guard(d):
         if not (woop.is_enabled(d) or up.is_enabled(d)):
-            raise HTTPException(404, "Publishing is not enabled")
+            raise HTTPException(404, "No posting service is switched on. Turn one on in Settings.")
 
     @app.get("/publish/schedule")
     def publish_schedule(provider: str = ""):

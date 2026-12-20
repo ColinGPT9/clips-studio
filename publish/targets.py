@@ -310,6 +310,90 @@ def match_accounts(choice: dict, rows: list[dict], platforms: list[str]) -> dict
     return out
 
 
+def said_all(choice: dict, platform: str) -> bool:
+    """Whether a choice read with `keep_all` asks for every account there."""
+    return choice.get(platform, choice.get("")) == ["all"]
+
+
+def without_all(choice: dict) -> dict[str, list[str]]:
+    return {p: names for p, names in choice.items() if names != ["all"]}
+
+
+def left_open(choice: dict, rows: list[dict], platforms: list[str], picked) -> dict[str, list[dict]]:
+    """The platforms with several connected accounts where the choice (read
+    with `keep_all`) says neither which one nor all of them."""
+    groups = {p: [a for a in rows if a.get("platform") == p] for p in platforms}
+    return {p: g for p, g in groups.items() if len(g) > 1 and p not in picked and not said_all(choice, p)}
+
+
+def ask_which(groups: dict[str, list[dict]], *, card: bool = False) -> AccountChoiceError:
+    """The refusal for an app or a model that left the channel out; on AI
+    Chat's `card`, for the person, whose boxes then show the channels."""
+    if card:
+        return AccountChoiceError(f"More than one {' and '.join(map(platform_label, groups))} channel is connected, "
+                                  "so nothing was posted. Tick the ones you want.")
+    where = "; ".join(f"{platform_label(p)}: @{named([a['username'] or a['id'] for a in g])}"
+                      for p, g in groups.items())
+    one, every = (json.dumps(dict.fromkeys(groups, word)) for word in ("channel name", "all"))
+    return AccountChoiceError(
+        f"Several channels are connected and none was chosen, so nothing was posted. Connected now: {where}. "
+        f"Send accounts as {one}, with commas between several names, or {every} for every one of them. "
+        "If the person didn't say which, ask them.")
+
+
+def boxes(choice: dict, rows: list[dict], platforms: list[str]) -> tuple[dict, dict, list[str]]:
+    """The channels AI Chat's plan card shows, from the model's own call (read
+    with `keep_all`): ({platform: [{id, name, ticked}]} for each platform with
+    several connected, {platform: id} chosen where only one is, and a line for
+    each name that isn't connected).
+
+    Nothing is ticked where the call named no channel, or one that isn't
+    connected: the person ticks it. With one channel there is nothing to
+    tick, so a name that isn't it is refused as ever."""
+    groups = {p: [a for a in rows if a.get("platform") == p] for p in platforms}
+    several = [p for p in platforms if len(groups[p]) > 1]
+    found: dict[str, list[dict]] = {p: list(groups[p]) for p in platforms if said_all(choice, p)}
+    unclear: set[str] = set()
+    unknown: list[tuple[str, str]] = []
+
+    def hits(name: str, platform: str) -> list[dict]:
+        try:
+            return _find_all(name, groups[platform])
+        except AccountChoiceError:
+            return []   # two accounts of that name: the person ticks one
+
+    for platform, names in without_all(choice).items():
+        if not platform:
+            continue
+        for name in names:
+            got = hits(name, platform)
+            if got:
+                found.setdefault(platform, []).extend(got)
+            elif platform not in several:
+                raise _missing(platform, groups[platform])
+            else:
+                unclear.add(platform)
+                unknown.append((platform, name))
+    for text in without_all(choice).get("") or []:
+        parts = [p.strip() for p in re.split(r",|;|\band\b|&", text) if p.strip()]
+        for name in [text] if len(parts) < 2 or any(hits(text, p) for p in platforms) else parts:
+            got = {p: h for p in platforms if (h := hits(name, p))}
+            for platform, some in got.items():
+                found.setdefault(platform, []).extend(some)
+            if not got:
+                if not several:
+                    raise _missing(platforms[0] if len(platforms) == 1 else "",
+                                   [a for g in groups.values() for a in g])
+                unclear.update(several)
+                unknown.append((several[0] if len(several) == 1 else "", name))
+    out = {p: [{"id": a["id"], "name": a["username"] or a["id"],
+                "ticked": p not in unclear and a in found.get(p, [])} for a in groups[p]] for p in several}
+    single = {p: got[0]["id"] for p, got in found.items() if p not in several and got and not said_all(choice, p)}
+    notes = [f"No connected {platform_label(p) + ' ' if p else ''}channel is called {_short(n.lstrip('@'))}."
+             for p, n in unknown]
+    return out, single, notes
+
+
 def read_profile(value) -> str:
     """One Upload-Post profile from a name, "@name", a list of one or a record."""
     names = [n for group in read_accounts(value).values() for n in group]
