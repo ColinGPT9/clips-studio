@@ -177,7 +177,7 @@ export default function PublishAllDialog({
   const choicesFor = (platform: string): WoopAccount[] =>
     accountList.filter((a) => a.platform === platform)
   const hasChoice = (platform: string): boolean =>
-    choicesFor(platform).length > 1 || pickedFor(platform) === 'gone'
+    choicesFor(platform).length > 1 || pickedFor(platform) !== 'all'
   const profileGone = profiles.length > 0 && !!profile && !profiles.includes(profile)
   /** A chosen channel can't be used: nothing is posted until it is picked. */
   const mustPick =
@@ -257,7 +257,7 @@ export default function PublishAllDialog({
       // Only platforms that have a choice carry one; "all" is every account.
       const accounts: Record<string, string> = {}
       for (const p of platforms) {
-        if (hasChoice(p) || pickedFor(p) !== 'all') accounts[p] = pickedFor(p)
+        if (hasChoice(p)) accounts[p] = pickedFor(p)
       }
       const target =
         provider === 'woopsocial'
