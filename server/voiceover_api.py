@@ -79,7 +79,13 @@ AGENT_HOUR_FULL = ("ElevenLabs is paid, so AI Chat and other apps can send at mo
 # The same for OpenRouter. A free voice has a daily allowance instead of a price.
 OR_SPEED_NOTE = "{name} speaks between {low}x and {high}x, so {speed}x was used."
 OR_NO_SPEED = "{name} has no speed setting, so it spoke at its usual speed (1x)."
+# What a voice-over used: in cents, as Settings > Voice names its price, or in
+# characters when the price is not known.
 OR_PAID_CHARS = "This sent {n} characters to OpenRouter, on your own account."
+OR_PAID = "This used about {price} of your OpenRouter credit."
+OR_PAID_LITTLE = "This used less than 1 cent of your OpenRouter credit."
+OR_FREE = "Free. It used {n} of your free requests for today."
+OR_NOT_FOR_MONEY = "This voice is not for videos that earn money."
 OR_NOT_CHOSEN = ("OpenRouter uses your own account, so AI Chat and other apps can use it only when it is your voice in "
                  "Settings > Voice. Nothing was spoken.")
 OR_OTHER_MAKER = ("That voice is from {name}, which is not your chosen voice maker in Settings > Voice. Nothing was "
@@ -490,7 +496,9 @@ def install(app, *, config: dict, db, data_dir, broadcaster=None, session_secret
                     notes.append(spoken.note)
                 made.append({"text": text, "path": spoken.path, "duration": spoken.duration, "words": words,
                              "voice": spoken.voice, "language": language, "speed": speed, "engine": spoken.engine,
-                             "volume": loudness(spoken.path, spoken.duration), "key": key, "fresh": True})
+                             "volume": loudness(spoken.path, spoken.duration), "key": key, "fresh": True,
+                             "sent": len(text) if spoken.sent is None else spoken.sent,
+                             "requests": spoken.requests or 0})
                 out = None
         except BaseException:
             if out is not None:
@@ -502,12 +510,41 @@ def install(app, *, config: dict, db, data_dir, broadcaster=None, session_secret
         return made, notes
 
     def paid_note(spoken: list[dict]) -> tuple[int, str]:
-        """(characters sent to a paid voice now, the line that says so)."""
+        """(characters sent to a paid voice now, the line that says what
+        that used and, for a voice known not to be allowed there, that it is
+        not for videos that earn money)."""
         from voice import CLOUD
 
-        sent = sum(len(m["text"]) for m in spoken if m.get("fresh") and m.get("engine") in CLOUD)
-        said = OR_PAID_CHARS if spoken and spoken[0].get("engine") == "openrouter" else PAID_CHARS
-        return sent, (said.format(n=f"{sent:,}") if sent else "")
+        fresh = [m for m in spoken if m.get("fresh") and m.get("engine") in CLOUD]
+        sent = sum(m["sent"] for m in fresh)
+        if spoken and spoken[0].get("engine") == "openrouter":
+            return sent, openrouter_note(spoken[0]["voice"], fresh, sent)
+        return sent, (PAID_CHARS.format(n=f"{sent:,}") if sent else "")
+
+    def openrouter_note(voice_id: str, fresh: list[dict], sent: int) -> str:
+        from voice.base import split
+        from voice.engines import openrouter
+
+        model_id = openrouter.parts(split(voice_id)[1])[0]
+        model = openrouter.BY_ID.get(model_id)
+        said = []
+        if sent and model and model.free:
+            said.append(OR_FREE.format(n=sum(m["requests"] for m in fresh)))
+        elif sent:
+            # A line made partly of a failed try's parts: only its new part.
+            seconds = sum(m["duration"] * m["sent"] / max(1, len(m["text"])) for m in fresh)
+            cost = openrouter.spent(model_id, sent, seconds)
+            cents = cost["cents"]
+            if cost["kind"] == "under_cent":
+                said.append(OR_PAID_LITTLE)
+            elif cost["kind"] == "cents" and cents:
+                said.append(OR_PAID.format(price="1 cent" if cents == 1 else f"{cents} cents" if cents < 100
+                                           else f"${cents / 100:.2f}"))
+            else:
+                said.append(OR_PAID_CHARS.format(n=f"{sent:,}"))
+        if model and model.commercial_ok is False:
+            said.append(OR_NOT_FOR_MONEY)
+        return " ".join(said)
 
     def agent_limits(r, characters: int, line: bool = False) -> list | None:
         """What AI Chat and the MCP server may spend: ElevenLabs or

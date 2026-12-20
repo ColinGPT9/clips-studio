@@ -421,7 +421,10 @@ def dub(
         # the job log says how much this language's dub sent, made or not
         # (review round 3).
         service = getattr(layer, "paid_name", "") or "ElevenLabs"
-        print(f"      (This sent {layer.paid_chars:,} characters to {service}, on your own account.)")
+        if getattr(layer, "paid_free", False):
+            print(f"      (Free. This sent {layer.paid_chars:,} characters to {service}.)")
+        else:
+            print(f"      (This sent {layer.paid_chars:,} characters to {service}, on your own account.)")
     pieces: list[tuple[Path, float]] = [p for p in done if p is not None]
     if unspoken:
         # The voice failed part-way (the person's voice app closed or

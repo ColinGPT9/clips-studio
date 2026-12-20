@@ -489,13 +489,40 @@ def test_the_openrouter_part_of_the_card():
     assert untranslated(part) == [] and "fetch(" not in part and "disabled={busy" not in part
     # The key goes through Settings > AI's own routes, and no AI choice is touched.
     assert "api.putAIKey('openrouter', typed)" in flat and ".connectAI('openrouter')" in flat
-    for never in ("activateAI", "setTranscription", "deleteAIKey", "setVoiceKey"):
+    for never in ("activateAI", "setTranscription", "setVoiceKey"):
         assert never not in part, never
     # OpenRouter becomes the usual voice only after its key was taken.
     assert flat.index("api.putAIKey(") < flat.index("return speakWithIt()")
     card = _flat(_source("components/VoiceCard.tsx"))
     assert "(e.id === 'openrouter' && !e.has_key)" in card, "nothing is saved before it has a key"
     assert "t('Free. Counts towards your free daily limit.')" in card
+
+
+def test_the_openrouter_key_is_removed_in_the_voice_card_after_asking():
+    """ux:orvoice-1: it pointed at the AI card, which hid the key until
+    OpenRouter was clicked there."""
+    flat = _flat(_source("components/OpenRouterVoice.tsx"))
+    assert flat.count("api.deleteAIKey('openrouter')") == 1 and flat.count("onClick={remove}") == 1
+    assert "{asking ? (" in flat and flat.index("{asking ? (") < flat.index("onClick={remove}")
+    assert "AI that runs on OpenRouter stops working too." in flat
+    # The AI card reads the key again, and the card says which voice speaks now.
+    gone = flat[flat.index("api.deleteAIKey('openrouter')"):]
+    assert gone.index("tellKeyChanged('voice')") < gone.index("await api.voice()") < gone.index("onRemoved(back)")
+    assert "t('Your voice is {name} again.').replace('{name}', () => t(back))" in _flat(_source("components/VoiceCard.tsx"))
+
+
+def test_what_is_free_what_is_paid_and_where_credits_are_added():
+    import json
+
+    card, part = _flat(_source("components/VoiceCard.tsx")), _flat(_source("components/OpenRouterVoice.tsx"))
+    assert "builtin: 'Free. Speaks on this PC." in card and "{e.id === 'builtin' && <span" in card
+    assert "You pay OpenRouter for what you use; one voice maker is free." in part and "<AddCredits />" in part
+    assert "{needsCredits(error) && <AddCredits />}" in card
+    # The maker's line about earning money is read without a tooltip.
+    assert "{chosen && <p className=\"text-xs text-muted\">{t(chosen.licence_note)}</p>}" in part
+    from voice.engines import openrouter as engine
+
+    assert _run_ts(f"return {json.dumps([engine.NO_CREDITS, engine.KEY_LIMIT])}.map(o.needsCredits)") == [True, False]
 
 
 def test_the_two_cards_tell_each_other_about_the_one_key():

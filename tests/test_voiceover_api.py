@@ -778,11 +778,39 @@ def test_openrouter_makes_a_voice_over_with_its_own_word_times(router):
     assert (got["voice_name"], got["engine_name"]) == ("Nadine", "HeyGen Voice Turbo on OpenRouter")
     assert got["speed"] == 1.0
     assert got["notes"][0] == "HeyGen Voice Turbo has no speed setting, so it spoke at its usual speed (1x)."
-    sent = sum(len(x) for x in LINES.split("\n"))
-    assert f"This sent {sent} characters to OpenRouter, on your own account." in got["notes"]
+    assert got["characters"] == sum(len(x) for x in LINES.split("\n"))
+    assert "This used less than 1 cent of your OpenRouter credit." in got["notes"]
     assert router.whisper == [] and router.spoken == []
     assert [b["input"] for b in router.fake.bodies(OR_SPEECH)] == LINES.split("\n")
     assert len(router.app.state.live_bridge.patches) == 1
+
+
+def test_a_free_voice_over_says_free_its_requests_and_not_for_money(router):
+    router.choose(openrouter_model=FREE)
+    url = f"/editor/{router.data.project_id}/voiceover"
+    got = router.client.post(url, json={"script": LINES}).json()
+    n = len(LINES.split("\n"))
+    assert len(router.fake.bodies(OR_SPEECH)) == n
+    assert got["notes"][-1] == (f"Free. It used {n} of your free requests for today. "
+                                "This voice is not for videos that earn money.")
+    assert not any("your own account" in note or "credit" in note for note in got["notes"])
+    redo = router.client.post(f"{url}/{got['lines'][0]['line']}/redo", json={"text": "Again."}).json()
+    assert redo["notes"][-1].startswith("Free. It used 1 of your free requests for today.")
+
+
+def test_a_paid_voice_over_says_about_how_many_cents(router, monkeypatch):
+    from voice.engines import openrouter
+
+    url = f"/editor/{router.data.project_id}/voiceover"
+
+    def said(cost):
+        monkeypatch.setattr(openrouter, "spent", lambda *_a: cost)
+        return router.client.post(url, json={"script": "One line."}).json()["notes"][-1]
+
+    assert said({"kind": "cents", "cents": 1}) == "This used about 1 cent of your OpenRouter credit."
+    assert said({"kind": "cents", "cents": 12}) == "This used about 12 cents of your OpenRouter credit."
+    assert said({"kind": "cents", "cents": 120}) == "This used about $1.20 of your OpenRouter credit."
+    assert said({"kind": "unknown", "cents": None}) == "This sent 9 characters to OpenRouter, on your own account."
 
 
 def test_a_maker_with_no_word_times_is_timed_on_this_pc(router):

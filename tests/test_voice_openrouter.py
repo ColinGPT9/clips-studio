@@ -657,9 +657,26 @@ def test_the_list_is_short_checked_and_has_todays_prices(data, standin):
     assert all(m["licence_note"] for m in got["models"])
     assert [m["id"] for m in got["models"] if m["commercial_ok"] is False] == [FREE]
     assert not any(m["commercial_ok"] for m in got["models"]), "nobody's terms promise it"
+    for m in got["models"]:
+        assert m["id"] == FREE or re.fullmatch(
+            r"Check with (Google|ElevenLabs|Microsoft|xAI|HeyGen) whether you may use it in videos that earn money\.",
+            m["licence_note"]), m
     engine.models(voice_settings.load(data))
     assert len(standin.requests) == 1, "kept for six hours"
     assert standin.requests[0]["query"] == {"output_modalities": ["speech"]}
+
+
+def test_what_speech_cost_is_worked_out_from_the_list_as_last_read(data, standin):
+    assert engine.spent("elevenlabs/eleven-v3", 900, 60)["kind"] == "unknown", "no list read: no guess, no request"
+    assert standin.requests == []
+    engine.live()
+    asked = len(standin.requests)
+    assert engine.spent("elevenlabs/eleven-v3", 900, 60) == {"kind": "cents", "cents": 7}
+    assert engine.spent("elevenlabs/eleven-v3", 20, 60) == {"kind": "under_cent", "cents": None}
+    # Gemini is billed by the length of the sound.
+    assert engine.spent("google/gemini-3.8-flash-tts", 900, 600) == {"kind": "cents", "cents": 14}
+    assert engine.spent(FREE, 900, 60) == {"kind": "free", "cents": 0}
+    assert engine.spent("nobody/unknown", 900, 60)["kind"] == "unknown" and len(standin.requests) == asked
 
 
 def test_a_price_follows_openrouters_list(data, standin):
@@ -904,6 +921,9 @@ def test_a_dub_sentence_is_spoken_once_and_counted(data, standin, tmp_path):
     assert not speaker.say("Hasta.", tmp_path / "c.wav")
     assert speaker.failed == "HeyGen Voice Turbo isn't answering right now. Try again in a few minutes."
     assert speaker.paid_chars == 13 + 6, "it may have been billed"
+    assert speaker.paid_free is False
+    choose(data, FREE)
+    assert voice.dub_plan(data, "es")[0].paid_free is True, "the job log says Free"
 
 
 # ---- the address ------------------------------------------------------------------------------------------------------------

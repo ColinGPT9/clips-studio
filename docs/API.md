@@ -1723,7 +1723,9 @@ speed setting, so with it the answer's `speed` is 1 and a note says so. OpenRout
 limits with a count of its own, for its free voices too, and only the voice maker chosen in
 Settings can be used: a voice of another one is refused, as it can cost many times more. A request
 to OpenRouter that failed after it was sent counts too, since it may have been billed. Its voice
-ids are `openrouter:<model>|<voice>`. Lines spoken before a
+ids are `openrouter:<model>|<voice>`. Its answer says about how many cents were used (characters when
+the price is not known), or, for a free voice, how many of the day's free requests, and that the voice
+is not for videos that earn money. Lines spoken before a
 failure are kept for an hour, so asking again with the same words and voice uses them instead of
 speaking (and paying for) them again. Caption timing: with the built-in voice and ElevenLabs each
 word starts within one frame of the spoken word; Voicebox and VoiceStudio give no word times, so

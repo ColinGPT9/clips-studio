@@ -1,22 +1,36 @@
 import { useEffect, useState } from 'react'
 import { api, errorText } from '../lib/api'
 import { t } from '../lib/i18n'
-import { keyBoxWords, openRouterWords, priceWords, tellKeyChanged } from '../lib/openRouterVoice'
+import { CREDITS_URL, keyBoxWords, openRouterWords, priceWords, tellKeyChanged } from '../lib/openRouterVoice'
 import type { VoiceEngine, VoiceMakers, VoiceStatus } from '../lib/types'
+import { forgetAIStatus } from '../lib/useAIStatus'
 
 /** The OpenRouter part of Settings → Voice: its key when there is none yet,
  *  and which voice maker speaks, with about what a minute costs today.
  *
  *  The key is the one of Settings → AI, saved with that card's own routes
  *  (they check and keep it, and change no AI choice: clip picking, AI Chat
- *  and transcription stay as they are). There is never a second copy, so it
- *  is removed there, not here. With no key, the usual voice stays until the
+ *  and transcription stay as they are). There is never a second copy, so
+ *  removing it here removes it for the AI too, and the card asks first. With no key, the usual voice stays until the
  *  key works (the card's rule for ElevenLabs too); closing the card while
  *  the browser sign-in is open keeps the key and leaves the voice alone.
  */
 
 const SIGN_IN_MS = 15 * 60 * 1000
 const LOOK_EVERY_MS = 2000
+
+/** Opens the page where credits are added, in the browser. */
+export function AddCredits(): JSX.Element {
+  return (
+    <button
+      className="text-accent hover:underline"
+      onClick={() => void window.studio.openExternal(CREDITS_URL)}
+      title={t('Opens your OpenRouter account in your browser.')}
+    >
+      {t('Add credits')} ↗
+    </button>
+  )
+}
 
 type Run = (fn: () => Promise<VoiceStatus>, onError?: (text: string) => void) => Promise<void>
 
@@ -26,7 +40,8 @@ export default function OpenRouterVoice({
   language,
   version,
   run,
-  onSaved
+  onSaved,
+  onRemoved
 }: {
   row: VoiceEngine
   /** OpenRouter is the saved voice already (else it becomes it with a key). */
@@ -35,12 +50,23 @@ export default function OpenRouterVoice({
   version: number
   run: Run
   onSaved: () => void
+  /** The key is gone; `back` names the voice used again, '' when OpenRouter
+   *  was not the usual one. */
+  onRemoved: (back: string) => void
 }): JSX.Element {
   return (
     <div className="space-y-1.5">
-      <p className="text-xs text-muted">{t('OpenRouter uses your own OpenRouter account and credits.')}</p>
+      <p className="text-xs text-muted">
+        {t(
+          'One account for voices from Google, ElevenLabs and others. You pay OpenRouter for what you use; one voice maker is free.'
+        )}{' '}
+        <AddCredits />
+      </p>
       {row.has_key ? (
-        <Makers row={row} language={language} version={version} run={run} />
+        <>
+          <SavedKey row={row} run={run} onRemoved={onRemoved} />
+          <Makers row={row} language={language} version={version} run={run} />
+        </>
       ) : (
         <AddKey usual={usual} run={run} onSaved={onSaved} />
       )}
@@ -188,6 +214,65 @@ function AddKey({ usual, run, onSaved }: { usual: boolean; run: Run; onSaved: ()
   )
 }
 
+function SavedKey({ row, run, onRemoved }: { row: VoiceEngine; run: Run; onRemoved: (back: string) => void }): JSX.Element {
+  // null: not asked yet; false: asked and kept (the focus goes back).
+  const [asking, setAsking] = useState<boolean | null>(null)
+  const [error, setError] = useState('')
+
+  const remove = (): void => {
+    setError('')
+    void run(async () => {
+      const back = (await api.deleteAIKey('openrouter')).voice_back ?? ''
+      forgetAIStatus()
+      tellKeyChanged('voice')
+      const next = await api.voice()
+      if (next.engines.find((e) => e.id === 'openrouter')?.has_key) {
+        throw new Error('The key could not be removed. Try again.')
+      }
+      onRemoved(back)
+      return next
+    }, setError)
+  }
+
+  return (
+    <>
+      <div className="flex items-center gap-2 flex-wrap text-xs">
+        {asking ? (
+          <>
+            <span role="status">{t('Remove the key? AI that runs on OpenRouter stops working too.')}</span>
+            <button className="btn-ghost !py-0.5 !px-2 text-xs" onClick={remove}>
+              {t('Remove')}
+            </button>
+            <button className="btn-ghost !py-0.5 !px-2 text-xs" autoFocus onClick={() => setAsking(false)}>
+              {t('Keep')}
+            </button>
+          </>
+        ) : (
+          <>
+            <span className="text-success">
+              {t('Key ending')} ••••{row.key_tail || ''}
+            </span>
+            <span className="text-muted">{t('Same key as in Settings > AI.')}</span>
+            <button
+              className="btn-ghost !py-0.5 !px-2 text-xs"
+              autoFocus={asking === false}
+              onClick={() => setAsking(true)}
+              title={t('Removes the key from this PC.')}
+            >
+              {t('Remove')}
+            </button>
+          </>
+        )}
+      </div>
+      {error && (
+        <p className="text-xs text-red-400" role="alert">
+          {t(error)}
+        </p>
+      )}
+    </>
+  )
+}
+
 function Makers({
   row,
   language,
@@ -224,7 +309,6 @@ function Makers({
 
   return (
     <>
-      <p className="text-xs text-muted">{t('Same key as in Settings > AI. You can remove it there.')}</p>
       <label className="flex items-center gap-2 text-xs flex-wrap">
         <span>{t('Voice maker')}</span>
         <select
@@ -255,6 +339,7 @@ function Makers({
           ))}
         </select>
       </label>
+      {chosen && <p className="text-xs text-muted">{t(chosen.licence_note)}</p>}
       {error && (
         <p className="text-xs text-red-400" role="alert">
           {t(error)}
