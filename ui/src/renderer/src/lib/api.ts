@@ -1294,10 +1294,18 @@ export const api = {
     }),
   /** Try a failed or waiting post again, on either provider; the service is
    *  asked first so nothing posts twice. */
-  publishRetry: (clipId: number, platforms: string[] = []) =>
-    request<{ results: { sent: boolean; reason: string }[] }>('/publish/retry', {
+  publishRetry: (clipId: number, platforms: string[] = [], accounts?: Record<string, string>) =>
+    request<{
+      results: {
+        sent: boolean
+        reason: string
+        platform?: string
+        /** The channels to pick from, when the post can't tell by itself. */
+        choose?: { id: string; name: string }[]
+      }[]
+    }>('/publish/retry', {
       method: 'POST',
-      body: JSON.stringify({ clip_id: clipId, platforms })
+      body: JSON.stringify({ clip_id: clipId, platforms, ...(accounts ? { accounts } : {}) })
     }),
 
   // ---- watched channels ----

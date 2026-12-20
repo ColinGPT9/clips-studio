@@ -587,6 +587,20 @@ def _unlink_best_effort(path: Path, root: Path) -> bool:
         return False
 
 
+def _pin_then(d, payload: dict, data_dir) -> None:
+    """A job's "publish when done" keeps the exact accounts from now on
+    (woopsocial_service.pin_then). A channel that isn't connected is refused."""
+    if not isinstance(payload.get("then"), dict) or payload["then"].get("pinned"):
+        return
+    from publish.errors import PublishError
+    from server import woopsocial_service as woop
+
+    try:
+        payload["then"] = woop.pin_then(d, Path(data_dir), payload["then"])
+    except PublishError as e:
+        raise HTTPException(400, f"then: {e.message}") from e
+
+
 def _process_options(body, into: dict | None = None, data_dir: Path | None = None) -> dict:
     """Turn job options into the payload the worker reads.
 
@@ -1252,6 +1266,7 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
             # video id (a channel page, a live URL, a typo). The column is NOT
             # NULL, so passing None through turns a perfectly ordinary link
             # into a 500 — the pipeline is what should report a bad URL.
+            _pin_then(d, payload, data_dir)
             job_id = d.add_job("process", json.dumps(payload), video_id=vid or "")
         finally:
             d.close()
@@ -1366,6 +1381,7 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
             # force is part of the job, as for a pasted link: without it "Make clips
             # again" on an uploaded file finished at once, with nothing made.
             payload = _process_options(body, {"url": f"local:{vid}", "force": body.force}, data_dir=data_dir)
+            _pin_then(d, payload, data_dir)
             job_id = d.add_job("process", json.dumps(payload), video_id=vid, title=title)
         finally:
             d.close()
@@ -1482,6 +1498,8 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
             current = json.loads(row["payload"]) if row["payload"] else {}
             keep = {k: current[k] for k in ("url", "force") if k in current}
             payload = _process_options(body, {**current, **keep}, data_dir=data_dir)
+            if getattr(body, "then", None):
+                _pin_then(d, payload, data_dir)
             queue.update_settings(d, job_id, payload)
         finally:
             d.close()
@@ -1570,6 +1588,7 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
                 # get the identical clamps and filter validation.
                 try:
                     payload = _process_options(item, {"url": url, "force": item.force}, data_dir=data_dir)
+                    _pin_then(d, payload, data_dir)
                 except HTTPException as e:
                     skipped.append({"url": url, "reason": "bad_option", "detail": str(e.detail)[:200]})
                     continue
@@ -1962,6 +1981,7 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
             if not src["usable"]:
                 raise HTTPException(400, _GONE[src["kind"]])
             payload = _process_options(body, {"url": src["url"], "force": True}, data_dir=data_dir)
+            _pin_then(d, payload, data_dir)
             payload["replace_untouched"] = True
             if queue.duplicate_of(d, video_id) is not None:
                 raise HTTPException(409, "This video is already waiting or being made. Let that finish "

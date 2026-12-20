@@ -30,6 +30,9 @@ class SyncIn(BaseModel):
 class RetryIn(BaseModel):
     clip_id: int
     platforms: list[str] = []
+    # The channel a person picked in Try again, {platform: account id}, for a
+    # post that doesn't say which by itself (publish_retry._target).
+    accounts: dict[str, str | list[str]] | None = None
 
 
 def install(app, *, db, data_dir) -> None:
@@ -107,7 +110,7 @@ def install(app, *, db, data_dir) -> None:
                   if service.is_enabled(d) and service.has_key(data_path)]
             try:
                 results = publish_retry.retry_clip(d, data_path, body.clip_id, body.platforms,
-                                                   providers=on)
+                                                   providers=on, accounts=body.accounts)
             except PublishError as e:
                 raise HTTPException(400, redact(e.message)[:500]) from e
             if results is None:

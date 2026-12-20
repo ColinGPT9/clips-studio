@@ -6,7 +6,7 @@ import { WOOPSOCIAL_PLATFORMS, platformLabel } from '../../lib/uploadpost'
 import { t } from '../../lib/i18n'
 import WatchPlatformOptions, { type PlatformOverrides } from './WatchPlatformOptions'
 import WatchSchedule, { type ScheduleValue } from './WatchSchedule'
-import { pickedAccount, woopTargetLabel, type WoopAccount } from '../../lib/woopTargets'
+import { keptIds, watchPick, woopTargetLabel, type WoopAccount } from '../../lib/woopTargets'
 
 /** Whether WoopSocial can publish, and which accounts it has. Null while
  *  loading. Shared by the add form and each channel's settings, so both offer
@@ -66,7 +66,7 @@ export default function WatchPublishSettings({
   const p = watch.publish
   const [mode, setMode] = useState(p.mode)
   const [platforms, setPlatforms] = useState<string[]>(p.platforms)
-  const [accounts, setAccounts] = useState<Record<string, string>>(p.accounts ?? {})
+  const [accounts, setAccounts] = useState<Record<string, string | string[]>>(p.accounts ?? {})
   const [schedule, setSchedule] = useState<ScheduleValue>({
     max_posts: p.max_posts ?? 0,
     spread: p.spread ?? true,
@@ -249,8 +249,12 @@ export default function WatchPublishSettings({
                   const mine = woop.accounts.filter((a) => a.platform === id)
                   // One that isn't connected any more is shown as such: its
                   // clips wait for a new pick, they never go to all of them.
-                  const gone = pickedAccount(id, woop.accounts, accounts[id]) === 'gone'
-                  if (mine.length < 2 && !gone) return null
+                  // "All" is the accounts connected when it was saved: one
+                  // connected since is not in it until picked again.
+                  const value = watchPick(id, woop.accounts, accounts[id])
+                  const gone = value === 'gone'
+                  const kept = mine.filter((a) => keptIds(accounts[id]).includes(a.id))
+                  if (mine.length < 2 && !['gone', 'kept', 'pick'].includes(value)) return null
                   return (
                     <label key={`to-${id}`} className="flex items-center gap-2 text-sm">
                       <span
@@ -261,12 +265,26 @@ export default function WatchPublishSettings({
                       </span>
                       <select
                         className="input !py-1 text-sm flex-1"
-                        value={gone ? 'gone' : accounts[id] || ''}
-                        onChange={(e) => setAccounts((c) => ({ ...c, [id]: e.target.value }))}
+                        value={value}
+                        onChange={(e) => {
+                          const picked = e.target.value
+                          const all = mine.map((a) => a.id)
+                          setAccounts((c) => ({ ...c, [id]: picked === '' ? all : picked }))
+                        }}
                       >
                         {gone && (
                           <option value="gone" disabled>
                             {t('Not connected any more. Pick an account.')}
+                          </option>
+                        )}
+                        {value === 'pick' && (
+                          <option value="pick" disabled>
+                            {t('Pick an account')}
+                          </option>
+                        )}
+                        {value === 'kept' && (
+                          <option value="kept">
+                            {kept.map((a) => `@${(a.username || a.id).replace(/^@/, '')}`).join(', ')}
                           </option>
                         )}
                         <option value="">

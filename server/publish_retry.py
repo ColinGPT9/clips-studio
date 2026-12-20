@@ -468,7 +468,8 @@ def _keep_together(db, clip_id: int, platform: str, planned: str) -> None:
         db.record_clip_publish(clip_id, other["platform"], {"scheduled_for": new})
 
 
-def retry_row(db, data_dir: Path, row, *, by_person: bool = False, now=None) -> dict:
+def retry_row(db, data_dir: Path, row, *, by_person: bool = False, now=None,
+              pick: list[str] | None = None) -> dict:
     """Send one failed or waiting post again (_retry_row), one at a time per
     clip. A person's press waits for its turn; the worker leaves the row for
     its next pass."""
@@ -476,10 +477,11 @@ def retry_row(db, data_dir: Path, row, *, by_person: bool = False, now=None) -> 
         if not mine:
             return {"clip_id": int(row["clip_id"]), "platform": row["platform"], "sent": False,
                     "reason": "already being sent"}
-        return _retry_row(db, data_dir, row, by_person=by_person, now=now)
+        return _retry_row(db, data_dir, row, by_person=by_person, now=now,
+                          pick=pick if by_person else None)
 
 
-def _retry_row(db, data_dir: Path, row, *, by_person: bool, now) -> dict:
+def _retry_row(db, data_dir: Path, row, *, by_person: bool, now, pick=None) -> dict:
     """Send one failed or waiting post again, after asking the service first.
 
     The retry is the same post: the words, title and options the first send
@@ -532,14 +534,22 @@ def _retry_row(db, data_dir: Path, row, *, by_person: bool, now) -> dict:
 
     if spec is None:
         spec = _spec_from_row(db, row)
-    chosen = [str(a) for a in spec.get("accounts") or [] if a]
-    if failed_ids:
-        # Only the accounts whose post failed, and never one outside the choice.
-        accounts = {platform: [a for a in failed_ids if not chosen or a in chosen] or failed_ids}
-    elif chosen:
-        accounts = {platform: chosen}
-    else:
-        accounts = None   # the first send had no choice: every account, as it did
+    try:
+        accounts, why, choose = _target(db, data_dir, row, spec, failed_ids, pick)
+    except PublishError as e:
+        # Couldn't read the connected accounts: the next step, never blind.
+        if not by_person:
+            db.record_clip_publish(clip_id, platform, {
+                "retries": attempt - 1,
+                "retry_at": _stamp(_utc(now) + timedelta(minutes=30)),
+            })
+        return {"clip_id": clip_id, "platform": platform, "sent": False, "reason": e.message}
+    if why:
+        # Nothing is sent to a channel this post wasn't for: a person picks.
+        db.record_clip_publish(clip_id, platform, {
+            "state": "failed", "error": why[:300], "error_kind": "needs_person", "retry_at": ""})
+        return {"clip_id": clip_id, "platform": platform, "sent": False, "reason": why,
+                "choose": choose}
     timing: dict = {}
     planned = ""
     if kind == "daily_limit":
@@ -575,6 +585,65 @@ def _retry_row(db, data_dir: Path, row, *, by_person: bool, now) -> dict:
           "platform": platform, "attempt": attempt, "of": limit, "sent": sent})
     reason = (out.get("skipped") or [{}])[0].get("reason", "") if not sent else ""
     return {"clip_id": clip_id, "platform": platform, "sent": sent, "reason": reason}
+
+
+PICK = "Press Try again and pick the channel."
+
+
+def _target(db, data_dir: Path, row, spec: dict, failed_ids: list[str],
+            pick: list[str] | None) -> tuple[dict | None, str, list[dict]]:
+    """The exact accounts a retry goes to: ({platform: ids} or None, why it
+    can't go by itself, the channels a person may pick from then).
+
+    Kept on the row since this version: those, and only the ones whose post
+    failed when part of it went out. A row an older version made (no
+    accounts kept) goes where its first try went when that is known; else to
+    the one channel connected, and with several, nowhere until a person
+    picks. A kept channel that isn't connected any more gets nothing either.
+    A channel connected later never gets this post. Raises PublishError when
+    the connected accounts can't be read."""
+    from publish import targets
+    from server import woopsocial_service as woop
+
+    platform = row["platform"]
+    client = woop.make_client(data_dir)
+    rows = woop.connected_rows(client, woop.resolve_project(db, client))
+    group = [a for a in rows if a["platform"] == platform]
+    chosen = [str(a) for a in spec.get("accounts") or [] if a]
+    first = [a for a in (row["account_id"] or "").split(",") if a]
+    went = [a for a in first if a not in failed_ids] if failed_ids else []
+    choose = [{"id": a["id"], "name": a["username"] or a["id"]} for a in group if a["id"] not in went]
+    why = ""
+    ids: list[str] = []
+    if failed_ids:
+        # Only the accounts whose post failed, and never one outside the choice.
+        ids = [a for a in failed_ids if not chosen or a in chosen] or failed_ids
+    elif chosen:
+        ids = chosen
+    elif first:
+        ids = first   # an older row: where its first try went
+    elif len(group) > 1:
+        why = woop.several_message([platform], rows)
+    else:
+        ids = [a["id"] for a in group]
+    if ids:
+        pinned, gone = woop.pin_accounts(rows, {platform: ids}, [platform], keep_gone=True)
+        if gone:
+            why = f"{gone[platform]} {PICK}"
+        else:
+            ids = pinned.get(platform, [])
+    if why and pick:
+        known = {a["id"] for a in group}
+        if any(a not in known for a in pick):
+            return None, "That channel isn't connected to WoopSocial now. Pick another one.", choose
+        out = [a for a in pick if a in went]
+        if out:
+            names = {a["id"]: a["username"] or a["id"] for a in group}
+            return None, f"It already went out on @{targets.named([names[a] for a in out])}.", choose
+        return {platform: list(pick)}, "", choose
+    if why:
+        return None, why, choose
+    return ({platform: ids} if ids else None), "", choose
 
 
 def _retry_uploadpost(db, data_dir: Path, row, *, attempt: int, by_person: bool) -> dict:
@@ -616,13 +685,22 @@ def _retry_uploadpost(db, data_dir: Path, row, *, attempt: int, by_person: bool)
 
 
 def retry_clip(db, data_dir: Path, clip_id: int, platforms=(), *,
-               providers=("woopsocial", "upload_post")) -> list[dict] | None:
+               providers=("woopsocial", "upload_post"), accounts: dict | None = None) -> list[dict] | None:
     """A person's Try again: every failed or waiting post of one clip, on the
-    platforms named (all of them when none are). None: nothing to try."""
+    platforms named (all of them when none are). None: nothing to try.
+    `accounts` ({platform: id or ids}) is the channel the person picked, for
+    a post that can't tell by itself (_target)."""
     rows = [r for r in db.clip_publishes(clip_id)
             if r["provider"] in providers and r["state"] in ("failed", "waiting_space")
             and (not platforms or r["platform"] in platforms)]
-    return [retry_row(db, data_dir, r, by_person=True) for r in rows] or None
+
+    def picked(platform: str) -> list[str] | None:
+        want = (accounts or {}).get(platform)
+        if not want:
+            return None
+        return [str(w) for w in (want if isinstance(want, (list, tuple)) else [want]) if w]
+
+    return [retry_row(db, data_dir, r, by_person=True, pick=picked(r["platform"])) for r in rows] or None
 
 
 def run_due(db, data_dir: Path, *, now=None, limit: int = PER_PASS) -> list[dict]:

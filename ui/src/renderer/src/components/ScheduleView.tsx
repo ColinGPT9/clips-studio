@@ -53,6 +53,9 @@ export default function ScheduleView({ onClose }: { onClose: () => void }): JSX.
   // Every row being sent again. A second one of the same clip waits for the
   // first in the app, so each press counts and each says "Sending…".
   const [retrying, setRetrying] = useState<string[]>([])
+  // Rows whose post doesn't say which channel it is for (or whose channel
+  // is gone): the channels to pick from, and the one picked.
+  const [choosing, setChoosing] = useState<Record<string, { options: { id: string; name: string }[]; picked: string }>>({})
   const syncing = useRef(false)
 
   const load = async (): Promise<SchedulePost[]> => {
@@ -105,16 +108,25 @@ export default function ScheduleView({ onClose }: { onClose: () => void }): JSX.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  const tryAgain = async (p: SchedulePost): Promise<void> => {
+  const tryAgain = async (p: SchedulePost, picked = ''): Promise<void> => {
     const key = `${p.clip_id}-${p.platform}`
     setRetrying((now) => [...now, key])
     setNote('')
     try {
-      const got = await api.publishRetry(p.clip_id, [p.platform])
+      const got = await api.publishRetry(p.clip_id, [p.platform], picked ? { [p.platform]: picked } : undefined)
       const first = got.results?.[0]
       if (first && !first.sent && first.reason && first.reason !== 'already settled') {
-        setNote(first.reason)
+        setNote(t(first.reason))
       }
+      setChoosing((now) => {
+        const next = { ...now }
+        if (first && !first.sent && first.choose?.length) {
+          next[key] = { options: first.choose, picked: now[key]?.picked ?? '' }
+        } else {
+          delete next[key]
+        }
+        return next
+      })
       await load()
     } catch (e) {
       setNote(errorText(e))
@@ -234,6 +246,37 @@ export default function ScheduleView({ onClose }: { onClose: () => void }): JSX.
                   {!p.post_url && !canRetry && <span className="w-10 shrink-0" />}
                 </div>
                 {reason && <p className="text-xs text-muted mt-1 pl-[8.75rem]">{reason}</p>}
+                {canRetry && choosing[key] && (
+                  <div className="flex items-center gap-2 mt-1 pl-[8.75rem]">
+                    <select
+                      className="input !py-0.5 text-xs flex-1"
+                      aria-label={`${t('Post to')} (${platformLabel(p.platform)})`}
+                      value={choosing[key].picked}
+                      disabled={retrying.includes(key)}
+                      onChange={(e) => {
+                        const picked = e.target.value
+                        setChoosing((now) => ({ ...now, [key]: { ...now[key], picked } }))
+                      }}
+                    >
+                      <option value="" disabled>
+                        {t('Pick a channel')}
+                      </option>
+                      {choosing[key].options.map((o) => (
+                        <option key={o.id} value={o.id}>
+                          @{o.name.replace(/^@/, '')}
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      className="text-xs text-accent shrink-0"
+                      disabled={!choosing[key].picked || retrying.includes(key)}
+                      title={choosing[key].picked ? '' : t('Pick a channel first.')}
+                      onClick={() => void tryAgain(p, choosing[key].picked)}
+                    >
+                      {t('Send to this channel')}
+                    </button>
+                  </div>
+                )}
               </div>
             )
           })}

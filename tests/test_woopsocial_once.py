@@ -10,6 +10,7 @@ in the middle of. A person pressing Publish (once=False) is unaffected.
 from pathlib import Path
 
 import pytest
+from fakes.woop_accounts import AccountsOnly
 
 from core.state import StateDB
 from publish import woopsocial as ws
@@ -40,7 +41,7 @@ class FakeWoop:
                 pass
 
             def start(self, video, *, platforms, title, text, scheduled_for="",
-                      overrides=None, on_media=None):
+                      overrides=None, on_media=None, accounts=None):
                 if fake.fail_before_upload:
                     raise fake.fail_before_upload
                 media = f"m{len(fake.posts) + 1}"
@@ -62,7 +63,7 @@ class FakeWoop:
                 return None
 
         monkeypatch.setattr(ws, "WoopSocialPublisher", Publisher)
-        monkeypatch.setattr(service, "make_client", lambda _d: object())
+        monkeypatch.setattr(service, "make_client", lambda _d: AccountsOnly())
         monkeypatch.setattr(service, "resolve_project", lambda _db, _c: "proj1")
 
     def result(self, post):

@@ -3,6 +3,7 @@
 from pathlib import Path
 
 import pytest
+from fakes.woop_accounts import AccountsOnly
 
 pytest.importorskip("httpx")
 
@@ -149,7 +150,7 @@ def test_publishing_records_a_row_per_platform(client, monkeypatch, tmp_path):
     clip_id = _a_clip(client, tmp_path)
     monkeypatch.setattr(service, "has_key", lambda _p: True)
     monkeypatch.setattr(
-        service, "make_client", lambda _p: type("C", (), {"projects": lambda self: [{"id": "proj1"}]})()
+        service, "make_client", lambda _p: AccountsOnly()
     )
 
     from publish import uploadpost as up
@@ -182,7 +183,7 @@ def test_hashtags_are_appended_to_the_caption(client, monkeypatch, tmp_path):
     clip_id = _a_clip(client, tmp_path)
     monkeypatch.setattr(service, "has_key", lambda _p: True)
     monkeypatch.setattr(
-        service, "make_client", lambda _p: type("C", (), {"projects": lambda self: [{"id": "proj1"}]})()
+        service, "make_client", lambda _p: AccountsOnly()
     )
 
     from publish import uploadpost as up
@@ -209,7 +210,7 @@ def test_publishing_needs_a_title_and_a_platform(client, monkeypatch, tmp_path):
     _enable(client)
     clip_id = _a_clip(client, tmp_path)
     monkeypatch.setattr(service, "has_key", lambda _p: True)
-    monkeypatch.setattr(service, "make_client", lambda _p: object())
+    monkeypatch.setattr(service, "make_client", lambda _p: AccountsOnly())
 
     assert client.post(
         f"/woopsocial/clips/{clip_id}/publish", json={"platforms": ["youtube"], "title": " "}
@@ -262,7 +263,7 @@ def _ready(client, monkeypatch):
     monkeypatch.setattr(
         service,
         "make_client",
-        lambda _p: type("C", (), {"projects": lambda self: [{"id": "proj1"}]})(),
+        lambda _p: AccountsOnly(),
     )
 
 

@@ -119,12 +119,14 @@ def test_watch_accounts_reach_publish_clips(monkeypatch):
         seen.update(kwargs)
         return {"started": [], "skipped": []}
 
-    runner = type("R", (), {"_publisher": staticmethod(publisher)})()
+    runner = type("R", (), {"_publisher": staticmethod(publisher), "_channels": None,
+                            "_accounts_for": automation.ChannelWatcher._accounts_for})()
     monkeypatch.setattr(automation, "render_footer", lambda *a, **k: "")
     settings = automation.PublishSettings(platforms=["youtube"], accounts={"youtube": "acct2"})
     automation.ChannelWatcher._publish_now(runner, None, {}, {}, settings, [1])
     assert seen["accounts"] == {"youtube": "acct2"}
-    # No choice: nothing extra is passed, exactly as before.
+    # No choice and no accounts to read (a publisher of its own): nothing
+    # extra is passed, and publish_clips keeps the ones connected then.
     seen.clear()
     automation.ChannelWatcher._publish_now(runner, None, {}, {},
                                            automation.PublishSettings(platforms=["youtube"]), [1])

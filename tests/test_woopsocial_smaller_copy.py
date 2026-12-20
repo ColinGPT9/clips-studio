@@ -15,6 +15,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from fakes.woop_accounts import AccountsOnly
 
 from core.state import StateDB
 from publish import woopsocial as ws
@@ -124,11 +125,11 @@ def test_background_publishing_asks_for_the_copy_only_when_it_is_on(tmp_path, mo
         def __init__(self, client, project, **kwargs):
             made.append(kwargs)
 
-        def start(self, path, *, platforms, title, text, scheduled_for, overrides):
+        def start(self, path, *, platforms, title, text, scheduled_for, overrides, accounts=None):
             return FanOutResult(request_id="r1", outcomes=[PlatformOutcome(platform="youtube", state="queued")])
 
     monkeypatch.setattr("publish.woopsocial.WoopSocialPublisher", Publisher)
-    monkeypatch.setattr(service, "make_client", lambda _d: object())
+    monkeypatch.setattr(service, "make_client", lambda _d: AccountsOnly())
     monkeypatch.setattr(service, "resolve_project", lambda _db, _c: "proj")
     db = StateDB(tmp_path / "state.db")
     try:
@@ -161,14 +162,14 @@ def test_the_settings_route_and_the_publish_route(tmp_path, monkeypatch):
         def __init__(self, client, project, **kwargs):
             made.append(kwargs)
 
-        def start(self, path, *, platforms, title, text, scheduled_for, overrides):
+        def start(self, path, *, platforms, title, text, scheduled_for, overrides, accounts=None):
             # Published, so publishing the same clip again is a repost and
             # not a second send of a post still waiting.
             return FanOutResult(request_id="r1", outcomes=[PlatformOutcome(platform="youtube", state="published")])
 
     monkeypatch.setattr("publish.woopsocial.WoopSocialPublisher", Publisher)
     monkeypatch.setattr(service, "has_key", lambda _d: True)
-    monkeypatch.setattr(service, "make_client", lambda _d: object())
+    monkeypatch.setattr(service, "make_client", lambda _d: AccountsOnly())
     d = StateDB(db_path)
     service.save_settings(d, {"enabled": True, "project_id": "proj1"})
     clip_id = _a_clip(d, tmp_path)

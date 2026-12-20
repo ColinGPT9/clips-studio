@@ -215,9 +215,17 @@ def test_one_connected_channel_asks_nothing(chat):
     assert out["reply"] == "One clip to channel2 and TikTok."
     assert out["plan"]["account_labels"] == {"youtube": "channel2", "tiktok": "tiktoker"}
     assert chat.press(out["plan"]).status_code == 200 and chat.posted() == [["acct2", "acct3"]]
-    # Another channel than the only one is refused, as before: no card.
+    # Another channel than the only one: the card shows that platform with
+    # its one channel unticked, and the button waits for it.
     out = chat.say("post it", {**BOTH, "accounts": {"youtube": "channel9"}}, "That channel isn't connected.")
-    assert out["plan"] is None and "isn't connected" in out["steps"][0]["result"]
+    assert out["plan"]["channels"] == {"youtube": [{"id": "acct2", "name": "channel2", "ticked": False}]}
+    assert "No connected YouTube channel is called channel9." in out["plan"]["warnings"]
+    assert out["plan"]["accounts"] == {"tiktok": "acct3"} and out["reply"] == PLAN_LINE
+    assert chat.press(out["plan"]).status_code == 400 and chat.posted() == [["acct2", "acct3"]]
+    # Ticked: sent (this clip's first post still waits, so it is left out
+    # and says why, as any second send of one clip does).
+    r = chat.press(out["plan"], ticks=["channel2"])
+    assert r.status_code == 200 and "already has a post waiting" in r.json()["skipped"][0]["reason"]
 
 
 def test_a_changed_plan_never_keeps_the_older_cards_ticks(chat):
@@ -244,7 +252,13 @@ def test_accounts_unreadable_at_plan_time(chat, monkeypatch):
     # Read again at the press: a named channel goes there, an open one nowhere.
     r = chat.press(everyone["plan"])
     assert r.status_code == 400 and r.json()["detail"] == OPEN and not chat.posted()
-    assert chat.press(named["plan"]).status_code == 200 and chat.posted() == [["acct2", "acct3"]]
+    # TikTok's channel wasn't known when the plan was made, so it is ticked
+    # first (the boxes follow, freshChannels): never sent by itself.
+    r = chat.press(named["plan"])
+    assert r.status_code == 400 and r.json()["detail"].startswith("Tick the TikTok channel on the card first.")
+    assert not chat.posted()
+    ticked = {**named["plan"], "accounts": {**named["plan"]["accounts"], "tiktok": "acct3"}}
+    assert chat.press(ticked).status_code == 200 and chat.posted() == [["acct2", "acct3"]]
 
 
 def test_gone_or_unreadable_at_the_press_posts_nothing(chat, monkeypatch):
@@ -255,10 +269,11 @@ def test_gone_or_unreadable_at_the_press_posts_nothing(chat, monkeypatch):
     chat.env.woop.accounts[:] = [a for a in chat.env.woop.accounts if a["id"] != "acct2"]
     assert "isn't connected" in chat.press(plan).json()["detail"]
     assert not chat.posted()
-    # One connected when planned, two at the press: not all of them either.
+    # One connected when planned, two at the press: the one the card named.
     plan = chat.say("post it", BOTH, "Planned.")["plan"]
-    chat.env.woop.add_account("YOUTUBE", "new one")
-    assert chat.press(plan).json()["detail"] == OPEN and not chat.posted()
+    assert plan["accounts"] == {"youtube": "acct1", "tiktok": "acct3"}
+    chat.env.woop.add_account("YOUTUBE", "new one")["id"] = "acct9"
+    assert chat.press(plan).status_code == 200 and chat.posted() == [["acct1", "acct3"]]
 
 
 def test_the_line_says_what_else_the_reply_did(chat):
@@ -369,13 +384,16 @@ def test_after_a_refused_press_the_boxes_follow_what_is_connected(tmp_path):
              [_schedule(True, True), rows(yt1, tt)],                        # a ticked one is gone: pick again
              [_schedule(True, False), rows(tt)],                            # all gone: the send keeps saying so
              [{**_schedule(False, False), "channels": {}}, rows(yt1, yt2, tt)],   # could not be read when planned
-             [{**_schedule(False, False), "channels": {}}, rows(yt1, tt)]]
+             [{**_schedule(False, False), "channels": {}}, rows(yt1, tt)],        # one, but none kept: ticked first
+             [{**_schedule(False, False), "channels": {}, "accounts": {"youtube": "a1", "tiktok": "t"}},
+              rows(yt1, yt2, tt)]]                                           # the one kept stays, unticked if new
     out = _run(tmp_path, """
       return data.map(([s, rows]) => { const f = m.freshChannels(s, rows);
         return [Object.entries(f.channels).map(([p, g]) => [p, g.map(c => c.id + (c.ticked ? '+' : ''))]),
                 f.accounts.tiktok]})""", cases)
     assert out == [[[["youtube", ["a1+", "a2+", "a3"]]], "t"], [[["youtube", ["a1"]]], "t"],
-                   [[["youtube", ["a1+", "a2"]]], "t"], [[["youtube", ["a1", "a2"]]], "t"], [[], "t"]]
+                   [[["youtube", ["a1+", "a2"]]], "t"], [[["youtube", ["a1", "a2"]]], "t"],
+                   [[["youtube", ["a1"]]], "t"], [[["youtube", ["a1+", "a2"]]], "t"]]
 
 
 def test_the_card_shows_boxes_and_waits_for_a_tick():

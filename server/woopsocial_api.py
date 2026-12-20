@@ -98,6 +98,9 @@ class SpaceFreeIn(BaseModel):
 class RetryIn(BaseModel):
     clip_id: int
     platforms: list[str] = []
+    # The channel a person picked in Try again, {platform: account id}, for a
+    # post that doesn't say which by itself (publish_retry._target).
+    accounts: dict[str, str | list[str]] | None = None
 
 
 def install(app, *, config, db, data_dir, publish_worker=None) -> None:
@@ -148,26 +151,38 @@ def install(app, *, config, db, data_dir, publish_worker=None) -> None:
             raise _fail(e) from e
 
     def _resolve_accounts(client, project: str, choice: dict, platforms: list[str],
-                          said: dict | None = None, card: bool = False) -> dict:
+                          said: dict | None = None, card: bool = False,
+                          seen: list | None = None) -> dict:
         """Turn the choice (targets.read_accounts) into {platform: id, or a
         list of ids}. An account that isn't connected is refused before
         anything is uploaded, and so is a choice that can't be checked. With
         `said` (the choice with every "all" in it, channel_rule "named"), so
         is a platform whose several accounts were left open."""
-        if not choice and said is None:
-            return {}
         try:
             rows = client.social_accounts(project)
         except PublishError as e:
             raise targets.unread(e, "WoopSocial") from e
         rows = account_rows(rows)
+        if seen is not None:
+            seen[:] = rows
         picked = targets.match_accounts(choice, rows, platforms)
         if said is not None:
             still = targets.left_open(said, rows, platforms, picked)
             if still:
                 raise targets.ask_which(still, card=card)
-        return {p: group[0]["id"] if len(group) == 1 else [a["id"] for a in group]
-                for p, group in picked.items()}
+        if card:
+            # The card sends the ids of every channel it shows; a platform
+            # with a channel now that the plan didn't have one for (connected
+            # since, or not known then) is ticked by the person first.
+            late = [p for p in platforms if p not in picked and any(a["platform"] == p for a in rows)]
+            if late:
+                raise targets.AccountChoiceError(
+                    f"Tick the {' and '.join(map(targets.platform_label, late))} channel on the card first. "
+                    "It wasn't on the card when this plan was made, so nothing was posted.")
+        # Every platform's exact accounts from here on: no choice is every
+        # account connected now, never one connected later.
+        pinned, _ = service.pin_accounts(rows, choice, platforms)
+        return {p: ids[0] if len(ids) == 1 else ids for p, ids in pinned.items()}
 
     # ---- status and settings --------------------------------------------
 
@@ -283,8 +298,9 @@ def install(app, *, config, db, data_dir, publish_worker=None) -> None:
             return _publish_clip(clip_id, body)
 
     def _publish_clip(clip_id: int, body: PublishIn):
+        from publish.errors import NotConnected
         from publish.uploadpost import validate_schedule
-        from publish.woopsocial import WoopSocialPublisher
+        from publish.woopsocial import PlatformOutcome, WoopSocialPublisher
 
         d = db()
         try:
@@ -332,8 +348,9 @@ def install(app, *, config, db, data_dir, publish_worker=None) -> None:
             # A full WoopSocial library frees the app's copies of clips that
             # are already posted, then tries once more. Clips stay in the app.
             publisher.on_storage_full = woopsocial_space.room_maker(d, data_path)
+            seen: list = []
             try:
-                chosen = _resolve_accounts(client, project, choice, platforms)
+                chosen = _resolve_accounts(client, project, choice, platforms, seen=seen)
             except PublishError as e:
                 raise _fail(e) from e
             try:
@@ -353,23 +370,26 @@ def install(app, *, config, db, data_dir, publish_worker=None) -> None:
             spec = {"title": body.title.strip(), "text": text, "overrides": body.overrides,
                     "accounts": chosen}
             remember = {"platforms": platforms,
-                        **({"accounts": service.remembered_accounts(settings, platforms, chosen)}
+                        **({"accounts": service.remembered_accounts(settings, platforms, chosen, seen)}
                            if body.accounts else {})}
+            linked = [p for p in platforms if p in chosen]
             try:
+                if not linked:
+                    raise NotConnected(service.NONE_CONNECTED)
                 result = publisher.start(
                     Path(clip["path"]),
-                    platforms=platforms,
+                    platforms=linked,
                     title=body.title.strip(),
                     text=text,
                     scheduled_for=when,
                     overrides=body.overrides,
-                    **({"accounts": chosen} if chosen else {}),
+                    accounts=chosen,
                 )
             except PublishError as e:
                 # No room, or the service was busy: it stays in the schedule
                 # and goes out from there.
                 kept = service.keep_unsent(
-                    d, clip_id, clip, platforms, e, scheduled_for=when, caption=text,
+                    d, clip_id, clip, linked or platforms, e, scheduled_for=when, caption=text,
                     visibility=visibility, spec=spec, project_id=project,
                     media_id=landed[-1] if landed else "")
                 if not kept:
@@ -377,6 +397,10 @@ def install(app, *, config, db, data_dir, publish_worker=None) -> None:
                 service.save_settings(d, remember)
                 return {**_payload(d, clip_id, ""), "waiting": kept}
 
+            # A platform with nothing connected is skipped, as start() would.
+            result.outcomes = sorted([*result.outcomes, *(
+                PlatformOutcome(platform=p, state="skipped", error="Not connected to WoopSocial yet.")
+                for p in platforms if p not in linked)], key=lambda o: o.platform)
             # Publish time: the post's identity, its time, its text and the
             # visibility asked for. With no time the post is due now.
             service.record_outcomes(
@@ -480,8 +504,10 @@ def install(app, *, config, db, data_dir, publish_worker=None) -> None:
                     still = targets.left_open(said, rows, platforms, picked)
                     if still and body.channel_rule == "named":
                         raise targets.ask_which(still)
-                    accounts = {p: g[0]["id"] if len(g) == 1 else [a["id"] for a in g]
-                                for p, g in picked.items()}
+                    # The exact ids, also where none was named: the ones
+                    # connected now, which the execute is to send.
+                    pinned, _ = service.pin_accounts(rows, choice, platforms)
+                    accounts = {p: ids[0] if len(ids) == 1 else ids for p, ids in pinned.items()}
                     for p in platforms:
                         # With no choice too: the card names every channel.
                         going = picked.get(p) or [a for a in rows if a["platform"] == p]
@@ -580,6 +606,8 @@ def install(app, *, config, db, data_dir, publish_worker=None) -> None:
                     per_day=body.per_day,
                     gap_hours=body.gap_hours,
                     discord_destination_id=body.discord_destination_id,
+                    # Only the Publish window's "All" is its choice for next time.
+                    from_window=not named,
                 )
             except PublishError as e:
                 raise _fail(e) from e
@@ -663,7 +691,7 @@ def install(app, *, config, db, data_dir, publish_worker=None) -> None:
             _client()
             try:
                 results = publish_retry.retry_clip(d, data_path, body.clip_id, body.platforms,
-                                                   providers=("woopsocial",))
+                                                   providers=("woopsocial",), accounts=body.accounts)
             except PublishError as e:
                 raise _fail(e) from e
             if results is None:
