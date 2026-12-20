@@ -440,6 +440,28 @@ def test_the_engines_openrouter_lines_are_matched_to_the_cards_words():
     assert not any("Settings > Voice" in line for line in got)
 
 
+def test_a_key_refused_in_the_voice_card_is_pasted_again_there():
+    """The key route's own line, made by the code that makes it, points at
+    Settings > AI; under the Voice card's key box it must not."""
+    import json
+
+    from llm.providers import openrouter
+    from llm.providers.http import error_from
+
+    refused = str(error_from(openrouter.SPEC, 401, {"error": {"code": 401, "message": "No auth"}}))
+    other = "Couldn't reach OpenRouter. Check your internet connection."
+    assert "Settings \u2192 AI" in refused
+    assert _run_ts(f"return {json.dumps([refused, other])}.map(o.keyBoxWords)") == [
+        "OpenRouter did not accept your key. Paste it again.", other]
+    assert "throw new Error(keyBoxWords(errorText(e)))" in _source("components/OpenRouterVoice.tsx")
+
+
+def test_running_a_failed_job_again_is_asked_as_the_app():
+    api = _flat(_source("lib/api.ts"))
+    retry = api[api.index("retryJob:"):api.index("deleteJob:")]
+    assert "headers: await sessionHeaders()" in retry
+
+
 def test_the_pane_is_told_what_the_chosen_voice_maker_takes():
     row = ("{id: 'openrouter', name: 'OpenRouter', ready: true, code: 'ok', message: '', model_name: 'Grok Voice', "
            "paid: true, pace: true, speed: {min: 0.7, max: 1.5}, languages: ['en', 'ko']}")

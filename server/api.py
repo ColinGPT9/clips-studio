@@ -1473,16 +1473,25 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
         return {"moved": moved}
 
     @app.post("/jobs/{job_id}/retry")
-    def retry_job(job_id: int, standard: bool = False):
+    def retry_job(job_id: int, request: Request, standard: bool = False):
         """Run a failed or cancelled job again. `standard` runs it without
         Vertical Live: the answer to a video Vertical Live refused as not 9:16
-        (_standard_retry)."""
+        (_standard_retry). A dub in a paid voice is run again only for the
+        app itself, as it is started (POST /translate)."""
+        from voice import ENGINE_NAMES, paid_dub
+
         d = db()
         try:
             drop, updates = (), None
+            job = d.get_job(job_id)
+            settings = json.loads(job["payload"] or "{}") if job else {}
+            services = paid_dub(data_dir, settings)
+            if services and not _from_app(request):
+                name = ENGINE_NAMES[sorted(services)[0]]
+                raise HTTPException(403, f"{name} uses your own account, so this dub can only be run again in the "
+                                         "Clips Kitty app. Nothing was queued.")
             if standard:
-                job = d.get_job(job_id)
-                drop, updates = _standard_retry(json.loads(job["payload"] or "{}") if job else {})
+                drop, updates = _standard_retry(settings)
             new_id = queue.retry(d, job_id, drop=drop, updates=updates)
         finally:
             d.close()
@@ -2750,11 +2759,9 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
             # sentence. This route is open to scripts and plugins, so such a
             # dub is started only from the app itself, where the person picks
             # it; the job log says how many characters it sent (review round 3).
-            from voice import paid_service
+            from voice import paid_dub
 
-            picked = body.voices or {}
-            services = {paid_service(data_dir, c, picked.get(c) if isinstance(picked.get(c), str) else None)
-                        for c in langs}
+            services = paid_dub(data_dir, {"dub": True, "languages": langs, "voices": body.voices})
             if "openrouter" in services:
                 raise HTTPException(403, "OpenRouter uses your own account, so a dub in an OpenRouter voice can only "
                                          "be started in the Clips Kitty app. Nothing was queued.")

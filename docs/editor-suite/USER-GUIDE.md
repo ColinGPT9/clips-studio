@@ -236,7 +236,7 @@ Good to know:
 
 What you ask it to say goes to OpenRouter and on to the company behind the voice, under their terms. HeyGen's terms for its paid plans say it may use what it receives to train its AI.
 
-A dub in an OpenRouter voice starts only from the Clips Kitty app itself, and the job's log says how many characters each language sent.
+A dub in an OpenRouter voice starts only from the Clips Kitty app itself, and the job's log says how many characters each language sent. If you close Clips Kitty while it makes such a dub, or one with ElevenLabs, it waits on the Queue page: **Retry** makes the whole dub again, on your account.
 
 ### Make a voice-over
 

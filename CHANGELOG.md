@@ -97,6 +97,9 @@ fixed were often broken in a way that only showed up on somebody else's machine.
   right there, and your AI settings stay as they are. The built-in voice never speaks in its place, a
   request that may already have been charged is never sent twice, and AI Chat and other apps can use
   only the voice maker you picked, within the same limits as ElevenLabs.
+- **A dub in a paid voice never starts again by itself.** If Clips Kitty is closed while it makes a dub
+  with ElevenLabs or OpenRouter, the dub waits on the Queue page for your **Retry** instead of being paid
+  for again at the next start. Only the app itself can retry such a dub.
 - **The Other languages page says what it will make.** Above **Make language tabs** it names every
   ticked language, also one you ticked last time that is scrolled out of sight, and with an
   ElevenLabs dub about how many characters it will send. A language's **Voice** list follows a

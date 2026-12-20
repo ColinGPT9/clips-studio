@@ -52,6 +52,7 @@ __all__ = [
     "dub_plan",
     "dub_speaker",
     "dubbing_available",
+    "paid_dub",
     "preview",
     "route",
     "speak",
@@ -109,6 +110,10 @@ class Spoken:
     # with timed=True): [{"word", "start", "end", "from", "to"}]; else None
     # (voice/align.words works it out with this PC's Whisper).
     words: list | None = None
+    # Characters sent now to a service on the person's own account, when the
+    # engine counts them itself (OpenRouter: less than the text when parts of
+    # a failed try were used); None = the whole text.
+    sent: int | None = None
 
 
 @dataclass
@@ -334,6 +339,17 @@ def paid_service(data_dir, language: str, voice_id: str | None = None) -> str:
     return engine if engine in CLOUD else ""
 
 
+def paid_dub(data_dir, job: dict) -> set[str]:
+    """The services on the person's own account that a dubbing job (its
+    saved settings: "dub", "languages", "voices") would send its sentences
+    to. Empty for a job with no dub, and contacts nothing."""
+    if not job.get("dub") or job.get("stage") == "translate":
+        return set()
+    picked = job.get("voices") if isinstance(job.get("voices"), dict) else {}
+    return {paid_service(data_dir, c, picked.get(c) if isinstance(picked.get(c), str) else None)
+            for c in job.get("languages") or () if isinstance(c, str)} - {""}
+
+
 def route(data_dir, language: str, voice_id: str | None = None, strict: bool = False) -> Route:
     """Who speaks `language`: the voice asked for, else the person's default
     for the language, else the chosen engine's own default.
@@ -436,9 +452,10 @@ def default_voice_problem(language: str, voice_id: str | None) -> str:
 
 def _say(r: Route, s: dict, text: str, language: str, out: Path, voices_dir: Path, speed: float,
          seed: int | None, length_scale: float | None, data_dir=None, got: dict | None = None,
-         neighbours: tuple[str | None, str | None] = (None, None)) -> int:
+         neighbours: tuple[str | None, str | None] = (None, None), count: dict | None = None) -> int:
     """Speak with the route's engine; the sample rate. `got` (a dict) is
-    given ElevenLabs' character times as "alignment"."""
+    given ElevenLabs' character times as "alignment". `count` is given the
+    characters OpenRouter was sent as "sent"."""
     from voice.engines import elevenlabs, kokoro, openai_local, openrouter, piper, voicebox
 
     pace = (1.0 / float(length_scale)) if length_scale else float(speed)
@@ -452,7 +469,7 @@ def _say(r: Route, s: dict, text: str, language: str, out: Path, voices_dir: Pat
         # Word times only where someone reads them (speak()): not for a dub
         # or a sample.
         rate, alignment = openrouter.speak(data_dir, text, language, r.native or "", out, speed=pace,
-                                           timed=got is not None)
+                                           timed=got is not None, count=count)
         if got is not None:
             got["alignment"] = alignment
         return rate
@@ -500,8 +517,9 @@ def speak(data_dir, text: str, language: str = "en", voice: str | None = None, s
     out = Path(out)
     out.parent.mkdir(parents=True, exist_ok=True)
     got: dict = {"timed": bool(timed)}
+    count: dict = {}
     rate = _say(r, s, text, language, out, _voices_dir(data_dir, voices_dir), speed, seed, None,
-                data_dir=data_dir, got=got, neighbours=(previous_text, next_text))
+                data_dir=data_dir, got=got, neighbours=(previous_text, next_text), count=count)
     _rate, seconds = wav.info(out)
     voice_id = r.voice_id
     if r.engine == "piper":
@@ -514,7 +532,7 @@ def speak(data_dir, text: str, language: str = "en", voice: str | None = None, s
         words = align.from_characters(alignment["characters"], alignment["starts"], alignment["ends"], seconds)
     elif got.get("kokoro_words"):
         words = align.offsets(text, align.settle(got["kokoro_words"], out))
-    return Spoken(out, rate, seconds, r.engine, voice_id, language, seed, r.note, words)
+    return Spoken(out, rate, seconds, r.engine, voice_id, language, seed, r.note, words, count.get("sent"))
 
 
 # ---- listing voices ---------------------------------------------------------
@@ -703,12 +721,13 @@ class DubSpeaker:
         it could not, as Piper's own speech step answers."""
         if self.route.engine == "openrouter" and not any(c.isalnum() for c in text):
             return False     # music notes, dots: nothing to say, so nothing to pay for
+        count: dict = {}
         try:
             _say(self.route, self._settings, text, self.language, Path(out), self._voices_dir, 1.0, None,
-                 length_scale, data_dir=self._data_dir)
+                 length_scale, data_dir=self._data_dir, count=count)
             if self.route.engine in CLOUD:
                 with self._paid_lock:
-                    self.paid_chars += len(text)
+                    self.paid_chars += count.get("sent", len(text))
         except VoiceError as e:
             print(f"      (speech failed: {e})")
             self.failed = str(e)
@@ -788,6 +807,17 @@ def check_dub(data_dir, languages: list[str], voice_choice: dict | None = None) 
 # ---- hearing a voice --------------------------------------------------------
 
 
+_sample_locks: dict[str, threading.Lock] = {}
+_sample_locks_lock = threading.Lock()
+
+
+def _sample_lock(path: Path) -> threading.Lock:
+    """One lock for each sample file: asked for twice at once, a sample is
+    made (and paid for) once, and nobody writes it under somebody else."""
+    with _sample_locks_lock:
+        return _sample_locks.setdefault(str(path), threading.Lock())
+
+
 def preview(data_dir, language: str, voice: str | None = None, voices_dir: Path | None = None) -> Path:
     """A spoken sample of one voice, in the language being auditioned.
 
@@ -822,8 +852,9 @@ def preview(data_dir, language: str, voice: str | None = None, voices_dir: Path 
     # Never a file name built from the voice's id: a digest of it.
     digest = hashlib.sha256(f"{r.engine}\n{r.native}\n{language}".encode()).hexdigest()[:24]
     out = previews / f"voice_{r.engine}_{digest}.wav"
-    # A paid voice's sample is made once too: each one is paid for.
-    if r.engine in ("kokoro", *CLOUD) and out.exists() and out.stat().st_size > 44:
-        return out
-    _say(r, voice_settings.load(data_dir), sample, language, out, vdir, 1.0, None, None, data_dir=data_dir)
+    with _sample_lock(out):
+        # A paid voice's sample is made once too: each one is paid for.
+        if r.engine in ("kokoro", *CLOUD) and out.exists() and out.stat().st_size > 44:
+            return out
+        _say(r, voice_settings.load(data_dir), sample, language, out, vdir, 1.0, None, None, data_dir=data_dir)
     return out

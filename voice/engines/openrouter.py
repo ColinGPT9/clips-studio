@@ -22,6 +22,8 @@ Rules kept here:
   server error or an error inside a 200 could otherwise be paid for twice.
   The error then carries `sent`, the characters that may have been billed;
 - status() makes no request;
+- a long text goes in parts: when a later part fails, the finished ones are
+  kept in memory for an hour, so the next try does not pay for them again;
 - the built-in voice never stands in for it (voice/__init__.py).
 
 A voice here is "<model>|<voice>", so a line spoken again later keeps the
@@ -32,6 +34,7 @@ from __future__ import annotations
 
 import base64
 import binascii
+import hashlib
 import http.client
 import io
 import json
@@ -61,6 +64,8 @@ FAILED_S = 60.0
 AGAIN_WITHIN_S = 10.0            # a longer Retry-After is not waited for
 FREE_GAP_S = 3.1                 # OpenRouter's free models: 20 requests a minute
 HEYGEN_RATE = 44100              # raw pcm, as OpenRouter's guide gives it
+KEEP_S = 3600.0                  # finished parts of a long text that failed
+KEEP_BYTES = 64 * 1024 * 1024
 
 NO_KEY = "Add your OpenRouter key in Settings > Voice."
 NO_KEY_FIRST = "Add your OpenRouter key in Settings > Voice first."
@@ -95,6 +100,8 @@ _fetch_lock = threading.Lock()   # one request for the list at a time
 _list_held: dict[str, tuple[float, dict | None]] = {}   # address -> (when, models; None = it failed)
 _free_lock = threading.Lock()
 _free_next = [0.0]
+_kept_lock = threading.Lock()
+_kept_parts: dict[str, tuple[float, bytes, tuple | None]] = {}   # request -> (when, WAV, character times)
 
 _VOICE = re.compile(r"[A-Za-z0-9 ._:()'-]{1,120}")
 
@@ -223,11 +230,29 @@ def _error_in(body: bytes, key: str) -> tuple[int | None, str, dict] | None:
     return code, words, meta if isinstance(meta, dict) else {}
 
 
+def _body(answer, most: int, deadline: float) -> bytes:
+    """At most `most` bytes of an answer, read as they come. TimeoutError
+    when they are still coming at the deadline (a plain read() only notices
+    silence), IncompleteRead when the answer was cut off."""
+    got = bytearray()
+    while len(got) < most:
+        piece = answer.read1(min(65536, most - len(got)))
+        if not piece:
+            if answer.length:
+                raise http.client.IncompleteRead(bytes(got), answer.length)
+            break
+        got += piece
+        if _clock() > deadline:
+            raise TimeoutError("the answer took too long")
+    return bytes(got)
+
+
 def _call(method: str, path: str, *, key: str = "", query: dict | None = None, body: dict | None = None,
           timeout: float = LIST_TIMEOUT_S, sent: int = 0) -> tuple[bytes, str]:
     """One request to OpenRouter: (bytes, content type). The only place here
     that opens a connection, so no request can leave without the app's
-    attribution headers. _Refused for OpenRouter's own error; VoiceError when
+    attribution headers. `timeout` is the longest silence; an answer that
+    keeps coming may take twice that. _Refused for OpenRouter's own error; VoiceError when
     there is no answer, with `sent` when the request had left."""
     from llm.providers.openrouter import attribution_headers
 
@@ -240,14 +265,15 @@ def _call(method: str, path: str, *, key: str = "", query: dict | None = None, b
         data = json.dumps(body, ensure_ascii=False).encode("utf-8")
         headers["Content-Type"] = "application/json"
     request = urllib.request.Request(url, data=data, headers=headers, method=method)
+    deadline = _clock() + 2 * timeout
     try:
         with _opener(url).open(request, timeout=timeout) as answer:
-            got = answer.read(MAX_BYTES + 1)
+            got = _body(answer, MAX_BYTES + 1, deadline)
             kind = (answer.headers.get("Content-Type") or "").strip().lower()
             answer_headers = answer.headers
     except urllib.error.HTTPError as e:
         try:
-            raw = e.read(1024 * 1024)
+            raw = _body(e, 1024 * 1024, deadline)
         except (OSError, http.client.HTTPException):
             raw = b""
         _code, words, meta = _error_in(raw, key) or (None, "", {})
@@ -632,6 +658,12 @@ def _free_turn() -> None:
         _free_next[0] = max(_clock(), _free_next[0]) + FREE_GAP_S
 
 
+# How OpenRouter says that no host does what a request asks for ("No endpoints
+# found that support ..."). A model that is gone or blocked by the person's
+# privacy settings is worded without it, and is not asked for again.
+_NO_TIMES = re.compile(r"timestamp|granularit|requested parameter|endpoints found that", re.I)
+
+
 def _ask(key: str, model: Model, body: dict) -> tuple[bytes, str, bool]:
     """One piece of text spoken: (answer, content type, whether character
     times were asked for). At most one second try, only where nothing can
@@ -648,7 +680,7 @@ def _ask(key: str, model: Model, body: dict) -> tuple[bytes, str, bool]:
             if tried:
                 raise _plain(e, model, sent) from None
             tried = True
-            if e.status == 404 and not e.inside and "timestamp_granularities" in body:
+            if e.status == 404 and not e.inside and "timestamp_granularities" in body and _NO_TIMES.search(e.message):
                 # No host serves it with times right now: plain sound then.
                 body = {k: v for k, v in body.items() if k != "timestamp_granularities"}
                 continue
@@ -659,15 +691,17 @@ def _ask(key: str, model: Model, body: dict) -> tuple[bytes, str, bool]:
 
 
 def _sound(data: bytes, kind: str, model: Model) -> bytes:
-    """The sound file in an answer: raw pcm gets its WAV header, an mp3 or
-    WAV is as it came. VoiceError for anything that is not sound."""
+    """The sound file in an answer: raw pcm gets its WAV header, anything
+    else is as it came (wav.save_answers refuses what is no sound). Only
+    what is said to be pcm, or said to be nothing, is taken as raw: another
+    file read as samples is loud noise."""
     from voice import wav
 
     head = kind.split(";")[0].strip()
     if not data or head.startswith("text/") or "json" in head:
         raise VoiceError(NO_SPEECH, "refused")
-    if wav._is_wav(data) or model.ask != "pcm":
-        return data              # wav.save_answers refuses what is no sound
+    if model.ask != "pcm" or head not in ("", "audio/pcm") or wav.says_its_format(data):
+        return data
     rate = re.search(r"rate=(\d{4,6})\b", kind)
     out = io.BytesIO()
     with wave.open(out, "wb") as w:
@@ -708,6 +742,42 @@ def _times(value, text: str) -> tuple[list[str], list[float], list[float]] | Non
     return chars, starts, ends
 
 
+def _possible(times: tuple, seconds: float) -> bool:
+    """Whether character times can be those of a sound this long. All equal,
+    negative or in milliseconds, they would put every caption at its start
+    or its end: Whisper times the line then."""
+    first, last = min(times[1]), max(times[2])
+    return first > -0.1 and last < seconds + 0.5 and last - first > 0.01
+
+
+def _request_key(body: dict) -> str:
+    return hashlib.sha256(json.dumps([base_url(), body], sort_keys=True).encode()).hexdigest()
+
+
+def _keep(finished: list[tuple[str, Path, tuple | None]]) -> None:
+    """The parts of a long text spoken before one failed, for the next try."""
+    now = _clock()
+    with _kept_lock:
+        for request, path, times in finished:
+            try:
+                _kept_parts[request] = (now, path.read_bytes(), times)
+            except OSError:
+                pass             # it is asked for again then
+        total = sum(len(part[1]) for part in _kept_parts.values())
+        for request, (when, sound, _times_) in list(_kept_parts.items()):
+            if now - when > KEEP_S or total > KEEP_BYTES:
+                total -= len(sound)
+                del _kept_parts[request]
+
+
+def _take(request: str) -> tuple[bytes, tuple | None] | None:
+    """A kept part, given out once: speaking the same text again after it
+    worked makes a new take."""
+    with _kept_lock:
+        part = _kept_parts.pop(request, None)
+    return part[1:] if part and _clock() - part[0] <= KEEP_S else None
+
+
 def _read(answer: bytes, kind: str, text: str, model: Model) -> tuple[bytes, tuple | None]:
     """(sound file, character times or None) of one answer."""
     if "json" not in kind:
@@ -722,12 +792,13 @@ def _read(answer: bytes, kind: str, text: str, model: Model) -> tuple[bytes, tup
 
 
 def speak(data_dir, text: str, language: str, native: str, out: Path, *, speed: float = 1.0,
-          timed: bool = False) -> tuple[int, dict | None]:
+          timed: bool = False, count: dict | None = None) -> tuple[int, dict | None]:
     """Speak `text` with "<model>|<voice>" into `out` (16-bit PCM WAV).
     Returns (sample rate, alignment): {"characters", "starts", "ends"} of the
     text when `timed` and the model gives them, else None. A VoiceError
     carries `sent`: the characters that may have been billed, those of the
-    parts already spoken included."""
+    parts already spoken included. `count` is given the same as "sent" when
+    it worked: less than the text when parts of a failed try were used."""
     from core.paths import discard
     from voice import wav
     from voice.engines.elevenlabs import parts_of
@@ -749,6 +820,7 @@ def speak(data_dir, text: str, language: str, native: str, out: Path, *, speed: 
     starts: list[float] = []
     ends: list[float] = []
     made: list[Path] = []
+    finished: list[tuple[str, Path, tuple | None]] = []
     try:
         for n, piece in enumerate(parts_of(text, part_limit(model, language, pace, timed))):
             body: dict = {"model": model.id, "input": piece, "voice": voice, "response_format": model.ask}
@@ -759,19 +831,35 @@ def speak(data_dir, text: str, language: str, native: str, out: Path, *, speed: 
                 body["provider"] = {"options": {provider: {field: model.language_code(language)}}}
             if timed:
                 body["timestamp_granularities"] = ["character"]
-            try:
-                answer, kind, timed = _ask(key, model, body)
-            except VoiceError as e:
-                e.sent += done
-                raise
-            done += len(piece)
+            request = _request_key(body)
             part = out.with_name(f"{out.name}.{n}.part.wav")
             made.append(part)
-            try:
-                sound, times = _read(answer, kind, piece, model)
-                _rate, seconds = wav.save_answers([sound], part)
-            except (VoiceError, wav.NotAudio):
-                raise VoiceError(NO_SPEECH, "refused", sent=done) from None
+            kept = _take(request)
+            if kept:
+                part.write_bytes(kept[0])
+                times, seconds = kept[1], wav.info(part)[1]
+            else:
+                try:
+                    answer, kind, timed = _ask(key, model, body)
+                except VoiceError as e:
+                    e.sent += done
+                    _keep(finished)
+                    raise
+                done += len(piece)
+                try:
+                    sound, times = _read(answer, kind, piece, model)
+                    rate, seconds = wav.save_answers([sound], part)
+                except (VoiceError, wav.NotAudio):
+                    _keep(finished)
+                    raise VoiceError(NO_SPEECH, "refused", sent=done) from None
+                if times is not None and not _possible(times, seconds):
+                    times = None
+                if times is not None:
+                    # The times count from the speech, not from the silence an
+                    # mp3 can start with.
+                    late = wav.unstated_delay(sound) / rate
+                    times = (times[0], [t + late for t in times[1]], [t + late for t in times[2]])
+            finished.append((request, part, times))
             if times is None:
                 aligned = False
             elif aligned:
@@ -792,6 +880,8 @@ def speak(data_dir, text: str, language: str, native: str, out: Path, *, speed: 
             raise VoiceError(NO_SPEECH, "refused", sent=done)
         rate, _seconds = wav.info(whole)
         whole.replace(out)
+        if count is not None:
+            count["sent"] = done
     finally:
         for path in made:
             discard(path)

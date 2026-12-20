@@ -532,7 +532,10 @@ is why.
 
 ### `POST /jobs/{id}/retry`
 
-Re-queue a failed job with its original settings.
+Re-queue a failed job with its original settings. A dub in an ElevenLabs or OpenRouter voice is run
+again only for the Clips Kitty app itself (403 for anyone else, and nothing is queued), as
+`POST /translate` starts one. A dub in such a voice that the app was closed in the middle of is not
+queued again at the next start: it ends as `failed` and waits for a retry.
 
 ### `DELETE /jobs/{id}`
 
