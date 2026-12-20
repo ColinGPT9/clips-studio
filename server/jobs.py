@@ -252,6 +252,7 @@ class Worker(threading.Thread):
                     "started": time.time(), "fraction": 0.0, "stage": "", "label": "Starting",
                 }
             payload = json.loads(job["payload"])
+            vid = None
             # One log file per job, so a batch that ran overnight is still
             # diagnosable in the morning: the 400-line in-memory ring holds
             # minutes, and a failure six videos ago scrolled away long before
@@ -315,6 +316,7 @@ class Worker(threading.Thread):
                     # model downloaded every video in it.
                     self._check_plan(db, cfg, payload)
                     self._check_local_model(db, vid, cfg["llm"], payload)
+                    self._check_local_server(db, vid, cfg["llm"], payload)
                     # Never race a half-written prefetch of THIS video; once it's
                     # settled, kick off the download of the NEXT queued video so
                     # it overlaps this job's GPU work.
@@ -483,6 +485,10 @@ class Worker(threading.Thread):
                         message = f"{REINSTALL_HINT}\n\n{message}"
                     elif torch_short_of_memory(e):
                         message = f"{LOW_MEMORY_HINT}\n\n{message}"
+                if job["type"] == "process" and vid:
+                    # Else the Dashboard's list says "queued" or "transcribed"
+                    # for good. One that got further (done) is left alone.
+                    db.fail_unfinished_video(vid)
                 db.finish_job(job["id"], "failed", message[:2000])
                 self._announce(db, job, "failed", message[:500])
             finally:
@@ -781,6 +787,8 @@ class Worker(threading.Thread):
         voice_checked = False
         dub_problems: list[str] = []
         stale: list[str] = []       # clips whose caption words changed while they were translating
+        ai_failed: list = []        # why the AI could not translate (LLMError), across the clips
+        saved = 0
 
         def reporter(index: int):
             """Per-clip progress folded into one 0..1 bar across the batch, so
@@ -839,8 +847,10 @@ class Worker(threading.Thread):
                 results = publish.translate_only(
                     lines, languages, llm,
                     terms=terms, source_language=src_lang, post=post, keep=keep,
-                    on_progress=on_progress,
+                    on_progress=on_progress, failed=ai_failed,
                 )
+                if ai_failed and not results:
+                    continue
                 # Read again just before saving: an editor export taken in
                 # meanwhile may have given the clip new caption words (KC,
                 # kitty_editor.intake.follow_captions). Translations of the
@@ -857,6 +867,7 @@ class Worker(threading.Thread):
                         _json.dumps(entry["lines"], ensure_ascii=False),
                         _json.dumps(entry.get("post") or {}, ensure_ascii=False),
                     )
+                saved += len(results)
                 print(f"      Translated clip {clip_id} into {len(results)} language(s) — ready to review")
                 continue
 
@@ -906,16 +917,32 @@ class Worker(threading.Thread):
                 style=payload.get("style") or None,
                 on_progress=on_progress,
                 problems=dub_problems,
+                failed=ai_failed,
             )
         if stage != "translate":
             print(f"      Multilingual publish complete: {len(written)} file(s) in {folder}")
+        stale_text = ""
         if stale:
             # The other clips' translations are saved; the job says which
             # were not, so the person translates them again from the new words.
             names = ", ".join(f'"{name}"' for name in stale)
-            raise RuntimeError(
+            stale_text = (
                 f"The captions of {names} were changed in the editor while translating, so those "
                 "translations were not saved. Translate again to use the new words.")
+        if ai_failed:
+            # The AI could not be reached or refused. The original words are
+            # never kept as if they were a translation; what was finished is.
+            from llm.providers.base import LLMError
+
+            said = [e.message for e in ai_failed]
+            if saved:
+                said.append("The translations finished before that are saved.")
+            if written:
+                said.append("The other files were made.")
+            raise LLMError(ai_failed[0].kind, " ".join(dict.fromkeys(
+                [*said, *([stale_text] if stale_text else []), *dub_problems])))
+        if stale_text:
+            raise RuntimeError(stale_text)
         if dub_problems:
             # A voice the person picked could not speak (their voice app was
             # closed during the job, say). The other files are written; the
@@ -1182,6 +1209,37 @@ class Worker(threading.Thread):
             # _with_usable_model finds the model that arrived meanwhile.
             return
         raise missing_model(configured)
+
+    @staticmethod
+    def _check_local_server(db: StateDB, vid: str | None, llm_cfg: dict, payload: dict) -> None:
+        """A job on the person's own local server (Settings > Advanced
+        settings) is checked before anything is downloaded: nothing answering
+        at its address ends the job now, saying so. Never a switch to another
+        AI. Same skips as _check_local_model: the jobs that need no model."""
+        from llm.spec import LOCAL_SERVER, parse_spec
+
+        if parse_spec(llm_cfg.get("backend") or "")[0] != LOCAL_SERVER:
+            return
+        if payload.get("pipeline") and not payload.get("longform"):
+            return
+        longform = payload.get("longform") or {}
+        if longform.get("mode") == "edited_stream":
+            made = vid and not payload.get("force") and db.shorts_made(vid)
+            if not longform.get("shorts") or made:
+                return
+        if (vid and not payload.get("longform") and not payload.get("force")
+                and db.shorts_made(vid)):
+            return
+        from llm.providers import http
+        from llm.providers import local_server as ls
+        from llm.providers.base import LLMError
+
+        try:
+            target = ls.target_in_use(llm_cfg.get("data_dir"))
+        except ls.NotAllowed as e:
+            raise LLMError(e.kind, str(e)) from None
+        if not ls.reachable(target):
+            raise LLMError("network", http.NOT_RUNNING)
 
     def _span(self, job_id: int) -> tuple[float, float] | None:
         with self._progress_lock:

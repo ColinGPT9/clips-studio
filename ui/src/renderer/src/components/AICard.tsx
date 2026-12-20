@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { api, errorText } from '../lib/api'
-import { clearAISetupHint, peekAISetupHint } from '../lib/aiSetup'
+import { AI_CHANGED, clearAISetupHint, peekAISetupHint, tellAIChanged } from '../lib/aiSetup'
 import { t } from '../lib/i18n'
 import type { AIModel, AIProvider, AISignIn, AIStatus } from '../lib/types'
 import { onKeyChanged, tellKeyChanged } from '../lib/openRouterVoice'
@@ -28,7 +28,8 @@ import { forgetAIStatus } from '../lib/useAIStatus'
  */
 
 type Job = 'ai' | 'stt'
-type Tier = 'local' | 'recommended' | 'direct'
+// 'none': the person's own local server (Advanced settings) picks the clips.
+type Tier = 'local' | 'recommended' | 'direct' | 'none'
 type Run = (fn: () => Promise<AIStatus | null>, done?: string | (() => string)) => Promise<boolean>
 
 const openRouterKey = (s: AIStatus | null): boolean => !!s?.providers.find((p) => p.id === 'openrouter')?.has_key
@@ -45,12 +46,18 @@ export default function AICard({ onOpenModels }: { onOpenModels?: () => void }):
   useEffect(clearAISetupHint, [])
 
   useEffect(() => {
-    api
-      .ai()
-      .then(setStatus)
-      .catch(() => {
-        /* engine not up yet */
-      })
+    const read = (): void => {
+      api
+        .ai()
+        .then(setStatus)
+        .catch(() => {
+          /* engine not up yet */
+        })
+    }
+    read()
+    // The Local server switch in Advanced settings changes the app's AI too.
+    window.addEventListener(AI_CHANGED, read)
+    return () => window.removeEventListener(AI_CHANGED, read)
   }, [])
 
   // The Voice card below saves the same OpenRouter key.
@@ -79,6 +86,7 @@ export default function AICard({ onOpenModels }: { onOpenModels?: () => void }):
       if (next && openRouterKey(next) !== openRouterKey(status)) tellKeyChanged('ai')
       if (done) setNotice(typeof done === 'function' ? done() : done)
       forgetAIStatus() // the OpenRouter suggestions elsewhere follow the new choice
+      if (next) tellAIChanged() // the Local server section follows
       return true
     } catch (e) {
       setError(errorText(e))
@@ -105,7 +113,15 @@ export default function AICard({ onOpenModels }: { onOpenModels?: () => void }):
         </p>
       </div>
 
+      {status.active.server && (
+        <p className="text-xs text-muted">
+          {t('Clips Kitty is using your local server')} ({status.active.model}).{' '}
+          {t('Change it in Advanced settings, or choose an AI here to stop using it.')}
+        </p>
+      )}
+
       <JobChoice
+        key={status.active.server ? 'server' : 'app'}
         job="ai"
         title={t('Clip picking, titles and the assistant')}
         status={status}
@@ -153,6 +169,7 @@ function JobChoice({
 
   const initial = (): { tier: Tier; direct: string } => {
     const wanted = job === 'ai' ? hint : ''
+    if (job === 'ai' && !wanted && status.active.server) return { tier: 'none', direct: direct[0]?.id ?? '' }
     if (!wanted && activePlan) return { tier: 'direct', direct: activePlan.group }
     const pick = usable.find((p) => p.id === (wanted || activeId))
     if (!pick) return { tier: 'local', direct: direct[0]?.id ?? '' }

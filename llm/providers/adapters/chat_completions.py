@@ -5,7 +5,7 @@ import json
 
 from llm.base import ChatTurn, ToolCall
 from llm.providers.base import LLMError, ModelInfo, ProviderSpec
-from llm.providers.http import send
+from llm.providers.http import CONTEXT_TOO_SMALL, send
 
 # How long an answer may run, as the Anthropic adapter has always said and
 # Ollama's num_predict does locally. Without it a model stuck repeating itself
@@ -39,7 +39,9 @@ def _formats(json_mode: bool, schema: dict | None) -> list[dict | None]:
 
 
 def generate(spec: ProviderSpec, key: str, model: str, prompt: str, *,
-             json_mode: bool = False, schema: dict | None = None) -> str:
+             json_mode: bool = False, schema: dict | None = None, least_tokens: int = 0) -> str:
+    """`least_tokens` (a local server only): the fewest tokens `prompt` can
+    come to; 0 works it out from its length."""
     formats = _formats(json_mode, schema)
     start = _working_format.get((spec.id, model), 0) if len(formats) > 1 else 0
     last: LLMError | None = None
@@ -49,7 +51,7 @@ def generate(spec: ProviderSpec, key: str, model: str, prompt: str, *,
         if formats[index]:
             body["response_format"] = formats[index]
         try:
-            data = send(spec, key, "POST", "/chat/completions", json_body=spec.body_extras(body))
+            data = _send_generate(spec, key, body)
         except LLMError as e:
             # Only a refusal of the format is worth another try with a looser
             # one. The prompt asks for the same JSON either way, and every
@@ -58,6 +60,9 @@ def generate(spec: ProviderSpec, key: str, model: str, prompt: str, *,
                 raise
             last = e
             continue
+        if spec.local:
+            _check_room(spec, data, least_tokens or _least_tokens(len(prompt), CHARS_PER_TOKEN),
+                        json_wanted=len(formats) > 1, looser_left=index == 0 and bool(schema))
         if formats[index] and formats[index].get("type") == "json_schema" and index + 1 < len(formats) \
                 and _choice(spec, data).get("finish_reason") == "length":
             # Held to the schema, the model ran to the output limit: stuck
@@ -70,6 +75,80 @@ def generate(spec: ProviderSpec, key: str, model: str, prompt: str, *,
         _working_format[(spec.id, model)] = index
         return _text(spec, data)
     raise last or LLMError("rejected", f"{spec.label} refused every way of asking for this answer.")
+
+
+def _send_generate(spec: ProviderSpec, key: str, body: dict) -> dict:
+    try:
+        return send(spec, key, "POST", "/chat/completions", json_body=spec.body_extras(body))
+    except LLMError as e:
+        # A local server may cap the output limit below what is asked; asked
+        # again with the old limit, as chat already does. Cloud: unchanged.
+        if not (spec.local and _limit_refused(e)):
+            raise
+        return send(spec, key, "POST", "/chat/completions",
+                    json_body=spec.body_extras({**body, "max_tokens": CHAT_FALLBACK_TOKENS}))
+
+
+# ---- a local server's context length ------------------------------------------
+#
+# Ollama's /v1 (4,096 by default) doesn't refuse a prompt that is too long: it
+# drops part of it and answers 200. Measured: an 8,478-token prompt became
+# 2,051, the model never saw the tool list, and said so with confidence. The
+# only sign is usage.prompt_tokens. English is 3 to 5 characters a token and
+# other languages fewer, so a count below these can't be the whole prompt.
+CHARS_PER_TOKEN = 6
+# Looser with tools: some chat templates write the list more compactly.
+CHARS_PER_TOKEN_TOOLS = 8
+# A short prompt fits anywhere; only a long one is worth judging.
+CHECKED_CHARS = 8000
+
+TOOLS_CUT = ("The model didn't get everything Clips Kitty sent it, so it can't use AI Chat's tools. Press Test "
+             "in Settings > Advanced settings to see why.")
+RAN_ON = "The model kept writing without finishing its answer. Try again, or pick another model."
+
+
+def _least_tokens(chars: int, per_token: int) -> int:
+    return chars // per_token if chars >= CHECKED_CHARS else 0
+
+
+def _usage(data: dict, name: str) -> int:
+    usage = data.get("usage")
+    value = usage.get(name) if isinstance(usage, dict) else 0
+    return value if isinstance(value, int) else 0
+
+
+def _prompt_cut(data: dict, least: int) -> bool:
+    return 0 < _usage(data, "prompt_tokens") < least
+
+
+def _check_room(spec: ProviderSpec, data: dict, least: int, json_wanted: bool = False,
+                looser_left: bool = False) -> None:
+    """Raise when a local model's context was too short: the prompt was cut,
+    or the answer stopped before the limit it was given with nothing usable
+    (no text, or half a JSON answer). `looser_left`: the strict format was
+    used and a looser one is still to be tried, which is the fix for a model
+    that ran on to the limit."""
+    if _prompt_cut(data, least):
+        raise LLMError("bad_response", CONTEXT_TOO_SMALL)
+    choice = _choice(spec, data)
+    message = choice.get("message") or {}
+    if choice.get("finish_reason") != "length":
+        return
+    written = _usage(data, "completion_tokens")
+    # Up to the output limit: more room for the prompt would not help. Less
+    # than that: the context ran out.
+    if written >= CHAT_FALLBACK_TOKENS or (looser_left and not written):
+        if not looser_left and not _content(message.get("content")).strip():
+            raise LLMError("bad_response", RAN_ON)
+    elif not _content(message.get("content")).strip() or (json_wanted and written):
+        raise LLMError("bad_response", CONTEXT_TOO_SMALL)
+
+
+def forget_format(provider: str, model: str = "") -> None:
+    """Ask a (provider, model) for the strictest format again next time: its
+    server may have been swapped behind the same address."""
+    for key in [k for k in _working_format if k[0] == provider and (not model or k[1] == model)]:
+        _working_format.pop(key, None)
 
 
 def chat(spec: ProviderSpec, key: str, model: str, messages: list[dict], tools: list[dict]) -> ChatTurn:
@@ -85,6 +164,11 @@ def chat(spec: ProviderSpec, key: str, model: str, messages: list[dict], tools: 
         data = send(spec, key, "POST", "/chat/completions", json_body=spec.body_extras(body))
     choice = _choice(spec, data)
     message = choice.get("message") or {}
+    if spec.local:
+        _check_room(spec, data, 0)
+        if not message.get("tool_calls") and _prompt_cut(data, _least_tokens(
+                len(json.dumps(body["messages"])) + len(json.dumps(tools or [])), CHARS_PER_TOKEN_TOOLS)):
+            raise LLMError("bad_response", TOOLS_CUT)
     if choice.get("finish_reason") == "length" and message.get("tool_calls"):
         # A tool call cut off mid-way has half its arguments: running it would
         # fail with a message about the wrong thing ("Give exactly one of...").

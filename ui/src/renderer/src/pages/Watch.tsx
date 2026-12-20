@@ -247,8 +247,9 @@ export default function Watch({
             // the user has allowed it in Settings → AI; say so here, where a
             // watch would otherwise just fail.
             const plan = aiStatus.signin?.find((s) => s.id === aiStatus.active.provider)
-            const label =
-              plan?.label ??
+            const label = aiStatus.active.server
+              ? t('Local server')
+              : plan?.label ??
               aiStatus.providers.find((p) => p.id === aiStatus.active.provider)?.label ??
               aiStatus.active.provider
             return (
@@ -257,8 +258,8 @@ export default function Watch({
                   {t('AI')}:{' '}
                   <span className="text-ink">
                     {label} · {aiStatus.active.model}
-                  </span>{' '}
-                  ({plan ? t('your plan') : t('your own key')})
+                  </span>
+                  {!aiStatus.active.server && <> ({plan ? t('your plan') : t('your own key')})</>}
                 </p>
                 {plan && !plan.automation_allowed && (
                   <p className="text-xs text-amber-400">

@@ -35,6 +35,7 @@ import WoopSocialCard from '../components/WoopSocialCard'
 import YouTubeCard from '../components/YouTubeCard'
 import ConnectedAccountsCard from '../components/ConnectedAccountsCard'
 import RemoteRenderCard from '../components/RemoteRenderCard'
+import LocalServerCard from '../components/LocalServerCard'
 import ExportSettingsCard from '../components/ExportSettingsCard'
 import StorageLocationCard from '../components/StorageLocationCard'
 import { openStorageCard } from '../lib/storageLocation'
@@ -867,6 +868,9 @@ export default function Settings(): JSX.Element {
         <h3 className="font-semibold">{t('Advanced settings')}</h3>
         <MinScoreSetting />
         <YouTubeCookiesSetting />
+        {/* An AI app the person already runs (LM Studio and others, #363).
+            Closed: the normal setup is the AI card above. */}
+        <LocalServerCard />
         <p className="text-xs text-muted border-t border-raised/60 pt-3">{t('For multi-PC setups')}</p>
         <RemoteRenderCard />
       </div>

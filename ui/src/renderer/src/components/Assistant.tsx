@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
-import { openAISetup } from '../lib/aiSetup'
+import { SERVER_ID } from '../lib/agentModels'
+import { AI_CHANGED, openAISetup } from '../lib/aiSetup'
 import { api, type AgentModelList, type EditorShape } from '../lib/api'
 import {
   afterStoppedRun,
@@ -76,6 +77,9 @@ export default function Assistant({
   // The box's model list and what it is set to. Its own choice, kept by the
   // engine (PUT /agent/model), never the app's model.
   const [models, setModels] = useState<AgentModelList | null>(null)
+  // Another source was chosen in the picker but no model from it yet. Asking
+  // now would go to the model in use while the panel names the other AI.
+  const [unpicked, setUnpicked] = useState(false)
   const [loadingModels, setLoadingModels] = useState(true)
   // The conversation is shared by every page's box (lib/assistantChat), so
   // it carries over when you change page; only the half-typed input is this
@@ -146,12 +150,17 @@ export default function Assistant({
 
   // The list can take a few seconds (each provider with a key is asked), so
   // the box checks its current model first and the list fills in after.
+  const listSeq = useRef(0)
   const loadModels = useCallback((): void => {
     const seq = pickSeq.current
+    // Only the newest list counts: one asked for before the app's AI was
+    // changed can come back last.
+    const mine = ++listSeq.current
     setLoadingModels(true)
     api
       .agentModels()
       .then((list) => {
+        if (mine !== listSeq.current) return
         setModels(list)
         // The first usable model, in order, when the remembered one is gone.
         if (list.default && seq === pickSeq.current) checkStatus(list.default)
@@ -159,12 +168,26 @@ export default function Assistant({
       .catch(() => {
         /* engine not answering: the status line already says so */
       })
-      .finally(() => setLoadingModels(false))
+      .finally(() => {
+        if (mine === listSeq.current) setLoadingModels(false)
+      })
   }, [checkStatus])
 
   useEffect(() => {
-    checkStatus()
-    loadModels()
+    const read = (): void => {
+      checkStatus()
+      loadModels()
+    }
+    read()
+    // The app's AI was changed in Settings: the box follows it at once,
+    // unless it has a choice of its own. Counted like a pick, so a slow
+    // answer asked for before the change can't put the old model back.
+    const follow = (): void => {
+      pickSeq.current += 1
+      read()
+    }
+    window.addEventListener(AI_CHANGED, follow)
+    return () => window.removeEventListener(AI_CHANGED, follow)
   }, [checkStatus, loadModels])
 
   const chooseModel = async (spec: string): Promise<void> => {
@@ -194,6 +217,7 @@ export default function Assistant({
       disabled={busy}
       onChoose={(spec) => void chooseModel(spec)}
       onOpen={loadModels}
+      onUnpicked={setUnpicked}
     />
   )
 
@@ -326,6 +350,7 @@ export default function Assistant({
     // Read from the store, not this render: another page's box may be busy.
     const now = chatState()
     if (now.busy) return
+    if (unpicked && !options.remake) return // the line above the box says why
     const video = options.remake ?? (now.attached && !now.attached.checking ? now.attached : null)
     const text = options.remake ? '' : input.trim()
     // With a video attached the words are optional: none means "Clip this video".
@@ -436,7 +461,7 @@ export default function Assistant({
         // Nothing was done with it: the chip comes back for another try.
         if (!options.remake && !chatState().attached) updateChat({ attached: video })
       }
-      addTurn({ role: 'assistant', text: String(e).replace(/^Error:\s*/, '') })
+      addTurn({ role: 'assistant', text: t(String(e).replace(/^Error:\s*/, '')) })
     } finally {
       stopProgress()
       setBusy(false)
@@ -537,10 +562,14 @@ export default function Assistant({
                 {' '}
                 <button
                   className="text-accent hover:underline"
-                  title={t('Opens Settings → AI, where you add your key or sign in.')}
+                  title={
+                    settingsFor === SERVER_ID
+                      ? t('Opens Settings at Local server, in Advanced settings.')
+                      : t('Opens Settings → AI, where you add your key or sign in.')
+                  }
                   onClick={() => openAISetup(settingsFor)}
                 >
-                  {t('Add your key in Settings')}
+                  {settingsFor === SERVER_ID ? t('Open Advanced settings') : t('Add your key in Settings')}
                 </button>
               </>
             )}
@@ -781,6 +810,12 @@ ${t('It stays on your PC. Nothing is uploaded.')}`}
         </p>
       )}
 
+      {unpicked && (
+        <p className="mt-2 shrink-0 text-xs text-warn" role="status" data-chat-unpicked>
+          {t('Choose a model in the second list at the top before you ask.')}
+        </p>
+      )}
+
       <div className="flex gap-2 mt-3 shrink-0">
         <button
           type="button"
@@ -814,7 +849,7 @@ ${t('It stays on your PC. Nothing is uploaded.')}`}
         <MicButton disabled={busy || ready === null} onText={putDictated} onNote={setMicNote} />
         <button
           className="btn-accent !py-1"
-          disabled={busy || (!input.trim() && !attached) || Boolean(attached?.checking)}
+          disabled={busy || unpicked || (!input.trim() && !attached) || Boolean(attached?.checking)}
           onClick={() => void send()}
         >
           {busy ? t('Working…') : t('Ask')}

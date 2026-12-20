@@ -8,6 +8,9 @@ vendor. A bare "gemma:7b" is a local model, as load_config has always read it.
 """
 
 LOCAL = "ollama"
+# An OpenAI-compatible server the person already runs on this PC or their
+# home network (LM Studio, Jan, llama-server...): llm/providers/local_server.py.
+LOCAL_SERVER = "local_server"
 
 
 def parse_spec(spec: str) -> tuple[str, str]:
@@ -21,3 +24,11 @@ def parse_spec(spec: str) -> tuple[str, str]:
 def is_local(spec: str) -> bool:
     """True for Ollama, including an empty spec: the app's default is local."""
     return parse_spec(spec)[0] == LOCAL
+
+
+def on_this_network(spec: str) -> bool:
+    """True when the model runs on this PC or the person's own network: Ollama
+    or their local server. Nothing is billed and nothing goes to a cloud
+    service. `is_local` keeps meaning Ollama, so every Ollama branch is
+    unchanged."""
+    return parse_spec(spec)[0] in (LOCAL, LOCAL_SERVER)

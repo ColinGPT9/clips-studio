@@ -593,3 +593,98 @@ copied. Your AI keys are not in that folder, so you enter them again.
   now.
 - If `paths.data_dir` is set in settings.yaml, or the `CLIPS_STUDIO_DATA_DIR` setting is used, the
   card shows that folder and can't move it.
+
+## Use an AI app you already run (LM Studio and others)
+
+Clips Kitty runs its AI with Ollama, set up for you; you don't need anything here. This is for
+people who already run another AI app on their PC or home network, such as LM Studio, Jan,
+llama.cpp's llama-server or KoboldCpp, and want Clips Kitty to use it instead. Clips Kitty doesn't
+install, download or start any of these: it only connects to one that is already running.
+
+### Set it up
+
+1. In your AI app, load a model and start its server. In LM Studio that is the Developer tab, then
+   **Start Server**.
+2. In Clips Kitty, open **Settings**, then **Advanced settings** near the bottom, then **Local
+   server (LM Studio and others)**.
+3. **Address** starts as `http://127.0.0.1:1234`, LM Studio's own. The line under the field lists
+   the usual ports of other apps:
+
+   | App | Address |
+   |---|---|
+   | LM Studio | `http://127.0.0.1:1234` |
+   | Jan | `http://127.0.0.1:1337` |
+   | KoboldCpp | `http://127.0.0.1:5001` |
+   | llama-server | `http://127.0.0.1:8080` |
+   | Ollama (raise its context length first, see below) | `http://127.0.0.1:11434` |
+
+4. If your server asks for a key, tick **This server needs a key**, paste it and press Enter. Most
+   don't.
+5. Pick a model from the list (**Refresh** asks the server again), then press **Test**.
+6. When the test is green, turn on **Use for clip picking and AI Chat**. Until a model is picked the
+   switch is greyed out and says "Pick a model first, then press Test."
+
+If you type an address that can't be used, the reason shows right under the field and what you
+typed stays there, so you can fix it. While your server isn't answering, the section's title says
+"in use, not answering" instead of a green "in use".
+
+From then on clip picking, titles, translation and AI Chat use your server. The Dashboard and the
+sidebar show "Local server" with the model's name, and the AI card says your local server is in
+use. Choosing any AI in the AI card, or a model on the Models page, stops using it; turning the switch off goes back to the AI you
+used before. AI Chat moves with it, also when you had picked a model in AI Chat yourself: that pick
+is back once the server is off. You can still pick another model in AI Chat while the server is on.
+
+### What Test checks
+
+- **Your local server is answering:** something answers at the address.
+- **Models found:** the server lists your model. If it says Clips Kitty can't use the model names,
+  rename the model in your server app with only letters, numbers, dots, dashes and underscores: names
+  with spaces, brackets or backslashes don't work. llama-server may use the model file's whole path as
+  the name; start it with `--alias` and a short name, such as `--alias my-model`.
+- **Clip picking will work:** the model answered in the form Clips Kitty needs to pick clips. If
+  it says the model can't pick clips, try a bigger or newer model (instruct models of 7B or more
+  usually manage it). If it says the context length is too short, see the next part.
+- **AI Chat can use the model:** the model can use tools, which AI Chat needs. If not, clip
+  picking still works; for AI Chat pick a model your server app marks for tool use.
+
+The first answer can take a minute while your server loads the model.
+
+### If it says the context length is too short
+
+The context length is how much text the model can read at once. Many apps start at 4096, which is
+less than one part of a video. Set it to **8192** for clip picking, or **16384** to use AI Chat too,
+then press **Test** again. A longer one uses more graphics memory.
+
+- **LM Studio:** the **Context Length** setting when you load the model.
+- **llama-server:** start it with `-c 16384`.
+- **KoboldCpp:** **Context Size** in its start window.
+- **Ollama:** the **Context length** slider in the Ollama app's settings, or set
+  `OLLAMA_CONTEXT_LENGTH` to `16384` before starting it. If you only want Ollama, you don't need a
+  local server here: choose it in the AI card, and Clips Kitty sets the length for you.
+
+### Good to know
+
+- Only addresses on this PC or your home network are accepted (127.x, localhost, 10.x,
+  172.16 to 172.31.x, 192.168.x, and names ending in .local). An internet address is refused: for
+  cloud AI, use the AI card. A VPN address such as Tailscale's 100.x isn't accepted either; use the
+  other PC's home-network address.
+- The connection is plain http, so the key and your transcripts travel unencrypted on your
+  network. Use it on a network you trust.
+- If your server stops before the clips have their titles, the job stops and says the server isn't
+  answering. After that it isn't needed: the clips are finished without it. Clips Kitty never switches to another AI by itself. Start the server and make clips
+  again; a watched channel tries again later by itself.
+- Translating and dubbing stop the same way when the server isn't running or refuses the key, and the
+  original words are never saved as if they were a translation. Text you already have translated can
+  still be exported with the server off.
+- If the model keeps answering in a form Clips Kitty can't read, the job stops and says so instead
+  of making clips at random.
+- Two things keep their own AI, as they do when you use cloud AI: Marketplace pipelines (their
+  titles fall back to plain ones) and the clip-update texts, which keep using a Gemma model in
+  Ollama if one is installed.
+- The key and the Test results belong to one server: enter another address or port and Clips Kitty
+  forgets them, so the key never goes to a server it wasn't meant for. Enter the new one's key if it
+  has one, and press **Test** again.
+- If you change the address and the new server doesn't have the model you picked, the section says
+  so. Pick one from the list; Clips Kitty doesn't choose another by itself.
+- Settings like the model's context length or graphics card use are set in your server app, not in
+  Clips Kitty.

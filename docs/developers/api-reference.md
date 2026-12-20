@@ -4,7 +4,7 @@
 
 API version **1** (`GET /health` → `api_version`). The engine listens on `http://127.0.0.1:8765`. How to call it, with examples and the gotchas, is in [`docs/API.md`](../API.md); what the labels promise is in [API](api.md).
 
-343 routes: **60 stable**, **54 experimental**, 229 internal.
+350 routes: **60 stable**, **54 experimental**, 236 internal.
 
 | Label | Promise |
 |---|---|
@@ -224,7 +224,7 @@ Everything else. Grouped by the first part of the path; the module is where it i
 | Area | Routes | Module |
 |---|---|---|
 | `/agent` | `POST /agent/attachment`<br>`POST /agent/chat`<br>`POST /agent/dictate`<br>`PUT /agent/model`<br>`GET /agent/models`<br>`GET /agent/status` | `server.api` |
-| `/ai` | `GET /ai/providers/{provider_id}/callback/{state}`<br>`POST /ai/providers/{provider_id}/connect`<br>`POST /ai/providers/{provider_id}/stt-check`<br>`GET /ai/signin/{provider_id}`<br>`POST /ai/signin/{provider_id}/automation`<br>`POST /ai/signin/{provider_id}/cancel`<br>`GET /ai/signin/{provider_id}/models`<br>`POST /ai/signin/{provider_id}/sign-out`<br>`POST /ai/signin/{provider_id}/start`<br>`POST /ai/signin/{provider_id}/test` | `server.ai_api` |
+| `/ai` | `GET /ai/local-server`<br>`PUT /ai/local-server`<br>`DELETE /ai/local-server/key`<br>`PUT /ai/local-server/key`<br>`GET /ai/local-server/models`<br>`POST /ai/local-server/test`<br>`POST /ai/local-server/use`<br>`GET /ai/providers/{provider_id}/callback/{state}`<br>`POST /ai/providers/{provider_id}/connect`<br>`POST /ai/providers/{provider_id}/stt-check`<br>`GET /ai/signin/{provider_id}`<br>`POST /ai/signin/{provider_id}/automation`<br>`POST /ai/signin/{provider_id}/cancel`<br>`GET /ai/signin/{provider_id}/models`<br>`POST /ai/signin/{provider_id}/sign-out`<br>`POST /ai/signin/{provider_id}/start`<br>`POST /ai/signin/{provider_id}/test` | `server.ai_api`, `server.local_server_api` |
 | `/animations` | `GET /animations/effect`<br>`GET /animations/preview`<br>`GET /animations/progress`<br>`GET /animations/record` | `server.animations_api` |
 | `/assets` | `GET /assets/library`<br>`GET /assets/library/{file}` | `server.audio_library_api` |
 | `/branding` | `GET /branding`<br>`POST /branding`<br>`POST /branding/asset`<br>`GET /branding/asset/{name}`<br>`DELETE /branding/{profile_id}`<br>`PUT /branding/{profile_id}` | `server.api` |

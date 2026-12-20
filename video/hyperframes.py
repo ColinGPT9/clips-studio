@@ -2088,10 +2088,10 @@ def _median(values: list[float]) -> float | None:
 
 
 def _local(model: str) -> bool:
-    from llm.spec import is_local
+    from llm.spec import on_this_network
 
     try:
-        return is_local(model or "")
+        return on_this_network(model or "")
     except Exception:
         return True
 

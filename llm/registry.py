@@ -25,6 +25,15 @@ def create_backend(llm_config: dict) -> LLMBackend:
             num_ctx=llm_config.get("num_ctx", 8192),
         )
 
+    if provider == "local_server":
+        # A server the person already runs on this PC or their network
+        # (llm/providers/local_server.py). Not in the cloud catalog.
+        if not model:
+            raise ValueError(f"No model in LLM backend spec '{spec}' (expected e.g. 'local_server/<model>')")
+        from llm.providers.local_server import LocalServerBackend
+
+        return LocalServerBackend(model, llm_config.get("data_dir"))
+
     from llm.signin import catalog as signin
 
     if signin.is_signin(provider):

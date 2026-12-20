@@ -5,9 +5,9 @@ every model the person can use, in Colin's order: Ollama (this PC) first, then
 OpenRouter, then each direct provider (tier 3) and plan sign-in. A provider
 with no key is listed too, with "Add your key in Settings".
 
-The box's choice is the box's alone. It is kept in its own flag and never
-touches `llm.backend`, so the model that picks clips, the sidebar switcher and
-the Dashboard chip stay exactly as they were set.
+The box's choice is the box's alone. It is kept in its own flag (two: see
+SERVER_CHOICE_FLAG) and never touches `llm.backend`, so the model that picks
+clips, the sidebar switcher and the Dashboard chip stay exactly as they were set.
 
 Nothing here talks to a provider in a new way. Ollama is asked what it has
 (/api/tags) and what each model can do (/api/show, as agent.can_call_tools
@@ -20,11 +20,16 @@ from __future__ import annotations
 import concurrent.futures
 import threading
 
-from llm.spec import LOCAL, parse_spec
+from llm.spec import LOCAL, LOCAL_SERVER, parse_spec
 
 # The box's own choice, as a full spec ("ollama/gemma4:e4b",
 # "openrouter/google/gemma-4-26b-a4b-it"). Empty: follow the app's model.
 CHOICE_FLAG = "agent_model"
+# The same while the person's own local server is the app's AI (Settings >
+# Advanced settings). "Use for clip picking and AI Chat" moves the box to the
+# server and back, so a pick made on one side of that switch counts on that
+# side only; turning it off gives the box its earlier pick back.
+SERVER_CHOICE_FLAG = "agent_model_local_server"
 
 # How long the list waits for the providers. One that is slower is listed as
 # still loading; its fetch carries on and is cached for the next look.
@@ -37,6 +42,13 @@ COULD_NOT_LIST = "Couldn't load the models. Try again in a moment."
 PLAN_NO_TOOLS = "The box can't use this plan yet. Choose another model."
 OLLAMA_DOWN = "Ollama isn't running, so this PC's models aren't listed."
 OLLAMA_EMPTY = "No models are installed yet. Install one on the Models page."
+LOCAL_SERVER_LABEL = "Local server"
+LOCAL_SERVER_UNTESTED = "Tool use not checked yet. Press Test in Settings > Advanced settings."
+# How long the local server's list is kept while it answers, and how long "it
+# isn't running" is: opening AI Chat with the server stopped must not stall
+# the box on every look, but one that was just started should show.
+LOCAL_SERVER_CACHE_SECONDS = 30.0
+LOCAL_SERVER_DOWN_SECONDS = 5.0
 OLLAMA_NOT_ANSWERING = ("Ollama isn't answering right now, so this PC's models can't be checked. Try again "
                         "in a moment. If it keeps saying this, restart Clips Kitty, or choose a model with "
                         "your own key in the list.")
@@ -67,6 +79,22 @@ def full_spec(spec: str) -> str:
     return f"{provider}/{model}" if model else ""
 
 
+def local_server_turned_on(d) -> None:
+    """The switch was turned on: the box follows it. Its picks from the last
+    time the server was on are forgotten, and so is a server model picked by
+    hand before, which would keep the box on the server once it is off."""
+    d.set_flag(SERVER_CHOICE_FLAG, "")
+    if parse_spec(d.get_flag(CHOICE_FLAG, ""))[0] == LOCAL_SERVER:
+        d.set_flag(CHOICE_FLAG, "")
+
+
+def local_server_changed(d) -> None:
+    """The server in use has another address or model: a server model picked by
+    hand in the box goes, so the box uses the one the section names."""
+    if parse_spec(d.get_flag(SERVER_CHOICE_FLAG, ""))[0] == LOCAL_SERVER:
+        d.set_flag(SERVER_CHOICE_FLAG, "")
+
+
 class Box:
     def __init__(self, *, config: dict, db, data_dir, ollama_host: str, list_models,
                  vram_gb=lambda: None):
@@ -82,6 +110,7 @@ class Box:
         # same name gets a new modified_at and is asked again.
         self._tools_seen: dict[tuple[str, str], bool] = {}
         self._lock = threading.Lock()
+        self._server_cache: tuple[float, str, dict] | None = None
 
     # ---- the choice ---------------------------------------------------------
 
@@ -89,10 +118,13 @@ class Box:
         """The app's model, the one that picks clips."""
         return full_spec(self.config.get("llm", {}).get("backend") or "")
 
+    def _choice_flag(self) -> str:
+        return SERVER_CHOICE_FLAG if parse_spec(self.active())[0] == LOCAL_SERVER else CHOICE_FLAG
+
     def chosen(self) -> str:
         d = self.db()
         try:
-            return d.get_flag(CHOICE_FLAG, "")
+            return d.get_flag(self._choice_flag(), "")
         finally:
             d.close()
 
@@ -101,7 +133,7 @@ class Box:
         spec = full_spec(spec) if spec.strip() else ""
         d = self.db()
         try:
-            d.set_flag(CHOICE_FLAG, spec)
+            d.set_flag(self._choice_flag(), spec)
         finally:
             d.close()
         return spec
@@ -160,6 +192,59 @@ class Box:
             group["message"] = OLLAMA_EMPTY
         return group
 
+    # ---- the person's own local server (Settings > Advanced settings) ---------
+
+    def _server_group(self) -> dict | None:
+        """The "Local server" group, when an address and a model are saved
+        (in use or not). Not marked local: the "first model on this PC that
+        can use tools" fallback never picks it by itself."""
+        import json
+        import time
+
+        from llm.providers import keys
+        from llm.providers import local_server as ls
+        from llm.providers.base import LLMError
+        from llm.providers.http import NOT_RUNNING
+
+        saved = ls.load(self.data_dir)
+        if not saved["model"]:
+            return None
+        group = {"id": LOCAL_SERVER, "label": LOCAL_SERVER_LABEL, "tier": 1, "local": False,
+                 "has_key": True, "settings": False, "message": "", "models": []}
+        # The Test results too: a Test that just said "no tools" counts now.
+        # And the key: a list refused without it is asked for again.
+        stamp = json.dumps([saved["address"], saved["model"], saved["tested"],
+                            keys.key_tail(self.data_dir, LOCAL_SERVER)], sort_keys=True)
+        with self._lock:
+            cached = self._server_cache
+        if cached and cached[1] != stamp:
+            cached = None
+        age = time.monotonic() - cached[0] if cached else 0.0
+        if cached and cached[2]["message"] and age < LOCAL_SERVER_DOWN_SECONDS:
+            return {**cached[2], "models": []}
+        try:
+            target = ls.server_base(saved["address"])
+            if not ls.reachable(target, 2.0):
+                group["message"] = NOT_RUNNING
+            elif cached and not cached[2]["message"] and age < LOCAL_SERVER_CACHE_SECONDS:
+                # Still answering (a running server says so at once): its list
+                # is kept, so it is not asked for it on every look.
+                return {**cached[2], "models": [dict(m) for m in cached[2]["models"]]}
+            else:
+                tested = saved["tested"]
+                for m in ls.list_models(self.data_dir, target):
+                    known = (tested.get(m.id) or {}).get("tools")
+                    group["models"].append({"spec": f"{LOCAL_SERVER}/{m.id}", "name": m.name or m.id,
+                                            "tools": known is not False,
+                                            "note": LOCAL_SERVER_UNTESTED if known is None else ""})
+        except ls.NotAllowed as e:
+            group["message"], group["settings"] = str(e), True
+        except LLMError as e:
+            group["message"] = e.message[:300]
+        with self._lock:
+            self._server_cache = (time.monotonic(), stamp, group)
+        return group
+
     # ---- cloud ----------------------------------------------------------------
 
     def _cloud_models(self, spec) -> list[dict]:
@@ -185,17 +270,20 @@ class Box:
         groups: list[dict] = []
         pool = concurrent.futures.ThreadPoolExecutor(max_workers=8)
         try:
-            jobs = {LOCAL: pool.submit(self._ollama_group)}
+            jobs = {LOCAL: pool.submit(self._ollama_group), LOCAL_SERVER: pool.submit(self._server_group)}
             for spec in cloud:
                 if keys.has_key(self.data_dir, spec.id):
                     jobs[spec.id] = pool.submit(self._cloud_models, spec)
             concurrent.futures.wait(list(jobs.values()), timeout=FETCH_SECONDS)
 
+            server = jobs[LOCAL_SERVER]
             local = jobs[LOCAL]
             groups.append(local.result() if local.done() and not local.exception() else
                           {"id": LOCAL, "label": "Ollama (this PC)", "tier": 1, "local": True, "has_key": True,
                            "settings": False, "message": LOADING if not local.done() else OLLAMA_DOWN,
                            "models": []})
+            if server.done() and not server.exception() and server.result() is not None:
+                groups.append(server.result())
             for spec in cloud:
                 group = {"id": spec.id, "label": spec.label, "tier": spec.tier, "local": False,
                          "has_key": spec.id in jobs, "settings": False, "message": "", "models": []}
@@ -249,6 +337,11 @@ class Box:
         def keep(spec: str) -> bool:
             if not spec:
                 return False
+            if parse_spec(spec)[0] == LOCAL_SERVER:
+                # The person's own server is always kept when chosen: if it
+                # can't use tools, check() says so. Falling through to an
+                # Ollama model here would be a silent switch.
+                return True
             if spec in listed:
                 return bool(listed[spec]["tools"])
             return parse_spec(spec)[0] in unlisted
@@ -306,6 +399,9 @@ class Box:
                 out["install"] = install_offer(self.vram_gb())
             return out
 
+        if provider == LOCAL_SERVER:
+            return self._check_server(out, model)
+
         if signin.is_signin(provider):
             out["reason"] = ("The box can't use your ChatGPT plan yet. Choose Ollama, OpenRouter or "
                              "another provider with your own key in the list.")
@@ -331,6 +427,35 @@ class Box:
                              + (f", such as {better}." if better else "."))
             return out
         return {**out, "ready": True}
+
+    def _check_server(self, out: dict, model: str) -> dict:
+        from llm.providers import local_server as ls
+
+        saved = ls.load(self.data_dir)
+        out["settings"] = LOCAL_SERVER
+        if not model or not saved["model"]:
+            out["reason"] = ls.NOT_SET_UP
+            return out
+        try:
+            target = ls.server_base(saved["address"])
+        except ls.NotAllowed as e:
+            out["reason"] = str(e)
+            return out
+        if ls.tools_known(self.data_dir, model) is False:
+            out["reason"] = ls.NO_TOOLS.format(model=model)
+            return out
+        from llm.providers.http import CONTEXT_TOO_SMALL, NOT_RUNNING
+
+        if ls.context_short(self.data_dir, model):
+            # The last Test: the tool list would be cut, and the model would
+            # answer as if it had no tools.
+            out["reason"] = CONTEXT_TOO_SMALL
+            return out
+        if not ls.reachable(target, 2.0):
+            out["reason"] = NOT_RUNNING
+            return out
+        # Untested: tried. run_cloud's own nudge handles an answer with no tool call.
+        return {**out, "ready": True, "settings": ""}
 
     def _ollama_answers(self) -> bool:
         import requests

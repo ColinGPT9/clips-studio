@@ -98,7 +98,7 @@ export function shortName(spec: string, groups: PickerGroup[]): string {
 
 // ---- each source's models -------------------------------------------------------
 
-export type DropdownId = 'ollama' | 'openrouter' | 'provider'
+export type DropdownId = 'ollama' | 'openrouter' | 'provider' | 'server'
 
 export interface PickerDropdown {
   id: DropdownId
@@ -114,10 +114,13 @@ export interface PickerDropdown {
 
 export const OLLAMA_ID = 'ollama'
 export const OPENROUTER_ID = 'openrouter'
+/** The person's own local server (Settings > Advanced settings). No key. */
+export const SERVER_ID = 'local_server'
 export const ADD_OPENROUTER_KEY = 'Add your OpenRouter key in Settings'
 export const ADD_PROVIDER_KEY = 'Add a provider key in Settings'
 export const OLLAMA_TIP = 'Models on this PC, through Ollama. Free, and nothing leaves your PC.'
 export const OPENROUTER_TIP = 'Models through OpenRouter, on your own OpenRouter key.'
+export const SERVER_TIP = 'Models on your own local server, from Settings > Advanced settings.'
 export const PROVIDER_TIP =
   'Models from the providers you added your own key for, or signed in to, in Settings → AI.'
 
@@ -128,6 +131,7 @@ function hasKey(group: PickerGroup): boolean {
 export function dropdownOf(spec: string): DropdownId {
   if (spec.startsWith(`${OLLAMA_ID}/`)) return 'ollama'
   if (spec.startsWith(`${OPENROUTER_ID}/`)) return 'openrouter'
+  if (spec.startsWith(`${SERVER_ID}/`)) return 'server'
   return 'provider'
 }
 
@@ -136,7 +140,7 @@ export function dropdownOf(spec: string): DropdownId {
 export function pickerDropdowns(groups: PickerGroup[], value: string): PickerDropdown[] {
   const local = groups.filter((g) => g.id === OLLAMA_ID)
   const openrouter = groups.find((g) => g.id === OPENROUTER_ID)
-  const others = groups.filter((g) => g.id !== OLLAMA_ID && g.id !== OPENROUTER_ID)
+  const others = directGroups(groups)
   const keyed = others.filter(hasKey)
   const has = (sections: PickerSection[]): boolean =>
     !!value && sections.some((s) => s.options.some((o) => o.value === value))
@@ -191,10 +195,16 @@ export function pickerDropdowns(groups: PickerGroup[], value: string): PickerDro
     ]
   }
 
+  const server = plain(pickerSections(groups.filter((g) => g.id === SERVER_ID)))
+  const own: PickerDropdown[] = hasServer(groups, value)
+    ? [{ id: 'server', name: 'Local server', tooltip: SERVER_TIP, sections: server, chosen: has(server) }]
+    : []
+
   return [
     { id: 'ollama', name: 'Ollama', tooltip: OLLAMA_TIP, sections: ollama, chosen: has(ollama) },
     { id: 'openrouter', name: 'OpenRouter', tooltip: OPENROUTER_TIP, sections: router, chosen: has(router) },
-    { id: 'provider', name: 'Provider key', tooltip: PROVIDER_TIP, sections: provider, chosen: has(provider) }
+    { id: 'provider', name: 'Provider key', tooltip: PROVIDER_TIP, sections: provider, chosen: has(provider) },
+    ...own
   ]
 }
 
@@ -214,6 +224,18 @@ export const SOURCES: PickerSource[] = [
   { id: 'provider', name: 'Provider key', tooltip: PROVIDER_TIP }
 ]
 
+const SERVER_SOURCE: PickerSource = { id: 'server', name: 'Local server', tooltip: SERVER_TIP }
+
+function hasServer(groups: PickerGroup[], value: string): boolean {
+  return dropdownOf(value) === 'server' || groups.some((g) => g.id === SERVER_ID)
+}
+
+/** The sources to offer: the three, and Local server only for someone who set
+ *  one up, so nobody else sees a choice they have no use for. */
+export function sourcesFor(groups: PickerGroup[], value: string): PickerSource[] {
+  return hasServer(groups, value) ? [...SOURCES, SERVER_SOURCE] : SOURCES
+}
+
 /** The source the picker starts on: the one the box's model comes from, or
  *  Ollama (this PC) before there is a model. */
 export function startSource(value: string): DropdownId {
@@ -231,7 +253,7 @@ export interface ProviderChoice {
 }
 
 function directGroups(groups: PickerGroup[]): PickerGroup[] {
-  return groups.filter((g) => g.id !== OLLAMA_ID && g.id !== OPENROUTER_ID)
+  return groups.filter((g) => g.id !== OLLAMA_ID && g.id !== OPENROUTER_ID && g.id !== SERVER_ID)
 }
 
 /** The Provider key source's providers, as Settings → AI lists them: the ones
@@ -280,7 +302,8 @@ export function sourceModels(
   provider = ''
 ): PickerDropdown {
   const all = pickerDropdowns(groups, value)
-  const base = all.find((d) => d.id === source) as PickerDropdown
+  // Local server chosen, then taken away: nothing of it is left to list.
+  const base = all.find((d) => d.id === source) ?? { ...all[0], sections: [], chosen: false }
   if (source !== 'provider') return base
   const group = directGroups(groups).find((g) => g.id === provider && hasKey(g))
   if (!group) return base
