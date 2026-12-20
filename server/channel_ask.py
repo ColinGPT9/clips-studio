@@ -13,6 +13,7 @@ that name no channel change nothing: the plan goes to every connected channel
 and its card names them.
 """
 
+import json
 import re
 import unicodedata
 
@@ -173,13 +174,14 @@ class ChannelAsk:
         why = (f"the person named {_at(missed)}" if missed
                else "the person was asked which channel and has answered")
         where = "; ".join(f"{targets.platform_label(p)}: {_at(names)}" for p, names in groups.items())
-        form = ", ".join(f'"{p}": "..."' for p in groups)
+        one = json.dumps(dict.fromkeys(groups, "exact name"))
+        every = json.dumps(dict.fromkeys(groups, "all"))
         return self._miss(
             {"channels": {targets.platform_label(p): names for p, names in groups.items()}, "default": ""},
             f"That was refused: {why}, but this plan says nothing about the channel, so it would go to every "
             f"connected one ({where}). They wrote: \"{self.message.strip()[:300]}\". Call schedule_clips_plan again "
-            f"now with everything as before, and accounts {{{form}}} with the channel they mean, by its exact "
-            'name. For several, put commas between the names. Only if they asked for every channel, write "all".')
+            f"now with everything as before, and with accounts. For the channel they mean: accounts {one}, with "
+            f"commas between several names. Only if they asked for every channel: accounts {every}.")
 
     def _direct(self, args: dict) -> str | None:
         """publish_plan always uploads to the default YouTube channel."""
