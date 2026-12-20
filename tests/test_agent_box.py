@@ -516,7 +516,7 @@ def test_the_schedule_card_keeps_the_channel_that_was_asked_for(client, monkeypa
         sent.append((path, body))
         return {"provider": "woopsocial", "platforms": ["youtube"], "per_day": 5, "gap_hours": 1,
                 "items": [{"clip_id": 7, "title": "A", "publish_at": ""}],
-                "accounts": body.get("accounts") and {"youtube": "acct2"},
+                "accounts": (body or {}).get("accounts") and {"youtube": "acct2"},
                 "account_labels": {"youtube": "channel2"}}
 
     plans = []

@@ -1024,7 +1024,7 @@ def _opening(message: str, history: list[dict], context: str, facts: str = "") -
 
 
 def _exchange(messages: list[dict], specs: list[dict], call_tool, ask, model_name: str, log_dir=None,
-              act_nudge: str = "", judge=None) -> dict:
+              act_nudge: str = "", judge=None, channels=None) -> dict:
     """The loop both run() and run_cloud() share: ask the model; run its
     tool calls; answer. One NUDGE after an empty turn (N4), one CHECK after a
     reply that claims a change no tool made (N6), each at most once an
@@ -1035,8 +1035,17 @@ def _exchange(messages: list[dict], specs: list[dict], call_tool, ask, model_nam
     `judge(message, reply)` (optional) is the second look: True when a reply
     after which nothing changed still says something was done. It is asked
     only when nothing changed, no plan card was made and the patterns saw no
-    claim; None (it failed) leaves the reply as it is."""
+    claim; None (it failed) leaves the reply as it is.
+
+    `channels` (optional, server/channel_ask.py): a plan that leaves out the
+    channel the person named. Left out again after being told, or answered
+    without a plan, the reply is the app's own question which channel."""
     import time as _time
+
+    def ask_channel() -> dict:
+        done = last_change(steps)
+        return {"reply": (f"{done}\n\n" if done else "") + channels.question(), "steps": steps, "plan": None,
+                "model": model_name, "which_channel": {**channels.asked, "before": done}}
 
     steps: list[dict] = []
     plan: dict | None = None
@@ -1047,6 +1056,8 @@ def _exchange(messages: list[dict], specs: list[dict], call_tool, ask, model_nam
     wants_change = asked_for_change(str(last_user.get("content") or ""), messages[:-1])
     for turn_no in range(1, MAX_TURNS + 1):
         t0 = _time.monotonic()
+        if channels is not None:
+            channels.next_turn()
         turn = ask(messages)
         calls, text = turn["calls"], (turn["text"] or "").strip()
         entry = {"t": int(_time.time()), "model": model_name, "turn": turn_no,
@@ -1120,6 +1131,10 @@ def _exchange(messages: list[dict], specs: list[dict], call_tool, ask, model_nam
                 # failure, and "Try again" would invite a second layer (A2).
                 text = last_change(steps)
                 entry["action"] = "tool_result_reply"
+            if channels is not None and plan is None and channels.answer(text):
+                entry["action"] = "which_channel"
+                log_turn(log_dir, entry)
+                return ask_channel()
             log_turn(log_dir, entry)
             # An empty box reads as the app ignoring you. Say so instead.
             return {"reply": text or NO_ANSWER, "steps": steps, "plan": plan, "model": model_name}
@@ -1144,6 +1159,10 @@ def _exchange(messages: list[dict], specs: list[dict], call_tool, ask, model_nam
                 plan = structured
             steps.append({"tool": name, "arguments": args, "result": result[:400]})
             messages.append(turn["tool_message"](name, call_id, result[:TOOL_OUTPUT_LIMIT]))
+            if channels is not None and channels.give_up:
+                return ask_channel()
+    if channels is not None and plan is None and channels.asked:
+        return ask_channel()
     done = last_change(steps)
     return {
         "reply": (
@@ -1169,6 +1188,7 @@ def run(
     facts: str = "",
     log_dir=None,
     act_nudge: str = "",
+    channels=None,
 ) -> dict:
     """One exchange: the model calls tools until it can answer.
 
@@ -1229,11 +1249,11 @@ def run(
         r.raise_for_status()
         return judge_answer((r.json().get("message") or {}).get("content") or "")
 
-    return _exchange(messages, specs, call_tool, ask, model, log_dir, act_nudge, judge=judge)
+    return _exchange(messages, specs, call_tool, ask, model, log_dir, act_nudge, judge=judge, channels=channels)
 
 
 def run_cloud(message: str, history: list[dict], tools: list[dict], call_tool, backend,
-              context: str = "", facts: str = "", log_dir=None, act_nudge: str = "") -> dict:
+              context: str = "", facts: str = "", log_dir=None, act_nudge: str = "", channels=None) -> dict:
     """The same exchange as run(), on a cloud model with the user's own key:
     the same system prompt, the same tools, the same rules about publishing,
     the same nudge and claim check, and the same answer shape, with each
@@ -1254,4 +1274,4 @@ def run_cloud(message: str, history: list[dict], tools: list[dict], call_tool, b
                                                          "content": text},
         }
 
-    return _exchange(messages, specs, call_tool, ask, backend.name, log_dir, act_nudge)
+    return _exchange(messages, specs, call_tool, ask, backend.name, log_dir, act_nudge, channels=channels)

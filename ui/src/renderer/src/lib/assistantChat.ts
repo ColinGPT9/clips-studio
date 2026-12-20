@@ -203,6 +203,54 @@ export function animationNotice(
   return `${lead} ${tr(reason)}`
 }
 
+/** AI Chat's question when a plan left out the channel the person named
+ *  (server/channel_ask.py): the same words as the engine's English one. */
+export interface WhichChannel {
+  /** Platform name to the channels connected there. */
+  channels: Record<string, string[]>
+  /** Set when the upload goes to YouTube's default channel only. */
+  default: string
+  /** What was changed before it stopped to ask. */
+  before?: string
+}
+
+export function channelQuestion(ask: WhichChannel, tr: (s: string) => string): string {
+  const where = Object.entries(ask.channels)
+    .map(([platform, names]) => `${platform}: ${names.map((n) => `@${n.replace(/^@/, '')}`).join(', ')}`)
+    .join('; ')
+  const start = `${tr('Nothing is planned yet. Which channel should this go to? Connected now:')} ${where}.`
+  const end = ask.default
+    ? tr('Uploads to YouTube go to your default channel, {name}. You can choose another one in Settings.').replace(
+        '{name}',
+        () => `@${ask.default.replace(/^@/, '')}`
+      )
+    : tr('Name one or more, or say all of them.')
+  return [ask.before, `${start} ${end}`].filter(Boolean).join('\n\n')
+}
+
+/** What AI Chat says after "Schedule these". A clip that went out on one
+ *  platform and was left out on another is one clip, not one sent and one
+ *  skipped. */
+export function scheduledWords(
+  res: {
+    started: { clip_id: number }[]
+    waiting?: { clip_id: number; reason: string }[]
+    skipped: { clip_id: number; reason: string }[]
+  },
+  named: (id: number) => string,
+  tr: (s: string) => string
+): string {
+  const count = res.started.length
+  const parts = [`${tr('Scheduled')} ${count} ${tr(count === 1 ? 'clip' : 'clips')}.`]
+  const going = new Set([...res.started, ...(res.waiting ?? [])].map((r) => r.clip_id))
+  for (const row of res.waiting ?? []) parts.push(`${tr('Not sent yet')}, ${named(row.clip_id)}: ${tr(row.reason)}`)
+  for (const row of res.skipped) {
+    const lead = going.has(row.clip_id) ? `${tr('Not on every platform')},` : tr('Skipped')
+    parts.push(`${lead} ${named(row.clip_id)}: ${tr(row.reason)}`)
+  }
+  return parts.join(' ')
+}
+
 /** A tool result that says nothing changed: a refusal or a list of effects
  *  to pick from. Mirrors server/agent.py _NOTHING_CHANGED. */
 const NOTHING_CHANGED =

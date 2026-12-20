@@ -3692,6 +3692,13 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
                 return {"reply": "", "steps": [], "plan": None, "model": box_spec,
                         "attachment": {"state": "refused", "name": att.name_of(body.attachment.path),
                                        "seconds": 0, "reason": e.reason}}
+        # A channel the person named is never left out of a plan
+        # (server/channel_ask.py): checked here, whatever the model wrote.
+        from server import mcp as _mcp
+        from server.channel_ask import ChannelAsk
+
+        channels = ChannelAsk(body.message, body.history, lambda *a: _mcp._request(*a))
+
         # What happened to it in this exchange, and the job it became.
         held: dict = {"outcome": None, "job": None, "open": None}
 
@@ -3822,6 +3829,9 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
                 kept_layer = (" Its other layers were kept: this chat had added no animation to that clip "
                               "to replace.")
             try:
+                left_out = channels.check(name, arguments)
+                if left_out:
+                    return left_out, None
                 text = tool["handler"](arguments)
                 if not str(text).startswith("Added"):
                     kept_layer = ""
@@ -3887,6 +3897,8 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
                             "/publish/plan",
                             {k: v for k, v in arguments.items() if v is not None},
                         )
+                        if channels.note:
+                            structured["warnings"] = [*(structured.get("warnings") or []), channels.note]
                 except Exception:
                     structured = None
             return text, structured
@@ -3980,12 +3992,13 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
                 return finish(run_cloud(body.message, body.history, tools, call_tool,
                                         create_backend(agent_box.backend_config(box_spec)),
                                         context=body.context, facts=facts, log_dir=log_dir,
-                                        act_nudge=act_nudge))
+                                        act_nudge=act_nudge, channels=channels))
             return finish(run(
                 body.message, body.history, tools, call_tool, agent_box.ollama_host, model,
                 # Never below 16K: the tool list alone fills most of Ollama's 4K default.
                 num_ctx=max(16384, int(config["llm"].get("num_ctx") or 0)),
                 context=body.context, facts=facts, log_dir=log_dir, act_nudge=act_nudge,
+                channels=channels,
             ))
         except Exception as e:
             from llm.providers.base import LLMError

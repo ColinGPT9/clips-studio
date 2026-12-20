@@ -443,5 +443,5 @@ def test_the_run_line_goes_under_the_reply_that_came_with_it(tmp_path):
 
 def test_the_panel_moves_the_line_under_the_reply():
     src = _src(COMPONENTS / "Assistant.tsx")
-    at = src.index("addTurn({ role: 'assistant', text: plainReply(res.reply)")
+    at = src.index("addTurn({ role: 'assistant', text: reply ||")
     assert "if (video) runStatusLast(line)" in src[at:at + 200]

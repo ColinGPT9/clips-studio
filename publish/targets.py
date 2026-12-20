@@ -91,12 +91,13 @@ def read_platforms(value, *, supported=None, service: str = "") -> list[str]:
     return out
 
 
-def read_accounts(value) -> dict[str, list[str]]:
+def read_accounts(value, *, keep_all: bool = False) -> dict[str, list[str]]:
     """The channels that were chosen, {} when none were.
 
     Takes a name, "@name", a list of them, {"youtube": name or list}, the same
     as JSON text, "youtube: name", "YouTube (@name)" and a record such as
-    {"platform": "youtube", "username": "name"}. "all" is no choice."""
+    {"platform": "youtube", "username": "name"}. "all" is no choice; `keep_all`
+    keeps it, to tell every account said out loud from nothing said."""
     found: dict[str, list[str]] = {}
 
     def add(platform: str, name: str) -> None:
@@ -166,9 +167,9 @@ def read_accounts(value) -> dict[str, list[str]]:
     walk(value, "")
     out: dict[str, list[str]] = {}
     for platform, names in found.items():
-        if names == ["all"]:
+        if names == ["all"] and not keep_all:
             continue   # every account, said out loud
-        if "all" in names:
+        if "all" in names and len(names) > 1:
             raise _unclear(value)
         out[platform] = names
     return out

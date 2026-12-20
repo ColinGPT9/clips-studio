@@ -53,7 +53,8 @@ export default function ClipStudio({
   const [publishSetup, setPublishSetup] = useState<PublishSetup>({
     ready: false,
     provider: 'woopsocial',
-    youtube: false
+    youtube: false,
+    schedule: false
   })
   const publishReady = publishSetup.ready
   // Which provider a batch goes through. WoopSocial when it is set up.
@@ -461,7 +462,7 @@ export default function ClipStudio({
               >
                 {`Publish all (${shownClips.length}) ↗`}
               </button>
-              {publishReady && (
+              {publishSetup.schedule && (
                 <button
                   className="btn-ghost !py-1 !px-3 text-xs"
                   onClick={() => setShowSchedule(true)}

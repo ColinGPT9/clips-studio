@@ -1479,7 +1479,7 @@ TOOLS: list[dict] = [
                     "additionalProperties": {"type": "string"},
                     "description": "Which account each platform posts to, by username or id, "
                     "e.g. {\"youtube\": \"mysecondchannel\"}. Always set it when the person names "
-                    "a channel. Leave a platform out to post "
+                    "a channel. Leave a platform out, or write \"all\", to post "
                     "to every connected account of it. woopsocial_status lists the accounts.",
                 },
             },
@@ -1508,7 +1508,7 @@ TOOLS: list[dict] = [
                     "additionalProperties": {"type": "string"},
                     "description": "Which account each platform posts to, by username or id, "
                     "e.g. {\"youtube\": \"mysecondchannel\"}. Always set it when the person names "
-                    "a channel. Leave a platform out to post "
+                    "a channel. Leave a platform out, or write \"all\", to post "
                     "to every connected account of it. woopsocial_status lists the accounts.",
                 },
             },
