@@ -64,6 +64,10 @@ YouTube on their own Google key (`youtube_status`, `publish_plan`, `publish_plan
 Nothing posts without the user's clear yes: show the plan first, because posts go to their
 real accounts and cannot be taken back.
 
+With several channels of one platform connected, a plan or a post has to say which:
+`accounts` as `{"youtube": "channel name"}`, or `{"youtube": "all"}` when the user wants
+every one. Left out, it is refused with the list of channels; ask the user which one.
+
 `clip_posts` tells where a clip (or every clip of a video) was posted, and gives the link
 once the post is live. A post can show as published a few minutes before its link is
 known; check again then.

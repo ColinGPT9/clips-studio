@@ -516,7 +516,7 @@ def test_the_schedule_card_keeps_the_channel_that_was_asked_for(client, monkeypa
         sent.append((path, body))
         return {"provider": "woopsocial", "platforms": ["youtube"], "per_day": 5, "gap_hours": 1,
                 "items": [{"clip_id": 7, "title": "A", "publish_at": ""}],
-                "accounts": (body or {}).get("accounts") and {"youtube": "acct2"},
+                "accounts": body.get("accounts") and {"youtube": "acct2"},
                 "account_labels": {"youtube": "channel2"}}
 
     plans = []
@@ -532,4 +532,5 @@ def test_the_schedule_card_keeps_the_channel_that_was_asked_for(client, monkeypa
     assert r.status_code == 200, r.text
     assert r.json()["plan"]["accounts"] == {"youtube": "acct2"}
     bodies = [b for p, b in sent if p == "/woopsocial/batch/plan"]
-    assert [b.get("accounts") for b in bodies] == [{"youtube": "channel2"}] * 2 + [None] * 2
+    assert [b.get("accounts") for b in bodies] == [{"youtube": "channel2"}, None]
+    assert {b["channel_rule"] for b in bodies} == {"card"}

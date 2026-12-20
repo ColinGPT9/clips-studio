@@ -14,6 +14,7 @@ The two rules that hold everywhere here:
 """
 
 from pathlib import Path
+from typing import Literal
 
 from fastapi import HTTPException
 from pydantic import BaseModel, Field
@@ -71,6 +72,12 @@ class BatchIn(BaseModel):
     # model may send are read too (publish/targets.py); what can't be
     # understood is refused, never left out.
     accounts: dict | list | str | None = None
+    # What happens on a platform with several connected accounts and no choice
+    # in `accounts` ("all" is one). "": it goes to all of them, as before (the
+    # Publish window shows that choice). "named": refused, with the list of
+    # them (apps and AI models). "card": AI Chat's plan card. The plan answers
+    # `channels`, its tick boxes, and the button's send is refused like "named".
+    channel_rule: Literal["", "named", "card"] = ""
 
 
 class PublishIn(BaseModel):
@@ -140,17 +147,25 @@ def install(app, *, config, db, data_dir, publish_worker=None) -> None:
         except PublishError as e:
             raise _fail(e) from e
 
-    def _resolve_accounts(client, project: str, choice: dict, platforms: list[str]) -> dict:
+    def _resolve_accounts(client, project: str, choice: dict, platforms: list[str],
+                          said: dict | None = None, card: bool = False) -> dict:
         """Turn the choice (targets.read_accounts) into {platform: id, or a
         list of ids}. An account that isn't connected is refused before
-        anything is uploaded, and so is a choice that can't be checked."""
-        if not choice:
+        anything is uploaded, and so is a choice that can't be checked. With
+        `said` (the choice with every "all" in it, channel_rule "named"), so
+        is a platform whose several accounts were left open."""
+        if not choice and said is None:
             return {}
         try:
             rows = client.social_accounts(project)
         except PublishError as e:
             raise targets.unread(e, "WoopSocial") from e
-        picked = targets.match_accounts(choice, account_rows(rows), platforms)
+        rows = account_rows(rows)
+        picked = targets.match_accounts(choice, rows, platforms)
+        if said is not None:
+            still = targets.left_open(said, rows, platforms, picked)
+            if still:
+                raise targets.ask_which(still, card=card)
         return {p: group[0]["id"] if len(group) == 1 else [a["id"] for a in group]
                 for p, group in picked.items()}
 
@@ -443,12 +458,28 @@ def install(app, *, config, db, data_dir, publish_worker=None) -> None:
             except (PublishError, HTTPException):
                 rows = None
             account_labels: dict[str, str] = {}
+            channels: dict[str, list[dict]] = {}
+            said = targets.read_accounts(body.accounts, keep_all=True)
             try:
-                if rows is None:
+                if rows is not None and body.channel_rule == "card":
+                    channels, accounts, notes = targets.boxes(said, rows, platforms)
+                    warnings += notes
+                    for p in platforms:
+                        going = ([c["name"] for c in channels[p] if c["ticked"]] if p in channels
+                                 else [a["username"] or a["id"] for a in rows if a["platform"] == p])
+                        if going:
+                            account_labels[p] = targets.named(going)
+                        ids = [c["id"] for c in channels.get(p, []) if c["ticked"]]
+                        if ids:
+                            accounts[p] = ids[0] if len(ids) == 1 else ids
+                elif rows is None:
                     accounts = targets.keep_choice(choice, platforms)
                     account_labels = {p: targets.named(names) for p, names in accounts.items()}
                 else:
                     picked = targets.match_accounts(choice, rows, platforms)
+                    still = targets.left_open(said, rows, platforms, picked)
+                    if still and body.channel_rule == "named":
+                        raise targets.ask_which(still)
                     accounts = {p: g[0]["id"] if len(g) == 1 else [a["id"] for a in g]
                                 for p, g in picked.items()}
                     for p in platforms:
@@ -466,7 +497,7 @@ def install(app, *, config, db, data_dir, publish_worker=None) -> None:
                     if accounts else "Could not check which accounts are connected.")
             elif rows:
                 for p in platforms:
-                    if p not in account_labels:
+                    if p not in account_labels and p not in channels:
                         warnings.append(f"{targets.platform_label(p)} is not connected yet and would be skipped.")
 
             return {
@@ -486,6 +517,10 @@ def install(app, *, config, db, data_dir, publish_worker=None) -> None:
                 # names of the accounts each platform goes to.
                 "accounts": accounts,
                 "account_labels": account_labels,
+                # For AI Chat's card: the channels to tick on each platform
+                # with several connected, and whether they could be read.
+                "channels": channels,
+                "accounts_read": rows is not None,
             }
         finally:
             d.close()
@@ -519,10 +554,14 @@ def install(app, *, config, db, data_dir, publish_worker=None) -> None:
             except ValueError as e:
                 raise HTTPException(400, str(e)) from e
             chosen: dict = {}
-            if choice:
+            named = body.channel_rule != ""
+            if choice or named:
                 try:
                     client = _client()
-                    chosen = _resolve_accounts(client, _project(d, client), choice, platforms)
+                    chosen = _resolve_accounts(
+                        client, _project(d, client), choice, platforms,
+                        targets.read_accounts(body.accounts, keep_all=True) if named else None,
+                        body.channel_rule == "card")
                 except PublishError as e:
                     raise _fail(e) from e
             try:
@@ -530,7 +569,7 @@ def install(app, *, config, db, data_dir, publish_worker=None) -> None:
                     d,
                     data_path,
                     # None when no choice was sent, so the remembered one stays.
-                    accounts=chosen if body.accounts else None,
+                    accounts=chosen if chosen or (body.accounts and not named) else None,
                     clip_ids=body.clip_ids,
                     platforms=platforms,
                     hashtags=body.hashtags,

@@ -49,6 +49,11 @@ HUMAN_ONLY: set[str] = {"publish_plan_execute", "schedule_clips_execute", "uploa
 # The planning tools whose structured result the window turns into a card.
 PLAN_TOOLS = ("publish_plan", "schedule_clips_plan")
 
+# AI Chat's reply when its plan card has channels to tick. The window says it
+# in its own language (lib/assistantChat.ts planLine).
+PLAN_LINE = ("The plan is on the card below. Nothing has been posted yet. "
+             "It goes to the channels on the card, when you press its button.")
+
 # queue_video's argument for "publish when processing finishes". Taken out of
 # what the model sees and out of what it sends: it would post with no click.
 DEFERRED_PUBLISH = "publish_when_done"
@@ -441,6 +446,17 @@ def refused_something(steps: list[dict]) -> bool:
                for s in steps)
 
 
+def apart_from_plans(steps: list[dict]) -> str:
+    """What a reply did besides making a plan, in the tools' own words: each
+    change, and each change that was refused and never worked."""
+    lines = []
+    for i, s in enumerate(steps):
+        worked_later = any(_changed(t) and t.get("tool") == s.get("tool") for t in steps[i + 1:])
+        if _changed(s) or (_refused(s) and not worked_later):
+            lines.append(str(s.get("result") or "").strip())
+    return "\n\n".join(x for x in dict.fromkeys(lines) if x)
+
+
 def _refused(step: dict) -> bool:
     return step.get("tool") not in READ_ONLY and bool(_NOTHING_CHANGED.match(str(step.get("result") or "").strip()))
 
@@ -579,6 +595,21 @@ def _call_key(name: str, args: dict) -> str:
         return name + repr(args)
 
 
+def plan_note(plan: dict, videos: dict) -> str:
+    """The plan card in the tool's own terms, for the next message, so "also
+    add that clip" keeps its clips and times. Never its channel: what is
+    ticked on one card is not carried over to the next. `videos` is {clip id:
+    video id}."""
+    items = plan.get("items") or []
+    call = {"clip_ids": [i["clip_id"] for i in items]}
+    call |= {k: plan[k] for k in ("platforms", "per_day", "gap_hours", "every_hours", "start_at", "hashtags")
+             if plan.get(k) and (k != "gap_hours" or plan.get("per_day"))}
+    names = ", ".join(f'{i["clip_id"]} is "{str(i.get("title") or "")[:60]}"' for i in items[:20])
+    ids = list(dict.fromkeys(v for v in videos.values() if v))
+    return (f"schedule_clips_plan {json.dumps(call, ensure_ascii=False)}. Clip {names}. "
+            f"list_clips shows the other clips of the same video ({', '.join(ids[:3])}).")
+
+
 def history_line(history: list[dict]) -> str:
     """One system line about earlier replies' tool steps (the window sends
     each past reply's steps beside its text): the model sees what really
@@ -599,6 +630,9 @@ def history_line(history: list[dict]) -> str:
     parts = []
     if did:
         parts.append("Earlier replies that changed something: " + "; ".join(did) + ".")
+    if replies[-1].get("plan"):
+        parts.append(f"The plan card on the screen now: {str(replies[-1]['plan'])[:2500]} When they change it, call "
+                     "schedule_clips_plan again with these same arguments plus the change.")
     if idle:
         parts.append(("Reply " if len(idle) == 1 else "Replies ") + ", ".join(idle) + " changed nothing.")
     return " ".join(parts)
@@ -750,12 +784,12 @@ def _without_html(schema: dict) -> dict:
 
 
 def _without_deferred_publish(schema: dict) -> dict:
-    """The schema with publish_when_done taken out, so the model never sees it.
-    A copy: the MCP server's own TOOLS keep it for outside agents."""
+    """The schema with publish_when_done (and its accounts) taken out, so the
+    model never sees it. A copy: the MCP server's own TOOLS keep it for outside agents."""
     props = (schema or {}).get("properties") or {}
     if DEFERRED_PUBLISH not in props:
         return schema
-    return {**schema, "properties": {k: v for k, v in props.items() if k != DEFERRED_PUBLISH}}
+    return {**schema, "properties": {k: v for k, v in props.items() if k not in (DEFERRED_PUBLISH, "accounts")}}
 
 
 # The engine's posting refusals, as the step that makes posting work. The
@@ -1024,7 +1058,7 @@ def _opening(message: str, history: list[dict], context: str, facts: str = "") -
 
 
 def _exchange(messages: list[dict], specs: list[dict], call_tool, ask, model_name: str, log_dir=None,
-              act_nudge: str = "", judge=None, channels=None) -> dict:
+              act_nudge: str = "", judge=None) -> dict:
     """The loop both run() and run_cloud() share: ask the model; run its
     tool calls; answer. One NUDGE after an empty turn (N4), one CHECK after a
     reply that claims a change no tool made (N6), each at most once an
@@ -1035,17 +1069,8 @@ def _exchange(messages: list[dict], specs: list[dict], call_tool, ask, model_nam
     `judge(message, reply)` (optional) is the second look: True when a reply
     after which nothing changed still says something was done. It is asked
     only when nothing changed, no plan card was made and the patterns saw no
-    claim; None (it failed) leaves the reply as it is.
-
-    `channels` (optional, server/channel_ask.py): a plan that leaves out the
-    channel the person named. Left out again after being told, or answered
-    without a plan, the reply is the app's own question which channel."""
+    claim; None (it failed) leaves the reply as it is."""
     import time as _time
-
-    def ask_channel() -> dict:
-        done = last_change(steps)
-        return {"reply": (f"{done}\n\n" if done else "") + channels.question(), "steps": steps, "plan": None,
-                "model": model_name, "which_channel": {**channels.asked, "before": done}}
 
     steps: list[dict] = []
     plan: dict | None = None
@@ -1056,8 +1081,6 @@ def _exchange(messages: list[dict], specs: list[dict], call_tool, ask, model_nam
     wants_change = asked_for_change(str(last_user.get("content") or ""), messages[:-1])
     for turn_no in range(1, MAX_TURNS + 1):
         t0 = _time.monotonic()
-        if channels is not None:
-            channels.next_turn()
         turn = ask(messages)
         calls, text = turn["calls"], (turn["text"] or "").strip()
         entry = {"t": int(_time.time()), "model": model_name, "turn": turn_no,
@@ -1131,10 +1154,6 @@ def _exchange(messages: list[dict], specs: list[dict], call_tool, ask, model_nam
                 # failure, and "Try again" would invite a second layer (A2).
                 text = last_change(steps)
                 entry["action"] = "tool_result_reply"
-            if channels is not None and plan is None and channels.answer(text):
-                entry["action"] = "which_channel"
-                log_turn(log_dir, entry)
-                return ask_channel()
             log_turn(log_dir, entry)
             # An empty box reads as the app ignoring you. Say so instead.
             return {"reply": text or NO_ANSWER, "steps": steps, "plan": plan, "model": model_name}
@@ -1159,10 +1178,6 @@ def _exchange(messages: list[dict], specs: list[dict], call_tool, ask, model_nam
                 plan = structured
             steps.append({"tool": name, "arguments": args, "result": result[:400]})
             messages.append(turn["tool_message"](name, call_id, result[:TOOL_OUTPUT_LIMIT]))
-            if channels is not None and channels.give_up:
-                return ask_channel()
-    if channels is not None and plan is None and channels.asked:
-        return ask_channel()
     done = last_change(steps)
     return {
         "reply": (
@@ -1188,7 +1203,6 @@ def run(
     facts: str = "",
     log_dir=None,
     act_nudge: str = "",
-    channels=None,
 ) -> dict:
     """One exchange: the model calls tools until it can answer.
 
@@ -1249,11 +1263,11 @@ def run(
         r.raise_for_status()
         return judge_answer((r.json().get("message") or {}).get("content") or "")
 
-    return _exchange(messages, specs, call_tool, ask, model, log_dir, act_nudge, judge=judge, channels=channels)
+    return _exchange(messages, specs, call_tool, ask, model, log_dir, act_nudge, judge=judge)
 
 
 def run_cloud(message: str, history: list[dict], tools: list[dict], call_tool, backend,
-              context: str = "", facts: str = "", log_dir=None, act_nudge: str = "", channels=None) -> dict:
+              context: str = "", facts: str = "", log_dir=None, act_nudge: str = "") -> dict:
     """The same exchange as run(), on a cloud model with the user's own key:
     the same system prompt, the same tools, the same rules about publishing,
     the same nudge and claim check, and the same answer shape, with each
@@ -1274,4 +1288,4 @@ def run_cloud(message: str, history: list[dict], tools: list[dict], call_tool, b
                                                          "content": text},
         }
 
-    return _exchange(messages, specs, call_tool, ask, backend.name, log_dir, act_nudge, channels=channels)
+    return _exchange(messages, specs, call_tool, ask, backend.name, log_dir, act_nudge)

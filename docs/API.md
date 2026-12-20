@@ -1304,7 +1304,11 @@ events) since the app started, oldest first.
 **Choosing the account.** `POST /woopsocial/clips/{clip_id}/publish`,
 `/woopsocial/batch` and `/woopsocial/batch/plan` take
 `"accounts": {"youtube": "<account id or username>"}`. A platform left out (or
-given `"all"`) goes to every connected account of it, as before. Several accounts
+given `"all"`) goes to every connected account of it, as before. With
+`"channel_rule": "named"` (the MCP tools) a platform left out is
+refused with a 400 that lists its accounts when several are connected; `"all"` still means
+every one. `"card"` is AI Chat's plan card: the plan answers `channels` instead (below), and
+its button is refused the same way. Several accounts
 go in a list: `{"youtube": ["one", "two"]}`. Names may start with `@`, and the
 letter case of names and platforms doesn't matter; a bare name, a list of names and
 `{"platform": "youtube", "username": "one"}` are read too. An account that isn't
@@ -1806,13 +1810,19 @@ may get a question back. Posting always needs the person's click on the plan car
 model fails after the video was queued, the reply still carries the `attachment` (status
 200, the failure as `reply`), so the window can follow and stop the run.
 
-In AI Chat a plan never leaves out a channel the person named. When their message has the
-exact name of a connected channel, several are connected on that platform, and the model's
-`schedule_clips_plan` or `publish_plan` says nothing about the channel, the call is refused
-with what to send (`accounts` with a name, or `"all"`). Left out a second time, the reply
-carries no `plan`: it asks which channel, and `which_channel` holds
-`{"channels": {"YouTube": ["name", ...]}, "default": "", "before": ""}` for the window.
-A message that names no channel is planned for every connected one, which the card names.
+AI Chat never reads the channel out of the person's words. Where several channels of a
+platform are connected, the `plan` of `schedule_clips_plan` carries `channels`:
+`{"youtube": [{"id", "name", "ticked"}]}`, the tick boxes of the plan card. Ticked are the
+ones the model's call named (`"all"` ticks every one). Nothing is ticked when it named none,
+or one that isn't connected, and the button waits until the person ticks one. The button
+sends exactly the ticked accounts. `accounts_read` is false when WoopSocial's accounts could
+not be read: they are checked when the button is pressed. For such a plan the reply is the
+app's own line, with `plan_line: {"before"}` (what else the reply did) so the window can say
+it in its language. A platform with one connected channel has nothing to tick.
+
+With a `schedule_clips_plan` plan the reply also has `plan_note`, the card in the tool's own
+terms without its channel. Sent back as `plan` on that reply's history entry, it lets the next
+message change the plan and keep the rest.
 
 ### Animations (HyperFrames)
 

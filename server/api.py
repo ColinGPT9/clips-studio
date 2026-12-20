@@ -3651,12 +3651,15 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
             ATTACHED_NUDGE,
             NO_CLIP_CHOSEN,
             OPEN_ATTACHED,
+            PLAN_LINE,
             added_before,
             aim_at_open_clip,
             animation_failure,
+            apart_from_plans,
             box_tools,
             clip_unchosen,
             guarded_call,
+            plan_note,
             refusal_text,
             run,
             run_cloud,
@@ -3692,13 +3695,6 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
                 return {"reply": "", "steps": [], "plan": None, "model": box_spec,
                         "attachment": {"state": "refused", "name": att.name_of(body.attachment.path),
                                        "seconds": 0, "reason": e.reason}}
-        # A channel the person named is never left out of a plan
-        # (server/channel_ask.py): checked here, whatever the model wrote.
-        from server import mcp as _mcp
-        from server.channel_ask import ChannelAsk
-
-        channels = ChannelAsk(body.message, body.history, lambda *a: _mcp._request(*a))
-
         # What happened to it in this exchange, and the job it became.
         held: dict = {"outcome": None, "job": None, "open": None}
 
@@ -3820,6 +3816,7 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
                 aimed = aim_at_open_clip(arguments, body.context or "", body.message,
                                          lambda pid: project_exists(data_dir, pid))
             kept_layer = ""
+            structured = None
             if name == "add_animation" and arguments.get("replace_last") and not added_before(
                     body.history, arguments.get("clip_id")):
                 # gemma4:e4b set replace_last on a fresh add, which would have
@@ -3829,10 +3826,16 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
                 kept_layer = (" Its other layers were kept: this chat had added no animation to that clip "
                               "to replace.")
             try:
-                left_out = channels.check(name, arguments)
-                if left_out:
-                    return left_out, None
-                text = tool["handler"](arguments)
+                if name == "schedule_clips_plan":
+                    # The same plan for the model's words and for the window's
+                    # card. With several channels connected on a platform the
+                    # card has a tick box for each (channel_rule "card"): the
+                    # person chooses there, nothing is read out of the chat.
+                    from server.mcp import plan_clips
+
+                    text, structured = plan_clips(arguments, "card")
+                else:
+                    text = tool["handler"](arguments)
                 if not str(text).startswith("Added"):
                     kept_layer = ""
                 # After the tool's own words, so a refusal still reads as one
@@ -3863,24 +3866,6 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
                 # from it anyway. The console gets the whole thing.
                 traceback.print_exc()
                 return "That did not work: something failed inside the app.", None
-            structured = None
-            if name == "schedule_clips_plan":
-                # The same call the tool just made, for the items rather than
-                # the prose, so the window can offer one button instead of
-                # asking the person to retype what the model just said.
-                from server.mcp import _request as _api
-                from server.mcp import schedule_body
-
-                try:
-                    clip_ids = list(arguments.get("clip_ids") or [])
-                    if not clip_ids and arguments.get("video_id"):
-                        clips = _api("GET", f"/videos/{arguments['video_id']}/clips") or []
-                        clip_ids = [c["id"] for c in clips if c.get("path")]
-                    # The same body, the chosen channel included, or the
-                    # button would post to every connected one.
-                    structured = _api("POST", "/woopsocial/batch/plan", schedule_body(arguments, clip_ids))
-                except Exception:
-                    structured = None
             if name == "publish_plan":
                 # Same call the tool just made, for the items rather than the
                 # prose. Through server.mcp's own client so there is one place
@@ -3897,8 +3882,13 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
                             "/publish/plan",
                             {k: v for k, v in arguments.items() if v is not None},
                         )
-                        if channels.note:
-                            structured["warnings"] = [*(structured.get("warnings") or []), channels.note]
+                        yt = _api("GET", "/youtube/status") or {}
+                        title = (yt.get("channel") or {}).get("title")
+                        if title and len(yt.get("accounts") or ()) > 1:
+                            # This card has no channel to choose: it says where it goes.
+                            structured["warnings"] = [
+                                *(structured.get("warnings") or []),
+                                f"This goes to {title}, your default YouTube channel."]
                 except Exception:
                     structured = None
             return text, structured
@@ -3909,6 +3899,23 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
             videos does right after adding. An animation that was asked for
             and not made carries the app's own reason (`animation_failed`),
             which the window shows under the reply."""
+            plan = answer.get("plan") or {}
+            if plan.get("provider") == "woopsocial" and plan.get("items"):
+                # Sent back with the next message (historyFor's `plan`).
+                d = db()
+                try:
+                    clips = {i["clip_id"]: d.get_clip(i["clip_id"]) for i in plan["items"]}
+                finally:
+                    d.close()
+                answer["plan_note"] = plan_note(plan, {k: c["video_id"] for k, c in clips.items() if c})
+            if plan.get("items") and (plan.get("channels") or plan.get("accounts_read") is False):
+                # The card says where the posts go, and the person can change
+                # it there: the model's own sentence could name a channel that
+                # isn't ticked. So the app writes this line (the window in its
+                # own language), after what else the reply did.
+                done = apart_from_plans(answer.get("steps") or [])
+                answer["plan_line"] = {"before": done}
+                answer["reply"] = "\n\n".join(x for x in (done, PLAN_LINE) if x)
             failed = animation_failure(answer.get("steps") or [])
             if failed:
                 answer["animation_failed"] = failed
@@ -3992,13 +3999,12 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
                 return finish(run_cloud(body.message, body.history, tools, call_tool,
                                         create_backend(agent_box.backend_config(box_spec)),
                                         context=body.context, facts=facts, log_dir=log_dir,
-                                        act_nudge=act_nudge, channels=channels))
+                                        act_nudge=act_nudge))
             return finish(run(
                 body.message, body.history, tools, call_tool, agent_box.ollama_host, model,
                 # Never below 16K: the tool list alone fills most of Ollama's 4K default.
                 num_ctx=max(16384, int(config["llm"].get("num_ctx") or 0)),
                 context=body.context, facts=facts, log_dir=log_dir, act_nudge=act_nudge,
-                channels=channels,
             ))
         except Exception as e:
             from llm.providers.base import LLMError

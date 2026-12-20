@@ -1,4 +1,4 @@
-import type { WhichChannel } from './assistantChat'
+import type { historyFor } from './assistantChat'
 import type { WoopAccount } from './woopTargets'
 
 /** Whether the AI Chat box can run, on which model, and if not why. */
@@ -487,7 +487,7 @@ export const api = {
     message: string,
     /** The words so far; each reply also carries its tool steps (name,
      *  whether it changed something, the clip), never their raw results. */
-    history: { role: string; content: string; steps?: { tool: string; ok: boolean; clip?: number }[] }[],
+    history: ReturnType<typeof historyFor>,
     /** The Generate bar's current toggles, so a job the assistant queues
      *  behaves like one started by hand. */
     defaults?: JobOptions,
@@ -512,9 +512,11 @@ export const api = {
       /** An animation asked for in this reply and not made or changed: the
        *  app's own reason (server/agent.py animation_failure). */
       animation_failed?: { tool: string; reason: string }
-      /** The plan left out the channel the person named: nothing is planned,
-       *  and the reply asks which one (server/channel_ask.py). */
-      which_channel?: WhichChannel
+      /** The plan card has channels to tick: the app writes the reply
+       *  (assistantChat.ts planLine), after what else was done. */
+      plan_line?: { before: string }
+      /** The plan for the next message (assistantChat.ts historyFor). */
+      plan_note?: string
     }>('/agent/chat', {
       method: 'POST',
       body: JSON.stringify({ message, history, defaults, model, context, run, ...extra })
@@ -1225,6 +1227,8 @@ export const api = {
     /** "Post to": platform to account id, or several ("all" or absent: every
      *  account). */
     accounts?: Record<string, string | string[]>
+    /** 'card': a platform with several accounts and none ticked is refused. */
+    channel_rule?: 'card'
   }) =>
     request<{
       started: { clip_id: number; request_id: string; scheduled_for: string }[]
