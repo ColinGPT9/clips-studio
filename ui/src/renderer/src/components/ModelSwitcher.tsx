@@ -1,8 +1,8 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { cloudModelLabel } from '../lib/activeModel'
 import { api } from '../lib/api'
 import { t } from '../lib/i18n'
-import { AI_CHANGED, openAISetup } from '../lib/aiSetup'
+import { AI_CHANGED, openAISetup, tellAIChanged } from '../lib/aiSetup'
 import { speedNote } from '../lib/modelSpeed'
 import type { InstalledModel } from '../lib/types'
 
@@ -18,9 +18,17 @@ export default function ModelSwitcher(): JSX.Element {
   // The person's own local server: no key, and set in Advanced settings.
   const [server, setServer] = useState(false)
 
-  const refresh = async (): Promise<void> => {
+  // The app's AI as last read, to notice a change made outside this window's
+  // own buttons (a tool using the API, a download that became the model).
+  const known = useRef('')
+
+  const refresh = async (): Promise<boolean> => {
+    let changed = false
     try {
       const status = await api.ai()
+      const now = `${status.active.provider}/${status.active.model}`
+      changed = known.current !== '' && known.current !== now
+      known.current = now
       setCloud(cloudModelLabel(status, t))
       setServer(!!status.active.server)
     } catch {
@@ -33,15 +41,18 @@ export default function ModelSwitcher(): JSX.Element {
     } catch {
       setInstalled([])
     }
+    return changed
   }
 
   useEffect(() => {
-    refresh()
-    const id = setInterval(refresh, 30000)
-    window.addEventListener(AI_CHANGED, refresh)
+    const follow = (): void => void refresh()
+    follow()
+    // Always on screen, so it is also where a change nobody announced is seen.
+    const id = setInterval(() => void refresh().then((changed) => changed && tellAIChanged()), 30000)
+    window.addEventListener(AI_CHANGED, follow)
     return () => {
       clearInterval(id)
-      window.removeEventListener(AI_CHANGED, refresh)
+      window.removeEventListener(AI_CHANGED, follow)
     }
   }, [])
 
@@ -60,6 +71,7 @@ export default function ModelSwitcher(): JSX.Element {
     try {
       await api.activateModel(tag)
       setActive(tag)
+      tellAIChanged()
     } catch {
       await refresh()
     } finally {

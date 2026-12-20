@@ -596,7 +596,7 @@ install, download or start any of these: it only connects to one that is already
 
 From then on clip picking, titles, translation and AI Chat use your server. The Dashboard and the
 sidebar show "Local server" with the model's name, and the AI card says your local server is in
-use. Choosing any AI in the AI card stops using it; turning the switch off goes back to the AI you
+use. Choosing any AI in the AI card, or a model on the Models page, stops using it; turning the switch off goes back to the AI you
 used before. AI Chat moves with it, also when you had picked a model in AI Chat yourself: that pick
 is back once the server is off. You can still pick another model in AI Chat while the server is on.
 
