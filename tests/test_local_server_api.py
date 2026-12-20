@@ -241,8 +241,8 @@ def test_a_local_name_is_not_looked_up_to_show_the_section_and_not_found_is_said
     view = env.get("/ai/local-server").json()
     assert view["loopback"] is False and asked == []
     r = env.get("/ai/local-server/models")
-    assert r.status_code == 400 and r.json()["detail"] == ls.NAME_NOT_FOUND
-    assert env.post("/ai/local-server/test", {}).json()["summary"] == ls.NAME_NOT_FOUND
+    assert r.status_code == 400 and r.json()["detail"] == ls.NAME_NOT_FOUND_HERE
+    assert env.post("/ai/local-server/test", {}).json()["summary"] == ls.NAME_NOT_FOUND_HERE
     with pytest.raises(LLMError) as e:
         ls.LocalServerBackend("m", env.data).generate("x")
     assert e.value.message == ls.NAME_NOT_FOUND and e.value.kind == "network"

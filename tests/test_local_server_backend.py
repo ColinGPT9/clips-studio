@@ -427,7 +427,7 @@ def test_test_button_all_green(data, standin):
     assert result["ok"] is True and result["summary"] == ls.ALL_OK
     assert messages(result) == [
         ("reachable", True, ls.REACHABLE.format(where=f"127.0.0.1:{s.port}")),
-        ("models", True, ls.MODELS_FOUND.format(n=2)),
+        ("models", True, "Found 2 models."),
         ("json", True, ls.JSON_OK.format(model="standin-7b-instruct")),
         ("tools", True, ls.TOOLS_OK.format(model="standin-7b-instruct")),
     ]
@@ -521,7 +521,8 @@ def test_a_server_whose_model_names_cannot_be_used_is_not_called_empty(data, sta
 def test_test_button_key_refused(data, standin):
     s = standin("needs_key")
     ls.update(data, address=s.address, model="standin-small")
-    assert ls.run_test(data)["summary"] == http.KEY_NEEDED
+    # Said in the section itself, so it points "above", not at Settings.
+    assert ls.run_test(data)["summary"] == ls.KEY_NEEDED_HERE
     keys.save_key(data, "local_server", "another-key")
     assert ls.run_test(data)["summary"] == http.KEY_REFUSED
     keys.save_key(data, "local_server", KEY)
@@ -583,3 +584,14 @@ def test_an_unusable_order_or_title_and_every_other_ai_still_go_on(data, standin
     for llm in (point(data, standin("prose").address), Gone()):
         for step in _steps_after_picking(llm):
             assert step()
+
+
+def test_section_sentences_point_above():
+    """Inside the Local server section a sentence names the place by "above";
+    a job and AI Chat keep "Settings > Advanced settings"."""
+    for job_said in (http.KEY_NEEDED, http.MODEL_NOT_FOUND, http.NOT_OPENAI, ls.NAME_NOT_FOUND):
+        here = ls.said_here(job_said)
+        assert "Settings > Advanced settings" in job_said and "Settings" not in here and "above" in here
+    assert ls.said_here("anything else") == "anything else"
+    assert ls.found(1) == "Found 1 model." and ls.found(3) == "Found 3 models."
+    assert "Open LM Studio" not in http.NOT_RUNNING_AT  # never a nudge to install one

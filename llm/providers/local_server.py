@@ -75,7 +75,8 @@ OWN_PORT = "That address is Clips Kitty itself. Enter the address your server ap
 BAD_MODEL_NAME = "This model name can't be used. Rename it in your local server, or pick another."
 PICK_MODEL = "Pick a model first."
 REACHABLE = "Your local server is answering at {where}."
-MODELS_FOUND = "{n} model(s) found."
+MODELS_FOUND = "Found {n} models."
+MODEL_FOUND = "Found 1 model."
 NO_MODELS = "Your server is running but lists no models. Load or download a model in your server app first."
 # The server does list models, but every name is one MODEL_ID refuses.
 BAD_NAMES = ("Your server is running, but Clips Kitty can't use its model names. Rename the model in your "
@@ -94,6 +95,35 @@ ALL_OK = 'Everything works. Turn on "Use for clip picking and AI Chat" to use it
 ALL_OK_IN_USE = "Everything works. Clip picking and AI Chat use this model."
 TOOLS_SHORT = "AI Chat needs a longer context length too."
 JSON_ONLY = "Works for clip picking, not for AI Chat."
+
+# The same sentences as a job and AI Chat say them, but said inside the Local
+# server section itself: there "in Settings > Advanced settings" points at the
+# place the person already is.
+KEY_NEEDED_HERE = ('Your local server needs a key and none is saved. Tick "This server needs a key" above and '
+                   "enter it.")
+MODEL_NOT_FOUND_HERE = "Your local server doesn't have this model. Pick a model from the list above."
+NOT_OPENAI_HERE = ("Something answered there, but not like an OpenAI-compatible server. Check the address and "
+                   "port above.")
+NAME_NOT_FOUND_HERE = ("Your local server's computer wasn't found on your network. Check that it is on and that "
+                       "the name in the address above is right, or use its IP address instead.")
+
+
+def found(n: int) -> str:
+    """How many models the server lists, said the way people say it."""
+    return MODEL_FOUND if n == 1 else MODELS_FOUND.format(n=n)
+
+
+def said_here(message: str) -> str:
+    """A sentence for the Local server section: one that sends people to
+    Settings > Advanced settings says "above" instead."""
+    from llm.providers import http
+
+    return {
+        http.KEY_NEEDED: KEY_NEEDED_HERE,
+        http.MODEL_NOT_FOUND: MODEL_NOT_FOUND_HERE,
+        http.NOT_OPENAI: NOT_OPENAI_HERE,
+        NAME_NOT_FOUND: NAME_NOT_FOUND_HERE,
+    }.get(message, message)
 
 SPEC = ProviderSpec(
     id=LOCAL_SERVER,
@@ -591,7 +621,9 @@ def run_test(data_dir, model: str = "", *, in_use: str = "", chat: tuple | None 
 
     def done(summary: str) -> dict:
         ok = bool(steps) and all(s["ok"] for s in steps) and len(steps) == 4
-        return {"ok": ok, "steps": steps, "summary": summary}
+        for step in steps:
+            step["message"] = said_here(step["message"])
+        return {"ok": ok, "steps": steps, "summary": said_here(summary)}
 
     try:
         target = server_base(settings["address"])
@@ -626,7 +658,7 @@ def run_test(data_dir, model: str = "", *, in_use: str = "", chat: tuple | None 
         message = MODEL_GONE.format(model=model)
         steps.append({"id": "models", "ok": False, "message": message})
         return done(message)
-    steps.append({"id": "models", "ok": True, "message": MODELS_FOUND.format(n=len(listed))})
+    steps.append({"id": "models", "ok": True, "message": found(len(listed))})
 
     spec, address = spec_for(target), settings["address"]
     json_ok = short = False

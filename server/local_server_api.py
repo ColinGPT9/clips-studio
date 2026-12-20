@@ -147,7 +147,7 @@ def install(app, *, config: dict, db, data_dir, settings_path, session_secret: s
             try:
                 ls.server_base(address)
             except ls.NotAllowed as e:
-                raise HTTPException(400, str(e)) from None
+                raise HTTPException(400, ls.said_here(str(e))) from None
             changes["address"] = address
             if ls.server_id(address) != ls.server_id(saved["address"]):
                 # Another server: the key was never meant for it, and the
@@ -195,7 +195,7 @@ def install(app, *, config: dict, db, data_dir, settings_path, session_secret: s
         try:
             target = ls.target_for(data_path)
         except ls.NotAllowed as e:
-            raise HTTPException(400, str(e)) from None
+            raise HTTPException(400, ls.said_here(str(e))) from None
         if not ls.reachable(target):
             from llm.providers import http
 
@@ -203,7 +203,7 @@ def install(app, *, config: dict, db, data_dir, settings_path, session_secret: s
         try:
             listed, unusable = ls.listed_models(data_path, target, key)
         except LLMError as e:
-            raise HTTPException(400, redact_secrets(e.message)[:500]) from None
+            raise HTTPException(400, redact_secrets(ls.said_here(e.message))[:500]) from None
         saved = ls.load(data_path)
         tested, model = saved["tested"], saved["model"]
         # The address was changed, or the model was removed: said here. Never
@@ -252,7 +252,7 @@ def install(app, *, config: dict, db, data_dir, settings_path, session_secret: s
             try:
                 ls.server_base(saved["address"])
             except ls.NotAllowed as e:
-                raise HTTPException(400, str(e)) from None
+                raise HTTPException(400, ls.said_here(str(e))) from None
             if not saved["model"]:
                 raise HTTPException(400, ls.PICK_MODEL)
             if parse_spec(current)[0] != LOCAL_SERVER:
