@@ -159,7 +159,10 @@ def status(data_dir, settings: dict) -> dict:
         code, message = "model_gone", GONE.format(name=short_name(model_id))
     else:
         code, message = "ok", ""
+    from llm.providers import keys
+
     return {"ready": code == "ok", "code": code, "message": message, "has_key": key,
+            "key_tail": keys.key_tail(data_dir, ID) if key else "",
             "model": model_id, "model_name": short_name(model_id),
             "free": bool(model and model.free), "paid": not (model and model.free),
             "pace": bool(model and model.speed),
@@ -368,13 +371,25 @@ def _expired(entry: dict) -> bool:
 
 # A one-minute voice-over in English: 150 words, about 900 characters.
 MINUTE_CHARS = 900
-MINUTE_TOKENS_IN = 225
-MINUTE_TOKENS_OUT = 25 * 60      # Google: 25 audio tokens a second
+CHARS_A_TOKEN = 4
+AUDIO_TOKENS_S = 25              # Google: 25 audio tokens a second
 
 
 def price(model: Model, entry: dict) -> dict:
-    """About what a one-minute voice-over costs, from OpenRouter's listed
-    price: {"kind": "free" | "under_cent" | "cents" | "unknown", "cents"}.
+    """About what a one-minute voice-over costs (_cost)."""
+    return _cost(model, entry, MINUTE_CHARS, 60.0)
+
+
+def spent(model_id: str, characters: int, seconds: float) -> dict:
+    """About what speech just made cost, as price() says it, at the prices
+    as last read (no request)."""
+    model, entry = BY_ID.get(model_id), (_kept() or {}).get(model_id)
+    return _cost(model, entry, characters, seconds) if model and entry else {"kind": "unknown", "cents": None}
+
+
+def _cost(model: Model, entry: dict, characters: int, seconds: float) -> dict:
+    """About what `characters` spoken in `seconds` cost, from OpenRouter's
+    listed price: {"kind": "free" | "under_cent" | "cents" | "unknown", "cents"}.
     Unknown whenever the price is missing or not in the shape this model is
     billed by: a wrong guess would be worse than none."""
     unknown = {"kind": "unknown", "cents": None}
@@ -400,11 +415,12 @@ def price(model: Model, entry: dict) -> dict:
     if model.billing == "audio_tokens":
         if not amounts["completion"]:
             return unknown
-        usd = amounts["completion"] * MINUTE_TOKENS_OUT + amounts["prompt"] * MINUTE_TOKENS_IN
+        usd = (amounts["completion"] * AUDIO_TOKENS_S * seconds
+               + amounts["prompt"] * characters / CHARS_A_TOKEN)
     elif amounts["completion"]:
         return unknown
     else:
-        usd = amounts["prompt"] * MINUTE_CHARS
+        usd = amounts["prompt"] * characters
     cents = usd * 100
     return {"kind": "under_cent", "cents": None} if cents < 1 else {"kind": "cents", "cents": round(cents)}
 
@@ -798,7 +814,8 @@ def speak(data_dir, text: str, language: str, native: str, out: Path, *, speed: 
     text when `timed` and the model gives them, else None. A VoiceError
     carries `sent`: the characters that may have been billed, those of the
     parts already spoken included. `count` is given the same as "sent" when
-    it worked: less than the text when parts of a failed try were used."""
+    it worked (less than the text when parts of a failed try were used), and
+    "requests", how many were made for it."""
     from core.paths import discard
     from voice import wav
     from voice.engines.elevenlabs import parts_of
@@ -813,7 +830,7 @@ def speak(data_dir, text: str, language: str, native: str, out: Path, *, speed: 
     timed = bool(timed and model.times)
     out = Path(out)
     out.parent.mkdir(parents=True, exist_ok=True)
-    done = 0
+    done = requests = 0
     offset = 0.0
     aligned = timed
     chars: list[str] = []
@@ -846,6 +863,7 @@ def speak(data_dir, text: str, language: str, native: str, out: Path, *, speed: 
                     _keep(finished)
                     raise
                 done += len(piece)
+                requests += 1
                 try:
                     sound, times = _read(answer, kind, piece, model)
                     rate, seconds = wav.save_answers([sound], part)
@@ -881,7 +899,7 @@ def speak(data_dir, text: str, language: str, native: str, out: Path, *, speed: 
         rate, _seconds = wav.info(whole)
         whole.replace(out)
         if count is not None:
-            count["sent"] = done
+            count.update(sent=done, requests=requests)
     finally:
         for path in made:
             discard(path)

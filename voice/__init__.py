@@ -114,6 +114,7 @@ class Spoken:
     # engine counts them itself (OpenRouter: less than the text when parts of
     # a failed try were used); None = the whole text.
     sent: int | None = None
+    requests: int | None = None   # how many requests that took, likewise
 
 
 @dataclass
@@ -302,6 +303,13 @@ def _stored_default(s: dict, language: str) -> str | None:
         # refuses to save one.)
         return stored
     return None
+
+
+def _free_model(native: str | None) -> bool:
+    from voice.engines import openrouter
+
+    model = openrouter.BY_ID.get(openrouter.parts(native)[0])
+    return bool(model and model.free)
 
 
 def _of_chosen_model(s: dict, voice_id: str | None) -> bool:
@@ -532,7 +540,8 @@ def speak(data_dir, text: str, language: str = "en", voice: str | None = None, s
         words = align.from_characters(alignment["characters"], alignment["starts"], alignment["ends"], seconds)
     elif got.get("kokoro_words"):
         words = align.offsets(text, align.settle(got["kokoro_words"], out))
-    return Spoken(out, rate, seconds, r.engine, voice_id, language, seed, r.note, words, count.get("sent"))
+    return Spoken(out, rate, seconds, r.engine, voice_id, language, seed, r.note, words, count.get("sent"),
+                  count.get("requests"))
 
 
 # ---- listing voices ---------------------------------------------------------
@@ -707,6 +716,7 @@ class DubSpeaker:
         # in threads.
         self.paid_chars = 0
         self.paid_name = ENGINE_NAMES[r.engine] if r.engine in CLOUD else ""
+        self.paid_free = r.engine == "openrouter" and _free_model(r.native)
         self._paid_lock = threading.Lock()
 
     def _name(self) -> str:

@@ -51,11 +51,14 @@ class Model:
         return dict(self.language_codes).get(language, language)
 
 
-_CHECK_ELEVENLABS = "Check with ElevenLabs whether you may use it in videos that earn money."
-_CHECK_PROVIDER = "Check with the provider whether you may use it in videos that earn money."
+# No maker's published terms plainly say yes for speech bought through
+# OpenRouter (whose own terms leave it to each maker's), so each line says whom
+# to ask. Google's: it "won't claim ownership" of what is made. Microsoft's
+# page: it "holds full licensing rights for commercial use", of a preview.
+_CHECK = "Check with {} whether you may use it in videos that earn money."
 _ELEVENLABS = {"default_voice": "george", "ask": "mp3", "part_chars": 4800, "speed": (0.7, 1.2), "times": True,
                "option": ("elevenlabs", "language_code"), "language_codes": (("tl", "fil"),),
-               "licence_note": _CHECK_ELEVENLABS}
+               "licence_note": _CHECK.format("ElevenLabs")}
 _HEYGEN = {"default_voice": "nadine", "ask": "pcm", "part_chars": 4800, "times": True, "bytes_per_second": 88200,
            "option": ("heygen", "language"), "languages": _without("ur", "bn")}
 
@@ -69,18 +72,18 @@ MICROSOFT_PLACES = {"en": "en-US", "es": "es-MX", "pt": "pt-BR", "fr": "fr-FR", 
 
 MODELS: tuple[Model, ...] = (
     Model("google/gemini-3.8-flash-tts", "Gemini 3.8 Flash", _without("ur"), "Kore", "wav", 1500,
-          "Google won't claim ownership of the speech. Check with Google about videos that earn money.",
+          _CHECK.format("Google"),
           # 16,384 output tokens at 25 a second.
           max_seconds=655, bytes_per_second=48000, billing="audio_tokens"),
     Model("elevenlabs/eleven-v3", "ElevenLabs v3", _ALL, **_ELEVENLABS),
     Model("elevenlabs/eleven-flash-v2.5", "ElevenLabs Flash", _without("ur", "bn", "th"), **_ELEVENLABS),
     Model(MICROSOFT, "Microsoft MAI Voice", tuple(MICROSOFT_PLACES), "", "mp3", 3000,
-          "Microsoft says it holds full licensing rights for commercial use.",
+          _CHECK.format("Microsoft"),
           speed=(0.5, 2.0), max_seconds=600),
-    Model("x-ai/grok-voice-tts-1.0", "Grok Voice", _without("tl", "ur", "th"), "eve", "mp3", 4800, _CHECK_PROVIDER,
-          speed=(0.7, 1.5), times=True, option=("xai", "language"),
+    Model("x-ai/grok-voice-tts-1.0", "Grok Voice", _without("tl", "ur", "th"), "eve", "mp3", 4800,
+          _CHECK.format("xAI"), speed=(0.7, 1.5), times=True, option=("xai", "language"),
           language_codes=(("es", "es-MX"), ("pt", "pt-BR"), ("ar", "ar-SA"))),
-    Model("heygen/heygen-voice-1-turbo", "HeyGen Voice Turbo", licence_note=_CHECK_PROVIDER, **_HEYGEN),
+    Model("heygen/heygen-voice-1-turbo", "HeyGen Voice Turbo", licence_note=_CHECK.format("HeyGen"), **_HEYGEN),
     Model("heygen/heygen-voice-1-turbo:free", "HeyGen Voice Turbo (free)",
           licence_note="Free to try. Not for videos that earn money.", commercial_ok=False, **_HEYGEN),
 )

@@ -50,6 +50,14 @@ export function keyBoxWords(line: string): string {
     : line
 }
 
+/** Where credits are added to the person's own OpenRouter account. */
+export const CREDITS_URL = 'https://openrouter.ai/settings/credits'
+
+/** The engine's line about an OpenRouter account with too few credits. */
+export function needsCredits(line: string): boolean {
+  return line.startsWith('Your OpenRouter account does not have enough credits')
+}
+
 const KEY_CHANGED = 'openrouter-key-changed'
 type Card = 'ai' | 'voice'
 

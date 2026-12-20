@@ -94,7 +94,8 @@ fixed were often broken in a way that only showed up on somebody else's machine.
   one-minute voice-over costs at OpenRouter's price today, and one is free with a daily limit (for
   trying, not for videos that earn money). They work for voice-overs, dubs, samples, AI Chat and the
   `make_voiceover` tool. It is the same key as in Settings → AI; if you have none, sign in or paste it
-  right there, and your AI settings stay as they are. The built-in voice never speaks in its place, a
+  right there, and your AI settings stay as they are. **Remove** in the card takes the key away again.
+  After a voice-over you read about how many cents it used, or that it was free. The built-in voice never speaks in its place, a
   request that may already have been charged is never sent twice, and AI Chat and other apps can use
   only the voice maker you picked, within the same limits as ElevenLabs.
 - **A dub in a paid voice never starts again by itself.** If Clips Kitty is closed while it makes a dub

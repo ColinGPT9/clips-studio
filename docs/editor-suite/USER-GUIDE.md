@@ -217,7 +217,7 @@ A dub in an ElevenLabs voice starts only from the Clips Kitty app itself, not fr
 
 ### OpenRouter voices on your own key
 
-With one OpenRouter key you can pick voices from several makers: Google (Gemini), ElevenLabs, Microsoft, Grok and HeyGen. They use your own OpenRouter account and credits. Clips Kitty has no OpenRouter account of its own and never pays for it.
+With one OpenRouter key you can pick voices from several makers: Google (Gemini), ElevenLabs, Microsoft, Grok and HeyGen. You pay OpenRouter for what you use, from your own credits (**Add credits** in the card opens that page), and one voice maker is free. Clips Kitty has no OpenRouter account of its own and never pays for it.
 
 1. In **Settings → Voice**, pick **OpenRouter**.
 2. If you already use OpenRouter in Settings → AI, it's ready: it is the same key. If not, click **Sign in with OpenRouter** and approve Clips Kitty in your browser, or paste your key and click **Save**. Your voice changes once the key works. Your AI settings (clip picking, AI Chat, transcription) stay as they are.
@@ -232,7 +232,8 @@ Good to know:
 - **If OpenRouter stops offering a voice maker,** it leaves the list. If it was yours, Clips Kitty says so and speaks with nothing else until you pick another.
 - The built-in voice never speaks in OpenRouter's place. If the key is refused, your credits run out or you're offline, Clips Kitty says so and adds nothing.
 - If OpenRouter takes too long to answer, Clips Kitty does not ask again by itself, because the first try may have been charged. Look at your activity on OpenRouter before you try again.
-- To remove the key, use **Remove** in Settings → AI. If OpenRouter was your voice, your voice goes back to the one you used before it.
+- After a voice-over, the pane says about how many cents it used, or **Free** and how many of the day's free requests it took.
+- To remove the key, click **Remove** in the Voice card, or in Settings → AI. It is one key, so AI that runs on OpenRouter stops working too. If OpenRouter was your voice, your voice goes back to the one you used before it.
 
 What you ask it to say goes to OpenRouter and on to the company behind the voice, under their terms. HeyGen's terms for its paid plans say it may use what it receives to train its AI.
 
@@ -257,13 +258,13 @@ With the built-in voice and ElevenLabs, each caption word starts within one vide
 
 A voice-over works on gaming split clips too: the voice track goes under all of the clip's picture lanes, which stay as they were.
 
-You can also ask AI Chat: "make a voice-over on this clip that says: ...". A voice-over from AI Chat or another app always goes on the clip's own tab, even while a language tab shows: the editor turns to the clip's own tab, and the answer says so. Or let it write the words: "draft a 20 second voice-over script for this clip and add it" reads what the clip says and writes the script itself. It uses your usual voice unless you name another, and it asks what to say if you give it neither words nor a clip to write about. AI Chat and other apps use ElevenLabs only when it is your voice in Settings → Voice, send at most 5,000 characters at a time, and say how many characters went to your ElevenLabs account. The pane says that too after each voice-over made with ElevenLabs. OpenRouter has the same limits, and AI Chat can use only the voice maker you picked.
+You can also ask AI Chat: "make a voice-over on this clip that says: ...". A voice-over from AI Chat or another app always goes on the clip's own tab, even while a language tab shows: the editor turns to the clip's own tab, and the answer says so. Or let it write the words: "draft a 20 second voice-over script for this clip and add it" reads what the clip says and writes the script itself. It uses your usual voice unless you name another, and it asks what to say if you give it neither words nor a clip to write about. AI Chat and other apps use ElevenLabs only when it is your voice in Settings → Voice, send at most 5,000 characters at a time, and say how many characters went to your ElevenLabs account. The pane says that too after each voice-over made with ElevenLabs. OpenRouter has the same limits, AI Chat can use only the voice maker you picked, and the answer says about how many cents it used, or that it was free.
 
 If a voice-over stops part-way (a voice app closed, ElevenLabs ran out of credits), the lines already spoken are kept for an hour. Press **Make voice-over** again with the same script and voice and they are used again instead of being spoken (and paid for) twice.
 
 ### Voices and videos that earn money
 
-Some voices may not be used in videos that earn money. Clips Kitty marks those with a small **not for monetised videos** tag. VoiceStudio's usual voice is one of them. For another local voice app, Clips Kitty can't tell, so check with the app the voice comes from. For OpenRouter, hold the mouse over **Voice maker** to read what that company says about it.
+Some voices may not be used in videos that earn money. Clips Kitty marks those with a small **not for monetised videos** tag. VoiceStudio's usual voice is one of them. For another local voice app, Clips Kitty can't tell, so check with the app the voice comes from. For OpenRouter, the line under **Voice maker** says whom to check with. After a voice-over with the free voice, the pane says it is not for videos that earn money.
 
 ### Good to know
 

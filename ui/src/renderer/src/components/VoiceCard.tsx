@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { api } from '../lib/api'
 import { activeLocale, languageLabel, sortByLabel, t } from '../lib/i18n'
-import { onKeyChanged, openRouterWords } from '../lib/openRouterVoice'
+import { needsCredits, onKeyChanged, openRouterWords } from '../lib/openRouterVoice'
 import type { VoiceEngine, VoiceList, VoiceOption, VoiceStatus } from '../lib/types'
-import OpenRouterVoice from './OpenRouterVoice'
+import OpenRouterVoice, { AddCredits } from './OpenRouterVoice'
 
 /** Settings → Voice: who speaks when the app speaks (a dub, and the
  *  voice-over tool in the editor's Text to speech pane).
@@ -46,12 +46,12 @@ import OpenRouterVoice from './OpenRouterVoice'
  */
 
 const TIP: Record<VoiceEngine['id'], string> = {
-  builtin: 'Speaks on this PC. Nothing to install or open.',
+  builtin: 'Free. Speaks on this PC. Nothing to install or open.',
   voicebox: 'Uses the voices you made in your own Voicebox app. Voicebox has to be open.',
   voicestudio: 'Uses the voices of your own VoiceStudio app. VoiceStudio has to be open.',
   custom: 'Uses another voice app that runs on this PC. Enter its address below.',
   elevenlabs: 'Uses ElevenLabs with your own key. A paid service: it uses your own ElevenLabs account and credits.',
-  openrouter: 'Uses voices from Google, ElevenLabs, Microsoft and others with your own OpenRouter key. It uses your own OpenRouter account and credits. One voice maker is free, with a daily limit.'
+  openrouter: 'Uses voices from Google, ElevenLabs, Microsoft and others with your own OpenRouter key. You pay OpenRouter for what you use. One voice maker is free, with a daily limit.'
 }
 
 /** How long the arrow keys rest on a voice before it is saved. */
@@ -380,6 +380,7 @@ export default function VoiceCard(): JSX.Element {
               onChange={() => choose(e)}
             />
             <span>{t(e.name)}</span>
+            {e.id === 'builtin' && <span className="text-[11px] text-muted">{t('Free')}</span>}
             {e.optional && e.ready && <span className="text-[11px] text-success">● {t('Ready')}</span>}
           </label>
         ))}
@@ -525,6 +526,15 @@ export default function VoiceCard(): JSX.Element {
           version={version}
           run={run}
           onSaved={() => setPicked(null)}
+          onRemoved={(back) => {
+            setPicked(null)
+            setPlayer('')
+            setNotice(
+              back
+                ? `${t('Key removed.')} ${t('Your voice is {name} again.').replace('{name}', () => t(back))}`
+                : t('Key removed.')
+            )
+          }}
         />
       )}
 
@@ -619,7 +629,7 @@ export default function VoiceCard(): JSX.Element {
 
       {error && (
         <p className="text-xs text-red-400" role="alert">
-          {t(openRouterWords(error, shown))}
+          {t(openRouterWords(error, shown))} {needsCredits(error) && <AddCredits />}
         </p>
       )}
     </div>
