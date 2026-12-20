@@ -12,6 +12,19 @@ fixed were often broken in a way that only showed up on somebody else's machine.
 
 ### Added
 
+- **Use an AI app you already run.** Settings, Advanced settings has a new section, "Local server
+  (LM Studio and others)", for people who already run LM Studio, Jan, llama-server, KoboldCpp or
+  another OpenAI-compatible server on their PC or home network. Enter the address, pick a model,
+  press Test (it says whether clip picking and AI Chat will work with that model, and when its
+  context length is too short), then turn on
+  "Use for clip picking and AI Chat". Only addresses on this PC or your home network are accepted.
+  Clips Kitty installs, downloads and starts nothing; a server that stops makes the job stop with a
+  plain message, never a switch to another AI. Turning it on moves AI Chat to it too, and turning it
+  off gives AI Chat back the model it had. The normal setup and the AI card are unchanged. The
+  usual ports of Jan, KoboldCpp, llama-server and Ollama show under the address, a refused address
+  is said right under the field and stays there to be fixed, and Test results are read out by
+  screen readers. (#363)
+
 - **Choose how many clips a video gives.** Each video on the Dashboard has **Max clips**. **Auto**
   makes every clip that passes the quality bar, as before. Pick a number, for example 3, and only
   the highest-scoring clips are made, so the video finishes sooner. The queue card shows the limit,
@@ -138,6 +151,15 @@ fixed were often broken in a way that only showed up on somebody else's machine.
   as the editor made it. This is Clips Kitty's own step, so it stays when the editor is updated.
   If it can't run, your Save still lands as the editor made it. Whole videos, files and language
   tabs saved to your export folder are not changed.
+- **A translation that couldn't be made no longer looks finished.** When the AI wasn't running,
+  refused the key or was out of credit, translating, dubbing and exporting in other languages ended
+  as done with the original words kept as the "translation". Now the job stops and says why, and
+  nothing is saved or exported for that language. Text you already have translated still exports
+  without the AI.
+
+- **A video whose job failed says so on the Dashboard.** It kept saying "queued" or "transcribed"
+  until the next start. The Queue page still has the reason.
+
 - **YouTube downloads no longer sit at one percentage forever.** When a download, or the look
   at the video before it, gets no data for a minute and a half, Clips Kitty now tries it once
   more over IPv4, carrying on from what it already downloaded, and the progress bar says

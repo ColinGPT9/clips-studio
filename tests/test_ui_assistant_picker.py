@@ -155,7 +155,7 @@ def test_the_picker_is_a_source_then_that_sources_models():
     # The source select, the Provider key's provider select, the model select.
     assert picker.count("<select") == 3
     assert "{source === 'provider' && providers.length > 0 && (" in picker
-    assert "SOURCES.map((s) =>" in picker and "data-picker-source" in picker and "data-picker-model" in picker
+    assert "sources.map((s) =>" in picker and "data-picker-source" in picker and "data-picker-model" in picker
     assert 'className="flex items-center gap-1 min-w-0" role="group"' in picker
     assert "grid-cols-3" not in picker and "@container" not in picker
     # The chosen model's full name is in its dropdown's tooltip, and the
@@ -168,7 +168,7 @@ def test_the_picker_is_a_source_then_that_sources_models():
     # Choosing only ever changes the box's model, and only from the model
     # dropdown: the source's onChange sets the source and nothing else.
     assert picker.count("onChoose(picked)") == 1
-    source_select = picker[picker.index("data-picker-source"):picker.index("SOURCES.map((s) =>")]
+    source_select = picker[picker.index("data-picker-source"):picker.index("sources.map((s) =>")]
     assert "setSource(e.target.value as DropdownId)" in source_select
     assert "onChoose" not in source_select and "setProvider" not in source_select
 
@@ -234,6 +234,77 @@ def _values(dropdown):
 def test_the_sources_are_his_three_in_his_order(tmp_path):
     got = _source(tmp_path, "return m.SOURCES.map((s) => [s.id, s.name])", None)
     assert got == [["ollama", "Ollama (this PC)"], ["openrouter", "OpenRouter"], ["provider", "Provider key"]]
+
+
+def test_a_local_server_is_its_own_source_never_a_provider_key(tmp_path):
+    server = {"id": "local_server", "label": "Local server", "settings": False, "has_key": True, "message": "",
+              "models": [{"spec": "local_server/m", "name": "m", "tools": True, "note": ""}]}
+    body = """
+    const [groups, value] = data;
+    return [m.sourcesFor(groups, value).map((s) => s.name), m.startSource(value),
+            m.sourceModels(groups, value, 'server'), m.providerChoices(groups).map((c) => c.value)];
+    """
+    names, start, models, providers = _source(tmp_path, body, [[*GROUPS_KEYED, server], "local_server/m"])
+    assert names == ["Ollama (this PC)", "OpenRouter", "Provider key", "Local server"]
+    assert start == "server"
+    assert _values(models) == ["local_server/m"] and models["chosen"] is True
+    assert "local_server" not in providers
+    # Nobody else sees the choice.
+    names = _source(tmp_path, "return m.sourcesFor(data, 'ollama/gemma4:e4b').map((s) => s.name)", GROUPS_KEYED)
+    assert names == ["Ollama (this PC)", "OpenRouter", "Provider key"]
+
+
+def test_the_sidebar_and_the_box_follow_the_switch_and_name_no_key():
+    sidebar = (UI / "components" / "ModelSwitcher.tsx").read_text(encoding="utf-8")
+    box = (UI / "components" / "Assistant.tsx").read_text(encoding="utf-8")
+    pages = [(UI / "pages" / name).read_text(encoding="utf-8") for name in ("Models.tsx", "Dashboard.tsx")]
+    for source in (sidebar, box, *pages):
+        assert "window.addEventListener(AI_CHANGED" in source
+    assert "t('Your own server · change in Advanced settings')" in sidebar
+    assert "openAISetup('local_server')" in sidebar
+
+
+def test_every_way_to_change_the_apps_ai_tells_the_app():
+    # "Use" on the Models page didn't: AI Chat stayed on the local server, and
+    # asked it, until a restart.
+    callers = 0
+    for path in UI.rglob("*.tsx"):
+        source = path.read_text(encoding="utf-8")
+        for part in source.split("api.activateModel(")[1:]:
+            callers += 1
+            assert "tellAIChanged()" in part[:120], path.name
+    assert callers == 2  # the Models page and the sidebar
+    card = (UI / "components" / "AICard.tsx").read_text(encoding="utf-8")
+    assert "if (next) tellAIChanged()" in card
+    for part in card.split("api.activateAI(")[:-1]:
+        assert "run(" in part[-60:]
+    # Changed by something else (a tool using the API): the sidebar's own look tells it.
+    sidebar = (UI / "components" / "ModelSwitcher.tsx").read_text(encoding="utf-8")
+    assert "refresh().then((changed) => changed && tellAIChanged())" in sidebar
+
+
+def test_the_local_server_section_shows_no_outdated_test_or_hidden_key():
+    from llm.providers import local_server as ls
+
+    card = (UI / "components" / "LocalServerCard.tsx").read_text(encoding="utf-8")
+    # The last line follows the switch as it is now, in the engine's own words.
+    ends = card[card.index("const summary ="):]
+    assert ends.index("view?.in_use") < ends.index(f"t('{ls.ALL_OK_IN_USE}')") < ends.index(f"t('{ls.ALL_OK}')")
+    save = card[card.index("const saveKey"):card.index("const chooseModel")]
+    assert "setResult(null)" in save
+    untick = card[card.index("setNeedsKey(e.target.checked)"):]
+    assert "setKey('')" in untick[:120]
+    follow = card[card.index("const got = await answer"):card.index("const test = async")]
+    assert "void refreshModels()" in follow
+
+
+def test_ai_chat_rechecks_after_a_test_an_address_and_a_key():
+    card = (UI / "components" / "LocalServerCard.tsx").read_text(encoding="utf-8")
+    assert "void follow()" in card and "await follow()" in card[card.index("api.testLocalServer()"):]
+    for call in ("const got = await answer", ".saveLocalServer({ address: value })", "api.putLocalServerKey(key)",
+                 "api.deleteLocalServerKey()", "api.saveLocalServer({ model })", "api.useLocalServer(on)"):
+        after = card[card.index(call):]
+        assert "tellTheApp()" in after[:260], call
 
 
 def test_only_the_chosen_sources_models_are_listed(tmp_path):
@@ -302,3 +373,33 @@ def test_changing_the_source_does_not_change_the_model(tmp_path):
     assert "t('Choose a model')" in picker
     # The source follows the model only when the model itself changes.
     assert "if (shownFor.current === value) return" in picker
+
+
+def test_a_local_server_refusal_does_not_ask_for_a_key():
+    """AI Chat's link under a refusal opens Advanced settings for the local
+    server (#363); "Add your key" is for the providers."""
+    src = (Path(__file__).resolve().parents[1] / "ui/src/renderer/src/components/Assistant.tsx").read_text(
+        encoding="utf-8")
+    assert "settingsFor === SERVER_ID ? t('Open Advanced settings') : t('Add your key in Settings')" in src
+
+
+def test_nothing_is_asked_while_the_list_shown_is_not_the_model_in_uses():
+    # "Ollama (this PC)" chosen with no model yet: Ask went to the AI before.
+    picker = (UI / "components" / "AssistantModelPicker.tsx").read_text(encoding="utf-8")
+    box = (UI / "components" / "Assistant.tsx").read_text(encoding="utf-8")
+    assert "const unpicked = !!value && !holds" in picker
+    assert "onUnpicked={setUnpicked}" in box and "disabled={busy || unpicked ||" in box
+    assert "if (unpicked && !options.remake) return" in box
+
+
+def test_ai_chats_refusals_are_the_sentence_alone():
+    api = (UI / "lib" / "api.ts").read_text(encoding="utf-8")
+    for path in ("'/agent/chat'", "'/agent/model'"):
+        assert "plainRequest<" in api[:api.index(path)][-900:], path
+
+
+def test_the_local_server_section_uses_a_typed_key_and_keeps_a_running_test():
+    card = (UI / "components" / "LocalServerCard.tsx").read_text(encoding="utf-8")
+    assert "if (e.key === 'Enter') void saveKey()" in card
+    assert "!(await saveKey())" in card[card.index("const test = async"):]
+    assert "let running:" in card[:card.index("export default function")]

@@ -126,6 +126,12 @@ class ProviderSpec:
     # The model the card puts first for each job, {"text": id, "stt": id}:
     # the cheapest that does the job well, written here and nowhere in the UI.
     preferred: dict = field(default_factory=dict)
+    # A server on this PC or the person's own network (local_server.py): no
+    # proxy, no redirects, no retries when nothing answers, local wording.
+    local: bool = False
+    # Seconds a request may take; 0 is http.TIMEOUT. A local model loading on
+    # first use can take longer than a cloud answer.
+    timeout: float = 0
 
     def in_region(self, region: str) -> "ProviderSpec":
         """This provider at the address of one of its regions. Unknown or
@@ -143,7 +149,7 @@ class ProviderSpec:
         return {
             "id": self.id,
             "label": self.label,
-            "local": False,
+            "local": self.local,
             "tier": self.tier,
             "recommended": self.tier == 2,
             "tagline": self.tagline,

@@ -175,6 +175,26 @@ def test_any_other_failure_is_stored_as_before(tmp_path, monkeypatch):
     assert job["error"] == "ffmpeg exited with 1"
 
 
+@pytest.mark.parametrize("before, after", [("queued", "failed"), ("transcribed", "failed"), ("done", "done")])
+def test_a_failed_jobs_video_is_not_left_looking_unfinished(tmp_path, monkeypatch, before, after):
+    # The Dashboard's list said "queued" or "transcribed" for good.
+    from core.state import StateDB
+
+    def status(value=None):
+        db = StateDB(tmp_path / "state.db")
+        try:
+            if value:
+                db.upsert_video("one", title="One")
+                db.set_video_status("one", value)
+            return db.conn.execute("SELECT status FROM videos WHERE video_id = 'one'").fetchone()[0]
+        finally:
+            db.close()
+
+    status(before)
+    assert _run_failing_job(tmp_path, monkeypatch, RuntimeError("x"))["status"] == "failed"
+    assert status() == after
+
+
 # --- out of memory, not damaged (WinError 1455) ---------------------------------
 
 CUDNN = r"C:\Program Files\Clips Kitty\python\Lib\site-packages\torch\lib\cudnn_cnn_infer64_8.dll"

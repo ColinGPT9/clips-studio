@@ -1,5 +1,6 @@
 import { t } from '../lib/i18n'
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { AI_CHANGED, tellAIChanged } from '../lib/aiSetup'
 import { api, errorText } from '../lib/api'
 import { foldPullEvent, mergePulls, pullText } from '../lib/modelPull'
 import { offlineReason } from '../lib/offlineReason'
@@ -25,16 +26,24 @@ export default function Models(): JSX.Element {
   // A cloud provider in use on the user's own key: local models are then
   // only needed to switch back, and Ollama not running is not a problem.
   const [cloud, setCloud] = useState('')
-  useEffect(() => {
+  // The person's own local server (Advanced settings), by model, or ''.
+  const [server, setServer] = useState('')
+  const readAI = useCallback((): void => {
     api
       .ai()
       .then((s) => {
         const label = s.providers.find((p) => p.id === s.active.provider)?.label
-        setCloud(s.active.local ? '' : `${label ?? s.active.provider} (${s.active.model})`)
+        setServer(s.active.server ? s.active.model : '')
+        setCloud(s.active.local || s.active.server ? '' : `${label ?? s.active.provider} (${s.active.model})`)
       })
       .catch(() => setCloud(''))
   }, [])
-  const cloudNote = cloud && (
+  const cloudNote = server ? (
+    <div className="card text-sm">
+      {t("You're using your local server")} (<span className="text-ink">{server}</span>),{' '}
+      {t('chosen in Advanced settings. Local models are only needed if you switch back to running AI with Ollama.')}
+    </div>
+  ) : cloud && (
     <div className="card text-sm">
       You&apos;re using <span className="text-ink">{cloud}</span> with your own API key, chosen in{' '}
       <button className="text-accent hover:underline" onClick={() => window.dispatchEvent(new Event('open-settings'))}>
@@ -54,7 +63,18 @@ export default function Models(): JSX.Element {
   }, [])
 
   useEffect(() => {
-    refresh()
+    // "Use" below, or the sidebar beside this page: the note above the list
+    // and the "active" mark follow together.
+    const follow = (): void => {
+      readAI()
+      void refresh()
+    }
+    follow()
+    window.addEventListener(AI_CHANGED, follow)
+    return () => window.removeEventListener(AI_CHANGED, follow)
+  }, [readAI, refresh])
+
+  useEffect(() => {
     // Best-effort: with no reading, the notes still describe relative speed,
     // they just cannot warn that a model will not fit the card.
     api
@@ -100,6 +120,7 @@ export default function Models(): JSX.Element {
     setBusy(tag)
     try {
       await api.activateModel(tag)
+      tellAIChanged() // this page, the sidebar and AI Chat read it again
       await refresh()
     } finally {
       setBusy(null)

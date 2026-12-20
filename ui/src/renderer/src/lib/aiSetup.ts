@@ -7,13 +7,31 @@
 
 const HINT = 'ai-setup'
 
+/** The Local server section in Advanced settings, opened and scrolled to
+ *  (AI Chat's "Open Settings" for a local-server model). Not the AI card. */
+export const LOCAL_SERVER_HINT = 'local-server-open'
+
+/** Fired when the app's AI changes, wherever that was: the Local server
+ *  section, the AI card, the Models page or the sidebar. The sidebar, the
+ *  Dashboard, the Models page, AI Chat and Settings then follow at once. */
+export const AI_CHANGED = 'clips-kitty-ai-changed'
+
+export function tellAIChanged(): void {
+  window.dispatchEvent(new Event(AI_CHANGED))
+}
+
+/** Opens the Local server section when Settings is already on screen. */
+export const OPEN_LOCAL_SERVER = 'clips-kitty-open-local-server'
+
 export function openAISetup(provider = 'openrouter'): void {
   try {
-    sessionStorage.setItem(HINT, provider)
+    if (provider === 'local_server') sessionStorage.setItem(LOCAL_SERVER_HINT, '1')
+    else sessionStorage.setItem(HINT, provider)
   } catch {
     // storage unavailable: Settings still opens, just without the preselection
   }
   window.dispatchEvent(new Event('open-settings'))
+  if (provider === 'local_server') window.dispatchEvent(new Event(OPEN_LOCAL_SERVER))
 }
 
 /** The provider to preselect. Read without clearing, because React may run a
