@@ -10,6 +10,10 @@ function tellTheApp(): void {
   window.dispatchEvent(new Event(AI_CHANGED))
 }
 
+/** The Test that is running, and the address it is about. Kept outside the
+ *  section, so leaving Settings and coming back shows it and its answer. */
+let running: { at: string; answer: Promise<LocalServerTest> } | null = null
+
 function message(e: unknown): string {
   return t(e instanceof Error ? e.message : String(e))
 }
@@ -135,7 +139,7 @@ export default function LocalServerCard(): JSX.Element {
     }
   }
 
-  const sent = useRef('')
+  const sent = useRef<string | null>(null)
   const saveAddress = (): void => {
     const value = address.trim()
     // Enter saves, and leaving the field after it must not save again.
@@ -157,8 +161,19 @@ export default function LocalServerCard(): JSX.Element {
         refusedAt.current = Date.now()
       })
       .finally(() => {
-        sent.current = ''
+        sent.current = null
       })
+  }
+
+  /** Saves a key typed in the field; true when there was none to save. Enter,
+   *  Save, Refresh and Test all do it: a typed key is meant to be used. */
+  const saveKey = async (): Promise<boolean> => {
+    if (!key.trim()) return true
+    if (!(await run(() => api.putLocalServerKey(key)))) return false
+    setKey('')
+    tellTheApp()
+    void refreshModels() // a list refused without the key comes now
+    return true
   }
 
   const chooseModel = async (model: string): Promise<void> => {
@@ -166,17 +181,15 @@ export default function LocalServerCard(): JSX.Element {
     if (await run(() => api.saveLocalServer({ model }))) tellTheApp()
   }
 
-  const test = async (): Promise<void> => {
-    if (testing) return // a second press while one runs is ignored
+  /** Waits for the running Test and shows its answer. */
+  const follow = async (): Promise<void> => {
+    if (!running) return
+    const { at, answer } = running
     setTesting(true)
     try {
-      if (!(await addressSaved())) return
-      setError('')
-      setResult(null)
-      const at = shown.current
-      const answer = await api.testLocalServer()
+      const got = await answer
       // The address can be changed while a Test runs: this is about the old one.
-      if (shown.current === at) setResult(answer)
+      if (shown.current === at) setResult(got)
       tellTheApp() // green or not; this section's own "Last test" follows too
     } catch (e) {
       setError(message(e))
@@ -184,6 +197,32 @@ export default function LocalServerCard(): JSX.Element {
       setTesting(false)
     }
   }
+
+  const test = async (): Promise<void> => {
+    if (testing || running) return // a second press while one runs is ignored
+    setTesting(true)
+    try {
+      if (!(await addressSaved()) || !(await saveKey())) return
+      setError('')
+      setResult(null)
+      const mine = { at: shown.current, answer: api.testLocalServer() }
+      running = mine
+      const ended = (): void => {
+        if (running === mine) running = null
+      }
+      mine.answer.then(ended, ended)
+      await follow()
+    } finally {
+      setTesting(false)
+    }
+  }
+
+  // Settings was left during a Test and opened again: show that Test.
+  useEffect(() => {
+    if (!running) return
+    setOpen(true)
+    void follow()
+  }, [])
 
   const use = async (on: boolean): Promise<void> => {
     const ok = await run(async () => (await api.useLocalServer(on)).local_server_view)
@@ -259,16 +298,15 @@ export default function LocalServerCard(): JSX.Element {
                 aria-label={t('Server key')}
                 disabled={busy}
                 onChange={(e) => setKey(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') void saveKey()
+                }}
               />
               <button
                 type="button"
                 className="btn-ghost text-sm"
                 disabled={busy || !key.trim()}
-                onClick={async () => {
-                  if (!(await run(() => api.putLocalServerKey(key)))) return
-                  setKey('')
-                  tellTheApp()
-                }}
+                onClick={() => void saveKey()}
               >
                 {t('Save')}
               </button>
@@ -302,7 +340,7 @@ export default function LocalServerCard(): JSX.Element {
               type="button"
               className="btn-ghost text-sm"
               disabled={busy}
-              onClick={() => void refreshModels()}
+              onClick={() => void (key.trim() ? saveKey() : refreshModels())}
             >
               {t('Refresh')}
             </button>
@@ -310,7 +348,7 @@ export default function LocalServerCard(): JSX.Element {
               {testing ? t('Testing...') : t('Test')}
             </button>
           </div>
-          {listError && <p className="text-xs text-muted">{listError}</p>}
+          {listError && !result?.steps.some((s) => t(s.message) === listError) && <p className="text-xs text-muted">{listError}</p>}
           {notice && <p className="text-xs text-red-400">{notice}</p>}
           {note && <p className="text-xs text-muted">{note}</p>}
           {testing && (
@@ -334,7 +372,10 @@ export default function LocalServerCard(): JSX.Element {
                   {t(s.message)}
                 </li>
               ))}
-              <li className="text-ink">{t(result.summary)}</li>
+              {/* A Test that stopped early sums up with the line just above. */}
+              {!result.steps.some((s) => s.message === result.summary) && (
+                <li className="text-ink">{t(result.summary)}</li>
+              )}
             </ul>
           )}
           {!result && tested && (

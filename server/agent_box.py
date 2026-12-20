@@ -5,9 +5,9 @@ every model the person can use, in Colin's order: Ollama (this PC) first, then
 OpenRouter, then each direct provider (tier 3) and plan sign-in. A provider
 with no key is listed too, with "Add your key in Settings".
 
-The box's choice is the box's alone. It is kept in its own flag and never
-touches `llm.backend`, so the model that picks clips, the sidebar switcher and
-the Dashboard chip stay exactly as they were set.
+The box's choice is the box's alone. It is kept in its own flag (two: see
+SERVER_CHOICE_FLAG) and never touches `llm.backend`, so the model that picks
+clips, the sidebar switcher and the Dashboard chip stay exactly as they were set.
 
 Nothing here talks to a provider in a new way. Ollama is asked what it has
 (/api/tags) and what each model can do (/api/show, as agent.can_call_tools
@@ -25,6 +25,11 @@ from llm.spec import LOCAL, LOCAL_SERVER, parse_spec
 # The box's own choice, as a full spec ("ollama/gemma4:e4b",
 # "openrouter/google/gemma-4-26b-a4b-it"). Empty: follow the app's model.
 CHOICE_FLAG = "agent_model"
+# The same while the person's own local server is the app's AI (Settings >
+# Advanced settings). "Use for clip picking and AI Chat" moves the box to the
+# server and back, so a pick made on one side of that switch counts on that
+# side only; turning it off gives the box its earlier pick back.
+SERVER_CHOICE_FLAG = "agent_model_local_server"
 
 # How long the list waits for the providers. One that is slower is listed as
 # still loading; its fetch carries on and is cached for the next look.
@@ -74,6 +79,22 @@ def full_spec(spec: str) -> str:
     return f"{provider}/{model}" if model else ""
 
 
+def local_server_turned_on(d) -> None:
+    """The switch was turned on: the box follows it. Its picks from the last
+    time the server was on are forgotten, and so is a server model picked by
+    hand before, which would keep the box on the server once it is off."""
+    d.set_flag(SERVER_CHOICE_FLAG, "")
+    if parse_spec(d.get_flag(CHOICE_FLAG, ""))[0] == LOCAL_SERVER:
+        d.set_flag(CHOICE_FLAG, "")
+
+
+def local_server_changed(d) -> None:
+    """The server in use has another address or model: a server model picked by
+    hand in the box goes, so the box uses the one the section names."""
+    if parse_spec(d.get_flag(SERVER_CHOICE_FLAG, ""))[0] == LOCAL_SERVER:
+        d.set_flag(SERVER_CHOICE_FLAG, "")
+
+
 class Box:
     def __init__(self, *, config: dict, db, data_dir, ollama_host: str, list_models,
                  vram_gb=lambda: None):
@@ -97,10 +118,13 @@ class Box:
         """The app's model, the one that picks clips."""
         return full_spec(self.config.get("llm", {}).get("backend") or "")
 
+    def _choice_flag(self) -> str:
+        return SERVER_CHOICE_FLAG if parse_spec(self.active())[0] == LOCAL_SERVER else CHOICE_FLAG
+
     def chosen(self) -> str:
         d = self.db()
         try:
-            return d.get_flag(CHOICE_FLAG, "")
+            return d.get_flag(self._choice_flag(), "")
         finally:
             d.close()
 
@@ -109,7 +133,7 @@ class Box:
         spec = full_spec(spec) if spec.strip() else ""
         d = self.db()
         try:
-            d.set_flag(CHOICE_FLAG, spec)
+            d.set_flag(self._choice_flag(), spec)
         finally:
             d.close()
         return spec

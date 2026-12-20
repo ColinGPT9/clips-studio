@@ -77,6 +77,9 @@ export default function Assistant({
   // The box's model list and what it is set to. Its own choice, kept by the
   // engine (PUT /agent/model), never the app's model.
   const [models, setModels] = useState<AgentModelList | null>(null)
+  // Another source was chosen in the picker but no model from it yet. Asking
+  // now would go to the model in use while the panel names the other AI.
+  const [unpicked, setUnpicked] = useState(false)
   const [loadingModels, setLoadingModels] = useState(true)
   // The conversation is shared by every page's box (lib/assistantChat), so
   // it carries over when you change page; only the half-typed input is this
@@ -214,6 +217,7 @@ export default function Assistant({
       disabled={busy}
       onChoose={(spec) => void chooseModel(spec)}
       onOpen={loadModels}
+      onUnpicked={setUnpicked}
     />
   )
 
@@ -346,6 +350,7 @@ export default function Assistant({
     // Read from the store, not this render: another page's box may be busy.
     const now = chatState()
     if (now.busy) return
+    if (unpicked && !options.remake) return // the line above the box says why
     const video = options.remake ?? (now.attached && !now.attached.checking ? now.attached : null)
     const text = options.remake ? '' : input.trim()
     // With a video attached the words are optional: none means "Clip this video".
@@ -456,7 +461,7 @@ export default function Assistant({
         // Nothing was done with it: the chip comes back for another try.
         if (!options.remake && !chatState().attached) updateChat({ attached: video })
       }
-      addTurn({ role: 'assistant', text: String(e).replace(/^Error:\s*/, '') })
+      addTurn({ role: 'assistant', text: t(String(e).replace(/^Error:\s*/, '')) })
     } finally {
       stopProgress()
       setBusy(false)
@@ -805,6 +810,12 @@ ${t('It stays on your PC. Nothing is uploaded.')}`}
         </p>
       )}
 
+      {unpicked && (
+        <p className="mt-2 shrink-0 text-xs text-warn" role="status" data-chat-unpicked>
+          {t('Choose a model in the second list at the top before you ask.')}
+        </p>
+      )}
+
       <div className="flex gap-2 mt-3 shrink-0">
         <button
           type="button"
@@ -838,7 +849,7 @@ ${t('It stays on your PC. Nothing is uploaded.')}`}
         <MicButton disabled={busy || ready === null} onText={putDictated} onNote={setMicNote} />
         <button
           className="btn-accent !py-1"
-          disabled={busy || (!input.trim() && !attached) || Boolean(attached?.checking)}
+          disabled={busy || unpicked || (!input.trim() && !attached) || Boolean(attached?.checking)}
           onClick={() => void send()}
         >
           {busy ? t('Working…') : t('Ask')}

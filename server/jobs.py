@@ -233,6 +233,7 @@ class Worker(threading.Thread):
                     "started": time.time(), "fraction": 0.0, "stage": "", "label": "Starting",
                 }
             payload = json.loads(job["payload"])
+            vid = None
             # One log file per job, so a batch that ran overnight is still
             # diagnosable in the morning: the 400-line in-memory ring holds
             # minutes, and a failure six videos ago scrolled away long before
@@ -465,6 +466,10 @@ class Worker(threading.Thread):
                         message = f"{REINSTALL_HINT}\n\n{message}"
                     elif torch_short_of_memory(e):
                         message = f"{LOW_MEMORY_HINT}\n\n{message}"
+                if job["type"] == "process" and vid:
+                    # Else the Dashboard's list says "queued" or "transcribed"
+                    # for good. One that got further (done) is left alone.
+                    db.fail_unfinished_video(vid)
                 db.finish_job(job["id"], "failed", message[:2000])
                 self._announce(db, job, "failed", message[:500])
             finally:

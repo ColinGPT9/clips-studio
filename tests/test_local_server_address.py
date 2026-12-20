@@ -43,13 +43,24 @@ def test_allowed(address, base):
     "http://example.com:1234", "http://127.1:1234", "http://2130706433:1234", "http://0x7f000001:1234",
     "http://0177.0.0.1:1234", "http://[::127.0.0.1]:1234", "http://[64:ff9b::808:808]:1234",
     "http://[fe80::1%25eth0]:1234", "http://127.0.0.1.nip.io:1234", "http://127.0.0.1:1234@8.8.8.8",
-    "http://user:pw@127.0.0.1:1234", "http://127.0.0.1\\@8.8.8.8:1234", "http://127.0.0.1:99999",
-    "http://127.0.0.1:0", "http://127.0.0.1 :1234", "http://100.64.0.1:1234", "http://.local:1234",
+    "http://user:pw@127.0.0.1:1234", "http://100.64.0.1:1234", "http://.local:1234",
+    # Cloud AI has its own place: never "use http instead".
+    "https://openrouter.ai/api/v1", "https://api.openai.com/v1",
 ])
 def test_refused(address):
     with pytest.raises(ls.NotAllowed) as e:
         ls.server_base(address)
     assert str(e.value) == ls.NOT_ALLOWED
+
+
+@pytest.mark.parametrize("address", [
+    "hello world", "http://192.168.1.5:99999", "http://127.0.0.1:0", "http://127.0.0.1 :1234",
+    "http://127.0.0.1:abc", "http://", "http://127.0.0.1\\@8.8.8.8:1234", "http://[::1:1234",
+])
+def test_what_is_no_address_says_so(address):
+    with pytest.raises(ls.NotAllowed) as e:
+        ls.server_base(address)
+    assert str(e.value) == ls.BAD_ADDRESS
 
 
 def test_fragment_trick_goes_to_the_checked_host_or_nowhere():

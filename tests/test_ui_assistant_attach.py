@@ -389,7 +389,7 @@ def test_the_input_row_has_fire_kittys_labels():
     ):
         assert needle in src, needle
     # Ask sends with no words while a video is attached (it means "Clip this video").
-    assert "disabled={busy || (!input.trim() && !attached) || Boolean(attached?.checking)}" in src
+    assert "disabled={busy || unpicked || (!input.trim() && !attached) || Boolean(attached?.checking)}" in src
     # The paperclip uses the existing native dialog; there is no file input.
     assert "window.studio.pickVideoFile(" in src and 'type="file"' not in src
 

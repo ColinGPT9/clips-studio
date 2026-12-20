@@ -40,7 +40,8 @@ export default function AssistantModelPicker({
   loading,
   disabled,
   onChoose,
-  onOpen
+  onOpen,
+  onUnpicked
 }: {
   groups: PickerGroup[]
   value: string
@@ -50,6 +51,9 @@ export default function AssistantModelPicker({
   /** The list is read again when it is opened, so a key added in Settings
    *  shows up without restarting. */
   onOpen: () => void
+  /** True while the list shown is not the one the model in use is from, so
+   *  the panel names an AI that would not answer: the box waits for a pick. */
+  onUnpicked: (unpicked: boolean) => void
 }): JSX.Element {
   // Where the list comes from. Starts on the model in use, and follows it
   // when the model changes (a pick, or the engine's answer at the start);
@@ -88,6 +92,8 @@ export default function AssistantModelPicker({
     dropdownOf(value) === source &&
     (source !== 'provider' || !provider || providerOf(value, groups) === provider)
   const holds = list.chosen || inSource
+  const unpicked = !!value && !holds
+  useEffect(() => onUnpicked(unpicked), [unpicked, onUnpicked])
   const empty = list.sections.length === 0
   const boxOnly = t('It only changes this box: your clips are still picked by the model chosen in the sidebar.')
   const sources = sourcesFor(groups, value)

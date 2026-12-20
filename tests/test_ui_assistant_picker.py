@@ -265,7 +265,8 @@ def test_the_sidebar_and_the_box_follow_the_switch_and_name_no_key():
 
 def test_ai_chat_rechecks_after_a_test_an_address_and_a_key():
     card = (UI / "components" / "LocalServerCard.tsx").read_text(encoding="utf-8")
-    for call in ("api.testLocalServer()", ".saveLocalServer({ address: value })", "api.putLocalServerKey(key)",
+    assert "void follow()" in card and "await follow()" in card[card.index("api.testLocalServer()"):]
+    for call in ("const got = await answer", ".saveLocalServer({ address: value })", "api.putLocalServerKey(key)",
                  "api.deleteLocalServerKey()", "api.saveLocalServer({ model })", "api.useLocalServer(on)"):
         after = card[card.index(call):]
         assert "tellTheApp()" in after[:260], call
@@ -345,3 +346,25 @@ def test_a_local_server_refusal_does_not_ask_for_a_key():
     src = (Path(__file__).resolve().parents[1] / "ui/src/renderer/src/components/Assistant.tsx").read_text(
         encoding="utf-8")
     assert "settingsFor === SERVER_ID ? t('Open Advanced settings') : t('Add your key in Settings')" in src
+
+
+def test_nothing_is_asked_while_the_list_shown_is_not_the_model_in_uses():
+    # "Ollama (this PC)" chosen with no model yet: Ask went to the AI before.
+    picker = (UI / "components" / "AssistantModelPicker.tsx").read_text(encoding="utf-8")
+    box = (UI / "components" / "Assistant.tsx").read_text(encoding="utf-8")
+    assert "const unpicked = !!value && !holds" in picker
+    assert "onUnpicked={setUnpicked}" in box and "disabled={busy || unpicked ||" in box
+    assert "if (unpicked && !options.remake) return" in box
+
+
+def test_ai_chats_refusals_are_the_sentence_alone():
+    api = (UI / "lib" / "api.ts").read_text(encoding="utf-8")
+    for path in ("'/agent/chat'", "'/agent/model'"):
+        assert "plainRequest<" in api[:api.index(path)][-900:], path
+
+
+def test_the_local_server_section_uses_a_typed_key_and_keeps_a_running_test():
+    card = (UI / "components" / "LocalServerCard.tsx").read_text(encoding="utf-8")
+    assert "if (e.key === 'Enter') void saveKey()" in card
+    assert "!(await saveKey())" in card[card.index("const test = async"):]
+    assert "let running:" in card[:card.index("export default function")]

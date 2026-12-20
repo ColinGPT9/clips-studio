@@ -424,3 +424,62 @@ def test_models_activate_refuses_a_local_server_tag(tmp_path):
     r = client.post("/models/activate", json={"tag": "local_server/m"})
     assert r.status_code == 400
     assert settings.read_text(encoding="utf-8") == before
+
+
+# ---- AI Chat's own pick and the switch ---------------------------------------
+
+
+def _on(env, s):
+    env.put("/ai/local-server", {"address": s.address, "model": "standin-7b-instruct"})
+    assert env.post("/ai/local-server/use", {"on": True}).status_code == 200
+
+
+def test_the_switch_moves_ai_chat_from_a_hand_picked_model_and_back(env):
+    b = box(env)
+    b.choose("ollama/gemma4:e4b")
+    _on(env, env.standin("good"))
+    assert b.current() == "local_server/standin-7b-instruct"
+    assert b.check()["model"] == "local_server/standin-7b-instruct"
+    # A restart: nothing of it is only in memory.
+    assert box(env).current() == "local_server/standin-7b-instruct"
+    env.post("/ai/local-server/use", {"on": False})
+    assert b.current() == "ollama/gemma4:e4b"
+
+
+@pytest.mark.parametrize("leave", [
+    lambda env: env.post("/ai/local-server/use", {"on": False}),
+    lambda env: env.client.post("/ai/activate", json={"provider": "ollama", "model": "gemma:7b"}),
+])
+@pytest.mark.parametrize("picked_before_turning_on", [True, False])
+def test_leaving_the_server_takes_ai_chat_off_a_server_model_picked_by_hand(env, leave, picked_before_turning_on):
+    b = box(env)
+    if picked_before_turning_on:
+        b.choose("local_server/standin-small")
+    _on(env, env.standin("good"))
+    if not picked_before_turning_on:
+        b.choose("local_server/standin-small")
+        assert b.current() == "local_server/standin-small"
+    assert leave(env).status_code == 200
+    assert b.current() == "ollama/gemma:7b"
+
+
+def test_ai_chats_own_pick_still_counts_while_the_server_is_on_until_the_next_time(env):
+    b = box(env)
+    _on(env, env.standin("good"))
+    b.choose("ollama/gemma4:e4b")
+    env.put("/ai/local-server", {"model": "standin-small"})
+    assert b.current() == "ollama/gemma4:e4b"
+    b.choose("local_server/standin-7b-instruct")
+    env.put("/ai/local-server", {"model": "standin-7b-instruct"})
+    assert b.current() == "local_server/standin-7b-instruct"
+    env.put("/ai/local-server", {"model": "standin-small"})
+    assert b.current() == "local_server/standin-small"
+    b.choose("ollama/gemma4:e4b")
+    env.post("/ai/local-server/use", {"on": False})
+    env.post("/ai/local-server/use", {"on": True})
+    assert b.current() == "local_server/standin-small"
+
+
+def test_an_emptied_address_is_refused_with_its_own_words(env):
+    r = env.put("/ai/local-server", {"address": "  "})
+    assert r.status_code == 400 and r.json()["detail"] == ls.BAD_ADDRESS

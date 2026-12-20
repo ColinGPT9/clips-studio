@@ -51,8 +51,10 @@ def test_the_card_uses_the_voice_routes_with_the_session_header():
     api = _source("lib/api.ts")
     helper = api[api.index("async function voiceRequest"):]
     helper = helper[:helper.index("\n}\n")]
-    assert "headers: await sessionHeaders()" in helper
+    assert "headers: await sessionHeaders()" in helper and "plainRequest<T>(" in helper
     # A voice error's plain line is what the card shows.
+    helper = api[api.index("async function plainRequest"):]
+    helper = helper[:helper.index("\n}\n")]
     assert "message" in helper and "detail" in helper
 
     assert "voice: () => voiceRequest<VoiceStatus>('/voice')" in api

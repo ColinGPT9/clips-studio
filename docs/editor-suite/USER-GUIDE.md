@@ -589,14 +589,16 @@ install, download or start any of these: it only connects to one that is already
    | llama-server | `http://127.0.0.1:8080` |
    | Ollama (raise its context length first, see below) | `http://127.0.0.1:11434` |
 
-4. If your server asks for a key, tick **This server needs a key** and paste it. Most don't.
+4. If your server asks for a key, tick **This server needs a key**, paste it and press Enter. Most
+   don't.
 5. Pick a model from the list (**Refresh** asks the server again), then press **Test**.
 6. When the test is green, turn on **Use for clip picking and AI Chat**.
 
 From then on clip picking, titles, translation and AI Chat use your server. The Dashboard and the
 sidebar show "Local server" with the model's name, and the AI card says your local server is in
 use. Choosing any AI in the AI card stops using it; turning the switch off goes back to the AI you
-used before.
+used before. AI Chat moves with it, also when you had picked a model in AI Chat yourself: that pick
+is back once the server is off. You can still pick another model in AI Chat while the server is on.
 
 ### What Test checks
 
@@ -634,8 +636,8 @@ then press **Test** again. A longer one uses more graphics memory.
   other PC's home-network address.
 - The connection is plain http, so the key and your transcripts travel unencrypted on your
   network. Use it on a network you trust.
-- If your server stops while a video is being clipped, the job stops and says the server isn't
-  answering. Clips Kitty never switches to another AI by itself. Start the server and make clips
+- If your server stops before the clips have their titles, the job stops and says the server isn't
+  answering. After that it isn't needed: the clips are finished without it. Clips Kitty never switches to another AI by itself. Start the server and make clips
   again; a watched channel tries again later by itself.
 - Translating and dubbing stop the same way when the server isn't running or refuses the key, and the
   original words are never saved as if they were a translation. Text you already have translated can
