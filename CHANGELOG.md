@@ -20,7 +20,10 @@ fixed were often broken in a way that only showed up on somebody else's machine.
   "Use for clip picking and AI Chat". Only addresses on this PC or your home network are accepted.
   Clips Kitty installs, downloads and starts nothing; a server that stops makes the job stop with a
   plain message, never a switch to another AI. Turning it on moves AI Chat to it too, and turning it
-  off gives AI Chat back the model it had. The normal setup and the AI card are unchanged. (#363)
+  off gives AI Chat back the model it had. The normal setup and the AI card are unchanged. The
+  usual ports of Jan, KoboldCpp, llama-server and Ollama show under the address, a refused address
+  is said right under the field and stays there to be fixed, and Test results are read out by
+  screen readers. (#363)
 
 - **Choose how many clips a video gives.** Each video on the Dashboard has **Max clips**. **Auto**
   makes every clip that passes the quality bar, as before. Pick a number, for example 3, and only

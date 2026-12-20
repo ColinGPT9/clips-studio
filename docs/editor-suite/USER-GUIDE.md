@@ -578,8 +578,8 @@ install, download or start any of these: it only connects to one that is already
    **Start Server**.
 2. In Clips Kitty, open **Settings**, then **Advanced settings** near the bottom, then **Local
    server (LM Studio and others)**.
-3. **Address** starts as `http://127.0.0.1:1234`, LM Studio's own. Hover over it for the usual
-   ports of other apps:
+3. **Address** starts as `http://127.0.0.1:1234`, LM Studio's own. The line under the field lists
+   the usual ports of other apps:
 
    | App | Address |
    |---|---|
@@ -592,7 +592,12 @@ install, download or start any of these: it only connects to one that is already
 4. If your server asks for a key, tick **This server needs a key**, paste it and press Enter. Most
    don't.
 5. Pick a model from the list (**Refresh** asks the server again), then press **Test**.
-6. When the test is green, turn on **Use for clip picking and AI Chat**.
+6. When the test is green, turn on **Use for clip picking and AI Chat**. Until a model is picked the
+   switch is greyed out and says "Pick a model first, then press Test."
+
+If you type an address that can't be used, the reason shows right under the field and what you
+typed stays there, so you can fix it. While your server isn't answering, the section's title says
+"in use, not answering" instead of a green "in use".
 
 From then on clip picking, titles, translation and AI Chat use your server. The Dashboard and the
 sidebar show "Local server" with the model's name, and the AI card says your local server is in

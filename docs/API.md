@@ -863,6 +863,11 @@ an answer (`has_key`, `key_tail` only).
 | `POST /ai/local-server/test` `{"model"?}` | `{"ok", "steps": [{"id": "reachable" \| "models" \| "json" \| "tools", "ok", "message"}], "summary"}`. Spends one clip-picking answer (a prompt of some 5,700 tokens) and one AI Chat turn with its whole tool list on the server, so a context length that is too short fails here even when the server cuts the prompt without an error. |
 | `POST /ai/local-server/use` `{"on"}` | On: `model` becomes `local_server/<model>` and the previous choice is remembered. Off: back to it (or Ollama when its key or sign-in has gone). AI Chat moves with it: a model picked with `PUT /agent/model` counts only on the side of this switch it was picked on. Answers with `GET /ai`'s body. |
 
+These routes answer with the sentences the section shows. One that sends people to
+Settings > Advanced settings (a missing key, a model the server doesn't have, an answer that isn't
+OpenAI-compatible, a `.local` name not found) says "above" instead, because the person is already
+there; a job and AI Chat keep the Settings wording.
+
 While it is in use, `GET /ai` has `"active": {"provider": "local_server", "model", "local": false,
 "server": true}` and `"local_server": {"label", "model", "in_use": true}`. `POST /ai/activate` and
 `POST /models/activate` refuse a `local_server` choice (`400`): only the switch turns it on. A

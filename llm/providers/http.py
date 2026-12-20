@@ -187,8 +187,8 @@ LOCAL_LIST_SECONDS = 15
 NOT_RUNNING = ("Couldn't reach a local server at the address in Settings > Advanced settings. Open LM Studio "
                "(or your server app), start its server, then try again.")
 # The Local server section's own answer, next to the address it shows.
-NOT_RUNNING_AT = ("Couldn't reach a local server at {where}. Open LM Studio (or your server app), start its "
-                  "server, then press Test again.")
+NOT_RUNNING_AT = ("Couldn't reach a local server at {where}. If your AI app is open, start its server there "
+                  "or check the port in the address above, then press Test again.")
 TOO_SLOW = ("Your local server took too long to answer. The model may be too big for this computer; "
             "try a smaller one.")
 LIST_TOO_SLOW = ("Your local server accepted the connection but didn't list its models. Restart the server in your "

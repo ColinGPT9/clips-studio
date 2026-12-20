@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { AI_CHANGED, LOCAL_SERVER_HINT, OPEN_LOCAL_SERVER, tellAIChanged as tellTheApp } from '../lib/aiSetup'
 import { api } from '../lib/api'
 import { t } from '../lib/i18n'
@@ -35,6 +35,9 @@ export default function LocalServerCard(): JSX.Element {
   // The saved key was for the address before this one, so the engine forgot it.
   const [keyGone, setKeyGone] = useState(false)
   const [error, setError] = useState('')
+  // A refused address: said right under the field, and what was typed stays
+  // there to be fixed. Nothing else runs on the old address meanwhile.
+  const [addressError, setAddressError] = useState('')
   const [busy, setBusy] = useState(false)
   const [testing, setTesting] = useState(false)
   const [result, setResult] = useState<LocalServerTest | null>(null)
@@ -43,14 +46,24 @@ export default function LocalServerCard(): JSX.Element {
   // the next thing (Test), so nothing is switched off while it saves: that
   // lost the click. What was clicked waits for the save instead.
   const saving = useRef<Promise<void>>(Promise.resolve())
-  const refusedAt = useRef(0)
-  /** Waits for an address being saved. False when it was just refused: the
-   *  click that left the field was meant for the address typed, not for the
-   *  old one, and the refusal must stay on screen. */
+  // The address last refused, while it is still what the field holds.
+  const refused = useRef<string | null>(null)
+  /** Waits for an address being saved. False while the field holds a refused
+   *  address: a click was meant for the address typed, not for the old one,
+   *  and the refusal must stay on screen until the typo is fixed. */
   const addressSaved = async (): Promise<boolean> => {
     await saving.current
-    return Date.now() - refusedAt.current > 1000
+    return refused.current === null
   }
+  const ids = useId()
+  const addressHelp = `${ids}-address-help`
+  const addressProblem = `${ids}-address-problem`
+  const switchHelp = `${ids}-switch-help`
+
+  // Every control is switched off while a save runs, and a switched-off
+  // control loses the keyboard focus to the page. It goes back to the control
+  // it was on, so the focus ring and a screen reader keep their place.
+  const focusBack = useRef<HTMLElement | null>(null)
 
   // The address last shown from the engine. `load` also runs on every
   // AI_CHANGED, and must not undo an address being typed or a ticked box.
@@ -120,10 +133,20 @@ export default function LocalServerCard(): JSX.Element {
     // Only when opened, or when the saved address or model changes.
   }, [open, view?.address, view?.model])
 
-  const run = async (fn: () => Promise<LocalServerView | null>): Promise<boolean> => {
+  useEffect(() => {
+    if (busy) return
+    const was = focusBack.current
+    focusBack.current = null
+    const now = document.activeElement
+    if (was && was.isConnected && (!now || now === document.body)) was.focus()
+  }, [busy])
+
+  const run = async (fn: () => Promise<LocalServerView | null>, always = false): Promise<boolean> => {
+    const had = document.activeElement
+    if (had instanceof HTMLElement && ref.current?.contains(had)) focusBack.current = had
     setBusy(true)
     try {
-      if (!(await addressSaved())) return false
+      if (!(await addressSaved()) && !always) return false
       setError('')
       const next = await fn()
       if (next) setView(next)
@@ -140,22 +163,25 @@ export default function LocalServerCard(): JSX.Element {
   const saveAddress = (): void => {
     const value = address.trim()
     // Enter saves, and leaving the field after it must not save again.
-    if (!view || value === view.address || value === sent.current) return
+    // A refused address is said once; leaving the field again doesn't resend it.
+    if (!view || value === view.address || value === sent.current || value === refused.current) return
     sent.current = value
     setResult(null)
     setError('')
+    setAddressError('')
     saving.current = api
       .saveLocalServer({ address: value })
       .then((next) => {
+        refused.current = null
         shown.current = next.address
         setKeyGone(view.has_key && !next.has_key)
         setView(next)
         tellTheApp()
       })
       .catch((e: unknown) => {
-        setError(message(e))
-        setAddress(view.address)
-        refusedAt.current = Date.now()
+        // Kept in the field, so a typo is fixed instead of typed again.
+        setAddressError(message(e))
+        refused.current = value
       })
       .finally(() => {
         sent.current = null
@@ -224,7 +250,8 @@ export default function LocalServerCard(): JSX.Element {
   }, [])
 
   const use = async (on: boolean): Promise<void> => {
-    const ok = await run(async () => (await api.useLocalServer(on)).local_server_view)
+    // Turning it off never waits for an address typo to be fixed.
+    const ok = await run(async () => (await api.useLocalServer(on)).local_server_view, !on)
     if (ok) tellTheApp()
   }
 
@@ -242,6 +269,11 @@ export default function LocalServerCard(): JSX.Element {
   const saidByTest = (line: string): boolean => !!result?.steps.some((s) => t(s.message) === line)
 
   const tested = view && view.model ? view.tested[view.model] : undefined
+  // The server in use is not answering now: no green "in use" beside a red
+  // "Couldn't reach" line.
+  const notAnswering =
+    !!listError || !!result?.steps.some((s) => s.id === 'reachable' && !s.ok)
+  const noModel = !!view && !view.in_use && !view.model
 
   return (
     <div ref={ref} className="space-y-3 border-t border-raised/60 pt-3">
@@ -256,34 +288,51 @@ export default function LocalServerCard(): JSX.Element {
       >
         <span aria-hidden>{open ? '▾' : '▸'}</span>
         {t('Local server (LM Studio and others)')}
-        {view?.in_use && <span className="text-xs text-success">{t('in use')}</span>}
+        {view?.in_use &&
+          (open && notAnswering ? (
+            <span className="text-xs text-warn">{t('in use, not answering')}</span>
+          ) : (
+            <span className="text-xs text-success">{t('in use')}</span>
+          ))}
       </button>
 
       {open && !view && <p className="text-sm text-muted">{t('Loading…')}</p>}
 
       {open && view && (
         <div className="space-y-3 pl-5">
+          <p className="text-xs text-muted">
+            {t('Only needed if you already run an AI app like LM Studio or Jan. Clips Kitty doesn\'t install one.')}
+          </p>
           <label className="block space-y-1">
-            <span
-              className="text-sm"
-              title={t(
-                'Where your server app listens. Common ones: LM Studio 1234, Jan 1337, KoboldCpp 5001, llama-server 8080, Ollama 11434.'
-              )}
-            >
-              {t('Address')}
-            </span>
+            <span className="text-sm">{t('Address')}</span>
             <input
               className="input !py-1 text-sm"
               value={address}
               placeholder={view.default_address}
               disabled={busy}
-              onChange={(e) => setAddress(e.target.value)}
+              aria-invalid={addressError ? true : undefined}
+              aria-describedby={addressError ? `${addressProblem} ${addressHelp}` : addressHelp}
+              onChange={(e) => {
+                setAddress(e.target.value)
+                if (refused.current !== null && e.target.value.trim() !== refused.current) {
+                  refused.current = null
+                  setAddressError('')
+                }
+              }}
               onBlur={saveAddress}
               onKeyDown={(e) => {
                 if (e.key === 'Enter') saveAddress()
               }}
             />
           </label>
+          {addressError && (
+            <p id={addressProblem} role="alert" className="text-xs text-red-400">
+              {addressError}
+            </p>
+          )}
+          <p id={addressHelp} className="text-xs text-muted">
+            {t('Usual ports: LM Studio 1234, Jan 1337, KoboldCpp 5001, llama-server 8080, Ollama 11434.')}
+          </p>
 
           <label className="flex items-center gap-2 text-sm">
             <input
@@ -367,55 +416,58 @@ export default function LocalServerCard(): JSX.Element {
               {testing ? t('Testing...') : t('Test')}
             </button>
           </div>
-          {listError && !saidByTest(listError) && <p className="text-xs text-muted">{listError}</p>}
-          {notice && !saidByTest(notice) && <p className="text-xs text-red-400">{notice}</p>}
-          {note && <p className="text-xs text-muted">{note}</p>}
-          {testing && (
-            <p className="text-xs text-muted">{t('The first answer can take a minute while your server loads the model.')}</p>
-          )}
+          {/* Said aloud by a screen reader when it changes: a Test ending, a list refreshed. */}
+          <div role="status" aria-live="polite" className="space-y-3 empty:hidden">
+            {listError && !saidByTest(listError) && <p className="text-xs text-muted">{listError}</p>}
+            {notice && !saidByTest(notice) && <p className="text-xs text-red-400">{notice}</p>}
+            {note && <p className="text-xs text-muted">{note}</p>}
+            {testing && (
+              <p className="text-xs text-muted">{t('The first answer can take a minute while your server loads the model.')}</p>
+            )}
 
-          {result && (
-            <ul className="space-y-1 text-xs" aria-label={t('Test results')}>
-              {result.steps.map((s) => (
-                <li key={s.id} className={s.ok ? 'text-success' : 'text-red-400'}>
-                  <span
-                    aria-hidden
-                    title={
-                      s.id === 'json' && !s.ok
-                        ? t('Clip picking needs answers in JSON. Instruct models of 7B or more usually manage it.')
-                        : undefined
-                    }
-                  >
-                    {s.ok ? '✓' : '✗'}
-                  </span>{' '}
-                  {t(s.message)}
-                </li>
-              ))}
-              {/* A Test that stopped early sums up with the line just above. */}
-              {!result.steps.some((s) => s.message === result.summary) && (
-                <li className="text-ink">{summary}</li>
-              )}
-            </ul>
-          )}
-          {!result && tested && (
-            <p className="text-xs text-muted">
-              {t('Last test:')}{' '}
-              {tested.json
-                ? t('clip picking works')
-                : tested.short
-                  ? t('the context length is too short')
-                  : t('clip picking does not work')}
-              ,{' '}
-              {tested.tools === true
-                ? t('AI Chat works')
-                : tested.tools === false
-                  ? t('AI Chat does not work')
-                  : t('AI Chat not checked')}
-            </p>
-          )}
+            {result && (
+              <ul className="space-y-1 text-xs" aria-label={t('Test results')}>
+                {result.steps.map((s) => (
+                  <li key={s.id} className={s.ok ? 'text-success' : 'text-red-400'}>
+                    <span
+                      aria-hidden
+                      title={
+                        s.id === 'json' && !s.ok
+                          ? t('Clip picking needs answers in JSON. Instruct models of 7B or more usually manage it.')
+                          : undefined
+                      }
+                    >
+                      {s.ok ? '✓' : '✗'}
+                    </span>{' '}
+                    {t(s.message)}
+                  </li>
+                ))}
+                {/* A Test that stopped early sums up with the line just above. */}
+                {!result.steps.some((s) => s.message === result.summary) && (
+                  <li className="text-ink">{summary}</li>
+                )}
+              </ul>
+            )}
+            {!result && tested && (
+              <p className="text-xs text-muted">
+                {t('Last test:')}{' '}
+                {tested.json
+                  ? t('clip picking works')
+                  : tested.short
+                    ? t('the context length is too short')
+                    : t('clip picking does not work')}
+                ,{' '}
+                {tested.tools === true
+                  ? t('AI Chat works')
+                  : tested.tools === false
+                    ? t('AI Chat does not work')
+                    : t('AI Chat not checked')}
+              </p>
+            )}
+          </div>
 
           <label
-            className="flex items-center gap-2 text-sm"
+            className={`flex items-center gap-2 text-sm ${noModel ? 'text-muted' : ''}`}
             title={t(
               'When on, Clips Kitty uses this server instead of the AI chosen above. Choosing another AI above turns this off.'
             )}
@@ -423,11 +475,17 @@ export default function LocalServerCard(): JSX.Element {
             <input
               type="checkbox"
               checked={view.in_use}
-              disabled={busy || (!view.in_use && !view.model)}
+              disabled={busy || noModel}
+              aria-describedby={noModel ? switchHelp : undefined}
               onChange={(e) => void use(e.target.checked)}
             />
             {t('Use for clip picking and AI Chat')}
           </label>
+          {noModel && (
+            <p id={switchHelp} className="text-xs text-muted">
+              {t('Pick a model first, then press Test.')}
+            </p>
+          )}
           <p className="text-xs text-muted">
             {t(view.privacy)}
             {view.loopback === false && (
@@ -437,7 +495,11 @@ export default function LocalServerCard(): JSX.Element {
               </>
             )}
           </p>
-          {error && <p className="text-xs text-red-400">{error}</p>}
+          {error && (
+            <p role="alert" className="text-xs text-red-400">
+              {error}
+            </p>
+          )}
         </div>
       )}
     </div>
