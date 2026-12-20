@@ -1114,6 +1114,16 @@ class StateDB:
         )
         self.conn.commit()
 
+    def fail_unfinished_video(self, video_id: str) -> None:
+        """A video whose run just failed, marked failed unless an earlier
+        stage already settled it (done, or failed)."""
+        self.conn.execute(
+            "UPDATE videos SET status = 'failed', updated_at = ? WHERE video_id = ? "
+            "AND status IN ('queued', 'downloaded', 'transcribed', 'analyzed')",
+            (_now(), video_id),
+        )
+        self.conn.commit()
+
     def recover_stuck_videos(self) -> int:
         """Videos left mid-pipeline by a crash/force-close (downloaded,
         transcribed, analyzed) are marked failed so they're deletable and

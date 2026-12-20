@@ -29,7 +29,7 @@ from analysis.audio_features import extract_audio_features
 from analysis.visual_features import extract_visual_features, reaction_for_window
 from core import cancel, progress
 from core.models import ClipCandidate, Rejection, Segment
-from llm.base import LLMBackend, generate_json
+from llm.base import LLMBackend, generate_json, raise_if_out
 
 try:
     # Sports (sports/): used only when a job has a sport. Without the package
@@ -1101,7 +1101,8 @@ def _rerank(finalists: list[ClipCandidate], segments: list[Segment], llm: LLMBac
     try:
         raw = generate_json(llm, prompt, ORDER_SCHEMA)
         order = _parse_order(raw, len(finalists))
-    except Exception:
+    except Exception as e:
+        raise_if_out(llm, e)
         order = None
     if order is None:
         print("  Rerank: unparseable LLM output, keeping fused order")

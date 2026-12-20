@@ -539,3 +539,47 @@ def test_store_survives_junk_and_keeps_defaults(data):
     ls.save(data, {"address": "http://127.0.0.1:1", "model": "bad model name!", "tested": {"x": "y"}})
     saved = ls.load(data)
     assert saved["model"] == "" and saved["tested"] == {}
+
+
+def _finalists():
+    from core.models import ClipCandidate
+
+    return [ClipCandidate(start=0.0, end=20.0, score=80, hook="first"),
+            ClipCandidate(start=30.0, end=50.0, score=70, hook="second")]
+
+
+def _steps_after_picking(llm):
+    """The two steps that can manage without the AI: the order and the titles."""
+    from analysis import fusion, metadata
+    from core.models import Segment
+
+    segments = [Segment(start=0.0, end=20.0, text="one"), Segment(start=30.0, end=50.0, text="two")]
+    return [lambda: fusion._rerank(_finalists(), segments, llm),
+            lambda: metadata.generate_metadata_batch(_finalists(), segments, "Stream", llm),
+            lambda: metadata.generate_metadata(_finalists()[0], segments, "Stream", llm)]
+
+
+def test_a_server_gone_after_the_moments_were_picked_stops_the_job(data, standin):
+    pytest.importorskip("numpy")
+    s = standin("good")
+    backend = point(data, s.address)
+    s.stop()
+    for step in _steps_after_picking(backend):
+        with pytest.raises(LLMError) as e:
+            step()
+        assert "Couldn't reach a local server" in e.value.message
+
+
+def test_an_unusable_order_or_title_and_every_other_ai_still_go_on(data, standin):
+    pytest.importorskip("numpy")
+    from llm.base import LLMBackend
+
+    class Gone(LLMBackend):  # Ollama and the cloud: as they were
+        name = "ollama/gemma:7b"
+
+        def generate(self, prompt, *, json_mode=False):
+            raise LLMError("network", "gone")
+
+    for llm in (point(data, standin("prose").address), Gone()):
+        for step in _steps_after_picking(llm):
+            assert step()

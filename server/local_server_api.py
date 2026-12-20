@@ -34,6 +34,7 @@ from llm.providers.adapters import chat_completions
 from llm.providers.base import LLMError
 from llm.spec import LOCAL, LOCAL_SERVER, is_local, parse_spec
 from plugins import session
+from server.agent_box import local_server_changed, local_server_turned_on
 from server.projects_api import local_origin
 
 ENTER_KEY = "Enter the key, or leave it empty if your server doesn't ask for one."
@@ -138,8 +139,11 @@ def install(app, *, config: dict, db, data_dir, settings_path, session_secret: s
     def local_server_save(body: SettingsIn):
         saved = ls.load(data_path)
         changes: dict = {}
+        moved = False
         if body.address is not None:
             address = body.address.strip()
+            if not address:
+                raise HTTPException(400, ls.BAD_ADDRESS)
             try:
                 ls.server_base(address)
             except ls.NotAllowed as e:
@@ -151,15 +155,23 @@ def install(app, *, config: dict, db, data_dir, settings_path, session_secret: s
                 # first, so it can't reach the new address.
                 keys.wipe_key(data_path, LOCAL_SERVER)
                 changes["tested"] = {}
+                moved = True
         if body.model is not None:
             model = body.model.strip()
             if model and not ls.valid_model(model):
                 raise HTTPException(400, ls.BAD_MODEL_NAME)
             changes["model"] = model
+            moved = moved or model != saved["model"]
         if changes.get("address", saved["address"]) != saved["address"] or \
                 changes.get("model", saved["model"]) != saved["model"]:
             chat_completions.forget_format(LOCAL_SERVER)
         saved = ls.update(data_path, **changes)
+        if moved and in_use():
+            d = db()
+            try:
+                local_server_changed(d)
+            finally:
+                d.close()
         if in_use() and saved["model"] and f"{LOCAL_SERVER}/{saved['model']}" != config["llm"].get("backend"):
             _switch(f"{LOCAL_SERVER}/{saved['model']}")
         return view()
@@ -245,12 +257,13 @@ def install(app, *, config: dict, db, data_dir, settings_path, session_secret: s
                 raise HTTPException(400, ls.PICK_MODEL)
             if parse_spec(current)[0] != LOCAL_SERVER:
                 ls.update(data_path, previous_backend=current)
-                if is_local(current):
-                    d = db()
-                    try:
+                d = db()
+                try:
+                    if is_local(current):
                         d.set_flag(LAST_LOCAL_FLAG, parse_spec(current)[1])
-                    finally:
-                        d.close()
+                    local_server_turned_on(d)
+                finally:
+                    d.close()
             _switch(f"{LOCAL_SERVER}/{saved['model']}")
         elif in_use():
             previous = saved["previous_backend"]

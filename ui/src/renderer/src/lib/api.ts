@@ -269,7 +269,14 @@ export async function sessionHeaders(): Promise<Record<string, string>> {
  *  with the session secret. Their errors carry a plain line meant to be shown
  *  as it is ("Open Voicebox to use it."), so that line is the Error's text. */
 async function voiceRequest<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(`${API_BASE}${path}`, { ...init, headers: await sessionHeaders() })
+  return plainRequest<T>(path, { ...init, headers: await sessionHeaders() })
+}
+
+/** A call whose refusal is a plain sentence the person reads as it is (AI
+ *  Chat's answers): the sentence is the Error's text, without the code and
+ *  the JSON around it. */
+async function plainRequest<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(`${API_BASE}${path}`, { headers: { 'Content-Type': 'application/json' }, ...init })
   if (!res.ok) {
     const body = (await res.json().catch(() => null)) as { detail?: unknown } | null
     const detail = body?.detail
@@ -532,7 +539,7 @@ export const api = {
   /** Remember the box's model. "" follows the app's model again. Never
    *  changes the model that picks clips. */
   chooseAgentModel: (model: string) =>
-    request<AgentStatus & { chosen: string }>('/agent/model', {
+    plainRequest<AgentStatus & { chosen: string }>('/agent/model', {
       method: 'PUT',
       body: JSON.stringify({ model })
     }),
@@ -557,7 +564,7 @@ export const api = {
      *  attached earlier in the chat, for "these clips". */
     extra: { attachment?: { path: string; force?: boolean }; attached_video?: string } = {}
   ) =>
-    request<{
+    plainRequest<{
       reply: string
       model: string
       steps: { tool: string; arguments: Record<string, unknown>; result: string }[]

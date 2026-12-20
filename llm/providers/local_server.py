@@ -53,6 +53,9 @@ MAX_MODELS = 500
 MODEL_ID = re.compile(r"[A-Za-z0-9._:/@+-]{0,199}[A-Za-z0-9._/@+-]\Z")
 # Four unreadable JSON answers in a row (two window batches with their retry).
 NO_JSON_LIMIT = 4
+# The server is gone, not answering in time, failing, or refusing the key: no
+# later question would go better. Not an answer that only can't be used.
+OUT_KINDS = ("not_configured", "invalid_key", "provider_down", "network")
 
 DEFAULTS: dict = {"address": DEFAULT_ADDRESS, "model": "", "previous_backend": "", "tested": {}}
 
@@ -66,6 +69,8 @@ NOT_ALLOWED = ("Only a server on this computer or your home network can be used 
 NAME_NOT_FOUND = ("Your local server's computer wasn't found on your network. Check that it is on and that its "
                   "name in Settings > Advanced settings is right, or use its IP address instead.")
 NOT_HTTP = "Use an address that starts with http://, like http://127.0.0.1:1234."
+BAD_ADDRESS = ("That doesn't look like a server address. Enter the one your server app shows, like "
+               "http://127.0.0.1:1234.")
 OWN_PORT = "That address is Clips Kitty itself. Enter the address your server app shows."
 BAD_MODEL_NAME = "This model name can't be used. Rename it in your local server, or pick another."
 PICK_MODEL = "Pick a model first."
@@ -179,16 +184,14 @@ def _read_address(address: str) -> tuple[str, int, str]:
     if not text:
         raise NotAllowed(NOT_SET_UP)
     if "\\" in text or any(ord(c) < 33 or ord(c) == 127 for c in text):
-        raise NotAllowed(NOT_ALLOWED)
+        raise NotAllowed(BAD_ADDRESS)
     if "://" not in text:
         text = "http://" + text
     try:
         parts = urlsplit(text)
         port = parts.port
-    except ValueError:
-        raise NotAllowed(NOT_ALLOWED) from None
-    if parts.scheme.lower() != "http":
-        raise NotAllowed(NOT_HTTP)
+    except ValueError:  # a port that isn't one, a broken [IPv6]
+        raise NotAllowed(BAD_ADDRESS) from None
     if "@" in parts.netloc or parts.username is not None or parts.password is not None:
         raise NotAllowed(NOT_ALLOWED)
     raw_host = parts.hostname or ""
@@ -198,10 +201,10 @@ def _read_address(address: str) -> tuple[str, int, str]:
     if host.endswith("."):
         host = host[:-1]
     if not host:
-        raise NotAllowed(NOT_ALLOWED)
+        raise NotAllowed(BAD_ADDRESS)
     port = 80 if port is None else port
     if not 1 <= port <= 65535:
-        raise NotAllowed(NOT_ALLOWED)
+        raise NotAllowed(BAD_ADDRESS)
     if host != "localhost" and not _is_local_name(host):
         try:
             ip = ipaddress.ip_address(host)
@@ -209,6 +212,9 @@ def _read_address(address: str) -> tuple[str, int, str]:
             raise NotAllowed(NOT_ALLOWED) from None
         if not _allowed_ip(ip):
             raise NotAllowed(NOT_ALLOWED)
+    # Last, so https://openrouter.ai is told where cloud AI goes, not to use http.
+    if parts.scheme.lower() != "http":
+        raise NotAllowed(NOT_HTTP)
     return host, port, parts.path.rstrip("/") or "/v1"
 
 
@@ -491,6 +497,11 @@ class LocalServerBackend(LLMBackend):
                     if self._unreadable >= NO_JSON_LIMIT:
                         raise LLMError("bad_response", NO_JSON.format(model=self.model))
         return text
+
+    def stops_job(self, error: Exception) -> bool:
+        # Without this, a server closed after the moments were picked gave
+        # finished clips titled with their first words, and nothing said why.
+        return isinstance(error, LLMError) and error.kind in OUT_KINDS
 
     def chat(self, messages: list[dict], tools: list[dict]) -> ChatTurn:
         spec, key = self._keyed()

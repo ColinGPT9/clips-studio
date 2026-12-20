@@ -44,6 +44,12 @@ class LLMBackend(ABC):
     def name(self) -> str:
         """Identifier for logging, e.g. 'ollama/gemma:7b'."""
 
+    def stops_job(self, error: Exception) -> bool:
+        """Whether a step that could manage without this answer (the clips'
+        order, their titles) must stop the job on `error` instead. Only the
+        person's own local server says yes, when it is gone (local_server.py)."""
+        return False
+
     def sees_images(self) -> bool:
         """Whether look() can be called: a local model that takes images.
 
@@ -66,6 +72,13 @@ class LLMBackend(ABC):
         {"type": "function", "function": {name, description, parameters}}.
         """
         raise NotImplementedError(f"{self.name} does not run tool conversations")
+
+
+def raise_if_out(llm: LLMBackend, error: Exception) -> None:
+    """Raise `error` again when `llm` says the job must stop on it. For the
+    steps that otherwise go on without the AI's answer."""
+    if getattr(llm, "stops_job", None) is not None and llm.stops_job(error):
+        raise error
 
 
 def generate_json(llm: LLMBackend, prompt: str, schema: dict) -> str:

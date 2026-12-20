@@ -861,7 +861,7 @@ an answer (`has_key`, `key_tail` only).
 | `DELETE /ai/local-server/key` | Removes it. |
 | `GET /ai/local-server/models` | `{"models": [{"id", "name", "tools"}], "notice", "note"}` from the server's `/models`; `409` when nothing answers, `400` when the list doesn't come within 15 seconds. `notice` is a sentence when the saved model is not in the list, or when the server lists models but none has a usable name (letters, numbers and `._:/@+-`), else `""`. `note` is a sentence when only some were left out for their names, else `""`. |
 | `POST /ai/local-server/test` `{"model"?}` | `{"ok", "steps": [{"id": "reachable" \| "models" \| "json" \| "tools", "ok", "message"}], "summary"}`. Spends one clip-picking answer (a prompt of some 5,700 tokens) and one AI Chat turn with its whole tool list on the server, so a context length that is too short fails here even when the server cuts the prompt without an error. |
-| `POST /ai/local-server/use` `{"on"}` | On: `model` becomes `local_server/<model>` and the previous choice is remembered. Off: back to it (or Ollama when its key or sign-in has gone). Answers with `GET /ai`'s body. |
+| `POST /ai/local-server/use` `{"on"}` | On: `model` becomes `local_server/<model>` and the previous choice is remembered. Off: back to it (or Ollama when its key or sign-in has gone). AI Chat moves with it: a model picked with `PUT /agent/model` counts only on the side of this switch it was picked on. Answers with `GET /ai`'s body. |
 
 While it is in use, `GET /ai` has `"active": {"provider": "local_server", "model", "local": false,
 "server": true}` and `"local_server": {"label", "model", "in_use": true}`. `POST /ai/activate` and

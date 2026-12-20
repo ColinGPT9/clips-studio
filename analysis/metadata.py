@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from core.models import ClipCandidate, Segment
-from llm.base import LLMBackend, generate_json
+from llm.base import LLMBackend, generate_json, raise_if_out
 
 PROMPT_PATH = Path(__file__).resolve().parent.parent / "config" / "prompts" / "metadata.txt"
 
@@ -71,7 +71,8 @@ def generate_metadata(
     try:
         raw = generate_json(llm, prompt, METADATA_SCHEMA)
         parsed = _parse(raw)
-    except Exception:
+    except Exception as e:
+        raise_if_out(llm, e)
         parsed = None
     if parsed is None:
         return fallback
@@ -125,7 +126,8 @@ def generate_metadata_batch(
         )
         try:
             data = _parse(generate_json(llm, prompt, BATCH_SCHEMA))
-        except Exception:
+        except Exception as e:
+            raise_if_out(llm, e)
             data = None
         if not data or not isinstance(data.get("items"), list):
             continue  # whole batch falls back
