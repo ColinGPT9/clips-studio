@@ -122,6 +122,13 @@ class PublishSettings(BaseModel):
     # pinterest.pinterestBoardId.
     overrides: dict = {}
     discord_destination_id: int | None = Field(default=None, ge=1)
+    # "Post to": {platform: WoopSocial account id, or several}. Saved as the
+    # exact ids (pin_watch_accounts): "All" is every account connected when it
+    # was saved, never one connected later. [] means it couldn't be read when
+    # saved: the one connected account, or the person chooses. A platform
+    # left out, or "", is how older versions saved "every account": kept as
+    # the ones connected the first time it is read.
+    accounts: dict[str, str | list[str]] = {}
 
 
 class AutomationPatch(BaseModel):
@@ -174,6 +181,92 @@ def publish_settings(watch) -> PublishSettings:
         return PublishSettings(**json.loads(watch["publish"] or "{}"))
     except Exception:
         return PublishSettings()
+
+
+#: How often a watch saved by an older version ("every account") is checked
+#: so its accounts can be kept as ids, seconds.
+PIN_EVERY_SECONDS = 15 * 60
+
+
+def _ids(value) -> list[str]:
+    if isinstance(value, str):
+        return [] if value in ("", "all") else [value]
+    return [str(v) for v in value or [] if str(v) not in ("", "all")]
+
+
+def _one_or_list(ids: list[str]) -> str | list[str]:
+    return ids[0] if len(ids) == 1 else list(ids)
+
+
+def pin_watch_accounts(settings: PublishSettings, rows: list[dict] | None) -> PublishSettings:
+    """A watch's settings as they are saved: "All" (or nothing chosen) on each
+    of its platforms is the ids connected now, so a channel connected later
+    never gets its clips. `rows` None (couldn't be read): [] there instead,
+    to be settled when it publishes (watch_accounts)."""
+    accounts = dict(settings.accounts)
+    for platform in settings.platforms:
+        if _ids(accounts.get(platform)):
+            continue
+        group = [a["id"] for a in rows or [] if a.get("platform") == platform]
+        accounts[platform] = _one_or_list(group) if rows is not None and group else []
+    return settings.model_copy(update={"accounts": accounts})
+
+
+class WatchChannelError(RuntimeError):
+    """A watch's clips can't go out until a person chooses a channel."""
+
+    retryable = False
+
+
+def watch_accounts(settings: PublishSettings, rows: list[dict]) -> tuple[dict, dict | None, list[str]]:
+    """The exact accounts one publish of a watch goes to: ({platform: ids} to
+    send, the watch's accounts to save when they changed, notes). Raises
+    WatchChannelError when a platform's channel isn't known or is gone.
+
+    - Saved ids: the ones still connected. Some gone: the rest, said so. All
+      gone: nothing, a person chooses.
+    - [] (couldn't be read when saved): the one connected account, kept from
+      now on; with several, a person chooses.
+    - Left out or "" (an older version's "every account"): every one connected
+      now, kept from now on, as it posted before."""
+    from publish import targets
+
+    kept = dict(settings.accounts)
+    save = dict(kept)
+    send: dict[str, list[str]] = {}
+    notes: list[str] = []
+    problems: list[str] = []
+    for platform in settings.platforms:
+        group = [a for a in rows if a.get("platform") == platform]
+        now = [a["id"] for a in group]
+        value = kept.get(platform)
+        label = targets.platform_label(platform)
+        if value is None or value in ("", "all"):
+            if now:
+                send[platform] = now
+                save[platform] = _one_or_list(now)
+            continue
+        want = _ids(value)
+        if not want:
+            if len(now) == 1:
+                send[platform] = now
+                save[platform] = now[0]
+            elif len(now) > 1:
+                problems.append(f"More than one {label} channel is connected. Choose which in this channel's "
+                                "publish settings.")
+            continue
+        live = [a for a in want if a in now]
+        if live:
+            send[platform] = live
+            if len(live) < len(want):
+                notes.append(f"A {label} account chosen for this channel isn't connected any more, so it "
+                             "got nothing.")
+        elif now:
+            problems.append(f"The {label} account chosen for this channel isn't connected any more. Choose "
+                            "one in this channel's publish settings.")
+    if problems:
+        raise WatchChannelError(" ".join(problems))
+    return send, (save if save != kept else None), notes
 
 
 def _validate_discord_destination(d: StateDB, settings: PublishSettings) -> None:
@@ -559,6 +652,7 @@ class ChannelWatcher(threading.Thread):
         downloads=None,
         clock=time.time,
         texts=None,
+        channels: Callable[[StateDB], list[dict] | None] | None = None,
     ):
         super().__init__(daemon=True, name="channel-watcher")
         self._downloads = downloads
@@ -568,6 +662,11 @@ class ChannelWatcher(threading.Thread):
         self._broadcaster = broadcaster
         self._publisher = publisher
         self._texts = texts
+        # The connected accounts, read from WoopSocial (None: switched off);
+        # raises PublishError when it can't be read. None: not checked here
+        # (a publisher supplied for tests).
+        self._channels = channels
+        self._pinned_at = float("-inf")
         self._interval = max(MIN_INTERVAL_MINUTES, float(interval_minutes)) * 60
         self._clock = clock
         self._wake = threading.Event()
@@ -587,6 +686,11 @@ class ChannelWatcher(threading.Thread):
     def activity(self) -> dict:
         with self._activity_lock:
             return {"doing": self._doing, "events": list(self._activity)}
+
+    def note(self, text: str, kind: str = "info") -> None:
+        """A line from elsewhere in the app worth keeping in this panel (for
+        example the freed-space line of server/woopsocial_space.py)."""
+        self._say(text, kind)
 
     def _say(self, text: str, kind: str = "info", url: str = "") -> None:
         """One step worth seeing: in the page's live panel, and the log. `url`
@@ -654,6 +758,7 @@ class ChannelWatcher(threading.Thread):
             self._queue_waiting(d)
             self._retry_failed_runs(d, now)
             self._retry_rejected_posts(d, now)
+            self._pin_old_watches(d, now)
             self._decide_publishing(d)
             self._attach_discord_links(d, now)
             self._free_disk(d)
@@ -1108,7 +1213,60 @@ class ChannelWatcher(threading.Thread):
                       "error")
         return out
 
+    def _pin_old_watches(self, d: StateDB, now: float) -> None:
+        """Keep the ids of a watch an older version saved as "every account"
+        (or that couldn't be read when saved, with one channel), as soon as
+        they can be read, so a channel connected after the update never
+        gets its clips. At most every PIN_EVERY_SECONDS."""
+        if self._channels is None or now - self._pinned_at < PIN_EVERY_SECONDS:
+            return
+        self._pinned_at = now
+        old = []
+        for watch in d.list_watches():
+            settings = publish_settings(watch)
+            if any(not _ids(settings.accounts.get(p)) for p in settings.platforms):
+                old.append((watch, settings))
+        if not old:
+            return
+        try:
+            rows = self._channels(d)
+        except Exception:
+            return
+        if rows is None:
+            return
+        for watch, settings in old:
+            try:
+                _, save, _ = watch_accounts(settings, rows)
+            except WatchChannelError:
+                continue   # said when it publishes
+            if save is not None:
+                d.set_watch(watch["id"], publish=settings.model_copy(update={"accounts": save})
+                            .model_dump_json())
+
+    def _accounts_for(self, d: StateDB, watch, settings) -> dict:
+        """The exact accounts this publish goes to (watch_accounts), the
+        watch's settings updated when they were settled now."""
+        if self._channels is None:
+            return {k: _one_or_list(_ids(v)) for k, v in settings.accounts.items() if _ids(v)}
+        try:
+            rows = self._channels(d)
+        except Exception:
+            if all(_ids(settings.accounts.get(p)) for p in settings.platforms):
+                # Every platform has its ids: those are checked when sent.
+                return {p: _one_or_list(_ids(settings.accounts[p])) for p in settings.platforms}
+            raise
+        if rows is None:
+            return {k: _one_or_list(_ids(v)) for k, v in settings.accounts.items() if _ids(v)}
+        send, save, notes = watch_accounts(settings, rows)
+        if save is not None:
+            d.set_watch(watch["id"], publish=settings.model_copy(update={"accounts": save})
+                        .model_dump_json())
+        for note in notes:
+            self._say(note, "error")
+        return {p: _one_or_list(ids) for p, ids in send.items()}
+
     def _publish_now(self, d: StateDB, item, watch, settings, clip_ids) -> dict:
+        accounts = self._accounts_for(d, watch, settings)
         return self._publisher(
             d,
             clip_ids=clip_ids,  # best first, so the daily budget goes to them
@@ -1120,6 +1278,7 @@ class ChannelWatcher(threading.Thread):
             day_start=settings.day_start if settings.spread else "",
             overrides=dict(settings.overrides),
             footer=render_footer(settings.footer, item, watch),
+            **({"accounts": accounts} if accounts else {}),
         )
 
     def _publish_failed(self, d: StateDB, item, settings, e: Exception) -> dict:
@@ -1267,6 +1426,21 @@ class ChannelWatcher(threading.Thread):
                           "info")
 
 
+def woopsocial_channels(data_dir) -> Callable[[StateDB], list[dict] | None]:
+    """The accounts connected to WoopSocial, None while it is switched off or
+    has no key. Raises PublishError when it can't be read."""
+
+    def read(d: StateDB) -> list[dict] | None:
+        from server import woopsocial_service as woop
+
+        if not woop.is_enabled(d) or not woop.has_key(data_dir):
+            return None
+        client = woop.make_client(data_dir)
+        return woop.connected_rows(client, woop.resolve_project(d, client))
+
+    return read
+
+
 def woopsocial_publisher(data_dir) -> Callable[..., dict]:
     """Publishing for watched channels: WoopSocial, with the duplicate guard on
     and the publish dialog's remembered platforms left alone."""
@@ -1344,17 +1518,38 @@ def install(
     if feed is None:
         from sources import channel_feed as feed
 
-    from server.integrations import PRESETS
-
-    if publisher is None and data_dir is not None:
-        publisher = woopsocial_publisher(data_dir)
     from pathlib import Path
 
+    from server.integrations import PRESETS
+
+    channels = None
+    if publisher is None and data_dir is not None:
+        channels = woopsocial_channels(data_dir)
+    if publisher is None and data_dir is not None:
+        publisher = woopsocial_publisher(data_dir)
     watcher = ChannelWatcher(
         db, feed=feed, worker=worker, broadcaster=broadcaster, publisher=publisher,
         interval_minutes=interval_minutes, clock=clock, texts=texts,
         downloads=Path(data_dir) / "downloads" if data_dir is not None else None,
+        channels=channels,
     )
+
+    def pinned(d: StateDB, settings: PublishSettings) -> PublishSettings:
+        """The settings as saved: exact ids (pin_watch_accounts)."""
+        if not settings.platforms:
+            return settings
+        rows = None
+        if channels is not None:
+            try:
+                rows = channels(d)
+            except Exception:
+                rows = None
+        return pin_watch_accounts(settings, rows)
+    # Freeing space on WoopSocial says so here too: the live event alone is
+    # lost when no Activity view is open (a watched channel posting at night).
+    from server import woopsocial_space
+
+    woopsocial_space.set_activity_sink(watcher.note)
 
     def load_watch(d: StateDB, watch_id: int):
         row = d.get_watch(watch_id)
@@ -1495,7 +1690,7 @@ def install(
             options["preset"] = preset
             if body.publish is not None:
                 _validate_discord_destination(d, body.publish)
-            publishing = body.publish or PublishSettings()
+            publishing = pinned(d, body.publish or PublishSettings())
             if channel.platform == "twitch_clips" and not publishing.footer:
                 publishing = publishing.model_copy(update={"footer": "Clipped by {clipper} on twitch.tv/{source_channel}"})
             watch_id = d.insert_watch(
@@ -1544,7 +1739,7 @@ def install(
                 fields["options"] = json.dumps(options)
             if body.publish is not None:
                 _validate_discord_destination(d, body.publish)
-                fields["publish"] = body.publish.model_dump_json()
+                fields["publish"] = pinned(d, body.publish).model_dump_json()
             if body.backlog is not None:
                 fields["backlog"] = body.backlog
             if body.min_minutes is not None:

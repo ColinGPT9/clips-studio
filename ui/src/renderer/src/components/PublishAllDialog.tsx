@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type RefObject } from 'react'
-import { api } from '../lib/api'
+import { api, errorText } from '../lib/api'
 import { t } from '../lib/i18n'
 import { useDialogFocus } from '../lib/useDialogFocus'
 import DiscordDestinationSelect from './DiscordDestinationSelect'
@@ -8,6 +8,7 @@ import PublishedDiscordLinks from './PublishedDiscordLinks'
 import YouTubePanel from './YouTubePanel'
 import type { Clip } from '../lib/types'
 import type { YouTubeStatus } from '../lib/youtube'
+import { pickedAccount, type WoopAccount } from '../lib/woopTargets'
 import {
   PROVIDER_LABEL,
   localZone,
@@ -58,6 +59,15 @@ export default function PublishAllDialog({
   const [platforms, setPlatforms] = useState<string[]>([])
   const [discordDestination, setDiscordDestination] = useState<number | null>(null)
   const [connected, setConnected] = useState<string[]>([])
+  // "Post to": which connected account each platform goes to (WoopSocial),
+  // or which profile (Upload-Post). Shown only when there is a choice.
+  const [accountList, setAccountList] = useState<WoopAccount[]>([])
+  const [accountChoice, setAccountChoice] = useState<Record<string, string>>({})
+  const [profiles, setProfiles] = useState<string[]>([])
+  const [profile, setProfile] = useState('')
+  // Nothing is sent before the accounts and the kept choice are read: without
+  // them a chosen channel would quietly become every channel.
+  const [targets, setTargets] = useState<'loading' | 'ok' | 'failed'>('loading')
   // A DAILY budget, because that is the shape posting limits take: WoopSocial
   // allows five YouTube posts a day, and sending 37 at once failed 32 of them.
   // One flat interval could not say "five a day, an hour apart" at all.
@@ -69,12 +79,18 @@ export default function PublishAllDialog({
   // are work.
   const [dropped, setDropped] = useState<Set<number>>(new Set())
   const [excluded, setExcluded] = useState<Record<number, string[]>>({})
-  // How much is already spoken for. A new batch queues behind it, so the
-  // estimate has to as well or it promises a date that cannot happen.
-  const [queued, setQueued] = useState(0)
+  // When these clips would go out and how many posts are already scheduled,
+  // asked of the app: the same plan the batch uses, so the window never
+  // promises a date that cannot happen.
+  const [slots, setSlots] = useState<{ times: string[]; queued: number } | null>(null)
+  const [synced, setSynced] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const [done, setDone] = useState<{ started: number; skipped: { clip_id: number; reason: string }[] } | null>(null)
+  const [done, setDone] = useState<{
+    started: number
+    skipped: { clip_id: number; reason: string }[]
+    waiting: { clip_id: number; reason: string }[]
+  } | null>(null)
   // The keyboard starts in the window and stays in it; Escape is Cancel
   // (never while it publishes, as Cancel is off then); closed, it goes back
   // to the button that opened it (F1 U-1, lib/useDialogFocus.ts).
@@ -88,6 +104,7 @@ export default function PublishAllDialog({
       ? { connections: api.woopSocialConnections, batch: api.woopSocialBatch }
       : { connections: api.uploadPostConnections, batch: api.uploadPostBatch }
   const usable = platformsFor(provider)
+  const planProvider = provider === 'woopsocial' ? 'woopsocial' : 'upload_post'
 
   // YouTube's direct upload needs its account and settings (one clip only).
   const single = clips.length === 1
@@ -108,33 +125,64 @@ export default function PublishAllDialog({
   }, [])
 
   useEffect(() => {
-    if (!providerReady || provider !== 'woopsocial') return
-    api
-      .woopSocialSchedule()
-      .then((got) =>
-        setQueued(
-          got.posts.filter(
-            (x) => x.state === 'queued' || x.state === 'processing' || x.state === 'sending'
-          ).length
-        )
-      )
-      .catch(() => {
-        /* no schedule yet is the same as nothing queued */
-      })
+    if (!providerReady) return
+    // Brought in step with the service first (read only there), so a post
+    // deleted on their site no longer holds a place in the plan.
+    void api
+      .publishSync(planProvider)
+      .catch(() => undefined)
+      .then(() => setSynced(true))
   }, [])
 
-  useEffect(() => {
-    if (!providerReady) return
-    backend
-      .connections()
-      .then((got) => {
-        setConnected(got.connected)
-        setPlatforms(got.connected.filter((p) => usable.some((x) => x.id === p)))
-      })
-      .catch(() => {
+  const readTargets = (): void => {
+    setTargets('loading')
+    const connections = backend.connections().then((got) => {
+      setConnected(got.connected)
+      setPlatforms(got.connected.filter((p) => usable.some((x) => x.id === p)))
+      if ('accounts' in got && Array.isArray(got.accounts)) setAccountList(got.accounts)
+    })
+    if (provider === 'woopsocial') {
+      Promise.all([connections, api.woopSocialStatus()])
+        .then(([, status]) => {
+          setAccountChoice(status.accounts || {})
+          setTargets('ok')
+        })
+        .catch(() => setTargets('failed'))
+    } else {
+      connections.catch(() => {
         /* not connected yet; the picker still works */
       })
+      Promise.all([api.uploadPostProfiles(), api.uploadPostStatus()])
+        .then(([list, status]) => {
+          const names = list.profiles.map((x) => x.username).filter(Boolean)
+          setProfiles(names)
+          // This window's last choice, kept apart from Settings' profile (the
+          // one AI Chat and every other default send use).
+          const last = lastUploadPostProfile()
+          setProfile(last || status.profile || '')
+          setTargets('ok')
+        })
+        .catch(() => setTargets('failed'))
+    }
+  }
+  useEffect(() => {
+    if (providerReady) readTargets()
   }, [])
+
+  /** The account chosen for a platform: its id, 'all', or 'gone' for one that
+   *  isn't connected any more, which has to be picked again. */
+  const pickedFor = (platform: string): string =>
+    pickedAccount(platform, accountList, accountChoice[platform])
+  /** Connected accounts of one platform, when there is something to choose. */
+  const choicesFor = (platform: string): WoopAccount[] =>
+    accountList.filter((a) => a.platform === platform)
+  const hasChoice = (platform: string): boolean =>
+    choicesFor(platform).length > 1 || pickedFor(platform) !== 'all'
+  const profileGone = profiles.length > 0 && !!profile && !profiles.includes(profile)
+  /** A chosen channel can't be used: nothing is posted until it is picked. */
+  const mustPick =
+    targets === 'ok' &&
+    (provider === 'woopsocial' ? platforms.some((p) => pickedFor(p) === 'gone') : profileGone)
 
   const toggle = (id: string): void =>
     setPlatforms((c) => (c.includes(id) ? c.filter((p) => p !== id) : [...c, id]))
@@ -148,20 +196,35 @@ export default function PublishAllDialog({
   // a post, and must not take a slot out of the day's budget either.
   const sending = chosen.filter((c) => going(c.id).length > 0)
 
-  // Posts already queued come first, so this batch starts after them. Mirrors
-  // schedule.daily_after(), which fills each day to per_day and then rolls
-  // over, rather than approximating it — a preview that disagrees with what
-  // gets sent is worse than no preview.
-  const daysBefore = spread && perDay > 0 ? Math.floor(queued / perDay) : 0
-  const totalDays =
-    spread && perDay > 0 ? Math.ceil((queued + sending.length) / perDay) : 1
-  const days = Math.max(1, totalDays - daysBefore)
-  const startAt =
-    spread && queued > 0 ? new Date(Date.now() + daysBefore * 86_400_000) : null
-  const finishAt =
-    spread && sending.length > 1
-      ? new Date(Date.now() + Math.max(0, totalDays - 1) * 86_400_000)
-      : null
+  // The plan, as the batch will send it (GET /publish/slots): the days already
+  // full and the posts already scheduled are stepped around.
+  useEffect(() => {
+    if (!providerReady || !synced || !spread || !sending.length) {
+      setSlots(null)
+      return
+    }
+    let live = true
+    const timer = window.setTimeout(() => {
+      api
+        .publishSlots(planProvider, sending.length, perDay, gapHours)
+        .then((got) => live && setSlots(got))
+        .catch(() => live && setSlots(null)) // Publish says why
+    }, 200)
+    return () => {
+      live = false
+      window.clearTimeout(timer)
+    }
+  }, [synced, spread, sending.length, perDay, gapHours])
+  const times = (slots?.times ?? []).map((x) => new Date(x))
+  const queued = slots?.queued ?? 0
+  const startAt = times[0] ?? null
+  const finishAt = times.length > 1 ? times[times.length - 1] : null
+  const days = new Set(times.map((x) => x.toDateString())).size
+
+  const titleOf = (id: number): string => {
+    const clip = clips.find((c) => c.id === id)
+    return clip?.title || clip?.hook || `${t('Clip')} ${id}`
+  }
 
   const toggleClip = (id: number): void =>
     setDropped((c) => {
@@ -180,7 +243,7 @@ export default function PublishAllDialog({
     })
 
   const run = async (): Promise<void> => {
-    if (busy || !platforms.length || !sending.length) return
+    if (busy || !platforms.length || !sending.length || targets !== 'ok' || mustPick) return
     setBusy(true)
     setError('')
     try {
@@ -190,25 +253,41 @@ export default function PublishAllDialog({
         const off = excluded[c.id] || []
         if (off.length) exclude[String(c.id)] = off
       }
-      // Only WoopSocial understands a daily budget; Upload-Post's batch has
-      // its own loop and would accept per_day and then ignore it, firing
-      // everything at once. For that provider the budget becomes the nearest
-      // flat interval it does honour, so the daily ceiling is still roughly
-      // respected instead of silently abandoned.
-      const daily =
+      const daily = { per_day: spread ? perDay : 0, gap_hours: gapHours, exclude }
+      // The exact accounts each platform goes to: the one picked, or every
+      // one shown here ("All", or the only one). Never "all" left open, so a
+      // channel connected after this window was read gets nothing.
+      const accounts: Record<string, string | string[]> = {}
+      for (const p of platforms) {
+        const mine = choicesFor(p).map((a) => a.id)
+        const picked = pickedFor(p)
+        if (picked !== 'all') accounts[p] = picked
+        else if (mine.length) accounts[p] = mine.length === 1 ? mine[0] : mine
+      }
+      const target =
         provider === 'woopsocial'
-          ? { per_day: spread ? perDay : 0, gap_hours: gapHours, exclude }
-          : { every_hours: spread ? 24 / Math.max(1, perDay) : 0 }
+          ? Object.keys(accounts).length
+            ? { accounts }
+            : {}
+          : profiles.length > 0 && profile
+            ? { profile }
+            : {}
+      if (provider !== 'woopsocial' && profiles.length > 1 && profile) rememberUploadPostProfile(profile)
       const got = await backend.batch({
         discord_destination_id: discordDestination,
         clip_ids: sending.map((c) => c.id),
         platforms,
         ...daily,
+        ...target,
         timezone: spread ? localZone() : ''
       })
-      setDone({ started: got.started.length, skipped: got.skipped })
+      setDone({
+        started: got.started.length,
+        skipped: got.skipped,
+        waiting: (got as { waiting?: { clip_id: number; reason: string }[] }).waiting ?? []
+      })
     } catch (e) {
-      setError(String(e).replace(/^Error:\s*/, ''))
+      setError(t(errorText(e)))
     } finally {
       setBusy(false)
     }
@@ -258,16 +337,30 @@ export default function PublishAllDialog({
           </div>
         ) : done ? (
           <div className="space-y-2 text-sm">
-            <p className="text-success">
-              ✓ {done.started} {done.started === 1 ? t('clip') : t('clips')} {t('sent to')}{' '}
-              {platforms.length} {platforms.length === 1 ? t('platform') : t('platforms')}.
-            </p>
+            {done.started > 0 ? (
+              <p className="text-success">
+                ✓ {done.started} {done.started === 1 ? t('clip') : t('clips')} {t('sent to')}{' '}
+                {platforms.length} {platforms.length === 1 ? t('platform') : t('platforms')}.
+              </p>
+            ) : (
+              !done.waiting.length && <p className="text-warn">{t('Nothing was sent.')}</p>
+            )}
+            {done.waiting.length > 0 && (
+              <div className="text-xs text-ink space-y-0.5">
+                <p>{t('Not sent yet. Find these in Schedule')}:</p>
+                {done.waiting.map((s) => (
+                  <p key={s.clip_id}>
+                    {titleOf(s.clip_id)}: {t(s.reason)}
+                  </p>
+                ))}
+              </div>
+            )}
             {done.skipped.length > 0 && (
               <div className="text-xs text-warn space-y-0.5">
                 <p>{t('Skipped')}:</p>
                 {done.skipped.map((s) => (
                   <p key={s.clip_id}>
-                    {t('Clip')} {s.clip_id}: {s.reason}
+                    {titleOf(s.clip_id)}: {t(s.reason)}
                   </p>
                 ))}
               </div>
@@ -308,6 +401,81 @@ export default function PublishAllDialog({
                 })}
               </div>
             </div>
+
+            {provider === 'woopsocial' &&
+              platforms.filter(hasChoice).map((p) => (
+                <label key={`to-${p}`} className="flex items-center gap-2 text-sm">
+                  <span
+                    className="label !mb-0 w-28 shrink-0"
+                    title={t('Which of your connected accounts this platform posts to.')}
+                  >
+                    {t('Post to')} ({platformLabel(p)})
+                  </span>
+                  <select
+                    className="input !py-1 text-sm flex-1"
+                    value={pickedFor(p)}
+                    disabled={busy}
+                    onChange={(e) => setAccountChoice((c) => ({ ...c, [p]: e.target.value }))}
+                  >
+                    {pickedFor(p) === 'gone' && (
+                      <option value="gone" disabled>
+                        {t('Pick an account')}
+                      </option>
+                    )}
+                    <option value="all">
+                      {t('All')} {platformLabel(p)} {t('accounts')}
+                    </option>
+                    {choicesFor(p).map((a) => (
+                      <option key={a.id} value={a.id}>
+                        {a.username ? `@${a.username.replace(/^@/, '')}` : a.id}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              ))}
+            {provider !== 'woopsocial' && (profiles.length > 1 || profileGone) && (
+              <label className="flex items-center gap-2 text-sm">
+                <span
+                  className="label !mb-0 w-28 shrink-0"
+                  title={t('Which of your Upload-Post profiles these clips go out from.')}
+                >
+                  {t('Post to')}
+                </span>
+                <select
+                  className="input !py-1 text-sm flex-1"
+                  value={profile}
+                  disabled={busy}
+                  onChange={(e) => setProfile(e.target.value)}
+                >
+                  {profileGone && (
+                    <option value={profile} disabled>
+                      {t('Pick a profile')}
+                    </option>
+                  )}
+                  {profiles.map((name) => (
+                    <option key={name} value={name}>
+                      {name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+
+            {mustPick && (
+              <p className="text-xs text-warn">
+                {provider === 'woopsocial'
+                  ? t("The account you chose before isn't connected any more. Pick one in Post to.")
+                  : t("The profile you chose before isn't there any more. Pick one in Post to.")}
+              </p>
+            )}
+            {targets === 'failed' && (
+              <p className="text-xs text-warn">
+                {t('Your connected accounts could not be read, so nothing can be posted yet.')}{' '}
+                <button className="underline" onClick={readTargets}>
+                  {t('Try again')}
+                </button>
+              </p>
+            )}
 
             <DiscordDestinationSelect value={discordDestination} onChange={setDiscordDestination} disabled={busy} />
 
@@ -433,8 +601,8 @@ export default function PublishAllDialog({
               )}
               {startAt && (
                 <p className="text-muted">
-                  {t('Starts')} {startAt.toLocaleDateString()}, {t('after the')} {queued}{' '}
-                  {t('already queued.')}
+                  {t('Starts')} {startAt.toLocaleString([], { dateStyle: 'short', timeStyle: 'short' })}
+                  {queued > 0 ? `, ${t('around the')} ${queued} ${t('already scheduled.')}` : '.'}
                 </p>
               )}
               <p className="text-muted">{t('Uploads cannot be taken back.')}</p>
@@ -448,7 +616,7 @@ export default function PublishAllDialog({
               </button>
               <button
                 className="btn-accent flex-1 !py-2"
-                disabled={busy || !platforms.length || !sending.length}
+                disabled={busy || !platforms.length || !sending.length || targets !== 'ok' || mustPick}
                 onClick={() => void run()}
               >
                 {busy
@@ -529,4 +697,25 @@ function useFileSeconds(clip: Clip | null): number | null {
     }
   }, [id, version])
   return seconds
+}
+
+/** The Upload-Post profile this window last posted to. Kept on this computer
+ *  only, never written into Settings: choosing a profile for one batch must
+ *  not move where AI Chat and other default sends go. */
+const LAST_PROFILE_KEY = 'publish-all-upload-post-profile'
+
+function lastUploadPostProfile(): string {
+  try {
+    return localStorage.getItem(LAST_PROFILE_KEY) || ''
+  } catch {
+    return ''
+  }
+}
+
+function rememberUploadPostProfile(name: string): void {
+  try {
+    localStorage.setItem(LAST_PROFILE_KEY, name)
+  } catch {
+    /* private storage off: the window starts from Settings' profile */
+  }
 }

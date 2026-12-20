@@ -4,7 +4,7 @@
 
 API version **1** (`GET /health` → `api_version`). The engine listens on `http://127.0.0.1:8765`. How to call it, with examples and the gotchas, is in [`docs/API.md`](../API.md); what the labels promise is in [API](api.md).
 
-350 routes: **60 stable**, **54 experimental**, 236 internal.
+358 routes: **60 stable**, **54 experimental**, 244 internal.
 
 | Label | Promise |
 |---|---|
@@ -241,7 +241,7 @@ Everything else. Grouped by the first part of the path; the module is where it i
 | `/media` | `GET /media/preview/{clip_id}` | `server.api` |
 | `/models` | `GET /models/gpu-speech`<br>`POST /models/gpu-speech/cancel`<br>`POST /models/gpu-speech/download`<br>`GET /models/pulls`<br>`DELETE /models/{tag:path}` | `server.api` |
 | `/projects` | `POST /projects`<br>`DELETE /projects/{project_id}`<br>`GET /projects/{project_id}`<br>`POST /projects/{project_id}/ops`<br>`POST /projects/{project_id}/redo`<br>`GET /projects/{project_id}/revisions`<br>`POST /projects/{project_id}/undo` | `server.projects_api` |
-| `/publish` | `POST /publish/{job_id}/cancel` | `server.youtube_api` |
+| `/publish` | `GET /publish/activity`<br>`POST /publish/retry`<br>`GET /publish/schedule`<br>`GET /publish/slots`<br>`POST /publish/sync`<br>`POST /publish/{job_id}/cancel` | `server.publish_api`, `server.youtube_api` |
 | `/queue` | `POST /queue/clear` | `server.api` |
 | `/remote-render` | `GET /remote-render`<br>`PUT /remote-render`<br>`POST /remote-render/jobs/{job_id}/retry`<br>`POST /remote-render/pairing-code`<br>`PUT /remote-render/this-pc`<br>`POST /remote-render/this-pc/unpair`<br>`POST /remote-render/videos/{video_id}/render-locally`<br>`DELETE /remote-render/workers/{worker_id}`<br>`POST /remote-render/workers/{worker_id}/hold` | `remote_render.service` |
 | `/settings` | `GET /settings`<br>`PATCH /settings` | `server.api` |
@@ -252,5 +252,5 @@ Everything else. Grouped by the first part of the path; the module is where it i
 | `/videos` | `GET /videos/local/shape`<br>`DELETE /videos/{video_id}`<br>`GET /videos/{video_id}/remake`<br>`POST /videos/{video_id}/remake` | `server.api` |
 | `/voice` | `GET /voice`<br>`GET /voice/audio/{file}`<br>`DELETE /voice/elevenlabs/key`<br>`PUT /voice/elevenlabs/key`<br>`GET /voice/elevenlabs/models`<br>`POST /voice/engine`<br>`GET /voice/openrouter/models`<br>`GET /voice/preview`<br>`POST /voice/speak`<br>`GET /voice/voices` | `server.voice_api` |
 | `/voices` | `GET /voices`<br>`GET /voices/preview` | `server.api` |
-| `/woopsocial` | `POST /woopsocial/batch`<br>`POST /woopsocial/batch/plan`<br>`POST /woopsocial/clips/{clip_id}/publish`<br>`POST /woopsocial/connect`<br>`GET /woopsocial/connections`<br>`GET /woopsocial/in-flight`<br>`DELETE /woopsocial/key`<br>`PUT /woopsocial/key`<br>`POST /woopsocial/refresh`<br>`POST /woopsocial/refresh/{post_id}`<br>`GET /woopsocial/schedule`<br>`PATCH /woopsocial/settings`<br>`GET /woopsocial/status` | `server.woopsocial_api` |
+| `/woopsocial` | `POST /woopsocial/batch`<br>`POST /woopsocial/batch/plan`<br>`POST /woopsocial/clips/{clip_id}/publish`<br>`POST /woopsocial/connect`<br>`GET /woopsocial/connections`<br>`GET /woopsocial/in-flight`<br>`DELETE /woopsocial/key`<br>`PUT /woopsocial/key`<br>`POST /woopsocial/refresh`<br>`POST /woopsocial/refresh/{post_id}`<br>`POST /woopsocial/retry`<br>`GET /woopsocial/schedule`<br>`PATCH /woopsocial/settings`<br>`GET /woopsocial/space`<br>`POST /woopsocial/space/free`<br>`GET /woopsocial/status` | `server.woopsocial_api` |
 | `/youtube` | `GET /youtube/categories`<br>`GET /youtube/connect`<br>`POST /youtube/connect`<br>`DELETE /youtube/credentials`<br>`PUT /youtube/credentials`<br>`PATCH /youtube/default-account`<br>`POST /youtube/disconnect`<br>`GET /youtube/playlists`<br>`PATCH /youtube/settings`<br>`GET /youtube/uploads` | `server.youtube_api` |

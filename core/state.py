@@ -901,6 +901,79 @@ class StateDB:
                 self.conn.execute(
                     f"ALTER TABLE clip_publishes ADD COLUMN {column} TEXT NOT NULL DEFAULT ''"
                 )
+        # Keeping the schedule in step with WoopSocial and Upload-Post, and
+        # retrying failed posts (server/publish_sync.py, publish_retry.py):
+        #   account_id / account_label: where the post went (WoopSocial's
+        #     socialAccountId or the Upload-Post profile) and its name then;
+        #   provider_project: the WoopSocial project it was sent under;
+        #   job_id: Upload-Post's id for a scheduled upload;
+        #   child_id: WoopSocial's socialAccountPostId;
+        #   error_kind: transient | daily_limit | space | needs_person | unknown;
+        #   retry_at: UTC time of the next automatic retry, '' for none;
+        #   retries: automatic retries made for this send;
+        #   send_spec: JSON of exactly what the send asked for (title, text,
+        #     this platform's options, the accounts chosen), so a retry sends
+        #     the same post to the same accounts and never rebuilds it.
+        for column in ("account_id", "account_label", "provider_project", "job_id",
+                       "child_id", "error_kind", "retry_at", "send_spec"):
+            if column not in publish_cols:
+                self.conn.execute(
+                    f"ALTER TABLE clip_publishes ADD COLUMN {column} TEXT NOT NULL DEFAULT ''"
+                )
+        if "retries" not in publish_cols:
+            self.conn.execute(
+                "ALTER TABLE clip_publishes ADD COLUMN retries INTEGER NOT NULL DEFAULT 0"
+            )
+        # The copies the app itself uploaded to WoopSocial's media library, one
+        # row per media id. clip_publishes keeps one row per clip and platform
+        # and overwrites it on a re-send, so the ids would otherwise be lost.
+        # This is about WoopSocial's copy only: deleting a clip leaves it, and
+        # freeing a copy (server/woopsocial_space.py) never touches the clip.
+        self.conn.execute(
+            """CREATE TABLE IF NOT EXISTS woopsocial_media (
+                media_id     TEXT PRIMARY KEY,
+                project_id   TEXT NOT NULL DEFAULT '',
+                clip_id      INTEGER NOT NULL DEFAULT 0,
+                video_id     TEXT NOT NULL DEFAULT '',
+                start_s      REAL NOT NULL DEFAULT 0,
+                end_s        REAL NOT NULL DEFAULT 0,
+                title        TEXT NOT NULL DEFAULT '',
+                post_id      TEXT NOT NULL DEFAULT '',
+                bytes        INTEGER NOT NULL DEFAULT 0,
+                uploaded_at  TEXT NOT NULL,
+                published_at TEXT NOT NULL DEFAULT '',
+                freed_at     TEXT NOT NULL DEFAULT '',
+                freed_reason TEXT NOT NULL DEFAULT ''
+            )"""
+        )
+        media_cols = {r["name"] for r in self.conn.execute("PRAGMA table_info(woopsocial_media)")}
+        if "earlier_posts" not in media_cols:
+            # One copy can carry the posts of one clip on several platforms
+            # (server/woopsocial_service.py reusable_media). post_id names the
+            # newest; the app's earlier posts on it are kept here, comma
+            # separated, so the space code still knows them as the app's own.
+            self.conn.execute(
+                "ALTER TABLE woopsocial_media ADD COLUMN earlier_posts TEXT NOT NULL DEFAULT ''"
+            )
+        # Posts that went out and whose clip was then sent to the same platform
+        # again: clip_publishes keeps one row per clip and platform, so the
+        # earlier post and its link are kept here for the posting schedule.
+        self.conn.execute(
+            """CREATE TABLE IF NOT EXISTS clip_publishes_past (
+                id            INTEGER PRIMARY KEY,
+                clip_id       INTEGER NOT NULL,
+                platform      TEXT NOT NULL,
+                provider      TEXT NOT NULL DEFAULT '',
+                title         TEXT NOT NULL DEFAULT '',
+                post_url      TEXT NOT NULL DEFAULT '',
+                request_id    TEXT NOT NULL DEFAULT '',
+                media_id      TEXT NOT NULL DEFAULT '',
+                account_label TEXT NOT NULL DEFAULT '',
+                scheduled_for TEXT NOT NULL DEFAULT '',
+                created_at    TEXT NOT NULL,
+                updated_at    TEXT NOT NULL
+            )"""
+        )
         creator_cols = {r["name"] for r in self.conn.execute("PRAGMA table_info(creators)")}
         if "default_branding_id" not in creator_cols:
             self.conn.execute("ALTER TABLE creators ADD COLUMN default_branding_id INTEGER")
@@ -1258,6 +1331,15 @@ class StateDB:
         none."""
         self.conn.execute(
             "UPDATE OR IGNORE clip_publishes SET clip_id = ? WHERE clip_id = ?",
+            (int(new_id), int(old_id)),
+        )
+        self.conn.execute(
+            "UPDATE clip_publishes_past SET clip_id = ? WHERE clip_id = ?",
+            (int(new_id), int(old_id)),
+        )
+        # The app's WoopSocial uploads follow too (their last known clip).
+        self.conn.execute(
+            "UPDATE woopsocial_media SET clip_id = ? WHERE clip_id = ?",
             (int(new_id), int(old_id)),
         )
         self.conn.execute(
@@ -1791,7 +1873,8 @@ class StateDB:
         status poll leaves it alone. A write that sends the clip again passes
         `created_at` (the publish-time writers do), so a post's waiting windows
         count from this send rather than the first one (server/posts.py
-        due_time).
+        due_time). A post that already went out is copied to
+        clip_publishes_past first, so a repost never loses its link.
         """
         allowed = {r["name"] for r in self.conn.execute("PRAGMA table_info(clip_publishes)")}
         row = {
@@ -1800,6 +1883,19 @@ class StateDB:
         }
         row["updated_at"] = _now()
         sent = str(fields.get("created_at") or "")
+        if sent:
+            # One with a link went out at least somewhere, even where the row
+            # says "failed" (two channels, one posted and one failed).
+            self.conn.execute(
+                "INSERT INTO clip_publishes_past (clip_id, platform, provider, title, post_url, "
+                "request_id, media_id, account_label, scheduled_for, created_at, updated_at) "
+                "SELECT p.clip_id, p.platform, p.provider, COALESCE(NULLIF(c.title, ''), c.hook, ''), "
+                "p.post_url, p.request_id, p.media_id, p.account_label, p.scheduled_for, "
+                "p.created_at, p.updated_at FROM clip_publishes p LEFT JOIN clips c ON c.id = p.clip_id "
+                "WHERE p.clip_id = ? AND p.platform = ? AND p.request_id != '' "
+                "AND p.request_id != ? AND (p.state = 'published' OR p.post_url != '')",
+                (clip_id, platform, str(fields.get("request_id") or "")),
+            )
 
         columns = ", ".join(["clip_id", "platform", "created_at", *row])
         placeholders = ", ".join("?" for _ in range(len(row) + 3))

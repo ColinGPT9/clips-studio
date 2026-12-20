@@ -227,6 +227,16 @@ def test_a_refused_call_is_never_run_twice_in_one_reply():
     assert not agent.changed_something(out["steps"])
 
 
+def test_a_refused_second_plan_takes_the_first_plans_card_away():
+    # The first try left the channel out; the try that names it is refused.
+    # The first one's card would post to every channel.
+    answers = iter([("This is the plan.", {"items": [1]}), (REFUSED, None)])
+    calls = [("schedule_clips_plan", {"clip_ids": [1], **x}, None) for x in ({}, {"accounts": "nobody"})]
+    model = Model([([calls[0]], ""), ([calls[1]], ""), ([], "That channel isn't connected.")])
+    out = agent._exchange(agent._opening("post it", [], ""), [], lambda n, a: next(answers), model, "gemma4:e4b")
+    assert out["plan"] is None
+
+
 def test_a_claim_after_a_refusal_is_told_to_explain_not_to_retry():
     call = ("add_animation", {"clip_id": 3, "effect": "snow"}, None)
     out, ran, model = _exchange_with([([call], ""), ([], "I've re-applied the snow across the clip."),

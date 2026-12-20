@@ -17,6 +17,9 @@ export interface PublishSetup {
   provider: Provider
   /** Direct upload to YouTube is switched on. */
   youtube: boolean
+  /** Schedule is shown: a provider is ready, or posts made earlier are in it
+   *  (a failed one must stay findable with the provider switched off). */
+  schedule: boolean
 }
 
 export async function readPublishSetup(): Promise<PublishSetup> {
@@ -28,5 +31,12 @@ export async function readPublishSetup(): Promise<PublishSetup> {
   const wsReady = woop.status === 'fulfilled' && Boolean(woop.value.enabled && woop.value.has_key)
   const upReady = up.status === 'fulfilled' && Boolean(up.value.enabled && up.value.has_key)
   const youtube = yt.status === 'fulfilled' && Boolean(yt.value.enabled)
-  return { ready: wsReady || upReady, provider: wsReady ? 'woopsocial' : 'uploadpost', youtube }
+  const ready = wsReady || upReady
+  const schedule =
+    ready ||
+    (await api.publishSchedule().then(
+      (got) => got.posts.length > 0,
+      () => false
+    ))
+  return { ready, provider: wsReady ? 'woopsocial' : 'uploadpost', youtube, schedule }
 }

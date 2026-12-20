@@ -397,6 +397,16 @@ With a clip open in the editor, ask **AI Chat** for an animation ("add a lower t
 - If an animation's file was deleted, the project still opens without it, and the bar says so.
 - The words inside an animation aren't translated in other language tabs.
 
+### Posting from AI Chat
+
+Ask **AI Chat** to post or schedule clips ("post my best clip to YouTube and TikTok") and a card shows the plan: the clips, the times and where they go. Nothing is posted until you press **Schedule these**.
+
+If several channels of one platform are connected to WoopSocial, the card lists them under **Post to**, each with a box. The ones you asked for are ticked when AI Chat understood which you meant. Otherwise none is, the card asks which channel, and the button waits until you tick one. Change the ticks as you like: the clips go exactly to the ticked channels. A new plan starts with its own ticks, so look at them again after you change something. With one channel connected there is nothing to pick.
+
+If a ticked channel isn't connected any more when you press the button, nothing is posted and the card says why.
+
+A post goes to the channels it was made for, and only those: the ones ticked, or with one channel connected, that one. A channel you connect later never gets a post made before, also when the post waits for room on WoopSocial or is tried again. If a post's channel isn't connected any more, it isn't sent, and its line in Schedule says so. Press **Try again**, pick the channel, and press **Send to this channel**. Posts made by Clips Kitty 3.0 or earlier that don't say which channel they are for work the same way when several channels are connected.
+
 ### Attach a video to AI Chat
 
 You can give **AI Chat** a video from your PC and tell it what to do with it.

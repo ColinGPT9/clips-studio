@@ -22,6 +22,7 @@ import types
 from pathlib import Path
 
 import pytest
+from fakes.woop_accounts import AccountsOnly
 
 from core import in_use, remake
 from core.state import StateDB
@@ -91,7 +92,7 @@ def _woopsocial(lib, monkeypatch, start):
 
     monkeypatch.setattr(ws.WoopSocialPublisher, "start", fake_start)
     monkeypatch.setattr(service, "has_key", lambda _p: True)
-    monkeypatch.setattr(service, "make_client", lambda _p: types.SimpleNamespace(projects=lambda: [{"id": "p1"}]))
+    monkeypatch.setattr(service, "make_client", lambda _p: AccountsOnly())
     d = StateDB(lib.path)
     service.save_settings(d, {"enabled": True, "project_id": "p1"})
     d.close()
