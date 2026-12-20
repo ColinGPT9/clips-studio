@@ -9,6 +9,7 @@ them (tests/test_automation.py, tests/test_chat_follow_through.py).
 import json
 
 import pytest
+from fakes.woop_accounts import AccountsOnly
 
 pytest.importorskip("fastapi")
 pytest.importorskip("httpx")
@@ -193,6 +194,9 @@ def _capture_publish(monkeypatch, tmp_path):
     called = {}
     monkeypatch.setattr(woop, "is_enabled", lambda db: True)
     monkeypatch.setattr(woop, "has_key", lambda d: True)
+    # One account per platform connected: the end of the job reads them.
+    monkeypatch.setattr(woop, "make_client", lambda d: AccountsOnly())
+    monkeypatch.setattr(woop, "resolve_project", lambda db, c: "proj1")
     monkeypatch.setattr(woop, "publish_clips",
                         lambda db, data_dir, **kw: called.update(kw) or {"started": [], "skipped": []})
     worker = jobs.Worker.__new__(jobs.Worker)
