@@ -103,6 +103,9 @@ fixed were often broken in a way that only showed up on somebody else's machine.
   nothing is saved or exported for that language. Text you already have translated still exports
   without the AI.
 
+- **A video whose job failed says so on the Dashboard.** It kept saying "queued" or "transcribed"
+  until the next start. The Queue page still has the reason.
+
 - **YouTube downloads no longer sit at one percentage forever.** When a download, or the look
   at the video before it, gets no data for a minute and a half, Clips Kitty now tries it once
   more over IPv4, carrying on from what it already downloaded, and the progress bar says
