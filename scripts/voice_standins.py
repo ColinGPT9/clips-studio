@@ -54,6 +54,7 @@ def builtin_speaker(folder: Path):
     from array import array
 
     sys.path.insert(0, str(ROOT))
+    from core.paths import discard
     from voice import align
     from voice.engines import kokoro
 
@@ -70,7 +71,7 @@ def builtin_speaker(folder: Path):
             with wave.open(str(path), "rb") as w:
                 samples = array("h", w.readframes(w.getnframes()))
         finally:
-            path.unlink(missing_ok=True)
+            discard(path)
         if made != rate:
             step = made / rate
             last = len(samples) - 1

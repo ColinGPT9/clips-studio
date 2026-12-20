@@ -728,6 +728,7 @@ def speak(data_dir, text: str, language: str, native: str, out: Path, *, speed: 
     text when `timed` and the model gives them, else None. A VoiceError
     carries `sent`: the characters that may have been billed, those of the
     parts already spoken included."""
+    from core.paths import discard
     from voice import wav
     from voice.engines.elevenlabs import parts_of
 
@@ -793,5 +794,5 @@ def speak(data_dir, text: str, language: str, native: str, out: Path, *, speed: 
         whole.replace(out)
     finally:
         for path in made:
-            path.unlink(missing_ok=True)
+            discard(path)
     return rate, ({"characters": chars, "starts": starts, "ends": ends} if aligned and chars else None)
