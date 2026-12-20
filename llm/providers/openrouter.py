@@ -14,12 +14,27 @@ The website (web/lib/openrouter.ts) sends its own set, with its own origin and
 the title "Clips Kitty Web", from the visitor's browser.
 """
 
+import os
+import re
+
 from llm.providers.base import ModelInfo, ProviderSpec
 
 SITE = "https://openrouter.ai"
+ENV_URL = "CLIPS_STUDIO_OPENROUTER_URL"
 APP_URL = "https://colingpt9.github.io/clips-studio/"
 APP_TITLE = "Clips Kitty"
 APP_CATEGORIES = "video-gen,audio-gen"
+
+
+def _address() -> str:
+    """https://openrouter.ai, or the stand-in on this PC that a test names in
+    CLIPS_STUDIO_OPENROUTER_URL. Any address that is not this PC's own
+    loopback is ignored, and only its port is taken from it, so it can never
+    send a key anywhere else. (Not voice/net.local_base: clipping runs load
+    this file, and they load nothing of voice/.)"""
+    given = (os.environ.get(ENV_URL) or "").strip()
+    local = re.fullmatch(r"http://(?:127\.0\.0\.1|localhost):(\d{1,5})(?:/[\w./-]*)?", given, re.A)
+    return f"http://127.0.0.1:{local.group(1)}" if local else SITE
 
 
 def attribution_headers() -> dict:
@@ -167,7 +182,7 @@ SPEC = ProviderSpec(
     id="openrouter",
     label="OpenRouter",
     adapter="chat_completions",
-    base_url="https://openrouter.ai/api/v1",
+    base_url=f"{_address()}/api/v1",
     key_label="OpenRouter API key",
     key_url="https://openrouter.ai/keys",
     pricing_url="https://openrouter.ai/models",
@@ -184,7 +199,7 @@ SPEC = ProviderSpec(
     # Sign in with OpenRouter (OAuth PKCE): the user approves in their own
     # browser and gets a key of their own, on their credits. Pasting a key
     # stays, as the advanced way.
-    oauth={"auth_url": f"{SITE}/auth", "exchange_path": "/auth/keys"},
+    oauth={"auth_url": f"{_address()}/auth", "exchange_path": "/auth/keys"},
     # The recommended cloud path: one key reaches many models and providers.
     tier=2,
     tagline="One API key for many AI models and providers.",

@@ -83,6 +83,7 @@ import type {
   UsedSuggestions,
   Video,
   VoiceList,
+  VoiceMakers,
   VoiceOption,
   VoiceStatus,
   Watch,
@@ -151,7 +152,7 @@ async function renderRequest<T>(
  *  other languages): when a clip's file is a Clips Kitty Editor export the
  *  person is asked first, and "Make it anyway" sends it again with
  *  without_project_edits (lib/projectExportPrompt.ts). The session header
- *  goes too: a dub in a paid voice (ElevenLabs) is started only by the app. */
+ *  goes too: a dub in a paid voice (ElevenLabs, OpenRouter) is started only by the app. */
 async function newFilesRequest<T>(path: string, body: Record<string, unknown>): Promise<T> {
   const headers = await sessionHeaders()
   const res = await sendAskingFirstForNewFiles((goAhead) =>
@@ -411,9 +412,11 @@ export const api = {
     }),
   /** `standard`: run it again without Vertical Live (for a video it refused
    *  as not 9:16). */
-  retryJob: (jobId: number, standard = false) =>
+  retryJob: async (jobId: number, standard = false) =>
     request<{ job_id: number }>(`/jobs/${jobId}/retry${standard ? '?standard=true' : ''}`, {
-      method: 'POST'
+      method: 'POST',
+      // A dub in a paid voice runs again only for the app itself.
+      headers: await sessionHeaders()
     }),
   deleteJob: (jobId: number) =>
     request<{ deleted: number }>(`/jobs/${jobId}`, { method: 'DELETE' }),
@@ -865,6 +868,7 @@ export const api = {
     custom_address?: string
     fallback_to_builtin?: boolean
     elevenlabs_model?: string
+    openrouter_model?: string
   }) => voiceRequest<VoiceStatus>('/voice/engine', { method: 'POST', body: JSON.stringify(changes) }),
   /** The chosen engine's voices for a language (or `engine`'s). `strict`:
    *  never the built-in voices in place of a closed voice app (the
@@ -885,6 +889,9 @@ export const api = {
   removeElevenLabsKey: () => voiceRequest<VoiceStatus>('/voice/elevenlabs/key', { method: 'DELETE' }),
   elevenLabsModels: () =>
     voiceRequest<{ models: { id: string; name: string }[]; model: string; default: string }>('/voice/elevenlabs/models'),
+  /** The voice makers offered through OpenRouter, with today's prices (its
+   *  public list: no key is sent and nothing is paid). */
+  openRouterVoices: () => voiceRequest<VoiceMakers>('/voice/openrouter/models'),
   /** "Hear this voice": a short sample, as a URL an audio player can load. */
   voiceSample: async (language: string, voice?: string | null) => {
     const got = await voiceRequest<{ url: string }>(

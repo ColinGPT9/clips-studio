@@ -532,7 +532,10 @@ is why.
 
 ### `POST /jobs/{id}/retry`
 
-Re-queue a failed job with its original settings.
+Re-queue a failed job with its original settings. A dub in an ElevenLabs or OpenRouter voice is run
+again only for the Clips Kitty app itself (403 for anyone else, and nothing is queued), as
+`POST /translate` starts one. A dub in such a voice that the app was closed in the middle of is not
+queued again at the next start: it ends as `failed` and waits for a retry.
 
 ### `DELETE /jobs/{id}`
 
@@ -1701,12 +1704,13 @@ Twenty-eight tools. Processing: `queue_video`, `queue_local_file`, `start_queue`
 
 `make_voiceover` (`script`, and `clip_id` or `project_id`; optional `voice`, `language`,
 `start`, `captions`, `speed`, `line`) speaks a script with the person's chosen voice (Settings >
-Voice: the built-in voice, their own Voicebox or VoiceStudio, or ElevenLabs on their own key)
+Voice: the built-in voice, their own Voicebox or VoiceStudio, or ElevenLabs or OpenRouter on
+their own key)
 and puts it on the clip's editor project as its own voice track, one piece per script line, with
 captions timed to the words. Its answer names the voice that spoke and lists each line with its
 id; `line` with new words in `script` speaks just that line again (the later lines of the same
 voice-over move by the change in length, nothing else moves). It never switches voice on its own:
-a closed voice app, a missing or refused ElevenLabs key, an empty ElevenLabs account or an open
+a closed voice app, a missing or refused ElevenLabs or OpenRouter key, an empty account or an open
 window in the editor comes back as a plain sentence and nothing is added. A clip with no editor
 project is refused (open it on the Editor page once first). A redo with no `language` keeps the
 line's own. ElevenLabs is used through this tool only when it is the voice chosen in Settings >
@@ -1715,12 +1719,19 @@ Voice, at most 5,000 characters a call and 20,000 characters an hour across ever
 is kept while the engine runs and starts again when it restarts), and the answer says how many
 characters were sent to the person's ElevenLabs account. With no voice picked, ElevenLabs speaks
 with one of its own ready-made voices, never one of the person's cloned voices. Voicebox has no
-speed setting, so with it the answer's `speed` is 1 and a note says so. Lines spoken before a
+speed setting, so with it the answer's `speed` is 1 and a note says so. OpenRouter has the same
+limits with a count of its own, for its free voices too, and only the voice maker chosen in
+Settings can be used: a voice of another one is refused, as it can cost many times more. A request
+to OpenRouter that failed after it was sent counts too, since it may have been billed. Its voice
+ids are `openrouter:<model>|<voice>`. Its answer says about how many cents were used (characters when
+the price is not known), or, for a free voice, how many of the day's free requests, and that the voice
+is not for videos that earn money. Lines spoken before a
 failure are kept for an hour, so asking again with the same words and voice uses them instead of
 speaking (and paying for) them again. Caption timing: with the built-in voice and ElevenLabs each
 word starts within one frame of the spoken word; Voicebox and VoiceStudio give no word times, so
 the engine times them itself (in tests about 87% within one frame, the rest at most about 0.14 s
-off). It calls
+off). OpenRouter's ElevenLabs, Grok and HeyGen voices report word times; its other voices are timed
+by the engine. It calls
 `POST /clips/{id}/voiceover` (or `POST /editor/{project_id}/voiceover` and
 `.../voiceover/{line}/redo`); these routes are internal, refuse a request from a web page, and
 change with the app. A call to them without the desktop app's session header is held to the same
@@ -1733,7 +1744,8 @@ ElevenLabs on the older open routes: `GET /voices/preview` makes an ElevenLabs s
 request with the desktop app's session header and the app's own Origin (any other gets 403 and
 nothing is sent to ElevenLabs), and `POST /translate` with `dub` refuses (403, nothing queued) a
 dub that ElevenLabs would speak unless it has the same. A dub's job log says how many characters
-each language sent to ElevenLabs.
+each language sent to ElevenLabs. OpenRouter's voices, the free ones included, follow the same two
+rules.
 
 The app's own AI Chat box uses the same tools with one difference for files on the PC: there
 `queue_local_file` is offered only while the person has attached a video to the message

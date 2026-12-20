@@ -1,6 +1,6 @@
 """Stand-ins for the voices the voice layer can use (editor suite step V1,
 and the voice-over tool): a fake Voicebox, a fake OpenAI-style speech server
-(VoiceStudio) and a fake ElevenLabs, each on a free loopback port for one
+(VoiceStudio), a fake ElevenLabs and a fake OpenRouter, each on a free loopback port for one
 test (or a fixed one: scripts/voice_standins.py). Standard library only.
 Nothing here is a real service, and no real key is ever used.
 
@@ -17,6 +17,7 @@ import threading
 import wave
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from urllib.parse import parse_qs
 
 
@@ -283,3 +284,205 @@ def elevenlabs(changes: dict | None = None, port: int = 0):
         yield fake
     finally:
         fake.close()
+
+
+# ---- OpenRouter ----------------------------------------------------------------------------------
+
+# The only key the stand-in gives out or takes as it is. Made up: never a real one.
+OR_KEY = "test-openrouter-key-not-real-000"
+OR_LISTS = Path(__file__).resolve().parent / "fakes" / "openrouter_speech.json"
+OR_RATES = {"wav": 24000, "pcm": 44100, "mp3": 24000}
+# Keys that start like this get the answer OpenRouter documents for it:
+# (status, message, metadata, headers).
+OR_ERRORS = {
+    "no-credits-": (402, "Insufficient credits.", {}, {}),
+    "key-limit-": (402, "Key limit exceeded.", {"limit_source": "openrouter_key_limit"}, {}),
+    "in-flight-": (402, "Earlier requests are still settling.", {"limit_source": "openrouter_in_flight_budget"},
+                   {"Retry-After": "1"}),
+    "budget-": (403, "Budget reached.", {"limit_source": "openrouter_workspace_budget"}, {}),
+    "refusal-": (403, "The provider refused.", {"error_type": "content_policy_violation"}, {}),
+    "region-": (403, "This model is not available in your region.", {}, {}),
+    "forbidden-": (403, "No access.", {}, {}),
+    "gone-": (404, "No endpoints found for this model.", {}, {}),
+    "privacy-": (404, "No endpoints found matching your data policy.", {}, {}),
+    "refused-": (400, "Something in the request was wrong.", {}, {}),
+    "too-big-": (413, "Input too large.", {}, {}),
+    "daily-": (429, "Rate limit exceeded: free-models-per-day.", {}, {}),
+    "busy-": (429, "Rate limited.", {}, {"Retry-After": "1"}),
+    "unavailable-": (503, "No provider is available.", {}, {"Retry-After": "1"}),
+    "down-": (500, "Internal error.", {}, {}),
+    "bad-gateway-": (502, "Provider error.", {}, {}),
+    "overloaded-": (529, "Provider overloaded.", {}, {}),
+}
+
+
+def or_error(status: int, message: str, meta: dict | None = None, headers: dict | None = None, code: int | None = None):
+    """OpenRouter's error shape."""
+    return (status, "application/json", json.dumps({"error": {"code": code or status, "message": message,
+                                                              "metadata": meta or {}}}).encode("utf-8"),
+            headers or {})
+
+
+def or_tone(text: str, rate: int) -> tuple[bytes, list[dict]]:
+    """PCM of a tone, SECONDS_PER_CHAR a character, and OpenRouter's
+    character times for it."""
+    from array import array
+
+    step = max(1, rate // 440)
+    count = int(len(text) * SECONDS_PER_CHAR * rate)
+    pcm = array("h", [8000 if (n // step) % 2 else -8000 for n in range(step * 2)]) * (count // (step * 2) + 1)
+    return pcm[:count].tobytes(), [{"text": c, "start": round(n * SECONDS_PER_CHAR, 3),
+                                    "end": round((n + 1) * SECONDS_PER_CHAR, 3)} for n, c in enumerate(text)]
+
+
+def _pcm_wav(pcm: bytes, rate: int) -> bytes:
+    out = io.BytesIO()
+    with wave.open(out, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(rate)
+        w.writeframes(pcm)
+    return out.getvalue()
+
+
+def mp3_bytes(pcm: bytes, rate: int, gapless: bool = True) -> bytes:
+    """An mp3 FFmpeg makes of `pcm`; `gapless` False leaves out the header
+    that tells a player how much silence the encoder put first."""
+    import subprocess
+    import tempfile
+
+    from core.binaries import ffmpeg
+
+    # A file, not a pipe: FFmpeg goes back to fill that header in at the end.
+    with tempfile.TemporaryDirectory() as folder:
+        out = Path(folder) / "speech.mp3"
+        subprocess.run([ffmpeg(), "-v", "error", "-f", "s16le", "-ar", str(rate), "-ac", "1", "-i", "pipe:0",
+                        "-b:a", "128k", "-write_xing", "1" if gapless else "0", str(out)],
+                       input=pcm, capture_output=True, timeout=120, check=True)
+        return out.read_bytes()
+
+
+@contextmanager
+def openrouter(changes: dict | None = None, port: int = 0, speaker=None):
+    """A fake OpenRouter: its speech model list (the real one's entries for
+    the models the app offers, and one it does not), the key check, signing
+    in, and speech. A request is held to what OpenRouter publishes for the
+    model (voices, response_format, speed, timestamps), so a wrong one is
+    refused as the real service documents it.
+
+    `speaker(text, voice, rate) -> (16-bit mono PCM, character times or
+    None)` makes the speech; a tone without one. Keys: OR_KEY works, one
+    starting like OR_ERRORS' names gets that error for speech, anything else
+    is a 401."""
+    import base64
+    from urllib.parse import urlsplit
+
+    lists = json.loads(OR_LISTS.read_text(encoding="utf-8"))
+    entries = {m["id"]: m for m in lists["data"]}
+
+    def key_of(request) -> str:
+        return request["headers"].get("authorization", "").removeprefix("Bearer ")
+
+    def known(key: str) -> bool:
+        return key == OR_KEY or key.startswith(tuple(OR_ERRORS))
+
+    def key_check(_body, request):
+        if not known(key_of(request)):
+            return or_error(401, f"No auth credentials found for {key_of(request)}")    # it echoes the key
+        return _json({"data": {"label": "stand-in", "usage": 0, "limit": None}})
+
+    def models(_body, request):
+        if request["query"].get("output_modalities") == ["speech"]:
+            return _json({"data": lists["data"]})
+        return _json({"data": []})
+
+    def text_models(_body, request):
+        if not known(key_of(request)):
+            return or_error(401, "No auth credentials found")
+        return _json({"data": [{"id": "google/gemma-4-26b-a4b-it", "name": "Google: Gemma 4 26B",
+                                "context_length": 131072, "architecture": {"output_modalities": ["text"]},
+                                "supported_parameters": ["response_format", "structured_outputs", "tools"],
+                                "pricing": {"prompt": "0.00000004", "completion": "0.00000022"}}]})
+
+    def sign_in(_body, request):
+        back = (request["query"].get("callback_url") or [""])[0]
+        if urlsplit(back).hostname not in ("localhost", "127.0.0.1"):
+            return or_error(400, "callback_url is not on this PC")
+        return (302, "text/plain", b"", {"Location": f"{back}?code=stand-in-code"})
+
+    def exchange(body, _request):
+        if (body or {}).get("code") != "stand-in-code":
+            return or_error(403, "Invalid code")
+        return _json({"key": OR_KEY})
+
+    def speech(body, request):
+        key = key_of(request)
+        if not known(key):
+            return or_error(401, f"No auth credentials found for {key}")
+        for start, (status, message, meta, headers) in OR_ERRORS.items():
+            if key.startswith(start):
+                return or_error(status, message, meta, headers)
+        body = body if isinstance(body, dict) else {}
+        entry = entries.get(body.get("model"))
+        if entry is None:
+            return or_error(404, "No endpoints found for this model.")
+        rules = lists["parameters"][entry["id"]]
+        shape = body.get("response_format", "pcm")
+        timed = body.get("timestamp_granularities")
+        text = body.get("input")
+        if timed and "timestamp_granularities" not in rules:
+            return or_error(404, "No endpoints found that support the requested timestamp granularities.")
+        if shape not in rules["response_format"]["values"]:
+            return or_error(400, f"response_format {shape} is not supported.")
+        if body.get("voice") not in entry["supported_voices"]:
+            return or_error(400, "Unknown voice.")
+        if "speed" in body and not ("speed" in rules and rules["speed"]["min"] <= body["speed"] <= rules["speed"]["max"]):
+            return or_error(400, "speed is not supported.")
+        if not isinstance(text, str) or not text.strip() or len(text) > 5000:
+            return or_error(400, "input is empty or too long.")
+        rate = OR_RATES[shape]
+        pcm, times = (speaker or (lambda t, _v, r: or_tone(t, r)))(text, body["voice"], rate)
+        sound = {"pcm": lambda: pcm, "wav": lambda: _pcm_wav(pcm, rate), "mp3": lambda: mp3_bytes(pcm, rate)}[shape]()
+        kind = {"pcm": "audio/pcm", "wav": "audio/wav", "mp3": "audio/mpeg"}[shape]
+        if timed:
+            if len(sound) > 10 * 1024 * 1024:
+                return or_error(400, "Timed audio is over 10 MiB.")
+            return _json({"audio": base64.b64encode(sound).decode(), "media_type": kind,
+                          **({"characters": times} if times else {})})
+        return (200, kind, sound)
+
+    for fn in (key_check, models, text_models, sign_in, exchange, speech):
+        fn.wants_request = True
+    routes = {
+        ("GET", "/api/v1/key"): key_check,
+        ("GET", "/api/v1/models"): models,
+        ("GET", "/api/v1/models/user"): text_models,
+        ("GET", "/auth"): sign_in,
+        ("POST", "/api/v1/auth/keys"): exchange,
+        ("POST", "/api/v1/audio/speech"): speech,
+    }
+    routes.update(changes or {})
+    fake = Fake(routes, port=port)
+    fake.entries = entries           # a test may change a price or drop a model
+    fake.lists = lists
+    try:
+        yield fake
+    finally:
+        fake.close()
+
+
+def use_openrouter(monkeypatch, base: str) -> None:
+    """Point the app's OpenRouter at a stand-in for one test (the app reads
+    CLIPS_STUDIO_OPENROUTER_URL once, when it starts)."""
+    from dataclasses import replace
+
+    from llm.providers import catalog
+    from llm.providers import openrouter as provider
+    from voice.engines import openrouter as engine
+
+    spec = replace(provider.SPEC, base_url=f"{base}/api/v1", oauth={**provider.SPEC.oauth, "auth_url": f"{base}/auth"})
+    monkeypatch.setattr(provider, "SPEC", spec)
+    monkeypatch.setitem(catalog.PROVIDERS, "openrouter", spec)
+    monkeypatch.setattr(engine, "_sleep", lambda s: None)
+    monkeypatch.setattr(engine, "_free_next", [0.0])
+    engine.forget()

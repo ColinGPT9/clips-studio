@@ -106,7 +106,7 @@ export type LanguagesMessage =
       model: ModelState
       ready: { ok: boolean; text: string }
       busy: { text: string; fraction: number | null } | null
-      /** A dub spoken by a paid service (ElevenLabs on the person's own key):
+      /** A dub spoken by a paid service (ElevenLabs, OpenRouter) on the person's own key:
        *  its name, and about how many characters one language's dub sends
        *  (the clip's captions). The editor says it beside Make. */
       paid?: { name: string; characters: number } | null
