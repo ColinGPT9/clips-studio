@@ -670,6 +670,21 @@ def test_a_key_saved_for_voices_changes_no_ai_choice(router):
     assert _ai_choices(router) == before and before["active"]["local"]
 
 
+def test_the_same_key_taken_again_is_no_longer_called_refused(router):
+    from voice_fakes import OR_KEY
+
+    from voice.engines import openrouter as engine
+
+    def put():
+        return router.client.put("/ai/providers/openrouter/key", json={"api_key": OR_KEY})
+
+    assert put().status_code == 200
+    engine._refused_key[0] = engine._key_mark(OR_KEY)
+    assert _openrouter_row(router.get("/voice").json())["key_refused"]
+    assert put().status_code == 200
+    assert not _openrouter_row(router.get("/voice").json())["key_refused"]
+
+
 def test_signing_in_gives_the_voices_their_key(router):
     """The same sign-in as Settings > AI: the browser comes back with a code,
     the app trades it for the person's own key. Nothing is chosen by it."""

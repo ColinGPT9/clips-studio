@@ -25,13 +25,16 @@ const SENTENCES: [RegExp, string][] = [
   [/^(.+) isn't answering right now\. Try again in a few minutes\.$/, "{name} isn't answering right now. Try again in a few minutes."]
 ]
 
+/** The engine's line about a key that OpenRouter refused. */
+export function keyRefused(line: string): boolean {
+  return line.startsWith('OpenRouter did not accept your key')
+}
+
 /** The engine's line about OpenRouter as Settings > Voice says it: it points
  *  at the card itself, and reads in the app's language. Any other line is
  *  given back as it is. */
 export function openRouterWords(line: string, language: string): string {
-  if (line.startsWith('OpenRouter did not accept your key')) {
-    return t('OpenRouter did not accept your key. Replace it in the AI card above.')
-  }
+  if (keyRefused(line)) return t('OpenRouter did not accept your key. Remove it above and paste it again.')
   for (const [pattern, words] of SENTENCES) {
     const found = pattern.exec(line)
     // "That voice does not speak ..." names no maker and is a line of its own.

@@ -408,7 +408,7 @@ def _run_ts(script: str):
         "globalThis.document = { documentElement: {}, addEventListener() {} };"
         "const module_ = { exports: {} }; new Function('module', 'exports', 'require', b.outputFiles[0].text)"
         "(module_, module_.exports, require); const { o, e } = module_.exports;")
-    r = subprocess.run([node, "-e", bundle + f"console.log(JSON.stringify((() => {{ {script} }})()))"],
+    r = subprocess.run([node, "-e", bundle + f"Promise.resolve((() => {{ {script} }})()).then((x) => console.log(JSON.stringify(x)))"],
                        cwd=ROOT / "ui", capture_output=True, text=True, encoding="utf-8", timeout=120)
     assert r.returncode == 0, r.stderr[-2000:]
     return json.loads(r.stdout.strip().splitlines()[-1])
@@ -435,7 +435,7 @@ def test_the_engines_openrouter_lines_are_matched_to_the_cards_words():
     assert got[:2] == ["OpenRouter no longer offers Grok Voice. Pick another one.",
                        "Grok Voice no longer has that voice. Pick another one."]
     assert got[2].startswith("Grok Voice does not speak ") and "Thai" in got[2] and got[3] == lines[3]
-    assert got[4] == "OpenRouter did not accept your key. Replace it in the AI card above."
+    assert got[4] == "OpenRouter did not accept your key. Remove it above and paste it again."
     assert got[5:] == lines[5:]
     assert not any("Settings > Voice" in line for line in got)
 
@@ -480,7 +480,48 @@ def test_a_redo_finds_the_lines_own_voice_after_another_maker_was_chosen():
         free: true}, {...line, voice: 'openrouter:c|z', language: 'es'}, {...line, voice: 'openrouter:now|k'},
         {engine: 'kokoro', voice: 'kokoro:af_heart', language: 'en'}], [{id: 'openrouter:now|k'}], 'en')""")
     assert got == [{"id": "openrouter:a|x", "label": "X", "detail": "A · uses your credit", "ready": True},
-                   {"id": "openrouter:b|y", "label": "Y", "detail": "B", "ready": True}]
+                   {"id": "openrouter:b|y", "label": "Y", "detail": "B · not for monetised videos", "ready": True}]
+
+
+def test_a_make_or_redo_that_failed_offers_no_try_again_that_makes_nothing():
+    """ux:orvoice-2: the editor's Try again only reads the voices again. The
+    message stays and Make voice-over is the way; Try again stays where the
+    options themselves could not be read."""
+    got = _run_ts("""const told = []; const turns = [];
+        const body = {detail: {message: 'No credits.', code: 'no_credits'}};
+        window.studio = {editor: {voice: async (_id, m) => { told.push(m); return {delivered: true}; }}};
+        globalThis.fetch = async () => ({ok: false, status: 402, json: async () => body});
+        const ask = (kind, params) => e.onVoiceAsk({project_id: 'p', seq: told.length + 1, kind, params});
+        return (async () => {
+            for (const engine of ['openrouter', 'elevenlabs', 'voicebox', 'voicestudio', 'custom', 'builtin'])
+                for (const [kind, more] of [['voice.make', {lines: ['Hi.']}], ['voice.redo', {line: 'a'.repeat(32), text: 'Hi.'}]])
+                    await ask(kind, {engine, voice: engine + ':x', language: 'en', ...more});
+            const made = told.filter((m) => m.kind === 'failed'); told.length = 0;
+            await ask('voice.options', {});
+            return [made.map((m) => [m.retry, m.text, m.code]), told.map((m) => [m.kind, m.retry])];
+        })()""")
+    assert got[0] == [[False, "No credits.", "no_credits"]] * 12
+    assert got[1] == [["failed", True]]
+
+
+def test_the_pane_says_before_making_that_a_voice_may_not_earn_money():
+    got = _run_ts("""const no = {commercial_ok: false}, ask = {commercial_ok: null};
+        return [['openrouter', [no, no], ''], ['builtin', [no], ''], ['openrouter', [ask, no], ''], ['openrouter', [], ''],
+            ['openrouter', [no], 'Pick another one.']].map(([engine, voices, message]) => e.voicesLine({engine, voices, message}))""")
+    assert got == ["Free voices. Not for videos that earn money.", "These voices are not for videos that earn money.",
+                   "", "", "Pick another one."]
+    assert "message: voicesLine(got)," in _source("lib/editorVoice.ts")
+
+
+def test_a_refused_key_is_not_called_ready_and_is_said_once():
+    card, part = _flat(_source("components/VoiceCard.tsx")), _flat(_source("components/OpenRouterVoice.tsx"))
+    assert "{e.optional && e.ready && !e.key_refused && <span" in card
+    assert "refused={!!orRow.key_refused && !keyRefused(error)}" in card
+    # Read again after a sample that failed, and after one that worked.
+    hear = card[card.index("const hear = async"):card.index("return ( <div ref={card}")]
+    assert hear.count("await api.voice().then(setStatus, () => undefined)") == 2
+    # Under the key and its Remove, so "above" is true.
+    assert part.index("<SavedKey row") < part.index("{refused && (") < part.index("<Makers row")
 
 
 def test_the_openrouter_part_of_the_card():
