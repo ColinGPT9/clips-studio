@@ -1416,8 +1416,10 @@ export interface WatchPublish {
   footer: string
   overrides: Record<string, Record<string, string | boolean>>
   discord_destination_id?: number | null
-  /** "Post to": platform to WoopSocial account id. Absent: every account. */
-  accounts?: Record<string, string>
+  /** "Post to": platform to WoopSocial account id, or the exact ids ("All"
+   *  is the ones connected when it was saved). Absent or "": an older
+   *  version's "every account", kept as ids the first time they are read. */
+  accounts?: Record<string, string | string[]>
 }
 
 export interface Watch {

@@ -254,10 +254,15 @@ export default function PublishAllDialog({
         if (off.length) exclude[String(c.id)] = off
       }
       const daily = { per_day: spread ? perDay : 0, gap_hours: gapHours, exclude }
-      // Only platforms that have a choice carry one; "all" is every account.
-      const accounts: Record<string, string> = {}
+      // The exact accounts each platform goes to: the one picked, or every
+      // one shown here ("All", or the only one). Never "all" left open, so a
+      // channel connected after this window was read gets nothing.
+      const accounts: Record<string, string | string[]> = {}
       for (const p of platforms) {
-        if (hasChoice(p)) accounts[p] = pickedFor(p)
+        const mine = choicesFor(p).map((a) => a.id)
+        const picked = pickedFor(p)
+        if (picked !== 'all') accounts[p] = picked
+        else if (mine.length) accounts[p] = mine.length === 1 ? mine[0] : mine
       }
       const target =
         provider === 'woopsocial'

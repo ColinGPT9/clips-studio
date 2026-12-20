@@ -20,6 +20,7 @@ import {
   tickChannel,
   updateChat,
   watchProgress,
+  withoutPlanNotes,
   type AttachedVideo,
   type ChatSchedule,
   type ChatTurn,
@@ -491,6 +492,7 @@ export default function Assistant({
           const title = plan.find((i) => i.clip_id === id)?.title
           return title ? `"${title}"` : `${t('Clip')} ${id}`
         }
+        updateChat((now) => ({ turns: withoutPlanNotes(now.turns) }))
         addTurn({ role: 'assistant', text: scheduledWords(res, named, t) })
         setPlan(null)
         setSchedule(null)
@@ -774,7 +776,11 @@ export default function Assistant({
             <button
               className="btn-ghost !py-1 text-xs"
               disabled={busy}
-              onClick={() => { setPlan(null); setSchedule(null) }}
+              onClick={() => {
+                setPlan(null)
+                setSchedule(null)
+                updateChat((now) => ({ turns: withoutPlanNotes(now.turns) }))
+              }}
             >
               {t('Cancel')}
             </button>

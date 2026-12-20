@@ -6,6 +6,7 @@ import time
 from types import SimpleNamespace
 
 import pytest
+from fakes.woop_accounts import AccountsOnly
 
 fastapi = pytest.importorskip("fastapi")
 pytest.importorskip("httpx")
@@ -42,7 +43,7 @@ def fanout(request, monkeypatch, tmp_path):
             PlatformOutcome(platform=p, state="queued") for p in kwargs["platforms"]])
 
     monkeypatch.setattr(service, "has_key", lambda _: True)
-    monkeypatch.setattr(service, "make_client", lambda _: object())
+    monkeypatch.setattr(service, "make_client", lambda _: AccountsOnly())
     target = "publish.woopsocial.WoopSocialPublisher.start" if provider == "woopsocial" else \
         "publish.uploadpost.UploadPostPublisher.start"
     monkeypatch.setattr(target, start)

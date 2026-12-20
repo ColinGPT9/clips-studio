@@ -8,6 +8,7 @@ about eight days long rather than anything broken.
 """
 
 import pytest
+from fakes.woop_accounts import AccountsOnly
 
 woop = pytest.importorskip("server.woopsocial_service")
 
@@ -94,7 +95,7 @@ def _publisher(monkeypatch, sent):
         def __init__(self, client, project):
             pass
 
-        def start(self, path, *, platforms, title, text, scheduled_for, overrides):
+        def start(self, path, *, platforms, title, text, scheduled_for, overrides, accounts=None):
             sent.append({
                 "platforms": list(platforms),
                 "title": title,
@@ -103,7 +104,7 @@ def _publisher(monkeypatch, sent):
             return _Result(platforms)
 
     monkeypatch.setattr("publish.woopsocial.WoopSocialPublisher", FakePublisher)
-    monkeypatch.setattr(woop, "make_client", lambda d: object())
+    monkeypatch.setattr(woop, "make_client", lambda d: AccountsOnly())
     monkeypatch.setattr(woop, "resolve_project", lambda db, c: "proj")
     monkeypatch.setattr(woop, "load_settings", lambda db: {})
     monkeypatch.setattr(woop, "save_settings", lambda db, patch: None)
@@ -224,7 +225,7 @@ def test_refresh_writes_back_what_it_learns(monkeypatch, tmp_path):
             return _Result(["youtube"])
 
     monkeypatch.setattr("publish.woopsocial.WoopSocialPublisher", FakePublisher)
-    monkeypatch.setattr(woop, "make_client", lambda d: object())
+    monkeypatch.setattr(woop, "make_client", lambda d: AccountsOnly())
     monkeypatch.setattr(woop, "resolve_project", lambda db_, c: "proj")
 
     out = woop.refresh_in_flight(db, tmp_path)
@@ -251,7 +252,7 @@ def test_one_unreachable_request_does_not_stop_the_others(monkeypatch, tmp_path)
             return _Result(["youtube"])
 
     monkeypatch.setattr("publish.woopsocial.WoopSocialPublisher", FakePublisher)
-    monkeypatch.setattr(woop, "make_client", lambda d: object())
+    monkeypatch.setattr(woop, "make_client", lambda d: AccountsOnly())
     monkeypatch.setattr(woop, "resolve_project", lambda db_, c: "proj")
 
     out = woop.refresh_in_flight(db, tmp_path)
@@ -445,7 +446,7 @@ def _caption(monkeypatch, tmp_path, *, title="", hook="", description=""):
         def __init__(self, client, project):
             pass
 
-        def start(self, path, *, platforms, title, text, scheduled_for, overrides):
+        def start(self, path, *, platforms, title, text, scheduled_for, overrides, accounts=None):
             captured["text"] = text
             captured["title"] = title
             return _Result(platforms)

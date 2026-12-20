@@ -275,7 +275,10 @@ export function freshChannels(
     const chosen = had ? had.filter((c) => c.ticked).map((c) => c.id) : [accounts[platform] ?? []].flat()
     const gone = chosen.some((id) => !now.some((a) => a.id === id))
     if (!now.length && had) channels[platform] = had // all gone: the send says so
-    if (!now.length || (!had && now.length < 2 && !gone)) continue
+    // One channel, the one this plan was made for: nothing to tick. With
+    // none kept (connected since the plan, or not known then), it is ticked
+    // by the person first.
+    if (!now.length || (!had && now.length < 2 && chosen.length && !gone)) continue
     delete accounts[platform]
     channels[platform] = now.map((a) => ({
       id: a.id,
@@ -313,6 +316,16 @@ export function scheduledWords(
  *  to pick from. Mirrors server/agent.py _NOTHING_CHANGED. */
 const NOTHING_CHANGED =
   /^(?:That was refused|Already tried in this reply|Not done|Not queued|Nothing was added|Nothing to change|That did not work|There is no tool|No ready-made effect|The AI model on this PC picks|Missing argument|The engine refused|Could not reach|This clip isn't open|That animation was)/i
+
+/** The plan card was cancelled or sent: no turn carries its note any more,
+ *  so the next message never tells the model a card is on the screen. */
+export function withoutPlanNotes(turns: ChatTurn[]): ChatTurn[] {
+  return turns.map((turn) => {
+    if (!turn.planNote) return turn
+    const { planNote: _dropped, ...rest } = turn
+    return rest
+  })
+}
 
 /** The earlier turns as the engine wants them: the words, and for each
  *  reply from the model its tool steps (name, whether it did something, the

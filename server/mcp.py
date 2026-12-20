@@ -343,7 +343,18 @@ def _queue_video(args: dict) -> str:
             return f"That was refused, and nothing was queued: {e.message}"
         body["then"] = {"action": "publish", "platforms": platforms,
                         **({"accounts": choice} if choice else {})}
-    out = _request("POST", "/jobs", body)
+    try:
+        out = _request("POST", "/jobs", body)
+    except urllib.error.HTTPError as e:
+        # The engine keeps the exact channels from now on, and refuses one
+        # that isn't connected: said, never queued without it.
+        if e.code != 400 or "then" not in body:
+            raise
+        try:
+            detail = str(json.loads(e.read() or b"{}").get("detail") or "")
+        except (ValueError, AttributeError):
+            detail = ""
+        return f"That was refused, and nothing was queued: {detail.removeprefix('then: ')}"
     if out.get("job_id") is None:
         if out.get("already_processed"):
             return (
@@ -951,6 +962,11 @@ def plan_clips(args: dict, channel_rule: str) -> tuple[str, dict | None]:
             "Show this to the person and get a clear yes before anything is posted. "
             + "Posts cannot be taken back, and they go to their real accounts.",
         ]
+        if out.get("accounts") and out.get("accounts_read") is not False:
+            # The exact channels of this plan, so a channel connected or
+            # swapped before the yes never gets these posts.
+            lines.append("When it is agreed, call schedule_clips_execute with the same clips and "
+                         f"accounts {json.dumps(out['accounts'])}.")
     return chr(10).join(lines), out
 
 

@@ -1304,7 +1304,10 @@ events) since the app started, oldest first.
 **Choosing the account.** `POST /woopsocial/clips/{clip_id}/publish`,
 `/woopsocial/batch` and `/woopsocial/batch/plan` take
 `"accounts": {"youtube": "<account id or username>"}`. A platform left out (or
-given `"all"`) goes to every connected account of it, as before. With
+given `"all"`) goes to every account connected to it at that moment: the exact ids
+are read before anything is sent and kept on every row, so a retry, Try again or a
+send that waited for room goes to those accounts and never to one connected later.
+One that isn't connected any more gets nothing, and the row says so. With
 `"channel_rule": "named"` (the MCP tools) a platform left out is
 refused with a 400 that lists its accounts when several are connected; `"all"` still means
 every one. `"card"` is AI Chat's plan card: the plan answers `channels` instead (below), and
@@ -1315,9 +1318,27 @@ letter case of names and platforms doesn't matter; a bare name, a list of names 
 connected, a choice that can't be understood and one that can't be checked because
 WoopSocial doesn't answer are refused with a 400 before anything is uploaded: a
 chosen account never becomes every account. The plan answers `accounts` (the ids it
-resolved, or the names as given with a warning when the accounts can't be read just
-then; the batch checks them) and `account_labels` (the names of the accounts each
-platform goes to).
+resolved, for every platform with a connected account, also where none was named; or the
+names as given with a warning when the accounts can't be read just then; the batch checks
+them) and `account_labels` (the names of the accounts each platform goes to). Send those
+`accounts` with the batch, so the posts go where the plan said. With `"card"`, a platform
+that has a connected account but none in `accounts` (connected since the plan, or not
+known then) is refused until it is ticked.
+
+`POST /publish/retry` and `POST /woopsocial/retry` take `"accounts": {"youtube": "<id>"}`
+too, for a post that doesn't say which channel it is for: one an older version made, with
+several channels connected now and its first try unknown, or one whose channel isn't
+connected any more. Such a post isn't sent by itself; Try again answers its result with
+`"choose": [{"id", "name"}]`, the channels to pick from (never one the post already went
+out on), and the pick is sent with the next call.
+
+A job's `"then": {"action": "publish", "platforms": ["youtube"], "accounts": {...}}`
+(`POST /jobs`) keeps the exact ids from the moment it is queued (the job's payload
+gets them, with `"pinned": true`); a channel named that isn't connected is refused
+with a 400. Queued while WoopSocial is off or can't be read, it is kept as asked, and
+when the job ends a platform with several channels connected and none named isn't
+posted: its posts wait in the schedule, with the reason, until a person picks the
+channel in Try again.
 `POST /uploadpost/clips/{clip_id}/publish` and `/uploadpost/batch` take
 `"profile"`: an existing Upload-Post profile (a name that doesn't exist is
 refused with a 400; it is never created). `"remember_profile": true` keeps the
@@ -1466,7 +1487,7 @@ PATCH takes any of the following, and changes only what it is sent:
 | `publish.hashtags` | The creator's own, set once. They lead every caption, ahead of the AI's, so nothing trims them off. |
 | `publish.ai_hashtags` | `false` leaves out the hashtags the AI chose, so only the ones above are used. |
 | `publish.footer` | Optional text under each caption. Links and "clipped from" wording can get TikTok posts flagged as unoriginal content. |
-| `publish.accounts` | "Post to": `{"youtube": "<WoopSocial account id>"}`. A platform left out goes to every connected account of it, as before. |
+| `publish.accounts` | "Post to": `{"youtube": "<WoopSocial account id>"}`, or a list of ids. Saved as the exact ids: a platform left out, or `""`, is saved as every account connected to it then (`[]` when they can't be read; the one connected account is used when it publishes, and with several the clips wait for a person to choose). A channel connected later never gets the watch's clips until it is chosen. An older watch saved without ids keeps the accounts connected the first time they are read. A chosen account that isn't connected any more gets nothing, and the item says so. |
 | `publish.overrides` | Per platform, the fields WoopSocial takes: `youtube.privacy` (`public`, `unlisted`, `private`); `tiktok.privacyLevel` (`PUBLIC_TO_EVERYONE`, `FOLLOWER_OF_CREATOR`, `MUTUAL_FOLLOW_FRIENDS`, `SELF_ONLY`) and the booleans `allowComment`, `allowDuet`, `allowStitch`, `isYourBrand`, `isBrandedContent`; `instagram.postType` (`REEL`, `STORY`); `facebook.postType` (`REEL`, `VIDEO`, `STORY`); `pinterest.pinterestBoardId`. |
 | `backlog` | What to do when several videos appeared while Clips Kitty wasn't watching: `newest` (default), `all`, `day` (the last 24 hours) or `none`. Videos that aren't taken are listed as `skipped`, never dropped. |
 | `min_minutes` | Shorter videos (Shorts) are skipped. |

@@ -133,6 +133,29 @@ def make_client(data_dir: Path):
 WAITING_FOR_ROOM = ("Waiting for room on WoopSocial. Clips Kitty tries again as your "
                     "scheduled posts go out.")
 
+NONE_CONNECTED = ("None of those platforms are connected to WoopSocial yet. "
+                  "Open Manage Social Accounts to connect them.")
+
+
+def _gone_row(db, clip_id: int, clip, platform: str, reason: str, *, project_id: str,
+              accounts, plan: dict | None) -> None:
+    """A background send's platform whose chosen account isn't connected any
+    more: nothing goes there, and the row says why. A person picks the
+    channel in Try again; nothing sends it by itself."""
+    title = (clip["title"] or clip["hook"] or f"Clip {clip_id}").strip()
+    pinned = [str(a) for a in ([accounts.get(platform)] if isinstance(accounts, dict) else [])
+              for a in (a if isinstance(a, (list, tuple)) else [a]) if a]
+    db.record_clip_publish(clip_id, platform, {
+        "provider": "woopsocial", "created_at": posts.sent_stamp(),
+        "video_id": clip["video_id"] or "", "start_s": clip["start_s"] or 0,
+        "end_s": clip["end_s"] or 0, "post_id": "", "post_url": "", "request_id": "",
+        "scheduled_for": "", "account_id": "", "account_label": "", "child_id": "",
+        "job_id": "", "provider_project": project_id or "", "media_id": "", "retries": 0,
+        "retry_at": "", "state": "failed", "error": reason[:300], "error_kind": "needs_person",
+        "send_spec": send_spec(title=title, text="", overrides=None,
+                               accounts={platform: pinned}, platform=platform, plan=plan),
+    })
+
 
 def record_upload(db, *, media_id: str, project_id: str, clip_id: int, clip, post_id: str,
                   size: int) -> None:
@@ -296,17 +319,168 @@ def chosen_for(accounts: dict | None, platform: str) -> list[str]:
     return []
 
 
-def remembered_accounts(settings: dict, platforms, chosen: dict | None) -> dict:
+def connected_rows(client, project_id: str) -> list[dict]:
+    """The connected accounts as publish/targets.py reads them. Raises
+    PublishError when WoopSocial can't be asked."""
+    from publish.woopsocial import account_rows
+
+    return account_rows(client.social_accounts(project_id))
+
+
+def pin_accounts(rows: list[dict] | None, accounts, platforms, *,
+                 keep_gone: bool = False) -> tuple[dict[str, list[str]], dict[str, str]]:
+    """The exact account ids each platform goes to, from a choice in any form
+    publish/targets.py reads: ({platform: [ids]}, {platform: why not}).
+
+    A platform with no choice, or "all", gets every account connected to it
+    now, so a channel connected later never gets this post. A platform with
+    nothing connected is left out. A chosen account that isn't connected is
+    refused (AccountChoiceError), or with `keep_gone` set aside with the
+    reason, so the other platforms still go.
+
+    With `rows` None (the accounts couldn't be read) the choice is kept as it
+    was asked for, and every platform must have one: the caller checks that
+    (unpinned)."""
+    from publish import targets
+    from publish.errors import PublishError
+
+    read = targets.read_accounts(accounts) if accounts else {}
+    loose: dict[str, list[dict]] = {}
+    if rows is not None and read.get(""):
+        # Names without a platform: the connected accounts say whose they are.
+        loose = targets.match_accounts({"": read[""]}, rows, list(platforms))
+        read = {p: n for p, n in read.items() if p}
+    choice = targets.keep_choice(read, list(platforms)) if read else {}
+    pinned: dict[str, list[str]] = {}
+    gone: dict[str, str] = {}
+    for platform in platforms:
+        want = choice.get(platform)
+        if platform in loose and not want:
+            pinned[platform] = [a["id"] for a in loose[platform]]
+            continue
+        if rows is None:
+            if want:
+                pinned[platform] = [want] if isinstance(want, str) else list(want)
+            continue
+        if not want:
+            ids = [a["id"] for a in rows if a.get("platform") == platform and a.get("id")]
+            if ids:
+                pinned[platform] = ids
+            continue
+        try:
+            picked = targets.match_accounts({platform: [want] if isinstance(want, str) else list(want)},
+                                            rows, [platform])
+        except PublishError as e:
+            if not keep_gone:
+                raise
+            gone[platform] = e.message
+            continue
+        pinned[platform] = [a["id"] for a in picked.get(platform, [])]
+    return pinned, gone
+
+
+def unpinned(accounts, platforms) -> list[str]:
+    """The platforms a choice says nothing about (or only "all")."""
+    from publish import targets
+
+    choice = targets.keep_choice(targets.read_accounts(accounts), list(platforms)) if accounts else {}
+    return [p for p in platforms if not choice.get(p)]
+
+
+def several_message(platforms: list[str], rows: list[dict]) -> str:
+    """For a post with no channel kept (made by an older version, or queued
+    while the channels couldn't be read) on a platform with several."""
+    from publish import targets
+
+    names = "; ".join(
+        f"{targets.platform_label(p)}: @{targets.named([a['username'] or a['id'] for a in rows if a['platform'] == p])}"
+        for p in platforms)
+    return (f"More than one {' and '.join(map(targets.platform_label, platforms))} channel is connected "
+            f"({names}), and this post doesn't say which, so it wasn't sent. "
+            "Press Try again and pick the channel.")
+
+
+def pin_then(db, data_dir: Path, then):
+    """A job's "publish when done" (server/jobs.py), with the exact accounts
+    it goes to kept from the moment it is queued: the ones named, or every one
+    connected now. A name that isn't connected is refused (AccountChoiceError).
+    When WoopSocial is off or can't be read, kept as it was asked; the end of
+    the job then sends only where that can't mean the wrong channel."""
+    from publish import targets
+    from publish.errors import PublishError
+
+    if not isinstance(then, dict) or then.get("action") != "publish":
+        return then
+    platforms = targets.read_platforms(then.get("platforms"))
+    choice = targets.read_accounts(targets.choice_from_args(then))
+    platforms = targets.settle_platforms(platforms, choice, default="")
+    if not platforms or not (is_enabled(db) and has_key(data_dir)):
+        return then
+    try:
+        client = make_client(data_dir)
+        rows = connected_rows(client, resolve_project(db, client))
+    except PublishError:
+        return then
+    pinned, _ = pin_accounts(rows, choice, platforms)
+    out = {k: v for k, v in then.items() if not targets.names_a_channel(k)}
+    return {**out, "platforms": platforms, "accounts": pinned, "pinned": True}
+
+
+def hold_unsent(db, clip_ids, platforms, reason: str, *, retry: bool, plan: dict | None) -> int:
+    """Rows for posts that can't be sent yet because their channel isn't
+    known (a job queued while it couldn't be read): failed, with the reason,
+    and no channel kept, so a retry goes to the one channel connected then,
+    or waits for a person to pick one (publish_retry._target). `retry`: tried
+    again by itself (the accounts couldn't be read). Returns how many."""
+    from server import publish_retry
+
+    held = 0
+    for clip_id in clip_ids:
+        clip = db.get_clip(int(clip_id))
+        if clip is None:
+            continue
+        title = (clip["title"] or clip["hook"] or f"Clip {clip_id}").strip()
+        for platform in platforms:
+            if platform in already_sent(db, clip, [platform]):
+                continue
+            db.record_clip_publish(int(clip_id), platform, {
+                "provider": "woopsocial", "created_at": posts.sent_stamp(),
+                "video_id": clip["video_id"] or "", "start_s": clip["start_s"] or 0,
+                "end_s": clip["end_s"] or 0, "post_id": "", "post_url": "", "request_id": "",
+                "scheduled_for": "", "account_id": "", "account_label": "", "child_id": "",
+                "job_id": "", "provider_project": "", "media_id": "", "retries": 0,
+                "retry_at": publish_retry.next_retry_at("transient", 0) if retry else "",
+                "state": "failed", "error": reason[:300],
+                "error_kind": "transient" if retry else "needs_person",
+                "send_spec": send_spec(title=title, text="", overrides=None, accounts=None,
+                                       platform=platform, plan=plan),
+            })
+            held += 1
+    return held
+
+
+def remembered_accounts(settings: dict, platforms, chosen: dict | None,
+                        rows: list[dict] | None = None, *, every_is_all: bool = True) -> dict:
     """The "Post to" choice to offer next time: this send's, with the other
     platforms' kept. The window offers one account or all of them, so a send
-    to several leaves what it offered before."""
+    to several leaves what it offered before. With `rows` (the connected
+    accounts), a platform with one account offers nothing to keep, and every
+    one of a platform's ids is the window's "All" (`every_is_all`; an app's
+    or a model's send of all of them leaves the window's choice alone)."""
     kept = settings.get("accounts")
     out = dict(kept) if isinstance(kept, dict) else {}
     for platform in platforms:
         want = (chosen or {}).get(platform)
-        if isinstance(want, str) and want:
+        if isinstance(want, (list, tuple)) and len(want) == 1:
+            want = str(want[0])
+        if rows is not None and want:
+            group = {a["id"] for a in rows if a.get("platform") == platform}
+            given = {want} if isinstance(want, str) else {str(w) for w in want}
+            if len(group) < 2 or (every_is_all and given == group):
+                want = None
+        if isinstance(want, str) and want and want != "all":
             out[platform] = want
-        elif not want:
+        elif not want or want == "all":
             out.pop(platform, None)
     return out
 
@@ -738,6 +912,15 @@ def _resend_failed_only(db, data_dir: Path, clip_id: int, wanted: list[str],
     out = dict(accounts) if accounts else None
     for platform in wanted:
         prior = publish_retry._row(db, clip_id, platform)
+        if prior is not None and prior["state"] == "failed" and (prior["provider"] or "") == "woopsocial":
+            # The accounts that post was for: a channel connected since, and
+            # added to the choice, never gets it, unless none of them is in
+            # the choice now (the person changed the channel).
+            before = chosen_for({platform: (publish_retry.spec_of(prior) or {}).get("accounts")}, platform)
+            now = chosen_for(out, platform)
+            both = [a for a in now if a in before]
+            if before and both and both != now:
+                out = {**(out or {}), platform: both[0] if len(both) == 1 else both}
         if (prior is None or prior["state"] != "failed"
                 or (prior["provider"] or "") != "woopsocial"
                 or "," not in (prior["account_id"] or "")):
@@ -752,7 +935,7 @@ def _resend_failed_only(db, data_dir: Path, clip_id: int, wanted: list[str],
         if verdict != "send":
             continue
         if failed_ids:
-            chosen = chosen_for(accounts, platform)
+            chosen = chosen_for(out, platform)
             narrowed = [a for a in failed_ids if not chosen or a in chosen]
             if not narrowed:
                 # The channel was changed since: only to the one chosen now,
@@ -802,6 +985,7 @@ def publish_clips(
     keep_retries: bool = False,
     resend: dict | None = None,
     keep_plan: dict | None = None,
+    from_window: bool = True,
 ) -> dict:
     """Publish a set of clips, optionally spaced out over time.
 
@@ -832,8 +1016,12 @@ def publish_clips(
     anchors each day's posts at a local "HH:MM". All three default to exactly
     what every other caller has always had.
 
-    `accounts` ({platform: account id}) is the "Post to" choice; empty sends
-    to every connected account of each platform, as before. `retrying` is the
+    `accounts` ({platform: account id}) is the "Post to" choice; a platform
+    without one goes to every account connected to it now. Either way the
+    exact ids are read before anything is sent and kept on every row, retry
+    and wait (pin_accounts), so a channel connected later never gets these
+    posts. `from_window`: the send is the Publish window's, whose "All" is
+    remembered as its choice for next time. `retrying` is the
     retry worker sending a row it owns (server/publish_retry.py). `resend`
     ({title, text}) is that worker sending exactly what the first send said,
     instead of building the text again from the clip. `keep_plan`
@@ -854,10 +1042,11 @@ def publish_clips(
     from pathlib import Path as _Path
 
     from publish import targets
-    from publish.errors import PublishError, StorageFull
-    from publish.woopsocial import WoopSocialPublisher
+    from publish.errors import NotConnected, PublishError, StorageFull
+    from publish.woopsocial import PlatformOutcome, WoopSocialPublisher
     from server import publish_retry, woopsocial_space
 
+    asked_for = accounts
     if accounts:
         # In one form ({platform: name or names}) before any row is written:
         # a choice this can't read is refused, never taken as every account.
@@ -868,6 +1057,17 @@ def publish_clips(
     # publisher is made exactly as it always was.
     shrink = {"smaller_copy": True} if settings.get("smaller_copy") else {}
     project_id = resolve_project(db, client)
+    # The exact accounts, from now on: every row, retry and wait of this send
+    # keeps their ids, so a channel connected later never gets these posts.
+    # No choice (or "all") is every account connected now.
+    try:
+        rows: list[dict] | None = connected_rows(client, project_id)
+    except PublishError as e:
+        if unpinned(accounts, platforms):
+            raise targets.unread(e, "WoopSocial") from e
+        rows = None   # each platform has its choice: start() checks it
+    pinned, gone = pin_accounts(rows, accounts, platforms, keep_gone=once)
+    accounts = {p: ids[0] if len(ids) == 1 else ids for p, ids in pinned.items()}
     publisher = WoopSocialPublisher(client, project_id, **shrink)
     publisher.on_storage_full = woopsocial_space.room_maker(db, data_dir)
     standing = (settings.get("common_description") or "").strip()
@@ -919,13 +1119,24 @@ def publish_clips(
         if not (clip["path"] and _Path(clip["path"]).exists()):
             skipped.append({"clip_id": clip_id, "reason": "no rendered file yet"})
             continue
-        send_accounts = accounts
+        # A chosen account that isn't connected any more: that platform gets
+        # nothing, and its row says why (a background send only; a person's
+        # own was refused above).
+        for platform in [p for p in wanted if p in gone]:
+            if not (once and platform in already_sent(db, clip, [platform], retrying=retrying)):
+                _gone_row(db, clip_id, clip, platform, gone[platform], project_id=project_id,
+                          accounts=asked_for, plan=plan)
+                skipped.append({"clip_id": clip_id, "reason": gone[platform]})
+        wanted = [p for p in wanted if p not in gone]
+        if not wanted:
+            continue
+        send_accounts = {p: v for p, v in accounts.items() if p in wanted}
         if once:
             sent = already_sent(db, clip, wanted, retrying=retrying)
             wanted = [p for p in wanted if p not in sent]
             if not retrying:
                 wanted, send_accounts = _resend_failed_only(db, data_dir, clip_id, wanted,
-                                                            accounts)
+                                                            send_accounts)
             if not wanted:
                 # Not a slot: nothing is being sent.
                 skipped.append({"clip_id": clip_id, "reason": "already sent"})
@@ -1008,6 +1219,12 @@ def publish_clips(
                 at = datetime.now(tz.utc) + timedelta(minutes=2)
             when = at.isoformat()
 
+        # A platform with no account connected when this send was made is
+        # skipped, as start() skips it, and never gets one connected later.
+        unlinked = [p for p in wanted if p not in send_accounts] if send_accounts else []
+        none_linked = not send_accounts
+        if unlinked:
+            wanted = [p for p in wanted if p in send_accounts]
         visibility = posts.visibilities("woopsocial", wanted, overrides)
         if discord_destination_id is not None:
             from campaigns import post_links
@@ -1065,6 +1282,8 @@ def publish_clips(
         holding = _hold(clip_id, wanted) if once and shrink else nullcontext()
         try:
             with holding:
+                if none_linked:
+                    raise NotConnected(NONE_CONNECTED)
                 result = publisher.start(
                     _Path(clip["path"]),
                     platforms=wanted,
@@ -1074,6 +1293,11 @@ def publish_clips(
                     overrides=overrides or {},
                     **extra,
                 )
+            if unlinked:
+                result.outcomes = sorted(
+                    [*result.outcomes, *(PlatformOutcome(platform=p, state="skipped",
+                                                         error="Not connected to WoopSocial yet.")
+                                         for p in unlinked)], key=lambda o: o.platform)
         except StorageFull as e:
             # Still no room after freeing what could be freed.
             if once:
@@ -1150,8 +1374,9 @@ def publish_clips(
 
     if remember:
         save_settings(db, {"platforms": platforms,
-                           **({"accounts": remembered_accounts(settings, platforms, accounts)}
-                              if accounts is not None else {})})
+                           **({"accounts": remembered_accounts(settings, platforms, accounts, rows,
+                                                               every_is_all=from_window)}
+                              if asked_for is not None else {})})
     return {"started": started, "skipped": skipped, "waiting": waiting_now}
 
 

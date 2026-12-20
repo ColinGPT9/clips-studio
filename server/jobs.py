@@ -1053,6 +1053,7 @@ class Worker(threading.Thread):
                           "so they wait for you to publish them.")
                     return
             from publish import targets
+            from publish.errors import PublishError
 
             # A channel named for it is kept, or the publish stops here with
             # the reason: never "every channel" instead.
@@ -1067,6 +1068,44 @@ class Worker(threading.Thread):
                 # the one answer that is always wrong: WoopSocial takes five
                 # YouTube posts a day and rejects the rest.
                 per_day = woop.DEFAULT_PER_DAY
+            plan = {"per_day": per_day, "gap_hours": float(then.get("gap_hours") or 1)} if per_day else None
+            if then.get("pinned"):
+                # The accounts were kept when it was queued: a platform with
+                # none had nothing connected then, and gets nothing now.
+                left = [p for p in platforms if p not in choice]
+                if left:
+                    print(f"  Not publishing to {', '.join(left)}: nothing was connected there when "
+                          "this video was queued.")
+                platforms = [p for p in platforms if p in choice]
+                if not platforms:
+                    return
+            else:
+                # Queued while the channels couldn't be read (WoopSocial off,
+                # or an older version): where several are connected now and
+                # none was named, the posts wait for a person to pick.
+                data_dir = Path(self.config["paths"]["data_dir"])
+                open_ = woop.unpinned(choice, platforms)
+                if open_:
+                    try:
+                        client = woop.make_client(data_dir)
+                        rows = woop.connected_rows(client, woop.resolve_project(db, client))
+                    except PublishError as e:
+                        reason = (f"{e.message} The connected channels couldn't be read, so these clips "
+                                  "weren't posted yet. Clips Kitty tries again by itself.")
+                        held = woop.hold_unsent(db, clip_ids, open_, reason, retry=True, plan=plan)
+                        print(f"  Publish held: {reason} ({held} post(s) in Schedule)")
+                        platforms = [p for p in platforms if p not in open_]
+                        rows = None
+                    if rows is not None:
+                        several = [p for p in open_ if sum(a["platform"] == p for a in rows) > 1]
+                        if several:
+                            reason = woop.several_message(several, rows)
+                            held = woop.hold_unsent(db, clip_ids, several, reason, retry=False, plan=plan)
+                            print(f"  Publish refused on {', '.join(several)}: {reason} "
+                                  f"({held} post(s) in Schedule)")
+                            platforms = [p for p in platforms if p not in several]
+                    if not platforms:
+                        return
             print(f"  Publishing {len(clip_ids)} clip(s) to {', '.join(platforms)}...")
             out = woop.publish_clips(
                 db,

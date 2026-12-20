@@ -188,6 +188,11 @@ def _with_platform(text: str) -> tuple[str, str] | None:
     return None
 
 
+def names_a_channel(key) -> bool:
+    """Whether an argument's name says it carries a channel (choice_from_args)."""
+    return bool(_CHOICE_ARG.search(str(key))) and not str(key).startswith("watermark")
+
+
 def choice_from_args(args: dict) -> object:
     """The channel in a tool call, whatever the model called the argument, so
     "channel": "name" is never an unknown argument that is left out."""
@@ -348,10 +353,13 @@ def boxes(choice: dict, rows: list[dict], platforms: list[str]) -> tuple[dict, d
     each name that isn't connected).
 
     Nothing is ticked where the call named no channel, or one that isn't
-    connected: the person ticks it. With one channel there is nothing to
-    tick, so a name that isn't it is refused as ever."""
+    connected: the person ticks it. A platform with one channel goes to it
+    (its id is in the second dict, also when the call named none), and one
+    whose single channel isn't the one named gets a box, not ticked. A name
+    on a platform with nothing connected is refused as ever."""
     groups = {p: [a for a in rows if a.get("platform") == p] for p in platforms}
     several = [p for p in platforms if len(groups[p]) > 1]
+    boxed = list(several)
     found: dict[str, list[dict]] = {p: list(groups[p]) for p in platforms if said_all(choice, p)}
     unclear: set[str] = set()
     unknown: list[tuple[str, str]] = []
@@ -369,9 +377,11 @@ def boxes(choice: dict, rows: list[dict], platforms: list[str]) -> tuple[dict, d
             got = hits(name, platform)
             if got:
                 found.setdefault(platform, []).extend(got)
-            elif platform not in several:
+            elif not groups[platform]:
                 raise _missing(platform, groups[platform])
             else:
+                if platform not in boxed:
+                    boxed.append(platform)
                 unclear.add(platform)
                 unknown.append((platform, name))
     for text in without_all(choice).get("") or []:
@@ -381,14 +391,17 @@ def boxes(choice: dict, rows: list[dict], platforms: list[str]) -> tuple[dict, d
             for platform, some in got.items():
                 found.setdefault(platform, []).extend(some)
             if not got:
-                if not several:
+                open_ = several or [p for p in platforms if groups[p]]
+                if not open_:
                     raise _missing(platforms[0] if len(platforms) == 1 else "",
                                    [a for g in groups.values() for a in g])
-                unclear.update(several)
-                unknown.append((several[0] if len(several) == 1 else "", name))
+                boxed.extend(p for p in open_ if p not in boxed)
+                unclear.update(open_)
+                unknown.append((open_[0] if len(open_) == 1 else "", name))
     out = {p: [{"id": a["id"], "name": a["username"] or a["id"],
-                "ticked": p not in unclear and a in found.get(p, [])} for a in groups[p]] for p in several}
-    single = {p: got[0]["id"] for p, got in found.items() if p not in several and got and not said_all(choice, p)}
+                "ticked": p not in unclear and a in found.get(p, [])} for a in groups[p]]
+           for p in platforms if p in boxed}
+    single = {p: groups[p][0]["id"] for p in platforms if p not in boxed and len(groups[p]) == 1}
     notes = [f"No connected {platform_label(p) + ' ' if p else ''}channel is called {_short(n.lstrip('@'))}."
              for p, n in unknown]
     return out, single, notes

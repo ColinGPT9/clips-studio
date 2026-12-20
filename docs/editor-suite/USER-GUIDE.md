@@ -336,6 +336,8 @@ If several channels of one platform are connected to WoopSocial, the card lists 
 
 If a ticked channel isn't connected any more when you press the button, nothing is posted and the card says why.
 
+A post goes to the channels it was made for, and only those: the ones ticked, or with one channel connected, that one. A channel you connect later never gets a post made before, also when the post waits for room on WoopSocial or is tried again. If a post's channel isn't connected any more, it isn't sent, and its line in Schedule says so. Press **Try again**, pick the channel, and press **Send to this channel**. Posts made by Clips Kitty 3.0 or earlier that don't say which channel they are for work the same way when several channels are connected.
+
 ### Attach a video to AI Chat
 
 You can give **AI Chat** a video from your PC and tell it what to do with it.

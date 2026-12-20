@@ -144,7 +144,9 @@ def test_an_unknown_channel_is_refused_by_the_plan(client, env):
 def test_with_no_choice_the_card_names_every_channel_it_posts_to(client, env):
     plan = client.post("/woopsocial/batch/plan", json={"clip_ids": [env.clip(0)],
                                                        "platforms": ["YouTube", "TikTok"]}).json()
-    assert plan["accounts"] == {} and plan["warnings"] == []
+    # The exact ids connected now, also with no choice: a channel connected
+    # later never gets these posts.
+    assert plan["accounts"] == {"youtube": ["acct1", "acct2"], "tiktok": "acct3"} and plan["warnings"] == []
     assert plan["account_labels"] == {"youtube": "channel1, @channel2", "tiktok": "tiktoker"}
 
 

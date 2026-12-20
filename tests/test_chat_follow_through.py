@@ -13,6 +13,7 @@ unticked. Three silent failures from one sentence.
 import json
 
 import pytest
+from fakes.woop_accounts import AccountsOnly
 
 mcp = pytest.importorskip("server.mcp")
 
@@ -153,6 +154,9 @@ def test_the_worker_publishes_when_the_job_asked_it_to(monkeypatch, tmp_path):
 
     called = {}
     monkeypatch.setattr(woop, "is_enabled", lambda db: True)
+    # One account per platform connected: the end of the job reads them.
+    monkeypatch.setattr(woop, "make_client", lambda d: AccountsOnly())
+    monkeypatch.setattr(woop, "resolve_project", lambda db, c: "proj1")
     monkeypatch.setattr(woop, "has_key", lambda d: True)
     monkeypatch.setattr(
         woop, "publish_clips",
@@ -188,6 +192,9 @@ def test_a_failed_publish_does_not_fail_the_job(monkeypatch, tmp_path, capsys):
     woop = pytest.importorskip("server.woopsocial_service")
 
     monkeypatch.setattr(woop, "is_enabled", lambda db: True)
+    # One account per platform connected: the end of the job reads them.
+    monkeypatch.setattr(woop, "make_client", lambda d: AccountsOnly())
+    monkeypatch.setattr(woop, "resolve_project", lambda db, c: "proj1")
     monkeypatch.setattr(woop, "has_key", lambda d: True)
 
     def boom(*a, **k):
@@ -234,6 +241,9 @@ def _capture_publish(monkeypatch, tmp_path):
     woop = pytest.importorskip("server.woopsocial_service")
     called = {}
     monkeypatch.setattr(woop, "is_enabled", lambda db: True)
+    # One account per platform connected: the end of the job reads them.
+    monkeypatch.setattr(woop, "make_client", lambda d: AccountsOnly())
+    monkeypatch.setattr(woop, "resolve_project", lambda db, c: "proj1")
     monkeypatch.setattr(woop, "has_key", lambda d: True)
     monkeypatch.setattr(
         woop, "publish_clips",
