@@ -3,6 +3,7 @@ import { api, errorText } from '../lib/api'
 import { clearAISetupHint, peekAISetupHint } from '../lib/aiSetup'
 import { t } from '../lib/i18n'
 import type { AIModel, AIProvider, AISignIn, AIStatus } from '../lib/types'
+import { onKeyChanged, tellKeyChanged } from '../lib/openRouterVoice'
 import { forgetAIStatus } from '../lib/useAIStatus'
 
 /** Settings → AI: where the AI work and the transcription run.
@@ -28,7 +29,9 @@ import { forgetAIStatus } from '../lib/useAIStatus'
 
 type Job = 'ai' | 'stt'
 type Tier = 'local' | 'recommended' | 'direct'
-type Run = (fn: () => Promise<AIStatus | null>, done?: string) => Promise<boolean>
+type Run = (fn: () => Promise<AIStatus | null>, done?: string | (() => string)) => Promise<boolean>
+
+const openRouterKey = (s: AIStatus | null): boolean => !!s?.providers.find((p) => p.id === 'openrouter')?.has_key
 
 const LOCAL_ID: Record<Job, string> = { ai: 'ollama', stt: 'local' }
 
@@ -50,6 +53,16 @@ export default function AICard({ onOpenModels }: { onOpenModels?: () => void }):
       })
   }, [])
 
+  // The Voice card below saves the same OpenRouter key.
+  useEffect(
+    () =>
+      onKeyChanged('ai', () => {
+        forgetAIStatus()
+        void api.ai().then(setStatus, () => undefined)
+      }),
+    []
+  )
+
   // Arriving from "Set up OpenRouter" elsewhere in the app: bring the card
   // into view. It opens on that setup; nothing is switched on.
   useEffect(() => {
@@ -63,7 +76,8 @@ export default function AICard({ onOpenModels }: { onOpenModels?: () => void }):
     try {
       const next = await fn()
       if (next) setStatus(next)
-      if (done) setNotice(done)
+      if (next && openRouterKey(next) !== openRouterKey(status)) tellKeyChanged('ai')
+      if (done) setNotice(typeof done === 'function' ? done() : done)
       forgetAIStatus() // the OpenRouter suggestions elsewhere follow the new choice
       return true
     } catch (e) {
@@ -1252,7 +1266,21 @@ function KeyField({ provider, busy, run }: { provider: AIProvider; busy: boolean
         <button
           className="btn-ghost !py-0.5 !px-2 text-xs"
           disabled={busy}
-          onClick={() => void run(() => api.deleteAIKey(provider.id), t('Key removed.'))}
+          onClick={() => {
+            // The same key spoke for Settings > Voice: the voice went back.
+            let back = ''
+            void run(
+              async () => {
+                const next = await api.deleteAIKey(provider.id)
+                back = next.voice_back ?? ''
+                return next
+              },
+              () =>
+                back
+                  ? `${t('Key removed.')} ${t('Your voice is {name} again.').replace('{name}', () => t(back))}`
+                  : t('Key removed.')
+            )
+          }}
         >
           {t('Remove')}
         </button>

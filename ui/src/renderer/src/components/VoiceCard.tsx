@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { api } from '../lib/api'
 import { activeLocale, languageLabel, sortByLabel, t } from '../lib/i18n'
+import { keyRefused, needsCredits, onKeyChanged, openRouterWords } from '../lib/openRouterVoice'
 import type { VoiceEngine, VoiceList, VoiceOption, VoiceStatus } from '../lib/types'
+import OpenRouterVoice, { AddCredits } from './OpenRouterVoice'
 
 /** Settings → Voice: who speaks when the app speaks (a dub, and the
  *  voice-over tool in the editor's Text to speech pane).
@@ -19,6 +21,10 @@ import type { VoiceEngine, VoiceList, VoiceOption, VoiceStatus } from '../lib/ty
  *  Choosing ElevenLabs before a key is saved only opens the key box: the
  *  usual voice (and the dubs) stay as they are until the key is saved and
  *  ElevenLabs accepts it, then ElevenLabs becomes the usual voice.
+ *
+ *  OpenRouter speaks with voices of several makers on the person's own
+ *  OpenRouter key, the one of Settings > AI (OpenRouterVoice.tsx): the same
+ *  rules.
  *
  *  A voice that cannot work yet is never saved (ux:voice-2): "Another local
  *  voice app" is saved only once its address is entered and saved, and
@@ -40,11 +46,12 @@ import type { VoiceEngine, VoiceList, VoiceOption, VoiceStatus } from '../lib/ty
  */
 
 const TIP: Record<VoiceEngine['id'], string> = {
-  builtin: 'Speaks on this PC. Nothing to install or open.',
+  builtin: 'Free. Speaks on this PC. Nothing to install or open.',
   voicebox: 'Uses the voices you made in your own Voicebox app. Voicebox has to be open.',
   voicestudio: 'Uses the voices of your own VoiceStudio app. VoiceStudio has to be open.',
   custom: 'Uses another voice app that runs on this PC. Enter its address below.',
-  elevenlabs: 'Uses ElevenLabs with your own key. A paid service: it uses your own ElevenLabs account and credits.'
+  elevenlabs: 'Uses ElevenLabs with your own key. A paid service: it uses your own ElevenLabs account and credits.',
+  openrouter: 'Uses voices from Google, ElevenLabs, Microsoft and others with your own OpenRouter key. You pay OpenRouter for what you use. One voice maker is free, with a daily limit.'
 }
 
 /** How long the arrow keys rest on a voice before it is saved. */
@@ -155,6 +162,9 @@ export default function VoiceCard(): JSX.Element {
     }
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
+  // The AI card above saves and removes the same OpenRouter key.
+  useEffect(() => onKeyChanged('voice', () => void run(() => api.voice())), []) // eslint-disable-line react-hooks/exhaustive-deps
+
   /** Save `engine` as the usual voice (the arrow keys rested on it, or it
    *  was clicked). Waits for a change still being saved. */
   const saveEngine = (engine: VoiceEngine['id']): void => {
@@ -170,11 +180,24 @@ export default function VoiceCard(): JSX.Element {
   }
 
   const builtin = status?.engines.find((e) => e.id === 'builtin')
+  const orRow = status?.engines.find((e) => e.id === 'openrouter')
+  // Picked here and waiting for its key, which then came from the AI card:
+  // OpenRouter becomes the usual voice, as when the key is saved here.
+  useEffect(() => {
+    if (orRow?.has_key && picked === 'openrouter' && status?.engine !== 'openrouter') saveEngine('openrouter')
+  }, [orRow?.has_key]) // eslint-disable-line react-hooks/exhaustive-deps
+
   // Every language a voice here can speak. A voice app does not say which
-  // languages its voices speak, so it is offered the same list.
+  // languages its voices speak, so it is offered the same list. OpenRouter's
+  // voice maker does: its languages are there while it is the usual voice.
   // Named and sorted in the app's language (lib/languageNames.ts).
   const languages = sortByLabel([
-    ...new Set(['en', ...(builtin?.kokoro?.languages ?? []), ...(builtin?.piper?.languages ?? [])])
+    ...new Set([
+      'en',
+      ...(builtin?.kokoro?.languages ?? []),
+      ...(builtin?.piper?.languages ?? []),
+      ...(status?.engine === 'openrouter' ? (orRow?.languages ?? []) : [])
+    ])
   ])
   const shown = languages.includes(language) ? language : 'en'
 
@@ -209,7 +232,8 @@ export default function VoiceCard(): JSX.Element {
   // A voice that can't work until something is entered: nothing is saved
   // for it until then.
   const needsSetup = (e: VoiceEngine): boolean =>
-    (e.id === 'elevenlabs' && !e.has_key) || (e.id === 'custom' && !status.settings.custom_address)
+    (e.id === 'elevenlabs' && !e.has_key) || (e.id === 'custom' && !status.settings.custom_address) ||
+    (e.id === 'openrouter' && !e.has_key)
   const elPending = picked === 'elevenlabs' && !eleven?.has_key
   const customPending = picked === 'custom' && !status.settings.custom_address
 
@@ -297,6 +321,14 @@ export default function VoiceCard(): JSX.Element {
   const elLine = status.engine === 'elevenlabs' ? hereWording(line) : ''
   const shownLine = status.engine === 'elevenlabs' ? '' : line
   const paidSample = status.engine === 'elevenlabs'
+  const orSample =
+    status.engine !== 'openrouter'
+      ? undefined
+      : orRow?.free
+        ? t('Free. Counts towards your free daily limit.')
+        : t('Uses a little of your OpenRouter credit the first time you hear each voice.')
+  // OpenRouter with no key: its own part of the card asks for it.
+  const orLine = status.engine === 'openrouter' && !orRow?.has_key ? '' : openRouterWords(shownLine, shown)
 
   // With "Another local voice app" picked but not saved yet, Save saves its
   // address and makes it the usual voice in one go.
@@ -316,9 +348,13 @@ export default function VoiceCard(): JSX.Element {
     if (!begin()) return
     try {
       setPlayer(await api.voiceSample(shown, list?.default))
+      // It speaks: a key refused before works again.
+      if (orRow?.key_refused) await api.voice().then(setStatus, () => undefined)
     } catch (e) {
       setPlayer('')
       setError(message(e))
+      // The key may be refused since: "Ready" goes.
+      if (status.engine === 'openrouter') await api.voice().then(setStatus, () => undefined)
     } finally {
       end(null)
     }
@@ -348,7 +384,8 @@ export default function VoiceCard(): JSX.Element {
               onChange={() => choose(e)}
             />
             <span>{t(e.name)}</span>
-            {e.optional && e.ready && <span className="text-[11px] text-success">● {t('Ready')}</span>}
+            {e.id === 'builtin' && <span className="text-[11px] text-muted">{t('Free')}</span>}
+            {e.optional && e.ready && !e.key_refused && <span className="text-[11px] text-success">● {t('Ready')}</span>}
           </label>
         ))}
       </div>
@@ -388,9 +425,9 @@ export default function VoiceCard(): JSX.Element {
         </p>
       )}
 
-      {shownLine && (
+      {orLine && (
         <p className="text-xs text-warn flex items-center gap-2 flex-wrap" role="status" aria-live="polite">
-          <span>{t(shownLine)}</span>
+          <span>{t(orLine)}</span>
           {chosen?.optional && !chosen.cloud && (
             <button className="text-accent hover:underline" onClick={() => void run(() => api.voice())}>
               {t('Check again')}
@@ -485,6 +522,27 @@ export default function VoiceCard(): JSX.Element {
         </div>
       )}
 
+      {showing === 'openrouter' && orRow && (
+        <OpenRouterVoice
+          row={orRow}
+          usual={status.engine === 'openrouter'}
+          language={shown}
+          version={version}
+          refused={!!orRow.key_refused && !keyRefused(error)}
+          run={run}
+          onSaved={() => setPicked(null)}
+          onRemoved={(back) => {
+            setPicked(null)
+            setPlayer('')
+            setNotice(
+              back
+                ? `${t('Key removed.')} ${t('Your voice is {name} again.').replace('{name}', () => t(back))}`
+                : t('Key removed.')
+            )
+          }}
+        />
+      )}
+
       {chosen?.optional && !chosen.cloud && (
         <label
           className="flex items-center gap-2 text-xs cursor-pointer"
@@ -534,6 +592,11 @@ export default function VoiceCard(): JSX.Element {
             aria-label={t('Default voice')}
           >
             {voices.length === 0 && <option value="">{list ? t('No voices') : t('Loading…')}</option>}
+            {voices.length > 0 && !list?.default && (
+              <option value="" disabled>
+                {t('Pick a voice')}
+              </option>
+            )}
             {voices.map((v) => (
               <option key={v.id} value={v.id} disabled={v.ready === false}>
                 {optionLabel(v)}
@@ -544,7 +607,7 @@ export default function VoiceCard(): JSX.Element {
             className="px-2 py-1 rounded-md bg-raised text-muted hover:text-ink disabled:opacity-50"
             disabled={voices.length === 0}
             onClick={() => void hear()}
-            title={paidSample ? t('Uses a few ElevenLabs credits the first time you hear each voice.') : undefined}
+            title={paidSample ? t('Uses a few ElevenLabs credits the first time you hear each voice.') : orSample}
           >
             ▶ {t('Hear this voice')}
           </button>
@@ -571,7 +634,7 @@ export default function VoiceCard(): JSX.Element {
 
       {error && (
         <p className="text-xs text-red-400" role="alert">
-          {t(error)}
+          {t(openRouterWords(error, shown))} {needsCredits(error) && <AddCredits />}
         </p>
       )}
     </div>

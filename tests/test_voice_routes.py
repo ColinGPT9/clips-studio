@@ -26,6 +26,7 @@ GUARDED = [
     ("GET", "/voice/voices?language=en", None),
     ("POST", "/voice/speak", {"text": "Hello."}),
     ("GET", "/voice/preview?language=en", None),
+    ("GET", "/voice/openrouter/models", None),
 ]
 
 
@@ -135,10 +136,11 @@ def test_the_voice_routes_are_internal():
 # ---- GET /voice and POST /voice/engine --------------------------------------------------
 
 
-def test_status_names_the_five_engines_and_the_choice(env):
+def test_status_names_the_six_engines_and_the_choice(env):
     got = env.get("/voice").json()
     assert got["engine"] == "builtin"
-    assert [e["id"] for e in got["engines"]] == ["builtin", "voicebox", "voicestudio", "custom", "elevenlabs"]
+    assert [e["id"] for e in got["engines"]] == ["builtin", "voicebox", "voicestudio", "custom", "elevenlabs",
+                                                    "openrouter"]
     by_id = {e["id"]: e for e in got["engines"]}
     assert by_id["builtin"]["ready"] and by_id["builtin"]["code"] == "ok" and not by_id["builtin"]["optional"]
     assert by_id["voicebox"] == {**by_id["voicebox"], "ready": False, "code": "not_running",
@@ -147,7 +149,7 @@ def test_status_names_the_five_engines_and_the_choice(env):
     assert by_id["custom"]["code"] == "no_address"
     assert by_id["custom"]["licence_note"] and not by_id["voicebox"]["licence_note"]
     assert got["settings"] == {"engine": "builtin", "voices": {}, "custom_address": "", "custom_model": "",
-                               "fallback_to_builtin": False, "elevenlabs_model": ""}
+                               "fallback_to_builtin": False, "elevenlabs_model": "", "openrouter_model": ""}
     assert by_id["elevenlabs"]["code"] == "no_key" and by_id["elevenlabs"]["paid"] is True
     for engine in got["engines"]:
         assert set(engine) >= {"id", "name", "optional", "ready", "code", "message", "address", "version",
@@ -169,7 +171,8 @@ def test_choices_are_saved_and_what_is_left_out_stays(env):
 
 
 @pytest.mark.parametrize("body", [{"engine": "openai_cloud"}, {"unknown": 1}, {"voices": {"english!": "x"}},
-                                  {"elevenlabs_model": "../x"}])
+                                  {"elevenlabs_model": "../x"}, {"openrouter_model": "fish-audio/s1"},
+                                  {"engine": "openrouter", "openrouter_model": "../x"}])
 def test_a_choice_nobody_offers_is_refused(env, body):
     assert env.post("/voice/engine", body).status_code in (400, 422)
     assert not (env.data_dir / "voice_settings.json").exists()
@@ -620,3 +623,193 @@ def test_a_dub_in_elevenlabs_is_started_only_by_the_app(env, monkeypatch, tmp_pa
     # Without a dub nothing is paid for, and the app itself may dub.
     assert env.client.post("/translate", json={**body, "dub": False, "subtitles": True}).status_code == 200
     assert env.post("/translate", body).status_code == 200
+
+
+# ---- OpenRouter's voices, on the key of Settings > AI ------------------------------------------------
+
+OR_SPEECH = "/api/v1/audio/speech"
+
+
+@pytest.fixture
+def router(env, monkeypatch):
+    """The env with a stand-in OpenRouter."""
+    from voice_fakes import openrouter, use_openrouter
+
+    with openrouter() as fake:
+        use_openrouter(monkeypatch, fake.base)
+        env.fake = fake
+        yield env
+
+
+def _openrouter_row(answer) -> dict:
+    return next(e for e in answer["engines"] if e["id"] == "openrouter")
+
+
+def _ai_choices(env) -> dict:
+    """What picks clips, transcribes and answers in AI Chat."""
+    got = env.get("/ai").json()
+    settings = env.data_dir.parent / "settings.yaml"
+    return {"active": got["active"], "transcription": got["transcription"],
+            "chat": env.get("/agent/models").json()["chosen"],
+            "file": settings.read_bytes() if settings.exists() else None}
+
+
+def test_a_key_saved_for_voices_changes_no_ai_choice(router):
+    """The Voice card saves the key with Settings > AI's own route. Clip
+    picking, AI Chat and transcription stay as they were."""
+    from voice_fakes import OR_KEY
+
+    before = _ai_choices(router)
+    bad = router.client.put("/ai/providers/openrouter/key", json={"api_key": "bad-key-123456789"})
+    assert bad.status_code == 400 and not _openrouter_row(router.get("/voice").json())["has_key"]
+    assert router.client.put("/ai/providers/openrouter/key", json={"api_key": OR_KEY}).status_code == 200
+    got = router.post("/voice/engine", {"engine": "openrouter", "openrouter_model": "x-ai/grok-voice-tts-1.0"}).json()
+    row = _openrouter_row(got)
+    assert got["engine"] == "openrouter" and row["ready"] and row["model_name"] == "Grok Voice"
+    assert OR_KEY not in json.dumps(got)
+    assert _ai_choices(router) == before and before["active"]["local"]
+
+
+def test_the_same_key_taken_again_is_no_longer_called_refused(router):
+    from voice_fakes import OR_KEY
+
+    from voice.engines import openrouter as engine
+
+    def put():
+        return router.client.put("/ai/providers/openrouter/key", json={"api_key": OR_KEY})
+
+    assert put().status_code == 200
+    engine._refused_key[0] = engine._key_mark(OR_KEY)
+    assert _openrouter_row(router.get("/voice").json())["key_refused"]
+    assert put().status_code == 200
+    assert not _openrouter_row(router.get("/voice").json())["key_refused"]
+
+
+def test_signing_in_gives_the_voices_their_key(router):
+    """The same sign-in as Settings > AI: the browser comes back with a code,
+    the app trades it for the person's own key. Nothing is chosen by it."""
+    from urllib.parse import urlsplit
+
+    import requests
+
+    url = router.client.post("/ai/providers/openrouter/connect").json()["url"]
+    assert url.startswith(router.fake.base + "/auth?")
+    back = requests.get(url, allow_redirects=False, timeout=10).headers["Location"]
+    parts = urlsplit(back)
+    assert router.client.get(f"{parts.path}?{parts.query}").status_code == 200
+    got = router.get("/voice").json()
+    assert _openrouter_row(got)["has_key"] and got["engine"] == "builtin"
+
+
+def test_removing_the_key_in_settings_ai_moves_the_voice_back(router):
+    from voice_fakes import OR_KEY
+
+    router.client.put("/ai/providers/openrouter/key", json={"api_key": OR_KEY})
+    router.post("/voice/engine", {"engine": "voicestudio"})
+    # Not the usual voice: nothing is said about voices.
+    assert "voice_back" not in router.client.delete("/ai/providers/openrouter/key").json()
+    router.client.put("/ai/providers/openrouter/key", json={"api_key": OR_KEY})
+    router.post("/voice/engine", {"engine": "openrouter"})
+    gone = router.client.delete("/ai/providers/openrouter/key").json()
+    assert gone["voice_back"] == "VoiceStudio"
+    assert router.get("/voice").json()["engine"] == "voicestudio"
+
+
+def test_the_voice_makers_come_with_prices_and_no_key(router):
+    got = router.get("/voice/openrouter/models").json()
+    assert got["default"] == got["model"] == "google/gemini-3.8-flash-tts" and len(got["models"]) == 7
+    assert got["models"][-1]["price"] == {"kind": "free", "cents": 0}
+    assert "authorization" not in router.fake.requests[0]["headers"]
+
+
+def test_a_voice_maker_that_is_gone_has_its_own_status(router):
+    from llm.providers import keys
+
+    keys.save_key(router.data_dir, "openrouter", "gone-000000000")
+    router.post("/voice/engine", {"engine": "openrouter"})
+    r = router.post("/voice/speak", {"text": "Hello."})
+    assert r.status_code == 409 and r.json()["detail"]["code"] == "model_gone"
+
+
+def test_openrouter_speech_comes_with_its_own_word_times(router):
+    from voice_fakes import OR_KEY
+
+    router.client.put("/ai/providers/openrouter/key", json={"api_key": OR_KEY})
+    got = router.post("/voice/speak", {"text": "Two words.", "words": True,
+                                       "voice": "openrouter:heygen/heygen-voice-1-turbo|bram"}).json()
+    assert got["engine"] == "openrouter" and [w["word"] for w in got["words"]] == ["Two", "words."]
+
+
+@pytest.mark.parametrize("model", ["heygen/heygen-voice-1-turbo", "heygen/heygen-voice-1-turbo:free"])
+def test_openrouter_speaks_only_for_the_app_on_the_open_routes(router, tmp_path, model):
+    """Its free voices too: the daily allowance is the person's."""
+    from voice_fakes import OR_KEY
+
+    router.client.put("/ai/providers/openrouter/key", json={"api_key": OR_KEY})
+    assert router.post("/voice/engine", {"engine": "openrouter", "openrouter_model": model}).status_code == 200
+    for query in ("language=en", f"language=es&voice=openrouter:{model}|bram"):
+        for headers in ({}, {"Origin": "https://example.com"}, {**router.ok, "Origin": "https://example.com"}):
+            r = router.client.get(f"/voices/preview?{query}", headers=headers)
+            assert r.status_code == 403 and "Nothing was sent to OpenRouter" in r.json()["detail"]
+    body = {"clip_ids": [1], "languages": ["es"], "stage": "export", "folder": str(tmp_path / "out"), "dub": True}
+    for picked in ({}, {"voices": {"es": f"openrouter:{model}|bram"}}):
+        r = router.client.post("/translate", json={**body, **picked})
+        assert r.status_code == 403 and "an OpenRouter voice can only" in r.json()["detail"]
+    assert router.fake.bodies(OR_SPEECH) == []
+    r = router.client.get(f"/voices/preview?language=en&voice=openrouter:{model}|bram", headers=router.ok)
+    assert r.status_code == 200 and r.content[:4] == b"RIFF"
+    assert router.post("/translate", body).status_code == 200
+
+
+@pytest.mark.parametrize("engine", ["openrouter", "elevenlabs"])
+def test_a_failed_paid_dub_is_run_again_only_by_the_app(router, engine):
+    """Retry starts the dub, and the paying, as POST /translate does."""
+    from core.state import StateDB
+
+    paid = {"clip_ids": [1], "languages": ["es"], "stage": "export", "dub": True,
+            "voices": {"es": f"{engine}:heygen/heygen-voice-1-turbo|bram"}}
+    db = StateDB(router.data_dir / "state.db")
+    try:
+        def failed(kind, payload):
+            job_id = db.add_job(kind, json.dumps(payload))
+            db.finish_job(job_id, "failed", "No.")
+            return job_id
+
+        for kind in ("translate", "editor_languages"):
+            job = failed(kind, paid)
+            for headers in ({}, {"Origin": "https://example.com"}, {**router.ok, "Origin": "https://example.com"}):
+                r = router.client.post(f"/jobs/{job}/retry", headers=headers)
+                assert r.status_code == 403 and "Nothing was queued" in r.json()["detail"]
+            assert db.get_job(job)["status"] == "failed"
+            assert router.client.post(f"/jobs/{job}/retry", headers=router.ok).status_code == 200
+        for free in ({**paid, "dub": False}, {**paid, "voices": {"es": "kokoro:ef_dora"}}, {**paid, "stage": "translate"}):
+            assert router.client.post(f"/jobs/{failed('translate', free)}/retry").status_code == 200
+        assert router.client.post("/jobs/99999/retry").status_code == 409
+    finally:
+        db.close()
+
+
+def test_a_paid_dub_the_app_was_closed_in_waits_for_the_person(tmp_path):
+    from core.state import StateDB
+
+    jobs = pytest.importorskip("server.jobs")
+    worker = jobs.Worker({"paths": {"data_dir": str(tmp_path)}})
+    db = StateDB(tmp_path / "state.db")
+    try:
+        def running(kind, **payload):
+            job_id = db.add_job(kind, json.dumps({"languages": ["es"], "dub": True, **payload}))
+            db.conn.execute("UPDATE jobs SET status = 'running' WHERE id = ?", (job_id,))
+            db.conn.commit()
+            return job_id
+
+        paid = running("translate", stage="export", voices={"es": "openrouter:heygen/heygen-voice-1-turbo|bram"})
+        tab = running("editor_languages", voices={"es": "elevenlabs:v-rachel"})
+        rest = [running("translate", stage="export", voices={"es": "kokoro:ef_dora"}),
+                running("translate", stage="export", dub=False, voices={"es": "elevenlabs:v-rachel"}), running("render")]
+        worker._hold_paid_dubs(db)
+        assert db.recover_interrupted_jobs() == len(rest)
+        assert [db.get_job(j)["status"] for j in (paid, tab, *rest)] == ["failed"] * 2 + ["queued"] * 3
+        assert "Retry makes the whole dub again with OpenRouter on your own account" in db.get_job(paid)["error"]
+        assert "ElevenLabs" in db.get_job(tab)["error"]
+    finally:
+        db.close()

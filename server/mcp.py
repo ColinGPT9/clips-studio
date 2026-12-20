@@ -1340,8 +1340,8 @@ def _make_voiceover(args: dict) -> str:
                     **({"line": line} if line else {})}
             got = _request("POST", f"/clips/{int(clip_id)}/voiceover", sent, timeout=VOICEOVER_TIMEOUT_S)
         elif line:
-            # agent: the paid-voice limits for apps (ElevenLabs only when it
-            # is the chosen voice, 5,000 characters a call). The clip route
+            # agent: the paid-voice limits for apps (ElevenLabs or OpenRouter only
+            # when it is the chosen voice, 5,000 characters a call). The clip route
             # applies them by itself.
             sent = {"text": script, "agent": True,
                     **{k: body[k] for k in ("voice", "language", "speed") if k in body}}
@@ -1350,7 +1350,7 @@ def _make_voiceover(args: dict) -> str:
             got = _request("POST", f"/editor/{project_id}/voiceover", {**body, "script": script, "agent": True},
                            timeout=VOICEOVER_TIMEOUT_S)
     except urllib.error.HTTPError as e:
-        # 502 is ElevenLabs refusing the request (a voice that is gone, a
+        # 502 is ElevenLabs or OpenRouter refusing the request (a voice that is gone, a
         # text it won't take): its plain sentence, like the 4xx ones.
         if e.code >= 500 and e.code != 502:
             raise
@@ -2094,8 +2094,9 @@ TOOLS: list[dict] = [
             "tab (never a language tab), with captions timed to the words. Each line of the script becomes its own piece. To redo just one line, set "
             "line (an id from an earlier answer) and put that line's new words in script. Uses the person's "
             "chosen voice (Settings > Voice) unless voice is given: leave voice out unless they named one. "
-            "It never switches voice on its own: a closed voice app or an ElevenLabs key problem is reported. "
-            "ElevenLabs is paid from the person's own account: it is used only when it is their chosen voice, "
+            "It never switches voice on its own: a closed voice app or an ElevenLabs or OpenRouter problem is "
+            "reported. ElevenLabs and OpenRouter use the person's own account: each is used only when it is their "
+            "chosen voice, "
             "at most 5,000 characters a call, and the answer says how many characters were sent. Asked to "
             "write or draft the script: read the clip with clip_captions and write it yourself (about 2.5 "
             "words a second), one sentence per line. Never call this again in the same reply after it was "
@@ -2109,7 +2110,7 @@ TOOLS: list[dict] = [
                                "Editor page, if any"},
                 "script": {"type": "string", "description": "The words to speak. Each line becomes its own piece."},
                 "voice": {"type": "string", "description": "A voice id (kokoro:af_heart, voicebox:<id>, "
-                          "voicestudio:<id>, elevenlabs:<id>) or a voice's name. Leave it out for the person's "
+                          "voicestudio:<id>, elevenlabs:<id>, openrouter:<model>|<voice>) or a voice's name. Leave it out for the person's "
                           "default."},
                 "language": {"type": "string", "description": "Two-letter code. Default en (for a redo: the "
                              "line's own)."},

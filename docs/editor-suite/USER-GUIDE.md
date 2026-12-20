@@ -182,7 +182,7 @@ The built-in voices may be used in videos that earn money.
 
 In **Settings → Voice**:
 
-1. Pick who speaks: **Built-in**, **Voicebox**, **VoiceStudio**, **Another local voice app** or **ElevenLabs**. A click (or Space) saves your choice. With the arrow keys, the voice you stop on is saved after a moment, so moving through the list saves nothing on the way. A voice that can't work yet is not saved: **Another local voice app** is saved once you type its address and press **Save**, and ElevenLabs once its key works.
+1. Pick who speaks: **Built-in**, **Voicebox**, **VoiceStudio**, **Another local voice app**, **ElevenLabs** or **OpenRouter**. A click (or Space) saves your choice. With the arrow keys, the voice you stop on is saved after a moment, so moving through the list saves nothing on the way. A voice that can't work yet is not saved: **Another local voice app** is saved once you type its address and press **Save**, and ElevenLabs or OpenRouter once its key works.
 2. Pick the voice you want as your usual one.
 3. Click **Hear this voice** to listen to a short sample.
 
@@ -215,6 +215,31 @@ If you haven't picked an ElevenLabs voice, one of ElevenLabs' own ready-made voi
 
 A dub in an ElevenLabs voice starts only from the Clips Kitty app itself, not from a script or plugin, and the job's log says how many characters each language's dub sent to ElevenLabs. **Hear this voice** for an ElevenLabs voice works only in Settings, and uses a few of your ElevenLabs credits the first time you hear each voice.
 
+### OpenRouter voices on your own key
+
+With one OpenRouter key you can pick voices from several makers: Google (Gemini), ElevenLabs, Microsoft, Grok and HeyGen. You pay OpenRouter for what you use, from your own credits (**Add credits** in the card opens that page), and one voice maker is free. Clips Kitty has no OpenRouter account of its own and never pays for it.
+
+1. In **Settings → Voice**, pick **OpenRouter**.
+2. If you already use OpenRouter in Settings → AI, it's ready: it is the same key. If not, click **Sign in with OpenRouter** and approve Clips Kitty in your browser, or paste your key and click **Save**. Your voice changes once the key works. Your AI settings (clip picking, AI Chat, transcription) stay as they are.
+3. Pick a **Voice maker**. Each shows about what a one-minute voice-over costs today, from OpenRouter's own price list, or **Free**. Languages with longer words can cost a little more.
+4. Pick the voice you want as your usual one, and click **Hear this voice** for a short sample. The first sample of each voice uses a little of your credit.
+
+Good to know:
+
+- **The free one, HeyGen Voice Turbo (free),** is for trying things out. OpenRouter lets you send a small number of free requests a day, and each line of a voice-over or sentence of a dub uses one, so it's enough for a few short ones. It is not for videos that earn money.
+- **Languages:** ElevenLabs v3 speaks all 19 languages Clips Kitty offers, the others a few less. If a voice maker doesn't speak a language, the card says so, and a dub into it is not made.
+- **Speed:** Gemini and HeyGen have no speed setting, so they speak at 1x. The others each have a range, and a speed outside it uses the nearest one.
+- **If OpenRouter stops offering a voice maker,** it leaves the list. If it was yours, Clips Kitty says so and speaks with nothing else until you pick another.
+- The built-in voice never speaks in OpenRouter's place. If the key is refused, your credits run out or you're offline, Clips Kitty says so and adds nothing. Press **Make voice-over** to try again.
+- **If OpenRouter refuses the key,** the card says so and **Ready** goes away. Click **Remove** and paste the key again, or sign in again.
+- If OpenRouter takes too long to answer, Clips Kitty does not ask again by itself, because the first try may have been charged. Look at your activity on OpenRouter before you try again.
+- After a voice-over, the pane says about how many cents it used, or **Free** and how many of the day's free requests it took.
+- To remove the key, click **Remove** in the Voice card, or in Settings → AI. It is one key, so AI that runs on OpenRouter stops working too. If OpenRouter was your voice, your voice goes back to the one you used before it.
+
+What you ask it to say goes to OpenRouter and on to the company behind the voice, under their terms. HeyGen's terms for its paid plans say it may use what it receives to train its AI.
+
+A dub in an OpenRouter voice starts only from the Clips Kitty app itself, and the job's log says how many characters each language sent. If you close Clips Kitty while it makes such a dub, or one with ElevenLabs, it waits on the Queue page: **Retry** makes the whole dub again, on your account.
+
 ### Make a voice-over
 
 The voice-over tool is in the editor: **Voice-over from text**, Concat's own text to speech pane (the speaker on the timeline's tray, or **File → Voice-over from text**). The microphone beside it, **Record Voiceover**, records your own voice instead.
@@ -230,17 +255,17 @@ To redo one line, select its piece (or one of its captions) on the timeline: the
 
 If your clip's own captions show at the same time as the voice-over's, the pane says so: turn one caption lane off on the timeline if you only want one.
 
-With the built-in voice and ElevenLabs, each caption word starts within one video frame of the spoken word. Voicebox and VoiceStudio don't say when each word is spoken, so Clips Kitty times their words itself: in our tests about 87 in 100 words were within one frame and the rest were at most about 0.14 seconds off. If a caption looks early or late, drag it on the timeline. Voicebox has no speed setting, so a voice-over with Voicebox is always spoken at 1x, and the pane says so if you asked for another speed.
+With the built-in voice and ElevenLabs, each caption word starts within one video frame of the spoken word. Voicebox and VoiceStudio don't say when each word is spoken, so Clips Kitty times their words itself: in our tests about 87 in 100 words were within one frame and the rest were at most about 0.14 seconds off. If a caption looks early or late, drag it on the timeline. Voicebox has no speed setting, so a voice-over with Voicebox is always spoken at 1x, and the pane says so if you asked for another speed. Some OpenRouter voices (ElevenLabs, Grok and HeyGen) say when each word is spoken; Clips Kitty times the words of the others itself.
 
 A voice-over works on gaming split clips too: the voice track goes under all of the clip's picture lanes, which stay as they were.
 
-You can also ask AI Chat: "make a voice-over on this clip that says: ...". A voice-over from AI Chat or another app always goes on the clip's own tab, even while a language tab shows: the editor turns to the clip's own tab, and the answer says so. Or let it write the words: "draft a 20 second voice-over script for this clip and add it" reads what the clip says and writes the script itself. It uses your usual voice unless you name another, and it asks what to say if you give it neither words nor a clip to write about. AI Chat and other apps use ElevenLabs only when it is your voice in Settings → Voice, send at most 5,000 characters at a time, and say how many characters went to your ElevenLabs account. The pane says that too after each voice-over made with ElevenLabs.
+You can also ask AI Chat: "make a voice-over on this clip that says: ...". A voice-over from AI Chat or another app always goes on the clip's own tab, even while a language tab shows: the editor turns to the clip's own tab, and the answer says so. Or let it write the words: "draft a 20 second voice-over script for this clip and add it" reads what the clip says and writes the script itself. It uses your usual voice unless you name another, and it asks what to say if you give it neither words nor a clip to write about. AI Chat and other apps use ElevenLabs only when it is your voice in Settings → Voice, send at most 5,000 characters at a time, and say how many characters went to your ElevenLabs account. The pane says that too after each voice-over made with ElevenLabs. OpenRouter has the same limits, AI Chat can use only the voice maker you picked, and the answer says about how many cents it used, or that it was free.
 
 If a voice-over stops part-way (a voice app closed, ElevenLabs ran out of credits), the lines already spoken are kept for an hour. Press **Make voice-over** again with the same script and voice and they are used again instead of being spoken (and paid for) twice.
 
 ### Voices and videos that earn money
 
-Some voices may not be used in videos that earn money. Clips Kitty marks those with a small **not for monetised videos** tag. VoiceStudio's usual voice is one of them. For another local voice app, Clips Kitty can't tell, so check with the app the voice comes from.
+Some voices may not be used in videos that earn money. Clips Kitty marks those with a small **not for monetised videos** tag. VoiceStudio's usual voice is one of them. For another local voice app, Clips Kitty can't tell, so check with the app the voice comes from. For OpenRouter, the line under **Voice maker** says whom to check with. With the free voices, the pane says under **Voice** that they are not for videos that earn money, and again after a voice-over.
 
 ### Good to know
 
@@ -312,10 +337,10 @@ With only YouTube's direct upload turned on, **Publish** works too and the windo
 Subtitles and dubbing are made inside the editor, next to its captions. With a clip open, go to **Text & Captions** in the editor's Library and click **Other languages** under **Captions** (below **Auto captions**). There is nothing for them at the top of the Editor page any more.
 
 - Tick the languages you want (19 of them, each in its own name, for example **Español**). A language that already has a tab is ticked and greyed out, with **Has a tab**.
-- **Dub the voice** also speaks the translation with a voice, on a lane of its own, and turns the clip's own sound down. Pick a voice for each language on its row. A language's **Voice** list shows the voices of your voice in Settings → Voice for that language (the built-in voices, your Voicebox, VoiceStudio or other voice app's, or your ElevenLabs voices). Change your voice in Settings → Voice and the lists follow when you come back to the Editor page, without reopening the clip. A language with no voice gets the translated captions only, and its row says so.
+- **Dub the voice** also speaks the translation with a voice, on a lane of its own, and turns the clip's own sound down. Pick a voice for each language on its row. A language's **Voice** list shows the voices of your voice in Settings → Voice for that language (the built-in voices, your Voicebox, VoiceStudio or other voice app's, or your ElevenLabs or OpenRouter voices). Change your voice in Settings → Voice and the lists follow when you come back to the Editor page, without reopening the clip. A language with no voice gets the translated captions only, and its row says so.
 - **Words to keep as they are**: names, sponsors and in-jokes the translator should leave alone. Click a kept word to let it be translated normally again.
 - The line under it says which model translates. If Qwen would translate better, it offers it (**Use it for translation**, or **Install and use**, about 4.7 GB, once).
-- Above **Make language tabs**, **Makes:** names every ticked language that will get a tab, also one you ticked last time that is scrolled out of sight. With an ElevenLabs dub it also says about how many characters the dub sends to ElevenLabs (the clip's captions, once for each language).
+- Above **Make language tabs**, **Makes:** names every ticked language that will get a tab, also one you ticked last time that is scrolled out of sight. With an ElevenLabs or paid OpenRouter dub it also says about how many characters the dub sends (the clip's captions, once for each language).
 - Click **Make language tabs**. A bar and a line say how far it is, and you can keep editing meanwhile. When it's done, the editor closes and opens again by itself (a few seconds), with a new tab for each language in its tab bar, and the page says **Added:** and the languages.
 - Each language's tab has the captions translated in the same look, and the editor's Captions panel lists them there (for a language written in another font, such as Japanese, the panel may still say **No captions yet**; the captions are on the timeline). Read and fix them there, and export each tab with the editor's own **Export**, like the rest of the editor.
 - If something stops it (Ollama isn't running, no AI model is installed, Clips Kitty is still starting), the page says so in plain words, with **Try again**.

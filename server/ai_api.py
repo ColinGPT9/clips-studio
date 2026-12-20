@@ -183,6 +183,11 @@ def install(app, *, config, db, data_dir, settings_path) -> None:
     def _forget_models(provider_id: str) -> None:
         for kind in ("text", "stt"):
             models_cache.pop((provider_id, kind), None)
+        if provider_id == "openrouter":
+            # Settings > Voice speaks with the same key.
+            from voice.engines import openrouter
+
+            openrouter.key_checked()
 
     def _save_transcription(backend: str, model: str) -> None:
         write_transcription(settings_path, backend, model)
@@ -301,7 +306,17 @@ def install(app, *, config, db, data_dir, settings_path) -> None:
         spec = _spec(provider_id)
         removed = keys.wipe_key(data_path, spec.id)
         _forget_models(spec.id)
-        return {**status(), "removed": removed}
+        out = {**status(), "removed": removed}
+        if spec.id == "openrouter" and removed:
+            # The same key speaks for Settings > Voice: with it gone, the
+            # voice goes back to the one used before OpenRouter.
+            from voice import ENGINE_NAMES
+            from voice import settings as voice_settings
+
+            back = voice_settings.without_cloud(data_path, "openrouter")
+            if back:
+                out["voice_back"] = ENGINE_NAMES.get(back, back)
+        return out
 
     @app.get("/ai/providers/{provider_id}/models")
     def provider_models(provider_id: str, refresh: bool = False, kind: str = "text"):

@@ -77,7 +77,7 @@
             <li><strong>No account with us.</strong> There is nothing to sign up for, and no Clips Kitty server to sign in to. The optional sign-ins are to <em>your own</em> accounts: YouTube, which goes straight to Google, a publishing service if you choose to use one, and your ChatGPT plan, which goes straight to OpenAI.</li>
             <li><strong>Your video never leaves your PC unless you publish it.</strong> Transcription, scoring, face tracking, subtitles and rendering all run locally, on your own hardware, by default. Both ways of publishing are off by default and described below.</li>
             <li><strong>The AI runs locally too, by default.</strong> The language model runs on your machine through Ollama. Your transcript is not sent to OpenAI, Google, Anthropic or anyone else, unless you choose one of them yourself, with your own API key, for a PC that cannot run the AI (described below).</li>
-            <li><strong>Six things reach the internet because you asked for them:</strong> downloading a video, downloading an AI model, publishing a clip to your own YouTube channel, publishing a clip through a social publishing service, using a cloud AI provider with your own key or your own ChatGPT plan, and using ElevenLabs voices with your own key. The last four only happen if you switch them on.</li>
+            <li><strong>Six things reach the internet because you asked for them:</strong> downloading a video, downloading an AI model, publishing a clip to your own YouTube channel, publishing a clip through a social publishing service, using a cloud AI provider with your own key or your own ChatGPT plan, and using ElevenLabs or OpenRouter voices with your own key. The last four only happen if you switch them on.</li>
             <li><strong>Two plain file checks run on their own:</strong> one for a newer version of the app, and one for new pipelines in the Marketplace. Neither sends anything about you, and each can be switched off (described below).</li>
           </ul>
         </div>
@@ -232,6 +232,24 @@
               are ever shown. Removing it in Settings deletes it.</li>
             <li><strong>ElevenLabs' policy applies</strong> to what you send, under your plan's
               terms.</li>
+          </ul>
+
+          <h3>Only if you choose OpenRouter voices on your own key</h3>
+          <p>
+            Settings &rarr; Voice can also use voices from several companies (Google, ElevenLabs,
+            Microsoft, xAI and HeyGen) through <em>your own</em> OpenRouter account, for dubs and
+            the editor's voice-overs. This is <strong>off by default</strong>.
+          </p>
+          <ul>
+            <li><strong>What is sent:</strong> the words to be spoken. No video, picture or audio
+              of yours is sent.</li>
+            <li><strong>It goes from your PC to OpenRouter, and on to the company behind the voice
+              you picked.</strong> There is no Clips Kitty server in between, and OpenRouter bills
+              your account directly.</li>
+            <li><strong>It is the same key as in Settings &rarr; AI</strong>, stored on your machine
+              and sent to nobody but OpenRouter. Removing it there deletes it.</li>
+            <li><strong>Their policies apply</strong> to what you send. HeyGen's terms for its paid
+              plans say it may use what it receives to train its AI.</li>
           </ul>
 
           <h3>Only if you sign in with your ChatGPT plan</h3>

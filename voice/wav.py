@@ -154,6 +154,68 @@ def _is_other_audio(data: bytes) -> bool:
     return len(data) > 2 and data[0] == 0xFF and (data[1] & 0xE0) == 0xE0 and (data[1] & 0x06) != 0
 
 
+_MP3_KBITS = {True: (32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320),
+              False: (8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160)}
+_MP3_RATES = {3: (44100, 48000, 32000), 2: (22050, 24000, 16000), 0: (11025, 12000, 8000)}
+# What an mp3 encoder puts before the sound and a decoder leaves there when
+# the file does not say so: LAME's 576 samples and the decoder's own 529.
+MP3_DELAY = 1105
+
+
+def _mp3_frame(data: bytes, at: int) -> tuple[int, int] | None:
+    """(length, sample rate) of the mp3 frame that starts at `at`, or None."""
+    if at + 4 > len(data) or data[at] != 0xFF or (data[at + 1] & 0xE6) != 0xE2:
+        return None              # no sync, or not layer III
+    version, third = (data[at + 1] >> 3) & 3, data[at + 2]
+    kbits, rate = third >> 4, (third >> 2) & 3
+    if version == 1 or kbits in (0, 15) or rate == 3:
+        return None
+    hertz = _MP3_RATES[version][rate]
+    size = (144 if version == 3 else 72) * _MP3_KBITS[version == 3][kbits - 1] * 1000 // hertz
+    return size + ((third >> 1) & 1), hertz
+
+
+def _first_mp3_frame(data: bytes) -> tuple[int, int] | None:
+    """(where, length) of an mp3's first frame, after its ID3 tag, or None
+    when the bytes are no mp3. The frame after it is looked at too, since raw
+    samples can look like one frame's start."""
+    at = 0
+    if data.startswith(b"ID3") and len(data) > 10:
+        size = 0
+        for byte in data[6:10]:
+            size = size << 7 | (byte & 0x7F)
+        at = 10 + size + (10 if data[5] & 0x10 else 0)
+    first = _mp3_frame(data, at)
+    if first is None:
+        return None
+    after = at + first[0]
+    if after + 4 <= len(data):
+        second = _mp3_frame(data, after)
+        if second is None or second[1] != first[1]:
+            return None
+    return at, first[0]
+
+
+def says_its_format(data: bytes) -> bool:
+    """Whether the bytes themselves say they are a sound file (WAV, mp3,
+    FLAC or Ogg), so they are not bare samples."""
+    return _is_wav(data) or data.startswith(_OTHER_AUDIO) or _first_mp3_frame(data) is not None
+
+
+def unstated_delay(data: bytes) -> int:
+    """Samples of silence that FFmpeg leaves at the start of an mp3 because
+    the file has no header saying how many there are; 0 for any other sound.
+    (With the header, an Xing or Info frame the encoder signed, FFmpeg takes
+    the silence off.)"""
+    first = _first_mp3_frame(data)
+    if first is None:
+        return 0
+    frame = data[first[0]: first[0] + first[1]]
+    header = max(frame.find(b"Xing"), frame.find(b"Info"))
+    stated = header >= 0 and any(name in frame[header:] for name in (b"LAME", b"Lavf", b"Lavc"))
+    return 0 if stated else MP3_DELAY
+
+
 def _read_pcm(data: bytes) -> tuple[bytes, int, int, int] | None:
     """(frames, channels, sample width, rate) of a PCM WAV, or None when it
     is a WAV the standard library cannot read (float samples, for one)."""

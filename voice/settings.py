@@ -20,8 +20,11 @@ FILE = "voice_settings.json"
 # "builtin" is the voice that ships with the app (Kokoro, and Piper for the
 # languages Kokoro does not speak). Voicebox, VoiceStudio and "custom" are
 # apps the person installed themselves and has open. "elevenlabs" is the paid
-# ElevenLabs service on the person's own key (voice/engines/elevenlabs.py).
-ENGINES = ("builtin", "voicebox", "voicestudio", "custom", "elevenlabs")
+# ElevenLabs service on the person's own key (voice/engines/elevenlabs.py), and
+# "openrouter" OpenRouter's voices on theirs (voice/engines/openrouter.py).
+ENGINES = ("builtin", "voicebox", "voicestudio", "custom", "elevenlabs", "openrouter")
+# The two that speak on the person's own account, with a key.
+CLOUD = ("elevenlabs", "openrouter")
 
 DEFAULTS: dict = {
     "engine": "builtin",
@@ -36,8 +39,10 @@ DEFAULTS: dict = {
     "fallback_to_builtin": False,
     # ElevenLabs' speech model ("" = eleven_multilingual_v2, their default).
     "elevenlabs_model": "",
-    # The voice used before ElevenLabs became the usual one: where the voice
-    # goes back to when the ElevenLabs key is removed (not a setting).
+    # OpenRouter's voice maker ("" = the usual one, openrouter_models.DEFAULT).
+    "openrouter_model": "",
+    # The voice used before ElevenLabs or OpenRouter became the usual one:
+    # where the voice goes back to when its key is removed (not a setting).
     "engine_before": "",
 }
 
@@ -58,11 +63,11 @@ def _clean(value: dict) -> dict:
     if isinstance(voices, dict):
         out["voices"] = {str(k)[:12]: str(v)[:300] for k, v in voices.items()
                          if isinstance(k, str) and isinstance(v, str) and v.strip()}
-    for key in ("custom_address", "custom_model", "elevenlabs_model"):
+    for key in ("custom_address", "custom_model", "elevenlabs_model", "openrouter_model"):
         if isinstance(value.get(key), str):
             out[key] = value[key].strip()[:300]
     out["fallback_to_builtin"] = value.get("fallback_to_builtin") is True
-    if value.get("engine_before") in ENGINES and value.get("engine_before") != "elevenlabs":
+    if value.get("engine_before") in ENGINES and value.get("engine_before") not in CLOUD:
         out["engine_before"] = value["engine_before"]
     return out
 
@@ -101,20 +106,24 @@ def update(data_dir, **changes) -> dict:
                     else:
                         current["voices"].pop(str(language), None)
             elif key in current:
-                if key == "engine" and value == "elevenlabs" and current["engine"] != "elevenlabs":
+                if key == "engine" and value in CLOUD and current["engine"] not in CLOUD:
                     current["engine_before"] = current["engine"]
                 current[key] = value
         return save(data_dir, current)
 
 
 def without_elevenlabs(data_dir) -> str | None:
-    """ElevenLabs is the usual voice and its key is gone: the voice goes back
-    to the one used before it (Built-in when that one can't work without
-    its address). Returns the engine gone back to, or None when ElevenLabs
-    was not the usual voice."""
+    return without_cloud(data_dir, "elevenlabs")
+
+
+def without_cloud(data_dir, engine: str) -> str | None:
+    """`engine` (ElevenLabs or OpenRouter) is the usual voice and its key is
+    gone: the voice goes back to the one used before it (Built-in when that
+    one can't work without its address). Returns the engine gone back to, or
+    None when `engine` was not the usual voice."""
     with _lock:
         current = load(data_dir)
-        if current["engine"] != "elevenlabs":
+        if current["engine"] != engine:
             return None
         before = current.get("engine_before") or "builtin"
         if before == "custom" and not current.get("custom_address"):

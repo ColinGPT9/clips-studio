@@ -14,6 +14,9 @@ use), so the person's choice in Settings → Voice holds everywhere:
 - **ElevenLabs**: the paid service, on the person's own key (bring your own
   key, voice/engines/elevenlabs.py). The built-in voice never stands in for
   it: no key, a refused key or an empty account says so.
+- **OpenRouter**: voices of several makers on the person's own OpenRouter key,
+  the one of Settings > AI (voice/engines/openrouter.py). The same rule: the
+  built-in voice never stands in for it, not for its free voices either.
 
     voice.speak(data_dir, "Hello.", language="en")   -> Spoken (a WAV file)
     voice.voices(data_dir, "es")                      -> the voices to choose from
@@ -49,6 +52,7 @@ __all__ = [
     "dub_plan",
     "dub_speaker",
     "dubbing_available",
+    "paid_dub",
     "preview",
     "route",
     "speak",
@@ -60,18 +64,21 @@ BUILTIN = "builtin"
 # The person's own voice apps on this PC: the built-in voice may stand in for
 # one that is closed, when they allow it (fallback_to_builtin).
 OPTIONAL = ("voicebox", "voicestudio", "custom")
-# Paid services on the person's own key: never stood in for (design review C4).
-CLOUD = ("elevenlabs",)
+# Services on the person's own key and account: never stood in for (design
+# review C4). OpenRouter's free voices count too: their small daily allowance
+# is the person's, to be used only when they ask.
+CLOUD = voice_settings.CLOUD
 ENGINE_NAMES = {
     BUILTIN: "Built-in",
     "voicebox": "Voicebox",
     "voicestudio": "VoiceStudio",
     "custom": "Another local voice app",
     "elevenlabs": "ElevenLabs",
+    "openrouter": "OpenRouter",
 }
 # Which engines' voices belong to each choice in Settings → Voice.
 _OWN = {BUILTIN: ("kokoro", "piper"), "voicebox": ("voicebox",), "voicestudio": ("voicestudio",),
-        "custom": ("custom",), "elevenlabs": ("elevenlabs",)}
+        "custom": ("custom",), "elevenlabs": ("elevenlabs",), "openrouter": ("openrouter",)}
 _LICENCE_NOTES = {
     "voicebox": "",
     "voicestudio": "VoiceStudio's usual voice may not be used in videos that earn money.",
@@ -79,10 +86,13 @@ _LICENCE_NOTES = {
               "app it comes from.",
     "elevenlabs": "Videos that earn money need a paid ElevenLabs plan. On the free plan you must credit "
                   "ElevenLabs.",
+    # Each of its models has a line of its own (openrouter_models.py).
+    "openrouter": "",
 }
 # The codes that mean the person's chosen voice can't speak at all right now
 # (a job stops and says why instead of going on without it).
-STOPS = ("not_running", "not_local", "no_key", "bad_key", "no_credits", "not_allowed", "limited")
+STOPS = ("not_running", "not_local", "no_key", "bad_key", "no_credits", "not_allowed", "limited",
+         "model_gone")
 
 
 @dataclass
@@ -90,7 +100,7 @@ class Spoken:
     path: Path
     sample_rate: int
     duration: float
-    engine: str          # kokoro, piper, voicebox, voicestudio, custom or elevenlabs
+    engine: str          # kokoro, piper, voicebox, voicestudio, custom, elevenlabs or openrouter
     voice: str           # the voice's id, as voices() lists it
     language: str
     seed: int | None = None
@@ -100,13 +110,18 @@ class Spoken:
     # with timed=True): [{"word", "start", "end", "from", "to"}]; else None
     # (voice/align.words works it out with this PC's Whisper).
     words: list | None = None
+    # Characters sent now to a service on the person's own account, when the
+    # engine counts them itself (OpenRouter: less than the text when parts of
+    # a failed try were used); None = the whole text.
+    sent: int | None = None
+    requests: int | None = None   # how many requests that took, likewise
 
 
 @dataclass
 class Route:
     """Which engine will speak, and with which of its voices."""
 
-    engine: str          # kokoro, piper, voicebox, voicestudio or custom
+    engine: str          # as Spoken.engine
     native: str | None   # the engine's own name for the voice; None = Piper's default
     note: str = ""
 
@@ -200,7 +215,8 @@ def status(data_dir) -> dict:
             "licence_note": _LICENCE_NOTES[kind],
         })
     engines.append(_elevenlabs_status(data_dir))
-    # The voice used before ElevenLabs is the app's own note, not a setting.
+    engines.append(_openrouter_status(data_dir, s))
+    # The voice used before a paid one is the app's own note, not a setting.
     return {"engine": s["engine"], "engines": engines,
             "settings": {k: v for k, v in s.items() if k != "engine_before"}}
 
@@ -226,6 +242,24 @@ def _elevenlabs_status(data_dir) -> dict:
         "licence_note": _LICENCE_NOTES["elevenlabs"],
         "has_key": got["ready"],
         "key_tail": elevenlabs.key_tail(data_dir) if got["ready"] else "",
+    }
+
+
+def _openrouter_status(data_dir, s: dict) -> dict:
+    """OpenRouter's row: from the stored key, the chosen model and our own
+    table, never a request. `paid`, `pace`, `speed` and `languages` are the
+    chosen model's."""
+    from voice.engines import openrouter
+
+    return {
+        "id": "openrouter",
+        "name": ENGINE_NAMES["openrouter"],
+        "optional": True,
+        "cloud": True,
+        "address": "",
+        "version": "",
+        "licence_note": _LICENCE_NOTES["openrouter"],
+        **openrouter.status(data_dir, s),
     }
 
 
@@ -259,12 +293,30 @@ def _stored_default(s: dict, language: str) -> str | None:
     chosen engine's voices (a default picked for Voicebox is not used once
     Built-in is chosen again, and comes back with Voicebox)."""
     stored = s["voices"].get(language)
+    if s["engine"] == "openrouter" and not _of_chosen_model(s, stored):
+        # A voice of another OpenRouter model waits for its model to be
+        # chosen again: it could cost far more than the one chosen now.
+        return None
     if stored and split(stored)[0] in _OWN[s["engine"]] and not default_voice_problem(language, stored):
         # (A default whose engine does not speak the language can only come
         # from a file edited by hand, and is passed over: POST /voice/engine
         # refuses to save one.)
         return stored
     return None
+
+
+def _free_model(native: str | None) -> bool:
+    from voice.engines import openrouter
+
+    model = openrouter.BY_ID.get(openrouter.parts(native)[0])
+    return bool(model and model.free)
+
+
+def _of_chosen_model(s: dict, voice_id: str | None) -> bool:
+    from voice.engines import openrouter
+
+    engine, native = split(voice_id)
+    return engine == "openrouter" and openrouter.parts(native)[0] == openrouter.chosen_id(s)
 
 
 def _asked(s: dict, language: str, voice_id: str | None) -> tuple[str, str | None]:
@@ -281,12 +333,29 @@ def _asked(s: dict, language: str, voice_id: str | None) -> tuple[str, str | Non
 
 def is_paid(data_dir, language: str, voice_id: str | None = None) -> bool:
     """Whether a request for `voice_id` in `language` would be spoken by a
-    paid service (ElevenLabs). Contacts nothing, so a route can refuse a
-    paid call before one is made."""
+    service on the person's own account (ElevenLabs, or OpenRouter, its free
+    voices included). Contacts nothing, so a route can refuse a paid call
+    before one is made."""
+    return bool(paid_service(data_dir, language, voice_id))
+
+
+def paid_service(data_dir, language: str, voice_id: str | None = None) -> str:
+    """The service is_paid means: "elevenlabs", "openrouter" or ""."""
     s = voice_settings.load(data_dir)
     chosen = voice_id or _stored_default(s, language)
     engine = split(chosen)[0] if chosen else s["engine"]
-    return engine in CLOUD
+    return engine if engine in CLOUD else ""
+
+
+def paid_dub(data_dir, job: dict) -> set[str]:
+    """The services on the person's own account that a dubbing job (its
+    saved settings: "dub", "languages", "voices") would send its sentences
+    to. Empty for a job with no dub, and contacts nothing."""
+    if not job.get("dub") or job.get("stage") == "translate":
+        return set()
+    picked = job.get("voices") if isinstance(job.get("voices"), dict) else {}
+    return {paid_service(data_dir, c, picked.get(c) if isinstance(picked.get(c), str) else None)
+            for c in job.get("languages") or () if isinstance(c, str)} - {""}
 
 
 def route(data_dir, language: str, voice_id: str | None = None, strict: bool = False) -> Route:
@@ -296,14 +365,14 @@ def route(data_dir, language: str, voice_id: str | None = None, strict: bool = F
     VoiceError when nothing can: the chosen voice app is closed and standing
     in is not allowed ("not_running"), its address is not this PC
     ("not_local"), the built-in voice's files are missing ("files_missing"),
-    there is no voice for the language ("no_voice"), or ElevenLabs has no key
-    ("no_key").
+    there is no voice for the language ("no_voice"), ElevenLabs or OpenRouter
+    has no key ("no_key"), or OpenRouter's model is gone ("model_gone").
 
     `strict` (the voice-over tool): a closed voice app says so even when the
     person allowed the built-in voice to stand in (that switch is for dubs).
-    The built-in voice never stands in for ElevenLabs, strict or not.
+    The built-in voice never stands in for ElevenLabs or OpenRouter, strict or not.
     """
-    from voice.engines import elevenlabs, kokoro, openai_local, voicebox
+    from voice.engines import elevenlabs, kokoro, openai_local, openrouter, voicebox
 
     s = voice_settings.load(data_dir)
     engine, native = _asked(s, language, voice_id)
@@ -317,6 +386,11 @@ def route(data_dir, language: str, voice_id: str | None = None, strict: bool = F
             if not native:
                 raise VoiceError("Your ElevenLabs account has no voice for this language. Pick a voice in "
                                  "Settings.", "no_voice")
+    if engine == "openrouter":
+        if not openrouter.has_key(data_dir):
+            raise VoiceError(openrouter.NO_KEY_FIRST, "no_key")
+        native = native or openrouter.default_voice(s, language)
+        openrouter.check_voice(native, language)
     if engine in OPTIONAL:
         got = _optional_status(engine, s)
         name = ENGINE_NAMES[engine] if engine != "custom" else "Another local voice app"
@@ -374,6 +448,10 @@ def default_voice_problem(language: str, voice_id: str | None) -> str:
         return f"There is no Piper voice for {english_name(language)}."
     if engine == "voicebox" and language not in voicebox.LANGUAGES:
         return f"Voicebox does not speak {english_name(language)}."
+    if engine == "openrouter":
+        from voice.engines import openrouter
+
+        return openrouter.language_problem(_native, language)
     return ""
 
 
@@ -382,15 +460,24 @@ def default_voice_problem(language: str, voice_id: str | None) -> str:
 
 def _say(r: Route, s: dict, text: str, language: str, out: Path, voices_dir: Path, speed: float,
          seed: int | None, length_scale: float | None, data_dir=None, got: dict | None = None,
-         neighbours: tuple[str | None, str | None] = (None, None)) -> int:
+         neighbours: tuple[str | None, str | None] = (None, None), count: dict | None = None) -> int:
     """Speak with the route's engine; the sample rate. `got` (a dict) is
-    given ElevenLabs' character times as "alignment"."""
-    from voice.engines import elevenlabs, kokoro, openai_local, piper, voicebox
+    given ElevenLabs' character times as "alignment". `count` is given the
+    characters OpenRouter was sent as "sent"."""
+    from voice.engines import elevenlabs, kokoro, openai_local, openrouter, piper, voicebox
 
     pace = (1.0 / float(length_scale)) if length_scale else float(speed)
     if r.engine == "elevenlabs":
         rate, alignment = elevenlabs.speak(data_dir, text, language, r.native or "", out, speed=pace, seed=seed,
                                            previous_text=neighbours[0], next_text=neighbours[1])
+        if got is not None:
+            got["alignment"] = alignment
+        return rate
+    if r.engine == "openrouter":
+        # Word times only where someone reads them (speak()): not for a dub
+        # or a sample.
+        rate, alignment = openrouter.speak(data_dir, text, language, r.native or "", out, speed=pace,
+                                           timed=got is not None, count=count)
         if got is not None:
             got["alignment"] = alignment
         return rate
@@ -438,8 +525,9 @@ def speak(data_dir, text: str, language: str = "en", voice: str | None = None, s
     out = Path(out)
     out.parent.mkdir(parents=True, exist_ok=True)
     got: dict = {"timed": bool(timed)}
+    count: dict = {}
     rate = _say(r, s, text, language, out, _voices_dir(data_dir, voices_dir), speed, seed, None,
-                data_dir=data_dir, got=got, neighbours=(previous_text, next_text))
+                data_dir=data_dir, got=got, neighbours=(previous_text, next_text), count=count)
     _rate, seconds = wav.info(out)
     voice_id = r.voice_id
     if r.engine == "piper":
@@ -452,7 +540,8 @@ def speak(data_dir, text: str, language: str = "en", voice: str | None = None, s
         words = align.from_characters(alignment["characters"], alignment["starts"], alignment["ends"], seconds)
     elif got.get("kokoro_words"):
         words = align.offsets(text, align.settle(got["kokoro_words"], out))
-    return Spoken(out, rate, seconds, r.engine, voice_id, language, seed, r.note, words)
+    return Spoken(out, rate, seconds, r.engine, voice_id, language, seed, r.note, words, count.get("sent"),
+                  count.get("requests"))
 
 
 # ---- listing voices ---------------------------------------------------------
@@ -480,7 +569,7 @@ def voices(data_dir, language: str, engine: str | None = None, voices_dir: Path 
     and `message` says what to do, unless standing in is allowed, in which
     case the built-in voices are listed and `message` says so. `strict` (the
     voice-over tool): never the built-in voices in a closed app's place."""
-    from voice.engines import elevenlabs, openai_local, voicebox
+    from voice.engines import elevenlabs, openai_local, openrouter, voicebox
 
     s = voice_settings.load(data_dir)
     engine = engine if engine in voice_settings.ENGINES else s["engine"]
@@ -499,6 +588,16 @@ def voices(data_dir, language: str, engine: str | None = None, voices_dir: Path 
             from multilingual.languages import english_name
 
             message, code = f"Your ElevenLabs account has no voice for {english_name(language)}.", "no_voice"
+    elif engine == "openrouter":
+        # The chosen model's voices. Never the built-in voices in their place.
+        found = []
+        if not openrouter.has_key(data_dir):
+            message, code = openrouter.NO_KEY_FIRST, "no_key"
+        else:
+            try:
+                found = openrouter.voices(s, language)
+            except VoiceError as e:
+                message, code = e.plain, e.code
     else:
         try:
             found = voicebox.voices(language) if engine == "voicebox" else openai_local.voices(engine, s, language)
@@ -527,6 +626,15 @@ def voices(data_dir, language: str, engine: str | None = None, voices_dir: Path 
             # first voice is shown, so the picker names what will speak.
             ready_made = [v for v in found if v.get("category") == "premade"]
             default = (ready_made or found)[0]["id"]
+        elif engine == "openrouter":
+            # The voice that speaks (route), by the same steps. A stored one
+            # that OpenRouter dropped is not swapped for another: the person
+            # is asked to pick.
+            if _of_chosen_model(s, stored) and not default_voice_problem(language, stored):
+                message, code = openrouter.VOICE_GONE.format(
+                    name=openrouter.short_name(openrouter.chosen_id(s))), "no_voice"
+            else:
+                default = join(engine, openrouter.default_voice(s, language))
         else:
             ready = [v for v in found if v.get("ready", True)]
             default = (ready or found)[0]["id"]
@@ -549,7 +657,19 @@ def can_dub(data_dir, language: str) -> bool:
         from voice.engines import elevenlabs
 
         return elevenlabs.has_key(data_dir)
+    if engine == "openrouter":
+        return _openrouter_speaks(data_dir, language)
     return engine in ("voicestudio", "custom")
+
+
+def _openrouter_speaks(data_dir, language: str | None = None) -> bool:
+    """Whether OpenRouter has a key and a known model (one that speaks
+    `language`). No request."""
+    from voice.engines import openrouter
+
+    s = voice_settings.load(data_dir)
+    model = openrouter.BY_ID.get(openrouter.chosen_id(s))
+    return bool(model and (language is None or language in model.languages) and openrouter.has_key(data_dir))
 
 
 def dubbing_available(data_dir) -> bool:
@@ -560,6 +680,8 @@ def dubbing_available(data_dir) -> bool:
     engine = voice_settings.load(data_dir)["engine"]
     if engine == "elevenlabs":
         return elevenlabs.has_key(data_dir)
+    if engine == "openrouter":
+        return _openrouter_speaks(data_dir)
     return engine in OPTIONAL
 
 
@@ -582,14 +704,19 @@ class DubSpeaker:
         # by changing the finished sound's tempo instead (dub._fit).
         # ElevenLabs takes only 0.7x to 1.2x, and a second take would be paid
         # for twice: its takes are fitted the same way (design review C10).
-        self.paced = r.engine not in ("voicebox", "elevenlabs")
+        # The same for OpenRouter.
+        self.paced = r.engine not in ("voicebox", *CLOUD)
         # Why the last sentence that could not be spoken could not, in plain
         # words ("" while every sentence has been spoken). One such sentence
         # stops the language's dub (multilingual/dub.py).
         self.failed = ""
-        # Characters sent to a paid service (ElevenLabs) for this dub, so the
-        # job can say how many (review round 3). Sentences run in threads.
+        # Characters sent to a paid service (ElevenLabs, OpenRouter) for this
+        # dub, so the job can say how many (review round 3), those of a
+        # failed sentence that may have been billed included. Sentences run
+        # in threads.
         self.paid_chars = 0
+        self.paid_name = ENGINE_NAMES[r.engine] if r.engine in CLOUD else ""
+        self.paid_free = r.engine == "openrouter" and _free_model(r.native)
         self._paid_lock = threading.Lock()
 
     def _name(self) -> str:
@@ -602,15 +729,21 @@ class DubSpeaker:
     def say(self, text: str, out: Path, length_scale: float | None = None) -> bool:
         """Speak one sentence into `out`. False (and a printed reason) when
         it could not, as Piper's own speech step answers."""
+        if self.route.engine == "openrouter" and not any(c.isalnum() for c in text):
+            return False     # music notes, dots: nothing to say, so nothing to pay for
+        count: dict = {}
         try:
             _say(self.route, self._settings, text, self.language, Path(out), self._voices_dir, 1.0, None,
-                 length_scale, data_dir=self._data_dir)
+                 length_scale, data_dir=self._data_dir, count=count)
             if self.route.engine in CLOUD:
                 with self._paid_lock:
-                    self.paid_chars += len(text)
+                    self.paid_chars += count.get("sent", len(text))
         except VoiceError as e:
             print(f"      (speech failed: {e})")
             self.failed = str(e)
+            if e.sent:
+                with self._paid_lock:
+                    self.paid_chars += e.sent
             return False
         if not (Path(out).exists() and Path(out).stat().st_size > 0):
             self.failed = f"{self._name()} made no sound file."
@@ -684,6 +817,17 @@ def check_dub(data_dir, languages: list[str], voice_choice: dict | None = None) 
 # ---- hearing a voice --------------------------------------------------------
 
 
+_sample_locks: dict[str, threading.Lock] = {}
+_sample_locks_lock = threading.Lock()
+
+
+def _sample_lock(path: Path) -> threading.Lock:
+    """One lock for each sample file: asked for twice at once, a sample is
+    made (and paid for) once, and nobody writes it under somebody else."""
+    with _sample_locks_lock:
+        return _sample_locks.setdefault(str(path), threading.Lock())
+
+
 def preview(data_dir, language: str, voice: str | None = None, voices_dir: Path | None = None) -> Path:
     """A spoken sample of one voice, in the language being auditioned.
 
@@ -718,8 +862,9 @@ def preview(data_dir, language: str, voice: str | None = None, voices_dir: Path 
     # Never a file name built from the voice's id: a digest of it.
     digest = hashlib.sha256(f"{r.engine}\n{r.native}\n{language}".encode()).hexdigest()[:24]
     out = previews / f"voice_{r.engine}_{digest}.wav"
-    # ElevenLabs' sample is made once too: each one is paid for.
-    if r.engine in ("kokoro", "elevenlabs") and out.exists() and out.stat().st_size > 44:
-        return out
-    _say(r, voice_settings.load(data_dir), sample, language, out, vdir, 1.0, None, None, data_dir=data_dir)
+    with _sample_lock(out):
+        # A paid voice's sample is made once too: each one is paid for.
+        if r.engine in ("kokoro", *CLOUD) and out.exists() and out.stat().st_size > 44:
+            return out
+        _say(r, voice_settings.load(data_dir), sample, language, out, vdir, 1.0, None, None, data_dir=data_dir)
     return out
