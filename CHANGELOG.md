@@ -96,6 +96,12 @@ fixed were often broken in a way that only showed up on somebody else's machine.
 
 ### Fixed
 
+- **A translation that couldn't be made no longer looks finished.** When the AI wasn't running,
+  refused the key or was out of credit, translating, dubbing and exporting in other languages ended
+  as done with the original words kept as the "translation". Now the job stops and says why, and
+  nothing is saved or exported for that language. Text you already have translated still exports
+  without the AI.
+
 - **YouTube downloads no longer sit at one percentage forever.** When a download, or the look
   at the video before it, gets no data for a minute and a half, Clips Kitty now tries it once
   more over IPv4, carrying on from what it already downloaded, and the progress bar says

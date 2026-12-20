@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { SERVER_ID } from '../lib/agentModels'
 import { AI_CHANGED, openAISetup } from '../lib/aiSetup'
 import { api, type AgentModelList, type EditorShape } from '../lib/api'
 import {
@@ -556,10 +557,14 @@ export default function Assistant({
                 {' '}
                 <button
                   className="text-accent hover:underline"
-                  title={t('Opens Settings → AI, where you add your key or sign in.')}
+                  title={
+                    settingsFor === SERVER_ID
+                      ? t('Opens Settings at Local server, in Advanced settings.')
+                      : t('Opens Settings → AI, where you add your key or sign in.')
+                  }
                   onClick={() => openAISetup(settingsFor)}
                 >
-                  {t('Add your key in Settings')}
+                  {settingsFor === SERVER_ID ? t('Open Advanced settings') : t('Add your key in Settings')}
                 </button>
               </>
             )}

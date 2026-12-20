@@ -5,14 +5,16 @@ of their clip still has to write a Spanish title and description, which is
 exactly what they can't do if they don't speak it. This writes a ready-to-
 paste post text file per language beside the video.
 
-Falls back to the original text on any failure — a post in the wrong
-language is still publishable, a crash is not.
+An answer that can't be read keeps the original text — a post in the wrong
+language is still publishable, a crash is not. An AI that could not be
+reached or refused raises its plain reason instead (multilingual/translate.py).
 """
 
 import re
 from pathlib import Path
 
 from multilingual.languages import prompt_name
+from multilingual.translate import ai_error
 
 _PROMPT = Path(__file__).parent.parent / "config" / "prompts" / "translate_metadata.txt"
 
@@ -25,7 +27,8 @@ def translate_metadata(
     llm,
     terms: list[str] | None = None,
 ) -> dict:
-    """{"title", "description", "hashtags"} rendered in `target`."""
+    """{"title", "description", "hashtags"} rendered in `target`. Raises
+    LLMError when the AI could not be reached or refused."""
     out = {"title": title, "description": description, "hashtags": list(hashtags)}
     try:
         prompt = (
@@ -45,6 +48,9 @@ def translate_metadata(
         if parsed.get("hashtags"):
             out["hashtags"] = parsed["hashtags"][:6]
     except Exception as e:
+        failure = ai_error(e)
+        if failure is not None:
+            raise failure from e
         print(f"      (post text kept in the original language: {e})")
     return out
 

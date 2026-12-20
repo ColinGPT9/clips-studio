@@ -178,6 +178,9 @@ def _int(value) -> int:
 
 LOCAL_MAX_BYTES = 8 * 1024 * 1024
 LOCAL_CONNECT_SECONDS = 5
+# Nothing has to load for a server to list its models, so it isn't given the
+# minutes an answer gets.
+LOCAL_LIST_SECONDS = 15
 
 # What a job, AI Chat and preflight say. Never the address: a job's error is
 # kept in Activity and the log, and can end up in a problem report.
@@ -188,10 +191,14 @@ NOT_RUNNING_AT = ("Couldn't reach a local server at {where}. Open LM Studio (or 
                   "server, then press Test again.")
 TOO_SLOW = ("Your local server took too long to answer. The model may be too big for this computer; "
             "try a smaller one.")
+LIST_TOO_SLOW = ("Your local server accepted the connection but didn't list its models. Restart the server in your "
+                 "server app, then try again.")
 REDIRECTED = "The server sent the request somewhere else, so it was stopped."
 TOO_BIG = "Your local server sent back more than Clips Kitty reads, so the answer was stopped."
 KEY_REFUSED = ("Your local server asked for a key and didn't accept this one. Check the key in your "
                "server's settings.")
+KEY_NEEDED = ("Your local server needs a key and none is saved. Tick \"This server needs a key\" in Settings > "
+              "Advanced settings and enter it.")
 MODEL_NOT_FOUND = ("Your local server doesn't have this model. Pick a model from the list in Settings > "
                    "Advanced settings.")
 NOT_OPENAI = ("Something answered there, but not like an OpenAI-compatible server. Check the address "
@@ -306,7 +313,8 @@ def _send_local(spec: ProviderSpec, key: str, method: str, path: str, *,
                 json_body: dict | None = None, params: dict | None = None) -> dict:
     url = spec.base_url.rstrip("/") + path
     headers = {**({"Authorization": f"Bearer {key}"} if key else {}), **spec.extra_headers()}
-    read_seconds = spec.timeout or TIMEOUT
+    listing = method == "GET" and path == spec.models_path
+    read_seconds = LOCAL_LIST_SECONDS if listing else spec.timeout or TIMEOUT
     error: LLMError | None = None
     for attempt in range(1, ATTEMPTS + 1):
         try:
@@ -315,7 +323,7 @@ def _send_local(spec: ProviderSpec, key: str, method: str, path: str, *,
         except requests.exceptions.ConnectTimeout:
             raise LLMError("network", NOT_RUNNING) from None
         except requests.Timeout:
-            raise LLMError("provider_down", TOO_SLOW) from None
+            raise LLMError("provider_down", LIST_TOO_SLOW if listing else TOO_SLOW) from None
         except TooBig:
             raise LLMError("bad_response", TOO_BIG) from None
         except requests.RequestException:
@@ -344,7 +352,7 @@ def local_error_from(spec: ProviderSpec, status: int, body, path: str = "", key:
     detail = redact_secrets(detail).strip()[:240]
     low = detail.lower()
     if status in (401, 403):
-        return LLMError("invalid_key", KEY_REFUSED)
+        return LLMError("invalid_key", KEY_REFUSED if key else KEY_NEEDED)
     if "max_tokens" in low or "max_completion_tokens" in low or "max tokens" in low:
         # The output limit itself (AI Chat and generate ask again lower).
         return LLMError("rejected", REFUSED + _said(detail))

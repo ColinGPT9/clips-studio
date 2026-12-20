@@ -856,10 +856,10 @@ an answer (`has_key`, `key_tail` only).
 | Route | What it does |
 |---|---|
 | `GET /ai/local-server` | `{"address", "default_address", "model", "in_use", "has_key", "key_tail", "tested", "privacy", "loopback"}`. `tested` is the last Test per model: `{"json", "tools", "short", "at"}` (`short`: its context length was too short). |
-| `PUT /ai/local-server` `{"address"?, "model"?}` | Saves them. Only `http://` on loopback (127.x, `localhost`, `::1`), 10.x, 172.16-31.x, 192.168.x or a `*.local` name with at least one such address (the request goes to that address; the name's other ones are never used); anything else is `400` with a plain sentence. With `/v1` added when no path is given. |
+| `PUT /ai/local-server` `{"address"?, "model"?}` | Saves them. Only `http://` on loopback (127.x, `localhost`, `::1`), 10.x, 172.16-31.x, 192.168.x or a `*.local` name with at least one such address (the request goes to that address; the name's other ones are never used); anything else is `400` with a plain sentence, and so is a name no computer on the network answers to. With `/v1` added when no path is given. A new host or port is another server: the saved key and every `tested` result are forgotten. |
 | `PUT /ai/local-server/key` `{"api_key"}` | Saves the optional key. |
 | `DELETE /ai/local-server/key` | Removes it. |
-| `GET /ai/local-server/models` | `{"models": [{"id", "name", "tools"}], "notice", "note"}` from the server's `/models`; `409` when nothing answers. `notice` is a sentence when the saved model is not in the list, or when the server lists models but none has a usable name (letters, numbers and `._:/@+-`), else `""`. `note` is a sentence when only some were left out for their names, else `""`. |
+| `GET /ai/local-server/models` | `{"models": [{"id", "name", "tools"}], "notice", "note"}` from the server's `/models`; `409` when nothing answers, `400` when the list doesn't come within 15 seconds. `notice` is a sentence when the saved model is not in the list, or when the server lists models but none has a usable name (letters, numbers and `._:/@+-`), else `""`. `note` is a sentence when only some were left out for their names, else `""`. |
 | `POST /ai/local-server/test` `{"model"?}` | `{"ok", "steps": [{"id": "reachable" \| "models" \| "json" \| "tools", "ok", "message"}], "summary"}`. Spends one clip-picking answer (a prompt of some 5,700 tokens) and one AI Chat turn with its whole tool list on the server, so a context length that is too short fails here even when the server cuts the prompt without an error. |
 | `POST /ai/local-server/use` `{"on"}` | On: `model` becomes `local_server/<model>` and the previous choice is remembered. Off: back to it (or Ollama when its key or sign-in has gone). Answers with `GET /ai`'s body. |
 
@@ -867,7 +867,9 @@ While it is in use, `GET /ai` has `"active": {"provider": "local_server", "model
 "server": true}` and `"local_server": {"label", "model", "in_use": true}`. `POST /ai/activate` and
 `POST /models/activate` refuse a `local_server` choice (`400`): only the switch turns it on. A
 server that is not running fails a job before anything is downloaded, with a plain message, and
-nothing falls back to another AI.
+nothing falls back to another AI. A job that translates, dubs or exports in other languages fails
+with the plain reason too when any AI, this one, Ollama or a cloud one, could not be reached or
+refused: the original words are never saved as a translation.
 
 ## Languages and export
 

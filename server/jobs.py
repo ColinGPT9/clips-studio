@@ -763,6 +763,8 @@ class Worker(threading.Thread):
         voice_checked = False
         dub_problems: list[str] = []
         stale: list[str] = []       # clips whose caption words changed while they were translating
+        ai_failed: list = []        # why the AI could not translate (LLMError), across the clips
+        saved = 0
 
         def reporter(index: int):
             """Per-clip progress folded into one 0..1 bar across the batch, so
@@ -821,8 +823,10 @@ class Worker(threading.Thread):
                 results = publish.translate_only(
                     lines, languages, llm,
                     terms=terms, source_language=src_lang, post=post, keep=keep,
-                    on_progress=on_progress,
+                    on_progress=on_progress, failed=ai_failed,
                 )
+                if ai_failed and not results:
+                    continue
                 # Read again just before saving: an editor export taken in
                 # meanwhile may have given the clip new caption words (KC,
                 # kitty_editor.intake.follow_captions). Translations of the
@@ -839,6 +843,7 @@ class Worker(threading.Thread):
                         _json.dumps(entry["lines"], ensure_ascii=False),
                         _json.dumps(entry.get("post") or {}, ensure_ascii=False),
                     )
+                saved += len(results)
                 print(f"      Translated clip {clip_id} into {len(results)} language(s) — ready to review")
                 continue
 
@@ -888,16 +893,32 @@ class Worker(threading.Thread):
                 style=payload.get("style") or None,
                 on_progress=on_progress,
                 problems=dub_problems,
+                failed=ai_failed,
             )
         if stage != "translate":
             print(f"      Multilingual publish complete: {len(written)} file(s) in {folder}")
+        stale_text = ""
         if stale:
             # The other clips' translations are saved; the job says which
             # were not, so the person translates them again from the new words.
             names = ", ".join(f'"{name}"' for name in stale)
-            raise RuntimeError(
+            stale_text = (
                 f"The captions of {names} were changed in the editor while translating, so those "
                 "translations were not saved. Translate again to use the new words.")
+        if ai_failed:
+            # The AI could not be reached or refused. The original words are
+            # never kept as if they were a translation; what was finished is.
+            from llm.providers.base import LLMError
+
+            said = [e.message for e in ai_failed]
+            if saved:
+                said.append("The translations finished before that are saved.")
+            if written:
+                said.append("The other files were made.")
+            raise LLMError(ai_failed[0].kind, " ".join(dict.fromkeys(
+                [*said, *([stale_text] if stale_text else []), *dub_problems])))
+        if stale_text:
+            raise RuntimeError(stale_text)
         if dub_problems:
             # A voice the person picked could not speak (their voice app was
             # closed during the job, say). The other files are written; the
@@ -1192,7 +1213,7 @@ class Worker(threading.Thread):
         try:
             target = ls.target_in_use(llm_cfg.get("data_dir"))
         except ls.NotAllowed as e:
-            raise LLMError("not_configured", str(e)) from None
+            raise LLMError(e.kind, str(e)) from None
         if not ls.reachable(target):
             raise LLMError("network", http.NOT_RUNNING)
 

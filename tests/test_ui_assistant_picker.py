@@ -337,3 +337,11 @@ def test_changing_the_source_does_not_change_the_model(tmp_path):
     assert "t('Choose a model')" in picker
     # The source follows the model only when the model itself changes.
     assert "if (shownFor.current === value) return" in picker
+
+
+def test_a_local_server_refusal_does_not_ask_for_a_key():
+    """AI Chat's link under a refusal opens Advanced settings for the local
+    server (#363); "Add your key" is for the providers."""
+    src = (Path(__file__).resolve().parents[1] / "ui/src/renderer/src/components/Assistant.tsx").read_text(
+        encoding="utf-8")
+    assert "settingsFor === SERVER_ID ? t('Open Advanced settings') : t('Add your key in Settings')" in src

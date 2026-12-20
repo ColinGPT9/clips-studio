@@ -18,10 +18,11 @@ import threading
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+from llm.providers.base import LLMError
 from multilingual.languages import english_name, is_supported
 from multilingual.metadata import translate_metadata, write_post_file
 from multilingual.subtitles import write_srt, write_vtt
-from multilingual.translate import translate_lines
+from multilingual.translate import ai_is_out, translate_lines
 
 
 def translate_only(
@@ -33,6 +34,7 @@ def translate_only(
     post: dict | None = None,
     on_progress=None,
     keep: set[str] | None = None,
+    failed: list[LLMError] | None = None,
 ) -> dict[str, dict]:
     """Translate captions (and post text) without writing a single file.
 
@@ -42,23 +44,36 @@ def translate_only(
 
     `keep` lists languages a human has already corrected — those are left
     alone, because re-running the model over approved text would silently
-    throw the corrections away."""
+    throw the corrections away.
+
+    `failed` is filled with why the AI could not translate (it could not be
+    reached, or refused): what it didn't translate is not in the result. Once
+    the AI is out of reach no other language is tried, in this call or a later
+    one given the same list. Without a list, the reason is raised."""
     out: dict[str, dict] = {}
     todo = [
         c for c in languages
         if c != source_language and is_supported(c) and c not in (keep or set())
     ]
+    ai_failed = failed if failed is not None else []
     for done, code in enumerate(todo):
+        if ai_is_out(ai_failed):
+            break
         try:
             if on_progress:
                 on_progress(f"Translating to {english_name(code)}", done, len(todo))
             entry: dict = {"lines": translate_lines(lines, code, llm, terms=terms)}
+            out[code] = entry
             if post is not None:
                 entry["post"] = translate_metadata(
                     post.get("title", ""), post.get("description", ""),
                     post.get("hashtags", []), code, llm, terms=terms,
                 )
-            out[code] = entry
+        except LLMError as e:
+            if failed is None:
+                raise
+            failed.append(e)
+            print(f"      ({english_name(code)} not translated: {e})")
         except Exception as e:  # one language failing must not stop the rest
             print(f"      ({english_name(code)} failed: {e})")
     if on_progress:
@@ -96,6 +111,7 @@ def publish(
     pre_translated: dict[str, dict] | None = None,
     style: dict | None = None,
     problems: list[str] | None = None,  # filled with why a picked voice could not dub
+    failed: list[LLMError] | None = None,  # filled with why the AI could not translate (translate_only)
 ) -> list[str]:
     """Write subtitle files for each language. Returns the paths written.
 
@@ -109,7 +125,9 @@ def publish(
     Reels, Shorts).
 
     A language that fails is skipped with a message — the others still get
-    written, so one bad translation never costs the whole batch."""
+    written, so one bad translation never costs the whole batch. The missing
+    text is translated first: when the AI could do none of it, nothing is
+    written at all."""
     out_dir.mkdir(parents=True, exist_ok=True)
     written: list[str] = []
 
@@ -136,6 +154,43 @@ def publish(
             done = min(spent, units)
         if on_progress:
             on_progress(label, done, units)
+
+    # ---- phase 1: text, one language at a time -------------------------
+    # The model is a single GPU-bound resource; asking it for several
+    # languages at once queues them anyway and just costs VRAM. On an export
+    # this phase is usually free, because the text was translated during the
+    # review step and comes in through pre_translated.
+    ai_failed = failed if failed is not None else []
+    ready_text: dict[str, list[dict]] = {}
+    ready_post: dict[str, dict] = {}
+    for code in targets:
+        ready = (pre_translated or {}).get(code) or {}
+        try:
+            if ready.get("lines"):
+                ready_text[code] = ready["lines"]
+            elif ai_is_out(ai_failed):
+                continue
+            else:
+                step(f"Translating to {english_name(code)}")
+                ready_text[code] = translate_lines(lines, code, llm, terms=terms)
+                step(f"Translated {english_name(code)}", 2)
+            if want_post and post is not None:
+                if ready.get("post"):
+                    ready_post[code] = ready["post"]
+                elif not ai_is_out(ai_failed):
+                    ready_post[code] = translate_metadata(
+                        post.get("title", ""), post.get("description", ""),
+                        post.get("hashtags", []), code, llm, terms=terms,
+                    )
+        except LLMError as e:
+            if failed is None:
+                raise
+            failed.append(e)
+            print(f"      ({english_name(code)} not translated: {e})")
+        except Exception as e:  # one language failing must not stop the rest
+            print(f"      ({english_name(code)} failed: {e})")
+    if targets and not ready_text and ai_failed:
+        return written
 
     # One caption-free re-render serves every language's burn, and is also
     # the video the dub is laid over.
@@ -187,31 +242,16 @@ def publish(
         if want_post and post is not None:
             written.append(str(write_post_file(post, out_dir / f"{stem}.{source_language}.txt")))
 
-    # ---- phase 1: text, one language at a time -------------------------
-    # The model is a single GPU-bound resource; asking it for several
-    # languages at once queues them anyway and just costs VRAM. On an export
-    # this phase is usually free, because the text was translated during the
-    # review step and comes in through pre_translated.
-    ready_text: dict[str, list[dict]] = {}
     for code in targets:
+        if code not in ready_text:
+            continue
         try:
-            ready = (pre_translated or {}).get(code) or {}
-            if ready.get("lines"):
-                ready_text[code] = ready["lines"]
-            else:
-                step(f"Translating to {english_name(code)}")
-                ready_text[code] = translate_lines(lines, code, llm, terms=terms)
-                step(f"Translated {english_name(code)}", 2)
             if want_subtitles:
                 written.append(str(write_srt(ready_text[code], out_dir / f"{stem}.{code}.srt")))
                 written.append(str(write_vtt(ready_text[code], out_dir / f"{stem}.{code}.vtt")))
                 print(f"      Subtitles written: {english_name(code)}")
-            if want_post and post is not None:
-                meta = ready.get("post") or translate_metadata(
-                    post.get("title", ""), post.get("description", ""),
-                    post.get("hashtags", []), code, llm, terms=terms,
-                )
-                written.append(str(write_post_file(meta, out_dir / f"{stem}.{code}.txt")))
+            if code in ready_post:
+                written.append(str(write_post_file(ready_post[code], out_dir / f"{stem}.{code}.txt")))
         except Exception as e:  # one language failing must not stop the rest
             print(f"      ({english_name(code)} failed: {e})")
 

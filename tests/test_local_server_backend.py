@@ -85,6 +85,10 @@ def test_key_sent_as_bearer_when_saved(data, standin):
     backend = point(data, s.address)
     with pytest.raises(LLMError) as e:
         backend.generate("x")
+    assert e.value.message == http.KEY_NEEDED  # none is saved
+    keys.save_key(data, "local_server", "another-key")
+    with pytest.raises(LLMError) as e:
+        backend.generate("x")
     assert e.value.message == http.KEY_REFUSED
     keys.save_key(data, "local_server", KEY)
     assert backend.generate("x")
@@ -123,6 +127,16 @@ def test_slow_server_says_too_slow_once(data, standin, monkeypatch):
     with pytest.raises(LLMError) as e:
         backend.generate("x")
     assert e.value.message == http.TOO_SLOW
+    assert len(s.requests) == 1
+
+
+def test_listing_models_gives_up_soon_with_its_own_words(data, standin, monkeypatch):
+    """Nothing loads to list the models: 15 seconds, not an answer's minutes."""
+    assert http.LOCAL_LIST_SECONDS == 15 < ls.SPEC.timeout
+    monkeypatch.setattr(http, "LOCAL_LIST_SECONDS", 0.3)
+    s = standin("slow")
+    ls.update(data, address=s.address, model="standin-small")
+    assert ls.run_test(data)["summary"] == http.LIST_TOO_SLOW
     assert len(s.requests) == 1
 
 
@@ -507,6 +521,8 @@ def test_a_server_whose_model_names_cannot_be_used_is_not_called_empty(data, sta
 def test_test_button_key_refused(data, standin):
     s = standin("needs_key")
     ls.update(data, address=s.address, model="standin-small")
+    assert ls.run_test(data)["summary"] == http.KEY_NEEDED
+    keys.save_key(data, "local_server", "another-key")
     assert ls.run_test(data)["summary"] == http.KEY_REFUSED
     keys.save_key(data, "local_server", KEY)
     assert ls.run_test(data)["ok"] is True

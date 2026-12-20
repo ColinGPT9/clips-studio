@@ -637,11 +637,17 @@ then press **Test** again. A longer one uses more graphics memory.
 - If your server stops while a video is being clipped, the job stops and says the server isn't
   answering. Clips Kitty never switches to another AI by itself. Start the server and make clips
   again; a watched channel tries again later by itself.
+- Translating and dubbing stop the same way when the server isn't running or refuses the key, and the
+  original words are never saved as if they were a translation. Text you already have translated can
+  still be exported with the server off.
 - If the model keeps answering in a form Clips Kitty can't read, the job stops and says so instead
   of making clips at random.
 - Two things keep their own AI, as they do when you use cloud AI: Marketplace pipelines (their
   titles fall back to plain ones) and the clip-update texts, which keep using a Gemma model in
   Ollama if one is installed.
+- The key and the Test results belong to one server: enter another address or port and Clips Kitty
+  forgets them, so the key never goes to a server it wasn't meant for. Enter the new one's key if it
+  has one, and press **Test** again.
 - If you change the address and the new server doesn't have the model you picked, the section says
   so. Pick one from the list; Clips Kitty doesn't choose another by itself.
 - Settings like the model's context length or graphics card use are set in your server app, not in

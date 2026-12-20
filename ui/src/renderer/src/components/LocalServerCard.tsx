@@ -31,6 +31,8 @@ export default function LocalServerCard(): JSX.Element {
   const [note, setNote] = useState('')
   const [needsKey, setNeedsKey] = useState(false)
   const [key, setKey] = useState('')
+  // The saved key was for the address before this one, so the engine forgot it.
+  const [keyGone, setKeyGone] = useState(false)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [testing, setTesting] = useState(false)
@@ -145,6 +147,7 @@ export default function LocalServerCard(): JSX.Element {
       .saveLocalServer({ address: value })
       .then((next) => {
         shown.current = next.address
+        setKeyGone(view.has_key && !next.has_key)
         setView(next)
         tellTheApp()
       })
@@ -170,7 +173,10 @@ export default function LocalServerCard(): JSX.Element {
       if (!(await addressSaved())) return
       setError('')
       setResult(null)
-      setResult(await api.testLocalServer())
+      const at = shown.current
+      const answer = await api.testLocalServer()
+      // The address can be changed while a Test runs: this is about the old one.
+      if (shown.current === at) setResult(answer)
       tellTheApp() // green or not; this section's own "Last test" follows too
     } catch (e) {
       setError(message(e))
@@ -267,6 +273,11 @@ export default function LocalServerCard(): JSX.Element {
                 {t('Save')}
               </button>
             </div>
+          )}
+          {needsKey && keyGone && !view.has_key && (
+            <p className="text-xs text-muted">
+              {t('The saved key was for the other address, so it was removed. Enter the key for this one.')}
+            </p>
           )}
 
           <div className="flex gap-2 items-center">
