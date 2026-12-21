@@ -224,6 +224,13 @@ def export_vision_onnx() -> None:
     (requirements-export.txt); the spec keeps both out of the installer."""
     print("    ONNX copies of the YOLO weights: exporting and checking against config/vision-onnx.json")
     run([sys.executable, str(ROOT / "scripts" / "export_vision_onnx.py")], ROOT, "YOLO ONNX export")
+    # Speaker detection's copy (video/asd.py), the same way; the script skips
+    # it when the TalkNet weights are not here (an optional download).
+    print("    ONNX copy of the speaker-detection model: exporting and checking against config/talknet-onnx.json")
+    run([sys.executable, str(ROOT / "scripts" / "export_talknet_onnx.py")], ROOT, "TalkNet ONNX export")
+    # Game sounds' copy (analysis/panns.py), the same again.
+    print("    ONNX copy of the game-sound model: exporting and checking against config/panns-onnx.json")
+    run([sys.executable, str(ROOT / "scripts" / "export_panns_onnx.py")], ROOT, "PANNs ONNX export")
 
 # The animations' folders, copied from vendor/ into build/ in the installed
 # layout and checked against their pins; release_bundles then refuses to pack
@@ -257,8 +264,8 @@ def freeze_backend() -> None:
         sys.exit(f"\nExpected {exe} but it wasn't produced.")
     missing = missing_vision_onnx(BACKEND_OUT)
     if missing:
-        sys.exit(f"\nThe frozen engine has no {', '.join(missing)}: AMD and Intel cards would track on "
-                 "the processor. Check the ONNX copies section of clips-studio.spec.")
+        sys.exit(f"\nThe frozen engine has no {', '.join(missing)}: AMD and Intel cards would run tracking, "
+                 "speaker detection or game sounds on the processor. Check the ONNX copies section of clips-studio.spec.")
     total = sum(f.stat().st_size for f in BACKEND_OUT.rglob("*") if f.is_file())
     print(f"    backend: {exe} ({total / 1e9:.2f} GB unpacked)")
 
@@ -266,7 +273,8 @@ def freeze_backend() -> None:
 def missing_vision_onnx(dist: Path) -> list[str]:
     """The ONNX copies of the YOLO weights (and the manifest the app checks
     them against) that a frozen engine in `dist` lacks. E-BARD's copy only
-    when its .pt went in too. PyInstaller puts data files in _internal/."""
+    when its .pt went in too, and TalkNet's and PANNs' only when their weights did.
+    PyInstaller puts data files in _internal/."""
     import json
 
     record = json.loads((ROOT / "config" / "vision-onnx.json").read_text(encoding="utf-8"))["models"]
@@ -275,7 +283,14 @@ def missing_vision_onnx(dist: Path) -> list[str]:
         return (dist / rel).is_file() or (dist / "_internal" / rel).is_file()
 
     wanted = [name for name, entry in record.items() if entry.get("required") or has(entry["source"])]
-    return [rel for rel in [*wanted, "config/vision-onnx.json"] if not has(rel)]
+    wanted.append("config/vision-onnx.json")
+    # Speaker detection's and game sounds' copies and manifests, when their weights went in.
+    for manifest in ("talknet-onnx.json", "panns-onnx.json"):
+        models = json.loads((ROOT / "config" / manifest).read_text(encoding="utf-8"))["models"]
+        for name, entry in models.items():
+            if has(entry["source"]):
+                wanted += [name, f"config/{manifest}"]
+    return [rel for rel in dict.fromkeys(wanted) if not has(rel)]
 
 
 def smoke_test_backend() -> None:

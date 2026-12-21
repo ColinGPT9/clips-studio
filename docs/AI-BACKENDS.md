@@ -33,12 +33,22 @@ anywhere, and there is nothing to pay. On a computer with a capable graphics
 card this is the best fit for Clips Kitty, and it stays the default.
 
 The Models page lists the local models, recommends one for your graphics card,
-and warns you when a model is too big for it. VRAM is read from NVIDIA CUDA, or
-from Intel XPU when running from source with Intel's PyTorch. Ollama can use
-NVIDIA and AMD cards, and Intel cards only through its experimental Vulkan
-backend when that is turned on (otherwise Ollama runs on the CPU there); the
-tracking models use CUDA, or Intel XPU from source only (the installed app ships CUDA PyTorch). Local Whisper is the exception: its
-engine has no Intel or AMD GPU path, so transcription stays on the CPU there.
+and warns you when a model is too big for it. VRAM is read from NVIDIA CUDA,
+from Windows for AMD and Intel cards, or from Intel XPU when running from source
+with Intel's PyTorch.
+
+What runs on the card:
+
+- **The language model:** Ollama, on NVIDIA cards through CUDA and on AMD and
+  Intel cards through Vulkan.
+- **Tracking, speaker detection and game sounds:** CUDA on NVIDIA cards, DirectML
+  on AMD and Intel cards in the installed app, or Intel XPU when running from
+  source with Intel's PyTorch.
+- **Speech-to-text:** CUDA on NVIDIA cards. On AMD and Intel cards it runs through
+  DirectML once its model is downloaded (Settings, under Setup, 1.95 GB); until
+  then it runs on the processor.
+
+AMD and Intel cards are tested by the people who own them, not by the developer.
 
 ## 2. OpenRouter: recommended cloud AI
 

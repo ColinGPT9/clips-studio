@@ -182,8 +182,9 @@ def onnx_weights(name: str) -> str | None:
     """An absolute path to the ONNX copy of YOLO weights `name` ("yolov8n.pt"
     or "yolov8n.onnx"), or None when it is not here.
 
-    The copies AMD and Intel cards run through DirectML (core/yolo.py), made
-    by scripts/export_vision_onnx.py and bundled beside the .pt files. Looked
+    The copies AMD and Intel cards run through DirectML (core/yolo.py, and
+    core/dml.verified_copy for TalkNet and PANNs), made by the
+    scripts/export_*_onnx.py scripts and bundled beside the weights. Looked
     for in the same places as yolo_weights(). Never a bare name: there is
     nothing to download, so a missing copy means the .pt on the processor.
     """
