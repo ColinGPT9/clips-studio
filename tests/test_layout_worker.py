@@ -32,6 +32,13 @@ def _wait(check, seconds=10.0):
     return False
 
 
+def _told(env, job_id, status):
+    """The app was told how the job ended. The worker writes the database
+    first and tells the app right after, so this waits for the second part."""
+    return _wait(lambda: any(e.get("type") == "job" and e.get("job_id") == job_id and e["status"] == status
+                             for e in list(env.events)))
+
+
 @pytest.fixture
 def env(tmp_path, monkeypatch):
     worker = jobs.Worker({"paths": {"data_dir": str(tmp_path)}})
@@ -109,6 +116,7 @@ def test_a_layout_change_runs_while_a_video_holds_the_pipeline_worker(env):
     # Its events carry its own job, never the video's.
     mine = [e for e in env.events if e.get("type") == "progress" and e.get("stage") == "editor_layout"]
     assert mine and all(e["job_id"] == layout for e in mine)
+    assert _told(env, layout, "done")
     done = [e for e in env.events if e.get("type") == "job" and e.get("job_id") == layout]
     assert [e["status"] for e in done] == ["running", "done"]
     # Tagged as a Layout change, so the app's processing bar (jobProgress.ts
@@ -157,8 +165,7 @@ def test_a_cancelled_layout_change_ends_cancelled(env):
     layout = env.add_layout()
     assert _wait(lambda: env.status(layout) == "cancelled")
     assert env.db.get_job(layout)["error"] == "Cancelled by user"
-    assert any(e.get("type") == "job" and e.get("job_id") == layout and e["status"] == "cancelled"
-               for e in env.events)
+    assert _told(env, layout, "cancelled")
 
 
 def test_cancelling_the_video_being_processed_never_stops_a_layout_change(env):
@@ -198,6 +205,7 @@ def test_a_failed_layout_change_says_why_and_the_next_one_still_runs(env):
     bad = env.add_layout("bad")
     assert _wait(lambda: env.status(bad) == "failed")
     assert env.db.get_job(bad)["error"] == "This clip isn't in Clips Kitty any more."
+    assert _told(env, bad, "failed")
     ended = [e for e in env.events if e.get("type") == "job" and e.get("job_id") == bad and e["status"] == "failed"]
     assert ended and ended[0]["error"] == "This clip isn't in Clips Kitty any more."
     good = env.add_layout("good")
