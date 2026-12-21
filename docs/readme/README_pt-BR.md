@@ -353,7 +353,7 @@ para Mac e o mantenedor não tem um Mac para testar. Veja
 
 Rodar a partir do código-fonte exige as coisas que o instalador traria para você:
 
-- **Python 3.11** (no 3.10, e no 3.13 ou mais novo, nem todas as bibliotecas instalam) e **Node.js 22.12+**. Instale o Python 3.11 com `winget install Python.Python.3.11`.
+- **Python 3.11** (no 3.10, e no 3.13 ou mais novo, nem todas as bibliotecas instalam) e **Node.js 22.19+**. Instale o Python 3.11 com `winget install Python.Python.3.11`.
 - **[FFmpeg](https://ffmpeg.org/download.html) 5.1 ou mais novo**, ou `python scripts/fetch_ffmpeg.py` para a versão testada 8.1.2
 - **[Ollama](https://ollama.com)** com um modelo baixado: `ollama pull gemma:7b`
 - **Windows 10 22H2 ou 11, x64**, e uma CPU com **AVX2**
@@ -409,7 +409,7 @@ $env:CLIPS_KITTY_EDITOR_DIR = "C:\clips-kitty-editor"    # o editor descompactad
 npm run dev        # abre o app de desktop Clips Kitty
 ```
 
-- **Clips Kitty Editor:** baixe `clips-kitty-editor-windows-x86_64.zip` em [Releases](https://github.com/ColinGPT9/clips-studio/releases) e descompacte. `CLIPS_KITTY_EDITOR_DIR` é essa pasta, a que tem `clips-kitty-editor.exe`.
+- **Clips Kitty Editor:** baixe `clips-kitty-editor-windows-x86_64.zip` em [Releases](https://github.com/ColinGPT9/clips-kitty-editor/releases) e descompacte. `CLIPS_KITTY_EDITOR_DIR` é essa pasta, a que tem `clips-kitty-editor.exe`.
 - Use uma pasta com caminho curto e fora do OneDrive, como `C:\clips-studio`.
 - O antivírus ou o Controle Inteligente de Aplicativos (Smart App Control) podem bloquear `api.exe`, `ollama.exe` ou o editor. Se uma parte não abrir, libere-a ali.
 - Da próxima vez, abra o PowerShell em `C:\clips-studio`, rode de novo as linhas `Set-ExecutionPolicy`, `Activate.ps1` e `$env:CLIPS_KITTY_EDITOR_DIR`, depois `cd ui` e `npm run dev`.
@@ -724,7 +724,7 @@ torch` te dá a versão **só para CPU**. Para NVIDIA:
 
 ```bash
 pip uninstall torch torchvision -y
-pip install torch torchvision --index-url https://download.pytorch.org/whl/cu130
+pip install torch==2.13.0 torchvision==0.28.0 --index-url https://download.pytorch.org/whl/cu130
 ```
 
 **Quais placas usam a GPU:** série GTX 16, série RTX 20 e tudo o que é mais novo, incluindo a

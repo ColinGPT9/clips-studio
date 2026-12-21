@@ -369,7 +369,7 @@ varsa ve yardım etmek istiyorsanız
 Kaynaktan çalıştırmak için, kurulum programının normalde sizin için paketlediği şeyler
 gerekir:
 
-- **Python 3.11** (3.10 ile 3.13 ve sonrası her kütüphaneyi kuramaz) ve **Node.js 22.12+**. Python 3.11'i `winget install Python.Python.3.11` ile kurabilirsiniz.
+- **Python 3.11** (3.10 ile 3.13 ve sonrası her kütüphaneyi kuramaz) ve **Node.js 22.19+**. Python 3.11'i `winget install Python.Python.3.11` ile kurabilirsiniz.
 - **[FFmpeg](https://ffmpeg.org/download.html) 5.1 veya daha yenisi**, ya da test edilmiş 8.1.2 için `python scripts/fetch_ffmpeg.py`
 - Bir model indirilmiş **[Ollama](https://ollama.com)**: `ollama pull gemma:7b`
 - **Windows 10 22H2 veya 11, x64** ve **AVX2** destekli bir işlemci
@@ -426,7 +426,7 @@ $env:CLIPS_KITTY_EDITOR_DIR = "C:\clips-kitty-editor"    # açılmış editör, 
 npm run dev        # Clips Kitty masaüstü uygulamasını açar
 ```
 
-- **Clips Kitty Editor:** [Releases](https://github.com/ColinGPT9/clips-studio/releases) sayfasından `clips-kitty-editor-windows-x86_64.zip` dosyasını indirip açın. `CLIPS_KITTY_EDITOR_DIR` o klasördür, yani `clips-kitty-editor.exe` dosyasının olduğu klasör.
+- **Clips Kitty Editor:** [Releases](https://github.com/ColinGPT9/clips-kitty-editor/releases) sayfasından `clips-kitty-editor-windows-x86_64.zip` dosyasını indirip açın. `CLIPS_KITTY_EDITOR_DIR` o klasördür, yani `clips-kitty-editor.exe` dosyasının olduğu klasör.
 - Klasör yolunu kısa ve OneDrive dışında tutun, örneğin `C:\clips-studio`.
 - Antivirüs veya Akıllı Uygulama Denetimi (Smart App Control) `api.exe`, `ollama.exe` ya da editörü engelleyebilir. Bir parça başlamazsa ona orada izin verin.
 - Sonraki seferde PowerShell'i `C:\clips-studio` içinde açın, `Set-ExecutionPolicy`, `Activate.ps1` ve `$env:CLIPS_KITTY_EDITOR_DIR` satırlarını yeniden çalıştırın, ardından `cd ui` ve `npm run dev`.
@@ -752,7 +752,7 @@ size **yalnızca CPU** sürümünü verir. NVIDIA için:
 
 ```bash
 pip uninstall torch torchvision -y
-pip install torch torchvision --index-url https://download.pytorch.org/whl/cu130
+pip install torch==2.13.0 torchvision==0.28.0 --index-url https://download.pytorch.org/whl/cu130
 ```
 
 **Hangi kartlar GPU'yu kullanır:** GTX 16 serisi, RTX 20 serisi ve RTX 50 serisi dahil

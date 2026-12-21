@@ -164,11 +164,12 @@ def test_npm_run_dev_checks_before_electron_vite_and_adds_no_postinstall():
     assert not any(k in pkg["scripts"] for k in ("postinstall", "install", "preinstall"))
 
 
-def test_the_from_source_steps_ask_for_node_22_12():
-    for doc in ("README.md", "CONTRIBUTING.md"):
+def test_the_from_source_steps_name_the_node_version():
+    # The app runs on 22.12; the README asks for the 22.19 the animations need.
+    for doc, version in (("README.md", "22.19"), ("CONTRIBUTING.md", "22.12")):
         text = _src(ROOT / doc)
-        assert "Node.js 22.12 or newer" in text, doc
+        assert f"Node.js {version} or newer" in text, doc
         assert "Node.js 22 LTS**" not in text, doc
     for path in (ROOT / "docs" / "readme").glob("README_*.md"):
         text = _src(path)
-        assert "Node.js 22 LTS" not in text and "Node.js 22.12+" in text, path.name
+        assert "Node.js 22 LTS" not in text and "Node.js 22.19+" in text, path.name
