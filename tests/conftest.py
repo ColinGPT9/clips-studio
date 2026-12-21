@@ -27,20 +27,34 @@ def pytest_addoption(parser):
 
 @pytest.fixture(autouse=True)
 def _yolo_keeps_todays_path():
-    """No test puts the YOLO models on a real DirectML card by accident
-    (core/yolo.py): on a PC with onnxruntime-directml installed, a test that
-    sets the GPU to "cpu" would otherwise see DirectML chosen for the tracker.
-    tests/test_yolo.py sets its own answer.
+    """No test puts the YOLO models, speaker detection or game sounds on a
+    real DirectML card by accident (core/yolo.py, video/asd.py,
+    analysis/panns.py): on a PC with
+    onnxruntime-directml installed, a test that sets the GPU to "cpu" would
+    otherwise see DirectML chosen for the tracker. tests/test_yolo.py,
+    tests/test_asd_directml.py and tests/test_panns_directml.py set their own.
 
     Not through monkeypatch: an autouse fixture asking for it would set it up
     before every test file's own autouse fixtures, so its undo would run
     after their checks (test_update_hyperframes reads the real files then)."""
     from core import yolo
 
+    try:
+        from analysis import panns
+        from video import asd
+
+        others = [asd, panns]
+    except ImportError:  # CI's light install has no numpy
+        others = []
     real = yolo.directml_card
+    real_others = [m._directml_card for m in others]
     yolo.directml_card = lambda: None
+    for m in others:
+        m._directml_card = lambda: None
     yield
     yolo.directml_card = real
+    for m, was in zip(others, real_others):
+        m._directml_card = was
 
 
 @pytest.fixture
