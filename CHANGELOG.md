@@ -12,6 +12,13 @@ fixed were often broken in a way that only showed up on somebody else's machine.
 
 ### Added
 
+- **Dual blur, a twelfth gaming layout.** The webcam on top and the whole game in the middle of
+  the part below it, with a blurred copy of the game above and below. Nothing of the game's
+  height is cut, and captions go into the blurred band between the two, so they cover neither the
+  face nor the game. Move the divider or put the game on top as in Split, remember it for a
+  creator, and switch to or from it in Clips Kitty Editor. Pick it from the layout cards; it is
+  never chosen by itself. Thanks to @niloysannyal for the idea. (#300)
+
 - **Use an AI app you already run.** Settings, Advanced settings has a new section, "Local server
   (LM Studio and others)", for people who already run LM Studio, Jan, llama-server, KoboldCpp or
   another OpenAI-compatible server on their PC or home network. Enter the address, pick a model,

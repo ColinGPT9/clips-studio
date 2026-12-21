@@ -76,7 +76,7 @@ WHAT IT DOES
 
 • Finds the moments: transcribes the whole video, then scores every candidate on what was said, how the audience reacted, and what is happening on screen
 • Keeps the speaker in frame: tracks who is actually talking, by lip movement rather than by who is biggest in the shot, so a two-person conversation does not jump to the wrong face
-• Game streams and reactions: the streamer's webcam and the game together, in eleven layouts
+• Game streams and reactions: the streamer's webcam and the game together, in twelve layouts
 • Sports, starting with soccer: a match's goals, saves and cards become clips, with a match recap and team or player reels
 • Watches channels: new videos on a channel you follow are clipped by themselves, and can be posted for you
 • Writes the titles: a local language model drafts a title and description for each clip

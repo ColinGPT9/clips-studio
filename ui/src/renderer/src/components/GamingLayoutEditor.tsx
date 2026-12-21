@@ -58,6 +58,7 @@ const ON_CIRCLE = (f: number): number => (f === 0.5 ? 0.5 : 0.5 + (f - 0.5) * Ma
 
 const CARD_ORDER = [
   'split',
+  'dual_blur',
   'basecam',
   'half',
   'fullscreen',
@@ -524,6 +525,8 @@ export default function GamingLayoutEditor({
 
   // ---- the divider on the preview ------------------------------------------------------
   const spec = PRESETS[shownPreset]
+  // Fullscreen, Blurred and Dual blur decide themselves whether the game is whole.
+  const fixedFit = spec.type === 'full' || spec.game_place === 'center'
   const canDivide = spec.type === 'stack' && spec.divider && spec.divider[0] < spec.divider[1]
   // The preview grows with the screen in fullscreen.
   const PW = full ? Math.round(clamp((viewH - 330) * (OUT_W / OUT_H), 270, 540)) : 270
@@ -1246,7 +1249,7 @@ export default function GamingLayoutEditor({
               </div>
             )}
             <div className="space-y-1">
-              <div className={`flex items-center gap-2 ${spec.type === 'full' ? 'hidden' : ''}`}>
+              <div className={`flex items-center gap-2 ${fixedFit ? 'hidden' : ''}`}>
                 <span className="text-muted w-14" style={{ color: COLOUR.game }}>
                   {t('Game')}
                 </span>
@@ -1259,7 +1262,7 @@ export default function GamingLayoutEditor({
                   setGameFit
                 )}
               </div>
-              {(spec.type === 'full' ? spec.game_fit === 'fill' : gameFit === 'fill') && !boxes.game && (
+              {(fixedFit ? spec.game_fit === 'fill' : gameFit === 'fill') && !boxes.game && (
                 <div className="flex items-center gap-2">
                   <span className="text-muted w-14">{t('Crop')}</span>
                   {segment(

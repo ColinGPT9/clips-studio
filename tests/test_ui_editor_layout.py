@@ -3,7 +3,7 @@
 - "Layout…" sits in the strip before "Publish", shown for a clip project
   with a layout to pick ("Other languages" moved into the editor, step
   "langs");
-- a gaming clip gets the existing GamingLayoutEditor (its 11 layouts and
+- a gaming clip gets the existing GamingLayoutEditor (its 12 layouts and
   "Remember for this creator"); any other clip the small FramingPicker
   (Auto, Letterbox, Center), each option with a tooltip;
 - both hold the editor's cover while open, every string goes through t(),
