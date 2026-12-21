@@ -1251,9 +1251,10 @@ again.
 `POST /publish/sync` with `{"provider": ""}` (or `woopsocial` / `upload_post`)
 reads what the services really have and updates the rows: a post deleted there
 becomes `removed` and leaves the schedule (its slot in the daily plan is free
-again), a time moved there shows here, and published or failed posts get their
-link or reason. It sends **only GET requests** to the services and never changes
-anything there. It answers
+again), a time moved there shows here (for a post to several accounts of a
+platform, `scheduled_for` is when the next of them goes out), and published or
+failed posts get their link or reason. It sends **only GET requests** to the
+services and never changes anything there. It answers
 `{"checked", "changed", "removed", "published", "failed", "time_changed", "errors", "notes", "removed_posts"}`.
 `removed` counts one per platform; `removed_posts` names the clips, once per clip and
 service: `[{"clip_id", "provider", "title"}]`.
