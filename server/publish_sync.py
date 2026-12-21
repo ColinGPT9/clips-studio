@@ -46,7 +46,7 @@ _DELIVERY = {"NOT_STARTED": "queued", "SENDING": "processing", "PUBLISHED": "pub
 
 def _empty() -> dict:
     return {"checked": 0, "changed": 0, "removed": 0, "published": 0, "failed": 0,
-            "time_changed": 0, "errors": 0, "notes": []}
+            "time_changed": 0, "errors": 0, "notes": [], "removed_posts": []}
 
 
 def _same_time(a: str, b: str) -> bool:
@@ -96,6 +96,18 @@ def _write(db, row, fields: dict, counts: dict) -> bool:
         elif changed["state"] == "failed":
             counts["failed"] += 1
     return True
+
+
+def _note_removed(db, row, counts: dict, provider: str) -> None:
+    """Which clip a post removed on the service was of, once per clip and
+    service: one post to two platforms is one post to the person."""
+    clip_id = int(row["clip_id"])
+    if any(p["clip_id"] == clip_id and p["provider"] == provider for p in counts["removed_posts"]):
+        return
+    clip = db.get_clip(clip_id)
+    title = ((clip["title"] or clip["hook"] or "") if clip is not None else "").strip()
+    counts["removed_posts"].append({"clip_id": clip_id, "provider": provider,
+                                    "title": title or f"Clip {clip_id}"})
 
 
 def _say(counts: dict, provider: str) -> None:
@@ -255,6 +267,7 @@ def sync_woopsocial(db, data_dir: Path, *, now=None, client=None) -> dict:
             db.record_clip_publish(int(r["clip_id"]), r["platform"], {
                 "state": "removed", "error": REMOVED_WOOP, "retry_at": "",
             })
+            _note_removed(db, r, counts, "woopsocial")
             counts["removed"] += 1
             counts["changed"] += 1
     if became_published:
@@ -380,6 +393,7 @@ def sync_uploadpost(db, data_dir: Path, *, now=None, client=None) -> dict:
             db.record_clip_publish(int(r["clip_id"]), r["platform"], {
                 "state": "removed", "error": REMOVED_UP, "retry_at": "",
             })
+            _note_removed(db, r, counts, "upload_post")
             counts["removed"] += 1
             counts["changed"] += 1
     _say(counts, "upload_post")
@@ -428,8 +442,8 @@ def sync(db, data_dir: Path, *, provider: str | None = None, now=None,
             finally:
                 lock.release()
         for k, v in got.items():
-            if k == "notes":
-                total["notes"] += list(v)
+            if k in ("notes", "removed_posts"):
+                total[k] = list(total.get(k) or []) + list(v or [])
             else:
                 total[k] = total.get(k, 0) + int(v or 0)
     return total

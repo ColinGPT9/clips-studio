@@ -1640,6 +1640,8 @@ export interface PublishSyncResult {
   time_changed: number
   errors: number
   notes: string[]
+  /** The clips whose post was removed on a service, once per clip. */
+  removed_posts?: { clip_id: number; provider: string; title: string }[]
 }
 
 export interface WoopSpace {

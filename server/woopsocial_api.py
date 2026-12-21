@@ -391,7 +391,8 @@ def install(app, *, config, db, data_dir, publish_worker=None) -> None:
                 kept = service.keep_unsent(
                     d, clip_id, clip, linked or platforms, e, scheduled_for=when, caption=text,
                     visibility=visibility, spec=spec, project_id=project,
-                    media_id=landed[-1] if landed else "")
+                    media_id=landed[-1] if landed else "",
+                    labels={p: service.account_names(seen, chosen, p) for p in platforms})
                 if not kept:
                     raise _fail(e) from e
                 service.save_settings(d, remember)
