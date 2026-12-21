@@ -19,12 +19,13 @@ so a VTuber stream gets the game on its own.
 
 ## Layouts
 
-Eleven layouts, chosen from cards that show the video's own frame in each one.
+Twelve layouts, chosen from cards that show the video's own frame in each one.
 All of them are data (`gaming/layouts.json`), not code.
 
 | Layout | What it is | Boxes it uses |
 |---|---|---|
 | **Split** | Webcam band on top, the game fills the rest. The divider sets the webcam's share, 25–50% (38% to start). | Webcam, Game |
+| **Dual blur** | Webcam on top, and the whole game in the middle of the part below it, with a blurred copy of the game above and below. The divider works as in Split. | Webcam, Game |
 | **Basecam** | Split with the game on top and the webcam at the bottom. | Webcam, Game |
 | **Half** | Webcam and game 50/50. | Webcam, Game |
 | **Fullscreen** | The game cropped to fill the Short, no webcam. | Game |
@@ -36,7 +37,7 @@ All of them are data (`gaming/layouts.json`), not code.
 | **Dual facecam** | The game fills the Short, two round webcams near the top (duo streams), always the same size. | Webcam, Webcam 2, Game |
 | **Duo split** | Two webcams side by side on top, the game below. | Webcam, Webcam 2, Game |
 
-**On top** switches the webcam and the game in Split, Half, Game UI, Mosaic and
+**On top** switches the webcam and the game in Split, Dual blur, Half, Game UI, Mosaic and
 Duo split; Basecam is the same switch set the other way.
 
 The game is either **zoomed** to fill its part of the Short or shown
@@ -44,9 +45,14 @@ The game is either **zoomed** to fill its part of the Short or shown
 between the streamer and the game. The webcam and the game are stacked
 together, and the space left over is a blurred copy of the game, above the two
 (just clear of the platform's top bar, so the streamer's head isn't under it)
-and below them, where the platform's captions and buttons go anyway. Only
-Blurred, the game alone, sits in the middle of the Short. There are no black
-bars.
+and below them, where the platform's captions and buttons go anyway. Two
+layouts are always whole and keep the game in the middle: Blurred (the game
+alone, in the middle of the Short) and Dual blur (in the middle of its own
+part). There are no black bars.
+
+In Dual blur, captions at their usual place go into the blurred band between
+the webcam and the game, so they cover neither. Captions you placed yourself
+stay where you put them.
 
 With no webcam found, a layout that needs one falls back to Blurred. A layout
 that needs a Game UI or second webcam box that was never drawn falls back to

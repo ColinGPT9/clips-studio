@@ -65,6 +65,26 @@ export const LAYOUTS = {
       "order": "cam_top",
       "game_fit": "fill"
     },
+    "dual_blur": {
+      "label": "Dual blur",
+      "type": "stack",
+      "rows": [
+        [
+          "cam"
+        ],
+        [
+          "game"
+        ]
+      ],
+      "divider": [
+        0.25,
+        0.5,
+        0.38
+      ],
+      "order": "cam_top",
+      "game_fit": "fit",
+      "game_place": "center"
+    },
     "basecam": {
       "label": "Basecam",
       "type": "stack",

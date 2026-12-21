@@ -8,7 +8,7 @@ A clip's settings travel in render_opts["gaming"]:
                     "video"   found across the whole video (prepare)
                     "clip"    to be found in this clip alone (the editor's
                               Split layout on a clip made without the switch)
-    preset        the layout (gaming/layouts.json): split, basecam, half,
+    preset        the layout (gaming/layouts.json): split, dual_blur, basecam, half,
                   fullscreen, blurred, small_cam, circle_cam, game_ui, mosaic,
                   dual_cam, duo_split. Absent (clips from before layouts):
                   half, with cam_position giving the order.
@@ -181,9 +181,13 @@ def _trusted_look(intermediate: Path, cam, tracking: dict) -> str:
 
 
 def render(intermediate: Path, output: Path, g: dict, config: dict, ass_path: Path | None = None,
-           vf_extra: str = "", normalize: bool = True) -> dict | None:
+           vf_extra: str = "", normalize: bool = True, place_captions=None) -> dict | None:
     """Render one clip in its gaming layout. Returns the settings to keep with
-    the clip, or None when the standard renderer should frame it instead."""
+    the clip, or None when the standard renderer should frame it instead.
+
+    place_captions(y): the captions file again with the captions moved to a
+    share of the height (core/pipeline.py), for a layout that has a place of
+    its own for them (layout.caption_y)."""
     from core.modes import probe_size
 
     cam = g.get("cam")
@@ -241,6 +245,9 @@ def render(intermediate: Path, output: Path, g: dict, config: dict, ass_path: Pa
             if head is not None:
                 heads[role] = head
     p = layout.plan(src_w, src_h, settings, heads)
+    captions_at = layout.caption_y(p)
+    if captions_at is not None and ass_path is not None and place_captions is not None:
+        ass_path = place_captions(captions_at)
     compose.render(intermediate, output, p, ass_path=ass_path, vf_extra=vf_extra, normalize=normalize)
     face = None
     cam_el = p.element("cam")

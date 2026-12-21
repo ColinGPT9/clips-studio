@@ -1184,7 +1184,8 @@ def _gaming_prepare(source: Path, candidates: list, clip_dir: Path, config: dict
 
 
 def _try_gaming_render(intermediate: Path, render_path: Path, opts: dict, config: dict,
-                       ass_path: Path | None, vf_extra: str, normalize: bool) -> dict | None:
+                       ass_path: Path | None, vf_extra: str, normalize: bool,
+                       place_captions=None) -> dict | None:
     """One clip in the gaming layout (gaming/run.py). None means the standard
     renderer takes it: a camera filling the frame, or any error at all."""
     try:
@@ -1192,7 +1193,8 @@ def _try_gaming_render(intermediate: Path, render_path: Path, opts: dict, config
 
         g = opts.get("gaming")
         return gaming_run.render(intermediate, render_path, g if isinstance(g, dict) else {}, config,
-                                 ass_path=ass_path, vf_extra=vf_extra, normalize=normalize)
+                                 ass_path=ass_path, vf_extra=vf_extra, normalize=normalize,
+                                 place_captions=place_captions)
     except Exception as e:
         if config.get("clips", {}).get("whole"):
             # Detection can fail; preserve the entire frame using the existing
@@ -1652,7 +1654,7 @@ def _render_files(
 
         edit = EditList.from_dict(opts["edit"], duration=candidate.duration)
 
-    ass_path = None
+    lines = None
     # Per-clip style wins; otherwise the job/config default chosen at generate time.
     caption_style = _plain_caption_style(opts.get("caption_style") or config["clips"].get("caption_style"))
     if caption_style:
@@ -1701,25 +1703,6 @@ def _render_files(
                 lines = build_caption_lines(segments, candidate, wpc,
                                             fit=line_fit(caption_style, canvas, content_language))
             lines = remap_lines(lines, edit)
-        ass_path = build_captions(
-            segments, candidate, clip_dir / f"{stem}.ass",
-            style=caption_style,
-            lines=lines,
-            canvas=canvas,
-            language=content_language,
-        )
-
-    # Hook title (big text, top third, first few seconds) burns through the
-    # same ASS/subtitles path as captions — correct at final resolution.
-    if edit is not None and edit.hook:
-        from video.captions import caption_font_for
-        from video_editor.overlay import ensure_hook
-
-        ass_path = ensure_hook(
-            ass_path, clip_dir / f"{stem}.ass", edit.hook, canvas=canvas,
-            font=caption_font_for(content_language, None) or "Arial Black",
-        )
-
     # Watermark & branding (opts["watermark"], else the job/config default).
     # Text folds into the ASS burn now; the image overlay runs after the
     # final render. Absent -> no branding, path unchanged.
@@ -1727,10 +1710,52 @@ def _render_files(
 
     wm_cfg = opts["watermark"] if "watermark" in opts else config["clips"].get("watermark")
     wm_assets = Path(config["paths"]["data_dir"]) / "branding" / "assets"
-    if wm_cfg and _wm.has_text(wm_cfg):
-        ass_path = _wm.ensure_text(
-            ass_path, clip_dir / f"{stem}.ass", wm_cfg, canvas, duration=candidate.duration
-        )
+
+    def text_file(style: dict | None) -> Path | None:
+        """The words burned into the clip, as one ASS file: its captions in
+        `style`, the hook title, the watermark's text. None without any."""
+        path = None
+        if captions_on(config, opts):
+            path = build_captions(
+                segments, candidate, clip_dir / f"{stem}.ass",
+                style=style,
+                lines=lines,
+                canvas=canvas,
+                language=content_language,
+            )
+        # Hook title (big text, top third, first few seconds) burns through the
+        # same ASS/subtitles path as captions — correct at final resolution.
+        if edit is not None and edit.hook:
+            from video.captions import caption_font_for
+            from video_editor.overlay import ensure_hook
+
+            path = ensure_hook(
+                path, clip_dir / f"{stem}.ass", edit.hook, canvas=canvas,
+                font=caption_font_for(content_language, None) or "Arial Black",
+            )
+        if wm_cfg and _wm.has_text(wm_cfg):
+            path = _wm.ensure_text(
+                path, clip_dir / f"{stem}.ass", wm_cfg, canvas, duration=candidate.duration
+            )
+        return path
+
+    ass_path = text_file(caption_style)
+
+    def place_captions(y: float) -> Path | None:
+        """The words again with the captions centred at `y` (a share of the
+        height), for a layout with a better place for them than the usual one
+        (Dual blur, Two people), saved with the clip. Only captions still at
+        their usual place on a clip that has no caption style of its own: a
+        place a person chose is never moved."""
+        nonlocal ass_path, caption_style
+        if captions_on(config, opts) and not opts.get("caption_style"):
+            from video import caption_presets
+
+            style = caption_presets.normalize(caption_style)
+            if style["position"] == "bottom" and style.get("y") is None:
+                caption_style = {**style, "y": y}
+                ass_path = text_file(caption_style)
+        return ass_path
 
     # Whisper's word timestamps often end a hair BEFORE the word is finished
     # being spoken, so a cut exactly at the last word's end clips its audio —
@@ -1776,7 +1801,7 @@ def _render_files(
 
             if gaming:
                 gaming_kept = _try_gaming_render(intermediate, render_path, opts, config,
-                                                 ass_path, vf_extra, normalize)
+                                                 ass_path, vf_extra, normalize, place_captions)
             if gaming_kept is not None:
                 pass  # rendered in the gaming layout (split or game only)
             elif podcast:

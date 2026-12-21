@@ -19,7 +19,9 @@ timer). Each element goes through the same steps:
 Preset types:
 - stack: rows from top to bottom (webcam band, game band, maybe a UI strip),
          the webcam band's height set by the divider; "order" puts the game
-         on top instead.
+         on top instead. With "game_place": "center" (Dual blur) the game is
+         always whole, in the middle of its own row, with blur above and
+         below it.
 - full:  the game alone (Fullscreen: zoomed to fill; Blurred: whole on a blur).
 - pip:   the game fills the Short and the webcam sits over it near the top,
          inside the platforms' safe zone (Small facecam, Circle facecam, Dual).
@@ -46,6 +48,7 @@ PIP_MARGIN = 0.02          # of the canvas height, below the safe zone's top
 # box sits just inside the overlay's border (gaming/detect.py SNAP_INSET), so
 # a game cut right at its edge showed the border, a line down the game.
 CAM_CLEAR = 0.01
+CAPTION_BAND = 150         # px: a blurred band at least this tall takes the captions (Dual blur)
 PLACEABLE = ("cam", "cam2", "ui")     # layers moved and resized on the Short itself
 MIN_PLACE = 0.12           # a placed layer is at least this much of the canvas width
 
@@ -338,6 +341,20 @@ def _stack_regions(spec: dict, order: str, divider: float, game_h: float | None 
     return out
 
 
+def _centred_game(regions: list, src: tuple) -> list:
+    """The rows with the game's one cut down to the whole game itself, in the
+    middle of its row (Dual blur)."""
+    out = []
+    for role, dest, anchor in regions:
+        if role == "game":
+            x, y, w, h = dest
+            k = min(w / src[2], h / src[3])
+            gw, gh = min(w, _even(src[2] * k)), min(h, _even(src[3] * k))
+            dest, anchor = (_pos(x + (w - gw) / 2), _pos(y + (h - gh) / 2), gw, gh), "center"
+        out.append((role, dest, anchor))
+    return out
+
+
 def _pip_regions(spec: dict, safe: dict) -> list:
     cams = spec["cams"]
     w = _even(OUT_W * spec["pip_width"])
@@ -382,9 +399,10 @@ def plan(src_w: int, src_h: int, settings: dict, heads: dict | None = None) -> P
     order = s.get("order") if s.get("order") in ORDERS else spec.get("order", "cam_top")
     safe_name = s.get("safe") if s.get("safe") in framing.SAFE_ZONES else "tiktok"
     safe = framing.safe_zone(safe_name)
-    # Blurred and Fullscreen ARE the game shown whole or zoomed: the layout
-    # decides, not the Whole / Zoom switch.
-    fit = spec["game_fit"] if spec["type"] == "full" else (
+    # Blurred, Fullscreen and Dual blur ARE the game shown whole or zoomed:
+    # the layout decides, not the Whole / Zoom switch.
+    centred = spec.get("game_place") == "center"
+    fit = spec["game_fit"] if spec["type"] == "full" or centred else (
         s.get("game_fit") if s.get("game_fit") in FITS else spec.get("game_fit", "fill"))
     heads = heads or {}
     cam_boxes = {role: _clamp_box(s[role], src_w, src_h) for role in ("cam", "cam2") if s.get(role)}
@@ -428,8 +446,11 @@ def plan(src_w: int, src_h: int, settings: dict, heads: dict | None = None) -> P
             # own height, and what's left is blur above and below the two.
             space = next(dest for role, dest, _a in regions if role == "game")
             whole = _game_src(src_w, src_h, s, space[2] / space[3], fit, shown_cams, panels)
-            regions = _stack_regions(spec, order, s.get("divider"), OUT_W * whole[3] / whole[2], safe["top"])
-            if regions[0][1][1] > 0 or regions[-1][1][1] + regions[-1][1][3] < OUT_H:
+            if centred:
+                regions = _centred_game(regions, whole)
+            else:
+                regions = _stack_regions(spec, order, s.get("divider"), OUT_W * whole[3] / whole[2], safe["top"])
+            if centred or regions[0][1][1] > 0 or regions[-1][1][1] + regions[-1][1][3] < OUT_H:
                 elements.append(Element("bg", whole, (0, 0, OUT_W, OUT_H), "blur"))
         for role, dest, anchor in regions:
             if role == "game":
@@ -451,3 +472,18 @@ def plan(src_w: int, src_h: int, settings: dict, heads: dict | None = None) -> P
             ui = _clamp_box(s["ui_box"], src_w, src_h)
             elements.append(Element("ui", _cover(ui, dest[2] / dest[3]), dest, "cover"))
     return Plan(preset, tuple(elements), order, safe_name)
+
+
+def caption_y(p: Plan) -> float | None:
+    """Where captions at their usual place go in Dual blur, as a share of the
+    Short's height: the middle of the blurred band between the webcam and the
+    game, so they cover neither. None for every other layout, whose captions
+    stay where they always are, and when the band is too thin for a caption."""
+    if PRESETS[p.preset].get("game_place") != "center":
+        return None
+    cam, game = p.element("cam"), p.element("game")
+    if cam is None or game is None:
+        return None
+    first, second = sorted((cam.dest, game.dest), key=lambda d: d[1])
+    top, bottom = first[1] + first[3], second[1]
+    return round((top + bottom) / 2 / OUT_H, 4) if bottom - top >= CAPTION_BAND else None

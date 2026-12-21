@@ -79,6 +79,7 @@ type Spec = {
   overlay?: readonly string[]
   order?: string
   game_fit?: string
+  game_place?: string
   cams?: readonly string[]
   pip_width?: number
   pip_aspect?: number
@@ -380,6 +381,19 @@ function stackRegions(
   return out
 }
 
+/** The rows with the game's one cut down to the whole game itself, in the
+ *  middle of its row (Dual blur; layout._centred_game). */
+function centredGame(regions: [string, PxBox, Element['anchor']][], src: PxBox): [string, PxBox, Element['anchor']][] {
+  return regions.map(([role, dest, anchor]) => {
+    if (role !== 'game') return [role, dest, anchor]
+    const [x, y, w, h] = dest
+    const k = Math.min(w / src[2], h / src[3])
+    const gw = Math.min(w, even(src[2] * k))
+    const gh = Math.min(h, even(src[3] * k))
+    return [role, [pos(x + (w - gw) / 2), pos(y + (h - gh) / 2), gw, gh], 'center']
+  })
+}
+
 function pipRegions(spec: Spec, safe: SafeZone): [string, PxBox][] {
   const cams = spec.cams ?? ['cam']
   const w = even(OUT_W * (spec.pip_width ?? 0.4))
@@ -427,9 +441,10 @@ export function plan(
     | 'game_top'
   const safeName = s.safe && s.safe in SAFE_ZONES ? s.safe : 'tiktok'
   const safe = safeZone(safeName)
-  // Blurred and Fullscreen ARE the game shown whole or zoomed: the layout decides.
+  // Blurred, Fullscreen and Dual blur ARE the game shown whole or zoomed: the layout decides.
+  const centred = spec.game_place === 'center'
   const fit =
-    spec.type === 'full'
+    spec.type === 'full' || centred
       ? (spec.game_fit as string)
       : s.game_fit === 'fit' || s.game_fit === 'fill'
         ? s.game_fit
@@ -479,9 +494,11 @@ export function plan(
       // The whole game right against the webcam; blur above and below the two.
       const space = (regions.find(([role]) => role === 'game') as [string, PxBox, Element['anchor']])[1]
       wholeGame = gameSrc(srcW, srcH, s, space[2] / space[3], fit, shownCams, panels)
-      regions = stackRegions(spec, order, s.divider, (OUT_W * wholeGame[3]) / wholeGame[2], safe.top)
+      regions = centred
+        ? centredGame(regions, wholeGame)
+        : stackRegions(spec, order, s.divider, (OUT_W * wholeGame[3]) / wholeGame[2], safe.top)
       const last = regions[regions.length - 1][1]
-      if (regions[0][1][1] > 0 || last[1] + last[3] < OUT_H)
+      if (centred || regions[0][1][1] > 0 || last[1] + last[3] < OUT_H)
         elements.push({ role: 'bg', src: wholeGame, dest: [0, 0, OUT_W, OUT_H], fit: 'blur', anchor: 'center', shift: 0, shape: 'rect' })
     }
     for (const [role, dest, anchor] of regions) {

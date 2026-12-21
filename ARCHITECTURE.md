@@ -229,7 +229,7 @@ clips-studio/
 │   ├── detect.py               # who the streamer is, where the webcam sits
 │   ├── panels.py               # chat boxes and timers the game crop keeps out
 │   ├── layout.py               # where each part of a layout comes from and goes
-│   ├── framing.py              # the eleven layouts (data in gaming/layouts.json)
+│   ├── framing.py              # the twelve layouts (data in gaming/layouts.json)
 │   ├── compose.py              # the FFmpeg render for a layout, one encode
 │   └── run.py                  # the two calls the pipeline makes
 ├── sports/                     # ── Sports (opt-in), one package per sport ──
@@ -654,7 +654,7 @@ KC; the engine's `paint_turns` and `tag_lines` keep their own tests.
 ### 5.2 Gaming / Reaction layouts
 
 With Gaming / Reaction on, a clip is not a face crop: `gaming/` lays out the streamer's
-webcam and the game (or the video being reacted to) together in one of eleven layouts
+webcam and the game (or the video being reacted to) together in one of twelve layouts
 (data in `gaming/layouts.json`), chosen before processing on cards that show the video's
 own frames. `gaming/detect.py` finds the streamer's webcam, and people inside the game
 are never taken for the streamer. `gaming/compose.py` renders a layout in one FFmpeg
