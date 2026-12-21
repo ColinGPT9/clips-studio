@@ -34,6 +34,7 @@ Flags:
 
 import argparse
 import os
+import re
 import shutil
 import stat
 import subprocess
@@ -120,6 +121,31 @@ def missing_yolo_weights(root: Path = ROOT) -> list[str]:
     return [name for name in YOLO_WEIGHTS if not (root / name).is_file()]
 
 
+# The animations' HyperFrames needs it (video/hyperframes.py, NODE_MIN).
+NODE_MIN = (22, 19)
+
+
+def node_problem(version: str) -> str | None:
+    """Why this `node --version` can't build Clips Kitty, or None."""
+    match = re.match(r"\s*v?(\d+)\.(\d+)", version)
+    if match and (int(match.group(1)), int(match.group(2))) >= NODE_MIN:
+        return None
+    shown = version.strip().lstrip("v") or "unknown"
+    return (f"Node.js {NODE_MIN[0]}.{NODE_MIN[1]} or newer is needed to build Clips Kitty, and this PC has "
+            f"{shown}. Install the current Node.js 22 LTS from https://nodejs.org, then build again.")
+
+
+def installed_node_version() -> str | None:
+    """What the Node.js on PATH answers to --version; None when there is none."""
+    node = shutil.which("node")
+    if node is None:
+        return None
+    try:
+        return subprocess.run([node, "--version"], capture_output=True, text=True, timeout=30).stdout
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
 def check_tools(skip_ui: bool) -> None:
     say("1/5", "checking build tools")
     missing = []
@@ -157,11 +183,19 @@ def check_tools(skip_ui: bool) -> None:
     except ImportError:
         missing.append("PyTorch — run: pip install -r requirements.txt")
 
+    # Checked with --skip-ui too: packing and the animations run on it.
+    node = installed_node_version()
+    if node is not None:
+        problem = node_problem(node)
+        print(f"    Node.js: {node.strip() or 'unknown'}")
+        if problem:
+            missing.append(problem)
+
     if not skip_ui:
         npm = shutil.which("npm")
         print(f"    npm: {npm or 'NOT FOUND'}")
         if not npm:
-            missing.append("npm — install Node.js 22.12+ from https://nodejs.org")
+            missing.append("npm — install Node.js 22.19+ from https://nodejs.org")
 
     if missing:
         sys.exit("\nMissing build tools:\n  - " + "\n  - ".join(missing))
