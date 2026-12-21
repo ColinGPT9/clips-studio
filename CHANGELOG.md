@@ -273,6 +273,9 @@ fixed were often broken in a way that only showed up on somebody else's machine.
   curl_cffi, Piper voices run on piper-tts 1.8, and the YouTube upload library and the app's
   updater got their latest fixes. The object tracker stays on its current version, because newer
   ones bring an extra online add-on that Clips Kitty does not use.
+- **Running from source installs versions that fit together.** A fresh install gets a yt-dlp and the
+  YouTube scripts it asks for, a curl_cffi with a security fix, and a PyTorch that can still load the
+  game-sounds model. The README's steps link the editor's own download page.
 
 ## 3.0.0 (2026-12-06): the Clips Kitty Editor, animations and AI Chat
 

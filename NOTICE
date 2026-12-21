@@ -178,6 +178,10 @@ which Clips Kitty's Apache-2.0 licence does not change:
   Nakdimon                  MIT          the Hebrew diacritics model inside
                                          piper-tts (github.com/elazarg/
                                          nakdimon), unmodified
+  libtashkeel               MIT          the Arabic vowel-mark model inside
+                                         piper-tts (github.com/mush42/
+                                         libtashkeel), unmodified; full text in
+                                         licences/MIT-libtashkeel.txt
   ONNX Runtime              MIT          runs the built-in voice, Piper's
                                          voices and the OCR and voice models.
                                          On Windows it is Microsoft's
@@ -233,7 +237,8 @@ which Clips Kitty's Apache-2.0 licence does not change:
                                          (licence texts in khatt/fonts/
                                          LICENSES)
   uharfbuzz                 Apache-2.0   text shaping for khatt; carries
-                                         HarfBuzz (MIT)
+                                         HarfBuzz (MIT, "Old MIT"; full text in
+                                         licences/MIT-HarfBuzz.txt)
   python-bidi 0.6.12        LGPL-3.0     right-to-left order for khatt, a
                                          separate, replaceable module; it
                                          carries the Rust unicode-bidi crate
@@ -256,7 +261,7 @@ which Clips Kitty's Apache-2.0 licence does not change:
 
 Where the licence texts are. An installed copy carries this NOTICE, LICENSE
 and the licences/ folder in resources/legal/: the full MIT texts of
-the reframe helpers, TalkNet-ASD, PANNs, openai-whisper and pyannote, and Kokoro's Apache-2.0
+the reframe helpers, TalkNet-ASD, PANNs, openai-whisper, pyannote, HarfBuzz and libtashkeel, and Kokoro's Apache-2.0
 licence.
 Every bundled Python package's own licence files are gathered at build time
 into THIRD-PARTY-LICENSES.txt, in resources/backend/_internal/. Three of

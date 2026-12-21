@@ -10,6 +10,7 @@ Everything here runs on fake folders, fake packages and fake downloads.
 import hashlib
 import importlib.metadata as md
 import io
+import re
 import sys
 import zipfile
 from pathlib import Path
@@ -26,7 +27,7 @@ import release_legal  # noqa: E402
 import third_party_licenses as tpl  # noqa: E402
 
 LICENCE_FILES = ["MIT-reframe-helpers.txt", "MIT-TalkNet-ASD.txt", "MIT-PANNs.txt", "MIT-pyannote.txt", "MIT-openai-whisper.txt",
-                 "Apache-2.0-Kokoro.txt"]
+                 "Apache-2.0-Kokoro.txt", "MIT-HarfBuzz.txt", "MIT-libtashkeel.txt"]
 
 
 # ---- licences/ ----------------------------------------------------------------
@@ -35,13 +36,29 @@ def test_the_licence_texts_the_report_lists_are_there():
     folder = ROOT / "licences"
     for name in LICENCE_FILES:
         text = (folder / name).read_text(encoding="utf-8")
-        if name.startswith("MIT-"):
+        if name == "MIT-HarfBuzz.txt":  # the "Old MIT" wording
+            assert "Permission is hereby granted, without written agreement" in text and "Copyright" in text
+            assert "MAINTENANCE, SUPPORT, UPDATES, ENHANCEMENTS, OR MODIFICATIONS." in text
+        elif name.startswith("MIT-"):
             assert "Permission is hereby granted, free of charge" in text and "Copyright" in text, name
         else:
             assert "Apache License" in text and "Version 2.0, January 2004" in text
             assert "END OF TERMS AND CONDITIONS" in text
     for name in ("ctranslate2-MIT.txt", "onnxruntime-MIT.txt", "rapidocr-Apache-2.0.txt"):
         assert (folder / "python" / name).is_file(), name
+
+
+@pytest.mark.parametrize("part, package, copyright_line", [
+    ("HarfBuzz", "uharfbuzz", "Behdad Esfahbod"),
+    ("libtashkeel", "piper-tts", "Copyright (c) 2023 Musharraf"),
+])
+def test_libraries_hidden_inside_a_package_are_named_with_their_text(part, package, copyright_line):
+    # Their packages do not carry these texts, so THIRD-PARTY-LICENSES.txt
+    # cannot find them: NOTICE names the part, its package and the file.
+    notice = (ROOT / "NOTICE").read_text(encoding="utf-8")
+    entry = next(e for e in re.split(r"\n(?=  \S)", notice) if f"licences/MIT-{part}.txt" in e)
+    assert part in entry and package in entry
+    assert copyright_line in (ROOT / "licences" / f"MIT-{part}.txt").read_text(encoding="utf-8")
 
 
 def test_vendored_code_and_its_licence_copy_agree():
