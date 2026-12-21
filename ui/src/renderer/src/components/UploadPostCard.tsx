@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { api } from '../lib/api'
 import { t } from '../lib/i18n'
+import { keyStoredText } from '../lib/keyStorage'
 import { PLATFORMS, type UploadPostStatus } from '../lib/uploadpost'
 
 /** Settings for publishing to several platforms through Upload-Post.
@@ -311,7 +312,7 @@ export default function UploadPostCard(): JSX.Element {
                 </button>
                 {status.storage && (
                   <span className="text-[11px] text-muted">
-                    {t('Stored with')} {status.storage}
+                    {keyStoredText(status.storage)}
                   </span>
                 )}
               </div>

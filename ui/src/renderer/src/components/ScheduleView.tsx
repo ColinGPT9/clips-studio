@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { api, errorText, type SchedulePost } from '../lib/api'
 import { t } from '../lib/i18n'
+import { useDialogFocus } from '../lib/useDialogFocus'
 import { platformLabel } from '../lib/uploadpost'
 
 /** What is due, and what actually happened, on WoopSocial and Upload-Post.
@@ -45,6 +46,26 @@ const SYNC_EVERY_MS = 60_000
 /** Posted on one channel and failed on another: the label says which. */
 const split = (p: SchedulePost): boolean => p.account_label.startsWith('Posted on ')
 
+/** A WoopSocial channel name, with "@" as in Publish all and Settings
+ *  ("a" or "a, @b"). Upload-Post's is a profile name and stays as it is. */
+const channelLabel = (p: SchedulePost): string => {
+  const label = p.account_label
+  if (!label || p.provider !== 'woopsocial' || /^\d+ accounts$/.test(label)) return label
+  return label.startsWith('@') ? label : `@${label}`
+}
+
+/** "Removed on WoopSocial: Clip A, Clip B." for posts deleted on the site,
+ *  one per clip, so a post to two platforms is one post. */
+const removedLine = (items: { provider: string; title: string }[]): string[] => {
+  const by: Record<string, string[]> = {}
+  for (const item of items) (by[item.provider] ??= []).push(item.title)
+  return Object.entries(by).map(([provider, titles]) => {
+    const shown = titles.slice(0, 3).map((title) => `"${title}"`).join(', ')
+    const more = titles.length > 3 ? ` ${t('and')} ${titles.length - 3} ${t('more')}` : ''
+    return `${t('Removed on')} ${PROVIDER_LABEL[provider] || provider}: ${shown}${more}`
+  })
+}
+
 export default function ScheduleView({ onClose }: { onClose: () => void }): JSX.Element {
   const [posts, setPosts] = useState<SchedulePost[]>([])
   const [loading, setLoading] = useState(true)
@@ -57,6 +78,10 @@ export default function ScheduleView({ onClose }: { onClose: () => void }): JSX.
   // is gone): the channels to pick from, and the one picked.
   const [choosing, setChoosing] = useState<Record<string, { options: { id: string; name: string }[]; picked: string }>>({})
   const syncing = useRef(false)
+  // The keyboard starts in the window, Tab stays in it, and Escape closes it;
+  // closed, it goes back to the Schedule button (lib/useDialogFocus.ts).
+  const box = useRef<HTMLDivElement>(null)
+  useDialogFocus(box, onClose)
 
   const load = async (): Promise<SchedulePost[]> => {
     try {
@@ -83,7 +108,8 @@ export default function ScheduleView({ onClose }: { onClose: () => void }): JSX.
     try {
       const got = await api.publishSync('', !quiet)
       const parts: string[] = []
-      if (got.removed) parts.push(`${got.removed} ${t('removed on the service')}`)
+      if (got.removed_posts?.length) parts.push(...removedLine(got.removed_posts))
+      else if (got.removed) parts.push(`${got.removed} ${t('removed on the service')}`)
       if (got.time_changed) parts.push(`${got.time_changed} ${t('moved to a new time')}`)
       if (got.published) parts.push(`${got.published} ${t('posted')}`)
       if (got.failed) parts.push(`${got.failed} ${t('failed')}`)
@@ -135,6 +161,24 @@ export default function ScheduleView({ onClose }: { onClose: () => void }): JSX.
     }
   }
 
+  /** Try again's tooltip: when it goes. WoopSocial keeps a planned time
+   *  that is still ahead; Upload-Post sends it again on its side. */
+  const retryTip = (p: SchedulePost): string => {
+    const planned = p.scheduled_for ? new Date(p.scheduled_for).getTime() : 0
+    const ahead = p.provider === 'woopsocial' && planned > Date.now() + 5 * 60_000
+    let when = t('Sends this post again.')
+    if (p.provider === 'woopsocial' && p.error_kind === 'daily_limit') {
+      when = t('Sends this post again in the next free slot a day from now.')
+    } else if (ahead) {
+      when = `${t('Sends this post again for its planned time,')} ${new Date(planned).toLocaleString()}.`
+    } else if (p.provider === 'woopsocial' && (p.state === 'waiting_space' || !p.request_id)) {
+      when = t('Sends this post again now, or in the next free slot of its daily plan.')
+    } else if (p.provider === 'woopsocial') {
+      when = t('Sends this post again now.')
+    }
+    return `${when} ${t('The service is checked first, so a post that went out is not sent twice.')}`
+  }
+
   const done = posts.filter((p) => p.state === 'published').length
   const failed = posts.filter((p) => p.state === 'failed').length
   const waiting = posts.filter((p) =>
@@ -151,6 +195,9 @@ export default function ScheduleView({ onClose }: { onClose: () => void }): JSX.
     if (p.retry_at) {
       parts.push(`${t('Trying again at')} ${new Date(p.retry_at).toLocaleString()}.`)
     }
+    if (p.state === 'waiting_space') {
+      parts.push(t('Deleting old files in your WoopSocial media library also makes room.'))
+    }
     return parts.join(' ')
   }
 
@@ -163,7 +210,9 @@ export default function ScheduleView({ onClose }: { onClose: () => void }): JSX.
       onClick={onClose}
     >
       <div
-        className="card w-full max-w-3xl space-y-3 max-h-[85vh] overflow-hidden flex flex-col"
+        ref={box}
+        tabIndex={-1}
+        className="card w-full max-w-3xl space-y-3 max-h-[85vh] overflow-hidden flex flex-col outline-none"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-start justify-between gap-4">
@@ -210,12 +259,10 @@ export default function ScheduleView({ onClose }: { onClose: () => void }): JSX.
                   <span className="flex-1 min-w-0 truncate" title={p.title}>
                     {p.title}
                   </span>
-                  <span
-                    className="text-xs text-muted shrink-0"
-                    title={PROVIDER_LABEL[p.provider] || p.provider}
-                  >
+                  <span className="text-xs text-muted shrink-0">
                     {platformLabel(p.platform)}
-                    {p.account_label && !split(p) ? ` · ${p.account_label}` : ''}
+                    {p.account_label && !split(p) ? ` · ${channelLabel(p)}` : ''}
+                    {` · ${PROVIDER_LABEL[p.provider] || p.provider}`}
                   </span>
                   <span
                     className={`text-xs shrink-0 w-28 ${STATE_STYLE[p.state] || 'text-muted'}`}
@@ -235,9 +282,7 @@ export default function ScheduleView({ onClose }: { onClose: () => void }): JSX.
                     <button
                       className="text-xs text-accent shrink-0"
                       disabled={retrying.includes(key)}
-                      title={t(
-                        'Sends this post again. The service is checked first, so a post that went out is not sent twice.'
-                      )}
+                      title={retryTip(p)}
                       onClick={() => void tryAgain(p)}
                     >
                       {retrying.includes(key) ? t('Sending…') : t('Try again')}
