@@ -384,6 +384,16 @@ DATA_DIR_ENV = "CLIPS_STUDIO_DATA_DIR"
 # What decided this process's data folder ("env", "settings", "pointer" or
 # "default"), set by main.py load_config before it resolves the folder.
 ACTIVE_SOURCE: str | None = None
+# This process's data folder itself, set by main.py load_config with it.
+ACTIVE_DATA_DIR: str | None = None
+
+# Clips Kitty Editor's own large files (its models, voices, sounds). It keeps
+# them in %LOCALAPPDATA%\com.clipskitty.editor; once the data folder was moved
+# they are in <data>\editor-data, named to it in EDITOR_DATA_ENV. The editor
+# finds a project's moved sound by the name "editor-data": don't change it.
+EDITOR_DATA = "editor-data"
+EDITOR_FOLDER = "com.clipskitty.editor"
+EDITOR_DATA_ENV = "CLIPS_KITTY_EDITOR_DATA"
 
 # What `serve` exits with when its data folder can't be used (Electron's
 # shouldRestartEngine leaves it alone and shows the "can't find" screen).
@@ -419,6 +429,48 @@ def default_data_dir() -> Path:
     if getattr(sys, "frozen", False):
         return _local_app_data() / "Clips Studio" / "data"
     return _REPO_ROOT / "data"
+
+
+def default_editor_data(home: Path | None = None) -> Path | None:
+    """Where the editor keeps its large files when nothing tells it otherwise.
+    Found beside the home (%LOCALAPPDATA%\\Clips Studio), never from
+    LOCALAPPDATA itself: a home set by CLIPS_KITTY_STORAGE_HOME (a checkout, a
+    test) must never reach the real install's files. None in a plain checkout."""
+    home = storage_home() if home is None else home
+    return Path(home).parent / EDITOR_FOLDER if home is not None else None
+
+
+def moved_editor_data(data_dir) -> Path | None:
+    """<data>\\editor-data when the editor's large files are kept there: the
+    data folder is not the default one and a move put the folder there.
+    Otherwise None, and the editor uses its usual folder. A library without
+    that folder (never moved with the editor's files) keeps the usual one, so
+    nothing the editor already has is out of reach or downloaded again.
+
+    ui/src/main/storageLocation.ts editorDataFolder answers the same."""
+    if not data_dir:
+        return None
+
+    def norm(p) -> str:
+        return os.path.normcase(os.path.abspath(str(p))).rstrip("\\/")
+
+    if norm(data_dir) == norm(default_data_dir()):
+        return None
+    folder = Path(os.path.abspath(str(data_dir))) / EDITOR_DATA
+    try:
+        return folder if folder.is_dir() else None
+    except OSError:
+        return None
+
+
+def editor_env(env: dict) -> dict:
+    """`env` for an editor this process starts, saying where its large files
+    are when they were moved with the data folder. Changes `env` in place."""
+    env.pop(EDITOR_DATA_ENV, None)
+    folder = moved_editor_data(ACTIVE_DATA_DIR)
+    if folder is not None:
+        env[EDITOR_DATA_ENV] = str(folder)
+    return env
 
 
 def read_json(path: Path) -> dict | None:

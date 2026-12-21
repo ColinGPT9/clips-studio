@@ -11,13 +11,30 @@
 //
 // Pure functions on node:fs only (no electron import), so the tests can run
 // this module under Node directly.
-import { existsSync, promises as fsp, readFileSync, statSync, writeFileSync, renameSync, mkdirSync } from 'node:fs'
+import { randomUUID } from 'node:crypto'
+import {
+  closeSync,
+  existsSync,
+  mkdirSync,
+  openSync,
+  promises as fsp,
+  readFileSync,
+  readSync,
+  renameSync,
+  statSync,
+  writeFileSync
+} from 'node:fs'
 import { dirname, isAbsolute, join, win32 } from 'node:path'
 
 export const POINTER_NAME = 'storage.json'
 export const MARKER_NAME = '.clips-kitty-data.json'
 export const JOURNAL_NAME = 'storage-move.json'
 export const CANCEL_NAME = 'storage-move.cancel'
+export const LOCK_NAME = 'storage-move.lock'
+/** Clips Kitty Editor's own large files (models, voices, sounds) once the data
+ *  folder was moved: <data>\editor-data, told to it in this variable. */
+export const EDITOR_DATA = 'editor-data'
+export const EDITOR_DATA_ENV = 'CLIPS_KITTY_EDITOR_DATA'
 /** main.py's exit code when the folder it should use can't be used. */
 export const STORAGE_EXIT_CODE = 78
 
@@ -139,6 +156,56 @@ function isDir(p: string): boolean {
   }
 }
 
+/** The folder to tell the editor to keep its large files in, or null for its
+ *  usual one (%LOCALAPPDATA%\com.clipskitty.editor): only when the data
+ *  folder is not the default one and a move put <data>\editor-data there.
+ *  The same answer as core/paths.moved_editor_data. */
+export function editorDataFolder(folder: DataFolder, home: string | null): string | null {
+  if (!folder.path || folder.source === 'default') return null
+  if (home && sameFolder(folder.path, join(home, 'data'))) return null
+  const editor = join(folder.path, EDITOR_DATA)
+  return isDir(editor) ? editor : null
+}
+
+/** Whether a move switched to its new folder and has not passed its start
+ *  test yet. storage.json decides, not only what the journal had time to say:
+ *  a stop right after the switch leaves the journal at "copying"
+ *  (core/storage_move._settled_journal puts it right). */
+export function movePending(journal: Record<string, unknown> | null, pointer: Pointer | null): boolean {
+  if (!journal) return false
+  if (journal.state === 'switched' || journal.state === 'settings_applied') return true
+  return (
+    (journal.state === 'copying' || journal.state === 'stopped') &&
+    !!pointer &&
+    typeof journal.target === 'string' &&
+    sameFolder(pointer.path, journal.target) &&
+    pointer.data_id === journal.data_id &&
+    pointer.generation === Number(journal.generation)
+  )
+}
+
+/** Whether a mover is running for this home: it holds a lock on the first
+ *  byte of its lock file for as long as it runs, and Windows then refuses to
+ *  read that byte. One is still there when the app ended during a move and
+ *  was opened again at once. */
+export function moverRunning(home: string | null): boolean {
+  if (!home) return false
+  let fd: number
+  try {
+    fd = openSync(join(home, LOCK_NAME), 'r')
+  } catch {
+    return false // never moved
+  }
+  try {
+    readSync(fd, Buffer.alloc(1), 0, 1, 0)
+    return false
+  } catch (e) {
+    return (e as NodeJS.ErrnoException).code === 'EBUSY'
+  } finally {
+    closeSync(fd)
+  }
+}
+
 /** The same answer as core/paths.storage_status. */
 export function storageStatus(path: string | null, pointer: Pointer | null): Status {
   if (!pointer || !path) return 'ok'
@@ -212,6 +279,21 @@ function writeJsonAtomic(file: string, value: unknown): void {
   const tmp = `${file}.tmp`
   writeFileSync(tmp, JSON.stringify(value, null, 2), 'utf8')
   renameSync(tmp, file)
+}
+
+/** Make the library in `folder` one of its own, as core/storage_move.py
+ *  fork_library does. For "Use the older copy": from now on this folder and
+ *  the one on the missing drive each get clips the other lacks, so neither is
+ *  an older copy that may be copied over, removed or refused. */
+export function fork(folder: string): void {
+  const marker = readJson(join(folder, MARKER_NAME))
+  if (!marker || !marker.data_id) return
+  writeJsonAtomic(join(folder, MARKER_NAME), {
+    ...marker,
+    forked_from: { data_id: marker.data_id, generation: Number(marker.generation ?? 0) },
+    data_id: randomUUID(),
+    generation: 0
+  })
 }
 
 /** Point storage.json at `folder` (found on another letter, or picked), the

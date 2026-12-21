@@ -1036,7 +1036,7 @@ def test_a_failed_database_copy_leaves_no_temp_file(home, tmp_path, monkeypatch)
     target = tmp_path / "E"
 
     class Failing:
-        def backup(self, other):
+        def backup(self, other, **_kw):
             other.execute("CREATE TABLE half (x)")  # something written, then the failure
             other.commit()
             raise sqlite3.DatabaseError("disk I/O error")

@@ -244,6 +244,11 @@ export interface StorageCheck {
   copy_bytes?: number
   copy_files?: number
   library?: { data_id: string; created?: string; generation: number; clips: number | null }
+  /** 'library' that belongs with the one in use (an older copy was used while
+   *  the newer folder was away): clips the folder in use has and it lacks. */
+  only_here?: number | null
+  /** 'unreadable': the folder of the library that can't be read. */
+  detail?: string
   busy: StorageBusy[]
 }
 
