@@ -701,6 +701,8 @@ def _cpu_only_torch(monkeypatch, nvidia_smi):
 
 
 def test_a_cpu_only_torch_on_an_nvidia_pc_says_so(monkeypatch):
+    from pathlib import Path
+
     from core import preflight
     from core.gpu import cpu_only_torch, driver_too_old
 
@@ -713,7 +715,10 @@ def test_a_cpu_only_torch_on_an_nvidia_pc_says_so(monkeypatch):
     check = preflight.check_gpu()
     assert check.ok is False and check.blocking is False
     assert "CPU-only PyTorch build" in check.detail
-    assert "--index-url https://download.pytorch.org/whl/cu130" in check.fix
+    # The same command as the README's GPU section.
+    command = "pip install torch==2.13.0 torchvision==0.28.0 --index-url https://download.pytorch.org/whl/cu130"
+    assert command in check.fix
+    assert command in (Path(__file__).resolve().parent.parent / "README.md").read_text(encoding="utf-8")
     assert "pip uninstall -y torch torchvision" in check.fix
     assert "An NVIDIA GPU gives" not in check.fix
 

@@ -10,6 +10,7 @@ Python package lying around, so excluding one from the bundle changes nothing
 locally and breaks the release.
 """
 
+import importlib.metadata
 import importlib.util
 import re
 import sys
@@ -275,6 +276,10 @@ def test_ci_tests_the_sdk_on_clips_kittys_python():
     assert versions == [".".join(map(str, APP_PYTHON))]
 
 
+def _numbers(version: str) -> tuple[int, ...]:
+    return tuple(int(part) for part in version.split(".")[:3])
+
+
 def test_the_spec_bundles_quickjs_and_the_youtube_solver_scripts():
     # The YouTube cookies fallback needs YouTube's player JavaScript run (#136):
     # the solver scripts (yt-dlp-ejs) and QuickJS-ng to run them.
@@ -289,8 +294,10 @@ def test_the_spec_bundles_quickjs_and_the_youtube_solver_scripts():
     pinned = re.search(r"^yt-dlp-ejs==(\S+)", requirements, re.M)
     assert pinned, "yt-dlp-ejs is no longer pinned"
     # It must be the version this yt-dlp expects, or yt-dlp ignores the scripts.
+    # Only a yt-dlp the requirements allow has a say (an older one wants an older one).
+    floor = re.search(r"^yt-dlp>=(\S+)", requirements, re.M).group(1)
     info = importlib.util.find_spec("yt_dlp")
-    if info is not None:
+    if info is not None and _numbers(importlib.metadata.version("yt-dlp")) >= _numbers(floor):
         expected = (Path(info.origin).parent / "extractor" / "youtube" / "jsc" / "_builtin" / "vendor" / "_info.py")
         if expected.exists():
             version = re.search(r"VERSION = '([^']+)'", expected.read_text(encoding="utf-8")).group(1)
