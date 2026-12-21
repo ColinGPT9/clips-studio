@@ -116,15 +116,21 @@ def test_the_real_requirement_files_parse_and_name_the_new_floors():
         "nvidia-cublas-cu12": ">=12.8,<13",
         "pyinstaller": ">=6.22.3",
         "ultralytics": ">=8.4.116,<8.4.119",
+        "yt-dlp": ">=2026.12.12",
+        "yt-dlp-ejs": "==0.9.0",
+        "curl-cffi": ">=0.17.1,<0.18",
+        "torch": "<2.16",  # no floor: it could make pip replace an NVIDIA build
     }
+    assert "torchvision" not in lines
     for name, spec in wanted.items():
         assert SpecifierSet(lines[name]) == SpecifierSet(spec), name
 
 
 def test_each_new_pin_has_a_one_line_comment_above_it():
     text = (ROOT / "requirements.txt").read_text(encoding="utf-8").splitlines()
-    for name in ("certifi", "urllib3", "piper-tts", "ctranslate2", "scipy", "pillow", "nvidia-cublas-cu12", "ultralytics"):
-        index = next(i for i, line in enumerate(text) if re.match(rf"{re.escape(name)}\b", line))
+    for name in ("certifi", "urllib3", "piper-tts", "ctranslate2", "scipy", "pillow", "nvidia-cublas-cu12", "ultralytics",
+                 "yt-dlp", "yt-dlp-ejs", "curl_cffi", "torch"):
+        index = next(i for i, line in enumerate(text) if re.match(rf"{re.escape(name)}[<>=]", line))
         assert text[index - 1].startswith("# "), name
 
 
