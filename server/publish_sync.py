@@ -49,15 +49,16 @@ def _empty() -> dict:
             "time_changed": 0, "errors": 0, "notes": [], "removed_posts": []}
 
 
-def _same_time(a: str, b: str) -> bool:
-    def parse(text):
-        try:
-            got = datetime.fromisoformat(str(text).replace("Z", "+00:00"))
-        except ValueError:
-            return None
-        return got if got.tzinfo else got.replace(tzinfo=timezone.utc)
+def _moment(text) -> datetime | None:
+    try:
+        got = datetime.fromisoformat(str(text).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return got if got.tzinfo else got.replace(tzinfo=timezone.utc)
 
-    pa, pb = parse(a), parse(b)
+
+def _same_time(a: str, b: str) -> bool:
+    pa, pb = _moment(a), _moment(b)
     if pa is None or pb is None:
         return (a or "") == (b or "")
     return abs((pa - pb).total_seconds()) < 1
@@ -128,6 +129,15 @@ def _say(counts: dict, provider: str) -> None:
 # ---- WoopSocial -------------------------------------------------------------
 
 
+def _next_time(kids: list[dict]) -> str:
+    """When the next of these goes out, as WoopSocial wrote it ('' when it gave
+    no time that can be read). A post to several channels has a time for each:
+    they move together, unless the person moved one of them on its own."""
+    times = [str((k.get("schedule") or {}).get("scheduledFor") or "") for k in kids
+             if str(k.get("deliveryStatus") or "").upper() == "NOT_STARTED"]
+    return min((x for x in times if _moment(x)), key=_moment, default="")
+
+
 def _apply_children(db, row, kids: list[dict], counts: dict, labels: dict | None = None) -> str:
     """Write what this row's children say. Returns the row's new state."""
     from publish.woopsocial import _readable_error, combined_state, split_label
@@ -152,8 +162,8 @@ def _apply_children(db, row, kids: list[dict], counts: dict, labels: dict | None
         fields["account_label"] = split_label(names(published), names(failed), len(kids))
     if len(kids) == 1 and kids[0].get("socialAccountPostId") and not row["child_id"]:
         fields["child_id"] = str(kids[0]["socialAccountPostId"])
-    if state == "queued" and len(kids) == 1:
-        when = str(((kids[0].get("schedule") or {}).get("scheduledFor")) or "")
+    if state == "queued":
+        when = _next_time(kids)
         # A time changed on WoopSocial shows here. The one place a post's time
         # is rewritten after it was sent, and only while it hasn't started.
         if when and not _same_time(when, row["scheduled_for"] or ""):

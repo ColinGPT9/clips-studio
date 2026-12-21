@@ -91,12 +91,16 @@ class WoopSocialStandIn:
             post["socialAccountPosts"] = [c for c in post["socialAccountPosts"]
                                           if c["socialAccountId"] != account_id]
 
-    def move(self, post_id: str, when: str) -> None:
+    def move(self, post_id: str, when: str, *, account_id: str = "") -> None:
         with self.lock:
             post = self.posts[post_id]
-            post["schedule"] = {"type": "SCHEDULE_FOR_LATER", "scheduledFor": when}
+            new = {"type": "SCHEDULE_FOR_LATER", "scheduledFor": when}
+            if not account_id:
+                post["schedule"] = new
             for c in post["socialAccountPosts"]:
-                c["schedule"] = dict(post["schedule"])
+                if account_id and c["socialAccountId"] != account_id:
+                    continue
+                c["schedule"] = dict(new)
 
     def set_status(self, post_id: str, status: str, *, account_id: str = "", error: str = "",
                    url: str = "", completed_at: str = "2026-12-10T12:00:00Z") -> None:
