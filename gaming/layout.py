@@ -48,7 +48,7 @@ PIP_MARGIN = 0.02          # of the canvas height, below the safe zone's top
 # box sits just inside the overlay's border (gaming/detect.py SNAP_INSET), so
 # a game cut right at its edge showed the border, a line down the game.
 CAM_CLEAR = 0.01
-CAPTION_BAND = 150         # px: a blurred band at least this tall takes the captions (Dual blur)
+CAPTION_BAND = 120         # px: a blurred band at least this tall takes the captions (Dual blur)
 PLACEABLE = ("cam", "cam2", "ui")     # layers moved and resized on the Short itself
 MIN_PLACE = 0.12           # a placed layer is at least this much of the canvas width
 

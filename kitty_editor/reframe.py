@@ -40,13 +40,6 @@ import os
 import subprocess
 from pathlib import Path
 
-from video.two_people import (  # noqa: F401  (the crops, shared with the clips)
-    MIN_SEPARATION,
-    box_crop,
-    boxes_for,
-    split_geometry,
-)
-
 KEY = "kittyReframe"
 VERSION = 1
 MIN_SHOT = 0.4                  # s: a shorter shot joins its neighbour
@@ -310,6 +303,7 @@ def box_specs(src_w: int, src_h: int) -> list[dict]:
     half. The crop each shot shows is put by tag; these start a third
     and two thirds across."""
     from kitty_editor import sections
+    from video.two_people import split_geometry
 
     out = []
     for role, rect, share, name in (("picture", TOP_BOX, 0.3, "Top box"), ("picture2", BOTTOM_BOX, 0.7, "Bottom box")):
@@ -349,6 +343,8 @@ def people_per_shot(source, framing: dict | None, *, start: float, length: float
     """A framing with the two boxes of each shot: the shots of `framing`
     (the clip's, when it has one) or one shot for the whole window, and in
     each the people on its middle frame (gaming.detect.people_on)."""
+    from video.two_people import boxes_for
+
     w, h = (int(v) for v in size)
     rate = _rate(fps)
     if framing:
