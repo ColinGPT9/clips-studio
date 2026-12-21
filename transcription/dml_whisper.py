@@ -46,6 +46,8 @@ Nothing here is imported unless transcription runs on DirectML.
 
 from __future__ import annotations
 
+import contextlib
+import functools
 import json
 import os
 from dataclasses import dataclass, field
@@ -131,6 +133,31 @@ def _alignment_heads(folder: Path) -> tuple[tuple[int, int], ...]:
 # ---- the graphs on ONNX Runtime ---------------------------------------------------
 
 
+class _CardCache(dict):
+    """The decoder's cache on a DirectML card. Its tensors may only be freed
+    in a turn on the card (core.dml.drop)."""
+
+    def __del__(self):
+        try:
+            from core import dml
+
+            dml.drop(list(self.values()))
+        except Exception:
+            pass  # Python is closing down
+
+
+def _in_turn(method):
+    """One OrtRunner step in one turn on the card, its temporary tensors freed
+    before the turn ends. Other stages get in between steps."""
+
+    @functools.wraps(method)
+    def wrapped(self, *args, **kwargs):
+        with self._turn():
+            return method(self, *args, **kwargs)
+
+    return wrapped
+
+
 class OrtRunner:
     """The three graphs on one ONNX Runtime device, with the cache kept there.
 
@@ -148,9 +175,11 @@ class OrtRunner:
         if device == "dml":
             from core import dml
 
+            self._turn, self._cache = dml.turn, _CardCache
             options = {"disable_metacommands": "True"} if no_metacommands else None
             make = lambda name: dml.session(folder / name, self.device_id, options=options)  # noqa: E731
         else:
+            self._turn, self._cache = contextlib.nullcontext, dict
             make = lambda name: ort.InferenceSession(str(folder / name),  # noqa: E731
                                                      providers=["CPUExecutionProvider"])
         self.encoder = make("encoder.onnx")
@@ -171,14 +200,17 @@ class OrtRunner:
         else:
             binding.bind_output(name, self.device, self.device_id)
 
+    @_in_turn
     def to_device(self, array: np.ndarray):
         return self.ort.OrtValue.ortvalue_from_numpy(np.ascontiguousarray(array), self.device,
                                                       self.device_id if self.device != "cpu" else 0)
 
+    @_in_turn
     def encode(self, features: np.ndarray) -> np.ndarray:
         """features float [B, 128, 3000] -> encoder output fp16 [B, 1500, d] (numpy)."""
         return self.encoder.run(None, {"input_features": features.astype(np.float16)})[0]
 
+    @_in_turn
     def first(self, ids: np.ndarray, hidden, cross_layers=()):
         """The decoder over whole sequences `ids` [B, S] against `hidden` (an
         OrtValue on the device, or numpy [B, 1500, d]).
@@ -196,11 +228,12 @@ class OrtRunner:
             self._bind_out(binding, name, name == "logits" or name in wanted)
         self.decoder.run_with_iobinding(binding)
         values = dict(zip(self.dec_outputs, binding.get_outputs()))
-        cache = {name.replace("present.", "past.", 1): value
-                 for name, value in values.items() if name.startswith("present.")}
+        cache = self._cache({name.replace("present.", "past.", 1): value
+                             for name, value in values.items() if name.startswith("present.")})
         cross = {i: values[f"cross_attentions.{i}"].numpy() for i in cross_layers}
         return values["logits"].numpy(), cache, cross
 
+    @_in_turn
     def step(self, ids: np.ndarray, cache: dict):
         """New tokens `ids` [B, S] on top of `cache`: (logits [B, S, V], cache)."""
         binding = self.decoder_with_past.io_binding()
@@ -211,7 +244,7 @@ class OrtRunner:
             self._bind_out(binding, name, name == "logits")
         self.decoder_with_past.run_with_iobinding(binding)
         values = dict(zip(self.past_outputs, binding.get_outputs()))
-        new = dict(cache)
+        new = self._cache(cache)
         for name, value in values.items():
             if name.startswith("present."):
                 new[name.replace("present.", "past.", 1)] = value
@@ -235,6 +268,15 @@ class Encoded:
     @property
     def shape(self) -> list[int]:
         return [len(self.hidden), *self.hidden[0].shape]
+
+    def __del__(self):
+        if self.__dict__.get("on_device"):
+            try:
+                from core import dml
+
+                dml.drop(self.on_device)
+            except Exception:
+                pass  # Python is closing down
 
 
 @dataclass

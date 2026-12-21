@@ -23,6 +23,10 @@ has to know them:
 - Any operator DirectML lacks runs on the CPU provider listed after it, so a
   result is always computed; only its speed changes.
 
+And one rule found on a real card: two sessions must never use DirectML at the
+same moment in one process, whichever models they are (see turn()). session()
+returns a Session that sees to it, so a stage only has to use what it gets.
+
 Importing this module is free (onnxruntime loads only when a session is made),
 so transcription can name DirectMLError without touching ONNX Runtime.
 """
@@ -30,11 +34,151 @@ so transcription can name DirectMLError without touching ONNX Runtime.
 from __future__ import annotations
 
 import threading
+from collections import deque
 
 PROVIDER = "DmlExecutionProvider"
 CPU = "CPUExecutionProvider"
 
 _LOCK = threading.Lock()
+
+
+class _Turns:
+    """A lock that is handed over in the order it was asked for, and that its
+    holder may take again (a run inside a run).
+
+    Not threading.RLock: Python's locks go to whoever asks first, and a stage
+    that runs one step straight after another then keeps the rest out (measured
+    on Windows: waits of over a second behind 5 ms steps). Here Whisper's next
+    step queues behind a tracker frame that was already waiting."""
+
+    def __init__(self):
+        self._mutex = threading.Lock()  # held for a few instructions only
+        self._queue: deque = deque()    # (a held lock to open, thread) per waiter
+        self._owner: int | None = None
+        self._depth = 0
+
+    def __enter__(self):
+        me = threading.get_ident()
+        if self._owner == me:
+            self._depth += 1
+            return self
+        with self._mutex:
+            if self._owner is None:
+                self._owner, self._depth = me, 1
+                return self
+            ticket = (threading.Lock(), me)
+            ticket[0].acquire()
+            self._queue.append(ticket)
+        try:
+            ticket[0].acquire()  # opened by the holder that hands over to us
+        except BaseException:
+            # Ctrl+C while waiting: leave the queue, or pass the turn on.
+            with self._mutex:
+                handed_over = ticket not in self._queue
+                if not handed_over:
+                    self._queue.remove(ticket)
+            if handed_over:
+                self._leave()
+            raise
+        return self
+
+    def __exit__(self, *_exc):
+        if self._depth == 1:
+            _free_dropped()
+        self._leave()
+        return False
+
+    def try_enter(self) -> bool:
+        """Take the turn only if that needs no waiting at all."""
+        me = threading.get_ident()
+        if self._owner == me:
+            self._depth += 1
+            return True
+        if not self._mutex.acquire(blocking=False):
+            return False
+        try:
+            if self._owner is not None:
+                return False
+            self._owner, self._depth = me, 1
+            return True
+        finally:
+            self._mutex.release()
+
+    def _leave(self) -> None:
+        if self._depth > 1:
+            self._depth -= 1
+            return
+        with self._mutex:
+            if self._queue:
+                ticket, self._owner = self._queue.popleft()
+                ticket.release()
+            else:
+                self._owner, self._depth = None, 0
+
+
+# ONNX Runtime 1.24's DirectML sessions on one card share one command queue
+# and do not guard it: two of them at work at the same moment is an access
+# violation that ends the engine, or a lost device for every stage (found in
+# phase 3, when game sounds listened while Whisper transcribed). So creating,
+# running and freeing a session, and moving a tensor to the card, all take
+# this one turn. Nothing else is waited for while holding it. Another process
+# has a queue of its own and needs no turn.
+_TURN = _Turns()
+
+# What was let go of but may still be freed only in a turn (see drop()).
+_DROPPED: deque = deque()
+
+
+def turn() -> _Turns:
+    """`with dml.turn():` around any use of the card that is not a Session's
+    own run (a tensor moved there, several steps that belong together). Keep it
+    to one step, so other stages get their turn in between."""
+    return _TURN
+
+
+def drop(held) -> None:
+    """Let go of something that lives on the card (a session, its tensors).
+    Freed at once when the card is idle, else by whoever is using it, at the
+    end of their turn. Never waits, so a __del__ can call it."""
+    _DROPPED.append(held)
+    del held
+    if _TURN.try_enter():
+        _TURN.__exit__()
+
+
+def _free_dropped() -> None:
+    while True:
+        try:
+            _DROPPED.popleft()
+        except IndexError:
+            return
+
+
+class Session:
+    """An InferenceSession on DirectML that runs, and is freed, in its turn.
+    Everything else (inputs, outputs, metadata, IO binding) is the session's."""
+
+    def __init__(self, real):
+        self._real = real
+
+    def run(self, *args, **kwargs):
+        with _TURN:
+            return self._real.run(*args, **kwargs)
+
+    def run_with_iobinding(self, *args, **kwargs):
+        with _TURN:
+            return self._real.run_with_iobinding(*args, **kwargs)
+
+    def __getattr__(self, name):
+        if name == "_real":  # __init__ did not finish
+            raise AttributeError(name)
+        return getattr(self._real, name)
+
+    def __del__(self):
+        try:
+            drop(self.__dict__.pop("_real", None))
+        except Exception:
+            pass  # Python is closing down
 
 
 class DirectMLError(RuntimeError):
@@ -86,21 +230,22 @@ def providers(device_id: int, options: dict | None = None) -> list:
 
 
 def session(model, device_id: int, opts=None, options: dict | None = None):
-    """An InferenceSession on DirectML adapter `device_id`. `model` is a path
-    or the model's bytes. Raises when DirectML cannot be used, so the caller
+    """A Session on DirectML adapter `device_id`. `model` is a path or the
+    model's bytes. Raises when DirectML cannot be used, so the caller
     can fall back to the CPU and say why."""
     import onnxruntime as ort
 
     if not available():
         raise RuntimeError("this ONNX Runtime has no DirectML provider")
     global _NEWEST
-    sess = ort.InferenceSession(model if isinstance(model, (bytes, bytearray)) else str(model),
-                               sess_options=opts or session_options(), providers=providers(device_id, options))
-    with _LOCK:
-        _NEWEST = sess
-    if PROVIDER not in sess.get_providers():
+    opts = opts or session_options()
+    with _TURN:
+        real = ort.InferenceSession(model if isinstance(model, (bytes, bytearray)) else str(model),
+                                    sess_options=opts, providers=providers(device_id, options))
+        _NEWEST = real
+    if PROVIDER not in real.get_providers():
         raise RuntimeError(f"DirectML did not start on adapter {device_id}")
-    return sess
+    return Session(real)
 
 
 def _smoke_model() -> str:
