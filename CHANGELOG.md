@@ -50,8 +50,13 @@ fixed were often broken in a way that only showed up on somebody else's machine.
   carries the files it needs (about 38 MB), so there is nothing to download. The card finds the
   same people, heads and balls the processor does, so clips are framed the same way, only faster.
   If the card fails partway through, or hands back broken results, that video carries on on the
-  processor. NVIDIA and processor-only PCs are unchanged. Speaker detection still runs on the
-  processor for now. (#227, #296)
+  processor. NVIDIA and processor-only PCs are unchanged. (#227, #296)
+- **Telling who is talking and hearing game sounds run on AMD and Intel graphics cards too.** The
+  speaker detection that keeps the crop on whoever talks, and the listening for sounds like
+  explosions and gunfire in gaming videos, now run on the card through DirectML. There is nothing
+  to download. If the card fails partway through, that video carries on on the processor. NVIDIA
+  and processor-only PCs are unchanged. These cards are tested by the people who own them: please
+  send a report from the app saying how it went. (#227, #296)
 - **Voice-overs in the editor.** Concat's own text to speech pane in Clips Kitty Editor, now named
   **Voice-over from text** (the speaker on the timeline's tray, File → Voice-over from text), speaks
   with your Clips Kitty voices: type or paste a

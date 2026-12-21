@@ -429,6 +429,27 @@ def _gpu_tracking_state(config: dict | None) -> str | None:
         return None
 
 
+def _gpu_model_state(module: str) -> str | None:
+    """Whether speaker detection ("video.asd") or game sounds
+    ("analysis.panns") run on an AMD/Intel card: "ready", "missing", "failed",
+    or None (not the DirectML path on this PC). Loads no model."""
+    try:
+        from importlib import import_module
+
+        return import_module(module).card_state()
+    except Exception:
+        return None
+
+
+def _and(names: list[str]) -> str:
+    """"a", "a and b", "a, b and c"."""
+    return " and ".join([", ".join(names[:-1]), names[-1]] if len(names) > 1 else names)
+
+
+def _runs(names: list[str]) -> str:
+    return "runs" if len(names) == 1 and not names[0].endswith("sounds") else "run"
+
+
 def check_gpu(config: dict | None = None) -> Check:
     """Not blocking: the app works on CPU, just slowly. Worth saying so
     plainly rather than letting someone conclude it's broken. `config` (the
@@ -519,50 +540,46 @@ def check_gpu(config: dict | None = None) -> Check:
         make, encoder = ("AMD", "AMD AMF") if card.vendor == "amd" else ("Intel", "Intel Quick Sync")
         tested = (f"The developer owns no {make} graphics card, so this has not been "
                   "tested on one: please send a report from the app saying how it went.")
-        tracking = _gpu_tracking_state(config)
-        if tracking == "ready" and speech == "ready":
-            # Phase 2: tracking (people, heads, the facecam, the ball) runs on
-            # the card too; speaker detection follows in the next phase.
-            fix = (f"The AI model that picks and titles clips runs on this card through "
-                   f"Vulkan, and speech-to-text and tracking run on it through DirectML. Video "
-                   f"encoding uses {encoder}. Speaker detection still runs on the processor, "
-                   f"which works but is slower. {tested}")
-            detail = (f"{card.name} ({card.vram_gb:.0f} GB) found — the AI model, speech-to-text and "
-                      "tracking use it; speaker detection runs on the processor")
-        elif tracking == "ready":
-            until = ("; speech-to-text moves to this card once its model is downloaded "
-                     "(Settings, under Setup)") if speech == "offered" else ""
-            fix = (f"The AI model that picks and titles clips runs on this card through "
-                   f"Vulkan, and tracking runs on it through DirectML. Video encoding uses "
-                   f"{encoder}. Transcription and speaker detection run on the processor, which "
-                   f"works but is slower{until}. OpenRouter or cloud transcription (Settings, AI) "
-                   f"speed those up. {tested}")
-            detail = (f"{card.name} ({card.vram_gb:.0f} GB) found — the AI model and tracking use it; "
-                      "the rest runs on the processor")
-        elif speech == "ready":
-            # Phase 1: Whisper runs on the card; tracking and speaker
-            # detection follow in the next phases.
-            fix = (f"The AI model that picks and titles clips runs on this card through "
-                   f"Vulkan, and speech-to-text runs on it through DirectML. Video encoding "
-                   f"uses {encoder}. Tracking and speaker detection still run on the "
-                   f"processor, which works but is slower. {tested}")
-            detail = (f"{card.name} ({card.vram_gb:.0f} GB) found — the AI model and speech-to-text "
-                      "use it; tracking and speaker detection run on the processor")
+        # What runs on the card is asked of each part, so this text follows
+        # what is installed instead of naming a stage of the work.
+        states = {"speech-to-text": speech, "tracking": _gpu_tracking_state(config),
+                  "speaker detection": _gpu_model_state("video.asd"),
+                  "game sounds": _gpu_model_state("analysis.panns")}
+        here = [name for name, state in states.items() if state == "ready"]
+        rest = [name for name in states if name not in here]
+        fix = "The AI model that picks and titles clips runs on this card through Vulkan"
+        if here:
+            fix += f", and {_and(here)} {_runs(here)} on it through DirectML"
+        fix += f". Video encoding uses {encoder}."
+        if rest:
+            words = _and(rest)
+            fix += f" {words[0].upper()}{words[1:]} {_runs(rest)} on the processor, which works but is slower"
+            if speech == "offered":
+                fix += (f"; {'it' if rest == ['speech-to-text'] else 'speech-to-text'} moves to this card "
+                        "once its model is downloaded (Settings, under Setup)")
+            fix += "."
+            if "speech-to-text" in rest:
+                fix += " OpenRouter or cloud transcription (Settings, AI) speed that up."
+        fix += f" {tested}"
+        found = f"{card.name} ({card.vram_gb:.0f} GB) found"
+        if here:
+            detail = f"{found} — {_and(['the AI model', *here])} use it"
         else:
-            until = ("; speech-to-text moves to this card once its model is downloaded "
-                     "(Settings, under Setup)") if speech == "offered" else ""
-            fix = (f"The AI model that picks and titles clips runs on this card through "
-                   f"Vulkan. Video encoding uses {encoder}. Transcription, tracking and "
-                   f"speaker detection run on the processor, which works but is slower{until}. "
-                   "OpenRouter or cloud transcription (Settings, AI) speed those up. "
-                   f"{tested}")
-            detail = (f"{card.name} ({card.vram_gb:.0f} GB) found — the AI model can use it; "
-                      "the rest runs on the processor")
-        if tracking == "missing" and source:
-            # A source install that never made the ONNX copies of the YOLO weights.
-            from core.yolo import EXPORT_COMMAND
+            detail = f"{found} — the AI model can use it"
+        if rest:
+            detail += "; the rest runs on the processor"
+        if source:
+            # A source install makes the ONNX copies itself; an installer carries them.
+            from analysis.panns import EXPORT_COMMAND as SOUNDS_COMMAND
+            from core.yolo import EXPORT_COMMAND as TRACKING_COMMAND
+            from video.asd import EXPORT_COMMAND as SPEAKERS_COMMAND
 
-            fix += f" To move tracking to this card, run: {EXPORT_COMMAND}"
+            commands = {"tracking": TRACKING_COMMAND, "speaker detection": SPEAKERS_COMMAND,
+                        "game sounds": SOUNDS_COMMAND}
+            missing = [name for name in commands if states[name] == "missing"]
+            if missing:
+                fix += (f" To move {_and(missing)} to this card, run: "
+                        f"{_and([commands[name] for name in missing])}")
     elif reason == NO_GPU and (built := _built_in_graphics()) is not None:
         fix = ("Clips Kitty works on the processor, more slowly. OpenRouter or "
                "cloud transcription (Settings, AI) are the faster option on this PC.")

@@ -355,3 +355,12 @@ def verified_copy(filename: str, manifest_path) -> tuple[str | None, str | None]
     with _LOCK:
         _VERIFIED[key] = why
     return (None, why) if why else (str(path), None)
+
+
+def stage_state(stage: str, filename: str, manifest_path) -> str:
+    """For preflight, like core/yolo.tracking_state: "ready" (`stage` will run
+    on the card), "missing" (its ONNX copy is not here or not the right file)
+    or "failed" (DirectML failed earlier in this run). Loads no model."""
+    if failed(stage):
+        return "failed"
+    return "missing" if verified_copy(filename, manifest_path)[1] else "ready"
