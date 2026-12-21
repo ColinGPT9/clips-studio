@@ -911,6 +911,8 @@ def compute_tracking(
                                       # on unless the settings turn it off
     no_subject: str = "center",       # tracking.shot_aware_no_subject: a new shot nobody
                                       # is seen in opens on the centre, or "hold"s the old x
+    people: list | None = None,       # filled with who each sample saw and where the camera cut
+                                      # (video/two_people.py); it changes nothing here
     _cuts: ShotCuts | None = None,    # internal: the cut reader the wrapper below opens
 ) -> dict:
     if shot_aware and _cuts is None:
@@ -923,7 +925,7 @@ def compute_tracking(
                 dead_zone=dead_zone, max_pan_speed=max_pan_speed, min_confidence=min_confidence,
                 switch_margin=switch_margin, switch_seconds=switch_seconds,
                 fit_blur_fraction=fit_blur_fraction, force_fit_blur=force_fit_blur,
-                shot_aware=True, no_subject=no_subject,
+                shot_aware=True, no_subject=no_subject, people=people,
                 _cuts=ShotCuts(cut_cap, fallback=_CUT_DIFF_SAMPLED),
             )
     with video_capture(clip_path) as cap:
@@ -1109,6 +1111,11 @@ def compute_tracking(
             ))
             frame_idx += 1
 
+    if people is not None:
+        for n, s in enumerate(samples):
+            cut = cut_at.get(n) if shot_aware else (s.frame_idx if s.at_cut else None)
+            people.append({"frame": s.frame_idx, "size": (s.w, s.h), "cut": cut,
+                           "seen": {tid: s.state[tid].box for tid in s.visible}})
 
     # ---- who is speaking, before deciding where to point ------------------
     # None when TalkNet cannot or need not answer (no model, no audio, fewer

@@ -140,9 +140,12 @@ def prepare(data_dir, project_id: str, body: dict, *, row, config: dict, progres
         # Auto: the tracker's framing, rendered as the clip's base video.
         if progress:
             progress("Framing the clip", 0, 1)
-        tracked = sections.gaming_of(opts) is None and opts.get("crop", "track") == "track"
+        from core import modes
+
+        tracked = sections.gaming_of(opts) is None and not modes.shows_two_people(opts) and opts.get("crop", "track") == "track"
         # "gaming": None keeps a gaming job's split off (core.pipeline D33).
-        plain = {**{k: v for k, v in opts.items() if k != "gaming"}, "crop": "track", "gaming": None}
+        plain = {**{k: v for k, v in opts.items() if k not in ("gaming", "two_people")}, "crop": "track",
+                 "gaming": None}
         auto_row = {k: row[k] for k in row.keys()}
         auto_row["render_opts"] = json.dumps(plain)
         if not tracked:

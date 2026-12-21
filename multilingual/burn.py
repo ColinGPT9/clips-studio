@@ -71,8 +71,10 @@ def burn(
     out_path: Path,
     caption_style: dict | None,
     config: dict,
+    usual: list | None = None,
 ) -> Path | None:
-    """One language: translated captions burned into `base_video`."""
+    """One language: translated captions burned into `base_video`. `usual`:
+    as build_captions takes it."""
     from core.models import ClipCandidate
     from video.captions import build_captions
     from video.encoding import final_movflags, video_encoder_args
@@ -84,6 +86,7 @@ def burn(
         [], ClipCandidate(start=0, end=1, score=0), ass_path,
         style=caption_style, lines=lines, canvas=canvas,
         language=language,  # picks a font that has the script's glyphs
+        **({"usual": usual} if usual else {}),
     )
     if built is None:
         return None

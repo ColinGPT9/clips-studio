@@ -365,6 +365,7 @@ TikTok, Instagram Reels and YouTube Shorts draw their own buttons, top bar, user
 **Layout…** at the top of the Editor page changes a clip's layout (a gaming layout, **Auto**, **Letterbox**, **Center** or **Two boxes**). With this update the new layout goes straight into the editor while it shows your clip:
 
 - The editor stays open and nothing blinks. Changes you haven't saved yet are kept.
+- A clip made with **Two people** ticked opens as **Two boxes**, with the same boxes the clip has. Parts of it with one person on screen show that person alone, as **Auto** does.
 - It is one step in the editor's undo: **Ctrl+Z** takes the new layout back, and **Ctrl+Y** brings it again. Pick **Layout…** again afterwards and it shows the layout you have now.
 - On a gaming clip every section keeps its link to the main video, so cutting, trimming or speeding a piece still moves its webcam and game pieces with it.
 - The editor says no, and changes nothing, while it is exporting, while one of its own windows is open (Export, Settings, the project window), while you are dragging something, or if you changed the clip while the layout was being made. The bar says which, in plain words. Nothing is put in later on its own: when it's done, pick the layout again in **Layout…**.

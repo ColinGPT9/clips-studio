@@ -24,8 +24,9 @@ The same key is put on:
 - a gaming clip's sections with a crop (KG), sliding inside their boxes;
 - Center (one still crop).
 
-`_merge_short_scenes` and `split_geometry` are MIT-licensed helper code; their
-licence text is licences/MIT-reframe-helpers.txt.
+The two boxes' crops are video/two_people.py's, which the Two people clips
+are made with. `_merge_short_scenes` is MIT-licensed helper code; its licence
+text is licences/MIT-reframe-helpers.txt.
 
 Standard library only when imported (kitty_editor/__init__.py); the rest of
 the app is imported inside functions.
@@ -39,12 +40,17 @@ import os
 import subprocess
 from pathlib import Path
 
+from video.two_people import (  # noqa: F401  (the crops, shared with the clips)
+    MIN_SEPARATION,
+    box_crop,
+    boxes_for,
+    split_geometry,
+)
+
 KEY = "kittyReframe"
 VERSION = 1
 MIN_SHOT = 0.4                  # s: a shorter shot joins its neighbour
 SIMPLIFY_PX = 1.0               # source px a dropped key may be off the tracker's path
-SPLIT_TIGHTNESS = 0.8           # the crop's share of the source's height
-MIN_SEPARATION = 0.20           # two people closer than this share of the width are one
 KEY_EPSILON = 0.002             # concat-project model.rs: two keys closer than this are one
 LINEAR = [0.0, 0.0, 1.0, 1.0]   # KeyEase::LINEAR
 CACHE = "reframe.json"
@@ -298,46 +304,6 @@ def lane_specs(framing: dict) -> list[dict]:
 
 # ---- the two boxes -------------------------------------------------------------------------
 
-def split_geometry(orig_w, orig_h, out_w, out_h, centre):
-    # MIT-licensed helper code; licence text: licences/MIT-reframe-helpers.txt.
-    """Crop box (w, h, x, y) framing ``centre`` for one half of the stack.
-
-    Each half is out_w x out_h/2, so the crop is much wider than the 9:16 one
-    TRACK uses; on a 16:9 source it is the full height and ~63% of the width.
-    """
-    half_h = out_h // 2
-    half_h -= half_h % 2
-    aspect = out_w / float(half_h)
-
-    crop_h = int(round(orig_h * max(0.3, min(SPLIT_TIGHTNESS, 1.0))))
-    crop_w = int(round(crop_h * aspect))
-    if crop_w > orig_w:
-        crop_w = orig_w
-        crop_h = int(round(crop_w / aspect))
-
-    crop_w -= crop_w % 2
-    crop_h -= crop_h % 2
-
-    cx, cy = centre[0], centre[1]
-    x = int(round(cx - crop_w / 2.0))
-    x = max(0, min(x, orig_w - crop_w))
-
-    # Faces sit high in a frame, so centring the crop on the face centre buries
-    # the speaker's chin at the bottom edge when the crop is shorter than the
-    # source. Bias the box down a little to keep headroom natural.
-    y = int(round(cy - crop_h * 0.42))
-    y = max(0, min(y, orig_h - crop_h))
-
-    return crop_w, crop_h, x - (x % 2), y - (y % 2), half_h
-
-
-def box_crop(src_w: int, src_h: int, centre) -> dict:
-    """The editor's crop (fractions) of one box framing `centre` (px)."""
-    w, h, x, y, _half = split_geometry(src_w, src_h, 1080, 1920, centre)
-    return {"left": round(x / src_w, 6), "top": round(y / src_h, 6),
-            "right": round(max(0.0, 1 - (x + w) / src_w), 6), "bottom": round(max(0.0, 1 - (y + h) / src_h), 6)}
-
-
 def box_specs(src_w: int, src_h: int) -> list[dict]:
     """The two boxes' lanes: "picture" on top (with the sound), "picture2"
     below (muted, as every copy lane), each a crop of the source filling its
@@ -350,33 +316,6 @@ def box_specs(src_w: int, src_h: int) -> list[dict]:
         w, h, x, y, _half = split_geometry(src_w, src_h, 1080, 1920, (src_w * share, src_h / 2))
         out.append(sections._lane(role, sections.place_box((x, y, w, h), rect, src_w, src_h), name=name))
     return out
-
-
-def boxes_for(people: list, src_w: int, src_h: int, fallback_x: float | None = None) -> dict:
-    """The two boxes' crops for one shot from the people found on its middle
-    frame (gaming.detect.people_on, normalized): the two largest, the left
-    one on top (screen position is the only stable order). Two closer
-    than MIN_SEPARATION of the width count as one (the same pair of
-    shoulders twice). With fewer than two: the one person's centre, else
-    the auto crop's, else
-    the middle, 0.2 of the width either side."""
-    def centre(p: dict) -> tuple[float, float]:
-        x, y, w, h = (float(v) for v in p["box"])
-        head = p.get("head")
-        if head:
-            return float(head[0]) * src_w, (float(head[1]) + float(head[2])) / 2 * src_h
-        return (x + w / 2) * src_w, (y + h / 2) * src_h
-
-    found = sorted((p for p in people or () if isinstance(p, dict) and p.get("box")),
-                   key=lambda p: float(p["box"][2]) * float(p["box"][3]), reverse=True)[:2]
-    if len(found) == 2 and abs(centre(found[0])[0] - centre(found[1])[0]) < MIN_SEPARATION * src_w:
-        found = found[:1]
-    if len(found) == 2:
-        left, right = sorted((centre(p) for p in found), key=lambda c: c[0])
-    else:
-        cx, cy = centre(found[0]) if found else (src_w / 2 if fallback_x is None else fallback_x, src_h / 2)
-        left, right = (cx - 0.2 * src_w, cy), (cx + 0.2 * src_w, cy)
-    return {"picture": box_crop(src_w, src_h, left), "picture2": box_crop(src_w, src_h, right)}
 
 
 def _still(source, at: float, out: Path) -> bool:
@@ -441,6 +380,62 @@ def people_per_shot(source, framing: dict | None, *, start: float, length: float
     return out
 
 
+def _two_people(row, opts: dict, config: dict, source, home, *, size: tuple, start: float, length: float,
+                fps) -> dict | None:
+    """The framing of a clip made with Two people, from the record saved with
+    it, so the editor's boxes are the clip's own: its shots, each with two
+    boxes or None for one framed as Auto. A clip with an edit of its own (its
+    record is on the cut clip's clock), or whose window has changed since, is
+    looked at again over its stretch of the source. None for a clip not made
+    this way, and when nobody is found this time."""
+    from core import modes
+    from video import two_people
+
+    if not modes.shows_two_people(opts):
+        return None
+    record = opts["two_people"]
+    rate = float(record.get("fps") or 0) or _rate(fps)
+    if (opts.get("edit") or [int(v) for v in record.get("src") or ()] != [int(v) for v in size]
+            or abs(float(record.get("frames") or 0) / rate - float(length)) > 0.5):
+        record = _look_again(source, config, home, start, length)
+        if record is None:
+            return None
+        rate = float(record["fps"])
+    out = copy.deepcopy(record)
+    if two_people.placed_by_app(opts):
+        # In the shots of one person the captions are at their usual place.
+        from video.caption_presets import look
+
+        out["usual_row"] = look({**opts["caption_style"], "y": None})["offsetY"]
+    near = abs(rate - _rate(fps)) < 0.01
+    out.update(fps=str(fps) if near else str(rate), start=float(start), lead=lead(source),
+               seconds=round(out["frames"] / rate, 3))
+    return out
+
+
+def _look_again(source, config: dict, home, start: float, length: float) -> dict | None:
+    """video/two_people.py's record for a stretch of the source."""
+    from core.models import ClipCandidate
+    from core.paths import discard
+    from video import cuts, two_people
+    from video.cutter import cut_clip
+
+    tracking = config.get("tracking") or {}
+    piece = Path(home) / "work-reframe" / "two-people.mp4"
+    piece.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        cut_clip(Path(source), ClipCandidate(start=float(start), end=float(start) + float(length), score=0), piece)
+        return two_people.analyze(piece, model_name=tracking.get("detector") or "yolov8n-pose.pt",
+                                  sample_fps=float(tracking.get("sample_fps") or 8.0),
+                                  shot_aware=cuts.shot_aware_on(tracking),
+                                  no_subject=tracking.get("shot_aware_no_subject", "center")).get("two_people")
+    except Exception as e:      # the boxes are looked for the editor's own way instead
+        print(f"      Editor: couldn't look for the two people again ({type(e).__name__}: {e})")
+        return None
+    finally:
+        discard(piece)
+
+
 # ---- what a clip or a Layout change uses -------------------------------------------------------
 
 def prepare(kind: str, row, opts: dict, config: dict, source, home, *, size: tuple, start: float, length: float,
@@ -453,6 +448,9 @@ def prepare(kind: str, row, opts: dict, config: dict, source, home, *, size: tup
     if kind == "track":
         framing = framing_for(row, opts, config, source, clip_file, home, progress=progress)
         return lane_specs(framing), framing
+    made = _two_people(row, opts, config, source, home, size=size, start=start, length=length, fps=fps)
+    if made is not None:
+        return lane_specs(made), made
     try:
         kept = framing_for(row, opts, config, source, clip_file, home, compute=False) \
             if candidate(opts, config, clip_file) else None
@@ -586,6 +584,10 @@ def _auto_keys(framing: dict, n: int) -> tuple[list, float]:
         x = _x_at(keys, (f0 + f1) / 2)
         return [], offset_x(x if x is not None else (w - float(framing.get("crop_w") or w)) / 2,
                             framing["layout"], w, h)
+    if framing.get("boxes") and f1 - 1 > inside[-1][0]:
+        # A Two people clip's keys are the clip's own: the crop goes on
+        # moving to the next shot's first key, so it does here too.
+        inside.append((float(f1 - 1), _x_at(keys, f1 - 1)))
     path = simplify(inside)
     rate = _rate(framing["fps"])
     if len(path) == 1:
@@ -636,6 +638,55 @@ def map_keys(auto: list, source_start: float, speed: float, duration: float) -> 
             for a, v, _e in kept]
 
 
+def _place_auto(clip: dict, framing: dict, n: int, shot: str) -> None:
+    """A shot of a Two people clip that shows one person or none: the whole
+    source placed as Auto shows it, off the top box's crop."""
+    from kitty_editor import sections
+
+    w, h = (int(v) for v in framing["src"])
+    for key in ("crop", "masks", "stretchX", "stretchY", "background"):
+        clip.pop(key, None)
+    if framing["layout"] == "region":
+        # Part of the frame at the Short's full width, on a blur of itself.
+        x0, y0, x1, y1 = (float(v) for v in framing.get("region") or (0, 0, 1, 1))
+        if x0 > 0 or y0 > 0 or x1 < 1 or y1 < 1:
+            clip["crop"] = {"left": round(x0, 6), "top": round(y0, 6), "right": round(1 - x1, 6),
+                            "bottom": round(1 - y1, 6)}
+        across = sections.W_OUT / ((x1 - x0) * w)
+        fit = min(across, sections.H_OUT / ((y1 - y0) * h))
+        clip["scale"], clip["offsetX"], clip["offsetY"] = round(across / fit, 6), 0.0, 0.0
+        clip["background"] = dict(sections.BLUR)
+        _hold_tag(clip, shot)
+        return
+    p = placement(framing["layout"], w, h)
+    if p["background"]:
+        clip["background"] = p["background"]
+    auto, value = _auto_keys(framing, n)
+    _place_offset(clip, p["scale"], p["offsetY"], value, auto, shot, p["stretchX"])
+
+
+def usual_captions(timeline: dict, framing: dict, captions, media_ids) -> int:
+    """On a fresh build of a Two people clip: the captions in the shots framed
+    as Auto put at their usual place, as the clip has them (the rest are
+    between the boxes, which is the clip's caption style). How many."""
+    from kitty_editor import languages, sections
+
+    row = framing.get("usual_row")
+    lane = sections.main_lane(timeline, media_ids)
+    if row is None or lane is None:
+        return 0
+    alone = [(float(c["start"]), float(c["start"]) + float(c["duration"])) for c in timeline.get("clips") or ()
+             if isinstance(c, dict) and str(c.get("trackId")) == str(lane) and c.get(KEY)
+             and framing["boxes"][_shot_of(c, framing)] is None]
+    done = 0
+    for item in languages.caption_items(timeline, {"captions": captions}):
+        middle = float(item.get("start") or 0.0) + float(item.get("duration") or 0.0) / 2
+        if any(a <= middle < b for a, b in alone):
+            item["offsetY"] = row
+            done += 1
+    return done
+
+
 def _axes(crop: dict | None) -> str:
     crop = crop or {}
     x = float(crop.get("left") or 0) + float(crop.get("right") or 0) > HIDDEN
@@ -684,7 +735,9 @@ def tag(project: dict, lanes: list, framing: dict | None = None) -> None:
 
     - With a framing: the main lane ("picture") placed per shot as the auto
       clip was (offsetX, keys inside a shot); with its two boxes, "picture"
-      and "picture2" each get their shot's crop.
+      and "picture2" each get their shot's crop; a shot whose boxes are None
+      (a Two people clip, video/two_people.py) is placed as Auto on the
+      "picture" lane and has no piece on the other.
     - Without one: a gaming section with a crop (not a webcam's blur or a
       game shown whole) slides its crop inside its box, one shot for the
       whole clip; a section shown whole is held in place (_hold_tag);
@@ -696,6 +749,7 @@ def tag(project: dict, lanes: list, framing: dict | None = None) -> None:
     for timeline in sections._timelines(project):
         roles = {str(t.get("id")): t.get(sections.ROLE) for t in timeline.get("tracks") or ()
                  if isinstance(t, dict) and t.get(sections.ROLE)}
+        gone: list = []
         for clip in timeline.get("clips") or ():
             if not isinstance(clip, dict):
                 continue
@@ -706,7 +760,12 @@ def tag(project: dict, lanes: list, framing: dict | None = None) -> None:
                 continue
             if framing and role in BOX_ROLES:
                 n = _shot_of(clip, framing)
-                if framing.get("boxes"):
+                if framing.get("boxes") and framing["boxes"][n] is None:
+                    if role == "picture":
+                        _place_auto(clip, framing, n, f"{role}-{n}")
+                    else:
+                        gone.append(id(clip))       # nobody below: Auto fills the Short
+                elif framing.get("boxes"):
                     _crop_tag(clip, framing["boxes"][n][role], f"{role}-{n}", "x")
                 elif role == "picture":
                     if n not in shot_keys:
@@ -725,3 +784,5 @@ def tag(project: dict, lanes: list, framing: dict | None = None) -> None:
                 _place_offset(clip, float(spec["scale"]), float(spec["offsetY"]), float(spec["offsetX"]), [],
                               "picture-0")
                 clip[KEY]["axes"] = spec["axes"]
+        if gone:
+            timeline["clips"] = [c for c in timeline["clips"] if id(c) not in gone]

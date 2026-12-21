@@ -296,6 +296,15 @@ PIPELINE_PARAM = {
     "additionalProperties": False,
 }
 
+TWO_PEOPLE_PARAM = {
+    "type": "boolean",
+    "description": (
+        "Keeps both people on screen, one above the other, instead of moving to whoever talks. "
+        "Only when the user asks for it. Parts of a clip with one person are framed as usual. "
+        "Not with gaming, sport, vertical_live or longform."
+    ),
+}
+
 GAMING_LAYOUT_PARAM = {
     "type": "object",
     "description": (
@@ -307,7 +316,7 @@ GAMING_LAYOUT_PARAM = {
 
 def _queue_video(args: dict) -> str:
     body: dict = {"url": args["url"]}
-    for key in ("force", "min_score", "max_clips", "podcast", "vertical_live", "gaming", "long_clips",
+    for key in ("force", "min_score", "max_clips", "podcast", "two_people", "vertical_live", "gaming", "long_clips",
                 "captions", "focus", "sport", "pipeline", "gaming_layout", "gaming_scoring"):
         if args.get(key) is not None:
             body[key] = args[key]
@@ -395,7 +404,7 @@ def _queue_local_file(args: dict) -> str:
     # podcast, long_clips and gaming_scoring come from the app's Generate bar
     # (the box fills them in, server/agent.py with_defaults), as with a link.
     for key in ("force", "min_score", "max_clips", "captions", "pipeline", "gaming_layout",
-                "podcast", "long_clips", "gaming_scoring"):
+                "podcast", "two_people", "long_clips", "gaming_scoring"):
         if args.get(key) is not None:
             body[key] = args[key]
     if args.get("caption_style"):
@@ -1819,6 +1828,7 @@ TOOLS: list[dict] = [
                     "type": "boolean",
                     "description": "Multi-camera podcast footage: framing cuts per shot",
                 },
+                "two_people": TWO_PEOPLE_PARAM,
                 "vertical_live": {
                     "type": "boolean",
                     "description": (
@@ -1960,6 +1970,7 @@ TOOLS: list[dict] = [
                 "path": {"type": "string", "description": "Full path to the video file"},
                 "title": {"type": "string", "description": "Defaults to the filename"},
                 "channel": {"type": "string", "description": "Whose channel this is"},
+                "two_people": TWO_PEOPLE_PARAM,
                 "vertical_live": {
                     "type": "boolean",
                     "description": (

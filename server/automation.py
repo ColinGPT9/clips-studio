@@ -322,7 +322,7 @@ def job_payload(watch, url: str, origin: str = "watch") -> dict:
     payload = {"url": url, **preset["options"], **options, "origin": origin}
     if dict(watch).get("platform") == "twitch_clips":
         for key in ("longform", "long_clips", "sport", "pipeline", "max_clips", "min_score", "focus",
-                    "podcast", "vertical_live", "gaming_scoring", "rate", "edit"):
+                    "podcast", "two_people", "vertical_live", "gaming_scoring", "rate", "edit"):
             payload.pop(key, None)
         payload.update(whole=True, gaming=True)
     if payload.get("gaming") and any(payload.get(k) for k in ("vertical_live", "podcast", "longform")):
@@ -334,6 +334,9 @@ def job_payload(watch, url: str, origin: str = "watch") -> dict:
         payload.pop("gaming_scoring")  # the same, for gaming stream scoring
     if payload.get("sport") and any(payload.get(k) for k in ("gaming", "gaming_scoring", "podcast")):
         payload.pop("sport")  # and a sport set beside a mode it can't share
+    if payload.get("two_people") and any(payload.get(k) for k in ("gaming", "sport", "vertical_live", "longform",
+                                                                  "whole")):
+        payload.pop("two_people")  # and Two people beside a mode that lays out the frame its own way
     if payload.get("pipeline") and any(payload.get(k) for k in ("sport", "gaming_scoring", "longform")):
         payload.pop("pipeline")  # and a plugin pipeline beside a mode that picks moments its own way
     if payload.get("longform"):

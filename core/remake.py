@@ -88,7 +88,7 @@ from core.state import LANGUAGE_EXPORT, UNMARKED_CLIPS, _now, as_made
 # tests/test_remake_routes.py keeps it in step with JobIn.
 OPTIONS = (
     "whole", "max_clips", "caption_style", "captions", "long_clips", "filter", "min_score",
-    "focus", "sport", "watermark_profile_id", "podcast", "vertical_live", "gaming",
+    "focus", "sport", "watermark_profile_id", "podcast", "two_people", "vertical_live", "gaming",
     "gaming_scoring", "gaming_layout", "gaming_remember", "hashtags", "pipeline", "rate",
     "understand", "edit",
 )

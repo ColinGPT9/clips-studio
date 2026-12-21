@@ -38,7 +38,7 @@ STYLE = {"font": "Arial", "font_size": 84, "color": "#FFFFFF", "position": "bott
          "uppercase": True, "highlight": False, "highlight_color": "#FFE600", "second_speaker": False,
          "second_speaker_color": "#5CE1FF"}
 UNCHANGED = {"captions": True, "long_clips": True, "caption_style": STYLE,
-             "clear": ["podcast", "vertical_live", "gaming_scoring", "gaming", "gaming_layout", "gaming_remember",
+             "clear": ["podcast", "two_people", "vertical_live", "gaming_scoring", "gaming", "gaming_layout", "gaming_remember",
                        "sport", "longform", "pipeline", "watermark_profile_id"]}
 
 

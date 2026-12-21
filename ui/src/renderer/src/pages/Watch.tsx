@@ -461,6 +461,7 @@ export default function Watch({
                 ['longform', 'Longform', Boolean(addClip.longform)],
                 ['vertical_live', 'Vertical Live', Boolean(addClip.vertical_live)],
                 ['podcast', 'Podcast', Boolean(addClip.podcast)],
+                ['two_people', 'Two people', Boolean(addClip.two_people)],
                 ['gaming', 'Gaming / Reaction', Boolean(addClip.gaming)],
                 ...(offeredSports.length > 0 || addClip.sport
                   ? ([['sport', 'Sports', Boolean(addClip.sport)]] as const)
@@ -477,7 +478,9 @@ export default function Watch({
                       ? t('Game streams or reactions: the streamer’s webcam in the top half, the game or the video they’re reacting to in the bottom half.')
                       : key === 'sport'
                         ? t('Matches: goals, saves, cards and big chances from the crowd, the commentary and the scoreboard, and a 9:16 crop that follows the ball.')
-                        : undefined
+                        : key === 'two_people'
+                          ? t('Keeps both people on screen, one above the other, instead of moving to whoever talks. Parts of a clip with one person are framed as usual. With Podcast on as well, this decides the framing.')
+                          : undefined
                 }
               >
                 <input
@@ -495,6 +498,7 @@ export default function Watch({
                         next.sport = start
                         // Scored as a match, not as a podcast or a game stream.
                         delete next.podcast
+                        delete next.two_people
                         delete next.gaming
                         delete next.gaming_scoring
                       } else delete next.sport
@@ -512,7 +516,19 @@ export default function Watch({
                       delete next.vertical_live
                       delete next.gaming
                     }
-                    if (e.target.checked && (key === 'podcast' || key === 'gaming')) delete next.sport
+                    if (e.target.checked && (key === 'podcast' || key === 'two_people' || key === 'gaming'))
+                      delete next.sport
+                    // Two people is for regular videos, Podcast included.
+                    if (e.target.checked && key === 'two_people') {
+                      delete next.vertical_live
+                      delete next.gaming
+                      delete next.gaming_scoring
+                      next.longform = null
+                    } else if (
+                      e.target.checked &&
+                      (key === 'vertical_live' || key === 'gaming' || key === 'longform')
+                    )
+                      delete next.two_people
                     setAddClip(next)
                   }}
                 />
