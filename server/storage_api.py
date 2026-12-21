@@ -158,13 +158,17 @@ def install(app, *, db, data_dir, require_session, editor_lane=None, app_version
             "move": None,
         }
         if measure:
-            out["bytes"] = storage_move.folder_bytes(data_path)
+            # With what moves along from outside it (the editor's own files).
+            try:
+                out["bytes"] = storage_move.move_stats(data_path, home, compare=False)["bytes"]
+            except storage_move.MoveStopped:  # a folder it can't read: what can be counted
+                out["bytes"] = storage_move.folder_bytes(data_path)
         journal = storage_move.read_journal(home) if home is not None else None
         if journal:
             move = {k: journal.get(k) for k in ("state", "source", "target", "percent", "reason", "detail",
                                                  "bytes", "clips", "not_moved")}
             if journal.get("state") == "done" and measure:
-                move["old_bytes"] = _old_copy_bytes(journal)
+                move["old_bytes"] = _old_copy_bytes(journal, home)
             out["move"] = move
         return out
 
@@ -175,6 +179,15 @@ def install(app, *, db, data_dir, require_session, editor_lane=None, app_version
         answer = storage_move.check_target(raw, data_dir=data_path, home=home, install_dirs=storage_move.install_dirs())
         answer["busy"] = busy_list(db, data_dir=data_path, editor_lane=editor_lane) \
             if answer["kind"] == "fine" else []
+        if answer["kind"] == "library" and storage_move.related(paths.read_marker(data_path),
+                                                                paths.read_marker(answer["final"])):
+            # An older copy that was used while the newer folder was away:
+            # say how many clips stay behind before switching.
+            d = db()
+            try:
+                answer["only_here"] = storage_move.clips_only_in(d.conn, data_path, answer["final"])
+            finally:
+                d.close()
         return answer
 
     @app.post("/storage/location/prepare", dependencies=[Depends(require_session)])
@@ -225,18 +238,19 @@ def install(app, *, db, data_dir, require_session, editor_lane=None, app_version
             raise HTTPException(409, e.reason) from None
 
 
-def _old_copy_bytes(journal: dict) -> int:
+def _old_copy_bytes(journal: dict, home=None) -> int:
     """What removing the old copy (and any kept from earlier moves) would
     free at most: the verified files that are still there."""
+    home = paths.storage_home() if home is None else home
     total = 0
     live = journal.get("target") or ""
     for copy in [journal, *(journal.get("earlier") or [])]:
-        if not copy.get("target"):
+        if not copy.get("target") or storage_move.own_library(copy):
             continue
         manifest = paths.read_json(Path(copy["target"]) / storage_move.MANIFEST_NAME) or {}
         for entry in manifest.get("files") or []:
-            if live and storage_move.is_inside(str(entry.get("src") or ""), live):
-                continue  # in the folder used now (a move back): never removed
+            if live and storage_move.in_use(str(entry.get("src") or ""), live, home):
+                continue  # in a folder used now (a move back): never removed
             try:
                 total += os.stat(entry["src"]).st_size
             except (OSError, KeyError, TypeError):

@@ -234,3 +234,35 @@ def test_a_new_folder_starts_held_until_its_start_test_passes(tmp_path, monkeypa
         assert not storage_hold.held()
     finally:
         storage_hold.release()
+
+
+def test_the_check_says_how_many_clips_would_stay_behind(setup, tmp_path):
+    """An older copy used while the newer folder was away has clips of its own."""
+    import shutil
+
+    client, _home, data, db = setup
+    newer = tmp_path / "newer"
+    shutil.copytree(data, newer)
+    marker = paths.read_marker(data)
+    paths.write_json_atomic(newer / paths.MARKER_NAME, {**marker, "generation": 1})
+    d = db()
+    d.conn.execute("INSERT INTO videos (video_id, title, status, created_at, updated_at) "
+                   "VALUES ('v', 'T', 'done', 'now', 'now')")
+    d.conn.execute("INSERT INTO clips (video_id, start_s, end_s, score, path, created_at) "
+                   "VALUES ('v', 0, 1, 80, ?, 'now')", (str(data / "clips" / "new.mp4"),))
+    d.conn.commit()
+    d.close()
+    answer = client.post("/storage/location/check", json={"path": str(newer)}, headers=H).json()
+    assert answer["kind"] == "library" and answer["only_here"] == 1
+    paths.write_json_atomic(newer / paths.MARKER_NAME, {"data_id": "another", "generation": 1})
+    answer = client.post("/storage/location/check", json={"path": str(newer)}, headers=H).json()
+    assert answer["kind"] == "library" and "only_here" not in answer
+
+
+def test_the_size_counts_the_editors_own_files(setup):
+    client, home, _data, _db = setup
+    before = client.get("/storage/location?measure=1").json()["bytes"]
+    models = home.parent / "com.clipskitty.editor" / "whisper-models"
+    models.mkdir(parents=True)
+    (models / "base.bin").write_bytes(b"x" * 5000)
+    assert client.get("/storage/location?measure=1").json()["bytes"] == before + 5000

@@ -36,7 +36,16 @@ import { applyShortcutDefaults, EDITOR_IDENTIFIER, editorSettingsPath } from './
 import { placeEditorPlatforms } from './editorPlatforms'
 import { hasLanguagesPage, isFinal, isStatus, validAsk, validMessage, type HostAsk } from './editorLanguages'
 import { hasAnimationsPage, isAnimStatus, validAnimAsk, validAnimMessage, type AnimHostAsk } from './editorAnimations'
-import { hasVoicePane, isVoiceStatus, validVoiceAsk, validVoiceMessage, type VoiceHostAsk } from './editorVoice'
+import {
+  forVoicePane,
+  hasVoicePane,
+  hasVoiceRetry,
+  isVoiceStatus,
+  validVoiceAsk,
+  validVoiceMessage,
+  type VoiceHostAsk
+} from './editorVoice'
+import { EDITOR_DATA_ENV } from './storageLocation'
 import { dropOutsideListing, hasOutside, startLiveBridge, type LiveView } from './editorLive'
 
 const PROJECT_ID = /^[0-9a-f]{32}$/
@@ -120,6 +129,8 @@ interface Running {
   animationsPage: boolean
   /** Whether its Text to speech pane speaks with the app's voices (the voice-over tool). */
   voicePane: boolean
+  /** Its Try again makes a failed voice-over again (feature "voice-retry"). */
+  voiceRetry: boolean
   /** The last ask of its Other languages page handed to the page. */
   lastAskSeq: number
   /** Every project this process has had open, by its folder (normalised):
@@ -137,6 +148,9 @@ interface Deps {
   secret: string
   /** The bridge secret shared with the engine for live edits (step KL); '' turns them off. */
   bridgeSecret?: string
+  /** Where its models, voices and sounds are when they were moved with the
+   *  data folder; null for its usual folder (storageMove.ts editorData). */
+  editorData?: () => string | null
 }
 
 let deps: Deps | null = null
@@ -458,6 +472,9 @@ async function start(projectId: string, exportFolder: string): Promise<{ ok: boo
   // CLIPS_KITTY_HOST: the editor takes the app's own changes (kittyPatch) only
   // from a process Clips Kitty started (the fork's PATCHES.md section 16).
   const env: NodeJS.ProcessEnv = { ...process.env, CONCAT_EMBED_TOKEN: token, CLIPS_KITTY_HOST: '1' }
+  delete env[EDITOR_DATA_ENV]
+  const editorData = deps?.editorData?.()
+  if (editorData) env[EDITOR_DATA_ENV] = editorData
   delete env.ELECTRON_RUN_AS_NODE
   delete env.CLIPS_KITTY_SESSION_SECRET // the engine's, not the editor's
   delete env.CLIPS_KITTY_BRIDGE_SECRET // the engine's and this process's only (ED26)
@@ -506,6 +523,7 @@ async function start(projectId: string, exportFolder: string): Promise<{ ok: boo
     languagesPage: false,
     animationsPage: false,
     voicePane: false,
+    voiceRetry: false,
     lastAskSeq: 0,
     known: new Map(places ? [[folderKey(places.dir), { id: projectId, exportFolder }]] : []),
     timer: null,
@@ -547,6 +565,7 @@ async function start(projectId: string, exportFolder: string): Promise<{ ok: boo
   target.languagesPage = hasLanguagesPage(state.hostApi, state.features)
   target.animationsPage = hasAnimationsPage(state.hostApi, state.features)
   target.voicePane = hasVoicePane(state.hostApi, state.features)
+  target.voiceRetry = hasVoiceRetry(state.features)
   target.software = state.graphics?.software === true
   // A clip's sheet says Save (the start cannot pass --export-save: an older
   // editor refuses it). Told before it is shown, so Export never shows first.
@@ -887,7 +906,7 @@ async function tellVoice(
     }
     return false
   }
-  const answer = await answerRpc(target, 'host.voice', message)
+  const answer = await answerRpc(target, 'host.voice', forVoicePane(message, target.voiceRetry))
   return !answer.error
 }
 

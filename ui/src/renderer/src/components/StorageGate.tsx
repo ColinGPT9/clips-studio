@@ -4,6 +4,7 @@
 // * "Moving your files": while the engine is stopped for a move, nothing in
 //   the app may call it, so the app itself is not shown.
 // * Done: the files are in the new folder; remove the old copy or keep it.
+// * "One moment": the app ended during a move and was opened again at once.
 // * "Clips Kitty can't find its files": a moved folder's drive is missing at
 //   start. Electron did not start the engine (ui/src/main/storageMove.ts).
 import { useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
@@ -229,6 +230,18 @@ function Notice({ target, onClose }: { target: string; onClose: () => void }): J
   )
 }
 
+/** Clips Kitty ended during a move and was opened again while the move is
+ *  still stopping: it starts by itself in a moment. */
+function Stopping(): JSX.Element {
+  return (
+    <Screen title={t('One moment')}>
+      <p className="text-sm" aria-live="polite">
+        {t('Clips Kitty was closed while it moved your files. The move is stopping, then Clips Kitty starts. Your files are safe.')}
+      </p>
+    </Screen>
+  )
+}
+
 function Missing({ status, onFixed }: { status: StorageIpcStatus; onFixed: () => void }): JSX.Element {
   const problem = status.problem!
   const [note, setNote] = useState('')
@@ -275,7 +288,7 @@ function Missing({ status, onFixed }: { status: StorageIpcStatus; onFixed: () =>
               <div className="flex items-center gap-2 text-xs">
                 <span className="flex-1">
                   {t(
-                    'Clips made after that are on the missing drive. They are not deleted: plug the drive in later and pick that folder in Settings to use them again.'
+                    'Clips made after that are on the missing drive. They are not deleted: plug the drive in later and pick that folder in Settings to use them again. New clips you make now stay in this copy.'
                   )}
                 </span>
                 <button
@@ -380,6 +393,7 @@ export default function StorageGate({ children }: { children: ReactNode }): JSX.
 
   if (move.phase === 'moving') return <Moving />
   if (move.phase !== 'idle') return <Finished />
+  if (status?.waiting) return <Stopping />
   if (status?.problem) return <Missing status={status} onFixed={() => window.location.reload()} />
   return (
     <>

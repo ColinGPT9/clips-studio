@@ -11,6 +11,8 @@ interface StorageStatus {
   } | null
   notice: { kind: 'went_back'; target: string; source: string } | null
   moving: boolean
+  /** A move of an earlier Clips Kitty (it ended meanwhile) is still stopping. */
+  waiting?: boolean
   packaged: boolean
 }
 

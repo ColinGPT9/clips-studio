@@ -45,7 +45,15 @@ fixed were often broken in a way that only showed up on somebody else's machine.
   starting an empty library. A folder you pick stays on the PC if you uninstall Clips Kitty: Setup's
   "I already have a Clips Kitty folder..." and Settings' "Use the files in this folder" pick it up
   again without copying. Exported clips keep going to your export folder. Clips Kitty Editor's own
-  downloads (its speech, voice and cut-out models) stay where they are for now. (#313)
+  downloads (its speech, voice and cut-out models, its sounds and your saved voices) move along and
+  come back when you use the default folder again, so nothing is downloaded twice. If Clips Kitty
+  itself ends during a move, the move stops before it switches; a folder that can't be read stops
+  the move and is named; and clips made while you used an older copy are never left out of reach:
+  both libraries can be picked in Settings. (#313)
+- **Try again in the voice-over pane makes the voice-over again.** When a voice-over or a redone
+  line fails (out of credits, a voice app that closed), Try again beside the message asks for it
+  once more with what the pane says now. One press, one request; its tooltip says when that uses
+  your credits. It needs the editor that comes with this update.
 
 - **AMD and Intel graphics cards can download a speech-to-text model for the card.** On a PC
   with an AMD or Intel card, the setup wizard offers it (1.95 GB, ticked; it downloads when you

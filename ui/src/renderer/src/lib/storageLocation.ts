@@ -32,6 +32,15 @@ export function durationText(seconds: [number, number] | null | undefined): stri
   return fill(t('{low} to {high} minutes'), { low: String(low), high: String(high) })
 }
 
+/** A folder of the library itself that can't be read: moved without it, its
+ *  files would be missing. */
+function unreadableText(name: string | undefined): string {
+  return fill(
+    t('Clips Kitty can\'t read "{name}" in its own folder, so nothing was moved. Check that you can open it in File Explorer, or restart the PC, then try again.'),
+    { name: name || '' }
+  )
+}
+
 /** One plain sentence for a folder the engine refused. */
 export function refusalText(answer: StorageCheck): string {
   const drive = answer.drive || t('That drive')
@@ -68,6 +77,8 @@ export function refusalText(answer: StorageCheck): string {
       return t('Windows can clean up old files in Downloads by itself. Pick another folder.')
     case 'partial_left':
       return t('An earlier move stopped part way. Carry on with it or remove the partial copy first.')
+    case 'unreadable':
+      return unreadableText(answer.detail)
     default:
       return t("Clips Kitty can't use that folder. Pick another one.")
   }
@@ -136,6 +147,8 @@ export function stopText(reason: string | undefined, detail: string | undefined,
       return t('Clips Kitty Editor is exporting. Wait for it to finish, then try again.')
     case 'refused':
       return t("Clips Kitty can't use that folder. Pick another one.")
+    case 'unreadable':
+      return unreadableText(detail)
     case 'verify_failed':
       return t('A copied file did not match the original, so nothing was switched. Your files are where they were.')
     default:

@@ -16,9 +16,13 @@ import { moveRememberedFolders } from './pickerFolders'
 import {
   CANCEL_NAME,
   dataFolder,
+  editorDataFolder,
   findOnOtherDrivesAsync,
+  fork,
   judgeFolder,
+  movePending,
   movedPrefix,
+  moverRunning,
   readJournal,
   readPointer,
   repoint,
@@ -43,6 +47,8 @@ interface Deps {
 
 let deps: Deps | null = null
 let moving = false
+/** A mover of an earlier Clips Kitty that ended during a move still runs. */
+let waiting = false
 let lastFound: FindResult | null = null
 let lastPicked: string | null = null
 /** Set when the app couldn't start from a new folder and went back. */
@@ -71,6 +77,12 @@ export function currentFolder(): DataFolder {
     // No per-user copy yet (first start): nothing in it can pin the folder.
   }
   return dataFolder({ env: process.env, home: home(), settingsText })
+}
+
+/** Where Clips Kitty Editor's own large files are, when they were moved with
+ *  the data folder (null: its usual folder). For the editor's environment. */
+export function editorData(): string | null {
+  return editorDataFolder(currentFolder(), home())
 }
 
 /** Why the engine must not start now, or null. Only a moved folder (a
@@ -196,8 +208,7 @@ async function startTest(target: string, clips: unknown): Promise<boolean> {
  *  same start test at the next start; on failure it goes back. */
 export async function testPendingSwitch(): Promise<void> {
   const journal = readJournal(home())
-  const state = journal?.state
-  if (state !== 'switched' && state !== 'settings_applied') return
+  if (!movePending(journal, readPointer(home()))) return
   const ok = await startTest(String(journal?.target ?? ''), journal?.clips)
   if (ok) {
     await confirmSwitch(String(journal?.source ?? ''), String(journal?.target ?? ''))
@@ -207,6 +218,35 @@ export async function testPendingSwitch(): Promise<void> {
   await runMover(['--undo-switch'], () => undefined)
   notice = { kind: 'went_back', target: String(journal?.target ?? ''), source: String(journal?.source ?? '') }
   deps?.startChildren()
+}
+
+/** Ollama and the engine at the app's start. Not while a mover is still
+ *  running (the app ended during a move and was opened again): starting on
+ *  the old folder then would put new clips and posts there while the mover
+ *  switches to the new one. It is asked to stop, the page says so, and the
+ *  app starts once it has gone. Not while the moved folder is missing either:
+ *  the page shows "can't find its files" and starts them once it is found. */
+export function startAtLaunch(): void {
+  const h = home()
+  if (h && moverRunning(h)) {
+    waiting = true
+    try {
+      writeFileSync(join(h, CANCEL_NAME), 'app_closed', 'utf8')
+    } catch {
+      // It also stops by itself: it watches the process that started it.
+    }
+    setTimeout(startAtLaunch, 500)
+    return
+  }
+  clearStaleCancel()
+  if (!storageProblem()) {
+    deps?.startChildren()
+    void testPendingSwitch()
+  }
+  if (waiting) {
+    waiting = false
+    send('storage:problem', undefined) // the page asks again how things are
+  }
 }
 
 /** Why a move can't start now, before the engine is asked to hold new
@@ -235,23 +275,26 @@ async function move(target: string): Promise<Record<string, unknown>> {
     await deps.closeEditor(10000).catch(() => undefined)
     deps.stopChildren()
     let last: Record<string, unknown> = {}
-    const args = ['--to', target]
+    // The mover watches this process and stops before switching when it ends.
+    const args = ['--to', target, '--parent', String(process.pid)]
     if (app.isPackaged) args.push('--settings', settingsPath())
     const code = await runMover(args, (event) => {
       last = event
       send('storage:progress', event)
     })
-    if (code !== 0) {
+    const journal = readJournal(home())
+    if (code !== 0 && !movePending(journal, readPointer(home()))) {
       // Stopped before the switch: nothing the app reads changed.
       deps.startChildren()
       return { result: 'stopped', reason: last.reason ?? 'copy_error', detail: last.detail ?? '' }
     }
     send('storage:progress', { phase: 'starting' })
     deps.startChildren()
-    const ok = await startTest(target, last.clips)
+    const clips = last.clips ?? journal?.clips
+    const ok = await startTest(target, clips)
     if (ok) {
       await confirmSwitch(String(readJournal(home())?.source ?? ''), target)
-      return { result: 'done', target, clips: last.clips, not_moved: last.not_moved ?? [] }
+      return { result: 'done', target, clips, not_moved: last.not_moved ?? [] }
     }
     deps.stopChildren()
     await runMover(['--undo-switch'], () => undefined)
@@ -285,6 +328,7 @@ export function setupStorageMove(options: Deps): void {
       problem: problem ? { ...problem, found: lastFound?.found ?? null, older: lastFound?.older ?? null } : null,
       notice,
       moving,
+      waiting,
       packaged: app.isPackaged
     }
   })
@@ -379,12 +423,14 @@ export function setupStorageMove(options: Deps): void {
   // The live folder's drive is missing and an older copy of the library is
   // still there (a kept old copy): use it, on the person's word. The newer
   // files on the missing drive are not touched, and Settings can switch
-  // back to them when the drive is plugged in again.
+  // back to them when the drive is plugged in again, and here again after
+  // that: from now on they are two libraries.
   ipcMain.handle('storage:use-older', () => {
     const h = home()
     const older = lastFound?.older?.path
     const pointer = currentFolder().pointer
     if (!h || !older || judgeFolder(older, pointer) !== 'older') return false
+    fork(older)
     repoint(h, pointer, older)
     if (storageProblem()) return false
     deps?.startChildren()
@@ -412,7 +458,7 @@ export function isMoving(): boolean {
 }
 
 /** The cancel file of an earlier move, if one was left behind. */
-export function clearStaleCancel(): void {
+function clearStaleCancel(): void {
   const h = home()
   if (!h) return
   const file = join(h, CANCEL_NAME)

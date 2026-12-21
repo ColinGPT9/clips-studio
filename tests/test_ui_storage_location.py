@@ -362,3 +362,69 @@ def test_a_full_drive_is_named_whatever_the_stop_was_called():
     lib = _src("lib/storageLocation.ts")
     assert "reason === 'copy_error' && isNoSpace(detail)" in lib
     assert "errno 28" in lib.lower()
+
+
+# --- the editor's files, a mover still running, and the older copy (next to core/storage_move.py) --
+
+def test_the_editors_folder_is_the_same_as_the_engines(tmp_path, home):
+    away = tmp_path / "E"
+    (home / "data" / "editor-data").mkdir(parents=True)
+    (away / "editor-data").mkdir(parents=True)
+    bare = tmp_path / "F"
+    bare.mkdir()
+    cases = [{"path": str(home / "data"), "source": "default"}, {"path": str(home / "data"), "source": "pointer"},
+             {"path": str(away), "source": "pointer"}, {"path": str(away), "source": "env"},
+             {"path": str(bare), "source": "pointer"}, {"path": None, "source": "default"}]
+    got = _run(tmp_path, "return data.cases.map((c) => m.editorDataFolder({...c, pointer: null}, data.home))",
+               {"cases": cases, "home": str(home)})
+    assert got == [str(p) if p else None for p in (paths.moved_editor_data(c["path"]) for c in cases)]
+    assert got == [None, None, str(away / "editor-data"), str(away / "editor-data"), None, None]
+    editor = (MAIN / "editor.ts").read_text(encoding="utf-8")
+    assert "if (editorData) env[EDITOR_DATA_ENV] = editorData" in editor
+    assert _run(tmp_path, "return m.EDITOR_DATA_ENV") == paths.EDITOR_DATA_ENV
+
+
+@pytest.mark.skipif(os.name != "nt", reason="the lock is Windows' own")
+def test_a_running_mover_is_seen_at_the_start(tmp_path, home):
+    from core import storage_move
+
+    ask = "return m.moverRunning(data)"
+    assert _run(tmp_path, ask, str(home)) is False
+    with storage_move._MoverLock(home):
+        assert _run(tmp_path, ask, str(home)) is True
+    assert _run(tmp_path, ask, str(home)) is False
+    move = (MAIN / "storageMove.ts").read_text(encoding="utf-8")
+    launch = move[move.index("export function startAtLaunch"):move.index("/** Why a move can't start now, before")]
+    # The cancel file is what stops that mover: cleared only once it is gone.
+    assert launch.index("moverRunning(h)") < launch.index("return\n") < launch.index("clearStaleCancel()") < \
+        launch.index("startChildren()")
+
+
+def test_a_switch_the_journal_missed_is_still_tested(tmp_path):
+    pointer = {"path": "E:\\Lib", "data_id": "a", "generation": 2, "previous": []}
+    journal = {"state": "copying", "target": "e:\\lib\\", "data_id": "a", "generation": 2}
+    cases = [[journal, pointer], [{**journal, "state": "stopped"}, pointer], [{**journal, "generation": 3}, pointer],
+             [journal, {**pointer, "path": "C:\\data"}], [journal, None], [{**journal, "state": "switched"}, None],
+             [{**journal, "state": "done"}, pointer], [{**journal, "state": "start_failed"}, pointer], [None, pointer]]
+    got = _run(tmp_path, "return data.map(([j, p]) => m.movePending(j, p))", cases)
+    assert got == [True, True, False, False, False, True, False, False, False]
+
+
+def test_using_the_older_copy_makes_it_a_library_of_its_own(tmp_path):
+    from core import storage_move
+
+    older, home = tmp_path / "C", tmp_path / "home"
+    older.mkdir()
+    home.mkdir()
+    marker = {"data_id": "lib-1", "generation": 0, "created": "2026-12-01"}
+    paths.write_json_atomic(older / paths.MARKER_NAME, marker)
+    pointer = {"path": "X:\\E", "data_id": "lib-1", "generation": 1, "previous": [str(older)]}
+    got = _run(tmp_path, "m.fork(data.older); return m.repoint(data.home, data.pointer, data.older)",
+               {"older": str(older), "home": str(home), "pointer": pointer})
+    now = paths.read_marker(older)
+    assert now["data_id"] not in (None, "lib-1") and now["created"] == "2026-12-01"
+    assert got["data_id"] == now["data_id"] and paths.storage_status(older, paths.read_pointer(home)) == "ok"
+    assert storage_move.related(now, marker) and "X:\\E" in got["previous"]
+    use = (MAIN / "storageMove.ts").read_text(encoding="utf-8")
+    use = use[use.index("ipcMain.handle('storage:use-older'"):]
+    assert use.index("fork(older)") < use.index("repoint(h, pointer, older)")
