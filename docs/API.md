@@ -1254,7 +1254,9 @@ becomes `removed` and leaves the schedule (its slot in the daily plan is free
 again), a time moved there shows here, and published or failed posts get their
 link or reason. It sends **only GET requests** to the services and never changes
 anything there. It answers
-`{"checked", "changed", "removed", "published", "failed", "time_changed", "errors", "notes"}`.
+`{"checked", "changed", "removed", "published", "failed", "time_changed", "errors", "notes", "removed_posts"}`.
+`removed` counts one per platform; `removed_posts` names the clips, once per clip and
+service: `[{"clip_id", "provider", "title"}]`.
 Nothing is marked removed when the key could not be confirmed in the same pass,
 or when the post was sent under another WoopSocial project. Posts deleted on
 the site are followed however many there are, all of them included. An Upload-Post post counts as
@@ -1287,7 +1289,8 @@ failed or waiting post again, on either provider (the schedule's Try again). The
 service is asked first: a post that went out after all, or that was posted again
 on WoopSocial's site with the same upload, is recorded instead of being sent
 twice, and only the accounts that failed are sent to. Upload-Post's own retry is
-used there, with the clip it already has. It answers
+used there, with the clip it already has. A WoopSocial post that failed before its
+planned time is sent again for that time while it is more than 5 minutes ahead. It answers
 `{"results": [{"clip_id", "platform", "sent", "reason"}]}`, or a 400 that says so
 when the post's service is switched off.
 `POST /woopsocial/retry` does the same for WoopSocial's posts only.

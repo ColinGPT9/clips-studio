@@ -60,7 +60,11 @@ fixed were often broken in a way that only showed up on somebody else's machine.
   hours you set on Upload-Post too, and a clip switched off for one platform in the Publish
   window is no longer sent there. A clip that still has a post waiting
   on a platform isn't sent there a second time until that post has gone out, so no scheduled
-  post drops out of the schedule. (#248)
+  post drops out of the schedule. The schedule names the clip whose post was deleted, and shows
+  which service each post is on. Try again on a WoopSocial post that failed before its planned
+  time keeps that time. (#248)
+- **The posting schedule works with the keyboard.** It opens with the keyboard in the window,
+  Tab stays inside it, and Escape closes it and goes back to the Schedule button.
 - **YouTube downloads no longer sit at one percentage forever.** When a download, or the look
   at the video before it, gets no data for a minute and a half, Clips Kitty now tries it once
   more over IPv4, carrying on from what it already downloaded, and the progress bar says
