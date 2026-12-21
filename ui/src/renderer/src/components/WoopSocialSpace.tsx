@@ -21,7 +21,9 @@ function size(bytes: number): string {
 }
 
 const nothingToFree = (): string =>
-  t('Nothing to free right now. Free up space removes the copies of clips that are already posted.')
+  `${t('Nothing to free right now. Free up space removes the copies of clips that are already posted.')} ${t(
+    'Deleting old files in your WoopSocial media library also makes room.'
+  )}`
 
 export default function WoopSocialSpace(): JSX.Element | null {
   const [space, setSpace] = useState<WoopSpace | null>(null)
