@@ -108,7 +108,7 @@ def _flags() -> int:
 
 def plain_layout(opts: dict, config: dict) -> bool:
     """Whether the clip's render took core.pipeline._render_files' tracked
-    branch with the standard crop: no podcast, gaming, sport, Vertical Live,
+    branch with the standard crop: no podcast, two people, gaming, sport, Vertical Live,
     Longform, user-chosen letterbox, or edit of its own (whose cuts and speed
     the clip's file has, and the base has not)."""
     from core import modes
@@ -120,7 +120,7 @@ def plain_layout(opts: dict, config: dict) -> bool:
         return False
     if modes.sport(opts) or modes.sport(config):
         return False
-    if opts.get("podcast") or clips.get("podcast"):
+    if opts.get("podcast") or clips.get("podcast") or modes.shows_two_people(opts):
         return False
     if modes.is_gaming(opts) or (modes.is_gaming(config) and not ("gaming" in opts and opts["gaming"] is None)):
         return False

@@ -381,6 +381,7 @@ export const api = {
         caption_style: opts.caption_style ?? null,
         long_clips: opts.long_clips ?? null,
         podcast: opts.podcast ?? null,
+        two_people: opts.two_people ?? null,
         vertical_live: opts.vertical_live ?? null,
         gaming: opts.gaming ?? null,
         gaming_scoring: opts.gaming_scoring ?? null,

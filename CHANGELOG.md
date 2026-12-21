@@ -19,6 +19,14 @@ fixed were often broken in a way that only showed up on somebody else's machine.
   creator, and switch to or from it in Clips Kitty Editor. Pick it from the layout cards; it is
   never chosen by itself. Thanks to @niloysannyal for the idea. (#300)
 
+- **Two people: keep both on screen.** A new choice for regular videos, beside Podcast when you add
+  a video, in a watched channel's settings and for AI apps that queue videos: both people one above
+  the other, instead of the picture moving to whoever talks. The person on the left goes on top.
+  Parts of a clip with one person on screen are framed as usual, so nobody is shown twice, and
+  captions sit between the two faces. The clip opens in Clips Kitty Editor as Two boxes, where each
+  box can be moved. Off unless you tick it; ticked with Podcast, it decides the framing. Not with
+  Gaming / Reaction, Sports, Vertical Live or Longform. Thanks to @niloysannyal for the idea. (#300)
+
 - **Use an AI app you already run.** Settings, Advanced settings has a new section, "Local server
   (LM Studio and others)", for people who already run LM Studio, Jan, llama-server, KoboldCpp or
   another OpenAI-compatible server on their PC or home network. Enter the address, pick a model,

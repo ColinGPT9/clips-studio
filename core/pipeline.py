@@ -1019,9 +1019,9 @@ def _free_end(db: StateDB, video_id: str, start: float, end: float, own: int | N
 # edit set the others. A first run writes none.
 _BY_HAND = ("edit", "crop", "caption_lines", "speaker_edits", "adjust", "captions", "normalize_audio")
 # What the job decides for every clip, whatever a clip saved: Longform's
-# profile, Podcast, Vertical Live, the sport, and who is heard talking,
+# profile, Podcast, Two people, Vertical Live, the sport, and who is heard talking,
 # which every render hears again.
-_JOB_DECIDES = ("profile", "podcast", "vertical_live", "sport", "speaker_turns", "job_captions", "stop_by")
+_JOB_DECIDES = ("profile", "podcast", "two_people", "vertical_live", "sport", "speaker_turns", "job_captions", "stop_by")
 # A webcam a person chose for the whole job (gaming/run.py TRUSTED): set up
 # for this video before processing, or remembered for the creator.
 _JOB_PERSON = ("user", "creator")
@@ -1625,6 +1625,15 @@ def _render_files(
     gaming = (not landscape and not vertical_live and not podcast
               and (modes.is_gaming(opts)
                    or (modes.is_gaming(config) and not ("gaming" in opts and opts["gaming"] is None))))
+    # Two people (video/two_people.py): opt-in, per video. Both people on
+    # screen, one above the other. The clip's own Layout choice wins over it;
+    # it wins over Podcast, since the person asked for both of them.
+    two_people = (not landscape and not vertical_live and not gaming and not sport_name
+                  and (opts.get("crop") == "two_boxes" or (opts.get("crop") is None and (
+                      modes.two_people(opts) or modes.two_people(config)))))
+    if two_people:
+        podcast = False
+    people_kept = None       # its shots, saved with the clip
     gaming_kept = None
     framing_quality = None   # the sport framing's quality, saved with the clip
     canvas = (1920, 1080) if landscape else (1080, 1920)
@@ -1662,6 +1671,13 @@ def _render_files(
         from video.caption_presets import normalize
 
         caption_style = normalize(caption_style)
+    from video import two_people as two_people_mod
+
+    # Captions the app itself put between the two boxes (Two people) start
+    # from their usual place again: this render says where they go.
+    app_placed = two_people_mod.placed_by_app(opts)
+    if app_placed:
+        caption_style = {k: v for k, v in caption_style.items() if k != "y"}
     # Where someone other than the main speaker talks, when the caption style
     # asks for them in a second colour (#126). Empty for every other clip.
     turns: list = []
@@ -1711,7 +1727,7 @@ def _render_files(
     wm_cfg = opts["watermark"] if "watermark" in opts else config["clips"].get("watermark")
     wm_assets = Path(config["paths"]["data_dir"]) / "branding" / "assets"
 
-    def text_file(style: dict | None) -> Path | None:
+    def text_file(style: dict | None, usual: list | None = None) -> Path | None:
         """The words burned into the clip, as one ASS file: its captions in
         `style`, the hook title, the watermark's text. None without any."""
         path = None
@@ -1722,6 +1738,7 @@ def _render_files(
                 lines=lines,
                 canvas=canvas,
                 language=content_language,
+                **({"usual": usual} if usual else {}),
             )
         # Hook title (big text, top third, first few seconds) burns through the
         # same ASS/subtitles path as captions — correct at final resolution.
@@ -1741,20 +1758,21 @@ def _render_files(
 
     ass_path = text_file(caption_style)
 
-    def place_captions(y: float) -> Path | None:
+    def place_captions(y: float, usual: list | None = None) -> Path | None:
         """The words again with the captions centred at `y` (a share of the
         height), for a layout with a better place for them than the usual one
-        (Dual blur, Two people), saved with the clip. Only captions still at
+        (Dual blur, Two people), saved with the clip; in the `usual` stretches
+        (seconds) they stay at the usual one. Only captions still at
         their usual place on a clip that has no caption style of its own: a
         place a person chose is never moved."""
         nonlocal ass_path, caption_style
-        if captions_on(config, opts) and not opts.get("caption_style"):
+        if captions_on(config, opts) and (app_placed or not opts.get("caption_style")):
             from video import caption_presets
 
             style = caption_presets.normalize(caption_style)
             if style["position"] == "bottom" and style.get("y") is None:
                 caption_style = {**style, "y": y}
-                ass_path = text_file(caption_style)
+                ass_path = text_file(caption_style, usual)
         return ass_path
 
     # Whisper's word timestamps often end a hair BEFORE the word is finished
@@ -1849,6 +1867,21 @@ def _render_files(
                     framing_quality = sport_framing.pop("quality", None)
                 if crop_mode == "center":
                     tracking = {"mode": "track", "path": [(0.0, 0.5)]}
+                elif two_people:
+                    tracking_cfg = config["tracking"]
+                    tracking = two_people_mod.analyze(
+                        intermediate,
+                        model_name=tracking_cfg["detector"],
+                        sample_fps=tracking_cfg["sample_fps"],
+                        shot_aware=cuts.shot_aware_on(tracking_cfg),
+                        no_subject=tracking_cfg.get("shot_aware_no_subject", "center"),
+                    )
+                    # Saved even when no shot has both, so a longer cut of the
+                    # clip is looked at again.
+                    people_kept = tracking.get("two_people") or {"v": two_people_mod.VERSION}
+                    if tracking.get("two_people") and ass_path is not None:
+                        # Clear of both faces: between the chin above and the head below.
+                        ass_path = place_captions(people_kept["captions_y"], two_people_mod.usual_spans(people_kept))
                 elif sport_framing is not None:
                     # A match (sports/): the ball and the play, not a face.
                     tracking = sport_framing
@@ -1941,6 +1974,9 @@ def _render_files(
     # The other speaker's turns are the ones this file was burned with, or
     # none: never ones left over from an earlier render.
     opts = {k: v for k, v in opts.items() if k not in ("speaker_turns", "framing")}
+    if two_people:
+        # Its shots are this render's, and Podcast has no say in them.
+        opts = {k: v for k, v in opts.items() if k not in ("two_people", "podcast")}
     job_captions = bool(config["clips"].get("captions", True)) and opts.get("job_captions", True)
     # A run with captions off burns none, whatever a clip had switched on in
     # an earlier one: saved, that switch would put them back at its next edit.
@@ -1957,6 +1993,9 @@ def _render_files(
             # Persist podcast (a video-level job flag) per clip, so an editor
             # re-render keeps the letterbox instead of falling back to tracking.
             **({"podcast": True} if podcast else {}),
+            # Two people: which shots show both, and where, so the editor opens
+            # the clip with the same crops and a re-render looks again.
+            **({"two_people": people_kept} if people_kept is not None else {}),
             # Same for Vertical Live: a re-render must keep the whole frame,
             # never fall back to tracking. Always written when set, whatever
             # else the clip has (a job with no caption style or filter would
@@ -1978,7 +2017,7 @@ def _render_files(
             # uncertain, and what that rests on): this render's, never an old one.
             **({"framing": framing_quality} if framing_quality else {}),
         }
-    ) if (opts or caption_style or filter_name != "none" or wm_cfg or vertical_live or sport_name
+    ) if (opts or caption_style or filter_name != "none" or wm_cfg or vertical_live or sport_name or people_kept
           or not job_captions) else ""
     return final_path, render_opts_json
 

@@ -62,6 +62,7 @@ class JobIn(BaseModel):
     longform: dict | None = None  # {"mode": short_clips|clips_140|highlights|edited_stream}
     watermark_profile_id: int | None = None  # branding profile applied to all clips
     podcast: bool | None = None   # multi-cam podcast: letterbox, no subject tracking
+    two_people: bool | None = None  # both people on screen, one above the other (wins over podcast)
     vertical_live: bool | None = None  # an already-composed 9:16 live: keep its layout, no face tracking
     gaming: bool | None = None  # Gaming / Split-Screen: webcam over the game, or the game alone
     gaming_scoring: bool | None = None  # score as a gaming stream (with Vertical Live etc.)
@@ -105,6 +106,7 @@ class JobPatch(BaseModel):
     longform: dict | None = None
     watermark_profile_id: int | None = None
     podcast: bool | None = None
+    two_people: bool | None = None  # both people on screen, one above the other (wins over podcast)
     vertical_live: bool | None = None
     gaming: bool | None = None
     gaming_scoring: bool | None = None  # score as a gaming stream (with Vertical Live etc.)
@@ -139,6 +141,7 @@ class RemakeIn(BaseModel):
     sport: dict | str | None = None
     watermark_profile_id: int | None = None
     podcast: bool | None = None
+    two_people: bool | None = None  # both people on screen, one above the other (wins over podcast)
     vertical_live: bool | None = None
     gaming: bool | None = None
     gaming_scoring: bool | None = None
@@ -174,6 +177,7 @@ class BatchItemIn(BaseModel):
     longform: dict | None = None
     watermark_profile_id: int | None = None
     podcast: bool | None = None
+    two_people: bool | None = None  # both people on screen, one above the other (wins over podcast)
     vertical_live: bool | None = None
     gaming: bool | None = None
     gaming_scoring: bool | None = None  # score as a gaming stream (with Vertical Live etc.)
@@ -294,6 +298,7 @@ class LocalVideoIn(BaseModel):
     caption_style: dict | None = None
     long_clips: bool | None = None
     podcast: bool | None = None  # multi-cam podcast: letterbox, no subject tracking
+    two_people: bool | None = None  # both people on screen, one above the other (wins over podcast)
     vertical_live: bool | None = None  # an already-composed 9:16 live: keep its layout, no face tracking
     gaming: bool | None = None  # Gaming / Split-Screen: webcam over the game, or the game alone
     gaming_scoring: bool | None = None  # score as a gaming stream (with Vertical Live etc.)
@@ -629,6 +634,8 @@ def _process_options(body, into: dict | None = None, data_dir: Path | None = Non
         payload["long_clips"] = True
     if getattr(body, "podcast", None):
         payload["podcast"] = True
+    if getattr(body, "two_people", None):
+        payload["two_people"] = True
     if getattr(body, "vertical_live", None):
         payload["vertical_live"] = True
     if getattr(body, "gaming", None):
@@ -747,6 +754,13 @@ def _process_options(body, into: dict | None = None, data_dir: Path | None = Non
                                   or payload.get("longform")):
         raise HTTPException(400, "Gaming / Split-Screen can't be combined with Vertical Live, "
                                  "Podcast or Longform: each lays out the video its own way. "
+                                 "Turn one of them off.")
+    # Two people is a way to frame a regular video (Podcast included, which it
+    # wins over); each of these lays out the frame its own way.
+    if payload.get("two_people") and any(payload.get(k) for k in ("gaming", "sport", "vertical_live", "longform",
+                                                                  "whole")):
+        raise HTTPException(400, "Two people can't be combined with Gaming / Reaction, Sports, Vertical Live, "
+                                 "Longform or whole clips: each lays out the video its own way. "
                                  "Turn one of them off.")
     # A plugin pipeline picks the moments its own way, as Sports and Gaming
     # scoring do theirs; Longform is a different system altogether.

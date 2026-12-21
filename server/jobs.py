@@ -325,6 +325,10 @@ class Worker(threading.Thread):
                     if payload.get("podcast"):
                         # Multi-cam podcast: letterbox every clip, no tracking.
                         cfg["clips"]["podcast"] = True
+                    if payload.get("two_people"):
+                        # Both people on screen, one above the other
+                        # (video/two_people.py).
+                        cfg["clips"]["two_people"] = True
                     if payload.get("vertical_live"):
                         # An already-composed 9:16 live (core/modes.py): keep
                         # its layout, skip face tracking and reframing.

@@ -100,7 +100,7 @@ def gaming_of(opts: dict) -> dict | None:
 def layout_of(opts: dict, manifest: dict | None, config: dict) -> dict | None:
     """What the Layout picker shows for a clip's project:
     {"kind": "gaming", "gaming": settings}, {"kind": "framing", "crop":
-    "track" | "letterbox" | "center"}, or None for a clip with no layout to
+    "track" | "letterbox" | "center" | "two_boxes"}, or None for a clip with no layout to
     pick (Longform, Vertical Live, Podcast, sport). A choice made in the
     picker (manifest["layout"]) wins over the clip's own."""
     if _no_layout(opts, config):
@@ -114,6 +114,10 @@ def layout_of(opts: dict, manifest: dict | None, config: dict) -> dict | None:
     gaming = gaming_of(opts)
     if gaming is not None:
         return {"kind": "gaming", "gaming": gaming}
+    from core import modes
+
+    if modes.shows_two_people(opts):
+        return {"kind": "framing", "crop": "two_boxes"}      # made with Two people (video/two_people.py)
     crop = opts.get("crop")
     return {"kind": "framing", "crop": crop if crop in ("letterbox", "center") else "track"}
 
@@ -811,6 +815,8 @@ def finish_source(lanes: list[dict], video, captions=None, reframe=None, layers=
         if captions:
             for timeline in _timelines(project):
                 hear_captions(timeline, captions, ids)
+                if (reframe or {}).get("usual_row") is not None:
+                    reframing.usual_captions(timeline, reframe, captions, ids)
         return finish_clip(None, layers, app)(project)
 
     return finish

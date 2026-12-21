@@ -62,6 +62,7 @@ export function describeOptions(o: JobOptions | undefined): string[] {
   if (o.captions === false) chips.push('No captions')
   if (o.long_clips) chips.push('60s+')
   if (o.podcast) chips.push('Podcast')
+  if (o.two_people) chips.push('Two people')
   if (o.vertical_live) chips.push('Vertical Live')
   if (o.gaming) chips.push('Gaming / Reaction')
   if (o.sport) chips.push(describeSport(o.sport))

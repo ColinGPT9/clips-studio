@@ -77,6 +77,7 @@ type ToggleKey =
   | 'captions'
   | 'long_clips'
   | 'podcast'
+  | 'two_people'
   | 'vertical_live'
   | 'gaming'
   | 'sport'
@@ -87,7 +88,10 @@ type ToggleKey =
   | 'watermark'
 
 /** Each of these decides what the frame is, so only one can be on. */
-const LAYOUT_MODES = ['podcast', 'vertical_live', 'gaming', 'longform'] as const
+const LAYOUT_MODES = ['podcast', 'two_people', 'vertical_live', 'gaming', 'longform'] as const
+/** The ones that go together: Podcast has always been allowed with Longform,
+ *  and Two people decides the framing of a podcast too. */
+const TOGETHER = ['podcast+longform', 'longform+podcast', 'podcast+two_people', 'two_people+podcast']
 
 /** The switches after Captions. Captions is rendered on its own so the
  *  "Caption style" button can sit immediately beside it, where it belongs —
@@ -120,6 +124,13 @@ const TOGGLES: { key: ToggleKey; label: string; hint: string; title: string }[] 
     hint: '(multi-cam)',
     title:
       'For multi-camera podcasts (cuts between angles, several people). Frames shot by shot: each camera shot gets one steady crop centered on whoever is talking, and cuts land directly on the speaker’s face — no panning, no split screens. Leave OFF for normal one-camera streams.'
+  },
+  {
+    key: 'two_people',
+    label: 'Two people',
+    hint: '(both on screen)',
+    title:
+      'Keeps both people on screen, one above the other, instead of moving to whoever talks. Parts of a clip with one person are framed as usual. With Podcast on as well, this decides the framing.'
   },
   {
     key: 'gaming',
@@ -188,6 +199,7 @@ const PREF = {
   captions: 'generate-captions',
   long_clips: 'generate-long-clips',
   podcast: 'generate-podcast',
+  two_people: 'generate-two-people',
   vertical_live: 'generate-vertical-live',
   gaming: 'generate-gaming',
   gaming_scoring: 'generate-gaming-scoring',
@@ -300,6 +312,7 @@ function remember(key: ToggleKey, on: boolean, mode?: string): void {
     if (key === 'captions') localStorage.setItem(PREF.captions, String(on))
     else if (key === 'long_clips') localStorage.setItem(PREF.long_clips, String(on))
     else if (key === 'podcast') localStorage.setItem(PREF.podcast, String(on))
+    else if (key === 'two_people') localStorage.setItem(PREF.two_people, String(on))
     else if (key === 'vertical_live') localStorage.setItem(PREF.vertical_live, String(on))
     else if (key === 'gaming') localStorage.setItem(PREF.gaming, String(on))
     else if (key === 'sport') localStorage.setItem(PREF.sport, String(on))
@@ -350,6 +363,16 @@ export function seedOptions(): JobOptions {
   if (match) {
     o.sport = match
     delete o.gaming_scoring
+  }
+  // Two people is for regular videos (Podcast included): the others win over it.
+  if (
+    localStorage.getItem(PREF.two_people) === 'true' &&
+    !o.longform &&
+    !o.vertical_live &&
+    !o.gaming &&
+    !o.sport
+  ) {
+    o.two_people = true
   }
   if (wm.enabled && wm.profileId) o.watermark_profile_id = wm.profileId
   return o
@@ -687,6 +710,9 @@ export default function AddVideos({ onAdded }: { onAdded?: () => void }): JSX.El
     } else if (key === 'podcast') {
       if (on) next.podcast = true
       else delete next.podcast
+    } else if (key === 'two_people') {
+      if (on) next.two_people = true
+      else delete next.two_people
     } else if (key === 'vertical_live') {
       if (on) next.vertical_live = true
       else {
@@ -746,22 +772,21 @@ export default function AddVideos({ onAdded }: { onAdded?: () => void }): JSX.El
     // Vertical Live keeps the live's own layout, Gaming splits webcam and game,
     // Podcast reframes a multi-camera set and Longform makes 16:9: each is a
     // different answer to what the frame is, so turning one on turns the rest
-    // off. (Podcast and Longform have always been allowed together.)
+    // off (but for the ones in TOGETHER).
     if (on && (LAYOUT_MODES as readonly string[]).includes(key)) {
       for (const other of LAYOUT_MODES) {
-        if (other === key || (key === 'podcast' && other === 'longform') || (key === 'longform' && other === 'podcast'))
-          continue
+        if (other === key || TOGETHER.includes(`${key}+${other}`)) continue
         if (next[other]) {
           delete next[other]
           remember(other, false)
         }
       }
     }
-    // Sports scores a match as a match; Podcast and Gaming each score and
+    // Sports scores a match as a match; Podcast, Two people and Gaming each score and
     // frame the video their own way. It goes with Longform (16:9) and
     // Vertical Live (a match filmed 9:16), which only decide the shape.
     if (on && key === 'sport') {
-      for (const other of ['podcast', 'gaming'] as const) {
+      for (const other of ['podcast', 'two_people', 'gaming'] as const) {
         if (next[other]) {
           delete next[other]
           remember(other, false)
@@ -770,7 +795,7 @@ export default function AddVideos({ onAdded }: { onAdded?: () => void }): JSX.El
       delete next.gaming_layout
       delete next.gaming_remember
       delete next.gaming_scoring
-    } else if (on && (key === 'podcast' || key === 'gaming') && next.sport) {
+    } else if (on && (key === 'podcast' || key === 'two_people' || key === 'gaming') && next.sport) {
       delete next.sport
       remember('sport', false)
     }
@@ -868,6 +893,7 @@ export default function AddVideos({ onAdded }: { onAdded?: () => void }): JSX.El
     if (key === 'captions') return o.captions !== false
     if (key === 'long_clips') return Boolean(o.long_clips)
     if (key === 'podcast') return Boolean(o.podcast)
+    if (key === 'two_people') return Boolean(o.two_people)
     if (key === 'vertical_live') return Boolean(o.vertical_live)
     if (key === 'gaming') return Boolean(o.gaming)
     if (key === 'sport') return Boolean(o.sport)

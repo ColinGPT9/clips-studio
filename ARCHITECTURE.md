@@ -212,6 +212,7 @@ clips-studio/
 │   ├── framing.py              # crop-path smoothing and shot logic
 │   ├── cuts.py                 # frame-exact cuts for shot-aware framing (§5)
 │   ├── podcast.py              # multi-cam shot detection, per-shot framing
+│   ├── two_people.py           # both people on screen, one above the other, shot by shot
 │   ├── cropper.py              # 9:16 render
 │   ├── captions.py             # word-synced ASS captions
 │   ├── cutter.py               # accurate clip extraction
@@ -288,7 +289,7 @@ stage instead of redoing (or re-uploading) completed work.
 | 1 | `sources/*` → disk | `data/downloads/{id}.mp4` | `downloaded` |
 | 2 | `transcription/` → disk | segments + word timestamps | `transcribed` |
 | 3 | `analysis/` ↔ LLM | `ClipCandidate[]` with subscores | `analyzed` |
-| 4 | framing by mode: `video/tracker` → `video/cropper` (the speaker), `gaming/` (webcam + game), `sports/soccer/ball.py` (the ball), `video/podcast.py` (per shot); a Vertical Live is one whole-frame encode | crop path or layout per clip |: |
+| 4 | framing by mode: `video/tracker` → `video/cropper` (the speaker), `gaming/` (webcam + game), `sports/soccer/ball.py` (the ball), `video/podcast.py` (per shot), `video/two_people.py` (both people); a Vertical Live is one whole-frame encode | crop path or layout per clip |: |
 | 5 | render + captions → disk | `data/clips/{id}/clip_{n}.mp4` | `rendered` |
 | 6 | `analysis/metadata` ↔ LLM | title, description, hashtags | `done` |
 
@@ -620,8 +621,18 @@ second or more of speech gets the crop from the first frame of their turn. Every
 is a one-frame snap: no panning, no split screens, and no short shot slid across.
 Applying this path to single-camera footage would be strictly worse, hence opt-in.
 
+**Two people** (`video/two_people.py`) is a choice for regular videos, off unless ticked:
+both people on screen, one above the other, instead of moving to whoever talks. The clip
+is tracked as usual, and what the tracker saw decides each shot: two people far enough
+apart get a crop each, filling half the Short, the one on the left on top; one person or
+none is framed as Auto, so nobody is shown twice. A box never moves inside a shot; a
+person who moves too far for it starts a new one, and keeps the same box. A clip with no
+shot of two people is Auto's, byte for byte. The shots are saved with the clip
+(`two_people` in its `render_opts`), and the editor opens it as Two boxes from them.
+Ticked with Podcast, it decides the framing.
+
 **The output contract is non-negotiable**: crop windows are exactly 9:16, only
-repositioned and never reshaped, then uniformly scaled to 1080×1920. Distortion is
+repositioned and never reshaped (each half of a two-box shot has the shape of its half), then uniformly scaled to 1080×1920. Distortion is
 impossible by construction.
 
 Captions are generated as ASS subtitles from word-level Whisper timestamps and burned
