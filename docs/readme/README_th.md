@@ -234,7 +234,7 @@ LLM ในเครื่องจะเห็นทรานสคริปต�
 
 การรันจากซอร์สโค้ดต้องใช้สิ่งที่ตัวติดตั้งปกติจะรวมมาให้:
 
-- **Python 3.11** (3.10 และ 3.13 ขึ้นไปติดตั้งไลบรารีได้ไม่ครบ) และ **Node.js 22.12+** ติดตั้ง Python 3.11 ได้ด้วย `winget install Python.Python.3.11`
+- **Python 3.11** (3.10 และ 3.13 ขึ้นไปติดตั้งไลบรารีได้ไม่ครบ) และ **Node.js 22.19+** ติดตั้ง Python 3.11 ได้ด้วย `winget install Python.Python.3.11`
 - **[FFmpeg](https://ffmpeg.org/download.html) 5.1 ขึ้นไป** หรือใช้ `python scripts/fetch_ffmpeg.py` เพื่อรับรุ่น 8.1.2 ที่ทดสอบแล้ว
 - **[Ollama](https://ollama.com)** พร้อมโมเดลที่ดึงมาแล้ว: `ollama pull gemma:7b`
 - **Windows 10 22H2 หรือ 11, x64** และ CPU ที่รองรับ **AVX2**
@@ -277,7 +277,7 @@ $env:CLIPS_KITTY_EDITOR_DIR = "C:\clips-kitty-editor"    # ตัวแก้ไ
 npm run dev        # เปิดแอปเดสก์ท็อป Clips Kitty
 ```
 
-- **Clips Kitty Editor:** ดาวน์โหลด `clips-kitty-editor-windows-x86_64.zip` จาก [Releases](https://github.com/ColinGPT9/clips-studio/releases) แล้วแตกไฟล์ `CLIPS_KITTY_EDITOR_DIR` คือโฟลเดอร์นั้น ซึ่งมี `clips-kitty-editor.exe` อยู่
+- **Clips Kitty Editor:** ดาวน์โหลด `clips-kitty-editor-windows-x86_64.zip` จาก [Releases](https://github.com/ColinGPT9/clips-kitty-editor/releases) แล้วแตกไฟล์ `CLIPS_KITTY_EDITOR_DIR` คือโฟลเดอร์นั้น ซึ่งมี `clips-kitty-editor.exe` อยู่
 - ให้พาธของโฟลเดอร์สั้น และอยู่นอก OneDrive เช่น `C:\clips-studio`
 - แอนติไวรัสหรือ Smart App Control อาจบล็อก `api.exe`, `ollama.exe` หรือตัวแก้ไข ถ้าส่วนไหนไม่ยอมเริ่ม ให้อนุญาตที่นั่น
 - ครั้งต่อไป ให้เปิด PowerShell ใน `C:\clips-studio` แล้วรันบรรทัด `Set-ExecutionPolicy`, `Activate.ps1` และ `$env:CLIPS_KITTY_EDITOR_DIR` อีกครั้ง จากนั้นรัน `cd ui` และ `npm run dev`
@@ -487,7 +487,7 @@ Shorts ไม่ต้องทำอะไรพิเศษ: ไม่มี�
 
 ```bash
 pip uninstall torch torchvision -y
-pip install torch torchvision --index-url https://download.pytorch.org/whl/cu130
+pip install torch==2.13.0 torchvision==0.28.0 --index-url https://download.pytorch.org/whl/cu130
 ```
 
 **การ์ดที่ใช้ GPU ได้:** GTX ซีรีส์ 16, RTX ซีรีส์ 20 และทุกรุ่นที่ใหม่กว่า รวมถึง RTX ซีรีส์ 50

@@ -346,7 +346,7 @@ belum ada build untuk Mac dan pengelola proyek tidak punya Mac untuk mengujinya.
 
 Menjalankan dari kode sumber membutuhkan hal-hal yang biasanya sudah dibundel oleh installer untukmu:
 
-- **Python 3.11** (3.10, serta 3.13 atau yang lebih baru, tidak bisa memasang semua library) dan **Node.js 22.12+**. Pasang Python 3.11 dengan `winget install Python.Python.3.11`.
+- **Python 3.11** (3.10, serta 3.13 atau yang lebih baru, tidak bisa memasang semua library) dan **Node.js 22.19+**. Pasang Python 3.11 dengan `winget install Python.Python.3.11`.
 - **[FFmpeg](https://ffmpeg.org/download.html) 5.1 atau yang lebih baru**, atau `python scripts/fetch_ffmpeg.py` untuk versi 8.1.2 yang sudah diuji
 - **[Ollama](https://ollama.com)** dengan model yang sudah diunduh: `ollama pull gemma:7b`
 - **Windows 10 22H2 atau 11, x64**, dan CPU dengan **AVX2**
@@ -402,7 +402,7 @@ $env:CLIPS_KITTY_EDITOR_DIR = "C:\clips-kitty-editor"    # editor yang sudah die
 npm run dev        # membuka aplikasi desktop Clips Kitty
 ```
 
-- **Clips Kitty Editor:** unduh `clips-kitty-editor-windows-x86_64.zip` dari [Releases](https://github.com/ColinGPT9/clips-studio/releases) lalu ekstrak. `CLIPS_KITTY_EDITOR_DIR` adalah folder itu, yang berisi `clips-kitty-editor.exe`.
+- **Clips Kitty Editor:** unduh `clips-kitty-editor-windows-x86_64.zip` dari [Releases](https://github.com/ColinGPT9/clips-kitty-editor/releases) lalu ekstrak. `CLIPS_KITTY_EDITOR_DIR` adalah folder itu, yang berisi `clips-kitty-editor.exe`.
 - Gunakan folder dengan path pendek dan di luar OneDrive, seperti `C:\clips-studio`.
 - Antivirus atau Smart App Control bisa memblokir `api.exe`, `ollama.exe`, atau editor. Kalau ada bagian yang tidak mau jalan, izinkan di sana.
 - Lain kali, buka PowerShell di `C:\clips-studio`, jalankan lagi baris `Set-ExecutionPolicy`, `Activate.ps1`, dan `$env:CLIPS_KITTY_EDITOR_DIR`, lalu `cd ui` dan `npm run dev`.
@@ -720,7 +720,7 @@ torch` memberimu build **khusus CPU**. Untuk NVIDIA:
 
 ```bash
 pip uninstall torch torchvision -y
-pip install torch torchvision --index-url https://download.pytorch.org/whl/cu130
+pip install torch==2.13.0 torchvision==0.28.0 --index-url https://download.pytorch.org/whl/cu130
 ```
 
 **Kartu mana yang memakai GPU:** GTX seri 16, RTX seri 20, dan semua yang lebih baru,
