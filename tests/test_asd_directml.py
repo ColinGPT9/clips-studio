@@ -292,3 +292,17 @@ def test_open_directml_proves_the_session(monkeypatch):
     monkeypatch.setattr(dml, "session", lambda path, device_id: Session(np.zeros(3, np.float32)))
     with pytest.raises(RuntimeError, match="test inference"):
         asd.open_directml("x.onnx", 1)
+
+
+def test_preflight_asks_without_loading_the_model(setup, monkeypatch):
+    # Off DirectML there is nothing to say; on it, the copy and what already
+    # failed in this run decide, and no session or network is made for it.
+    assert asd.card_state() is None
+    monkeypatch.setattr(asd, "_directml_card", lambda: CARD)
+    assert asd.card_state() == "ready"
+    dml.mark_failed(asd.STAGE, "887A0005")
+    assert asd.card_state() == "failed"
+    dml._reset()
+    asd.ONNX_MANIFEST.write_text("{}")
+    assert asd.card_state() == "missing"
+    assert asd._runner is None

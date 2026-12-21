@@ -68,7 +68,7 @@ def fake(monkeypatch):
 
 @pytest.fixture
 def working_nvml(monkeypatch):
-    """pynvml answering for an RTX 3060, the way it does on Colin's PC."""
+    """pynvml answering for an RTX 3060, the way it does on the developer's PC."""
     nv = types.ModuleType("pynvml")
     nv.nvmlInit = lambda: None
     nv.nvmlShutdown = lambda: None
@@ -397,46 +397,84 @@ def test_preflight_amd_card_says_where_speech_to_text_runs(fake, frozen, monkeyp
     assert "AMD AMF" in c.fix and "Vulkan" in c.fix and "no AMD graphics card" in c.fix
     if state == "ready":
         assert "speech-to-text runs on it through DirectML" in c.fix
-        assert "Tracking and speaker detection still run on the processor" in c.fix
-        assert "Transcription" not in c.fix and "speech-to-text use it" in c.detail
+        assert "Tracking, speaker detection and game sounds run on the processor" in c.fix
+        assert "OpenRouter" not in c.fix and "the AI model and speech-to-text use it" in c.detail
     else:
-        assert "Transcription, tracking and speaker detection run on the processor" in c.fix
+        assert "Speech-to-text, tracking, speaker detection and game sounds run on the processor" in c.fix
+        assert "OpenRouter or cloud transcription" in c.fix and "the AI model can use it" in c.detail
         assert ("once its model is downloaded" in c.fix) is (state == "offered")
+    assert c.detail.endswith("; the rest runs on the processor")
 
 
-@pytest.mark.parametrize("speech", ["ready", "offered", None])
-def test_preflight_amd_card_says_tracking_runs_on_it(fake, frozen, monkeypatch, speech):
-    """Phase 2: with its ONNX copies in place, tracking runs on the card."""
+def _parts(monkeypatch, speech, tracking, speakers, sounds):
+    """Where each part of the work runs on this pretend card."""
     from core import preflight
 
     monkeypatch.setattr(preflight, "_gpu_speech_state", lambda config: speech)
-    monkeypatch.setattr(preflight, "_gpu_tracking_state", lambda config: "ready")
+    monkeypatch.setattr(preflight, "_gpu_tracking_state", lambda config: tracking)
+    monkeypatch.setattr(preflight, "_gpu_model_state",
+                        lambda module: {"video.asd": speakers, "analysis.panns": sounds}[module])
+    return preflight
+
+
+@pytest.mark.parametrize("speech", ["ready", "offered", None])
+def test_preflight_amd_card_with_everything_installed(fake, frozen, monkeypatch, speech):
+    """An installed copy: only speech-to-text waits for its download, and
+    nothing says that work on the card runs on the processor."""
+    preflight = _parts(monkeypatch, speech, "ready", "ready", "ready")
     fake(META_VM, RX9070)
     c = preflight.check_gpu({"paths": {}})
     assert not c.ok and not c.blocking
     assert "AMD AMF" in c.fix and "Vulkan" in c.fix and "no AMD graphics card" in c.fix
-    assert "speaker detection" in c.fix.lower() and "processor" in c.fix
     if speech == "ready":
-        assert "speech-to-text and tracking run on it through DirectML" in c.fix
-        assert "the AI model, speech-to-text and tracking use it" in c.detail
+        assert "speech-to-text, tracking, speaker detection and game sounds run on it through DirectML" in c.fix
+        assert "the AI model, speech-to-text, tracking, speaker detection and game sounds use it" in c.detail
+        assert "processor" not in c.fix + c.detail and "OpenRouter" not in c.fix
     else:
-        assert "tracking runs on it through DirectML" in c.fix
-        assert "Transcription and speaker detection run on the processor" in c.fix
-        assert "the AI model and tracking use it" in c.detail
-        assert ("once its model is downloaded" in c.fix) is (speech == "offered")
+        assert "and tracking, speaker detection and game sounds run on it through DirectML" in c.fix
+        assert "Speech-to-text runs on the processor" in c.fix and "OpenRouter" in c.fix
+        assert ("it moves to this card once its model is downloaded" in c.fix) is (speech == "offered")
+
+
+def test_preflight_amd_card_names_the_one_part_that_failed_on_it(fake, frozen, monkeypatch):
+    preflight = _parts(monkeypatch, "ready", "ready", "failed", "ready")
+    fake(META_VM, RX9070)
+    c = preflight.check_gpu({"paths": {}})
+    assert "speech-to-text, tracking and game sounds run on it through DirectML" in c.fix
+    assert "Speaker detection runs on the processor, which works but is slower." in c.fix
+    assert "OpenRouter" not in c.fix and "run: " not in c.fix
+
+
+def test_preflight_words_for_one_or_more_parts():
+    from core.preflight import _and, _runs
+
+    assert [_and(["a"]), _and(["a", "b"]), _and(["a", "b", "c"])] == ["a", "a and b", "a, b and c"]
+    assert [_runs(["tracking"]), _runs(["game sounds"]), _runs(["tracking", "game sounds"])] == ["runs", "run", "run"]
+
+
+def test_preflight_model_state_reads_each_module_and_survives_a_broken_one(monkeypatch):
+    from core import preflight
+
+    for name in ("video.asd", "analysis.panns"):
+        fake_module = types.ModuleType(name)
+        fake_module.card_state = lambda name=name: f"asked {name}"
+        monkeypatch.setitem(sys.modules, name, fake_module)
+        assert preflight._gpu_model_state(name) == f"asked {name}"
+    monkeypatch.setitem(sys.modules, "video.asd", types.ModuleType("video.asd"))
+    assert preflight._gpu_model_state("video.asd") is None
 
 
 @pytest.mark.parametrize("is_frozen", [True, False])
 def test_preflight_names_the_export_only_from_source(fake, monkeypatch, is_frozen):
-    from core import preflight
-
     monkeypatch.setattr(sys, "frozen", is_frozen, raising=False)
-    monkeypatch.setattr(preflight, "_gpu_speech_state", lambda config: None)
-    monkeypatch.setattr(preflight, "_gpu_tracking_state", lambda config: "missing")
+    preflight = _parts(monkeypatch, None, "missing", "missing", "ready")
     fake(META_VM, RX9070)
     c = preflight.check_gpu({"paths": {}})
-    assert "Transcription, tracking and speaker detection run on the processor" in c.fix
-    assert ("scripts/export_vision_onnx.py" in c.fix) is (not is_frozen)
+    assert "game sounds run on it through DirectML" in c.fix
+    assert "Speech-to-text, tracking and speaker detection run on the processor" in c.fix
+    assert ("To move tracking and speaker detection to this card, run: python scripts/export_vision_onnx.py "
+            "and python scripts/export_talknet_onnx.py" in c.fix) is (not is_frozen)
+    assert "export_panns_onnx.py" not in c.fix
 
 
 def test_preflight_tracking_state_reads_the_tracker_setting(monkeypatch):

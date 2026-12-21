@@ -50,7 +50,7 @@ function isLive(gpu: GpuStats): boolean {
 function gpuTip(gpu: GpuStats): string | undefined {
   if (gpu.vendor !== 'amd' && gpu.vendor !== 'intel') return undefined
   const base = t(
-    'The AI model can use this card. Transcription and tracking run on the processor. Not tested by the developer, who has no AMD or Intel card.'
+    'Clips Kitty can use this card to pick clips, follow people, tell who is talking and hear game sounds. Speech-to-text uses it too once its model is downloaded (Settings, under Setup). Not tested by the developer, who has no AMD or Intel card.'
   )
   return isLive(gpu) ? base : `${base} ${t('Windows did not give live use for this card, so only its memory is shown.')}`
 }

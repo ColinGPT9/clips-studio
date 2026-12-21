@@ -257,6 +257,16 @@ def open_directml(path, device_id: int):
     return session
 
 
+def card_state() -> str | None:
+    """For preflight: whether game sounds will run on the DirectML card
+    (core/dml.stage_state), or None when the backend is not DirectML."""
+    if _directml_card() is None:
+        return None
+    from core import dml
+
+    return dml.stage_state(STAGE, ONNX_FILE, ONNX_MANIFEST)
+
+
 def _on_cpu(why: str, model=None) -> _Torch:
     """PyTorch on the processor, with the reason in the log. Never
     torch_device(): on an NVIDIA card with DirectML forced that says CUDA."""
