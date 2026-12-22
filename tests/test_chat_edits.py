@@ -699,7 +699,7 @@ def test_a_reply_that_only_split_is_asked_once_and_never_says_a_cut(desk):
     title = ("title_add", {"start": 0, "style": {"content": "GO"}})
     out, asked = chat([say(SPLIT3, title), say(text="I added the title and removed the first 3 seconds."), say(CUT),
                        say(text="Done, it is cut.")], edits.call)
-    assert asked[2][-1]["content"] == agent.SPLIT_NUDGE and out["reply"] == "Done, it is cut."
+    assert asked[2][-1]["content"] == agent.SPLIT_NUDGE and out["reply"] == "The title was added. The piece was removed."
     edits.close()
     edits, _ = desk()
     out, _ = chat([say(SPLIT3), say(text="The first 3 seconds have been removed."), say(text="Understood.")],
@@ -717,7 +717,7 @@ def test_asking_which_clip_gets_one_note_and_a_real_question_stands(desk):
     out, asked = chat([say(text="Which clip? Please give the clip ID."),
                        say(("clip_update", {"clipId": "c1", "patch": {"muted": True}})), say(text="It is muted.")],
                       edits.call, message="mute it")
-    assert asked[1][-1]["content"] == agent.WHICH_NUDGE and out["reply"] == "It is muted." and screen.rev == 1
+    assert asked[1][-1]["content"] == agent.WHICH_NUDGE and out["reply"] == chat_tools.SAID and screen.rev == 1
     out, _ = chat([say(text="Which clip, and what should I fix?"), say(text="Understood.")], edits.call, message="fix it")
     assert out["reply"] == "Which clip, and what should I fix?"
     out, asked = chat([say(text="Which clip?")], None, editing=frozenset())
@@ -769,6 +769,16 @@ def test_part_refused_is_told_by_the_app_and_never_by_the_model(desk):
     out, _ = chat([say(("clips_split", {"clipIds": ["c1"], "time": 30}), CUT), say(SPLIT3), say(CUT),
                    say(text="I cut the first 3 seconds.")], edits.call)
     assert out["reply"] == "I cut the first 3 seconds."
+
+
+def test_an_edit_made_after_a_note_is_told_by_the_app(desk):
+    """gemma4:e4b added the title when reminded, then answered the reminder:
+    "Got it. I'll make sure my replies accurately reflect the tools used"."""
+    edits, _ = desk()
+    out, _ = chat([say(text="I added the title."), say(("title_add", {"start": 0, "style": {"content": "GO"}})),
+                   say(text="Got it. I'll make sure my replies reflect the tools used.")], edits.call,
+                  message="add a title that says GO")
+    assert out["reply"] == "The title was added."
 
 
 def test_only_refused_and_a_false_claim_says_why(desk):

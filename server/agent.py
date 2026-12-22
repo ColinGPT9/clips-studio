@@ -1228,9 +1228,11 @@ def _exchange(messages: list[dict], specs: list[dict], call_tool, ask, model_nam
                  "nudged": nudged, "claim_checked": checked,
                  "seconds": round(_time.monotonic() - t0, 1)}
         messages.append(turn["message"])
+        noted = nudged or checked or which_nudged or split_nudged
         if calls:
             first_words = ""
         elif first_words:
+            noted = nudged or checked
             # Nothing was missing: the reply stands as it was first given
             # (gemma4:e4b answered the note itself instead).
             text, first_words = first_words, ""
@@ -1250,9 +1252,9 @@ def _exchange(messages: list[dict], specs: list[dict], call_tool, ask, model_nam
                 messages.append({"role": "user", "content": SPLIT_NUDGE})
                 continue
             edited = any(s.get("tool") in editing for s in steps)
-            if edited and (edits_refused(steps) or (not text and changed_something(steps))):
-                # Something was refused, or the model said nothing: told by
-                # the app, so the person always reads what happened to the
+            if edited and (edits_refused(steps) or ((not text or noted) and changed_something(steps))):
+                # Something was refused, the model said nothing, or it was
+                # sent a note and may be answering that: told by the app, so the person always reads what happened to the
                 # video and what is in the way (gemma4:e4b left that out four
                 # times in six, and once answered the app's note instead).
                 entry["action"] = "edit_outcome"
