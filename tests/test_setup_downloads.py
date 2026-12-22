@@ -80,7 +80,7 @@ def test_the_first_page_says_how_much_and_promises_no_time(tmp_path):
         pc, {**pc, "model": None, "sizeGb": None}, {**pc, "modelThere": True}, {**pc, "ownAi": True},
         {**pc, "modelThere": True, "cardSpeech": "1.95 GB"}, {**pc, "speechMissing": True}])
     assert fresh == {"size": "about 5 GB", "also": "", "line":
-                     "This PC downloads gemma:7b, about 5 GB. How long that takes depends on your internet connection."}
+                     "This PC downloads the AI model gemma:7b, about 5 GB. How long that takes depends on your internet connection."}
     assert asking["size"] == "" and "several GB" in asking["line"]
     assert there["line"] == "The AI model is already on this PC, so nothing big is downloaded."
     assert "no AI model is downloaded" in cloud["line"]
@@ -132,11 +132,28 @@ def test_the_memory_is_read_without_ever_raising():
         assert usable <= installed + 0.1
 
 
-def test_setup_warns_once_through_the_openrouter_prompt():
+def test_setup_and_settings_say_it_through_the_openrouter_prompt():
     wizard = (SRC / "components" / "SetupWizard.tsx").read_text(encoding="utf-8")
-    prompt = wizard[wizard.index("if (lowMemory) {"):]
-    prompt = prompt[:prompt.index("/>")]
-    assert "<OpenRouterPrompt" in prompt and "onSetup={finish}" in prompt
+    prompt = (SRC / "components" / "LowMemoryPrompt.tsx").read_text(encoding="utf-8")
+    assert "<OpenRouterPrompt" in prompt
     assert "This PC has {n} GB of memory, and Clips Kitty is made for 16 GB." in prompt
+    # On the first page too: the next one starts the download by itself.
+    first, second = wizard.index("{step === 0 && ("), wizard.index("{step === 1 && (")
+    line = 'check={lowMemory} onSetup={finish} />'
+    assert wizard.count(line) == 2
+    assert first < wizard.index(line) < second < wizard.rindex(line)
     assert "c.name !== 'memory' && speechShown(c, shown)" in wizard      # not again as a row
     assert wizard.count(".filter((c) => ") == 2 and wizard.count("rowShown(c, ") == 2
+    # Not blocking, so not in Settings' list of missing things: a line of its own.
+    settings = (SRC / "pages" / "Settings.tsx").read_text(encoding="utf-8")
+    card = settings[settings.index("function SetupCard("):settings.index("function NotificationsCard(")]
+    assert "find((c) => c.name === 'memory')" in card and "{lowMemory && <LowMemoryPrompt check={lowMemory} />}" in card
+    assert "addEventListener(AI_CHANGED, read)" in card
+
+
+def test_set_up_openrouter_works_with_settings_already_open():
+    """Setup run again from Settings: the AI card is there already, so it has
+    to hear the ask, not only read it when it mounts."""
+    card = (SRC / "components" / "AICard.tsx").read_text(encoding="utf-8")
+    assert "addEventListener('open-settings', asked)" in card
+    assert "[hint, ask, status]" in card and "-${ask}`}" in card

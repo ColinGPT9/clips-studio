@@ -8,6 +8,7 @@ import { t } from '../lib/i18n'
 import { offlineReason } from '../lib/offlineReason'
 import type { ModelPull, ModelsInfo, Preflight, PreflightCheck, SystemStats } from '../lib/types'
 import OpenRouterPrompt from './OpenRouterPrompt'
+import LowMemoryPrompt from './LowMemoryPrompt'
 import ExistingFolderLink from './ExistingFolderLink'
 import GpuSpeechRow, { speechDownloading, speechSize, useGpuSpeech } from './GpuSpeechRow'
 
@@ -338,7 +339,9 @@ export default function SetupWizard({ onClose }: { onClose: () => void }): JSX.E
   // screen, the setup check's own "Speech-to-text model" row, which points to
   // Settings, is left out.
   const speechShown = (c: PreflightCheck, shown: boolean): boolean => !(shown && c.name === 'gpu_speech')
-  // Said once, in the OpenRouter prompt, rather than again as a row.
+  // Said in the OpenRouter prompt rather than again as a row. On the first
+  // page already: the next one starts the download, which somebody who takes
+  // OpenRouter instead does not need.
   const lowMemory = check('memory')
   const rowShown = (c: PreflightCheck, shown: boolean): boolean => c.name !== 'memory' && speechShown(c, shown)
   const next = (): void => {
@@ -406,6 +409,7 @@ export default function SetupWizard({ onClose }: { onClose: () => void }): JSX.E
                 {downloads.line}
               </p>
               {downloads.also && <p className="text-sm text-muted mt-3 leading-relaxed">{downloads.also}</p>}
+              {lowMemory && !modelOk && <LowMemoryPrompt className="mt-3" check={lowMemory} onSetup={finish} />}
               <ExistingFolderLink />
             </>
           )}
@@ -428,22 +432,7 @@ export default function SetupWizard({ onClose }: { onClose: () => void }): JSX.E
               {(() => {
                 const vram = stats?.gpu?.vram_total ?? 0
                 const lowSpec = !!stats && (!stats.gpu || vram < 5.5 * 1024 ** 3)
-                if (lowMemory) {
-                  return (
-                    <OpenRouterPrompt
-                      className="mt-3"
-                      prominent
-                      title={t('This PC has {n} GB of memory, and Clips Kitty is made for 16 GB.').replace(
-                        '{n}',
-                        String(parseInt(lowMemory.detail, 10))
-                      )}
-                      body={t(
-                        'It can still work, but AI on this PC may be very slow or stop partway. The easy way is OpenRouter: the AI runs online, with your own key, billed by OpenRouter to your account.'
-                      )}
-                      onSetup={finish}
-                    />
-                  )
-                }
+                if (lowMemory) return <LowMemoryPrompt className="mt-3" check={lowMemory} onSetup={finish} />
                 return (
                   <OpenRouterPrompt
                     className="mt-3"
