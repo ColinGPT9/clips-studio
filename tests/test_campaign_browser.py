@@ -337,6 +337,52 @@ def test_a_link_goes_into_the_form_once(world):
     assert answer["result"] == {"state": "refused", "text": "This post was already submitted."}
 
 
+def test_the_link_thread_and_the_browser_together(world, tmp_path, monkeypatch):
+    """server/clipto_links.py with the real browser and both stand-ins, which
+    share what went in: once by the form, once by the connection."""
+    pytest.importorskip("requests")
+    from campaign_fake import FakePublisher
+    from clipto_rig import Rig
+    from fakes.content_rewards_standin import ContentRewards, object_id
+
+    from server.clipto_bridge import BrowserError
+
+    browser, host, sites = world
+    host.job("read", browser, uuid=_joined(sites, browser)["uuid"])      # awake
+
+    class Bridge:
+        def call(self, name, which, /, *, wait=0.0, **args):
+            got = host.job(name, which, **args)
+            if got.get("error"):
+                raise BrowserError(got["error"])
+            return got["result"]
+
+    with ContentRewards(sites=sites) as server:
+        for name, value in server.env().items():
+            monkeypatch.setenv(name, value)
+        rig = Rig(tmp_path, server)
+        rig.bridge = Bridge()
+        rig.sign_in()
+        rig.db.set_clipto_browser(browser)
+        for n, way in enumerate(("browser", "content_rewards")):
+            c = _joined(sites, browser)
+            if way == "browser":
+                server.closed.add(object_id("cmp", c["uuid"]))
+            campaign_id = rig.db.keep_site_campaign("content_rewards", c["uuid"], c["name"], method="content_rewards",
+                                                    join_state="joined", facts={"created": "2026-12-06T02:03:30Z"})
+            _item, (clip_id,) = rig.video(campaign_id)
+            link = LINK.format(f"{browser[:6]}link{n}")
+            FakePublisher(rig.db).publish(clip_id, ["youtube"], state="published", url=link)
+            pressed = len(sites.presses)
+            rig.look()
+            rig.until(180, every=60)
+            row = rig.row(link)
+            assert (row["status"], row["method"], bool(row["remote_id"])) == ("awaiting_confirmation", way, True)
+            assert sites.submissions.count((c["uuid"], link)) == 1
+            assert len(sites.presses) - pressed == (3 if way == "browser" else 0)
+        rig.db.close()
+
+
 def test_nothing_but_a_posts_link_goes_into_a_form_it_knows(world):
     browser, host, sites = world
     c, odd = _joined(sites, browser), _joined(sites, browser, page="form_changed")
