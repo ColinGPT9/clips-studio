@@ -347,7 +347,7 @@ OpenRouter، آپ کے اکاؤنٹ سے سائن ان، اور پبلشنگ، �
 
 سورس سے چلانے کے لیے وہ چیزیں چاہییں جو ورنہ انسٹالر آپ کے لیے ساتھ لاتا:
 
-- **Python 3.11** (3.10 پر، اور 3.13 یا نئے پر، ہر لائبریری انسٹال نہیں ہوتی) اور **Node.js 22 LTS**۔ Python 3.11 کو `winget install Python.Python.3.11` سے انسٹال کریں۔
+- **Python 3.11** (3.10 پر، اور 3.13 یا نئے پر، ہر لائبریری انسٹال نہیں ہوتی) اور **Node.js 22.19+**۔ Python 3.11 کو `winget install Python.Python.3.11` سے انسٹال کریں۔
 - **[FFmpeg](https://ffmpeg.org/download.html) 5.1 یا نیا**، یا ٹیسٹ کیا ہوا 8.1.2 لینے کے لیے `python scripts/fetch_ffmpeg.py`
 - **[Ollama](https://ollama.com)** اور اس میں ایک ماڈل: `ollama pull gemma:7b`
 - **Windows 10 22H2 یا 11، x64**، اور **AVX2** والا CPU
@@ -396,14 +396,15 @@ Set-ExecutionPolicy -Scope Process Bypass -Force    # اس ونڈو کو Activat
 py -m pip install torch==2.13.0 torchvision==0.28.0 --index-url https://download.pytorch.org/whl/cu130
 py -m pip install -r requirements.txt
 py scripts/fetch_ffmpeg.py        # FFmpeg 8.1.2، جب تک آپ کا 5.1 یا نیا نہ ہو
+py scripts/fetch_editor.py        # Clips Kitty کے اندر کا ایڈیٹر، تقریباً 165 MB
 
 cd ui
 npm install
-$env:CLIPS_KITTY_EDITOR_DIR = "C:\clips-kitty-editor"    # ان زِپ کیا ہوا ایڈیٹر، نیچے دیکھیں
+$env:CLIPS_KITTY_EDITOR_DIR = "C:\clips-studio\build\editor"    # اس کمانڈ نے ایڈیٹر یہیں رکھا ہے
 npm run dev        # Clips Kitty ڈیسک ٹاپ ایپ کھولتا ہے
 ```
 
-- **Clips Kitty Editor:** [Releases](https://github.com/ColinGPT9/clips-studio/releases) سے `clips-kitty-editor-windows-x86_64.zip` ڈاؤن لوڈ کر کے ان زپ کریں۔ `CLIPS_KITTY_EDITOR_DIR` وہی فولڈر ہے جس میں `clips-kitty-editor.exe` ہے۔
+- **Clips Kitty Editor:** یہ Clips Kitty کا ہی حصہ ہے، اور `py scripts/fetch_editor.py` اسے Clips Kitty کے فولڈر میں رکھ دیتا ہے۔
 - فولڈر کا پاتھ چھوٹا رکھیں اور OneDrive سے باہر رکھیں، جیسے `C:\clips-studio`۔
 - اینٹی وائرس یا Smart App Control `api.exe`، `ollama.exe` یا ایڈیٹر کو بلاک کر سکتے ہیں۔ اگر کوئی حصہ شروع نہ ہو تو اسے وہیں اجازت دیں۔
 - اگلی بار `C:\clips-studio` میں PowerShell کھولیں، `Set-ExecutionPolicy`، `Activate.ps1` اور `$env:CLIPS_KITTY_EDITOR_DIR` والی لائنیں دوبارہ چلائیں، پھر `cd ui` اور `npm run dev`۔
@@ -716,7 +717,7 @@ torch` آپ کو **صرف CPU** والا بِلڈ دیتا ہے۔ NVIDIA کے ل
 
 ```bash
 pip uninstall torch torchvision -y
-pip install torch torchvision --index-url https://download.pytorch.org/whl/cu130
+pip install torch==2.13.0 torchvision==0.28.0 --index-url https://download.pytorch.org/whl/cu130
 ```
 
 **کون سے کارڈز GPU استعمال کرتے ہیں:** GTX 16-series، RTX 20-series، اور ان سے نیا سب کچھ،
