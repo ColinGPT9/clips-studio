@@ -64,7 +64,9 @@ function askWindows(env) {
 /** The path of Clips Kitty's engine, or '' when it isn't on this PC. */
 function findEngine({ env = process.env, exists = fs.existsSync, ask = askWindows } = {}) {
   // The usual places first: they need no question to Windows.
-  const usual = [env.CLIPS_KITTY_FOLDER, env.LOCALAPPDATA && path.win32.join(env.LOCALAPPDATA, 'Programs', 'Clips Kitty')]
+  // Gemini CLI passes on only some of the PC's variables when it runs strictly, and LOCALAPPDATA isn't one of them.
+  const local = env.LOCALAPPDATA || (env.USERPROFILE && path.win32.join(env.USERPROFILE, 'AppData', 'Local'))
+  const usual = [env.CLIPS_KITTY_FOLDER, local && path.win32.join(local, 'Programs', 'Clips Kitty')]
   for (const folder of usual) if (folder && exists(engineIn(folder))) return engineIn(folder)
   let others = []
   try {

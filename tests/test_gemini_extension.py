@@ -149,6 +149,7 @@ def test_where_it_looks_for_clips_kitty():
             const usual = 'C:\\L\\Programs\\Clips Kitty', store = 'C:\\Program Files\\WindowsApps\\ClipsStudio\\app'
             console.log(JSON.stringify({
               usual: find([usual, store], [store]), store: find([store], ['D:\\gone', store]), none: find([], ['D:\\gone']),
+              strict: find(['C:\\U\\AppData\\Local\\Programs\\Clips Kitty'], [], { USERPROFILE: 'C:\\U' }),
               blocked: find([], null), chosen: find(['D:\\mine', usual], [], { LOCALAPPDATA: 'C:\\L', CLIPS_KITTY_FOLDER: 'D:\\mine' }),
               quotes: m.LOOK.includes('"')
             }))
@@ -159,6 +160,7 @@ def test_where_it_looks_for_clips_kitty():
     assert found["usual"] == [engine(r"C:\L\Programs\Clips Kitty"), 0]  # no question to Windows needed
     assert found["store"] == [engine(r"C:\Program Files\WindowsApps\ClipsStudio\app"), 1]
     assert found["none"] == ["", 1]
+    assert found["strict"] == [engine(r"C:\U\AppData\Local\Programs\Clips Kitty"), 0]
     assert found["blocked"] == ["", 1]
     assert found["chosen"] == [engine(r"D:\mine"), 0]
     assert found["quotes"] is False
