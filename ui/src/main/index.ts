@@ -8,6 +8,7 @@ import {
   dialog,
   ipcMain,
   nativeImage,
+  powerSaveBlocker,
   session,
   shell,
   type IpcMainInvokeEvent
@@ -47,7 +48,8 @@ import {
   storageProblem,
   testPendingSwitch
 } from './storageMove'
-import { noteEngineLog, noteOllamaLog, openEngineLog, shouldRestartEngine } from './engineLog'
+import { GOOD_RUN_MS, noteEngineLog, noteOllamaLog, openEngineLog, restartWait, shouldRestartEngine } from './engineLog'
+import { isNeeded, setupAllDay, type AllDay } from './allDay'
 import { setupMediaPermissions } from './mediaPermissions'
 import { closeCampaignBrowser, setupCampaignBrowser } from './campaignBrowser'
 
@@ -173,18 +175,19 @@ function dropTray(): void {
 }
 
 /** True only when the engine says watching is switched on with at least one
- *  channel on. Anything else, an engine that is down or doesn't answer
- *  included, is false: then there is nothing to keep running for. */
+ *  channel on, or that posts or links of a campaign are left (Clipto Mining).
+ *  Anything else, an engine that is down or doesn't answer included, is false:
+ *  then there is nothing to keep running for. Except one that is about to be
+ *  started again because channels are watched. */
 async function isWatching(): Promise<boolean> {
   try {
     const res = await fetch(`http://127.0.0.1:${API_PORT}/automation`, {
       signal: AbortSignal.timeout(3000)
     })
     if (!res.ok) return false
-    const status = (await res.json()) as { enabled?: unknown; watching?: unknown }
-    return status.enabled === true && typeof status.watching === 'number' && status.watching > 0
+    return isNeeded((await res.json()) as Record<string, unknown>)
   } catch {
-    return false
+    return reviving !== null
   }
 }
 
@@ -241,6 +244,26 @@ ipcMain.handle('tray:set', (_event, on: unknown) => {
   if (!keepInTray) dropTray()
   return { keepInTray }
 })
+
+// ---- all day (./allDay.ts) ----------------------------------------------------
+
+let allDay: AllDay | null = null
+
+// Settings > Advanced settings: "Keep the PC awake while channels are watched".
+ipcMain.handle('awake:get', () => ({ keepAwake: allDay?.keepAwake() ?? true }))
+ipcMain.handle('awake:set', (_event, on: unknown) => ({ keepAwake: allDay?.setKeepAwake(on === true) ?? true }))
+
+/** The engine stopped while channels are watched: its next start, and how
+ *  often it was started again since it last ran well. */
+let reviving: ReturnType<typeof setTimeout> | null = null
+let revived = 0
+
+function reviveBackend(seconds: number): void {
+  reviving = setTimeout(() => {
+    reviving = null
+    if (!quitting && !backend) startBackend(true)
+  }, seconds * 1000)
+}
 
 /** The folder Ollama's log is in, once startOllama has opened it there. */
 let ollamaLogDir: string | null = null
@@ -379,6 +402,8 @@ function killTree(child: ChildProcess | null): void {
 /** Shut both children down. Safe to call twice: quitting can arrive by more
  *  than one route, and the updater's quitAndInstall is one of them. */
 function stopChildren(): void {
+  if (reviving) clearTimeout(reviving)
+  reviving = null
   killTree(backend)
   killTree(ollama)
   backend = null
@@ -402,7 +427,8 @@ function setAsideBigOllamaLog(): void {
 }
 
 /** startBackend: `restart` is true for the one restart after the engine died
- *  on start-up (see shouldRestartEngine), so it is never restarted again. */
+ *  on start-up (see shouldRestartEngine), so it is never restarted again,
+ *  except while channels are watched (reviveBackend). */
 function startBackend(restart = false): void {
   // Windows gives a spawned process the system locale's encoding, which is
   // cp1252 on most Western installs — and printing a title with an emoji in
@@ -472,10 +498,23 @@ function startBackend(restart = false): void {
       console.error(`backend exited with code ${code}`)
       if (engineLogDir !== null && !stopping) noteEngineLog(engineLogDir, `--- the engine exited with code ${code} ---`)
     }
+    // Channels are watched, so this PC may stand alone: it is always started
+    // again, after a while that grows (./engineLog.ts restartWait).
+    const ranMs = Date.now() - startedAt
+    const wait = restartWait({ code, ranMs, tries: revived, stopping, needed: allDay?.needed() === true })
+    if (wait !== null) {
+      revived = ranMs >= GOOD_RUN_MS ? 1 : revived + 1
+      if (engineLogDir !== null) {
+        noteEngineLog(engineLogDir, `--- it stopped while channels are watched, so Clips Kitty starts it again in ${wait} s ---`)
+      }
+      backend = null
+      reviveBackend(wait)
+      return
+    }
     // The installed engine dying right after it started is restarted once
     // (#341). Never again after that, so a broken install can't loop.
     if (!app.isPackaged) return
-    if (shouldRestartEngine({ code, ranMs: Date.now() - startedAt, restarted: restart, stopping })) {
+    if (shouldRestartEngine({ code, ranMs, restarted: restart, stopping })) {
       console.error('restarting the engine once')
       if (engineLogDir !== null) {
         noteEngineLog(engineLogDir, '--- it stopped within 30 seconds of starting, so Clips Kitty is starting it once more ---')
@@ -789,6 +828,9 @@ const EXTERNAL_ALLOWED = [
   /^https:\/\/learn\.chatgpt\.com\/docs\//,
   /^https:\/\/code\.claude\.com\/docs\//,
   /^https:\/\/github\.com\/ColinGPT9\/clips-studio(\/|$)/,
+  // Clipto Mining: a campaign's own page.
+  /^https:\/\/contentrewards\.com\/c\/campaigns\//,
+  /^https:\/\/reachclipping\.com\//,
   // YouTube publishing: the setup wizard sends people to Cloud Console and
   // the audit form, and a published clip links to its own watch/Studio page.
   /^https:\/\/console\.cloud\.google\.com\//,
@@ -1033,7 +1075,8 @@ if (!app.requestSingleInstanceLock()) {
     // every other permission a page asks for is refused (./mediaPermissions).
     setupMediaPermissions(session.defaultSession, process.env.ELECTRON_RENDERER_URL)
     setupEditor({ window: () => mainWindow, apiPort: API_PORT, secret: SESSION_SECRET, bridgeSecret: BRIDGE_SECRET })
-    setupCampaignBrowser({ apiPort: API_PORT, bridgeSecret: BRIDGE_SECRET })
+    allDay = setupAllDay({ folder: app.getPath('userData'), blocker: powerSaveBlocker })
+    setupCampaignBrowser({ apiPort: API_PORT, bridgeSecret: BRIDGE_SECRET, heard: allDay.heard })
     createWindow()
     app.on('activate', () => {
       if (BrowserWindow.getAllWindows().length === 0) createWindow()
@@ -1110,5 +1153,6 @@ app.on('before-quit', (event) => {
   // through a window that would otherwise hide itself in the tray.
   quitting = true
   dropTray()
+  allDay?.release()
   stopChildren()
 })

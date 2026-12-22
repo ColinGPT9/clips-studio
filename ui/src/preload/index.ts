@@ -121,6 +121,12 @@ contextBridge.exposeInMainWorld('studio', {
     get: (): Promise<{ keepInTray: boolean }> => ipcRenderer.invoke('tray:get'),
     set: (on: boolean): Promise<{ keepInTray: boolean }> => ipcRenderer.invoke('tray:set', on)
   },
+  // Whether the PC is kept awake while channels are watched. On unless turned
+  // off; the main process remembers it.
+  awake: {
+    get: (): Promise<{ keepAwake: boolean }> => ipcRenderer.invoke('awake:get'),
+    set: (on: boolean): Promise<{ keepAwake: boolean }> => ipcRenderer.invoke('awake:set', on)
+  },
   // Clipto Mining's switch-on box is open or closed (./campaignBrowser.ts in
   // the main process): while it is open the engine can find, try and sign in
   // with this PC's Chrome or Edge.

@@ -2176,9 +2176,10 @@ class StateDB:
         )
         self.conn.commit()
 
-    def claim_next_job(self, only: tuple[str, ...] = (), skip: tuple[str, ...] = ()) -> sqlite3.Row | None:
+    def claim_next_job(self, only: tuple[str, ...] = (), skip: tuple[str, ...] = (),
+                       ids: tuple[int, ...] | None = None) -> sqlite3.Row | None:
         """Atomically claim the next queued job: of the types in `only` when
-        given, never of a type in `skip`. Two workers share the jobs table
+        given, never of a type in `skip`, one of `ids` when given. Two workers share the jobs table
         (server/jobs.py: the pipeline worker skips the editor's Layout
         changes, its Layout worker takes only those), so a job is claimed
         only if it is still queued as it is marked running: no job ever runs
@@ -2193,6 +2194,9 @@ class StateDB:
         if skip:
             where += f" AND type NOT IN ({','.join('?' * len(skip))})"
             args += list(skip)
+        if ids is not None:
+            where += f" AND id IN ({','.join('?' * len(ids))})"
+            args += list(ids)
         while True:
             row = self.conn.execute(
                 f"SELECT id FROM jobs WHERE {where} ORDER BY position, id LIMIT 1", args

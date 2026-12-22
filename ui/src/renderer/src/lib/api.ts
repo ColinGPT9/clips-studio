@@ -279,7 +279,7 @@ async function voiceRequest<T>(path: string, init?: RequestInit): Promise<T> {
 /** A call whose refusal is a plain sentence the person reads as it is (AI
  *  Chat's answers): the sentence is the Error's text, without the code and
  *  the JSON around it. */
-async function plainRequest<T>(path: string, init?: RequestInit): Promise<T> {
+export async function plainRequest<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${API_BASE}${path}`, { headers: { 'Content-Type': 'application/json' }, ...init })
   if (!res.ok) {
     const body = (await res.json().catch(() => null)) as { detail?: unknown } | null
