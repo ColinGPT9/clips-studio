@@ -71,7 +71,12 @@ the check on its own with `python scripts/check_release_deps.py`.
 the newest version the ranges allow, versions nobody has run the app on.
 Install the files as above, which raises only what is below a floor, and
 upgrade yt-dlp on its own: it is the one package that should always be newest,
-because sites change.
+because sites change. **yt-dlp and yt-dlp-ejs move together:** each yt-dlp asks
+for one exact yt-dlp-ejs and ignores any other, which breaks the YouTube
+cookies fallback. When a newer yt-dlp asks for another one, the build check
+stops and names it: change both lines in `requirements.txt`, then run
+`pip install -r requirements.txt -r requirements-build.txt` again and, as
+always after a pip install, the two onnxruntime lines.
 
 The front end is installed with `npm ci`, exactly as `ui/package-lock.json`
 says. After packing, the build checks that `resources/legal/` (LICENSE,

@@ -65,6 +65,38 @@ def test_platform_markers_are_respected():
         "keyring is not installed; requirements.txt wants >=25.6,<26"]
 
 
+EJS_PIN = "yt-dlp>=2026.12.12\nyt-dlp-ejs==0.9.0\n"
+ASKS = ["websockets>=13.0; extra == 'default'", "yt-dlp-ejs=={}; extra == 'default'", "yt-dlp-ejs=={}; extra == 'pin'"]
+
+
+def _asks(version):
+    return [line.format(version) for line in ASKS]
+
+
+def test_the_ejs_pin_must_be_the_one_yt_dlp_asks_for():
+    new = {"yt-dlp": "2026.12.12", "yt-dlp-ejs": "0.9.0"}
+    assert deps.ejs_problems(EJS_PIN, new, _asks("0.9.0")) == []
+    # pip install -U yt-dlp brought one that wants newer scripts.
+    newer = {"yt-dlp": "2027.1.9", "yt-dlp-ejs": "0.9.0"}
+    assert deps.ejs_problems(EJS_PIN, newer, _asks("0.10.0")) == [
+        "yt-dlp 2027.1.9 asks for yt-dlp-ejs 0.10.0; requirements.txt pins 0.9.0. Move the two together"]
+    assert deps.ejs_problems(EJS_PIN, newer, []) == [
+        "yt-dlp 2027.1.9 does not say which yt-dlp-ejs it wants; requirements.txt pins 0.9.0"]
+    # Too old or missing has its own line already.
+    assert deps.ejs_problems(EJS_PIN, {"yt-dlp": "2026.11.23"}, _asks("0.8.0")) == []
+    assert deps.ejs_problems(EJS_PIN, {}, []) == []
+
+
+def test_the_real_check_reads_what_the_installed_yt_dlp_asks_for(tmp_path, monkeypatch):
+    root = _fake_root(tmp_path, app=EJS_PIN, build="")
+    installed = {"yt-dlp": "2026.12.12", "yt-dlp-ejs": "0.9.0"}
+    monkeypatch.setattr(deps, "installed_versions", lambda: installed)
+    monkeypatch.setattr(deps.md, "requires", lambda name: _asks("0.10.0") if name == "yt-dlp" else None)
+    check = deps.check
+    monkeypatch.setattr(deps, "check", lambda **asked: check(root, promised=sys.version_info[:2], **asked))
+    assert "yt-dlp 2026.12.12 asks for yt-dlp-ejs 0.10.0" in deps.run(tmp_path / "out" / "V.txt")
+
+
 def test_an_unreadable_version_is_a_problem_not_a_crash():
     assert deps.requirement_problems("requirements.txt", "foo>=1", {"foo": "not a version"}, WINDOWS) == [
         "foo is not a version; requirements.txt wants >=1"]
@@ -116,15 +148,21 @@ def test_the_real_requirement_files_parse_and_name_the_new_floors():
         "nvidia-cublas-cu12": ">=12.8,<13",
         "pyinstaller": ">=6.22.3",
         "ultralytics": ">=8.4.116,<8.4.119",
+        "yt-dlp": ">=2026.12.12",
+        "yt-dlp-ejs": "==0.9.0",
+        "curl-cffi": ">=0.17.1,<0.18",
+        "torch": "<2.16",  # no floor: it could make pip replace an NVIDIA build
     }
+    assert "torchvision" not in lines
     for name, spec in wanted.items():
         assert SpecifierSet(lines[name]) == SpecifierSet(spec), name
 
 
 def test_each_new_pin_has_a_one_line_comment_above_it():
     text = (ROOT / "requirements.txt").read_text(encoding="utf-8").splitlines()
-    for name in ("certifi", "urllib3", "piper-tts", "ctranslate2", "scipy", "pillow", "nvidia-cublas-cu12", "ultralytics"):
-        index = next(i for i, line in enumerate(text) if re.match(rf"{re.escape(name)}\b", line))
+    for name in ("certifi", "urllib3", "piper-tts", "ctranslate2", "scipy", "pillow", "nvidia-cublas-cu12", "ultralytics",
+                 "yt-dlp", "yt-dlp-ejs", "curl_cffi", "torch"):
+        index = next(i for i, line in enumerate(text) if re.match(rf"{re.escape(name)}[<>=]", line))
         assert text[index - 1].startswith("# "), name
 
 
@@ -140,7 +178,8 @@ def test_build_versions_lists_python_problems_and_every_package():
 
 def test_run_writes_build_versions_and_fails_with_the_fix(tmp_path, monkeypatch):
     monkeypatch.setattr(deps, "installed_versions", lambda: {"yt-dlp": "2026.8.19"})
-    monkeypatch.setattr(deps, "check", lambda installed: ["yt-dlp is 2026.8.19; requirements.txt wants >=2026.11.23"])
+    monkeypatch.setattr(deps.md, "requires", lambda name: [])
+    monkeypatch.setattr(deps, "check", lambda installed, yt_dlp_requires: ["yt-dlp is 2026.8.19; requirements.txt wants >=2026.11.23"])
     out = tmp_path / "build" / "BUILD-VERSIONS.txt"
     failure = deps.run(out)
     assert out.is_file() and "yt-dlp==2026.8.19" in out.read_text(encoding="utf-8")
@@ -149,7 +188,7 @@ def test_run_writes_build_versions_and_fails_with_the_fix(tmp_path, monkeypatch)
     assert "pip install -r requirements.txt -r requirements-build.txt" in failure
     assert "pip install -U yt-dlp" in failure
 
-    monkeypatch.setattr(deps, "check", lambda installed: [])
+    monkeypatch.setattr(deps, "check", lambda installed, yt_dlp_requires: [])
     assert deps.run(out) is None
     assert "Every package meets" in out.read_text(encoding="utf-8")
 

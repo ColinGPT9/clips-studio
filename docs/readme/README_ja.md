@@ -234,7 +234,7 @@ flowchart TD
 
 ソースから実行する場合は、本来インストーラーに同梱されているものを自分で用意する必要があります。
 
-- **Python 3.11**（3.10 と 3.13 以降では一部のライブラリをインストールできません）と **Node.js 22.12+**。Python 3.11 は `winget install Python.Python.3.11` でインストールできます。
+- **Python 3.11**（3.10 と 3.13 以降では一部のライブラリをインストールできません）と **Node.js 22.19+**。Python 3.11 は `winget install Python.Python.3.11` でインストールできます。
 - **[FFmpeg](https://ffmpeg.org/download.html) 5.1 以降**、または `python scripts/fetch_ffmpeg.py` で入るテスト済みの 8.1.2
 - モデルを pull 済みの **[Ollama](https://ollama.com)**：`ollama pull gemma:7b`
 - **Windows 10 22H2 または 11（x64）**と、**AVX2** 対応の CPU
@@ -270,17 +270,17 @@ Set-ExecutionPolicy -Scope Process Bypass -Force    # このウィンドウで A
 py -m pip install torch==2.13.0 torchvision==0.28.0 --index-url https://download.pytorch.org/whl/cu130
 py -m pip install -r requirements.txt
 py scripts/fetch_ffmpeg.py        # FFmpeg 8.1.2。お使いのものが 5.1 以降なら不要です
+py scripts/fetch_editor.py        # Clips Kitty に入っているエディター、約 165 MB
 
 cd ui
 npm install
-$env:CLIPS_KITTY_EDITOR_DIR = "C:\clips-kitty-editor"    # 展開したエディター（下記参照）
 npm run dev        # Clips Kitty デスクトップアプリを開きます
 ```
 
-- **Clips Kitty Editor：**[Releases](https://github.com/ColinGPT9/clips-studio/releases) から `clips-kitty-editor-windows-x86_64.zip` をダウンロードして展開します。`CLIPS_KITTY_EDITOR_DIR` はそのフォルダー、つまり `clips-kitty-editor.exe` が入っているフォルダーです。
+- **Clips Kitty Editor：**Clips Kitty の一部です。`py scripts/fetch_editor.py` が Clips Kitty のフォルダーに入れます。
 - フォルダーのパスは短くし、OneDrive の外に置いてください（例：`C:\clips-studio`）。
 - ウイルス対策ソフトやスマート アプリ コントロールが `api.exe`、`ollama.exe`、エディターをブロックすることがあります。起動しない部分があれば、そこで許可してください。
-- 次回からは `C:\clips-studio` で PowerShell を開き、`Set-ExecutionPolicy`、`Activate.ps1`、`$env:CLIPS_KITTY_EDITOR_DIR` の行をもう一度実行してから、`cd ui` と `npm run dev` を実行します。
+- 次回からは `C:\clips-studio` で PowerShell を開き、`Set-ExecutionPolicy` と `Activate.ps1` の行をもう一度実行してから、`cd ui` と `npm run dev` を実行します。
 
 アプリは自分で Python エンジンを自動的に起動します。**Dashboard**（ダッシュボード）にリンクを貼り付けて *Generate clips*（クリップを生成）を押せば、進捗をリアルタイムで確認できます。
 
@@ -487,7 +487,7 @@ YouTube Studio の機能の中には公開 API にまったく含まれないも
 
 ```bash
 pip uninstall torch torchvision -y
-pip install torch torchvision --index-url https://download.pytorch.org/whl/cu130
+pip install torch==2.13.0 torchvision==0.28.0 --index-url https://download.pytorch.org/whl/cu130
 ```
 
 **GPU を使うカード：** GTX 16 シリーズ、RTX 20 シリーズ、そして RTX 50 シリーズを含むそれ以降のすべて。

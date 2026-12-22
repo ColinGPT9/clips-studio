@@ -393,8 +393,8 @@ def check_voice() -> Check:
 # For a run from source on an NVIDIA PC with the CPU-only PyTorch: the CUDA 13
 # build the installed app ships. Uninstalled first, because pip takes the
 # CPU build as already satisfying "torch" and would change nothing.
-TORCH_CUDA_COMMAND = ("pip uninstall -y torch torchvision, then pip install torch torchvision "
-                      "--index-url https://download.pytorch.org/whl/cu130")
+TORCH_CUDA_COMMAND = ("pip uninstall -y torch torchvision, then pip install "
+                      "torch==2.13.0 torchvision==0.28.0 --index-url https://download.pytorch.org/whl/cu130")
 TORCH_FROM_SOURCE = ("PyTorch did not load, so transcription and tracking cannot run. "
                      "Run: pip install -r requirements.txt")
 

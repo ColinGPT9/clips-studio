@@ -12,6 +12,9 @@ checks, before freezing:
     sdk/python/clipskitty_sdk/host.py);
   * every package requirements.txt and requirements-build.txt name (for this
     platform) is installed, at a version they allow;
+  * the yt-dlp-ejs that requirements.txt pins is the one the installed yt-dlp
+    asks for in its own metadata: with another, yt-dlp ignores the scripts and
+    the YouTube cookies fallback stops working;
   * on Windows, the onnxruntime is Microsoft's onnxruntime-directml at the
     version requirements-directml.txt pins, alone in its folder and with
     DirectML.dll inside: the one graphics path for AMD, Intel and NVIDIA
@@ -115,6 +118,28 @@ def requirement_problems(file_name: str, text: str, installed: dict[str, str],
     return problems
 
 
+def ejs_problems(text: str, installed: dict[str, str], requires: list[str]) -> list[str]:
+    """requirements.txt's yt-dlp-ejs pin against the one the installed yt-dlp
+    asks for (`requires`, the requirement lines of its metadata). Quiet while
+    yt-dlp is missing or too old: that has its own line, and an old yt-dlp
+    must not talk anyone into moving the pin back."""
+    from packaging.requirements import Requirement
+
+    ours = {canonical(r.name): r for r in map(Requirement, read_requirements(text))}
+    have, floor = installed.get("yt-dlp"), ours.get("yt-dlp")
+    if have is None or floor is None or not floor.specifier.contains(have, prereleases=True):
+        return []
+    pin = next((s.version for s in ours["yt-dlp-ejs"].specifier if s.operator == "=="), None) \
+        if "yt-dlp-ejs" in ours else None
+    wanted = next((r.specifier for r in map(Requirement, requires) if canonical(r.name) == "yt-dlp-ejs"), None)
+    if wanted is None:
+        return [f"yt-dlp {have} does not say which yt-dlp-ejs it wants; requirements.txt pins {pin}"]
+    if pin is None or not wanted.contains(pin):
+        return [f"yt-dlp {have} asks for yt-dlp-ejs {str(wanted).removeprefix('==')}; requirements.txt pins {pin}. "
+                "Move the two together"]
+    return []
+
+
 def directml_pin(text: str) -> str | None:
     """The version requirements-directml.txt pins onnxruntime-directml to."""
     for line in read_requirements(text):
@@ -175,9 +200,11 @@ def directml_problems(text: str, installed: dict[str, str], environment: dict | 
 
 def check(root: Path = ROOT, installed: dict[str, str] | None = None, version_info=None,
           promised: tuple[int, int] | None = None, environment: dict | None = None,
-          directml_files: tuple[bool, bool] | None = None) -> list[str]:
+          directml_files: tuple[bool, bool] | None = None,
+          yt_dlp_requires: list[str] | None = None) -> list[str]:
     """Every problem with this build Python, as plain lines. Empty when it
-    is fit to build a release."""
+    is fit to build a release. `yt_dlp_requires` is the requirement lines in
+    yt-dlp's metadata; None with a made-up `installed` skips that check."""
     real = installed is None
     installed = installed_versions() if installed is None else installed
     problems = []
@@ -202,8 +229,10 @@ def check(root: Path = ROOT, installed: dict[str, str] | None = None, version_in
         if not path.is_file():
             problems.append(f"{file_name} is missing from {root}")
             continue
-        problems += requirement_problems(file_name, path.read_text(encoding="utf-8"), seen,
-                                         environment)
+        text = path.read_text(encoding="utf-8")
+        problems += requirement_problems(file_name, text, seen, environment)
+        if file_name == "requirements.txt" and yt_dlp_requires is not None:
+            problems += ejs_problems(text, seen, yt_dlp_requires)
     return problems
 
 
@@ -244,7 +273,8 @@ def run(versions_file: Path = VERSIONS_FILE) -> str | None:
     """Check, write BUILD-VERSIONS.txt either way, and return the failure
     text, or None when the build may go on."""
     installed = installed_versions()
-    problems = check(installed=installed)
+    requires = md.requires("yt-dlp") or [] if "yt-dlp" in installed else None
+    problems = check(installed=installed, yt_dlp_requires=requires)
     versions_file.parent.mkdir(parents=True, exist_ok=True)
     versions_file.write_text(versions_text(installed, problems), encoding="utf-8")
     return failure_text(problems) if problems else None
