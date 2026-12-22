@@ -162,6 +162,12 @@ fixed were often broken in a way that only showed up on somebody else's machine.
 
 ### Fixed
 
+- **A clip saved from the editor looks like the video it came from.** Saved clips came out a little
+  darker than the original, and a gaming clip's gameplay and webcam a little softer. Both are gone:
+  the picture is kept as it is in the original, and nothing is sharpened. The brightness is right for
+  every clip; the last bit of the gameplay's detail is for clips you open in the editor, or give a
+  new **Layout…**, from now on.
+
 - **A clip saved from the editor is as loud as the clip Clips Kitty made.** After **Layout…**
   (Letterbox, Center, Two boxes, a gaming layout, or Auto from the original video), or for a clip
   opened straight from the original video, the editor played the original video's sound, which
