@@ -1977,9 +1977,11 @@ def _render_files(
     # The other speaker's turns are the ones this file was burned with, or
     # none: never ones left over from an earlier render.
     opts = {k: v for k, v in opts.items() if k not in ("speaker_turns", "framing")}
+    # So are the shots of Two people: a clip made again another way keeps none
+    # (a language's captions would follow them).
+    opts = {k: v for k, v in opts.items() if k != "two_people"}
     if two_people:
-        # Its shots are this render's, and Podcast has no say in them.
-        opts = {k: v for k, v in opts.items() if k not in ("two_people", "podcast")}
+        opts = {k: v for k, v in opts.items() if k != "podcast"}     # it has no say in them
     job_captions = bool(config["clips"].get("captions", True)) and opts.get("job_captions", True)
     # A run with captions off burns none, whatever a clip had switched on in
     # an earlier one: saved, that switch would put them back at its next edit.

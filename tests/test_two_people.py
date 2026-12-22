@@ -333,6 +333,18 @@ def test_a_persons_own_choices_win(pipeline, tmp_path):
     assert saved["caption_style"]["y"] == saved["captions_placed"]
 
 
+def test_a_clip_made_again_another_way_keeps_none_of_the_old_shots(pipeline, tmp_path, monkeypatch):
+    pipeline_mod, ran, _who = pipeline
+    saved = _render(pipeline_mod, tmp_path, two_people=True)
+    for crop in ("center", "letterbox"):
+        again = _render(pipeline_mod, tmp_path, {**saved, "crop": crop})
+        assert "two_people" not in ran[-1] and "two_people" not in again and again["crop"] == crop
+    # Nor does a clip put in a gaming layout (Dual blur), whose captions the app places too.
+    monkeypatch.setattr(pipeline_mod, "_try_gaming_render", lambda _i, out, opts, *_a: Path(out).write_bytes(b"clip") and opts["gaming"])
+    dual = _render(pipeline_mod, tmp_path, {**saved, "gaming": {"layout": "dual_blur"}})
+    assert dual["gaming"] == {"layout": "dual_blur"} and "two_people" not in dual
+
+
 # ---- the job ---------------------------------------------------------------------------------------
 
 @pytest.mark.parametrize("other", [{"gaming": True}, {"sport": {"name": "soccer"}}, {"vertical_live": True},
