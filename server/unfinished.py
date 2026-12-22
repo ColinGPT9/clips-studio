@@ -116,12 +116,13 @@ def items(db, *, data_dir, editor_lane=None) -> list[dict]:
         with _lock:
             noted = list(_now.values())
         out += [{"what": what, "title": _one_title(con, ids), "next": after} for what, after, ids in noted]
+        if editor_lane is not None:
+            # One waiting for the lane is lost with it too: its jobs live in memory.
+            out += [{"what": "export", "title": _clip_title(con, j.get("clip_id")) or str(j.get("name") or ""),
+                     "next": "make_again"}
+                    for j in editor_lane.jobs() if j.get("status") in ("queued", "running")]
     finally:
         d.close()
-    if editor_lane is not None:
-        # One waiting for the lane is lost with it too: its jobs live in memory.
-        out += [{"what": "export", "title": str(j.get("name") or ""), "next": "make_again"}
-                for j in editor_lane.jobs() if j.get("status") in ("queued", "running")]
     from llm import pulls
 
     out += [{"what": "model", "title": tag, "next": "models_page"} for tag in sorted(pulls.running())]
