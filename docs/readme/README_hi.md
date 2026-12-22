@@ -356,7 +356,7 @@ flowchart TD
 
 सोर्स से चलाने के लिए वे चीज़ें चाहिए जो वरना इंस्टॉलर आपके लिए साथ लाता:
 
-- **Python 3.11** (3.10 पर, और 3.13 या नए पर, हर लाइब्रेरी इंस्टॉल नहीं होती) और **Node.js 22 LTS**। Python 3.11 को `winget install Python.Python.3.11` से इंस्टॉल करें।
+- **Python 3.11** (3.10 पर, और 3.13 या नए पर, हर लाइब्रेरी इंस्टॉल नहीं होती) और **Node.js 22.19+**। Python 3.11 को `winget install Python.Python.3.11` से इंस्टॉल करें।
 - **[FFmpeg](https://ffmpeg.org/download.html) 5.1 या नया**, या टेस्ट किया हुआ 8.1.2 पाने के लिए `python scripts/fetch_ffmpeg.py`
 - **[Ollama](https://ollama.com)**, जिसमें एक मॉडल pull किया हुआ हो: `ollama pull gemma:7b`
 - **Windows 10 22H2 या 11, x64**, और **AVX2** वाला CPU
@@ -405,14 +405,15 @@ Set-ExecutionPolicy -Scope Process Bypass -Force    # इस विंडो क
 py -m pip install torch==2.13.0 torchvision==0.28.0 --index-url https://download.pytorch.org/whl/cu130
 py -m pip install -r requirements.txt
 py scripts/fetch_ffmpeg.py        # FFmpeg 8.1.2, जब तक आपका 5.1 या नया न हो
+py scripts/fetch_editor.py        # Clips Kitty के अंदर का एडिटर, लगभग 165 MB
 
 cd ui
 npm install
-$env:CLIPS_KITTY_EDITOR_DIR = "C:\clips-kitty-editor"    # अनज़िप किया हुआ एडिटर, नीचे देखें
+$env:CLIPS_KITTY_EDITOR_DIR = "C:\clips-studio\build\editor"    # उस कमांड ने एडिटर यहीं रखा है
 npm run dev        # Clips Kitty डेस्कटॉप ऐप खोलता है
 ```
 
-- **Clips Kitty Editor:** [Releases](https://github.com/ColinGPT9/clips-studio/releases) से `clips-kitty-editor-windows-x86_64.zip` डाउनलोड करके अनज़िप करें। `CLIPS_KITTY_EDITOR_DIR` वही फ़ोल्डर है, जिसमें `clips-kitty-editor.exe` है।
+- **Clips Kitty Editor:** यह Clips Kitty का ही हिस्सा है, और `py scripts/fetch_editor.py` इसे Clips Kitty के फ़ोल्डर में रख देता है।
 - फ़ोल्डर का पाथ छोटा रखें और OneDrive के बाहर रखें, जैसे `C:\clips-studio`।
 - एंटीवायरस या Smart App Control `api.exe`, `ollama.exe` या एडिटर को ब्लॉक कर सकते हैं। अगर कोई हिस्सा शुरू न हो, तो उसे वहीं अनुमति दें।
 - अगली बार `C:\clips-studio` में PowerShell खोलें, `Set-ExecutionPolicy`, `Activate.ps1` और `$env:CLIPS_KITTY_EDITOR_DIR` वाली लाइनें फिर से चलाएँ, फिर `cd ui` और `npm run dev`।
@@ -729,7 +730,7 @@ AMD (AMF), और Intel (QSV)। शुरू होते समय इंज�
 
 ```bash
 pip uninstall torch torchvision -y
-pip install torch torchvision --index-url https://download.pytorch.org/whl/cu130
+pip install torch==2.13.0 torchvision==0.28.0 --index-url https://download.pytorch.org/whl/cu130
 ```
 
 **कौन-से कार्ड GPU इस्तेमाल करते हैं:** GTX 16-series, RTX 20-series, और उससे नए सभी कार्ड,

@@ -344,7 +344,7 @@ Twitch مقيسة بعدد المشاركين الفريدين، وخريطة "�
 
 التشغيل من الشيفرة المصدرية يحتاج إلى ما كان المثبّت سيجلبه لك:
 
-- **Python 3.11** (لا تُثبَّت كل المكتبات على 3.10، ولا على 3.13 فما بعد) و<strong>Node.js 22 LTS</strong>. ثبّت Python 3.11 بالأمر `winget install Python.Python.3.11`.
+- **Python 3.11** (لا تُثبَّت كل المكتبات على 3.10، ولا على 3.13 فما بعد) و<strong>Node.js 22.19+</strong>. ثبّت Python 3.11 بالأمر `winget install Python.Python.3.11`.
 - **[FFmpeg](https://ffmpeg.org/download.html) 5.1 أو أحدث**، أو `python scripts/fetch_ffmpeg.py` لتنزيل الإصدار 8.1.2 المختبَر
 - **[Ollama](https://ollama.com)** مع نموذج منزَّل: `ollama pull gemma:7b`
 - **Windows 10 22H2 أو 11، x64**، ومعالج يدعم **AVX2**
@@ -392,14 +392,15 @@ Set-ExecutionPolicy -Scope Process Bypass -Force    # يسمح لهذه النا
 py -m pip install torch==2.13.0 torchvision==0.28.0 --index-url https://download.pytorch.org/whl/cu130
 py -m pip install -r requirements.txt
 py scripts/fetch_ffmpeg.py        # FFmpeg 8.1.2، إلا إذا كان لديك 5.1 أو أحدث
+py scripts/fetch_editor.py        # المحرر داخل Clips Kitty، نحو 165 MB
 
 cd ui
 npm install
-$env:CLIPS_KITTY_EDITOR_DIR = "C:\clips-kitty-editor"    # المحرر بعد فك ضغطه، انظر أدناه
+$env:CLIPS_KITTY_EDITOR_DIR = "C:\clips-studio\build\editor"    # المكان الذي وضع فيه ذلك الأمر المحرر
 npm run dev        # يفتح تطبيق Clips Kitty لسطح المكتب
 ```
 
-- **Clips Kitty Editor:** نزّل `clips-kitty-editor-windows-x86_64.zip` من [Releases](https://github.com/ColinGPT9/clips-studio/releases) وفُكّ ضغطه. `CLIPS_KITTY_EDITOR_DIR` هو ذلك المجلد، المجلد الذي فيه `clips-kitty-editor.exe`.
+- **Clips Kitty Editor:** هو جزء من Clips Kitty، والأمر `py scripts/fetch_editor.py` يضعه في مجلد Clips Kitty.
 - اجعل مسار المجلد قصيرًا وخارج OneDrive، مثل `C:\clips-studio`.
 - قد يحظر برنامج مكافحة الفيروسات أو Smart App Control الملفات `api.exe` أو `ollama.exe` أو المحرر. إن لم يبدأ جزء ما، فاسمح له هناك.
 - في المرة التالية، افتح PowerShell في `C:\clips-studio`، وأعد تشغيل أسطر `Set-ExecutionPolicy` و`Activate.ps1` و`$env:CLIPS_KITTY_EDITOR_DIR`، ثم `cd ui` و`npm run dev`.
@@ -701,7 +702,7 @@ torch` النسخة **المخصصة للمعالج المركزي فقط**. ل�
 
 ```bash
 pip uninstall torch torchvision -y
-pip install torch torchvision --index-url https://download.pytorch.org/whl/cu130
+pip install torch==2.13.0 torchvision==0.28.0 --index-url https://download.pytorch.org/whl/cu130
 ```
 
 **البطاقات التي تستخدم المعالج الرسومي:** سلسلة GTX 16، وسلسلة RTX 20، وكل ما هو أحدث بما

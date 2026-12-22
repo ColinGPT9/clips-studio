@@ -234,7 +234,7 @@ flowchart TD
 
 소스에서 실행하려면, 원래 설치 프로그램이 함께 묶어 주는 것들이 필요합니다.
 
-- **Python 3.11**(3.10과 3.13 이상에서는 일부 라이브러리를 설치할 수 없습니다) 및 **Node.js 22 LTS**. Python 3.11은 `winget install Python.Python.3.11`로 설치할 수 있습니다.
+- **Python 3.11**(3.10과 3.13 이상에서는 일부 라이브러리를 설치할 수 없습니다) 및 **Node.js 22.19+**. Python 3.11은 `winget install Python.Python.3.11`로 설치할 수 있습니다.
 - **[FFmpeg](https://ffmpeg.org/download.html) 5.1 이상**, 또는 테스트를 거친 8.1.2를 받는 `python scripts/fetch_ffmpeg.py`
 - 모델을 받아 둔 **[Ollama](https://ollama.com)**: `ollama pull gemma:7b`
 - **Windows 10 22H2 또는 11, x64**, 그리고 **AVX2**를 지원하는 CPU
@@ -270,14 +270,15 @@ Set-ExecutionPolicy -Scope Process Bypass -Force    # 이 창에서 Activate.ps1
 py -m pip install torch==2.13.0 torchvision==0.28.0 --index-url https://download.pytorch.org/whl/cu130
 py -m pip install -r requirements.txt
 py scripts/fetch_ffmpeg.py        # FFmpeg 8.1.2, 가지고 있는 버전이 5.1 이상이면 필요 없습니다
+py scripts/fetch_editor.py        # Clips Kitty 안의 편집기, 약 165 MB
 
 cd ui
 npm install
-$env:CLIPS_KITTY_EDITOR_DIR = "C:\clips-kitty-editor"    # 압축을 푼 편집기, 아래 참고
+$env:CLIPS_KITTY_EDITOR_DIR = "C:\clips-studio\build\editor"    # 위 명령이 편집기를 넣은 위치
 npm run dev        # Clips Kitty 데스크톱 앱을 엽니다
 ```
 
-- **Clips Kitty Editor:** [Releases](https://github.com/ColinGPT9/clips-studio/releases)에서 `clips-kitty-editor-windows-x86_64.zip`을 내려받아 압축을 푸세요. `CLIPS_KITTY_EDITOR_DIR`은 그 폴더, 즉 `clips-kitty-editor.exe`가 있는 폴더입니다.
+- **Clips Kitty Editor:** Clips Kitty의 일부이며, `py scripts/fetch_editor.py`가 Clips Kitty 폴더에 넣어 줍니다.
 - 폴더 경로는 짧게, OneDrive 밖에 두세요. 예: `C:\clips-studio`.
 - 백신 프로그램이나 스마트 앱 컨트롤이 `api.exe`, `ollama.exe` 또는 편집기를 차단할 수 있습니다. 시작되지 않는 부분이 있으면 그곳에서 허용하세요.
 - 다음부터는 `C:\clips-studio`에서 PowerShell을 열고 `Set-ExecutionPolicy`, `Activate.ps1`, `$env:CLIPS_KITTY_EDITOR_DIR` 줄을 다시 실행한 다음 `cd ui`와 `npm run dev`를 실행하세요.
@@ -487,7 +488,7 @@ Shorts에는 특별한 것이 필요 없습니다. 별도 모드도, `#Shorts` �
 
 ```bash
 pip uninstall torch torchvision -y
-pip install torch torchvision --index-url https://download.pytorch.org/whl/cu130
+pip install torch==2.13.0 torchvision==0.28.0 --index-url https://download.pytorch.org/whl/cu130
 ```
 
 **GPU를 쓰는 그래픽 카드:** GTX 16 시리즈, RTX 20 시리즈, 그리고 RTX 50 시리즈를 포함한 그 이후의 모든 카드.
