@@ -20,8 +20,8 @@ Preset types:
 - stack: rows from top to bottom (webcam band, game band, maybe a UI strip),
          the webcam band's height set by the divider; "order" puts the game
          on top instead. With "game_place": "center" (Dual blur) the game is
-         always whole, in the middle of its own row, with blur above and
-         below it.
+         always the whole frame, in the middle of its own row, with blur
+         above and below it.
 - full:  the game alone (Fullscreen: zoomed to fill; Blurred: whole on a blur).
 - pip:   the game fills the Short and the webcam sits over it near the top,
          inside the platforms' safe zone (Small facecam, Circle facecam, Dual).
@@ -445,10 +445,13 @@ def plan(src_w: int, src_h: int, settings: dict, heads: dict | None = None) -> P
             # The whole game right against the webcam: its row is the game's
             # own height, and what's left is blur above and below the two.
             space = next(dest for role, dest, _a in regions if role == "game")
-            whole = _game_src(src_w, src_h, s, space[2] / space[3], fit, shown_cams, panels)
             if centred:
+                # The frame as it is, its own webcam included: beside or above
+                # that webcam there is only a strip of the game.
+                whole = _clamp_box(s.get("game_box") or (0, 0, 1, 1), src_w, src_h)
                 regions = _centred_game(regions, whole)
             else:
+                whole = _game_src(src_w, src_h, s, space[2] / space[3], fit, shown_cams, panels)
                 regions = _stack_regions(spec, order, s.get("divider"), OUT_W * whole[3] / whole[2], safe["top"])
             if centred or regions[0][1][1] > 0 or regions[-1][1][1] + regions[-1][1][3] < OUT_H:
                 elements.append(Element("bg", whole, (0, 0, OUT_W, OUT_H), "blur"))
@@ -477,8 +480,10 @@ def plan(src_w: int, src_h: int, settings: dict, heads: dict | None = None) -> P
 def caption_y(p: Plan) -> float | None:
     """Where captions at their usual place go in Dual blur, as a share of the
     Short's height: the middle of the blurred band between the webcam and the
-    game, so they cover neither. None for every other layout, whose captions
-    stay where they always are, and when the band is too thin for a caption."""
+    game, so they cover neither. With a band too thin for a caption they stay
+    where they always are, but for a webcam at the bottom: that is where the
+    streamer's face is, so they go just above it. None for every other
+    layout."""
     if PRESETS[p.preset].get("game_place") != "center":
         return None
     cam, game = p.element("cam"), p.element("game")
@@ -486,4 +491,6 @@ def caption_y(p: Plan) -> float | None:
         return None
     first, second = sorted((cam.dest, game.dest), key=lambda d: d[1])
     top, bottom = first[1] + first[3], second[1]
-    return round((top + bottom) / 2 / OUT_H, 4) if bottom - top >= CAPTION_BAND else None
+    if bottom - top >= CAPTION_BAND:
+        return round((top + bottom) / 2 / OUT_H, 4)
+    return round((bottom - CAPTION_BAND / 2) / OUT_H, 4) if second is cam.dest else None

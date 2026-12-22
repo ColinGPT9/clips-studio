@@ -25,7 +25,7 @@ All of them are data (`gaming/layouts.json`), not code.
 | Layout | What it is | Boxes it uses |
 |---|---|---|
 | **Split** | Webcam band on top, the game fills the rest. The divider sets the webcam's share, 25–50% (38% to start). | Webcam, Game |
-| **Dual blur** | Webcam on top, and the whole game in the middle of the part below it, with a blurred copy of the game above and below. The divider works as in Split. | Webcam, Game |
+| **Dual blur** | Webcam on top, and the whole video in the middle of the part below it, with a blurred copy of it above and below. Nothing is left out, so the webcam's own corner shows small in it too. The divider works as in Split. | Webcam, Game |
 | **Basecam** | Split with the game on top and the webcam at the bottom. | Webcam, Game |
 | **Half** | Webcam and game 50/50. | Webcam, Game |
 | **Fullscreen** | The game cropped to fill the Short, no webcam. | Game |
@@ -51,7 +51,10 @@ alone, in the middle of the Short) and Dual blur (in the middle of its own
 part). There are no black bars.
 
 In Dual blur, captions at their usual place go into the blurred band between
-the webcam and the game, so they cover neither. Captions you placed yourself
+the webcam and the game, so they cover neither; changing a clip to or from
+Dual blur in Clips Kitty Editor moves them too. Where the band is too thin
+(a square-ish video with a big webcam), they stay at their usual place, or
+just above the webcam when it is at the bottom. Captions you placed yourself
 stay where you put them.
 
 With no webcam found, a layout that needs one falls back to Blurred. A layout
