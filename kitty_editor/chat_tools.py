@@ -92,6 +92,8 @@ LINE_NO_CUT = ("Cutting this video or changing its speed can't be done from here
 NOT_CUT = ("The cut or speed change wasn't made: the video has {what} that would no longer fit the picture, but you can "
            "do it by hand in the editor.")
 PAST_END = "The video ends at {end:g} s, so a title can't start at {start:g} s."
+NO_WORDS = "The title has no words. Send them as style.content."
+NO_WORDS_PLAIN = "The title had no words, so it wasn't added."
 MOVED_IN = "It runs from {start:g} to {end:g} s, so the video doesn't get longer."
 TOO_MANY = "it has too many pieces. They can cut it by hand in the editor."
 OTHER_CLIP = ("They named another clip. Cuts, speed, volume and titles work only on the video open in the editor{open}. "
@@ -338,6 +340,9 @@ class Window:
         if op == "addTextClip" and not command.get("trackId"):
             command["above"] = True             # over the picture, as a title is
         if op == "addTextClip":
+            style = command.get("style")
+            if not str((style.get("content") if isinstance(style, dict) else "") or "").strip():
+                raise No(NO_WORDS, NO_WORDS_PLAIN)      # the editor would write "Your text"
             self._inside(command)
         named = [str(i) for i in command.get("clipIds") or ([command["clipId"]] if command.get("clipId") else [])]
         pieces = main_pieces(self.view)

@@ -458,6 +458,14 @@ def test_a_title_past_the_end_is_refused(desk):
     assert screen.rev == 0
 
 
+def test_a_title_without_words_is_refused_and_the_next_try_counts(desk):
+    edits, screen = desk()
+    good = ("title_add", {"start": 0, "style": {"content": "LETS GO"}})
+    out, _ = chat([say(("title_add", {"start": 0})), say(good), say(text="I added the title.")], edits.call)
+    assert out["reply"] == "I added the title." and screen.rev == 1
+    assert edits.call("title_add", {"start": 0, "style": {"color": "#fff"}})[1]["said"].endswith(chat_tools.NO_WORDS_PLAIN)
+
+
 def test_a_dub_is_called_a_dub(desk, monkeypatch):
     monkeypatch.setattr(registry, "load", lambda data_dir, project_id: {
         "kind": "clip", "project_dir": HOME, "languages": {"tl1": "es"}})
@@ -772,9 +780,9 @@ def test_only_refused_and_a_false_claim_says_why(desk):
 
 
 def test_a_reply_to_the_apps_note_is_not_shown():
-    out, _ = chat([say(text="I muted it."), say(text="Understood. I will only say what a tool did.")], None,
-                  message="hello")
-    assert out["reply"] == agent.NOTHING_CHANGED_LINE
+    for second in ("Understood. I will only say what a tool did.", "I muted it. Understood."):
+        out, _ = chat([say(text="I muted it."), say(text=second)], None, message="hello")
+        assert out["reply"] == agent.NOTHING_CHANGED_LINE
 
 
 def test_a_removal_and_then_a_split_is_not_called_only_a_split(desk):

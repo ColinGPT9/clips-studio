@@ -1314,6 +1314,8 @@ def _exchange(messages: list[dict], specs: list[dict], call_tool, ask, model_nam
                 # Caught only by the second look: the patterns can't tell
                 # which sentence claims it, so only its questions stay.
                 rest = without_claims(text, edits) if not judged else questions_of(text)
+                if edits:
+                    rest = " ".join(x for x in _sentences(rest) if not _ANSWERS_NOTE.match(x))
                 text = NOTHING_CHANGED_LINE + (f"\n\n{rest}" if rest else "")
                 entry["action"] = "claim_left"
             elif edits and checked and not changed and _ANSWERS_NOTE.match(text) and not asks_back(text):
