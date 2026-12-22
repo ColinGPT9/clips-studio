@@ -12,6 +12,14 @@ fixed were often broken in a way that only showed up on somebody else's machine.
 
 ### Added
 
+- **Watched folders: your own recordings are clipped by themselves.** Do you record with OBS or
+  Streamlabs? On the Watched channels page, press **Add a folder** and pick where your recordings are
+  saved. When a recording is finished, Clips Kitty clips it with that folder's own clip and publishing
+  settings. It waits while a recording is still running or paused, takes a recording that was saved as
+  both MKV and MP4 only once, and starts none while another one is being recorded. Recordings that were
+  already there are only listed, with a **Clip this** button. Your files are never moved, changed or
+  deleted. More in [docs/WATCHED-FOLDERS.md](docs/WATCHED-FOLDERS.md).
+
 - **Ask Google's Gemini CLI to make your Shorts.** One command connects it:
   `gemini extensions install https://github.com/ColinGPT9/clips-studio`. Then Gemini can queue videos,
   read back the clips, fix titles, add animations and post them, through the MCP server the app already

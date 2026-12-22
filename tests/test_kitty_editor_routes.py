@@ -24,6 +24,7 @@ from pathlib import Path
 import pytest
 from fakes.doc_editor import old_shape, write_project
 
+from core import own_files
 from core.state import StateDB
 
 FAKE = Path(__file__).resolve().parent / "fakes" / "fake_kitty_editor.py"
@@ -786,6 +787,7 @@ def test_a_whole_videos_export_goes_to_the_export_folder(env):
                  {"file": "Friday stream.mp4", "export_folder": str(folder)})
     assert r.status_code == 200, r.text
     assert r.json()["result"] == "saved_to_folder"
+    assert own_files.is_own(r.json()["path"])  # a watched folder leaves it alone
     assert r.json()["file"] == f"Friday stream - {date.today().isoformat()}.mp4"
     # The Export sheet starts with the name the file will have (UX round).
     assert project["export_name"] == f"Friday stream - {date.today().isoformat()}"

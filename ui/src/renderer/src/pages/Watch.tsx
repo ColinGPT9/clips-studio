@@ -5,6 +5,7 @@ import type { AutomationStatus, StudioEvent, Watch as WatchRow, WatchPlatform } 
 import { useEvents } from '../lib/useEvents'
 import WatchCard from '../components/watch/WatchCard'
 import WatchLive from '../components/watch/WatchLive'
+import WatchedFolders from '../components/watch/WatchedFolders'
 import ConnectedAccountsCard, { type WatchChoices } from '../components/ConnectedAccountsCard'
 import { useWoopAccounts } from '../components/watch/WatchPublishSettings'
 import WatchSchedule, { type ScheduleValue } from '../components/watch/WatchSchedule'
@@ -225,7 +226,13 @@ export default function Watch({
         <h1 className="text-xl font-bold">{t('Watched channels')}</h1>
         <AwayToggle />
         <p className="text-sm text-muted">
-          {t('When a channel posts, Clips Kitty clips the new video and publishes the clips the way you set it up.')}
+          {t('When a channel posts, Clips Kitty clips the new video and publishes the clips the way you set it up.')}{' '}
+          <button
+            className="underline underline-offset-2 hover:text-ink"
+            onClick={() => document.getElementById('watched-folders')?.scrollIntoView({ behavior: 'smooth' })}
+          >
+            {t('Recording yourself? Watch a folder.')}
+          </button>
         </p>
       </div>
 
@@ -664,6 +671,15 @@ export default function Watch({
           />
         ))}
       {!watches && !error && <p className="text-sm text-muted">{t('Loading…')}</p>}
+
+      <WatchedFolders
+        automation={status}
+        version={version}
+        woop={woop}
+        onChanged={() => void refresh()}
+        onOpenInStudio={onOpenInStudio}
+        onOpenCreator={onOpenCreator}
+      />
     </div>
   )
 }

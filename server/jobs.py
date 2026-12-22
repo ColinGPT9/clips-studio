@@ -25,7 +25,7 @@ import time
 import traceback
 from pathlib import Path
 
-from core import cancel, progress, queue, storage_hold
+from core import cancel, own_files, progress, queue, storage_hold
 from core.cancel import CancelledError
 from core.paths import discard
 from core.prefetch import Prefetcher
@@ -919,6 +919,7 @@ class Worker(threading.Thread):
                 problems=dub_problems,
                 failed=ai_failed,
             )
+            own_files.note(*written)
         if stage != "translate":
             print(f"      Multilingual publish complete: {len(written)} file(s) in {folder}")
         stale_text = ""
