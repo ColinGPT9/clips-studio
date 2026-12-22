@@ -254,6 +254,9 @@ Check after publishing:
 - [ ] `win32.clips-kitty-gemini.zip` attached to the GitHub release too
       (`py scripts/build_gemini_extension.py` makes it in `release/`). Gemini CLI installs
       from the newest release: without this file it downloads the setup program and fails
+- [ ] First release with that zip only: the Gemini CLI lines in `docs/API.md` reach `main`
+      together with this release, not before it. The GitHub topic `gemini-cli-extension`,
+      which puts Clips Kitty in Google's gallery, goes on after the zip is attached
 - [ ] Tag matches `ui/package.json`
 - [ ] `VERSION` bumped in ColinGPT9/clips-kitty-web (`web/lib/content.ts`), and
       its `scripts/check_sync.py` passes

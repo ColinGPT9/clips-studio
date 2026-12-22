@@ -105,7 +105,8 @@ def test_without_clips_kitty_it_says_what_to_do():
     assert answers[1]["result"]["protocolVersion"] == "2025-03-26"
     assert answers[1]["result"]["serverInfo"] == {"name": "clips-kitty", "version": _manifest()["version"]}
     assert [t["name"] for t in answers[2]["result"]["tools"]] == ["clips_kitty_help"]
-    assert "Microsoft Store" in answers[3]["result"]["content"][0]["text"]
+    help_text = answers[3]["result"]["content"][0]["text"]
+    assert help_text.index("https://colingpt9.github.io/clips-studio/") < help_text.index("Microsoft Store version can't")
     assert answers[4]["result"] == {}
     assert answers[5]["error"]["code"] == -32601
 
@@ -134,6 +135,38 @@ def test_a_version_from_before_ai_apps_gets_an_explanation(tmp_path):
 def test_an_engine_that_cannot_start_gets_an_explanation(tmp_path):
     answers = _answers(_node("m.handOver('no-such-program-here')", said=_ask(HELLO), cwd=tmp_path))
     assert "did not answer" in answers[1]["result"]["instructions"]
+    assert "if yours is older" in answers[1]["result"]["instructions"]  # a current version can fail too
+
+
+# The two ways Node reports that a program can't be started.
+THROWN = "throw error"
+LATER = """
+    const { PassThrough } = require('node:stream')
+    const app = Object.assign(new (require('node:events'))(), { stdin: new PassThrough(), stdout: new PassThrough() })
+    setTimeout(() => app.emit('error', error), 50)
+    return app
+"""
+
+
+@needs_node
+@pytest.mark.parametrize("how", [THROWN, LATER], ids=["thrown", "event"])
+@pytest.mark.parametrize(
+    ("code", "text"),
+    [("EPERM", "Microsoft Store"), ("EACCES", "Microsoft Store"), ("UNKNOWN", "did not answer")],
+)
+def test_an_engine_windows_will_not_start_gets_an_explanation(how, code, text):
+    # The Microsoft Store's copy can be read by everyone and started by nobody else: Node throws EPERM from spawn().
+    start = f"() => {{ const error = Object.assign(new Error('spawn {code}'), {{ code: '{code}' }}); {how} }}"
+    said = _ask(HELLO, {"id": 2, "method": "tools/call", "params": {"name": "clips_kitty_help"}})
+    answers = _answers(_node(f"m.handOver('api.exe', ['mcp'], {{ start: {start} }})", said=said))
+    assert text in answers[1]["result"]["instructions"]
+    assert text in answers[2]["result"]["content"][0]["text"]
+
+
+def test_the_guide_does_not_promise_the_store_version():
+    guide = (ROOT / "docs" / "API.md").read_text(encoding="utf-8")
+    part = " ".join(guide[guide.index("Gemini CLI has an extension") :][:1200].split())
+    assert "Microsoft Store version, so that one can't be used from Gemini CLI yet" in part
 
 
 @needs_node
@@ -158,6 +191,8 @@ def test_where_it_looks_for_clips_kitty():
               usual: find([usual, 'D:\\My Apps\\CK'], setup), everybody: find(['C:\\P\\Clips Kitty'], nothing),
               strict: find(['C:\\U\\AppData\\Local\\Programs\\Clips Kitty'], nothing, { USERPROFILE: 'C:\\U' }),
               chosen: find(['D:\\mine', usual], nothing, { LOCALAPPDATA: 'C:\\L', CLIPS_KITTY_FOLDER: 'D:\\mine' }),
+              quoted: find(['D:\\mine'], nothing, { CLIPS_KITTY_FOLDER: ' "D:\\mine" ' }),
+              the_exe: find(['D:\\mine'], nothing, { CLIPS_KITTY_FOLDER: '"D:\\mine\\Clips Kitty.exe"' }),
               own_folder: find(['D:\\My Apps\\CK'], setup), store: find(['C:\\Program Files\\WindowsApps\\ClipsStudio\\app'], store),
               gone: find([], { ...setup, ...store }), none: find([], nothing, {})
             }))
@@ -169,7 +204,7 @@ def test_where_it_looks_for_clips_kitty():
     assert found["usual"] == [engine(r"C:\L\Programs\Clips Kitty"), 0]
     assert found["everybody"] == [engine(r"C:\P\Clips Kitty"), 0]
     assert found["strict"] == [engine(r"C:\U\AppData\Local\Programs\Clips Kitty"), 0]
-    assert found["chosen"] == [engine(r"D:\mine"), 0]
+    assert found["chosen"] == found["quoted"] == found["the_exe"] == [engine(r"D:\mine"), 0]
     # From the setup program's entry, and from the Store's.
     assert found["own_folder"] == [engine(r"D:\My Apps\CK"), 1]
     assert found["store"] == [engine(r"C:\Program Files\WindowsApps\ClipsStudio\app"), 4]

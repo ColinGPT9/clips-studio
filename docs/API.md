@@ -1617,12 +1617,16 @@ AI on their own key, which the MCP client never sees.
 claude mcp add clips-kitty -- python main.py mcp
 ```
 
-Gemini CLI has an extension for it. It finds the installed app by itself, from the setup program or
-from the Microsoft Store (version 2.0 or newer), and says what to do when Clips Kitty isn't there:
+Gemini CLI has an extension for it. It finds the app by itself when the setup program installed it
+(version 2.0 or newer), and says what to do when Clips Kitty isn't there:
 
 ```bash
 gemini extensions install https://github.com/ColinGPT9/clips-studio
 ```
+
+Then open Clips Kitty, restart Gemini CLI, and start it in a folder you told it to trust: in other
+folders it doesn't connect extensions like this one. Windows doesn't let other programs start the
+Microsoft Store version, so that one can't be used from Gemini CLI yet.
 
 If Clips Kitty is in a folder of your own, set `CLIPS_KITTY_FOLDER` to the folder with
 `Clips Kitty.exe` in it. The extension is `gemini-extension.json` and `integrations/gemini/`.

@@ -22,7 +22,7 @@ In an installed build the engine's binary is `api.exe`, inside the app's `resour
 folder, so the command is `api.exe mcp`.
 
 In Gemini CLI the Clips Kitty extension has connected the tools already. If the only tool is
-`clips_kitty_help`, Clips Kitty is missing or too old: call it and pass on what it says.
+`clips_kitty_help`, Clips Kitty is missing, too old or can't be started: call it and pass on what it says.
 
 **Clips Kitty has to be running**, either the app itself or `python main.py serve`. If a
 tool reports the engine is not answering, say so and stop: starting it is the user's call,

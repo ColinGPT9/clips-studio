@@ -5,8 +5,8 @@
  * conversation over to the app's own MCP server, `api.exe mcp`
  * (server/mcp.py). Nothing here makes clips or talks to the internet.
  *
- * When Clips Kitty is missing, or too old for AI apps, this file answers for
- * it with one tool that says what to do. Without that, Gemini would only say
+ * When Clips Kitty is missing, too old for AI apps, or can't be started, this
+ * file answers for it with one tool that says what to do. Without that, Gemini would only say
  * that the connection failed.
  *
  * Node.js only, no packages: Gemini CLI already needs Node.js.
@@ -18,19 +18,23 @@ const path = require('node:path')
 const readline = require('node:readline')
 const { PassThrough } = require('node:stream')
 
-const STORE = 'https://apps.microsoft.com/detail/9NB6XT7DSQZZ'
 const SITE = 'https://colingpt9.github.io/clips-studio/'
 
 const MISSING =
   "Clips Kitty isn't on this PC yet. It is a free, open-source Windows app that turns long videos and " +
-  `streams into Shorts, Reels and TikToks on the PC itself. Get it from the Microsoft Store (${STORE}) or ` +
-  `from ${SITE}, open it once, then restart Gemini CLI. If it is here already, in a folder of your own, set ` +
-  'CLIPS_KITTY_FOLDER to that folder.'
+  `streams into Shorts, Reels and TikToks on the PC itself. Get the setup program from ${SITE}, ` +
+  "open Clips Kitty once, then restart Gemini CLI. (The Microsoft Store version can't be used from Gemini CLI yet.) " +
+  'If it is here already, in a folder of your own, set CLIPS_KITTY_FOLDER to that folder.'
 const NOT_WINDOWS =
   `Clips Kitty runs on Windows 10 and 11, and this computer runs something else. More about it: ${SITE}`
-const TOO_OLD =
-  'Clips Kitty is on this PC, but it did not answer Gemini CLI. AI apps can use it from version 2.0 on: ' +
-  'update Clips Kitty, open it, then restart Gemini CLI.'
+const NO_ANSWER =
+  'Clips Kitty is on this PC, but it did not answer Gemini CLI. AI apps can use it from version 2.0 on: if yours is ' +
+  'older, update Clips Kitty. If it is not, check that Clips Kitty itself still opens, and install it again from ' +
+  `${SITE} if it does not. Then restart Gemini CLI.`
+const BLOCKED =
+  'Clips Kitty is on this PC, but Windows does not let Gemini CLI start it. That is so with the Microsoft Store ' +
+  `version: other programs can't start it. The version from ${SITE} works: install that one, open it, then restart ` +
+  'Gemini CLI. If yours is that version already, look whether a security program blocks it.'
 
 /** The engine inside a Clips Kitty folder. */
 const engineIn = (folder) => path.win32.join(folder, 'resources', 'backend', 'api.exe')
@@ -50,9 +54,15 @@ const UNINSTALL = 'Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall'
 const STORE_APPS =
   'HKCU\\Software\\Classes\\Local Settings\\Software\\Microsoft\\Windows\\CurrentVersion\\AppModel\\Repository\\Packages'
 
+/** The folder somebody set by hand: quotes around it, or the path of Clips Kitty.exe itself, are fine too. */
+function chosenFolder(value = '') {
+  const folder = value.trim().replace(/^"|"$/g, '')
+  return /\.exe$/i.test(folder) ? path.win32.dirname(folder) : folder
+}
+
 /** Every folder Clips Kitty can be in, the quickest question first. */
 function* folders(env, ask) {
-  yield env.CLIPS_KITTY_FOLDER
+  yield chosenFolder(env.CLIPS_KITTY_FOLDER)
   // Gemini CLI passes on only a few of the PC's variables when it runs strictly, and LOCALAPPDATA isn't one of them.
   const local = env.LOCALAPPDATA || (env.USERPROFILE && path.win32.join(env.USERPROFILE, 'AppData', 'Local'))
   yield local && path.win32.join(local, 'Programs', 'Clips Kitty')
@@ -62,7 +72,7 @@ function* folders(env, ask) {
     const said = ask([`${root}\\${UNINSTALL}`, '/s', '/f', 'Uninstall Clips Kitty.exe', '/d'])
     for (const [, folder] of said.matchAll(/"([^"]+)\\Uninstall Clips Kitty\.exe"/gi)) yield folder
   }
-  // The Microsoft Store's folder.
+  // The Microsoft Store's folder. Windows won't let us start that one: found last, it gets its own explanation.
   for (const key of ask([STORE_APPS, '/f', 'ClipsStudio.ClipsStudio_', '/k']).match(/^HKEY_.*\S/gm) || []) {
     const root = /PackageRootFolder\s+REG_SZ\s+(.*\S)/.exec(ask([key, '/v', 'PackageRootFolder']))
     if (root) yield path.win32.join(root[1], 'app')
@@ -121,22 +131,29 @@ function explain(message, { input = process.stdin, output = process.stdout, earl
 
 /**
  * Let the app's own MCP server talk to Gemini. If it ends before its first
- * word (a version from before AI apps, a broken install), explain instead, and
- * answer what Gemini already asked.
+ * word (a version from before AI apps, a broken install) or can't be started at
+ * all, explain instead, and answer what Gemini already asked.
  */
-function handOver(command, args = ['mcp'], { input = process.stdin, output = process.stdout, explainWith = explain } = {}) {
-  const app = spawn(command, args, { stdio: ['pipe', 'pipe', 'inherit'], windowsHide: true })
+function handOver(command, args = ['mcp'], { input = process.stdin, output = process.stdout, start = spawn } = {}) {
+  const why = (error) => (['EPERM', 'EACCES'].includes(error?.code) ? BLOCKED : NO_ANSWER)
+  let app
+  try {
+    app = start(command, args, { stdio: ['pipe', 'pipe', 'inherit'], windowsHide: true })
+  } catch (error) {
+    // Node throws some errors here, EPERM among them, and sends others as an 'error' event.
+    return explain(why(error), { input, output })
+  }
   const early = []
   let state = 'waiting'
   const pass = (chunk) => {
     if (state === 'waiting') early.push(chunk)
     app.stdin.write(chunk)
   }
-  const failed = () => {
+  const failed = (error) => {
     if (state !== 'waiting') return
     state = 'failed'
     input.off('data', pass)
-    explainWith(TOO_OLD, { input, output, early })
+    explain(why(error), { input, output, early })
   }
   input.on('data', pass)
   input.on('end', () => app.stdin.end())
@@ -161,5 +178,5 @@ function main() {
   return engine ? handOver(engine) : explain(MISSING)
 }
 
-module.exports = { MISSING, NOT_WINDOWS, TOO_OLD, explain, findEngine, handOver }
+module.exports = { BLOCKED, MISSING, NO_ANSWER, NOT_WINDOWS, explain, findEngine, handOver }
 if (require.main === module) main()
