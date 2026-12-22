@@ -1,0 +1,12 @@
+{
+  "name": "clips-kitty",
+  "version": "1.0.0",
+  "description": "Turn long videos and streams into Shorts, Reels and TikToks on your own PC, by asking Gemini: queue a video, read back the clips it picked, fix titles, add animations, and post them. Free and open source. Needs the Clips Kitty app for Windows.",
+  "mcpServers": {
+    "clips-kitty": {
+      "command": "node",
+      "args": ["${extensionPath}/integrations/gemini/start-mcp.js"],
+      "timeout": 600000
+    }
+  }
+}
