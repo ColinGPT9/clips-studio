@@ -579,6 +579,7 @@ def test_nothing_in_the_folder_changes_even_when_downloads_are_deleted(env):
     for name in names:
         env.put(name)
     (env.dir / "bad.mov").write_text("no")
+    os.utime(env.dir / "bad.mov", (OLD, OLD))  # not one that is being written now
     env.add(publish={"mode": "off"})
     env.client.patch("/automation", json={"delete_sources": True})
     for name in names:
