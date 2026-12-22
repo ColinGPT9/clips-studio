@@ -301,6 +301,7 @@ export default function QueueItemSettings({
               if (on) {
                 // The AI picks no moments: what picks them goes off.
                 setLongClips(false)
+                setTwoPeople(false)
                 setLongform(false)
                 setSport(null)
                 setPipeline(null)
@@ -331,6 +332,7 @@ export default function QueueItemSettings({
           (on) => {
             setLongform(on)
             if (on) {
+              setTwoPeople(false)
               setVerticalLive(false)
               setGaming(false)
               setPipeline(null)
