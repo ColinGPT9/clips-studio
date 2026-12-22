@@ -751,14 +751,15 @@ granularity as `{"words": [{"start", "end", "word"}]}`, and returns
 {
   "active": "ollama/gemma:7b",
   "installed": [{"name": "gemma:7b", "size_gb": 5.01}],
-  "recommended": {"model": "gemma3:12b", "reason": "Sized for 13 GB of VRAM — …"},
+  "recommended": {"model": "gemma3:12b", "reason": "Sized for 13 GB of VRAM — …", "size_gb": 8},
   "recommendations": [{"hardware": "8 GB VRAM", "model": "gemma:7b", "note": "…"}],
   "other_models": [{"purpose": "Translation / multilingual", "model": "qwen3:8b / qwen3:14b", "note": "…"}]
 }
 ```
 
 `recommended` is the single answer for *this* machine, measured from actual
-VRAM. `recommendations` is the whole table.
+VRAM, and its `size_gb` is about how much setup downloads for it, in GB.
+`recommendations` is the whole table.
 
 ### `POST /models/activate`
 

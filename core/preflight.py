@@ -13,6 +13,7 @@ something looks broken.
 Nothing here raises — a check that itself fails is reported as a failed check.
 """
 
+import math
 import re
 import shutil
 import subprocess
@@ -24,6 +25,12 @@ from core.binaries import bundled_whisper_sizes, ffmpeg, ffprobe, has_bundled_ol
 
 # Below this a single long video can fill the disk part-way through rendering.
 MIN_FREE_GB = 20
+
+# What the README asks for. A PC sold with 16 GB often reports less as usable,
+# because graphics inside the processor keep a part of it for themselves, so
+# where only the usable figure is known this much is allowed for that.
+MIN_MEMORY_GB = 16
+SHARED_MEMORY_GB = 2
 
 # Where local AI cannot run, the recommended cloud path, on the user's own key.
 _CLOUD_HINT = "Or, if this PC can't run AI, use your own OpenRouter key in Settings → AI."
@@ -659,6 +666,49 @@ def check_disk(data_dir: Path) -> Check:
                      detail=f"could not check ({type(e).__name__})")
 
 
+def installed_memory_gb() -> float | None:
+    """The memory fitted in this PC, or None where it can't be read (not
+    Windows, or a PC whose firmware doesn't say)."""
+    try:
+        import ctypes
+
+        kilobytes = ctypes.c_ulonglong(0)
+        if not ctypes.windll.kernel32.GetPhysicallyInstalledSystemMemory(ctypes.byref(kilobytes)):
+            return None
+        return kilobytes.value / 1024 ** 2 or None
+    except Exception:
+        return None
+
+
+def usable_memory_gb() -> float | None:
+    """What Windows can hand out: the installed memory less what graphics and
+    the firmware keep."""
+    try:
+        import psutil
+
+        return psutil.virtual_memory().total / 1024 ** 3 or None
+    except Exception:
+        return None
+
+
+def check_memory() -> Check | None:
+    """A warning on a PC with less than 16 GB, and otherwise no row at all:
+    not on a PC with enough, nor on one that doesn't say. Never blocking.
+    The setup wizard reads the number at the start of `detail`."""
+    installed = installed_memory_gb()
+    memory, enough = installed, MIN_MEMORY_GB
+    if installed is None:
+        memory, enough = usable_memory_gb(), MIN_MEMORY_GB - SHARED_MEMORY_GB
+    if memory is None or memory >= enough:
+        return None
+    size = math.ceil(memory)   # 7.3 usable is a PC with 8
+    return Check(name="memory", ok=False, blocking=False,
+                 detail=f"{size} GB of memory",
+                 fix=(f"This PC has {size} GB of memory, and Clips Kitty is made for "
+                      f"{MIN_MEMORY_GB} GB. It can still work, but AI on this PC may be very slow or stop partway. "
+                      "The easy way is OpenRouter: the AI runs online, with your own key, in Settings → AI."))
+
+
 def run(config: dict) -> Preflight:
     """Every check, in the order a creator would care about them."""
     pf = Preflight()
@@ -676,6 +726,10 @@ def run(config: dict) -> Preflight:
         # gemma:7b made the check demand a model nobody had chosen.
         model = (llm.get("backend") or config.get("model") or "").split("/")[-1]
         pf.checks += check_ollama(host, model)
+        # Only where the AI runs on this PC: a cloud model is the way out.
+        memory = check_memory()
+        if memory is not None:
+            pf.checks.append(memory)
     elif provider == "local_server":
         data_dir = llm.get("data_dir") or config.get("paths", {}).get("data_dir", "data")
         pf.checks.append(check_local_server(cloud_model, data_dir))
