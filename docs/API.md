@@ -1703,6 +1703,28 @@ sent, or on their way, to a platform go out, so pressing it twice never posts
 anything twice. It returns at once; the upload runs in the background.
 Returns 409 until the clips exist.
 
+### Clipto Mining: `/clipto`
+
+For the desktop app itself: internal, may change in any release. The background browser
+that joins campaigns runs in the desktop app's main process
+(`ui/src/main/campaignBrowser.ts`), and it fetches its work from the engine the way live
+edits do. Both routes need the second secret it shares with the engine only, and refuse
+any request with an `Origin` header.
+
+- `POST /clipto/bridge/poll` `{installed, normal, blocked, signin_open, hold}`: which of
+  Chrome and Edge this PC has, the person's normal one, which this PC's rules block, and
+  whether the sign-in window is open. Answers `{job}` at once when there is one, else
+  `{"job": null}` after `hold` seconds (25 at most). A job is `{job, name, browser, args, limit_s}`;
+  `name` is `try`, `sign_in`, `check_sign_in`, `read`, `join` or `submit_page`. A campaign
+  is named by its id, never by an address.
+- `POST /clipto/bridge/done` `{job, ok, result?, error?}`: how it ended. `error` is
+  `signed_out`, `robot_check`, `changed`, `gone`, `ended`, `apply`, `invite`, `offline`,
+  `timeout`, `no_browser`, `blocked`, `signin_open`, `crashed` or `not_allowed`. Answers
+  `{taken}`: false when the engine stopped waiting.
+
+The desktop app asks only while `GET /automation` says `clipto: true` or its switch-on box
+is open.
+
 ### `POST /automation/items/{id}/skip`
 
 Set aside a video that hasn't been queued yet, or decline an `ask`.

@@ -1138,6 +1138,12 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
         texts=clip_texts,
     )
     clip_texts.wake = channel_watcher.wake
+
+    # Clipto Mining, a switch on each watched channel: only its routes here,
+    # everything else is imported when one of them is used.
+    from server import clipto_api
+
+    app.state.clipto = clipto_api.install(app)
     text_updates_api.install(app, runtime=clip_texts, session_secret=desktop_session, broadcaster=broadcaster)
 
     account_runtime = connected_accounts_api.install(

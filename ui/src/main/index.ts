@@ -49,6 +49,7 @@ import {
 } from './storageMove'
 import { noteEngineLog, noteOllamaLog, openEngineLog, shouldRestartEngine } from './engineLog'
 import { setupMediaPermissions } from './mediaPermissions'
+import { closeCampaignBrowser, setupCampaignBrowser } from './campaignBrowser'
 
 const API_PORT = 8765
 
@@ -1032,6 +1033,7 @@ if (!app.requestSingleInstanceLock()) {
     // every other permission a page asks for is refused (./mediaPermissions).
     setupMediaPermissions(session.defaultSession, process.env.ELECTRON_RENDERER_URL)
     setupEditor({ window: () => mainWindow, apiPort: API_PORT, secret: SESSION_SECRET, bridgeSecret: BRIDGE_SECRET })
+    setupCampaignBrowser({ apiPort: API_PORT, bridgeSecret: BRIDGE_SECRET })
     createWindow()
     app.on('activate', () => {
       if (BrowserWindow.getAllWindows().length === 0) createWindow()
@@ -1042,7 +1044,7 @@ if (!app.requestSingleInstanceLock()) {
 app.on('window-all-closed', () => {
   // Normally the editor has already been asked to save and leave on the way
   // here (before-quit). If not, it is asked now, for at most 3 s.
-  void closeEditor(3000).finally(() => {
+  void Promise.allSettled([closeEditor(3000), closeCampaignBrowser()]).finally(() => {
     stopChildren()
     app.quit()
   })
@@ -1091,7 +1093,7 @@ app.on('before-quit', (event) => {
       .catch(() => true)
       .then(async (quit) => {
         if (quit && editorRunning()) quit = await confirmQuitWhileExporting(parent).catch(() => true)
-        if (quit) await closeEditor(10000).catch(() => undefined)
+        if (quit) await Promise.allSettled([closeEditor(10000), closeCampaignBrowser()])
         askingToQuit = false
         if (!quit) return
         quitting = true
