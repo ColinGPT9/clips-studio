@@ -1957,6 +1957,16 @@ not be read: they are checked when the button is pressed. For such a plan the re
 app's own line, with `plan_line: {"before"}` (what else the reply did) so the window can say
 it in its language. A platform with one connected channel has nothing to tick.
 
+On the Editor page, with a project open there, the box also offers six of the editor's own tools
+(`clips_split`, `clips_remove`, `clip_update`, `clip_speed`, `title_add`, `edit_undo`), read live
+from the editor's MCP server (`kitty_editor/chat_tools.py`). They are not in Clips Kitty's own MCP
+server: outside agents use the editor's server through Settings, Connect AI apps. The engine fills
+in the project's `path`; the model never sees it. A reply that edited the project has
+`edit_line: {"steps"}`: how many times Ctrl+Z in the editor takes it back. In the reply's `steps`
+these tools' `result` is a plain sentence, not their data. An edit the editor did not answer in
+time is never reported as refused: the project is read again, and when that does not settle it the
+reply says to look at the project.
+
 With a `schedule_clips_plan` plan the reply also has `plan_note`, the card in the tool's own
 terms without its channel. Sent back as `plan` on that reply's history entry, it lets the next
 message change the plan and keep the rest.

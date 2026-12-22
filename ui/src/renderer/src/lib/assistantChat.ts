@@ -226,6 +226,16 @@ export function planLine(before: string, tr: (s: string) => string): string {
   return [before, line].filter(Boolean).join('\n\n')
 }
 
+/** The last line of a reply that edited the open project: how to take it
+ *  back in the editor. "" when nothing in the editor changed. */
+export function editLine(edit: { steps: number } | null | undefined, tr: (s: string) => string): string {
+  const steps = edit?.steps ?? 0
+  if (steps < 1) return ''
+  return steps === 1
+    ? tr('Ctrl+Z takes it back.')
+    : tr('Press Ctrl+Z {n} times to take it back.').replace('{n}', String(steps))
+}
+
 /** The platforms on the card that still need a channel ticked. */
 export function openPlatforms(schedule: ChatSchedule | null): string[] {
   return Object.entries(schedule?.channels ?? {})

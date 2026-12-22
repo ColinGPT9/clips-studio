@@ -12,6 +12,7 @@ import {
   openPlatforms,
   planAccounts,
   planLine,
+  editLine,
   planNames,
   plainReply,
   progressView,
@@ -418,7 +419,8 @@ export default function Assistant({
       } else {
         // An animation that wasn't made: the app's own line under the reply.
         const notice = animationNotice(res.animation_failed, t)
-        const reply = res.plan_line ? planLine(res.plan_line.before, t) : plainReply(res.reply)
+        const said = res.plan_line ? planLine(res.plan_line.before, t) : plainReply(res.reply)
+        const reply = [said, editLine(res.edit_line, t)].filter(Boolean).join('\n\n')
         addTurn({ role: 'assistant', text: reply || t('Done.'), steps, ...(notice ? { notice } : {}),
           ...(res.plan_note ? { planNote: res.plan_note } : {}) })
         if (video) runStatusLast(line)

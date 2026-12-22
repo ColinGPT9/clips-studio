@@ -397,6 +397,23 @@ With a clip open in the editor, ask **AI Chat** for an animation ("add a lower t
 - If an animation's file was deleted, the project still opens without it, and the bar says so.
 - The words inside an animation aren't translated in other language tabs.
 
+### Edits from AI Chat
+
+With a project open on the Editor page, you can ask **AI Chat** for simple edits, and they show in the editor at once:
+
+- **Cut:** "cut the first 3 seconds", "delete from 10 to 15 seconds", "cut everything after 20 seconds", "split it at 10 seconds".
+- **Speed and sound:** "make it 1.5x faster", "turn the volume down to half", "mute it".
+- **Titles:** "add a title that says LETS GO at the start".
+- **Undo:** "undo that" takes back everything the last changing reply did. If you changed something yourself since, it does nothing and tells you to press **Ctrl+Z** in the editor.
+
+Every reply that edited the project ends with how to take it back: **Ctrl+Z**, once or several times. Captions and the game, webcam and overlay pieces of a gaming clip stay in step with a cut, as when you cut by hand.
+
+- Say exactly what you want, with times. "Make it better" gets a question back. A small AI model still gets an ask wrong now and then, so look at the result.
+- It edits only the video open in the editor, on the language tab that shows. Name another clip by its number and it tells you to open that one first.
+- **No cuts or speed changes when something would be left behind.** A title later in the video, an animation, a voice-over or a dub stays where it is when the picture under it is cut, also by hand. If the project has one, AI Chat says so instead of cutting. So ask for cuts first, and titles and animations after.
+- If you change the project while it is working, it stops and asks you to try again. It also waits for an open **Save** window, a running export and a drag.
+- Settings → **Connect AI apps** can stay off: that switch is only for other AI apps.
+
 ### Posting from AI Chat
 
 Ask **AI Chat** to post or schedule clips ("post my best clip to YouTube and TikTok") and a card shows the plan: the clips, the times and where they go. Nothing is posted until you press **Schedule these**.

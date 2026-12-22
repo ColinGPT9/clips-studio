@@ -227,3 +227,12 @@ def test_the_box_polls_progress_for_each_ask_and_stops_after_it():
     finally_part = send[send.index("} finally {"):]
     assert "stopProgress()" in finally_part
     assert "data-anim-progress" in src and 'role="progressbar"' in src
+
+
+def test_a_reply_that_edited_the_project_ends_with_how_to_take_it_back(tmp_path):
+    out = _run(tmp_path, "return data.map((e) => m.editLine(e, (s) => '<' + s + '>'))",
+               [{"steps": 1}, {"steps": 3}, {"steps": 0}, None])
+    assert out == ["<Ctrl+Z takes it back.>", "<Press Ctrl+Z 3 times to take it back.>", "", ""]
+    panel = (Path(__file__).resolve().parent.parent / "ui" / "src" / "renderer" / "src" / "components"
+             / "Assistant.tsx").read_text(encoding="utf-8")
+    assert "editLine(res.edit_line, t)" in panel

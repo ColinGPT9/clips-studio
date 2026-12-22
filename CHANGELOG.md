@@ -12,6 +12,11 @@ fixed were often broken in a way that only showed up on somebody else's machine.
 
 ### Added
 
+- **AI Chat can edit the project open in the editor.** Ask it to cut, split, change the speed or the
+  volume, mute, or add a title ("cut the first 3 seconds"), and it happens in the editor at once with
+  the editor's own tools; Ctrl+Z or "undo that" takes it back. It says so instead of cutting when a
+  title, animation, voice-over or dub would be left behind.
+
 - **Use an AI app you already run.** Settings, Advanced settings has a new section, "Local server
   (LM Studio and others)", for people who already run LM Studio, Jan, llama-server, KoboldCpp or
   another OpenAI-compatible server on their PC or home network. Enter the address, pick a model,
