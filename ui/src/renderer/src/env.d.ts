@@ -124,6 +124,9 @@ interface Window {
       get: () => Promise<{ keepInTray: boolean }>
       set: (on: boolean) => Promise<{ keepInTray: boolean }>
     }
+    /** Clipto Mining's switch-on box is open or closed. Absent in the browser
+     *  shim: Clipto Mining then needs the desktop app. */
+    campaignBox?: (open: boolean) => Promise<void>
     /** Clips Kitty Editor inside the window (ui/src/main/editor.ts). Absent
      *  in the browser shim and in a preload older than the renderer: the
      *  Editor page is then never offered. */

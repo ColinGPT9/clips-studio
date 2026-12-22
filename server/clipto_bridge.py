@@ -1,0 +1,155 @@
+"""Clipto Mining: the engine's end of the way to the background browser.
+
+The browser lives in the desktop app (ui/src/main/campaignBrowser.ts). It
+fetches work with a long poll and brings back each answer, the way live edits
+do (kitty_editor/live.py). One job is in flight at a time, and an answer that
+comes after its time is dropped: whoever asked has moved on, and finds out on
+the page what was done.
+
+The engine decides, this only carries. A job names a campaign by its id, never
+by an address (the sign-in page is the one exception, and the desktop app
+checks it). Nothing here says anything about a page: the log gets the job, how
+long it took and how it ended.
+"""
+
+from __future__ import annotations
+
+import secrets
+import threading
+import time
+
+HOLD_S = 20.0
+# The desktop app asked within this long: a long poll, and a job in between.
+SEEN_S = 45.0
+# How long over its limit a job's answer is waited for.
+GRACE_S = 25.0
+
+# The jobs and how long each may take, as campaignBrowser.ts LIMITS has them.
+LIMITS = {"try": 20, "sign_in": 15, "check_sign_in": 45, "read": 45, "join": 90, "submit_page": 90}
+BROWSERS = ("chrome", "msedge")
+
+# What the browser answers when it did not do a job.
+REASONS = frozenset({
+    "signed_out",    # the site doesn't know the person any more
+    "robot_check",   # a robot check, or the site refused a program (403, 429)
+    "changed",       # the page isn't what it should be; nothing more was pressed
+    "gone",          # no such campaign
+    "ended",         # paused or over
+    "apply",         # it wants an application
+    "invite",        # by invitation only
+    "offline",       # the site can't be reached
+    "timeout",       # took longer than its limit
+    "no_browser",    # that browser isn't on this PC
+    "blocked",       # this PC doesn't allow it
+    "signin_open",   # the sign-in window is still open
+    "crashed",       # the browser stopped in the middle
+    "not_allowed",   # the desktop app refused the job itself
+})
+
+
+class BrowserError(Exception):
+    """A job that was not done. `reason` is one of REASONS, "no_app" (the
+    desktop app isn't asking for work) or "busy" (another job runs)."""
+
+    def __init__(self, reason: str):
+        super().__init__(reason)
+        self.reason = reason
+
+
+class Bridge:
+    """One per engine (server/clipto_api.py). Thread-safe."""
+
+    def __init__(self, clock=time.monotonic):
+        self._cv = threading.Condition()
+        self._clock = clock
+        self._one = threading.Lock()
+        self._seen_at: float | None = None
+        self._view: dict = {}
+        self._waiting: dict | None = None    # the job the desktop app has not fetched yet
+        self._current = ""                   # the job whose answer is waited for
+        self._answer: dict | None = None
+
+    # ---- the desktop app's side ---------------------------------------------------------------
+
+    def poll(self, view: dict, hold: float = HOLD_S) -> dict:
+        """What the PC has, and the job to do: at once when there is one,
+        else after up to `hold` seconds."""
+        with self._cv:
+            self._view = view
+            self._seen_at = self._clock()
+            self._cv.notify_all()
+            end = self._clock() + max(0.0, hold)
+            while self._waiting is None and self._clock() < end:
+                self._cv.wait(timeout=min(1.0, max(0.0, end - self._clock())))
+            job, self._waiting = self._waiting, None
+            self._seen_at = self._clock()
+            return {"job": job}
+
+    def done(self, body: dict) -> bool:
+        """The answer to a job. False when nobody waits for it any more."""
+        with self._cv:
+            self._seen_at = self._clock()
+            if not self._current or body.get("job") != self._current or self._answer is not None:
+                return False
+            self._answer = body
+            self._cv.notify_all()
+            return True
+
+    # ---- the engine's side ----------------------------------------------------------------------
+
+    def _here(self) -> bool:
+        return self._seen_at is not None and self._clock() - self._seen_at <= SEEN_S
+
+    def status(self) -> dict:
+        """What the desktop app last said about this PC: {here, installed,
+        normal, blocked, signin_open}."""
+        with self._cv:
+            view = self._view if self._here() else {}
+            return {"here": self._here(),
+                    "installed": {b: bool((view.get("installed") or {}).get(b)) for b in BROWSERS},
+                    "blocked": {b: bool((view.get("blocked") or {}).get(b)) for b in BROWSERS},
+                    "normal": view.get("normal") if view.get("normal") in BROWSERS else "",
+                    "signin_open": bool(view.get("signin_open"))}
+
+    def wait_here(self, seconds: float) -> bool:
+        """Whether the desktop app asks for work within `seconds`: right after
+        the switch-on box opens it takes a moment."""
+        with self._cv:
+            return self._cv.wait_for(self._here, timeout=seconds)
+
+    def call(self, name: str, browser: str, /, *, wait: float = 0.0, **args) -> dict:
+        """One job, done by the desktop app, and its result. Raises
+        BrowserError. `wait`: how long another job may hold this one up."""
+        if name not in LIMITS or browser not in BROWSERS:
+            raise ValueError(f"no such job: {name} in {browser}")
+        if not self._one.acquire(timeout=max(0.0, wait)):
+            raise BrowserError("busy")
+        started = self._clock()
+        outcome = "ok"
+        try:
+            return self._run(name, browser, args)
+        except BrowserError as e:
+            outcome = e.reason
+            raise
+        finally:
+            self._one.release()
+            print(f"  Clipto Mining: {name}: {outcome} ({self._clock() - started:.0f} s)")
+
+    def _run(self, name: str, browser: str, args: dict) -> dict:
+        with self._cv:
+            if not self._here():
+                raise BrowserError("no_app")
+            # Not a number that starts over with the engine: an answer to the
+            # last engine's job must never fit one of this engine's.
+            job = secrets.token_hex(8)
+            self._current, self._answer = job, None
+            self._waiting = {"job": job, "name": name, "browser": browser, "args": args, "limit_s": LIMITS[name]}
+            self._cv.notify_all()
+            fetched = self._cv.wait_for(lambda: self._answer is not None, timeout=LIMITS[name] + GRACE_S)
+            answer, self._answer, self._current, self._waiting = self._answer, None, "", None
+        if not fetched or answer is None:
+            raise BrowserError("timeout")
+        if answer.get("ok") is True and isinstance(answer.get("result"), dict):
+            return answer["result"]
+        reason = answer.get("error")
+        raise BrowserError(reason if reason in REASONS else "changed")

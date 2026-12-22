@@ -121,6 +121,10 @@ contextBridge.exposeInMainWorld('studio', {
     get: (): Promise<{ keepInTray: boolean }> => ipcRenderer.invoke('tray:get'),
     set: (on: boolean): Promise<{ keepInTray: boolean }> => ipcRenderer.invoke('tray:set', on)
   },
+  // Clipto Mining's switch-on box is open or closed (./campaignBrowser.ts in
+  // the main process): while it is open the engine can find, try and sign in
+  // with this PC's Chrome or Edge.
+  campaignBox: (open: boolean): Promise<void> => ipcRenderer.invoke('campaign-browser:box', open),
 
   // Clips Kitty Editor inside this window (ui/src/main/editor.ts). The page
   // names a project by its id only; where the editor and the project are
