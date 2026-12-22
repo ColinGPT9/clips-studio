@@ -36,6 +36,8 @@ from pathlib import Path
 from fastapi import HTTPException, Query
 from pydantic import BaseModel
 
+from server import unfinished
+
 
 class AnimationIn(BaseModel):
     html: str | None = None          # a composition in HyperFrames' format
@@ -700,9 +702,10 @@ def install(app, *, config, db, data_dir, broadcaster=None) -> None:
         writer = model_spec(config, model) if kind == "request" else ""
         busy = _busy()
         try:
-            made = hf.make(spec, size=size, fps=fps, out_dir=hf.animations_dir(data_path),
-                           llm_factory=lambda: llm_for(config, model), on_progress=on_progress,
-                           history=read_timings(data_path), model=writer, data_dir=data_path)
+            with unfinished.during("animation"):
+                made = hf.make(spec, size=size, fps=fps, out_dir=hf.animations_dir(data_path),
+                               llm_factory=lambda: llm_for(config, model), on_progress=on_progress,
+                               history=read_timings(data_path), model=writer, data_dir=data_path)
         except (hf.HyperFramesError, LLMError) as e:
             if run:
                 runs.update(run, {"finished": True, "error": str(getattr(e, "message", None) or e)[:600]})

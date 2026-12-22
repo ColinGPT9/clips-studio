@@ -24,7 +24,7 @@ from core import in_use
 from publish import targets
 from publish.errors import PublishError
 from publish.woopsocial import FROM_PLATFORM, PLATFORMS, account_rows
-from server import posts, publish_retry, publish_sync, woopsocial_space
+from server import posts, publish_retry, publish_sync, unfinished, woopsocial_space
 from server import woopsocial_service as service
 from server.feedback import redact
 
@@ -294,7 +294,7 @@ def install(app, *, config, db, data_dir, publish_worker=None) -> None:
     def publish_clip(clip_id: int, body: PublishIn):
         # Held until its post is recorded, which is only once the upload is
         # done: Make clips again can't delete the clip meanwhile.
-        with in_use.holding([clip_id]):
+        with in_use.holding([clip_id]), unfinished.during("upload", [clip_id], after="check_account"):
             return _publish_clip(clip_id, body)
 
     def _publish_clip(clip_id: int, body: PublishIn):
@@ -592,24 +592,25 @@ def install(app, *, config, db, data_dir, publish_worker=None) -> None:
                 except PublishError as e:
                     raise _fail(e) from e
             try:
-                return service.publish_clips(
-                    d,
-                    data_path,
-                    # None when no choice was sent, so the remembered one stays.
-                    accounts=chosen if chosen or (body.accounts and not named) else None,
-                    clip_ids=body.clip_ids,
-                    platforms=platforms,
-                    hashtags=body.hashtags,
-                    every_hours=body.every_hours,
-                    start_at=body.start_at,
-                    overrides=body.overrides,
-                    exclude=body.exclude,
-                    per_day=body.per_day,
-                    gap_hours=body.gap_hours,
-                    discord_destination_id=body.discord_destination_id,
-                    # Only the Publish window's "All" is its choice for next time.
-                    from_window=not named,
-                )
+                with unfinished.during("upload", body.clip_ids, after="check_account"):
+                    return service.publish_clips(
+                        d,
+                        data_path,
+                        # None when no choice was sent, so the remembered one stays.
+                        accounts=chosen if chosen or (body.accounts and not named) else None,
+                        clip_ids=body.clip_ids,
+                        platforms=platforms,
+                        hashtags=body.hashtags,
+                        every_hours=body.every_hours,
+                        start_at=body.start_at,
+                        overrides=body.overrides,
+                        exclude=body.exclude,
+                        per_day=body.per_day,
+                        gap_hours=body.gap_hours,
+                        discord_destination_id=body.discord_destination_id,
+                        # Only the Publish window's "All" is its choice for next time.
+                        from_window=not named,
+                    )
             except PublishError as e:
                 raise _fail(e) from e
         finally:

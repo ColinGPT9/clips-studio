@@ -25,6 +25,8 @@ interface StorageMoveResult {
 
 contextBridge.exposeInMainWorld('studio', {
   platform: process.platform,
+  /** The words of the question before closing, in the app's language. */
+  closingWords: (words: Record<string, string>): Promise<void> => ipcRenderer.invoke('closing:words', words),
   // Native audio-file picker (editor's background-music field).
   pickAudioFile: (): Promise<string | null> => ipcRenderer.invoke('pick-audio-file'),
   // Native video-file picker (Dashboard "upload a video file").
@@ -136,8 +138,6 @@ contextBridge.exposeInMainWorld('studio', {
     close: (): Promise<{ ok: boolean }> => ipcRenderer.invoke('editor:close'),
     getState: (): Promise<Record<string, unknown> | null> => ipcRenderer.invoke('editor:getState'),
     exporting: (): Promise<boolean> => ipcRenderer.invoke('editor:exporting'),
-    setWords: (words: { message: string; keep: string; quit: string }): Promise<{ ok: boolean }> =>
-      ipcRenderer.invoke('editor:words', words),
     prepare: (): Promise<{ ok: boolean }> => ipcRenderer.invoke('editor:prepare'),
     unprepare: (): Promise<{ ok: boolean }> => ipcRenderer.invoke('editor:unprepare'),
     reveal: (projectId: string, index: number): Promise<boolean> =>

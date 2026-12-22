@@ -109,6 +109,10 @@ interface Running {
   /** '' while it has no project yet (started by prepare, FL2 F1). */
   projectId: string
   projectDir: string
+  /** That project's name, and whether its export is a clip's Save: what the
+   *  question before closing calls an export. */
+  title: string
+  save: boolean
   exportFolder: string
   /** The Export sheet's line the editor was last given (FL2 F4). */
   destination: string
@@ -369,6 +373,7 @@ interface ProjectPlaces {
    *  video, an own file or a deleted clip goes to the export folder and
    *  keeps Export. */
   save: boolean
+  title: string
 }
 
 /** Whether an editor can say Save for a clip (host.state.features "save").
@@ -400,7 +405,8 @@ async function projectPlaces(projectId: string): Promise<ProjectPlaces | null> {
     dir,
     exportDir,
     exportName: typeof exportName === 'string' ? exportName : '',
-    save: body.kind === 'clip' && body.clip_gone !== true
+    save: body.kind === 'clip' && body.clip_gone !== true,
+    title: typeof body.name === 'string' ? body.name : ''
   }
 }
 
@@ -499,6 +505,8 @@ async function start(projectId: string, exportFolder: string): Promise<{ ok: boo
     software: false,
     projectId,
     projectDir: places?.dir ?? '',
+    title: places?.title ?? '',
+    save: places?.save ?? false,
     exportFolder,
     destination: places ? destinationOf(projectId) : '',
     lastSeq: 0,
@@ -638,6 +646,8 @@ async function switchTo(target: Running, projectId: string, exportFolder: string
   const wasPrepared = target.projectId === ''
   target.projectId = projectId
   target.projectDir = places.dir
+  target.title = places.title
+  target.save = places.save
   target.exportFolder = exportFolder
   target.destination = destinationOf(projectId)
   target.known.set(folderKey(places.dir), { id: projectId, exportFolder })
@@ -1013,31 +1023,11 @@ export async function editorExporting(): Promise<boolean> {
   return target ? exportingOn(target) : false
 }
 
-/** The quit question's words, translated by the page (editor:words), which
- *  has the app's language; English until the page has said them. */
-let quitWords = {
-  message: 'The editor is still exporting. Quit and stop the export?',
-  keep: 'Keep exporting',
-  quit: 'Quit'
-}
-
-/** Ask before quitting while the editor exports: quitting stops the export.
- *  True to quit. Worded like confirmQuit in index.ts. */
-export async function confirmQuitWhileExporting(parent: BrowserWindow | null): Promise<boolean> {
-  if (!(await editorExporting())) return true
-  const options = {
-    type: 'warning' as const,
-    buttons: [quitWords.keep, quitWords.quit],
-    defaultId: 0,
-    cancelId: 0,
-    title: 'Clips Kitty',
-    message: quitWords.message
-  }
-  if (parent && !parent.isDestroyed()) {
-    if (!parent.isVisible()) parent.show()
-    return (await dialog.showMessageBox(parent, options)).response === 1
-  }
-  return (await dialog.showMessageBox(options)).response === 1
+/** The same, with what is being exported (it can't switch projects while it
+ *  exports); null when nothing is. */
+export async function editorExportNow(): Promise<{ title: string; save: boolean } | null> {
+  const target = ed
+  return target && (await exportingOn(target)) ? { title: target.title, save: target.save } : null
 }
 
 /** Ask the editor to save and leave (host.close), and wait for it at most
@@ -1420,21 +1410,6 @@ export function setupEditor(options: Deps): void {
     const delivered = await tellVoice(ed, projectId, clean)
     if (delivered && isFinal(clean) && kept.status === clean) delete kept.status
     return { ok: true, delivered }
-  })
-
-  // The quit question's words in the app's language (the main process has no
-  // t(); the page sends them at start and when the language changes).
-  ipcMain.handle('editor:words', (event, words: unknown) => {
-    if (!ownFrame(event)) return { ok: false }
-    const w = words as { message?: unknown; keep?: unknown; quit?: unknown } | null
-    const text = (v: unknown, max: number): string | null =>
-      typeof v === 'string' && v.trim() && v.length <= max ? v : null
-    const message = text(w?.message, 400)
-    const keep = text(w?.keep, 80)
-    const quit = text(w?.quit, 80)
-    if (!message || !keep || !quit) return { ok: false }
-    quitWords = { message, keep, quit }
-    return { ok: true }
   })
 
   // Show a recorded export of a project in Explorer. The page names the

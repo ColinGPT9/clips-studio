@@ -1036,7 +1036,8 @@ export interface ModelsInfo {
   /** The one model to suggest for THIS machine, chosen server-side from the
    *  same table as `recommendations` so nothing can contradict it. */
   /** first_pull: what setup downloads first when it is not `model` (AMD/Intel cards). */
-  recommended?: { model: string; reason: string; first_pull?: string }
+  /** size_gb: about how much setup downloads, in GB. */
+  recommended?: { model: string; reason: string; first_pull?: string; size_gb?: number | null }
 }
 
 /** One local model download as GET /models/pulls keeps it. The model_pull

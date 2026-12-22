@@ -18,7 +18,7 @@ from llm.providers.base import LLMError
 # or cut off mid-object. On a real 13 minute stream, three of four chunks gave
 # nothing and scoring took ten minutes for one candidate; with thinking off, as
 # every other Gemma 4 size already was, the same chunks gave 8 in about a minute.
-_SETUP_MODELS = frozenset(tag for _hardware, tag, _note in RECOMMENDATIONS
+_SETUP_MODELS = frozenset(tag for _hardware, tag, _note, _gb in RECOMMENDATIONS
                           if not tag.startswith("gemma4"))
 
 # Reasoning models that have to keep thinking to do the job, and at what level.
