@@ -493,7 +493,10 @@ export function plan(
     if (fit === 'fit') {
       // The whole game right against the webcam; blur above and below the two.
       const space = (regions.find(([role]) => role === 'game') as [string, PxBox, Element['anchor']])[1]
-      wholeGame = gameSrc(srcW, srcH, s, space[2] / space[3], fit, shownCams, panels)
+      // Dual blur: the frame as it is, its own webcam included.
+      wholeGame = centred
+        ? clampBox(s.game_box ?? [0, 0, 1, 1], srcW, srcH)
+        : gameSrc(srcW, srcH, s, space[2] / space[3], fit, shownCams, panels)
       regions = centred
         ? centredGame(regions, wholeGame)
         : stackRegions(spec, order, s.divider, (OUT_W * wholeGame[3]) / wholeGame[2], safe.top)

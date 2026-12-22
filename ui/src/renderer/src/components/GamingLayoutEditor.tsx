@@ -56,6 +56,12 @@ const HANDLES: [Handle, number, number, string][] = [
 ]
 const ON_CIRCLE = (f: number): number => (f === 0.5 ? 0.5 : 0.5 + (f - 0.5) * Math.SQRT1_2)
 
+/** A card's tooltip where its name alone doesn't say enough. */
+const CARD_HINT: Record<string, string> = {
+  dual_blur:
+    'Webcam on top and the whole video below it, webcam corner included, with blur above and below. Captions go in the blur.'
+}
+
 const CARD_ORDER = [
   'split',
   'dual_blur',
@@ -802,7 +808,7 @@ export default function GamingLayoutEditor({
                     className={`rounded-lg p-1 text-[10px] flex flex-col items-center gap-1 border ${
                       selected ? 'border-accent bg-accent/10 text-accent' : 'border-raised hover:border-muted text-muted'
                     }`}
-                    title={t(PRESETS[id].label)}
+                    title={t(CARD_HINT[id] ?? PRESETS[id].label)}
                   >
                     <span className="truncate w-full text-center">{t(PRESETS[id].label)}</span>
                     {loaded ? (
