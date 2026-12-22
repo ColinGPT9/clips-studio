@@ -346,7 +346,7 @@ Closing is always `host.close` (it saves first), then up to 10 s for it to leave
 
 | Quit route | What happens |
 |---|---|
-| closing the window, the tray's Quit, File > Exit | `before-quit`: the model download question as before; then, when the editor is exporting, "The editor is still exporting. Quit and stop the export?" ("Keep exporting", the default, or "Quit"); then `host.close` and up to 10 s, before the engine and Ollama are stopped |
+| closing the window, the tray's Quit, File > Exit | `before-quit`: one question naming everything unfinished, the editor's export included (`ui/src/main/closing.ts`: "Keep going", the default, or "Close anyway"); then `host.close` and up to 10 s, before the engine and Ollama are stopped |
 | `window-all-closed` | `host.close`, at most 3 s, then as before |
 | Restart and install (updater) | `host.close`, at most 3 s, then the installer |
 | Windows shutting down, an app crash | the editor's own watcher sees the window gone, saves and leaves |
@@ -487,7 +487,7 @@ The screenshots are kept outside the repository.
 One line each; the records are in `state.json` (K1 and K2 `defects`).
 
 - K-D1 (open, environment): the walk through the real desktop app was not done because drive C: was full; QC reruns it once C: has room, with the newest editor build.
-- K-D2 (fixed): the quit-while-exporting question is in the app's language: the page sends its words through t() (`editor:words`, again on a language change); English until then.
+- K-D2 (fixed): the quit-while-exporting question is in the app's language: the page sends its words through t() (`editor:words`, again on a language change); English until then. Since December 2026 it is part of the one question before closing (`closing:words`).
 - K-D3 (not changed): the export folder is the one from Settings, which only the page keeps (localStorage `export-folder`); the engine has no copy, and every existing export passes it the same way. The engine checks it.
 - K-D4 (fixed): CI's compileall lists every engine package (campaigns, gaming, kitty_editor and remote_render added; not the vendored third_party).
 - K-D5 (not changed, fork): the launch screen's two guide links open the upstream guides on a click only; the launch screen is never shown embedded.

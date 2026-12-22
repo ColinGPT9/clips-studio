@@ -1029,6 +1029,16 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
     storage_api.install(app, db=db, data_dir=data_dir, require_session=_require_session,
                         editor_lane=editor_lane, app_version=app_version)
 
+    # What closing the app now would interrupt: the desktop app asks before it
+    # closes (server/unfinished.py).
+    from server import unfinished
+
+    @app.get("/unfinished")
+    def unfinished_work():
+        """What is running now that closing the app would interrupt, with
+        what happens to each. Empty when it can just close."""
+        return {"items": unfinished.items(db, data_dir=data_dir, editor_lane=editor_lane)}
+
     # Account connections belong to the desktop engine. Watches, the UI and
     # other integrations share this service; no plugin implements OAuth.
     from server import connected_accounts_api

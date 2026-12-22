@@ -243,6 +243,14 @@ fixed were often broken in a way that only showed up on somebody else's machine.
 
 ### Changed
 
+- **Clips Kitty asks before it closes in the middle of work.** Closing the window used to stop a video
+  without a word. Now one box names what is not finished (a video, a clip being made again, a
+  translation, a Layout change, a thumbnail, an animation, an export, an upload, a download) and says
+  what happens to it: a video goes back in the queue and carries on the next time you open the app, a
+  post that was being uploaded is never sent again by itself. **Keep going** is the default. It is one
+  question even with a model download or an export in the editor on top, which used to ask one after
+  the other. With nothing running it closes as before.
+
 - **The app now runs on Electron 45 (Chromium 156).** It was on Electron 31. This brings two
   years of Chromium security fixes, and it is the change a community contributor made so the app
   can start on macOS (#259). Your settings carry over. File pickers now open in the

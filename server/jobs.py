@@ -30,7 +30,7 @@ from core.cancel import CancelledError
 from core.paths import discard
 from core.prefetch import Prefetcher
 from core.state import StateDB
-from server import feedback
+from server import feedback, unfinished
 from server.events import broadcaster
 
 # Per-job logs kept on disk. Enough to cover a long overnight batch and its
@@ -1166,20 +1166,21 @@ class Worker(threading.Thread):
                     if not platforms:
                         return
             print(f"  Publishing {len(clip_ids)} clip(s) to {', '.join(platforms)}...")
-            out = woop.publish_clips(
-                db,
-                Path(self.config["paths"]["data_dir"]),
-                clip_ids=clip_ids,
-                platforms=platforms,
-                every_hours=every_hours,
-                per_day=per_day,
-                gap_hours=float(then.get("gap_hours") or 1),
-                **({"accounts": choice} if choice else {}),
-                # Nobody is watching this one either, so a clip already sent
-                # stays sent, and the publish dialog's platforms stay put.
-                once=True,
-                remember=False,
-            )
+            with unfinished.during("upload", clip_ids, after="check_account"):
+                out = woop.publish_clips(
+                    db,
+                    Path(self.config["paths"]["data_dir"]),
+                    clip_ids=clip_ids,
+                    platforms=platforms,
+                    every_hours=every_hours,
+                    per_day=per_day,
+                    gap_hours=float(then.get("gap_hours") or 1),
+                    **({"accounts": choice} if choice else {}),
+                    # Nobody is watching this one either, so a clip already sent
+                    # stays sent, and the publish dialog's platforms stay put.
+                    once=True,
+                    remember=False,
+                )
             print(
                 f"  Published {len(out['started'])}, skipped {len(out['skipped'])}."
             )
