@@ -108,6 +108,8 @@ class CampaignSites:
         self.typed: list[dict] = []
         self.log: list[tuple[str, str, str]] = []  # (site, method, path)
         self.join_delay = 0.0
+        self.agents: set[str] = set()              # the client names it was visited with
+        self.down: dict[str, int] = {}             # a path and the status it answers with; 0 drops the connection
         # Their page shows "Sign in" and "Join Campaign" to everybody until its
         # scripts have run: how long that takes here, in ms.
         self.wakes_after = 400
@@ -290,6 +292,13 @@ class _Site(BaseHTTPRequestHandler):
         if not self.path.startswith("/_seen/") and self.path != "/favicon.ico":
             with self.sites.lock:
                 self.sites.log.append((self.server.name, method, self.path))
+                self.sites.agents.add(self.headers.get("User-Agent") or "")
+        if self.path in self.sites.down:
+            status = self.sites.down[self.path]
+            if not status:
+                self.close_connection = True
+                return self.connection.close()
+            return self.answer("Not now.", status=status)
         try:
             self.serve(method, urllib.parse.urlsplit(self.path), body)
         except (ConnectionError, TimeoutError):
@@ -326,7 +335,7 @@ class _Cr(_Site):
             return self.answer('<?xml version="1.0" encoding="UTF-8"?><urlset '
                                f'xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">{rows}</urlset>', "application/xml")
         if path == "/c/discover/clipping.md":
-            rows = "\n".join(f"- [{markdown(c['name'])}](<{sites.cr_url}/c/campaigns/{c['uuid']}>)" for c in public)
+            rows = "\n".join(f"- [{markdown(c['name'])}](<{sites.cr_url}/c/campaigns/{c['uuid']}>)" for c in public if c["status"] == "active")
             return self.answer(f"# Clipping Campaigns\nURL: {sites.cr_url}/c/discover/clipping\n\n{rows}\n",
                                "text/markdown; charset=utf-8")
         if path == "/reach":
