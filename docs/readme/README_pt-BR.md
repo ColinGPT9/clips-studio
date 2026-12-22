@@ -402,14 +402,15 @@ Set-ExecutionPolicy -Scope Process Bypass -Force    # permite que esta janela ro
 py -m pip install torch==2.13.0 torchvision==0.28.0 --index-url https://download.pytorch.org/whl/cu130
 py -m pip install -r requirements.txt
 py scripts/fetch_ffmpeg.py        # FFmpeg 8.1.2, a não ser que o seu seja 5.1 ou mais novo
+py scripts/fetch_editor.py        # o editor dentro do Clips Kitty, cerca de 165 MB
 
 cd ui
 npm install
-$env:CLIPS_KITTY_EDITOR_DIR = "C:\clips-kitty-editor"    # o editor descompactado, veja abaixo
+$env:CLIPS_KITTY_EDITOR_DIR = "C:\clips-studio\build\editor"    # onde esse comando colocou o editor
 npm run dev        # abre o app de desktop Clips Kitty
 ```
 
-- **Clips Kitty Editor:** baixe `clips-kitty-editor-windows-x86_64.zip` em [Releases](https://github.com/ColinGPT9/clips-kitty-editor/releases) e descompacte. `CLIPS_KITTY_EDITOR_DIR` é essa pasta, a que tem `clips-kitty-editor.exe`.
+- **Clips Kitty Editor:** ele faz parte do Clips Kitty, e `py scripts/fetch_editor.py` o coloca na pasta do Clips Kitty.
 - Use uma pasta com caminho curto e fora do OneDrive, como `C:\clips-studio`.
 - O antivírus ou o Controle Inteligente de Aplicativos (Smart App Control) podem bloquear `api.exe`, `ollama.exe` ou o editor. Se uma parte não abrir, libere-a ali.
 - Da próxima vez, abra o PowerShell em `C:\clips-studio`, rode de novo as linhas `Set-ExecutionPolicy`, `Activate.ps1` e `$env:CLIPS_KITTY_EDITOR_DIR`, depois `cd ui` e `npm run dev`.

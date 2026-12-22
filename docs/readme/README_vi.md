@@ -403,14 +403,15 @@ Set-ExecutionPolicy -Scope Process Bypass -Force    # cho phép cửa sổ này 
 py -m pip install torch==2.13.0 torchvision==0.28.0 --index-url https://download.pytorch.org/whl/cu130
 py -m pip install -r requirements.txt
 py scripts/fetch_ffmpeg.py        # FFmpeg 8.1.2, trừ khi bản của bạn là 5.1 trở lên
+py scripts/fetch_editor.py        # trình chỉnh sửa bên trong Clips Kitty, khoảng 165 MB
 
 cd ui
 npm install
-$env:CLIPS_KITTY_EDITOR_DIR = "C:\clips-kitty-editor"    # trình chỉnh sửa đã giải nén, xem bên dưới
+$env:CLIPS_KITTY_EDITOR_DIR = "C:\clips-studio\build\editor"    # nơi lệnh đó đã đặt trình chỉnh sửa
 npm run dev        # mở ứng dụng Clips Kitty trên máy tính
 ```
 
-- **Clips Kitty Editor:** tải `clips-kitty-editor-windows-x86_64.zip` từ [Releases](https://github.com/ColinGPT9/clips-kitty-editor/releases) rồi giải nén. `CLIPS_KITTY_EDITOR_DIR` là thư mục đó, thư mục có `clips-kitty-editor.exe`.
+- **Clips Kitty Editor:** đây là một phần của Clips Kitty, và `py scripts/fetch_editor.py` đặt nó vào thư mục Clips Kitty.
 - Giữ đường dẫn thư mục ngắn và nằm ngoài OneDrive, ví dụ `C:\clips-studio`.
 - Phần mềm diệt virus hoặc Smart App Control có thể chặn `api.exe`, `ollama.exe` hoặc trình chỉnh sửa. Nếu một phần không khởi động được, hãy cho phép nó ở đó.
 - Lần sau, mở PowerShell trong `C:\clips-studio`, chạy lại các dòng `Set-ExecutionPolicy`, `Activate.ps1` và `$env:CLIPS_KITTY_EDITOR_DIR`, rồi chạy `cd ui` và `npm run dev`.
