@@ -378,14 +378,13 @@ py scripts/fetch_editor.py        # the editor inside Clips Kitty, about 165 MB
 
 cd ui
 npm install
-$env:CLIPS_KITTY_EDITOR_DIR = "C:\clips-studio\build\editor"    # where that command put the editor
 npm run dev        # opens the Clips Kitty desktop app (the first run downloads Electron, about 110 MB)
 ```
 
 - **Clips Kitty Editor:** it is part of Clips Kitty, and `py scripts/fetch_editor.py` puts it into the Clips Kitty folder.
 - Keep the folder short and outside OneDrive, like `C:\clips-studio`.
 - Antivirus or Smart App Control may block `api.exe`, `ollama.exe` or the editor. If a part won't start, allow it there.
-- Next time, open PowerShell in `C:\clips-studio`, run the `Set-ExecutionPolicy`, `Activate.ps1` and `$env:CLIPS_KITTY_EDITOR_DIR` lines again, then `cd ui` and `npm run dev`.
+- Next time, open PowerShell in `C:\clips-studio`, run the `Set-ExecutionPolicy` and `Activate.ps1` lines again, then `cd ui` and `npm run dev`.
 
 The app starts its own Python engine automatically. Paste a link on the **Dashboard**,
 press *Generate clips*, and watch the progress live.

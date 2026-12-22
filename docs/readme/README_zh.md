@@ -274,14 +274,13 @@ py scripts/fetch_editor.py        # Clips Kitty 里的编辑器，约 165 MB
 
 cd ui
 npm install
-$env:CLIPS_KITTY_EDITOR_DIR = "C:\clips-studio\build\editor"    # 上面那条命令放编辑器的位置
 npm run dev        # 打开 Clips Kitty 桌面应用
 ```
 
 - **Clips Kitty Editor：**它是 Clips Kitty 的一部分，`py scripts/fetch_editor.py` 会把它放进 Clips Kitty 文件夹。
 - 文件夹路径要短，并且不要放在 OneDrive 里，例如 `C:\clips-studio`。
 - 杀毒软件或智能应用控制（Smart App Control）可能会拦截 `api.exe`、`ollama.exe` 或编辑器。如果某个部分启动不了，请在那里允许它。
-- 以后再启动时，在 `C:\clips-studio` 打开 PowerShell，重新运行 `Set-ExecutionPolicy`、`Activate.ps1` 和 `$env:CLIPS_KITTY_EDITOR_DIR` 这几行，然后运行 `cd ui` 和 `npm run dev`。
+- 以后再启动时，在 `C:\clips-studio` 打开 PowerShell，重新运行 `Set-ExecutionPolicy` 和 `Activate.ps1` 这两行，然后运行 `cd ui` 和 `npm run dev`。
 
 应用会自动启动它自己的 Python 引擎。在 **Dashboard**（仪表板）中粘贴链接，点击 *Generate clips*（生成片段），就能实时看到进度。
 

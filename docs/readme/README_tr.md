@@ -423,14 +423,13 @@ py scripts/fetch_editor.py        # Clips Kitty'nin içindeki editör, yaklaşı
 
 cd ui
 npm install
-$env:CLIPS_KITTY_EDITOR_DIR = "C:\clips-studio\build\editor"    # o komutun editörü koyduğu yer
 npm run dev        # Clips Kitty masaüstü uygulamasını açar
 ```
 
 - **Clips Kitty Editor:** Clips Kitty'nin bir parçasıdır ve `py scripts/fetch_editor.py` onu Clips Kitty klasörüne koyar.
 - Klasör yolunu kısa ve OneDrive dışında tutun, örneğin `C:\clips-studio`.
 - Antivirüs veya Akıllı Uygulama Denetimi (Smart App Control) `api.exe`, `ollama.exe` ya da editörü engelleyebilir. Bir parça başlamazsa ona orada izin verin.
-- Sonraki seferde PowerShell'i `C:\clips-studio` içinde açın, `Set-ExecutionPolicy`, `Activate.ps1` ve `$env:CLIPS_KITTY_EDITOR_DIR` satırlarını yeniden çalıştırın, ardından `cd ui` ve `npm run dev`.
+- Sonraki seferde PowerShell'i `C:\clips-studio` içinde açın, `Set-ExecutionPolicy` ve `Activate.ps1` satırlarını yeniden çalıştırın, ardından `cd ui` ve `npm run dev`.
 
 Uygulama kendi Python motorunu otomatik olarak başlatır. **Dashboard** (Panel) ekranına bir bağlantı yapıştırın, *Generate clips* (Klip oluştur) düğmesine
 basın ve ilerlemeyi canlı izleyin.

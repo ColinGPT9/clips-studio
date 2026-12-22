@@ -400,14 +400,13 @@ py scripts/fetch_editor.py        # Clips Kitty کے اندر کا ایڈیٹر�
 
 cd ui
 npm install
-$env:CLIPS_KITTY_EDITOR_DIR = "C:\clips-studio\build\editor"    # اس کمانڈ نے ایڈیٹر یہیں رکھا ہے
 npm run dev        # Clips Kitty ڈیسک ٹاپ ایپ کھولتا ہے
 ```
 
 - **Clips Kitty Editor:** یہ Clips Kitty کا ہی حصہ ہے، اور `py scripts/fetch_editor.py` اسے Clips Kitty کے فولڈر میں رکھ دیتا ہے۔
 - فولڈر کا پاتھ چھوٹا رکھیں اور OneDrive سے باہر رکھیں، جیسے `C:\clips-studio`۔
 - اینٹی وائرس یا Smart App Control `api.exe`، `ollama.exe` یا ایڈیٹر کو بلاک کر سکتے ہیں۔ اگر کوئی حصہ شروع نہ ہو تو اسے وہیں اجازت دیں۔
-- اگلی بار `C:\clips-studio` میں PowerShell کھولیں، `Set-ExecutionPolicy`، `Activate.ps1` اور `$env:CLIPS_KITTY_EDITOR_DIR` والی لائنیں دوبارہ چلائیں، پھر `cd ui` اور `npm run dev`۔
+- اگلی بار `C:\clips-studio` میں PowerShell کھولیں، `Set-ExecutionPolicy` اور `Activate.ps1` والی لائنیں دوبارہ چلائیں، پھر `cd ui` اور `npm run dev`۔
 
 ایپ اپنا Python انجن خود بخود شروع کرتی ہے۔ **Dashboard** (ڈیش بورڈ) میں لنک پیسٹ کریں، *Generate
 clips* دبائیں، اور پیش رفت لائیو دیکھیں۔

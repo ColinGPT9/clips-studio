@@ -4,6 +4,7 @@ The repo root goes on sys.path so tests import the engine the same way the
 app does (`from creator import retrieval`), with no packaging step.
 """
 
+import os
 import sys
 from pathlib import Path
 from typing import ClassVar
@@ -15,6 +16,14 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from core.state import StateDB, _now  # noqa: E402
+
+# No test starts a real editor by accident: a run from source finds one in
+# build/editor by itself, and the PC that builds the releases has it there.
+# The variable wins over that folder, in the processes a test starts too, and
+# this one names no editor. Tests that want the real one get it by naming its
+# folder in the variable themselves.
+if not os.environ.get("CLIPS_KITTY_EDITOR_DIR"):
+    os.environ["CLIPS_KITTY_EDITOR_DIR"] = str(ROOT / "tests" / "no-editor-here")
 
 
 def pytest_addoption(parser):

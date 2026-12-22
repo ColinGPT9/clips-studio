@@ -274,14 +274,13 @@ py scripts/fetch_editor.py        # ตัวแก้ไขใน Clips Kitty �
 
 cd ui
 npm install
-$env:CLIPS_KITTY_EDITOR_DIR = "C:\clips-studio\build\editor"    # ที่ที่คำสั่งนั้นวางตัวแก้ไขไว้
 npm run dev        # เปิดแอปเดสก์ท็อป Clips Kitty
 ```
 
 - **Clips Kitty Editor:** เป็นส่วนหนึ่งของ Clips Kitty และ `py scripts/fetch_editor.py` จะวางไว้ในโฟลเดอร์ Clips Kitty
 - ให้พาธของโฟลเดอร์สั้น และอยู่นอก OneDrive เช่น `C:\clips-studio`
 - แอนติไวรัสหรือ Smart App Control อาจบล็อก `api.exe`, `ollama.exe` หรือตัวแก้ไข ถ้าส่วนไหนไม่ยอมเริ่ม ให้อนุญาตที่นั่น
-- ครั้งต่อไป ให้เปิด PowerShell ใน `C:\clips-studio` แล้วรันบรรทัด `Set-ExecutionPolicy`, `Activate.ps1` และ `$env:CLIPS_KITTY_EDITOR_DIR` อีกครั้ง จากนั้นรัน `cd ui` และ `npm run dev`
+- ครั้งต่อไป ให้เปิด PowerShell ใน `C:\clips-studio` แล้วรันบรรทัด `Set-ExecutionPolicy` และ `Activate.ps1` อีกครั้ง จากนั้นรัน `cd ui` และ `npm run dev`
 
 แอปจะเริ่มเอนจิน Python ของตัวเองโดยอัตโนมัติ วางลิงก์ใน **Dashboard** (แดชบอร์ด) กด *Generate clips* (สร้างคลิป) แล้วดูความคืบหน้าแบบสด
 

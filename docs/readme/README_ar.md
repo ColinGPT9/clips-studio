@@ -396,14 +396,13 @@ py scripts/fetch_editor.py        # المحرر داخل Clips Kitty، نحو 1
 
 cd ui
 npm install
-$env:CLIPS_KITTY_EDITOR_DIR = "C:\clips-studio\build\editor"    # المكان الذي وضع فيه ذلك الأمر المحرر
 npm run dev        # يفتح تطبيق Clips Kitty لسطح المكتب
 ```
 
 - **Clips Kitty Editor:** هو جزء من Clips Kitty، والأمر `py scripts/fetch_editor.py` يضعه في مجلد Clips Kitty.
 - اجعل مسار المجلد قصيرًا وخارج OneDrive، مثل `C:\clips-studio`.
 - قد يحظر برنامج مكافحة الفيروسات أو Smart App Control الملفات `api.exe` أو `ollama.exe` أو المحرر. إن لم يبدأ جزء ما، فاسمح له هناك.
-- في المرة التالية، افتح PowerShell في `C:\clips-studio`، وأعد تشغيل أسطر `Set-ExecutionPolicy` و`Activate.ps1` و`$env:CLIPS_KITTY_EDITOR_DIR`، ثم `cd ui` و`npm run dev`.
+- في المرة التالية، افتح PowerShell في `C:\clips-studio`، وأعد تشغيل سطرَي `Set-ExecutionPolicy` و`Activate.ps1`، ثم `cd ui` و`npm run dev`.
 
 يشغّل التطبيق محرّك Python الخاص به تلقائيًا. الصق رابطًا في **Dashboard** (لوحة التحكم)، واضغط *Generate clips* (توليد المقاطع)، وتابع التقدّم مباشرةً.
 
