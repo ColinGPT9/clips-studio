@@ -479,7 +479,7 @@ export default function Watch({
                       : key === 'sport'
                         ? t('Matches: goals, saves, cards and big chances from the crowd, the commentary and the scoreboard, and a 9:16 crop that follows the ball.')
                         : key === 'two_people'
-                          ? t('Keeps both people on screen, one above the other, instead of moving to whoever talks. Parts of a clip with one person are framed as usual. With Podcast on as well, this decides the framing.')
+                          ? t('Keeps both people on screen, one above the other, instead of moving to whoever talks. Parts with one person, or two too close together, are framed as usual. With Podcast on as well, this decides the framing.')
                           : undefined
                 }
               >

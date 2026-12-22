@@ -1338,7 +1338,7 @@ def test_a_tracked_clip_opens_from_the_source_with_no_base_render(env, monkeypat
     # The one lane at the 9:16 Fill size, cut and placed by the framing
     # (the stand-in editor keeps no lanes: tests/test_kitty_editor_reframe.py).
     (lanes, video, _captions), more = placed[0]
-    assert set(more) - {"app"} == {"reframe", "layers", "caption_lanes", "level"}
+    assert set(more) - {"app"} == {"reframe", "layers", "caption_lanes", "level", "caption_rows"}
     assert more["reframe"] == _rf_framing() and more["layers"] is None and more["caption_lanes"] == []
     assert Path(video) == Path(project["video_file"])
     assert [s["role"] for s in lanes] == ["picture"] and lanes[0]["scale"] == pytest.approx(3.160494)

@@ -388,7 +388,7 @@ export default function QueueItemSettings({
               wholeOff()
             }
           },
-          'Keeps both people on screen, one above the other, instead of moving to whoever talks. Parts of a clip with one person are framed as usual. With Podcast on as well, this decides the framing.',
+          'Keeps both people on screen, one above the other, instead of moving to whoever talks. Parts with one person, or two too close together, are framed as usual. With Podcast on as well, this decides the framing.',
           Boolean(channel?.presetLongform)
         )}
         {toggle(

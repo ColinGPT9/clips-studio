@@ -1671,13 +1671,14 @@ def _render_files(
         from video.caption_presets import normalize
 
         caption_style = normalize(caption_style)
+    from video import caption_presets
     from video import two_people as two_people_mod
 
-    # Captions the app itself put between the two boxes (Two people) start
-    # from their usual place again: this render says where they go.
-    app_placed = two_people_mod.placed_by_app(opts)
-    if app_placed:
+    # Captions the app itself put in a layout's own place start from their
+    # usual one again: this render says where they go.
+    if caption_presets.placed_by_app(opts):
         caption_style = {k: v for k, v in caption_style.items() if k != "y"}
+        opts = {k: v for k, v in opts.items() if k != "captions_placed"}
     # Where someone other than the main speaker talks, when the caption style
     # asks for them in a second colour (#126). Empty for every other clip.
     turns: list = []
@@ -1762,16 +1763,15 @@ def _render_files(
         """The words again with the captions centred at `y` (a share of the
         height), for a layout with a better place for them than the usual one
         (Dual blur, Two people), saved with the clip; in the `usual` stretches
-        (seconds) they stay at the usual one. Only captions still at
-        their usual place on a clip that has no caption style of its own: a
-        place a person chose is never moved."""
-        nonlocal ass_path, caption_style
-        if captions_on(config, opts) and (app_placed or not opts.get("caption_style")):
-            from video import caption_presets
-
+        (seconds) they stay at the usual one. Only captions still at their
+        usual place: one a person chose, or put back at the bottom after the
+        app had moved them ("captions_placed" says where to), is kept."""
+        nonlocal ass_path, caption_style, opts
+        if captions_on(config, opts) and "captions_placed" not in opts:
             style = caption_presets.normalize(caption_style)
             if style["position"] == "bottom" and style.get("y") is None:
                 caption_style = {**style, "y": y}
+                opts = {**opts, "captions_placed": y}
                 ass_path = text_file(caption_style, usual)
         return ass_path
 
@@ -1879,6 +1879,9 @@ def _render_files(
                     # Saved even when no shot has both, so a longer cut of the
                     # clip is looked at again.
                     people_kept = tracking.get("two_people") or {"v": two_people_mod.VERSION}
+                    if tracking.get("two_people"):
+                        # Which stretch of the video it is about: the editor checks.
+                        people_kept = {**people_kept, "start": round(candidate.start, 3)}
                     if tracking.get("two_people") and ass_path is not None:
                         # Clear of both faces: between the chin above and the head below.
                         ass_path = place_captions(people_kept["captions_y"], two_people_mod.usual_spans(people_kept))

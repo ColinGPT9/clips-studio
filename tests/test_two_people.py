@@ -45,20 +45,23 @@ def test_two_people_get_a_box_each_the_left_one_on_top():
     assert made["shots"] == [[0, 320]] and len(made["boxes"]) == 1
     top, bottom = made["boxes"][0]["picture"], made["boxes"][0]["picture2"]
     assert top["left"] < 0.02 and bottom["right"] < 0.02
-    # Each box is the editor's own crop, centred on that person.
+    # Each box is the editor's own crop, as large as it goes.
     _cx, cy, *_ = two_people._people(samples[0])[3]
-    assert top == two_people.box_crop(W, H, (0.25 * W, round(cy, 5) * H))
+    assert top == two_people.box_crop(W, H, (0.25 * W, cy * H))
 
 
 def test_two_near_each_other_get_smaller_boxes_that_keep_the_other_out():
     def crops(a, b, height=0.6):
         return _record(_samples(8, lambda _t: {1: _person(a, height=height), 2: _person(b, height=height)}), 8)
-    far, near = crops(0.25, 0.75)["boxes"][0], crops(0.4, 0.62)["boxes"][0]
+    far, near = crops(0.25, 0.75)["boxes"][0], crops(0.1, 0.32)["boxes"][0]
 
     def width(c):
         return 1 - c["left"] - c["right"]
     assert width(near["picture"]) < 0.75 * width(far["picture"])
-    assert 1 - near["picture"]["right"] < 0.62 and near["picture2"]["left"] > 0.4        # no face of the other
+    assert 1 - near["picture"]["right"] < 0.32 and near["picture2"]["left"] > 0.1        # no face of the other
+    # With room at the side a box slides away first, and stays as large as it was.
+    slid = crops(0.4, 0.62)["boxes"][0]["picture"]
+    assert width(slid) == pytest.approx(width(far["picture"]), abs=0.001) and 1 - slid["right"] < 0.62
     for c in near.values():                                                             # the box's shape, to the pixel
         assert width(c) * W * 960 == pytest.approx((1 - c["top"] - c["bottom"]) * H * 1080, abs=1.5)
     # Two faces so near the edge and so big that both boxes would show the same: Auto.
@@ -83,18 +86,57 @@ def test_each_camera_shot_decides_for_itself():
     assert [b is not None for b in made["boxes"]] == [True, False, True]
 
 
+def _twice(made, samples) -> int:
+    """Samples of the two-box shots where somebody's face is in both boxes."""
+    half, count = two_people.HEAD_WIDE / 2 * H / W, 0
+    for (a, b), boxes in zip(made["shots"], made["boxes"]):
+        for s in samples:
+            if boxes and a <= s["frame"] < b:
+                count += not two_people._nobody_twice(two_people._people(s), boxes, half)
+    return count
+
+
+def test_nobody_is_in_both_boxes_while_the_camera_moves():
+    """A handheld camera: both people drift across the picture together."""
+    def who(t):
+        sway = 0.12 * (1 if int(t) % 8 < 4 else -1) * (t % 4) / 4
+        return {1: _person(0.42 + sway, height=0.5), 2: _person(0.66 + sway, height=0.5)}
+    samples = _samples(24, who)
+    made = _record(samples, 24)
+    assert any(made["boxes"]) and _twice(made, samples) == 0
+    # A third person between the two counts too.
+    samples = _samples(8, lambda _t: {1: _person(0.3), 2: _person(0.5, height=0.5), 3: _person(0.7)})
+    assert _twice(_record(samples, 8) or {"shots": [], "boxes": []}, samples) == 0
+
+
+def test_auto_never_comes_in_for_a_moment_and_never_gives_way_to_a_double():
+    # Side by side for a second in the middle: no boxes hold there.
+    samples = _samples(14, lambda t: {1: _person(0.2 if not 6 < t < 7 else 0.5), 2: _person(0.75 if not 6 < t < 7 else 0.51)})
+    made = _record(samples, 14)
+    assert [b is not None for b in made["boxes"]] == [True, False, True] and _twice(made, samples) == 0
+    alone = made["shots"][1]
+    assert alone[1] - alone[0] >= two_people.SHORT_GAP * FPS
+
+
+def test_a_tall_video_stays_auto_which_shows_both():
+    samples = _samples(8, lambda _t: {1: _person(0.2), 2: _person(0.8)})
+    assert two_people.record({"mode": "track", "path": [(0.0, 0.5)], "face_y": 0.1}, samples, frames=256, fps=FPS,
+                             src_w=1080, src_h=1920) is None
+
+
 def test_the_same_person_keeps_the_box_inside_a_shot():
     """They walk past each other: each shot of the stretch still has person 1 on top."""
     samples = _samples(16, lambda t: {1: _person(0.2 + 0.6 * t / 16), 2: _person(0.8 - 0.6 * t / 16)})
     made = two_people.pairs(samples, 512, FPS)
     assert len(made) >= 2 and all(s["ids"] == (1, 2) for s in made)
-    assert made[0]["top"][0] < made[0]["bottom"][0] and made[-1]["top"][0] > made[-1]["bottom"][0]
+    assert made[0]["boxes"]["picture"]["left"] < made[0]["boxes"]["picture2"]["left"]
+    assert made[-1]["boxes"]["picture"]["left"] > made[-1]["boxes"]["picture2"]["left"]
 
 
 def test_someone_who_moves_too_far_gets_a_new_box_and_a_glance_away_does_not_end_it():
-    moving = _samples(12, lambda t: {1: _person(0.15 if t < 6 else 0.5), 2: _person(0.85)})
+    moving = _samples(12, lambda t: {1: _person(0.05 if t < 6 else 0.65), 2: _person(0.9)})
     made = two_people.pairs(moving, 384, FPS)
-    assert made[0]["start"] == 0 and len(made) == 2 and made[0]["end"] == made[1]["start"]
+    assert made[0]["start"] == 0 and len(made) == 2 and made[0]["end"] == made[1]["start"] and made[1]["end"] == 384
     away = _samples(10, lambda t: {1: _person(0.2), **({} if 4 < t < 4.6 else {2: _person(0.8)})})
     assert [(s["start"], s["end"]) for s in two_people.pairs(away, 320, FPS)] == [(0, 320)]
     # In the picture for a moment only: no flicker.
@@ -125,21 +167,23 @@ def test_what_auto_shows_between_them_follows_its_own_layout():
 
 def test_captions_go_between_the_chin_above_and_the_head_below():
     made = _record(_samples(8, lambda _t: {1: _person(0.2), 2: _person(0.8)}), 8)
-    pair = two_people.pairs(_samples(8, lambda _t: {1: _person(0.2), 2: _person(0.8)}), 256, FPS)[0]
+    people = two_people._people(_samples(1, lambda _t: {1: _person(0.2), 2: _person(0.8)})[0])
     top, bottom = made["boxes"][0]["picture"], made["boxes"][0]["picture2"]
 
     def on(y, crop):
         return 960 * (y - crop["top"]) / (1 - crop["top"] - crop["bottom"])
-    assert on(pair["top"][3], top) < made["captions_y"] * 1920 - 60
-    assert 960 + on(pair["bottom"][2], bottom) > made["captions_y"] * 1920 + 60
+    assert on(people[1][3], top) < made["captions_y"] * 1920 - 60
+    assert 960 + on(people[2][2], bottom) > made["captions_y"] * 1920 + 60
 
 
 def test_captions_stay_at_their_usual_place_where_one_person_is_alone(tmp_path):
     from core.models import ClipCandidate
+    from video import caption_presets
     from video.captions import build_captions
 
     made = _record(_samples(8, lambda t: {1: _person(0.2), 2: _person(0.8)} if t < 4 else {}, cuts=(4,)), 8)
-    assert two_people.usual_spans(made) == [(4.0, 8.0)] and two_people.usual_spans({"v": 1}) == []
+    early = 0.5 / FPS                       # with the picture, not a frame after it
+    assert two_people.usual_spans(made) == [(4.0 - early, 8.0 - early)] and two_people.usual_spans({"v": 1}) == []
     lines = [{"start": 1.0, "end": 2.0, "text": "both"}, {"start": 5.0, "end": 6.0, "text": "alone"}]
 
     def places(**more):
@@ -148,10 +192,15 @@ def test_captions_stay_at_their_usual_place_where_one_person_is_alone(tmp_path):
                 if line.startswith("Dialogue")]
     plain = places(style={"position": "bottom"})
     assert places(style={"position": "bottom", "y": 0.5}, usual=[(4.0, 8.0)]) == ["540,960", plain[1]]
+    # One that runs over the change moves with the picture.
+    lines = [{"start": 3.5, "end": 4.5, "text": "over"}]
+    assert places(style={"position": "bottom", "y": 0.5}, usual=[(4.0, 8.0)]) == ["540,960", plain[1]]
+    assert "0:00:03.50,0:00:04.00" in (tmp_path / "c.ass").read_text(encoding="utf-8")
     # The app's place, not a person's.
-    style = {"position": "bottom", "y": made["captions_y"]}
-    assert two_people.placed_by_app({"two_people": made, "caption_style": style})
-    assert not two_people.placed_by_app({"two_people": made, "caption_style": {**style, "y": 0.9}})
+    style = {"position": "bottom", "y": 0.47}
+    assert caption_presets.placed_by_app({"captions_placed": 0.47, "caption_style": style})
+    assert not caption_presets.placed_by_app({"captions_placed": 0.47, "caption_style": {**style, "y": 0.9}})
+    assert not caption_presets.placed_by_app({"caption_style": style})
 
 
 # ---- the picture ------------------------------------------------------------------------------
@@ -236,9 +285,9 @@ def test_off_nothing_changes(pipeline, tmp_path):
 def test_on_the_shots_are_saved_and_the_captions_move_between_them(pipeline, tmp_path):
     pipeline_mod, ran, _who = pipeline
     saved = _render(pipeline_mod, tmp_path, two_people=True, podcast=True)       # and it wins over Podcast
-    assert ran[0]["two_people"] == saved["two_people"] and saved["two_people"]["shots"] == [[0, 192]]
+    assert {**ran[0]["two_people"], "start": 10.0} == saved["two_people"] and saved["two_people"]["shots"] == [[0, 192]]
     assert "podcast" not in saved and "crop" not in saved
-    assert saved["caption_style"]["y"] == saved["two_people"]["captions_y"]
+    assert saved["caption_style"]["y"] == saved["captions_placed"] == saved["two_people"]["captions_y"]
     assert modes.shows_two_people(saved)
     # Not a clip a person edited: a re-run decides again.
     assert not pipeline_mod._edited(saved) and "two_people" in pipeline_mod._JOB_DECIDES
@@ -252,6 +301,21 @@ def test_a_clip_with_one_person_is_autos_captions_and_all(pipeline, tmp_path):
     assert not modes.shows_two_people(saved) and modes.two_people(saved)
 
 
+def test_the_apps_caption_place_is_never_kept_as_a_persons(pipeline, tmp_path):
+    """Made again without the layout that wanted it, or after an edit: the
+    usual place, or this render's."""
+    pipeline_mod, _ran, who = pipeline
+    saved = _render(pipeline_mod, tmp_path, two_people=True)
+    choice = {k: v for k, v in {**saved, "adjust": {"brightness": 0.05}}.items() if k not in pipeline_mod._JOB_DECIDES}
+    off = _render(pipeline_mod, tmp_path, choice)
+    assert off["caption_style"].get("y") is None and "captions_placed" not in off
+    on = _render(pipeline_mod, tmp_path, choice, two_people=True)
+    assert on["caption_style"]["y"] == on["captions_placed"] == saved["captions_placed"]
+    who["now"] = lambda _t: {1: _person(0.5)}
+    alone = _render(pipeline_mod, tmp_path, saved)
+    assert alone["two_people"] == {"v": 1} and alone["caption_style"].get("y") is None
+
+
 def test_a_persons_own_choices_win(pipeline, tmp_path):
     pipeline_mod, ran, _who = pipeline
     _render(pipeline_mod, tmp_path, {"crop": "center"}, two_people=True)
@@ -261,8 +325,12 @@ def test_a_persons_own_choices_win(pipeline, tmp_path):
         assert saved["caption_style"]["position"] == style["position"]
         assert saved["caption_style"].get("y") == style.get("y")
     # Bottom, picked on the clip itself after it was made: it stays there.
-    saved = _render(pipeline_mod, tmp_path, {"two_people": {"v": 1}, "caption_style": {"position": "bottom"}})
+    saved = _render(pipeline_mod, tmp_path, {"two_people": {"v": 1}, "captions_placed": 0.47,
+                                             "caption_style": {"position": "bottom"}})
     assert saved["caption_style"].get("y") is None and saved["two_people"]["shots"]
+    # Only restyled while one person was in it, then trimmed to where both are: between them.
+    saved = _render(pipeline_mod, tmp_path, {"two_people": {"v": 1}, "caption_style": {"size": "large"}})
+    assert saved["caption_style"]["y"] == saved["captions_placed"]
 
 
 # ---- the job ---------------------------------------------------------------------------------------
@@ -301,7 +369,8 @@ def test_the_editor_opens_it_as_two_boxes_with_the_clips_own_crops(tmp_path, mon
     monkeypatch.setattr(reframe, "lead", lambda _s: 0.0)
     samples = _samples(12, lambda t: {1: _person(0.2), 2: _person(0.8)} if t < 4 else {1: _person(0.2)}, cuts=(4,))
     record = _record(samples, 12, {"mode": "track", "path": [(0.0, 0.3), (12.0, 0.3)], "face_y": 0.1})
-    opts = {"two_people": record, "caption_style": {"position": "bottom", "y": record["captions_y"]}}
+    opts = {"two_people": record, "captions_placed": record["captions_y"],
+            "caption_style": {"position": "bottom", "y": record["captions_y"]}}
     config = {"clips": {"vertical": True}}
     assert sections.layout_of(opts, None, config) == {"kind": "framing", "crop": "two_boxes"}
     assert sections.mode(opts, None, config) == "two_boxes"
@@ -338,13 +407,26 @@ def test_the_editor_opens_it_as_two_boxes_with_the_clips_own_crops(tmp_path, mon
     # Captions: between the boxes, and at their usual place where one person is alone.
     timeline = project["timelines"][0]
     timeline["tracks"].append({"id": "w", "kittyCaptions": True})
+    rows = reframe.caption_rows(opts, config, framing=framing)
+    assert rows["usual"] > 0.2 and rows["row"] == rows["ours"][0] <= 0.0
     timeline["clips"] += [{"id": f"w{n}", "trackId": "w", "kind": "text", "text": {"content": "hi"}, "start": at,
-                           "duration": 1.0, "offsetY": 0.0} for n, at in enumerate((1.0, 6.0))]
+                           "duration": 1.0, "offsetY": row}
+                          for n, (at, row) in enumerate(((1.0, rows["row"]), (6.0, rows["row"]), (2.5, 0.1)))]
     monkeypatch.setattr("kitty_editor.languages.caption_items",
                         lambda tl, _m: [c for c in tl["clips"] if c["kind"] == "text"])
-    assert reframe.usual_captions(timeline, framing, None, ["m1"]) == 1
-    assert [c["offsetY"] for c in timeline["clips"] if c["kind"] == "text"] == [0.0, framing["usual_row"]]
-    assert framing["usual_row"] > 0.2
+
+    def places():
+        return [c["offsetY"] for c in timeline["clips"] if c["kind"] == "text"]
+    assert reframe.place_captions(timeline, rows, framing, None, ["m1"]) == 1
+    assert places() == [rows["row"], rows["usual"], 0.1]                    # one a person moved stays
+    # Center: all at the usual place; and Dual blur, in its band.
+    assert reframe.place_captions(timeline, reframe.caption_rows(opts, config), None, None, ["m1"]) == 1
+    assert places() == [rows["usual"], rows["usual"], 0.1]
+    dual = reframe.caption_rows(opts, config, gaming={"preset": "dual_blur", "cam": [0, 0.7, 0.3, 0.3]}, size=(W, H))
+    assert reframe.place_captions(timeline, dual, None, None, ["m1"]) == 2 and places()[0] == dual["row"] < 0
+    # A place of the person's own, or back at the bottom by them: never moved.
+    assert reframe.caption_rows({"caption_style": {"position": "top"}}, config) is None
+    assert reframe.caption_rows({"captions_placed": 0.4, "caption_style": {"position": "bottom"}}, config) is None
     # Another layout after it, and back: the same again.
     sections.place(project, lanes, ["m1"], mint)
     reframe.tag(project, lanes, framing)
@@ -374,8 +456,55 @@ def test_a_cut_clip_is_looked_at_again_on_the_sources_clock(tmp_path, monkeypatc
     asked = []
     monkeypatch.setattr(reframe, "_look_again", lambda _s, _c, _h, start, length: asked.append((start, length)) or record)
     kept = {"two_people": record}
-    for opts, times in ((kept, 0), ({**kept, "edit": {"keep": [[0, 5]]}}, 1)):
+    moved = {"two_people": {**record, "start": 47.5}}           # as long, from another moment
+    for opts, times in ((kept, 0), ({"two_people": {**record, "start": 50.0}}, 0), (moved, 1),
+                        ({**kept, "edit": {"keep": [[0, 5]]}}, 1)):
         asked.clear()
         reframe.prepare("two_boxes", {"path": None}, opts, {}, tmp_path / "s.mp4", tmp_path, size=(W, H),
                         start=50.0, length=12.0, fps="32/1")
         assert len(asked) == times
+
+
+# ---- a clip made again with a new start or end -------------------------------------------------------
+
+def test_a_trimmed_clip_keeps_this_renders_shots_and_caption_place(tmp_path, monkeypatch):
+    pytest.importorskip("cv2")
+    from types import SimpleNamespace
+
+    from core import pipeline
+    from core.state import StateDB
+    from server import jobs
+
+    db = StateDB(tmp_path / "state.db")
+    db.conn.execute("INSERT INTO videos (video_id, title, status, created_at, updated_at) "
+                    "VALUES ('v1', 't', 'done', '2026-01-01', '2026-01-01')")
+    placed = {"captions_placed": 0.46, "caption_style": {"position": "bottom", "y": 0.46}}
+    clip_id = db.add_clip("v1", 1.0, 7.0, 90, "hook", status="queued", render_opts=json.dumps(
+        {"two_people": {"v": 1, "shots": [[0, 9]], "boxes": [None]}, **placed}))
+    for name, words in (("downloads/v1.mp4", "source"), ("transcripts/v1.json", '{"segments": []}')):
+        (tmp_path / name).parent.mkdir()
+        (tmp_path / name).write_text(words, encoding="utf-8")
+    now: dict = {}
+
+    def render(_s, _c, _w, clip_dir, *_a):
+        clip_dir.mkdir(parents=True, exist_ok=True)
+        (clip_dir / "clip.mp4").write_bytes(b"clip")
+        return clip_dir / "clip.mp4", json.dumps(now)
+    monkeypatch.setattr(pipeline, "_render_files", render)
+    monkeypatch.setattr(jobs.broadcaster, "publish", lambda _e: None)
+    job = SimpleNamespace(config={"paths": {"data_dir": str(tmp_path)}, "clips": {"outro": False}})
+
+    def saved(made, **window):
+        now.clear()
+        now.update(made)
+        row = db.conn.execute("SELECT id FROM clips").fetchone()
+        jobs.Worker._rerender_clip(job, db, {"clip_id": row["id"], **window})
+        return json.loads(db.conn.execute("SELECT render_opts FROM clips").fetchone()["render_opts"])
+    assert clip_id
+    both = {"two_people": {"v": 1, "shots": [[0, 17], [17, 122]], "boxes": [None, {}], "start": 3.0},
+            "captions_placed": 0.47, "caption_style": {"position": "bottom", "y": 0.47}}
+    assert saved(both, start=3.0, end=9.0) == both
+    # One person now: neither the old shots nor the old place are left.
+    alone = saved({"two_people": {"v": 1}, "caption_style": {"position": "bottom"}}, end=5.0)
+    assert alone == {"two_people": {"v": 1}, "caption_style": {"position": "bottom"}}
+    db.close()

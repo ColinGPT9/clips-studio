@@ -5,14 +5,17 @@ Auto shows one person at a time and moves to whoever talks. With Two people
 chosen, a clip is tracked exactly as Auto tracks it (video/tracker.py), and
 from what the tracker saw at each sample the clip is cut into shots:
 
-- a camera cut always starts one; inside a long one, a stretch both people
-  stay on screen is one, and so is the stretch after one of them moved too
-  far for their box (a box never moves inside a shot);
+- a camera cut always starts one; inside a long one, a stretch two boxes can
+  show both people in is one (a box never moves inside a shot), and the next
+  starts where they no longer can: one of them left, or the people or the
+  camera moved too far;
 - a shot with two people is two crops of the source, each filling half the
   Short: the person on the left on top. Inside one camera shot the same
   person keeps the same box;
-- a shot with one person or none, or two too close to tell apart, is framed
-  as Auto frames it, so nobody is shown twice.
+- nobody is shown twice. Each crop keeps its own person's face and leaves the
+  other's out: it slides away from them, then gets smaller. Where that can't
+  be done, and in a shot with one person or none, the shot is framed as Auto
+  frames it.
 
 A clip with no shot of two people IS Auto: analyze() hands back the tracker's
 own answer and no record, and it renders as it always did.
@@ -40,21 +43,24 @@ MIN_AREA_SHARE = 0.2            # of the biggest person's area
 # Stretches, in seconds.
 LOOK = 2.0                      # two people are "there" when both are seen through most of this long
 LOOK_SHARE = 0.7
-GONE = 1.0                      # unseen (or side by side) this long, one of them has left
+GONE = 1.0                      # unseen this long, one of them has left
 SHORTEST = 2.0                  # two boxes for less than this is a flicker, unless the whole camera shot is that short
 SHORT_GAP = 1.5                 # nor does Auto come in for less than this between two of them
-# Two people near each other get smaller crops, so neither is seen again in
-# the other's box: never under this share of the frame's height, nor too
-# small for the person's own head. Two crops that still show mostly the same
-# picture (more than ALIKE of it) are no split at all.
-CLOSEST = 0.5
-HEAD_ROOM = 1.9                 # a crop is at least this many heads tall
-ALIKE = 0.65
-# How far a person may move inside one box, as shares of the frame: past it
-# the shot is cut and the box placed again.
-DRIFT_X, DRIFT_Y = 0.28, 0.34
+# A crop is never under this share of the frame's height, nor too small for
+# its person's own head: at least this many heads tall.
+CLOSEST = 0.4
+HEAD_ROOM = 1.9
+OFF_CENTRE = 0.2                # a person is at most this share of the crop's width from its middle
+HEAD_WIDE = 0.9                 # a head's width, of the tracker's head height
+# A face counts as seen in the other's box once the middle of it is (the eyes
+# and the nose): these shares of its width and height.
+SEEN_WIDE, SEEN_TALL = 0.25, 0.2
+# Its own person may be cut by a box in at most this share of a stretch (a
+# lean, a turn).
+CUT_SHARE = 0.08
 JUMP = 0.05                     # Auto's crop moving this share of the width between two keys: a cut
-MIN_SHOT = 0.4                  # s: Auto's cuts closer than this are one
+MIN_SHOT = 0.4                  # s: Auto's cuts closer than this are one, and a camera shot shorter is Auto's
+CAPTION_HALF = 0.035            # half a caption's height with some air, of the Short's
 FACE_SAFE = 0.25                # video/cropper.py: a face higher than this gets the 4:5 picture
 
 
@@ -172,72 +178,112 @@ def _pair_at(seen: list, i: int, end: int, look: int, keep: frozenset) -> tuple 
     return best[1:] if best else None
 
 
-def _run(seen: list, i: int, end: int, pair: tuple, gone: int) -> int:
-    """One past the last sample the pair can be shown at from sample i with
-    boxes that stand still."""
-    a, b = pair
-    spans = {tid: [1.0, 0.0, 1.0, 0.0] for tid in pair}
-    last = i
-    for j in range(i, end):
+def _spread(values: list) -> tuple[float, float]:
+    """Between where they usually are: the odd sample out at either end left out."""
+    ordered = sorted(values)
+    n = len(ordered) - 1
+    return ordered[round(0.05 * n)], ordered[round(0.95 * n)]
+
+
+def _crop(own: list, other: list, src_w: int, src_h: int) -> dict:
+    """The crop that shows `own` (one person's samples) without `other`'s
+    face, as large as it can be: slid away from them first, then smaller."""
+    half = HEAD_WIDE / 2 * src_h / src_w                    # a head's half width, for its height
+    mirrored = _median([p[0] for p in own]) > _median([p[0] for p in other])
+
+    def across(p: tuple) -> float:                          # as if the other one were on the right
+        return 1 - p[0] if mirrored else p[0]
+    head = _median([p[3] - p[2] for p in own])
+    low, _ = _spread([across(p) - half * (p[3] - p[2]) for p in own])
+    _, high = _spread([across(p) + half * (p[3] - p[2]) for p in own])
+    top, _ = _spread([p[2] for p in own])
+    _, chin = _spread([p[3] for p in own])
+    limit, _ = _spread([across(p) - half * (p[3] - p[2]) for p in other])
+    middle, air = (low + high) / 2, 0.3 * half * head
+    wide = OUT_W / BOX_H * src_h / src_w                    # a crop's width as a share of the frame, for its height
+    most = min(SPLIT_TIGHTNESS, 1 / wide)
+    least = min(most, max(CLOSEST, HEAD_ROOM * head, chin - top + 0.5 * head, (high - low + 2 * air) / wide))
+    tall = most
+    while True:
+        last = tall <= least + 1e-9
+        inner = high + air if last else max(high + air, middle + (0.5 - OFF_CENTRE) * tall * wide)
+        right = max(min(middle + tall * wide / 2, max(limit, inner)), tall * wide)
+        right = min(right, 1.0)
+        if last or right <= limit:
+            break
+        tall = max(least, tall - 0.04)
+    x = right - tall * wide / 2
+    if tall < most:
+        tall = max(16, int(tall * src_h / 16)) * 16 / src_h          # 9:8 to the pixel, as the box is
+    return box_crop(src_w, src_h, ((1 - x if mirrored else x) * src_w, (top + chin) / 2 * src_h), tall)
+
+
+def _seen_in(p: tuple, crop: dict, half: float, wide: float = 1.0, tall: float = 1.0) -> bool:
+    """Whether a person's face is in a crop, or as much of it as the frame
+    has: the middle `wide` of its width and `tall` of its height."""
+    reach, lift = half * (p[3] - p[2]) * wide, (p[3] - p[2]) * (1 - tall) / 2
+    return (crop["left"] <= max(p[0] - reach, 0.0) + 0.004 and 1 - crop["right"] >= min(p[0] + reach, 1.0) - 0.004
+            and crop["top"] <= max(p[2] + lift, 0.0) + 0.02 and 1 - crop["bottom"] >= min(p[3] - lift, 1.0) - 0.01)
+
+
+def _nobody_twice(sample: dict, boxes: dict, half: float) -> bool:
+    return not any(all(_seen_in(p, boxes[role], half, SEEN_WIDE, SEEN_TALL) for role in ("picture", "picture2"))
+                   for p in sample.values())
+
+
+def _own_cut(sample: dict, boxes: dict, ids: tuple, half: float) -> bool:
+    return any(tid in sample and not _seen_in(sample[tid], boxes[role], half)
+               for tid, role in zip(ids, ("picture", "picture2")))
+
+
+def _fit(stretch: list, ids: tuple, src_w: int, src_h: int) -> dict | None:
+    """The two crops (`ids`: the top person, the bottom one) that stand still
+    through a stretch, or None when somebody would be seen twice in it or one
+    of the two be cut by their own box."""
+    where = [[s[tid] for s in stretch if tid in s] for tid in ids]
+    if not all(where):
+        return None
+    half = HEAD_WIDE / 2 * src_h / src_w
+    boxes = {"picture": _crop(where[0], where[1], src_w, src_h), "picture2": _crop(where[1], where[0], src_w, src_h)}
+    if not all(_nobody_twice(s, boxes, half) for s in stretch):
+        return None
+    cut = sum(_own_cut(s, boxes, ids, half) for s in stretch)
+    return boxes if cut <= CUT_SHARE * len(stretch) else None
+
+
+def _run(seen: list, i: int, end: int, ids: tuple, look: int, gone: int, src: tuple) -> tuple[int, dict] | None:
+    """How far two boxes that stand still can show the pair from sample i on:
+    (one past the last sample, the boxes)."""
+    half = HEAD_WIDE / 2 * src[1] / src[0]
+    j = min(end, i + look)
+    boxes = _fit(seen[i:j], ids, *src)
+    if boxes is None:
+        return None
+    last = max(n for n in range(i, j) if all(tid in seen[n] for tid in ids))
+    while j < end:
         s = seen[j]
-        for tid in pair:
-            if tid in s:
-                x0, x1, y0, y1 = spans[tid]
-                x, y = s[tid][:2]
-                x0, x1, y0, y1 = min(x0, x), max(x1, x), min(y0, y), max(y1, y)
-                if x1 - x0 > DRIFT_X or y1 - y0 > DRIFT_Y:
-                    return j
-                spans[tid] = [x0, x1, y0, y1]
-        if a in s and b in s and abs(s[a][0] - s[b][0]) >= 0.75 * MIN_SEPARATION:
+        if not _nobody_twice(s, boxes, half) or _own_cut(s, boxes, ids, half):
+            again = _fit(seen[i:j + 1], ids, *src)
+            if again is None:
+                break
+            boxes = again
+        if all(tid in s for tid in ids):
             last = j
         elif j - last >= gone:
-            return last + 1
-    return end if end - last <= gone else last + 1
-
-
-def _middle(values: list) -> float:
-    """The middle of where someone was: between the ends of their usual
-    places, so a person who moves stays inside the box both ways."""
-    ordered = sorted(values)
-    n = len(ordered) - 1
-    return (ordered[round(0.05 * n)] + ordered[round(0.95 * n)]) / 2
-
-
-def _moves(values: list) -> float:
-    """How far someone goes either side of the middle of where they were."""
-    ordered = sorted(values)
-    n = len(ordered) - 1
-    return (ordered[round(0.95 * n)] - ordered[round(0.05 * n)]) / 2
-
-
-def _boxes(stretch: dict, src_w: int, src_h: int) -> dict | None:
-    """A stretch's two crops, small enough that each person stays out of the
-    other's box where they can; None when the two would show mostly the same
-    picture."""
-    apart = abs(stretch["top"][0] - stretch["bottom"][0])
-    wide = BOX_H / OUT_W * 2 * src_w / src_h             # a crop's half width as a share of the frame -> its height
-    out = {}
-    for box, role in (("top", "picture"), ("bottom", "picture2")):
-        x, y, head, chin = stretch[box]
-        needs = max(CLOSEST, HEAD_ROOM * (chin - head), (stretch[f"{box}_moves"] + 0.06) * wide)
-        tight = max(needs, (apart - 0.05) * wide)
-        if tight < SPLIT_TIGHTNESS:
-            tight = max(16, int(tight * src_h / 16)) * 16 / src_h        # 9:8 to the pixel, as the box is
-        out[role] = box_crop(src_w, src_h, (x * src_w, y * src_h), min(tight, SPLIT_TIGHTNESS))
-    a, b = out["picture"], out["picture2"]
-    share = 1.0
-    for low, high in (("left", "right"), ("top", "bottom")):
-        both = min(1 - a[high], 1 - b[high]) - max(a[low], b[low])
-        share *= max(0.0, both) / min(1 - a[low] - a[high], 1 - b[low] - b[high])
-    return None if share > ALIKE else out
+            j = last + 1
+            break
+        j += 1
+    return j, _fit(seen[i:j], ids, *src) or boxes
 
 
 def pairs(samples: list, frames: int, fps: float) -> list[dict]:
-    """The stretches of the clip that show two people: [{"start", "end"
-    (frames, end not included), "top", "bottom": (centre x, centre y, head
-    top, chin)}], shares of the frame, in order and never overlapping."""
+    """The stretches of the clip that show two people, in order and never
+    overlapping: [{"start", "end" (frames, end not included), "ids" (the top
+    person's track, the bottom one's), "boxes": {"picture", "picture2"} (the
+    top and the bottom crop)}]."""
     if len(samples) < 2:
         return []
+    src = samples[0]["size"]
     step = max(1, samples[1]["frame"] - samples[0]["frame"])
     rate = fps / step                                   # samples a second
     look, gone = max(2, round(LOOK * rate)), max(1, round(GONE * rate))
@@ -249,72 +295,103 @@ def pairs(samples: list, frames: int, fps: float) -> list[dict]:
             continue
         shot_a = 0 if first == 0 else int(samples[first]["cut"])
         shot_b = frames if end == len(samples) else int(samples[end]["cut"])
+        if shot_b - shot_a < MIN_SHOT * fps:
+            continue
         shortest = min(SHORTEST * fps, 0.75 * (shot_b - shot_a))
+
+        def at(n: int, first=first, end=end, shot_a=shot_a, shot_b=shot_b) -> int:
+            return shot_a if n <= first else shot_b if n >= end else int(samples[n]["frame"])
         shot: list[dict] = []
-        boxes: dict = {}                                # track id -> "top" / "bottom" in this shot
+        kept: dict = {}                                 # track id -> its place in this shot, 0 on top
         i = first
         while i < end:
-            pair = _pair_at(seen, i, end, look, frozenset(boxes))
-            if pair is None:
+            pair = _pair_at(seen, i, end, look, frozenset(kept))
+            ran = None
+            if pair is not None:
+                window = seen[i:min(end, i + look)]
+                ids = tuple(sorted(pair, key=lambda tid: _median([s[tid][0] for s in window if tid in s])))
+                if (kept.get(ids[0]), kept.get(ids[1])) == (1, 0):
+                    ids = ids[::-1]                     # the same two people stay in their boxes
+                ran = _run(seen, i, end, ids, look, gone, src)
+            if ran is None or at(ran[0]) - at(i) < shortest:
                 i += 1
                 continue
-            j = max(i + 1, _run(seen, i, end, pair, gone))
-            a = shot_a if i == first else samples[i]["frame"]
-            b = shot_b if j >= end else samples[j]["frame"]
-            if b - a < shortest:
-                i += 1
-                continue
-            where = {tid: [s[tid] for s in seen[i:j] if tid in s] for tid in pair}
-            left, right = sorted(pair, key=lambda tid: _median([p[0] for p in where[tid]]))
-            if boxes.get(left) == "bottom" and boxes.get(right) == "top":
-                left, right = right, left               # the same two people stay in their boxes
-            boxes = {left: "top", right: "bottom"}
-            shot.append({"start": int(a), "end": int(b), "ids": (left, right), **{
-                box: tuple(round(_middle([p[k] for p in where[tid]]), 5) for k in range(4))
-                for tid, box in boxes.items()}, **{
-                f"{box}_moves": round(_moves([p[0] for p in where[tid]]), 5) for tid, box in boxes.items()}})
-            i = j
-        # Auto for a moment before, between or after them would only flicker.
-        gap = SHORT_GAP * fps
-        for n, stretch in enumerate(shot):
-            before = shot[n - 1]["end"] if n else shot_a
-            if stretch["start"] - before < gap:
-                stretch["start"] = before
-        if shot and shot_b - shot[-1]["end"] < gap:
-            shot[-1]["end"] = shot_b
-        out += shot
+            kept = {ids[0]: 0, ids[1]: 1}
+            shot.append({"from": i, "to": ran[0], "ids": ids, "boxes": ran[1]})
+            i = ran[0]
+        out += [{"start": at(s["from"]), "end": at(s["to"]), "ids": s["ids"], "boxes": s["boxes"]}
+                for s in _settled(shot, seen, first, end, at, SHORT_GAP * fps, shortest, src)]
     return out
 
 
-def _captions_y(stretches: list, boxes: list) -> float:
-    """The middle of the gap between the top person's chin and the bottom
-    person's head, over every stretch, as a share of the Short's height; the
-    line between the boxes when there is no such gap."""
-    def on_box(y: float, crop: dict) -> float:
-        return BOX_H * (y - crop["top"]) / (1 - crop["top"] - crop["bottom"])
+def _settled(shot: list, seen: list, first: int, end: int, at, gap: float, shortest: float, src: tuple) -> list:
+    """A camera shot's stretches without Auto coming in for a moment before,
+    between or after them: the stretch beside so short a gap takes it in when
+    its boxes hold there too, else gives way until Auto has long enough."""
+    half = HEAD_WIDE / 2 * src[1] / src[0]
 
-    chin = max(on_box(s["top"][3], b["picture"]) for s, b in zip(stretches, boxes))
-    head = min(BOX_H + on_box(s["bottom"][2], b["picture2"]) for s, b in zip(stretches, boxes))
-    middle = (chin + head) / 2 if head > chin else BOX_H
-    return round(min(max(middle / OUT_H, 0.42), 0.58), 4)
+    def holds(stretch: dict, a: int, b: int) -> bool:
+        part = seen[a:b]
+        return (all(_nobody_twice(s, stretch["boxes"], half) for s in part)
+                and sum(_own_cut(s, stretch["boxes"], stretch["ids"], half) for s in part) <= CUT_SHARE * len(part))
+    out: list[dict] = []
+    for stretch in shot:
+        before = out[-1]["to"] if out else first
+        if before < stretch["from"] and at(stretch["from"]) - at(before) < gap:
+            if holds(stretch, before, stretch["from"]):
+                stretch["from"] = before
+            elif out and holds(out[-1], before, stretch["from"]):
+                out[-1]["to"] = stretch["from"]
+            else:
+                while stretch["from"] < stretch["to"] and at(stretch["from"]) - at(before) < gap:
+                    stretch["from"] += 1
+        if at(stretch["to"]) - at(stretch["from"]) >= shortest:
+            out.append(stretch)
+    if out and out[-1]["to"] < end and at(end) - at(out[-1]["to"]) < gap:
+        if holds(out[-1], out[-1]["to"], end):
+            out[-1]["to"] = end
+        else:
+            while out[-1]["to"] > out[-1]["from"] and at(end) - at(out[-1]["to"]) < gap:
+                out[-1]["to"] -= 1
+            if at(out[-1]["to"]) - at(out[-1]["from"]) < shortest:
+                out.pop()
+    return out
 
 
-def placed_by_app(opts: dict | None) -> bool:
-    """Whether a clip's captions are between the two boxes because the app
-    put them there, not a person: at the record's own place."""
-    record, style = (opts or {}).get("two_people"), (opts or {}).get("caption_style")
-    return bool(isinstance(record, dict) and isinstance(style, dict) and record.get("captions_y") is not None
-                and style.get("y") == record["captions_y"])
+def _captions_y(samples: list, stretches: list, src_w: int, src_h: int) -> float:
+    """The caption line's place, as a share of the Short's height: around the
+    line between the boxes, where it covers the fewest faces through the
+    shots that show both, and as far from the chin above and the head below
+    as it can be."""
+    half = HEAD_WIDE / 2 * src_h / src_w
+    faces: list[list] = []                              # per sample, each face's top and chin on the Short
+    for stretch in stretches:
+        for sample in samples:
+            if not stretch["start"] <= sample["frame"] < stretch["end"]:
+                continue
+            here = []
+            for n, role in enumerate(("picture", "picture2")):
+                crop = stretch["boxes"][role]
+                tall = 1 - crop["top"] - crop["bottom"]
+                here += [tuple((n + min(max((y - crop["top"]) / tall, 0.0), 1.0)) / 2 for y in p[2:4]) for p in _people(sample).values()
+                         if crop["left"] < p[0] + half * (p[3] - p[2]) and p[0] - half * (p[3] - p[2]) < 1 - crop["right"]]
+            faces.append(here)
+
+    def covered(y: float) -> tuple:
+        clear = [min((max(top - y, y - chin) for top, chin in here), default=1.0) for here in faces]
+        return sum(c < CAPTION_HALF for c in clear), -min(_spread(clear)[0], 0.1) if clear else 0.0, abs(y - 0.5)
+    return min((n / 200 for n in range(84, 117)), key=covered)
 
 
 def usual_spans(record: dict | None) -> list[tuple[float, float]]:
     """Where in the clip (seconds) captions go to their usual place: the shots
     framed as Auto, where the line between the two boxes would be someone's
-    face."""
+    face. Each edge is half a frame early, so a caption changes place with
+    the picture."""
     if not (record or {}).get("shots"):
         return []
     fps = float(record["fps"])
-    return [(a / fps, b / fps) for (a, b), box in zip(record["shots"], record["boxes"]) if box is None]
+    return [(max(0.0, a - 0.5) / fps, (b - 0.5) / fps) for (a, b), box in zip(record["shots"], record["boxes"]) if box is None]
 
 
 # ---- a clip ----------------------------------------------------------------------------------
@@ -372,28 +449,25 @@ def record(tracking: dict, samples: list, *, frames: int, fps: float, src_w: int
     "boxes" (per shot {"picture", "picture2"}: the top and the bottom crop,
     or None: as Auto), "captions_y"} and "region" for that layout. None when
     no shot shows two people."""
-    found, crops = [], []
-    for stretch in pairs(samples, frames, fps):
-        crop = _boxes(stretch, src_w, src_h)
-        if crop is not None:
-            found.append(stretch)
-            crops.append(crop)
+    auto = _auto(tracking, src_w, src_h)
+    if auto["crop_w"] >= src_w and "region" not in auto:
+        return None                     # a tall picture: Auto shows all of its width, so both people already
+    found = pairs(samples, frames, fps)
     if not found:
         return None
-    auto = _auto(tracking, src_w, src_h)
     shots, boxes, keys, at = [], [], [], 0
-    for stretch, crop in [*zip(found, crops), ({"start": frames, "end": frames}, None)]:
+    for stretch in [*found, {"start": frames, "end": frames, "boxes": None}]:
         if stretch["start"] > at:
             parts, more = _solo(auto, at, stretch["start"], fps, src_w)
             shots += parts
             boxes += [None] * len(parts)
             keys += more
-        if crop is not None:
+        if stretch["boxes"] is not None:
             shots.append([stretch["start"], stretch["end"]])
-            boxes.append(crop)
+            boxes.append(stretch["boxes"])
         at = stretch["end"]
     return {"v": VERSION, "layout": auto["layout"], "src": [src_w, src_h], "crop_w": auto["crop_w"], "fps": fps,
-            "frames": frames, "keys": keys, "shots": shots, "boxes": boxes, "captions_y": _captions_y(found, crops),
+            "frames": frames, "keys": keys, "shots": shots, "boxes": boxes, "captions_y": _captions_y(samples, found, src_w, src_h),
             **({"region": auto["region"]} if "region" in auto else {})}
 
 

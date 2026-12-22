@@ -614,11 +614,14 @@ def build_captions(
                 continue
         # A safe zone: a word too wide for the safe area shrinks its caption.
         fit = _fit_scale(text, look, canvas) if zoned else None
-        at = place
-        if usual and any(a <= (start + end) / 2 < b for a, b in usual):
-            at = place.replace(f"\\pos({look['x']},{look['y']})", named)
-        dialogue.append(f"Dialogue: 0,{_ass_time(start)},{_ass_time(end)},{_EVENT_TEXT}"
-                        f"{{{_scale_tag(fit)}{at}{tint}}}{text}")
+        # A caption that runs over a change of place is two events.
+        edges = [start, *sorted({t for span in usual or () for t in span if start < t < end}), end]
+        for a, b in zip(edges, edges[1:]):
+            at = place
+            if any(p <= (a + b) / 2 < q for p, q in usual or ()):
+                at = place.replace(f"\\pos({look['x']},{look['y']})", named)
+            dialogue.append(f"Dialogue: 0,{_ass_time(a)},{_ass_time(b)},{_EVENT_TEXT}"
+                            f"{{{_scale_tag(fit)}{at}{tint}}}{text}")
 
     if not dialogue:
         return None

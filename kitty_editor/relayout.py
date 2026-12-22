@@ -15,8 +15,9 @@ editor's window holds the project while it is shown:
   closed for a few seconds): the main lane is pointed at the new video
   (the source, or Auto's base), its pieces' times moved between the two
   clocks, the old section lanes taken off and the new ones placed. Only
-  picture lanes change: cuts, speed, captions, titles, music and language
-  tabs stay as they are.
+  picture lanes change: cuts, speed, titles, music and language tabs stay as
+  they are, and the captions too, except that those nobody moved go where
+  the layout wants them (reframe.py caption_rows).
 
 Standard library only when imported (kitty_editor/__init__.py).
 """
@@ -117,6 +118,7 @@ def prepare(data_dir, project_id: str, body: dict, *, row, config: dict, progres
     # so a layout from the source levels it too (transform).
     pending = {"layout": choice, "start": start, "length": length,
                "level": bool(opts.get("normalize_audio", True))}
+    heads = None
     if choice["kind"] == "gaming":
         settings = choice["gaming"]
         cached = manifest.get("heads") if isinstance(manifest.get("heads"), dict) else {}
@@ -161,6 +163,10 @@ def prepare(data_dir, project_id: str, body: dict, *, row, config: dict, progres
         os.replace(made, target)
         pending.update(video=str(target), clock="base", lanes=sections.framing_specs("track", 1080, 1920),
                        base_key=build.base_key(auto_row, config, data_dir))
+    from kitty_editor.reframe import caption_rows
+
+    pending["caption_rows"] = caption_rows(
+        opts, config, gaming=choice.get("gaming"), heads=heads, framing=pending.get("reframe"), size=(width, height))
     if pending.get("clock") == "source" and pending["level"]:
         # One gain for the whole clip, measured here once, so every piece
         # (and every piece a cut makes later) gets the same (transform).
@@ -220,7 +226,7 @@ def _clock(manifest: dict) -> str:
 
 # The manifest fields a layout change sets, which an undo in the editor puts
 # back (kitty_editor/live.py reconcile).
-FIELDS = ("layout", "video_file", "clock", "base_key", "notes")
+FIELDS = ("layout", "video_file", "clock", "base_key", "notes", "caption_row")
 
 
 def transform(project: dict, pending: dict, manifest: dict, mint, *, video_ids: list) -> dict:
@@ -252,6 +258,13 @@ def transform(project: dict, pending: dict, manifest: dict, mint, *, video_ids: 
         reframe.split(project, framing, mint, set(video_ids))
     sections.place(project, pending["lanes"], set(video_ids), mint, captions=manifest.get("captions"))
     reframe.tag(project, pending["lanes"], framing)
+    rows = pending.get("caption_rows")
+    if rows:        # the captions nobody moved go where this layout wants them
+        if manifest.get("caption_row") is not None:
+            rows = {**rows, "ours": [*rows["ours"], manifest["caption_row"]]}
+        for timeline in project.get("timelines") or ():
+            if isinstance(timeline, dict):
+                reframe.place_captions(timeline, rows, framing, manifest.get("captions"), set(video_ids))
     if before != after:
         # The source's sound is levelled in the editor as the clip's render
         # levelled it; a base video already is (sections.level_main_lane).
@@ -269,6 +282,8 @@ def _note(m: dict, pending: dict, video: Path, manifest: dict) -> None:
         if key in manifest:
             m[key] = copy.deepcopy(manifest[key])
     m.update(layout=pending["layout"], video_file=str(video), clock=after)
+    if pending.get("caption_rows"):
+        m["caption_row"] = pending["caption_rows"]["row"]
     if pending.get("heads"):
         m["heads"] = {**(m.get("heads") or {}), **pending["heads"]}
     if after == "base":

@@ -1539,6 +1539,20 @@ class Worker(threading.Thread):
             render_opts["framing"] = framing
         else:
             render_opts.pop("framing", None)
+        # The shots of a Two people clip, and where the app put its captions
+        # for its layout: this render's, or none.
+        from video.caption_presets import placed_by_app
+
+        made = _json.loads(rendered_opts) if rendered_opts else {}
+        if placed_by_app(render_opts) and "captions_placed" not in made:
+            render_opts["caption_style"] = {k: v for k, v in render_opts["caption_style"].items() if k != "y"}
+        for key in ("two_people", "captions_placed"):
+            if key in made:
+                render_opts[key] = made[key]
+            else:
+                render_opts.pop(key, None)
+        if placed_by_app(made):
+            render_opts["caption_style"] = made["caption_style"]
         _mark_suggestions(candidate, payload, saved_opts, render_opts,
                           (float(clip["start_s"]), float(clip["end_s"])), (start, end))
 
