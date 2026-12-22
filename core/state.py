@@ -527,6 +527,8 @@ SUBMISSION_COLUMNS = frozenset({
     "opened_at", "confirmed_at", "confirmation_note", "error", "submit_key", "remote_id",
 })
 SUBMISSION_IDENTITY = ("campaign_id", "video_id", "start_s", "end_s", "platform")
+#: The ways a link goes into a campaign site (campaigns/model.py SITE_METHODS).
+_SITE_METHODS = "('content_rewards', 'browser')"
 #: A submission whose campaign is on and not archived: the only ones the
 #: background step follows or sends.
 _LIVE_CAMPAIGN = "campaign_id IN (SELECT id FROM campaigns WHERE enabled = 1 AND archived = 0)"
@@ -2589,10 +2591,29 @@ class StateDB:
         any other constraint (a NOT NULL, the URL index) still raises. A row
         always starts without a URL; a URL goes through evaluation, which
         checks it against the campaign's other rows first.
+
+        One post, one campaign on the campaign sites: None too when the post
+        already has a live submission to another campaign found on one.
         """
         if "post_url" in fields:
             raise ValueError("post_url is set through evaluation, never at insert")
         fields = _checked(fields, SUBMISSION_COLUMNS, "submission")
+        campaign = self.get_campaign(campaign_id)
+        if campaign is None or not campaign["site"]:
+            return self._insert_submission(campaign_id, video_id, start_s, end_s, platform, fields)
+        with self.transaction():    # the look and the write are one step
+            other = self.conn.execute(
+                "SELECT 1 FROM campaign_submissions s JOIN campaigns c ON c.id = s.campaign_id "
+                "WHERE c.site != '' AND c.id != ? AND s.status NOT IN ('cancelled', 'expired') "
+                "AND s.video_id = ? AND s.start_s = ? AND s.end_s = ? AND s.platform = ? LIMIT 1",
+                (int(campaign_id), video_id, round(float(start_s), 2), round(float(end_s), 2), platform),
+            ).fetchone()
+            if other is not None:
+                return None
+            return self._insert_submission(campaign_id, video_id, start_s, end_s, platform, fields)
+
+    def _insert_submission(self, campaign_id: int, video_id: str, start_s: float, end_s: float,
+                           platform: str, fields: dict) -> int | None:
         now = _now()
         row = {
             "campaign_id": int(campaign_id), "video_id": video_id,
@@ -2684,7 +2705,8 @@ class StateDB:
 
     def submissions_due(self, statuses: tuple[str, ...], *, now: float, limit: int = 100,
                         no_url_manual: bool = False) -> list[sqlite3.Row]:
-        """Rows whose next check (or send) is due, the longest-waiting first.
+        """Rows whose next check (or send) is due, the longest-waiting first,
+        without the ones for a campaign site (server/clipto_links.py).
         `no_url_manual` adds manual rows still without a link, which keep
         being followed so a post published later still resolves them. Rows
         of a campaign switched off or archived are left out (in SQL, so they
@@ -2699,7 +2721,8 @@ class StateDB:
             return []
         return self.conn.execute(
             f"SELECT * FROM campaign_submissions WHERE ({' OR '.join(parts)}) "
-            f"AND next_attempt_at <= ? AND {_LIVE_CAMPAIGN} ORDER BY next_attempt_at, id LIMIT ?",
+            f"AND next_attempt_at <= ? AND method NOT IN {_SITE_METHODS} AND {_LIVE_CAMPAIGN} "
+            "ORDER BY next_attempt_at, id LIMIT ?",
             (*args, float(now), int(limit)),
         ).fetchall()
 
@@ -2736,10 +2759,11 @@ class StateDB:
         """Rows left `sending` become `awaiting_confirmation` with nobody
         recorded as the sender, and are never sent again by themselves: the
         message may have reached Discord, and a webhook has no way to ask.
-        Every such row at startup; with `started_before`, only the ones whose
+        A link sent to a campaign site can be asked about, so those are left
+        to server/clipto_links.py. Every other such row at startup; with `started_before`, only the ones whose
         send began before then (the sweep at the start of each pass)."""
         sql = ("UPDATE campaign_submissions SET status = 'awaiting_confirmation', sent_by = '', "
-               "status_reason = ?, updated_at = ? WHERE status = 'sending'")
+               f"status_reason = ?, updated_at = ? WHERE status = 'sending' AND method NOT IN {_SITE_METHODS}")
         args: list = [reason, _now()]
         if started_before is not None:
             sql += " AND sending_started_at < ?"
@@ -2877,6 +2901,45 @@ class StateDB:
     def _write_many(self, sql: str, rows: list) -> None:
         with self.transaction():
             self.conn.executemany(sql, rows)
+
+    # ---- Clipto Mining: putting links in (server/clipto_links.py) ----------------
+
+    def site_submission_with_url(self, post_url: str, *, exclude_id: int = 0) -> sqlite3.Row | None:
+        """A live submission of this link to any campaign found on a site."""
+        return self.conn.execute(
+            "SELECT s.* FROM campaign_submissions s JOIN campaigns c ON c.id = s.campaign_id "
+            "WHERE c.site != '' AND s.post_url = ? AND s.post_url != '' "
+            "AND s.status NOT IN ('cancelled', 'expired') AND s.id != ? ORDER BY s.id LIMIT 1",
+            (post_url, int(exclude_id))).fetchone()
+
+    def site_submissions(self, *statuses: str) -> list[sqlite3.Row]:
+        """The submissions the link thread looks after, in these statuses."""
+        return self.conn.execute(
+            f"SELECT * FROM campaign_submissions WHERE method IN {_SITE_METHODS} "
+            f"AND status IN ({','.join('?' * len(statuses))}) ORDER BY next_attempt_at, id", statuses).fetchall()
+
+    def clipto_items_to_attach(self) -> list[sqlite3.Row]:
+        """The campaign videos with a post that has no submission yet."""
+        return self.conn.execute(
+            "SELECT * FROM watch_items i WHERE i.clipto_state = 'campaign' AND i.clipto_campaign_id > 0 "
+            "AND i.video_id != '' AND EXISTS (SELECT 1 FROM clip_publishes p WHERE p.video_id = i.video_id "
+            "AND p.state IN ('queued', 'processing', 'published', 'sending') AND NOT EXISTS ("
+            "SELECT 1 FROM campaign_submissions s WHERE s.campaign_id = i.clipto_campaign_id "
+            "AND s.video_id = p.video_id AND s.start_s = p.start_s AND s.end_s = p.end_s "
+            "AND s.platform = p.platform))").fetchall()
+
+    def clipto_on(self) -> bool:
+        """Whether any watched channel has the switch on."""
+        return self.conn.execute("SELECT 1 FROM watches WHERE clipto = 'on' LIMIT 1").fetchone() is not None
+
+    def drop_unsent_post(self, clip_id: int, platform: str, *, state: str, request_id: str, error: str) -> bool:
+        """A post that will not go out any more. Only while it is as it was
+        read, so a send that started meanwhile wins."""
+        cur = self._write(
+            "UPDATE clip_publishes SET state = 'removed', error = ?, retry_at = '', updated_at = ? "
+            "WHERE clip_id = ? AND platform = ? AND state = ? AND request_id = ?",
+            (error, _now(), int(clip_id), platform, state, request_id))
+        return cur.rowcount == 1
 
     # ---- reporting ----------------------------------------------------
 
