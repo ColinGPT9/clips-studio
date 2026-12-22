@@ -61,6 +61,8 @@ contextBridge.exposeInMainWorld('studio', {
   logsFolder: (): Promise<string> => ipcRenderer.invoke('logs-folder'),
   openLogsFolder: (): Promise<boolean> => ipcRenderer.invoke('open-logs-folder'),
   pickFolder: (): Promise<string | null> => ipcRenderer.invoke('pick-folder'),
+  /** The folder a person records into, for Watched folders. */
+  pickRecordingsFolder: (): Promise<string | null> => ipcRenderer.invoke('pick-recordings-folder'),
   // Where Clips Kitty keeps its files (Settings, #313): moving the data
   // folder, and the screen shown when a moved folder's drive is missing.
   // Paths the main process acts on are only ones its own picker returned or

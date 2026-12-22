@@ -313,8 +313,8 @@ CREATE TABLE IF NOT EXISTS streams (
 
 CREATE TABLE IF NOT EXISTS watches (
     id              INTEGER PRIMARY KEY AUTOINCREMENT,
-    platform        TEXT NOT NULL,                -- youtube | twitch | kick
-    channel_key     TEXT NOT NULL,                -- UC id | Twitch login | Kick slug
+    platform        TEXT NOT NULL,                -- youtube | twitch | kick | folder
+    channel_key     TEXT NOT NULL,                -- UC id | Twitch login | Kick slug | the folder's path
     name            TEXT NOT NULL DEFAULT '',
     enabled         INTEGER NOT NULL DEFAULT 1,
     options         TEXT NOT NULL DEFAULT '{}',   -- JSON: job options, as the Generate bar sends them
@@ -493,6 +493,7 @@ WATCH_ITEM_COLUMNS = frozenset({
     "source_freed", "requested", "orientation", "chosen_clips",
     "views", "reached_at", "clipper",
     "source_video_id", "vod_offset", "source_duration",
+    "file_name", "file_size", "file_mtime", "file_gone",
 })
 
 # Same rule for the campaign tables. A submission's identity (campaign, video,
@@ -1036,6 +1037,13 @@ class StateDB:
             # re-run (a rater's new scores) changed the order since. '' until
             # then, and for items published before it was kept.
             ("chosen_clips", "TEXT NOT NULL DEFAULT ''"),
+            # Watched folders (server/folders.py): the recording's name in its
+            # folder, its size and modified time (ns) when last looked at, and
+            # 1 while the file is not in the folder.
+            ("file_name", "TEXT NOT NULL DEFAULT ''"),
+            ("file_size", "INTEGER NOT NULL DEFAULT 0"),
+            ("file_mtime", "INTEGER NOT NULL DEFAULT 0"),
+            ("file_gone", "INTEGER NOT NULL DEFAULT 0"),
         ):
             if column not in item_cols:
                 self.conn.execute(f"ALTER TABLE watch_items ADD COLUMN {column} {decl}")
@@ -2355,10 +2363,14 @@ class StateDB:
         self.conn.commit()
 
     def watch_items(
-        self, *, watch_id: int | None = None, states: tuple[str, ...] = (), limit: int = 200
+        self, *, watch_id: int | None = None, states: tuple[str, ...] = (), limit: int = 200,
+        folders: bool | None = None,
     ) -> list[sqlite3.Row]:
-        """Newest first, optionally for one watch and in some states."""
+        """Newest first, optionally for one watch and in some states.
+        `folders`: only watched folders' recordings (True) or none of them (False)."""
         where, args = [], []
+        if folders is not None:
+            where.append("platform = 'folder'" if folders else "platform != 'folder'")
         if watch_id is not None:
             where.append("watch_id = ?")
             args.append(watch_id)

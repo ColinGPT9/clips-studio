@@ -44,7 +44,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from core import storage_hold
+from core import own_files, storage_hold
 from core.paths import discard
 from core.state import _now
 from server.events import broadcaster
@@ -271,6 +271,7 @@ class EditorLane(threading.Thread):
             self._check_cancel(job)
             final = unique_target(job.folder, job.name)
             partial.replace(final)
+            own_files.note(final)
             status, result = "done", {**made, "path": str(final), "file": final.name}
         except export_presets.Cancelled:
             status = "cancelled"

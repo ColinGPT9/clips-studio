@@ -57,6 +57,10 @@ export function installBrowserShim(): void {
       unavailable('Choosing a folder')
       return null
     },
+    pickRecordingsFolder: async () => {
+      unavailable('Choosing a folder')
+      return null
+    },
     // Somewhere plausible, so export flows can be walked through end to end.
     getDownloadsPath: async () => '/downloads',
     logsFolder: async () => '',
