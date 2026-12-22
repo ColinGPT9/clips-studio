@@ -42,7 +42,7 @@ export function setupDownloads(
       ? t('The AI model is already on this PC.')
       : t('The AI model is already on this PC, so nothing big is downloaded.')
   } else if (now.model && size) {
-    line = t('This PC downloads {model}, {size}. How long that takes depends on your internet connection.')
+    line = t('This PC downloads the AI model {model}, {size}. How long that takes depends on your internet connection.')
       .replace('{model}', now.model)
       .replace('{size}', size)
   }

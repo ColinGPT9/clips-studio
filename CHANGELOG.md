@@ -255,9 +255,12 @@ fixed were often broken in a way that only showed up on somebody else's machine.
   model your PC gets and its size (3 to 17 GB, depending on your graphics card), says that the time
   depends on your internet connection, and shows the same size while it downloads. When the model is
   already there, it says so.
+- **Set up OpenRouter works when Settings is already open.** After **Run setup again** in Settings the
+  link closed setup and stayed where you were. It now goes to the OpenRouter setup.
 - **Setup warns a PC with less than 16 GB of memory.** One friendly line says that AI on this PC may be
-  very slow or stop partway, with **Set up OpenRouter** (your own key) as the easy way. It never stops
-  you, and Settings, under Setup, says the same. PCs with 16 GB are not warned, even when graphics
+  very slow or stop partway, with **Set up OpenRouter** (your own key) as the easy way. You see it on
+  the first page, before the AI model starts to download. It never stops you, and Settings, under
+  Setup, says the same. PCs with 16 GB are not warned, even when graphics
   keep a part of it.
 
 - **The app now runs on Electron 45 (Chromium 156).** It was on Electron 31. This brings two
