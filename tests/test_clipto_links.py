@@ -9,6 +9,7 @@ stand-in on this PC, and every name is made up.
 import subprocess
 import sys
 import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -273,10 +274,19 @@ cl.Links(sys.argv[2], http=Http()).look(d)
     done = subprocess.run([sys.executable, "-c", script, str(ROOT), str(rig.dir)], capture_output=True, timeout=60)
     assert done.returncode == 9, done.stderr
     assert rig.row()["status"] == "sending" and rig.server.in_it(url) == 1
-    rig.now += 3
+    rig.now = time.time() + 1       # the other process had the real clock
     # What every start does with cut-off sends leaves this one to its own worker.
     assert rig.db.recover_sending_submissions("cut off") == 0
     rig.links = rig.worker()
+    rig.look()
+    went_in(rig, url)
+
+
+def test_a_clock_that_was_set_back_leaves_nothing_on_its_way(rig):
+    url = rig.post(rig.campaign())
+    rig.links._attach(rig.db)
+    rig.db.set_submission(1, status="sending", submit_key="k", post_url=url, posted_at="2026-12-22T10:00:00Z",
+                          sending_started_at=rig.now + 6 * 3600)
     rig.look()
     went_in(rig, url)
 

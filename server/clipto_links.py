@@ -252,8 +252,8 @@ class Links:
     def _settle(self, d: StateDB, row) -> None:
         """A send that was cut off."""
         started = float(row["sending_started_at"] or 0)
-        if started >= self.started and self.clock() - started < CUT_OFF_S:
-            return      # somebody else's, on its way
+        if started >= self.started and 0 <= self.clock() - started < CUT_OFF_S:
+            return      # somebody else's, on its way (a time still to come: the PC's clock was set back)
         if row["method"] == CONNECTION:
             self._apply(d, row, "send_resume")
         else:
