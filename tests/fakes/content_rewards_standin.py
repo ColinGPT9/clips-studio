@@ -256,6 +256,12 @@ class ContentRewards:
                              "created_at": "2026-12-06T02:03:30Z"})
         return [c for c in ours if c["id"] not in self.closed]
 
+    def _from_the_form(self) -> None:
+        """What went in on the site itself is in the person's list too."""
+        for uuid, url in self.sites.submissions if self.sites is not None else ():
+            if not any(s["post"]["url"] == url for s in self.submissions):
+                self.submissions.append(self._made(object_id("cmp", uuid), url))
+
     def _tool(self, name: str, args: dict, scopes: list[str]) -> dict:
         properties, required = TOOLS[name]
         wrong = [k for k in args if k not in properties] + [k for k in required if not args.get(k)]
@@ -272,6 +278,7 @@ class ContentRewards:
         if name == "list_my_campaigns":
             return self._page([self._campaign_view(c) for c in self._joined()], args)
         if name == "list_my_submissions":
+            self._from_the_form()
             return self._page([s for s in reversed(self.submissions)
                                if args.get("campaign") in (None, s["campaign"])], args)
         if name == "get_my_submission":
@@ -321,14 +328,18 @@ class ContentRewards:
             why = self.sites.submit(c["uuid"], url)
             if why:
                 raise Refusal("conflict", 409, why)
+        made = self._made(campaign, url)
+        self.submissions.append(made)
+        return made
+
+    def _made(self, campaign: str, url: str) -> dict:
+        platform = next((p for p in ("tiktok", "youtube", "instagram", "facebook") if p in url), "x")
         stamp = _stamp(self.clock())
-        made = {"object": "submission", "livemode": True, "id": object_id("sub", secrets.token_hex(8)),
+        return {"object": "submission", "livemode": True, "id": object_id("sub", secrets.token_hex(8)),
                 "created_at": stamp, "updated_at": stamp, "campaign": campaign, "status": "pending", "flagged": False,
                 "deleted": False, "review_comment": None, "reviewed_at": None,
                 "post": {"url": url, "platform": platform, "status": "active", "views": 4321, "likes": 12},
                 "payout": {"creator_earnings": {"paid": {"amount": "0.00"}, "pending": {"amount": "98.76"}}}}
-        self.submissions.append(made)
-        return made
 
     @staticmethod
     def _campaign_view(c: dict) -> dict:
