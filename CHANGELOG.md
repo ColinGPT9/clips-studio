@@ -251,6 +251,15 @@ fixed were often broken in a way that only showed up on somebody else's machine.
   question even with a model download or an export in the editor on top, which used to ask one after
   the other. With nothing running it closes as before.
 
+- **Setup says how big its download is.** The first page said "about a minute". It now names the AI
+  model your PC gets and its size (3 to 17 GB, depending on your graphics card), says that the time
+  depends on your internet connection, and shows the same size while it downloads. When the model is
+  already there, it says so.
+- **Setup warns a PC with less than 16 GB of memory.** One friendly line says that AI on this PC may be
+  very slow or stop partway, with **Set up OpenRouter** (your own key) as the easy way. It never stops
+  you, and Settings, under Setup, says the same. PCs with 16 GB are not warned, even when graphics
+  keep a part of it.
+
 - **The app now runs on Electron 45 (Chromium 156).** It was on Electron 31. This brings two
   years of Chromium security fixes, and it is the change a community contributor made so the app
   can start on macOS (#259). Your settings carry over. File pickers now open in the

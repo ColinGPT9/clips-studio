@@ -83,8 +83,8 @@ def test_the_wizard_shows_one_prompt_for_one_download():
     "Speech-to-text model" row, which points to Settings, is left out."""
     wizard = _source("components/SetupWizard.tsx")
     assert "c.name === 'gpu_speech'" in wizard
-    assert "pre.checks.filter((c) => speechShown(c, offerSpeech))" in wizard
-    assert "speechShown(c, !!speech?.offered)" in wizard
+    assert "pre.checks.filter((c) => rowShown(c, offerSpeech))" in wizard
+    assert "rowShown(c, !!speech?.offered)" in wizard
     # The box keeps its size and says when it downloads.
     assert "speechSize(speech)" in wizard and "It downloads when you press Continue." in wizard
 
