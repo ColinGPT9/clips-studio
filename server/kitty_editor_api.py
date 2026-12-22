@@ -551,8 +551,7 @@ def install(app, *, db, data_dir: Path, session_secret: str, broadcaster, config
         canvas = {"width": sections.W_OUT, "height": sections.H_OUT,
                   "fps_num": info["fps_num"], "fps_den": info["fps_den"]}
         more: dict = {}
-        framing = None
-        gaming = None
+        framing = gaming = heads = None
         if kind == "gaming":
             shown = sections.layout_of(opts, manifest, config) or {}
             settings = gaming = shown.get("gaming") or {}
@@ -574,6 +573,9 @@ def install(app, *, db, data_dir: Path, session_secret: str, broadcaster, config
                                              progress=lambda v: progress(0.05 + 0.25 * max(0.0, min(1.0, v))))
         else:
             lanes = sections.framing_specs(kind, width, height)
+        from kitty_editor.reframe import caption_rows
+
+        rows = caption_rows(opts, config, gaming=gaming, heads=heads, framing=framing, size=(width, height))
         progress(0.3, force=True)
         plan, captions = _clip_plan(row, opts, home, length, (sections.W_OUT, sections.H_OUT))
         plan["notes"] = [n for n in plan["notes"] if n != build.NOTE_FRAMING]
@@ -588,7 +590,7 @@ def install(app, *, db, data_dir: Path, session_secret: str, broadcaster, config
                 editor_session, home, manifest["name"], canvas, source, plan, window=(start, length), frame=False,
                 finish=lambda project, made: sections.finish_source(
                     lanes, source, captions, reframe=framing, layers=made.get("animation_ids"), app=app,
-                    caption_lanes=made.get("caption_lanes"), level=level)(project))
+                    caption_lanes=made.get("caption_lanes"), level=level, caption_rows=rows)(project))
         progress(0.9, force=True)
         print(f"  Editor project {manifest['id']}: the editor's project made in {time.monotonic() - began:.1f} s")
         _drop_old_video(manifest, source)

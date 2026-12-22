@@ -206,10 +206,10 @@ def publish(
         # Subtitles get their own look when one was chosen in the editor;
         # otherwise they inherit the clip's caption style.
         caption_style = style or opts.get("caption_style")
-        from video import two_people
+        from video import caption_presets, two_people
 
-        if two_people.placed_by_app({**opts, "caption_style": caption_style}):
-            usual = two_people.usual_spans(opts["two_people"])
+        if caption_presets.placed_by_app({**opts, "caption_style": caption_style}):
+            usual = two_people.usual_spans(opts.get("two_people"))
         try:
             if opts.get("captions") is False and clip_path is not None and clip_path.exists():
                 # The clip has no captions burned into it, so it IS the clean

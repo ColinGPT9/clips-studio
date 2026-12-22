@@ -624,9 +624,11 @@ Applying this path to single-camera footage would be strictly worse, hence opt-i
 **Two people** (`video/two_people.py`) is a choice for regular videos, off unless ticked:
 both people on screen, one above the other, instead of moving to whoever talks. The clip
 is tracked as usual, and what the tracker saw decides each shot: two people far enough
-apart get a crop each, filling half the Short, the one on the left on top; one person or
-none is framed as Auto, so nobody is shown twice. A box never moves inside a shot; a
-person who moves too far for it starts a new one, and keeps the same box. A clip with no
+apart get a crop each, filling half the Short, the one on the left on top. Each crop slides
+away from the other person, then shrinks, until it holds its own person's face and not the
+other's; where that can't be done, and with one person or none, the shot is framed as Auto,
+so nobody is shown twice. A box never moves inside a shot; when it no longer holds, a new
+one starts, and the same person keeps the same box. A clip with no
 shot of two people is Auto's, byte for byte. The shots are saved with the clip
 (`two_people` in its `render_opts`), and the editor opens it as Two boxes from them.
 Ticked with Podcast, it decides the framing.

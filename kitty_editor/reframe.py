@@ -385,24 +385,19 @@ def _two_people(row, opts: dict, config: dict, source, home, *, size: tuple, sta
     looked at again over its stretch of the source. None for a clip not made
     this way, and when nobody is found this time."""
     from core import modes
-    from video import two_people
 
     if not modes.shows_two_people(opts):
         return None
     record = opts["two_people"]
     rate = float(record.get("fps") or 0) or _rate(fps)
     if (opts.get("edit") or [int(v) for v in record.get("src") or ()] != [int(v) for v in size]
-            or abs(float(record.get("frames") or 0) / rate - float(length)) > 0.5):
+            or abs(float(record.get("frames") or 0) / rate - float(length)) > 0.5
+            or abs(float(record.get("start", start)) - float(start)) > 0.05):
         record = _look_again(source, config, home, start, length)
         if record is None:
             return None
         rate = float(record["fps"])
     out = copy.deepcopy(record)
-    if two_people.placed_by_app(opts):
-        # In the shots of one person the captions are at their usual place.
-        from video.caption_presets import look
-
-        out["usual_row"] = look({**opts["caption_style"], "y": None})["offsetY"]
     near = abs(rate - _rate(fps)) < 0.01
     out.update(fps=str(fps) if near else str(rate), start=float(start), lead=lead(source),
                seconds=round(out["frames"] / rate, 3))
@@ -661,23 +656,54 @@ def _place_auto(clip: dict, framing: dict, n: int, shot: str) -> None:
     _place_offset(clip, p["scale"], p["offsetY"], value, auto, shot, p["stretchX"])
 
 
-def usual_captions(timeline: dict, framing: dict, captions, media_ids) -> int:
-    """On a fresh build of a Two people clip: the captions in the shots framed
-    as Auto put at their usual place, as the clip has them (the rest are
-    between the boxes, which is the clip's caption style). How many."""
+def caption_rows(opts: dict, config: dict, *, gaming: dict | None = None, heads: dict | None = None,
+                 framing: dict | None = None, size: tuple = ()) -> dict | None:
+    """Where the app puts a clip's captions in a layout, as the editor's rows
+    (offsetY): {"row": the layout's own place for them (Dual blur's band,
+    between a Two people clip's boxes) or the usual one, "usual": the usual
+    one, "ours": the rows the clip's own captions are at when nobody moved
+    them}. None when a person chose their place."""
+    from video.caption_presets import look, normalize, placed_by_app
+
+    style = normalize(opts.get("caption_style") or (config.get("clips") or {}).get("caption_style"))
+    ours = []
+    if placed_by_app(opts):
+        ours, style = [look(style)["offsetY"]], {**style, "y": None}
+    elif "captions_placed" in opts:
+        return None                     # put back at the bottom by a person
+    if style["position"] != "bottom" or style.get("y") is not None:
+        return None
+    usual = look(style)["offsetY"]
+    y = (framing or {}).get("captions_y")
+    if gaming is not None:
+        from gaming import layout
+
+        y = layout.caption_y(layout.plan(*size, gaming, heads or {}))
+    return {"row": usual if y is None else look({**style, "y": y})["offsetY"], "usual": usual, "ours": [*ours, usual]}
+
+
+def place_captions(timeline: dict, rows: dict | None, framing: dict | None, captions, media_ids) -> int:
+    """The captions still where the app put them moved to where the layout
+    wants them: in a Two people clip's shots framed as Auto the usual place,
+    else the layout's own. One a person moved stays. How many moved."""
     from kitty_editor import languages, sections
 
-    row = framing.get("usual_row")
-    lane = sections.main_lane(timeline, media_ids)
-    if row is None or lane is None:
+    if not rows:
         return 0
-    alone = [(float(c["start"]), float(c["start"]) + float(c["duration"])) for c in timeline.get("clips") or ()
-             if isinstance(c, dict) and str(c.get("trackId")) == str(lane) and c.get(KEY)
-             and framing["boxes"][_shot_of(c, framing)] is None]
+    alone = []
+    if (framing or {}).get("boxes") and rows["row"] != rows["usual"]:
+        lane = sections.main_lane(timeline, media_ids)
+        alone = [(float(c["start"]), float(c["start"]) + float(c["duration"])) for c in timeline.get("clips") or ()
+                 if isinstance(c, dict) and str(c.get("trackId")) == str(lane) and c.get(KEY)
+                 and framing["boxes"][_shot_of(c, framing)] is None]
     done = 0
     for item in languages.caption_items(timeline, {"captions": captions}):
+        now = float(item.get("offsetY") or 0.0)
+        if not any(abs(now - row) < 0.002 for row in rows["ours"]):
+            continue
         middle = float(item.get("start") or 0.0) + float(item.get("duration") or 0.0) / 2
-        if any(a <= middle < b for a, b in alone):
+        row = rows["usual"] if any(a <= middle < b for a, b in alone) else rows["row"]
+        if abs(now - row) >= 0.002:
             item["offsetY"] = row
             done += 1
     return done

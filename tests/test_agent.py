@@ -170,6 +170,13 @@ def test_the_bars_defaults_never_bring_publish_when_done_back():
     assert agent.with_defaults({"url": "u"}, None) == {"url": "u"}
 
 
+def test_the_bars_two_people_gives_way_to_the_layout_the_chat_asked_for():
+    bar = {"two_people": True, "captions": True}
+    assert agent.with_defaults({"url": "u"}, bar) == {"url": "u", **bar}
+    for other in ({"gaming": True}, {"sport": {"name": "soccer"}}, {"vertical_live": True}):
+        assert agent.with_defaults({"url": "u", **other}, bar) == {"url": "u", "captions": True, **other}
+
+
 def test_the_real_queue_video_hides_publish_when_done_from_the_box():
     from server.mcp import TOOLS
 

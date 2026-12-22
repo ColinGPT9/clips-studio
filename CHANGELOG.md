@@ -12,19 +12,19 @@ fixed were often broken in a way that only showed up on somebody else's machine.
 
 ### Added
 
-- **Dual blur, a twelfth gaming layout.** The webcam on top and the whole game in the middle of
-  the part below it, with a blurred copy of the game above and below. Nothing of the game's
-  height is cut, and captions go into the blurred band between the two, so they cover neither the
-  face nor the game. Move the divider or put the game on top as in Split, remember it for a
-  creator, and switch to or from it in Clips Kitty Editor. Pick it from the layout cards; it is
-  never chosen by itself. Thanks to @niloysannyal for the idea. (#300)
+- **Dual blur, a twelfth gaming layout.** The webcam on top and the whole video in the middle of
+  the part below it, with a blurred copy of it above and below. Nothing is cut off, so the webcam's
+  corner of the video shows small there too, and captions go into the blurred band between the two
+  when it is high enough for them, so they cover neither the face nor the game. Move the divider or
+  put the game on top as in Split, remember it for a creator, and switch to or from it in Clips
+  Kitty Editor. Pick it from the layout cards; it is never chosen by itself. Thanks to @niloysannyal for the idea. (#300)
 
 - **Two people: keep both on screen.** A new choice for regular videos, beside Podcast when you add
   a video, in a watched channel's settings and for AI apps that queue videos: both people one above
   the other, instead of the picture moving to whoever talks. The person on the left goes on top.
-  Parts of a clip with one person on screen are framed as usual, so nobody is shown twice, and
-  captions sit between the two faces. The clip opens in Clips Kitty Editor as Two boxes, where each
-  box can be moved. Off unless you tick it; ticked with Podcast, it decides the framing. Not with
+  Parts of a clip with one person on screen, or with two too close together to give each a box, are
+  framed as usual, so nobody is shown twice, and captions sit between the two faces. The clip opens
+  in Clips Kitty Editor as Two boxes, where each box can be moved. Off unless you tick it; ticked with Podcast, it decides the framing. Not with
   Gaming / Reaction, Sports, Vertical Live or Longform. Thanks to @niloysannyal for the idea. (#300)
 
 - **Use an AI app you already run.** Settings, Advanced settings has a new section, "Local server

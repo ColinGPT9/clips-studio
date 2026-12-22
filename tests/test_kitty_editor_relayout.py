@@ -391,3 +391,29 @@ def test_a_clip_made_without_levelling_stays_as_the_source_is(made, monkeypatch)
     _change(data, manifest, row, {"crop": "track"})
     _change(data, manifest, row, {"crop": "letterbox"})
     assert all(not c.get("filters") for c in _main_pieces(_read(project_dir)))
+
+
+def test_captions_nobody_moved_follow_the_layouts_own_place(made):
+    """Dual blur's captions sit in its blurred band; a caption a person moved
+    stays, and any other layout puts the rest back at the usual place."""
+    from kitty_editor import doc, reframe
+
+    data, manifest, row, project_dir, _bases = made
+    opts = json.loads(row["render_opts"])
+    usual = reframe.caption_rows(opts, CONFIG)["usual"]
+    document = doc.load(project_dir)
+    project = doc.view(document)
+    words = _captions(project)
+    words[0]["offsetY"], words[1]["offsetY"] = usual, 0.1
+    write_project(project_dir, project)
+
+    def rows():
+        return [round(c["offsetY"], 4) for c in _captions(_read(project_dir))]
+    dual = {**GAMING, "preset": "dual_blur"}
+    _change(data, manifest, row, {"gaming": dual})
+    band = reframe.caption_rows(opts, CONFIG, gaming=dual, size=(1920, 1080))["row"]
+    assert band < 0 and rows() == [round(band, 4), 0.1]
+    _change(data, manifest, row, {"gaming": {**dual, "divider": 0.5}})
+    assert band < rows()[0] < usual
+    _change(data, manifest, row, {"crop": "center"})
+    assert rows() == [round(usual, 4), 0.1]

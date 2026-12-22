@@ -300,7 +300,7 @@ TWO_PEOPLE_PARAM = {
     "type": "boolean",
     "description": (
         "Keeps both people on screen, one above the other, instead of moving to whoever talks. "
-        "Only when the user asks for it. Parts of a clip with one person are framed as usual. "
+        "Only when the user asks for it. Parts with one person, or two too close together, are framed as usual. "
         "Not with gaming, sport, vertical_live or longform."
     ),
 }
