@@ -33,6 +33,7 @@ import { lastFolder, rememberFolder } from './pickerFolders'
 import {
   closeEditor,
   editorExporting,
+  editorExportNow,
   editorRunning,
   setupEditor,
   watchEditorWindow
@@ -215,9 +216,11 @@ async function confirmQuit(parent: BrowserWindow | null): Promise<boolean> {
   // Side by side, so the two waits of at most 2 s never add up.
   const [items, exporting] = await Promise.all([
     unfinishedWork(),
-    editorRunning() ? editorExporting().catch(() => false) : false
+    editorRunning() ? editorExportNow().catch(() => null) : null
   ])
-  if (exporting) items.push({ what: 'editor_export', title: '', next: 'make_again' })
+  if (exporting) {
+    items.push({ what: exporting.save ? 'editor_save' : 'editor_export', title: exporting.title, next: 'make_again' })
+  }
   const question = closingQuestion(items, words)
   // Windows ended the session, or an update started, while the engine was asked.
   if (question === null || quitting || isInstallingUpdate()) return true

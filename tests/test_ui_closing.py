@@ -82,7 +82,7 @@ def test_every_kind_and_every_ending_has_words(tmp_path):
     from server import unfinished
 
     source = (ROOT / "server" / "unfinished.py").read_text(encoding="utf-8")
-    kinds = set(unfinished._JOBS.values()) | {"upload", "thumbnail", "animation", "export", "model", "speech_model"}
+    kinds = set(unfinished._JOBS.values()) | {"upload", "thumbnail", "animation", "export", "model", "speech_model", "editor_export", "editor_save"}
     assert set(re.findall(r'"what": "(\w+)"', source)) <= kinds
     ends = ["carries_on", "press_start", "press_retry", "sends_rest", "check_account", "make_again",
             "models_page", "settings"]
@@ -194,7 +194,8 @@ globalThis.fakes = {
     session: { defaultSession: {} }, shell: {} },
   'node:child_process': { execFileSync: none, spawn: () => new EventEmitter() },
   './updater': { isInstallingUpdate: () => s.updating === true, setupUpdater: none },
-  './editor': { closeEditor: async () => { log.push('editor closed') }, editorExporting: async () => s.exporting === true,
+  './editor': { closeEditor: async () => { log.push('editor closed') }, editorExporting: async () => !!s.exporting,
+    editorExportNow: async () => s.exporting ? { title: '', save: false, ...s.exporting } : null,
     editorRunning: () => s.exporting !== undefined, setupEditor: none, watchEditorWindow: none },
   './storageMove': { clearStaleCancel: none, currentFolder: none, isMoving: () => s.moving === true, localAppData: () => DIR,
     setupStorageMove: none, storageProblem: () => null, testPendingSwitch: async () => undefined },
@@ -277,15 +278,23 @@ def test_an_engine_that_does_not_answer_never_holds_the_window(tmp_path, engine)
 
 
 def test_a_video_a_model_and_the_editors_export_share_one_box(tmp_path):
-    got = _close(tmp_path, items=[VIDEO, MODEL], exporting=True, answer=1)
+    got = _close(tmp_path, items=[VIDEO, MODEL], exporting={}, answer=1)
     [box] = got["boxes"]
     lines = box["detail"].split("\n")
     assert len(lines) == 3 and lines[2].startswith("The export in the editor is not finished.")
     assert got["left"]
 
 
+def test_a_clips_save_in_the_editor_is_called_a_save(tmp_path):
+    save = _close(tmp_path, items=[], exporting={"title": "Big win", "save": True})
+    assert save["boxes"][0]["message"] == \
+        "Saving the clip “Big win” in the editor is not finished. Close Clips Kitty anyway?"
+    video = _close(tmp_path, items=[], exporting={"title": "Friday stream"})
+    assert video["boxes"][0]["message"].startswith("The export of “Friday stream” in the editor is not finished.")
+
+
 def test_the_editors_export_alone_still_asks_when_the_engine_is_down(tmp_path):
-    got = _close(tmp_path, engine="down", exporting=True, answer=0)
+    got = _close(tmp_path, engine="down", exporting={}, answer=0)
     assert [b["message"] for b in got["boxes"]] == ["The export in the editor is not finished. Close Clips Kitty anyway?"]
     assert not got["left"]
 

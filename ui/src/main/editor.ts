@@ -109,6 +109,10 @@ interface Running {
   /** '' while it has no project yet (started by prepare, FL2 F1). */
   projectId: string
   projectDir: string
+  /** That project's name, and whether its export is a clip's Save: what the
+   *  question before closing calls an export. */
+  title: string
+  save: boolean
   exportFolder: string
   /** The Export sheet's line the editor was last given (FL2 F4). */
   destination: string
@@ -369,6 +373,7 @@ interface ProjectPlaces {
    *  video, an own file or a deleted clip goes to the export folder and
    *  keeps Export. */
   save: boolean
+  title: string
 }
 
 /** Whether an editor can say Save for a clip (host.state.features "save").
@@ -400,7 +405,8 @@ async function projectPlaces(projectId: string): Promise<ProjectPlaces | null> {
     dir,
     exportDir,
     exportName: typeof exportName === 'string' ? exportName : '',
-    save: body.kind === 'clip' && body.clip_gone !== true
+    save: body.kind === 'clip' && body.clip_gone !== true,
+    title: typeof body.name === 'string' ? body.name : ''
   }
 }
 
@@ -499,6 +505,8 @@ async function start(projectId: string, exportFolder: string): Promise<{ ok: boo
     software: false,
     projectId,
     projectDir: places?.dir ?? '',
+    title: places?.title ?? '',
+    save: places?.save ?? false,
     exportFolder,
     destination: places ? destinationOf(projectId) : '',
     lastSeq: 0,
@@ -638,6 +646,8 @@ async function switchTo(target: Running, projectId: string, exportFolder: string
   const wasPrepared = target.projectId === ''
   target.projectId = projectId
   target.projectDir = places.dir
+  target.title = places.title
+  target.save = places.save
   target.exportFolder = exportFolder
   target.destination = destinationOf(projectId)
   target.known.set(folderKey(places.dir), { id: projectId, exportFolder })
@@ -1011,6 +1021,13 @@ async function exportingOn(target: Running): Promise<boolean> {
 export async function editorExporting(): Promise<boolean> {
   const target = ed
   return target ? exportingOn(target) : false
+}
+
+/** The same, with what is being exported (it can't switch projects while it
+ *  exports); null when nothing is. */
+export async function editorExportNow(): Promise<{ title: string; save: boolean } | null> {
+  const target = ed
+  return target && (await exportingOn(target)) ? { title: target.title, save: target.save } : null
 }
 
 /** Ask the editor to save and leave (host.close), and wait for it at most
