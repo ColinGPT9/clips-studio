@@ -433,8 +433,9 @@ def test_a_failed_clip_renders_here_in_automatic_but_not_on_a_chosen_worker(disp
             assert calls == [] and "exited with code 1" in outcomes[0]
 
 
-def _completing(q, wid, tmp, specs: list, count: int):
-    """A render PC that renders `count` jobs, noting each one's spec."""
+def _completing(q, wid, tmp, specs: list, count: int, made=lambda _spec: ""):
+    """A render PC that renders `count` jobs, noting each one's spec, and
+    sends back the render options `made` says."""
     def work():
         done = 0
         while done < count:
@@ -445,7 +446,7 @@ def _completing(q, wid, tmp, specs: list, count: int):
             specs.append(job["spec"])
             result = tmp / f"result_{job['id']}.mp4"
             result.write_bytes(b"rendered")
-            q.complete(job["id"], wid, result, "")
+            q.complete(job["id"], wid, result, made(job["spec"]))
             done += 1
 
     t = threading.Thread(target=work, daemon=True)
@@ -473,6 +474,27 @@ def test_each_clip_goes_with_its_own_options(dispatching):
     assert calls == [] and sorted(got) == [10.0, 50.0]
     assert sorted((s["start"], s["render_opts"]) for s in specs) == [
         (10.0, {"marker": "m1", "edit": {"keep": [[0, 8]]}}), (50.0, {"marker": "m2"})]
+
+
+def test_a_two_people_clip_comes_back_with_its_start_in_the_whole_video(dispatching):
+    """The render PC only has the cut piece, so the start it saves is the
+    piece's. On the video's clock the editor uses the people already found."""
+    import json
+
+    dispatch, gw, tmp = dispatching
+    wid, _s = _paired(gw.queue)
+    shots = {"v": 1, "shots": [[0, 9]], "boxes": [{}]}
+
+    def made(spec):
+        if spec["start"] == 50.0:
+            return '{"two_people": {"v": 1}}'                # nobody found: no start to put right
+        return json.dumps({"two_people": {**shots, "start": spec["start"] - spec["offset"]}, "job_captions": False})
+    t = _completing(gw.queue, wid, tmp, [], 2, made)
+    got = {c.start: get()[1] for c, _m, get in dispatch.RemoteRenderer(gw, "auto", tmp).render_all(
+        "v", tmp / "s.mp4", _items(), [], tmp / "clips", CONFIG, None, "en", 2, local=_local([]))}
+    t.join(5)
+    assert json.loads(got[10.0]) == {"two_people": {**shots, "start": 10.0}, "job_captions": False}
+    assert got[50.0] == '{"two_people": {"v": 1}}'
 
 
 def test_a_clip_with_music_from_this_pc_renders_here(dispatching, capsys):
