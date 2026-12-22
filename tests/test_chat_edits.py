@@ -12,6 +12,7 @@ import os
 import socket
 import sys
 import time
+from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
@@ -105,7 +106,11 @@ class Screen(FakeEditor):
                         v["start"] -= gone["len"]
         elif op == "setClipSpeed":
             for i in group:
-                items[i]["len"] = round(items[i]["len"] / command["speed"])
+                was = items[i]["len"]
+                items[i]["len"] = round(was / command["speed"])
+                for v in items.values():
+                    if command.get("ripple") and v["lane"] == items[i]["lane"] and v["start"] > items[i]["start"]:
+                        v["start"] += items[i]["len"] - was
                 items[i]["content"]["media"]["time"]["linear"]["speed"] = docs.ratio(command["speed"])
         elif op == "updateClip":
             sound = items[command["clipId"]].setdefault("sound", {})
@@ -241,7 +246,7 @@ def test_a_program_that_does_not_start_costs_only_the_tools(desk, monkeypatch):
 def test_what_a_cut_would_leave_behind_holds_cutting_back_and_is_named(desk, item, what):
     edits, _ = desk(document(c9=item))
     assert edits.names == {"clip_update", "title_add", "edit_undo"}
-    assert f"it has {what} that would stay" in edits.facts and "To cut or delete" not in edits.facts
+    assert f"it has {what} that would no longer fit" in edits.facts and "by hand in the editor" in edits.facts and "To cut or delete" not in edits.facts
     assert "volume or mute" in edits.facts and "speed, volume" not in edits.facts
 
 
@@ -323,7 +328,7 @@ def test_the_token_reaches_only_the_child_and_the_bridge_secret_never_does(desk,
 def test_a_cut_keeps_the_linked_pieces_together_and_the_models_path_is_ignored(desk):
     edits, screen = desk()
     text, extra = edits.call("clips_split", {"clipIds": ["c1"], "time": 3, "path": "D:/elsewhere"})
-    assert '"createdId"' in text and extra == {"said": chat_tools.SAID}
+    assert '"createdId"' in text and extra == {"said": "The video was split."}
     edits.call("clips_remove", {"clipIds": ["c1"], "ripple": True})
     assert pieces(screen) == pieces(screen, "cam") == [(0.0, 17.0)]
     assert edits.steps() == 2
@@ -345,7 +350,9 @@ def test_a_title_goes_above_and_a_removed_title_leaves_the_others_in_place(desk)
 def test_a_refusal_is_plain_and_changes_nothing(desk, name, args, said):
     edits, screen = desk()
     text, extra = edits.call(name, args)
-    assert text.startswith("That was refused: ") and said in text and extra == {"said": text}
+    assert text.startswith("That was refused: ") and said in text
+    # The person's words name no piece and no field.
+    assert extra["said"].startswith("That was refused: ") and "c1" not in extra["said"] and "`" not in extra["said"]
     assert screen.rev == 0 and edits.steps() == 0
 
 
@@ -380,7 +387,7 @@ def test_a_title_added_in_the_same_reply_stops_the_cut_after_it(desk):
     edits.call("title_add", {"start": 12, "style": {"content": "WOW"}})
     for name, args in (("clips_split", {"clipIds": ["c1"], "time": 3}), ("clip_speed", {"clipId": "c1", "speed": 2}),
                        ("clips_remove", {"clipIds": ["c1"]})):
-        assert "a title or text that would stay where it is" in edits.call(name, args)[0]
+        assert "a title or text that would no longer fit the picture, but you can do it by hand" in edits.call(name, args)[0]
     assert pieces(screen) == [(0.0, 20.0)]
 
 
@@ -406,6 +413,59 @@ def test_an_animation_from_the_same_reply_is_a_step_and_stops_a_cut(desk):
     assert chat_tools.CHANGED in edits.call("clip_update", {"clipId": "c1", "patch": {"muted": True}})[0]
 
 
+def three():
+    """Three pieces one after the other, each with its webcam."""
+    raw = document()
+    raw["items"] = {f"c{n * 2 + k}": picture(lane, *at, f"k{n}", src)
+                    for n, (at, src) in enumerate((((0, 5), 0), ((5, 4), 50), ((9, 12), 90)), 1)
+                    for k, lane in enumerate(("game", "cam"))}
+    return raw
+
+
+@pytest.mark.parametrize("sent", [{}, {"ripple": False}, {"ripple": True}])
+def test_the_videos_pieces_always_close_up_whatever_the_model_sent(desk, sent):
+    edits, screen = desk(three())
+    for one in ids(screen):
+        edits.call("clip_speed", {"clipId": one, "speed": 2, **sent})
+    assert pieces(screen) == pieces(screen, "cam") == [(0.0, 2.5), (2.5, 2.0), (4.5, 6.0)]
+    edits.call("clips_remove", {"clipIds": [ids(screen)[1]], **sent})
+    assert pieces(screen) == pieces(screen, "cam") == [(0.0, 2.5), (2.5, 6.0)]
+    edits.close()
+    edits, screen = desk(three())                   # one piece only, slower
+    edits.call("clip_speed", {"clipId": ids(screen)[0], "speed": 0.5, **sent})
+    assert pieces(screen) == [(0.0, 10.0), (10.0, 4.0), (14.0, 12.0)]
+
+
+@pytest.mark.parametrize(("start", "length", "at"), [
+    (20, 4, (16, 4)), (20, None, (16, 4)), (19.5, 3, (17, 3)), (18, 4, (18, 2)), (0, 60, (0, 20)), (12, 3, (12, 3))])
+def test_a_title_never_makes_the_video_longer(desk, start, length, at):
+    edits, screen = desk()
+    text, extra = edits.call("title_add", {"start": start, "style": {"content": "BYE"},
+                                           **({} if length is None else {"duration": length})})
+    assert pieces(screen, "top") == [at]
+    moved = at != (start, length or 4)
+    assert ("doesn't get longer" in extra["said"]) is moved and text.startswith(extra["said"] if moved else "{")
+
+
+def test_a_title_past_the_end_is_refused(desk):
+    edits, screen = desk()
+    said = "That was refused: The video ends at 20 s, so a title can't start at 40 s."
+    assert edits.call("title_add", {"start": 40, "style": {"content": "BYE"}}) == (said, {"said": said})
+    assert screen.rev == 0
+
+
+def test_a_dub_is_called_a_dub(desk, monkeypatch):
+    monkeypatch.setattr(registry, "load", lambda data_dir, project_id: {
+        "kind": "clip", "project_dir": HOME, "languages": {"tl1": "es"}})
+    raw = document(c9={**picture("top", 0, 20), "name": "es.wav"})
+    raw["media"]["m1"]["size"] = None
+    raw["items"].pop("c1"), raw["items"].pop("c2")
+    view = docs.view(raw)
+    dub = next(c for c in view["timelines"][0]["clips"] if c["id"] == "c9")
+    assert chat_tools._named([{**dub, "kind": "audio"}], view, chat_tools.Window(
+        Bridge(Screen(raw)), "D:/data", PID, {}).languages) == "a dub"
+
+
 # ---- no answer in time ---------------------------------------------------------------------------
 
 def test_a_change_that_went_in_unanswered_is_counted(desk):
@@ -415,7 +475,7 @@ def test_a_change_that_went_in_unanswered_is_counted(desk):
         edits, screen = desk()
         screen.next = ["late"]
         text, extra = edits.call(name, args)
-        assert extra == {"said": chat_tools.SAID} and edits.steps() == 1, (name, text)
+        assert extra == {"said": chat_tools.SAID_BY.get(name, chat_tools.SAID)} and edits.steps() == 1, (name, text)
         edits.close()
 
 
@@ -593,8 +653,8 @@ def test_the_same_refused_call_with_no_change_between_is_not_run_again(desk):
 
 def test_the_tools_own_data_is_never_the_reply(desk):
     edits, _ = desk()
-    out, asked = chat([say(("title_add", {"start": 0, "style": {"content": "GO"}})), say(), say()], edits.call)
-    assert out["reply"] == chat_tools.SAID and "{" not in json.dumps([s["result"] for s in out["steps"]])
+    out, asked = chat([say(("title_add", {"start": 0, "style": {"content": "GO"}})), say()], edits.call)
+    assert out["reply"] == "The title was added." and "{" not in json.dumps([s["result"] for s in out["steps"]])
     assert '"timeline"' in asked[1][-1]["content"]              # the model still gets it
     edits.close()
     edits, _ = desk()
@@ -615,7 +675,7 @@ def test_a_model_that_fails_is_asked_once_more_and_what_was_done_is_told(desk):
     edits.close()
     edits, _ = desk()
     out, _ = chat([say(SPLIT3), say(CUT), Http(500), Http(500)], edits.call)
-    assert out["reply"] == f"{chat_tools.SAID}\n\n{agent.STOPPED_AFTER}" and edits.steps() == 2
+    assert out["reply"] == f"The piece was removed.\n\n{agent.STOPPED_AFTER}" and edits.steps() == 2
     with pytest.raises(Http):
         chat([Http(500), Http(500)], edits.call)        # nothing changed: as before
     with pytest.raises(Http):
@@ -657,14 +717,14 @@ def test_a_refused_remove_is_not_told_to_be_tried_again(desk):
     title = ("title_add", {"start": 12, "style": {"content": "WOW"}})
     out, asked = chat([say(SPLIT3), say(title), say(CUT), say(text="The title is there, but I couldn't cut the start.")],
                       edits.call)
-    assert len(asked) == 4 and out["reply"].startswith("The title is there")
+    assert len(asked) == 4 and out["reply"].startswith("The video was split. The title was added.\n\nThe cut or speed")
 
 
 def test_what_is_not_known_ends_the_reply_in_the_apps_own_words(desk):
     edits, screen = desk()
     screen.next = ["", "timeout"]
     out, asked = chat([say(SPLIT3), say(CUT, SPLIT3)], edits.call)
-    assert out["reply"] == f"{chat_tools.SAID}\n\n{chat_tools.UNSURE}" and len(asked) == 2 and len(out["steps"]) == 2
+    assert out["reply"] == f"The video was split.\n\n{chat_tools.UNSURE}" and len(asked) == 2 and len(out["steps"]) == 2
 
 
 @pytest.mark.parametrize("claim", ["I cut the first 3 seconds.", "I muted the video.", "I've trimmed the end.",
@@ -683,12 +743,46 @@ def test_words_that_claim_nothing_stay(fine):
     assert not agent.claims_change(fine, True)
 
 
-def test_part_refused_is_checked_with_the_new_words(desk):
+def test_part_refused_is_told_by_the_app_and_never_by_the_model(desk):
+    """gemma4:e4b once answered the app's note about it ("I understand. If I
+    make a partial change ...") instead of the person."""
+    mute = ("clip_update", {"clipId": "c1", "patch": {"muted": True}})
+    for said in ("I muted it and cut the start.", "I understand. If I make a partial change, I will explain it.", ""):
+        edits, _ = desk()
+        out, asked = chat([say(mute, CUT), say(CUT), say(text=said)], edits.call)
+        assert out["reply"] == f"{chat_tools.SAID}\n\n{chat_tools.WHOLE_PLAIN}" and len(asked) == 3
+        edits.close()
+    # A try that was refused and then worked, or was not needed, is no news.
     edits, _ = desk()
-    out, asked = chat([say(("clip_update", {"clipId": "c1", "patch": {"muted": True}}), CUT),
-                       say(text="I muted it and cut the start."), say(text="It is muted. The cut was refused.")],
-                      edits.call)
-    assert asked[2][-1]["content"].startswith(agent.CHECK_PART) and out["reply"] == "It is muted. The cut was refused."
+    out, _ = chat([say(("clips_split", {"clipIds": ["c1"], "time": 30}), CUT), say(SPLIT3), say(CUT),
+                   say(text="I cut the first 3 seconds.")], edits.call)
+    assert out["reply"] == "I cut the first 3 seconds."
+
+
+def test_only_refused_and_a_false_claim_says_nothing_changed_and_why(desk):
+    edits, screen = desk(document(c9=picture("top", 4, 3, kittyVoice={"id": "v"})))
+    out, asked = chat([say(SPLIT3), say(text="I cut the first 3 seconds.")], edits.call)
+    assert out["reply"] == (f"{agent.NOTHING_CHANGED_LINE}\n\nThe cut or speed change wasn't made: the video has a "
+                            "voice-over that would no longer fit the picture, but you can do it by hand in the editor.")
+    assert len(asked) == 2 and screen.rev == 0
+
+
+def test_a_reply_to_the_apps_note_is_not_shown():
+    out, _ = chat([say(text="I muted it."), say(text="Understood. I will only say what a tool did.")], None,
+                  message="hello")
+    assert out["reply"] == agent.NOTHING_CHANGED_LINE
+
+
+def test_a_removal_and_then_a_split_is_not_called_only_a_split(desk):
+    edits, screen = desk()
+
+    def call(name, args):                           # "rest": the piece left after the cut
+        return edits.call(name, {**args, "clipIds": ids(screen) if args["clipIds"] == ["rest"] else args["clipIds"]})
+
+    last = "I cut the first 3 seconds and split the rest."
+    out, _ = chat([say(SPLIT3), say(CUT), say(("clips_split", {"clipIds": ["rest"], "time": 8})), say(text=last),
+                   say(text="Understood.")], call)
+    assert out["reply"] == last and len(pieces(screen)) == 2
 
 
 # ---- which project ---------------------------------------------------------------------------------
@@ -864,7 +958,10 @@ class Headless:
 MANIFEST = {"concat": "0.2.14", "name": "Clip", "video": {"width": 1080, "height": 1920, "rateNum": 60, "rateDen": 1}}
 
 
-def test_with_the_real_editor(tmp_path, monkeypatch):
+@contextmanager
+def _real_window(tmp_path, monkeypatch, raw):
+    """(the window, start()) on the real editor without a window, holding
+    `raw`; start() gives one message's edits."""
     exe = _real_editor()
     if exe is None:
         pytest.skip("Clips Kitty Editor is not installed here")
@@ -873,7 +970,7 @@ def test_with_the_real_editor(tmp_path, monkeypatch):
         monkeypatch.setenv(name, str(tmp_path / name))
     home = tmp_path / "Clip"
     home.mkdir()
-    (home / "project.concat").write_text(docs.dump(document()), encoding="utf-8")
+    (home / "project.concat").write_text(docs.dump(raw), encoding="utf-8")
     (home / "concat.json").write_text(json.dumps(MANIFEST), encoding="utf-8")
     monkeypatch.setattr(registry, "load", lambda data_dir, project_id: {"kind": "clip", "project_dir": str(home)})
     desk = chat_tools.Desk()
@@ -886,6 +983,14 @@ def test_with_the_real_editor(tmp_path, monkeypatch):
             assert edits is not None, note
             return edits
 
+        try:
+            yield window, start
+        finally:
+            session.tool("project_close", path=str(home), save=False)
+
+
+def test_with_the_real_editor(tmp_path, monkeypatch):
+    with _real_window(tmp_path, monkeypatch, document()) as (window, start):
         begin = window.read(PID, "").raw
         t0 = time.monotonic()
         edits = start()
@@ -894,7 +999,7 @@ def test_with_the_real_editor(tmp_path, monkeypatch):
         assert '"id":"c1"' in edits.facts and "secret folder" not in edits.facts and '"id":"c2"' not in edits.facts
         for name, args in ((SPLIT3), (CUT), ("title_add", {"start": 0, "style": {"content": "LETS GO"}})):
             text, extra = edits.call(name, args)
-            assert extra == {"said": chat_tools.SAID}, text
+            assert extra == {"said": chat_tools.SAID_BY[name]}, text
             assert "secret folder" not in text
         only = ids(type("S", (), {"doc": window.read(PID, "").document}))
         text, _ = edits.call("clip_update", {"clipId": only[0], "patch": {"volume": 0.5, "muted": True}})
@@ -913,4 +1018,28 @@ def test_with_the_real_editor(tmp_path, monkeypatch):
         edits.close()
         # Back as it was, so the hash that guards undo holds with the real editor.
         assert chat_tools.mark(window.read(PID, "").raw) == chat_tools.mark(begin)
-        session.tool("project_close", path=str(home), save=False)
+
+
+@pytest.mark.parametrize("sent", [{}, {"ripple": False}])
+def test_the_real_editor_leaves_no_gap_between_three_pieces(tmp_path, monkeypatch, sent):
+    with _real_window(tmp_path, monkeypatch, three()) as (window, start):
+        edits = start()
+
+        def lane(name):
+            view = window.read(PID, "").document
+            return [(round(c["start"], 2), round(c["duration"], 2)) for c in sorted(
+                view["timelines"][0]["clips"], key=lambda c: c["start"]) if c["trackId"] == LANE[name]]
+
+        for one in [c["id"] for c in chat_tools.main_pieces(window.read(PID, "").document)]:
+            edits.call("clip_speed", {"clipId": one, "speed": 2, **sent})
+        assert lane("game") == lane("cam") == [(0.0, 2.5), (2.5, 2.0), (4.5, 6.0)]
+        middle = chat_tools.main_pieces(window.read(PID, "").document)[1]["id"]
+        edits.call("clips_remove", {"clipIds": [middle], **sent})
+        assert lane("game") == lane("cam") == [(0.0, 2.5), (2.5, 6.0)]
+        # A title at the end stays inside.
+        edits.call("title_add", {"start": 8.5, "style": {"content": "BYE"}})
+        view = window.read(PID, "").document
+        assert max(c["start"] + c["duration"] for c in view["timelines"][0]["clips"]) == pytest.approx(8.5, abs=0.02)
+        assert any(c["kind"] == "text" and c["start"] == pytest.approx(4.5, abs=0.02)
+                   for c in view["timelines"][0]["clips"])
+        edits.close()

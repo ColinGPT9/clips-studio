@@ -561,6 +561,46 @@ CHECK_PART = ("One tool changed something, but another was refused, so part of w
               "Tell them in one or two plain sentences what changed and what was refused and why. Call nothing.")
 
 
+# A reply to one of the app's own notes instead of to the person.
+_ANSWERS_NOTE = re.compile(r"\s*(?:understood|i\s+understand|got\s+it|noted|acknowledged|"
+                           r"(?:okay|ok|sure)?[,.!]?\s*i(?:'ll|’ll|\s+will)\s+(?:only|not|never|make\s+sure|explain|tell))\b",
+                           re.IGNORECASE)
+
+
+def edits_done(steps: list[dict]) -> list[str]:
+    """What this reply changed, one plain sentence each: the editing tools'
+    own ("The title was added.") and the app's tools' results. A split that
+    was the way to a removal is not told apart."""
+    kept: list[dict] = []
+    for s in steps:
+        if _changed(s):
+            kept = [s] if s.get("tool") == "edit_undo" else [*kept, s]
+    if any(s.get("tool") == "clips_remove" for s in kept):
+        kept = [s for s in kept if s.get("tool") != "clips_split"]
+    return list(dict.fromkeys(str(s.get("result") or "").strip() for s in kept))
+
+
+def edits_refused(steps: list[dict]) -> list[str]:
+    """What was refused in this reply and not done after all: no later call
+    of the same tool worked, nor a removal after a refused split."""
+    out = []
+    for i, s in enumerate(steps):
+        worked = {t.get("tool") for t in steps[i + 1:] if _changed(t)}
+        if _refused(s) and s.get("tool") not in worked and not (
+                s.get("tool") == "clips_split" and "clips_remove" in worked):
+            text = str(s.get("result") or "").strip()
+            if not text.startswith(SAME_REFUSED):       # said with the first of them
+                out.append(text.removeprefix("That was refused: "))
+    return list(dict.fromkeys(out))
+
+
+def edit_outcome(steps: list[dict]) -> str:
+    """What happened to the open video, in the app's own words: the reply
+    when the model's can't be trusted to say it."""
+    return "\n\n".join(x for x in (" ".join(edits_done(steps)) or NOTHING_CHANGED_LINE,
+                                    " ".join(edits_refused(steps))) if x)
+
+
 def split_only(steps: list[dict], tried: bool = False) -> bool:
     """The editing tools split the video and no remove (or undo) came after;
     with `tried`, not even a refused one."""
@@ -1179,7 +1219,7 @@ def _exchange(messages: list[dict], specs: list[dict], call_tool, ask, model_nam
                 raise
             # A change already landed: it is told, never hidden behind
             # "The assistant could not run".
-            return {"reply": f"{last_change(steps)}\n\n{STOPPED_AFTER}", "steps": steps, "plan": plan,
+            return {"reply": f"{' '.join(edits_done(steps))}\n\n{STOPPED_AFTER}", "steps": steps, "plan": plan,
                     "model": model_name}
         calls, text = turn["calls"], (turn["text"] or "").strip()
         entry = {"t": int(_time.time()), "model": model_name, "turn": turn_no,
@@ -1210,6 +1250,15 @@ def _exchange(messages: list[dict], specs: list[dict], call_tool, ask, model_nam
                 log_turn(log_dir, entry)
                 messages.append({"role": "user", "content": SPLIT_NUDGE})
                 continue
+            edited = any(s.get("tool") in editing for s in steps)
+            if edited and ((changed_something(steps) and (not text or edits_refused(steps)))
+                           or (edits_refused(steps) and claims_change(text, True) and not changed_something(steps))):
+                # Part of it was refused, or the model said nothing: told by
+                # the app, so the person always reads what happened to the
+                # video (gemma4:e4b answered the app's note about it instead).
+                entry["action"] = "edit_outcome"
+                log_turn(log_dir, entry)
+                return {"reply": edit_outcome(steps), "steps": steps, "plan": plan, "model": model_name}
             if not text and not nudged:
                 nudged = True
                 entry["action"] = "nudge"
@@ -1247,7 +1296,7 @@ def _exchange(messages: list[dict], specs: list[dict], call_tool, ask, model_nam
                 elif claims and refused_still(steps):
                     # Something changed and something was refused: the
                     # reply must not say all of it happened (A3).
-                    check = CHECK_PART + (" Write to the person, not about this note." if edits else "")
+                    check = CHECK_PART
                 elif (wants_change and not changed and plan is None and not refused_something(steps)
                       and not asks_back(text)):
                     # They asked for a change, nothing ran, and the reply
@@ -1268,7 +1317,11 @@ def _exchange(messages: list[dict], specs: list[dict], call_tool, ask, model_nam
                 rest = without_claims(text, edits) if not judged else questions_of(text)
                 text = NOTHING_CHANGED_LINE + (f"\n\n{rest}" if rest else "")
                 entry["action"] = "claim_left"
-            if edits and text and split_only(steps) and _claims(text, _GONE_CLAIM):
+            elif edits and checked and not changed and _ANSWERS_NOTE.match(text) and not asks_back(text):
+                text = NOTHING_CHANGED_LINE
+                entry["action"] = "note_answered"
+            if edits and text and split_only(steps) and _claims(text, _GONE_CLAIM) and not any(
+                    _changed(s) and s.get("tool") == "clips_remove" for s in steps):
                 # Still only split, and the reply says a stretch is gone.
                 also = any(_changed(s) and s.get("tool") != "clips_split" for s in steps)
                 text = SPLIT_ONLY + (" The other changes were made." if also else "")
@@ -1306,7 +1359,7 @@ def _exchange(messages: list[dict], specs: list[dict], call_tool, ask, model_nam
             messages.append(turn["tool_message"](name, call_id, result[:TOOL_OUTPUT_LIMIT]))
             if said.get("stop"):
                 # What happened isn't known: said by the app, not the model.
-                before = last_change(steps[:-1])
+                before = " ".join(edits_done(steps[:-1]))
                 return {"reply": "\n\n".join(x for x in (before, said["said"]) if x), "steps": steps, "plan": plan,
                         "model": model_name}
             if name in editing and _changed(steps[-1]):
@@ -1314,7 +1367,7 @@ def _exchange(messages: list[dict], specs: list[dict], call_tool, ask, model_nam
                 # (the first part of a split keeps its id).
                 for old in [k for k in refused if k.startswith(tuple(editing))]:
                     del refused[old]
-    done = last_change(steps)
+    done = " ".join(edits_done(steps)) if edits else last_change(steps)
     return {
         "reply": (
             f"{done}\n\nI stopped there: the rest took too many steps." if done else
