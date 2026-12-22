@@ -101,6 +101,16 @@ def test_work_inside_a_request_is_noted_while_it_runs(db, tmp_path):
     assert _items(db, tmp_path) == []
 
 
+def test_an_export_is_called_by_its_clip(db, tmp_path):
+    class Lane:
+        def jobs(self):
+            return [{"status": "running", "name": "big-win-7", "clip_id": 7},
+                    {"status": "running", "name": "My whole video", "clip_id": None},
+                    {"status": "running", "name": "gone-99", "clip_id": 99}]
+
+    assert [i["title"] for i in _items(db, tmp_path, Lane())] == ["Big win", "My whole video", "gone-99"]
+
+
 def test_exports_and_downloads_are_listed(db, tmp_path):
     from llm import pulls
 
