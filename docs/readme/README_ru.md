@@ -414,14 +414,13 @@ py scripts/fetch_editor.py        # редактор внутри Clips Kitty, �
 
 cd ui
 npm install
-$env:CLIPS_KITTY_EDITOR_DIR = "C:\clips-studio\build\editor"    # сюда эта команда положила редактор
 npm run dev        # открывает приложение Clips Kitty
 ```
 
 - **Clips Kitty Editor:** это часть Clips Kitty, и `py scripts/fetch_editor.py` кладёт его в папку Clips Kitty.
 - Держите путь к папке коротким и вне OneDrive, например `C:\clips-studio`.
 - Антивирус или Smart App Control (интеллектуальное управление приложениями) могут заблокировать `api.exe`, `ollama.exe` или редактор. Если какая-то часть не запускается, разрешите её там.
-- В следующий раз откройте PowerShell в `C:\clips-studio`, снова выполните строки `Set-ExecutionPolicy`, `Activate.ps1` и `$env:CLIPS_KITTY_EDITOR_DIR`, затем `cd ui` и `npm run dev`.
+- В следующий раз откройте PowerShell в `C:\clips-studio`, снова выполните строки `Set-ExecutionPolicy` и `Activate.ps1`, затем `cd ui` и `npm run dev`.
 
 Приложение само запускает свой движок на Python. Вставьте ссылку на
 **Dashboard** (Главная), нажмите *Generate clips* (Создать клипы) и следите за прогрессом в

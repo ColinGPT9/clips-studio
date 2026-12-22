@@ -247,7 +247,7 @@ fixed were often broken in a way that only showed up on somebody else's machine.
   years of Chromium security fixes, and it is the change a community contributor made so the app
   can start on macOS (#259). Your settings carry over. File pickers now open in the
   folder you picked from last time, for each kind of file (videos, music, images, plugin folders).
-  Building the app from source needs Node.js 22.12 or newer.
+  Running the app from source needs Node.js 22.12 or newer, building the installer 22.19.
 - **Animations run on HyperFrames 0.10.33.** It was 0.9.94. Renders that use no WebGL no longer
   refuse to start, and their headless Chrome moves to 158.0.8127.107. Running animations from source
   needs Node.js 22.19 or newer; a checkout uses the Node that `scripts/fetch_node.py` puts in
@@ -275,7 +275,10 @@ fixed were often broken in a way that only showed up on somebody else's machine.
   ones bring an extra online add-on that Clips Kitty does not use.
 - **Running from source installs versions that fit together.** A fresh install gets a yt-dlp and the
   YouTube scripts it asks for, a curl_cffi with a security fix, and a PyTorch that can still load the
-  game-sounds model. The README's steps link the editor's own download page.
+  game-sounds model.
+- **Running from source: the editor is set up by one command.** `py scripts/fetch_editor.py` in the
+  Clips Kitty folder downloads and checks it, and the app finds it there by itself, with no variable
+  to set.
 
 ## 3.0.0 (2026-12-06): the Clips Kitty Editor, animations and AI Chat
 

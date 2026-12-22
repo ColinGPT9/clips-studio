@@ -399,14 +399,13 @@ py scripts/fetch_editor.py        # editor di dalam Clips Kitty, sekitar 165 MB
 
 cd ui
 npm install
-$env:CLIPS_KITTY_EDITOR_DIR = "C:\clips-studio\build\editor"    # tempat perintah itu menaruh editor
 npm run dev        # membuka aplikasi desktop Clips Kitty
 ```
 
 - **Clips Kitty Editor:** ini bagian dari Clips Kitty, dan `py scripts/fetch_editor.py` menaruhnya di folder Clips Kitty.
 - Gunakan folder dengan path pendek dan di luar OneDrive, seperti `C:\clips-studio`.
 - Antivirus atau Smart App Control bisa memblokir `api.exe`, `ollama.exe`, atau editor. Kalau ada bagian yang tidak mau jalan, izinkan di sana.
-- Lain kali, buka PowerShell di `C:\clips-studio`, jalankan lagi baris `Set-ExecutionPolicy`, `Activate.ps1`, dan `$env:CLIPS_KITTY_EDITOR_DIR`, lalu `cd ui` dan `npm run dev`.
+- Lain kali, buka PowerShell di `C:\clips-studio`, jalankan lagi baris `Set-ExecutionPolicy` dan `Activate.ps1`, lalu `cd ui` dan `npm run dev`.
 
 Aplikasi memulai engine Python-nya sendiri secara otomatis. Tempel tautan di **Dashboard**,
 tekan *Generate clips*, dan pantau progresnya secara langsung.
