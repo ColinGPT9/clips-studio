@@ -16,6 +16,7 @@ from campaigns import model
 from core.state import (
     CAMPAIGN_COLUMNS,
     DESTINATION_COLUMNS,
+    SITE_CAMPAIGN_COLUMNS,
     SUBMISSION_COLUMNS,
     SUBMISSION_IDENTITY,
     StateDB,
@@ -70,7 +71,7 @@ def test_a_database_from_before_campaigns_gets_them_when_opened_again(tmp_path):
 
 
 def test_the_allowlists_name_every_column_but_the_fixed_ones(db):
-    assert _columns(db, "campaigns") - STAMPS == CAMPAIGN_COLUMNS
+    assert _columns(db, "campaigns") - STAMPS == CAMPAIGN_COLUMNS | SITE_CAMPAIGN_COLUMNS
     assert _columns(db, "discord_destinations") - STAMPS == DESTINATION_COLUMNS
     assert _columns(db, "campaign_submissions") - STAMPS - set(SUBMISSION_IDENTITY) == SUBMISSION_COLUMNS
     # The campaign form edits every column but `archived`, which only delete sets.
