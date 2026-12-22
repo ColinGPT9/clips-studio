@@ -274,7 +274,7 @@ cl.Links(sys.argv[2], http=Http()).look(d)
     done = subprocess.run([sys.executable, "-c", script, str(ROOT), str(rig.dir)], capture_output=True, timeout=60)
     assert done.returncode == 9, done.stderr
     assert rig.row()["status"] == "sending" and rig.server.in_it(url) == 1
-    rig.now = time.time() + 1       # the other process had the real clock
+    rig.now = float(int(time.time()) + 2)       # the other process had the real clock
     # What every start does with cut-off sends leaves this one to its own worker.
     assert rig.db.recover_sending_submissions("cut off") == 0
     rig.links = rig.worker()
