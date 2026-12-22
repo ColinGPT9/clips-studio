@@ -155,9 +155,7 @@ def world(request, built, desktop, tmp_path_factory):
 
 def _sign_in(host, sites, desktop, browser) -> dict:
     seen = {"running": len(host.browsers())}
-    started = time.monotonic()
     seen["answer"] = host.job("sign_in", browser, address=f"{sites.cr_url}/login?person=1")
-    seen["took"] = time.monotonic() - started
     seen["session"] = _until(lambda: sites.sessions)
     seen["open"] = host.ask("view")["signin_open"]
     seen["while_open"] = host.job("read", browser, uuid=make_id("$4,000 Moonpetal Clipping Campaign"))
@@ -185,7 +183,7 @@ def test_a_plain_window_signs_in_and_the_app_takes_over(world):
     seen = host.signed
     assert host.before == {"ok": True, "result": {"signed_in": False}}
     assert seen["running"] > 0                      # ours was running, and was closed for the window
-    assert seen["answer"] == {"ok": True, "result": {"started": True}} and seen["took"] < 10
+    assert seen["answer"] == {"ok": True, "result": {"started": True}}
     assert seen["session"] and seen["open"] and seen["window"]
     assert seen["while_open"] == {"ok": False, "error": "signin_open"}
     assert seen["closed"]

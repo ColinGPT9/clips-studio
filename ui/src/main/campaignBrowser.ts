@@ -67,8 +67,8 @@ export type Answer = { ok: true; result: Record<string, unknown> } | { ok: false
 
 /** The longest each job may take, in seconds. */
 export const LIMITS: Readonly<Record<string, number>> = {
-  try: 20,
-  sign_in: 15,
+  try: 40,
+  sign_in: 30,
   check_sign_in: 45,
   read: 45,
   join: 90,
@@ -386,7 +386,8 @@ export class CampaignBrowser {
       handleSIGINT: false,
       handleSIGTERM: false,
       handleSIGHUP: false,
-      timeout: 15_000
+      // The first start after the PC was turned on can take this long.
+      timeout: 30_000
     })
     // A rule this PC gets from its company can send the browser to another
     // folder without a trace in the registry. Then it is not ours to use.
@@ -904,5 +905,5 @@ export function setupCampaignBrowser(deps: { apiPort: number; bridgeSecret: stri
  *  person has open is theirs and stays. */
 export async function closeCampaignBrowser(): Promise<void> {
   bridge?.stop()
-  await browser?.quit()
+  await browser?.quit().catch(() => undefined)
 }

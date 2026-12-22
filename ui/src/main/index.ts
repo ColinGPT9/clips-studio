@@ -1044,7 +1044,8 @@ if (!app.requestSingleInstanceLock()) {
 app.on('window-all-closed', () => {
   // Normally the editor has already been asked to save and leave on the way
   // here (before-quit). If not, it is asked now, for at most 3 s.
-  void Promise.allSettled([closeEditor(3000), closeCampaignBrowser()]).finally(() => {
+  void closeEditor(3000).finally(async () => {
+    await closeCampaignBrowser()
     stopChildren()
     app.quit()
   })
@@ -1093,7 +1094,8 @@ app.on('before-quit', (event) => {
       .catch(() => true)
       .then(async (quit) => {
         if (quit && editorRunning()) quit = await confirmQuitWhileExporting(parent).catch(() => true)
-        if (quit) await Promise.allSettled([closeEditor(10000), closeCampaignBrowser()])
+        if (quit) await closeEditor(10000).catch(() => undefined)
+        if (quit) await closeCampaignBrowser()
         askingToQuit = false
         if (!quit) return
         quitting = true
