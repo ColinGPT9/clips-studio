@@ -345,6 +345,29 @@ def test_a_clip_made_again_another_way_keeps_none_of_the_old_shots(pipeline, tmp
     assert dual["gaming"] == {"layout": "dual_blur"} and "two_people" not in dual
 
 
+def test_white_captions_are_drawn_white(monkeypatch, tmp_path):
+    """FFmpeg draws them on the frames it is given: on RGB ones white came
+    out as 233 of 255, so the composed frames are made YUV first, as Auto's
+    scale step does."""
+    np = pytest.importorskip("numpy")
+    cv2 = pytest.importorskip("cv2")
+    from video import cropper
+
+    clip = tmp_path / "s.mp4"
+    out = cv2.VideoWriter(str(clip), cv2.VideoWriter_fourcc(*"mp4v"), 10, (640, 360))
+    for _ in range(5):
+        out.write(np.zeros((360, 640, 3), np.uint8))
+    out.release()
+    ran = []
+    monkeypatch.setattr(cropper, "_run_ffmpeg_piped", lambda cmd, *_a: ran.append(cmd))
+    record = _record(_samples(6, lambda _t: {1: _person(0.2), 2: _person(0.8)}), 6)
+    for extra in ("", "eq=saturation=1.1"):
+        cropper.render_vertical(clip, {"mode": "track", "path": [(0.0, 0.5)], "two_people": record},
+                                tmp_path / "o.mp4", ass_path=tmp_path / "subs.ass", vf_extra=extra)
+        steps = ran[-1][ran[-1].index("-vf") + 1].split(",")
+        assert steps == ["format=yuv420p", "setsar=1", *([extra] if extra else []), "subtitles=subs.ass"]
+
+
 # ---- the job ---------------------------------------------------------------------------------------
 
 @pytest.mark.parametrize("other", [{"gaming": True}, {"sport": {"name": "soccer"}}, {"vertical_live": True},

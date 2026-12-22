@@ -353,6 +353,9 @@ def _render_tracked(
         vf = "scale=1080:1920:flags=lanczos,setsar=1"
         if composer is not None:
             vf = "setsar=1"   # the composed frames are 1080x1920 already
+            if two_people:
+                # Drawn on RGB frames, white captions came out grey (233 of 255).
+                vf = f"format=yuv420p,{vf}"
         if vf_extra:
             vf += f",{vf_extra}"
         if ass_path is not None:
