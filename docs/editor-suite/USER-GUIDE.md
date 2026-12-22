@@ -366,6 +366,7 @@ TikTok, Instagram Reels and YouTube Shorts draw their own buttons, top bar, user
 
 - The editor stays open and nothing blinks. Changes you haven't saved yet are kept.
 - A clip made with **Two people** ticked opens as **Two boxes**, with the same boxes the clip has. Parts of it with one person on screen show that person alone, as **Auto** does.
+- On a gaming or reaction clip, tick **Remember for this creator's next videos** to start that creator's next videos from this layout too.
 - It is one step in the editor's undo: **Ctrl+Z** takes the new layout back, and **Ctrl+Y** brings it again. Pick **Layout…** again afterwards and it shows the layout you have now.
 - On a gaming clip every section keeps its link to the main video, so cutting, trimming or speeding a piece still moves its webcam and game pieces with it.
 - The editor says no, and changes nothing, while it is exporting, while one of its own windows is open (Export, Settings, the project window), while you are dragging something, or if you changed the clip while the layout was being made. The bar says which, in plain words. Nothing is put in later on its own: when it's done, pick the layout again in **Layout…**.
@@ -448,7 +449,6 @@ Once you've exported a clip from the editor, anything that makes the clip again 
 
 The old clip editor (Quick edit) had a few tools that Clips Kitty Editor doesn't have yet. They come back in later updates:
 
-- **Remember for this creator** for a gaming or reaction layout. Next, in the gaming update. (Switching a clip's gaming layout is in **Layout…**, above.)
 - The note on a **Vertical Live** clip's framing. In the editor's own panel. (**Letterbox** and **Center** are in **Layout…**, above.)
 - **Word tools:** muting or cutting a single word by clicking it, censoring swear words, and tightening pauses and filler words. In the editor's own panel. Until then, split the video at the word with the split tool and mute or delete that piece by hand.
 - **Swap speakers** for the second speaker's caption colour. In the same panel update. Until then, change a caption's colour in the editor by hand.
