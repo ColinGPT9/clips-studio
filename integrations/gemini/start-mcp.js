@@ -24,7 +24,8 @@ const SITE = 'https://colingpt9.github.io/clips-studio/'
 const MISSING =
   "Clips Kitty isn't on this PC yet. It is a free, open-source Windows app that turns long videos and " +
   `streams into Shorts, Reels and TikToks on the PC itself. Get it from the Microsoft Store (${STORE}) or ` +
-  `from ${SITE}, open it once, then restart Gemini CLI.`
+  `from ${SITE}, open it once, then restart Gemini CLI. If it is here already, in a folder of your own, set ` +
+  'CLIPS_KITTY_FOLDER to that folder.'
 const NOT_WINDOWS =
   `Clips Kitty runs on Windows 10 and 11, and this computer runs something else. More about it: ${SITE}`
 const TOO_OLD =
@@ -34,47 +35,43 @@ const TOO_OLD =
 /** The engine inside a Clips Kitty folder. */
 const engineIn = (folder) => path.win32.join(folder, 'resources', 'backend', 'api.exe')
 
-/**
- * Every other folder Clips Kitty can be in: the one that is open now, the one
- * its installer was told to use, and the Microsoft Store's. One line each.
- * No double quotes in here: they would have to survive two command lines.
- */
-const LOOK = [
-  "$ErrorActionPreference = 'SilentlyContinue'",
-  '[Console]::OutputEncoding = [Text.Encoding]::UTF8',
-  "Get-Process -Name 'Clips Kitty' | ForEach-Object { Split-Path -Parent $_.Path }",
-  "Get-ItemProperty 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*'," +
-    " 'HKLM:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*'" +
-    " | Where-Object { $_.DisplayName -like 'Clips Kitty*' }" +
-    ' | ForEach-Object { Split-Path -Parent $_.UninstallString.Split([char]34)[1] }',
-  "Get-AppxPackage -Name 'ClipsStudio.ClipsStudio' | ForEach-Object { Join-Path $_.InstallLocation 'app' }"
-].join('; ')
+/** What the Windows registry answers to one question, or '' when it knows nothing. Takes about 30 ms. */
+function askRegistry(question) {
+  const reg = path.win32.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'reg.exe')
+  try {
+    const options = { encoding: 'utf8', timeout: 4000, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] }
+    return execFileSync(reg, ['query', ...question], options)
+  } catch {
+    return '' // reg.exe also fails when it finds nothing
+  }
+}
 
-function askWindows(env) {
-  const shell = path.win32.join(env.SystemRoot || 'C:\\Windows', 'System32\\WindowsPowerShell\\v1.0\\powershell.exe')
-  const text = execFileSync(shell, ['-NoProfile', '-NonInteractive', '-Command', LOOK], {
-    encoding: 'utf8',
-    timeout: 20000,
-    windowsHide: true,
-    stdio: ['ignore', 'pipe', 'ignore']
-  })
-  return text.split(/\r?\n/).map((line) => line.trim()).filter(Boolean)
+const UNINSTALL = 'Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall'
+const STORE_APPS =
+  'HKCU\\Software\\Classes\\Local Settings\\Software\\Microsoft\\Windows\\CurrentVersion\\AppModel\\Repository\\Packages'
+
+/** Every folder Clips Kitty can be in, the quickest question first. */
+function* folders(env, ask) {
+  yield env.CLIPS_KITTY_FOLDER
+  // Gemini CLI passes on only a few of the PC's variables when it runs strictly, and LOCALAPPDATA isn't one of them.
+  const local = env.LOCALAPPDATA || (env.USERPROFILE && path.win32.join(env.USERPROFILE, 'AppData', 'Local'))
+  yield local && path.win32.join(local, 'Programs', 'Clips Kitty')
+  yield env.ProgramFiles && path.win32.join(env.ProgramFiles, 'Clips Kitty')
+  // A folder somebody chose in the setup program.
+  for (const root of ['HKCU', 'HKLM']) {
+    const said = ask([`${root}\\${UNINSTALL}`, '/s', '/f', 'Uninstall Clips Kitty.exe', '/d'])
+    for (const [, folder] of said.matchAll(/"([^"]+)\\Uninstall Clips Kitty\.exe"/gi)) yield folder
+  }
+  // The Microsoft Store's folder.
+  for (const key of ask([STORE_APPS, '/f', 'ClipsStudio.ClipsStudio_', '/k']).match(/^HKEY_.*\S/gm) || []) {
+    const root = /PackageRootFolder\s+REG_SZ\s+(.*\S)/.exec(ask([key, '/v', 'PackageRootFolder']))
+    if (root) yield path.win32.join(root[1], 'app')
+  }
 }
 
 /** The path of Clips Kitty's engine, or '' when it isn't on this PC. */
-function findEngine({ env = process.env, exists = fs.existsSync, ask = askWindows } = {}) {
-  // The usual places first: they need no question to Windows.
-  // Gemini CLI passes on only some of the PC's variables when it runs strictly, and LOCALAPPDATA isn't one of them.
-  const local = env.LOCALAPPDATA || (env.USERPROFILE && path.win32.join(env.USERPROFILE, 'AppData', 'Local'))
-  const usual = [env.CLIPS_KITTY_FOLDER, local && path.win32.join(local, 'Programs', 'Clips Kitty')]
-  for (const folder of usual) if (folder && exists(engineIn(folder))) return engineIn(folder)
-  let others = []
-  try {
-    others = ask(env)
-  } catch {
-    // PowerShell is switched off on some work PCs. Then only the usual places count.
-  }
-  for (const folder of others) if (exists(engineIn(folder))) return engineIn(folder)
+function findEngine({ env = process.env, exists = fs.existsSync, ask = askRegistry } = {}) {
+  for (const folder of folders(env, ask)) if (folder && exists(engineIn(folder))) return engineIn(folder)
   return ''
 }
 
@@ -164,5 +161,5 @@ function main() {
   return engine ? handOver(engine) : explain(MISSING)
 }
 
-module.exports = { LOOK, MISSING, NOT_WINDOWS, TOO_OLD, explain, findEngine, handOver }
+module.exports = { MISSING, NOT_WINDOWS, TOO_OLD, explain, findEngine, handOver }
 if (require.main === module) main()

@@ -5,7 +5,8 @@
   "mcpServers": {
     "clips-kitty": {
       "command": "node",
-      "args": ["${extensionPath}/integrations/gemini/start-mcp.js"]
+      "args": ["${extensionPath}/integrations/gemini/start-mcp.js"],
+      "timeout": 600000
     }
   }
 }

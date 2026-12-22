@@ -50,6 +50,7 @@ def test_the_extension_file_is_what_gemini_expects():
     assert "Windows" in manifest["description"]  # the gallery shows this line to everyone
     server = manifest["mcpServers"]["clips-kitty"]
     assert "trust" not in server  # Gemini CLI refuses it in an extension
+    assert server["timeout"] == 600000  # "gemini mcp list" gives up after 5 seconds without it
     [script] = server["args"]
     assert script.startswith("${extensionPath}/")
     assert (ROOT / script.removeprefix("${extensionPath}/")) == STARTER
@@ -141,26 +142,37 @@ def test_where_it_looks_for_clips_kitty():
         _node(
             r"""
             const engine = (folder) => folder + '\\resources\\backend\\api.exe'
-            const find = (here, others, env = { LOCALAPPDATA: 'C:\\L' }) => {
+            const nothing = {}
+            const setup = { Uninstall: '\r\nHKEY_CURRENT_USER\\X\\{1}\r\n    DisplayName    REG_SZ    Clips Kitty 3.0.0\r\n' +
+              '    UninstallString    REG_SZ    "D:\\My Apps\\CK\\Uninstall Clips Kitty.exe" /currentuser\r\n\r\nEnd of search: 1 match(es) found.\r\n' }
+            const key = 'HKEY_CURRENT_USER\\P\\ClipsStudio.ClipsStudio_3.0.0.0_x64__315g1r74a6w58'
+            const store = { Packages: '\r\n' + key + '\r\n\r\nEnd of search: 1 match(es) found.\r\n',
+              [key]: '\r\n' + key + '\r\n    PackageRootFolder    REG_SZ    C:\\Program Files\\WindowsApps\\ClipsStudio\r\n\r\n' }
+            const find = (here, registry, env = { LOCALAPPDATA: 'C:\\L', ProgramFiles: 'C:\\P' }) => {
               let asked = 0
-              const got = m.findEngine({ env, exists: (p) => here.map(engine).includes(p), ask: () => { asked++; if (!others) throw new Error('blocked'); return others } })
-              return [got, asked]
+              const ask = ([where]) => { asked++; const k = Object.keys(registry).find((k) => where.endsWith(k)); return k ? registry[k] : '' }
+              return [m.findEngine({ env, exists: (p) => here.map(engine).includes(p), ask }), asked]
             }
-            const usual = 'C:\\L\\Programs\\Clips Kitty', store = 'C:\\Program Files\\WindowsApps\\ClipsStudio\\app'
+            const usual = 'C:\\L\\Programs\\Clips Kitty'
             console.log(JSON.stringify({
-              usual: find([usual, store], [store]), store: find([store], ['D:\\gone', store]), none: find([], ['D:\\gone']),
-              strict: find(['C:\\U\\AppData\\Local\\Programs\\Clips Kitty'], [], { USERPROFILE: 'C:\\U' }),
-              blocked: find([], null), chosen: find(['D:\\mine', usual], [], { LOCALAPPDATA: 'C:\\L', CLIPS_KITTY_FOLDER: 'D:\\mine' }),
-              quotes: m.LOOK.includes('"')
+              usual: find([usual, 'D:\\My Apps\\CK'], setup), everybody: find(['C:\\P\\Clips Kitty'], nothing),
+              strict: find(['C:\\U\\AppData\\Local\\Programs\\Clips Kitty'], nothing, { USERPROFILE: 'C:\\U' }),
+              chosen: find(['D:\\mine', usual], nothing, { LOCALAPPDATA: 'C:\\L', CLIPS_KITTY_FOLDER: 'D:\\mine' }),
+              own_folder: find(['D:\\My Apps\\CK'], setup), store: find(['C:\\Program Files\\WindowsApps\\ClipsStudio\\app'], store),
+              gone: find([], { ...setup, ...store }), none: find([], nothing, {})
             }))
             """
         )
     )
     engine = r"{}\resources\backend\api.exe".format
-    assert found["usual"] == [engine(r"C:\L\Programs\Clips Kitty"), 0]  # no question to Windows needed
-    assert found["store"] == [engine(r"C:\Program Files\WindowsApps\ClipsStudio\app"), 1]
-    assert found["none"] == ["", 1]
+    # Found without a question to the registry.
+    assert found["usual"] == [engine(r"C:\L\Programs\Clips Kitty"), 0]
+    assert found["everybody"] == [engine(r"C:\P\Clips Kitty"), 0]
     assert found["strict"] == [engine(r"C:\U\AppData\Local\Programs\Clips Kitty"), 0]
-    assert found["blocked"] == ["", 1]
     assert found["chosen"] == [engine(r"D:\mine"), 0]
-    assert found["quotes"] is False
+    # From the setup program's entry, and from the Store's.
+    assert found["own_folder"] == [engine(r"D:\My Apps\CK"), 1]
+    assert found["store"] == [engine(r"C:\Program Files\WindowsApps\ClipsStudio\app"), 4]
+    # An entry whose folder is gone, and nothing at all.
+    assert found["gone"][0] == ""
+    assert found["none"] == ["", 3]
