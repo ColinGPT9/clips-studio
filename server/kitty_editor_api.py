@@ -50,14 +50,13 @@ MESSAGES = {
     "not_ours": "The editor found on this PC is not Clips Kitty Editor.",
     "windows_only": "The editor runs on Windows only.",
 }
-# A run from source has no editor until one is put there on purpose: the
-# installed app carries it, a checkout does not. Said where a developer looks
-# (the status route, and once in the engine's output), not in the app's own
-# words, which are for the installed copy.
+# A run from source has no editor until scripts/fetch_editor.py put it into
+# build/editor: the installed app carries it, a checkout does not. Said where
+# a developer looks (the status route, and once in the engine's output), not
+# in the app's own words, which are for the installed copy.
 SOURCE_MISSING = (
-    "Clips Kitty Editor is not set up for this copy run from source. Download the "
-    "Clips Kitty Editor zip (clips-kitty-editor-windows-x86_64.zip) from the release "
-    "page, unzip it, and set CLIPS_KITTY_EDITOR_DIR to that folder before npm run dev."
+    "The editor is not set up in this copy. Run py scripts/fetch_editor.py in the "
+    "Clips Kitty folder, then start the app again."
 )
 
 

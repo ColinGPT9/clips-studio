@@ -226,6 +226,8 @@ def kokoro_dir() -> Path | None:
 # Clips Kitty Editor (the editor behind the Editor page, editor suite step
 # K2): its program file, in the folder it ships in with its own DLLs.
 EDITOR_BINARY = "clips-kitty-editor"
+# Where scripts/fetch_editor.py puts it in a checkout.
+CHECKOUT_EDITOR = Path(__file__).resolve().parent.parent / "build" / "editor"
 
 
 def _editor_file(folder: Path) -> Path:
@@ -236,11 +238,13 @@ def editor_dir() -> Path | None:
     """The folder holding Clips Kitty Editor, or None.
 
     Found only where it was put on purpose: CLIPS_KITTY_EDITOR_DIR names the
-    folder, else the installed app carries it in resources/editor (beside
-    resources/backend, where this program runs from when frozen; packed by
-    scripts/fetch_editor.py and ui/electron-builder.yml). No PATH
+    folder (and only that one counts while it is set), else the installed app
+    carries it in resources/editor (beside resources/backend, where this
+    program runs from when frozen; packed by scripts/fetch_editor.py and
+    ui/electron-builder.yml), else a run from source has it in the checkout's
+    own build/editor, once scripts/fetch_editor.py put it there. No PATH
     lookup and no repo vendor folder: another program of the same name is
-    never taken for it, and a checkout without the variable has no editor.
+    never taken for it.
     """
     roots: list[Path] = []
     override = os.environ.get("CLIPS_KITTY_EDITOR_DIR")
@@ -248,6 +252,8 @@ def editor_dir() -> Path | None:
         roots.append(Path(override))
     elif getattr(sys, "frozen", False):
         roots.append(Path(sys.executable).parent.parent / "editor")
+    else:
+        roots.append(CHECKOUT_EDITOR)
     for root in roots:
         try:
             if _editor_file(root).is_file():

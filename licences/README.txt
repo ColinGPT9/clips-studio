@@ -24,6 +24,12 @@ file, copied unchanged from its repository.
   MIT-pyannote.txt         pyannote.audio, github.com/pyannote/pyannote-audio
                            (LICENSE): the segmentation-3.0 model behind the
                            second speaker's caption colour
+  MIT-HarfBuzz.txt         HarfBuzz, github.com/harfbuzz/harfbuzz (COPYING, the
+                           "Old MIT" licence): the text shaping library built
+                           into uharfbuzz (HarfBuzz 15.0.0 in uharfbuzz 0.57.0)
+  MIT-libtashkeel.txt      libtashkeel, github.com/mush42/libtashkeel (LICENSE):
+                           the Arabic vowel-mark model inside piper-tts
+                           (piper/tashkeel, the same model file)
   Apache-2.0-Kokoro.txt    Kokoro, github.com/hexgrad/kokoro (LICENSE): the
                            Kokoro-82M model and voice pack of the built-in voice
   Icons-NOTICE.md          Material Icons (Apache-2.0) and Lucide (ISC), copied
