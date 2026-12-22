@@ -21,6 +21,9 @@ claude mcp add clips-kitty -- python main.py mcp     # from a source checkout
 In an installed build the engine's binary is `api.exe`, inside the app's `resources\backend`
 folder, so the command is `api.exe mcp`.
 
+In Gemini CLI the Clips Kitty extension has connected the tools already. If the only tool is
+`clips_kitty_help`, Clips Kitty is missing or too old: call it and pass on what it says.
+
 **Clips Kitty has to be running**, either the app itself or `python main.py serve`. If a
 tool reports the engine is not answering, say so and stop: starting it is the user's call,
 not something to work around.
