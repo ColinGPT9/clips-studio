@@ -12,6 +12,12 @@ fixed were often broken in a way that only showed up on somebody else's machine.
 
 ### Added
 
+- **Ask Google's Gemini CLI to make your Shorts.** One command connects it:
+  `gemini extensions install https://github.com/ColinGPT9/clips-studio`. Then Gemini can queue videos,
+  read back the clips, fix titles, add animations and post them, through the MCP server the app already
+  has. It needs Clips Kitty installed with the setup program; Windows does not let other programs start
+  the Microsoft Store version. (#381)
+
 - **Use an AI app you already run.** Settings, Advanced settings has a new section, "Local server
   (LM Studio and others)", for people who already run LM Studio, Jan, llama-server, KoboldCpp or
   another OpenAI-compatible server on their PC or home network. Enter the address, pick a model,
