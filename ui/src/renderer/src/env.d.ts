@@ -59,6 +59,8 @@ interface UpdateState {
 interface Window {
   studio: {
     platform: string
+    /** The words of the question before closing (lib/closingWords.ts). */
+    closingWords?: (words: Record<string, string>) => Promise<void>
     pickAudioFile: () => Promise<string | null>
     pickVideoFile: (title?: string) => Promise<string | null>
     /** Multi-select, for queueing a batch of local files at once. */
@@ -140,7 +142,6 @@ interface Window {
       getState: () => Promise<Record<string, unknown> | null>
       /** Asked of the editor at once, not from the last poll: is it exporting? */
       exporting?: () => Promise<boolean>
-      setWords?: (words: { message: string; keep: string; quit: string }) => Promise<{ ok: boolean }>
       /** Start the editor hidden, with no project, while one is made (FL2 F1). */
       prepare?: () => Promise<{ ok: boolean }>
       /** Close an editor started by prepare that never got its project. */

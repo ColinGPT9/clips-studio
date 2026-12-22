@@ -28,6 +28,8 @@ the engine still processes video, renders clips and talks to YouTube.
 import json
 import re
 
+from llm.manager import download_gb
+
 # The model gets a handful of turns to reach an answer. Enough for "find the
 # video, list its clips, plan the uploads"; short enough that a model looping on
 # itself stops rather than running until the user gives up.
@@ -1029,10 +1031,10 @@ def usable_model(host: str, preferred: str = "") -> str:
     return ""
 
 
-# What a fresh pull of each build downloads, in GB, rounded up. Read off
-# Ollama's registry on 2026-10-03 (6.6 and 4.6): a figure to put beside the
-# button so nobody starts it on a metered connection unawares, not a promise.
-GEMMA4_DOWNLOAD_GB = {"gemma4:e4b": 7, "gemma4:e2b": 5}
+# What a fresh pull of each build downloads, in GB, from the one table setup
+# uses: a figure to put beside the button so nobody starts it on a metered
+# connection unawares, not a promise.
+GEMMA4_DOWNLOAD_GB = {tag: download_gb(tag) for tag in ("gemma4:e4b", "gemma4:e2b")}
 
 
 def install_offer(vram_gb: float | None) -> dict:

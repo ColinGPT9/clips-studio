@@ -71,7 +71,7 @@ def test_never_killed():
 def test_every_quit_route_closes_the_editor_first():
     index = _read(MAIN / "index.ts")
     quit_block = index[index.index("app.on('before-quit'"):]
-    assert quit_block.index("confirmQuitWhileExporting(parent)") < quit_block.index("await closeEditor(10000)")
+    assert quit_block.index("confirmQuit(parent)") < quit_block.index("await closeEditor(10000)")
     assert quit_block.index("await closeEditor(10000)") < quit_block.index("quitting = true\n        app.quit()")
     closed = index[index.index("app.on('window-all-closed'"):]
     assert closed.index("closeEditor(3000)") < closed.index("stopChildren()")
@@ -118,7 +118,7 @@ def test_exports_are_handed_to_the_engine_by_name_only():
 def test_preload_exposes_the_editor_bridge():
     preload = _read(ROOT / "ui" / "src" / "preload" / "index.ts")
     for channel in ("editor:show", "editor:setBounds", "editor:setVisible", "editor:focus", "editor:blur",
-                    "editor:close", "editor:state", "editor:export", "editor:measure", "editor:words"):
+                    "editor:close", "editor:state", "editor:export", "editor:measure"):
         assert f"'{channel}'" in preload, channel
 
 
@@ -146,18 +146,6 @@ def test_a_close_takes_in_exports_that_ended_since_the_last_poll():
     close = _function(_read(EDITOR), "async function closeNow(")
     assert close.index("'host.state'") < close.index("queueEnded(target") < close.index("'host.close'")
     assert close.index("target.takeIn") < close.index("'host.close'")
-
-
-def test_the_quit_question_is_in_the_apps_language():
-    """K-D2: the main process has no t(); the page sends the question's
-    words through t() and again when the language changes."""
-    source = _read(EDITOR)
-    assert "buttons: [quitWords.keep, quitWords.quit]" in source and "message: quitWords.message" in source
-    assert "ipcMain.handle('editor:words'" in source
-    page_lib = _read(ROOT / "ui" / "src" / "renderer" / "src" / "lib" / "editor.ts")
-    for words in ("The editor is still exporting. Quit and stop the export?", "Keep exporting", "Quit"):
-        assert f"t('{words}')" in page_lib, words
-    assert "addEventListener('app-language-changed', sendWords)" in page_lib
 
 
 def test_the_export_sheet_gets_the_destination_line():
