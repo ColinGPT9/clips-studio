@@ -1013,33 +1013,6 @@ export async function editorExporting(): Promise<boolean> {
   return target ? exportingOn(target) : false
 }
 
-/** The quit question's words, translated by the page (editor:words), which
- *  has the app's language; English until the page has said them. */
-let quitWords = {
-  message: 'The editor is still exporting. Quit and stop the export?',
-  keep: 'Keep exporting',
-  quit: 'Quit'
-}
-
-/** Ask before quitting while the editor exports: quitting stops the export.
- *  True to quit. Worded like confirmQuit in index.ts. */
-export async function confirmQuitWhileExporting(parent: BrowserWindow | null): Promise<boolean> {
-  if (!(await editorExporting())) return true
-  const options = {
-    type: 'warning' as const,
-    buttons: [quitWords.keep, quitWords.quit],
-    defaultId: 0,
-    cancelId: 0,
-    title: 'Clips Kitty',
-    message: quitWords.message
-  }
-  if (parent && !parent.isDestroyed()) {
-    if (!parent.isVisible()) parent.show()
-    return (await dialog.showMessageBox(parent, options)).response === 1
-  }
-  return (await dialog.showMessageBox(options)).response === 1
-}
-
 /** Ask the editor to save and leave (host.close), and wait for it at most
  *  `waitMs`. Never kills it: one whose host window is gone saves and leaves
  *  by itself. */
@@ -1420,21 +1393,6 @@ export function setupEditor(options: Deps): void {
     const delivered = await tellVoice(ed, projectId, clean)
     if (delivered && isFinal(clean) && kept.status === clean) delete kept.status
     return { ok: true, delivered }
-  })
-
-  // The quit question's words in the app's language (the main process has no
-  // t(); the page sends them at start and when the language changes).
-  ipcMain.handle('editor:words', (event, words: unknown) => {
-    if (!ownFrame(event)) return { ok: false }
-    const w = words as { message?: unknown; keep?: unknown; quit?: unknown } | null
-    const text = (v: unknown, max: number): string | null =>
-      typeof v === 'string' && v.trim() && v.length <= max ? v : null
-    const message = text(w?.message, 400)
-    const keep = text(w?.keep, 80)
-    const quit = text(w?.quit, 80)
-    if (!message || !keep || !quit) return { ok: false }
-    quitWords = { message, keep, quit }
-    return { ok: true }
   })
 
   // Show a recorded export of a project in Explorer. The page names the
