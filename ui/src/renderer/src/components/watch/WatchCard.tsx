@@ -4,6 +4,8 @@ import type { AutomationStatus, Watch, WatchCreator, WatchItem } from '../../lib
 import { platformLabel } from '../../lib/uploadpost'
 import QueueItemSettings from '../queue/QueueItemSettings'
 import WatchPublishSettings from './WatchPublishSettings'
+import CliptoMining, { cliptoTitle, useClipto } from './CliptoMining'
+import { clipto as cliptoApi } from '../../lib/clipto'
 import { t } from '../../lib/i18n'
 import { ApprovalActions, useClipUpdates } from '../ApprovalCard'
 
@@ -104,6 +106,8 @@ export default function WatchCard({
   const [items, setItems] = useState<WatchItem[] | null>(null)
   const [openClips, setOpenClips] = useState(openSetup)
   const [openPublish, setOpenPublish] = useState(openSetup)
+  const [openClipto, setOpenClipto] = useState(false)
+  const clipto = useClipto(watch, openClipto, version)
   const cardRef = useRef<HTMLElement>(null)
   useEffect(() => {
     if (openSetup) cardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
@@ -244,6 +248,31 @@ export default function WatchCard({
           {t('Publishing')}: {t(publishModeLabel(watch.publish.mode))}{' '}
           {openPublish ? '▾' : '▸'}
         </button>
+        {watch.platform !== 'twitch_clips' && (
+          <button
+            className="btn-ghost !px-2 !py-1 text-xs"
+            aria-expanded={openClipto}
+            title={t("Finds paid campaigns for this creator, joins them, and puts your posts' links in. By itself.")}
+            onClick={() => setOpenClipto(!openClipto)}
+          >
+            {t('Clipto Mining')}: {cliptoTitle(watch, clipto)} {openClipto ? '▾' : '▸'}
+          </button>
+        )}
+        {watch.clipto_stopping && (
+          <button
+            className="text-xs text-muted hover:text-accent"
+            disabled={clipto.busy}
+            title={t("Take these posts off the schedule and don't put their links in.")}
+            onClick={() =>
+              void clipto.act(async () => {
+                await cliptoApi.stopThese(watch.id)
+                onChanged()
+              })
+            }
+          >
+            {t('Stop these too')}
+          </button>
+        )}
       </div>
 
       {openClips && watch.platform === 'twitch_clips' && <div className="space-y-2 text-sm">
@@ -287,6 +316,7 @@ export default function WatchCard({
         </div>
       )}
       {openPublish && <WatchPublishSettings watch={watch} onSaved={onChanged} />}
+      {openClipto && <CliptoMining watch={watch} automation={automation} state={clipto} onChanged={onChanged} />}
 
       {error && <p className="text-sm text-error">{error}</p>}
 

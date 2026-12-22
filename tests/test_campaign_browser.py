@@ -658,7 +658,7 @@ def test_it_presses_two_buttons_and_types_one_thing():
 
 def test_the_app_starts_it_and_closes_it_on_every_way_out():
     index = _read("index.ts")
-    assert "setupCampaignBrowser({ apiPort: API_PORT, bridgeSecret: BRIDGE_SECRET })" in index
+    assert "setupCampaignBrowser({ apiPort: API_PORT, bridgeSecret: BRIDGE_SECRET, heard: allDay.heard })" in index
     assert index[index.index("app.on('window-all-closed'"):].count("closeCampaignBrowser()") == 2
     assert "ipcRenderer.invoke('campaign-browser:box', open)" in \
         (UI / "src" / "preload" / "index.ts").read_text(encoding="utf-8")

@@ -1,3 +1,7 @@
+import { useEffect } from 'react'
+import { api } from './api'
+import { clipto, tellSignedOut } from './clipto'
+import { t } from './i18n'
 import type { StudioEvent } from './types'
 import { useEvents } from './useEvents'
 
@@ -39,8 +43,30 @@ export function notifyApproval(itemId: number, joke: boolean): void {
   void window.studio?.notify?.('Clips Kitty', `Clip #${itemId} is waiting: Approve, Deny${joke ? ' or Damage Control' : ''}?`, 'clip-approval')
 }
 
+/** Clipto Mining's sign-in ran out: one Windows notification. Also looked at
+ *  when the app starts, because the engine may have found out before this
+ *  page listened. With every switch off, Clipto Mining is not asked. */
+async function noticeSignedOut(): Promise<void> {
+  const automation = await api.automation()
+  if (automation.clipto !== true) return
+  tellSignedOut(
+    await clipto.status(),
+    (title, body) => void window.studio?.notify?.(title, body),
+    t('Content Rewards signed you out. Sign in again to keep putting links in.')
+  )
+}
+
 export function useQueueNotifications(): void {
+  useEffect(() => {
+    let id: ReturnType<typeof setTimeout>
+    const look = (left: number): void => {
+      id = setTimeout(() => void noticeSignedOut().catch(() => left > 0 && look(left - 1)), 10_000)
+    }
+    look(30) // the engine may take a while to start
+    return () => clearTimeout(id)
+  }, [])
   useEvents((e: StudioEvent) => {
+    if (e.type === 'clipto') void noticeSignedOut().catch(() => undefined)
     if (e.type !== 'job') return
     // Re-renders and subtitle exports finish in seconds while the user is
     // sitting there; only a video worth walking away from is worth a toast.
