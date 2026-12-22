@@ -43,7 +43,11 @@ export const CLOSING_WORDS = {
   animation_: 'An animation is not finished.',
   export: 'The export of “{title}” is not finished.',
   export_: 'An export is not finished.',
+  editor_export: 'The export of “{title}” in the editor is not finished.',
   editor_export_: 'The export in the editor is not finished.',
+  // A clip's export is its Save: the button and the bar say so too.
+  editor_save: 'Saving the clip “{title}” in the editor is not finished.',
+  editor_save_: 'Saving the clip in the editor is not finished.',
   upload: 'The upload of “{title}” is not finished.',
   upload_: 'An upload is not finished.',
   model: 'The download of the AI model {title} is not finished.',
