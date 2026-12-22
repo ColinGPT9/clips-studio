@@ -293,7 +293,7 @@ SPLIT_NUDGE = ("You only split the video, nothing was removed. If they asked for
 # they can mean open in front of them.
 WHICH_NUDGE = ("They mean the whole video open in the editor; you have its pieces. If they said what to change, do it "
                "now with the editing tools. If they did not, call nothing. Write to the person, not about this note.")
-_ASKS_WHICH = re.compile(r"\b(?:which|what)\s+(?:clip|video|piece)\b|\bclip(?:'s|’s)?\s+id\b", re.IGNORECASE)
+_ASKS_WHICH = re.compile(r"\b(?:which|what)\s+(?:clip|video|piece|segment)\b|\bclip(?:'s|’s)?\s+id\b", re.IGNORECASE)
 SPLIT_ONLY = "The video is split there, but nothing was removed from it."
 # The model failed (twice, on this PC) after a tool had changed something.
 STOPPED_AFTER = "The AI model stopped there, so anything else you asked for wasn't done."
@@ -597,8 +597,7 @@ def edits_refused(steps: list[dict]) -> list[str]:
 def edit_outcome(steps: list[dict]) -> str:
     """What happened to the open video, in the app's own words: the reply
     when the model's can't be trusted to say it."""
-    return "\n\n".join(x for x in (" ".join(edits_done(steps)) or NOTHING_CHANGED_LINE,
-                                    " ".join(edits_refused(steps))) if x)
+    return "\n\n".join(x for x in (" ".join(edits_done(steps)), " ".join(edits_refused(steps))) if x)
 
 
 def split_only(steps: list[dict], tried: bool = False) -> bool:
@@ -1251,11 +1250,11 @@ def _exchange(messages: list[dict], specs: list[dict], call_tool, ask, model_nam
                 messages.append({"role": "user", "content": SPLIT_NUDGE})
                 continue
             edited = any(s.get("tool") in editing for s in steps)
-            if edited and ((changed_something(steps) and (not text or edits_refused(steps)))
-                           or (edits_refused(steps) and claims_change(text, True) and not changed_something(steps))):
-                # Part of it was refused, or the model said nothing: told by
+            if edited and (edits_refused(steps) or (not text and changed_something(steps))):
+                # Something was refused, or the model said nothing: told by
                 # the app, so the person always reads what happened to the
-                # video (gemma4:e4b answered the app's note about it instead).
+                # video and what is in the way (gemma4:e4b left that out four
+                # times in six, and once answered the app's note instead).
                 entry["action"] = "edit_outcome"
                 log_turn(log_dir, entry)
                 return {"reply": edit_outcome(steps), "steps": steps, "plan": plan, "model": model_name}

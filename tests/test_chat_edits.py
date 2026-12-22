@@ -243,11 +243,15 @@ def test_a_program_that_does_not_start_costs_only_the_tools(desk, monkeypatch):
     (words("top", 12, 3), "a title or text"), (words("top", 0, 20), "a title or text"),
     (picture("top", 4, 3, kittyAnimation={"file": "x"}), "an animation"),
     (picture("top", 4, 3, kittyVoice={"id": "v"}), "a voice-over")])
-def test_what_a_cut_would_leave_behind_holds_cutting_back_and_is_named(desk, item, what):
-    edits, _ = desk(document(c9=item))
-    assert edits.names == {"clip_update", "title_add", "edit_undo"}
-    assert f"it has {what} that would no longer fit" in edits.facts and "by hand in the editor" in edits.facts and "To cut or delete" not in edits.facts
-    assert "volume or mute" in edits.facts and "speed, volume" not in edits.facts
+def test_what_a_cut_would_leave_behind_is_named_and_nothing_is_cut(desk, item, what):
+    """Told by the app: gemma4:e4b left out what was in the way."""
+    edits, screen = desk(document(c9=item))
+    said = (f"The cut or speed change wasn't made: the video has {what} that would no longer fit the picture, but you "
+            "can do it by hand in the editor.")
+    for call in (SPLIT3, ("clip_speed", {"clipId": "c1", "speed": 2}), CUT):
+        out, _ = chat([say(call), say(text="You can do that by hand.")], edits.call)
+        assert out["reply"] == said
+    assert screen.rev == 0
 
 
 def test_a_title_at_the_start_does_not_hold_cutting_back(desk):
@@ -759,10 +763,10 @@ def test_part_refused_is_told_by_the_app_and_never_by_the_model(desk):
     assert out["reply"] == "I cut the first 3 seconds."
 
 
-def test_only_refused_and_a_false_claim_says_nothing_changed_and_why(desk):
+def test_only_refused_and_a_false_claim_says_why(desk):
     edits, screen = desk(document(c9=picture("top", 4, 3, kittyVoice={"id": "v"})))
     out, asked = chat([say(SPLIT3), say(text="I cut the first 3 seconds.")], edits.call)
-    assert out["reply"] == (f"{agent.NOTHING_CHANGED_LINE}\n\nThe cut or speed change wasn't made: the video has a "
+    assert out["reply"] == ("The cut or speed change wasn't made: the video has a "
                             "voice-over that would no longer fit the picture, but you can do it by hand in the editor.")
     assert len(asked) == 2 and screen.rev == 0
 

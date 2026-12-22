@@ -89,7 +89,6 @@ LINE_CUT = ("To cut or delete a stretch: clips_split at its start and again at i
 LINE_ASK = ('If they don\'t say what to change ("make it better"), ask one short question and change nothing.')
 LINE_NO_CUT = ("Cutting this video or changing its speed can't be done from here: {why} If they ask for that, tell "
                "them so in one sentence and change nothing.")
-LEFT_BEHIND = "it has {what} that would no longer fit the picture, but they can do it by hand in the editor."
 NOT_CUT = ("The cut or speed change wasn't made: the video has {what} that would no longer fit the picture, but you can "
            "do it by hand in the editor.")
 PAST_END = "The video ends at {end:g} s, so a title can't start at {start:g} s."
@@ -659,14 +658,12 @@ class Edits:
             names = [n for n in names if n not in (SPLIT, REMOVE)]
         told = json.dumps({"duration": timeline.get("duration"), "clips": timeline["clips"]},
                           separators=(",", ":"), ensure_ascii=False)
-        left, why = loose(view), ""
+        why = ""
         if len(told) > FACTS_LIMIT:
             why = TOO_MANY
             told = json.dumps({"duration": timeline.get("duration")})
             if len(ids) > IDS_LIMIT:
                 names = [n for n in names if n != UPDATE]
-        elif left:
-            why = LEFT_BEHIND.format(what=_named(left, view, self.window.languages))
         if why or not ids:
             names = [n for n in names if n not in CUTS]
         tools = [without_path(have[n]) for n in names]
