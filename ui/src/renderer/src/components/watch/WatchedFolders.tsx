@@ -104,15 +104,13 @@ export default function WatchedFolders({
                 'Do you record with OBS or Streamlabs? Pick the folder your recordings are saved in. When a recording is finished, Clips Kitty clips it by itself.'
               )}
             </p>
+            <p className="text-sm text-muted mt-1 max-w-2xl">
+              {t(
+                'What is in the folder already is only listed. Your recordings are never moved, changed or deleted: Clips Kitty works on a copy.'
+              )}
+            </p>
           </div>
-          <button
-            className="btn-accent shrink-0"
-            disabled={adding}
-            onClick={() => void add()}
-            title={t(
-              'What is in the folder now is only listed. Your recordings are never moved, changed or deleted: Clips Kitty works on a copy.'
-            )}
-          >
+          <button className="btn-accent shrink-0" disabled={adding} onClick={() => void add()}>
             {adding ? t('Adding…') : t('Add a folder')}
           </button>
         </div>
@@ -382,6 +380,11 @@ function FolderCard({
         </div>
         {showThere && there && (
           <>
+            {folder.publish.mode === 'auto' && (
+              <p className="text-xs text-warn">
+                {t('Publishing is on Automatic: the clips of a recording you press Clip this on are posted without asking you.')}
+              </p>
+            )}
             {there.items.map(row)}
             {there.total > there.items.length && (
               <p className="text-xs text-muted">

@@ -13,7 +13,8 @@ recording is finished, it is clipped by itself.
    settings** and **Publishing** a watched channel has. A new folder asks you
    before it publishes anything. If you set it to **Automatic**, every new video in
    that folder is clipped and posted without asking you, even a private recording
-   or an old video you move into it. Use a folder that holds nothing else.
+   or an old video you move into it, and so is every recording you press
+   **Clip this** on. Use a folder that holds nothing else.
 
 Each folder has its own **On/Off**. It works with watching channels switched
 off, too. Clips Kitty has to be running. With "Keep watching when the window is
@@ -29,13 +30,15 @@ Under **Creator** you can say whose recordings they are. You can leave it empty.
 - **Finished**: it waits for its turn. Recordings are clipped one at a time, and
   none is started while another one is being recorded in a watched folder. A
   video that is already being clipped when you start to record goes on.
-- **Clipping**, then **Clips made**: as with any other video.
+- **Clipping**, then **Clips made**: as with any other video. **No clips** means
+  none came out of it, so there is nothing to publish.
 - **Can't be read**: ten minutes after it stopped growing the file still could
   not be used, usually because the recording was cut off by a crash. It is left
   alone, and looked at again if it changes. **Clip this** tries it anyway.
 
 What is in the folder when you add it, or when you switch it on again, is listed
 under **Already there** and not clipped. Press **Clip this** on the ones you want.
+On **Automatic**, their clips are posted without asking you too.
 Recordings made while Clips Kitty was closed are clipped the next time it runs.
 
 ## Good to know

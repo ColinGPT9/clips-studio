@@ -223,6 +223,21 @@ def test_switched_on_again_everything_there_was_already_there(env):
     assert set(env.items(already_there=True)) == {"waiting.mkv", "while off.mkv"}
 
 
+def test_the_activity_list_claims_nothing_about_what_was_clipped(env):
+    env.add()
+    env.put("one.mkv")
+    env.settle()
+    env.finish_job()
+    env.look()
+    env.client.patch("/automation/watches/1", json={"enabled": False})
+    env.client.patch("/automation/watches/1", json={"enabled": True})
+    env.look()
+    said = [e["text"] for e in env.watcher.activity()["events"]]
+    assert "Now watching the folder Recordings. What is in it already is only listed." in said
+    assert "Now watching the folder Recordings." in said  # empty when it was added
+    assert "\u201cone\u201d gave no clips." in said and not any("are ready" in s for s in said)
+
+
 def test_a_click_on_a_file_that_is_gone_says_so(env):
     env.put("old.mkv").with_name("old.mkv")
     env.add()
