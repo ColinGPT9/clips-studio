@@ -223,7 +223,16 @@ export interface StorageLocation {
 }
 
 export interface StorageBusy {
-  what: 'jobs' | 'voiceover' | 'uploads' | 'model_download' | 'speech_download' | 'exports' | 'elsewhere'
+  what:
+    | 'jobs'
+    | 'voiceover'
+    | 'thumbnail'
+    | 'animation'
+    | 'uploads'
+    | 'model_download'
+    | 'speech_download'
+    | 'exports'
+    | 'elsewhere'
   count: number
 }
 

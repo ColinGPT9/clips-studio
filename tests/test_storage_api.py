@@ -276,14 +276,36 @@ def test_the_size_counts_the_editors_own_files(setup):
     assert client.get("/storage/location?measure=1").json()["bytes"] == before + 5000
 
 
-def test_a_voice_over_being_made_blocks_the_move(setup, tmp_path):
-    """Stopping the engine would lose it, and with a paid voice its credits."""
+@pytest.mark.parametrize("noted, what", [("voiceover", "voiceover"), ("thumbnail", "thumbnail"),
+                                         ("animation", "animation"), ("upload", "uploads")])
+def test_what_is_in_no_queue_blocks_the_move_too(setup, tmp_path, noted, what):
+    """Stopping the engine would lose a voice-over, a thumbnail or an animation
+    being made, and cut off a post that is sent straight from a clip."""
     from server import unfinished
 
     client, home, data, db = setup
-    with unfinished.during("voiceover"):
+    with unfinished.during(noted):
         r = client.post("/storage/location/check", json={"path": str(tmp_path / "E")}, headers=H).json()
-        assert r["busy"] == [{"what": "voiceover", "count": 1}]
+        assert r["busy"] == [{"what": what, "count": 1}]
         r = client.post("/storage/location/prepare", headers=H).json()
-        assert r == {"ready": False, "busy": [{"what": "voiceover", "count": 1}]} and not storage_hold.held()
+        assert r == {"ready": False, "busy": [{"what": what, "count": 1}]} and not storage_hold.held()
     assert client.post("/storage/location/prepare", headers=H).json() == {"ready": True, "busy": []}
+
+
+def test_a_post_the_queue_sends_is_counted_once(setup, tmp_path):
+    """The queue's own upload is a running row and noted as an upload."""
+    from server import unfinished
+
+    client, home, data, db = setup
+    d = db()
+    d.conn.execute("INSERT INTO publish_jobs (clip_id, status, created_at, updated_at) VALUES (1, 'running', 'now', 'now')")
+    d.conn.execute("INSERT INTO publish_jobs (clip_id, status, created_at, updated_at) VALUES (2, 'queued', 'now', 'now')")
+    d.conn.commit()
+    d.close()
+    ask = lambda: client.post("/storage/location/check", json={"path": str(tmp_path / "E")},  # noqa: E731
+                              headers=H).json()["busy"]
+    assert ask() == [{"what": "uploads", "count": 2}]
+    with unfinished.during("upload"):
+        assert ask() == [{"what": "uploads", "count": 2}]
+        with unfinished.during("upload"):  # and one sent straight from a clip
+            assert ask() == [{"what": "uploads", "count": 3}]
