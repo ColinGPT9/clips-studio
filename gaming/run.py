@@ -181,7 +181,7 @@ def _trusted_look(intermediate: Path, cam, tracking: dict) -> str:
 
 
 def render(intermediate: Path, output: Path, g: dict, config: dict, ass_path: Path | None = None,
-           vf_extra: str = "", normalize: bool = True) -> dict | None:
+           vf_extra: str = "", normalize: bool = True, ad_label: bool = False) -> dict | None:
     """Render one clip in its gaming layout. Returns the settings to keep with
     the clip, or None when the standard renderer should frame it instead."""
     from core.modes import probe_size
@@ -241,6 +241,10 @@ def render(intermediate: Path, output: Path, g: dict, config: dict, ass_path: Pa
             if head is not None:
                 heads[role] = head
     p = layout.plan(src_w, src_h, settings, heads)
+    if ass_path is not None and ad_label:
+        from video_editor.ad_label import keep_clear
+
+        keep_clear(ass_path, [e.dest for e in p.elements if e.role in ("cam", "cam2")])
     compose.render(intermediate, output, p, ass_path=ass_path, vf_extra=vf_extra, normalize=normalize)
     face = None
     cam_el = p.element("cam")
