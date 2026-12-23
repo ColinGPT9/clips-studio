@@ -4,6 +4,7 @@ import {
   clearZone,
   elementOf,
   faceClear,
+  headOnCanvas,
   OUT_H,
   OUT_W,
   plan,
@@ -475,6 +476,14 @@ export default function GamingLayoutEditor({
   const camEl = elementOf(p, 'cam')
   const face =
     camEl && cleanHeads.cam ? faceClear(cleanHeads.cam, camEl.src, camEl.dest, camEl.shift, zone) : null
+  // A webcam below the app's top bar: nothing covers the head there, but its
+  // top can be cut off by the webcam's part. A sliver is not worth a warning
+  // (the head's top is an estimate).
+  const camBelowBar = !!camEl && camEl.dest[1] >= zone.top
+  if (face && !face.top && camBelowBar && camEl && cleanHeads.cam) {
+    const [top, chin] = headOnCanvas(cleanHeads.cam, camEl.src, camEl.dest, camEl.shift)
+    if (camEl.dest[1] - top <= 0.06 * (chin - top)) face.top = true
+  }
 
   const setBox = (role: BoxRole, box: FrameBox): void => setBoxes((b) => ({ ...b, [role]: box }))
 
@@ -732,7 +741,9 @@ export default function GamingLayoutEditor({
           : face.top && face.bottom
             ? `✓ ${t('Face clear of')} ${zoneLabel}${t('’s UI')}`
             : !face.top
-              ? `⚠ ${t('Head under')} ${zoneLabel}${t('’s top bar')}`
+              ? camBelowBar
+                ? `⚠ ${t('The top of the head is cut off')}`
+                : `⚠ ${t('Head under')} ${zoneLabel}${t('’s top bar')}`
               : `⚠ ${t('Chin under')} ${zoneLabel}${t('’s captions')}${order === 'game_top' ? ` — ${t('try Camera top')}` : ''}`
 
   const title = context === 'video' ? t('Choose a layout before processing') : t('Gaming / Reaction layout')

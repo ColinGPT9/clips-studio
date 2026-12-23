@@ -171,9 +171,16 @@ fixed were often broken in a way that only showed up on somebody else's machine.
 
 - **A video processed again opens in the editor as its new clips look.** A clip made again with another
   layout (Gaming / Reaction, Podcast or Two people switched on or off) opened in the old one.
+  A clip you had only looked at in the editor now opens as it is now, without a question. One you
+  changed there still asks which to open, and says what each choice shows.
   Two clips that start and end in the same seconds now have a file each; before, the older one
   played the newer one's video. And the question before **Process again** says what happens: a
-  moment that already has a clip is made again and replaces it.
+  moment that already has a clip is made again and replaces it, and clips the run does not pick
+  again stay as they are.
+- **A clip from the very end of a video opens in the editor as quickly as the others,** with its
+  framing editable, instead of as one finished picture after a minute.
+- **The gaming layout picker no longer says "Head under TikTok's top bar" for a webcam at the
+  bottom.** It says when the top of the head is cut off there.
 - **"Snap to the webcam's border" works again** in the gaming layout picker once the app has looked
   for people. The picker also starts from the layout remembered for the creator an uploaded file
   is filed under, and no longer marks part of the picture as left out in a layout that shows it all.

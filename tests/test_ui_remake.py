@@ -451,5 +451,6 @@ def test_process_again_in_add_videos_is_as_it_was():
     form = _source("components/queue/AddVideos.tsx")
     assert ("{t('Make clips again with the settings you chose? New moments are added. A moment that already "
             "has a clip is made again and replaces it.')}") in form
+    assert "{t('Clips this run does not pick again stay as they are.')}" in form
     assert "onClick={() => generate(true, alreadyDone)}" in form and "{t('Process again')}" in form
     assert "remake" not in form.lower()
