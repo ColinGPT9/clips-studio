@@ -139,7 +139,7 @@ _ONE = [re.compile(p, _I) for p in (
     rf"\bapproved\b[^.]{{0,30}}\b{_FOOTAGE} only\b|\bnot on the (?:approved )?list\b",
     r"\b(?:from|clip|podcasts?|outlets|footage|clips|videos)\b[^.]{0,30}\bwe (?:provide|supply|give you|send you)\b",
     rf"\bwe (?:provide|supply|give|send) (?:you )?(?:all |with )?(?:the |our )?{_FOOTAGE}\b",
-    rf"\b(?:only|^use|^clip)\b[^.]*\b(?:in|from) (?:the|our|this) (?:\w+ ){{0,3}}(?:folder|drive|dropbox)\b|\b{_FOOTAGE}\b[^.]{{0,40}}\bin (?:the|our) (?:\w+ ){{0,3}}(?:folder|drive|dropbox) only\b",
+    rf"\b(?:only|^use|^clip|download {_FOOTAGE})\b[^.]*\b(?:in|from) (?:the|our|this) (?:\w+ ){{0,4}}(?:folder|drive|dropbox|sheet)\b|\b{_FOOTAGE}\b[^.]{{0,40}}\bin (?:the|our) (?:\w+ ){{0,3}}(?:folder|drive|dropbox) only\b",
     # one episode, one conversation, one video
     r"\bepisode (?:\d+|with|featuring)\b|\bonly\b[^.]*\bepisodes?\b",
     r"[\"“”][^\"“”]{3,}[\"“”] (?:video|episode|stream|podcast|vod|livestream)\b",
