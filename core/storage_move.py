@@ -1469,19 +1469,22 @@ def _move(source, target, home, settings, emit, extras, cancel, journal, data_id
                 if _isfile(f"{dst}{side}"):
                     _shift(f"{dst}{side}", f"{aside}{side}")
 
-    if to_default:
+    if to_default and paths.moved_editor_data(source) is not None and \
+            not _is_link_or_junction(source / paths.EDITOR_DATA):
         # The editor's files that the move away took along and that were
         # deleted since: the kept old copy still has them, and the editor
         # lists what is in its folder, so a deleted voice would come back.
-        # Set aside like a replaced file, never one that changed.
+        # Set aside like a replaced file, never one that changed. Only while
+        # the editor's folder is there itself: without it the editor uses its
+        # usual folder again, and behind a link nothing was looked at, so
+        # there a missing file says nothing about what the person deleted.
         here = {rel.lower() for rel in present}
         for f in (paths.read_json(source / MANIFEST_NAME) or {}).get("files") or []:
             rel = str(f.get("rel") or "")
             if rel.lower().startswith(paths.EDITOR_DATA + "/") and rel.lower() not in here and \
                     same_folder(f.get("src") or "", place(rel)) and _as_verified(f):
                 note_written(rel)
-                with contextlib.suppress(OSError):
-                    os.removedirs(_long(place(rel).parent))  # only folders left empty
+                _remove_emptied(place(rel).parent, place(paths.EDITOR_DATA))
 
     def unchanged(e, dst) -> bool:
         """Already copied. A text file whose paths are rewritten keeps its
@@ -2146,6 +2149,18 @@ def _remove_empty_dirs(root: Path, keep=(), lone=()) -> None:
             pass
 
     visit(str(root))
+
+
+def _remove_emptied(folder: Path, root: Path) -> None:
+    """Remove `folder` and the folders around it while they are empty, only
+    inside `root`, never `root` itself. Stops at a link or junction: Windows
+    removes one even when the folder it leads to is full."""
+    while is_inside(folder, root) and not _is_link_or_junction(folder):
+        try:
+            os.rmdir(_long(folder))
+        except OSError:
+            return
+        folder = folder.parent
 
 
 def _remove_tree_no_links(root: Path) -> None:
