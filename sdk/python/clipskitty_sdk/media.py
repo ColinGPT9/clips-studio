@@ -229,8 +229,9 @@ def _region(value) -> Region | None:
 
 
 def frames(job, fps: float = 4, region=None, size: tuple[int, int] | None = (32, 8)) -> Iterator[Frame]:
-    """The video's frames, `fps` a second from the start (frame n is at n /
-    fps seconds), one Frame at a time.
+    """The video's frames, `fps` a second from the start, one Frame at a
+    time. Frame n is at n / fps seconds, and shows the picture that is on
+    screen then: the last one at or before that time.
 
     `region` (a Region, or text such as "0.30,0.10,0.40,0.10") keeps only
     that part of each frame. `size` shrinks what is kept to that many pixels
@@ -245,7 +246,8 @@ def frames(job, fps: float = 4, region=None, size: tuple[int, int] | None = (32,
     if not rate > 0:
         raise ValueError("fps must be above 0")
     area = _region(region)
-    filters = [f"fps={rate:g}", "format=rgb24"]
+    # round=up: without it FFmpeg hands over a picture from up to half a step later than frame n's time.
+    filters = [f"fps={rate:g}:round=up", "format=rgb24"]
     info = probe(job)
     width, height = info.width, info.height
     if area is not None:

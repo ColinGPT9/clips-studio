@@ -1,0 +1,604 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 ColinGPT9. The Clips Kitty SDK; see sdk/python/LICENSE.
+"""Reading a game's score off the screen: when each number changed.
+
+    from clipskitty_sdk import counters
+
+    MY_GAME = counters.Layout("your own view", clock="0.962,0.005,0.029,0.018",
+                              numbers={"kills/deaths/assists": "0.860,0.004,0.055,0.018"})
+
+    def main(job):
+        board = counters.read(job, [MY_GAME])
+        if not board.found:
+            job.log(board.why)
+        for run in board.runs("kills", gap=10):        # kills no more than 10 seconds apart
+            if run.count >= 2:
+                job.add_range(run.start - 8, run.end + 5, label="multikill", reason=f"{run.count} kills")
+
+A Layout says where the game's clock and its numbers are; measure them with
+`python -m clipskitty_sdk frame VIDEO --at SECONDS --region "..."`, drawn
+close around the text with a little room for one more digit.
+
+The clock is the teacher. It counts up once a second, so its last digit
+shows 0 to 9 in order, and that is how the ten digits of this video are
+learned: no font, no model, no download. So the game needs a clock that
+counts up (12:34) in the same lettering as its numbers. The numbers are
+those of a score: within one game they only go up. A look that isn't clear
+is left out, never guessed.
+
+It needs `video.read` and `ffmpeg` in the plugin's permissions. Standard
+library only.
+"""
+
+from __future__ import annotations
+
+import math
+import os
+import time
+from bisect import bisect_right
+from collections import Counter
+from collections.abc import Iterator
+from contextlib import closing
+from dataclasses import dataclass, field
+
+from . import media
+from ._digits import LESSONS, Box, Teacher, learn, read_clock, read_number, running, settle
+
+DEADLINE = "CLIPS_KITTY_PLUGIN_DEADLINE_MONOTONIC"  # when Clips Kitty stops the plugin, on time.monotonic()'s clock
+SPARE = 120.0  # seconds left for the plugin's own work before that
+SMALLEST = 6.0  # pixels: digits lower than this in the video can't be told apart
+HIDDEN = 6.0  # a change after this many seconds without a reading happened out of sight
+NO_CLOCK = "No clock that counts up was found on the screen, so the score couldn't be read"
+NO_NUMBERS = "The game's clock was found, but not the score that goes with it"
+
+
+@dataclass(frozen=True)
+class Layout:
+    """Where one view of a game shows its clock and its numbers.
+
+    `name` is yours ("your own view", "a broadcast"). `clock` and each of
+    `numbers` is a media.Region or its text, "left,top,width,height". The
+    numbers' names are yours too: {"score": "..."} is one number, and
+    {"kills/deaths/assists": "..."} is three with slashes between them, read
+    as "kills", "deaths" and "assists"."""
+
+    name: str
+    clock: media.Region
+    numbers: dict
+
+    def __post_init__(self):
+        object.__setattr__(self, "clock", _region(self.clock))
+        if not isinstance(self.numbers, dict) or not self.numbers:
+            raise ValueError(f'layout "{self.name}" needs at least one number, such as numbers={{"score": "0.1,0.1,0.1,0.1"}}')
+        object.__setattr__(self, "numbers", {str(name): _region(where) for name, where in self.numbers.items()})
+        names = self.names
+        if not all(names) or len(set(names)) < len(names):
+            raise ValueError(f'the numbers of layout "{self.name}" need names of their own, not {", ".join(names)}')
+
+    @property
+    def names(self) -> list[str]:
+        """The name of each single number: "a/b" gives "a" and "b"."""
+        return [name.strip() for names in self.numbers for name in names.split("/")]
+
+
+@dataclass(frozen=True)
+class Change:
+    """A number went up: at `t` seconds `name` went from `before` to `after`.
+    `hidden` means it happened while the number was out of sight, so `t` is
+    when it was seen again."""
+
+    t: float
+    name: str
+    before: int
+    after: int
+    hidden: bool
+
+
+@dataclass(frozen=True)
+class Run:
+    """Changes of one number close together: `count` is how much it went up
+    from `start` to `end`, `times` when (a time twice for +2), and `hidden`
+    whether part of it happened out of sight."""
+
+    start: float
+    end: float
+    count: int
+    hidden: bool
+    times: tuple
+
+
+@dataclass
+class Board:
+    """What read() found.
+
+    `found` says whether a layout was read, `layout` which one (its name),
+    and `why` is one sentence for the creator when something is missing: the
+    whole board, one of its numbers, or the rest of a video too long for the
+    time there was. `until` is how far into the video it read, in seconds.
+    `changes` are all the changes in order, `games` the (start, end) of each
+    game, and `seen` the (start, end) of each stretch the clock was in view."""
+
+    found: bool = False
+    layout: str = ""
+    why: str = ""
+    until: float = 0.0
+    changes: list = field(default_factory=list)
+    games: list = field(default_factory=list)
+    seen: list = field(default_factory=list)
+    _steps: dict = field(default_factory=dict, repr=False)  # name -> [(t, value from then on)]
+    _clock: list = field(default_factory=list, repr=False)  # the clock at each look, in seconds, or None
+    _fps: float = field(default=2.0, repr=False)
+
+    def runs(self, name: str, gap: float) -> list[Run]:
+        """The changes of `name` joined into runs, each no more than `gap`
+        seconds after the one before, and never across two games."""
+        out: list[list[Change]] = []
+        for change in self.changes:
+            if change.name != name:
+                continue
+            near = out and change.t - out[-1][-1].t <= gap + 1e-9 and self._game(change.t) == self._game(out[-1][-1].t)
+            if near:
+                out[-1].append(change)
+            else:
+                out.append([change])
+        return [Run(run[0].t, run[-1].t, sum(c.after - c.before for c in run), any(c.hidden for c in run),
+                    tuple(c.t for c in run for _ in range(c.after - c.before))) for run in out]
+
+    def value(self, name: str, t: float) -> int | None:
+        """What `name` stood at `t` seconds, or None outside the games and
+        before it was first read. While it is covered, what it was before."""
+        game = self._game(t)
+        if game is None:
+            return None
+        steps = self._steps.get(name) or []
+        at = bisect_right(steps, t + 1e-9, key=lambda step: step[0])
+        return steps[at - 1][1] if at and steps[at - 1][0] >= self.games[game][0] else None
+
+    def clock(self, t: float) -> int | None:
+        """The game's clock at `t` seconds, in seconds, or None when it wasn't readable."""
+        at = int(t * self._fps + 1e-6)
+        return self._clock[at] if 0 <= at < len(self._clock) else None
+
+    def _game(self, t: float) -> int | None:
+        return next((n for n, (start, end) in enumerate(self.games) if start - 1e-9 <= t <= end + 1e-9), None)
+
+
+def read(job, layouts, fps: float = 2, progress: tuple[float, float] = (0.0, 0.8)) -> Board:
+    """Find one of `layouts` in the video and read its numbers, `fps` times a
+    second, in one pass. Returns a Board.
+
+    First it looks at short pieces of the video, where each layout says the
+    clock is, then anywhere on the screen: a score that is moved or smaller
+    is read at its new place. Then it reads the video once. That part moves
+    the job's progress from progress[0] to progress[1].
+
+    Finding nothing is an answer (`found` False, and `why`), not an error;
+    media.MediaError is for a video FFmpeg can't read. It stops two minutes
+    before Clips Kitty would stop the plugin, with what it has by then."""
+    layouts = [layouts] if isinstance(layouts, Layout) else list(layouts)
+    if not layouts:
+        raise ValueError("read() needs at least one Layout")
+    if not fps >= 1:
+        raise ValueError("fps must be 1 or more: the clock changes once a second")
+    watch = _Watch(job, progress)
+    info = media.probe(job)
+    sight, why = _find(job, info, layouts, watch)
+    if sight is None:
+        if why != watch.LATE and min(info.width, info.height) < 720:
+            why = f"The video is too small to read ({min(info.width, info.height)}p; 720p or more works)"
+        return Board(why=why)
+    return _read_all(job, info, sight, float(fps), watch)
+
+
+# ---- time and progress ---------------------------------------------------------------
+
+
+class _Watch:
+    """How much time is left, and how far along the creator sees it."""
+
+    LATE = "There was no time to find the score"
+
+    def __init__(self, job, progress):
+        self.job, (self.first, self.last) = job, progress
+        self.said = -1.0
+        try:
+            left = float(os.environ[DEADLINE]) - time.monotonic()
+        except (KeyError, ValueError):
+            left = math.inf
+        self.stop = time.monotonic() + left - min(SPARE, left / 4)
+
+    def late(self) -> bool:
+        return time.monotonic() >= self.stop
+
+    def say(self, share: float, message: str) -> None:
+        if share - self.said >= 0.01:
+            self.said = share
+            self.job.progress(self.first + (self.last - self.first) * min(1.0, share), message)
+
+
+# ---- cutting the regions out of the video ----------------------------------------------
+
+
+def _region(value) -> media.Region:
+    if isinstance(value, media.Region):
+        return value
+    return media.Region.parse(value) if isinstance(value, str) else media.Region(*value)
+
+
+def _opened(job, info, start: float = 0.0, length: float | None = None) -> list[str]:
+    """The start of an FFmpeg command that reads the video, or a piece of it."""
+    command = [media._tool(job, "ffmpeg"), "-hide_banner", "-loglevel", "error", "-nostdin"]
+    if info.fps >= 20:  # leave out pictures no other is built from: a third less work, and times off by a picture or two
+        command += ["-skip_frame", "noref"]
+    command += ["-ss", f"{start:g}"] if start else []
+    command += ["-t", f"{length:g}"] if length else []
+    return [*command, "-i", media._video(job), "-an"]
+
+
+def _looks(job, info, boxes: list[Box], fps: float, start: float = 0.0, length: float | None = None) -> Iterator[list[bytes]]:
+    """Each box's pixels (RGB) at each look, in one reading of the video, or of a piece of it."""
+    wide = max(box.wide for box in boxes)
+    chains = [f"[0:v:0]fps={fps:g}:round=up,format=rgb24,split={len(boxes)}" + "".join(f"[i{n}]" for n in range(len(boxes)))]
+    for n, box in enumerate(boxes):
+        calm = "tmix=frames=3," if box.calm else ""
+        chains.append(f"[i{n}]crop={box.w}:{box.h}:{box.x}:{box.y},scale={box.wide}:{box.tall}:flags=bicubic,{calm}"
+                      f"format=rgb24,pad={wide}:{box.tall}[o{n}]")
+    stack = "".join(f"[o{n}]" for n in range(len(boxes)))
+    chains.append(f"{stack}vstack=inputs={len(boxes)}[out]" if len(boxes) > 1 else "[o0]null[out]")
+    command = [*_opened(job, info, start, length), "-filter_complex", ";".join(chains), "-map", "[out]",
+               "-f", "rawvideo", "-pix_fmt", "rgb24", "-"]
+    line = wide * 3
+    with closing(media._read_frames(command, fps, wide, sum(box.tall for box in boxes))) as frames:
+        for frame in frames:
+            out, top = [], 0
+            for box in boxes:
+                out.append(b"".join(frame.rgb[y * line:y * line + box.wide * 3] for y in range(top, top + box.tall)))
+                top += box.tall
+            yield out
+
+
+# ---- finding the score in the video -------------------------------------------------------------
+
+
+@dataclass
+class _Sight:
+    """A layout as it was found in this video: its clock and the box of each number that can be read."""
+
+    layout: Layout
+    teacher: Teacher
+    boxes: dict
+    unread: list
+    good: float
+
+
+ENOUGH = 0.3  # the share of looks in which a number must be readable to count as found
+
+
+def _find(job, info, layouts, watch) -> tuple[_Sight | None, str]:
+    """The layout that reads best and where it is, or None and why not."""
+    length = info.duration or 3600.0
+    if length < 10 * LESSONS + 5:
+        return None, "The video is too short: reading its score needs about a minute"
+    # Where the layouts say everything is. A place is a layout and where each of its numbers would be.
+    clocks = [_box(info, layout.clock, calm=False) for layout in layouts]
+    places = [{name: _box(info, region) for name, region in layout.numbers.items()} for layout in layouts]
+    pieces, teachers, looks = _taught_by(job, info, clocks, [box for place in places for box in place.values()],
+                                         length, watch, 0.0, 0.08)
+    best: _Sight | None = None
+    at = len(layouts)
+    for layout, place, teacher in zip(layouts, places, teachers):
+        best = _better(best, _numbers(layout, [place], teacher, looks, at))
+        at += len(place)
+    if best and not best.unread:
+        return best, ""
+    if not any(teachers):  # somewhere else on the screen
+        clocks = _ticking(job, info, length, watch)
+        pieces, teachers, _ = _taught_by(job, info, clocks, [], length, watch, 0.1, 0.13) if clocks else ([], [], [])
+    learned = sorted((teacher for teacher in teachers if teacher), key=lambda t: -t.right)[:3]
+    for teacher in learned:  # the numbers, at other places and sizes
+        if teacher.text and teacher.high >= SMALLEST and not (best and not best.unread):
+            for layout in layouts:
+                places = _moved(info, layout, teacher)
+                looks = _sample(job, info, [box for place in places for box in place.values()], pieces[:12], watch)
+                best = _better(best, _numbers(layout, places, teacher, looks, 0))
+    if watch.late():
+        return None, watch.LATE
+    return (best, "") if best else (None, NO_NUMBERS if learned else NO_CLOCK)
+
+
+def _taught_by(job, info, clocks: list[Box], numbers: list[Box], length: float, watch, first: float, last: float) -> tuple:
+    """Look at short pieces of the video until one of these clocks has taught
+    its digits. Returns the pieces, a Teacher or None for each clock, and
+    the looks (the clocks' first, then the numbers')."""
+    if length <= 12 * 24:  # a short video is looked at from start to end
+        rounds = [[(24.0 * n, 26.0) for n in range(math.ceil((length - 12) / 24))]]
+    else:  # eight pieces, then eight others for a video that shows its clock less often, and eight more
+        rounds = [[(max(0.0, (n + part) * length / 8 - 12), 24.0) for n in range(8)] for part in (0.5, 0.2, 0.8)]
+    pieces, looks, teachers = [], [], [None] * len(clocks)
+    for more in rounds:
+        looks += _sample(job, info, [*clocks, *numbers], more, watch, first, last)
+        pieces += more
+        teachers = [learn(box, [[look[n] for look in piece] for piece in looks]) for n, box in enumerate(clocks)]
+        if watch.late() or any(teacher and teacher.lessons >= 2 * LESSONS for teacher in teachers):
+            break
+    return pieces, teachers, looks
+
+
+def _better(a: _Sight | None, b: _Sight | None) -> _Sight | None:
+    return b if a is None or (b is not None and b.good > a.good * 1.05) else a
+
+
+def _box(info, region: media.Region, calm: bool = True) -> Box:
+    x, y, w, h = region.pixels(info.width, info.height)
+    return Box(x, y, w, h, calm=calm)
+
+
+def _sample(job, info, boxes: list[Box], pieces, watch, first: float = 0.0, last: float = 0.0) -> list[list[list]]:
+    """Every box at two looks a second, for each piece. A number is kept in
+    every fourth look only (None in the others): it hardly changes."""
+    out, failed = [], None
+    for n, (start, length) in enumerate(pieces):
+        if watch.late():
+            break
+        watch.say(first + (last - first) * n / len(pieces), "Looking for the score")
+        try:
+            out.append([[rgb if i % 4 == 0 or not box.calm else None for box, rgb in zip(boxes, look)]
+                        for i, look in enumerate(_looks(job, info, boxes, 2, start, length))])
+        except media.MediaError as e:  # a video that is shorter than it says has nothing at its end
+            failed = e
+            out.append([])
+    if failed and not any(out):
+        raise failed
+    return out
+
+
+def _moved(info, layout: Layout, teacher: Teacher) -> list[dict]:
+    """Where the numbers would be for a clock found elsewhere or smaller. The
+    layout is taken as measured on a 16:9 picture, where the clock's text
+    fills about nine tenths of the width of its region; five sizes around
+    that are tried."""
+    x, y, width = teacher.text
+    middle_x, middle_y = layout.clock.x + layout.clock.w / 2, layout.clock.y + layout.clock.h / 2
+    out = []
+    for size in (1.0, 0.92, 1.08, 0.85, 1.16):
+        full_w = width / (0.88 * layout.clock.w) * size  # how wide a whole picture at this size would be
+        full_h = full_w * 9 / 16
+        boxes = {}
+        for name, r in layout.numbers.items():
+            left, top = x + (r.x - 0.03 * r.w - middle_x) * full_w, y + (r.y - 0.08 * r.h - middle_y) * full_h
+            a, b = max(0, round(left)), max(0, round(top))
+            c = min(info.width, round(left + 1.06 * r.w * full_w))
+            d = min(info.height, round(top + 1.16 * r.h * full_h))
+            if c - a >= 4 and d - b >= 4:
+                boxes[name] = Box(a, b, c - a, d - b)
+        if boxes:
+            out.append(boxes)
+    return out
+
+
+def _numbers(layout: Layout, places: list[dict], teacher: Teacher | None, looks, at: int) -> _Sight | None:
+    """The layout's numbers at the best of `places`, or None when none of
+    them can be read there. `at` is where the first of them is in a look."""
+    if teacher is None or teacher.high < SMALLEST:
+        return None
+    # Only where the clock runs. A number is averaged over the look it is in and the two before it.
+    seen = [piece[i] for piece, clock in zip(looks, teacher.clocks)
+            for runs in [running(clock, 2)] for i in range(4, len(piece), 4) if runs[i - 1]]
+    if len(places) > 1:  # a quick look at each, then all looks at the best of them
+        few = seen[::max(1, len(seen) // 30)]
+        tried = []
+        for n, place in enumerate(places):
+            first = at + sum(len(before) for before in places[:n])
+            tried.append(sum(settle(box, name, [look[first + i] for look in few], teacher.box.digits)[1]
+                             for i, (name, box) in enumerate(place.items())))
+        n = tried.index(max(tried))
+        at, places = at + sum(len(before) for before in places[:n]), [places[n]]
+    best = None
+    for place in places:
+        boxes, unread, total = {}, [], 0.0
+        for name, box in place.items():
+            box, share = settle(box, name, [look[at] for look in seen], teacher.box.digits)
+            at, total = at + 1, total + share
+            if share >= ENOUGH:
+                boxes[name] = box
+            else:
+                unread.append(name)
+        if boxes:
+            best = _better(best, _Sight(layout, teacher, boxes, unread, total * teacher.right / len(layout.numbers)))
+    return best
+
+
+def _ticking(job, info, length: float, watch) -> list[Box]:
+    """Places on the screen that change once a second, always in the same
+    quarter of the second, as the last digit of a clock does: a box around
+    where the whole clock would be, for the best five."""
+    wide = 480 if info.width > info.height else 360
+    high = max(2, round(info.height * wide / info.width / 2) * 2)
+    size, total, tried = wide * high, None, 0
+    count = 8 if length > 600 else max(1, min(4, int(length // 17)))
+    for n in range(count):
+        if watch.late():
+            break
+        watch.say(0.08 + 0.02 * n / count, "Looking for the score")
+        command = [*_opened(job, info, (n + 0.5) * length / count - 8.5, 17), "-vf",
+                   f"fps=4:round=up,scale={wide}:{high}:flags=area,format=gray,tblend=all_mode=difference,format=rgb24",
+                   "-f", "rawvideo", "-pix_fmt", "rgb24", "-"]
+        try:
+            moved = [frame.rgb[::3] for frame in media._read_frames(command, 4, wide, high)][:64]
+        except media.MediaError:
+            continue
+        if len(moved) < 64:
+            continue
+        wins = [[0] * size for _ in range(4)]
+        for block in range(0, 64, 16):
+            sums = [list(map(sum, zip(*moved[block + quarter:block + 16:4]))) for quarter in range(4)]
+            for q in range(4):
+                others = list(map(max, *(sums[p] for p in range(4) if p != q)))
+                wins[q] = [w + (a > 40 and a > 1.3 * b) for w, a, b in zip(wins[q], sums[q], others)]
+        best = list(map(max, *wins))
+        total = best if total is None else list(map(int.__add__, total, best))
+        tried += 1
+    scale = info.width / wide
+    for need in (3 * tried, 2 * tried, tried):  # on screen all the time, or in half of the video, or less
+        spots = _spots(total, wide, need) if tried else []
+        if spots:
+            return [_around(info, *(v * scale for v in spot)) for spot in spots]
+    return []
+
+
+def _spots(total: list[int], wide: int, need: int) -> list[tuple]:
+    """The five strongest groups of touching cells with at least `need`: (left, top, right, bottom)."""
+    hot = {i for i, value in enumerate(total) if value >= need}
+    found = []
+    while hot:
+        group, edge = [], [hot.pop()]
+        while edge:
+            cell = edge.pop()
+            group.append(cell)
+            for near in (cell + down * wide + right for down in (-1, 0, 1) for right in (-1, 0, 1)):
+                if near in hot:
+                    hot.remove(near)
+                    edge.append(near)
+        if len(group) >= 2:
+            xs, ys = [c % wide for c in group], [c // wide for c in group]
+            found.append((sum((total[c] - need + 1) ** 2 for c in group), (min(xs), min(ys), max(xs) + 1, max(ys) + 1)))
+    return [spot for _, spot in sorted(found, reverse=True)[:5]]
+
+
+def _around(info, left, top, right, bottom) -> Box:
+    """The box of a whole clock, "12:34" with room around it, from about where its last digit is."""
+    high = max(bottom - top, 10 * info.width / 1920)
+    middle = (top + bottom) / 2
+    a, b = max(0, round(right - 5 * high)), max(0, round(middle - 1.2 * high))
+    c, d = min(info.width, round(right + 0.8 * high)), min(info.height, round(middle + 1.2 * high))
+    return Box(a, b, c - a, d - b, tall=64, calm=False)
+
+
+# ---- reading the whole video ----------------------------------------------------------------------
+
+
+def _read_all(job, info, sight: _Sight, fps: float, watch) -> Board:
+    boxes = [sight.teacher.box, *sight.boxes.values()]
+    for box in boxes[1:]:
+        box.calm = fps >= 2
+    names = [[part.strip() for part in name.split("/")] for name in sight.boxes]
+    clock: list = []
+    looks: dict[str, list] = {name: [] for group in names for name in group}  # (value, how sure) or None, per look
+    try:
+        with closing(_looks(job, info, boxes, fps)) as frames:
+            for i, look in enumerate(frames):
+                clock.append(read_clock(look[0], boxes[0]))
+                for group, box, rgb in zip(names, boxes[1:], look[1:]):
+                    values, sure = read_number(rgb, box, len(group)) or ([None] * len(group), 0)
+                    for name, value in zip(group, values):
+                        looks[name].append(None if value is None else (value, round(sure, 1)))
+                if i % 20 == 0:
+                    watch.say(0.15 + 0.85 * i / fps / (info.duration or 3600.0), "Reading the score")
+                    if watch.late():
+                        break
+    except media.MediaError:
+        if not clock:
+            raise
+    late = watch.late()
+    if boxes[-1].calm:  # an average of three looks says what the middle one showed
+        for found in looks.values():
+            found[:] = [*found[1:], None]
+    board = _board(clock, looks, fps)
+    board.layout, board.until = sight.layout.name, round(len(clock) / fps, 2)
+    if late and board.until < (info.duration or math.inf) - 2:
+        minutes = int(board.until // 60)
+        board.why = f"There was only time to read the first {minutes // 60} h {minutes % 60} min of the video"
+    elif sight.unread:
+        board.why = f"These numbers couldn't be read: {', '.join(sight.unread)}"
+    return board
+
+
+def _board(clock: list, looks: dict, fps: float) -> Board:
+    """The answer, from what every look showed."""
+    runs = running(clock, fps)
+    clock = [now if on else None for now, on in zip(clock, runs)]
+    at = [i for i, now in enumerate(clock) if now is not None]
+    board = Board(found=bool(at), why="" if at else NO_CLOCK, _clock=clock, _fps=fps, _steps={name: [] for name in looks})
+    seen: list[list[int]] = []
+    for i in at:
+        if seen and i - seen[-1][1] <= 3 * fps:
+            seen[-1][1] = i
+        else:
+            seen.append([i, i])
+    board.seen = [(a / fps, b / fps) for a, b in seen]
+    inside = bytearray(len(clock))  # a number counts only while the clock is in view
+    for a, b in seen:
+        inside[a:b + 1] = b"\x01" * (b + 1 - a)
+    for first, last in _games(clock, at, fps):
+        board.games.append((first / fps, last / fps))
+        for name, found in looks.items():
+            readings = [(i, *found[i]) for i in range(first, last + 1) if inside[i] and found[i]]
+            before = None
+            for i, value, since in _rising(readings):
+                if before is not None:
+                    board.changes.append(Change(i / fps, name, before, value, i - since > HIDDEN * fps))
+                board._steps[name].append((i / fps, value))
+                before = value
+    board.changes.sort(key=lambda change: change.t)
+    return board
+
+
+def _games(clock: list, at: list[int], fps: float) -> list[tuple[int, int]]:
+    """The first and last look of each game. A new one starts where the clock
+    has fallen back by two minutes or more and runs on from there."""
+    out, first, top = [], None, 0
+    for n, i in enumerate(at):
+        now = clock[i]
+        if first is None:
+            first, top = i, now
+        elif now < top - 120 and n + 2 < len(at) and all(
+                abs(clock[j] - now - (j - i) / fps) <= 1 for j in at[n + 1:n + 3]):
+            out.append((first, at[n - 1]))
+            first, top = i, now
+        elif now <= top + 120 or n + 2 >= len(at) or abs(clock[at[n + 2]] - now) <= 60:
+            top = max(top, now)
+    return [*out, (first, at[-1])] if at else []
+
+
+def _rising(readings: list[tuple]) -> list[tuple[int, int, int]]:
+    """What a number of one game really was: the path that only goes up and
+    agrees with most of its readings (look, value, how sure). Returns (look,
+    value from then on, the last look before it that read the number)."""
+    seen = Counter(value for _, value, _ in readings)
+    values = sorted(value for value, count in seen.items() if count >= 2)
+    if not values:
+        return []
+    joined: list[list] = []  # [first look, value, weight, last look]: equal readings in a row as one
+    for i, value, sure in readings:
+        if joined and joined[-1][1] == value:
+            joined[-1][2] += sure
+            joined[-1][3] = i
+        else:
+            joined.append([i, value, sure, i])
+    score, back = [0.0] * len(values), []
+    for _, value, weight, _ in joined:
+        new, came = [], []
+        for n, mine in enumerate(values):
+            best, start = score[n], n
+            for m in range(max(0, n - 8), n):  # a step up costs a little, a big one more
+                stepped = score[m] - 2 - 0.5 * min(12, mine - values[m])
+                if stepped > best:
+                    best, start = stepped, m
+            new.append(best + (weight if mine == value else -weight))
+            came.append(start)
+        score = new
+        back.append(came)
+    n, path = max(range(len(values)), key=score.__getitem__), []
+    for came in reversed(back):
+        path.append(n)
+        n = came[n]
+    path.reverse()
+    out, before = [], None
+    for k, n in enumerate(path):
+        if values[n] != before:
+            out.append((joined[k][0], values[n], joined[k - 1][3] if k else joined[k][0]))
+            before = values[n]
+    return out
+
+
+__all__ = ["DEADLINE", "Board", "Change", "Layout", "Run", "read"]
