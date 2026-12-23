@@ -230,9 +230,10 @@ def test_the_newest_session_is_held_until_a_newer_one_is_made(monkeypatch):
     monkeypatch.setattr(dml, "available", lambda: True)
     monkeypatch.setattr(dml, "_NEWEST", None)
     first = dml.session(b"model", 0)
-    assert dml._NEWEST is first
+    assert dml._NEWEST is made[0]
     second = dml.session(b"model", 0)
-    assert dml._NEWEST is second and made == [first, second]
+    assert dml._NEWEST is made[1] and len(made) == 2
+    assert first.get_providers() == second.get_providers()  # a Session passes the rest on
 
 
 def test_freeing_the_newest_real_session_leaves_the_others_working():

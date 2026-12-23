@@ -614,7 +614,7 @@ def test_recommendation_matches_the_models_table():
     model to install — they did, for a 12 GB card."""
     from llm.manager import RECOMMENDATIONS, recommend_for
 
-    table = {hardware: model for hardware, model, _ in RECOMMENDATIONS}
+    table = {hardware: model for hardware, model, *_ in RECOMMENDATIONS}
     offered = set(table.values())
 
     assert recommend_for(12)["model"] == table["10-12 GB VRAM"]

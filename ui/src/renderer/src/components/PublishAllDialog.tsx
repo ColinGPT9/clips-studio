@@ -179,6 +179,17 @@ export default function PublishAllDialog({
   const hasChoice = (platform: string): boolean =>
     choicesFor(platform).length > 1 || pickedFor(platform) !== 'all'
   const profileGone = profiles.length > 0 && !!profile && !profiles.includes(profile)
+  /** A platform as "About to" names it: with its channels when there is a
+   *  choice, so "every YouTube channel" is never a surprise. */
+  const whereTo = (platform: string): string => {
+    const label = platformLabel(platform)
+    if (provider !== 'woopsocial' || !hasChoice(platform)) return label
+    const picked = pickedFor(platform)
+    const names = choicesFor(platform)
+      .filter((a) => picked === 'all' || a.id === picked)
+      .map((a) => (a.username ? `@${a.username.replace(/^@/, '')}` : a.id))
+    return names.length ? `${label} (${names.join(', ')})` : label
+  }
   /** A chosen channel can't be used: nothing is posted until it is picked. */
   const mustPick =
     targets === 'ok' &&
@@ -591,7 +602,11 @@ export default function PublishAllDialog({
                 {t('Create')} <span className="text-accent font-medium">{posts}</span>{' '}
                 {posts === 1 ? t('post') : t('posts')} {t('from')} {sending.length}{' '}
                 {sending.length === 1 ? t('clip') : t('clips')} {t('to')}{' '}
-                {platforms.length ? platforms.map(platformLabel).join(', ') : t('nothing yet')}.
+                {platforms.length ? platforms.map(whereTo).join(', ') : t('nothing yet')}
+                {provider !== 'woopsocial' && profiles.length > 1 && profile && !profileGone
+                  ? ` ${t('from the profile')} ${profile}`
+                  : ''}
+                .
               </p>
               {finishAt && (
                 <p className="text-muted">

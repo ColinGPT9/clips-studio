@@ -599,17 +599,6 @@ export function connectEditorBridge(): void {
   void bridge.getState().then((s) => {
     if (s) set({ runtime: { ...store.runtime, ...(s as Partial<EditorRuntime>) } })
   })
-  // The main process asks before quitting during an export; it has no t(),
-  // so its words come from here, in the app's language.
-  const sendWords = (): void => {
-    void bridge.setWords?.({
-      message: t('The editor is still exporting. Quit and stop the export?'),
-      keep: t('Keep exporting'),
-      quit: t('Quit')
-    })
-  }
-  sendWords()
-  window.addEventListener('app-language-changed', sendWords)
 }
 
 /** A project's progress from the engine's event stream. */

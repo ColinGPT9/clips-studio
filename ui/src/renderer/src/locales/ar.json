@@ -83,7 +83,7 @@
   "Queue up a batch, then leave Clips Kitty running - it works through them on its own.": "أضف مجموعة إلى قائمة الانتظار، ثم اترك \u2066Clips Kitty\u2069 قيد التشغيل - سيتولى معالجتها تلقائيًا",
   "Failed to fetch": "فشل في جلب البيانات",
   "Watch channels": "مراقبة القنوات",
-  "Off. Nothing is checked, queued or published until you switch it on.": "متوقف، لن يتم التحقق من أي شيء أو إضافته إلى قائمة الانتظار أو نشره حتى تقوم بتفعيله",
+  "Off. No channel is checked, and none of their videos is queued or published, until you switch it on.": "متوقف، لن يتم التحقق من أي قناة أو إضافة فيديوهاتها إلى قائمة الانتظار أو نشرها حتى تقوم بتفعيله",
   "Delete each watched video’s download once its clips are published": "حذف نسخة كل فيديو تمت مراقبته بعد نشر مقاطعه",
   "Keeps an always-on PC from filling its disk. The clips stay. Re-rendering one of those clips later needs the video downloaded again.": "يمنع امتلاء مساحة التخزين على جهاز يعمل باستمرار. تبقى المقاطع محفوظة، لكن إعادة إنشاء أحدها لاحقًا تتطلب تنزيل الفيديو مرة أخرى",
   "Keep watching when the window is closed": "متابعة المراقبة عند إغلاق النافذة",

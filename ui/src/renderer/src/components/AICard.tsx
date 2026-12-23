@@ -41,9 +41,22 @@ export default function AICard({ onOpenModels }: { onOpenModels?: () => void }):
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
-  const [hint] = useState(peekAISetupHint)
+  // `ask` counts the asks: each one opens the choice on its provider again.
+  const [{ hint, ask }, setAsked] = useState(() => ({ hint: peekAISetupHint(), ask: 0 }))
   const cardRef = useRef<HTMLDivElement>(null)
-  useEffect(clearAISetupHint, [])
+  useEffect(() => {
+    clearAISetupHint()
+    // "Set up OpenRouter" pressed with Settings already open (setup run again
+    // from here): nothing mounts, so the hint is read when it is sent.
+    const asked = (): void => {
+      const wanted = peekAISetupHint()
+      if (!wanted) return
+      clearAISetupHint()
+      setAsked((before) => ({ hint: wanted, ask: before.ask + 1 }))
+    }
+    window.addEventListener('open-settings', asked)
+    return () => window.removeEventListener('open-settings', asked)
+  }, [])
 
   useEffect(() => {
     const read = (): void => {
@@ -74,7 +87,7 @@ export default function AICard({ onOpenModels }: { onOpenModels?: () => void }):
   // into view. It opens on that setup; nothing is switched on.
   useEffect(() => {
     if (hint && status) cardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-  }, [hint, status])
+  }, [hint, ask, status])
 
   const run: Run = async (fn, done = '') => {
     setBusy(true)
@@ -121,7 +134,7 @@ export default function AICard({ onOpenModels }: { onOpenModels?: () => void }):
       )}
 
       <JobChoice
-        key={status.active.server ? 'server' : 'app'}
+        key={`${status.active.server ? 'server' : 'app'}-${ask}`}
         job="ai"
         title={t('Clip picking, titles and the assistant')}
         status={status}

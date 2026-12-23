@@ -67,7 +67,7 @@ python -m clipskitty_sdk new quarkbloom-bursts --template game-events --publishe
 python -m clipskitty_sdk new --list
 ```
 
-`new` writes a new plugin folder from a template: `clipskitty.yaml`, `src/main.py`, `README.md`, `tests/test_main.py` (using `clipskitty_sdk.testing`), `CHANGELOG.md`, `.gitignore`, `LICENSE`, `TEMPLATE-LICENSE.txt` and a GitHub workflow, `.github/workflows/clipskitty-check.yml`, that checks the plugin and runs its tests on Linux and Windows with Python 3.11. Every template is set up for Quarkbloom Arena, a made-up game, and runs as it is with `run --sample`.
+`new` writes a new plugin folder from a template: `clipskitty.yaml`, `src/main.py`, `README.md`, `tests/test_main.py` (using `clipskitty_sdk.testing`), `CHANGELOG.md`, `.gitignore`, `LICENSE`, `TEMPLATE-LICENSE.txt`, `AGENTS.md` and `CLAUDE.md` (notes for AI coding assistants such as Claude Code or Codex: how a plugin works, how to measure on a recording, and the rules) and a GitHub workflow, `.github/workflows/clipskitty-check.yml`, that checks the plugin and runs its tests on Linux and Windows with Python 3.11. Every template is set up for Quarkbloom Arena, a made-up game, and runs as it is with `run --sample`.
 
 | Template | What it does |
 |---|---|
@@ -349,13 +349,13 @@ It needs Clips Kitty's session secret, from `plugins/session.secret` in Clips Ki
 ## Listing it: `listing`
 
 ```bash
-python -m clipskitty_sdk listing my-plugin --section gaming/generic
-python -m clipskitty_sdk listing my-plugin --to my-plugin.yaml
+python -m clipskitty_sdk listing my-plugin --section gaming/generic --open
+python -m clipskitty_sdk listing my-plugin --to my-plugin.yaml --open
 ```
 
 `listing` writes the file that lists a finished plugin in Awesome Clips Kitty, the catalog the Marketplace reads, from the plugin's git repository: its `id`, `repository`, the `path` of the plugin inside it, the `section`, any `--alias` words (up to 10), the date, and this version at its full commit, with its tag when `v<version>` points at that commit. Run it from the folder that holds the plugin's folder; the file goes to `<name>.yaml` there, or to `--out`. `--to` adds this version to a listing you already have, and refuses a version already listed. Exit code 0 means written, 2 refused.
 
-Before it writes anything it checks that the plugin passes `validate`, that everything in the folder is committed, that the commit is on a branch you pushed, that the repository is the one `clipskitty.yaml` names, and that your id's publisher owns it. It refuses a plugin that still has a template's placeholders (`your-github-name`, `quarkbloom-arena`, `quark_burst`, "Quarkbloom Arena (a made-up game)" and a few more): a listing is for your real plugin. It runs only git commands that read; it never pushes, opens a pull request or fetches, so "pushed" means as far as your last push or fetch shows. It then says what to do next: add the file to the catalog, rebuild the catalog's index, and open one pull request with both ([Marketplace publishing](marketplace-publishing.md#getting-listed)).
+Before it writes anything it checks that the plugin passes `validate`, that everything in the folder is committed, that the commit is on a branch you pushed, that the repository is the one `clipskitty.yaml` names, and that your id's publisher owns it. It refuses a plugin that still has a template's placeholders (`your-github-name`, `quarkbloom-arena`, `quark_burst`, "Quarkbloom Arena (a made-up game)" and a few more): a listing is for your real plugin. It runs only git commands that read; it never pushes, opens a pull request or fetches, so "pushed" means as far as your last push or fetch shows. It then prints the page to post the file on: GitHub's page for a new file in the catalog, with the name and the text filled in, or, with `--to`, the edit page of your listing there. `--open` opens that page in your browser. GitHub makes your own copy of the catalog when you press its green button, and helps you open the pull request ([Marketplace publishing](marketplace-publishing.md#getting-listed)).
 
 ## Calling Clips Kitty's API
 

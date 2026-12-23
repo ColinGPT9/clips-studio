@@ -24,9 +24,10 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
-from core import cancel, in_use, queue
+from core import cancel, in_use, own_files, queue
 from core.binaries import ffmpeg, ffprobe
 from core.paths import discard, picked_file, safe_name
+from core.paths import local_video_id as _local_video_id
 from core.state import StateDB
 from server.attachments import VIDEO_SUFFIXES as _ATTACH_VIDEO_SUFFIXES
 from server.events import broadcaster
@@ -262,23 +263,6 @@ _IMAGE_SUFFIXES = (".png", ".jpg", ".jpeg", ".webp")
 # One tuple, shared with AI Chat's "Attach a video" (server/attachments.py),
 # so a file the chat accepts is exactly one Add videos accepts.
 _VIDEO_SUFFIXES = _ATTACH_VIDEO_SUFFIXES
-
-
-def _local_video_id(src: Path, src_stat) -> str:
-    """The video id /videos/local gives a file: its resolved path, size and
-    modified time (picked_file's), so re-importing the same file reuses its
-    downloads/ entry. AI Chat finds an import's job by it, too.
-
-    usedforsecurity=False because this is a naming scheme, not a defence:
-    nothing trusts it, and collisions cost a duplicate import rather than
-    anything worse. Saying so explicitly keeps the security scanners from
-    reading it as a weak digest."""
-    import hashlib
-
-    return "local_" + hashlib.md5(
-        f"{src}|{src_stat.st_size}|{int(src_stat.st_mtime)}".encode(),
-        usedforsecurity=False,
-    ).hexdigest()[:12]
 
 
 class BrandingAssetIn(BaseModel):
@@ -1043,6 +1027,16 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
     storage_api.install(app, db=db, data_dir=data_dir, require_session=_require_session,
                         editor_lane=editor_lane, app_version=app_version)
 
+    # What closing the app now would interrupt: the desktop app asks before it
+    # closes (server/unfinished.py).
+    from server import unfinished
+
+    @app.get("/unfinished")
+    def unfinished_work():
+        """What is running now that closing the app would interrupt, with
+        what happens to each. Empty when it can just close."""
+        return {"items": unfinished.items(db, data_dir=data_dir, editor_lane=editor_lane)}
+
     # Account connections belong to the desktop engine. Watches, the UI and
     # other integrations share this service; no plugin implements OAuth.
     from server import connected_accounts_api
@@ -1150,6 +1144,7 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
         interval_minutes=float(config.get("poll_interval_minutes") or 15),
         feed=connected_feed,
         texts=clip_texts,
+        session_secret=desktop_session,
     )
     clip_texts.wake = channel_watcher.wake
     text_updates_api.install(app, runtime=clip_texts, session_secret=desktop_session, broadcaster=broadcaster)
@@ -1477,7 +1472,12 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
     def queue_snapshot():
         d = db()
         try:
-            return queue.snapshot(d)
+            shown = queue.snapshot(d)
+            held = worker.held_jobs(d)
+            for job in shown["queued"]:
+                if job["id"] in held:
+                    job["waiting_for_recording"] = True
+            return shown
         finally:
             d.close()
 
@@ -3201,6 +3201,7 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
                             pass
                         raise HTTPException(400, _cant_save_message(e)) from e
                     exported.append(str(target))
+                    own_files.note(target)
                     # Export all skips it from now on, and Make clips again keeps it,
                     # the star cleared or the learning erased since (StateDB.mark_exported).
                     d.mark_exported(cid)
@@ -4187,6 +4188,7 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
         from llm.manager import (
             OTHER_MODELS,
             RECOMMENDATIONS,
+            download_gb,
             installed_models,
             recommend_for,
         )
@@ -4199,12 +4201,18 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
         # Pick the model for THIS machine server-side, so the setup wizard and
         # the Models page can never give contradictory advice.
         vram_gb, card = _gpu_sizing()
+        recommended = recommend_for(
+            vram_gb,
+            vendor=card.vendor if card else None,
+            card_name=card.name if card else None,
+            built_in=bool(card and card.integrated),
+        )
 
         return {
             "active": config["llm"]["backend"],
             "installed": installed,
             "recommendations": [
-                {"hardware": h, "model": m, "note": n} for h, m, n in RECOMMENDATIONS
+                {"hardware": h, "model": m, "note": n} for h, m, n, _gb in RECOMMENDATIONS
             ],
             # Kept separate rather than appended: these are chosen for a
             # purpose, not for how much VRAM you have, and mixing the two put
@@ -4212,12 +4220,10 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
             "other_models": [
                 {"purpose": p, "model": m, "note": n} for p, m, n in OTHER_MODELS
             ],
-            "recommended": recommend_for(
-                vram_gb,
-                vendor=card.vendor if card else None,
-                card_name=card.name if card else None,
-                built_in=bool(card and card.integrated),
-            ),
+            # size_gb: what setup downloads on this PC, which on an AMD or
+            # Intel card is first_pull rather than the model itself.
+            "recommended": {**recommended, "size_gb": download_gb(
+                recommended.get("first_pull") or recommended["model"])},
         }
 
     @app.post("/models/activate")

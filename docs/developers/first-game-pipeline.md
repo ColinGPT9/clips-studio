@@ -25,7 +25,7 @@ bash:
 python -m pip install "clipskitty-sdk[yaml,test] @ git+https://github.com/ColinGPT9/clips-studio#subdirectory=sdk/python"
 ```
 
-`yaml` adds PyYAML, which reads `clipskitty.yaml`; `test` adds pytest, for your plugin's tests. Check it with `py -m clipskitty_sdk --version` (bash: `python -m clipskitty_sdk --version`), which prints `clipskitty-sdk 1.2.0 (plugin contract 1)`.
+`yaml` adds PyYAML, which reads `clipskitty.yaml`; `test` adds pytest, for your plugin's tests. Check it with `py -m clipskitty_sdk --version` (bash: `python -m clipskitty_sdk --version`), which prints `clipskitty-sdk 1.3.0 (plugin contract 1)`.
 
 If you use a virtual environment, make it in the folder that will hold your plugin's folder, never inside the plugin's folder: Clips Kitty copies everything in the plugin's folder when it installs it, and `install` (step 7) refuses a folder with `.venv`, `venv` or `node_modules` in it.
 
@@ -63,8 +63,18 @@ quarkbloom-bursts/
   CHANGELOG.md
   LICENSE                                 MIT, your licence for the plugin (change it if you like)
   TEMPLATE-LICENSE.txt                    the MIT licence of the code that came from the template
+  AGENTS.md                               notes for AI coding assistants, such as Claude Code or Codex
+  CLAUDE.md                               one line that hands AGENTS.md to Claude Code
   .gitignore
   .github/workflows/clipskitty-check.yml  checks the plugin on GitHub, on Linux and Windows, with Python 3.11
+```
+
+**With an AI coding assistant.** Open the plugin's folder in Claude Code, Codex or another assistant and say what your game shows. `AGENTS.md` tells it how a plugin works, how to measure on your recording and what Clips Kitty allows, and `CLAUDE.md` hands Claude Code the same notes. Steps 3 to 8 are then what you ask for, for example:
+
+```text
+Read AGENTS.md. My game is Quarkbloom Arena. A big play shows a red banner at the top of the screen.
+Here is a recording: C:/Users/me/Videos/match.mp4. There are big plays at 1:35, 4:10 and 9:48.
+Make this plugin find them, and tell me how many it gets right on the whole recording.
 ```
 
 ## 3. Run it on the sample
@@ -235,7 +245,7 @@ It prints the moments Clips Kitty would take, best first, each with its reason. 
 
 ## 7. Put it in Clips Kitty
 
-This needs a Clips Kitty that runs plugins: no release does yet (see the note at the top), so until one does, run Clips Kitty from source. With Clips Kitty open:
+This needs Clips Kitty 2.1.0 or later (see the note at the top). With Clips Kitty open:
 
 PowerShell:
 
@@ -318,7 +328,7 @@ PowerShell:
 
 ```powershell
 cd ..
-py -m clipskitty_sdk listing quarkbloom-bursts --section gaming/generic
+py -m clipskitty_sdk listing quarkbloom-bursts --section gaming/generic --open
 ```
 
 <!-- not run by tests/test_plugin_docs.py: it needs the plugin pushed to GitHub -->
@@ -327,10 +337,10 @@ bash:
 
 ```bash
 cd ..
-python -m clipskitty_sdk listing quarkbloom-bursts --section gaming/generic
+python -m clipskitty_sdk listing quarkbloom-bursts --section gaming/generic --open
 ```
 
-`listing` checks that everything is committed and pushed and that your GitHub name owns the repository, writes the listing file, and says what to do next: add it to [Awesome Clips Kitty](https://github.com/ColinGPT9/awesome-clips-kitty), the catalog the Marketplace reads, in a pull request with that one file. Use your game's own section if the catalog's `registry/sections.yaml` has one. [Marketplace publishing](marketplace-publishing.md) has the rest.
+`listing` checks that everything is committed and pushed and that your GitHub name owns the repository, writes the listing file, and opens GitHub's page for adding it to [Awesome Clips Kitty](https://github.com/ColinGPT9/awesome-clips-kitty), the catalog the Marketplace reads, with the file filled in. Press the green button there: GitHub helps you open a pull request with that one file. Use your game's own section if the catalog's `registry/sections.yaml` has one. [Marketplace publishing](marketplace-publishing.md) has the rest.
 
 ## What it doesn't do
 

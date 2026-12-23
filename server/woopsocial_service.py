@@ -192,7 +192,8 @@ def record_upload(db, *, media_id: str, project_id: str, clip_id: int, clip, pos
 
 
 def keep_unsent(db, clip_id: int, clip, platforms, error, *, scheduled_for: str, caption: str,
-                visibility, spec: dict, project_id: str, media_id: str = "") -> str:
+                visibility, spec: dict, project_id: str, media_id: str = "",
+                labels: dict | None = None) -> str:
     """A person's own Publish that WoopSocial didn't take: keep it in the
     schedule when it can still go out, instead of dropping it.
 
@@ -238,6 +239,7 @@ def keep_unsent(db, clip_id: int, clip, platforms, error, *, scheduled_for: str,
             fields["retry_at"] = publish_retry.space_retry_at(db, clip_id, platform)
         db.record_clip_publish(clip_id, platform, {
             **fields, "visibility": posts.for_platform(visibility, platform),
+            "account_label": (labels or {}).get(platform, ""),
             "send_spec": send_spec(title=spec.get("title") or "", text=spec.get("text") or "",
                                    overrides=spec.get("overrides"), accounts=spec.get("accounts"),
                                    platform=platform, plan=spec.get("plan")),
@@ -317,6 +319,20 @@ def chosen_for(accounts: dict | None, platform: str) -> list[str]:
     if isinstance(want, (list, tuple)):
         return [str(w) for w in want if str(w) not in ("", "all")]
     return []
+
+
+def account_names(rows: list[dict] | None, accounts: dict | None, platform: str) -> str:
+    """The channels one platform's post is for, by name, for its row in the
+    schedule before WoopSocial says anything about it ("a" or "a, @b"). ''
+    when a name isn't known."""
+    from publish import targets
+
+    ids = chosen_for(accounts, platform)
+    if not rows or not ids:
+        return ""
+    names = {str(a.get("id") or ""): str(a.get("username") or "") for a in rows}
+    got = [names.get(i, "") for i in ids]
+    return targets.named(got) if all(got) else ""
 
 
 def connected_rows(client, project_id: str) -> list[dict]:
@@ -1253,6 +1269,9 @@ def publish_clips(
                     # And exactly what was asked for, for a retry.
                     "send_spec": send_spec(title=post_title, text=text, overrides=overrides,
                                            accounts=send_accounts, platform=platform, plan=plan),
+                    # Its channel by name, so a send that fails before
+                    # WoopSocial answers still says where it was going.
+                    "account_label": account_names(rows, send_accounts, platform),
                 })
 
             def on_media(media_id, clip_id=clip_id, targets=tuple(wanted), uploaded=uploaded):
@@ -1274,7 +1293,8 @@ def publish_clips(
         asked = {"title": post_title, "text": text, "overrides": overrides,
                  "accounts": send_accounts, "plan": plan}
         kept = {"scheduled_for": when, "caption": text, "visibility": visibility,
-                "spec": asked, "project_id": project_id}
+                "spec": asked, "project_id": project_id,
+                "labels": {p: account_names(rows, send_accounts, p) for p in wanted}}
         # The smaller copy is made inside start() and can outlast the window
         # reconcile_sending allows a send (STALE_SENDING_SECONDS), so with the
         # copy on, a background send is held as under way until start() is

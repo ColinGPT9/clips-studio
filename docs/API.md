@@ -590,7 +590,9 @@ Job objects here are **richer than in `GET /jobs`**. They add `log_path`,
 `settings` snapshot. A finished **Make clips again** (the app's own, queued by
 an internal route) also has `result`, what it did, such as
 `{"made": 3, "new": 3, "again": 0, "removed": 2, "replaced": 2, "kept": 1, "unchanged": 1}`;
-no other job has the key. Its `job` event with `"status": "done"` carries the
+no other job has the key. A queued job of a [watched folder](#watched-folders) has
+`"waiting_for_recording": true` while something is being recorded in one: it keeps
+its place, and the videos behind it go first. Its `job` event with `"status": "done"` carries the
 same `result`, and `GET /jobs` shows the column as stored (JSON text, `""`
 for every other job). Details:
 [docs/editor-suite/api/step2-remake.md](editor-suite/api/step2-remake.md).
@@ -752,14 +754,15 @@ granularity as `{"words": [{"start", "end", "word"}]}`, and returns
 {
   "active": "ollama/gemma:7b",
   "installed": [{"name": "gemma:7b", "size_gb": 5.01}],
-  "recommended": {"model": "gemma3:12b", "reason": "Sized for 13 GB of VRAM — …"},
+  "recommended": {"model": "gemma3:12b", "reason": "Sized for 13 GB of VRAM — …", "size_gb": 8},
   "recommendations": [{"hardware": "8 GB VRAM", "model": "gemma:7b", "note": "…"}],
   "other_models": [{"purpose": "Translation / multilingual", "model": "qwen3:8b / qwen3:14b", "note": "…"}]
 }
 ```
 
 `recommended` is the single answer for *this* machine, measured from actual
-VRAM. `recommendations` is the whole table.
+VRAM, and its `size_gb` is about how much setup downloads for it, in GB.
+`recommendations` is the whole table.
 
 ### `POST /models/activate`
 
@@ -1319,10 +1322,13 @@ again.
 `POST /publish/sync` with `{"provider": ""}` (or `woopsocial` / `upload_post`)
 reads what the services really have and updates the rows: a post deleted there
 becomes `removed` and leaves the schedule (its slot in the daily plan is free
-again), a time moved there shows here, and published or failed posts get their
-link or reason. It sends **only GET requests** to the services and never changes
-anything there. It answers
-`{"checked", "changed", "removed", "published", "failed", "time_changed", "errors", "notes"}`.
+again), a time moved there shows here (for a post to several accounts of a
+platform, `scheduled_for` is when the next of them goes out), and published or
+failed posts get their link or reason. It sends **only GET requests** to the
+services and never changes anything there. It answers
+`{"checked", "changed", "removed", "published", "failed", "time_changed", "errors", "notes", "removed_posts"}`.
+`removed` counts one per platform; `removed_posts` names the clips, once per clip and
+service: `[{"clip_id", "provider", "title"}]`.
 Nothing is marked removed when the key could not be confirmed in the same pass,
 or when the post was sent under another WoopSocial project. Posts deleted on
 the site are followed however many there are, all of them included. An Upload-Post post counts as
@@ -1355,7 +1361,8 @@ failed or waiting post again, on either provider (the schedule's Try again). The
 service is asked first: a post that went out after all, or that was posted again
 on WoopSocial's site with the same upload, is recorded instead of being sent
 twice, and only the accounts that failed are sent to. Upload-Post's own retry is
-used there, with the clip it already has. It answers
+used there, with the clip it already has. A WoopSocial post that failed before its
+planned time is sent again for that time while it is more than 5 minutes ahead. It answers
 `{"results": [{"clip_id", "platform", "sent", "reason"}]}`, or a 400 that says so
 when the post's service is switched off.
 `POST /woopsocial/retry` does the same for WoopSocial's posts only.
@@ -1436,7 +1443,7 @@ How each channel is read:
 
 ```json
 {"enabled": true, "delete_sources": false, "interval_minutes": 15, "watches": 2,
- "watching": 1,
+ "watching": 1, "folders": 1, "folders_watching": 1,
  "presets": [{"id": "standard", "name": "Standard", "description": "...", "options": {}}]}
 ```
 
@@ -1449,6 +1456,10 @@ PATCH takes either field, or both:
 
 The interval comes from `poll_interval_minutes` in settings.yaml, and is never
 less than 5 minutes.
+
+`watches` and `watching` count channels. `folders` and `folders_watching` count
+[watched folders](#watched-folders), which `enabled` does not switch: each has
+its own.
 
 ### `POST /automation/watches`
 
@@ -1567,6 +1578,48 @@ PATCH takes any of the following, and changes only what it is sent:
 `DELETE` stops watching and forgets the watch's list. Jobs and clips it
 produced stay in the library.
 
+### Watched folders
+
+`GET /automation/folders` · `POST /automation/folders` · `GET /automation/folders/{id}/recordings`
+(experimental)
+
+A folder that OBS, Streamlabs or another recorder saves to. A finished recording
+in it is queued like a file added with `POST /videos/local`, and its clips are
+published with the same settings as a channel's. See
+[docs/WATCHED-FOLDERS.md](WATCHED-FOLDERS.md) for what counts as finished.
+
+```json
+{"path": "D:\\Recordings", "creator": "Some Name", "options": {"max_clips": 5},
+ "publish": {"mode": "ask", "platforms": ["youtube"]}}
+```
+
+`creator`, `options`, `preset` and `publish` are optional. `export_folder` can
+name the folder finished clips are saved in, which is then refused as `path`.
+Returns 400 with a sentence for a folder that can't be watched, and
+`"created": false` for one that is watched already. The files in the folder are
+only ever read.
+
+A folder is a watch: the answer has the fields of `GET /automation/watches`
+(with `platform` `"folder"`, and the creator's name, or `""`, as `name`), plus `path`, `folder`
+(its last part) and `looked_at`. `PATCH`, `DELETE` and `check` on
+`/automation/watches/{id}`, and the routes under `/automation/items/{id}`, work
+for it as they do for a channel; `PATCH` takes `"name": ""` to clear the
+creator, and refuses `publish.discord_destination_id`. Switching it on again
+lists what is there without clipping it. `GET /automation/watches`, and
+`GET /automation/items` without a `watch_id`, leave folders out. `queue` and
+`publish` for a recording answer 403 to a web page. A program that sends no
+`Origin` header is not affected.
+
+`GET /automation/folders/{id}/recordings?already_there=false&limit=50&offset=0`
+returns `{"total": 3, "items": [...]}`, newest first. The items are those of
+`GET /automation/items`, plus `file` (the file name) and `gone` (it is not in
+the folder now); `url` is `""`. With `already_there=true` it lists what was
+there when the folder was switched on (`status` `earlier`), which
+`POST /automation/items/{id}/queue` clips.
+
+For a recording, that route and `/publish` answer 403 to a web page of another
+origin.
+
 ### `GET /automation/activity`
 
 What the watcher is doing right now, and its last steps, newest first. The
@@ -1577,7 +1630,7 @@ Watched channels page shows this as its live panel.
   "now": {"state": "busy", "text": "Making clips of \u201cStream highlights\u201d",
           "progress": {"stage": "analyze", "label": "Finding the best moments",
                        "percent": 57, "eta_seconds": 1480, "elapsed_seconds": 1930}},
-  "watching": 2, "next_check_at": 1790195678.5,
+  "watching": 2, "folders_watching": 1, "next_check_at": 1790195678.5,
   "events": [{"at": 1790194778.5, "text": "Queued \u201cStream highlights\u201d for clipping",
               "kind": "queued"}]
 }
@@ -1774,8 +1827,9 @@ index on the project's main branch) or `other` (an address in
 `plugins.registry_urls`); `online` says whether the Marketplace checks that
 list by itself, when its copy was fetched (`fetched_at`), whether that copy is
 in use (`in_use`: one older than the bundled list is set aside) and how the
-last try went (`tried_at`, `error`). What the online list adds shows as Community and is
-never counted; only the bundled list labels (DECISIONS D29).
+last try went (`tried_at`, `error`). What the online list adds is never counted
+and shows as Community, or as Official when it is in one of the project's own
+repositories (DECISIONS D29, D37).
 `POST /marketplace/refresh` (session header) fetches Clips Kitty's online list
 and the indexes in `plugins.registry_urls` again and answers
 `{"checked": true, "indexes": [{"url", "ok", "error"}]}`; with
@@ -1865,6 +1919,20 @@ AI on their own key, which the MCP client never sees.
 ```bash
 claude mcp add clips-kitty -- python main.py mcp
 ```
+
+Gemini CLI has an extension for it. It finds the app by itself when the setup program installed it
+(version 2.0 or newer), and says what to do when Clips Kitty isn't there:
+
+```bash
+gemini extensions install https://github.com/ColinGPT9/clips-studio
+```
+
+Then open Clips Kitty, restart Gemini CLI, and start it in a folder you told it to trust: in other
+folders it doesn't connect extensions like this one. Windows doesn't let other programs start the
+Microsoft Store version, so that one can't be used from Gemini CLI yet.
+
+If Clips Kitty is in a folder of your own, set `CLIPS_KITTY_FOLDER` to the folder with
+`Clips Kitty.exe` in it. The extension is `gemini-extension.json` and `integrations/gemini/`.
 
 Installed builds ship the engine as `api.exe` in the app's `resources\backend` folder, so
 the command there is `api.exe mcp`. `CLIPS_STUDIO_API` overrides the address if the engine
