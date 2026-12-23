@@ -75,9 +75,9 @@ Clips Kitty                              your pipeline
 | The manifest (`clipskitty.yaml`), its validator and JSON Schema | built |
 | Install from a folder or a Git commit; update, roll back, turn off, pin, remove | built (engine routes and the Marketplace screen) |
 | Awesome Clips Kitty, the catalog the Marketplace reads: listing and entry formats, index and README build, the app's search, install from a listing, block list, labels, compatibility check, weekly numbers | built; the catalog is its own repository, [ColinGPT9/awesome-clips-kitty](https://github.com/ColinGPT9/awesome-clips-kitty), and the app reads its index from that repository's main branch; the install counter has no address, so nothing is counted |
-| Marketplace screen in the desktop app; the Pipeline switch on a video | built and type-checked; not yet looked at on a real PC |
-| Plugins that understand and rate the moments found ([Steps](steps.md)): SDK 1.1.0, the `rate` and `understand` job options, the Rate & understand switch | built; the switch is type-checked, not yet looked at on a real PC |
-| Plugins that suggest edits for the clips ([Steps](steps.md#suggest-edits-the-edit-step)): SDK 1.3.0, the `edit` job option, the Suggest edits switch, the suggestions in the timeline editor with Use, Hide and Take it back | built; the switch and the editor are type-checked, not yet looked at on a real PC |
+| Marketplace screen in the desktop app; the Pipeline switch on a video | built |
+| Plugins that understand and rate the moments found ([Steps](steps.md)): SDK 1.1.0, the `rate` and `understand` job options, the Rate & understand switch | built |
+| Plugins that suggest edits for the clips ([Steps](steps.md#suggest-edits-the-edit-step)): SDK 1.3.0, the `edit` job option, the Suggest edits switch | built; using a suggestion in the editor comes in a later update |
 | Model references (Hugging Face, url, Ollama, bundled), one shared download, licence and size shown | built for public models; gated models planned |
 | Returning finished clip files instead of moments | planned |
 | Plugin kinds other than pipelines (caption styles, sources, providers) | planned: the manifest names them and refuses them with a message |
@@ -85,7 +85,7 @@ Clips Kitty                              your pipeline
 | A plugin's own Python packages, installed for it | planned |
 | Sandboxing a plugin's process | not planned for now; see [Security](security.md) for what that means |
 
-"Built" means written and covered by automated tests on Linux. Nothing here has yet been run on Windows, the platform Clips Kitty ships on; the overnight report (`docs/platform/OVERNIGHT-REPORT.md`) lists what still needs a real PC.
+"Built" means written and covered by automated tests. The SDK's own tests run on Linux and on Windows, the platform Clips Kitty ships on.
 
 ## The pages
 

@@ -199,6 +199,23 @@ function CatalogLink({
   )
 }
 
+/** The guide for making a pipeline, step by step. */
+const MAKE_ONE = 'https://github.com/ColinGPT9/clips-studio/blob/main/docs/developers/first-game-pipeline.md'
+
+/** For a creator whose game has no pipeline: anyone can make one. */
+function MakeOne(): JSX.Element {
+  return (
+    <p className="text-sm text-muted">
+      {t(
+        'Is your game missing? Anyone can make a pipeline for it and post it here, by hand or with an AI assistant such as Claude Code or Codex.'
+      )}{' '}
+      <button className="text-accent hover:underline" onClick={() => void window.studio?.openExternal(MAKE_ONE)}>
+        {t('How to make one')} ↗
+      </button>
+    </p>
+  )
+}
+
 /** "owner/name" for a listing's code on GitHub (every list's listings have
  *  one, plugins/registry.py), or "" for anything else. */
 function githubName(url: string | undefined): string {
@@ -1230,6 +1247,8 @@ function Browse({
           ))}
         </div>
       )}
+
+      {data && <MakeOne />}
 
       {data && (
         <div className="text-xs text-muted space-y-1 border-t border-raised/50 pt-3">

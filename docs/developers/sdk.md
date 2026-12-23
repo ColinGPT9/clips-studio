@@ -67,7 +67,7 @@ python -m clipskitty_sdk new quarkbloom-bursts --template game-events --publishe
 python -m clipskitty_sdk new --list
 ```
 
-`new` writes a new plugin folder from a template: `clipskitty.yaml`, `src/main.py`, `README.md`, `tests/test_main.py` (using `clipskitty_sdk.testing`), `CHANGELOG.md`, `.gitignore`, `LICENSE`, `TEMPLATE-LICENSE.txt` and a GitHub workflow, `.github/workflows/clipskitty-check.yml`, that checks the plugin and runs its tests on Linux and Windows with Python 3.11. Every template is set up for Quarkbloom Arena, a made-up game, and runs as it is with `run --sample`.
+`new` writes a new plugin folder from a template: `clipskitty.yaml`, `src/main.py`, `README.md`, `tests/test_main.py` (using `clipskitty_sdk.testing`), `CHANGELOG.md`, `.gitignore`, `LICENSE`, `TEMPLATE-LICENSE.txt`, `AGENTS.md` and `CLAUDE.md` (notes for AI coding assistants such as Claude Code or Codex: how a plugin works, how to measure on a recording, and the rules) and a GitHub workflow, `.github/workflows/clipskitty-check.yml`, that checks the plugin and runs its tests on Linux and Windows with Python 3.11. Every template is set up for Quarkbloom Arena, a made-up game, and runs as it is with `run --sample`.
 
 | Template | What it does |
 |---|---|

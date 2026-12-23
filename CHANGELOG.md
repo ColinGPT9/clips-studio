@@ -163,6 +163,11 @@ fixed were often broken in a way that only showed up on somebody else's machine.
   room goes out in its own slot, or the next free one, on the plan it was set to, so a backlog
   doesn't all post at once. (#347)
 
+- **Make a plugin for your game with Claude Code or Codex.** Every new plugin folder now holds notes for
+  AI coding assistants: how a plugin works, how to measure on a real recording and what the rules are.
+  Open the folder in one, say what your game shows when something great happens, and it can write the
+  plugin with you. The Marketplace says under its list how to make one for a game that is missing.
+
 ### Fixed
 
 - **A clip saved from the editor is as loud as the clip Clips Kitty made.** After **Layout…**
