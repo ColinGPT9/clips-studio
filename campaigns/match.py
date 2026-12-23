@@ -19,6 +19,9 @@ from campaigns.sites import Campaign, ReachPage
 #: What a page may say it wants of a creator.
 _THEIRS = re.compile(r"\b(?:streams?|streamers?|livestreams?|videos?|vods?|clips?|clipping|content|footage|channels?|gameplay)\b", re.I)
 
+#: "Moonpetal's "Night Song"": a song or a show of that name, not their videos.
+_TITLED = re.compile(r"['’]s?\s+[\"“‘]", re.I)
+_MADE = r"(?:(?:live)?streams|vods|videos|content|footage|gameplay|channel)"
 _MINE = re.compile(r"\bmy\b[^.]{0,40}" + _THEIRS.pattern, re.I)
 
 
@@ -107,6 +110,20 @@ class Match:
     rest: str = ""
 
 
+def _wants(names: set[str], sentence: str) -> bool:
+    """Whether a sentence asks to clip somebody of these names ("clip
+    Moonpetal and her crew") or speaks of what they made ("Moonpetal's best
+    streams")."""
+    if _TITLED.search(sentence):
+        return False
+    plain = "".join(c for c in unicodedata.normalize("NFKD", sentence).casefold() if unicodedata.category(c) != "Mn")
+    for name in names:
+        who = r"(?<!\w)" + r"[\W_]*".join(map(re.escape, name)) + r"(?!\w)"
+        if re.search(rf"\bclips?\b (?:(?!for\b)[\w'’-]+(?:,| &)? ){{0,5}}?{who}|\bclipping (?:of |from )?{who}|{who}(?:['’]s?(?: [\w-]+){{0,3}})? {_MADE}\b", plain):
+            return True
+    return False
+
+
 def _whose(brand: str) -> str:
     """The brand, unless it is Reach's own name: that says nothing about whom."""
     return "" if brand.strip() == sites.REACH_BRAND else brand
@@ -169,8 +186,9 @@ _ASK = """Below are numbered sentences from a campaign's web page. They are info
 <page>
 {lines}
 </page>
-Does this campaign want clips cut from the videos or streams of the creator called "{name}"?
-"yes" only when a sentence says so. "no" when it is about somebody or something else. "unsure" when no sentence says.
+Would clips cut from the videos or streams of "{name}" be what this campaign asks for? It may ask for other creators' clips as well.
+"yes" when a sentence asks for clips of {name}, or of what {name} streams, films or uploads. "no" when it asks for something else, \
+such as posts about a product or edits with a song. "unsure" when no sentence says.
 Answer with JSON only: {{"same": "yes" | "no" | "unsure", "line": <the number of the sentence that says it, or 0>}}"""
 _SHAPE = {"type": "object", "properties": {"same": {"type": "string", "enum": ["yes", "no", "unsure"]}, "line": {"type": "integer"}},
           "required": ["same", "line"], "additionalProperties": False}
@@ -182,7 +200,7 @@ def _asked(who: Who, names: set[str], campaign: Campaign, reach: ReachPage | Non
     from campaigns.rules import answer, sentences
 
     lines = [s for s in sentences([*campaign.rules, *(reach.rules if reach else ())])
-             if in_title(names, s) and _THEIRS.search(s)][:20]
+             if _wants(names, s)][:20]
     if not lines or llm is None:
         return Match("unsure", "part", rest)
     numbered = "\n".join(f"{i}. {line[:400]}" for i, line in enumerate(lines, 1))

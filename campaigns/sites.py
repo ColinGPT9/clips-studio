@@ -286,7 +286,9 @@ def reach_rules(address: str, page: str) -> ReachPage:
     """A campaign's page on Reach's site. ValueError when it has no rules."""
     title = re.search(r"<h1\b[^>]*>(.*?)</h1>", page, re.S)
     rules = []
-    for line in re.findall(r"<(?:li|p)\b[^>]*>(.*?)</(?:li|p)>", _section(page, "requirements"), re.S):
+    listed = _section(page, "requirements")
+    listed = listed[max(0, listed.find("<li")):]        # what stands before the list is the same on every page
+    for line in re.findall(r"<(?:li|p)\b[^>]*>(.*?)</(?:li|p)>", listed, re.S):
         line = _words(line)
         if re.match(r"what to (look for|avoid)", line, re.I):
             break

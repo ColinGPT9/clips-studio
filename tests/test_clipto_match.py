@@ -89,6 +89,12 @@ def test_a_name_in_a_longer_title():
     assert "1. Clip Moonpetal's streams at the diner." in ai.asked[0] and "Eat well" not in ai.asked[0]
     for no in (Ai("unsure"), Ai("no"), Ai(line=0), Ai(line=2), Ai(line=None), Ai("YES!")):
         assert sure(who, deal, llm=no) == ("unsure", "part")
+    song = page("Moonpetal - Night Song", "Clip Moonpetal's \"Night Song\" on TikTok.")
+    assert sure(who, song, llm=Ai()) == ("unsure", "part")
+    for line, asked in (("Clip Tamsin Oake, Moonpetal & friends.", True), ("Use clips of MOON PETAL's long racing videos.", True),
+                        ("Clip for the official Moonpetal x Garden Toys sale.", False), ("Promote Moonpetal, an app with videos.", False),
+                        ("Use Moonpetal's new song over clips of athletes.", False), ("Moonpetal video edits with a hook.", False)):
+        assert (sure(who, page("Moonpetal x Garden", line), llm=Ai()) == ("yes", "words")) is asked, line
     # A yes counts only when a sentence of the page has the name and their videos.
     quiet = Ai()
     assert sure(who, page("Moonpetal x Harbour Diner", "Make posts about the diner."), llm=quiet) == ("unsure", "part")
