@@ -178,6 +178,19 @@ def test_the_framing_alone_is_what_the_base_is_rendered_from(source, tmp_path):
     assert fastbase.framing(row, {"crop": "letterbox"}, config, source, clip, None) is None
 
 
+def test_a_clip_at_the_end_of_its_video_is_read_back(source, tmp_path):
+    # The render's end pad runs past the video, so the file is that much shorter.
+    clip = _clip(source, tmp_path / "end.mp4", "20+90*t", seconds=4.0)
+    row = {"start_s": 0.0, "end_s": 4.0}
+    config = {"clips": {}, "tracking": {"sample_fps": 7.5}}
+    long = build.probe(source)["seconds"]
+    found = fastbase.framing(row, {}, config, source, clip, None)
+    assert found is not None and found["seconds"] == pytest.approx(long, abs=0.01)
+    # A file that is shorter than what its video still has is another cut.
+    short = _clip(source, tmp_path / "short.mp4", "20+90*t", seconds=2.0)
+    assert fastbase.framing(row, {}, config, source, short, None) is None
+
+
 def test_only_a_clip_framed_the_standard_way_is_read_back():
     plain = {"clips": {"vertical": True}}
     assert fastbase.plain_layout({}, plain) and fastbase.plain_layout({"crop": "bias_left"}, plain)
