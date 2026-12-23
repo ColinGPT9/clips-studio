@@ -5,9 +5,9 @@ The site judges, the app does the work. Rules about the person, their
 followers, the views, the pay or the subject are not looked at.
 
 Every sentence goes past a few patterns. The ones no pattern knows go to the
-AI, as numbered text from a web page. It has no tools and sees no links to
-open. Its "yes" counts only for a sentence that is there, a value only when it
-stands in one, and its "no" proves nothing.
+AI, as numbered text from a web page. It has no tools. It only gives numbers
+of sentences: its "yes" counts for one that is there, and its "no" proves
+nothing. What goes on a post (hashtags, a name, a length) never comes from it.
 """
 
 from __future__ import annotations
@@ -99,7 +99,7 @@ def can_join(campaign: Campaign, reach: ReachPage | None, places: Iterable[str],
 # ---- what its sentences say --------------------------------------------------------------
 
 _I = re.I
-_MARK = r"(?:logos?|watermarks?|branding)\b"
+_MARK = r"(?:logos?|watermarks?|branding|marcas? de agua)\b"
 _FOOTAGE = (r"(?:footage|assets?|clips?|vods?|videos?|scenes?|material|folders?|lists?|sources?|sheet|episodes?|highlights|"
             r"livestreams?|streams?|streamers?|creators?|podcasts?|outlets)")
 _MONTH = r"(?:jan|feb|mar|apr|may|june?|july?|aug|sept?|oct|nov|dec)[a-z]*\.?"
@@ -154,7 +154,7 @@ _EXAMPLE = re.compile(r"\b(?:example|tutorial|guide|learn|how to|inspiration)\b"
 
 _HASHTAG = re.compile(r"#([^\W_]\w{0,29})(?!\w)")
 _HANDLE = re.compile(r"(?<![\w./@])@([A-Za-z0-9_][A-Za-z0-9_.]{1,29})")
-_NAMED = re.compile(r"\b(?:mention\w*|tag|tags|tagging|credit|caption|description|etiquet\w*|mentionner|menciona\w*)\b", _I)
+_NAMED = re.compile(r"\b(?:mention\w*|tag|tags|tagging|credit|caption|description|etiquet\w*|mentionner|menciona\w*|markier\w*)\b", _I)
 _NAME = re.compile(r"\bmention\w*\b.{0,60}\bnames?\b|\bnames?\b.{0,40}\b(?:in|on) (?:the|your) (?:caption|title|description)|\bmust (?:mention|credit)\b|\bmention\b.{2,40}\bin (?:the|your) (?:caption|title|description)", _I)
 
 _UNIT = r"\s*-?\s*(s|secs?|seconds?|segundos|secondes|sekunden|mins?|minutes?|minutos)\b"
@@ -195,7 +195,7 @@ def read(campaign: Campaign, reach: ReachPage | None = None, *, name: str = "", 
         if isinstance(given, (int, float)) and not isinstance(given, bool) and 0 < given <= 600:
             setattr(rules, side, int(given))
     if unknown and llm is not None:
-        _ask(llm, unknown[:40], found, rules)
+        _ask(llm, unknown[:40], found)
     if rules.max_s and rules.min_s > rules.max_s:
         rules.min_s = rules.max_s = 0
     first = {}
@@ -227,7 +227,7 @@ def _patterns(line: str, name: str, found: dict[str, str], rules: Rules) -> bool
         kinds.append("one_only")
     for kind in kinds:
         found.setdefault(kind, line[:300])
-    known = bool(kinds)
+    known = bool(kinds) or bool(re.search(r"\bno application\b", plain, _I))
     if _HASHTAG.search(plain):
         known = True        # "#petal, never #fyp": only the ones before the no
         rules.hashtags += [t for t in _HASHTAG.findall(re.split(_NOT, plain, maxsplit=1, flags=_I)[0]) if not t.isdigit()]
@@ -285,33 +285,19 @@ For each question give the number of the line that clearly says so, or 0 when no
 - sound_needed: must every clip have a given song or sound?
 - no_logo: are logos or watermarks forbidden?
 - one_only: do only clips from one given stream, episode or event count, or only from files they hand out?
-- draft_first: does a clip have to be approved before it is posted?
+- draft_first: does a draft have to be sent in and approved before it is posted? (Being approved later, to be paid, is 0.)
 - apply: is it only for invited people, staff, or people who applied?
-Then the exact words from the lines, empty when there are none:
-- hashtags: the hashtags every post must have
-- mention: the @account every post must name
-Answer with JSON only: {{"logo_needed": 0, "sound_needed": 0, "no_logo": 0, "one_only": 0, "draft_first": 0, "apply": 0, "hashtags": [], "mention": ""}}"""
+Answer with JSON only: {{"logo_needed": 0, "sound_needed": 0, "no_logo": 0, "one_only": 0, "draft_first": 0, "apply": 0}}"""
 _KINDS = ("logo_needed", "sound_needed", "no_logo", "one_only", "draft_first", "apply")
-_SHAPE = {"type": "object", "additionalProperties": False, "required": [*_KINDS, "hashtags", "mention"],
-          "properties": {**{k: {"type": "integer"} for k in _KINDS},
-                         "hashtags": {"type": "array", "items": {"type": "string"}}, "mention": {"type": "string"}}}
+_SHAPE = {"type": "object", "additionalProperties": False, "required": list(_KINDS), "properties": {k: {"type": "integer"} for k in _KINDS}}
 
 
-def _ask(llm, lines: list[str], found: dict[str, str], rules: Rules) -> None:
+def _ask(llm, lines: list[str], found: dict[str, str]) -> None:
     said = answer(llm, _ASK.format(lines="\n".join(f"{i}. {line[:300]}" for i, line in enumerate(lines, 1))), _SHAPE)
     for kind in _KINDS:
         line = said.get(kind)
         if isinstance(line, int) and not isinstance(line, bool) and 1 <= line <= len(lines):
             found.setdefault(kind, lines[line - 1][:300])
-    asks = " \n ".join(_WEB.sub(" ", line) for line in lines if re.search(r"tag", line, _I))
-    tags = said.get("hashtags")
-    for tag in tags if isinstance(tags, list) else ():
-        tag = str(tag).lstrip("#")
-        if re.fullmatch(r"[^\W_]\w{0,29}", tag) and not tag.isdigit() and re.search(rf"(?<!\w){re.escape(tag)}(?!\w)", asks, _I):
-            rules.hashtags.append(tag)
-    handle = str(said.get("mention") or "")
-    if not rules.mention and _HANDLE.fullmatch(handle) and re.search(rf"{re.escape(handle)}(?!\w)", " ".join(lines), _I):
-        rules.mention = handle
 
 
 def answer(llm, prompt: str, schema: dict) -> dict:
