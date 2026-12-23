@@ -84,9 +84,17 @@ def test_a_worker_on_the_app_before_the_free_music_is_told_to_update():
     """Protocol 2 workers have no music library and would make a clip
     without its free track: since step 4 of the editor suite they are
     refused."""
-    assert protocol.PROTOCOL == 3
+    assert protocol.PROTOCOL >= 3
     old = {"protocol": 2, "encoders": ["cpu"], "framing": True}
     assert protocol.compatible(False, old) == (False, "worker update required")
+
+
+def test_a_worker_on_the_app_before_two_people_and_dual_blur_is_told_to_update():
+    """Protocol 3 workers (3.0) know neither and would frame the clip their
+    own way without a word (#300)."""
+    assert protocol.PROTOCOL == 4
+    old = {"protocol": 3, "encoders": ["cpu"], "framing": True}
+    assert protocol.compatible(True, old) == (False, "worker update required")
 
 
 def test_settings_default_off_and_never_show_the_worker_secret(tmp_path):
@@ -392,7 +400,11 @@ def test_only_on_a_worker_waits_for_it_until_render_locally(dispatching):
     calls = []
 
     def press_render_locally():
-        time.sleep(0.3)
+        # Once both clips were sent: before that there is nothing to press it
+        # for, and on a busy PC a fixed wait was too short and hung the test.
+        until = time.monotonic() + 60
+        while len(q.jobs_for("v")) < len(_items()) and time.monotonic() < until:
+            time.sleep(0.05)
         q.release_to_local("v")
 
     threading.Thread(target=press_render_locally, daemon=True).start()
