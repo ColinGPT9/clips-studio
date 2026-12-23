@@ -1051,7 +1051,8 @@ def install(app, *, db, watcher, broadcaster, worker, options_from, pinned, data
         return {**shown, "path": watch["channel_key"], "folder": _folder_name(watch),
                 "looked_at": watcher.folders.looked_at(watch["id"])}
 
-    worker.held_jobs = watcher.folders.held_jobs
+    if worker is not None:
+        worker.held_jobs = watcher.folders.held_jobs
 
     @app.get("/automation/folders")
     def list_folders():
