@@ -113,7 +113,8 @@ def test_one_job_at_a_time():
         go.set()
         first.join(5)
         second.join(5)
-    assert got == [{"n": 1}, {"n": 3}]
+        assert [job["args"]["n"] for job in desktop.jobs] == [1, 3]
+    assert sorted(g["n"] for g in got) == [1, 3]        # which thread says so first is nobody's promise
 
 
 def test_what_the_pc_has_is_forgotten_when_the_app_is_gone():
