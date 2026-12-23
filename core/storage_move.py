@@ -903,13 +903,29 @@ def editor_folder_in_use(data_dir, home) -> Path | None:
     return paths.moved_editor_data(data_dir) or paths.default_editor_data(home)
 
 
-def in_use(path, data_dir, home) -> bool:
-    """Whether `path` is in the folder the app uses now, or in the editor's:
-    never removed with an old copy (a move back over an earlier copy)."""
-    for live in (Path(data_dir), editor_folder_in_use(data_dir, home)):
-        if live is not None and (same_folder(path, live) or is_inside(path, live) or
-                                 is_inside(os.path.realpath(path), os.path.realpath(str(live)))):
-            return True
+def links_from(data_dir, home) -> list[str]:
+    """Where links in the folders in use lead, outside them: the app shows
+    what is there as its own. A link in a linked folder counts too."""
+    folders = [os.path.realpath(p) for p in (data_dir, editor_folder_in_use(data_dir, home)) if p is not None]
+    own = len(folders)
+    for folder in folders:  # grows while it is walked
+        for e in _walk(Path(folder), skip_top=set()):
+            if e["kind"] in ("link", "junction"):
+                to = os.path.realpath(e["src"])
+                if not any(same_folder(to, f) or is_inside(to, f) for f in folders):
+                    folders.append(to)
+    return folders[own:]
+
+
+def in_use(path, data_dir, home, linked=()) -> bool:
+    """Whether `path` is in the folder the app uses now, or in the editor's,
+    or in one of `linked` (links_from): never removed with an old copy (a move
+    back over an earlier copy)."""
+    real = os.path.realpath(path)
+    for live in (Path(data_dir), editor_folder_in_use(data_dir, home), *linked):
+        for p, folder in ((path, live), (real, os.path.realpath(live))) if live is not None else ():
+            if same_folder(p, folder) or is_inside(p, folder):
+                return True
     return False
 
 
@@ -1451,6 +1467,9 @@ def _move(source, target, home, settings, emit, extras, cancel, journal, data_id
     # A resumed move: the mover's own copies of files the source no longer
     # has (deleted in between from the old folder's app) go, so no ghost
     # files reach the new library. Never the source.
+    # Nothing else goes: a file the usual folder still has and the drive has
+    # not (a voice deleted there) stays, and can show up again after a move
+    # back, because "not on the drive" never proves the person deleted it.
     present = {e["rel"] for _r, _x, e in entries}
     for rel in sorted(set(written) - present):
         _take_back(target, place(rel), rel, written[rel])
@@ -1468,23 +1487,6 @@ def _move(source, target, home, settings, emit, extras, cancel, journal, data_id
             for side in ("-wal", "-shm", "-journal", ""):  # the file itself last: it says all are there
                 if _isfile(f"{dst}{side}"):
                     _shift(f"{dst}{side}", f"{aside}{side}")
-
-    if to_default and paths.moved_editor_data(source) is not None and \
-            not _is_link_or_junction(source / paths.EDITOR_DATA):
-        # The editor's files that the move away took along and that were
-        # deleted since: the kept old copy still has them, and the editor
-        # lists what is in its folder, so a deleted voice would come back.
-        # Set aside like a replaced file, never one that changed. Only while
-        # the editor's folder is there itself: without it the editor uses its
-        # usual folder again, and behind a link nothing was looked at, so
-        # there a missing file says nothing about what the person deleted.
-        here = {rel.lower() for rel in present}
-        for f in (paths.read_json(source / MANIFEST_NAME) or {}).get("files") or []:
-            rel = str(f.get("rel") or "")
-            if rel.lower().startswith(paths.EDITOR_DATA + "/") and rel.lower() not in here and \
-                    same_folder(f.get("src") or "", place(rel)) and _as_verified(f):
-                note_written(rel)
-                _remove_emptied(place(rel).parent, place(paths.EDITOR_DATA))
 
     def unchanged(e, dst) -> bool:
         """Already copied. A text file whose paths are rewritten keeps its
@@ -1541,6 +1543,8 @@ def _move(source, target, home, settings, emit, extras, cancel, journal, data_id
     for root, _rel, e in entries:
         if e["kind"] == "link":
             dst = str(place(e["rel"]))
+            if _leads_to(e, dst):
+                continue  # what it leads to is there already
             note_written(e["rel"])
             if not _make_link(e, dst, source, target):
                 real = os.path.realpath(e["src"])
@@ -1549,9 +1553,11 @@ def _move(source, target, home, settings, emit, extras, cancel, journal, data_id
                     copied_instead.append(e["rel"])
                 else:
                     not_moved.append(e["rel"])
+                    _take_back(target, Path(dst), e["rel"], written[e["rel"]])
         elif e["kind"] == "junction":
             dst = str(place(e["rel"]))
-            if _is_junction(dst) and same_folder(_readlink(dst), junction_target(e, source, target)):
+            if _leads_to(e, dst) or \
+                    (_is_junction(dst) and same_folder(_readlink(dst), junction_target(e, source, target))):
                 continue  # there already
             note_written(e["rel"])  # before it exists, so Remove the partial copy finds it
             if not _make_junction(e, dst, source, target):
@@ -1708,6 +1714,12 @@ def _move(source, target, home, settings, emit, extras, cancel, journal, data_id
     return {"clips": dst_clips, "bytes": total, "target": str(target), "not_moved": not_moved}
 
 
+def _leads_to(e: dict, dst: str) -> bool:
+    """Whether a link leads to the very place it would go to (a folder the
+    person linked back to the usual one)."""
+    return same_folder(os.path.realpath(e["src"]), os.path.realpath(dst))
+
+
 def _rewritable(e: dict) -> bool:
     return e["rel"].lower().endswith(REWRITE_SUFFIXES) and e["size"] <= REWRITE_MAX
 
@@ -1753,12 +1765,16 @@ def _take_back(target: Path, dst: Path, rel: str, replaced: bool) -> bool:
     removed = False
     try:
         if os.path.islink(_long(dst)) or _isfile(dst):
+            if replaced:  # what an engine wrote beside the copy must not meet the older database
+                for side in ("-wal", "-shm", "-journal"):
+                    with contextlib.suppress(FileNotFoundError):
+                        os.unlink(_long(f"{dst}{side}"))
             os.unlink(_long(dst))
             removed = True
         elif _is_junction(str(dst)):
             os.rmdir(_long(dst))
     except OSError:
-        pass
+        return removed  # still held: the older copy's file stays set aside, whole
     if replaced:
         for side in ("-wal", "-shm", "-journal", ""):
             if _isfile(aside + side):
@@ -1935,6 +1951,7 @@ def remove_old(home, emit=None) -> dict:
     """Delete the old copy after a finished move: only files the manifest
     lists as copied and verified, and only while their size, time and (up to
     64 MB) SHA-256 still match what was verified. Never through a link, never
+    what a link in the folder in use leads to (kept, and named), never
     the home's own files or <home>/data/logs. Old copies kept from earlier
     moves (journal "earlier") go too. Returns {freed_bytes, removed,
     kept: [rel...]}.
@@ -1952,8 +1969,9 @@ def remove_old(home, emit=None) -> dict:
     total = {"freed_bytes": 0, "removed": 0, "kept": []}
     copies = [c for c in (journal, *reversed(journal.get("earlier") or [])) if not own_library(c)]
     stays = shared_editor_folder(home, copies)
+    linked = links_from(live, home)
     for copy in copies:
-        _remove_copy(home, copy, live, emit, total, stays)
+        _remove_copy(home, copy, live, emit, total, stays, linked)
     for copy in copies:
         manifest_at = Path(copy.get("target") or "")
         for name in (MANIFEST_NAME, WRITTEN_NAME):
@@ -1962,7 +1980,7 @@ def remove_old(home, emit=None) -> dict:
             except OSError:
                 pass
     for copy in copies:
-        _tidy_old_folder(home, copy, live, stays)
+        _tidy_old_folder(home, copy, live, stays, linked)
     try:
         journal_path(home).unlink()
     except OSError:
@@ -1981,19 +1999,6 @@ def own_library(copy: dict) -> bool:
     return bool(marker.get("data_id") and manifest.get("data_id")) and marker["data_id"] != manifest["data_id"]
 
 
-def _as_verified(entry: dict) -> bool:
-    """Whether a file of the manifest is still a plain file exactly as it was
-    when the move checked its copy."""
-    src = entry["src"]
-    try:
-        st = os.lstat(_long(src))
-        return stat.S_ISREG(st.st_mode) and st.st_size == entry.get("size") and \
-            st.st_mtime_ns == entry.get("mtime_ns") and \
-            ("sha256" not in entry or _sha(src, st.st_size) == entry["sha256"])
-    except OSError:
-        return False
-
-
 def shared_editor_folder(home, copies) -> Path | None:
     """The editor's usual folder when the library in the default folder still
     needs it: that library is not one of the old `copies` being removed, so
@@ -2004,7 +2009,7 @@ def shared_editor_folder(home, copies) -> Path | None:
     return paths.default_editor_data(home)
 
 
-def _remove_copy(home: Path, copy: dict, live: Path, emit, total: dict, stays=None) -> dict | None:
+def _remove_copy(home: Path, copy: dict, live: Path, emit, total: dict, stays=None, linked=()) -> dict | None:
     """One old copy's verified, unchanged files (remove_old)."""
     if not copy.get("source") or not copy.get("target"):
         return None
@@ -2029,7 +2034,8 @@ def _remove_copy(home: Path, copy: dict, live: Path, emit, total: dict, stays=No
         if not stat.S_ISREG(st.st_mode) or _through_link(src, roots):
             continue
         sides = entry.get("sides")
-        if st.st_size != entry.get("size") or st.st_mtime_ns != entry.get("mtime_ns") or \
+        if in_use(src, live, home, linked) or \
+                st.st_size != entry.get("size") or st.st_mtime_ns != entry.get("mtime_ns") or \
                 ("sha256" in entry and _sha(src, st.st_size) != entry["sha256"]) or \
                 (sides is not None and _side_stamps(src) != sides):
             total["kept"].append(entry.get("rel") or os.path.basename(src))
@@ -2052,11 +2058,12 @@ def _remove_copy(home: Path, copy: dict, live: Path, emit, total: dict, stays=No
     return total
 
 
-def _tidy_old_folder(home: Path, copy: dict, live: Path, stays=None) -> None:
+def _tidy_old_folder(home: Path, copy: dict, live: Path, stays=None, linked=()) -> None:
     """What is left of an old copy after its files went: the folders the app
     rebuilds (cache, tmp; never while an engine still runs there), its marker
     and its empty folders. Logs in <home>/data/logs stay (Electron writes
-    them there whatever folder the library is in)."""
+    them there whatever folder the library is in), and so does what the
+    folder in use has a link to."""
     if not copy.get("source"):
         return
     source = Path(copy["source"])
@@ -2067,7 +2074,8 @@ def _tidy_old_folder(home: Path, copy: dict, live: Path, stays=None) -> None:
 
     if not apptemp.others_running(source):
         for name in sorted(SKIP_TOP):
-            _remove_tree_no_links(source / name)
+            if not in_use(source / name, live, home, linked):
+                _remove_tree_no_links(source / name)
     # Without its library database it is no longer a copy of the library.
     marker = paths.read_marker(source)
     if marker is not None and not (source / "state.db").exists() and \
@@ -2084,17 +2092,18 @@ def _tidy_old_folder(home: Path, copy: dict, live: Path, stays=None) -> None:
     logs = source / "logs"
     app_logs = home / "data" / "logs"
     if logs.is_dir() and not _is_link_or_junction(logs) and not same_folder(logs, app_logs) and \
-            not is_inside(app_logs, logs) and not is_inside(live, logs) and not apptemp.others_running(source):
+            not is_inside(app_logs, logs) and not in_use(logs, live, home, linked) and \
+            not is_inside(live, logs) and not apptemp.others_running(source):
         _remove_tree_no_links(logs)
     roots = [source] + [Path(p) for p, _r in copy.get("extras") or []]
     for folder in {str(source / paths.EDITOR_DATA)} | {p for p, r in copy.get("extras") or []
                                                        if r == paths.EDITOR_DATA}:
-        if not in_use(folder, live, home) and not (stays is not None and same_folder(folder, stays)):
+        if not in_use(folder, live, home, linked) and not (stays is not None and same_folder(folder, stays)):
             _remove_tree_no_links(Path(folder) / "caption-previews")
     for r in roots:
         if in_use(r, live, home) or (stays is not None and same_folder(r, stays)):
             continue
-        _remove_empty_dirs(r, keep=[home / "data" / "logs"], lone=SKIP_NAMES)
+        _remove_empty_dirs(r, keep=[home / "data" / "logs", *linked], lone=SKIP_NAMES)
 
 
 def _through_link(path: str, roots) -> bool:
@@ -2149,18 +2158,6 @@ def _remove_empty_dirs(root: Path, keep=(), lone=()) -> None:
             pass
 
     visit(str(root))
-
-
-def _remove_emptied(folder: Path, root: Path) -> None:
-    """Remove `folder` and the folders around it while they are empty, only
-    inside `root`, never `root` itself. Stops at a link or junction: Windows
-    removes one even when the folder it leads to is full."""
-    while is_inside(folder, root) and not _is_link_or_junction(folder):
-        try:
-            os.rmdir(_long(folder))
-        except OSError:
-            return
-        folder = folder.parent
 
 
 def _remove_tree_no_links(root: Path) -> None:

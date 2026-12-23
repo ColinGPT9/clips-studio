@@ -642,7 +642,7 @@ def test_a_database_with_a_long_path_keeps_its_last_writes(tmp_path):
         assert plain.execute("SELECT x FROM t").fetchall() == [(1,)]
 
 
-# --- the editor's folder: shared, deleted since, linked elsewhere -----------------------------------
+# --- the editor's folder: shared, emptied since, linked elsewhere -----------------------------------
 
 def test_the_default_librarys_editor_files_stay_when_another_moves_on(home, tmp_path):  # noqa: F811
     data, other = home / "data", tmp_path / "D"
@@ -663,30 +663,6 @@ def test_the_default_librarys_editor_files_stay_when_another_moves_on(home, tmp_
     assert (tmp_path / "F" / "editor-data" / "voices" / "me.wav").is_file()
 
 
-def test_a_voice_deleted_on_the_other_drive_stays_deleted(home, tmp_path):  # noqa: F811
-    data, away = home / "data", tmp_path / "E"
-    make_library(data)
-    editor = make_editor(home)
-    for name in ("old one", "changed"):
-        (editor / "voices" / name).mkdir()
-        (editor / "voices" / name / "voice.wav").write_bytes(name.encode())
-    move_all(home, data, away)
-    kept = _both(data, editor)
-    shutil.rmtree(away / "editor-data" / "voices" / "old one")
-    shutil.rmtree(away / "editor-data" / "voices" / "changed")
-    _cut_off_move_back(home, away, data, "verify")
-    _cut_off_move_back(home, away, data, "verify")
-    assert not (editor / "voices" / "old one").exists()
-    storage_move.forget_partial(home)
-    assert _both(data, editor) == kept
-    # One recorded again in the usual folder meanwhile is not the copied file.
-    (editor / "voices" / "changed" / "voice.wav").write_bytes(b"recorded again")
-    move_all(home, away, data)
-    assert not (editor / "voices" / "old one").exists()
-    assert (editor / "voices" / "changed" / "voice.wav").read_bytes() == b"recorded again"
-    assert (editor / "voices" / "me.wav").is_file()
-
-
 def _link_folder(folder: Path, to: Path) -> None:
     """A folder link: a junction on Windows, which needs no rights."""
     if WINDOWS:
@@ -697,7 +673,7 @@ def _link_folder(folder: Path, to: Path) -> None:
         folder.symlink_to(to, target_is_directory=True)
 
 
-@pytest.mark.parametrize("gone", ["deleted", "linked", "deleted while stopped"])
+@pytest.mark.parametrize("gone", ["deleted", "linked"])
 def test_the_editors_usual_files_stay_without_the_drives_own_folder(home, tmp_path, gone):  # noqa: F811
     data, away, other = home / "data", tmp_path / "E", tmp_path / "other"
     make_library(data)
@@ -712,14 +688,9 @@ def test_the_editors_usual_files_stay_without_the_drives_own_folder(home, tmp_pa
         (other / "voices" / "new.wav").write_bytes(b"made since")
         _link_folder(drives, other)
         linked = _tree(other)
-    elif gone == "deleted":
+    else:
         shutil.rmtree(drives)
         assert storage_move.editor_folder_in_use(away, home) == editor
-    else:  # a deleted voice is set aside, then the whole folder goes
-        shutil.rmtree(drives / "voices" / "old one")
-        _cut_off_move_back(home, away, data, "verify")
-        assert not (editor / "voices" / "old one").exists()
-        shutil.rmtree(drives)
     # Stopped: the app runs on from the drive with the usual editor folder.
     _cut_off_move_back(home, away, data, "verify")
     assert _tree(editor) == files
@@ -757,7 +728,6 @@ def test_a_link_the_person_made_for_the_editors_folder_stays(home, tmp_path, lin
 
     _cut_off_move_back(home, away, data, "verify")
     assert link_is_there() and own.is_dir()
-    assert not (own / ("logs/deep" if linked == "the folder" else "deep")).exists()
     if finished:
         move_all(home, away, data)
         assert link_is_there() and (editor / "voices" / "me.wav").is_file()
@@ -765,6 +735,146 @@ def test_a_link_the_person_made_for_the_editors_folder_stays(home, tmp_path, lin
     else:
         storage_move.forget_partial(home)
         assert link_is_there() and _tree(own) == before and _both(data, editor) == kept
+
+
+@pytest.mark.parametrize("gone", ["nothing", "a voice", "what is in the folder", "the folder", "clips"])
+def test_a_move_back_only_ever_replaces_files_of_the_usual_folder(home, tmp_path, gone):  # noqa: F811
+    """The rule: a move back over a kept copy never deletes or sets aside a
+    file there, except when the same file from the drive takes its place. So
+    a voice deleted on the drive shows up again: accepted."""
+    data, away = home / "data", tmp_path / "E"
+    make_library(data)
+    editor = make_editor(home)
+    move_all(home, data, away)
+    (editor / "voices" / "made here.wav").write_bytes(b"made here since")
+    kept, drives = _both(data, editor), away / "editor-data"
+    (drives / "audio" / "my sound.wav").write_bytes(b"changed on the drive")
+    if gone == "a voice":
+        (drives / "voices" / "me.wav").unlink()
+    elif gone == "what is in the folder":
+        for folder in drives.iterdir():
+            shutil.rmtree(folder)
+    elif gone == "the folder":
+        shutil.rmtree(drives)
+    elif gone == "clips":
+        shutil.rmtree(away / "clips")
+    there = {**{k: v for k, v in _tree(away).items() if not k.startswith("editor-data/")},
+             **{f"editor:{k}": v for k, v in _tree(drives).items()}}
+    _cut_off_move_back(home, away, data, "switch")
+    move_all(home, away, data)
+    now = _both(data, editor)
+    own = {paths.MARKER_NAME, storage_move.MANIFEST_NAME, storage_move.WRITTEN_NAME}
+    assert [k for k in kept if k not in now] == []
+    # The database and the texts have the usual folder's paths again.
+    same = {k for k in kept if now[k] == kept[k]}
+    assert {k for k in kept if k not in same and now[k] != there.get(k)} <= own | {"state.db"}
+    assert now["editor:voices/made here.wav"] == b"made here since"
+    if gone in ("nothing", "a voice", "clips"):
+        assert now["editor:audio/my sound.wav"] == b"changed on the drive"
+
+
+@pytest.mark.parametrize("finished", [True, False])
+def test_voices_linked_back_to_the_usual_folder_survive_a_move_back(home, tmp_path, finished):  # noqa: F811
+    data, away = home / "data", tmp_path / "E"
+    make_library(data)
+    editor = make_editor(home)
+    move_all(home, data, away)
+    link = away / "editor-data" / "voices"
+    shutil.rmtree(link)
+    _link_folder(link, editor / "voices")
+    kept = _both(data, editor)
+    _cut_off_move_back(home, away, data, "verify")
+    assert _tree(link) == _tree(editor / "voices") == {
+        k[len("editor:voices/"):]: v for k, v in kept.items() if k.startswith("editor:voices/")}
+    if finished:
+        result = move_all(home, away, data)
+        assert result["not_moved"] == []  # there already: nothing to report
+        assert _tree(editor) == {
+            k[len("editor:"):]: v for k, v in kept.items() if k.startswith("editor:")}
+        storage_move.remove_old(home)
+    else:
+        storage_move.forget_partial(home)
+        assert _both(data, editor) == kept
+    assert (editor / "voices" / "me.wav").read_bytes() == kept["editor:voices/me.wav"]
+
+
+def test_a_file_whose_link_cannot_be_made_stays(home, tmp_path, monkeypatch):  # noqa: F811
+    """A link to one file (it needs rights on Windows): what the usual folder
+    has under that name is put back when the link can't be made."""
+    data, away, other = home / "data", tmp_path / "E", tmp_path / "other.wav"
+    make_library(data)
+    editor = make_editor(home)
+    move_all(home, data, away)
+    voice = away / "editor-data" / "voices" / "me.wav"
+    other.write_bytes(b"elsewhere")
+    voice.unlink()
+    walk = storage_move._walk
+
+    def with_link(root, *args, **kwargs):
+        yield from walk(root, *args, **kwargs)
+        if Path(root) == away:
+            yield {"kind": "link", "rel": "editor-data/voices/me.wav", "src": str(other), "target": str(other)}
+
+    before = (editor / "voices" / "me.wav").read_bytes()
+    monkeypatch.setattr(storage_move, "_walk", with_link)
+    monkeypatch.setattr(storage_move, "_make_link", lambda *_a: False)
+    assert move_all(home, away, data)["not_moved"] == ["editor-data/voices/me.wav"]
+    assert (editor / "voices" / "me.wav").read_bytes() == before
+
+
+@pytest.mark.parametrize("through", ["straight", "a folder between"])
+def test_the_old_copy_keeps_what_links_in_the_folder_in_use_lead_to(home, tmp_path, through):  # noqa: F811
+    pytest.importorskip("fastapi")
+    from server.storage_api import _old_copy_bytes
+
+    data, away, between = home / "data", tmp_path / "E", tmp_path / "between"
+    make_library(data)
+    editor = make_editor(home)
+    (editor / "sounds").mkdir()
+    move_all(home, data, away)
+    for link, to in ((away / "clips", data / "clips"), (away / "editor-data" / "voices", editor / "voices"),
+                     (away / "editor-data" / "sounds", editor / "sounds")):
+        shutil.rmtree(link)
+        if through == "straight":
+            _link_folder(link, to)
+        else:
+            (between / to.name).mkdir(parents=True)
+            _link_folder(between / to.name / "deep", to)
+            _link_folder(link, between / to.name)
+    clips, voices = _tree(data / "clips"), _tree(editor / "voices")
+    assert clips and voices
+    said = _old_copy_bytes(storage_move.read_journal(home))
+    result = storage_move.remove_old(home)
+    assert _tree(data / "clips") == clips and _tree(editor / "voices") == voices
+    assert (editor / "sounds").is_dir()  # empty, but the link still leads somewhere
+    assert set(result["kept"]) == {f"clips/{k}" for k in clips} | {f"editor-data/voices/{k}" for k in voices}
+    # The size offered leaves them out too (it still counts the app's own log).
+    assert 0 < result["freed_bytes"] <= said < result["freed_bytes"] + min(map(len, clips.values()))
+    assert not (data / "state.db").exists()
+    assert not (editor / "whisper-models").exists()
+
+
+def test_the_older_library_is_whole_after_a_failed_start_and_removing_the_partial_copy(home, tmp_path):  # noqa: F811
+    """The engine that was started for the start test and then ended leaves its
+    own -wal beside the copy: it must never meet the older database."""
+    data, away = home / "data", tmp_path / "E"
+    make_library(data)
+    move_all(home, data, away)
+    before = (data / "state.db").read_bytes()
+    con = sqlite3.connect(away / "state.db")
+    con.execute("CREATE TABLE more (x)")
+    con.executemany("INSERT INTO more VALUES (?)", [("y" * 500,)] * 200)
+    con.commit()
+    con.close()
+    storage_move.run_move(away, data, home=home, waits=(0, 0, 0))
+    subprocess.run([sys.executable, "-c", "import os, sqlite3, sys; c = sqlite3.connect(sys.argv[1]);"
+                    "c.execute('PRAGMA journal_mode=WAL'); c.execute('INSERT INTO more VALUES (1)'); c.commit();"
+                    "os._exit(0)", str(data / "state.db")], check=True)
+    assert (data / "state.db-wal").stat().st_size > 0
+    assert storage_move.undo_switch(home)
+    storage_move.forget_partial(home)
+    assert (data / "state.db").read_bytes() == before
+    assert not (data / "state.db-wal").exists() and not (data / "state.db-shm").exists()
 
 
 @pytest.mark.skipif(not WINDOWS, reason="junctions are a Windows case")
