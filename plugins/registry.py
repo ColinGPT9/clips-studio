@@ -41,16 +41,17 @@ locally:
 Nothing here runs plugin code; the index build clones only the history of
 listed repositories (no files), to check where each commit is.
 
-Only the bundled index is trusted to label (D22): its listings were checked
+The bundled index is the one trusted to label (D22): its listings were checked
 when this project built it (every commit on a branch of its repository), and
-it ships with the app. Labels (✓ Official, ✓ Compatible, ★ Featured),
-compatibility records and the install counter come from it alone. The online
-list brings new listings, newer versions of listed ones, new directory
-entries and new blocks between releases; what it adds shows as Community
-until a release bundles it, and the project's own listings come only with
-the app (as Community they would read as someone else's). Any other index is
-a list someone else keeps, so its listings and entries show as Community and
-are never counted. Block lists add up across every index ever cached.
+it ships with the app. ✓ Compatible, ★ Featured, compatibility records and the
+install counter come from it alone. The online list brings new listings, newer
+versions of listed ones, new directory entries and new blocks between
+releases. What it adds shows as Community until a release bundles it, except
+what is in the project's own repositories: that is ✓ Official there too (D37),
+and a listing whose commits the build didn't find on that repository's own
+branches is left out. Any other index is a list someone else keeps, so its
+listings and entries show as Community and are never counted. Block lists add
+up across every index ever cached.
 """
 
 from __future__ import annotations
@@ -476,7 +477,7 @@ def bundled_path() -> Path:
     return base / BUNDLED_INDEX
 
 
-def _clean_entry(e, *, ours: bool) -> dict | None:
+def _clean_entry(e, *, ours: bool, online: bool = False) -> dict | None:
     """A catalog entry read from an index, or None when it isn't one. Only
     the fields the Marketplace shows are kept, each only when it has the
     right shape, and links only when they are what they claim to be."""
@@ -531,7 +532,7 @@ def _clean_entry(e, *, ours: bool) -> dict | None:
         out["discussions_url"] = e["discussions_url"]
     if ours and isinstance(e.get("featured"), dict):
         out["featured"] = {k: str(e["featured"][k])[:200] for k in ("reason", "date") if k in e["featured"]}
-    out["badges"] = _labels(e.get("badges"), clean.get("github"), ours=ours, installable=False)
+    out["badges"] = _labels(e.get("badges"), clean.get("github"), ours=ours, online=online, installable=False)
     return out
 
 
@@ -571,15 +572,16 @@ def _count(n) -> bool:
     return isinstance(n, int) and not isinstance(n, bool) and n >= 0
 
 
-def _labels(claimed, repository, *, ours: bool, installable: bool) -> list[str]:
+def _labels(claimed, repository, *, ours: bool, installable: bool, online: bool = False) -> list[str]:
     """The labels a listing or entry shows. Only the bundled index's count:
     it was built by this project, so its Compatible and Featured come from
     real records and its Official repositories had every commit checked.
     Official also needs the repository to be the project's own, whatever an
-    index says, and Compatible belongs to installable versions only. Any
-    other index's listings are Community, whatever they claim."""
+    index says, and Compatible belongs to installable versions only. Clips
+    Kitty's online list gives Official the same way and nothing else (D37).
+    Any other index's listings are Community, whatever they claim."""
     if not ours:
-        return catalog.badges(official=False)
+        return catalog.badges(official=online and catalog.is_official(repository))
     claimed = claimed if isinstance(claimed, list) else []
     return catalog.badges(official=catalog.is_official(repository),
                           compatible=installable and "compatible" in claimed, featured="featured" in claimed)
@@ -603,9 +605,10 @@ def _clean_sections(sections, *, ours: bool) -> dict:
     return out
 
 
-def check_index(data, *, ours: bool = False) -> dict:
+def check_index(data, *, ours: bool = False, online: bool = False) -> dict:
     """An index read from anywhere, checked enough to use. Raises RegistryError.
-    `ours` is for the bundled index only, the one this project built (see the module docstring)."""
+    `ours` is for the bundled index only, the one this project built (see the module docstring);
+    `online` is for Clips Kitty's online list only."""
     if not isinstance(data, dict) or data.get("format") != FORMAT:
         raise RegistryError(f"not a Clips Kitty registry index (format {FORMAT})")
     plugins = data.get("plugins")
@@ -618,12 +621,18 @@ def check_index(data, *, ours: bool = False) -> dict:
                 and all(isinstance(v, dict) and sources.COMMIT_RE.match(str(v.get("commit", "")))
                         and manifest.VERSION_RE.match(str(v.get("version", ""))) for v in p["versions"])):
             claimed = p["checks"] if isinstance(p.get("checks"), dict) else {}
+            own = catalog.is_official(p["repository"])
+            # GitHub serves a fork's commits under the project's own address too, so the address
+            # alone doesn't make it the project's code: the build must have found every commit on
+            # one of the repository's own branches or tags.
+            if online and own and claimed.get("commit_on_branch") is not True:
+                continue
             checks = {k: v for k, v in claimed.items()
                       if isinstance(k, str) and v is True and k != "official_repository"}
-            if ours and catalog.is_official(p["repository"]) and claimed.get("official_repository") is True:
+            if (ours or online) and own and claimed.get("official_repository") is True:
                 checks["official_repository"] = True
             item = {**p, "checks": checks, "metrics": _clean_metrics(p.get("metrics"), ours=ours),
-                    "badges": _labels(p.get("badges"), p["repository"], ours=ours, installable=True)}
+                    "badges": _labels(p.get("badges"), p["repository"], ours=ours, online=online, installable=True)}
             for key in ("aliases", "tags", "games", "sports", "events"):  # search reads these as word lists
                 if key in item and not (isinstance(item[key], list) and all(isinstance(x, str) for x in item[key])):
                     item.pop(key)
@@ -637,7 +646,7 @@ def check_index(data, *, ours: bool = False) -> dict:
     blocklist = data.get("blocklist") if isinstance(data.get("blocklist"), list) else []
     out = {"format": FORMAT, "plugins": good, "blocklist": [b for b in blocklist if isinstance(b, dict)]}
     entries = data.get("catalog") if isinstance(data.get("catalog"), list) else []
-    out["catalog"] = [c for c in (_clean_entry(e, ours=ours) for e in entries) if c]
+    out["catalog"] = [c for c in (_clean_entry(e, ours=ours, online=online) for e in entries) if c]
     out["sections"] = _clean_sections(data.get("sections"), ours=ours)
     if isinstance(data.get("metrics_at"), str):
         out["metrics_at"] = data["metrics_at"][:10]
@@ -680,7 +689,7 @@ def refresh(data_dir, urls: list[str], *, fetcher=None) -> list[dict]:
             with tempfile.TemporaryDirectory(prefix="clipskitty-index-") as tmp:
                 path = Path(tmp) / "index.json"
                 (fetcher or (lambda u, p: sources.download(u, p, limit=MAX_INDEX_BYTES)))(url, path)
-                index = check_index(json.loads(path.read_text(encoding="utf-8")))
+                index = check_index(json.loads(path.read_text(encoding="utf-8")), online=url == ONLINE_URL)
         except (OSError, ValueError) as e:  # SourceError is a ValueError
             log.warning("Couldn't fetch the plugin list %s: %s", url, e)
             status["error"] = _why(e)
@@ -837,7 +846,8 @@ def _refresh_online(data_dir, *, fetcher=None, now: float | None = None) -> dict
 def _cached(data_dir, url: str) -> dict | None:
     try:
         data = json.loads(_cache_file(data_dir, url).read_text(encoding="utf-8"))
-        return {"url": url, "fetched_at": data.get("fetched_at"), "index": check_index(data.get("index"))}
+        return {"url": url, "fetched_at": data.get("fetched_at"),
+                "index": check_index(data.get("index"), online=url == ONLINE_URL)}
     except (OSError, ValueError):
         return None
 
@@ -891,24 +901,16 @@ def blocked_check(data_dir, *, bundled: Path | None = None):
     return lambda plugin_id, version: block_entry(entries, plugin_id, version)
 
 
-def _project_own(repository) -> bool:
-    return bool(isinstance(repository, str) and catalog.is_official(repository))
-
-
 def listings(data_dir, urls: list[str], *, bundled: Path | None = None) -> list[dict]:
     """Every listed plugin, once. An id in several indexes comes from the
     first (bundled, online, then settings order); Clips Kitty's online list
-    only adds versions to a bundled listing (_add_online). The online list
-    never brings the project's own listings: they come with the app, and from
-    that list they would show as Community. Each version says which index it
-    came from (`index`), which decides its install tier and whether installing
-    it is counted."""
+    only adds versions to a bundled listing (_add_online). Each version says
+    which index it came from (`index`), which decides its install tier and
+    whether installing it is counted."""
     picked: dict[str, dict] = {}
     entries = blocklist(data_dir, bundled=bundled)
     for item in indexes(data_dir, urls, bundled=bundled):
         for p in (item["index"] or {}).get("plugins", []):
-            if item["kind"] == "online" and _project_own(p.get("repository")):
-                continue
             versions = [{**v, "index": item["url"]} for v in p["versions"]
                         if not block_entry(entries, p["id"], v["version"])]
             if not versions:
@@ -931,11 +933,11 @@ def _add_online(have: dict, online: dict, versions: list[dict]) -> dict:
     """A bundled listing with the versions Clips Kitty's online list adds
     (D29): only versions the bundled list doesn't have, so a version it has
     keeps its commit, its compatibility record and its counting. Nothing is
-    added to one of the project's own listings, or from a listing whose code
-    is somewhere else. When the newest version is an added one, the listing
-    shows what that version is (name, permissions...) and loses ✓ Compatible,
-    which belonged to the bundled newest version."""
-    if _project_own(have.get("repository")) or not _same_place(have, online):
+    added from a listing whose code is somewhere else. When the newest version
+    is an added one, the listing shows what that version is (name,
+    permissions...) and loses ✓ Compatible, which belonged to the bundled
+    newest version."""
+    if not _same_place(have, online):
         return have
     known = {v["version"] for v in have["versions"]}
     added = [v for v in versions if v["version"] not in known]
@@ -981,12 +983,12 @@ def sections_of(known: list[dict]) -> dict:
 
 def catalog_entries(data_dir, urls: list[str], *, bundled: Path | None = None) -> tuple[list[dict], dict]:
     """Every directory entry, once (an id in several indexes comes from the
-    first; the online list never brings the project's own), and the sections."""
+    first), and the sections."""
     seen, out = set(), []
     known = indexes(data_dir, urls, bundled=bundled)
     for item in known:
         for e in (item["index"] or {}).get("catalog", []):
-            if e["id"] in seen or (item["kind"] == "online" and _project_own(e["source"].get("github"))):
+            if e["id"] in seen:
                 continue
             seen.add(e["id"])
             out.append({**e, "index": item["url"]})
@@ -1015,11 +1017,13 @@ def find(data_dir, urls: list[str], plugin_id: str, version: str | None = None, 
 
 def listing_tier(listing: dict, version: dict | None = None) -> str:
     """The install tier of a listing, or of one of its versions: official when
-    the bundled index lists it in one of the Clips Kitty project's own
-    repositories (the build checked each commit is on that repository's
-    branches, so the code is the project's)."""
+    one of Clips Kitty's own two lists, the bundled one or the online one, has
+    it in one of the project's own repositories (the build checked each commit
+    is on that repository's branches, so the code is the project's;
+    check_index drops an online one that doesn't say so)."""
     index = (version or {}).get("index", listing.get("index"))
-    return "listed-official" if index == "bundled" and catalog.is_official(listing.get("repository")) else "listed"
+    own = catalog.is_official(listing.get("repository"))
+    return "listed-official" if own and index in ("bundled", ONLINE_URL) else "listed"
 
 
 _HISTORY: dict[str, set[str]] = {}

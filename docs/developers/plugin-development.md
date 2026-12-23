@@ -80,7 +80,7 @@ Everything else, and the calls `install` makes, are in [`docs/API.md` › Plugin
 | Tier | Means |
 |---|---|
 | Official | Ships inside Clips Kitty (Shorts, Gaming, Sports, described by `plugins/builtin/`) |
-| ✓ Official · made by the Clips Kitty project | Installed from a listing in the index that comes with Clips Kitty, in one of the project's own repositories (the build checked each commit is on that repository's branches) |
+| ✓ Official · made by the Clips Kitty project | Installed from a listing in one of Clips Kitty's own two lists (the one that comes with it and the online one), in one of the project's own repositories (the build checked each commit is on that repository's branches) |
 | Community · not reviewed by a person | Installed from any other listing, in Awesome Clips Kitty or another index the user set up, whose automated checks passed; nobody has read its code |
 | Not listed · Clips Kitty has not checked this | Installed from a folder or a Git address |
 

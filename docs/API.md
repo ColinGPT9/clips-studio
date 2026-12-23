@@ -1778,8 +1778,9 @@ index on the project's main branch) or `other` (an address in
 `plugins.registry_urls`); `online` says whether the Marketplace checks that
 list by itself, when its copy was fetched (`fetched_at`), whether that copy is
 in use (`in_use`: one older than the bundled list is set aside) and how the
-last try went (`tried_at`, `error`). What the online list adds shows as Community and is
-never counted; only the bundled list labels (DECISIONS D29).
+last try went (`tried_at`, `error`). What the online list adds is never counted
+and shows as Community, or as Official when it is in one of the project's own
+repositories (DECISIONS D29, D37).
 `POST /marketplace/refresh` (session header) fetches Clips Kitty's online list
 and the indexes in `plugins.registry_urls` again and answers
 `{"checked": true, "indexes": [{"url", "ok", "error"}]}`; with

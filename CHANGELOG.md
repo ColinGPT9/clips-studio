@@ -306,6 +306,11 @@ fixed were often broken in a way that only showed up on somebody else's machine.
   Clips Kitty folder downloads and checks it, and the app finds it there by itself, with no variable
   to set.
 
+- **New Clips Kitty plugins no longer wait for an app update.** A plugin made by Clips Kitty itself, or
+  a new version of one, now shows up in the Marketplace as soon as it is on the
+  [Awesome Clips Kitty](https://github.com/ColinGPT9/awesome-clips-kitty) list, marked ✓ Official.
+  Everybody else's plugins already worked that way, and still do.
+
 ## 3.0.0 (2026-12-06): the Clips Kitty Editor, animations and AI Chat
 
 A full video editor now comes inside the app: Edit on any clip opens it in Clips Kitty
