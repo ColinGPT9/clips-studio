@@ -55,7 +55,7 @@ def _dialog_blocks(index: str):
 def test_every_file_picker_opens_in_a_chosen_folder():
     index = _src(MAIN / "index.ts")
     blocks = dict(_dialog_blocks(index))
-    assert index.count("dialog.showOpenDialog(") == len(blocks) == 7
+    assert index.count("dialog.showOpenDialog(") == len(blocks) == 8
     kinds = {
         "pick-audio-file": "audio",
         "pick-video-file": "video",
@@ -71,6 +71,9 @@ def test_every_file_picker_opens_in_a_chosen_folder():
     # The export folder picker starts in Downloads on purpose.
     assert "defaultPath: app.getPath('downloads')" in blocks["pick-folder"]
     assert "rememberFolder(" not in blocks["pick-folder"]
+    # The folder to watch for recordings starts in Videos, where OBS saves.
+    assert "defaultPath: app.getPath('videos')" in blocks["pick-recordings-folder"]
+    assert "rememberFolder(" not in blocks["pick-recordings-folder"]
     assert "import { lastFolder, rememberFolder } from './pickerFolders'" in index
 
 

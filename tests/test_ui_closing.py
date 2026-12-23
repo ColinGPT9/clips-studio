@@ -211,7 +211,7 @@ const asked = []
 globalThis.fetch = async (url, options) => {
   const path = new URL(url).pathname
   asked.push(path)
-  if (path === '/automation') return { ok: true, json: async () => ({ enabled: s.watching === true, watching: 1 }) }
+  if (path === '/automation') return { ok: true, json: async () => ({ enabled: s.watching === true, watching: 1, folders_watching: s.folders ?? 0 }) }
   if (path !== '/unfinished') return { ok: false }
   if (s.engine === 'down') throw new TypeError('fetch failed')
   if (s.engine === 'error') return { ok: false, json: async () => ({}) }
@@ -323,6 +323,14 @@ def test_an_update_shutdown_and_a_move_behave_as_before(tmp_path):
 def test_a_window_that_only_hides_in_the_tray_asks_nothing(tmp_path):
     got = _close(tmp_path, items=[VIDEO], keepInTray=True, watching=True)
     assert got["boxes"] == [] and not got["left"] and not got["shown"] and "/unfinished" not in got["asked"]
+
+
+def test_a_watched_folder_alone_keeps_the_app_in_the_tray(tmp_path):
+    """Watching channels is switched off here; a folder has its own switch."""
+    got = _close(tmp_path, keepInTray=True, watching=False, folders=1)
+    assert not got["left"] and not got["shown"]
+    gone = _close(tmp_path, keepInTray=True, watching=False, folders=0)
+    assert gone["left"]
 
 
 def test_the_trays_quit_asks_and_leaves_the_window_hidden(tmp_path):

@@ -315,7 +315,10 @@ class TextUpdates:
         return detail
 
     def events(self, d):
-        for item in d.conn.execute('SELECT * FROM watch_items ORDER BY id').fetchall():
+        # A watched folder can list thousands of recordings nobody asked to
+        # clip: those have nothing to tell, and are not read on every tick.
+        for item in d.conn.execute("SELECT * FROM watch_items WHERE platform != 'folder' OR job_id != 0 "
+                                   "OR state = 'error' ORDER BY id").fetchall():
             job = d.get_job(item['job_id']) if item['job_id'] else None
             ready = bool(job and job['status'] == 'done' and d.clips_for_video(item['video_id']))
             if ready:

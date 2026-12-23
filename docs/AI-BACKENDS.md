@@ -161,6 +161,8 @@ The website shows them the same way.
 
 ### Watched channels on a small PC
 
+(The same goes for [watched folders](WATCHED-FOLDERS.md), which clip your own recordings.)
+
 This is what the cloud option is for. With OpenRouter doing the AI work, a
 low-spec always-on PC can watch channels, download new videos, transcribe (on
 the PC, or online), clip, render and publish, without needing a graphics card

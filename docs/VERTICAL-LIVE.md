@@ -31,6 +31,7 @@ It is its own switch, never turned on for you:
   landscape is skipped with a reason, so for a Streamlabs Dual Output channel
   the horizontal copy of each live isn't clipped twice. **Clip this** on a
   skipped one clips it the standard way.
+- **A [watched folder](WATCHED-FOLDERS.md)**: the same, in the folder's clip settings.
 - **The assistant and MCP** take `vertical_live` too.
 
 It can't be combined with Podcast (which reframes a multi-camera set) or
