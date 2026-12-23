@@ -2535,7 +2535,8 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
         for f in frames:
             img = cv2.imread(str(f), cv2.IMREAD_GRAYSCALE)
             if img is not None:
-                h, w = img.shape
+                h, w = img.shape[:2]        # ultralytics' own cv2.imread adds a third, of 1
+                img = img.reshape(h, w)
                 stills.append(cv2.resize(img, (detect.STILLS_WIDTH, round(h * detect.STILLS_WIDTH / w))))
         snapped, bordered = detect.snap_details(tuple(unit), stills)
         return {"box": [round(v, 4) for v in snapped], "bordered": bordered}
@@ -3290,6 +3291,22 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
         return FileResponse(match)
 
     # ---- creator profiles (creator intelligence) -----------------------------
+
+    @app.get("/creators/gaming-layout")
+    def creator_gaming_layout_by_name(name: str):
+        """The Gaming / Reaction layout remembered for the creator an uploaded
+        file is filed under (`name`, as typed under "Creator profile"), which
+        it gets unless another is picked. `layout` is null when there is none."""
+        d = db()
+        try:
+            row = d.conn.execute(
+                "SELECT creator_id FROM platform_accounts WHERE platform_account_id = ? COLLATE NOCASE"
+                " ORDER BY platform = 'youtube' DESC, platform_account_id = ? DESC LIMIT 1",
+                (name.strip(), name.strip())).fetchone()
+            layout = d.creator_gaming_layout(row["creator_id"]) if row else None
+        finally:
+            d.close()
+        return {"layout": {**layout, "by": "creator"} if layout else None}
 
     @app.get("/creators")
     def creators():

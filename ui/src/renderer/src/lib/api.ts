@@ -783,6 +783,9 @@ export const api = {
         ? `/clips/${source.clipId}/snap?box=${box.join(',')}`
         : `/sources/snap?box=${box.join(',')}${layoutQuery(source)}`
     ),
+  /** The layout remembered for the creator an uploaded file is filed under. */
+  creatorGamingLayoutByName: (name: string) =>
+    request<{ layout: GamingSettings | null }>(`/creators/gaming-layout?name=${encodeURIComponent(name)}`),
   creatorGamingLayout: (clipId: number) =>
     request<{ creator_id: number | null; layout: GamingSettings | null }>(
       `/clips/${clipId}/creator-gaming-layout`

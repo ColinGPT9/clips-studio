@@ -561,6 +561,12 @@ export default function Watch({
           )}
           {!clipWatch && addClip.gaming && (
             <div className="flex items-center gap-3 flex-wrap">
+              <span
+                className="text-xs text-muted basis-full"
+                title={t('To pick one, make clips of one of their videos, open a clip in the Editor, choose Layout… and tick Remember for this creator’s next videos.')}
+              >
+                {t('Uses the layout remembered for this creator, when there is one.')}
+              </span>
               <PipelineFields
                 value={addClip.pipeline ?? { id: '' }}
                 pipelines={gamingPipelines?.filter((p) => p.category === 'gaming' || p.id === addClip.pipeline?.id) ?? null}

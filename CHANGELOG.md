@@ -169,6 +169,15 @@ fixed were often broken in a way that only showed up on somebody else's machine.
 
 ### Fixed
 
+- **A video processed again opens in the editor as its new clips look.** A clip made again with another
+  layout (Gaming / Reaction, Podcast or Two people switched on or off) opened in the old one.
+  Two clips that start and end in the same seconds now have a file each; before, the older one
+  played the newer one's video. And the question before **Process again** says what happens: a
+  moment that already has a clip is made again and replaces it.
+- **"Snap to the webcam's border" works again** in the gaming layout picker once the app has looked
+  for people. The picker also starts from the layout remembered for the creator an uploaded file
+  is filed under, and no longer marks part of the picture as left out in a layout that shows it all.
+
 - **A clip saved from the editor is as loud as the clip Clips Kitty made.** After **Layout…**
   (Letterbox, Center, Two boxes, a gaming layout, or Auto from the original video), or for a clip
   opened straight from the original video, the editor played the original video's sound, which

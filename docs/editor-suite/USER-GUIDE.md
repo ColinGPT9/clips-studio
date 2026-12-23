@@ -54,7 +54,7 @@ Made a video's clips with a setting you didn't want, like 60+ second clips? You 
 
 ### Making clips again
 
-The **Make clips again…** button is no longer on the **Clips** page. To make a video's clips again, paste its link or add its file again on the **Dashboard**: Clips Kitty says the video was already processed and offers **Process again** with the settings you chose. That keeps the existing clips and adds the new ones beside them.
+The **Make clips again…** button is no longer on the **Clips** page. To make a video's clips again, paste its link or add its file again on the **Dashboard**: Clips Kitty says the video was already processed and offers **Process again** with the settings you chose. New moments are added. A moment that already has a clip is made again and replaces it; a clip you saved from the editor stays as it is. If you open a clip that was made again and has an older editor project, the app asks whether to open that project or start a new one from the clip.
 
 ### Your cuts stay where they were
 
