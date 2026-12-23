@@ -254,6 +254,125 @@ def test_opening_the_shown_project_again_keeps_it(tmp_path):
                             "notice": {"text": "Saved as this clip’s video."}, "error": ""}
 
 
+# The clip made again while its project p1 is shown: the engine says
+# clip_changed, and an open gives p3 (nothing was changed in p1).
+_MADE_AGAIN = _CLIPS + """
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms))
+  bridge.close = async () => { f.calls.push('close'); await wait(30); f.calls.push('saved') }
+  await m.openInEditor({ kind: 'clip', clip_id: 7 });
+  f.calls.length = 0
+  clipOf.p3 = 7
+  let state = { clip_changed: true }
+  f.project = async (id, make) => ({ ...asClip(id, make), ...(id === 'p1' ? state : {}) })
+  f.open = async (req, make) => {
+    f.calls.push('open ' + req.clip_id + (req.fresh ? ' fresh' : ''))
+    return { project: asClip('p3', make), created: true }
+  }
+"""
+
+
+def test_the_shown_clip_made_again_opens_as_it_is_now(tmp_path):
+    """bb-check-2 finding 1: left through the menu (the project stays the
+    shown one), the clip made again, Edit: the old project is closed, and the
+    engine is asked only once it has saved."""
+    got = _run(tmp_path, _SNAP + _MADE_AGAIN + """
+      m.showEditorNotice({ text: 'Saved as this clip’s video.' });
+      await m.openInEditor({ kind: 'clip', clip_id: 7 });
+      return { after: snap(), calls: f.calls }""")
+    assert got["after"] == {"shown": "p3", "project": "p3", "opening": None, "notice": None, "error": ""}
+    assert got["calls"] == ["close", "saved", "open 7", "show p3", "unprepare"]
+
+
+def test_the_shown_clip_made_again_with_changes_in_its_project_asks(tmp_path):
+    """The engine gives the changed project back: the question, from the
+    Clips page and from the project's own id."""
+    got = _run(tmp_path, _SNAP + _MADE_AGAIN + """
+      f.open = async (req, make) => {
+        f.calls.push('open ' + req.clip_id + (req.fresh ? ' fresh' : ''))
+        return req.fresh ? { project: asClip('p3', make), created: true }
+          : { project: { ...asClip('p1', make), ...state }, created: false }
+      }
+      await m.openInEditor({ kind: 'clip', clip_id: 7 });   // "Open the project"
+      const kept = { shown: snap().shown, calls: f.calls.splice(0) }
+      f.answer = 1                                          // "Start a new project from the clip"
+      await m.openEditorProject('p1');
+      return { kept, shown: snap().shown, calls: f.calls }""")
+    assert got["kept"] == {"shown": "p1", "calls": ["close", "saved", "open 7", "ask", "show p1", "unprepare"]}
+    assert got["shown"] == "p3"
+    assert got["calls"] == ["close", "saved", "ask", "open 7 fresh", "show p3", "unprepare"]
+
+
+def test_the_shown_clip_made_again_opened_twice_at_once_opens_once(tmp_path):
+    got = _run(tmp_path, _SNAP + _MADE_AGAIN + """
+      await Promise.all([m.openInEditor({ kind: 'clip', clip_id: 7 }), m.openInEditor({ kind: 'clip', clip_id: 7 })]);
+      return { shown: snap().shown, calls: f.calls }""")
+    assert got["shown"] == "p3"
+    assert got["calls"] == ["close", "saved", "open 7", "show p3", "unprepare"]
+
+
+def test_the_shown_clip_made_again_keeps_exporting_when_the_person_says_so(tmp_path):
+    got = _run(tmp_path, _SNAP + _MADE_AGAIN + """
+      m.connectEditorBridge()
+      bridge.emit({ running: true, exporting: { fraction: 0.4, stage: 'video' } })
+      await m.openInEditor({ kind: 'clip', clip_id: 7 });
+      return { shown: snap().shown, calls: f.calls }""")
+    assert got == {"shown": "p1", "calls": ["ask"]}
+
+
+@pytest.mark.parametrize("state", ["{ clip_changed: true, clip_gone: true }", "{ clip_changed: false }"])
+def test_the_shown_clip_deleted_or_unchanged_stays(tmp_path, state):
+    got = _run(tmp_path, _SNAP + _MADE_AGAIN + f"state = {state};" + """
+      await m.openInEditor({ kind: 'clip', clip_id: 7 });
+      await m.openEditorProject('p1');
+      return { shown: snap().shown, calls: f.calls }""")
+    assert got == {"shown": "p1", "calls": []}
+
+
+def test_the_shown_project_that_cannot_be_read_again_stays(tmp_path):
+    got = _run(tmp_path, _SNAP + _MADE_AGAIN + """
+      f.project = async () => { throw new Error('busy') }
+      await m.openInEditor({ kind: 'clip', clip_id: 7 });
+      return { shown: snap().shown, calls: f.calls, error: snap().error }""")
+    assert got == {"shown": "p1", "calls": [], "error": ""}
+
+
+def test_another_clip_asked_for_while_the_shown_one_is_read_again_wins(tmp_path):
+    got = _run(tmp_path, _SNAP + _MADE_AGAIN + """
+      f.project = async (id, make) => { await wait(20); return { ...asClip(id, make), ...state } }
+      f.open = async (req, make) => {
+        f.calls.push('open ' + req.clip_id)
+        return { project: asClip(req.clip_id === 7 ? 'p3' : 'p2', make), created: false }
+      }
+      await Promise.all([m.openInEditor({ kind: 'clip', clip_id: 7 }), m.openInEditor({ kind: 'clip', clip_id: 8 })]);
+      return { shown: snap().shown, calls: f.calls }""")
+    assert got["shown"] == "p2" and "open 7" not in got["calls"]
+
+
+def test_projects_then_edit_at_once_waits_for_the_save(tmp_path):
+    """The engine looks at whether the project was changed, so it is asked
+    only once "Projects" has saved it."""
+    got = _run(tmp_path, _SNAP + _MADE_AGAIN + """
+      const closed = m.closeEditorProject();
+      await wait(5);
+      await m.openInEditor({ kind: 'clip', clip_id: 7 });
+      await closed;
+      return { shown: snap().shown, calls: f.calls }""")
+    assert got == {"shown": "p3", "calls": ["close", "saved", "open 7", "show p3", "unprepare"]}
+
+
+def test_the_page_read_again_does_not_start_a_closed_project(tmp_path):
+    """Entering the page reads the shown project again; closed meanwhile, its
+    editor is not started again under the new open."""
+    got = _run(tmp_path, _SNAP + _MADE_AGAIN + """
+      m.connectEditorBridge()
+      bridge.emit({ running: true, projectId: 'p1' })
+      let armed = true
+      f.onFolder = async () => { if (armed) { armed = false; await wait(10) } }
+      await Promise.all([m.refreshShownProject(), m.openInEditor({ kind: 'clip', clip_id: 7 })]);
+      return { shown: snap().shown, calls: f.calls }""")
+    assert got == {"shown": "p3", "calls": ["close", "saved", "open 7", "show p3", "unprepare"]}
+
+
 def test_open_in_editor_on_another_clip_while_one_is_shown_switches(tmp_path):
     """qc-f1-final 3: the Clips page's way (openInEditor) with clip A shown
     and clip B asked for: A is closed, B is shown."""
