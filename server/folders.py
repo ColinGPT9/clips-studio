@@ -629,8 +629,8 @@ class FolderWatcher(threading.Thread):
                              "ON CONFLICT(key) DO UPDATE SET value = excluded.value", (flag, volume))
         if first:
             self._recording.pop(watch_id, None)  # look again which of them is being written
-            self._watcher._say(f"Now watching the folder {_folder_name(watch)}. {len(there)} recording(s) "
-                               "already there, none clipped.", "info")
+            self._watcher._say(f"Now watching the folder {_folder_name(watch)}."
+                               + (" What is in it already is only listed." if there else ""), "info")
         for name in added[:5]:
             self._watcher._say(f"New recording in {_folder_name(watch)}: {_quoted(name)}", "found")
         if first or touched:

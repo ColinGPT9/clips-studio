@@ -350,7 +350,7 @@ function statusText(item: WatchItem): { text: string; tone: string } {
     case 'processing':
       return { text: 'Making clips', tone: 'text-accent' }
     case 'complete':
-      return { text: 'Clips made', tone: 'text-accent' }
+      return item.clips === 0 ? { text: 'No clips', tone: 'text-muted' } : { text: 'Clips made', tone: 'text-accent' }
     case 'failed':
       return { text: 'Failed', tone: 'text-error' }
     case 'cancelled':
@@ -428,7 +428,7 @@ export function ItemRow({
     detail = item.retry_at
       ? `${t('Trying again at')} ${clockTime(item.retry_at)} (${t('retry')} ${item.retries + 1} ${t('of')} 2)`
       : item.details || ''
-  } else if (item.status === 'complete') {
+  } else if (item.status === 'complete' && item.clips !== 0) {
     detail = `${item.clips ?? 0} ${item.clips === 1 ? t('clip') : t('clips')}`
   }
 
@@ -498,7 +498,7 @@ export function ItemRow({
 
       {item.status === 'complete' && (
         <div className="text-xs space-y-1">
-          {item.publish_state === 'ask' && (
+          {item.publish_state === 'ask' && item.clips !== 0 && (
             <div className="flex items-center gap-2 flex-wrap">
               <span className="text-warn">{t('Ready to publish.')}</span>
               {clipUpdates.status?.enabled ? <>
@@ -545,7 +545,7 @@ export function ItemRow({
                 : t('Download deleted to save space.')}
             </span>
           )}
-          {item.publish_state === 'off' && deliveries.length === 0 && (
+          {item.publish_state === 'off' && item.clips !== 0 && deliveries.length === 0 && (
             <span className="text-muted">{t('Not published.')}</span>
           )}
           {item.publish_error && <p className="text-warn">{item.publish_error}</p>}

@@ -1173,7 +1173,9 @@ class ChannelWatcher(threading.Thread):
                     fields["publish_error"] = (f"Clips Kitty made these clips without {names}. "
                                                "Check them before you publish.")
                 d.set_watch_item(item["id"], **fields)
+                made = d.clips_for_video(item["video_id"])
                 self._say(
+                    f"{_quoted(item['title'])} gave no clips." if not made else
                     f"Clips of {_quoted(item['title'])} are ready"
                     + (". Waiting for you to publish them." if mode != "off" else "."),
                     "done",

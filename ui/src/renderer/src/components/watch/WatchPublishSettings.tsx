@@ -187,7 +187,7 @@ export default function WatchPublishSettings({
           // Always there, not only once Automatic is on: a click here is saved at once.
           <p className={`text-xs ${mode === 'auto' ? 'text-warn' : 'text-muted'}`}>
             {t(
-              'Automatic posts every new video in this folder without asking you, even a private recording or an old video you move into it.'
+              'Automatic posts every new video in this folder without asking you, even a private recording or an old video you move into it, and every recording you press Clip this on.'
             )}
           </p>
         )}

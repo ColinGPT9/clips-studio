@@ -42,6 +42,24 @@ def test_what_automatic_does_is_said_before_it_is_picked():
     text = _read("components", "watch", "WatchPublishSettings.tsx")
     at = text.index("Automatic posts every new video in this folder without asking you")
     assert "{folder && (" in text[at - 400:at] and "private recording" in text[at:at + 200]
+    assert "every recording you press Clip this on" in text[at:at + 250]
+
+
+def test_clip_this_says_that_automatic_posts_it():
+    there = CARD[CARD.index("{showThere && there && ("):]
+    assert there.index("folder.publish.mode === 'auto'") < there.index("there.items.map(row)")
+    assert "posted without asking you" in there
+
+
+def test_what_happens_to_the_files_is_said_before_a_folder_is_added():
+    said = CARD.index("Your recordings are never moved, changed or deleted")
+    assert said < CARD.index("onClick={() => void add()}") and "title=" not in CARD[said - 200:said]
+
+
+def test_a_video_without_clips_has_no_publish_button():
+    row = _read("components", "watch", "WatchCard.tsx")
+    assert "{item.publish_state === 'ask' && item.clips !== 0 && (" in row
+    assert "item.clips === 0 ? { text: 'No clips'" in row
 
 
 def test_every_word_goes_through_t():
