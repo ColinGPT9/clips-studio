@@ -23,6 +23,7 @@ import StorageGate from './components/StorageGate'
 import { storageCardWanted } from './lib/storageLocation'
 import SetupWizard, { setupDone } from './components/SetupWizard'
 import UpdateBanner from './components/UpdateBanner'
+import { sendClosingWords } from './lib/closingWords'
 import { activeLocale, t } from './lib/i18n'
 import { api } from './lib/api'
 import type { StudioEvent } from './lib/types'
@@ -253,6 +254,8 @@ function Shell(): JSX.Element {
         .catch(() => {})
     }
   })
+  // What the app asks before it closes in the middle of work, in the app's language.
+  useEffect(sendClosingWords, [])
   // Language switches re-render the tree IN PLACE (no reload): the page
   // state lives here, so the user stays wherever they were (e.g. Settings).
   const [locale, setLocale] = useState(activeLocale())

@@ -27,12 +27,13 @@ import {
 import { basename, join } from 'node:path'
 import { isInstallingUpdate, setupUpdater } from './updater'
 import { isMicrosoftStore } from './distribution'
+import { CLOSING_WORDS, closingQuestion, closingWords, readUnfinished, type Unfinished } from './closing'
 import { dropStalePartials } from './stalePartials'
 import { lastFolder, rememberFolder } from './pickerFolders'
 import {
   closeEditor,
-  confirmQuitWhileExporting,
   editorExporting,
+  editorExportNow,
   editorRunning,
   setupEditor,
   watchEditorWindow
@@ -157,7 +158,7 @@ async function refreshTrayMenu(): Promise<void> {
           await refreshTrayMenu()
         } },
       { type: 'separator' },
-      // before-quit asks first if a model is downloading.
+      // before-quit asks first when something is unfinished.
       { label: 'Quit Clips Kitty', click: () => app.quit() }
     ])
   )
@@ -186,45 +187,55 @@ async function isWatching(): Promise<boolean> {
   }
 }
 
-/** True only when the engine says a model download is running. An engine
- *  that is down or slow to answer counts as no: quitting is never held up
+/** What the engine is working on that closing would interrupt. An engine that
+ *  is down or slow to answer counts as nothing: quitting is never held up
  *  waiting for it. */
-async function isDownloadingModel(): Promise<boolean> {
+async function unfinishedWork(): Promise<Unfinished[]> {
   try {
-    const res = await fetch(`http://127.0.0.1:${API_PORT}/models/pulls`, {
+    const res = await fetch(`http://127.0.0.1:${API_PORT}/unfinished`, {
       signal: AbortSignal.timeout(2000)
     })
-    if (!res.ok) return false
-    const body = (await res.json()) as { pulls?: unknown }
-    return Array.isArray(body.pulls) && body.pulls.some((p: { done?: unknown } | null) => p?.done === false)
+    return res.ok ? readUnfinished(await res.json()) : []
   } catch {
-    return false
+    return []
   }
 }
 
-/** Ask before quitting in the middle of a model download: Ollama goes down
- *  with the app, so quitting stops it. The bar can sit near 100% for minutes
- *  while Ollama checks a big download, which reads as finished (#148, #150).
- *  True to quit. */
+let words = CLOSING_WORDS
+
+ipcMain.handle('closing:words', (_event, sent: unknown) => {
+  words = closingWords(sent)
+})
+
+/** Ask before quitting in the middle of work, in one box whatever is
+ *  unfinished: a video, a model download (its bar can sit near 100% for
+ *  minutes while Ollama checks it, which reads as finished: #148, #150), an
+ *  export in the editor. True to quit. */
 async function confirmQuit(parent: BrowserWindow | null): Promise<boolean> {
-  if (!(await isDownloadingModel())) return true
+  // Side by side, so the two waits of at most 2 s never add up.
+  const [items, exporting] = await Promise.all([
+    unfinishedWork(),
+    editorRunning() ? editorExportNow().catch(() => null) : null
+  ])
+  if (exporting) {
+    items.push({ what: exporting.save ? 'editor_save' : 'editor_export', title: exporting.title, next: 'make_again' })
+  }
+  const question = closingQuestion(items, words)
+  // Windows ended the session, or an update started, while the engine was asked.
+  if (question === null || quitting || isInstallingUpdate()) return true
   const options = {
     type: 'warning' as const,
-    buttons: ['Quit anyway', 'Keep downloading'],
-    defaultId: 1,
-    cancelId: 1,
     title: 'Clips Kitty',
-    message: 'A model is still downloading. Quit anyway?',
-    // Nothing starts it again by itself: the engine forgets its downloads
-    // when it stops. Started again, it carries on rather than starting over
-    // (OLLAMA_NOPRUNE below).
-    detail: 'Start it again from the Models page and it carries on where it stopped.'
+    ...question,
+    defaultId: 0,
+    cancelId: 0,
+    noLink: true
   }
   if (parent && !parent.isDestroyed()) {
     if (!parent.isVisible()) parent.show() // hidden on the way to the tray
-    return (await dialog.showMessageBox(parent, options)).response === 0
+    return (await dialog.showMessageBox(parent, options)).response === 1
   }
-  return (await dialog.showMessageBox(options)).response === 0
+  return (await dialog.showMessageBox(options)).response === 1
 }
 
 ipcMain.handle('tray:get', () => ({ keepInTray }))
@@ -506,8 +517,8 @@ function createWindow(): void {
 
   // With "keep watching" on and channels actually being watched, closing
   // hides the window and the backend keeps running. Otherwise closing quits,
-  // by way of before-quit, which asks first if a model is downloading. Once a
-  // quit is under way `quitting` is set and the window simply closes.
+  // by way of before-quit, which asks first when something is unfinished. Once
+  // a quit is under way `quitting` is set and the window simply closes.
   let asking = false
   win.on('close', (event) => {
     if (quitting) return
@@ -1050,7 +1061,7 @@ app.on('window-all-closed', () => {
 
 // Every quit comes through here: closing the window, the tray's Quit, File >
 // Exit in the menu Alt shows, the updater. Ollama goes down with the app, so a
-// quit that would stop a model download asks first (#148, #150). Two are let
+// quit in the middle of work asks first (#148, #150, ./closing.ts). Two are let
 // straight through: the updater's quitAndInstall, whose installer is already
 // running and needs the app gone, and Windows ending the session, which sets
 // `quitting` from the window's session-end (before-quit is mostly skipped
@@ -1078,19 +1089,17 @@ app.on('before-quit', (event) => {
     event.preventDefault()
     if (askingToQuit) return // quit asked for again while the question is up
     askingToQuit = true
-    // A window hidden in the tray stays hidden, and keeping the download
-    // leaves everything as it was. One hidden on its way to closing is shown
-    // with the question, or keeping the download would leave nothing on screen.
+    // A window hidden in the tray stays hidden, and Keep going leaves
+    // everything as it was. One hidden on its way to closing is shown with
+    // the question, or Keep going would leave nothing on screen.
     const win = mainWindow && !mainWindow.isDestroyed() ? mainWindow : null
     const parent = win && (win.isVisible() || !tray) ? win : null
     // confirmQuit waits at most 2 s for the engine, then quits without asking.
-    // Then, when Clips Kitty Editor is exporting, whether to stop that; and
-    // the editor is asked to save and leave (host.close) before the engine
-    // and Ollama are stopped.
+    // Then the editor is asked to save and leave (host.close) before the
+    // engine and Ollama are stopped.
     void confirmQuit(parent)
       .catch(() => true)
       .then(async (quit) => {
-        if (quit && editorRunning()) quit = await confirmQuitWhileExporting(parent).catch(() => true)
         if (quit) await closeEditor(10000).catch(() => undefined)
         askingToQuit = false
         if (!quit) return

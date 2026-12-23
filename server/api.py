@@ -1029,6 +1029,16 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
     storage_api.install(app, db=db, data_dir=data_dir, require_session=_require_session,
                         editor_lane=editor_lane, app_version=app_version)
 
+    # What closing the app now would interrupt: the desktop app asks before it
+    # closes (server/unfinished.py).
+    from server import unfinished
+
+    @app.get("/unfinished")
+    def unfinished_work():
+        """What is running now that closing the app would interrupt, with
+        what happens to each. Empty when it can just close."""
+        return {"items": unfinished.items(db, data_dir=data_dir, editor_lane=editor_lane)}
+
     # Account connections belong to the desktop engine. Watches, the UI and
     # other integrations share this service; no plugin implements OAuth.
     from server import connected_accounts_api
@@ -4147,6 +4157,7 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
         from llm.manager import (
             OTHER_MODELS,
             RECOMMENDATIONS,
+            download_gb,
             installed_models,
             recommend_for,
         )
@@ -4159,12 +4170,18 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
         # Pick the model for THIS machine server-side, so the setup wizard and
         # the Models page can never give contradictory advice.
         vram_gb, card = _gpu_sizing()
+        recommended = recommend_for(
+            vram_gb,
+            vendor=card.vendor if card else None,
+            card_name=card.name if card else None,
+            built_in=bool(card and card.integrated),
+        )
 
         return {
             "active": config["llm"]["backend"],
             "installed": installed,
             "recommendations": [
-                {"hardware": h, "model": m, "note": n} for h, m, n in RECOMMENDATIONS
+                {"hardware": h, "model": m, "note": n} for h, m, n, _gb in RECOMMENDATIONS
             ],
             # Kept separate rather than appended: these are chosen for a
             # purpose, not for how much VRAM you have, and mixing the two put
@@ -4172,12 +4189,10 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
             "other_models": [
                 {"purpose": p, "model": m, "note": n} for p, m, n in OTHER_MODELS
             ],
-            "recommended": recommend_for(
-                vram_gb,
-                vendor=card.vendor if card else None,
-                card_name=card.name if card else None,
-                built_in=bool(card and card.integrated),
-            ),
+            # size_gb: what setup downloads on this PC, which on an AMD or
+            # Intel card is first_pull rather than the model itself.
+            "recommended": {**recommended, "size_gb": download_gb(
+                recommended.get("first_pull") or recommended["model"])},
         }
 
     @app.post("/models/activate")

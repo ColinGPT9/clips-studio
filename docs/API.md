@@ -751,14 +751,15 @@ granularity as `{"words": [{"start", "end", "word"}]}`, and returns
 {
   "active": "ollama/gemma:7b",
   "installed": [{"name": "gemma:7b", "size_gb": 5.01}],
-  "recommended": {"model": "gemma3:12b", "reason": "Sized for 13 GB of VRAM — …"},
+  "recommended": {"model": "gemma3:12b", "reason": "Sized for 13 GB of VRAM — …", "size_gb": 8},
   "recommendations": [{"hardware": "8 GB VRAM", "model": "gemma:7b", "note": "…"}],
   "other_models": [{"purpose": "Translation / multilingual", "model": "qwen3:8b / qwen3:14b", "note": "…"}]
 }
 ```
 
 `recommended` is the single answer for *this* machine, measured from actual
-VRAM. `recommendations` is the whole table.
+VRAM, and its `size_gb` is about how much setup downloads for it, in GB.
+`recommendations` is the whole table.
 
 ### `POST /models/activate`
 
@@ -1318,10 +1319,13 @@ again.
 `POST /publish/sync` with `{"provider": ""}` (or `woopsocial` / `upload_post`)
 reads what the services really have and updates the rows: a post deleted there
 becomes `removed` and leaves the schedule (its slot in the daily plan is free
-again), a time moved there shows here, and published or failed posts get their
-link or reason. It sends **only GET requests** to the services and never changes
-anything there. It answers
-`{"checked", "changed", "removed", "published", "failed", "time_changed", "errors", "notes"}`.
+again), a time moved there shows here (for a post to several accounts of a
+platform, `scheduled_for` is when the next of them goes out), and published or
+failed posts get their link or reason. It sends **only GET requests** to the
+services and never changes anything there. It answers
+`{"checked", "changed", "removed", "published", "failed", "time_changed", "errors", "notes", "removed_posts"}`.
+`removed` counts one per platform; `removed_posts` names the clips, once per clip and
+service: `[{"clip_id", "provider", "title"}]`.
 Nothing is marked removed when the key could not be confirmed in the same pass,
 or when the post was sent under another WoopSocial project. Posts deleted on
 the site are followed however many there are, all of them included. An Upload-Post post counts as
@@ -1354,7 +1358,8 @@ failed or waiting post again, on either provider (the schedule's Try again). The
 service is asked first: a post that went out after all, or that was posted again
 on WoopSocial's site with the same upload, is recorded instead of being sent
 twice, and only the accounts that failed are sent to. Upload-Post's own retry is
-used there, with the clip it already has. It answers
+used there, with the clip it already has. A WoopSocial post that failed before its
+planned time is sent again for that time while it is more than 5 minutes ahead. It answers
 `{"results": [{"clip_id", "platform", "sent", "reason"}]}`, or a 400 that says so
 when the post's service is switched off.
 `POST /woopsocial/retry` does the same for WoopSocial's posts only.
@@ -1864,6 +1869,20 @@ AI on their own key, which the MCP client never sees.
 ```bash
 claude mcp add clips-kitty -- python main.py mcp
 ```
+
+Gemini CLI has an extension for it. It finds the app by itself when the setup program installed it
+(version 2.0 or newer), and says what to do when Clips Kitty isn't there:
+
+```bash
+gemini extensions install https://github.com/ColinGPT9/clips-studio
+```
+
+Then open Clips Kitty, restart Gemini CLI, and start it in a folder you told it to trust: in other
+folders it doesn't connect extensions like this one. Windows doesn't let other programs start the
+Microsoft Store version, so that one can't be used from Gemini CLI yet.
+
+If Clips Kitty is in a folder of your own, set `CLIPS_KITTY_FOLDER` to the folder with
+`Clips Kitty.exe` in it. The extension is `gemini-extension.json` and `integrations/gemini/`.
 
 Installed builds ship the engine as `api.exe` in the app's `resources\backend` folder, so
 the command there is `api.exe mcp`. `CLIPS_STUDIO_API` overrides the address if the engine

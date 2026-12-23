@@ -275,7 +275,7 @@ def test_the_builds_offered_are_ones_the_models_page_lists():
     # The box and the Models page must not name different Gemma 4 builds.
     from llm.manager import RECOMMENDATIONS
 
-    listed = {model for _hardware, model, _note in RECOMMENDATIONS}
+    listed = {model for _hardware, model, _note, _gb in RECOMMENDATIONS}
     assert set(agent.GEMMA4_DOWNLOAD_GB) <= listed
 
 

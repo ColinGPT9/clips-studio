@@ -529,6 +529,18 @@ highest-scoring clips are kept and the others are not made, so the video finishe
 
 Coming in step 11
 
+## Closing Clips Kitty while it works
+
+If you close Clips Kitty while it is making something, it asks first: **"Your video title" is not finished. Close Clips Kitty anyway?** One box names everything that is not finished, and says what happens to each:
+
+- **A video, a clip being made again, a translation or a Layout change** goes back in the queue. Clips Kitty carries on with it the next time you open it. If you had stopped the queue, press **Start queue** first.
+- **A dub in a paid voice** waits on the Queue page until you press **Retry**, so nothing is paid for twice without you.
+- **A download of an AI model** carries on where it stopped once you start it again.
+- **A post that is being uploaded** is not sent again by itself. Look at your account first: it may have arrived. Only a watched channel's posts that were not sent yet go out by themselves the next time.
+- **An export, a clip being saved in the editor, a thumbnail or an animation** stops, and you start it again.
+
+**Keep going** leaves everything running; Esc does the same. With nothing running, or with videos only waiting in the queue, Clips Kitty closes without a question.
+
 ## Where Clips Kitty keeps its files
 
 Everything Clips Kitty makes and downloads is in one folder: your clips, source videos, editor

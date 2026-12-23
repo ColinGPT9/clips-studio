@@ -15,11 +15,13 @@
 
 # Extractors break whenever a site changes, so this is the one dependency
 # you always want newest. No ceiling.
-yt-dlp>=2026.11.23
+# 2026.12.12 works with the yt-dlp-ejs below; 2026.11.23 and older ignore it.
+yt-dlp>=2026.12.12
 # YouTube's player JavaScript solver scripts for the YouTube cookies fallback
 # (run by the bundled QuickJS, scripts/fetch_quickjs.py). Bump with yt-dlp: it
 # expects the version in yt_dlp/extractor/youtube/jsc/_builtin/vendor/_info.py.
-yt-dlp-ejs==0.8.0
+# 0.9.0 is the version yt-dlp 2026.12.12 asks for; with another it skips the scripts.
+yt-dlp-ejs==0.9.0
 
 # ---- transcription and vision --------------------------------------------
 # MFCC features for the active-speaker model. Tiny and pure Python; the
@@ -45,6 +47,8 @@ nvidia-cublas-cu12>=12.8,<13 ; sys_platform == "win32"
 ctranslate2>=4.8.2,<5
 # python_speech_features (TalkNet's MFCCs, video/asd.py) imports scipy but does not declare it.
 scipy>=1.11,<2
+# <2.16: 2.16 refuses the game-sounds weights file. Only a ceiling: a floor or a torchvision line could swap an NVIDIA build for the CPU one.
+torch<2.16
 # <8.4.119: 8.4.119 adds the ultralytics-platform cloud SDK as a hard dependency.
 ultralytics>=8.4.116,<8.4.119
 # <5 matters. opencv-python 5.0 is out and pip takes it without this.
@@ -96,7 +100,8 @@ PyYAML>=6.0.3,<7
 google-api-python-client>=2.200.0,<3
 google-auth-oauthlib>=1.4.0,<2
 # 0.x: a minor bump here can break, so the ceiling is tighter than the rest.
-curl_cffi>=0.16.3,<0.17
+# 0.17.1 fixes a critical hole in its built-in Brotli; yt-dlp 2026.12.12 takes nothing from 0.18 up.
+curl_cffi>=0.17.1,<0.18
 # <6, not <8: 6 and 7 exist but have never run here. Same rule as the rest —
 # the ceiling sits at the major that is actually tested.
 psutil>=5.9.8,<6

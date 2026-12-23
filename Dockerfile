@@ -32,7 +32,7 @@ WORKDIR /app
 # actually ships. docs/DOCKER.md explains the GPU variant.
 COPY requirements.txt requirements-build.txt ./
 RUN pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu \
-        torch torchvision \
+        "torch<2.16" torchvision \
     && pip install --no-cache-dir -r requirements.txt \
     && pip install --no-cache-dir ruff pytest
 

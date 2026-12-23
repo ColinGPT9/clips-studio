@@ -178,6 +178,10 @@ which Clips Kitty's Apache-2.0 licence does not change:
   Nakdimon                  MIT          the Hebrew diacritics model inside
                                          piper-tts (github.com/elazarg/
                                          nakdimon), unmodified
+  libtashkeel               MIT          the Arabic vowel-mark model inside
+                                         piper-tts (github.com/mush42/
+                                         libtashkeel), unmodified; full text in
+                                         licences/MIT-libtashkeel.txt
   ONNX Runtime              MIT          runs the built-in voice, Piper's
                                          voices and the OCR and voice models.
                                          On Windows it is Microsoft's
@@ -233,7 +237,8 @@ which Clips Kitty's Apache-2.0 licence does not change:
                                          (licence texts in khatt/fonts/
                                          LICENSES)
   uharfbuzz                 Apache-2.0   text shaping for khatt; carries
-                                         HarfBuzz (MIT)
+                                         HarfBuzz (MIT, "Old MIT"; full text in
+                                         licences/MIT-HarfBuzz.txt)
   python-bidi 0.6.12        LGPL-3.0     right-to-left order for khatt, a
                                          separate, replaceable module; it
                                          carries the Rust unicode-bidi crate
@@ -256,7 +261,7 @@ which Clips Kitty's Apache-2.0 licence does not change:
 
 Where the licence texts are. An installed copy carries this NOTICE, LICENSE
 and the licences/ folder in resources/legal/: the full MIT texts of
-the reframe helpers, TalkNet-ASD, PANNs, openai-whisper and pyannote, and Kokoro's Apache-2.0
+the reframe helpers, TalkNet-ASD, PANNs, openai-whisper, pyannote, HarfBuzz and libtashkeel, and Kokoro's Apache-2.0
 licence.
 Every bundled Python package's own licence files are gathered at build time
 into THIRD-PARTY-LICENSES.txt, in resources/backend/_internal/. Three of
@@ -282,7 +287,14 @@ CC BY 4.0) converted to ONNX format at build time by
 scripts/export_vision_onnx.py, so AMD and Intel graphics cards can run them
 through DirectML. Only the file format changes: the E-BARD weights are still
 used unmodified (CC BY 4.0, section 2(a)(4)), and the YOLOv8n copies keep the
-AGPL-3.0 terms of their weights.
+AGPL-3.0 terms of their weights. In the same way, the TalkNet-ASD weights
+(pretrain_TalkSet.model, MIT, (c) 2021 Tao Ruijie) are converted to ONNX
+format at build time by scripts/export_talknet_onnx.py (talknet.onnx); the
+weights are unchanged and keep their MIT terms. The PANNs MobileNetV1 weights
+(panns_mobilenetv1.pth, Qiuqiang Kong, CC BY 4.0,
+https://zenodo.org/records/3987831) are converted the same way by
+scripts/export_panns_onnx.py (panns.onnx): only the file format changes, and
+the step from sound to spectrogram is left out of the copy.
 
 FFmpeg is fetched at build time by scripts/fetch_ffmpeg.py rather than kept
 in this repository. The script is pinned to one release (FFmpeg 8.1.2, the

@@ -13,6 +13,7 @@ something looks broken.
 Nothing here raises — a check that itself fails is reported as a failed check.
 """
 
+import math
 import re
 import shutil
 import subprocess
@@ -24,6 +25,12 @@ from core.binaries import bundled_whisper_sizes, ffmpeg, ffprobe, has_bundled_ol
 
 # Below this a single long video can fill the disk part-way through rendering.
 MIN_FREE_GB = 20
+
+# What the README asks for. A PC sold with 16 GB often reports less as usable,
+# because graphics inside the processor keep a part of it for themselves, so
+# where only the usable figure is known this much is allowed for that.
+MIN_MEMORY_GB = 16
+SHARED_MEMORY_GB = 2
 
 # Where local AI cannot run, the recommended cloud path, on the user's own key.
 _CLOUD_HINT = "Or, if this PC can't run AI, use your own OpenRouter key in Settings → AI."
@@ -393,8 +400,8 @@ def check_voice() -> Check:
 # For a run from source on an NVIDIA PC with the CPU-only PyTorch: the CUDA 13
 # build the installed app ships. Uninstalled first, because pip takes the
 # CPU build as already satisfying "torch" and would change nothing.
-TORCH_CUDA_COMMAND = ("pip uninstall -y torch torchvision, then pip install torch torchvision "
-                      "--index-url https://download.pytorch.org/whl/cu130")
+TORCH_CUDA_COMMAND = ("pip uninstall -y torch torchvision, then pip install "
+                      "torch==2.13.0 torchvision==0.28.0 --index-url https://download.pytorch.org/whl/cu130")
 TORCH_FROM_SOURCE = ("PyTorch did not load, so transcription and tracking cannot run. "
                      "Run: pip install -r requirements.txt")
 
@@ -448,6 +455,27 @@ def _gpu_tracking_state(config: dict | None) -> str | None:
         return yolo.tracking_state(detector)
     except Exception:
         return None
+
+
+def _gpu_model_state(module: str) -> str | None:
+    """Whether speaker detection ("video.asd") or game sounds
+    ("analysis.panns") run on an AMD/Intel card: "ready", "missing", "failed",
+    or None (not the DirectML path on this PC). Loads no model."""
+    try:
+        from importlib import import_module
+
+        return import_module(module).card_state()
+    except Exception:
+        return None
+
+
+def _and(names: list[str]) -> str:
+    """"a", "a and b", "a, b and c"."""
+    return " and ".join([", ".join(names[:-1]), names[-1]] if len(names) > 1 else names)
+
+
+def _runs(names: list[str]) -> str:
+    return "runs" if len(names) == 1 and not names[0].endswith("sounds") else "run"
 
 
 def check_gpu(config: dict | None = None) -> Check:
@@ -540,50 +568,46 @@ def check_gpu(config: dict | None = None) -> Check:
         make, encoder = ("AMD", "AMD AMF") if card.vendor == "amd" else ("Intel", "Intel Quick Sync")
         tested = (f"The developer owns no {make} graphics card, so this has not been "
                   "tested on one: please send a report from the app saying how it went.")
-        tracking = _gpu_tracking_state(config)
-        if tracking == "ready" and speech == "ready":
-            # Phase 2: tracking (people, heads, the facecam, the ball) runs on
-            # the card too; speaker detection follows in the next phase.
-            fix = (f"The AI model that picks and titles clips runs on this card through "
-                   f"Vulkan, and speech-to-text and tracking run on it through DirectML. Video "
-                   f"encoding uses {encoder}. Speaker detection still runs on the processor, "
-                   f"which works but is slower. {tested}")
-            detail = (f"{card.name} ({card.vram_gb:.0f} GB) found — the AI model, speech-to-text and "
-                      "tracking use it; speaker detection runs on the processor")
-        elif tracking == "ready":
-            until = ("; speech-to-text moves to this card once its model is downloaded "
-                     "(Settings, under Setup)") if speech == "offered" else ""
-            fix = (f"The AI model that picks and titles clips runs on this card through "
-                   f"Vulkan, and tracking runs on it through DirectML. Video encoding uses "
-                   f"{encoder}. Transcription and speaker detection run on the processor, which "
-                   f"works but is slower{until}. OpenRouter or cloud transcription (Settings, AI) "
-                   f"speed those up. {tested}")
-            detail = (f"{card.name} ({card.vram_gb:.0f} GB) found — the AI model and tracking use it; "
-                      "the rest runs on the processor")
-        elif speech == "ready":
-            # Phase 1: Whisper runs on the card; tracking and speaker
-            # detection follow in the next phases.
-            fix = (f"The AI model that picks and titles clips runs on this card through "
-                   f"Vulkan, and speech-to-text runs on it through DirectML. Video encoding "
-                   f"uses {encoder}. Tracking and speaker detection still run on the "
-                   f"processor, which works but is slower. {tested}")
-            detail = (f"{card.name} ({card.vram_gb:.0f} GB) found — the AI model and speech-to-text "
-                      "use it; tracking and speaker detection run on the processor")
+        # What runs on the card is asked of each part, so this text follows
+        # what is installed instead of naming a stage of the work.
+        states = {"speech-to-text": speech, "tracking": _gpu_tracking_state(config),
+                  "speaker detection": _gpu_model_state("video.asd"),
+                  "game sounds": _gpu_model_state("analysis.panns")}
+        here = [name for name, state in states.items() if state == "ready"]
+        rest = [name for name in states if name not in here]
+        fix = "The AI model that picks and titles clips runs on this card through Vulkan"
+        if here:
+            fix += f", and {_and(here)} {_runs(here)} on it through DirectML"
+        fix += f". Video encoding uses {encoder}."
+        if rest:
+            words = _and(rest)
+            fix += f" {words[0].upper()}{words[1:]} {_runs(rest)} on the processor, which works but is slower"
+            if speech == "offered":
+                fix += (f"; {'it' if rest == ['speech-to-text'] else 'speech-to-text'} moves to this card "
+                        "once its model is downloaded (Settings, under Setup)")
+            fix += "."
+            if "speech-to-text" in rest:
+                fix += " OpenRouter or cloud transcription (Settings, AI) speed that up."
+        fix += f" {tested}"
+        found = f"{card.name} ({card.vram_gb:.0f} GB) found"
+        if here:
+            detail = f"{found} — {_and(['the AI model', *here])} use it"
         else:
-            until = ("; speech-to-text moves to this card once its model is downloaded "
-                     "(Settings, under Setup)") if speech == "offered" else ""
-            fix = (f"The AI model that picks and titles clips runs on this card through "
-                   f"Vulkan. Video encoding uses {encoder}. Transcription, tracking and "
-                   f"speaker detection run on the processor, which works but is slower{until}. "
-                   "OpenRouter or cloud transcription (Settings, AI) speed those up. "
-                   f"{tested}")
-            detail = (f"{card.name} ({card.vram_gb:.0f} GB) found — the AI model can use it; "
-                      "the rest runs on the processor")
-        if tracking == "missing" and source:
-            # A source install that never made the ONNX copies of the YOLO weights.
-            from core.yolo import EXPORT_COMMAND
+            detail = f"{found} — the AI model can use it"
+        if rest:
+            detail += "; the rest runs on the processor"
+        if source:
+            # A source install makes the ONNX copies itself; an installer carries them.
+            from analysis.panns import EXPORT_COMMAND as SOUNDS_COMMAND
+            from core.yolo import EXPORT_COMMAND as TRACKING_COMMAND
+            from video.asd import EXPORT_COMMAND as SPEAKERS_COMMAND
 
-            fix += f" To move tracking to this card, run: {EXPORT_COMMAND}"
+            commands = {"tracking": TRACKING_COMMAND, "speaker detection": SPEAKERS_COMMAND,
+                        "game sounds": SOUNDS_COMMAND}
+            missing = [name for name in commands if states[name] == "missing"]
+            if missing:
+                fix += (f" To move {_and(missing)} to this card, run: "
+                        f"{_and([commands[name] for name in missing])}")
     elif reason == NO_GPU and (built := _built_in_graphics()) is not None:
         fix = ("Clips Kitty works on the processor, more slowly. OpenRouter or "
                "cloud transcription (Settings, AI) are the faster option on this PC.")
@@ -642,6 +666,49 @@ def check_disk(data_dir: Path) -> Check:
                      detail=f"could not check ({type(e).__name__})")
 
 
+def installed_memory_gb() -> float | None:
+    """The memory fitted in this PC, or None where it can't be read (not
+    Windows, or a PC whose firmware doesn't say)."""
+    try:
+        import ctypes
+
+        kilobytes = ctypes.c_ulonglong(0)
+        if not ctypes.windll.kernel32.GetPhysicallyInstalledSystemMemory(ctypes.byref(kilobytes)):
+            return None
+        return kilobytes.value / 1024 ** 2 or None
+    except Exception:
+        return None
+
+
+def usable_memory_gb() -> float | None:
+    """What Windows can hand out: the installed memory less what graphics and
+    the firmware keep."""
+    try:
+        import psutil
+
+        return psutil.virtual_memory().total / 1024 ** 3 or None
+    except Exception:
+        return None
+
+
+def check_memory() -> Check | None:
+    """A warning on a PC with less than 16 GB, and otherwise no row at all:
+    not on a PC with enough, nor on one that doesn't say. Never blocking.
+    The setup wizard reads the number at the start of `detail`."""
+    installed = installed_memory_gb()
+    memory, enough = installed, MIN_MEMORY_GB
+    if installed is None:
+        memory, enough = usable_memory_gb(), MIN_MEMORY_GB - SHARED_MEMORY_GB
+    if memory is None or memory >= enough:
+        return None
+    size = math.ceil(memory)   # 7.3 usable is a PC with 8
+    return Check(name="memory", ok=False, blocking=False,
+                 detail=f"{size} GB of memory",
+                 fix=(f"This PC has {size} GB of memory, and Clips Kitty is made for "
+                      f"{MIN_MEMORY_GB} GB. It can still work, but AI on this PC may be very slow or stop partway. "
+                      "The easy way is OpenRouter: the AI runs online, with your own key, in Settings → AI."))
+
+
 def run(config: dict) -> Preflight:
     """Every check, in the order a creator would care about them."""
     pf = Preflight()
@@ -659,6 +726,10 @@ def run(config: dict) -> Preflight:
         # gemma:7b made the check demand a model nobody had chosen.
         model = (llm.get("backend") or config.get("model") or "").split("/")[-1]
         pf.checks += check_ollama(host, model)
+        # Only where the AI runs on this PC: a cloud model is the way out.
+        memory = check_memory()
+        if memory is not None:
+            pf.checks.append(memory)
     elif provider == "local_server":
         data_dir = llm.get("data_dir") or config.get("paths", {}).get("data_dir", "data")
         pf.checks.append(check_local_server(cloud_model, data_dir))

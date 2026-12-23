@@ -346,7 +346,7 @@ es gibt keinen Mac-Build, und der Maintainer hat keinen Mac, um einen zu testen.
 
 Wenn du aus dem Quellcode startest, brauchst du die Dinge, die sonst der Installer für dich mitbringt:
 
-- **Python 3.11** (3.10 sowie 3.13 und neuer können nicht jede Bibliothek installieren) und **Node.js 22.12+**. Python 3.11 bekommst du mit `winget install Python.Python.3.11`.
+- **Python 3.11** (3.10 sowie 3.13 und neuer können nicht jede Bibliothek installieren) und **Node.js 22.19+**. Python 3.11 bekommst du mit `winget install Python.Python.3.11`.
 - **[FFmpeg](https://ffmpeg.org/download.html) 5.1 oder neuer**, oder `python scripts/fetch_ffmpeg.py` für das getestete 8.1.2
 - **[Ollama](https://ollama.com)** mit einem heruntergeladenen Modell: `ollama pull gemma:7b`
 - **Windows 10 22H2 oder 11, x64**, und eine CPU mit **AVX2**
@@ -395,17 +395,17 @@ Set-ExecutionPolicy -Scope Process Bypass -Force    # erlaubt diesem Fenster, Ac
 py -m pip install torch==2.13.0 torchvision==0.28.0 --index-url https://download.pytorch.org/whl/cu130
 py -m pip install -r requirements.txt
 py scripts/fetch_ffmpeg.py        # FFmpeg 8.1.2, außer deins ist 5.1 oder neuer
+py scripts/fetch_editor.py        # der Editor in Clips Kitty, etwa 165 MB
 
 cd ui
 npm install
-$env:CLIPS_KITTY_EDITOR_DIR = "C:\clips-kitty-editor"    # der entpackte Editor, siehe unten
 npm run dev        # öffnet die Clips Kitty Desktop-App
 ```
 
-- **Clips Kitty Editor:** Lade `clips-kitty-editor-windows-x86_64.zip` von [Releases](https://github.com/ColinGPT9/clips-studio/releases) herunter und entpacke es. `CLIPS_KITTY_EDITOR_DIR` ist dieser Ordner, der mit `clips-kitty-editor.exe`.
+- **Clips Kitty Editor:** Er ist ein Teil von Clips Kitty, und `py scripts/fetch_editor.py` legt ihn in den Clips-Kitty-Ordner.
 - Halte den Ordnerpfad kurz und außerhalb von OneDrive, etwa `C:\clips-studio`.
 - Virenschutz oder die intelligente App-Steuerung (Smart App Control) können `api.exe`, `ollama.exe` oder den Editor blockieren. Wenn ein Teil nicht startet, erlaube ihn dort.
-- Beim nächsten Mal öffnest du PowerShell in `C:\clips-studio`, führst die Zeilen `Set-ExecutionPolicy`, `Activate.ps1` und `$env:CLIPS_KITTY_EDITOR_DIR` erneut aus, dann `cd ui` und `npm run dev`.
+- Beim nächsten Mal öffnest du PowerShell in `C:\clips-studio`, führst die Zeilen `Set-ExecutionPolicy` und `Activate.ps1` erneut aus, dann `cd ui` und `npm run dev`.
 
 Die App startet ihre eigene Python-Engine automatisch. Füge im **Dashboard** einen Link ein,
 drück auf *Generate clips* (Clips erstellen) und verfolge den Fortschritt live.
@@ -723,7 +723,7 @@ torch` den Build **nur für die CPU**. Für NVIDIA:
 
 ```bash
 pip uninstall torch torchvision -y
-pip install torch torchvision --index-url https://download.pytorch.org/whl/cu130
+pip install torch==2.13.0 torchvision==0.28.0 --index-url https://download.pytorch.org/whl/cu130
 ```
 
 **Welche Karten die GPU nutzen:** GTX-16-Serie, RTX-20-Serie und alles Neuere,

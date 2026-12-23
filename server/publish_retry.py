@@ -35,7 +35,7 @@ from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from server import posts
+from server import posts, unfinished
 
 #: Automatic retries of a transient failure, in seconds after the failure.
 TRANSIENT_DELAYS = (30 * 60, 2 * 3600, 6 * 3600)
@@ -477,8 +477,9 @@ def retry_row(db, data_dir: Path, row, *, by_person: bool = False, now=None,
         if not mine:
             return {"clip_id": int(row["clip_id"]), "platform": row["platform"], "sent": False,
                     "reason": "already being sent"}
-        return _retry_row(db, data_dir, row, by_person=by_person, now=now,
-                          pick=pick if by_person else None)
+        with unfinished.during("upload", [row["clip_id"]], after="check_account"):
+            return _retry_row(db, data_dir, row, by_person=by_person, now=now,
+                              pick=pick if by_person else None)
 
 
 def _retry_row(db, data_dir: Path, row, *, by_person: bool, now, pick=None) -> dict:
@@ -558,6 +559,13 @@ def _retry_row(db, data_dir: Path, row, *, by_person: bool, now, pick=None) -> d
         # It never reached the service, so it still goes out at its own time.
         timing = waiting_slot(row, spec, now=now)
         planned = row["scheduled_for"] or ""
+    else:
+        # It failed on the service before its time: it is sent again for
+        # that time, not now, while the time is still ahead.
+        at = _parse(row["scheduled_for"] or "")
+        if at is not None and at > _utc(now) + timedelta(seconds=OWN_SLOT_LEAD_SECONDS):
+            timing = {"start_at": row["scheduled_for"]}
+            planned = row["scheduled_for"]
     out = woop.publish_clips(
         db, data_dir, clip_ids=[clip_id], platforms=[platform], once=True, retrying=True,
         remember=False, accounts=accounts, keep_retries=not by_person,
