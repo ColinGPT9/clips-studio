@@ -417,3 +417,16 @@ def test_captions_nobody_moved_follow_the_layouts_own_place(made):
     assert band < rows()[0] < usual
     _change(data, manifest, row, {"crop": "center"})
     assert rows() == [round(usual, 4), 0.1]
+
+
+def test_a_piece_at_the_end_of_the_video_ends_with_the_new_base(made, monkeypatch):
+    """A clip that ends where its video ends: its base is a little shorter
+    than the source said, and the editor refuses a piece that shows more."""
+    data, manifest, row, project_dir, _bases = made
+    source = build.probe("")
+    monkeypatch.setattr(build, "probe", lambda path: {**source, "seconds": 8.9} if Path(path).name != "vid1.mp4" else source)
+    _change(data, manifest, row, {"crop": "track"})
+    main = [c for c in _read(project_dir)["timelines"][0]["clips"] if c["kind"] == "video"]
+    ends = [c["sourceStart"] + c["duration"] * c["speed"] for c in main]
+    assert max(ends) == pytest.approx(8.9, abs=1e-5)
+    assert [c["duration"] for c in sorted(main, key=lambda c: c["start"])] == [2.4, pytest.approx(3.92, abs=1e-5)]

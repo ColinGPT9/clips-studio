@@ -447,8 +447,9 @@ def record(tracking: dict, samples: list, *, frames: int, fps: float, src_w: int
     """The clip's shots, as it is rendered and saved: {"v", "layout", "src",
     "crop_w", "fps", "frames", "keys", "shots" ([first frame, end) each),
     "boxes" (per shot {"picture", "picture2"}: the top and the bottom crop,
-    or None: as Auto), "captions_y"} and "region" for that layout. None when
-    no shot shows two people."""
+    or None: as Auto), "captions_y", "auto" ({"keys", "shots"}: the whole clip
+    as Auto shows it, for the editor's Auto)} and "region" for that layout.
+    None when no shot shows two people."""
     auto = _auto(tracking, src_w, src_h)
     if auto["crop_w"] >= src_w and "region" not in auto:
         return None                     # a tall picture: Auto shows all of its width, so both people already
@@ -466,7 +467,8 @@ def record(tracking: dict, samples: list, *, frames: int, fps: float, src_w: int
             shots.append([stretch["start"], stretch["end"]])
             boxes.append(stretch["boxes"])
         at = stretch["end"]
-    return {"v": VERSION, "layout": auto["layout"], "src": [src_w, src_h], "crop_w": auto["crop_w"], "fps": fps,
+    auto_shots, auto_keys = _solo(auto, 0, frames, fps, src_w)
+    return {"v": VERSION, "auto": {"keys": auto_keys, "shots": auto_shots}, "layout": auto["layout"], "src": [src_w, src_h], "crop_w": auto["crop_w"], "fps": fps,
             "frames": frames, "keys": keys, "shots": shots, "boxes": boxes, "captions_y": _captions_y(samples, found, src_w, src_h),
             **({"region": auto["region"]} if "region" in auto else {})}
 

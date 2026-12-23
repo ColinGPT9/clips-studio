@@ -162,6 +162,7 @@ def prepare(data_dir, project_id: str, body: dict, *, row, config: dict, progres
         target.parent.mkdir(parents=True, exist_ok=True)
         os.replace(made, target)
         pending.update(video=str(target), clock="base", lanes=sections.framing_specs("track", 1080, 1920),
+                       seconds=float(build.probe(target)["seconds"] or 0),
                        base_key=build.base_key(auto_row, config, data_dir))
     from kitty_editor.reframe import caption_rows
 
@@ -182,7 +183,8 @@ def _reframed(pending: dict, crop: str, data_dir, project_id: str, row, opts: di
     clip's framing can't be read: it is made as a base video then."""
     from kitty_editor import reframe
 
-    if crop == "track" and not reframe.candidate(opts, config, row["path"]):
+    if (crop == "track" and not reframe.candidate(opts, config, row["path"])
+            and not reframe.auto_of_two_people(opts, config)):
         return False
     if progress:
         progress("Framing the clip" if crop == "track" else "Finding the people in each shot", 0, 1)
@@ -224,6 +226,19 @@ def _clock(manifest: dict) -> str:
     return "source" if manifest.get("clock") == "source" else "base"
 
 
+def _hold_inside(clip: dict, seconds) -> None:
+    """A piece that ends past the new video's end ends with it: a base made
+    of a clip at the very end of its video is a few frames shorter than the
+    source said, and the editor refuses a piece that shows more than there
+    is."""
+    speed = float(clip.get("speed") or 1.0)
+    if not seconds or speed <= 0 or clip.get("speedCurve"):
+        return
+    room = (float(seconds) - float(clip["sourceStart"])) / speed
+    if 0 < room < float(clip.get("duration") or 0.0):
+        clip["duration"] = round(room, 6)
+
+
 # The manifest fields a layout change sets, which an undo in the editor puts
 # back (kitty_editor/live.py reconcile).
 FIELDS = ("layout", "video_file", "clock", "base_key", "notes", "caption_row")
@@ -252,6 +267,7 @@ def transform(project: dict, pending: dict, manifest: dict, mint, *, video_ids: 
             if (isinstance(clip, dict) and str(clip.get("trackId")) == str(lane)
                     and str(clip.get("mediaId")) in ours):
                 clip["sourceStart"] = round(max(0.0, float(clip.get("sourceStart") or 0.0) + shift), 6)
+                _hold_inside(clip, pending.get("seconds"))
                 clip["mediaId"] = video_ids[0]
     framing = pending.get("reframe")
     if framing:     # cut at the camera shots before the lanes are copied (step RF)
