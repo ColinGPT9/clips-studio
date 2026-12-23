@@ -333,7 +333,8 @@ def test_the_page_reads_the_project_again_when_it_is_shown_again():
     lib = (LIB / "editor.ts").read_text(encoding="utf-8")
     refresh = lib[lib.index("export async function refreshShownProject("):]
     refresh = refresh[:refresh.index("\n}\n")]
-    assert "await editorApi.project(id)" in refresh and "await bridge.show(id, await showOptions(project))" in refresh
+    assert "await editorApi.project(id)" in refresh and "await showOptions(project)" in refresh
+    assert "await bridge.show(id, options)" in refresh
     assert "store.runtime.projectId !== id" in refresh
     again = lib[lib.index("export async function ensureEditorShown("):]
     again = again[:again.index("\n}\n")]
