@@ -755,7 +755,10 @@ def _checked(row, opts: dict, config: dict, source: Path, clip_file: Path | None
         return None
     fps = f"{src['fps_num']}/{src['fps_den']}"
     start, seconds = window(row, opts, config)
-    if clip["seconds"] < seconds - 0.05:
+    if src["seconds"]:
+        # A clip at the end of its video: the render's end pad runs past it.
+        seconds = min(seconds, src["seconds"] - start)
+    if seconds <= 0 or clip["seconds"] < seconds - 0.05:
         return None
     sample_fps = float((config.get("tracking") or {}).get("sample_fps") or 8.0)
     filter_name = opts.get("filter") or (config.get("clips") or {}).get("filter") or "none"
