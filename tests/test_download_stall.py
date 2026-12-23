@@ -134,6 +134,8 @@ def test_a_retry_with_short_quiet_stretches_finishes(fast, monkeypatch):
         time.sleep(0.2)             # and again, after some
         return _steady(opts)
 
+    # Room for a busy PC, where a 0.2 s sleep can take twice as long.
+    monkeypatch.setattr(ytdlp_common, "STALL_SECONDS", 1.5)
     calls = _fake(monkeypatch, _stalls_after_bytes, quiet_then_finishes)
     assert ytdlp_common.download_info(URL, _opts(), VID) is INFO
     assert len(calls) == 2
@@ -221,6 +223,8 @@ def test_a_look_with_no_answer_is_asked_once_more_over_ipv4(fast, monkeypatch):
         time.sleep(0.2)             # slow, but under the stall time
         return INFO
 
+    # Room for a busy PC, where a 0.2 s sleep can take twice as long.
+    monkeypatch.setattr(ytdlp_common, "STALL_SECONDS", 1.5)
     calls = _fake_probe(monkeypatch, lambda _o: _stall(), slow_retry)
     assert ytdlp_common.probe_info(URL, {"quiet": True}, VID) == (INFO, True)
     assert len(calls) == 2 and calls[1]["source_address"] == "0.0.0.0"

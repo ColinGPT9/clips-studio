@@ -35,7 +35,7 @@ from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from server import posts
+from server import posts, unfinished
 
 #: Automatic retries of a transient failure, in seconds after the failure.
 TRANSIENT_DELAYS = (30 * 60, 2 * 3600, 6 * 3600)
@@ -477,8 +477,9 @@ def retry_row(db, data_dir: Path, row, *, by_person: bool = False, now=None,
         if not mine:
             return {"clip_id": int(row["clip_id"]), "platform": row["platform"], "sent": False,
                     "reason": "already being sent"}
-        return _retry_row(db, data_dir, row, by_person=by_person, now=now,
-                          pick=pick if by_person else None)
+        with unfinished.during("upload", [row["clip_id"]], after="check_account"):
+            return _retry_row(db, data_dir, row, by_person=by_person, now=now,
+                              pick=pick if by_person else None)
 
 
 def _retry_row(db, data_dir: Path, row, *, by_person: bool, now, pick=None) -> dict:

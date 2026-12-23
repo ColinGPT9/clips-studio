@@ -34,6 +34,7 @@ NOT_STARTED = "The browser didn't start. Try again."
 NO_WOOP = "Connect WoopSocial first."
 NO_PLACES = "Choose where this channel's clips go first, under Publishing."
 NO_CLIPS = "Clipto Mining doesn't work with Twitch clips."
+NO_FOLDER = "Clipto Mining works with channels, not with folders."
 SIGN_IN_FIRST = "Sign in to Content Rewards first."
 CANT_REACH = "Can't reach Content Rewards. Try again in a moment."
 
@@ -208,9 +209,12 @@ class Page:
 
     def cannot(self, d: StateDB, watch) -> str:
         """Why this channel's switch can't go on, '' when it can."""
+        from server import folders
         from server import woopsocial_service as woop
         from server.automation import publish_settings
 
+        if folders.is_folder(watch):
+            return NO_FOLDER
         if watch["platform"] not in WATCHABLE:
             return NO_CLIPS
         if not woop.is_enabled(d) or not woop.has_key(self._dir):

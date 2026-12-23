@@ -313,8 +313,8 @@ CREATE TABLE IF NOT EXISTS streams (
 
 CREATE TABLE IF NOT EXISTS watches (
     id              INTEGER PRIMARY KEY AUTOINCREMENT,
-    platform        TEXT NOT NULL,                -- youtube | twitch | kick
-    channel_key     TEXT NOT NULL,                -- UC id | Twitch login | Kick slug
+    platform        TEXT NOT NULL,                -- youtube | twitch | kick | folder
+    channel_key     TEXT NOT NULL,                -- UC id | Twitch login | Kick slug | the folder's path
     name            TEXT NOT NULL DEFAULT '',
     enabled         INTEGER NOT NULL DEFAULT 1,
     options         TEXT NOT NULL DEFAULT '{}',   -- JSON: job options, as the Generate bar sends them
@@ -495,6 +495,7 @@ WATCH_ITEM_COLUMNS = frozenset({
     "views", "reached_at", "clipper",
     "source_video_id", "vod_offset", "source_duration",
     "clipto_state", "clipto_campaign_id", "clipto_note", "clipto_next_at",
+    "file_name", "file_size", "file_mtime", "file_gone",
 })
 
 # Same rule for the campaign tables. A submission's identity (campaign, video,
@@ -1098,6 +1099,13 @@ class StateDB:
             # re-run (a rater's new scores) changed the order since. '' until
             # then, and for items published before it was kept.
             ("chosen_clips", "TEXT NOT NULL DEFAULT ''"),
+            # Watched folders (server/folders.py): the recording's name in its
+            # folder, its size and modified time (ns) when last looked at, and
+            # 1 while the file is not in the folder.
+            ("file_name", "TEXT NOT NULL DEFAULT ''"),
+            ("file_size", "INTEGER NOT NULL DEFAULT 0"),
+            ("file_mtime", "INTEGER NOT NULL DEFAULT 0"),
+            ("file_gone", "INTEGER NOT NULL DEFAULT 0"),
         ):
             if column not in item_cols:
                 self.conn.execute(f"ALTER TABLE watch_items ADD COLUMN {column} {decl}")
@@ -2178,9 +2186,11 @@ class StateDB:
         self.conn.commit()
 
     def claim_next_job(self, only: tuple[str, ...] = (), skip: tuple[str, ...] = (),
-                       ids: tuple[int, ...] | None = None) -> sqlite3.Row | None:
+                       ids: tuple[int, ...] | None = None,
+                       held: tuple[int, ...] = ()) -> sqlite3.Row | None:
         """Atomically claim the next queued job: of the types in `only` when
-        given, never of a type in `skip`, one of `ids` when given. Two workers share the jobs table
+        given, never of a type in `skip`, one of `ids` when given, never one of
+        the job ids in `held` (they keep their place in the queue). Two workers share the jobs table
         (server/jobs.py: the pipeline worker skips the editor's Layout
         changes, its Layout worker takes only those), so a job is claimed
         only if it is still queued as it is marked running: no job ever runs
@@ -2198,6 +2208,9 @@ class StateDB:
         if ids is not None:
             where += f" AND id IN ({','.join('?' * len(ids))})"
             args += list(ids)
+        if held:
+            where += f" AND id NOT IN ({','.join('?' * len(held))})"
+            args += list(held)
         while True:
             row = self.conn.execute(
                 f"SELECT id FROM jobs WHERE {where} ORDER BY position, id LIMIT 1", args
@@ -2429,10 +2442,14 @@ class StateDB:
         self.conn.commit()
 
     def watch_items(
-        self, *, watch_id: int | None = None, states: tuple[str, ...] = (), limit: int = 200
+        self, *, watch_id: int | None = None, states: tuple[str, ...] = (), limit: int = 200,
+        folders: bool | None = None,
     ) -> list[sqlite3.Row]:
-        """Newest first, optionally for one watch and in some states."""
+        """Newest first, optionally for one watch and in some states.
+        `folders`: only watched folders' recordings (True) or none of them (False)."""
         where, args = [], []
+        if folders is not None:
+            where.append("platform = 'folder'" if folders else "platform != 'folder'")
         if watch_id is not None:
             where.append("watch_id = ?")
             args.append(watch_id)

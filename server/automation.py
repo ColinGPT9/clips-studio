@@ -28,16 +28,18 @@ from contextlib import contextmanager
 from datetime import datetime
 from typing import Literal
 
-from fastapi import HTTPException
+from fastapi import HTTPException, Request
 from pydantic import BaseModel, Field
 
 from core import in_use, queue, storage_hold
 from core.state import StateDB
+from server import folders, unfinished
 
 ENABLED_KEY = "automation_enabled"
 DELETE_SOURCES_KEY = "automation_delete_sources"
 
-PLATFORM_NAMES = {"youtube": "YouTube", "twitch": "Twitch", "twitch_clips": "Twitch", "kick": "Kick"}
+PLATFORM_NAMES = {"youtube": "YouTube", "twitch": "Twitch", "twitch_clips": "Twitch", "kick": "Kick",
+                  folders.PLATFORM: ""}
 
 WATCH_TICK_SECONDS = 30
 DEFAULT_INTERVAL_MINUTES = 15
@@ -199,9 +201,11 @@ def _clipto_links_left(d: StateDB) -> bool:
 
 def publish_settings(watch) -> PublishSettings:
     try:
-        return PublishSettings(**json.loads(watch["publish"] or "{}"))
+        settings = PublishSettings(**json.loads(watch["publish"] or "{}"))
     except Exception:
-        return PublishSettings()
+        settings = PublishSettings()
+    # The one place a watched folder is kept away from campaigns.
+    return folders.own_settings(settings) if folders.is_folder(watch) else settings
 
 
 #: How often a watch saved by an older version ("every account") is checked
@@ -377,6 +381,8 @@ def render_footer(template: str, item, watch) -> str:
         "{source_channel}": watch["name"] or watch["channel_key"],
         "{source_platform}": PLATFORM_NAMES.get(watch["platform"], watch["platform"]),
     }
+    if folders.is_folder(watch):
+        values.update(folders.footer_values(watch))
     for placeholder, value in values.items():
         template = template.replace(placeholder, value)
     return template.strip()
@@ -436,6 +442,15 @@ def _chosen_windows(item) -> set[tuple[float, float]] | None:
         return None
 
 
+def _nothing_to_ask(d: StateDB, item) -> bool:
+    """A finished video on "ask first" that has no clips, made none or lost
+    them all. The page has no buttons for it, so nothing waits for an answer.
+    Unless its clips are being made again right now."""
+    return (item["publish_state"] == "ask" and _job_status(d, item) == "done"
+            and not d.clips_for_video(item["video_id"])
+            and d.job_for_video(item["video_id"], ("queued", "running")) is None)
+
+
 def _no_clips_error(outcome: dict) -> str:
     """Why a finished video had no clips to publish, for the item."""
     from core.outcome import rated_out_names
@@ -457,6 +472,14 @@ def _deliveries(d: StateDB, video_id: str) -> list[dict]:
         (video_id,),
     ).fetchall()
     return [dict(r) for r in rows]
+
+
+def _queued(d: StateDB) -> list:
+    """The items whose job is watched over: the newest 200 of the channels, and
+    every recording of a watched folder. One that was already there got its
+    row when the folder was added, however late it is clipped."""
+    return [*d.watch_items(states=("queued",), folders=False),
+            *d.watch_items(states=("queued",), folders=True, limit=-1)]
 
 
 def view_item(d: StateDB, item, worker) -> dict:
@@ -490,6 +513,8 @@ def view_item(d: StateDB, item, worker) -> dict:
             job = d.get_job(item["job_id"])
             out["details"] = ((job["error"] if job is not None else "") or "")[:500]
     out["status"] = status
+    if folders.is_folder(item):
+        folders.view_recording(out, item, held=status == "queued" and item["job_id"] in worker.held_jobs(d))
     if status == "complete":
         out["clips"] = d.conn.execute(
             "SELECT COUNT(*) FROM clips WHERE video_id = ?", (item["video_id"],)
@@ -535,6 +560,13 @@ def view_watch(d: StateDB, watch) -> dict:
 # ---- the creator it learns about --------------------------------------------
 
 
+def creator_platform(d: StateDB, watch) -> str:
+    """The platform a watch's creator profile is kept under."""
+    if folders.is_folder(watch):
+        return folders.creator_platform(d, watch["name"])
+    return "twitch" if watch["platform"] == "twitch_clips" else watch["platform"]
+
+
 def creator_name(watch) -> str:
     """The channel name a watch's creator profile goes by, or "" when there
     is no real one. A YouTube channel whose name could not be read is known
@@ -559,12 +591,12 @@ def watch_creator(d: StateDB, watch, *, create: bool = False) -> int | None:
     if create:
         from creator import identity
 
-        return identity.resolve(d, "", name, platform="twitch" if watch["platform"] == "twitch_clips" else watch["platform"])
+        return identity.resolve(d, "", name, platform=creator_platform(d, watch))
     row = d.conn.execute(
         "SELECT creator_id FROM platform_accounts"
         " WHERE platform = ? AND platform_account_id = ? COLLATE NOCASE"
         " ORDER BY platform_account_id = ? DESC LIMIT 1",
-        ("twitch" if watch["platform"] == "twitch_clips" else watch["platform"], name, name),
+        (creator_platform(d, watch), name, name),
     ).fetchone()
     return row["creator_id"] if row else None
 
@@ -705,6 +737,9 @@ class ChannelWatcher(threading.Thread):
         self._published_seen: set[tuple] | None = None
         # Clipto Mining's parts (server/clipto_api.py), once the engine has them.
         self.clipto = None
+        # Watched folders are looked at by a thread of their own
+        # (server/folders.py, set by install): it starts and stops with this one.
+        self.folders: folders.FolderWatcher | None = None
 
     @property
     def interval_seconds(self) -> float:
@@ -724,7 +759,7 @@ class ChannelWatcher(threading.Thread):
         is the video found, or the post that went live, so the panel can link
         straight to it."""
         event = {"at": self._clock(), "text": text, "kind": kind}
-        if url:
+        if url.startswith(("http://", "https://")):  # a recording's is not a link
             event["url"] = url
         with self._activity_lock:
             self._activity.appendleft(event)
@@ -747,11 +782,18 @@ class ChannelWatcher(threading.Thread):
     def wake(self) -> None:
         self._wake.set()
 
+    def start(self) -> None:
+        super().start()
+        if self.folders is not None:
+            self.folders.start()
+
     def stop(self) -> None:
         self._stop.set()
         self._wake.set()
         if self.clipto is not None:
             self.clipto.stop()
+        if self.folders is not None:
+            self.folders.stop()
 
     def run(self) -> None:
         while not self._stop.is_set():
@@ -784,9 +826,11 @@ class ChannelWatcher(threading.Thread):
                 # restart interrupted, still goes out.
                 self._decide_publishing(d, new=False)
                 self._attach_discord_links(d, now)
+                folders.carry_on(self, d, now)  # each has its own On/Off
                 return
             for watch in d.watches_due(now):
-                self._poll(d, watch, now)
+                if not folders.is_folder(watch):
+                    self._poll(d, watch, now)
             self._check_readiness(d, now)
             self._queue_waiting(d)
             self._retry_failed_runs(d, now)
@@ -968,6 +1012,8 @@ class ChannelWatcher(threading.Thread):
                 continue
             if item["publish_state"] == "off" and _job_status(d, item) == "done":
                 continue
+            if _nothing_to_ask(d, item):
+                continue
             pending += 1
         available = max(0, watch["max_pending"] - pending)
         admitted, deferred = [], 0
@@ -1018,7 +1064,7 @@ class ChannelWatcher(threading.Thread):
     # -- 2. wait until it can be downloaded -----------------------------------
 
     def _check_readiness(self, d: StateDB, now: float) -> None:
-        for item in reversed(d.watch_items(states=("new", "not_ready"))):
+        for item in reversed(d.watch_items(states=("new", "not_ready"), folders=False)):
             if item["next_check_at"] > now:
                 continue
             watch = d.get_watch(item["watch_id"])
@@ -1066,7 +1112,9 @@ class ChannelWatcher(threading.Thread):
         queued_any = False
         for item in reversed(d.watch_items(states=("waiting",))):
             watch = d.get_watch(item["watch_id"])
-            if watch is None or not watch["enabled"]:
+            if watch is None or not (watch["enabled"] or folders.asked_for(item)):
+                continue
+            if folders.is_folder(item) and not self.folders.may_queue(d, watch, item):
                 continue
             if watch["clipto"] == "on" and not item["requested"] and not item["clipto_state"]:
                 d.move_clipto(item["id"], "", "looking", "waiting")
@@ -1119,7 +1167,7 @@ class ChannelWatcher(threading.Thread):
             from creator import identity
 
             d.upsert_video(video_id, title=title, channel_name=name)
-            identity.tag_video(d, video_id, name, platform="twitch" if watch["platform"] == "twitch_clips" else watch["platform"])
+            identity.tag_video(d, video_id, name, platform=creator_platform(d, watch))
         except Exception as e:
             print(f"Watch: couldn't link {video_id} to its creator: {e}")
 
@@ -1133,7 +1181,7 @@ class ChannelWatcher(threading.Thread):
         every clip already sent or on its way, so a repeat sends only what is
         missing or failed."""
         now = self._clock()
-        for item in d.watch_items(states=("queued",)):
+        for item in _queued(d):
             if item["publish_state"] not in ("", "publishing"):
                 continue
             if (item["publish_state"] == "" and not new) or item["clipto_state"] == "ended":
@@ -1156,8 +1204,9 @@ class ChannelWatcher(threading.Thread):
             mode = "auto" if campaign else publish_settings(watch).mode
             # A plugin this job chose to rate or understand the moments didn't
             # run: the clips were made without it, so a person looks first.
+            made = d.clips_for_video(item["video_id"])
             failed = (_steps_failed(d, item, watch)
-                      if item["publish_state"] == "" and mode in ("auto", "ask") and not campaign else [])
+                      if made and item["publish_state"] == "" and mode in ("auto", "ask") and not campaign else [])
             names = ", ".join(failed)
             if failed and mode == "auto":
                 d.set_watch_item(
@@ -1179,6 +1228,7 @@ class ChannelWatcher(threading.Thread):
                                                "Check them before you publish.")
                 d.set_watch_item(item["id"], **fields)
                 self._say(
+                    f"{_quoted(item['title'])} gave no clips." if not made else
                     f"Clips of {_quoted(item['title'])} are ready"
                     + (". Waiting for you to publish them." if mode != "off" else "."),
                     "done",
@@ -1191,7 +1241,7 @@ class ChannelWatcher(threading.Thread):
         # choice is saved and the posts are sent (core/in_use.py): Make clips
         # again keeps them meanwhile, and can't start while it's sending.
         ids = [r[0] for r in d.conn.execute("SELECT id FROM clips WHERE video_id = ?", (item["video_id"],))]
-        with in_use.holding(ids):
+        with in_use.holding(ids), unfinished.during("upload", ids, after="sends_rest"):
             if _of_campaign(item):
                 from server import clipto
 
@@ -1381,7 +1431,7 @@ class ChannelWatcher(threading.Thread):
     def _retry_failed_runs(self, d: StateDB, now: float) -> None:
         """A download or processing run that failed is queued again later."""
         started = False
-        for item in d.watch_items(states=("queued",)):
+        for item in _queued(d):
             tries = int(item["retries"] or 0)
             if item["publish_state"] != "" or tries >= len(PROCESS_RETRY_DELAYS):
                 continue
@@ -1390,7 +1440,7 @@ class ChannelWatcher(threading.Thread):
             if not item["retry_at"]:
                 d.set_watch_item(item["id"], retry_at=now + PROCESS_RETRY_DELAYS[tries])
                 continue
-            if item["retry_at"] > now:
+            if item["retry_at"] > now or (folders.is_folder(item) and self.folders.hold()):
                 continue
             if queue.retry(d, item["job_id"]) is None:
                 continue
@@ -1415,7 +1465,7 @@ class ChannelWatcher(threading.Thread):
         so this looks at finished items rather than at the publish itself. The
         re-send goes through publish(), where publish_clips(once=True) passes
         over every clip already published or on its way."""
-        for item in d.watch_items(states=("queued",)):
+        for item in _queued(d):
             tries = int(item["delivery_retries"] or 0)
             if item["publish_state"] != "done" or tries >= len(DELIVERY_RETRY_DELAYS):
                 continue
@@ -1478,8 +1528,10 @@ class ChannelWatcher(threading.Thread):
             return
         from core.paths import cached_source, discard
 
-        for item in d.watch_items(states=("queued",)):
-            if item["source_freed"] or item["publish_state"] not in ("done", "off"):
+        for item in _queued(d):
+            if item["source_freed"]:
+                continue
+            if item["publish_state"] not in ("done", "off") and not _nothing_to_ask(d, item):
                 continue
             if _job_status(d, item) != "done":
                 continue
@@ -1583,6 +1635,7 @@ def install(
     publisher=None,
     clock=time.time,
     texts=None,
+    session_secret: str = "",
 ) -> ChannelWatcher:
     """Add the automation routes to `app`. Returns the watcher for the caller
     to start and stop with the rest of the server.
@@ -1608,6 +1661,7 @@ def install(
         downloads=Path(data_dir) / "downloads" if data_dir is not None else None,
         channels=channels,
     )
+    watcher.folders = folders.FolderWatcher(db, watcher, data_dir=data_dir, broadcaster=broadcaster, clock=clock)
 
     def pinned(d: StateDB, settings: PublishSettings) -> PublishSettings:
         """The settings as saved: exact ids (pin_watch_accounts)."""
@@ -1639,13 +1693,16 @@ def install(
         return row
 
     def status(d: StateDB) -> dict:
-        watches = d.list_watches()
+        recording, watches = folders.split(d.list_watches())
         return {
             "enabled": is_enabled(d),
             "delete_sources": d.get_flag(DELETE_SOURCES_KEY, "0") == "1",
             "interval_minutes": watcher.interval_seconds / 60,
             "watches": len(watches),
             "watching": sum(1 for w in watches if w["enabled"]),
+            # Watched folders, counted apart: each has its own On/Off.
+            "folders": len(recording),
+            "folders_watching": sum(1 for w in recording if w["enabled"]),
             "clipto": any(w["clipto_stopping"] or (w["clipto"] == "on" and w["enabled"] and is_enabled(d)) for w in watches)
             or _clipto_links_left(d),
             "presets": [{"id": key, **value} for key, value in PRESETS.items()],
@@ -1684,15 +1741,17 @@ def install(
         d = db()
         try:
             live = watcher.activity()
-            watches = [w for w in d.list_watches() if w["enabled"]]
+            on = is_enabled(d)
+            recording, watches = (
+                [w for w in some if w["enabled"]] for some in folders.split(d.list_watches()))
             now: dict
-            if not is_enabled(d):
+            if not on and not recording:
                 now = {"state": "off", "text": "Not watching. Switch it on to start."}
             elif live["doing"]:
                 now = {"state": "busy", "text": live["doing"]}
             else:
                 now = {}
-                for item in d.watch_items(states=("queued",), limit=50):
+                for item in d.watch_items(states=("queued",), limit=50, folders=None if on else True):
                     status = _job_status(d, item)
                     if status == "running":
                         now = {"state": "busy",
@@ -1703,15 +1762,17 @@ def install(
                         now = {"state": "waiting",
                                "text": f"{_quoted(item['title'])} is waiting in the queue"}
                 if not now:
-                    count = len(watches)
+                    count = len(watches) if on else 0
+                    watched = [f"{n} {what}{'s' if n != 1 else ''}"
+                               for n, what in ((count, "channel"), (len(recording), "folder")) if n]
                     now = {"state": "watching",
-                           "text": f"Watching {count} channel{'s' if count != 1 else ''}"
-                           if count else "No channels to watch yet"}
+                           "text": f"Watching {' and '.join(watched)}" if watched else "No channels to watch yet"}
             next_checks = [w["next_poll_at"] for w in watches if w["next_poll_at"]]
             return {
                 "now": now,
-                "watching": len(watches) if is_enabled(d) else 0,
-                "next_check_at": min(next_checks) if next_checks else 0,
+                "watching": len(watches) if on else 0,
+                "folders_watching": len(recording),
+                "next_check_at": min(next_checks) if on and next_checks else 0,
                 "events": live["events"],
             }
         finally:
@@ -1745,7 +1806,8 @@ def install(
     def list_watches():
         d = db()
         try:
-            return [view_watch(d, w) for w in d.list_watches()]
+            # Watched folders have their own list: GET /automation/folders.
+            return [view_watch(d, w) for w in folders.split(d.list_watches())[1]]
         finally:
             d.close()
 
@@ -1797,6 +1859,8 @@ def install(
         try:
             watch = load_watch(d, watch_id)
             fields: dict = {}
+            if folders.is_folder(watch):
+                fields.update(folders.patched(body, watch))
             for key in ("min_views", "lookback_days", "backfill", "max_pending"):
                 value = getattr(body, key)
                 if value is not None:
@@ -1822,6 +1886,8 @@ def install(
             if body.min_minutes is not None:
                 fields["min_minutes"] = body.min_minutes
             d.set_watch(watch_id, **fields)
+            if folders.is_folder(watch):
+                watcher.folders.changed(d, watch, load_watch(d, watch_id))
             result = view_watch(d, load_watch(d, watch_id))
         finally:
             d.close()
@@ -1834,7 +1900,8 @@ def install(
         d = db()
         try:
             load_watch(d, watch_id)
-            d.delete_watch(watch_id)
+            with watcher.folders.lock:  # never in the middle of a look at that folder
+                d.delete_watch(watch_id)
         finally:
             d.close()
         broadcaster.publish({"type": "automation"})
@@ -1849,27 +1916,33 @@ def install(
         finally:
             d.close()
         watcher.wake()
+        watcher.folders.wake()
         return {"checking": True}
 
     @app.get("/automation/items")
     def list_items(watch_id: int | None = None, limit: int = 100):
         d = db()
         try:
-            rows = d.watch_items(watch_id=watch_id, limit=max(1, min(500, limit)))
+            rows = d.watch_items(watch_id=watch_id, limit=max(1, min(500, limit)),
+                                 folders=False if watch_id is None else None)
             return [view_item(d, r, worker) for r in rows]
         finally:
             d.close()
 
     @app.post("/automation/items/{item_id}/queue")
-    def clip_this(item_id: int):
+    def clip_this(item_id: int, request: Request):
         """Clip a video the watch set aside: back catalogue, missed while
         closed, too short, or anything else skipped. The person asking is the
         go-ahead, so the minimum length does not apply."""
         d = db()
         try:
             item = load_item(d, item_id)
+            folders.refuse_web_page(item, request, session_secret)
             if item["state"] not in ("baseline", "skipped", "error"):
                 return view_item(d, item, worker)
+            if folders.is_folder(item):
+                watcher.folders.clip_this(d, item)
+                return view_item(d, load_item(d, item_id), worker)
             found = feed.readiness(item["url"], 0)
             if item["clipto_state"]:
                 d.set_watch_item(item_id, clipto_state="normal")   # the channel's own way from here on
@@ -1887,7 +1960,7 @@ def install(
         return result
 
     @app.post("/automation/items/{item_id}/publish")
-    def publish_item(item_id: int):
+    def publish_item(item_id: int, request: Request):
         """Publish a finished video's clips with its watch's settings: the
         answer to "ask first", and the retry for any that failed. Only what is
         not already sent or on its way goes out. Runs on the watcher's thread,
@@ -1895,6 +1968,7 @@ def install(
         d = db()
         try:
             item = load_item(d, item_id)
+            folders.refuse_web_page(item, request, session_secret)
             try:
                 changed = approve_item(d, item)
                 if changed and watcher._texts is not None and getattr(watcher._texts, 'enabled', lambda _: False)(d):
@@ -1922,4 +1996,8 @@ def install(
         broadcaster.publish({"type": "automation"})
         return result
 
+    folders.install(
+        app, db=db, watcher=watcher, broadcaster=broadcaster, worker=worker, options_from=options_from,
+        pinned=pinned, data_dir=data_dir,
+    )
     return watcher

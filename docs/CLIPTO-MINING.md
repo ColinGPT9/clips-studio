@@ -73,8 +73,8 @@ human" page: it stops, and tries again later.
 
 - Your PC has to be on when a post goes out. While channels are watched,
   Clips Kitty keeps it awake. The screen can still turn off. You can change this
-  in **Settings**, **Advanced settings**, **Keep the PC awake while channels are
-  watched**. Closing a laptop's lid still puts it to sleep.
+  in **Settings**, **Advanced settings**, **Keep the PC awake while channels or
+  folders are watched**. Closing a laptop's lid still puts it to sleep.
 - You can close the window. Clips Kitty stays next to the clock and goes on.
 - It doesn't start with Windows. After a restart, open Clips Kitty once.
 - If a sign-in ends, Clips Kitty tells you once. Press **Sign in again** on the

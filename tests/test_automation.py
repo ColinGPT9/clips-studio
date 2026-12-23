@@ -170,6 +170,24 @@ def add_clip_watch(env, **changes):
     return response.json()
 
 
+def test_a_viewer_clip_without_clips_left_keeps_no_place(env):
+    """On "ask first", clips a person deleted instead of answering."""
+    env.feed.listings["streamer"] = [viewer_clip(15000, f"Moment{i}") for i in range(4)]
+    add_clip_watch(env, backfill=True, max_pending=2, publish={"mode": "ask", "platforms": ["youtube"]})
+    env.watcher.tick()
+    first, second = [i["video_id"] for i in env.items()]
+    for video_id in (first, second):
+        env.finish(video_id)
+        env.run(lambda d, v=video_id: d.add_clip(v, 0, 42, 90, "hook"))
+        env.later()
+    env.later(5)
+    assert len(env.jobs()) == 2  # both wait for an answer
+    env.run(lambda d: [d.delete_clip(c["id"]) for c in d.clips_for_video(first)])
+    env.later()
+    env.later()
+    assert len(env.jobs()) == 3
+
+
 def test_clip_crossing_is_recorded_and_queued_once_across_restart(tmp_path):
     env = Env(tmp_path)
     env.enable()
@@ -1779,6 +1797,18 @@ def test_watch_options_accept_steps_and_drop_them_beside_longform(tmp_path, inst
     response = e.client.patch(f"/automation/watches/{watch_id}", json={"options": {"rate": "fixture-dev/missing"}})
     assert response.status_code == 400
     assert response.json()["detail"] == "rate[0]: the pipeline fixture-dev/missing isn't installed"
+
+
+@pytest.mark.parametrize("mode", ["auto", "ask"])
+def test_a_chosen_step_that_failed_says_nothing_about_clips_that_dont_exist(env, mode):
+    stepped_watch(env, mode=mode)
+    env.finish("newnewnew01")
+    set_outcome(env, FAILED)
+    env.later(5)
+    env.later(5)
+    item = env.item("newnewnew01")
+    assert "made these clips" not in (item["publish_error"] or "") and env.published == []
+    assert not any("are ready" in line for line in feed_lines(env))
 
 
 def test_auto_mode_holds_clips_when_a_chosen_step_failed(env):

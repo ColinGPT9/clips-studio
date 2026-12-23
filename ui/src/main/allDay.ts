@@ -1,4 +1,4 @@
-// Running all day for watched channels: the PC is kept awake while there is
+// Running all day for watched channels and folders: the PC is kept awake while there is
 // something to watch, and a dead engine is started again (index.ts asks
 // `needed` and engineLog.ts restartWait).
 //
@@ -17,7 +17,7 @@ export interface Blocker {
 export interface AllDay {
   /** An answer of GET /automation, or null when the engine gave none. */
   heard: (status: Record<string, unknown> | null) => void
-  /** Whether channels are watched, or posts or links of a campaign are left. */
+  /** Whether channels or folders are watched, or posts or links of a campaign are left. */
   needed: () => boolean
   keepAwake: () => boolean
   setKeepAwake: (on: boolean) => boolean
@@ -25,15 +25,16 @@ export interface AllDay {
   release: () => void
 }
 
-/** Watching is on with at least one channel on, or Clipto Mining has
- *  something left to do. */
+/** Watching is on with at least one channel on, a watched folder is on (those
+ *  have their own On/Off), or Clipto Mining has something left to do. */
 export function isNeeded(status: Record<string, unknown>): boolean {
-  return (status.enabled === true && typeof status.watching === 'number' && status.watching > 0) || status.clipto === true
+  const some = (n: unknown): boolean => typeof n === 'number' && n > 0
+  return (status.enabled === true && some(status.watching)) || some(status.folders_watching) || status.clipto === true
 }
 
 export function setupAllDay(deps: { folder: string; blocker: Blocker }): AllDay {
   const file = join(deps.folder, 'awake.json')
-  let on = true // Watched channels are there to work on their own.
+  let on = true // Watched channels and folders are there to work on their own.
   try {
     on = JSON.parse(readFileSync(file, 'utf-8')).keepAwake !== false
   } catch {
