@@ -91,6 +91,8 @@ export function busyText(busy: StorageBusy[]): string {
     switch (b.what) {
       case 'jobs':
         return fill(t('{n} video(s) in the queue'), { n })
+      case 'voiceover':
+        return t('a voice-over being made')
       case 'uploads':
         return fill(t('{n} post(s) uploading'), { n })
       case 'model_download':
@@ -149,6 +151,8 @@ export function stopText(reason: string | undefined, detail: string | undefined,
       return t('Clips Kitty is still running somewhere else with these files. Close it first.')
     case 'exporting':
       return t('Clips Kitty Editor is exporting. Wait for it to finish, then try again.')
+    case 'editor_open':
+      return t('Clips Kitty Editor is still open, so nothing was moved. Close the editor, then try again.')
     case 'refused':
       return t("Clips Kitty can't use that folder. Pick another one.")
     case 'unreadable':

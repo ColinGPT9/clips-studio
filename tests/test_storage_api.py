@@ -266,3 +266,16 @@ def test_the_size_counts_the_editors_own_files(setup):
     models.mkdir(parents=True)
     (models / "base.bin").write_bytes(b"x" * 5000)
     assert client.get("/storage/location?measure=1").json()["bytes"] == before + 5000
+
+
+def test_a_voice_over_being_made_blocks_the_move(setup, tmp_path):
+    """Stopping the engine would lose it, and with a paid voice its credits."""
+    from server import unfinished
+
+    client, home, data, db = setup
+    with unfinished.during("voiceover"):
+        r = client.post("/storage/location/check", json={"path": str(tmp_path / "E")}, headers=H).json()
+        assert r["busy"] == [{"what": "voiceover", "count": 1}]
+        r = client.post("/storage/location/prepare", headers=H).json()
+        assert r == {"ready": False, "busy": [{"what": "voiceover", "count": 1}]} and not storage_hold.held()
+    assert client.post("/storage/location/prepare", headers=H).json() == {"ready": True, "busy": []}

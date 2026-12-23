@@ -885,3 +885,31 @@ def test_an_openrouter_problem_says_so_and_adds_nothing(router, key, status, cod
     r = router.client.post(f"/editor/{router.data.project_id}/voiceover", json={"script": LINES})
     assert r.status_code == status and r.json()["detail"]["code"] == code, r.text
     assert router.spoken == [] and router.app.state.live_bridge.patches == []
+
+
+def test_a_voice_over_is_noted_as_running_while_it_is_made(env, monkeypatch):
+    """A move of the files, or closing the app, asks first
+    (server/storage_api.py busy_list, server/unfinished.py). A make, a redo, and one that fails."""
+    from server import unfinished
+    from voice.base import VoiceError
+    from voice.engines import kokoro
+
+    env.app.state.live_bridge = LiveBridge(env.data)
+    real, seen, fail = kokoro.speak, [], []
+
+    def watched(*args, **kwargs):
+        seen.append(unfinished.count("voiceover"))
+        if fail:
+            raise VoiceError("The voice stopped.", "failed")
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(kokoro, "speak", watched)
+    url = f"/editor/{env.data.project_id}/voiceover"
+    made = env.client.post(url, json={"script": "One line."}).json()
+    assert seen == [1] and unfinished.count("voiceover") == 0
+    line = made["lines"][0]["line"]
+    assert env.client.post(f"{url}/{line}/redo", json={"text": "Another line."}).status_code == 200
+    assert seen == [1, 1] and unfinished.count("voiceover") == 0
+    fail.append(True)
+    assert env.client.post(url, json={"script": "A third line."}).status_code >= 400
+    assert seen == [1, 1, 1] and unfinished.count("voiceover") == 0

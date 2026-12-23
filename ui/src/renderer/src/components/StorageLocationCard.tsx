@@ -187,7 +187,7 @@ export default function StorageLocationCard(): JSX.Element | null {
       const r = await api.storageRemoveOld()
       setNote(
         r.kept.length
-          ? fill(t('Freed {size}. Kept {n} file(s) that changed after the move: {names}'), {
+          ? fill(t('Freed {size}. Kept {n} file(s) that changed after the move or are still in use: {names}'), {
               size: gb(r.freed_bytes),
               n: String(r.kept.length),
               names: r.kept.slice(0, 5).join(', ')

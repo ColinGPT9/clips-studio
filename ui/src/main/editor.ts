@@ -601,6 +601,8 @@ async function start(projectId: string, exportFolder: string): Promise<{ ok: boo
 function onExit(target: Running, code: number | null): void {
   if (target.timer) clearTimeout(target.timer)
   target.timer = null
+  // Gone: its number may be another program's one day.
+  if (lingering === target.pid) lingering = 0
   if (ed !== target) return
   ed = null
   if (target.closing) {
@@ -1050,9 +1052,10 @@ export async function editorExportNow(): Promise<{ title: string; save: boolean 
 }
 
 /** Ask the editor to save and leave (host.close), and wait for it at most
- *  `waitMs`. Never kills it: one whose host window is gone saves and leaves
- *  by itself. */
-export function closeEditor(waitMs = 10000): Promise<void> {
+ *  `waitMs`, and `longerMs` more while one is still saving (also one asked
+ *  to leave before). Never kills it: one whose host window is gone saves and
+ *  leaves by itself. True when no editor is left. */
+export function closeEditor(waitMs = 10000, longerMs = 0): Promise<boolean> {
   // Which editor is read inside the chain, not before it: a start sent just
   // before (a show or a prepare in its first moments, before it has set
   // `ed`) has finished by then, so "Projects" during an open closes the
@@ -1060,6 +1063,10 @@ export function closeEditor(waitMs = 10000): Promise<void> {
   return serial(async () => {
     const target = ed
     if (target) await closeNow(target, waitMs)
+    const until = Date.now() + longerMs
+    const still = (): boolean => lingering !== 0 && alive(lingering)
+    while (still() && Date.now() < until) await sleep(100)
+    return !still()
   })
 }
 

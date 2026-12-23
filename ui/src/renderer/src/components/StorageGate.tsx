@@ -98,9 +98,11 @@ function Moving(): JSX.Element {
           ? t('Updating your projects for the new folder…')
           : phase === 'database' || phase === 'switch'
             ? t('Checking the copy…')
-            : phase === 'measure' || !phase
-              ? t('Counting your files…')
-              : fill(t('Moving your files… {done} of {total}'), { done: gb(done), total: gb(total) })
+            : phase === 'closing'
+              ? t('Waiting for Clips Kitty Editor to save and close…')
+              : phase === 'measure' || !phase
+                ? t('Counting your files…')
+                : fill(t('Moving your files… {done} of {total}'), { done: gb(done), total: gb(total) })
   return (
     <Screen title={t('Moving your files')}>
       <p className="text-sm" aria-live="polite">
@@ -157,7 +159,7 @@ function Finished(): JSX.Element {
                   const r = await api.storageRemoveOld()
                   setNote(
                     r.kept.length
-                      ? fill(t('Freed {size}. Kept {n} file(s) that changed after the move: {names}'), {
+                      ? fill(t('Freed {size}. Kept {n} file(s) that changed after the move or are still in use: {names}'), {
                           size: gb(r.freed_bytes),
                           n: String(r.kept.length),
                           names: r.kept.slice(0, 5).join(', ')
@@ -199,9 +201,11 @@ function Finished(): JSX.Element {
   return (
     <Screen title={t('The move stopped')}>
       <p className="text-sm">{stopText(move.result?.reason, move.result?.detail, move.target)}</p>
-      <p className="text-xs text-muted">
-        {t('Settings shows Carry on and Remove the partial copy under Where Clips Kitty keeps its files.')}
-      </p>
+      {move.result?.reason !== 'editor_open' && (
+        <p className="text-xs text-muted">
+          {t('Settings shows Carry on and Remove the partial copy under Where Clips Kitty keeps its files.')}
+        </p>
+      )}
       <button
         className="btn-ghost"
         onClick={() => {

@@ -471,3 +471,90 @@ def test_a_stopped_moves_partial_copy_is_known_before_starting_from_it(tmp_path)
     before = {"data_id": "lib-1", "generation": 0, "created": "2026-12-03"}
     assert ask(target_marker_before=before)[1] == {"path": str(target), "created": "2026-12-03"}
     assert ask(target_marker_before={**before, "data_id": "lib-9"})[1] is None
+
+
+# --- the editor leaves before a move starts --------------------------------------------------------
+
+def _node_module(tmp_path, body: str, env=None):
+    script = f"console.log(JSON.stringify(await (async () => {{ {body} }})()));process.exit(0)"
+    r = subprocess.run([_node(), "--experimental-strip-types", "--no-warnings", "--input-type=module", "-e", script],
+                       capture_output=True, text=True, encoding="utf-8", timeout=120, env=env)
+    if r.returncode != 0 and "strip-types" in r.stderr:
+        pytest.skip("this Node can't run TypeScript directly")
+    assert r.returncode == 0, r.stderr
+    return json.loads(r.stdout)
+
+
+@pytest.mark.parametrize("case", ["open", "failed", "stop", "gone"])
+def test_a_move_starts_only_once_the_editor_has_left(tmp_path, home, case):
+    """storageMove.ts itself, with stand-ins for Electron, the engine and the
+    mover: an editor still there could save after its files were copied."""
+    stubs = {
+        "electron": "export const app = { isPackaged: false, getAppPath: () => 'x', getPath: () => 'x' };"
+                    "export const BrowserWindow = {}, dialog = {}, shell = {};"
+                    "export const powerSaveBlocker = { start: () => 1, stop() {} };"
+                    "export const ipcMain = { handle: (n, f) => { globalThis.handlers[n] = f } };",
+        "./editor": "export const editorConfigFolders = () => [];",
+        "./pickerFolders": "export const moveRememberedFolders = async () => {};",
+        "node:child_process": "export const spawn = () => { globalThis.log.push('mover');"
+                              " return { on: (e, f) => { if (e === 'exit') setTimeout(() => f(1), 0) } } };",
+    }
+    source = (MAIN / "storageMove.ts").read_text(encoding="utf-8")
+    for n, (name, text) in enumerate(stubs.items()):
+        assert source.count(f"from '{name}'") == 1, name
+        source = source.replace(f"from '{name}'", f"from './stub{n}.mjs'")
+        (tmp_path / f"stub{n}.mjs").write_text(text, encoding="utf-8")
+    source = source.replace("from './storageLocation'", "from './storageLocation.ts'")
+    (tmp_path / "storageMove.ts").write_text(source, encoding="utf-8")
+    shutil.copyfile(MODULE, tmp_path / MODULE.name)
+    cancel = home / "storage-move.cancel"
+    cancel.write_text("left by an earlier move", encoding="utf-8")
+    close = {"open": "return false", "failed": "throw new Error('no answer')", "gone": "return true",
+             "stop": "await handlers['storage:stop'](); return true"}[case]
+    got = _node_module(tmp_path, f"""
+      globalThis.handlers = {{}}; globalThis.log = []; const log = globalThis.log;
+      globalThis.fetch = async (url) => {{ log.push(url.split('/').pop()); return {{ ok: true, json: async () => ({{}}) }} }};
+      const m = await import({json.dumps((tmp_path / 'storageMove.ts').as_uri())});
+      m.setupStorageMove({{ window: () => null, apiPort: 1, secret: 's', editorExporting: async () => false,
+        startChildren: () => log.push('start'), stopChildren: () => log.push('stop'),
+        closeEditor: async (...waits) => {{ log.push(waits); {close} }} }});
+      const result = await handlers['storage:move'](null, 'E:/x');
+      return {{ result, log, moving: m.isMoving() }}""", {**os.environ, paths.STORAGE_HOME_ENV: str(home)})
+    assert got["log"][0] == [10000, 60000] and got["moving"] is False
+    if case == "gone":
+        assert got["log"][1:] == ["stop", "mover", "start"]
+    else:  # nothing was stopped or moved, and the engine takes new work again
+        assert got["log"][1:] == ["resume"]
+        assert got["result"] == {"result": "stopped", "reason": "cancelled" if case == "stop" else "editor_open"}
+        assert not cancel.exists()
+    assert "case 'editor_open':" in _src("lib/storageLocation.ts")
+
+
+def test_closing_the_editor_says_whether_it_has_left(tmp_path):
+    """editor.ts's own closeEditor: one that leaves late is waited for, also
+    when it was asked to leave before; one that stays is said to be there."""
+    main = (MAIN / "editor.ts").read_text(encoding="utf-8")
+
+    def cut(head):
+        return main[main.index(head):main.index("\n}\n", main.index(head)) + 3]
+
+    module = tmp_path / "close.ts"
+    module.write_text(
+        "let ed: any = null, lingering = 0, leaves = 0, chain: Promise<unknown> = Promise.resolve()\n"
+        "const alive = (_pid: number): boolean => Date.now() < leaves\n"
+        "const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))\n"
+        "async function closeNow(t: any, ms: number): Promise<void> {"
+        " await sleep(ms); ed = null; if (alive(t.pid)) lingering = t.pid }\n"
+        + cut("function serial<T>") + cut("export function closeEditor(")
+        + "export const set = (e: any, l: number, ms: number): void => { ed = e; lingering = l; leaves = Date.now() + ms }\n",
+        encoding="utf-8")
+    got = _node_module(tmp_path, f"""
+      const m = await import({json.dumps(module.as_uri())}); const out = [];
+      for (const [e, l, ms, longer] of [[null, 0, 0, 0], [{{ pid: 5 }}, 0, 400, 5000], [{{ pid: 5 }}, 0, 9000, 300],
+                                        [null, 5, 400, 5000], [null, 5, 9000, 300], [{{ pid: 5 }}, 0, 9000, 0]]) {{
+        m.set(e, l, ms); out.push(await m.closeEditor(20, longer)) }}
+      return out""")
+    assert got == [True, True, False, True, False, False]
+    # A number Windows may give to another program is forgotten once its editor is gone.
+    gone = cut("function onExit(")
+    assert gone.index("if (lingering === target.pid) lingering = 0") < gone.index("if (ed !== target) return")

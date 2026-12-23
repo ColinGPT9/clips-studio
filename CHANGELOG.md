@@ -44,8 +44,9 @@ fixed were often broken in a way that only showed up on somebody else's machine.
   checks every file, and only then switches; your files stay where they were until the copy has
   been checked, and stopping, a full drive or an unplugged drive leaves everything as it was, with
   Carry on and Remove the partial copy in Settings. Afterwards it asks whether to remove the old
-  copy; only files that were copied and checked are removed, and anything changed since the move is
-  kept. Folders it can't safely use (Windows' own folders, OneDrive, network drives, FAT32 drives,
+  copy; only files that were copied and checked are removed, and anything changed since the move,
+  or still used through a folder link you made, is kept. A move waits for Clips Kitty Editor to save
+  and close, and a voice-over being made is named before anything stops. Folders it can't safely use (Windows' own folders, OneDrive, network drives, FAT32 drives,
   too little space) are refused with a sentence saying why. If the drive is missing when Clips
   Kitty starts, it says where your files are and offers Try again and Find my files... instead of
   starting an empty library. A folder you pick stays on the PC if you uninstall Clips Kitty: Setup's
