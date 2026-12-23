@@ -175,7 +175,7 @@ def install(app, *, db, data_dir, require_session, editor_lane=None, app_version
         journal = storage_move.read_journal(home) if home is not None else None
         if journal:
             move = {k: journal.get(k) for k in ("state", "source", "target", "percent", "reason", "detail",
-                                                 "bytes", "clips", "not_moved")}
+                                                 "bytes", "clips", "not_moved", "kept")}
             if journal.get("state") == "done" and measure:
                 move["old_bytes"] = _old_copy_bytes(journal, home)
             out["move"] = move
@@ -256,7 +256,7 @@ def _old_copy_bytes(journal: dict, home=None) -> int:
     copies = [c for c in [journal, *(journal.get("earlier") or [])]
               if c.get("target") and not storage_move.own_library(c)]
     stays = storage_move.shared_editor_folder(home, copies)
-    linked = storage_move.links_from(live, home) if live else ()
+    linked = storage_move.links_from(live, home) + storage_move.links_not_moved(journal) if live else ()
     for copy in copies:
         manifest = paths.read_json(Path(copy["target"]) / storage_move.MANIFEST_NAME) or {}
         for entry in manifest.get("files") or []:

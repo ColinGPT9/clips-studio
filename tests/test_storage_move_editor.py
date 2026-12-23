@@ -1012,3 +1012,165 @@ def test_the_drive_the_files_are_on_going_away_is_named(home, tmp_path, monkeypa
                               waits=(0, 0, 0))
     assert (e.value.reason, e.value.detail) == ("source_unplugged", str(away))
     assert paths.read_pointer(home)["path"] == str(away)
+
+
+# --- links back to an old copy, then another move ------------------------------------------------
+
+def _no_links_below(monkeypatch, folder):
+    """A drive that can't hold links (exFAT)."""
+    for name in ("_make_junction", "_make_link"):
+        real = getattr(storage_move, name)
+        monkeypatch.setattr(storage_move, name, lambda e, dst, s, t, real=real:
+                            False if storage_move.is_inside(dst, folder) else real(e, dst, s, t))
+
+
+@pytest.mark.parametrize("links", ["can be made", "can't be made"])
+def test_the_usual_editor_folder_stays_when_the_drives_one_led_to_it(home, tmp_path, monkeypatch, links):  # noqa: F811
+    data, away, third = home / "data", tmp_path / "E", tmp_path / "F"
+    make_library(data)
+    editor = make_editor(home)
+    move_all(home, data, away)
+    shutil.rmtree(away / "editor-data")
+    _link_folder(away / "editor-data", editor)
+    before = _tree(editor)
+    if links == "can't be made":
+        _no_links_below(monkeypatch, third)
+    result = move_all(home, away, third)
+    assert result["not_moved"] == ([] if links == "can be made" else ["editor-data"])
+    # The editor has its files again right after the move, through the link or in its usual folder.
+    used = storage_move.editor_folder_in_use(third, home)
+    assert storage_move.same_folder(os.path.realpath(used), os.path.realpath(editor))
+    storage_move.remove_old(home)
+    assert _tree(editor) == before
+    assert not (data / "clips").exists() and not (away / "state.db").exists()  # what nothing uses is still removed
+
+
+def test_the_old_copy_keeps_what_a_link_that_could_not_be_made_led_to(home, tmp_path, monkeypatch):  # noqa: F811
+    pytest.importorskip("fastapi")
+    from server.storage_api import _old_copy_bytes
+
+    data, away, third = home / "data", tmp_path / "E", tmp_path / "F"
+    make_library(data)
+    move_all(home, data, away)
+    shutil.rmtree(away / "clips")
+    _link_folder(away / "clips", data / "clips")
+    clips = _tree(data / "clips")
+    _no_links_below(monkeypatch, third)
+    assert move_all(home, away, third)["not_moved"] == ["clips"]
+    said = _old_copy_bytes(storage_move.read_journal(home))
+    result = storage_move.remove_old(home)
+    assert _tree(data / "clips") == clips
+    assert set(result["kept"]) == {f"clips/{k}" for k in clips}
+    assert 0 < result["freed_bytes"] <= said < result["freed_bytes"] + min(map(len, clips.values()))
+    assert not (data / "state.db").exists() and not (away / "state.db").exists()
+
+
+def test_a_link_in_the_usual_editor_folder_that_could_not_be_made_counts_too(home, tmp_path, monkeypatch):  # noqa: F811
+    """The usual folder is outside the library: its links are looked up there."""
+    data, away, third = home / "data", tmp_path / "E", tmp_path / "F"
+    make_library(data)
+    editor = make_editor(home)
+    move_all(home, data, away)
+    move_all(home, away, data)
+    shutil.rmtree(editor / "voices")
+    _link_folder(editor / "voices", away / "editor-data" / "voices")
+    voices = _tree(away / "editor-data" / "voices")
+    assert voices
+    _no_links_below(monkeypatch, third)
+    assert move_all(home, data, third)["not_moved"] == ["editor-data/voices"]
+    storage_move.remove_old(home)
+    assert _tree(away / "editor-data" / "voices") == voices
+
+
+def test_clips_made_on_a_drive_stay_after_a_third_folder_and_back(home, tmp_path):  # noqa: F811
+    """The default folder still has its clips, so the link can't be made there."""
+    data, away, third = home / "data", tmp_path / "E", tmp_path / "F"
+    make_library(data)
+    move_all(home, data, away)
+    (away / "clips" / "new.mp4").write_bytes(b"made on the drive")
+    move_all(home, away, third)
+    shutil.rmtree(third / "clips")
+    _link_folder(third / "clips", away / "clips")
+    assert move_all(home, third, data)["not_moved"] == ["clips"]
+    result = storage_move.remove_old(home)
+    assert (away / "clips" / "new.mp4").read_bytes() == b"made on the drive"
+    assert "clips/new.mp4" in result["kept"]
+
+
+# --- files deleted by hand after a stop ----------------------------------------------------------
+
+def _stop_and_delete(home, tmp_path, phase="verify"):  # noqa: F811
+    """A move stopped after copying; then the person makes room by deleting a
+    clip and one of the editor's voices that "are copied already"."""
+    data, away = home / "data", tmp_path / "E"
+    make_library(data)
+    editor = make_editor(home)
+    _cut_off_move_back(home, data, away, phase)
+    clip, voice = data / "clips" / "clip_1.mp4", editor / "voices" / "me.wav"
+    want = {"clips/clip_1.mp4": clip.read_bytes(), "editor-data/voices/me.wav": voice.read_bytes()}
+    clip.unlink()
+    voice.unlink()
+    return data, away, want
+
+
+def test_carry_on_keeps_what_was_deleted_after_the_stop(home, tmp_path):  # noqa: F811
+    data, away, want = _stop_and_delete(home, tmp_path)
+    result = move_all(home, data, away)
+    kept = away / storage_move.KEPT_NAME
+    assert _tree(kept) == want
+    assert result["kept"] == storage_move.read_journal(home)["kept"] == str(kept)
+    assert not (away / "clips" / "clip_1.mp4").exists()
+    storage_move.remove_old(home)
+    assert _tree(kept) == want
+
+
+@pytest.mark.parametrize("then", ["carry on", "remove the partial copy"])
+def test_a_second_stop_does_not_forget_where_files_were_kept(home, tmp_path, then):  # noqa: F811
+    data, away, want = _stop_and_delete(home, tmp_path)
+    _cut_off_move_back(home, data, away, "verify")
+    kept = away / storage_move.KEPT_NAME
+    assert _tree(kept) == want
+    second = data / "clips" / "clip_2.mp4"
+    want["clips/clip_2.mp4"] = second.read_bytes()
+    second.unlink()
+    result = move_all(home, data, away) if then == "carry on" else storage_move.forget_partial(home)
+    assert result["kept"] == str(kept) and _tree(kept) == want  # one folder, named
+    assert [p.name for p in away.iterdir() if p.name.startswith(storage_move.KEPT_NAME)] == [kept.name]
+
+
+def test_removing_the_partial_copy_keeps_what_was_deleted_after_the_stop(home, tmp_path):  # noqa: F811
+    data, away, want = _stop_and_delete(home, tmp_path)
+    before = _tree(data)
+    result = storage_move.forget_partial(home)
+    kept = away / storage_move.KEPT_NAME
+    assert result["kept"] == str(kept) and _tree(kept) == want
+    assert set(_tree(away)) == {f"{storage_move.KEPT_NAME}/{k}" for k in want}  # and nothing else
+    assert _tree(data) == before
+
+
+def test_a_folder_kept_before_is_never_mixed_with_a_new_one(home, tmp_path):  # noqa: F811
+    """The library brings an earlier "Saved from a stopped move" along."""
+    data = home / "data"
+    (data / storage_move.KEPT_NAME / "clips").mkdir(parents=True)
+    (data / storage_move.KEPT_NAME / "clips" / "clip_1.mp4").write_bytes(b"from before")
+    _data, away, want = _stop_and_delete(home, tmp_path, "copy")
+    # Stopped before anything was copied: put one clip there as a cut-off copy has it.
+    (away / "clips").mkdir(parents=True, exist_ok=True)
+    (away / "clips" / "clip_1.mp4").write_bytes(want["clips/clip_1.mp4"])
+    (away / storage_move.WRITTEN_NAME).write_text(json.dumps("clips/clip_1.mp4") + "\n", encoding="utf-8")
+    result = move_all(home, data, away)
+    assert result["kept"] == str(away / f"{storage_move.KEPT_NAME} 2")
+    assert _tree(Path(result["kept"])) == {"clips/clip_1.mp4": want["clips/clip_1.mp4"]}
+    assert _tree(away / storage_move.KEPT_NAME) == {"clips/clip_1.mp4": b"from before"}
+
+
+@pytest.mark.parametrize("carry_on", [False, True])
+def test_a_plain_move_makes_the_editors_folder_and_keeps_nothing_aside(home, tmp_path, carry_on):  # noqa: F811
+    data, away = home / "data", tmp_path / "E"
+    make_library(data)
+    if carry_on:
+        _cut_off_move_back(home, data, away, "verify")
+    result = move_all(home, data, away)
+    assert result["kept"] == storage_move.read_journal(home)["kept"] == ""
+    assert (away / "editor-data").is_dir() and paths.moved_editor_data(away) == away / "editor-data"
+    assert not list(away.glob(f"{storage_move.KEPT_NAME}*"))

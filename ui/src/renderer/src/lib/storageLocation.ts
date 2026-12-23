@@ -164,6 +164,11 @@ export function stopText(reason: string | undefined, detail: string | undefined,
   }
 }
 
+/** After Carry on: where copied files went whose originals were gone. */
+export function keptText(folder: string): string {
+  return fill(t('Files that were no longer in your library are kept in {folder}.'), { folder })
+}
+
 /** `value` moved from `oldRoot` to `newRoot` when it is inside it (the
  *  export folder, if someone pointed it inside the data folder). */
 export function movedPath(value: string, oldRoot: string, newRoot: string): string {

@@ -66,7 +66,9 @@ fixed were often broken in a way that only showed up on somebody else's machine.
   the move and is named; and clips made while you used an older copy are never left out of reach:
   both libraries can be picked in Settings, also when the drive went away while the files were
   moving back. If it never comes back, what had already been copied from it is kept in a folder
-  named "Saved from a stopped move", and Clips Kitty says where. (#313)
+  named "Saved from a stopped move", and Clips Kitty says where. A copied file whose original was
+  deleted after a move stopped goes into that folder too, with Carry on and with Remove the partial
+  copy. (#313)
 - **Try again in the voice-over pane makes the voice-over again.** When a voice-over or a redone
   line fails (out of credits, a voice app that closed), Try again beside the message asks for it
   once more with what the pane says now. One press, one request; its tooltip says when that uses
