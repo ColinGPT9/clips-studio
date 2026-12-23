@@ -203,6 +203,21 @@ function Composition({
   )
 }
 
+/** Whether the game on the Short has this panel of the frame in it. */
+function shownWhole(p: GamingPlan, src: { w: number; h: number }, [x, y, w, h]: FrameBox): boolean {
+  const near = 0.01
+  return p.elements.some((e) => {
+    const [ex, ey, ew, eh] = [e.src[0] / src.w, e.src[1] / src.h, e.src[2] / src.w, e.src[3] / src.h]
+    return (
+      e.role === 'game' &&
+      ex <= x + near &&
+      ey <= y + near &&
+      ex + ew >= x + w - near &&
+      ey + eh >= y + h - near
+    )
+  })
+}
+
 export default function GamingLayoutEditor({
   source,
   context,
@@ -916,7 +931,8 @@ export default function GamingLayoutEditor({
                 )}
               {loaded &&
                 !boxes.game &&
-                (panels ?? []).map(([x, y, w, h], i) => (
+                // A layout that shows the whole picture (Dual blur) leaves none out.
+                (panels ?? []).filter((panel) => !shownWhole(p, src, panel)).map(([x, y, w, h], i) => (
                   <div
                     key={`panel${i}`}
                     className="absolute pointer-events-none flex items-start justify-end"

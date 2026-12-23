@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api } from '../../lib/api'
-import type { CaptionStyle, JobOptions, PipelineChoice } from '../../lib/types'
+import type { CaptionStyle, GamingSettings, JobOptions, PipelineChoice } from '../../lib/types'
 import CaptionStyleControls, { DEFAULT_CAPTION_STYLE } from '../CaptionStyleControls'
 import BrandingEditor, { setWatermarkEnabled, watermarkSelection } from '../WatermarkCard'
 import GamingLayoutEditor from '../GamingLayoutEditor'
@@ -468,6 +468,28 @@ export default function AddVideos({ onAdded }: { onAdded?: () => void }): JSX.El
   const [openStyle, setOpenStyle] = useState<string | null>(null)
   // The row whose Gaming / Reaction split is being set up, on its own frames.
   const [splitFor, setSplitFor] = useState<string | null>(null)
+  // The layout remembered for the creator the uploaded files go under: what
+  // a Gaming / Reaction file gets unless another is picked.
+  const [creatorLayout, setCreatorLayout] = useState<GamingSettings | undefined>(undefined)
+  const asksLayout = slots.some((s) => s.path && s.options.gaming)
+  useEffect(() => {
+    setCreatorLayout(undefined)
+    const name = channel.trim()
+    if (!name || !asksLayout) return
+    let live = true
+    const wait = setTimeout(() => {
+      api
+        .creatorGamingLayoutByName(name)
+        .then((r) => live && setCreatorLayout(r.layout ?? undefined))
+        .catch(() => undefined) // the form says to pick one, as without a remembered layout
+    }, 300)
+    return () => {
+      live = false
+      clearTimeout(wait)
+    }
+  }, [channel, asksLayout])
+  const layoutOf = (slot: Slot): GamingSettings | undefined =>
+    slot.options.gaming_layout ?? (slot.path ? creatorLayout : undefined)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [added, setAdded] = useState<number | null>(null)
@@ -1327,14 +1349,13 @@ export default function AddVideos({ onAdded }: { onAdded?: () => void }): JSX.El
               <div className="flex items-center gap-3 flex-wrap mt-2 text-xs">
                 <span className="label shrink-0">{t('Layout')}</span>
                 <span className="text-muted">
-                  {slot.options.gaming_layout
-                    ? `${t(PRESETS[slot.options.gaming_layout.preset ?? 'half']?.label ?? 'Split')}${
-                        slot.options.gaming_layout.order === 'game_top' &&
-                        PRESETS[slot.options.gaming_layout.preset ?? 'half']?.type === 'stack'
+                  {layoutOf(slot)
+                    ? `${t(PRESETS[layoutOf(slot)?.preset ?? 'half']?.label ?? 'Split')}${
+                        layoutOf(slot)?.order === 'game_top' && PRESETS[layoutOf(slot)?.preset ?? 'half']?.type === 'stack'
                           ? ` · ${t('game on top')}`
                           : ''
-                      }${slot.options.gaming_remember ? ` · ${t('remembered for the creator')}` : ''}`
-                    : t('Not chosen yet: pick a layout on the video’s own frames before processing.')}
+                      }${slot.options.gaming_remember || !slot.options.gaming_layout ? ` · ${t('remembered for the creator')}` : ''}`
+                    : t('Not chosen yet: a layout remembered for this creator is used, or pick one on the video’s own frames.')}
                 </span>
                 <button
                   className="btn-ghost !py-1 shrink-0"
@@ -1342,7 +1363,7 @@ export default function AddVideos({ onAdded }: { onAdded?: () => void }): JSX.El
                   title={!slot.path && !slot.url.trim() ? t('Paste a link or add a file first') : undefined}
                   onClick={() => setSplitFor(slot.key)}
                 >
-                  {slot.options.gaming_layout ? t('Change layout…') : t('Choose layout…')}
+                  {layoutOf(slot) ? t('Change layout…') : t('Choose layout…')}
                 </button>
               </div>
             )}
@@ -1350,7 +1371,7 @@ export default function AddVideos({ onAdded }: { onAdded?: () => void }): JSX.El
               <GamingLayoutEditor
                 source={slot.path ? { path: slot.path } : { url: slot.url.trim() }}
                 context="video"
-                settings={slot.options.gaming_layout ?? {}}
+                settings={layoutOf(slot) ?? {}}
                 remember={Boolean(slot.options.gaming_remember)}
                 onClose={() => setSplitFor(null)}
                 onDone={(layout, remember) =>
@@ -1471,7 +1492,7 @@ export default function AddVideos({ onAdded }: { onAdded?: () => void }): JSX.El
             {alreadyDone.length === 1
               ? t('That video was already processed.')
               : `${alreadyDone.length} ${t('of those were already processed.')}`}{' '}
-            {t('Make clips again with the settings you chose? Existing clips are kept - new ones are added alongside them.')}
+            {t('Make clips again with the settings you chose? New moments are added. A moment that already has a clip is made again and replaces it.')}
           </p>
           <button
             className="btn-accent shrink-0"

@@ -89,8 +89,34 @@ def test_a_layout_is_remembered_for_the_clips_creator(env):
     saved = db.creator_gaming_layout(creator_id)
     assert saved["cam"] == LAYOUT["cam"] and "by" not in saved        # "by" is per clip, not per creator
     assert client.get(f"/clips/{clips['vid1']}/creator-gaming-layout").json()["layout"] == saved
+    # An uploaded file filed under that creator shows it before processing.
+    db.conn.execute("INSERT INTO platform_accounts (creator_id, platform, platform_account_id, username, display_name)"
+                    " VALUES (?, 'youtube', 'Some Streamer', '', '')", (creator_id,))
+    db.conn.commit()
+    for asked, layout in ((" some streamer ", {**saved, "by": "creator"}), ("Somebody Else", None), ("", None)):
+        assert client.get("/creators/gaming-layout", params={"name": asked}).json() == {"layout": layout}
     assert client.put(f"/clips/{clips['vid1']}/creator-gaming-layout", json={"layout": None}).status_code == 200
     assert db.creator_gaming_layout(creator_id) is None
+
+
+def test_a_drawn_box_is_snapped_with_ultralytics_loaded(env, monkeypatch):
+    """ultralytics puts its own cv2.imread in place, which gives a grey
+    picture a third dimension: the button answered 500."""
+    cv2 = pytest.importorskip("cv2")
+    np = pytest.importorskip("numpy")
+    client, _db, clips, data_dir, _creator = env
+    from sources import preview_frames
+
+    still = data_dir / "still.png"
+    picture = np.full((540, 960, 3), 60, np.uint8)
+    picture[372:, :160] = 200
+    cv2.imwrite(str(still), picture)
+    monkeypatch.setattr(preview_frames, "frame", lambda *_a, **_k: still)
+    grey = cv2.imread
+    monkeypatch.setattr(cv2, "imread", lambda f, flag=1: grey(f, flag).reshape(540, 960, -1))
+    r = client.get("/sources/snap", params={"box": "0.0,0.72,0.14,0.28", "url": "https://example.com/v"})
+    assert r.status_code == 200 and r.json()["bordered"][2] is True
+    assert r.json()["box"][2] == pytest.approx(160 / 960, abs=0.02)
 
 
 def test_a_video_with_no_creator_says_so(env):
