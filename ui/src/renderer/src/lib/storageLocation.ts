@@ -93,6 +93,10 @@ export function busyText(busy: StorageBusy[]): string {
         return fill(t('{n} video(s) in the queue'), { n })
       case 'voiceover':
         return t('a voice-over being made')
+      case 'thumbnail':
+        return t('a thumbnail being made')
+      case 'animation':
+        return t('an animation being made')
       case 'uploads':
         return fill(t('{n} post(s) uploading'), { n })
       case 'model_download':

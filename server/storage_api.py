@@ -35,7 +35,8 @@ class FolderIn(BaseModel):
 def busy_list(db, *, data_dir, editor_lane=None) -> list[dict]:
     """What stopping the engine now would cut short, as [{"what", "count"}]:
     jobs (running, or queued while the queue runs), voiceover (one being
-    made, maybe with a paid voice), uploads, model_download,
+    made, maybe with a paid voice), thumbnail, animation, uploads (also a
+    post sent straight away, which is no row in a queue), model_download,
     speech_download, exports, elsewhere (another engine on this folder).
     Empty when it is safe to stop. Posts scheduled for later are not here:
     the engine picks them up again when it starts."""
@@ -53,10 +54,11 @@ def busy_list(db, *, data_dir, editor_lane=None) -> list[dict]:
         # uploading and won't start before the queue does: it carries on
         # from the new folder like a post scheduled for later.
         uploads = con.execute(
-            "SELECT COUNT(*) FROM publish_jobs p WHERE p.status = 'running' OR (p.status = 'queued' AND NOT ("
+            "SELECT COUNT(*) FROM publish_jobs p WHERE p.status = 'queued' AND NOT ("
             "  ? AND p.after_job_id != 0 AND EXISTS ("
-            "    SELECT 1 FROM jobs j WHERE j.id = p.after_job_id AND j.status = 'queued')))",
+            "    SELECT 1 FROM jobs j WHERE j.id = p.after_job_id AND j.status = 'queued'))",
             (1 if queue.is_paused(d) else 0,)).fetchone()[0]
+        sending = con.execute("SELECT COUNT(*) FROM publish_jobs WHERE status = 'running'").fetchone()[0]
     finally:
         d.close()
     from server import folders
@@ -65,9 +67,11 @@ def busy_list(db, *, data_dir, editor_lane=None) -> list[dict]:
         running += 1  # a watched folder's recording is being brought in
     if running + waiting:
         out.append({"what": "jobs", "count": int(running + waiting)})
-    voiceovers = unfinished.count("voiceover")
-    if voiceovers:
-        out.append({"what": "voiceover", "count": voiceovers})
+    for what in ("voiceover", "thumbnail", "animation"):
+        if unfinished.count(what):
+            out.append({"what": what, "count": unfinished.count(what)})
+    # The queue notes its running posts as uploads too: each counts once.
+    uploads += max(sending, unfinished.count("upload"))
     if uploads:
         out.append({"what": "uploads", "count": int(uploads)})
     try:
