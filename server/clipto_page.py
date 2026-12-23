@@ -237,7 +237,9 @@ class Page:
                 "cannot": self.cannot(d, watch), "doing": self.doing(d, watch), "happened": self.happened(d, watch["id"])}
 
     def doing(self, d: StateDB, watch) -> dict:
-        return {"text": "", "at": 0}
+        from server import clipto
+
+        return clipto.doing(d, watch, self._clock())
 
     def happened(self, d: StateDB, watch_id: int) -> list[dict]:
         """The newest things that became of this channel's videos."""
@@ -295,11 +297,16 @@ class Page:
             if not automation.is_enabled(d) and not any(w["enabled"] for w in d.list_watches() if w["id"] != watch["id"]):
                 d.set_flag(automation.ENABLED_KEY, "1")
         elif on is False:
-            d.set_watch(watch["id"], clipto="")
+            from server import clipto
+
+            clipto.switch_off(d, watch)
         self.tell()
 
     def stop_these(self, d: StateDB, watch) -> None:
         """After it was turned off: the posts and links that are left."""
+        from server import clipto
+
+        clipto.stop_these(d, watch)
         self.tell()
 
     # ---- by campaign ------------------------------------------------------------------
