@@ -312,9 +312,93 @@ def test_a_clip_is_opened_as_a_project_and_the_same_one_every_time_after(env):
     assert newest["project"]["id"] == fresh["project"]["id"]
 
 
+def _remade(env, clip_id, content=b"made again with another layout, longer"):
+    Path(env.row(clip_id)["path"]).write_bytes(content)
+
+
+def _edit(project, name="Changed by hand"):
+    """An edit in the project's saved file, as the editor saves one."""
+    from kitty_editor import doc
+
+    document = doc.load(project["project_dir"])
+    next(iter(document["items"].values()))["name"] = name
+    doc.path_of(project["project_dir"]).write_text(doc.dump(document), encoding="utf-8")
+
+
+def test_a_clip_made_again_opens_as_it_is_now_when_its_project_was_only_looked_at(env):
+    from kitty_editor import doc, registry
+
+    clip_id = env.clip()
+    project = env.open({"kind": "clip", "clip_id": clip_id})
+    assert "made_mark" not in project and "replaces" not in project                  # the engine's own
+    # Looked at: the editor saves its tab, its counter and what it measured.
+    assert env.post(f"/editor/projects/{project['id']}/open", {}).status_code == 200
+    document = doc.load(project["project_dir"])
+    document.update(mint={"0": 99}, view={"showing": None, "tabs": []})
+    for record in document["media"].values():
+        record["measured"] = True
+    doc.path_of(project["project_dir"]).write_text(doc.dump(document), encoding="utf-8")
+    same = env.post("/editor/projects/open", {"kind": "clip", "clip_id": clip_id}).json()
+    assert same["created"] is False and same["project"]["id"] == project["id"]       # the clip is as it was
+
+    _remade(env, clip_id)
+    now = env.post("/editor/projects/open", {"kind": "clip", "clip_id": clip_id}).json()
+    assert now["created"] is True and now["project"]["id"] != project["id"]
+    made = env.ready(now["project"]["id"])
+    assert made["clip_changed"] is False
+    until = time.monotonic() + 10
+    while (registry.folder(env.data_dir, project["id"])).exists() and time.monotonic() < until:
+        time.sleep(0.02)
+    assert [p["id"] for p in env.get("/editor/projects").json()["projects"]] == [made["id"]]     # it took its place
+
+
+@pytest.mark.parametrize("touch", ["edited", "exported", "not taken in", "waiting", "no mark"])
+def test_a_project_somebody_worked_on_is_never_replaced(env, touch):
+    from kitty_editor import registry, relayout
+
+    clip_id = env.clip()
+    project = env.open({"kind": "clip", "clip_id": clip_id})
+    if touch == "edited":
+        _edit(project)
+    elif touch == "exported":
+        registry.update(env.data_dir, project["id"], lambda m: m.update(exports=[{"file": "a.mp4"}]))
+    elif touch == "not taken in":
+        env.export(project)
+    elif touch == "waiting":
+        relayout._write_json(relayout.folder(env.data_dir, project["id"]) / relayout.PENDING,
+                             {"kind": "center", "lanes": []})
+    else:
+        registry.update(env.data_dir, project["id"], lambda m: m.pop("made_mark"))
+    _remade(env, clip_id)
+    again = env.post("/editor/projects/open", {"kind": "clip", "clip_id": clip_id}).json()
+    assert again["created"] is False and again["project"]["id"] == project["id"]
+    assert again["project"]["clip_changed"] is True                                 # the app asks
+
+
+def test_a_project_edited_while_its_new_one_is_made_stays(env, monkeypatch):
+    from kitty_editor import build
+
+    clip_id = env.clip()
+    project = env.open({"kind": "clip", "clip_id": clip_id})
+    _remade(env, clip_id)
+    render = build.render_base
+
+    def edited_meanwhile(row, config, data_dir, work_dir, progress=None):
+        _edit(project)
+        return render(row, config, data_dir, work_dir, progress)
+
+    monkeypatch.setattr(build, "render_base", edited_meanwhile)
+    monkeypatch.setattr(build, "base_key", lambda *a, **k: "another framing")
+    made = env.open({"kind": "clip", "clip_id": clip_id})
+    env.open({"kind": "file", "path": str(env.data_dir / "downloads" / "vid1.mp4")})       # built after it: it is done
+    listed = {p["id"] for p in env.get("/editor/projects").json()["projects"]}
+    assert made["id"] != project["id"] and {made["id"], project["id"]} <= listed
+
+
 def test_a_clip_changed_or_deleted_after_its_project_is_said_and_the_project_still_opens(env):
     clip_id = env.clip()
     project = env.open({"kind": "clip", "clip_id": clip_id})
+    _edit(project)
     Path(env.row(clip_id)["path"]).write_bytes(b"Quick edit rendered it again, longer")
     assert env.get(f"/editor/projects/{project['id']}").json()["clip_changed"] is True
     again = env.post("/editor/projects/open", {"kind": "clip", "clip_id": clip_id}).json()

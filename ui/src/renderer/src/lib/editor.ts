@@ -206,14 +206,16 @@ export async function askNative(message: string, buttons: string[], detail?: str
 }
 
 /** "This clip was changed after this project was made" (made again, for
- *  example): open
- *  the project as it is (default), or start a new one from the clip. */
+ *  example): open the project as it is (default), or start a new one from the
+ *  clip. A project nobody changed is not asked about when the clip is opened:
+ *  the engine gives a new one (server/kitty_editor_api.py _older_look). */
 async function wantsFresh(project: EditorProject): Promise<boolean> {
   if (project.kind !== 'clip' || !project.clip_changed || project.clip_gone) return false
-  const answer = await askNative(t('This clip was changed after this project was made.'), [
-    t('Open the project'),
-    t('Start a new project from the clip')
-  ])
+  const answer = await askNative(
+    t('This clip was changed after this project was made.'),
+    [t('Open the project'), t('Start a new project from the clip')],
+    t('The project shows the clip as it was, with any changes you made. A new one shows it as it is now, and this one stays under Editor.')
+  )
   return answer === 1
 }
 
