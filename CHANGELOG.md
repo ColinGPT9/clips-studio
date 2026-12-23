@@ -183,7 +183,9 @@ fixed were often broken in a way that only showed up on somebody else's machine.
   bottom.** It says when the top of the head is cut off there.
 - **"Snap to the webcam's border" works again** in the gaming layout picker once the app has looked
   for people. The picker also starts from the layout remembered for the creator an uploaded file
-  is filed under, and no longer marks part of the picture as left out in a layout that shows it all.
+  is filed under, with **Find it** if that was the choice, and no longer marks part of the picture
+  as left out in a layout that shows it all. A layout ticked **Remember for this creator's next
+  videos** is remembered as soon as the file is added, not when its turn comes.
 
 - **A clip saved from the editor is as loud as the clip Clips Kitty made.** After **Layout…**
   (Letterbox, Center, Two boxes, a gaming layout, or Auto from the original video), or for a clip

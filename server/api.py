@@ -1426,14 +1426,22 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
             original = body.source_url.strip()
             if original and platform_of_link(original):
                 d.set_video_source(vid, original, platform_of_link(original))
+            creator_id = None
             if body.channel.strip():
                 from creator.identity import tag_video
 
-                tag_video(d, vid, body.channel.strip(), platform=platform)
+                creator_id = tag_video(d, vid, body.channel.strip(), platform=platform)
             # force is part of the job, as for a pasted link: without it "Make clips
             # again" on an uploaded file finished at once, with nothing made.
             payload = _process_options(body, {"url": f"local:{vid}", "force": body.force}, data_dir=data_dir)
             _pin_then(d, payload, data_dir)
+            if (creator_id is not None and payload.get("gaming") and payload.get("gaming_layout")
+                    and payload.pop("gaming_remember", None)):
+                # The creator is known already, so their layout is remembered
+                # from now on, not from when this job gets its turn: the next
+                # file added meanwhile starts from it.
+                d.set_creator_gaming_layout(
+                    creator_id, {k: v for k, v in payload["gaming_layout"].items() if k != "by"})
             job_id = d.add_job("process", json.dumps(payload), video_id=vid, title=title)
         finally:
             d.close()
@@ -3297,13 +3305,14 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
         """The Gaming / Reaction layout remembered for the creator an uploaded
         file is filed under (`name`, as typed under "Creator profile"), which
         it gets unless another is picked. `layout` is null when there is none."""
+        from creator import identity
+
         d = db()
         try:
-            row = d.conn.execute(
-                "SELECT creator_id FROM platform_accounts WHERE platform_account_id = ? COLLATE NOCASE"
-                " ORDER BY platform = 'youtube' DESC, platform_account_id = ? DESC LIMIT 1",
-                (name.strip(), name.strip())).fetchone()
-            layout = d.creator_gaming_layout(row["creator_id"]) if row else None
+            # The profile /videos/local files it under: the same name on
+            # Twitch or Kick is another profile until the two are merged.
+            creator_id = identity.find(d, LocalVideoIn.model_fields["platform"].default, name)
+            layout = d.creator_gaming_layout(creator_id) if creator_id is not None else None
         finally:
             d.close()
         return {"layout": {**layout, "by": "creator"} if layout else None}

@@ -85,6 +85,28 @@ def test_a_vertical_live_file_keeps_its_switch_and_original_link(api, tmp_path):
     assert (row["source_url"], row["source_platform"]) == ("https://www.tiktok.com/@someone/live", "tiktok")
 
 
+def test_a_files_layout_is_remembered_when_it_is_added(api, tmp_path):
+    """Not when its job gets its turn: the next file added while it waits
+    started from Split."""
+    client, data_dir = api
+    layout = {"preset": "dual_blur", "cam": [0.0, 0.7, 0.2, 0.3]}
+
+    def remembered():
+        return client.get("/creators/gaming-layout", params={"name": "some streamer"}).json()["layout"]
+
+    def add(size: str, **more) -> dict:
+        res = client.post("/videos/local", json={"path": _video(tmp_path, size), "channel": "Some Streamer", **more})
+        assert res.status_code == 200, res.text
+        return _job(data_dir, res.json()["job_id"])
+
+    once = add("640x360", gaming=True, gaming_layout=layout)                    # for this video only
+    assert once["gaming_layout"]["preset"] == "dual_blur" and remembered() is None
+    kept = add("320x180", gaming=True, gaming_remember=True, gaming_layout=layout)
+    assert remembered() == {**layout, "by": "creator"}
+    # Kept already: the job must not put it back over a later choice.
+    assert "gaming_remember" not in kept and kept["gaming_layout"] == {**layout, "by": "user"}
+
+
 def test_make_clips_again_on_a_file_really_runs_again(api, tmp_path):
     client, data_dir = api
     res = client.post("/videos/local", json={"path": _video(tmp_path, "1920x1080"), "force": True})

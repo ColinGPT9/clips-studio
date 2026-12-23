@@ -11,6 +11,7 @@ import {
   PRESETS,
   SAFE_ZONES,
   safeZone,
+  startingCam,
   type Element,
   type GamingPlan,
   type Head,
@@ -256,18 +257,9 @@ export default function GamingLayoutEditor({
   const decided = settings.by === 'user' || settings.by === 'creator'
   const found: FrameBox | null = settings.used_cam ?? (settings.by === 'video' ? settings.cam ?? null : null)
   // Draw it is the default: the webcam and game boxes are on the frame from
-  // the start, to drag onto the webcam and round the gameplay. A clip that
-  // was rendered with no webcam starts from None.
-  const [camMode, setCamMode] = useState<CamMode>(
-    decided && 'cam' in settings
-      ? settings.cam
-        ? 'draw'
-        : 'none'
-      : context === 'clip' && settings.used_preset && !settings.used_cam
-        ? 'none'
-        : 'draw'
-  )
-  const camTouched = useRef(Boolean(decided || found))
+  // the start, to drag onto the webcam and round the gameplay.
+  const [camMode, setCamMode] = useState<CamMode>(() => startingCam(settings, context))
+  const camTouched = useRef(Boolean(decided || found || camMode === 'auto'))
   const [boxes, setBoxes] = useState<Record<BoxRole, FrameBox | null>>({
     cam: (decided ? settings.cam : found) ?? NEW_BOX.cam,
     cam2: settings.cam2 ?? null,

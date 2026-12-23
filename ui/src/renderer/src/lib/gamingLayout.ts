@@ -6,7 +6,7 @@
  *  and compares every number with the Python (tests/test_ui_gaming_layout_sync.py). */
 
 import { LAYOUTS } from './gamingLayouts'
-import type { FrameBox } from './types'
+import type { FrameBox, GamingSettings, JobOptions } from './types'
 
 export const OUT_W = LAYOUTS.canvas[0]
 export const OUT_H = LAYOUTS.canvas[1]
@@ -21,6 +21,23 @@ export const CAM_CLEAR = 0.01
 export const MIN_PLACE = 0.12
 /** Layers moved and resized on the Short itself. */
 export type Placeable = 'cam' | 'cam2' | 'ui'
+
+/** What the picker's Webcam switch starts on. Before processing, a layout
+ *  picked or remembered without a webcam box is Find it. A clip that was
+ *  rendered with no webcam starts from None, and anything else from Draw it. */
+export function startingCam(s: GamingSettings, context: 'video' | 'clip'): 'auto' | 'draw' | 'none' {
+  const decided = s.by === 'user' || s.by === 'creator'
+  if (decided && 'cam' in s) return s.cam ? 'draw' : 'none'
+  if (context === 'video') return decided || s.preset ? 'auto' : 'draw'
+  return s.used_preset && !s.used_cam ? 'none' : 'draw'
+}
+
+/** The layout a file gets when none is picked for it: the one a file above it
+ *  in the list (`above`, in order) is about to have remembered for the
+ *  creator, as they run one after the other, or the one remembered now. */
+export function inheritedLayout(above: JobOptions[], remembered?: GamingSettings): GamingSettings | undefined {
+  return above.filter((o) => o.gaming && o.gaming_remember && o.gaming_layout).at(-1)?.gaming_layout ?? remembered
+}
 
 /** [x, y, w, h] in pixels (source or canvas). */
 export type PxBox = [number, number, number, number]

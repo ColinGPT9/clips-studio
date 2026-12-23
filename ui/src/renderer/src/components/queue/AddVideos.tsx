@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { api } from '../../lib/api'
 import type { CaptionStyle, GamingSettings, JobOptions, PipelineChoice } from '../../lib/types'
 import CaptionStyleControls, { DEFAULT_CAPTION_STYLE } from '../CaptionStyleControls'
@@ -20,7 +20,7 @@ import {
   usableFor,
   type JobStep
 } from '../../lib/steps'
-import { PRESETS } from '../../lib/gamingLayout'
+import { inheritedLayout, PRESETS } from '../../lib/gamingLayout'
 import {
   fitSport,
   lastSport,
@@ -468,28 +468,51 @@ export default function AddVideos({ onAdded }: { onAdded?: () => void }): JSX.El
   const [openStyle, setOpenStyle] = useState<string | null>(null)
   // The row whose Gaming / Reaction split is being set up, on its own frames.
   const [splitFor, setSplitFor] = useState<string | null>(null)
+  // The row whose picker was asked for. It opens (splitFor) once the layout it
+  // starts from is known, and then stays, whatever is typed as the name.
+  const [opening, setOpening] = useState<string | null>(null)
   // The layout remembered for the creator the uploaded files go under: what
-  // a Gaming / Reaction file gets unless another is picked.
-  const [creatorLayout, setCreatorLayout] = useState<GamingSettings | undefined>(undefined)
+  // a Gaming / Reaction file gets unless another is picked. Null until the
+  // engine has answered for the name as it is now.
+  const [remembered, setRemembered] = useState<{ name: string; layout?: GamingSettings } | null>(null)
+  const creator = channel.trim()
   const asksLayout = slots.some((s) => s.path && s.options.gaming)
+  const lastChannel = useRef(channel)
   useEffect(() => {
-    setCreatorLayout(undefined)
-    const name = channel.trim()
-    if (!name || !asksLayout) return
+    const typing = lastChannel.current !== channel
+    lastChannel.current = channel
+    setRemembered(null)
+    if (!creator || !asksLayout) return
     let live = true
-    const wait = setTimeout(() => {
-      api
-        .creatorGamingLayoutByName(name)
-        .then((r) => live && setCreatorLayout(r.layout ?? undefined))
-        .catch(() => undefined) // the form says to pick one, as without a remembered layout
-    }, 300)
+    const answer = (layout?: GamingSettings): void => {
+      if (live) setRemembered({ name: creator, layout })
+    }
+    const wait = setTimeout(
+      () => {
+        api
+          .creatorGamingLayoutByName(creator)
+          .then((r) => answer(r.layout ?? undefined))
+          .catch(() => answer()) // the form says to pick one, as without a remembered layout
+      },
+      typing ? 300 : 0
+    )
     return () => {
       live = false
       clearTimeout(wait)
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [channel, asksLayout])
-  const layoutOf = (slot: Slot): GamingSettings | undefined =>
-    slot.options.gaming_layout ?? (slot.path ? creatorLayout : undefined)
+  const waiting = asksLayout && creator !== '' && remembered?.name !== creator
+  useEffect(() => {
+    if (opening === null || waiting) return
+    setSplitFor(opening)
+    setOpening(null)
+  }, [opening, waiting])
+  const layoutOf = (slot: Slot): GamingSettings | undefined => {
+    if (slot.options.gaming_layout || !slot.path || !creator) return slot.options.gaming_layout
+    const above = slots.slice(0, slots.indexOf(slot)).filter((s) => s.path)
+    return inheritedLayout(above.map((s) => s.options), remembered?.layout)
+  }
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [added, setAdded] = useState<number | null>(null)
@@ -1143,8 +1166,8 @@ export default function AddVideos({ onAdded }: { onAdded?: () => void }): JSX.El
                       disabled={disabled}
                       onChange={(e) => {
                         replaceOptions(slot.key, toggle(slot.options, tg.key, e.target.checked))
-                        if (tg.key === 'gaming' && e.target.checked && (slot.path || slot.url.trim()))
-                          setSplitFor(slot.key)
+                        if (tg.key === 'gaming')
+                          setOpening(e.target.checked && (slot.path || slot.url.trim()) ? slot.key : null)
                       }}
                     />
                     {t(tg.label)} <span className="text-muted">{t(tg.hint)}</span>
@@ -1361,7 +1384,7 @@ export default function AddVideos({ onAdded }: { onAdded?: () => void }): JSX.El
                   className="btn-ghost !py-1 shrink-0"
                   disabled={!slot.path && !slot.url.trim()}
                   title={!slot.path && !slot.url.trim() ? t('Paste a link or add a file first') : undefined}
-                  onClick={() => setSplitFor(slot.key)}
+                  onClick={() => setOpening(slot.key)}
                 >
                   {layoutOf(slot) ? t('Change layout…') : t('Choose layout…')}
                 </button>
