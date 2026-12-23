@@ -318,7 +318,7 @@ PowerShell:
 
 ```powershell
 cd ..
-py -m clipskitty_sdk listing quarkbloom-bursts --section gaming/generic
+py -m clipskitty_sdk listing quarkbloom-bursts --section gaming/generic --open
 ```
 
 <!-- not run by tests/test_plugin_docs.py: it needs the plugin pushed to GitHub -->
@@ -327,10 +327,10 @@ bash:
 
 ```bash
 cd ..
-python -m clipskitty_sdk listing quarkbloom-bursts --section gaming/generic
+python -m clipskitty_sdk listing quarkbloom-bursts --section gaming/generic --open
 ```
 
-`listing` checks that everything is committed and pushed and that your GitHub name owns the repository, writes the listing file, and says what to do next: add it to [Awesome Clips Kitty](https://github.com/ColinGPT9/awesome-clips-kitty), the catalog the Marketplace reads, in a pull request with that one file. Use your game's own section if the catalog's `registry/sections.yaml` has one. [Marketplace publishing](marketplace-publishing.md) has the rest.
+`listing` checks that everything is committed and pushed and that your GitHub name owns the repository, writes the listing file, and opens GitHub's page for adding it to [Awesome Clips Kitty](https://github.com/ColinGPT9/awesome-clips-kitty), the catalog the Marketplace reads, with the file filled in. Press the green button there: GitHub helps you open a pull request with that one file. Use your game's own section if the catalog's `registry/sections.yaml` has one. [Marketplace publishing](marketplace-publishing.md) has the rest.
 
 ## What it doesn't do
 
