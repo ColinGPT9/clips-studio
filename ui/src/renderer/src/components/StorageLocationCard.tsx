@@ -208,8 +208,12 @@ export default function StorageLocationCard(): JSX.Element | null {
     setDoing(t('Removing…'))
     setNote('')
     try {
-      await api.storageForgetPartial()
-      setNote(t('Removed the partial copy. Your files are where they were.'))
+      const r = await api.storageForgetPartial()
+      setNote(
+        r.kept
+          ? fill(t('Removed the partial copy. Files that may be your only copy are kept in {folder}.'), { folder: r.kept })
+          : t('Removed the partial copy. Your files are where they were.')
+      )
       load()
     } catch (e) {
       setNote(errorText(e))

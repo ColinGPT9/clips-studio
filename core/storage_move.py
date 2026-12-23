@@ -25,6 +25,9 @@ Phases: measure, copy, database, paths, verify, switch. A journal
 the partial copy" deletes only what the mover wrote (listed, before each file
 is written, in <target>/.clips-kitty-move-written.jsonl). A file of a kept
 older copy that a move back replaces is set aside first and put back then.
+Neither deletes what may be the last copy: a file the library in use reaches
+stays, and when the folder it was copied from is gone, what was copied is
+kept beside the library (KEPT_NAME).
 
 Clips Kitty Editor's own large files (its models, voices and sounds, in
 %LOCALAPPDATA%\\com.clipskitty.editor) move too, into <new>\\editor-data, and
@@ -65,6 +68,8 @@ SETTINGS_AFTER = ".after-move"
 SETTINGS_BEFORE = ".before-move"
 # Files of an older copy that this move replaced, until the move is done.
 ASIDE_NAME = ".clips-kitty-move-aside"
+# What removing a partial copy keeps, in a folder people can open.
+KEPT_NAME = "Saved from a stopped move"
 OWN_FILES = {MANIFEST_NAME, WRITTEN_NAME, ASIDE_NAME, paths.MARKER_NAME}
 
 # Top-level folders that are rebuilt, never copied (core/apptemp.py).
@@ -929,6 +934,15 @@ def in_use(path, data_dir, home, linked=()) -> bool:
     return False
 
 
+def _reached_from(folders, home):
+    """Answers for a file whether a library in one of `folders` uses it: the
+    person linked a folder to what a move had copied, or deleted the drive's
+    editor-data, so the editor is back in its usual folder."""
+    linked = [(folder, links_from(folder, home)) for folder in folders]
+    return lambda path: _isfile(path) and not _is_link_or_junction(path) and \
+        any(in_use(path, folder, home, to) for folder, to in linked)
+
+
 # ---------------------------------------------------------------------------
 # The move
 # ---------------------------------------------------------------------------
@@ -1466,13 +1480,16 @@ def _move(source, target, home, settings, emit, extras, cancel, journal, data_id
 
     # A resumed move: the mover's own copies of files the source no longer
     # has (deleted in between from the old folder's app) go, so no ghost
-    # files reach the new library. Never the source.
+    # files reach the new library. Never the source, or what it uses there.
     # Nothing else goes: a file the usual folder still has and the drive has
     # not (a voice deleted there) stays, and can show up again after a move
     # back, because "not on the drive" never proves the person deleted it.
     present = {e["rel"] for _r, _x, e in entries}
-    for rel in sorted(set(written) - present):
-        _take_back(target, place(rel), rel, written[rel])
+    gone = sorted(set(written) - present)
+    reached = _reached_from([source] if gone else [], home)
+    for rel in gone:
+        if not reached(place(rel)):
+            _take_back(target, place(rel), rel, written[rel])
 
     def note_written(rel):
         """Before `rel` is written: list it, and set the file an older copy
@@ -1484,9 +1501,7 @@ def _move(source, target, home, settings, emit, extras, cancel, journal, data_id
                 f.write(json.dumps({"rel": rel, "replaced": True} if written[rel] else rel) + "\n")
         aside = target / ASIDE_NAME / rel
         if written[rel] and not _isfile(aside):
-            for side in ("-wal", "-shm", "-journal", ""):  # the file itself last: it says all are there
-                if _isfile(f"{dst}{side}"):
-                    _shift(f"{dst}{side}", f"{aside}{side}")
+            _shift_whole(dst, aside)
 
     def unchanged(e, dst) -> bool:
         """Already copied. A text file whose paths are rewritten keeps its
@@ -1752,10 +1767,18 @@ def _shift(src: str, dst: str) -> None:
         os.unlink(_long(src))
 
 
-def _take_back(target: Path, dst: Path, rel: str, replaced: bool) -> bool:
-    """Undo one file of the written list: the mover's copy goes, with what a
-    hard kill left of it half written, and a file it had replaced comes back.
-    True when something of the mover's was removed."""
+def _shift_whole(src, dst) -> None:
+    """_shift with what a database has beside it. The file itself goes last:
+    it says all are there."""
+    for side in ("-wal", "-shm", "-journal", ""):
+        if _isfile(f"{src}{side}"):
+            _shift(f"{src}{side}", f"{dst}{side}")
+
+
+def _take_back(target: Path, dst: Path, rel: str, replaced: bool, keep: Path | None = None) -> bool:
+    """Undo one file of the written list: the mover's copy goes (into `keep`
+    when given), with what a hard kill left of it half written, and a file it
+    had replaced comes back. True when something of the mover's was removed."""
     aside = f"{target / ASIDE_NAME / rel}"
     for half in ("", "-journal", "-wal", "-shm"):
         with contextlib.suppress(OSError):
@@ -1764,7 +1787,9 @@ def _take_back(target: Path, dst: Path, rel: str, replaced: bool) -> bool:
         return False  # never got as far as replacing it: still the older copy's own
     removed = False
     try:
-        if os.path.islink(_long(dst)) or _isfile(dst):
+        if keep is not None and _isfile(dst) and not _is_link_or_junction(dst):
+            _shift_whole(dst, keep / rel)
+        elif os.path.islink(_long(dst)) or _isfile(dst):
             if replaced:  # what an engine wrote beside the copy must not meet the older database
                 for side in ("-wal", "-shm", "-journal"):
                     with contextlib.suppress(FileNotFoundError):
@@ -1776,10 +1801,8 @@ def _take_back(target: Path, dst: Path, rel: str, replaced: bool) -> bool:
     except OSError:
         return removed  # still held: the older copy's file stays set aside, whole
     if replaced:
-        for side in ("-wal", "-shm", "-journal", ""):
-            if _isfile(aside + side):
-                with contextlib.suppress(OSError):
-                    _shift(aside + side, f"{dst}{side}")
+        with contextlib.suppress(OSError):
+            _shift_whole(aside, dst)
     return removed
 
 
@@ -2192,7 +2215,10 @@ def _remove_tree_no_links(root: Path) -> None:
 def forget_partial(home) -> dict:
     """Remove a stopped or failed move's partial copy: only files the mover
     wrote (its written list), then its own lists and the journal. Never the
-    source, never anything the person put in the target."""
+    source, never anything the person put in the target, never a file the
+    library in use reaches. When the source is not there (its drive died),
+    the partial copy may be all that is left, so it is kept in a folder of
+    its own in the target. Returns {removed, kept: that folder or ""}."""
     home = Path(home)
     journal = read_journal(home)
     if not journal or journal.get("state") not in PARTIAL_STATES:
@@ -2201,9 +2227,25 @@ def forget_partial(home) -> dict:
     pointer = paths.read_pointer(home)
     if (pointer is not None and same_folder(pointer["path"], target)) or _target_in_use(home, journal):
         raise MoveStopped("not_ready", "Clips Kitty is using that folder")
+    source = Path(journal["source"])
+    source_there = (paths.read_marker(source) or {}).get("data_id") == journal.get("data_id")
+    live = [source] if source_there else []
+    if pointer is not None and not same_folder(pointer["path"], source) and paths.read_marker(pointer["path"]):
+        live.append(Path(pointer["path"]))
+    reached = _reached_from(live, home)
+    keep, n = target / KEPT_NAME, 1
+    while os.path.lexists(keep):
+        n += 1
+        keep = target / f"{KEPT_NAME} {n}"
     removed = 0
     for rel, replaced in _read_written(target / WRITTEN_NAME).items():
-        removed += _take_back(target, _place(target, rel, home), rel, replaced)
+        dst = _place(target, rel, home)
+        if reached(dst):
+            if replaced:  # the older version it replaced has no place to go back to
+                with contextlib.suppress(OSError):
+                    _shift_whole(target / ASIDE_NAME / rel, keep / rel)
+            continue
+        removed += _take_back(target, dst, rel, replaced, None if source_there else keep)
     _drop_scratch(target)
     own = [MANIFEST_NAME, WRITTEN_NAME]
     # The marker only when the mover wrote it: a move back into the default
@@ -2248,10 +2290,10 @@ def forget_partial(home) -> dict:
         journal_path(home).unlink()
     except OSError:
         pass
-    return {"removed": removed}
+    return {"removed": removed, "kept": str(keep) if keep.is_dir() else ""}
 
 
-def forget_partial_in(home, folder) -> bool:
+def forget_partial_in(home, folder, emit=None) -> bool:
     """Before the app starts from `folder` because its drive is missing
     ("Use the older copy", "Start with an empty library"): when a move that
     stopped was copying into it, that partial copy goes first, so the older
@@ -2263,9 +2305,11 @@ def forget_partial_in(home, folder) -> bool:
         return True
     try:
         with _MoverLock(Path(home)):
-            forget_partial(home)
+            kept = forget_partial(home)["kept"]
     except (MoveStopped, OSError):
         return False
+    if emit and kept:
+        emit({"kept": kept})
     return True
 
 
@@ -2453,7 +2497,7 @@ def cli(argv: list[str]) -> int:
     if a.mark_done:
         return 0 if mark_done(home) else 2
     if a.forget_partial:
-        return 0 if forget_partial_in(home, a.forget_partial) else 2
+        return 0 if forget_partial_in(home, a.forget_partial, emit) else 2
     if not a.to:
         p.error("--to is required")
     global _app_gone

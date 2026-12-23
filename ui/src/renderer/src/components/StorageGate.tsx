@@ -220,12 +220,17 @@ function Finished(): JSX.Element {
   )
 }
 
-function Notice({ target, onClose }: { target: string; onClose: () => void }): JSX.Element {
+function Notice({ kept, target, onClose }: { kept: boolean; target: string; onClose: () => void }): JSX.Element {
   useEditorCover(true)
   return (
     <div className="fixed top-0 inset-x-0 z-[90] bg-raised text-sm px-4 py-2 flex items-center gap-3">
       <span className="flex-1">
-        {fill(t("Clips Kitty couldn't start from {target}, so it went back. Nothing was lost."), { target })}
+        {fill(
+          kept
+            ? t('Your drive was missing, so what the stopped move had already copied is kept in {target}.')
+            : t("Clips Kitty couldn't start from {target}, so it went back. Nothing was lost."),
+          { target }
+        )}
       </span>
       <button className="btn-ghost !py-1" onClick={onClose}>
         {t('OK')}
@@ -419,6 +424,7 @@ export default function StorageGate({ children }: { children: ReactNode }): JSX.
     <>
       {status?.notice && (
         <Notice
+          kept={status.notice.kind === 'kept'}
           target={status.notice.target}
           onClose={() => {
             void storage?.dismissNotice()
