@@ -243,6 +243,22 @@ def test_what_has_to_be_there_first(world):
     assert world.ask("PUT", "/watches/99/clipto", on, 404)
 
 
+def test_the_one_ok_starts_watching_but_no_other_channel(world):
+    from server import automation
+
+    world.woop()
+    world.signed_in()
+    mine = world.watch()
+    on = {"on": True, "agreed": True}
+    other = world.watch("Other")
+    world.ask("PUT", f"/watches/{mine}/clipto", on)
+    assert not automation.is_enabled(world.db)          # "Other" stands still, and stays so
+    world.db.set_watch(other, enabled=0)
+    world.ask("PUT", f"/watches/{mine}/clipto", {"on": False})
+    world.ask("PUT", f"/watches/{mine}/clipto", on)
+    assert automation.is_enabled(world.db)
+
+
 def test_every_route_needs_the_desktop_app(world):
     watch = world.watch()
     for method, path in (("GET", "/clipto/status"), ("PATCH", "/clipto/settings"), ("POST", "/clipto/try"),
@@ -362,6 +378,12 @@ def test_every_text_goes_through_t():
         for name, value in re.findall(r'\b(title|aria-label|placeholder)="([^"]+)"', source):
             assert value.startswith("https://"), (path.name, name, value)
         assert "—" not in source and "credit" not in source.lower()
+
+
+def test_two_channels_never_share_one_choice():
+    """Radio buttons with one name untick each other across the whole page."""
+    source = FILES[1].read_text(encoding="utf-8")
+    assert "const group = useId()" in source and "name={group}" in source
 
 
 def test_a_channel_with_the_switch_off_asks_nothing():

@@ -54,8 +54,9 @@ export function useClipto(watch: Watch, open: boolean, version: number): CliptoS
 const count = (n: number, one: string, more: string): string => `${n} ${t(n === 1 ? one : more)}`
 
 /** The fold's title: "Off", "On · 3 links in", "Sign in again", "Off · 2 posts left". */
-export function cliptoTitle(watch: Watch, state: CliptoState): string {
+export function cliptoTitle(watch: Watch, state: CliptoState, automation: AutomationStatus): string {
   if (watch.clipto) {
+    if (!automation.enabled || !watch.enabled) return `${t('On')} · ${t('paused')}`
     if (state.status && !state.status.signed_in && !state.status.window_open) return t('Sign in again')
     return state.view && state.view.in > 0 ? `${t('On')} · ${count(state.view.in, 'link in', 'links in')}` : t('On')
   }

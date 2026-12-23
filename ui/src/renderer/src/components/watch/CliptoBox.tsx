@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { errorText } from '../../lib/api'
 import { clipto, BROWSER_NAME, type CliptoBrowser, type CliptoStatus, type CliptoView } from '../../lib/clipto'
 import { t } from '../../lib/i18n'
@@ -15,6 +15,8 @@ export function WithoutCampaign({
   disabled?: boolean
   onChange: (value: CliptoView['without']) => void
 }): JSX.Element {
+  // Several channels can show this at once; one shared name would untick the others.
+  const group = useId()
   return (
     <fieldset className="space-y-1 text-sm" disabled={disabled}>
       <legend className="label">{t("When there's no campaign:")}</legend>
@@ -27,7 +29,7 @@ export function WithoutCampaign({
         <label key={id} className="flex items-center gap-2 cursor-pointer" title={t(hint)}>
           <input
             type="radio"
-            name="clipto-without"
+            name={group}
             className="size-4 accent-[#38BDF8]"
             checked={value === id}
             onChange={() => onChange(id)}
