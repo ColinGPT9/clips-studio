@@ -73,7 +73,8 @@ Kitty, the catalog the Marketplace reads (clipskitty_sdk.listing), from its
 folder's git repository: the folder must be committed and pushed, and the
 id's publisher must own the GitHub repository. --to adds this version to a
 listing that exists. It runs only git commands that read, and fetches
-nothing; the pull request, with the catalog's index rebuilt, is yours to open.
+nothing. Posting the file is yours to do: it prints GitHub's page for that,
+filled in, and --open opens it in your browser.
 
 Exit code 0 means the app would accept the plugin's answer, 1 that the plugin
 failed or the app would refuse its answer, 2 that the run couldn't start.
@@ -524,7 +525,8 @@ def cmd_install(args) -> int:
 
 
 def cmd_listing(args) -> int:
-    return listing.run(args.plugin, section=args.section, aliases=args.alias or (), to=args.to, out=args.out)
+    return listing.run(args.plugin, section=args.section, aliases=args.alias or (), to=args.to, out=args.out,
+                       open_page=args.open)
 
 
 def version_line() -> str:
@@ -639,6 +641,8 @@ def main(argv: list[str] | None = None) -> int:
                      help="add this version to the listing you already have, instead of writing a new one")
     lst.add_argument("--out", metavar="FILE",
                      help="where to write it (default: <name>.yaml in this folder, or the --to file)")
+    lst.add_argument("--open", action="store_true",
+                     help="then open GitHub's page for posting it in your browser, with the file filled in")
     args = parser.parse_args(argv)
     return {"new": cmd_new, "validate": cmd_validate, "schema": cmd_schema, "run": cmd_run, "sample": cmd_sample,
             "frame": cmd_frame, "install": cmd_install, "listing": cmd_listing}[args.command](args)

@@ -111,6 +111,11 @@ with the creator's rights, like any program: Clips Kitty doesn't sandbox it,
 and its install screen shows what the plugin declares. The templates and
 tutorial use Quarkbloom Arena, a made-up game.
 
+Anyone can make a plugin for a game and post it in the app's Marketplace, free.
+A new plugin's folder holds AGENTS.md, notes for AI coding assistants such as
+Claude Code or Codex, so someone who knows a game can have the code written
+with them.
+
 Clips Kitty 2.1.0 is the first release that runs plugins, and it comes with SDK 1.3.0.
 Clips Kitty 3.0.0 runs plugins with SDK 1.3.0 too. Custom pipelines are listed in
 the in-app Marketplace from Awesome Clips Kitty.

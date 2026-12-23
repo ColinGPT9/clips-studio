@@ -681,6 +681,8 @@ export interface QueueJob {
   created_at: string
   updated_at: string
   log_path: string
+  /** A watched folder's recording, held back while another one is being recorded. */
+  waiting_for_recording?: true
   /** What a finished Make clips again did; absent for every other job. */
   result?: RemakeResult
 }
@@ -1493,7 +1495,7 @@ export interface WatchPublish {
 
 export interface Watch {
   id: number
-  platform: WatchPlatform
+  platform: WatchPlatform | 'folder'
   channel_key: string
   name: string
   enabled: boolean
@@ -1513,6 +1515,16 @@ export interface Watch {
   /** The creator profile this channel's videos learn into, or null when the
    *  channel has no readable name to make one from. */
   creator?: WatchCreator | null
+}
+
+/** A watched folder: a watch like a channel's, with the folder it looks at.
+ *  `name` is the creator's name, "" when none was given. */
+export interface WatchedFolder extends Watch {
+  /** The whole path, and its last part. */
+  path: string
+  folder: string
+  /** Unix seconds of the last look that worked, 0 before the first. */
+  looked_at: number
 }
 
 export interface WatchCreator {
@@ -1535,12 +1547,16 @@ export interface WatchDelivery {
 }
 
 export interface WatchItem {
+  /** A watched folder's recording: its file name (`url` is "" then), and
+   *  whether it is not in the folder any more. */
+  file?: string
+  gone?: boolean
   views?: number
   reached_at?: number
   clipper?: string
   id: number
   watch_id: number
-  platform: WatchPlatform
+  platform: WatchPlatform | 'folder'
   video_id: string
   url: string
   title: string
@@ -1586,6 +1602,9 @@ export interface AutomationStatus {
   interval_minutes: number
   watches: number
   watching: number
+  /** Watched folders, counted apart: each has its own On/Off. */
+  folders: number
+  folders_watching: number
   /** Each preset's options (server/integrations.py PRESETS), e.g. Longform for highlights. */
   presets: { id: string; name: string; description: string; options?: JobOptions }[]
 }

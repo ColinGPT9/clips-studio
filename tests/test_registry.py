@@ -156,11 +156,15 @@ def test_a_commit_must_be_on_a_branch_of_the_listed_repository(reg):
     assert "commit_on_branch" not in reg.build()[0]["plugins"][0]["checks"]  # not checked, not claimed
 
 
-def test_only_the_bundled_index_installs_as_official():
+def test_only_clips_kittys_own_two_lists_install_as_official():
     official = {"repository": "https://github.com/ColinGPT9/clips-studio"}
-    assert registry.listing_tier({**official, "index": "bundled"}) == "listed-official"
+    for own_list in ("bundled", registry.ONLINE_URL):
+        assert registry.listing_tier({**official, "index": own_list}) == "listed-official"
+        assert registry.listing_tier({"repository": "https://github.com/example-dev/x", "index": own_list}) == "listed"
+        # the version decides: one from someone else's list isn't official in a listing that is
+        elsewhere = {"version": "2.0.0", "index": "https://example.org/index.json"}
+        assert registry.listing_tier({**official, "index": own_list}, elsewhere) == "listed"
     assert registry.listing_tier({**official, "index": "https://example.org/index.json"}) == "listed"
-    assert registry.listing_tier({"repository": "https://github.com/example-dev/x", "index": "bundled"}) == "listed"
 
 
 def test_the_build_lists_each_plugin_with_what_the_marketplace_shows(reg):
@@ -547,7 +551,6 @@ def test_the_online_list_brings_new_pipelines_as_community_and_never_counts_them
     _online(data, _index([
         _listing("kept", ("1.0.0", 1)),  # the same version: the bundled listing stays, labels and all
         _listing("brand-new", ("0.1.0", 2), **LABELLED, checks={"manifest_valid": True, "official_repository": True}),
-        _listing("clips-studio", ("9.0.0", 3), owner="ColinGPT9"),  # the project's own: only with the app
     ], counter={"install": "https://github.com/ColinGPT9/awesome-clips-kitty/releases/download/x/{asset}"}))
 
     found = {p["id"]: p for p in registry.listings(data, [], bundled=bundled)}
@@ -564,6 +567,95 @@ def test_the_online_list_brings_new_pipelines_as_community_and_never_counts_them
     # what the Marketplace lists, in the order the lists count
     kinds = [(i["kind"], i["url"], i["index"] is not None) for i in registry.indexes(data, [], bundled=bundled)]
     assert kinds == [("bundled", "bundled", True), ("online", registry.ONLINE_URL, True)]
+
+
+OWN_CHECKS = {"manifest_valid": True, "commit_on_branch": True, "publisher_is_repository_owner": True}
+
+
+def test_the_projects_own_new_pipeline_arrives_online_as_official(tmp_path):
+    """D37: a pipeline of the project's own doesn't wait for an app release. It
+    is Official like in the bundled list, and nothing more: no Compatible, no
+    Featured, no install numbers, and installing it isn't counted."""
+    data, bundled = tmp_path / "data", tmp_path / "index.json"
+    bundled.write_text(json.dumps(_index([_listing("kept", ("1.0.0", 1))])))
+    example = _listing("example", ("1.0.0", 4), owner="clips-kitty-examples", path="examples/one",
+                       repository="https://github.com/ColinGPT9/clips-studio",
+                       checks={"commit_on_branch": True, "official_repository": True})
+    _online(data, _index([
+        _listing("league-highlights", ("0.1.0", 3), owner="ColinGPT9", **LABELLED, checks=OWN_CHECKS), example]))
+    listing, version = registry.find(data, [], "colingpt9/league-highlights", bundled=bundled)
+    assert listing["index"] == version["index"] == registry.ONLINE_URL
+    assert listing["badges"] == ["official"] and "featured" not in listing and "installs" not in listing["metrics"]
+    assert listing["checks"] == OWN_CHECKS
+    assert registry.listing_tier(listing, version) == "listed-official"
+    assert registry.counter_for(data, [], version["index"], bundled=bundled) is None
+    # one kept under another publisher's name says whose repository it is in, as in the bundled list
+    example, _ = registry.find(data, [], "clips-kitty-examples/example", bundled=bundled)
+    assert example["badges"] == ["official"] and example["checks"]["official_repository"] is True
+
+
+@pytest.mark.parametrize("checks", [None, {}, {"commit_on_branch": False}, {"commit_on_branch": "true"},
+                                    {"official_repository": True, "publisher_is_repository_owner": True}])
+def test_an_own_listing_whose_commits_werent_checked_is_left_out_of_the_online_list(tmp_path, checks):
+    """GitHub serves a fork's commit under the project's own address, so without
+    the build's word that every commit is on the repository's own branches it
+    may be anybody's code: it isn't shown, and adds no version either."""
+    data, bundled = tmp_path / "data", tmp_path / "index.json"
+    bundled.write_text(json.dumps(_index([_listing("plugin", ("1.0.0", 1), owner="ColinGPT9")])))
+    said = {} if checks is None else {"checks": checks}
+    _online(data, _index([_listing("plugin", ("1.1.0", 2), ("1.0.0", 1), owner="ColinGPT9", **said),
+                          _listing("another", ("1.0.0", 3), owner="ColinGPT9", **said)]))
+    (listing,) = registry.listings(data, [], bundled=bundled)
+    assert listing["id"] == "colingpt9/plugin" and [v["version"] for v in listing["versions"]] == ["1.0.0"]
+
+
+def test_someone_elses_list_never_makes_anything_official(tmp_path):
+    data, bundled = tmp_path / "data", tmp_path / "index.json"
+    bundled.write_text(json.dumps(_index()))
+    url = "https://example.com/list.json"
+    index = _index([_listing("league-highlights", ("0.1.0", 3), owner="ColinGPT9", badges=["official"],
+                             checks={**OWN_CHECKS, "official_repository": True})],
+                   catalog=[_entry("own-app", owner="ColinGPT9", badges=["official"])])
+    (status,) = registry.refresh(data, [url], fetcher=lambda u, p: Path(p).write_text(json.dumps(index)))
+    assert status["ok"]
+    listing, version = registry.find(data, [url], "colingpt9/league-highlights", bundled=bundled)
+    assert listing["badges"] == ["community"] and "official_repository" not in listing["checks"]
+    assert registry.listing_tier(listing, version) == "listed"
+    (entry,), _ = registry.catalog_entries(data, [url], bundled=bundled)
+    assert entry["badges"] == ["community"]
+
+
+def test_a_new_version_of_the_projects_own_pipeline_arrives_online(tmp_path):
+    data, bundled = tmp_path / "data", tmp_path / "index.json"
+    bundled.write_text(json.dumps(_index([_listing("plugin", ("1.0.0", 1), owner="ColinGPT9", **LABELLED)])))
+    online = _listing("plugin", ("1.1.0", 2), ("1.0.0", 9), owner="ColinGPT9", checks=OWN_CHECKS)
+    _online(data, _index([online]))
+    (listing,) = registry.listings(data, [], bundled=bundled)
+    assert listing["latest"] == "1.1.0" and listing["badges"] == ["official", "featured"]
+    added, kept = listing["versions"]
+    assert added["index"] == registry.ONLINE_URL and registry.listing_tier(listing, added) == "listed-official"
+    assert kept["index"] == "bundled" and kept["commit"] == _commit(1)  # a version the release has stays as it was
+    # a block still wins over a version the online list adds
+    _online(data, _index([online], blocklist=[{"id": "colingpt9/plugin", "versions": ["1.1.0"], "severity": "blocked",
+                                               "reason": "broken", "date": "2026-12-23"}]))
+    (listing,) = registry.listings(data, [], bundled=bundled)
+    assert listing["latest"] == "1.0.0" and listing["badges"] == ["official", "compatible", "featured"]
+
+
+def test_a_copy_of_the_online_list_saved_by_an_older_app_works_after_the_update(tmp_path):
+    """Clips Kitty 3.0 kept its own copy of the online list, cleaned its way:
+    everything Community, `official_repository` taken out. The updated app reads
+    that copy until the next check, a day later at most."""
+    data, bundled = tmp_path / "data", tmp_path / "index.json"
+    bundled.write_text(json.dumps(_index()))
+    raw = _index([_listing("league-highlights", ("0.1.0", 3), owner="ColinGPT9", badges=["official"], checks=OWN_CHECKS)])
+    saved = registry.check_index(raw)  # as any list was read before
+    assert saved["plugins"][0]["badges"] == ["community"]
+    target = registry._cache_file(data, registry.ONLINE_URL)
+    target.parent.mkdir(parents=True)
+    target.write_text(json.dumps({"url": registry.ONLINE_URL, "fetched_at": "2026-12-22T00:00:00Z", "index": saved}))
+    (listing,) = registry.listings(data, [], bundled=bundled)
+    assert listing["badges"] == ["official"] and registry.listing_tier(listing) == "listed-official"
 
 
 @pytest.mark.parametrize("online_version, from_online", [("1.1.0", True), ("1.0.0", False), ("0.9.0", False),
@@ -603,7 +695,7 @@ def test_a_version_the_bundled_list_has_stays_the_bundled_one(tmp_path):
         assert registry.counter_for(data, [], added["index"], bundled=bundled) is None
 
 
-def test_the_online_list_never_changes_the_projects_own_listing_or_one_whose_code_moved(tmp_path):
+def test_the_online_list_adds_nothing_from_a_listing_whose_code_moved(tmp_path):
     data, bundled = tmp_path / "data", tmp_path / "index.json"
     own = _listing("scene-cut-highlights", ("1.0.0", 1), owner="clips-kitty-examples",
                    repository="https://github.com/ColinGPT9/clips-studio", path="examples/scene-cut")
@@ -796,7 +888,7 @@ def test_a_fetched_list_cant_vouch_with_a_homepage_on_a_site_many_people_share()
         assert by_id[f"apps/case-{i}"]["source"] == {"github": code}
 
 
-def test_the_online_list_adds_directory_entries_and_sections_but_not_the_projects_own(tmp_path):
+def test_the_online_list_adds_directory_entries_and_sections(tmp_path):
     data, bundled = tmp_path / "data", tmp_path / "index.json"
     sections = {"app": {"sections": [{"id": "editors", "title": "Editors"}], "wanted": []}}
     bundled.write_text(json.dumps(_index(catalog=[_entry("cutter", featured={"reason": "x"}, badges=["featured"],
@@ -804,13 +896,14 @@ def test_the_online_list_adds_directory_entries_and_sections_but_not_the_project
     _online(data, _index(catalog=[_entry("cutter", name="Changed"), _entry("newcomer", section="games",
                                                                          badges=["official", "featured"],
                                                                          metrics={"installs": 9}),
-                                  _entry("clips-studio", owner="ColinGPT9")],
+                                  _entry("own-app", owner="ColinGPT9", badges=["featured"])],
                          sections={"app": {"sections": [{"id": "editors", "title": "Renamed"},
                                                         {"id": "games", "title": "Games"}]},
                                    "tool": {"sections": [{"id": "cli", "title": "Command line"}]}}))
     entries, merged = registry.catalog_entries(data, [], bundled=bundled)
     by_id = {e["id"]: e for e in entries}
-    assert list(by_id) == ["apps/cutter", "apps/newcomer"]
+    assert list(by_id) == ["apps/cutter", "apps/newcomer", "apps/own-app"]
+    assert by_id["apps/own-app"]["badges"] == ["official"]  # the project's own (D37)
     assert by_id["apps/cutter"]["name"] == "Cutter" and by_id["apps/cutter"]["badges"] == ["community", "featured"]
     newcomer = by_id["apps/newcomer"]
     assert newcomer["index"] == registry.ONLINE_URL and newcomer["badges"] == ["community"]

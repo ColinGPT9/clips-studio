@@ -172,7 +172,8 @@ function dropTray(): void {
 }
 
 /** True only when the engine says watching is switched on with at least one
- *  channel on. Anything else, an engine that is down or doesn't answer
+ *  channel on, or a watched folder is on (those have their own On/Off).
+ *  Anything else, an engine that is down or doesn't answer
  *  included, is false: then there is nothing to keep running for. */
 async function isWatching(): Promise<boolean> {
   try {
@@ -180,8 +181,9 @@ async function isWatching(): Promise<boolean> {
       signal: AbortSignal.timeout(3000)
     })
     if (!res.ok) return false
-    const status = (await res.json()) as { enabled?: unknown; watching?: unknown }
-    return status.enabled === true && typeof status.watching === 'number' && status.watching > 0
+    const status = (await res.json()) as { enabled?: unknown; watching?: unknown; folders_watching?: unknown }
+    const some = (n: unknown): boolean => typeof n === 'number' && n > 0
+    return (status.enabled === true && some(status.watching)) || some(status.folders_watching)
   } catch {
     return false
   }
@@ -993,6 +995,17 @@ ipcMain.handle('pick-folder', async () => {
     title: 'Choose where to save exported clips',
     defaultPath: app.getPath('downloads'),
     properties: ['openDirectory', 'createDirectory']
+  })
+  return result.canceled ? null : result.filePaths[0]
+})
+
+// Folder picker for a folder of recordings to watch. Opens at Videos, where
+// OBS saves unless told otherwise.
+ipcMain.handle('pick-recordings-folder', async () => {
+  const result = await dialog.showOpenDialog({
+    title: 'Choose the folder your recordings are saved in',
+    defaultPath: app.getPath('videos'),
+    properties: ['openDirectory']
   })
   return result.canceled ? null : result.filePaths[0]
 })

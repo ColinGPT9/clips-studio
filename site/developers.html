@@ -451,6 +451,35 @@ python -m clipskitty_sdk run quarkbloom-bursts --sample</code></pre>
         </div>
       </section>
 
+      <section id="with-an-assistant">
+        <div class="wrap">
+          <h2>Make it with Claude Code or Codex</h2>
+          <p class="section-lead">
+            You know the game, and an AI coding assistant can write the code. Every new plugin's
+            folder holds <code>AGENTS.md</code>, notes that tell the assistant how a plugin works,
+            how to measure on a recording and what Clips Kitty allows.
+          </p>
+          <ol class="plain">
+            <li>
+              Make the folder with the commands above, and open it in Claude Code, Codex or another
+              assistant.
+            </li>
+            <li>
+              Say which game it is, what the screen shows when something great happens, and where
+              your recording is.
+            </li>
+            <li>
+              Have it run the plugin on the whole recording and tell you what it found, missed and
+              got wrong. You decide what counts as a highlight.
+            </li>
+            <li>
+              Install it in Clips Kitty, try it on a real video, and
+              <a href="developers.html#get-listed">get it listed</a>.
+            </li>
+          </ol>
+        </div>
+      </section>
+
       <section id="building-blocks">
         <div class="wrap">
           <h2>Building blocks</h2>
@@ -596,10 +625,11 @@ python -m clipskitty_sdk run quarkbloom-bursts --sample</code></pre>
             <li>
               From the folder that holds your plugin's folder, write its listing file with
               <code>listing</code>. It checks that everything is committed and pushed and that
-              your GitHub name owns the repository.
+              your GitHub name owns the repository. <code>--open</code> then opens GitHub's page
+              for posting it, with the file filled in.
             </li>
             <li>
-              Open one pull request to
+              Follow GitHub's buttons there. They open one pull request to
               <a href="https://github.com/ColinGPT9/awesome-clips-kitty" target="_blank" rel="noopener noreferrer">ColinGPT9/awesome-clips-kitty</a>
               with that one file. Its check says why if the listing is refused, and the
               catalog's index is rebuilt after the merge.
@@ -612,9 +642,9 @@ python -m clipskitty_sdk run quarkbloom-bursts --sample</code></pre>
             </li>
           </ol>
           <p class="code-label">PowerShell (Windows)</p>
-          <pre><code class="language-powershell">py -m clipskitty_sdk listing quarkbloom-bursts --section gaming/generic</code></pre>
+          <pre><code class="language-powershell">py -m clipskitty_sdk listing quarkbloom-bursts --section gaming/generic --open</code></pre>
           <p class="code-label">bash (macOS, Linux)</p>
-          <pre><code class="language-bash">python -m clipskitty_sdk listing quarkbloom-bursts --section gaming/generic</code></pre>
+          <pre><code class="language-bash">python -m clipskitty_sdk listing quarkbloom-bursts --section gaming/generic --open</code></pre>
           <p>
             A listing is for your real plugin: <code>listing</code> refuses one that still has
             the template's placeholders.

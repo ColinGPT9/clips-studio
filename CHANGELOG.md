@@ -12,6 +12,14 @@ fixed were often broken in a way that only showed up on somebody else's machine.
 
 ### Added
 
+- **Watched folders: your own recordings are clipped by themselves.** Do you record with OBS or
+  Streamlabs? On the Watched channels page, press **Add a folder** and pick where your recordings are
+  saved. When a recording is finished, Clips Kitty clips it with that folder's own clip and publishing
+  settings. It waits while a recording is still running or paused, takes a recording that was saved as
+  both MKV and MP4 only once, and starts none while another one is being recorded. Recordings that were
+  already there are only listed, with a **Clip this** button. Your files are never moved, changed or
+  deleted. More in [docs/WATCHED-FOLDERS.md](docs/WATCHED-FOLDERS.md).
+
 - **Ask Google's Gemini CLI to make your Shorts.** One command connects it:
   `gemini extensions install https://github.com/ColinGPT9/clips-studio`. Then Gemini can queue videos,
   read back the clips, fix titles, add animations and post them, through the MCP server the app already
@@ -174,6 +182,11 @@ fixed were often broken in a way that only showed up on somebody else's machine.
   room goes out in its own slot, or the next free one, on the plan it was set to, so a backlog
   doesn't all post at once. (#347)
 
+- **Make a plugin for your game with Claude Code or Codex.** Every new plugin folder now holds notes for
+  AI coding assistants: how a plugin works, how to measure on a real recording and what the rules are.
+  Open the folder in one, say what your game shows when something great happens, and it can write the
+  plugin with you. The Marketplace says under its list how to make one for a game that is missing.
+
 ### Fixed
 
 - **A clip saved from the editor looks like the video it came from.** Saved clips came out a little
@@ -322,6 +335,11 @@ fixed were often broken in a way that only showed up on somebody else's machine.
 - **Running from source: the editor is set up by one command.** `py scripts/fetch_editor.py` in the
   Clips Kitty folder downloads and checks it, and the app finds it there by itself, with no variable
   to set.
+
+- **New Clips Kitty plugins no longer wait for an app update.** A plugin made by Clips Kitty itself, or
+  a new version of one, now shows up in the Marketplace as soon as it is on the
+  [Awesome Clips Kitty](https://github.com/ColinGPT9/awesome-clips-kitty) list, marked ✓ Official.
+  Everybody else's plugins already worked that way, and still do.
 
 ## 3.0.0 (2026-12-06): the Clips Kitty Editor, animations and AI Chat
 

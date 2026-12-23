@@ -4,7 +4,7 @@
 
 API version **1** (`GET /health` → `api_version`). The engine listens on `http://127.0.0.1:8765`. How to call it, with examples and the gotchas, is in [`docs/API.md`](../API.md); what the labels promise is in [API](api.md).
 
-359 routes: **60 stable**, **54 experimental**, 245 internal.
+362 routes: **60 stable**, **57 experimental**, 245 internal.
 
 | Label | Promise |
 |---|---|
@@ -142,6 +142,9 @@ Details: [`docs/API.md` › Watched channels](../API.md#watched-channels).
 | `GET /automation` | stable | Watched-channel settings. |
 | `PATCH /automation` | stable | Change watched-channel settings. |
 | `GET /automation/activity` | stable | What the watches did recently. |
+| `GET /automation/folders` | experimental | Every watched folder. |
+| `POST /automation/folders` | experimental | Watch a folder for finished recordings. |
+| `GET /automation/folders/{watch_id}/recordings` | experimental | A watched folder's recordings. |
 | `GET /automation/items` | stable | Videos a watch found. |
 | `POST /automation/items/{item_id}/publish` | stable | Publish a found video's clips. |
 | `POST /automation/items/{item_id}/queue` | stable | Clip a found video. |
