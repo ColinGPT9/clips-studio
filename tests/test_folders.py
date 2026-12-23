@@ -571,6 +571,205 @@ def test_a_full_queue_waits(env):
     assert env.status("a.mkv") == ("waiting_for_queue", folders.FULL)
 
 
+def _recording_next(env, name="next.mkv", looks=1):
+    """Another recording goes on: it grows at each look."""
+    for _ in range(looks):
+        env.grown = getattr(env, "grown", 0) + 1
+        env.put(name, more="x" * env.grown)
+        env.look()
+
+
+def test_a_recording_that_starts_during_the_copy_holds_it_back(env, monkeypatch):
+    """Copying a big one takes minutes: enough to start the next game."""
+    from video import encoding
+
+    def slow(src, dest, codec):
+        shutil.copyfile(src, dest)
+        env.put("next.mkv")
+        env.now += folders.LOOK_SECONDS
+        env.folders._bringing_in, busy = 0, env.folders._bringing_in
+        env.folders._look(env.watching, env.watching.get_watch(1))
+        env.folders._bringing_in = busy
+        return True
+
+    monkeypatch.setattr(encoding, "import_local_source", slow)
+    env.watching = env.db()
+    env.add()
+    env.put("long.mkv")
+    env.look(2)
+    _recording_next(env, looks=6)
+    assert env.jobs() == [] and env.status("long.mkv") == ("waiting_for_queue", folders.HOLD)
+    env.start()  # closed and opened again meanwhile: looked at first
+    env.watcher.tick()
+    assert env.jobs() == []
+    _recording_next(env, looks=6)
+    assert env.jobs() == []
+    env.settle()
+    assert env.clipped() == ["long"]
+    env.watching.close()
+
+
+def test_a_job_in_the_queue_does_not_start_while_something_is_recorded(env):
+    """It keeps its place, says why, and lets other videos past."""
+    env.add()
+    env.put("a.mkv")
+    env.settle()
+    other = env.run(lambda d: d.add_job("process", "{}", video_id="pasted"))
+    _recording_next(env, looks=2)
+
+    def claim(d):
+        job = d.claim_next_job(held=env.folders.held_jobs(d))
+        return job and job["id"]
+
+    assert env.status("a.mkv") == ("queued", folders.HOLD)
+    assert env.run(claim) == other and env.run(claim) is None
+    env.start()
+    assert env.run(claim) is None  # nobody has looked yet
+    env.settle()
+    assert env.status("a.mkv") == ("queued", "") and env.run(claim) == env.run(lambda d: d.watch_items())[-1]["job_id"]
+
+
+def test_a_failed_run_is_not_queued_again_while_something_is_recorded(env):
+    env.add(publish={"mode": "auto", "platforms": ["youtube"]})
+    env.put("a.mkv")
+    env.settle()
+    job = env.jobs()[0]
+    env.run(lambda d: d.set_job(job["id"], status="failed"))
+    env.look()
+    env.now += automation.PROCESS_RETRY_DELAYS[0]
+    _recording_next(env, looks=3)
+    assert env.jobs()[0]["status"] == "failed"
+    env.settle()
+    assert "queued" in [j["status"] for j in env.jobs() if j["id"] == job["id"]]
+
+
+def test_a_folder_removed_during_a_recording_holds_nothing_back(env):
+    env.add()
+    second = env.dir.parent / "Second"
+    second.mkdir()
+    env.client.post("/automation/folders", json={"path": str(second)})
+    _recording_next(env, looks=2)
+    env.client.delete("/automation/watches/1")
+    env.look()
+    assert env.folders.hold() == ""
+
+
+def test_a_recorder_saving_over_a_known_name_holds_the_rest(env, monkeypatch):
+    monkeypatch.setattr(folders, "WINDOWS", True)
+    monkeypatch.setattr(folders, "_volume", lambda path: "")
+    env.add()
+    env.put("rec.mkv")
+    env.settle()
+    env.finish_job()
+    env.put("rec.mkv", more="again")
+    env.open.add("rec.mkv")
+    env.put("other.mp4")
+    env.settle()
+    assert env.status("other.mp4")[1] == folders.HOLD
+    env.open.clear()
+    env.settle()
+    assert env.clipped() == ["rec", "other"]
+
+
+@pytest.mark.parametrize("deleted", [False, True])
+def test_switched_off_during_the_copy_and_on_again_it_was_already_there(env, monkeypatch, deleted):
+    from video import encoding
+
+    def off_meanwhile(src, dest, codec):
+        shutil.copyfile(src, dest)
+        env.client.patch("/automation/watches/1", json={"enabled": False})
+        return True
+
+    monkeypatch.setattr(encoding, "import_local_source", off_meanwhile)
+    env.add(publish={"mode": "auto", "platforms": ["youtube"]})
+    path = env.put("private.mp4")
+    env.settle()
+    if deleted:
+        path.unlink()
+    env.client.patch("/automation/watches/1", json={"enabled": True})
+    env.settle()
+    assert env.jobs() == [] and list((env.data / "downloads").iterdir()) == []
+    assert env.run(lambda d: d.conn.execute("SELECT COUNT(*) FROM videos").fetchone()[0]) == 0
+    if not deleted:
+        item = env.items(already_there=True)["private.mp4"]  # and one click still clips it
+        assert env.client.post(f"/automation/items/{item['id']}/queue").status_code == 200
+        env.settle()
+        assert env.clipped() == ["private"]
+
+
+# ---- one bad file or folder ------------------------------------------------------------
+
+
+def test_a_name_that_is_no_text_stops_nothing(env):
+    try:
+        (env.dir / "cut \ud83d.mp4").write_text("60 h264 1920x1080")
+    except (OSError, UnicodeEncodeError):
+        pytest.skip("this disk takes no such name")
+    assert env.add()["counts"] == {}
+    env.put("good.mp4")
+    env.settle()
+    assert env.clipped() == ["good"]
+
+
+def test_a_time_far_in_the_future_is_taken(env):
+    assert folders._like(os.stat_result((0,) * 10, {"st_mtime_ns": 10**19})) == (0, 2**63 - 1)
+
+
+def test_one_folder_in_trouble_does_not_stop_the_others(env, monkeypatch):
+    second = env.dir.parent / "Second"
+    second.mkdir()
+    env.add()
+    env.client.post("/automation/folders", json={"path": str(second)})
+    real = folders.listing
+
+    def bad(path):
+        if path == str(env.dir):
+            raise ValueError("odd")
+        return real(path)
+
+    monkeypatch.setattr(folders, "listing", bad)
+    (second / "good.mp4").write_text("60 h264 1920x1080")
+    env.settle()
+    assert env.clipped() == ["good"]
+    assert env.client.get("/automation/folders").json()[0]["last_error"] == folders.FOLDER_TROUBLE
+    assert sum(folders.FOLDER_TROUBLE in e["text"] for e in env.watcher.activity()["events"]) == 1
+    monkeypatch.undo()
+    env.folders.tick()
+    assert env.client.get("/automation/folders").json()[0]["last_error"] == ""
+
+
+def test_the_clock_set_back_does_not_hold_a_recording(env):
+    env.add()
+    env.put("a.mkv")
+    env.look()
+    env.now -= 3600
+    env.settle()
+    assert env.clipped() == ["a"]
+
+
+@pytest.mark.skipif(os.name != "nt", reason="only Windows has the limit")
+def test_a_path_too_long_for_windows_says_so(env):
+    deep = env.dir / ("d" * 100)
+    deep.mkdir()
+    full = str(deep / ("n" * (270 - len(str(deep))) + ".mp4"))
+    try:
+        os.stat("\\\\?\\" + str(deep))
+        with open("\\\\?\\" + full, "w") as f:
+            f.write("60 h264 1920x1080")
+        if os.path.exists(full):
+            pytest.skip("long paths are switched on here")
+        env.client.post("/automation/folders", json={"path": str(deep)})
+        item = next(iter(env.items(already_there=True).values()))
+        got = env.client.post(f"/automation/items/{item['id']}/queue")
+        assert got.status_code == 409 and got.json()["detail"] == folders.TOO_LONG
+        with open("\\\\?\\" + full[:-5] + "m.mp4", "w") as f:
+            f.write("61 h264 1920x1080 new")
+        env.look(2)
+        assert [i["reason"] for i in env.items().values()] == [folders.TOO_LONG]
+    finally:
+        shutil.rmtree("\\\\?\\" + str(deep), ignore_errors=True)
+
+
 # ---- the files are the person's -------------------------------------------------------
 
 
@@ -604,6 +803,49 @@ def test_a_clip_exported_into_the_folder_is_not_clipped_again(env):
     own_files.note(env.put("My best clip.mp4"))
     env.settle()
     assert env.jobs() == [] and env.status("My best clip.mp4") == ("skipped", folders.OURS)
+
+
+def test_a_clip_exported_just_before_the_app_closed_is_not_clipped_either(env):
+    env.add()
+    own_files.note(env.put("My best clip.mp4"))
+    env.look()
+    own_files._made.clear()
+    env.start()
+    env.settle()
+    assert env.jobs() == []
+
+
+def test_a_web_page_can_not_clip_or_publish_a_recording(env):
+    env.put("private.mkv")
+    env.add()
+    item = env.items(already_there=True)["private.mkv"]["id"]
+    for what in ("queue", "publish"):
+        got = env.client.post(f"/automation/items/{item}/{what}", headers={"Origin": "https://some-page.example"})
+        assert got.status_code == 403
+    assert env.client.post(f"/automation/items/{item}/queue", headers={"Origin": "file://"}).status_code == 200
+
+
+def test_an_old_recording_is_published_however_many_came_after_it(env):
+    env.put("old.mp4")
+    env.add(publish={"mode": "auto", "platforms": ["youtube"]})
+
+    def newer(d):
+        d.conn.executemany(
+            "INSERT INTO watch_items (watch_id, platform, video_id, state, publish_state, created_at, updated_at) "
+            "VALUES (1, 'folder', ?, 'queued', 'done', '2026', '2026')", [(f"v{n}",) for n in range(201)])
+        d.conn.commit()
+
+    env.run(newer)
+    item = env.items(already_there=True)["old.mp4"]
+    env.client.post(f"/automation/items/{item['id']}/queue")
+    env.settle()
+    video = env.jobs()[0]["video_id"]
+    env.run(lambda d: (d.conn.execute(
+        "INSERT INTO clips (video_id, start_s, end_s, title, score, status, created_at, path) "
+        "VALUES (?, 0, 30, 't', 90, 'done', '2026', 'x')", (video,)), d.conn.commit()))
+    env.finish_job()
+    env.look()
+    assert len(env.published) == 1
 
 
 # ---- what a folder never reaches ------------------------------------------------------

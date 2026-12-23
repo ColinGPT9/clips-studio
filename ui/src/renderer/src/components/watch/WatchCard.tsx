@@ -421,9 +421,7 @@ export function ItemRow({
   if (item.status === 'queued') {
     detail = item.queue_paused
       ? t('The queue is stopped. Press Start queue on the Queue page.')
-      : item.waiting_behind
-        ? `${item.waiting_behind} ${t('ahead of it')}`
-        : ''
+      : item.reason || (item.waiting_behind ? `${item.waiting_behind} ${t('ahead of it')}` : '')
   } else if (item.status === 'processing' && item.progress?.percent != null) {
     detail = `${item.progress.percent}% · ${item.progress.label ?? ''}`
   } else if (item.status === 'failed') {
