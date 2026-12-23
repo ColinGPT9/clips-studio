@@ -113,6 +113,9 @@ class CampaignSites:
         # Their page shows "Sign in" and "Join Campaign" to everybody until its
         # scripts have run: how long that takes here, in ms.
         self.wakes_after = 400
+        # A plain browser window has nobody in it: with this the start page goes
+        # on to the sign-in, which fills itself in.
+        self.person = False
         self._servers = {}
         for i, (name, handler) in enumerate((("cr", _Cr), ("reach", _Reach), ("other", _Other))):
             server = _Server(("127.0.0.1", port + i if port else 0), handler)
@@ -342,6 +345,8 @@ class _Cr(_Site):
             return self.answer(self.organization([c for c in public if c["reach"] or c["brand"] == "Reach"]))
         if path in ("/", "/c/discover"):
             out = "" if self.signed_in() else "1"
+            if out and sites.person and "headless" not in (self.headers.get("User-Agent") or "").lower():
+                return self.answer("", status=302, Location="/login?person=1&next=/")
             return self.answer(header(None) + "<h1>Discover campaigns</h1><p>Find a campaign and start clipping.</p>"
                                f"<script>setTimeout(() => {{ if (!'{out}') document.querySelectorAll('.out')"
                                f".forEach(a => a.remove()) }}, {sites.wakes_after})</script>")

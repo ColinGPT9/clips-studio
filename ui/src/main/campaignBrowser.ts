@@ -67,8 +67,8 @@ export type Answer = { ok: true; result: Record<string, unknown> } | { ok: false
 
 /** The longest each job may take, in seconds. */
 export const LIMITS: Readonly<Record<string, number>> = {
-  try: 20,
-  sign_in: 15,
+  try: 40,
+  sign_in: 30,
   check_sign_in: 45,
   read: 45,
   join: 90,
@@ -386,7 +386,8 @@ export class CampaignBrowser {
       handleSIGINT: false,
       handleSIGTERM: false,
       handleSIGHUP: false,
-      timeout: 15_000
+      // The first start after the PC was turned on can take this long.
+      timeout: 30_000
     })
     // A rule this PC gets from its company can send the browser to another
     // folder without a trace in the registry. Then it is not ours to use.
@@ -801,6 +802,8 @@ export interface BridgeDeps {
   browser: () => CampaignBrowser
   /** How often the engine is asked whether there is anything to do. */
   askMs?: number
+  /** Told every answer of GET /automation (null: none), for ./allDay.ts. */
+  heard?: (status: Record<string, unknown> | null) => void
 }
 
 /** Asks the engine for work, but only while a channel has Clipto Mining on
@@ -842,13 +845,16 @@ export function startCampaignBridge(deps: BridgeDeps): { box: (open: boolean) =>
         // An engine that is starting is asked again soon.
         asked = status ? Date.now() : Date.now() - askMs + Math.min(askMs, 10_000)
         on = status?.clipto === true
+        deps.heard?.(status)
       }
       if (!on && !boxOpen) {
         await rest(Math.max(50, asked + askMs - Date.now()))
         continue
       }
       const browser = deps.browser()
-      const answer = await call('/clipto/bridge/poll', { ...(await browser.view()), hold: 20 }, 30_000)
+      const view = await browser.view()
+      // The engine learns with the next question that a sign-in window was closed.
+      const answer = await call('/clipto/bridge/poll', { ...view, hold: view.signin_open ? 2 : 20 }, 30_000)
       if (!answer) {
         await rest(2000)
         continue
@@ -875,8 +881,9 @@ let browser: CampaignBrowser | null = null
 let bridge: ReturnType<typeof startCampaignBridge> | null = null
 
 /** At app start (index.ts, beside setupEditor). */
-export function setupCampaignBrowser(deps: { apiPort: number; bridgeSecret: string }): void {
+export function setupCampaignBrowser(deps: { apiPort: number; bridgeSecret: string } & Pick<BridgeDeps, 'heard'>): void {
   bridge = startCampaignBridge({
+    heard: deps.heard,
     apiPort: deps.apiPort,
     secret: deps.bridgeSecret,
     browser: () => {
@@ -904,5 +911,5 @@ export function setupCampaignBrowser(deps: { apiPort: number; bridgeSecret: stri
  *  person has open is theirs and stays. */
 export async function closeCampaignBrowser(): Promise<void> {
   bridge?.stop()
-  await browser?.quit()
+  await browser?.quit().catch(() => undefined)
 }

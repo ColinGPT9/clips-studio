@@ -505,6 +505,8 @@ def view_watch(d: StateDB, watch) -> dict:
         "next_poll_at": watch["next_poll_at"],
         "last_error": watch["last_error"],
         "counts": counts,
+        "clipto": watch["clipto"] == "on",
+        "clipto_stopping": bool(watch["clipto_stopping"]),
         "creator": creator_summary(d, watch),
     }
 
@@ -1571,6 +1573,7 @@ def install(
             "interval_minutes": watcher.interval_seconds / 60,
             "watches": len(watches),
             "watching": sum(1 for w in watches if w["enabled"]),
+            "clipto": any(w["clipto_stopping"] or (w["clipto"] == "on" and w["enabled"] and is_enabled(d)) for w in watches),
             "presets": [{"id": key, **value} for key, value in PRESETS.items()],
         }
 

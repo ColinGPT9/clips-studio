@@ -354,6 +354,12 @@ class WoopSocialClient:
     def get_post(self, post_id: str) -> dict:
         return self._request("GET", f"/posts/{_safe_id(post_id)}")
 
+    def delete_post(self, post_id: str) -> None:
+        """Take one scheduled post off WoopSocial. They do it only while no
+        platform of it has started (409 otherwise). One that isn't there any
+        more raises PostGone."""
+        self._request("DELETE", f"/posts/{_safe_id(post_id)}")
+
     def _paged(self, path: str, params: dict, *, key: str, max_pages: int = 50) -> list[dict]:
         """Every item of a cursor-paged list, following nextCursor."""
         out: list[dict] = []

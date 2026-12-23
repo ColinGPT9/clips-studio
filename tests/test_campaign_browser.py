@@ -155,9 +155,7 @@ def world(request, built, desktop, tmp_path_factory):
 
 def _sign_in(host, sites, desktop, browser) -> dict:
     seen = {"running": len(host.browsers())}
-    started = time.monotonic()
     seen["answer"] = host.job("sign_in", browser, address=f"{sites.cr_url}/login?person=1")
-    seen["took"] = time.monotonic() - started
     seen["session"] = _until(lambda: sites.sessions)
     seen["open"] = host.ask("view")["signin_open"]
     seen["while_open"] = host.job("read", browser, uuid=make_id("$4,000 Moonpetal Clipping Campaign"))
@@ -185,7 +183,7 @@ def test_a_plain_window_signs_in_and_the_app_takes_over(world):
     seen = host.signed
     assert host.before == {"ok": True, "result": {"signed_in": False}}
     assert seen["running"] > 0                      # ours was running, and was closed for the window
-    assert seen["answer"] == {"ok": True, "result": {"started": True}} and seen["took"] < 10
+    assert seen["answer"] == {"ok": True, "result": {"started": True}}
     assert seen["session"] and seen["open"] and seen["window"]
     assert seen["while_open"] == {"ok": False, "error": "signin_open"}
     assert seen["closed"]
@@ -337,6 +335,52 @@ def test_a_link_goes_into_the_form_once(world):
     assert [p["text"] for p in sites.presses[before:]] == ["Submit clip", "checkbox", "Submit clip"]
     answer = host.job("submit_page", browser, uuid=c["uuid"], name=c["name"], url=link)
     assert answer["result"] == {"state": "refused", "text": "This post was already submitted."}
+
+
+def test_the_link_thread_and_the_browser_together(world, tmp_path, monkeypatch):
+    """server/clipto_links.py with the real browser and both stand-ins, which
+    share what went in: once by the form, once by the connection."""
+    pytest.importorskip("requests")
+    from campaign_fake import FakePublisher
+    from clipto_rig import Rig
+    from fakes.content_rewards_standin import ContentRewards, object_id
+
+    from server.clipto_bridge import BrowserError
+
+    browser, host, sites = world
+    host.job("read", browser, uuid=_joined(sites, browser)["uuid"])      # awake
+
+    class Bridge:
+        def call(self, name, which, /, *, wait=0.0, **args):
+            got = host.job(name, which, **args)
+            if got.get("error"):
+                raise BrowserError(got["error"])
+            return got["result"]
+
+    with ContentRewards(sites=sites) as server:
+        for name, value in server.env().items():
+            monkeypatch.setenv(name, value)
+        rig = Rig(tmp_path, server)
+        rig.bridge = Bridge()
+        rig.sign_in()
+        rig.db.set_clipto_browser(browser)
+        for n, way in enumerate(("browser", "content_rewards")):
+            c = _joined(sites, browser)
+            if way == "browser":
+                server.closed.add(object_id("cmp", c["uuid"]))
+            campaign_id = rig.db.keep_site_campaign("content_rewards", c["uuid"], c["name"], method="content_rewards",
+                                                    join_state="joined", facts={"created": "2026-12-06T02:03:30Z"})
+            _item, (clip_id,) = rig.video(campaign_id)
+            link = LINK.format(f"{browser[:6]}link{n}")
+            FakePublisher(rig.db).publish(clip_id, ["youtube"], state="published", url=link)
+            pressed = len(sites.presses)
+            rig.look()
+            rig.until(180, every=60)
+            row = rig.row(link)
+            assert (row["status"], row["method"], bool(row["remote_id"])) == ("awaiting_confirmation", way, True)
+            assert sites.submissions.count((c["uuid"], link)) == 1
+            assert len(sites.presses) - pressed == (3 if way == "browser" else 0)
+        rig.db.close()
 
 
 def test_nothing_but_a_posts_link_goes_into_a_form_it_knows(world):
@@ -614,7 +658,7 @@ def test_it_presses_two_buttons_and_types_one_thing():
 
 def test_the_app_starts_it_and_closes_it_on_every_way_out():
     index = _read("index.ts")
-    assert "setupCampaignBrowser({ apiPort: API_PORT, bridgeSecret: BRIDGE_SECRET })" in index
+    assert "setupCampaignBrowser({ apiPort: API_PORT, bridgeSecret: BRIDGE_SECRET, heard: allDay.heard })" in index
     assert index[index.index("app.on('window-all-closed'"):].count("closeCampaignBrowser()") == 2
     assert "ipcRenderer.invoke('campaign-browser:box', open)" in \
         (UI / "src" / "preload" / "index.ts").read_text(encoding="utf-8")

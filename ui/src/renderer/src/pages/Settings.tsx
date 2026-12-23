@@ -811,6 +811,32 @@ function BrandingCard(): JSX.Element {
   )
 }
 
+/** Watched channels work while nobody is there, so the PC stays awake for
+ *  them. Kept by the main process (ui/src/main/allDay.ts); on at first. */
+function KeepAwakeSetting(): JSX.Element | null {
+  const [on, setOn] = useState<boolean | null>(null)
+  useEffect(() => {
+    window.studio?.awake
+      ?.get()
+      .then((got) => setOn(got.keepAwake))
+      .catch(() => undefined)
+  }, [])
+  if (on === null) return null
+  return (
+    <label
+      className="flex items-center gap-3 text-sm cursor-pointer"
+      title={t("The screen can still turn off. Closing a laptop's lid or choosing Sleep still puts it to sleep.")}
+    >
+      <input
+        type="checkbox"
+        checked={on}
+        onChange={(e) => void window.studio?.awake?.set(e.target.checked).then((got) => setOn(got.keepAwake))}
+      />
+      {t('Keep the PC awake while channels are watched')}
+    </label>
+  )
+}
+
 export default function Settings(): JSX.Element {
   return (
     <div className="p-6 space-y-5 max-w-xl">
@@ -868,6 +894,7 @@ export default function Settings(): JSX.Element {
         <h3 className="font-semibold">{t('Advanced settings')}</h3>
         <MinScoreSetting />
         <YouTubeCookiesSetting />
+        <KeepAwakeSetting />
         {/* An AI app the person already runs (LM Studio and others, #363).
             Closed: the normal setup is the AI card above. */}
         <LocalServerCard />

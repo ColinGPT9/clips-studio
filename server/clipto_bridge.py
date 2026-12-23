@@ -25,7 +25,7 @@ SEEN_S = 45.0
 GRACE_S = 25.0
 
 # The jobs and how long each may take, as campaignBrowser.ts LIMITS has them.
-LIMITS = {"try": 20, "sign_in": 15, "check_sign_in": 45, "read": 45, "join": 90, "submit_page": 90}
+LIMITS = {"try": 40, "sign_in": 30, "check_sign_in": 45, "read": 45, "join": 90, "submit_page": 90}
 BROWSERS = ("chrome", "msedge")
 
 # What the browser answers when it did not do a job.

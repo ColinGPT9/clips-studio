@@ -1,0 +1,119 @@
+import { plainRequest, sessionHeaders } from './api'
+
+/** Clipto Mining: the engine's /clipto routes (server/clipto_api.py). They all
+ *  take the desktop app's session, and a refusal is a sentence to show as it
+ *  is. A channel with the switch off asks nothing here until its fold opens. */
+
+export type CliptoBrowser = 'chrome' | 'msedge'
+export const BROWSER_NAME: Record<CliptoBrowser, string> = { chrome: 'Chrome', msedge: 'Edge' }
+
+/** The browser and the sign-in, the same for every channel. */
+export interface CliptoStatus {
+  browser: CliptoBrowser | ''
+  /** The ones on this PC. */
+  browsers: CliptoBrowser[]
+  /** Why no switch can go on here, '' when nothing is in the way. */
+  problem: string
+  signin: { site: '' | 'ok' | 'ended'; api: '' | 'ok' | 'ended' }
+  /** Both halves hold: the site in its browser, and the connection. */
+  signed_in: boolean
+  /** A sign-in there was has run out. */
+  signed_out: boolean
+  window_open: boolean
+}
+
+export interface CliptoEvent {
+  at: number
+  what: 'joined' | 'in' | 'approved' | 'refused' | 'failed' | 'skipped' | 'ended'
+  campaign: string
+  /** The campaign's own page, '' when the line is about none. */
+  address: string
+  detail: string
+  platform?: string
+  url?: string
+  title?: string
+}
+
+/** One channel's switch and what became of its videos. */
+export interface CliptoView {
+  on: boolean
+  without: 'nothing' | 'normal'
+  /** Campaigns the person added themselves; they go before all others. */
+  links: { uuid: string; name: string; address: string }[]
+  /** After it was turned off: what is still going out and in. */
+  left: { posts: number; links: number }
+  in: number
+  /** Why this channel's switch can't go on, '' when it can. */
+  cannot: string
+  /** What it is doing, and when it tries again (0: no time). */
+  doing: { text: string; at: number }
+  happened: CliptoEvent[]
+}
+
+export interface CliptoCampaign {
+  uuid: string
+  name: string
+  address: string
+  platforms: string[]
+  pool: boolean | null
+  /** Why the app can't do it, '' when nothing is known against it. */
+  reason: string
+}
+
+/** What came of picking a campaign: the channel it was kept for, or the one
+ *  that has to be watched first (null: its page names none). */
+export interface CliptoPicked {
+  name: string
+  watch_id?: number
+  channel?: { platform: 'youtube' | 'twitch' | 'kick'; channel: string } | null
+}
+
+async function call<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
+  return plainRequest<T>(path, {
+    method,
+    headers: await sessionHeaders(),
+    ...(body === undefined ? {} : { body: JSON.stringify(body) })
+  })
+}
+
+export const clipto = {
+  /** `wait`: seconds the desktop app may take to say which browsers there are,
+   *  right after the box opened. */
+  status: (wait = 0) => call<CliptoStatus>(`/clipto/status?wait=${wait}`),
+  chooseBrowser: (browser: CliptoBrowser) => call<CliptoStatus>('/clipto/settings', 'PATCH', { browser }),
+  tryBrowser: () => call<{ problem: string }>('/clipto/try', 'POST'),
+  signIn: () => call<CliptoStatus>('/clipto/sign-in', 'POST'),
+  view: (watchId: number) => call<CliptoView>(`/watches/${watchId}/clipto`),
+  /** `agreed` only from the box that says what it does by itself. */
+  set: (watchId: number, change: { on?: boolean; without?: CliptoView['without']; agreed?: boolean }) =>
+    call<CliptoView>(`/watches/${watchId}/clipto`, 'PUT', change),
+  stopThese: (watchId: number) => call<CliptoView>(`/watches/${watchId}/clipto/stop`, 'POST'),
+  forget: (watchId: number, campaign: string) =>
+    call<CliptoView>(`/watches/${watchId}/clipto/forget`, 'POST', { campaign }),
+  campaigns: (typed: string) =>
+    call<{ campaigns: CliptoCampaign[]; problem: string }>(`/clipto/campaigns?q=${encodeURIComponent(typed)}`),
+  pick: (campaign: string, watchId?: number) =>
+    call<CliptoPicked>('/clipto/campaigns/add', 'POST', { campaign, watch_id: watchId ?? null })
+}
+
+/** The channel in a link somebody pasted, by the site it is on; null when it
+ *  isn't one Clips Kitty watches. The engine reads the rest. */
+export function channelLink(text: string): { platform: 'youtube' | 'twitch' | 'kick'; channel: string } | null {
+  const host = /^(?:https?:\/\/)?(?:www\.|m\.)?(youtube\.com|twitch\.tv|kick\.com)\/\S+/i.exec(text.trim())?.[1]?.toLowerCase()
+  if (!host) return null
+  return { platform: host === 'youtube.com' ? 'youtube' : host === 'twitch.tv' ? 'twitch' : 'kick', channel: text.trim() }
+}
+
+const TOLD = 'clipto-signed-out-told'
+
+/** One Windows notification each time the sign-in runs out, however often
+ *  the engine says so and whichever page is open. */
+export function tellSignedOut(status: Pick<CliptoStatus, 'signed_out'>, say: (title: string, body: string) => void, text: string): void {
+  if (!status.signed_out) {
+    localStorage.removeItem(TOLD)
+    return
+  }
+  if (localStorage.getItem(TOLD)) return
+  localStorage.setItem(TOLD, '1')
+  say('Clips Kitty', text)
+}

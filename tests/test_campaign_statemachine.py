@@ -46,6 +46,11 @@ TABLE = {
     "send_refused": ({"sending"}, "failed", ""),
     "sending_stale": ({"sending"}, "awaiting_confirmation", ""),
     "restart": ({"sending"}, "awaiting_confirmation", ""),
+    "send_resume": ({"sending"}, "ready", ""),
+    "give_up": ({"ready"}, "failed", ""),
+    "review_ok": ({"awaiting_confirmation", "rejected"}, "confirmed", ""),
+    "review_no": ({"awaiting_confirmation", "confirmed"}, "rejected", ""),
+    "review_open": ({"confirmed", "rejected"}, "awaiting_confirmation", ""),
     "user_submitted": ({"manual", "ready", "review", "failed", "awaiting_confirmation"},
                        "awaiting_confirmation", ""),
     "confirmed": ({"sent", "awaiting_confirmation", "manual"}, "confirmed", ""),
@@ -62,7 +67,9 @@ TABLE = {
 }
 
 # What each event needs of the row besides its status (DESIGN §4.2's brackets).
-SETUP = {"submit": {"hold": 1}}
+_SITE = {"method": "content_rewards", "submit_key": "key-1"}
+SETUP = {"submit": {"hold": 1}, "send_resume": _SITE, "give_up": _SITE, "review_ok": _SITE, "review_no": _SITE,
+         "review_open": _SITE}
 
 
 def _row(db, status, *, approval=1, **fields):
@@ -79,7 +86,7 @@ def test_the_table_here_and_the_modules_name_the_same_events():
     for event, rule in statemachine.TRANSITIONS.items():
         assert set(rule.sources) == TABLE[event][0], event
         assert set(rule.sources) <= set(model.STATUSES), event
-        assert rule.who in ("W", "U", "A", "R"), event
+        assert rule.who in ("W", "U", "A", "R", "C"), event
 
 
 @pytest.mark.parametrize("event", sorted(TABLE))
@@ -108,6 +115,17 @@ def test_every_event_from_every_status(db, event, status):
     ("url_found", "manual", {"post_url": URL}, "already has its link"),
     ("send_again", "awaiting_confirmation", {"sent_by": "user"}, "yourself"),
     ("campaign_changed", "manual", {"opened_at": STAMP}, "already opened"),
+    ("send_start", "ready", {"method": "content_rewards"}, "no key"),
+    ("send_start", "ready", {"method": "browser"}, "no key"),
+    ("send_resume", "sending", {"method": "content_rewards"}, "no key"),
+    ("send_resume", "sending", {"method": "browser", "submit_key": "k"}, "connection"),
+    ("send_resume", "sending", {"submit_key": "k"}, "connection"),
+    ("give_up", "ready", {}, "campaign site"),
+    ("review_ok", "awaiting_confirmation", {}, "campaign site"),
+    ("review_no", "confirmed", {}, "campaign site"),
+    ("review_open", "rejected", {}, "campaign site"),
+    ("send_again", "awaiting_confirmation", {"method": "content_rewards"}, "never goes in twice"),
+    ("send_again", "awaiting_confirmation", {"method": "browser"}, "never goes in twice"),
 ])
 def test_guards_beyond_the_status(db, event, status, fields, problem):
     sub_id = _row(db, status, **fields)

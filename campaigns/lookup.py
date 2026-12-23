@@ -436,7 +436,7 @@ def _links(row, reach) -> list[str]:
 def _shown(uuid: str, row, reach) -> dict:
     facts = json.loads(row["facts"]) if row else {}
     return {"uuid": uuid, "name": row["name"] if row else "", "address": row["address"] if row else sites.campaign_address(uuid),
-            "platforms": facts.get("platforms") or [], "pool": bool(facts.get("pool")), "links": _links(row, reach) if row else [],
+            "platforms": facts.get("platforms") or [], "pool": facts.get("pool"), "links": _links(row, reach) if row else [],
             "reason": "" if uuid else "not_there"}
 
 

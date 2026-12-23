@@ -1143,7 +1143,9 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
     # everything else is imported when one of them is used.
     from server import clipto_api
 
-    app.state.clipto = clipto_api.install(app)
+    app.state.clipto = clipto_api.install(
+        app, db=db, data_dir=data_dir, session_secret=desktop_session, broadcaster=broadcaster,
+        app_version=app_version, watcher=channel_watcher)
     text_updates_api.install(app, runtime=clip_texts, session_secret=desktop_session, broadcaster=broadcaster)
 
     account_runtime = connected_accounts_api.install(
