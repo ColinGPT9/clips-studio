@@ -29,7 +29,7 @@ from pathlib import Path
 from fastapi import Depends, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, field_validator
 
-from core import cancel, in_use
+from core import cancel, in_use, own_files
 from kitty_editor import (
     animations,
     automation,
@@ -188,6 +188,8 @@ def install(app, *, db, data_dir: Path, session_secret: str, broadcaster, config
     guarded = [Depends(guard)]
 
     def publish(event: dict) -> None:
+        if event.get("result") == "saved_to_folder":  # not a new recording for a watched folder
+            own_files.note(event["path"])
         try:
             broadcaster.publish(event)
         except Exception:

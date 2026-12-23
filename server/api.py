@@ -24,9 +24,10 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
-from core import cancel, in_use, queue
+from core import cancel, in_use, own_files, queue
 from core.binaries import ffmpeg, ffprobe
 from core.paths import discard, picked_file, safe_name
+from core.paths import local_video_id as _local_video_id
 from core.state import StateDB
 from server.attachments import VIDEO_SUFFIXES as _ATTACH_VIDEO_SUFFIXES
 from server.events import broadcaster
@@ -258,23 +259,6 @@ _IMAGE_SUFFIXES = (".png", ".jpg", ".jpeg", ".webp")
 # One tuple, shared with AI Chat's "Attach a video" (server/attachments.py),
 # so a file the chat accepts is exactly one Add videos accepts.
 _VIDEO_SUFFIXES = _ATTACH_VIDEO_SUFFIXES
-
-
-def _local_video_id(src: Path, src_stat) -> str:
-    """The video id /videos/local gives a file: its resolved path, size and
-    modified time (picked_file's), so re-importing the same file reuses its
-    downloads/ entry. AI Chat finds an import's job by it, too.
-
-    usedforsecurity=False because this is a naming scheme, not a defence:
-    nothing trusts it, and collisions cost a duplicate import rather than
-    anything worse. Saying so explicitly keeps the security scanners from
-    reading it as a weak digest."""
-    import hashlib
-
-    return "local_" + hashlib.md5(
-        f"{src}|{src_stat.st_size}|{int(src_stat.st_mtime)}".encode(),
-        usedforsecurity=False,
-    ).hexdigest()[:12]
 
 
 class BrandingAssetIn(BaseModel):
@@ -1146,6 +1130,7 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
         interval_minutes=float(config.get("poll_interval_minutes") or 15),
         feed=connected_feed,
         texts=clip_texts,
+        session_secret=desktop_session,
     )
     clip_texts.wake = channel_watcher.wake
     text_updates_api.install(app, runtime=clip_texts, session_secret=desktop_session, broadcaster=broadcaster)
@@ -1465,7 +1450,12 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
     def queue_snapshot():
         d = db()
         try:
-            return queue.snapshot(d)
+            shown = queue.snapshot(d)
+            held = worker.held_jobs(d)
+            for job in shown["queued"]:
+                if job["id"] in held:
+                    job["waiting_for_recording"] = True
+            return shown
         finally:
             d.close()
 
@@ -3188,6 +3178,7 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
                             pass
                         raise HTTPException(400, _cant_save_message(e)) from e
                     exported.append(str(target))
+                    own_files.note(target)
                     # Export all skips it from now on, and Make clips again keeps it,
                     # the star cleared or the learning erased since (StateDB.mark_exported).
                     d.mark_exported(cid)

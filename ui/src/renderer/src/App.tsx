@@ -26,7 +26,7 @@ import UpdateBanner from './components/UpdateBanner'
 import { sendClosingWords } from './lib/closingWords'
 import { activeLocale, t } from './lib/i18n'
 import { api } from './lib/api'
-import type { StudioEvent } from './lib/types'
+import type { AutomationStatus, StudioEvent } from './lib/types'
 import { useEvents } from './lib/useEvents'
 import { panelSide, panelState, rightEdgeTakes, subscribePanel, togglePanel } from './lib/assistantPanel'
 import { useQueueNotifications } from './lib/queueNotifications'
@@ -88,6 +88,11 @@ const PAGE_WHERE: Record<Page, string> = {
 export interface StudioTarget {
   videoId: string
   clipId?: number
+}
+
+/** Channels (while watching is on) and folders (each has its own switch). */
+function watchedNow(s: AutomationStatus): number {
+  return (s.enabled ? s.watching : 0) + (s.folders_watching ?? 0)
 }
 
 /** The clip-updates provider sits above the shell, so the shell's own hooks
@@ -227,14 +232,14 @@ function Shell(): JSX.Element {
   // Mounted at the shell, not on the queue page: the point of a notification
   // is to reach someone who is NOT looking at the queue.
   useQueueNotifications()
-  // How many channels are being watched, for the live dot beside "Watched
-  // channels", so it shows from every page that the PC is on the job.
+  // How many channels and folders are being watched, for the live dot beside
+  // "Watched channels", so it shows from every page that the PC is on the job.
   const [watching, setWatching] = useState(0)
   useEffect(() => {
     const load = (): void => {
       api
         .automation()
-        .then((s) => setWatching(s.enabled ? s.watching : 0))
+        .then((s) => setWatching(watchedNow(s)))
         .catch(() => setWatching(0))
     }
     load()
@@ -250,7 +255,7 @@ function Shell(): JSX.Element {
     if (e.type === 'automation' && !('activity' in e) && !('doing' in e)) {
       api
         .automation()
-        .then((s) => setWatching(s.enabled ? s.watching : 0))
+        .then((s) => setWatching(watchedNow(s)))
         .catch(() => {})
     }
   })

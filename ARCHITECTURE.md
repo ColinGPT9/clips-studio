@@ -259,6 +259,7 @@ clips-studio/
 │   ├── feedback.py             # in-app bug reports + diagnostics
 │   ├── ai_api.py               # Settings → AI: local or cloud, which model
 │   ├── automation.py           # watched channels: new video → clips → publish
+│   ├── folders.py              # watched folders: finished recording → the same
 │   ├── agent.py                # the Ask Clips Kitty assistant
 │   ├── mcp.py                  # the same tools over MCP (stdio)
 │   ├── integrations.py         # streamer tools hand over a finished livestream
@@ -818,6 +819,7 @@ GET    /integrations/streams/{id} its state: waiting for VOD, queued, progress, 
 GET    /integrations/presets      named option bundles for integrations
 GET    /automation  PATCH ...     watched channels: on/off, interval
 GET    /automation/watches        channels watched, their settings, last check
+GET    /automation/folders        folders watched for finished recordings
 GET    /automation/items          what each channel posted, read live from its job
 POST   /automation/items/{id}/publish   publish (or retry) with the watch's settings
 ```
@@ -855,6 +857,10 @@ Integration mechanics:
   - Off until switched on, and it only runs while the backend does. With the opt-in
     "keep watching" setting, closing the window hides it in the tray instead of
     quitting.
+- **Watched folders** (`server/folders.py`, [docs/WATCHED-FOLDERS.md](docs/WATCHED-FOLDERS.md)) are
+  watches with the platform `folder`. A `FolderWatcher` thread lists each folder every 15 seconds,
+  tells a finished recording from one still being written, and makes the app's own copy; the
+  `ChannelWatcher` does the rest. The folder itself is only read, and no campaign is reached from one.
 - Electron spawns the backend as a child process, health-checks `GET /health`, and
   kills it on exit. In development they run separately.
 

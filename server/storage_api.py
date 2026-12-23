@@ -57,6 +57,10 @@ def busy_list(db, *, data_dir, editor_lane=None) -> list[dict]:
             (1 if queue.is_paused(d) else 0,)).fetchone()[0]
     finally:
         d.close()
+    from server import folders
+
+    if folders.copying.is_set():
+        running += 1  # a watched folder's recording is being brought in
     if running + waiting:
         out.append({"what": "jobs", "count": int(running + waiting)})
     if uploads:
