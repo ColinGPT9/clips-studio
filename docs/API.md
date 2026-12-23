@@ -1605,7 +1605,9 @@ A folder is a watch: the answer has the fields of `GET /automation/watches`
 for it as they do for a channel; `PATCH` takes `"name": ""` to clear the
 creator, and refuses `publish.discord_destination_id`. Switching it on again
 lists what is there without clipping it. `GET /automation/watches`, and
-`GET /automation/items` without a `watch_id`, leave folders out.
+`GET /automation/items` without a `watch_id`, leave folders out. `queue` and
+`publish` for a recording answer 403 to a web page. A program that sends no
+`Origin` header is not affected.
 
 `GET /automation/folders/{id}/recordings?already_there=false&limit=50&offset=0`
 returns `{"total": 3, "items": [...]}`, newest first. The items are those of

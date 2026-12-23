@@ -421,6 +421,15 @@ def _chosen_windows(item) -> set[tuple[float, float]] | None:
         return None
 
 
+def _nothing_to_ask(d: StateDB, item) -> bool:
+    """A finished video on "ask first" that has no clips, made none or lost
+    them all. The page has no buttons for it, so nothing waits for an answer.
+    Unless its clips are being made again right now."""
+    return (item["publish_state"] == "ask" and _job_status(d, item) == "done"
+            and not d.clips_for_video(item["video_id"])
+            and d.job_for_video(item["video_id"], ("queued", "running")) is None)
+
+
 def _no_clips_error(outcome: dict) -> str:
     """Why a finished video had no clips to publish, for the item."""
     from core.outcome import rated_out_names
@@ -970,6 +979,8 @@ class ChannelWatcher(threading.Thread):
                 continue
             if item["publish_state"] == "off" and _job_status(d, item) == "done":
                 continue
+            if _nothing_to_ask(d, item):
+                continue
             pending += 1
         available = max(0, watch["max_pending"] - pending)
         admitted, deferred = [], 0
@@ -1151,8 +1162,9 @@ class ChannelWatcher(threading.Thread):
             mode = publish_settings(watch).mode
             # A plugin this job chose to rate or understand the moments didn't
             # run: the clips were made without it, so a person looks first.
+            made = d.clips_for_video(item["video_id"])
             failed = (_steps_failed(d, item, watch)
-                      if item["publish_state"] == "" and mode in ("auto", "ask") else [])
+                      if made and item["publish_state"] == "" and mode in ("auto", "ask") else [])
             names = ", ".join(failed)
             if failed and mode == "auto":
                 d.set_watch_item(
@@ -1173,7 +1185,6 @@ class ChannelWatcher(threading.Thread):
                     fields["publish_error"] = (f"Clips Kitty made these clips without {names}. "
                                                "Check them before you publish.")
                 d.set_watch_item(item["id"], **fields)
-                made = d.clips_for_video(item["video_id"])
                 self._say(
                     f"{_quoted(item['title'])} gave no clips." if not made else
                     f"Clips of {_quoted(item['title'])} are ready"
@@ -1449,8 +1460,10 @@ class ChannelWatcher(threading.Thread):
             return
         from core.paths import cached_source, discard
 
-        for item in d.watch_items(states=("queued",)):
-            if item["source_freed"] or item["publish_state"] not in ("done", "off"):
+        for item in _queued(d):
+            if item["source_freed"]:
+                continue
+            if item["publish_state"] not in ("done", "off") and not _nothing_to_ask(d, item):
                 continue
             if _job_status(d, item) != "done":
                 continue
@@ -1547,6 +1560,7 @@ def install(
     publisher=None,
     clock=time.time,
     texts=None,
+    session_secret: str = "",
 ) -> ChannelWatcher:
     """Add the automation routes to `app`. Returns the watcher for the caller
     to start and stop with the rest of the server.
@@ -1846,7 +1860,7 @@ def install(
         d = db()
         try:
             item = load_item(d, item_id)
-            folders.refuse_web_page(item, request)
+            folders.refuse_web_page(item, request, session_secret)
             if item["state"] not in ("baseline", "skipped", "error"):
                 return view_item(d, item, worker)
             if folders.is_folder(item):
@@ -1875,7 +1889,7 @@ def install(
         d = db()
         try:
             item = load_item(d, item_id)
-            folders.refuse_web_page(item, request)
+            folders.refuse_web_page(item, request, session_secret)
             try:
                 changed = approve_item(d, item)
                 if changed and watcher._texts is not None and getattr(watcher._texts, 'enabled', lambda _: False)(d):

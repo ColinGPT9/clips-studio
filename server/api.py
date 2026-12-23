@@ -1130,6 +1130,7 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
         interval_minutes=float(config.get("poll_interval_minutes") or 15),
         feed=connected_feed,
         texts=clip_texts,
+        session_secret=desktop_session,
     )
     clip_texts.wake = channel_watcher.wake
     text_updates_api.install(app, runtime=clip_texts, session_secret=desktop_session, broadcaster=broadcaster)
