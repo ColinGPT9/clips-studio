@@ -201,11 +201,12 @@ class _Digits:
         self.shapes = shapes
         self.widest = min(0.85, 1.2 * max(shape[-1] for shape in shapes.values()))
 
-    def read(self, shape) -> tuple[int | None, float]:
-        """The digit this shape is, and how sure that is (0 to 1); None when it isn't clearly nearer to one."""
+    def read(self, shape, most: float = 0.55) -> tuple[int | None, float]:
+        """The digit this shape is, and how sure that is (0 to 1); None when
+        it isn't clearly nearer to one, or further than `most` from all."""
         (near, digit), (second, _) = sorted((_apart(shape, known), d) for d, known in self.shapes.items())[:2]
         lead = second - near
-        return (digit, min(1.0, lead / 0.2)) if lead > (0.06 if near < 0.35 else 0.15) and near < 0.55 else (None, 0.0)
+        return (digit, min(1.0, lead / 0.2)) if lead > (0.06 if near < 0.35 else 0.15) and near < most else (None, 0.0)
 
     def fitted(self, looks: list, slash: list | None) -> _Digits:
         """The same digits as a number shows them: a score is often a little
@@ -219,9 +220,10 @@ class _Digits:
         return _Digits({**self.shapes, **{d: _average(shapes) for d, shapes in seen.items() if len(shapes) >= 4}})
 
     def clock(self, marks: list[_Mark], high: int) -> int | None:
-        """The clock's time in seconds from its characters, such as 12:34 or 1:02:33."""
+        """The clock's time in seconds from its characters, such as 12:34 or
+        1:02:33. It taught the digits itself, so they have to fit it well."""
         for group in reversed(_groups(marks, high)):
-            text = "".join(":" if m.colon else "?" if m.shape is None or (d := self.read(m.shape)[0]) is None else str(d)
+            text = "".join(":" if m.colon else "?" if m.shape is None or (d := self.read(m.shape, 0.4)[0]) is None else str(d)
                            for m in group)
             found = _CLOCK.search(text)
             if found:

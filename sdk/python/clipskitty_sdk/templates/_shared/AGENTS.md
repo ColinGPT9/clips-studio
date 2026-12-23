@@ -78,7 +78,7 @@ signals.difference(a, b)                                    # how different two 
 signals.spikes(values, louder_by=6.0, window=30)            # the positions that stand out from what is around them
 signals.stretches(times, gap=1.0, min_length=0.5)           # times joined into (first, last)
 signals.merge(ranges, gap=2.0)                              # ranges joined where they are close
-signals.around(job, start, end, lead=6.0, tail=3.0)         # (start, end), fitted to the clip length the creator chose
+signals.around(job, start, end, lead=6.0, tail=3.0, keep="start")  # (start, end), fitted to the clip length the creator chose
 
 text.said(job, words)                                       # each time a word is said: (start, end, word)
 text.hits(job, moment, words)                               # the words said during a moment

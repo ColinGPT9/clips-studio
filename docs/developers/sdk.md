@@ -245,7 +245,7 @@ Each function takes the job. It needs `ffmpeg` in the manifest's permissions, an
 |---|---|
 | `Region(x, y, w, h)` | A part of the screen as fractions of the frame, 0 to 1: left, top, width, height. `Region.parse("0.30,0.10,0.40,0.10")` reads one from text (commas, spaces or both), and `region.pixels(width, height)` gives `(x, y, w, h)` in whole pixels. A region outside the frame raises `ValueError` with a sentence. |
 | `probe(job)` | `VideoInfo(width, height, fps, duration)`, from FFprobe. A video the file says to show turned (as phones record) is measured turned, the way its frames are read. |
-| `frames(job, fps=4, region=None, size=(32, 8))` | The video's frames, `fps` a second from the start, one `Frame` at a time: `t` (seconds), `width`, `height`, `rgb` (3 bytes a pixel, row by row) and `pixel(x, y)`. `region` keeps only that part of each frame, and `size` shrinks what is kept, which makes each frame quick to check; `size=None` keeps the full size. FFmpeg reads the video once, as the frames are used; stopping early stops it. |
+| `frames(job, fps=4, region=None, size=(32, 8))` | The video's frames, `fps` a second from the start, one `Frame` at a time, each the picture on screen at its time: `t` (seconds), `width`, `height`, `rgb` (3 bytes a pixel, row by row) and `pixel(x, y)`. `region` keeps only that part of each frame, and `size` shrinks what is kept, which makes each frame quick to check; `size=None` keeps the full size. FFmpeg reads the video once, as the frames are used; stopping early stops it. |
 | `jpeg(job, t, max_side=896)` | The frame at `t` seconds as JPEG bytes, shrunk so neither side is over `max_side` (never enlarged), for `local_model.ask(images=...)` |
 | `loudness(job)` | How loud each second is, in LUFS (FFmpeg's `ebur128`): item n is second n, and a silent second is `-70` (`media.SILENCE`). Empty for a video with no sound. |
 | `scene_cuts(job, threshold=0.3)` | The times the picture changes by more than `threshold` (0 to 1, FFmpeg's scene score) |
@@ -264,7 +264,7 @@ It needs nothing of its own: it works on what `media` (or your own code) gives i
 | `spikes(values, louder_by=6.0, window=30)` | The positions in `values` at least `louder_by` above the median of the `window` values around them. For `loudness()`, the positions are seconds and `louder_by` is in dB. |
 | `stretches(times, gap=1.0, min_length=0.5)` | Times joined into `(first, last)` stretches where they are no more than `gap` apart, kept when at least `min_length` long |
 | `merge(ranges, gap=2.0)` | `(start, end)` ranges joined where they overlap or are no more than `gap` apart |
-| `around(job, start, end, lead=6.0, tail=3.0)` | A moment from `lead` seconds before `start` to `tail` after `end`, inside the video, fitted to the job's limits: cut to its longest clip (keeping the start) or made as long as its shortest. Seconds, rounded to 0.01. |
+| `around(job, start, end, lead=6.0, tail=3.0, keep="start")` | A moment from `lead` seconds before `start` to `tail` after `end`, inside the video, fitted to the job's limits: cut to its longest clip (`keep` says whether the `"start"` stays then, or the `"end"`, for a moment whose best part comes last) or made as long as its shortest. Seconds, rounded to 0.01. |
 
 ### `text`: words in what is said
 
