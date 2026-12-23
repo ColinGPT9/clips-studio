@@ -13,10 +13,9 @@ import re
 from collections import Counter
 from dataclasses import dataclass, replace
 from functools import cache
-from statistics import median
 
 LESSONS = 3  # how often the clock must have shown 0 to 9 before its digits are trusted
-WIDE, HIGH = 7, 10  # the cells a digit is compared in
+WIDE, HIGH = 7, 12  # the cells a digit is compared in
 
 
 @dataclass
@@ -99,8 +98,8 @@ def _cells(length: int, count: int) -> list[tuple[int, int]]:
     """`count` stretches of `length` pixels, each a bit longer than its share."""
     out = []
     for n in range(count):
-        a = max(0, round((n - 0.4) * length / count))
-        out.append((a, max(a + 1, min(length, round((n + 1.4) * length / count)))))
+        a = max(0, round((n - 0.5) * length / count))
+        out.append((a, max(a + 1, min(length, round((n + 1.5) * length / count)))))
     return out
 
 
@@ -208,13 +207,14 @@ class _Digits:
         lead = second - near
         return (digit, min(1.0, lead / 0.2)) if lead > (0.06 if near < 0.35 else 0.15) and near < 0.55 else (None, 0.0)
 
-    def fitted(self, looks: list) -> _Digits:
+    def fitted(self, looks: list, slash: list | None) -> _Digits:
         """The same digits as a number shows them: a score is often a little
-        bolder or smaller than the clock. A digit it hasn't shown stays as it is."""
+        bolder or smaller than the clock. A digit it hasn't shown stays as it is,
+        and a slash is no 7."""
         seen: dict[int, list] = {}
         for mark in (m for marks in looks for m in marks if m.shape):
             digit, sure = self.read(mark.shape)
-            if sure > 0.8:
+            if sure > 0.8 and not (slash and _apart(mark.shape, slash) < _apart(mark.shape, self.shapes[digit])):
                 seen.setdefault(digit, []).append(mark.shape)
         return _Digits({**self.shapes, **{d: _average(shapes) for d, shapes in seen.items() if len(shapes) >= 4}})
 
@@ -282,28 +282,19 @@ class Teacher:
         return (self.box.rows[1] - self.box.rows[0]) * self.box.h / self.box.tall  # of a digit, in the video's pixels
 
 
-def learn(box: Box, pieces: list[list[bytes]]) -> Teacher | None:
-    """Learn the digits from one box in these pieces, or None when there is no clock that counts up in it."""
-    best = None
+def learn(box: Box, pieces: list[list[bytes]]) -> list[Teacher]:
+    """Learn the digits from one box in these pieces. Gives the ways of
+    reading it that worked about equally well, the best first, for the
+    numbers to choose from; none when no clock that counts up is in it."""
+    found: list[Teacher] = []
     for way in range(3):
         greys = [[_grey(rgb, way) for rgb in piece] for piece in pieces]
         for rows in _rows([g for piece in greys for g in piece[::6]], box.wide, box.tall):
-            taught = _taught(replace(box, way=way, rows=rows), greys)
-            if taught and (best is None or taught.right > best.right):
-                best, kept = taught, greys
-        if best and best.lessons >= 2 * LESSONS:
+            found += [taught for taught in [_taught(replace(box, way=way, rows=rows), greys)] if taught]
+        if any(taught.lessons >= 2 * LESSONS for taught in found):
             break
-    if best is None:
-        return None
-    moved = True
-    while moved:  # a row more or less at the top or the bottom, for as long as that makes more of the clock readable
-        moved = False
-        for top, bottom in ((1, 0), (0, -1), (-1, 0), (0, 1)):
-            rows = (max(0, best.box.rows[0] + top), min(box.tall, best.box.rows[1] + bottom))
-            taught = _taught(replace(best.box, rows=rows), kept) if rows != best.box.rows else None
-            if taught and taught.right > 1.01 * best.right:
-                best, moved = taught, True
-    return best if best.right >= 10 * LESSONS else None
+    found.sort(key=lambda taught: -taught.right)
+    return [t for t in found if t.right >= max(10 * LESSONS, 0.95 * found[0].right)][:4]
 
 
 def _taught(box: Box, greys: list[list[bytes]]) -> Teacher | None:
@@ -324,8 +315,8 @@ def _taught(box: Box, greys: list[list[bytes]]) -> Teacher | None:
     # A clock that counts down teaches its digits back to front. Most of its seconds are then 60 or more, and unread.
     right = sum(sum(running(clock, 2)) for clock in clocks)
     scale, text = box.h / box.tall, ()
-    if spots:
-        left, end = (median(spot[i] for spot in spots) for i in (0, 1))
+    if spots:  # a 1 is narrower than the other digits: from the widest text, but for a few looks that went wrong
+        left, end = sorted(spot[0] for spot in spots)[len(spots) // 10], sorted(spot[1] for spot in spots)[-1 - len(spots) // 10]
         text = (box.x + (left + end) / 2 * scale, box.y + sum(box.rows) / 2 * scale, (end - left) * scale)
     return Teacher(replace(box, digits=digits), lessons, right, clocks, text)
 
@@ -412,7 +403,7 @@ def _tried(box: Box, way: int, rows: tuple, greys: list[bytes], digits: _Digits,
     slash = _slash(marks, rows[1] - rows[0], digits, parts) if parts > 1 else None
     if parts > 1 and slash is None:
         return box, 0.0
-    box = replace(box, way=way, rows=rows, digits=digits.fitted(marks), slash=slash)
+    box = replace(box, way=way, rows=rows, digits=digits.fitted(marks, slash), slash=slash)
     read = [_number(m, box, parts) for m in marks]
     return box, sum(got[1] for got in read if got and None not in got[0]) / len(greys)
 

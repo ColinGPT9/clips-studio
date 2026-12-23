@@ -173,6 +173,24 @@ def test_frames_read_only_the_region_at_the_rate_asked(video_job):
         media.frames(video_job, fps=0)
 
 
+@pytest.mark.parametrize("rate, pictures", [
+    ("30", {1: [0, 30, 60, 90], 2: [0, 15, 30, 45, 60, 75, 90, 105], 4: [0, 7, 15, 22, 30]}),
+    ("60", {1: [0, 60, 120, 180], 2: [0, 30, 60, 90, 120, 150, 180, 210], 4: [0, 15, 30, 45, 60]}),
+    ("30000/1001", {1: [0, 29, 59, 89], 2: [0, 14, 29, 44, 59, 74, 89, 104], 4: [0, 7, 14, 22, 29]}),
+])
+def test_a_frame_is_the_picture_on_screen_at_its_time(tmp_path, rate, pictures):
+    """Frame n is at n / fps seconds and shows the last picture at or before then, never a later one."""
+    if not (FFMPEG and FFPROBE):
+        pytest.skip("needs FFmpeg and FFprobe")
+    video = tmp_path / "numbered.nut"  # every pixel of picture n is n
+    subprocess.run([FFMPEG, "-v", "error", "-f", "lavfi", "-i", f"color=black:s=32x16:r={rate}:d=3.95",
+                    "-vf", "format=gbrp,geq=r=N:g=N:b=N", "-c:v", "ffv1", str(video)], check=True, timeout=120)
+    job = _job(tmp_path, ["video.read", "ffmpeg"], video={"path": str(video)})
+    for fps, expected in pictures.items():
+        shown = [f.rgb[0] for f in media.frames(job, fps=fps, size=None)]
+        assert shown[:len(expected)] == expected
+
+
 def test_probe_measures_a_turned_video_as_its_frames_are_read(tmp_path, sample):
     """A phone records upright video as a landscape picture plus "turn it by
     90 degrees"; FFmpeg turns each frame, so probe() gives the turned size."""
@@ -287,6 +305,13 @@ def test_around_fits_the_limits_and_the_video(tmp_path):
     assert signals.around(usual, 36, 39) == (30.0, 40.0)  # never past the end
     assert signals.around(job("long", limits={"min_duration": 15, "max_duration": 60}), 36, 39) == (25.0, 40.0)
     assert signals.around(job("short", limits={"max_duration": 12}), 10, 30) == (4.0, 16.0)  # keeps the start
+    # Or the end, for a moment whose best part comes last.
+    assert signals.around(job("short", limits={"max_duration": 12}), 10, 30, keep="end") == (21.0, 33.0)
+    assert signals.around(job("short", limits={"max_duration": 12}), 10, 39, keep="end") == (28.0, 40.0)
+    assert signals.around(usual, 22, 27, keep="end") == (16.0, 30.0)  # one that fits is the same either way
+    assert signals.around(usual, 2, 5, keep="end") == (0.0, 10.0)
+    with pytest.raises(ValueError, match='keep is "start" or "end"'):
+        signals.around(usual, 22, 27, keep="middle")
     assert signals.around(job("no-limits"), 22.333, 27.111) == (16.33, 30.11)
     # Without the video's length (a plugin that reads only the transcript), the end isn't cut.
     assert signals.around(job("words", with_video=False), 38, 39, tail=10) == (32.0, 49.0)
