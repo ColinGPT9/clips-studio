@@ -630,7 +630,7 @@ def record_outcomes(db, clip_id: int, clip, result, *, scheduled_for: str = "",
     `spec` ({title, text, overrides, accounts}) is what the send asked for;
     it is kept per platform (send_spec) for an exact retry.
     """
-    sent = posts.sent_stamp()
+    sent, rows = posts.sent_stamp(), []
     for outcome in result.outcomes:
         fields = {
             "provider": "woopsocial",
@@ -670,7 +670,14 @@ def record_outcomes(db, clip_id: int, clip, result, *, scheduled_for: str = "",
                                                                         outcome.platform),
                 overrides=spec.get("overrides"), accounts=spec.get("accounts"),
                 platform=outcome.platform, plan=spec.get("plan"))
-        db.record_clip_publish(clip_id, outcome.platform, fields)
+        rows.append((outcome.platform, fields))
+    # The platforms of one post as one write: stopped between two of them, the
+    # one left at "sending" would be taken for never sent and posted again
+    # (reconcile_sending leaves out a post another row already names).
+    with db.transaction():
+        for platform, fields in rows:
+            db.record_clip_publish(clip_id, platform, fields)
+    for outcome in result.outcomes:
         if outcome.state == "failed":
             from server import publish_retry
 
@@ -1002,6 +1009,7 @@ def publish_clips(
     resend: dict | None = None,
     keep_plan: dict | None = None,
     from_window: bool = True,
+    caption_lead: str = "",
 ) -> dict:
     """Publish a set of clips, optionally spaced out over time.
 
@@ -1052,6 +1060,9 @@ def publish_clips(
     ("waiting_space") and the retry worker sends it once there is room. A
     person's send kept that way, or kept for a retry (keep_unsent), comes back
     in `waiting`, apart from the `skipped` ones nothing more happens to.
+
+    `caption_lead` ("#ad") opens the caption, so nothing trims it off, and is
+    not said again among the hashtags.
     """
     from datetime import datetime, timedelta
     from datetime import timezone as tz
@@ -1213,8 +1224,12 @@ def publish_clips(
         if lead:
             chosen = {t.lower() for t in lead}
             tags = lead + [t for t in tags if t.lower() not in chosen]
+        if caption_lead:
+            tags = [t for t in tags if t.casefold() != caption_lead.lstrip("#").casefold()]
         if tags:
             text = (text + "\n\n" + " ".join("#" + t for t in tags)).strip()
+        if caption_lead:
+            text = f"{caption_lead} {text}".strip()
         if resend is not None:
             # A retry: the words and title the first send went out with.
             text = str(resend.get("text") or text)
