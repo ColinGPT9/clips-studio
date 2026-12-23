@@ -80,6 +80,7 @@ class ContentRewards:
         self.lock = threading.RLock()
         self.clock = time.time
         self.sites = sites
+        self.person = ""                        # what a person who isn't there chooses: write, read or deny
         self.clients: dict[str, dict] = {}
         self.codes: dict[str, dict] = {}
         self.access: dict[str, dict] = {}       # token -> {connection, until, scopes}
@@ -414,7 +415,8 @@ class _Handler(BaseHTTPRequestHandler):
                 return self._send(e.status, {"error": e.code})
             links = "".join(f'<p><a href="?{html.escape(url.query)}&amp;choose={value}">{word}</a></p>'
                             for value, word in (("write", "Read and write"), ("read", "Read only"), ("deny", "Cancel")))
-            return self._send(200, f"<!doctype html><title>Connect Clips Kitty</title><h1>Connect Clips Kitty</h1>{links}",
+            act = (f"<script>setTimeout(() => location.search += '&choose={cr.person}', 300)</script>" if cr.person else "")
+            return self._send(200, f"<!doctype html><title>Connect Clips Kitty</title><h1>Connect Clips Kitty</h1>{links}{act}",
                               kind="text/html; charset=utf-8")
         if url.path == "/mcp":
             return self._send(405, _error(Refusal("method_not_allowed", 405)))

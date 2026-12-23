@@ -1421,6 +1421,8 @@ Clips Kitty watches a YouTube, Twitch or Kick channel. When the channel posts,
 Clips Kitty queues the video exactly once, like a pasted link, and then
 publishes the clips through WoopSocial, asks first, or leaves them alone,
 depending on the watch's settings. This is what the Watch page in the app uses.
+With [Clipto Mining](CLIPTO-MINING.md) on, a channel's videos also go to the
+creator's open campaign.
 
 Nothing happens until automation is switched on (`PATCH /automation`) and the
 watch is enabled. Watching only happens while Clips Kitty is running. Anything
@@ -1705,10 +1707,37 @@ Returns 409 until the clips exist.
 
 ### Clipto Mining: `/clipto`
 
-For the desktop app itself: internal, may change in any release. The background browser
+For the desktop app itself: internal, may change in any release. What it does for the
+person is in [Clipto Mining](CLIPTO-MINING.md). `GET /automation` says `clipto: true` while
+a watched channel has it on, or posts or links are left after it was turned off.
+
+Every route here except the callback and the two bridge ones needs the
+`X-Clips-Kitty-Session` header. What the person can't do now is answered with 409 and a
+sentence to show. No answer holds an amount of money, or anything of a sign-in but whether
+it holds.
+
+- `GET /clipto/status?wait=5`: `{browser, browsers, problem, signin: {site, api}, signed_in,
+  signed_out, window_open}`. A sign-in half is `ok`, `ended` or empty; `signed_in` needs both.
+  `wait` gives the desktop app up to 5 seconds to say what the PC has.
+- `PATCH /clipto/settings` `{"browser": "chrome" | "msedge"}`.
+- `POST /clipto/try`: starts that browser once without a window. `{problem}`, empty when it works.
+- `POST /clipto/sign-in`: opens the sign-in window at the half that is missing.
+  `GET /clipto/callback` is where that window comes back.
+- `GET /clipto/campaigns?q=`: open campaigns by name or link, the person's own creators first:
+  `{campaigns: [{uuid, address, name, brand, platforms, pool, reason}], problem}`.
+- `POST /clipto/campaigns/add` `{campaign, watch_id?}`: keeps a campaign for its creator's channel.
+  Answers `{watch_id, name}`, or `{channel, name}` when that channel isn't watched yet; `channel` is
+  `null` when the campaign's page names none. Add the channel, then ask again with its id.
+- `GET /watches/{id}/clipto`: `{on, without, links, left, in, cannot, doing, happened}`.
+- `PUT /watches/{id}/clipto` `{on?, without?, agreed?}`: `without` is `nothing` or `normal`, for a
+  video without a campaign. Turning it on needs `agreed: true`, the person's one OK.
+- `POST /watches/{id}/clipto/stop`: after it was turned off, takes the posts that are left off the schedule.
+- `POST /watches/{id}/clipto/forget` `{campaign}`: takes back a campaign the person added.
+
+The background browser
 that joins campaigns runs in the desktop app's main process
 (`ui/src/main/campaignBrowser.ts`), and it fetches its work from the engine the way live
-edits do. Both routes need the second secret it shares with the engine only, and refuse
+edits do. The two bridge routes need the second secret it shares with the engine only, and refuse
 any request with an `Origin` header.
 
 - `POST /clipto/bridge/poll` `{installed, normal, blocked, signin_open, hold}`: which of
