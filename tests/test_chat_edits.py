@@ -892,6 +892,14 @@ def test_a_part_left_out_is_done_after_one_look_back(desk):
     assert "muted" not in out["reply"]
 
 
+def test_the_look_back_never_cuts_a_second_time(desk):
+    """gemma4:e4b cut "10 to 15" again, in the times after the first cut."""
+    edits, screen = desk()
+    again = ("clips_split", {"clipIds": ["rest"], "time": 3})
+    out, _ = chat([say(SPLIT3), say(CUT), say(text="Cut."), say(again, ("clips_remove", {"clipIds": ["rest"]}))], edits.call)
+    assert out["reply"] == WAS_CUT and pieces(screen) == [(0.0, 17.0)] and edits.steps() == 2
+
+
 def test_asking_which_clip_gets_one_note_and_a_real_question_stands(desk):
     edits, screen = desk()
     out, asked = chat([say(text="Which clip? Please give the clip ID."), say(MUTE)], edits.call, message="mute it")

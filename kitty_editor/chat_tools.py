@@ -98,7 +98,7 @@ LINE_WHOLE = ('"It", "this" and "the video" mean the whole video open in the edi
               "clip or part. Its pieces are {ids}; the editing tools take those ids, never the clip's number.")
 LINE_EACH = " For its {what}, call the tool once for each of {ids}, all at once."
 LINE_TITLE = "A title: its words go in style.content, and it starts at 0 unless they say when. Never ask when or how long."
-LINE_CUT = ("To cut or delete a stretch: clips_split at its start and again at its end (not needed at 0 or at the "
+LINE_CUT = ("\"Cut 10 to 15\" means that stretch goes and the rest stays. To cut or delete a stretch: clips_split at its start and again at its end (not needed at 0 or at the "
             "video's end), then clips_remove only the video pieces inside the stretch, with ripple true. For two "
             "stretches: all the splits first, then one clips_remove for the pieces of both. Every time "
             "counts from the start of the whole video, never of a piece; read the new pieces' ids and times in each "

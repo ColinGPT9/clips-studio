@@ -285,10 +285,13 @@ EDIT_CLAIM = re.compile(
     re.IGNORECASE)
 # One look back after an edit, with what the app sees in the project: half of
 # "cut the first 3 seconds and mute it" was left out about one time in two.
+# Never for a second cut: the times have moved, and gemma4:e4b then cut the
+# same stretch again, further on (CUT_MADE).
 # What the model writes after it is never shown.
 DONE_NOTE = ("Done in the editor so far: {done} If their last message asked for something more that is not in this list, or "
              "a stretch was only split and should be gone, call the tools for that now. Never do anything they did not "
              "ask for, and nothing twice. If it is all done, answer: Done.")
+CUT_MADE = "Nothing to change: the cut is already made and the times have moved. Do only what is no cut, or answer: Done."
 SPLIT_NOTE = ("You only split the video, nothing was removed. If they asked for a cut, call clips_remove now for the piece "
               "between. If they only asked for a split, answer: Done.")
 # gemma4:e4b asks for "the clip's ID" about one time in ten, with the one video
@@ -1291,7 +1294,7 @@ def _exchange(messages: list[dict], specs: list[dict], call_tool, ask, model_nam
     steps: list[dict] = []
     plan: dict | None = None
     nudged = checked = acted = False
-    judged = which_nudged = retried = told = False
+    judged = which_nudged = retried = told = cut_made = False
     edits = editing is not None
     first_words = ""            # the reply before one of the app's notes
     wants = None
@@ -1355,6 +1358,7 @@ def _exchange(messages: list[dict], specs: list[dict], call_tool, ask, model_nam
                 done = edit_reply(steps, editing)["reply"]
                 if not told and changed_something(steps) and not edits_refused(steps):
                     told = True
+                    cut_made = any(s.get("tool") == "clips_remove" and _changed(s) for s in steps)
                     entry["action"] = "done_note"
                     log_turn(log_dir, entry)
                     only_split = {s.get("tool") for s in steps if _changed(s)} == {"clips_split"}
@@ -1458,6 +1462,8 @@ def _exchange(messages: list[dict], specs: list[dict], call_tool, ask, model_nam
                 # The same call, refused earlier in this reply: never a second
                 # render with the same answer (review:anim R2, A7).
                 result, structured = SAME_REFUSED + seen, None
+            elif cut_made and name in ("clips_split", "clips_remove"):
+                result, structured = CUT_MADE, None
             else:
                 result, structured = guarded_call(name, args, call_tool)
                 if name not in READ_ONLY and _NOTHING_CHANGED.match(str(result or "").strip()):
