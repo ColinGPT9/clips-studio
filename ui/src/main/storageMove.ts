@@ -19,11 +19,15 @@ import {
   editorDataFolder,
   findOnOtherDrivesAsync,
   fork,
+  forkedFrom,
   judgeFolder,
   movePending,
   movedPrefix,
   moverRunning,
+  olderUnderPartial,
+  partialCopyIn,
   readJournal,
+  readMarker,
   readPointer,
   repoint,
   rewriteRecents,
@@ -306,6 +310,21 @@ async function move(target: string): Promise<Record<string, unknown>> {
   }
 }
 
+/** Before the app starts from `folder` because its own is missing: a move
+ *  into `folder` that stopped part way is taken back first, while
+ *  storage.json still names the missing folder (core/storage_move.py
+ *  forget_partial_in). If that fails, the app still starts: the engine
+ *  forgets such a move at its next start (drop_abandoned). */
+async function clearPartialCopy(h: string, folder: string): Promise<void> {
+  if (!partialCopyIn(readJournal(h), readPointer(h), folder)) return
+  moving = true
+  try {
+    await runMover(['--forget-partial', folder], () => undefined)
+  } finally {
+    moving = false
+  }
+}
+
 /** Folders the page may ask to open: only ones the engine or this process
  *  named (the data folder now, a move's target or old folder). */
 function openable(path: unknown): boolean {
@@ -323,7 +342,10 @@ export function setupStorageMove(options: Deps): void {
   ipcMain.handle('storage:status', async () => {
     const problem = storageProblem()
     const folder = currentFolder()
-    if (problem && folder.pointer) lastFound = await findOnOtherDrivesAsync(folder.pointer)
+    if (problem && folder.pointer) {
+      lastFound = await findOnOtherDrivesAsync(folder.pointer)
+      lastFound.older ??= olderUnderPartial(readJournal(home()), folder.pointer)
+    }
     return {
       problem: problem ? { ...problem, found: lastFound?.found ?? null, older: lastFound?.older ?? null } : null,
       notice,
@@ -425,21 +447,25 @@ export function setupStorageMove(options: Deps): void {
   // files on the missing drive are not touched, and Settings can switch
   // back to them when the drive is plugged in again, and here again after
   // that: from now on they are two libraries.
-  ipcMain.handle('storage:use-older', () => {
+  ipcMain.handle('storage:use-older', async () => {
     const h = home()
     const older = lastFound?.older?.path
+    if (!h || !older || moving) return false
+    await clearPartialCopy(h, older)
     const pointer = currentFolder().pointer
-    if (!h || !older || judgeFolder(older, pointer) !== 'older') return false
-    fork(older)
+    const own = forkedFrom(readMarker(older), pointer) && judgeFolder(older, pointer) === 'other'
+    if (!own && judgeFolder(older, pointer) !== 'older') return false
+    if (!own) fork(older)
     repoint(h, pointer, older)
     if (storageProblem()) return false
     deps?.startChildren()
     return true
   })
 
-  ipcMain.handle('storage:start-empty', () => {
+  ipcMain.handle('storage:start-empty', async () => {
     const h = home()
-    if (!h) return false
+    if (!h || moving) return false
+    await clearPartialCopy(h, join(h, 'data'))
     startEmpty(h, currentFolder().pointer)
     deps?.startChildren()
     return true

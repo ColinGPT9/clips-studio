@@ -49,7 +49,8 @@ fixed were often broken in a way that only showed up on somebody else's machine.
   come back when you use the default folder again, so nothing is downloaded twice. If Clips Kitty
   itself ends during a move, the move stops before it switches; a folder that can't be read stops
   the move and is named; and clips made while you used an older copy are never left out of reach:
-  both libraries can be picked in Settings. (#313)
+  both libraries can be picked in Settings, also when the drive went away while the files were
+  moving back. (#313)
 - **Try again in the voice-over pane makes the voice-over again.** When a voice-over or a redone
   line fails (out of credits, a voice app that closed), Try again beside the message asks for it
   once more with what the pane says now. One press, one request; its tooltip says when that uses

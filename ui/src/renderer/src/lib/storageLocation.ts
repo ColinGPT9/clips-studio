@@ -137,6 +137,10 @@ export function stopText(reason: string | undefined, detail: string | undefined,
       )
     case 'unplugged':
       return fill(t('{drive} was unplugged.'), { drive })
+    case 'source_unplugged': // the drive the files are on now: `detail` is its folder
+      return fill(t('{drive} was unplugged.'), {
+        drive: /^[A-Za-z]:/.test(detail || '') ? (detail || '').slice(0, 2) : t('The drive')
+      })
     case 'in_use':
       return fill(t('A file was in use: {name}. Close other programs and press Carry on.'), {
         name: (detail || '').split('/').pop() || ''

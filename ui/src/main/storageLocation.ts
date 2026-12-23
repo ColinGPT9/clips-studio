@@ -51,6 +51,8 @@ export interface Marker {
   data_id?: string
   created?: string
   generation?: number
+  /** Set when an older copy became a library of its own (fork). */
+  forked_from?: { data_id?: string; generation?: number }
 }
 
 export type Source = 'env' | 'settings' | 'pointer' | 'default'
@@ -184,6 +186,39 @@ export function movePending(journal: Record<string, unknown> | null, pointer: Po
   )
 }
 
+/** Whether `folder` holds the partial copy of a move that stopped part way:
+ *  the mover's PARTIAL_STATES, not a move that switched. Started from as it
+ *  is, it would be a mix of old and half-moved files, and the folder the move
+ *  came from could not be picked again. */
+export function partialCopyIn(
+  journal: Record<string, unknown> | null,
+  pointer: Pointer | null,
+  folder: string
+): boolean {
+  return (
+    !!journal &&
+    ['copying', 'stopped', 'start_failed', 'failed'].includes(String(journal.state)) &&
+    !movePending(journal, pointer) &&
+    typeof journal.target === 'string' &&
+    sameFolder(journal.target, folder)
+  )
+}
+
+/** The older copy to offer when nothing else was found and a move back was
+ *  cut off at its very end: the default folder then carries the new copy's
+ *  marker, and the older copy's own is in the journal until the partial copy
+ *  is removed. */
+export function olderUnderPartial(
+  journal: Record<string, unknown> | null,
+  pointer: Pointer | null
+): { path: string; created?: string } | null {
+  const before = journal?.target_marker_before as Marker | undefined
+  const target = journal?.target
+  if (typeof target !== 'string' || !before || !pointer || !partialCopyIn(journal, pointer, target)) return null
+  if (!pointer.data_id || before.data_id !== pointer.data_id || !existsSync(join(target, 'state.db'))) return null
+  return { path: target, created: before.created }
+}
+
 /** Whether a mover is running for this home: it holds a lock on the first
  *  byte of its lock file for as long as it runs, and Windows then refuses to
  *  read that byte. One is still there when the app ended during a move and
@@ -229,6 +264,12 @@ export interface FindResult {
   older: { path: string; created?: string } | null
 }
 
+/** An older copy that was used before while the drive was away: it has an id
+ *  of its own since (fork), and is offered again the next time. */
+export function forkedFrom(marker: Marker | null, pointer: Pointer | null): boolean {
+  return !!pointer?.data_id && marker?.forked_from?.data_id === pointer.data_id
+}
+
 /** A USB drive that came back under another letter: the same path on every
  *  other letter whose marker has the same data_id AND generation, never one
  *  of the folders the library was moved from. `letters` is for tests. */
@@ -253,8 +294,12 @@ export function findAmong(
   const out: FindResult = { found: null, older: null }
   for (const candidate of [...candidates, ...pointer.previous]) {
     const marker = markerOf(candidate)
-    if (!marker || !pointer.data_id || marker.data_id !== pointer.data_id) continue
     const isPrevious = pointer.previous.some((p) => sameFolder(p, candidate))
+    if (marker && isPrevious && !out.older && forkedFrom(marker, pointer)) {
+      out.older = { path: candidate, created: marker.created }
+      continue
+    }
+    if (!marker || !pointer.data_id || marker.data_id !== pointer.data_id) continue
     const generation = Number(marker.generation ?? 0)
     if (!isPrevious && generation === pointer.generation && !out.found) out.found = candidate
     else if (generation < pointer.generation && !out.older) out.older = { path: candidate, created: marker.created }
