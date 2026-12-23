@@ -97,9 +97,10 @@ SAID_UNDO = "It was taken back in the editor."
 LINE_WHOLE = ('"It", "this" and "the video" mean the whole video open in the editor, listed above: never ask which '
               "clip or part. Its pieces are {ids}; the editing tools take those ids, never the clip's number.")
 LINE_EACH = " For its {what}, call the tool once for each of {ids}, all at once."
-LINE_TITLE = " A title goes at start 0 unless they say when; its words go in style.content."
+LINE_TITLE = "A title: its words go in style.content, and it starts at 0 unless they say when. Never ask when or how long."
 LINE_CUT = ("To cut or delete a stretch: clips_split at its start and again at its end (not needed at 0 or at the "
-            "video's end), then clips_remove only the video pieces inside the stretch, with ripple true. Every time "
+            "video's end), then clips_remove only the video pieces inside the stretch, with ripple true. For two "
+            "stretches: all the splits first, then one clips_remove for the pieces of both. Every time "
             "counts from the start of the whole video, never of a piece; read the new pieces' ids and times in each "
             "result.")
 LINE_ASK = ('If they don\'t say what to change ("make it better"), ask one short question and change nothing.')
@@ -897,10 +898,11 @@ class Edits:
                                            "speed, volume" if SPEED in names and UPDATE in names else
                                            "volume" if UPDATE in names else "",
                                            "mute (muted true)" if UPDATE in names else "") if x)
-            lines.append(LINE_WHOLE.format(ids=each) + (LINE_EACH.format(what=what, ids=each) if what else "")
-                         + (LINE_TITLE if TITLE in names else ""))
+            lines.append(LINE_WHOLE.format(ids=each) + (LINE_EACH.format(what=what, ids=each) if what else ""))
         if SPLIT in names:
             lines.append(LINE_CUT)
+        if TITLE in names:
+            lines.append(LINE_TITLE)
         if why:
             lines.append(LINE_NO_CUT.format(why=why))
         lines.append(LINE_ASK)

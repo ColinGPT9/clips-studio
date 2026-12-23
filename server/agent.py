@@ -303,42 +303,52 @@ TOO_MANY_STEPS = "I stopped there: the rest took too many steps."
 # model gets the tools. "Undo that" is then done by the app (offered as a tool,
 # gemma4:e4b left it out 17 times in 24 in a longer chat), and a reply after an
 # ask for an edit that changed nothing always says so, whatever its wording.
-SORTS = ("undo_more", "undo", "edit", "other")
+SORTS = ("undo", "edit", "other")
 SORT_SYSTEM = (
     "You sort one message a person wrote to the assistant of a video editor. Answer with one word. "
-    "undo: they tell the assistant to take back its last change (undo that, revert it, put it back how it was) and "
-    "nothing else. "
-    "undo_more: they tell it to take back its last change and also to do something else. "
-    "edit: they tell it to do something to the video: cut, change, add, remove, mute or make something, also when it "
-    "did the same before. "
+    "undo: the message says to undo, revert or take back what the assistant did last, or to go back to how it was "
+    "before. "
+    "edit: they tell it to do one or more things to the video: cut, change, add, remove, mute or make something. "
+    "Nothing about undoing. "
     "other: a question, thanks, a greeting, or something that is not about changing this video, like posting it. "
     'Answer as JSON: {"wants": "..."}')
-SORT_FORMAT = {"type": "object", "properties": {"wants": {"type": "string", "enum": list(SORTS)}}, "required": ["wants"]}
-# "How do I undo something?" was sorted as undo: asked once more, only then.
+# Asked only after "undo": gemma4:e4b sorts "how do I undo something?" there
+# too, and one look with all the answers took "cut the start and mute it" for
+# an undo and something more.
 UNDO_SYSTEM = (
-    "A person wrote to the assistant of a video editor. request: they want the assistant to undo its last change now "
-    '("undo that", "can you undo it?", "please go back"). question: they want to know something and nothing should be '
-    'undone now ("how do I undo?", "did you undo it?", "can I undo this later?"). Answer as JSON: {"kind": "..."}')
-UNDO_FORMAT = {"type": "object", "properties": {"kind": {"type": "string", "enum": ["request", "question"]}},
-               "required": ["kind"]}
+    "A person wrote to the assistant of a video editor. Answer with one word. "
+    'undo: they want the assistant to undo its last change now, and nothing else ("undo that", "can you undo it?", '
+    '"please go back"). '
+    'undo_and_more: they want it to undo its last change now and then do something else too ("undo that and mute it"). '
+    "question: they want to know something and nothing should be undone now "
+    '("how do I undo?", "did you undo it?", "can I undo this later?"). '
+    'no_undo: they do not ask to undo anything, they ask for a new change ("cut the start and mute it"). '
+    'Answer as JSON: {"kind": "..."}')
+UNDO_KINDS = {"undo": "undo", "undo_and_more": "undo_more", "question": "other", "no_undo": "edit"}
+
+
+def _one_of(key: str, words) -> dict:
+    return {"type": "object", "properties": {key: {"type": "string", "enum": list(words)}}, "required": [key]}
+
+
 # Longer than the second look's: this call may be the one that loads the model.
 SORT_TIMEOUT = 180
 
 
 def sort_message(message: str, look, elsewhere: bool = False) -> str | None:
-    """One of SORTS, or None when the answer can't be read. `look(prompt,
-    shape)` asks the model; `elsewhere`: the last change was not on the video."""
-    def asked(system: str, shape: dict, key: str, values) -> str | None:
+    """One of SORTS or "undo_more" (undo, then something else); None when the
+    answer can't be read. `look(prompt, shape)` asks the model; `elsewhere`:
+    the last change was not on the video."""
+    def asked(system: str, key: str, words) -> str | None:
         text = look([{"role": "system", "content": system},
-                     {"role": "user", "content": f"The person wrote:\n{str(message or '')[:1500]}"}], shape)
-        m = re.search(rf'"{key}"\s*:\s*"(' + "|".join(values) + r')"', text or "")
+                     {"role": "user", "content": f"The person wrote:\n{str(message or '')[:1500]}"}], _one_of(key, words))
+        m = re.search(rf'"{key}"\s*:\s*"(' + "|".join(words) + r')"', text or "")
         return m.group(1) if m else None
 
-    wants = asked(SORT_SYSTEM, SORT_FORMAT, "wants", SORTS)
-    if wants in ("undo", "undo_more") and (
-            elsewhere or asked(UNDO_SYSTEM, UNDO_FORMAT, "kind", ("request", "question")) != "request"):
-        return "other"
-    return wants
+    wants = asked(SORT_SYSTEM, "wants", SORTS)
+    if wants != "undo":
+        return wants
+    return "other" if elsewhere else UNDO_KINDS.get(asked(UNDO_SYSTEM, "kind", UNDO_KINDS))
 
 
 def fold_edits(history: list[dict], names) -> tuple[list[dict], str]:

@@ -839,10 +839,11 @@ def test_undo_never_reaches_back_past_a_change_somewhere_else(desk):
 
 @pytest.mark.parametrize(("answers", "elsewhere", "wants"), [
     (['{"wants": "edit"}'], False, "edit"), (['```json\n{"wants":"other"}```'], False, "other"), (["edit"], False, None),
-    (['{"wants": "undo"}', '{"kind": "request"}'], False, "undo"),
-    (['{"wants": "undo_more"}', '{"kind": "request"}'], False, "undo_more"),
+    (['{"wants": "undo"}', '{"kind": "undo"}'], False, "undo"),
+    (['{"wants": "undo"}', '{"kind": "undo_and_more"}'], False, "undo_more"),
     (['{"wants": "undo"}', '{"kind": "question"}'], False, "other"),       # "how do I undo?"
-    (['{"wants": "undo"}', "hm"], False, "other"),
+    (['{"wants": "undo"}', '{"kind": "no_undo"}'], False, "edit"),
+    (['{"wants": "undo"}', "hm"], False, None),
     (['{"wants": "undo"}'], True, "other")])            # the last change was a post, not the video
 def test_what_a_message_asks_of_the_video(answers, elsewhere, wants):
     left = list(answers)
