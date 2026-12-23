@@ -45,7 +45,7 @@ def renderer_for(config: dict):
 
 
 def _clip_name(candidate) -> str:
-    return f"clip_{int(candidate.start):05d}-{int(candidate.end):05d}.mp4"
+    return f"{candidate.file_stem}.mp4"
 
 
 def _candidate_dict(candidate) -> dict:

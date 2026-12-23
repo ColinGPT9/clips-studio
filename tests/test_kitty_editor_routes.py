@@ -1408,3 +1408,15 @@ def test_a_clip_with_an_old_free_track_opens_without_music(env, capsys):
     said = [line for line in capsys.readouterr().out.splitlines() if "free music" in line]
     assert said == ['Kitty editor: The free music "music-roof-tops" no longer comes with Clips Kitty, '
                     "so the project has no music"]
+
+
+def test_a_project_of_a_clip_made_again_says_its_own_layout(env):
+    """Processed again with Two people, a clip's older project still shows
+    the layout it was made with, not the new file's."""
+    clip_id = env.clip()
+    project = env.open({"kind": "clip", "clip_id": clip_id})
+    before = env.get(f"/editor/projects/{project['id']}").json()["layout"]
+    Path(env.row(clip_id)["path"]).write_bytes(b"made again with both people on screen")
+    env.db.set_clip(clip_id, render_opts=json.dumps({"two_people": {"v": 1, "boxes": [{}]}}))
+    after = env.get(f"/editor/projects/{project['id']}").json()
+    assert before["crop"] == "track" and after["clip_changed"] is True and after["layout"] == before

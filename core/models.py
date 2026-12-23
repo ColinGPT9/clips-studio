@@ -62,6 +62,16 @@ class ClipCandidate:
     trending: bool = False  # names a creator/celebrity or discusses drama/trending
     subscores: dict | None = None
 
+    # Its file's name (no suffix) when another clip has the usual one
+    # (core/pipeline.py _name_files); not a field, so no render PC sees it.
+    file_name = ""
+
+    @property
+    def file_stem(self) -> str:
+        """What its video file is called, from its whole seconds: a run that
+        makes it again writes over the old file instead of piling up."""
+        return self.file_name or f"clip_{int(self.start):05d}-{int(self.end):05d}"
+
     @property
     def duration(self) -> float:
         return self.end - self.start

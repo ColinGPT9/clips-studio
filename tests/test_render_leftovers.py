@@ -144,3 +144,9 @@ def test_the_pipeline_never_fails_over_leftovers(tmp_path, monkeypatch):
 
     monkeypatch.setattr(housekeeping, "clear_render_leftovers", boom)
     pipeline._clear_render_leftovers(tmp_path, tmp_path)
+
+
+def test_the_leftovers_of_a_second_clip_in_the_same_seconds_go_too():
+    match = housekeeping._RENDER_SCRATCH.match
+    assert match("clip_00179-00199-2.source.mp4") and match("clip_00179-00199-2.ass")
+    assert not match("clip_00179-00199-2.mp4")
