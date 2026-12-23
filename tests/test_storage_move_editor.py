@@ -687,6 +687,86 @@ def test_a_voice_deleted_on_the_other_drive_stays_deleted(home, tmp_path):  # no
     assert (editor / "voices" / "me.wav").is_file()
 
 
+def _link_folder(folder: Path, to: Path) -> None:
+    """A folder link: a junction on Windows, which needs no rights."""
+    if WINDOWS:
+        import _winapi
+
+        _winapi.CreateJunction(str(to), str(folder))
+    else:
+        folder.symlink_to(to, target_is_directory=True)
+
+
+@pytest.mark.parametrize("gone", ["deleted", "linked", "deleted while stopped"])
+def test_the_editors_usual_files_stay_without_the_drives_own_folder(home, tmp_path, gone):  # noqa: F811
+    data, away, other = home / "data", tmp_path / "E", tmp_path / "other"
+    make_library(data)
+    editor = make_editor(home)
+    (editor / "voices" / "old one").mkdir()
+    (editor / "voices" / "old one" / "voice.wav").write_bytes(b"old one")
+    move_all(home, data, away)
+    kept, files = _both(data, editor), _tree(editor)
+    drives = away / "editor-data"
+    if gone == "linked":
+        drives.rename(other)
+        (other / "voices" / "new.wav").write_bytes(b"made since")
+        _link_folder(drives, other)
+        linked = _tree(other)
+    elif gone == "deleted":
+        shutil.rmtree(drives)
+        assert storage_move.editor_folder_in_use(away, home) == editor
+    else:  # a deleted voice is set aside, then the whole folder goes
+        shutil.rmtree(drives / "voices" / "old one")
+        _cut_off_move_back(home, away, data, "verify")
+        assert not (editor / "voices" / "old one").exists()
+        shutil.rmtree(drives)
+    # Stopped: the app runs on from the drive with the usual editor folder.
+    _cut_off_move_back(home, away, data, "verify")
+    assert _tree(editor) == files
+    storage_move.forget_partial(home)
+    assert _both(data, editor) == kept
+    # Stopped and carried on.
+    _cut_off_move_back(home, away, data, "verify")
+    result = move_all(home, away, data)
+    assert _tree(editor) == files and paths.read_pointer(home)["path"] == str(data)
+    if gone == "linked":  # not followed, but said, and nothing in it is touched
+        assert "editor-data" in result["not_moved"] and _tree(other) == linked
+
+
+@pytest.mark.parametrize("finished", [True, False])
+@pytest.mark.parametrize("linked", ["the folder", "one folder in it"])
+def test_a_link_the_person_made_for_the_editors_folder_stays(home, tmp_path, linked, finished):  # noqa: F811
+    data, away, own = home / "data", tmp_path / "E", tmp_path / "own"
+    make_library(data)
+    editor = make_editor(home)
+    link = editor if linked == "the folder" else editor / "logs"
+    (editor / "logs" / "deep").mkdir(parents=True)
+    (editor / "logs" / "deep" / "old.log").write_text("old", encoding="utf-8")
+    if linked == "the folder":
+        link.rename(own)
+        _link_folder(link, own)
+    move_all(home, data, away)
+    if linked != "the folder":  # linked after the move, so its files are in the list
+        link.rename(own)
+        _link_folder(link, own)
+    before, kept = _tree(own), _both(data, editor)
+    shutil.rmtree(away / "editor-data" / "logs")  # every file of one folder has gone there
+
+    def link_is_there():
+        return storage_move._is_link_or_junction(link) and storage_move.same_folder(storage_move._readlink(str(link)), own)
+
+    _cut_off_move_back(home, away, data, "verify")
+    assert link_is_there() and own.is_dir()
+    assert not (own / ("logs/deep" if linked == "the folder" else "deep")).exists()
+    if finished:
+        move_all(home, away, data)
+        assert link_is_there() and (editor / "voices" / "me.wav").is_file()
+        assert linked != "the folder" or (own / "voices" / "me.wav").is_file()
+    else:
+        storage_move.forget_partial(home)
+        assert link_is_there() and _tree(own) == before and _both(data, editor) == kept
+
+
 @pytest.mark.skipif(not WINDOWS, reason="junctions are a Windows case")
 def test_a_target_inside_a_linked_editor_folder_is_refused(home, tmp_path):  # noqa: F811
     import _winapi
