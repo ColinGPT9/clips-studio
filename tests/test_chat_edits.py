@@ -900,6 +900,29 @@ def test_the_look_back_never_cuts_a_second_time(desk):
     assert out["reply"] == WAS_CUT and pieces(screen) == [(0.0, 17.0)] and edits.steps() == 2
 
 
+def test_a_second_stretch_is_never_split_in_the_times_from_before_the_cut(desk):
+    """"5 to 8 and 12 to 14" took out 15 to 17: the first cut had moved the times."""
+    edits, screen = desk()
+    for call in (SPLIT3, CUT):
+        edits.call(*call)
+    left = chat_tools.main_pieces(edits.window.view)[0]["id"]
+    text, structured = edits.call("clips_split", {"clipIds": [left], "time": 12})
+    assert chat_tools.MOVED in text and structured["said"].endswith(chat_tools.MOVED_PLAIN) and pieces(screen) == [(0.0, 17.0)]
+
+
+def test_a_split_without_the_removal_is_looked_back_on_also_beside_another_edit(desk):
+    edits, screen = desk()
+    out, asked = chat([say(SPLIT3), say(MUTE), say(text="Cut and muted."), say(CUT)], edits.call,
+                      message="cut the first 3 seconds and mute it")
+    assert agent.NOT_REMOVED in str(asked) and pieces(screen) == [(0.0, 17.0)] and "Cut out 0-3 s." in out["reply"]
+
+
+def test_a_wrong_tool_name_is_not_told_once_the_right_one_worked():
+    wrong = {"tool": "clips_speed", "arguments": {}, "result": "There is no tool called clips_speed."}
+    right = {"tool": "clip_speed", "arguments": {}, "result": "The speed was changed."}
+    assert agent.edits_refused([wrong, right]) == [] and agent.edits_refused([wrong]) == [wrong["result"]]
+
+
 def test_asking_which_clip_gets_one_note_and_a_real_question_stands(desk):
     edits, screen = desk()
     out, asked = chat([say(text="Which clip? Please give the clip ID."), say(MUTE)], edits.call, message="mute it")

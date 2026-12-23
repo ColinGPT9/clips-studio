@@ -294,6 +294,9 @@ DONE_NOTE = ("Done in the editor so far: {done} If their last message asked for 
 CUT_MADE = "Nothing to change: the cut is already made and the times have moved. Do only what is no cut, or answer: Done."
 SPLIT_NOTE = ("You only split the video, nothing was removed. If they asked for a cut, call clips_remove now for the piece "
               "between. If they only asked for a split, answer: Done.")
+# "Cut the first 3 seconds and mute it": split and muted, the piece forgotten.
+NOT_REMOVED = (" The video was split, but nothing was removed. If they asked for a cut, call clips_remove now for that "
+               "piece, and do what else they asked for the whole video.")
 # gemma4:e4b asks for "the clip's ID" about one time in ten, with the one video
 # they can mean open in front of them.
 WHICH_NUDGE = ("They mean the whole video open in the editor; you have its pieces. If they said what to change, do it "
@@ -661,6 +664,8 @@ def edits_refused(steps: list[dict]) -> list[str]:
         if _refused(s) and s.get("tool") not in worked and not (
                 s.get("tool") == "clips_split" and "clips_remove" in worked):
             text = str(s.get("result") or "").strip()
+            if worked and text.startswith("There is no tool called"):       # a wrong name, then the right one
+                continue
             if not text.startswith((SAME_REFUSED, "Nothing to change")):    # said with the first, or no refusal
                 out.append(text.removeprefix("That was refused: "))
     return list(dict.fromkeys(out))
@@ -1361,8 +1366,11 @@ def _exchange(messages: list[dict], specs: list[dict], call_tool, ask, model_nam
                     cut_made = any(s.get("tool") == "clips_remove" and _changed(s) for s in steps)
                     entry["action"] = "done_note"
                     log_turn(log_dir, entry)
-                    only_split = {s.get("tool") for s in steps if _changed(s)} == {"clips_split"}
-                    messages.append({"role": "user", "content": SPLIT_NOTE if only_split else DONE_NOTE.format(done=done)})
+                    ran = {s.get("tool") for s in steps if _changed(s)}
+                    note = SPLIT_NOTE if ran == {"clips_split"} else DONE_NOTE.format(done=done)
+                    if "clips_split" in ran and "clips_remove" not in ran and note != SPLIT_NOTE:
+                        note += NOT_REMOVED
+                    messages.append({"role": "user", "content": note})
                     continue
                 entry["action"] = "edit_reply"
                 log_turn(log_dir, entry)

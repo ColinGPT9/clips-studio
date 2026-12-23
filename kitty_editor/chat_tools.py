@@ -83,6 +83,9 @@ NOT_SOUND = ("AI Chat can't change that setting, only the volume and the sound o
              "rest.")
 NOT_VOLUME = "The volume can be from 0 to 400%."
 NOT_SPEED = "The speed can be from 0.0625x to 16x."
+MOVED = ("A stretch is cut out already, so every time after it has moved. No more splits in this reply: do only what is no "
+         "cut, or answer: Done.")
+MOVED_PLAIN = "Only the cut above was made. Ask for the next one now, in the video's new times."
 NO_PIECES = "No piece was named, so nothing was removed."
 SAME = "Nothing to change: it is already so."
 NO_PICTURE = "There is no video on this timeline to cut."
@@ -563,6 +566,10 @@ class Window:
         left = loose(self.view)
         if left:
             raise No(NOT_CUT.format(what=_named(left, self.view, self.languages)))
+        if op == "splitClips" and self.cuts:
+            # gemma4:e4b goes on in the old times ("5 to 8 and 12 to 14" took
+            # out 15 to 17): the wrong stretch is worse than one cut fewer.
+            raise No(MOVED, MOVED_PLAIN)
         end = new_end = max(_end(c) for c in pieces)
         if op == "splitClips":
             at = float(command.get("time") or 0.0)
