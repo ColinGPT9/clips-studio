@@ -1192,7 +1192,7 @@ class ChannelWatcher(threading.Thread):
         # again keeps them meanwhile, and can't start while it's sending.
         ids = [r[0] for r in d.conn.execute("SELECT id FROM clips WHERE video_id = ?", (item["video_id"],))]
         with in_use.holding(ids):
-            if item["clipto_state"] == "campaign":
+            if _of_campaign(item):
                 from server import clipto
 
                 return clipto.publish(self, d, item, watch)
