@@ -55,10 +55,10 @@ class Page:
     """One per engine. Every method is safe to call from any thread."""
 
     def __init__(self, db, data_dir, *, bridge: Bridge, look: lookup.Lookup, broadcaster, port: int, http=None,
-                 clock=time.time, sleep=time.sleep):
+                 wake=None, clock=time.time, sleep=time.sleep):
         self._db, self._dir, self._bridge, self._look = db, Path(data_dir), bridge, look
         self._broadcaster, self._port, self._http = broadcaster, int(port), http or cr.Http()
-        self._clock, self._sleep = clock, sleep
+        self._wake, self._clock, self._sleep = wake or (lambda: None), clock, sleep
         self._pending = PendingSignIns()
         self._lock = threading.Lock()
         self._works: dict[str, bool] = {}       # browser: whether it started here
@@ -243,6 +243,8 @@ class Page:
 
     def happened(self, d: StateDB, watch_id: int) -> list[dict]:
         """The newest things that became of this channel's videos."""
+        from server import clipto
+
         out = []
 
         def add(at: float, what: str, campaign: str = "", address: str = "", detail: str = "", **more) -> None:
@@ -257,8 +259,10 @@ class Page:
                 add(_at(c["ended_at"]), "ended", c["name"], address)
         for i in d.conn.execute("SELECT i.*, c.name, c.site_id FROM watch_items i LEFT JOIN campaigns c "
                                 "ON c.id = i.clipto_campaign_id AND c.site != '' WHERE i.watch_id = ? "
-                                "AND i.clipto_state IN ('skipped', 'ended')", (watch_id,)):
-            add(_at(i["updated_at"]), "skipped", i["name"] or "", sites.campaign_address(i["site_id"]) if i["site_id"] else "",
+                                "AND (i.clipto_state = 'skipped' OR i.clipto_state IN ('ended', 'normal') AND i.clipto_note != '')", (watch_id,)):
+            if i["clipto_state"] == "ended" and i["clipto_note"] == clipto.ENDED:
+                continue        # the campaign's own line says it
+            add(_at(i["updated_at"]), "normal" if i["clipto_state"] == "normal" else "skipped", i["name"] or "", sites.campaign_address(i["site_id"]) if i["site_id"] else "",
                 i["clipto_note"] or i["reason"], title=i["title"], url=i["url"])
         for s in d.conn.execute("SELECT s.*, c.name, c.site_id, c.facts FROM campaign_submissions s "
                                 "JOIN campaigns c ON c.id = s.campaign_id AND c.site != '' JOIN watch_items i "
@@ -300,6 +304,7 @@ class Page:
             from server import clipto
 
             clipto.switch_off(d, watch)
+        self._wake()
         self.tell()
 
     def stop_these(self, d: StateDB, watch) -> None:
@@ -307,6 +312,7 @@ class Page:
         from server import clipto
 
         clipto.stop_these(d, watch)
+        self._wake()
         self.tell()
 
     # ---- by campaign ------------------------------------------------------------------
@@ -333,7 +339,7 @@ class Page:
             raise Refused("That isn't a campaign on Content Rewards.")
         one = lookup.Found(uuid)
         try:
-            self._look.read(one)
+            self._look.read(one, self._look.reach_address(d, uuid))
         except lookup.Unreachable as e:
             raise Refused(rules.REASONS["none"] if e.why == "gone" else CANT_REACH) from None
         watch = d.get_watch(watch_id) if watch_id else None

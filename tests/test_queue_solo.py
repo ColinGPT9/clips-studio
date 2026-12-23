@@ -66,3 +66,19 @@ def test_the_worker_asks_for_it():
     source = (Path(__file__).resolve().parent.parent / "server" / "jobs.py").read_text(encoding="utf-8")
     assert "alone = queue.solo(db) if queue.is_paused(db) else None" in source
     assert "db.claim_next_job(skip=LAYOUT_JOBS, ids=alone)" in source
+
+
+def test_the_channel_does_not_say_the_queue_holds_it(tmp_path):
+    import pytest
+
+    pytest.importorskip("fastapi")
+    from server import automation
+
+    d = _db(tmp_path)
+    queue.enqueue(d, "process", {"url": "u"}, video_id="theirs")
+    watch = d.insert_watch("twitch", "moonpetal", name="Moonpetal")
+    d.insert_watch_item("v1", watch_id=watch, state="queued", job_id=queue.enqueue(d, "process", {"url": "mine"}, video_id="v1"))
+    row = d.watch_items(watch_id=watch)[0]
+    assert automation.view_item(d, row, None)["queue_paused"] is True
+    queue.allow_solo(d, row["job_id"])
+    assert automation.view_item(d, row, None)["queue_paused"] is False

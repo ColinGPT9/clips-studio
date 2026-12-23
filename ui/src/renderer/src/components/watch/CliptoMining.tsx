@@ -90,6 +90,8 @@ function eventText(e: CliptoEvent): { text: string; tone: string } {
       return { text: t('Not in') + why, tone: 'text-error' }
     case 'ended':
       return { text: t('The campaign ended'), tone: 'text-muted' }
+    case 'normal':
+      return { text: t('Goes out as a normal clip') + why, tone: 'text-muted' }
     default:
       return { text: t('Skipped') + why, tone: 'text-muted' }
   }
