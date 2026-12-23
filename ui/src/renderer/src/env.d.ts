@@ -32,6 +32,8 @@ interface StorageMoveResult {
   target?: string
   clips?: number
   not_moved?: string[]
+  /** The folder with copied files that were gone from the library at Carry on. */
+  kept?: string
 }
 
 /** What the main process reports about updates. */

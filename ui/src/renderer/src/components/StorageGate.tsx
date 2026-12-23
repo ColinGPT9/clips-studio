@@ -14,6 +14,7 @@ import {
   closeMove,
   filesText,
   gb,
+  keptText,
   leftText,
   localDay,
   moveState,
@@ -147,6 +148,7 @@ function Finished(): JSX.Element {
         <p className="text-xs text-muted">
           {t('Only files that were copied and checked are removed. Anything changed since the move is kept.')}
         </p>
+        {move.result?.kept && <p className="text-xs break-words">{keptText(move.result.kept)}</p>}
         {note && <p className="text-xs">{note}</p>}
         <div className="flex gap-2">
           {!note && (

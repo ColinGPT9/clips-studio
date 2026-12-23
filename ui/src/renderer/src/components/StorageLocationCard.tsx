@@ -10,6 +10,7 @@ import {
   durationText,
   gb,
   isNoSpace,
+  keptText,
   localDay,
   refusalText,
   startMove,
@@ -370,6 +371,9 @@ export default function StorageLocationCard(): JSX.Element | null {
             {t('Open old copy')}
           </button>
         </div>
+      )}
+      {move?.state === 'done' && move.kept && !answer && (
+        <p className="text-xs text-muted break-words">{keptText(move.kept)}</p>
       )}
 
       <div aria-live="polite" className="space-y-2">

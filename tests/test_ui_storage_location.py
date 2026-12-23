@@ -485,10 +485,9 @@ def _node_module(tmp_path, body: str, env=None):
     return json.loads(r.stdout)
 
 
-@pytest.mark.parametrize("case", ["open", "failed", "stop", "gone"])
-def test_a_move_starts_only_once_the_editor_has_left(tmp_path, home, case):
-    """storageMove.ts itself, with stand-ins for Electron, the engine and the
-    mover: an editor still there could save after its files were copied."""
+def _storage_move_module(tmp_path, spawn: str) -> str:
+    """storageMove.ts itself, with stand-ins for Electron and the mover: its
+    address for an import."""
     stubs = {
         "electron": "export const app = { isPackaged: false, getAppPath: () => 'x', getPath: () => 'x' };"
                     "export const BrowserWindow = {}, dialog = {}, shell = {};"
@@ -496,8 +495,7 @@ def test_a_move_starts_only_once_the_editor_has_left(tmp_path, home, case):
                     "export const ipcMain = { handle: (n, f) => { globalThis.handlers[n] = f } };",
         "./editor": "export const editorConfigFolders = () => [];",
         "./pickerFolders": "export const moveRememberedFolders = async () => {};",
-        "node:child_process": "export const spawn = () => { globalThis.log.push('mover');"
-                              " return { on: (e, f) => { if (e === 'exit') setTimeout(() => f(1), 0) } } };",
+        "node:child_process": spawn,
     }
     source = (MAIN / "storageMove.ts").read_text(encoding="utf-8")
     for n, (name, text) in enumerate(stubs.items()):
@@ -507,6 +505,14 @@ def test_a_move_starts_only_once_the_editor_has_left(tmp_path, home, case):
     source = source.replace("from './storageLocation'", "from './storageLocation.ts'")
     (tmp_path / "storageMove.ts").write_text(source, encoding="utf-8")
     shutil.copyfile(MODULE, tmp_path / MODULE.name)
+    return json.dumps((tmp_path / "storageMove.ts").as_uri())
+
+
+@pytest.mark.parametrize("case", ["open", "failed", "stop", "gone"])
+def test_a_move_starts_only_once_the_editor_has_left(tmp_path, home, case):
+    """An editor still there could save after its files were copied."""
+    module = _storage_move_module(tmp_path, "export const spawn = () => { globalThis.log.push('mover');"
+                                  " return { on: (e, f) => { if (e === 'exit') setTimeout(() => f(1), 0) } } };")
     cancel = home / "storage-move.cancel"
     cancel.write_text("left by an earlier move", encoding="utf-8")
     close = {"open": "return false", "failed": "throw new Error('no answer')", "gone": "return true",
@@ -514,7 +520,7 @@ def test_a_move_starts_only_once_the_editor_has_left(tmp_path, home, case):
     got = _node_module(tmp_path, f"""
       globalThis.handlers = {{}}; globalThis.log = []; const log = globalThis.log;
       globalThis.fetch = async (url) => {{ log.push(url.split('/').pop()); return {{ ok: true, json: async () => ({{}}) }} }};
-      const m = await import({json.dumps((tmp_path / 'storageMove.ts').as_uri())});
+      const m = await import({module});
       m.setupStorageMove({{ window: () => null, apiPort: 1, secret: 's', editorExporting: async () => false,
         startChildren: () => log.push('start'), stopChildren: () => log.push('stop'),
         closeEditor: async (...waits) => {{ log.push(waits); {close} }} }});
@@ -528,6 +534,26 @@ def test_a_move_starts_only_once_the_editor_has_left(tmp_path, home, case):
         assert got["result"] == {"result": "stopped", "reason": "cancelled" if case == "stop" else "editor_open"}
         assert not cancel.exists()
     assert "case 'editor_open':" in _src("lib/storageLocation.ts")
+
+
+@pytest.mark.parametrize("kept", ["", "E:/x/Saved from a stopped move"])
+def test_the_finished_screen_is_told_where_files_were_kept(tmp_path, home, kept):
+    said = json.dumps({"result": "switched", "clips": 2, "not_moved": [], "kept": kept}) + "\n"
+    module = _storage_move_module(tmp_path, f"""
+      export const spawn = () => ({{ stdout: {{ setEncoding() {{}}, on: (e, f) => f({json.dumps(said)}) }},
+        on: (e, f) => {{ if (e === 'exit') setTimeout(() => f(0), 0) }} }});""")
+    got = _node_module(tmp_path, f"""
+      globalThis.handlers = {{}};
+      globalThis.fetch = async () => ({{ ok: true, json: async () => ({{ path: 'E:/x', status: 'ok', clips: 2 }}) }});
+      const m = await import({module});
+      m.setupStorageMove({{ window: () => null, apiPort: 1, secret: 's', editorExporting: async () => false,
+        startChildren() {{}}, stopChildren() {{}}, closeEditor: async () => true }});
+      return await handlers['storage:move'](null, 'E:/x')""", {**os.environ, paths.STORAGE_HOME_ENV: str(home)})
+    assert got["result"] == "done" and got["kept"] == kept
+    # One plain sentence, and only when something was put there.
+    assert "{move.result?.kept && " in _src("components/StorageGate.tsx")
+    assert "move.kept && " in _src("components/StorageLocationCard.tsx")
+    assert "'Files that were no longer in your library are kept in {folder}.'" in _src("lib/storageLocation.ts")
 
 
 def test_closing_the_editor_says_whether_it_has_left(tmp_path):

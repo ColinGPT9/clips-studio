@@ -26,8 +26,8 @@ the partial copy" deletes only what the mover wrote (listed, before each file
 is written, in <target>/.clips-kitty-move-written.jsonl). A file of a kept
 older copy that a move back replaces is set aside first and put back then.
 Neither deletes what may be the last copy: a file the library in use reaches
-stays, and when the folder it was copied from is gone, what was copied is
-kept beside the library (KEPT_NAME).
+stays, and a copied file whose original is gone (or the whole folder it was
+in) is kept beside the library (KEPT_NAME).
 
 Clips Kitty Editor's own large files (its models, voices and sounds, in
 %LOCALAPPDATA%\\com.clipskitty.editor) move too, into <new>\\editor-data, and
@@ -68,7 +68,7 @@ SETTINGS_AFTER = ".after-move"
 SETTINGS_BEFORE = ".before-move"
 # Files of an older copy that this move replaced, until the move is done.
 ASIDE_NAME = ".clips-kitty-move-aside"
-# What removing a partial copy keeps, in a folder people can open.
+# What Carry on and Remove the partial copy keep, in a folder people can open.
 KEPT_NAME = "Saved from a stopped move"
 OWN_FILES = {MANIFEST_NAME, WRITTEN_NAME, ASIDE_NAME, paths.MARKER_NAME}
 
@@ -922,6 +922,22 @@ def links_from(data_dir, home) -> list[str]:
     return folders[own:]
 
 
+def links_not_moved(journal) -> list[str]:
+    """Where the links lead that a move could not make in the new folder (an
+    exFAT drive, a folder in their place): what is there was not copied, so an
+    old copy's files there may be the only ones."""
+    out = []
+    for copy in (journal, *(journal.get("earlier") or [])):
+        manifest = paths.read_json(Path(copy.get("target") or "") / MANIFEST_NAME) or {}
+        for rel in manifest.get("not_moved") or []:
+            places = [Path(copy.get("source") or "") / rel]
+            places += [Path(p) / rel[len(r) + 1:] for p, r in copy.get("extras") or [] if rel.startswith(r + "/")]
+            for at in filter(_is_link_or_junction, places):
+                to = os.path.realpath(at)
+                out += [to, *links_from(to, None)]
+    return out
+
+
 def in_use(path, data_dir, home, linked=()) -> bool:
     """Whether `path` is in the folder the app uses now, or in the editor's,
     or in one of `linked` (links_from): never removed with an old copy (a move
@@ -1474,22 +1490,24 @@ def _move(source, target, home, settings, emit, extras, cancel, journal, data_id
     written_log = target / WRITTEN_NAME
     written = _read_written(written_log)
     _drop_scratch(target)
-    if not to_default:
-        # The editor's files from now on, also when it has none yet.
-        (target / paths.EDITOR_DATA).mkdir(exist_ok=True)
-
     # A resumed move: the mover's own copies of files the source no longer
-    # has (deleted in between from the old folder's app) go, so no ghost
-    # files reach the new library. Never the source, or what it uses there.
+    # has are set aside in a folder of their own, so no ghost files reach the
+    # new library. Never deleted: somebody short of space may have removed
+    # what "was copied already". Never the source, or what it uses there.
     # Nothing else goes: a file the usual folder still has and the drive has
     # not (a voice deleted there) stays, and can show up again after a move
     # back, because "not on the drive" never proves the person deleted it.
     present = {e["rel"] for _r, _x, e in entries}
     gone = sorted(set(written) - present)
     reached = _reached_from([source] if gone else [], home)
-    for rel in gone:
-        if not reached(place(rel)):
-            _take_back(target, place(rel), rel, written[rel])
+    gone = [rel for rel in gone if not reached(place(rel))]
+    if gone:
+        keep = _keep_folder(target, source, journal.get("kept"),
+                            [rel for rel in gone if _movers_own(target, place(rel), rel, written[rel])])
+        journal["kept"] = str(keep)  # first, so a stop from here on can't lose where they are
+        _write_journal(home, journal)
+        for rel in gone:
+            _take_back(target, place(rel), rel, written[rel], keep)
 
     def note_written(rel):
         """Before `rel` is written: list it, and set the file an older copy
@@ -1579,6 +1597,10 @@ def _move(source, target, home, settings, emit, extras, cancel, journal, data_id
                 not_moved.append(e["rel"])
         elif e["kind"] == "dir":
             os.makedirs(_long(place(e["rel"])), exist_ok=True)
+    if not to_default and paths.EDITOR_DATA not in not_moved:
+        # The editor's files from now on, also when it has none yet. After the
+        # links: a linked editor-data can't be made over a folder.
+        (target / paths.EDITOR_DATA).mkdir(exist_ok=True)
     _write_journal(home, journal)
 
     # database: always again on a resume, so a library used from the old
@@ -1710,6 +1732,7 @@ def _move(source, target, home, settings, emit, extras, cancel, journal, data_id
     journal["settings_after"] = settings_after
     journal["bytes"] = total
     journal["not_moved"] = not_moved
+    journal["kept"] = kept = _kept(journal)
     _write_journal(home, journal)
     if settings:  # an earlier move's: undo would put it back
         with contextlib.suppress(OSError):
@@ -1726,7 +1749,7 @@ def _move(source, target, home, settings, emit, extras, cancel, journal, data_id
     _stop_if_asked(cancel)
     paths.write_json_atomic(pointer_file, new_pointer)
     _finish_switch(home, journal, waits)
-    return {"clips": dst_clips, "bytes": total, "target": str(target), "not_moved": not_moved}
+    return {"clips": dst_clips, "bytes": total, "target": str(target), "not_moved": not_moved, "kept": kept}
 
 
 def _leads_to(e: dict, dst: str) -> bool:
@@ -1992,7 +2015,7 @@ def remove_old(home, emit=None) -> dict:
     total = {"freed_bytes": 0, "removed": 0, "kept": []}
     copies = [c for c in (journal, *reversed(journal.get("earlier") or [])) if not own_library(c)]
     stays = shared_editor_folder(home, copies)
-    linked = links_from(live, home)
+    linked = links_from(live, home) + links_not_moved(journal)
     for copy in copies:
         _remove_copy(home, copy, live, emit, total, stays, linked)
     for copy in copies:
@@ -2212,13 +2235,39 @@ def _remove_tree_no_links(root: Path) -> None:
         pass
 
 
+def _keep_folder(target: Path, source: Path, earlier=None, rels=()) -> Path:
+    """The folder in the target for what may be the last copy: the one this
+    move made at an earlier Carry on, unless it has one of `rels` already, or
+    a new one (also not named like one the library brings along)."""
+    if earlier and Path(earlier).is_dir() and not any(os.path.lexists(_long(Path(earlier) / r)) for r in rels):
+        return Path(earlier)
+    name, n = KEPT_NAME, 1
+    while os.path.lexists(target / name) or os.path.lexists(source / name):
+        n += 1
+        name = f"{KEPT_NAME} {n}"
+    return target / name
+
+
+def _movers_own(target: Path, dst: Path, rel: str, replaced: bool) -> bool:
+    """Whether a file at `dst` is the mover's copy, not an older copy's own
+    file that it never got to, or has put back."""
+    return _isfile(dst) and not _is_link_or_junction(dst) and \
+        (not replaced or _isfile(target / ASIDE_NAME / rel))
+
+
+def _kept(journal) -> str:
+    """The folder a move put files in that were gone from the library, or ""."""
+    kept = journal.get("kept") or ""
+    return kept if kept and Path(kept).is_dir() else ""
+
+
 def forget_partial(home) -> dict:
     """Remove a stopped or failed move's partial copy: only files the mover
     wrote (its written list), then its own lists and the journal. Never the
     source, never anything the person put in the target, never a file the
-    library in use reaches. When the source is not there (its drive died),
-    the partial copy may be all that is left, so it is kept in a folder of
-    its own in the target. Returns {removed, kept: that folder or ""}."""
+    library in use reaches. A copy whose original is gone (deleted since, or
+    its drive died) may be all that is left, so it is kept in a folder of its
+    own in the target. Returns {removed, kept: that folder or ""}."""
     home = Path(home)
     journal = read_journal(home)
     if not journal or journal.get("state") not in PARTIAL_STATES:
@@ -2233,19 +2282,24 @@ def forget_partial(home) -> dict:
     if pointer is not None and not same_folder(pointer["path"], source) and paths.read_marker(pointer["path"]):
         live.append(Path(pointer["path"]))
     reached = _reached_from(live, home)
-    keep, n = target / KEPT_NAME, 1
-    while os.path.lexists(keep):
-        n += 1
-        keep = target / f"{KEPT_NAME} {n}"
+    has = set()  # what the source still has: only then is the copy not the last one
+    if source_there:
+        with contextlib.suppress(MoveStopped, OSError):
+            extras = [(Path(p), r) for p, r in journal.get("extras") or [] if Path(p).is_dir()]
+            has = {e["rel"] for _r, _x, e in _entries(source, extras)}
+    written = _read_written(target / WRITTEN_NAME)
+    keep = _keep_folder(target, source, journal.get("kept"), [
+        rel for rel, replaced in written.items()
+        if rel not in has and _movers_own(target, _place(target, rel, home), rel, replaced)])
     removed = 0
-    for rel, replaced in _read_written(target / WRITTEN_NAME).items():
+    for rel, replaced in written.items():
         dst = _place(target, rel, home)
         if reached(dst):
             if replaced:  # the older version it replaced has no place to go back to
                 with contextlib.suppress(OSError):
                     _shift_whole(target / ASIDE_NAME / rel, keep / rel)
             continue
-        removed += _take_back(target, dst, rel, replaced, None if source_there else keep)
+        removed += _take_back(target, dst, rel, replaced, None if rel in has else keep)
     _drop_scratch(target)
     own = [MANIFEST_NAME, WRITTEN_NAME]
     # The marker only when the mover wrote it: a move back into the default
@@ -2290,7 +2344,7 @@ def forget_partial(home) -> dict:
         journal_path(home).unlink()
     except OSError:
         pass
-    return {"removed": removed, "kept": str(keep) if keep.is_dir() else ""}
+    return {"removed": removed, "kept": str(keep) if keep.is_dir() else _kept(journal)}
 
 
 def forget_partial_in(home, folder, emit=None) -> bool:
@@ -2533,7 +2587,8 @@ def _cli_move(a, home, emit, told) -> int:
             with contextlib.suppress(OSError):
                 apply_settings(home)
             emit({"result": "switched", "clips": journal.get("clips"), "bytes": journal.get("bytes"),
-                  "target": journal.get("target"), "not_moved": journal.get("not_moved") or []})
+                  "target": journal.get("target"), "not_moved": journal.get("not_moved") or [],
+                  "kept": journal.get("kept") or ""})
             return 0
         reason = "no_space" if _no_space(e) else "copy_error"
         if journal.get("state") == "copying":

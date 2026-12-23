@@ -217,6 +217,7 @@ export interface StorageLocation {
     bytes?: number
     clips?: number
     not_moved?: string[]
+    kept?: string
     old_bytes?: number
   } | null
 }

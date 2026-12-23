@@ -155,6 +155,14 @@ def test_location_shows_a_stopped_move(setup, tmp_path):
     assert move["state"] == "stopped" and move["percent"] == 34
 
 
+def test_location_names_the_folder_carry_on_put_files_in(setup, tmp_path):
+    client, home, data, _db = setup
+    kept = str(tmp_path / "E" / storage_move.KEPT_NAME)
+    paths.write_json_atomic(home / paths.JOURNAL_NAME, {"state": "done", "source": str(data),
+                                                        "target": str(tmp_path / "E"), "kept": kept})
+    assert client.get("/storage/location").json()["move"]["kept"] == kept
+
+
 def test_pinned_folder_is_reported(setup, monkeypatch):
     client, *_ = setup
     monkeypatch.setattr(paths, "ACTIVE_SOURCE", "settings")

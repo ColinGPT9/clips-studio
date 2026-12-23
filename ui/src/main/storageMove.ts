@@ -310,7 +310,7 @@ async function move(target: string): Promise<Record<string, unknown>> {
     const ok = await startTest(target, clips)
     if (ok) {
       await confirmSwitch(String(readJournal(home())?.source ?? ''), target)
-      return { result: 'done', target, clips, not_moved: last.not_moved ?? [] }
+      return { result: 'done', target, clips, not_moved: last.not_moved ?? [], kept: last.kept ?? journal?.kept ?? '' }
     }
     deps.stopChildren()
     await runMover(['--undo-switch'], () => undefined)
