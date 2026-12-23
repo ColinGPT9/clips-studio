@@ -151,7 +151,7 @@ def test_the_apps_frame_follows_the_job_on_every_page():
     is checked in its source."""
     app = (JOB_PROGRESS.parent.parent / "App.tsx").read_text(encoding="utf-8")
     listens = app[app.index("  useEvents((e: StudioEvent) => {"):]
-    first = [line.strip() for line in listens.splitlines()[1:] if not line.strip().startswith("//")][0]
+    first = next(line.strip() for line in listens.splitlines()[1:] if not line.strip().startswith("//"))
     assert first == "progressStore.current = applyEvent(progressStore.current, e)"
 
 
