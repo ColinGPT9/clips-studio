@@ -344,7 +344,10 @@ export async function refreshShownProject(): Promise<void> {
   }
   if (store.shownId !== id) return
   set({ project })
-  await bridge.show(id, await showOptions(project))
+  const options = await showOptions(project)
+  // Closed meanwhile (its clip was made again, stillShown): not started again.
+  if (store.shownId !== id) return
+  await bridge.show(id, options)
 }
 
 /** The shown project read again after one of its exports was taken in, so
@@ -372,6 +375,16 @@ async function closeWhileExporting(): Promise<boolean> {
   return answer === 1
 }
 
+/** The last close of a shown project, and whose clip it was: that clip is
+ *  not opened before the close is through (openInEditor). */
+let lastClose: { clipId?: number; done: Promise<unknown> } = { done: Promise.resolve() }
+function closeShown(): Promise<unknown> {
+  const closing = window.studio?.editor?.close()
+  const done = closing ? closing.catch(() => undefined) : Promise.resolve()
+  lastClose = { clipId: store.project?.clip?.id, done }
+  return done
+}
+
 /** Another open starting while a project is shown (F1 desktop fix): the
  *  shown one is saved and closed the way "Projects" does it, so nothing of
  *  it (its editor, name, notices or Publish) stays on screen while the new
@@ -388,8 +401,7 @@ function leaveShownProject(): Promise<Leave> {
   if (!leaving) {
     leaving = (async (): Promise<Leave> => {
       if (!(await closeWhileExporting())) return null
-      const closing = window.studio?.editor?.close()
-      return { closing: closing ? closing.catch(() => undefined) : Promise.resolve() }
+      return { closing: closeShown() }
     })().finally(() => {
       leaving = null
     })
@@ -402,6 +414,20 @@ function leaveShownProject(): Promise<Leave> {
  *  shown. Never closed and started again. */
 function keepShown(): void {
   gotoPage()
+}
+
+/** Whether the shown project stays when it is asked for again: always,
+ *  except a clip's whose clip was made again since. That one is left like
+ *  any other project, and the open goes on as for a clip not shown. Null
+ *  when another open, or "Projects", came first: that one goes on instead. */
+async function stillShown(): Promise<boolean | null> {
+  const shown = store.project
+  gotoPage()
+  if (!shown?.clip) return true
+  const token = openToken
+  const now = await editorApi.project(shown.id).catch(() => null)
+  if (token !== openToken) return null
+  return !now?.clip_changed || !!now.clip_gone
 }
 
 /** The page from the moment an open starts: no project shown, nothing of
@@ -421,10 +447,9 @@ function startOpening(): void {
  *  there is no project for it yet. */
 export async function openInEditor(req: EditorOpenRequest): Promise<void> {
   const shown = store.shownId
-  // The shown project's own clip: it stays shown.
+  // The shown project's own clip: it stays shown, unless it was made again.
   if (shown && req.kind === 'clip' && store.project?.id === shown && store.project.clip?.id === req.clip_id) {
-    keepShown()
-    return
+    if ((await stillShown()) !== false) return
   }
   // A whole video or a file while a project is shown: the engine is asked
   // first, as its answer may be the shown project (kept) or another one.
@@ -450,6 +475,13 @@ export async function openInEditor(req: EditorOpenRequest): Promise<void> {
   gotoPage()
   startOpening()
   try {
+    // This clip's own project was just closed: saved first, as the engine
+    // looks at whether it was changed (and puts a new one in the place of
+    // one that was not).
+    if (req.kind === 'clip' && lastClose.clipId === req.clip_id) {
+      await lastClose.done
+      if (token !== openToken) return
+    }
     let answer = early ?? (await editorApi.open(req))
     await closing
     if (token !== openToken) return
@@ -466,10 +498,7 @@ export async function openInEditor(req: EditorOpenRequest): Promise<void> {
 
 /** Open a project from the page's list (or from the "changed in the editor" question). */
 export async function openEditorProject(id: string): Promise<void> {
-  if (store.shownId && id === store.shownId) {
-    keepShown()
-    return
-  }
+  if (store.shownId && id === store.shownId && (await stillShown()) !== false) return
   // Nothing awaited when no project is shown: the page switches at once.
   const left = store.shownId ? await leaveShownProject() : NOTHING_TO_CLOSE
   if (left === null) return
@@ -526,9 +555,10 @@ export async function restartEditor(): Promise<void> {
 export async function closeEditorProject(): Promise<void> {
   if (!(await closeWhileExporting())) return
   ++openToken
+  const closing = closeShown()
   // Nothing of the project closed stays: its notices go with it (F1 U-3).
   set({ shownId: null, project: null, opening: null, openError: '', notice: null, notesSeen: false })
-  await window.studio?.editor?.close()
+  await closing
 }
 
 /** A notice in the strip from the page itself (FL3: Publish could not open). */
