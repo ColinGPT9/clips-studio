@@ -103,7 +103,8 @@ class Clipto:
                 from server.clipto_page import Page
 
                 self._page = Page(self._db, self._dir, bridge=self.bridge, look=self.look,
-                                  broadcaster=self._broadcaster, port=port)
+                                  broadcaster=self._broadcaster, port=port,
+                                  wake=self._watcher.wake if self._watcher is not None else None)
             return self._page
 
 

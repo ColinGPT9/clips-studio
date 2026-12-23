@@ -5,6 +5,8 @@ WoopSocial is the stand-in on 127.0.0.1, posts are made through its own API,
 and the clock is the test's. Names are made up.
 """
 
+from datetime import datetime
+
 import pytest
 
 pytest.importorskip("requests")
@@ -45,6 +47,10 @@ def schedule(rig, clip: int, *platforms: str, at: float) -> str:
         {"platform": p.upper(), "socialAccountId": ACCOUNT[p]} for p in platforms]})
     woop.record_outcomes(rig.db, clip, rig.db.get_clip(clip), FanOutResult(request_id=post["id"], outcomes=[
         PlatformOutcome(platform=p, state="queued") for p in platforms]), scheduled_for=stamp(at), project_id="proj1")
+    # Written on the test's clock too: a slow PC must not make the post look due later.
+    rig.db.conn.execute("UPDATE clip_publishes SET created_at = ? WHERE clip_id = ?",
+                        (datetime.fromtimestamp(rig.now).isoformat(timespec="seconds"), clip))
+    rig.db.conn.commit()
     return post["id"]
 
 

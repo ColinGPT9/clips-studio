@@ -62,6 +62,15 @@ class Desktop(Bridge):
         return [(b, a) for n, b, a in self.jobs if n == name]
 
 
+class Watcher:
+    """The watched channels' thread, as far as the page knows it."""
+
+    woken = 0
+
+    def wake(self):
+        self.woken += 1
+
+
 class Told:
     def __init__(self):
         self.events = []
@@ -84,9 +93,9 @@ class World:
     def __init__(self, folder, sites, cr, monkeypatch):
         self.dir, self.sites, self.cr = folder, sites, cr
         self.db = StateDB(folder / "state.db")
-        self.told, self.desktop, self.app = Told(), Desktop(), FastAPI()
+        self.told, self.desktop, self.watcher, self.app = Told(), Desktop(), Watcher(), FastAPI()
         self.clipto = clipto_api.install(self.app, db=lambda: StateDB(folder / "state.db"), data_dir=folder,
-                                         session_secret=SECRET, broadcaster=self.told, app_version="9.9")
+                                         session_secret=SECRET, broadcaster=self.told, app_version="9.9", watcher=self.watcher)
         self.clipto._bridge = self.desktop
         self.clipto.look.web.every = 0.0
         self.http = TestClient(self.app, base_url="http://127.0.0.1:8765")
@@ -328,6 +337,13 @@ def test_a_creator_who_is_not_watched_yet(world):
     assert world.ask("POST", add, {"campaign": pool["uuid"], "watch_id": channel})["watch_id"] == channel
 
 
+def test_the_channel_on_its_other_page_is_found_without_a_link_to_it(world):
+    fox = world.sites.add(campaign("Brindle Fox Clips", description="Clips from the streams.", reach={
+        "slug": "Brindle-Fox", "powered_by": "Brindle Fox", "requirements": ["Clip the streams."], "links": ["https://www.twitch.tv/brindlefox"]}))
+    world.ask("GET", "/clipto/campaigns?q=brindle")
+    assert world.ask("POST", "/clipto/campaigns/add", {"campaign": fox["uuid"]})["channel"] == {"platform": "twitch", "channel": "brindlefox"}
+
+
 def test_one_the_app_cannot_do_says_why(world):
     _, _, apply, _ = _campaigns(world)
     logo = world.sites.add(campaign("Copperline Logo", description="The Copperline watermark must be visible for the whole clip."))
@@ -343,6 +359,16 @@ def test_one_the_app_cannot_do_says_why(world):
     assert world.db.get_watch(watch)["clipto_links"] == "[]"
 
 
+def test_the_watcher_starts_at_once_and_does_not_wait_for_its_next_round(world):
+    world.woop()
+    world.signed_in()
+    watch, woken = world.watch(), []
+    for path, body in (("", {"on": True, "agreed": True}), ("", {"on": False}), ("/stop", None)):
+        world.ask("PUT" if body else "POST", f"/watches/{watch}/clipto{path}", body)
+        woken.append(world.watcher.woken)
+    assert woken == [1, 2, 3]
+
+
 # ---- what became of it ----------------------------------------------------------------------------------
 
 
@@ -351,6 +377,8 @@ def test_the_list_of_what_happened(world):
     c = d.keep_site_campaign("content_rewards", "a" * 8, "A round", join_state="joined")
     d.insert_watch_item("v1", watch_id=watch, title="First", url="https://www.twitch.tv/videos/1", clipto_state="campaign", clipto_campaign_id=c)
     d.insert_watch_item("v2", watch_id=watch, title="Second", clipto_state="skipped", clipto_note="You have to apply for this campaign.")
+    d.insert_watch_item("v3", watch_id=watch, title="Third", clipto_state="normal", clipto_note="No open campaign for this creator.")
+    d.insert_watch_item("v4", watch_id=watch, title="Fourth", clipto_state="ended", clipto_note="The campaign ended.")
     for i, (status, more) in enumerate((("awaiting_confirmation", {}), ("confirmed", {}), ("rejected", {"confirmation_note": "Too dark"}),
                                         ("failed", {"status_reason": "Content Rewards refused this link"}), ("waiting_url", {}))):
         row = d.insert_submission(campaign_id=c, video_id="v1", start_s=i, end_s=i + 1, platform="youtube", method="content_rewards")
@@ -358,10 +386,11 @@ def test_the_list_of_what_happened(world):
     said = world.ask("GET", f"/watches/{watch}/clipto")
     assert said["in"] == 3
     got = [(e["what"], e["detail"]) for e in said["happened"]]
-    for one in (("joined", ""), ("skipped", "You have to apply for this campaign."), ("in", ""), ("approved", ""),
+    for one in (("joined", ""), ("skipped", "You have to apply for this campaign."), ("normal", "No open campaign for this creator."), ("in", ""), ("approved", ""),
                 ("refused", "Too dark"), ("failed", "Content Rewards refused this link")):
         assert one in got
     assert sum(what == "in" for what, _ in got) == 3
+    assert not any(detail == "The campaign ended." for _, detail in got)     # the campaign's own line says it
     assert all(abs(e["at"] - time.time()) < 120 for e in said["happened"])
 
 

@@ -478,7 +478,7 @@ def view_item(d: StateDB, item, worker) -> dict:
         status = _JOB_STATES.get(job_status, "queued")
         if job_status == "queued":
             out["waiting_behind"] = queue.waiting_ahead(d, item["job_id"])
-            out["queue_paused"] = queue.is_paused(d)
+            out["queue_paused"] = queue.is_paused(d) and item["job_id"] not in queue.solo(d)
         elif job_status == "running":
             out["progress"] = worker.progress_snapshot(item["job_id"])
         elif job_status == "failed":

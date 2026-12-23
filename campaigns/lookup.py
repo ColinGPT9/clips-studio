@@ -364,6 +364,13 @@ class Lookup:
 
     # ---- a person who looks for a campaign -----------------------------------------------
 
+    def reach_address(self, d, uuid: str) -> str:
+        """Its page on Reach's site as the lists have it, for a campaign's
+        page that doesn't link there; '' when there is none."""
+        index = _Index(d)
+        row = index.reach_of(index.campaigns.get(uuid))
+        return row["address"] if row else ""
+
     def search(self, d, text: str, known: Iterable[str] = (), limit: int = 40) -> list[dict]:
         """The open campaigns that fit what was typed; `known` are the names
         of the creators the person has, and their campaigns come first."""
