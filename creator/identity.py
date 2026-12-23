@@ -28,6 +28,22 @@ def normalize(name: str) -> str:
     return re.sub(r"[^a-z]", "", (name or "").lower())
 
 
+def find(db: StateDB, platform: str, channel_name: str) -> int | None:
+    """The creator a video from this channel on this platform is filed under,
+    or None when the channel is new. Changes nothing."""
+    channel = (channel_name or "").strip()
+    # Case does not make a different channel: Twitch and Kick logins ignore
+    # it, and a watched channel typed as "somestreamer" must find the profile
+    # its downloads call "SomeStreamer". An exact match still wins.
+    row = db.conn.execute(
+        "SELECT creator_id FROM platform_accounts"
+        " WHERE platform = ? AND platform_account_id = ? COLLATE NOCASE"
+        " ORDER BY platform_account_id = ? DESC LIMIT 1",
+        (platform, channel, channel),
+    ).fetchone()
+    return row["creator_id"] if row else None
+
+
 def resolve(
     db: StateDB, video_id: str, channel_name: str, platform: str | None = None
 ) -> int | None:
@@ -40,17 +56,9 @@ def resolve(
         return None
     platform = platform or platform_of(video_id)
 
-    # Case does not make a different channel: Twitch and Kick logins ignore
-    # it, and a watched channel typed as "somestreamer" must find the profile
-    # its downloads call "SomeStreamer". An exact match still wins.
-    row = db.conn.execute(
-        "SELECT creator_id FROM platform_accounts"
-        " WHERE platform = ? AND platform_account_id = ? COLLATE NOCASE"
-        " ORDER BY platform_account_id = ? DESC LIMIT 1",
-        (platform, channel, channel),
-    ).fetchone()
-    if row:
-        return row["creator_id"]
+    known = find(db, platform, channel)
+    if known is not None:
+        return known
 
     cur = db.conn.execute(
         "INSERT INTO creators (display_name, aliases, created_at) VALUES (?, ?, ?)",

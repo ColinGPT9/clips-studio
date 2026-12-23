@@ -93,7 +93,13 @@ def test_a_layout_is_remembered_for_the_clips_creator(env):
     db.conn.execute("INSERT INTO platform_accounts (creator_id, platform, platform_account_id, username, display_name)"
                     " VALUES (?, 'youtube', 'Some Streamer', '', '')", (creator_id,))
     db.conn.commit()
-    for asked, layout in ((" some streamer ", {**saved, "by": "creator"}), ("Somebody Else", None), ("", None)):
+    # A file goes under YouTube: the same name on Twitch is another profile,
+    # so its layout is not the one the file will get.
+    db.conn.execute("INSERT INTO platform_accounts (creator_id, platform, platform_account_id, username, display_name)"
+                    " VALUES (?, 'twitch', 'Twitch Only', '', '')", (creator_id,))
+    db.conn.commit()
+    for asked, layout in ((" some streamer ", {**saved, "by": "creator"}), ("Somebody Else", None), ("", None),
+                          ("Twitch Only", None)):
         assert client.get("/creators/gaming-layout", params={"name": asked}).json() == {"layout": layout}
     assert client.put(f"/clips/{clips['vid1']}/creator-gaming-layout", json={"layout": None}).status_code == 200
     assert db.creator_gaming_layout(creator_id) is None
