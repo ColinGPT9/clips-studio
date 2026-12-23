@@ -71,6 +71,11 @@ class Clipto:
         self._db, self._dir, self._broadcaster, self._version = db, data_dir, broadcaster, app_version
         self._llm, self._watcher = llm, watcher
         self._bridge = self._look = self._page = None
+        self.runner = None      # the deciding thread (server/clipto.py), while there is work
+
+    def stop(self) -> None:
+        if self.runner is not None:
+            self.runner.stop()
 
     @property
     def bridge(self):
@@ -125,6 +130,8 @@ def install(app: FastAPI, *, db=None, data_dir=None, session_secret: str = "", b
     """`llm`: a function that gives the app's chosen AI for work nobody
     watches, or None. `watcher`: the watched channels' thread."""
     clipto = Clipto(db=db, data_dir=data_dir, broadcaster=broadcaster, app_version=app_version, llm=llm, watcher=watcher)
+    if watcher is not None:
+        watcher.clipto = clipto
     secret = bridge_secret if bridge_secret is not None else os.environ.get(editor_live_api.ENV, "")
     guard = Depends(editor_live_api.bridge_guard(secret, "Clipto Mining needs the Clips Kitty desktop app."))
 

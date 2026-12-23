@@ -1976,7 +1976,8 @@ class StateDB:
             f"ON CONFLICT(clip_id, platform) DO UPDATE SET {', '.join(updates)}",
             (clip_id, platform, sent or _now(), *row.values()),
         )
-        self.conn.commit()
+        if not getattr(self, "_in_transaction", False):     # one of several made as one
+            self.conn.commit()
 
     def clip_publishes(self, clip_id: int) -> list[sqlite3.Row]:
         return self.conn.execute(
@@ -2905,6 +2906,53 @@ class StateDB:
     def _write_many(self, sql: str, rows: list) -> None:
         with self.transaction():
             self.conn.executemany(sql, rows)
+
+    # ---- Clipto Mining: deciding and queueing (server/clipto.py) --------------------
+
+    def file(self) -> Path:
+        """The library's file, for a thread that opens its own connection."""
+        return Path(self.conn.execute("PRAGMA database_list").fetchone()["file"])
+
+    def clipto_items(self, *states: str, watch_id: int = 0) -> list[sqlite3.Row]:
+        """The videos in these Clipto states, the oldest first."""
+        clause, args = (" AND watch_id = ?", (int(watch_id),)) if watch_id else ("", ())
+        return self.conn.execute(
+            f"SELECT * FROM watch_items WHERE clipto_state IN ({','.join('?' * len(states))}){clause} ORDER BY id",
+            (*states, *args)).fetchall()
+
+    def clipto_job(self, video_id: str) -> int:
+        """The newest job of a video that was queued for its campaign, 0 when there is none."""
+        for row in self.conn.execute("SELECT id, payload FROM jobs WHERE video_id = ? AND type = 'process' "
+                                     "AND payload LIKE '%\"clipto\"%' ORDER BY id DESC", (video_id,)):
+            if isinstance(json.loads(row["payload"]).get("clipto"), dict):
+                return int(row["id"])
+        return 0
+
+    def change_waiting_job(self, job_id: int, was: str, payload: dict) -> bool:
+        """Other options for a job, only while it waits and is as it was read."""
+        return self._write("UPDATE jobs SET payload = ?, updated_at = ? WHERE id = ? AND status = 'queued' AND payload = ?",
+                           (json.dumps(payload), _now(), int(job_id), was)).rowcount == 1
+
+    def drop_waiting_job(self, job_id: int) -> bool:
+        """Take a job out of the queue, only while it waits."""
+        return self._write("DELETE FROM jobs WHERE id = ? AND status = 'queued'", (int(job_id),)).rowcount == 1
+
+    def clipto_campaigns_to_read(self) -> list[sqlite3.Row]:
+        """The open campaigns with clips to make or post, and those a refused
+        link asks about (checked_at 0)."""
+        return self.conn.execute(
+            "SELECT * FROM campaigns c WHERE site != '' AND ended_at = '' AND (EXISTS ("
+            "SELECT 1 FROM watch_items i WHERE i.clipto_campaign_id = c.id AND i.clipto_state = 'campaign' "
+            "AND i.state IN ('waiting', 'queued') AND (i.publish_state != 'done' OR EXISTS (SELECT 1 FROM clip_publishes p "
+            "WHERE p.video_id = i.video_id AND (p.state IN ('queued', 'processing', 'sending', 'waiting_space') "
+            "OR (p.state = 'failed' AND p.retry_at != ''))))) OR (checked_at = 0 AND EXISTS ("
+            "SELECT 1 FROM campaign_submissions s WHERE s.campaign_id = c.id AND s.status = 'ready'))) ORDER BY id").fetchall()
+
+    def stop_clipto(self, watch_id: int, was: int) -> None:
+        """Nothing of a switched-off channel is left. Only when the person
+        didn't ask for something else meanwhile."""
+        self._write("UPDATE watches SET clipto_stopping = 0, updated_at = ? WHERE id = ? AND clipto = '' AND clipto_stopping = ?",
+                    (_now(), int(watch_id), int(was)))
 
     # ---- Clipto Mining: putting links in (server/clipto_links.py) ----------------
 
