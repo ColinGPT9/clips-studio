@@ -115,6 +115,9 @@ class Screen(FakeEditor):
         elif op == "updateClip":
             sound = items[command["clipId"]].setdefault("sound", {})
             sound.update({k: v for k, v in command["patch"].items() if k in ("volume", "muted")})
+        if op != "addTextClip" and docs.view(before) == docs.view(self.raw):
+            self.raw = before       # as the real one: no step, no new revision
+            return None
         self.undos.append(before)
         self.rev += 1
         if how == "late":
@@ -221,7 +224,7 @@ def test_a_tool_the_editor_no_longer_has_is_not_offered(desk, monkeypatch):
 def test_without_split_or_remove_no_cutting_is_offered(desk, monkeypatch, gone):
     monkeypatch.setenv("FAKE_MCP_DROP", gone)
     edits, _ = desk()
-    assert edits.names == {"clip_update", "clip_speed", "title_add", "edit_undo"}
+    assert {t["name"] for t in edits.tools} == {"clip_update", "clip_speed", "title_add"}
     assert "To cut or delete" not in edits.facts
 
 
@@ -332,7 +335,8 @@ def test_the_token_reaches_only_the_child_and_the_bridge_secret_never_does(desk,
 def test_a_cut_keeps_the_linked_pieces_together_and_the_models_path_is_ignored(desk):
     edits, screen = desk()
     text, extra = edits.call("clips_split", {"clipIds": ["c1"], "time": 3, "path": "D:/elsewhere"})
-    assert '"createdId"' in text and extra == {"said": "The video was split."}
+    assert json.loads(text)["pieces"] == [{"id": i, "start": a, "end": a + n} for i, (a, n) in zip(
+        ids(screen), pieces(screen), strict=True)] and extra == {"said": "The video was split."}
     edits.call("clips_remove", {"clipIds": ["c1"], "ripple": True})
     assert pieces(screen) == pieces(screen, "cam") == [(0.0, 17.0)]
     assert edits.steps() == 2
@@ -448,7 +452,7 @@ def test_a_title_never_makes_the_video_longer(desk, start, length, at):
                                            **({} if length is None else {"duration": length})})
     assert pieces(screen, "top") == [at]
     moved = at != (start, length or 4)
-    assert ("doesn't get longer" in extra["said"]) is moved and text.startswith(extra["said"] if moved else "{")
+    assert ("doesn't get longer" in extra["said"]) is moved and json.loads(text)["done"] == extra["said"]
 
 
 def test_a_title_past_the_end_is_refused(desk):
@@ -462,7 +466,7 @@ def test_a_title_without_words_is_refused_and_the_next_try_counts(desk):
     edits, screen = desk()
     good = ("title_add", {"start": 0, "style": {"content": "LETS GO"}})
     out, _ = chat([say(("title_add", {"start": 0})), say(good), say(text="I added the title.")], edits.call)
-    assert out["reply"] == "I added the title." and screen.rev == 1
+    assert out["reply"] == 'Added the title "LETS GO" from 0 to 4 s.' and screen.rev == 1
     assert edits.call("title_add", {"start": 0, "style": {"color": "#fff"}})[1]["said"].endswith(chat_tools.NO_WORDS_PLAIN)
 
 
@@ -623,7 +627,7 @@ def test_the_process_ends_when_the_engine_goes_away(desk, monkeypatch, tmp_path)
 
 # ---- the reply (server/agent.py) -------------------------------------------------------------------
 
-E = frozenset(chat_tools.NAMES)
+E = frozenset((*chat_tools.NAMES, "edit_undo"))
 
 
 def say(*calls, text=""):
@@ -632,47 +636,73 @@ def say(*calls, text=""):
             "tool_message": lambda name, call_id, out: {"role": "tool", "content": out}}
 
 
-def chat(turns, call_tool, message="cut the first 3 seconds", editing=E, judge=None):
+class Offered:
+    """The tools were offered and none was called."""
+
+    names, facts = E, ""
+
+    def lines(self):
+        return []
+
+    def last_ran(self):
+        return set()
+
+
+def chat(turns, call_tool, message="cut the first 3 seconds", editing="the tools'", judge=None, wants="edit"):
+    """One exchange with a scripted model; it says "Done." when its script is
+    over. `editing` is by default the tools whose call this is."""
     asked, turns = [], list(turns)
+    if editing == "the tools'":
+        editing = getattr(call_tool, "__self__", None) or Offered()
 
     def ask(messages):
         asked.append(copy.deepcopy(messages))
-        turn = turns.pop(0)
+        turn = turns.pop(0) if turns else say(text="Done.")
         if isinstance(turn, Exception):
             raise turn
         return turn
 
-    out = agent._exchange([{"role": "user", "content": message}], [], call_tool, ask, "m", editing=editing,
-                          judge=judge)
+    out = agent._exchange([{"role": "system", "content": getattr(editing, "facts", "")},
+                           {"role": "user", "content": message}], [], call_tool, ask, "m", editing=editing,
+                          judge=judge, sort=lambda text: wants)
     return out, asked
 
 
 SPLIT3 = ("clips_split", {"clipIds": ["c1"], "time": 3})
 CUT = ("clips_remove", {"clipIds": ["c1"], "ripple": True})
+MUTE = ("clip_update", {"clipId": "c1", "patch": {"muted": True}})
+WAS_CUT = "Cut out 0-3 s.\nThe video is now 17 s long. It was 20 s."
 
 
 def test_a_refused_remove_runs_again_after_the_split(desk):
     edits, screen = desk()
-    out, _ = chat([say(CUT), say(SPLIT3), say(CUT), say(text="I cut the first 3 seconds.")], edits.call)
-    assert pieces(screen) == [(0.0, 17.0)] and out["reply"] == "I cut the first 3 seconds."
+    out, asked = chat([say(CUT), say(SPLIT3), say(CUT), say(text="I cut everything!")], edits.call)
+    assert pieces(screen) == [(0.0, 17.0)] and out["reply"] == WAS_CUT
+    # One look back with what the project shows; its answer is not the reply.
+    assert "Cut out 0-3 s." in asked[4][-1]["content"] and len(asked) == 5
+    assert out["said"][1] == {"text": chat_tools.LENGTH, "values": {"now": "17", "was": "20"}}
 
 
 def test_the_same_refused_call_with_no_change_between_is_not_run_again(desk):
     edits, _ = desk()
-    out, _ = chat([say(CUT), say(CUT), say(text="I can't: that would delete the whole video.")], edits.call)
-    assert out["steps"][1]["result"].startswith(agent.SAME_REFUSED)
+    out, asked = chat([say(CUT), say(CUT), say(text="I can't.")], edits.call)
+    assert out["steps"][1]["result"].startswith(agent.SAME_REFUSED) and out["reply"] == chat_tools.WHOLE_PLAIN
+    assert len(asked) == 3                          # refused: no look back
 
 
-def test_the_tools_own_data_is_never_the_reply(desk):
-    edits, _ = desk()
-    out, asked = chat([say(("title_add", {"start": 0, "style": {"content": "GO"}})), say()], edits.call)
-    assert out["reply"] == "The title was added." and "{" not in json.dumps([s["result"] for s in out["steps"]])
-    assert '"timeline"' in asked[1][-1]["content"]              # the model still gets it
+def test_the_answers_to_the_model_stay_short_and_are_never_the_reply(desk):
+    raw = document()
+    raw["items"] = {f"c{n}": picture("game", n, 1, f"k{n}", n) for n in range(20)}
+    edits, _ = desk(raw)
+    calls = [("clip_update", {"clipId": f"c{n}", "patch": {"muted": True}}) for n in range(20)]
+    out, asked = chat([say(*calls), say(text="I added the rain effect.")], edits.call, message="mute it")
+    assert out["reply"] == "The video's sound is now off." and edits.steps() == 20
+    assert sum(len(m["content"]) for m in asked[1] if m["role"] == "tool") < 1200
     edits.close()
     edits, _ = desk()
     volume = [say(("clip_update", {"clipId": "c1", "patch": {"volume": n / 10}})) for n in range(agent.MAX_TURNS)]
     out, _ = chat(volume, edits.call)
-    assert out["reply"].startswith(chat_tools.SAID + "\n\nI stopped there")
+    assert out["reply"] == f"The volume is now 70% for the whole video. It was 100%.\n{agent.TOO_MANY_STEPS}"
 
 
 class Http(Exception):
@@ -682,69 +712,231 @@ class Http(Exception):
 
 def test_a_model_that_fails_is_asked_once_more_and_what_was_done_is_told(desk):
     edits, _ = desk()
-    out, _ = chat([say(SPLIT3), Http(500), say(CUT), say(text="I cut it.")], edits.call)
-    assert out["reply"] == "I cut it." and len(out["steps"]) == 2
+    out, _ = chat([say(SPLIT3), Http(500), say(CUT)], edits.call)
+    assert out["reply"] == WAS_CUT and len(out["steps"]) == 2
     edits.close()
     edits, _ = desk()
     out, _ = chat([say(SPLIT3), say(CUT), Http(500), Http(500)], edits.call)
-    assert out["reply"] == f"The piece was removed.\n\n{agent.STOPPED_AFTER}" and edits.steps() == 2
-    with pytest.raises(Http):
-        chat([Http(500), Http(500)], edits.call)        # nothing changed: as before
-    with pytest.raises(Http):
-        chat([Http(500)], edits.call, editing=frozenset())
+    assert out["reply"] == f"{WAS_CUT}\n{agent.STOPPED_AFTER}" and edits.steps() == 2
+    edits.close()
+    edits, _ = desk()                               # failed only in the look back: all was done
+    assert chat([say(SPLIT3), say(CUT), say(text="Cut."), Http(500), Http(500)], edits.call)[0]["reply"] == WAS_CUT
+    for turns, editing in (([Http(500), Http(500)], "the tools'"), ([Http(500)], None)):
+        with pytest.raises(Http):
+            chat(turns, edits.call, editing=editing)    # nothing changed: as before
 
 
-def test_a_reply_that_only_split_is_asked_once_and_never_says_a_cut(desk):
-    edits, _ = desk()
-    title = ("title_add", {"start": 0, "style": {"content": "GO"}})
-    out, asked = chat([say(SPLIT3, title), say(text="I added the title and removed the first 3 seconds."), say(CUT),
-                       say(text="Done, it is cut.")], edits.call)
-    assert asked[2][-1]["content"] == agent.SPLIT_NUDGE and out["reply"] == "The title was added. The piece was removed."
+# ---- what the app says was done --------------------------------------------------------------------
+
+@pytest.mark.parametrize(("calls", "said"), [
+    ([("clip_speed", {"clipId": "c2", "speed": 1.5})],
+     "The speed is now 1.5x for 1 of the video's 3 pieces.\nThe video is now 19.3 s long. It was 21 s."),
+    ([("clip_update", {"clipId": f"c{n}", "patch": {"volume": 0.5}}) for n in (2, 4, 6)],
+     "The volume is now 50% for the whole video. It was 100%."),
+    ([("clip_update", {"clipId": "c2", "patch": {"muted": True}})], "The sound is now off for 1 of the video's 3 pieces."),
+    ([("clips_split", {"clipIds": ["c2"], "time": 2})], "Split at 2 s. Nothing was removed."),
+    # Two stretches, the second after the first moved it: told in the times they asked in.
+    ([("clips_remove", {"clipIds": ["c2"]}), ("clips_remove", {"clipIds": ["c6"]})],
+     "Cut out 0-5, 9-21 s.\nThe video is now 4 s long. It was 21 s."),
+    ([("clips_remove", {"clipIds": ["c2"]}), ("clips_remove", {"clipIds": ["c4"]})],
+     "Cut out 0-9 s.\nThe video is now 12 s long. It was 21 s."),
+    ([("clip_speed", {"clipId": "c2", "speed": 2}), ("clips_remove", {"clipIds": ["c2"]})],
+     "A piece of the video was cut out.\nThe video is now 16 s long. It was 21 s.")])
+def test_the_app_says_what_the_project_shows_was_done(desk, calls, said):
+    edits, _ = desk(three())
+    out, _ = chat([say(c) for c in calls] + [say(text="Everything you asked for is done!")], edits.call)
+    assert out["reply"] == said
+
+
+@pytest.mark.parametrize(("name", "args", "said"), [
+    ("clip_update", {"clipId": "c1", "patch": {"muted": False}}, chat_tools.WAS_MUTED[False]),
+    ("clip_update", {"clipId": "c1", "patch": {"volume": 1}}, "The volume was already 100%, so it wasn't changed."),
+    ("clip_speed", {"clipId": "c1", "speed": 1}, "The speed was already 1x, so it wasn't changed."),
+    ("clips_remove", {"clipIds": []}, chat_tools.NO_PIECES)])
+def test_a_change_that_changes_nothing_is_no_step_and_undo_keeps_the_persons_own(desk, name, args, said):
+    edits, screen = desk()
+    screen.by_hand(0)
+    mine = copy.deepcopy(screen.raw["items"])
     edits.close()
-    edits, _ = desk()
-    out, _ = chat([say(SPLIT3), say(text="The first 3 seconds have been removed."), say(text="Understood.")],
-                  edits.call)
-    assert out["reply"] == agent.SPLIT_ONLY
+    edits, _ = desk(screen)
+    out, _ = chat([say((name, args)), say(text="All unmuted. Ctrl+Z takes it back.")], edits.call)
+    assert out["reply"] == said and edits.steps() == 0
     edits.close()
+    edits, _ = desk(screen)
+    out, asked = chat([], edits.call, message="undo that", wants="undo")
+    assert out["reply"] == chat_tools.NO_UNDO and screen.raw["items"] == mine and asked == []
+
+
+@pytest.mark.parametrize(("name", "args", "said"), [
+    ("clip_update", {"clipId": "c1", "patch": {"videoEffects": [{"id": "black_and_white"}]}}, chat_tools.NOT_SOUND),
+    ("clip_update", {"clipId": "c1", "patch": {"muted": True, "nonsense": 1}}, chat_tools.NOT_SOUND),
+    ("clip_update", {"clipId": "c1", "patch": {}}, chat_tools.NOT_SOUND),
+    ("clip_update", {"clipId": "c1", "patch": {"volume": 1000000}}, chat_tools.NOT_VOLUME),
+    ("clip_update", {"clipId": "c1", "patch": {"volume": -1}}, chat_tools.NOT_VOLUME),
+    ("clip_speed", {"clipId": "c1", "speed": -2}, chat_tools.NOT_SPEED),
+    ("clip_speed", {"clipId": "c1", "speed": 500}, chat_tools.NOT_SPEED)])
+def test_other_settings_and_impossible_values_are_refused(desk, name, args, said):
+    edits, screen = desk()
+    out, _ = chat([say((name, args)), say(text="I have applied a black and white filter.")], edits.call)
+    assert out["reply"] == said and screen.rev == 0
+
+
+def test_only_the_volume_and_the_mute_are_offered_of_a_clips_settings():
+    schema = {"properties": {"patch": {"properties": {"volume": {}, "muted": {}, "videoEffects": {}, "crop": {}}}}}
+    chat_tools.only_sound(schema)
+    assert set(schema["properties"]["patch"]["properties"]) == {"volume", "muted"}
+
+
+# ---- "undo that" is done by the app ----------------------------------------------------------------
+
+def test_undo_that_never_asks_the_model(desk):
+    edits, screen = desk()
+    chat([say(SPLIT3), say(CUT)], edits.call)
+    edits.close()
+    edits, _ = desk(screen)
+    assert "edit_undo" not in {t["name"] for t in edits.tools}
+    assert edits.last_ran() == {"clips_split", "clips_remove"}
+    out, asked = chat([say(text="Undone.")], edits.call, message="undo that", wants="undo")
+    assert asked == [] and out["reply"] == chat_tools.SAID_UNDO and pieces(screen) == [(0.0, 20.0)]
+    assert out["steps"] == [{"tool": "edit_undo", "arguments": {}, "result": chat_tools.SAID_UNDO}] and edits.steps() == 0
+
+
+@pytest.mark.parametrize(("how", "said"), [(["", "sheet"], "1 of 2 steps were taken back. Close the Save window"),
+                                           (["timeout"], chat_tools.UNSURE)])
+def test_an_undo_that_is_not_whole_or_not_known_says_so(desk, how, said):
+    edits, screen = desk()
+    chat([say(SPLIT3), say(CUT)], edits.call)
+    edits.close()
+    edits, _ = desk(screen)
+    screen.next = how
+    assert chat([], edits.call, message="undo that", wants="undo")[0]["reply"].startswith(said)
+
+
+def test_undo_and_something_more_does_both(desk):
+    edits, screen = desk()
+    chat([say(MUTE)], edits.call)
+    edits.close()
+    edits, _ = desk(screen)
+    out, asked = chat([say(("title_add", {"start": 0, "style": {"content": "GO"}}))], edits.call,
+                      message="undo that and add a title that says GO", wants="undo_more")
+    assert out["reply"] == f'{chat_tools.SAID_UNDO}\nAdded the title "GO" from 0 to 4 s.' and edits.steps() == 1
+    assert "taken back already" in asked[0][-1]["content"] and not screen.raw["items"]["c1"].get("sound")
+
+
+def test_undo_never_reaches_back_past_a_change_somewhere_else(desk):
+    edits, screen = desk()
+    chat([say(MUTE)], edits.call)
+    edits.close()
+    edits, _ = desk(screen)
+    posted = [{"role": "assistant", "content": "x", "steps": [{"tool": "publish_when_ready", "ok": True}]}]
+    muted = [{"role": "assistant", "content": "x", "steps": [{"tool": "clip_update", "ok": True}]}]
+    assert agent.undo_elsewhere(muted + posted, edits) and not agent.undo_elsewhere(posted + muted, edits)
+    assert not agent.undo_elsewhere([], edits)
+    edits.window.own_tool_ran(True, "add_animation")            # on another clip: this project is as it was
+    edits.close()
+    assert desk(screen)[0].last_ran() == set()
+
+
+@pytest.mark.parametrize(("answers", "elsewhere", "wants"), [
+    (['{"wants": "edit"}'], False, "edit"), (['```json\n{"wants":"other"}```'], False, "other"), (["edit"], False, None),
+    (['{"wants": "undo"}', '{"kind": "request"}'], False, "undo"),
+    (['{"wants": "undo_more"}', '{"kind": "request"}'], False, "undo_more"),
+    (['{"wants": "undo"}', '{"kind": "question"}'], False, "other"),       # "how do I undo?"
+    (['{"wants": "undo"}', "hm"], False, "other"),
+    (['{"wants": "undo"}'], True, "other")])            # the last change was a post, not the video
+def test_what_a_message_asks_of_the_video(answers, elsewhere, wants):
+    left = list(answers)
+    assert agent.sort_message("undo that", lambda prompt, shape: left.pop(0), elsewhere) == wants and left == []
+
+
+def test_two_splits_asked_for_at_once_both_land(desk):
+    edits, screen = desk()
+    for at in (5, 8, 12):
+        assert "refused" not in edits.call("clips_split", {"clipIds": ["c1"], "time": at})[0]
+    assert pieces(screen) == [(0.0, 5.0), (5.0, 3.0), (8.0, 4.0), (12.0, 8.0)]
+    assert "is not inside" in edits.call("clips_split", {"clipIds": ["c1"], "time": 25})[0]
+
+
+def test_a_failed_sorting_goes_on_as_an_ordinary_message(desk):
     edits, _ = desk()
-    out, _ = chat([say(SPLIT3), say(text="The video is split at 3 seconds."),
-                   say(text="Got it. I will only say it is split.")], edits.call, message="split it at 3 seconds")
-    assert out["reply"] == "The video is split at 3 seconds."
+
+    def broken(text):
+        raise OSError("no answer")
+
+    out = agent._exchange([{"role": "user", "content": "mute it"}], [], edits.call, lambda m: say(text="Muted."), "m",
+                          editing=edits, sort=broken)
+    assert out["reply"].startswith(agent.NOTHING_CHANGED_LINE)
+
+
+def test_the_chat_so_far_tells_edits_in_one_line_and_not_as_talk():
+    history = [{"role": "user", "content": "how long is it?"}, {"role": "assistant", "content": "20 s.", "steps": []},
+               {"role": "user", "content": "mute it"},
+               {"role": "assistant", "content": "The sound is off.", "steps": [{"tool": "clip_update", "ok": True}]},
+               {"role": "user", "content": "zoom in"},
+               {"role": "assistant", "content": agent.NOTHING_CHANGED_LINE, "steps": []},
+               {"role": "user", "content": "make it better"}, {"role": "assistant", "content": "What should I change?"}]
+    kept, line = agent.fold_edits(history, E)
+    assert [m["content"] for m in kept] == ["how long is it?", "20 s.", "make it better", "What should I change?"]
+    assert '"mute it" (The sound is off.)' in line and "zoom" not in line
+    assert agent.fold_edits(history[:2], E) == (history[:2], "")
+
+
+# ---- what the model says ---------------------------------------------------------------------------
+
+def test_a_part_left_out_is_done_after_one_look_back(desk):
+    edits, _ = desk()
+    out, asked = chat([say(SPLIT3), say(CUT), say(text="I cut it and muted it."), say(("clip_update", {
+        "clipId": "rest", "patch": {"muted": True}}))], edits.call, message="cut the first 3 seconds and mute it")
+    assert out["reply"] == f"{WAS_CUT}\n{chat_tools.NO_PIECE}" and len(asked) == 5
+    assert "muted" not in out["reply"]
 
 
 def test_asking_which_clip_gets_one_note_and_a_real_question_stands(desk):
     edits, screen = desk()
-    out, asked = chat([say(text="Which clip? Please give the clip ID."),
-                       say(("clip_update", {"clipId": "c1", "patch": {"muted": True}})), say(text="It is muted.")],
-                      edits.call, message="mute it")
-    assert asked[1][-1]["content"] == agent.WHICH_NUDGE and out["reply"] == chat_tools.SAID and screen.rev == 1
-    out, _ = chat([say(text="Which clip, and what should I fix?"), say(text="Understood.")], edits.call, message="fix it")
+    out, asked = chat([say(text="Which clip? Please give the clip ID."), say(MUTE)], edits.call, message="mute it")
+    assert asked[1][-1]["content"] == agent.WHICH_NUDGE and out["reply"] == "The video's sound is now off."
+    out, _ = chat([say(text="Which clip, and what should I fix?"), say(text="Understood.")], Offered().lines, message="fix it")
     assert out["reply"] == "Which clip, and what should I fix?"
-    out, asked = chat([say(text="Which clip?")], None, editing=frozenset())
+    out, asked = chat([say(text="Which clip?")], None, editing=None)
     assert len(asked) == 1
 
 
 def test_a_refused_remove_is_not_told_to_be_tried_again(desk):
     edits, _ = desk()
     title = ("title_add", {"start": 12, "style": {"content": "WOW"}})
-    out, asked = chat([say(SPLIT3), say(title), say(CUT), say(text="The title is there, but I couldn't cut the start.")],
-                      edits.call)
-    assert len(asked) == 4 and out["reply"].startswith("The video was split. The title was added.\n\nThe cut or speed")
+    out, asked = chat([say(SPLIT3), say(title), say(CUT), say(text="I couldn't cut the start.")], edits.call)
+    assert len(asked) == 4 and out["reply"].startswith(
+        'Split at 3 s. Nothing was removed.\nAdded the title "WOW" from 12 to 16 s.\nThe cut or speed')
 
 
 def test_what_is_not_known_ends_the_reply_in_the_apps_own_words(desk):
     edits, screen = desk()
     screen.next = ["", "timeout"]
     out, asked = chat([say(SPLIT3), say(CUT, SPLIT3)], edits.call)
-    assert out["reply"] == f"The video was split.\n\n{chat_tools.UNSURE}" and len(asked) == 2 and len(out["steps"]) == 2
+    assert out["reply"] == f"Split at 3 s. Nothing was removed.\n{chat_tools.UNSURE}"
+    assert len(asked) == 2 and len(out["steps"]) == 2
 
 
-@pytest.mark.parametrize("claim", ["I cut the first 3 seconds.", "I muted the video.", "I've trimmed the end.",
-                                   "The clip has been muted.", "The volume is now at half.", "I undid that.",
-                                   "I split it at 10 seconds.", "I've sped it up."])
+CLAIMS = ["I cut the first 3 seconds.", "I muted the video.", "Undone.", "Muted.", "Title added.", "It's back to normal.",
+          "I have restored the original volume and audio.", "The clip is unmuted.", "Hecho, el vídeo está silenciado."]
+
+
+@pytest.mark.parametrize("claim", CLAIMS)
+@pytest.mark.parametrize("wants", ["edit", None])
+def test_an_ask_for_an_edit_that_changed_nothing_says_so_whatever_the_words(claim, wants):
+    for second in (claim, "I understand the rule now: I will only confirm a change if a tool ran.", ""):
+        out, _ = chat([say(text=claim), say(text=second)], None, message="mute it", wants=wants)
+        assert out["reply"] == agent.NOTHING_CHANGED_LINE
+    why = "I can't change the captions from here."
+    assert chat([say(text=why)], None, message="yellow captions", wants=wants)[0]["reply"] == (
+        f"{agent.NOTHING_CHANGED_LINE}\n\n{why}")
+
+
+@pytest.mark.parametrize("claim", ["I cut the first 3 seconds.", "I muted the video.", "The clip has been muted.",
+                                   "The volume is now at half.", "I've sped it up."])
 def test_the_new_words_are_claims_only_while_the_tools_are_offered(claim):
     assert agent.claims_change(claim, True)
-    out, _ = chat([say(text=claim), say(text=claim)], None, message="hello")
+    out, _ = chat([say(text=claim), say(text=claim)], None, message="hello", wants="other")
     assert out["reply"] == agent.NOTHING_CHANGED_LINE
 
 
@@ -753,58 +945,29 @@ def test_the_new_words_are_claims_only_while_the_tools_are_offered(claim):
                                   "The video is split into 3 pieces."])
 def test_words_that_claim_nothing_stay(fine):
     assert not agent.claims_change(fine, True)
+    assert chat([say(text=fine)], None, message="hello", wants="other")[0]["reply"] == fine
 
 
 def test_part_refused_is_told_by_the_app_and_never_by_the_model(desk):
     """gemma4:e4b once answered the app's note about it ("I understand. If I
     make a partial change ...") instead of the person."""
-    mute = ("clip_update", {"clipId": "c1", "patch": {"muted": True}})
     for said in ("I muted it and cut the start.", "I understand. If I make a partial change, I will explain it.", ""):
         edits, _ = desk()
-        out, asked = chat([say(mute, CUT), say(CUT), say(text=said)], edits.call)
-        assert out["reply"] == f"{chat_tools.SAID}\n\n{chat_tools.WHOLE_PLAIN}" and len(asked) == 3
+        out, asked = chat([say(MUTE, CUT), say(CUT), say(text=said)], edits.call)
+        assert out["reply"] == f"The video's sound is now off.\n{chat_tools.WHOLE_PLAIN}" and len(asked) == 3
         edits.close()
     # A try that was refused and then worked, or was not needed, is no news.
     edits, _ = desk()
-    out, _ = chat([say(("clips_split", {"clipIds": ["c1"], "time": 30}), CUT), say(SPLIT3), say(CUT),
-                   say(text="I cut the first 3 seconds.")], edits.call)
-    assert out["reply"] == "I cut the first 3 seconds."
+    out, _ = chat([say(("clips_split", {"clipIds": ["c1"], "time": 30}), CUT), say(SPLIT3), say(CUT)], edits.call)
+    assert out["reply"] == WAS_CUT
 
 
 def test_an_edit_made_after_a_note_is_told_by_the_app(desk):
-    """gemma4:e4b added the title when reminded, then answered the reminder:
-    "Got it. I'll make sure my replies accurately reflect the tools used"."""
     edits, _ = desk()
     out, _ = chat([say(text="I added the title."), say(("title_add", {"start": 0, "style": {"content": "GO"}})),
                    say(text="Got it. I'll make sure my replies reflect the tools used.")], edits.call,
                   message="add a title that says GO")
-    assert out["reply"] == "The title was added."
-
-
-def test_only_refused_and_a_false_claim_says_why(desk):
-    edits, screen = desk(document(c9=picture("top", 4, 3, kittyVoice={"id": "v"})))
-    out, asked = chat([say(SPLIT3), say(text="I cut the first 3 seconds.")], edits.call)
-    assert out["reply"] == ("The cut or speed change wasn't made: the video has a "
-                            "voice-over that would no longer fit the picture, but you can do it by hand in the editor.")
-    assert len(asked) == 2 and screen.rev == 0
-
-
-def test_a_reply_to_the_apps_note_is_not_shown():
-    for second in ("Understood. I will only say what a tool did.", "I muted it. Understood."):
-        out, _ = chat([say(text="I muted it."), say(text=second)], None, message="hello")
-        assert out["reply"] == agent.NOTHING_CHANGED_LINE
-
-
-def test_a_removal_and_then_a_split_is_not_called_only_a_split(desk):
-    edits, screen = desk()
-
-    def call(name, args):                           # "rest": the piece left after the cut
-        return edits.call(name, {**args, "clipIds": ids(screen) if args["clipIds"] == ["rest"] else args["clipIds"]})
-
-    last = "I cut the first 3 seconds and split the rest."
-    out, _ = chat([say(SPLIT3), say(CUT), say(("clips_split", {"clipIds": ["rest"], "time": 8})), say(text=last),
-                   say(text="Understood.")], call)
-    assert out["reply"] == last and len(pieces(screen)) == 2
+    assert out["reply"] == 'Added the title "GO" from 0 to 4 s.'
 
 
 # ---- which project ---------------------------------------------------------------------------------
@@ -823,7 +986,15 @@ def test_another_clip_by_number_is_not_the_open_one():
     assert agent.names_another_clip(PLACE, "cut clip 14 after 20 seconds")
     assert agent.names_another_clip(PLACE, "cut clips 12 and 14")
     assert not agent.names_another_clip(PLACE, "cut clip 12 after 20 seconds")
-    assert not agent.names_another_clip(PLACE, "cut this clip 6 seconds in")
+    assert agent.names_another_clip(PLACE, "mute #14") and agent.names_another_clip(PLACE, "clip #14 is too loud")
+
+
+@pytest.mark.parametrize("words", [
+    "cut this clip 6 seconds in", "make the clip 2 times faster", "cut the clip 10 to 15 seconds", "cut the clip 10-15",
+    "speed up the clip 50 percent", "speed up the clip 1.5 times", "add a title that says #1 VICTORY ROYALE",
+    'add the title "#1"', "cut the clip 0:10 to 0:15"])
+def test_times_speeds_and_titles_name_no_clip(words):
+    assert not agent.names_another_clip(PLACE, words)
 
 
 # ---- the route -------------------------------------------------------------------------------------
@@ -861,7 +1032,8 @@ def route(tmp_path, monkeypatch, desk):
         made = seen.get("turns")
         if made is None:
             return {"reply": "ok", "steps": [], "plan": None, "model": model}
-        return chat(made, call_tool, message=message, editing=kw.get("editing", frozenset()))[0]
+        return chat(made, call_tool, message=message, editing=kw.get("editing"),
+                    wants="undo" if message == "undo that" else "edit")[0]
 
     monkeypatch.setattr(agent, "run", fake_run)
     http = TestClient(app, base_url="http://127.0.0.1")
@@ -882,11 +1054,11 @@ def route(tmp_path, monkeypatch, desk):
 def test_the_route_edits_the_open_project_and_says_how_often_to_undo(route):
     screen = Screen(document())
     out = route("cut the first 3 seconds", screen, turns=[say(SPLIT3), say(CUT), say(text="I cut it.")])
-    assert pieces(screen) == [(0.0, 17.0)] and out["edit_line"] == {"steps": 2} and out["reply"] == "I cut it."
+    assert pieces(screen) == [(0.0, 17.0)] and out["edit_line"] == {"steps": 2} and out["reply"] == WAS_CUT
     assert set(chat_tools.NAMES) <= {t["name"] for t in route.seen["tools"]}
-    assert route.seen["editing"] == E and "Its pieces are c1" in route.seen["facts"]
-    out = route("undo that", screen, turns=[say(("edit_undo", {})), say(text="It is taken back.")])
-    assert pieces(screen) == [(0.0, 20.0)] and "edit_line" not in out
+    assert route.seen["editing"].names == E and "Its pieces are c1" in route.seen["facts"]
+    out = route("undo that", screen, turns=[])
+    assert pieces(screen) == [(0.0, 20.0)] and "edit_line" not in out and out["reply"] == chat_tools.SAID_UNDO
 
 
 def test_everywhere_else_nothing_starts_and_the_prompt_is_as_it_was(route, monkeypatch):

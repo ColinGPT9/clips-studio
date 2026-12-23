@@ -236,3 +236,9 @@ def test_a_reply_that_edited_the_project_ends_with_how_to_take_it_back(tmp_path)
     panel = (Path(__file__).resolve().parent.parent / "ui" / "src" / "renderer" / "src" / "components"
              / "Assistant.tsx").read_text(encoding="utf-8")
     assert "editLine(res.edit_line, t)" in panel
+
+
+def test_the_apps_own_lines_about_an_edit_are_said_in_the_windows_language(tmp_path):
+    lines = [{"text": "Cut out {what} s.", "values": {"what": "0-3"}}, {"text": "The sound is off.", "values": {}}]
+    out = _run(tmp_path, "return data.map((e) => m.editSaid(e, (s) => '<' + s + '>'))", [lines, [], None])
+    assert out == ["<Cut out 0-3 s.>\n<The sound is off.>", "", ""]

@@ -236,6 +236,18 @@ export function editLine(edit: { steps: number } | null | undefined, tr: (s: str
     : tr('Press Ctrl+Z {n} times to take it back.').replace('{n}', String(steps))
 }
 
+/** A reply the app wrote itself about the open project (server/agent.py
+ *  edit_reply): its lines in the window's language. "" when the reply is the
+ *  model's own. */
+export function editSaid(
+  said: { text: string; values?: Record<string, string> }[] | null | undefined,
+  tr: (s: string) => string
+): string {
+  return (said ?? [])
+    .map((line) => plainReply(tr(line.text).replace(/\{(\w+)\}/g, (whole, key: string) => line.values?.[key] ?? whole)))
+    .join('\n')
+}
+
 /** The platforms on the card that still need a channel ticked. */
 export function openPlatforms(schedule: ChatSchedule | null): string[] {
   return Object.entries(schedule?.channels ?? {})

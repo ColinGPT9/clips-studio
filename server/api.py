@@ -3834,7 +3834,7 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
                 return edits.call(name, arguments)
             if edits is not None and name not in READ_ONLY:
                 text, structured = app_tool(name, arguments)
-                edits.window.own_tool_ran(changed_something([{"tool": name, "result": text}]))
+                edits.window.own_tool_ran(changed_something([{"tool": name, "result": text}]), name)
                 return text, structured
             return app_tool(name, arguments)
 
@@ -4147,7 +4147,7 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
             if attached is None:
                 edits, note = editor_edits(body, log_dir)
                 if edits is not None:
-                    tools, editing = [*tools, *edits.tools], {"editing": edits.names}
+                    tools, editing = [*tools, *edits.tools], {"editing": edits}
                 facts = "\n".join(x for x in (facts, note) if x)
             if cloud:
                 from llm.registry import create_backend

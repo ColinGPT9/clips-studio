@@ -283,20 +283,98 @@ EDIT_CLAIM = re.compile(
     r"sped\s+up|slowed\s+down)\b"
     r"|\bvolume\s+(?:is\s+now|has\s+been|was)\b|\bnow\s+(?:muted|silent|starts?|ends?)\b",
     re.IGNORECASE)
-# A reply that says a stretch is gone.
-_GONE_CLAIM = re.compile(
-    r"\bI(?:'ve|’ve| have)?\s+(?:now\s+|just\s+|also\s+|successfully\s+|already\s+)?"
-    r"(?:cut|trimmed|removed|deleted)\b|\b(?:is|are|has\s+been|have\s+been|was|were)\s+(?:now\s+)?(?:cut|trimmed|removed|deleted|gone)\b", re.IGNORECASE)
-SPLIT_NUDGE = ("You only split the video, nothing was removed. If they asked for a cut, remove the piece now. If they "
-               "only asked for a split, just say it is split. Write to the person, not about this note.")
+# One look back after an edit, with what the app sees in the project: half of
+# "cut the first 3 seconds and mute it" was left out about one time in two.
+# What the model writes after it is never shown.
+DONE_NOTE = ("Done in the editor so far: {done} If their last message asked for something more that is not in this list, or "
+             "a stretch was only split and should be gone, call the tools for that now. Never do anything they did not "
+             "ask for, and nothing twice. If it is all done, answer: Done.")
+SPLIT_NOTE = ("You only split the video, nothing was removed. If they asked for a cut, call clips_remove now for the piece "
+              "between. If they only asked for a split, answer: Done.")
 # gemma4:e4b asks for "the clip's ID" about one time in ten, with the one video
 # they can mean open in front of them.
 WHICH_NUDGE = ("They mean the whole video open in the editor; you have its pieces. If they said what to change, do it "
                "now with the editing tools. If they did not, call nothing. Write to the person, not about this note.")
-_ASKS_WHICH = re.compile(r"\b(?:which|what)\s+(?:clip|video|piece|segment)\b|\bclip(?:'s|’s)?\s+id\b", re.IGNORECASE)
-SPLIT_ONLY = "The video is split there, but nothing was removed from it."
+_ASKS_WHICH = re.compile(r"\b(?:which|what)\s+(?:clip|video|piece|segment|part)\b|\bclip(?:'s|’s)?\s+id\b", re.IGNORECASE)
 # The model failed (twice, on this PC) after a tool had changed something.
 STOPPED_AFTER = "The AI model stopped there, so anything else you asked for wasn't done."
+TOO_MANY_STEPS = "I stopped there: the rest took too many steps."
+# What the message asks of the open video: a short look of its own, before the
+# model gets the tools. "Undo that" is then done by the app (offered as a tool,
+# gemma4:e4b left it out 17 times in 24 in a longer chat), and a reply after an
+# ask for an edit that changed nothing always says so, whatever its wording.
+SORTS = ("undo_more", "undo", "edit", "other")
+SORT_SYSTEM = (
+    "You sort one message a person wrote to the assistant of a video editor. Answer with one word. "
+    "undo: they tell the assistant to take back its last change (undo that, revert it, put it back how it was) and "
+    "nothing else. "
+    "undo_more: they tell it to take back its last change and also to do something else. "
+    "edit: they tell it to do something to the video: cut, change, add, remove, mute or make something, also when it "
+    "did the same before. "
+    "other: a question, thanks, a greeting, or something that is not about changing this video, like posting it. "
+    'Answer as JSON: {"wants": "..."}')
+SORT_FORMAT = {"type": "object", "properties": {"wants": {"type": "string", "enum": list(SORTS)}}, "required": ["wants"]}
+# "How do I undo something?" was sorted as undo: asked once more, only then.
+UNDO_SYSTEM = (
+    "A person wrote to the assistant of a video editor. request: they want the assistant to undo its last change now "
+    '("undo that", "can you undo it?", "please go back"). question: they want to know something and nothing should be '
+    'undone now ("how do I undo?", "did you undo it?", "can I undo this later?"). Answer as JSON: {"kind": "..."}')
+UNDO_FORMAT = {"type": "object", "properties": {"kind": {"type": "string", "enum": ["request", "question"]}},
+               "required": ["kind"]}
+# Longer than the second look's: this call may be the one that loads the model.
+SORT_TIMEOUT = 180
+
+
+def sort_message(message: str, look, elsewhere: bool = False) -> str | None:
+    """One of SORTS, or None when the answer can't be read. `look(prompt,
+    shape)` asks the model; `elsewhere`: the last change was not on the video."""
+    def asked(system: str, shape: dict, key: str, values) -> str | None:
+        text = look([{"role": "system", "content": system},
+                     {"role": "user", "content": f"The person wrote:\n{str(message or '')[:1500]}"}], shape)
+        m = re.search(rf'"{key}"\s*:\s*"(' + "|".join(values) + r')"', text or "")
+        return m.group(1) if m else None
+
+    wants = asked(SORT_SYSTEM, SORT_FORMAT, "wants", SORTS)
+    if wants in ("undo", "undo_more") and (
+            elsewhere or asked(UNDO_SYSTEM, UNDO_FORMAT, "kind", ("request", "question")) != "request"):
+        return "other"
+    return wants
+
+
+def fold_edits(history: list[dict], names) -> tuple[list[dict], str]:
+    """The chat without the exchanges that edited the open video (or changed
+    nothing), and one line that tells them. As plain talk ("mute it", "The
+    sound is off") they taught gemma4:e4b to answer without calling a tool,
+    more with every edit; the timeline it gets shows the video as it is."""
+    kept: list[dict] = []
+    told: list[str] = []
+    for m in history or ():
+        text = str(m.get("content") or "").strip()
+        if m.get("role") == "assistant" and kept and kept[-1].get("role") == "user":
+            tools = {s.get("tool") for s in m.get("steps") or () if isinstance(s, dict) and s.get("ok", True)}
+            if tools & set(names):
+                asked = " ".join(str(kept.pop().get("content") or "").split())
+                told.append(f'"{asked[:200]}" ({" ".join(text.split())[:300]})')
+                continue
+            if text.startswith(NOTHING_CHANGED_LINE) and "?" not in text:
+                kept.pop()
+                continue
+        kept.append(m)
+    if not told:
+        return kept, ""
+    return kept, ("Earlier asks about the open video, already done, never to be done again (the timeline above is how "
+                  "it is now): " + "; ".join(told[-6:]) + ".")
+
+
+def undo_elsewhere(history: list[dict], editing) -> bool:
+    """Whether the last thing a reply in this chat changed was not the open
+    video (a post was planned, say): "undo that" is then not about the video."""
+    names = set(editing.names) | editing.last_ran()
+    for m in reversed(history or ()):
+        did = {s.get("tool") for s in m.get("steps") or () if isinstance(s, dict) and s.get("ok", True)} - READ_ONLY
+        if m.get("role") == "assistant" and did:
+            return not did & names
+    return False
 
 
 # NUDGE after a tool already did the work: answer, never run it again (R8).
@@ -561,25 +639,6 @@ CHECK_PART = ("One tool changed something, but another was refused, so part of w
               "Tell them in one or two plain sentences what changed and what was refused and why. Call nothing.")
 
 
-# A reply to one of the app's own notes instead of to the person.
-_ANSWERS_NOTE = re.compile(r"\s*(?:understood|i\s+understand|got\s+it|noted|acknowledged|"
-                           r"(?:okay|ok|sure)?[,.!]?\s*i(?:'ll|’ll|\s+will)\s+(?:only|not|never|make\s+sure|explain|tell))\b",
-                           re.IGNORECASE)
-
-
-def edits_done(steps: list[dict]) -> list[str]:
-    """What this reply changed, one plain sentence each: the editing tools'
-    own ("The title was added.") and the app's tools' results. A split that
-    was the way to a removal is not told apart."""
-    kept: list[dict] = []
-    for s in steps:
-        if _changed(s):
-            kept = [s] if s.get("tool") == "edit_undo" else [*kept, s]
-    if any(s.get("tool") == "clips_remove" for s in kept):
-        kept = [s for s in kept if s.get("tool") != "clips_split"]
-    return list(dict.fromkeys(str(s.get("result") or "").strip() for s in kept))
-
-
 def edits_refused(steps: list[dict]) -> list[str]:
     """What was refused in this reply and not done after all: no later call
     of the same tool worked, nor a removal after a refused split."""
@@ -589,25 +648,22 @@ def edits_refused(steps: list[dict]) -> list[str]:
         if _refused(s) and s.get("tool") not in worked and not (
                 s.get("tool") == "clips_split" and "clips_remove" in worked):
             text = str(s.get("result") or "").strip()
-            if not text.startswith(SAME_REFUSED):       # said with the first of them
+            if not text.startswith((SAME_REFUSED, "Nothing to change")):    # said with the first, or no refusal
                 out.append(text.removeprefix("That was refused: "))
     return list(dict.fromkeys(out))
 
 
-def edit_outcome(steps: list[dict]) -> str:
-    """What happened to the open video, in the app's own words: the reply
-    when the model's can't be trusted to say it."""
-    return "\n\n".join(x for x in (" ".join(edits_done(steps)), " ".join(edits_refused(steps))) if x)
+def edit_reply(steps: list[dict], editing, *more: str) -> dict:
+    """The reply once an editing tool ran, by the app: what the project shows
+    was done, what the app's own tools said, and what was refused. `said` is
+    the same line by line, for the window to say in its own language."""
+    from kitty_editor.chat_tools import filled
 
-
-def split_only(steps: list[dict], tried: bool = False) -> bool:
-    """The editing tools split the video and no remove (or undo) came after;
-    with `tried`, not even a refused one."""
-    for s in reversed(steps):
-        if s.get("tool") in ("clips_split", "clips_remove", "edit_undo") and (
-                _changed(s) or (tried and s["tool"] == "clips_remove")):
-            return s["tool"] == "clips_split"
-    return False
+    lines = editing.lines()
+    own = [str(s.get("result") or "").strip() for s in steps if _changed(s) and s.get("tool") not in editing.names]
+    said = [*lines, *({"text": x, "values": {}} for x in dict.fromkeys([*own, *edits_refused(steps), *more]) if x)]
+    said = said or [{"text": NOTHING_CHANGED_LINE, "values": {}}]
+    return {"reply": "\n".join(filled(x) for x in said), "said": said}
 
 
 def without_claims(text: str, editing: bool = False) -> str:
@@ -977,11 +1033,22 @@ def open_clip_project(context: str, message: str) -> tuple[int, str] | None:
     return clip, shown.group(1)
 
 
+# On the Editor page the open clip has times, speeds and titles asked of it:
+# "the clip 2 times faster", "cut the clip 10 to 15 seconds", "the clip 50
+# percent", 'a title that says #1 VICTORY' name no clip.
+_NO_CLIP_NUMBER = re.compile(
+    r"\b(clips?)\s+(?=\d+(?:[.,:]\d+)?\s*(?:(?:times|percent|per\s+cent)\b|(?:to|till|until|through|-|–)\s*\d))"
+    r"|#(?=\d+\s+(?!and\b|or\b)\w)|(?<=[\"'“‘])#(?=\d)", re.IGNORECASE)
+
+
 def names_another_clip(context: str, message: str) -> bool:
     """On the Editor page: the message names a clip by number, and not (only)
     the one open there. A whole video or a file open is no clip at all."""
     opened = _OPEN_CLIP.search(" ".join(str(context or "").split()))
-    named = clips_named(message)
+    text = str(message or "")
+    # "clip #1 is" keeps its number; a bare "#1 WORDS" does not.
+    text = re.sub(r"\b(clips?|number)\s*#\s*(?=\d)", r"\1 ", text, flags=re.IGNORECASE)
+    named = clips_named(_NO_CLIP_NUMBER.sub(lambda m: (m.group(1) or "") + " at ", text))
     return bool(named) and named != ({int(opened.group(1))} if opened else set())
 
 
@@ -1172,8 +1239,25 @@ def _opening(message: str, history: list[dict], context: str, facts: str = "") -
     return messages
 
 
+def _opening_for(message: str, history: list[dict], context: str, facts: str, editing) -> tuple[list[dict], bool]:
+    """_opening, and with the open video's tools the chat as fold_edits gives
+    it, and whether an "undo that" now is about something else."""
+    if editing is None:
+        return _opening(message, history, context, facts), False
+    kept, earlier = fold_edits(history, editing.names)
+    return (_opening(message, kept, context, "\n".join(x for x in (facts, earlier) if x)),
+            undo_elsewhere(history, editing))
+
+
+def _only_asks(text: str) -> bool:
+    """A reply that is nothing but a question back; "Muted, anything else?"
+    is not one."""
+    said = _sentences(text)
+    return bool(said) and all(x.rstrip().endswith("?") and not _OFFER.match(_question(x) or "") for x in said)
+
+
 def _exchange(messages: list[dict], specs: list[dict], call_tool, ask, model_name: str, log_dir=None,
-              act_nudge: str = "", judge=None, editing=frozenset()) -> dict:
+              act_nudge: str = "", judge=None, editing=None, sort=None) -> dict:
     """The loop both run() and run_cloud() share: ask the model; run its
     tool calls; answer. One NUDGE after an empty turn (N4), one CHECK after a
     reply that claims a change no tool made (N6), each at most once an
@@ -1186,21 +1270,48 @@ def _exchange(messages: list[dict], specs: list[dict], call_tool, ask, model_nam
     only when nothing changed, no plan card was made and the patterns saw no
     claim; None (it failed) leaves the reply as it is.
 
-    `editing` names the editor's own tools when they are offered
-    (kitty_editor/chat_tools.py): call_tool answers those with
-    {"said": the plain sentence, "stop": the reply ends here}. Without them
-    nothing here changes."""
+    `editing` is the open video's editing tools when they are offered
+    (kitty_editor/chat_tools.py Edits): its call answers with {"said": the
+    plain sentence, "stop": the reply ends here}. Once one of them ran, the
+    app writes the reply (edit_reply), never the model. `sort(message)`
+    says what the message asks of the video (SORTS); "undo" is done here,
+    without the model. Without `editing` nothing here changes."""
     import time as _time
 
     steps: list[dict] = []
     plan: dict | None = None
     nudged = checked = acted = False
-    judged = split_nudged = which_nudged = retried = False
-    edits = bool(editing)
-    first_words = ""            # the reply before SPLIT_NUDGE or WHICH_NUDGE
+    judged = which_nudged = retried = told = False
+    edits = editing is not None
+    first_words = ""            # the reply before one of the app's notes
+    wants = None
     refused: dict[str, str] = {}
     last_user = messages[-1] if messages and messages[-1].get("role") == "user" else {}
     wants_change = asked_for_change(str(last_user.get("content") or ""), messages[:-1])
+
+    def ended(*more: str) -> dict:
+        return {**edit_reply(steps, editing, *more), "steps": steps, "plan": plan, "model": model_name}
+
+    if edits and sort is not None:
+        t0 = _time.monotonic()
+        try:
+            wants = sort(str(last_user.get("content") or ""))
+        except Exception:
+            wants = None
+        log_turn(log_dir, {"t": int(_time.time()), "model": model_name, "turn": 0, "wants": wants,
+                           "seconds": round(_time.monotonic() - t0, 1)})
+        if wants in ("undo", "undo_more") and "edit_undo" in editing.names:
+            result, structured = guarded_call("edit_undo", {}, call_tool)
+            steps.append({"tool": "edit_undo", "arguments": {}, "result": ((structured or {}).get("said") or result)[:400]})
+            if (structured or {}).get("stop"):      # not known, or only part of it: said as it is
+                return ended(structured["said"])
+            if wants == "undo" or _refused(steps[0]):
+                return ended()
+            before = editing.facts
+            editing.refresh()
+            messages[0]["content"] = messages[0]["content"].replace(before, editing.facts)
+            messages[-1] = {**last_user, "content": f"{last_user.get('content')}\n\n(The last change is taken back "
+                                                    "already. Do only the rest.)"}
     for turn_no in range(1, MAX_TURNS + 1):
         t0 = _time.monotonic()
         try:
@@ -1218,8 +1329,7 @@ def _exchange(messages: list[dict], specs: list[dict], call_tool, ask, model_nam
                 raise
             # A change already landed: it is told, never hidden behind
             # "The assistant could not run".
-            return {"reply": f"{' '.join(edits_done(steps))}\n\n{STOPPED_AFTER}", "steps": steps, "plan": plan,
-                    "model": model_name}
+            return ended("" if told else STOPPED_AFTER)
         calls, text = turn["calls"], (turn["text"] or "").strip()
         entry = {"t": int(_time.time()), "model": model_name, "turn": turn_no,
                  "done_reason": turn.get("done_reason"), "eval_count": turn.get("eval_count"),
@@ -1228,38 +1338,33 @@ def _exchange(messages: list[dict], specs: list[dict], call_tool, ask, model_nam
                  "nudged": nudged, "claim_checked": checked,
                  "seconds": round(_time.monotonic() - t0, 1)}
         messages.append(turn["message"])
-        noted = nudged or checked or which_nudged or split_nudged
         if calls:
             first_words = ""
-        elif first_words:
-            noted = nudged or checked
-            # Nothing was missing: the reply stands as it was first given
-            # (gemma4:e4b answered the note itself instead).
-            text, first_words = first_words, ""
-        if not calls:
-            if edits and not which_nudged and not steps and _ASKS_WHICH.search(text):
+        else:
+            if edits and any(s.get("tool") in editing.names for s in steps):
+                done = edit_reply(steps, editing)["reply"]
+                if not told and changed_something(steps) and not edits_refused(steps):
+                    told = True
+                    entry["action"] = "done_note"
+                    log_turn(log_dir, entry)
+                    only_split = {s.get("tool") for s in steps if _changed(s)} == {"clips_split"}
+                    messages.append({"role": "user", "content": SPLIT_NOTE if only_split else DONE_NOTE.format(done=done)})
+                    continue
+                entry["action"] = "edit_reply"
+                log_turn(log_dir, entry)
+                return ended()
+            if edits and not which_nudged and not changed_something(steps) and _ASKS_WHICH.search(text):
                 which_nudged = True
                 first_words = text
                 entry["action"] = "which_nudge"
                 log_turn(log_dir, entry)
                 messages.append({"role": "user", "content": WHICH_NUDGE})
                 continue
-            if edits and not split_nudged and split_only(steps, tried=True):
-                split_nudged = True
-                first_words = text
-                entry["action"] = "split_nudge"
-                log_turn(log_dir, entry)
-                messages.append({"role": "user", "content": SPLIT_NUDGE})
-                continue
-            edited = any(s.get("tool") in editing for s in steps)
-            if edited and (edits_refused(steps) or ((not text or noted) and changed_something(steps))):
-                # Something was refused, the model said nothing, or it was
-                # sent a note and may be answering that: told by the app, so the person always reads what happened to the
-                # video and what is in the way (gemma4:e4b left that out four
-                # times in six, and once answered the app's note instead).
-                entry["action"] = "edit_outcome"
-                log_turn(log_dir, entry)
-                return {"reply": edit_outcome(steps), "steps": steps, "plan": plan, "model": model_name}
+            if first_words:
+                # Nothing was missing, or the model did nothing about it: the
+                # reply stands as it was first given (gemma4:e4b answers the
+                # app's note itself: "I understand the rule now").
+                text, first_words = first_words, ""
             if not text and not nudged:
                 nudged = True
                 entry["action"] = "nudge"
@@ -1307,6 +1412,7 @@ def _exchange(messages: list[dict], specs: list[dict], call_tool, ask, model_nam
                 if check:
                     checked = True
                     entry["action"] = "claim_check"
+                    first_words = text if edits else ""
                     log_turn(log_dir, entry)
                     messages.append({"role": "user", "content": check})
                     continue
@@ -1316,19 +1422,16 @@ def _exchange(messages: list[dict], specs: list[dict], call_tool, ask, model_nam
                 # Caught only by the second look: the patterns can't tell
                 # which sentence claims it, so only its questions stay.
                 rest = without_claims(text, edits) if not judged else questions_of(text)
-                if edits:
-                    rest = " ".join(x for x in _sentences(rest) if not _ANSWERS_NOTE.match(x))
                 text = NOTHING_CHANGED_LINE + (f"\n\n{rest}" if rest else "")
                 entry["action"] = "claim_left"
-            elif edits and checked and not changed and _ANSWERS_NOTE.match(text) and not asks_back(text):
-                text = NOTHING_CHANGED_LINE
-                entry["action"] = "note_answered"
-            if edits and text and split_only(steps) and _claims(text, _GONE_CLAIM) and not any(
-                    _changed(s) and s.get("tool") == "clips_remove" for s in steps):
-                # Still only split, and the reply says a stretch is gone.
-                also = any(_changed(s) and s.get("tool") != "clips_split" for s in steps)
-                text = SPLIT_ONLY + (" The other changes were made." if also else "")
-                entry["action"] = "split_only"
+            if (edits and not changed and plan is None and not text.startswith(NOTHING_CHANGED_LINE)
+                    and wants in ("edit", None) and not _only_asks(text)):
+                # They asked for an edit and none was made: said by the app
+                # above whatever the model wrote, and of that only a reason or
+                # a question stays ("Undone." does not). A bare question
+                # stands alone.
+                text = NOTHING_CHANGED_LINE + (f"\n\n{text}" if asks_back(text) else "")
+                entry["action"] = "nothing_changed"
             if not text and changed:
                 # The change happened; an empty answer after it is not a
                 # failure, and "Try again" would invite a second layer (A2).
@@ -1356,24 +1459,24 @@ def _exchange(messages: list[dict], specs: list[dict], call_tool, ask, model_nam
                 # with the channel and that is refused, the card must not be
                 # the first try's, which goes to every channel.
                 plan = structured
-            said = structured if name in editing and isinstance(structured, dict) else {}
+            said = structured if edits and name in editing.names and isinstance(structured, dict) else {}
             # The chat gets the plain sentence, the model the tool's own data.
             steps.append({"tool": name, "arguments": args, "result": (said.get("said") or result)[:400]})
             messages.append(turn["tool_message"](name, call_id, result[:TOOL_OUTPUT_LIMIT]))
             if said.get("stop"):
                 # What happened isn't known: said by the app, not the model.
-                before = " ".join(edits_done(steps[:-1]))
-                return {"reply": "\n\n".join(x for x in (before, said["said"]) if x), "steps": steps, "plan": plan,
-                        "model": model_name}
-            if name in editing and _changed(steps[-1]):
+                return ended(said["said"])
+            if edits and name in editing.names and _changed(steps[-1]):
                 # The project is not what it was: the same call may work now
                 # (the first part of a split keeps its id).
-                for old in [k for k in refused if k.startswith(tuple(editing))]:
+                for old in [k for k in refused if k.startswith(tuple(editing.names))]:
                     del refused[old]
-    done = " ".join(edits_done(steps)) if edits else last_change(steps)
+    done = last_change(steps)
+    if edits and done:
+        return ended(TOO_MANY_STEPS)
     return {
         "reply": (
-            f"{done}\n\nI stopped there: the rest took too many steps." if done else
+            f"{done}\n\n{TOO_MANY_STEPS}" if done else
              "I could not finish that in a reasonable number of steps. "
              "Try asking for one thing at a time."
         ),
@@ -1400,7 +1503,7 @@ def run(
     facts: str = "",
     log_dir=None,
     act_nudge: str = "",
-    editing=frozenset(),
+    editing=None,
 ) -> dict:
     """One exchange: the model calls tools until it can answer.
 
@@ -1413,7 +1516,7 @@ def run(
     """
     import requests
 
-    messages = _opening(message, history, context, facts)
+    messages, elsewhere = _opening_for(message, history, context, facts, editing)
     specs = tool_specs(tools, local=True)
 
     def ask(msgs):
@@ -1448,30 +1551,36 @@ def run(
                 "thinking_len": len(reply.get("thinking") or ""),
                 "tool_message": lambda name, call_id, text: {"role": "tool", "content": text}}
 
-    def judge(message_text, reply_text):
+    def look(prompt: list[dict], shape: dict, timeout: float) -> str:
         # The same model and context size as the chat, so Ollama keeps the
         # model loaded as it is; no tools, no thinking, a one-field answer.
         r = requests.post(
             f"{host}/api/chat",
-            json={"model": model, "messages": judge_prompt(message_text, reply_text), "stream": False,
-                  "think": False, "format": JUDGE_FORMAT,
+            json={"model": model, "messages": prompt, "stream": False,
+                  "think": False, "format": shape,
                   "options": {"num_ctx": num_ctx, "temperature": 0, "num_predict": 16}},
-            timeout=JUDGE_TIMEOUT,
+            timeout=timeout,
         )
         r.raise_for_status()
-        return judge_answer((r.json().get("message") or {}).get("content") or "")
+        return (r.json().get("message") or {}).get("content") or ""
 
-    return _exchange(messages, specs, call_tool, ask, model, log_dir, act_nudge, judge=judge, editing=editing)
+    def judge(message_text, reply_text):
+        return judge_answer(look(judge_prompt(message_text, reply_text), JUDGE_FORMAT, JUDGE_TIMEOUT))
+
+    def sort(message_text):
+        return sort_message(message_text, lambda prompt, shape: look(prompt, shape, SORT_TIMEOUT), elsewhere)
+
+    return _exchange(messages, specs, call_tool, ask, model, log_dir, act_nudge, judge=judge, editing=editing, sort=sort)
 
 
 def run_cloud(message: str, history: list[dict], tools: list[dict], call_tool, backend,
-              context: str = "", facts: str = "", log_dir=None, act_nudge: str = "", editing=frozenset()) -> dict:
+              context: str = "", facts: str = "", log_dir=None, act_nudge: str = "", editing=None) -> dict:
     """The same exchange as run(), on a cloud model with the user's own key:
     the same system prompt, the same tools, the same rules about publishing,
     the same nudge and claim check, and the same answer shape, with each
     provider's own message format handled inside its adapter (backend.chat).
     """
-    messages = _opening(message, history, context, facts)
+    messages, elsewhere = _opening_for(message, history, context, facts, editing)
     specs = tool_specs(tools)
 
     def ask(msgs):
@@ -1486,4 +1595,7 @@ def run_cloud(message: str, history: list[dict], tools: list[dict], call_tool, b
                                                          "content": text},
         }
 
-    return _exchange(messages, specs, call_tool, ask, backend.name, log_dir, act_nudge, editing=editing)
+    def sort(message_text):
+        return sort_message(message_text, lambda prompt, shape: backend.chat(prompt, []).text, elsewhere)
+
+    return _exchange(messages, specs, call_tool, ask, backend.name, log_dir, act_nudge, editing=editing, sort=sort)

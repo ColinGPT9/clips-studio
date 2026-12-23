@@ -585,6 +585,9 @@ export const api = {
       plan_line?: { before: string }
       /** Edited the open project: Ctrl+Z this often undoes it. */
       edit_line?: { steps: number }
+      /** What was done in the open project, line by line, when the app wrote
+       *  the reply (assistantChat.ts editSaid). */
+      said?: { text: string; values?: Record<string, string> }[]
       /** The plan for the next message (assistantChat.ts historyFor). */
       plan_note?: string
     }>('/agent/chat', {
