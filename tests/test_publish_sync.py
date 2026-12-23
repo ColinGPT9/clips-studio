@@ -88,6 +88,58 @@ def test_a_time_moved_there_shows_here_and_moves_the_daily_plan(env):
     assert new_text in woop.committed_times(env.db)
 
 
+def _in_days(days: int) -> str:
+    when = (datetime.now(timezone.utc) + timedelta(days=days)).replace(microsecond=0)
+    return when.isoformat().replace("+00:00", "Z")
+
+
+def test_a_post_to_every_channel_moved_there_shows_its_new_time(env2):
+    # Two YouTube channels and "All YouTube accounts", which is the default:
+    # the row used to keep its old time and the window said "Up to date."
+    cid = env2.clip(0)
+    env2.publish([cid], platforms=("youtube", "tiktok"), per_day=5)
+    new_text = _in_days(3)
+    env2.woop.move(_post_id(env2, cid), new_text)
+
+    out = publish_sync.sync(env2.db, env2.data_dir, provider="woopsocial")
+
+    assert out["time_changed"] == 2
+    assert env2.row(cid, "youtube")["scheduled_for"] == new_text
+    assert env2.row(cid, "tiktok")["scheduled_for"] == new_text
+    assert woop.committed_times(env2.db) == [new_text]
+    again = publish_sync.sync(env2.db, env2.data_dir, provider="woopsocial")
+    assert again["time_changed"] == 0 and again["changed"] == 0
+
+
+def test_one_channel_moved_on_its_own_shows_the_next_one_to_go_out(env2):
+    cid = env2.clip(0)
+    env2.publish([cid], per_day=5)
+    first, second = (a["id"] for a in env2.woop.accounts if a["platform"] == "YOUTUBE")
+    planned, sooner, later = env2.row(cid)["scheduled_for"], _in_days(2), _in_days(6)
+    env2.woop.move(_post_id(env2, cid), _in_days(4))
+    env2.woop.move(_post_id(env2, cid), later, account_id=first)
+    env2.woop.move(_post_id(env2, cid), sooner, account_id=second)
+    assert planned not in (sooner, later)
+
+    publish_sync.sync(env2.db, env2.data_dir, provider="woopsocial")
+    assert env2.row(cid)["scheduled_for"] == sooner
+
+    # That one is out: the row now waits for the other channel's time.
+    env2.woop.set_status(_post_id(env2, cid), "PUBLISHED", account_id=second)
+    publish_sync.sync(env2.db, env2.data_dir, provider="woopsocial")
+    assert env2.row(cid)["state"] == "queued"
+    assert env2.row(cid)["scheduled_for"] == later
+
+
+def test_a_time_that_cannot_be_read_never_replaces_the_planned_one(env2):
+    cid = env2.clip(0)
+    env2.publish([cid], per_day=5)
+    planned = env2.row(cid)["scheduled_for"]
+    env2.woop.move(_post_id(env2, cid), "soon")
+    out = publish_sync.sync(env2.db, env2.data_dir, provider="woopsocial")
+    assert out["time_changed"] == 0 and env2.row(cid)["scheduled_for"] == planned
+
+
 def test_published_shows_the_link_and_failed_shows_a_reason(env):
     a, b = env.clip(0), env.clip(1)
     env.publish([a, b], per_day=5)

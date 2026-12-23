@@ -272,3 +272,16 @@ def test_main_reports_an_unpublished_asset_plainly(tmp_path, monkeypatch, capsys
     assert fetch_editor.main(["--dest", str(tmp_path / "editor")]) == 1
     err = capsys.readouterr().err
     assert "owner needs to publish it first" in err and "Traceback" not in err
+
+
+def test_every_readme_sets_the_editor_up_with_the_one_command():
+    """The editor is a part of Clips Kitty: no README sends anybody to a page of its own."""
+    readmes = [ROOT / "README.md", *sorted((ROOT / "docs" / "readme").glob("README_*.md"))]
+    assert len(readmes) == 19
+    for path in readmes:
+        text = path.read_text(encoding="utf-8")
+        lines = text.splitlines()
+        at = next(i for i, line in enumerate(lines) if line.startswith("py scripts/fetch_ffmpeg.py "))
+        assert lines[at + 1].startswith("py scripts/fetch_editor.py        # "), path.name
+        for gone in ("clips-kitty-editor/releases", fetch_editor.PIN["asset"], "CLIPS_KITTY_EDITOR_DIR"):
+            assert gone not in text, (path.name, gone)

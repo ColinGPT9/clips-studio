@@ -447,7 +447,7 @@ def _handle_models(args, config: dict) -> int:
         marker = " <- active" if f"ollama/{m['name']}" == current else ""
         print(f"  {m['name']:24} {m['size_gb']:5.1f} GB{marker}")
     print("\nBy what your machine can hold (bigger = better clip selection):")
-    for hw, model, note in RECOMMENDATIONS:
+    for hw, model, note, _gb in RECOMMENDATIONS:
         print(f"  {hw:18} {model:26} {note}")
     print("\nBy what you need it for:")
     for purpose, model, note in OTHER_MODELS:

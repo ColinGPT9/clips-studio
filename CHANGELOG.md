@@ -12,6 +12,12 @@ fixed were often broken in a way that only showed up on somebody else's machine.
 
 ### Added
 
+- **Ask Google's Gemini CLI to make your Shorts.** One command connects it:
+  `gemini extensions install https://github.com/ColinGPT9/clips-studio`. Then Gemini can queue videos,
+  read back the clips, fix titles, add animations and post them, through the MCP server the app already
+  has. It needs Clips Kitty installed with the setup program; Windows does not let other programs start
+  the Microsoft Store version. (#381)
+
 - **Use an AI app you already run.** Settings, Advanced settings has a new section, "Local server
   (LM Studio and others)", for people who already run LM Studio, Jan, llama-server, KoboldCpp or
   another OpenAI-compatible server on their PC or home network. Enter the address, pick a model,
@@ -72,8 +78,13 @@ fixed were often broken in a way that only showed up on somebody else's machine.
   carries the files it needs (about 38 MB), so there is nothing to download. The card finds the
   same people, heads and balls the processor does, so clips are framed the same way, only faster.
   If the card fails partway through, or hands back broken results, that video carries on on the
-  processor. NVIDIA and processor-only PCs are unchanged. Speaker detection still runs on the
-  processor for now. (#227, #296)
+  processor. NVIDIA and processor-only PCs are unchanged. (#227, #296)
+- **Telling who is talking and hearing game sounds run on AMD and Intel graphics cards too.** The
+  speaker detection that keeps the crop on whoever talks, and the listening for sounds like
+  explosions and gunfire in gaming videos, now run on the card through DirectML. There is nothing
+  to download. If the card fails partway through, that video carries on on the processor. NVIDIA
+  and processor-only PCs are unchanged. These cards are tested by the people who own them: please
+  send a report from the app saying how it went. (#227, #296)
 - **Voice-overs in the editor.** Concat's own text to speech pane in Clips Kitty Editor, now named
   **Voice-over from text** (the speaker on the timeline's tray, File → Voice-over from text), speaks
   with your Clips Kitty voices: type or paste a
@@ -210,7 +221,11 @@ fixed were often broken in a way that only showed up on somebody else's machine.
   hours you set on Upload-Post too, and a clip switched off for one platform in the Publish
   window is no longer sent there. A clip that still has a post waiting
   on a platform isn't sent there a second time until that post has gone out, so no scheduled
-  post drops out of the schedule. (#248)
+  post drops out of the schedule. The schedule names the clip whose post was deleted, and shows
+  which service each post is on. Try again on a WoopSocial post that failed before its planned
+  time keeps that time. (#248)
+- **The posting schedule works with the keyboard.** It opens with the keyboard in the window,
+  Tab stays inside it, and Escape closes it and goes back to the Schedule button.
 - **YouTube downloads no longer sit at one percentage forever.** When a download, or the look
   at the video before it, gets no data for a minute and a half, Clips Kitty now tries it once
   more over IPv4, carrying on from what it already downloaded, and the progress bar says
@@ -249,11 +264,31 @@ fixed were often broken in a way that only showed up on somebody else's machine.
 
 ### Changed
 
+- **Clips Kitty asks before it closes in the middle of work.** Closing the window used to stop a video
+  without a word. Now one box names what is not finished (a video, a clip being made again, a
+  translation, a Layout change, a thumbnail, an animation, an export, an upload, a download) and says
+  what happens to it: a video goes back in the queue and carries on the next time you open the app, a
+  post that was being uploaded is never sent again by itself. **Keep going** is the default. It is one
+  question even with a model download or an export in the editor on top, which used to ask one after
+  the other. With nothing running it closes as before.
+
+- **Setup says how big its download is.** The first page said "about a minute". It now names the AI
+  model your PC gets and its size (3 to 17 GB, depending on your graphics card), says that the time
+  depends on your internet connection, and shows the same size while it downloads. When the model is
+  already there, it says so.
+- **Set up OpenRouter works when Settings is already open.** After **Run setup again** in Settings the
+  link closed setup and stayed where you were. It now goes to the OpenRouter setup.
+- **Setup warns a PC with less than 16 GB of memory.** One friendly line says that AI on this PC may be
+  very slow or stop partway, with **Set up OpenRouter** (your own key) as the easy way. You see it on
+  the first page, before the AI model starts to download. It never stops you, and Settings, under
+  Setup, says the same. PCs with 16 GB are not warned, even when graphics
+  keep a part of it.
+
 - **The app now runs on Electron 45 (Chromium 156).** It was on Electron 31. This brings two
   years of Chromium security fixes, and it is the change a community contributor made so the app
   can start on macOS (#259). Your settings carry over. File pickers now open in the
   folder you picked from last time, for each kind of file (videos, music, images, plugin folders).
-  Building the app from source needs Node.js 22.12 or newer.
+  Running the app from source needs Node.js 22.12 or newer, building the installer 22.19.
 - **Animations run on HyperFrames 0.10.33.** It was 0.9.94. Renders that use no WebGL no longer
   refuse to start, and their headless Chrome moves to 158.0.8127.107. Running animations from source
   needs Node.js 22.19 or newer; a checkout uses the Node that `scripts/fetch_node.py` puts in
@@ -279,6 +314,12 @@ fixed were often broken in a way that only showed up on somebody else's machine.
   curl_cffi, Piper voices run on piper-tts 1.8, and the YouTube upload library and the app's
   updater got their latest fixes. The object tracker stays on its current version, because newer
   ones bring an extra online add-on that Clips Kitty does not use.
+- **Running from source installs versions that fit together.** A fresh install gets a yt-dlp and the
+  YouTube scripts it asks for, a curl_cffi with a security fix, and a PyTorch that can still load the
+  game-sounds model.
+- **Running from source: the editor is set up by one command.** `py scripts/fetch_editor.py` in the
+  Clips Kitty folder downloads and checks it, and the app finds it there by itself, with no variable
+  to set.
 
 ## 3.0.0 (2026-12-06): the Clips Kitty Editor, animations and AI Chat
 

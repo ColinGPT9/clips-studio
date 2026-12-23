@@ -33,6 +33,7 @@ from pydantic import BaseModel, Field
 
 from core import in_use, queue, storage_hold
 from core.state import StateDB
+from server import unfinished
 
 ENABLED_KEY = "automation_enabled"
 DELETE_SOURCES_KEY = "automation_delete_sources"
@@ -1149,7 +1150,7 @@ class ChannelWatcher(threading.Thread):
         # choice is saved and the posts are sent (core/in_use.py): Make clips
         # again keeps them meanwhile, and can't start while it's sending.
         ids = [r[0] for r in d.conn.execute("SELECT id FROM clips WHERE video_id = ?", (item["video_id"],))]
-        with in_use.holding(ids):
+        with in_use.holding(ids), unfinished.during("upload", ids, after="sends_rest"):
             return self._publish(d, item, watch)
 
     def _publish(self, d: StateDB, item, watch) -> dict:

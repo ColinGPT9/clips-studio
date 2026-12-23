@@ -9,6 +9,7 @@ import {
 } from '../lib/campaigns'
 import type { Destination, DestinationDraft, DiscordGuild, DiscordStatus } from '../lib/campaigns'
 import { t } from '../lib/i18n'
+import { keyStoredText } from '../lib/keyStorage'
 import { canManage } from '../lib/plugins'
 
 /** Settings → Discord, for clipping campaigns.
@@ -617,7 +618,7 @@ export default function DiscordCard(): JSX.Element {
           )}
           {status?.storage && (
             <p>
-              {t('Stored with')} {status.storage}
+              {keyStoredText(status.storage)}
             </p>
           )}
         </div>

@@ -145,3 +145,38 @@ def test_tf32_is_turned_off_for_the_reference_and_put_back():
         if torch.cuda.is_available():
             assert (b.cudnn.allow_tf32, b.cuda.matmul.allow_tf32) == (False, False)
     assert (b.cudnn.allow_tf32, b.cuda.matmul.allow_tf32) == before
+
+
+def _talknet_groups():
+    """One tracker stretch with two faces over 100 frames (the second is off
+    screen for the last 10), and one gaming stretch with a lone face."""
+    rng = np.random.default_rng(3)
+    on = np.ones((100, 4, 4), np.uint8)
+    half = on.copy()
+    half[90:] = 0
+    tracker = [(on, None), (half, None)]
+    gaming = [(on[:50], None)]
+    first = rng.normal(0, 1, 100).astype(np.float32)
+    scores = [[first, first - 2.0], [rng.normal(-1, 1, 50).astype(np.float32)]]
+    return [("tracker", tracker), ("gaming", gaming)], scores
+
+
+def test_talknet_verdicts_follow_the_apps_rules():
+    pytest.importorskip("cv2", reason="the tracker needs OpenCV")
+    groups, scores = _talknet_groups()
+    verdicts = gp.talknet_verdicts(groups, scores)
+    # 90 frames with both faces (face 0 leads by 2, past _ASD_LEAD), then 50 gaming frames.
+    assert verdicts[:90] == [0] * 90 and len(verdicts) == 140
+    assert all(isinstance(v, tuple) for v in verdicts[90:])
+
+
+def test_talknet_comparison():
+    pytest.importorskip("cv2", reason="the tracker needs OpenCV")
+    groups, scores = _talknet_groups()
+    near = [[x + 1e-4 for x in g] for g in scores]
+    assert _passed(gp.compare_talknet(groups, scores, near))
+    # The second face wins 10 of 140 decided frames instead of the first.
+    swapped = [[x.copy() for x in g] for g in scores]
+    swapped[0][1][:10] = swapped[0][0][:10] + 1.0
+    checks = gp.compare_talknet(groups, scores, swapped)
+    assert "same speaking face" in [c.name for c in checks if not c.passed]

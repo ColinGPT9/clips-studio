@@ -34,6 +34,7 @@ Flags:
 
 import argparse
 import os
+import re
 import shutil
 import stat
 import subprocess
@@ -120,6 +121,31 @@ def missing_yolo_weights(root: Path = ROOT) -> list[str]:
     return [name for name in YOLO_WEIGHTS if not (root / name).is_file()]
 
 
+# The animations' HyperFrames needs it (video/hyperframes.py, NODE_MIN).
+NODE_MIN = (22, 19)
+
+
+def node_problem(version: str) -> str | None:
+    """Why this `node --version` can't build Clips Kitty, or None."""
+    match = re.match(r"\s*v?(\d+)\.(\d+)", version)
+    if match and (int(match.group(1)), int(match.group(2))) >= NODE_MIN:
+        return None
+    shown = version.strip().lstrip("v") or "unknown"
+    return (f"Node.js {NODE_MIN[0]}.{NODE_MIN[1]} or newer is needed to build Clips Kitty, and this PC has "
+            f"{shown}. Install the current Node.js 22 LTS from https://nodejs.org, then build again.")
+
+
+def installed_node_version() -> str | None:
+    """What the Node.js on PATH answers to --version; None when there is none."""
+    node = shutil.which("node")
+    if node is None:
+        return None
+    try:
+        return subprocess.run([node, "--version"], capture_output=True, text=True, timeout=30).stdout
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
 def check_tools(skip_ui: bool) -> None:
     say("1/5", "checking build tools")
     missing = []
@@ -144,8 +170,8 @@ def check_tools(skip_ui: bool) -> None:
             missing.append(
                 "CUDA PyTorch — this environment has the CPU-only build, so "
                 "the installer would ship with no GPU support. Run: pip "
-                "uninstall -y torch torchvision, then pip install torch "
-                "torchvision --index-url "
+                "uninstall -y torch torchvision, then pip install "
+                "torch==2.13.0 torchvision==0.28.0 --index-url "
                 "https://download.pytorch.org/whl/cu130"
             )
         else:
@@ -157,11 +183,19 @@ def check_tools(skip_ui: bool) -> None:
     except ImportError:
         missing.append("PyTorch — run: pip install -r requirements.txt")
 
+    # Checked with --skip-ui too: packing and the animations run on it.
+    node = installed_node_version()
+    if node is not None:
+        problem = node_problem(node)
+        print(f"    Node.js: {node.strip() or 'unknown'}")
+        if problem:
+            missing.append(problem)
+
     if not skip_ui:
         npm = shutil.which("npm")
         print(f"    npm: {npm or 'NOT FOUND'}")
         if not npm:
-            missing.append("npm — install Node.js 22.12+ from https://nodejs.org")
+            missing.append("npm — install Node.js 22.19+ from https://nodejs.org")
 
     if missing:
         sys.exit("\nMissing build tools:\n  - " + "\n  - ".join(missing))
@@ -224,6 +258,13 @@ def export_vision_onnx() -> None:
     (requirements-export.txt); the spec keeps both out of the installer."""
     print("    ONNX copies of the YOLO weights: exporting and checking against config/vision-onnx.json")
     run([sys.executable, str(ROOT / "scripts" / "export_vision_onnx.py")], ROOT, "YOLO ONNX export")
+    # Speaker detection's copy (video/asd.py), the same way; the script skips
+    # it when the TalkNet weights are not here (an optional download).
+    print("    ONNX copy of the speaker-detection model: exporting and checking against config/talknet-onnx.json")
+    run([sys.executable, str(ROOT / "scripts" / "export_talknet_onnx.py")], ROOT, "TalkNet ONNX export")
+    # Game sounds' copy (analysis/panns.py), the same again.
+    print("    ONNX copy of the game-sound model: exporting and checking against config/panns-onnx.json")
+    run([sys.executable, str(ROOT / "scripts" / "export_panns_onnx.py")], ROOT, "PANNs ONNX export")
 
 # The animations' folders, copied from vendor/ into build/ in the installed
 # layout and checked against their pins; release_bundles then refuses to pack
@@ -257,8 +298,8 @@ def freeze_backend() -> None:
         sys.exit(f"\nExpected {exe} but it wasn't produced.")
     missing = missing_vision_onnx(BACKEND_OUT)
     if missing:
-        sys.exit(f"\nThe frozen engine has no {', '.join(missing)}: AMD and Intel cards would track on "
-                 "the processor. Check the ONNX copies section of clips-studio.spec.")
+        sys.exit(f"\nThe frozen engine has no {', '.join(missing)}: AMD and Intel cards would run tracking, "
+                 "speaker detection or game sounds on the processor. Check the ONNX copies section of clips-studio.spec.")
     total = sum(f.stat().st_size for f in BACKEND_OUT.rglob("*") if f.is_file())
     print(f"    backend: {exe} ({total / 1e9:.2f} GB unpacked)")
 
@@ -266,7 +307,8 @@ def freeze_backend() -> None:
 def missing_vision_onnx(dist: Path) -> list[str]:
     """The ONNX copies of the YOLO weights (and the manifest the app checks
     them against) that a frozen engine in `dist` lacks. E-BARD's copy only
-    when its .pt went in too. PyInstaller puts data files in _internal/."""
+    when its .pt went in too, and TalkNet's and PANNs' only when their weights did.
+    PyInstaller puts data files in _internal/."""
     import json
 
     record = json.loads((ROOT / "config" / "vision-onnx.json").read_text(encoding="utf-8"))["models"]
@@ -275,7 +317,14 @@ def missing_vision_onnx(dist: Path) -> list[str]:
         return (dist / rel).is_file() or (dist / "_internal" / rel).is_file()
 
     wanted = [name for name, entry in record.items() if entry.get("required") or has(entry["source"])]
-    return [rel for rel in [*wanted, "config/vision-onnx.json"] if not has(rel)]
+    wanted.append("config/vision-onnx.json")
+    # Speaker detection's and game sounds' copies and manifests, when their weights went in.
+    for manifest in ("talknet-onnx.json", "panns-onnx.json"):
+        models = json.loads((ROOT / "config" / manifest).read_text(encoding="utf-8"))["models"]
+        for name, entry in models.items():
+            if has(entry["source"]):
+                wanted += [name, f"config/{manifest}"]
+    return [rel for rel in dict.fromkeys(wanted) if not has(rel)]
 
 
 def smoke_test_backend() -> None:

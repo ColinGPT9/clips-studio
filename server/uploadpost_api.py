@@ -21,7 +21,7 @@ from pydantic import BaseModel, Field
 from campaigns import post_links
 from core import in_use
 from publish.errors import PublishError
-from server import posts
+from server import posts, unfinished
 from server import uploadpost_service as service
 from server.feedback import redact
 
@@ -253,7 +253,7 @@ def install(app, *, config, db, data_dir, publish_worker=None) -> None:
         """
         # Held until its post is recorded, which is only once the upload is
         # done: Make clips again can't delete the clip meanwhile.
-        with in_use.holding([clip_id]):
+        with in_use.holding([clip_id]), unfinished.during("upload", [clip_id], after="check_account"):
             return _publish_clip(clip_id, body)
 
     def _publish_clip(clip_id: int, body: PublishIn):
@@ -392,7 +392,7 @@ def install(app, *, config, db, data_dir, publish_worker=None) -> None:
         # Every clip of the batch is held from before the first upload until
         # the last is recorded: Make clips again can't delete one still to
         # be sent.
-        with in_use.holding(body.clip_ids):
+        with in_use.holding(body.clip_ids), unfinished.during("upload", body.clip_ids, after="check_account"):
             return _publish_batch(body)
 
     def _publish_batch(body: BatchIn):
