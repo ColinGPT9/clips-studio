@@ -284,7 +284,8 @@ def install(app, *, db, data_dir: Path, session_secret: str, broadcaster, config
             # A live Layout change (KL) the person may have undone in the
             # editor since: the layout as the saved file shows it.
             out.update(_reconciled(out))
-        out.pop("live", None)       # the engine's own record
+        for own in ("live", "made_mark", "replaces"):       # the engine's own record
+            out.pop(own, None)
         # A clip made again since (`clip_changed`) may have another layout
         # than this project was made with.
         chosen = {"layout": out.get("layout") or ((clip or {}).get("layout") if changed else None)}
@@ -385,6 +386,10 @@ def install(app, *, db, data_dir: Path, session_secret: str, broadcaster, config
                     changes = build_clip(manifest, exe, progress)
             else:
                 changes = build_source(manifest, exe, progress)
+            if manifest["kind"] == "clip":
+                from kitty_editor import saved as saved_file
+
+                changes["made_mark"] = saved_file.mark(changes["project_dir"])
             changes.update(state="ready", progress=1.0, message="")
         except Failure as e:
             changes = {"state": "failed", "message": str(e)}
@@ -398,10 +403,39 @@ def install(app, *, db, data_dir: Path, session_secret: str, broadcaster, config
         shutil.rmtree(registry.root(data_dir) / project_id / "work", ignore_errors=True)
         try:
             saved = registry.update(data_dir, project_id, lambda m: m.update(changes))
+            if saved.get("state") == "ready" and saved.get("replaces"):
+                _drop_replaced(project_id, saved["replaces"])
             publish({"type": "editor_project", "id": project_id, "state": saved.get("state"),
                      "progress": saved.get("progress")})
         except registry.NotFound:
             pass        # deleted meanwhile
+
+    def _older_look(existing: dict, shown: dict, row) -> bool:
+        """Whether a clip's project only shows the clip as it was before it
+        was made again: nobody changed anything in it, so the clip is opened
+        as it is now, in a new project that takes this one's place. Never
+        for a clip whose file is an editor export (a new project would have
+        only its finished picture)."""
+        from core.state import in_project_exports
+        from kitty_editor import saved as saved_file
+
+        if not shown.get("clip_changed") or not row["path"] or in_project_exports(row["path"], data_dir):
+            return False
+        return Path(row["path"]).is_file() and saved_file.untouched(data_dir, existing)
+
+    def _drop_replaced(project_id: str, old_id: str) -> None:
+        """The project the new one took the place of goes once the new one is
+        ready, when it is still as it was made. Left alone when the editor
+        has it open."""
+        from kitty_editor import saved as saved_file
+
+        registry.update(data_dir, project_id, lambda m: m.pop("replaces", None))
+        try:
+            with registry.project_lock(old_id):
+                if saved_file.untouched(data_dir, registry.load(data_dir, old_id)):
+                    registry.delete(data_dir, old_id)
+        except (registry.NotFound, registry.InUse, OSError):
+            pass
 
     class Failure(Exception):
         """A build that can't be done, with a sentence for the person."""
@@ -807,7 +841,9 @@ def install(app, *, db, data_dir: Path, session_secret: str, broadcaster, config
     def open_project(body: OpenIn):
         """The project for a clip, a whole video or a file from this PC:
         the one there already ("created": false), or a new one, built in the
-        background (its `state` is "building" until it is "ready")."""
+        background (its `state` is "building" until it is "ready"). A clip
+        made again since gets a new one too, unless its project was changed:
+        that one is given, with `clip_changed`."""
         if body.kind not in registry.KINDS:
             raise HTTPException(400, "kind is clip, video or file.")
         d = db()
@@ -820,16 +856,19 @@ def install(app, *, db, data_dir: Path, session_secret: str, broadcaster, config
                 if row is None:
                     raise HTTPException(404, "There is no such clip.")
                 existing = None if body.fresh else registry.find_for_clip(data_dir, row["id"])
-                if existing is not None and view(existing, d)["state"] != "failed":
-                    return {"project": view(existing, d), "created": False}
+                shown = view(existing, d) if existing is not None else None
+                replaces = existing["id"] if shown is not None and _older_look(existing, shown, row) else None
+                if shown is not None and shown["state"] != "failed" and replaces is None:
+                    return {"project": shown, "created": False}
                 exe = editor()
-                if existing is not None:        # a build that failed: again, in the same folder
+                if existing is not None and replaces is None:        # a build that failed: again, in the same folder
                     start(existing["id"], exe)
                     return {"project": view(registry.load(data_dir, existing["id"]), d), "created": False}
                 name = registry.safe_name(row["title"] or row["hook"], f"Clip {row['id']}")
                 made = new_manifest("clip", name, video_id=row["video_id"], clip={
                     "id": int(row["id"]), "video_id": row["video_id"], "start_s": float(row["start_s"]),
-                    "end_s": float(row["end_s"]), "file": "", "file_stamp": None})
+                    "end_s": float(row["end_s"]), "file": "", "file_stamp": None},
+                    **({"replaces": replaces} if replaces else {}))
             elif body.kind == "video":
                 _only(body, "video_id", "shape")
                 shape = _shape(body.shape)

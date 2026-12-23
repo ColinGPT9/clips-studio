@@ -45,6 +45,48 @@ def read_document(project_dir) -> dict | None:
         return None
 
 
+def mark(project_dir) -> str:
+    """What tells whether anything in the project was changed: a fingerprint
+    of its saved document, without what the editor writes by itself when it
+    opens and closes one (the tab showing, its id counter, what it measured
+    of the media). "" when it can't be told: no document, or a save the disk
+    held."""
+    import hashlib
+
+    folder = Path(project_dir)
+    if (folder / doc.PENDING).exists():
+        return ""
+    document = read_document(folder)
+    if document is None:
+        return ""
+    kept = {k: v for k, v in document.items() if k not in ("mint", "view")}
+    kept["media"] = {mid: record.get("path") if isinstance(record, dict) else record
+                     for mid, record in document["media"].items()}
+    return hashlib.sha256(json.dumps(kept, sort_keys=True).encode("utf-8")).hexdigest()
+
+
+def untouched(data_dir, manifest: dict) -> bool:
+    """Whether a clip's project is still exactly as Clips Kitty made it:
+    nothing changed in the editor, nothing exported, nothing waiting to go
+    in. False when it can't be told (a project made before the mark was
+    kept)."""
+    from kitty_editor import animations, languages, relayout
+
+    made = manifest.get("made_mark")
+    if not made or manifest.get("state") != "ready" or manifest.get("exports") or manifest.get("languages"):
+        return False
+    project_id = manifest["id"]
+    if any(m.has_pending(data_dir, project_id) for m in (relayout, languages, animations)):
+        return False
+    out = Path(str(manifest.get("export_dir") or ""))
+    try:
+        if manifest.get("export_dir") and out.is_dir() and any(out.iterdir()):
+            return False            # an export the app has not taken in yet
+    except OSError:
+        return False
+    return mark(manifest["project_dir"]) == made
+
+
 def remap(manifest: dict, ids: dict[str, str]) -> dict:
     """The manifest with every earlier timeline id it keeps moved to the
     converted project's: the source tab and the language tabs. The live
