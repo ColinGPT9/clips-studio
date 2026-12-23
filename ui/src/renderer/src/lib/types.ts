@@ -1319,11 +1319,11 @@ export interface StudioEvent {
    *  'clip_replaced' is a re-render done: the clip is back under a new id.
    *  'export' is an export on the editor lane, with the job in `export`; the
    *  processing bar ignores it, as it has nothing to do with the queue. */
-  type: 'progress' | 'job' | 'model_pull' | 'queue' | 'publish' | 'automation' | 'clip_replaced' | 'export' | 'clipto'
-  /** clipto only: a sign-in just ran out. */
-  signed_out?: string
+  type: 'progress' | 'job' | 'model_pull' | 'queue' | 'publish' | 'automation' | 'clip_replaced' | 'clipto' | 'export'
   /** export only: the export job as it is now. */
   export?: ExportJob
+  /** clipto only: a sign-in just ran out. */
+  signed_out?: string
   /** The posting schedule's events only (server/events.py): when it happened
    *  (unix seconds) and its id, so it is told once. */
   at?: number
