@@ -184,6 +184,11 @@ def clipto_active(d: StateDB) -> bool:
         or _clipto_links_left(d)
 
 
+def _of_campaign(item) -> bool:
+    """Whether a video's clips go to a campaign (server/clipto.py)."""
+    return "clipto_state" in item.keys() and item["clipto_state"] == "campaign"
+
+
 def _clipto_links_left(d: StateDB) -> bool:
     if not d.site_submissions("waiting_publication", "waiting_url", "ready", "sending"):
         return False
@@ -1187,7 +1192,7 @@ class ChannelWatcher(threading.Thread):
         # again keeps them meanwhile, and can't start while it's sending.
         ids = [r[0] for r in d.conn.execute("SELECT id FROM clips WHERE video_id = ?", (item["video_id"],))]
         with in_use.holding(ids):
-            if item["clipto_state"] == "campaign":
+            if _of_campaign(item):
                 from server import clipto
 
                 return clipto.publish(self, d, item, watch)
@@ -1320,7 +1325,7 @@ class ChannelWatcher(threading.Thread):
             footer=render_footer(settings.footer, item, watch),
             **({"accounts": accounts} if accounts else {}),
         )
-        if item["clipto_state"] == "campaign":
+        if _of_campaign(item):
             from server import clipto
 
             args = clipto.post_args(d, item, args)
@@ -1328,7 +1333,7 @@ class ChannelWatcher(threading.Thread):
 
     def _no_asking(self, item) -> dict:
         """Nobody is asked about a campaign's clips: they are tried again later."""
-        if item["clipto_state"] != "campaign":
+        if not _of_campaign(item):
             return {}
         from server import clipto
 
@@ -1338,7 +1343,7 @@ class ChannelWatcher(threading.Thread):
         """A publish that did not start: try again later, or ask a person."""
         attempts = int(item["publish_attempts"] or 0)
         if (
-            (settings.mode == "auto" or item["clipto_state"] == "campaign")
+            (settings.mode == "auto" or _of_campaign(item))
             and getattr(e, "retryable", False)
             and attempts < PUBLISH_START_ATTEMPTS
         ):
