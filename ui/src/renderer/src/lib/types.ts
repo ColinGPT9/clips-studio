@@ -1319,9 +1319,11 @@ export interface StudioEvent {
    *  'clip_replaced' is a re-render done: the clip is back under a new id.
    *  'export' is an export on the editor lane, with the job in `export`; the
    *  processing bar ignores it, as it has nothing to do with the queue. */
-  type: 'progress' | 'job' | 'model_pull' | 'queue' | 'publish' | 'automation' | 'clip_replaced' | 'export'
+  type: 'progress' | 'job' | 'model_pull' | 'queue' | 'publish' | 'automation' | 'clip_replaced' | 'clipto' | 'export'
   /** export only: the export job as it is now. */
   export?: ExportJob
+  /** clipto only: a sign-in just ran out. */
+  signed_out?: string
   /** The posting schedule's events only (server/events.py): when it happened
    *  (unix seconds) and its id, so it is told once. */
   at?: number
@@ -1512,6 +1514,10 @@ export interface Watch {
   /** The creator profile this channel's videos learn into, or null when the
    *  channel has no readable name to make one from. */
   creator?: WatchCreator | null
+  /** Clipto Mining's switch; the rest is lib/clipto.ts. `clipto_stopping`:
+   *  off, but posts or links of a campaign are left. */
+  clipto?: boolean
+  clipto_stopping?: boolean
 }
 
 export interface WatchCreator {
@@ -1580,6 +1586,8 @@ export interface WatchItem {
 
 export interface AutomationStatus {
   enabled: boolean
+  /** Clipto Mining works on a channel, or has posts or links left. */
+  clipto?: boolean
   /** Delete each watched video's download once its clips are published. */
   delete_sources: boolean
   interval_minutes: number

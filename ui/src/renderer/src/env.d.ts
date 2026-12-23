@@ -124,6 +124,11 @@ interface Window {
       get: () => Promise<{ keepInTray: boolean }>
       set: (on: boolean) => Promise<{ keepInTray: boolean }>
     }
+    /** Keeping the PC awake while channels are watched. Absent in the browser shim. */
+    awake?: {
+      get: () => Promise<{ keepAwake: boolean }>
+      set: (on: boolean) => Promise<{ keepAwake: boolean }>
+    }
     /** Clipto Mining's switch-on box is open or closed. Absent in the browser
      *  shim: Clipto Mining then needs the desktop app. */
     campaignBox?: (open: boolean) => Promise<void>

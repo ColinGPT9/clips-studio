@@ -16,6 +16,7 @@ from campaigns import urls
 from campaigns.model import (
     FAIL,
     PASS,
+    SITE_METHODS,
     UNKNOWN,
     Check,
     cell,
@@ -293,14 +294,20 @@ def check(campaign, sub, res, *, source: dict | None, now, destination=None) -> 
 
 
 def verdict(checks: list[Check], *, method: str, trust_account: bool) -> str:
-    """What to do next: "ok", "review", "manual" or "expired".
+    """What to do next: "ok", "review", "manual", "expired" or "failed".
 
     A failed deadline expires it; a failed destination sends it to be done by
     hand; any other failure stops for review. An unknown stops for review only
     when the next step would be automatic (a webhook); an account Clips Kitty
     can't see counts as right with `trust_account`.
+
+    A link for a campaign site stops only when it can't go in at all: it isn't
+    a public post, or it is on a platform the campaign doesn't take ("failed").
+    Everything else is the site's to judge.
     """
     failed = {c.name for c in checks if c.result == FAIL}
+    if method in SITE_METHODS:
+        return "failed" if failed & {"platform", "public"} else "ok"
     if "deadline" in failed:
         return "expired"
     if "destination" in failed:

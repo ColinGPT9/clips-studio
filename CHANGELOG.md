@@ -12,6 +12,19 @@ fixed were often broken in a way that only showed up on somebody else's machine.
 
 ### Added
 
+- **Clipto Mining: your clips in the creator's campaign, by itself.** Many creators pay for clips
+  of their streams. Turn on **Clipto Mining** on a watched channel, sign in to Content Rewards once,
+  and Clips Kitty does the rest for every new video: it finds the creator's campaign, joins it, makes
+  the clips, posts them on your accounts and puts each post's link in. Or start from a campaign:
+  **Add a campaign** finds one by its name or link and adds the creator's channel for you. You choose
+  Chrome or Edge, and what happens to a video without a campaign: do nothing, or post normally. It
+  is off until you turn it on, it needs WoopSocial, and Clips Kitty takes no share. The new guide,
+  [Clipto Mining](docs/CLIPTO-MINING.md), says what it does and what it can't do.
+
+- **Watched channels keep going by themselves.** While channels are watched, Clips Kitty keeps the
+  PC awake (the screen can still turn off) and starts its engine again when it stops. The switch is
+  in Settings, Advanced settings: "Keep the PC awake while channels are watched".
+
 - **Use an AI app you already run.** Settings, Advanced settings has a new section, "Local server
   (LM Studio and others)", for people who already run LM Studio, Jan, llama-server, KoboldCpp or
   another OpenAI-compatible server on their PC or home network. Enter the address, pick a model,
