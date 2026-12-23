@@ -4,7 +4,7 @@
 
     from clipskitty_sdk import counters
 
-    MY_GAME = counters.Layout("your own view", clock="0.962,0.005,0.029,0.018",
+    MY_GAME = counters.Layout("your own view", clock="0.969,0.008,0.020,0.011",
                               numbers={"kills/deaths/assists": "0.860,0.004,0.055,0.018"})
 
     def main(job):
@@ -16,15 +16,17 @@
                 job.add_range(run.start - 8, run.end + 5, label="multikill", reason=f"{run.count} kills")
 
 A Layout says where the game's clock and its numbers are; measure them with
-`python -m clipskitty_sdk frame VIDEO --at SECONDS --region "..."`, drawn
-close around the text with a little room for one more digit.
+`python -m clipskitty_sdk frame VIDEO --at SECONDS --region "..."`. Draw the
+clock's exactly around its text ("12:34"), and a number's with room for one
+more digit, but nothing else beside it.
 
 The clock is the teacher. It counts up once a second, so its last digit
 shows 0 to 9 in order, and that is how the ten digits of this video are
 learned: no font, no model, no download. So the game needs a clock that
 counts up (12:34) in the same lettering as its numbers. The numbers are
 those of a score: within one game they only go up. A look that isn't clear
-is left out, never guessed.
+is left out, never guessed. When there are many of those, as in a small
+picture of a game with narrow digits, `why` says so.
 
 It needs `video.read` and `ffmpeg` in the plugin's permissions. Standard
 library only.
@@ -49,6 +51,7 @@ SPARE = 120.0  # seconds left for the plugin's own work before that
 SMALLEST = 6.0  # pixels: digits lower than this in the video can't be told apart
 HIDDEN = 6.0  # a change after this many seconds without a reading happened out of sight
 NO_CLOCK = "No clock that counts up was found on the screen, so the score couldn't be read"
+HARD = "The score was hard to read, so some changes may be missing or late"
 NO_NUMBERS = "The game's clock was found, but not the score that goes with it"
 
 
@@ -57,10 +60,12 @@ class Layout:
     """Where one view of a game shows its clock and its numbers.
 
     `name` is yours ("your own view", "a broadcast"). `clock` and each of
-    `numbers` is a media.Region or its text, "left,top,width,height". The
-    numbers' names are yours too: {"score": "..."} is one number, and
-    {"kills/deaths/assists": "..."} is three with slashes between them, read
-    as "kills", "deaths" and "assists"."""
+    `numbers` is a media.Region or its text, "left,top,width,height", as
+    measured on a 16:9 picture. The clock's fits its text exactly: from it
+    follows where the numbers are when the score is somewhere else or
+    smaller. The numbers' names are yours too: {"score": "..."} is one
+    number, and {"kills/deaths/assists": "..."} is three with slashes between
+    them, read as "kills", "deaths" and "assists"."""
 
     name: str
     clock: media.Region
@@ -113,8 +118,8 @@ class Board:
 
     `found` says whether a layout was read, `layout` which one (its name),
     and `why` is one sentence for the creator when something is missing: the
-    whole board, one of its numbers, or the rest of a video too long for the
-    time there was. `until` is how far into the video it read, in seconds.
+    whole board, one of its numbers, many of its changes, or the rest of a
+    video too long for the time there was. `until` is how far into the video it read, in seconds.
     `changes` are all the changes in order, `games` the (start, end) of each
     game, and `seen` the (start, end) of each stretch the clock was in view."""
 
@@ -277,30 +282,31 @@ ENOUGH = 0.3  # the share of looks in which a number must be readable to count a
 def _find(job, info, layouts, watch) -> tuple[_Sight | None, str]:
     """The layout that reads best and where it is, or None and why not."""
     length = info.duration or 3600.0
-    if length < 10 * LESSONS + 5:
+    if length < 10 * LESSONS + 15:
         return None, "The video is too short: reading its score needs about a minute"
     # Where the layouts say everything is. A place is a layout and where each of its numbers would be.
-    clocks = [_box(info, layout.clock, calm=False) for layout in layouts]
+    clocks = [_clock_box(info, layout.clock) for layout in layouts]
     places = [{name: _box(info, region) for name, region in layout.numbers.items()} for layout in layouts]
     pieces, teachers, looks = _taught_by(job, info, clocks, [box for place in places for box in place.values()],
                                          length, watch, 0.0, 0.08)
     best: _Sight | None = None
     at = len(layouts)
-    for layout, place, teacher in zip(layouts, places, teachers):
-        best = _better(best, _numbers(layout, [place], teacher, looks, at))
+    for layout, place, taught in zip(layouts, places, teachers):
+        best = _better(best, _numbers(layout, [place], taught, looks, at))
         at += len(place)
     if best and not best.unread:
         return best, ""
     if not any(teachers):  # somewhere else on the screen
         clocks = _ticking(job, info, length, watch)
         pieces, teachers, _ = _taught_by(job, info, clocks, [], length, watch, 0.1, 0.13) if clocks else ([], [], [])
-    learned = sorted((teacher for teacher in teachers if teacher), key=lambda t: -t.right)[:3]
-    for teacher in learned:  # the numbers, at other places and sizes
-        if teacher.text and teacher.high >= SMALLEST and not (best and not best.unread):
+    learned = sorted((taught for taught in teachers if taught), key=lambda taught: -taught[0].right)[:3]
+    for taught in learned:  # the numbers, at other places and sizes
+        if taught[0].text and taught[0].high >= SMALLEST and not (best and not best.unread):
             for layout in layouts:
-                places = _moved(info, layout, teacher)
-                looks = _sample(job, info, [box for place in places for box in place.values()], pieces[:12], watch)
-                best = _better(best, _numbers(layout, places, teacher, looks, 0))
+                clock, places = _moved(info, layout, taught[0])
+                looks = _sample(job, info, [clock, *(box for place in places for box in place.values())], pieces, watch)
+                closer = learn(clock, [[look[0] for look in piece] for piece in looks])  # with nothing else beside it
+                best = _better(best, _numbers(layout, places, closer, looks, 1))
     if watch.late():
         return None, watch.LATE
     return (best, "") if best else (None, NO_NUMBERS if learned else NO_CLOCK)
@@ -308,18 +314,18 @@ def _find(job, info, layouts, watch) -> tuple[_Sight | None, str]:
 
 def _taught_by(job, info, clocks: list[Box], numbers: list[Box], length: float, watch, first: float, last: float) -> tuple:
     """Look at short pieces of the video until one of these clocks has taught
-    its digits. Returns the pieces, a Teacher or None for each clock, and
-    the looks (the clocks' first, then the numbers')."""
+    its digits. Returns the pieces, the Teachers of each clock, and the
+    looks (the clocks' first, then the numbers')."""
     if length <= 12 * 24:  # a short video is looked at from start to end
-        rounds = [[(24.0 * n, 26.0) for n in range(math.ceil((length - 12) / 24))]]
+        rounds = [[(0.0, length)]]
     else:  # eight pieces, then eight others for a video that shows its clock less often, and eight more
         rounds = [[(max(0.0, (n + part) * length / 8 - 12), 24.0) for n in range(8)] for part in (0.5, 0.2, 0.8)]
-    pieces, looks, teachers = [], [], [None] * len(clocks)
+    pieces, looks, teachers = [], [], [[] for _ in clocks]
     for more in rounds:
         looks += _sample(job, info, [*clocks, *numbers], more, watch, first, last)
         pieces += more
         teachers = [learn(box, [[look[n] for look in piece] for piece in looks]) for n, box in enumerate(clocks)]
-        if watch.late() or any(teacher and teacher.lessons >= 2 * LESSONS for teacher in teachers):
+        if watch.late() or any(t.lessons >= 2 * LESSONS for taught in teachers for t in taught):
             break
     return pieces, teachers, looks
 
@@ -331,6 +337,13 @@ def _better(a: _Sight | None, b: _Sight | None) -> _Sight | None:
 def _box(info, region: media.Region, calm: bool = True) -> Box:
     x, y, w, h = region.pixels(info.width, info.height)
     return Box(x, y, w, h, calm=calm)
+
+
+def _clock_box(info, region: media.Region) -> Box:
+    """Around a clock's text: some room, and more on the left, for the hour of "1:02:33"."""
+    x, y, w, h = region.pixels(info.width, info.height)
+    a, b = max(0, x - w // 3), max(0, y - h // 3)
+    return Box(a, b, min(info.width, x + w + w // 10 + 1) - a, min(info.height, y + h + h // 3) - b, tall=48, calm=False)
 
 
 def _sample(job, info, boxes: list[Box], pieces, watch, first: float = 0.0, last: float = 0.0) -> list[list[list]]:
@@ -352,16 +365,15 @@ def _sample(job, info, boxes: list[Box], pieces, watch, first: float = 0.0, last
     return out
 
 
-def _moved(info, layout: Layout, teacher: Teacher) -> list[dict]:
-    """Where the numbers would be for a clock found elsewhere or smaller. The
-    layout is taken as measured on a 16:9 picture, where the clock's text
-    fills about nine tenths of the width of its region; five sizes around
-    that are tried."""
+def _moved(info, layout: Layout, teacher: Teacher) -> tuple[Box, list[dict]]:
+    """The box of a clock found elsewhere or smaller, and where the numbers
+    would be then, at seven sizes around the clock's own. The layout is taken as measured on a
+    16:9 picture."""
     x, y, width = teacher.text
     middle_x, middle_y = layout.clock.x + layout.clock.w / 2, layout.clock.y + layout.clock.h / 2
     out = []
-    for size in (1.0, 0.92, 1.08, 0.85, 1.16):
-        full_w = width / (0.88 * layout.clock.w) * size  # how wide a whole picture at this size would be
+    for size in (1.0, 0.985, 1.015, 0.97, 1.03, 0.955, 1.045):
+        full_w = width / layout.clock.w * size  # how wide a whole picture at this size would be
         full_h = full_w * 9 / 16
         boxes = {}
         for name, r in layout.numbers.items():
@@ -371,41 +383,39 @@ def _moved(info, layout: Layout, teacher: Teacher) -> list[dict]:
             d = min(info.height, round(top + 1.16 * r.h * full_h))
             if c - a >= 4 and d - b >= 4:
                 boxes[name] = Box(a, b, c - a, d - b)
-        if boxes:
+        if len(boxes) == len(layout.numbers):
             out.append(boxes)
-    return out
+    high = 1.1 * teacher.high
+    text = media.Region((x - width / 2) / info.width, (y - high / 2) / info.height, width / info.width, high / info.height)
+    return _clock_box(info, text), out
 
 
-def _numbers(layout: Layout, places: list[dict], teacher: Teacher | None, looks, at: int) -> _Sight | None:
-    """The layout's numbers at the best of `places`, or None when none of
-    them can be read there. `at` is where the first of them is in a look."""
-    if teacher is None or teacher.high < SMALLEST:
+def _numbers(layout: Layout, places: list[dict], taught: list[Teacher], looks, at: int) -> _Sight | None:
+    """The layout's numbers, each at the best of `places`, or None when none
+    can be read. `at` is where the first number of the first place is in a look."""
+    if not taught or not places or taught[0].high < SMALLEST:
         return None
     # Only where the clock runs. A number is averaged over the look it is in and the two before it.
-    seen = [piece[i] for piece, clock in zip(looks, teacher.clocks)
+    seen = [piece[i] for piece, clock in zip(looks, taught[0].clocks)
             for runs in [running(clock, 2)] for i in range(4, len(piece), 4) if runs[i - 1]]
-    if len(places) > 1:  # a quick look at each, then all looks at the best of them
-        few = seen[::max(1, len(seen) // 30)]
-        tried = []
-        for n, place in enumerate(places):
-            first = at + sum(len(before) for before in places[:n])
-            tried.append(sum(settle(box, name, [look[first + i] for look in few], teacher.box.digits)[1]
-                             for i, (name, box) in enumerate(place.items())))
-        n = tried.index(max(tried))
-        at, places = at + sum(len(before) for before in places[:n]), [places[n]]
-    best = None
-    for place in places:
-        boxes, unread, total = {}, [], 0.0
-        for name, box in place.items():
-            box, share = settle(box, name, [look[at] for look in seen], teacher.box.digits)
-            at, total = at + 1, total + share
-            if share >= ENOUGH:
-                boxes[name] = box
-            else:
-                unread.append(name)
-        if boxes:
-            best = _better(best, _Sight(layout, teacher, boxes, unread, total * teacher.right / len(layout.numbers)))
-    return best
+    few = seen[::max(1, len(seen) // 12)]
+    names = list(layout.numbers)
+
+    def read_at(place: int, name: str, teacher: Teacher, some: list) -> tuple[Box, float]:
+        """The number at this place, read with this teacher's digits, and the share of `some` looks that gives."""
+        n = at + place * len(names) + names.index(name)
+        return settle(places[place][name], name, [look[n] for look in some], teacher.box.digits)
+
+    # A quick look at each place, then with each teacher, then all looks at the best.
+    best, teacher = dict.fromkeys(names, 0), taught[0]
+    if len(places) > 1:
+        best = {name: max(range(len(places)), key=lambda place: read_at(place, name, teacher, few)[1]) for name in names}
+    if len(taught) > 1:
+        teacher = max(taught, key=lambda teacher: sum(read_at(best[name], name, teacher, few)[1] for name in names))
+    found = {name: read_at(best[name], name, teacher, seen) for name in names}
+    boxes = {name: box for name, (box, share) in found.items() if share >= ENOUGH}
+    good = sum(share for _, share in found.values()) * teacher.right / len(names)
+    return _Sight(layout, teacher, boxes, [name for name in names if name not in boxes], good) if boxes else None
 
 
 def _ticking(job, info, length: float, watch) -> list[Box]:
@@ -500,6 +510,7 @@ def _read_all(job, info, sight: _Sight, fps: float, watch) -> Board:
         if not clock:
             raise
     late = watch.late()
+    watch.say(1.0, "Reading the score")
     if boxes[-1].calm:  # an average of three looks says what the middle one showed
         for found in looks.values():
             found[:] = [*found[1:], None]
@@ -526,6 +537,8 @@ def _board(clock: list, looks: dict, fps: float) -> Board:
         else:
             seen.append([i, i])
     board.seen = [(a / fps, b / fps) for a, b in seen]
+    if len(at) < 0.9 * sum(b + 1 - a for a, b in seen):
+        board.why = HARD
     inside = bytearray(len(clock))  # a number counts only while the clock is in view
     for a, b in seen:
         inside[a:b + 1] = b"\x01" * (b + 1 - a)
@@ -545,16 +558,25 @@ def _board(clock: list, looks: dict, fps: float) -> Board:
 
 def _games(clock: list, at: list[int], fps: float) -> list[tuple[int, int]]:
     """The first and last look of each game. A new one starts where the clock
-    has fallen back by two minutes or more and runs on from there."""
-    out, first, top = [], None, 0
+    has fallen back by two minutes or more and runs on from there. A digit
+    that is misread for a while looks like that too, so the minute and a half
+    around it is asked: is the clock soon back up, or was it here before?"""
+    out, first, top, many = [], None, 0, int(90 * fps)
     for n, i in enumerate(at):
         now = clock[i]
         if first is None:
             first, top = i, now
         elif now < top - 120 and n + 2 < len(at) and all(
                 abs(clock[j] - now - (j - i) / fps) <= 1 for j in at[n + 1:n + 3]):
-            out.append((first, at[n - 1]))
-            first, top = i, now
+            before = [j for j in at[max(0, n - many):n] if i - j <= many]
+            after = [j for j in at[n:n + many] if j - i <= many]
+            back_up = sum(clock[j] > top - 5 for j in after)
+            here_before = sum(abs(now - clock[j] - (i - j) / fps) <= 1 for j in before)
+            if back_up < 5 and here_before < 5:
+                out.append((first, at[n - 1]))
+                first = i
+            if back_up < 5:
+                top = now
         elif now <= top + 120 or n + 2 >= len(at) or abs(clock[at[n + 2]] - now) <= 60:
             top = max(top, now)
     return [*out, (first, at[-1])] if at else []

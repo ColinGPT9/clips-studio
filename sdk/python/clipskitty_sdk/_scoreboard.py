@@ -26,7 +26,7 @@ _DOTS = {
 }
 # The board in dots: where each text starts, and how wide its region is.
 _WIDE, _HIGH = 144, 11
-_PLACES = {"left": (1, 16), "right": (24, 16), "kills/deaths/assists": (47, 59), "clock": (110, 33)}
+_PLACES = {"left": (1, 16), "right": (24, 16), "kills/deaths/assists": (47, 59), "clock": (110, 30)}
 _DOT = 1.6 / 1920  # how wide a dot is, as a part of a video's width: digits 12 pixels high at 1080p
 _FINE = 3  # pixels a dot, so that strokes can be wider than one dot
 PLACE = (0.6, 0.02)  # where the board is, as parts of the picture, when the script doesn't say
@@ -42,7 +42,8 @@ def _place(name: str) -> media.Region:
     return media.Region(PLACE[0] + (x - 1) * _DOT, PLACE[1], wide * _DOT, _HIGH * _DOT * 16 / 9)
 
 
-LAYOUT = counters.Layout("the test scoreboard", clock=_place("clock"),
+_CLOCK = media.Region(PLACE[0] + _PLACES["clock"][0] * _DOT, PLACE[1] + 2 * _DOT * 16 / 9, 29.7 * _DOT, 7.3 * _DOT * 16 / 9)
+LAYOUT = counters.Layout("the test scoreboard", clock=_CLOCK,
                          numbers={name: _place(name) for name in _PLACES if name != "clock"})
 
 
