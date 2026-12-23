@@ -14,9 +14,11 @@ it.
 import ast
 import builtins
 import datetime
+import inspect
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -29,8 +31,19 @@ SDK = ROOT / "sdk" / "python"
 if str(SDK) not in sys.path:
     sys.path.insert(0, str(SDK))
 
+from clipskitty_sdk import (  # noqa: E402
+    Job,
+    devrun,
+    local_model,
+    media,
+    read_job,
+    samples,
+    scaffold,
+    signals,
+    testing,
+)
 from clipskitty_sdk import __main__ as cli  # noqa: E402
-from clipskitty_sdk import devrun, samples, scaffold  # noqa: E402
+from clipskitty_sdk import text as sdk_text  # noqa: E402
 from clipskitty_sdk.host import APP_PYTHON  # noqa: E402
 from clipskitty_sdk.lint import NOT_BUNDLED, lint_folder  # noqa: E402
 from clipskitty_sdk.manifest import offers, validate_folder, version_satisfies  # noqa: E402
@@ -247,6 +260,82 @@ def test_dotfiles_are_written_under_their_real_names(made):
     assert list(scaffold.TEMPLATES_DIR.rglob(".*")) == []
     assert scaffold.written_name("github/workflows/clipskitty-check.yml") == ".github/workflows/clipskitty-check.yml"
     assert scaffold.written_name("src/github.py") == "src/github.py"
+
+
+# ---- the notes for AI coding assistants -------------------------------------------------------
+
+
+NOTES = (scaffold.TEMPLATES_DIR / scaffold.SHARED / "AGENTS.md").read_text(encoding="utf-8")
+
+
+def _code_under(heading: str) -> str:
+    """The Python under one of AGENTS.md's headings."""
+    return NOTES.split(f"## {heading}\n", 1)[1].split("```python\n", 1)[1].split("```", 1)[0]
+
+
+def test_every_plugin_has_notes_for_ai_assistants(made):
+    for template, folder in made.items():
+        files = _files(folder)
+        # Claude Code reads AGENTS.md by itself only from 2.1.277 on, and not when a folder above has a CLAUDE.md.
+        assert files["CLAUDE.md"] == "@AGENTS.md\n"
+        assert files["AGENTS.md"].startswith(f"# {_manifest(folder)['name']}: notes for AI coding assistants\n")
+        assert f"the SDK's `{template}` template" in files["AGENTS.md"]
+        assert "AGENTS.md" in files["README.md"]
+        # An assistant reads it at the start of every session, so it stays short.
+        assert len(files["AGENTS.md"].splitlines()) < 200
+
+
+def test_the_calls_in_the_notes_are_the_sdks(tmp_path, made):
+    """Each call has the names and the defaults the SDK's own function has."""
+    job = read_job(testing.make_job(tmp_path / "job", made["transcript"], transcript=testing.sample_transcript(),
+                                    duration=testing.SAMPLE_VIDEO_SECONDS))
+    where = {"media": media, "signals": signals, "text": sdk_text, "local_model": local_model, "job": Job}
+    named = set()
+    for line in ast.parse(_code_under("What the SDK gives you")).body:
+        if isinstance(line.value, ast.Tuple):  # job.settings, job.video...
+            for attribute in line.value.elts:
+                assert attribute.value.id == "job" and hasattr(job, attribute.attr), attribute.attr
+            continue
+        call = line.value
+        module, name = call.func.value.id, call.func.attr
+        real = list(inspect.signature(getattr(where[module], name)).parameters.values())
+        if module == "job":
+            real = real[1:]  # self
+        shown = [(a.id, inspect.Parameter.empty) for a in call.args]
+        shown += [(k.arg, ast.literal_eval(k.value)) for k in call.keywords]
+        assert shown == [(p.name, p.default) for p in real], ast.unparse(call)
+        named.add(module)
+    assert named == set(where)
+    assert isinstance(sdk_text.words_of("ace, clutch"), list)
+
+
+@pytest.mark.skipif(not FFMPEG, reason="needs FFmpeg")
+def test_the_example_in_the_notes_finds_the_samples_banner(tmp_path):
+    pytest.importorskip("yaml")
+    folder = _new(tmp_path, "game-events", "from-the-notes")
+    (folder / "src" / "main.py").write_text(_code_under("How a finder is built"), encoding="utf-8")
+    data, report = validate_folder(folder)
+    assert report.ok and lint_folder(folder, data) == []
+    run = testing.run_plugin(folder, video=testing.sample_video(tmp_path / "sample"), tmp_path=tmp_path)
+    assert run.ok, run.error
+    assert [(m.start, m.end, m.label, m.reason) for m in run.moments] == [
+        (16.0, 29.75, "quark_burst", "the banner shows at 22 s")]
+    assert run.notes == "The banner shows 1 time(s)."
+
+
+def test_the_commands_in_the_notes_are_the_sdks(monkeypatch):
+    asked = []
+    for name in ("validate", "run", "frame", "install", "listing"):
+        monkeypatch.setattr(cli, f"cmd_{name}", lambda args: asked.append(args.command) or 0)
+    for command in re.findall(r"`py -m clipskitty_sdk ([^`]+)`", NOTES):
+        assert _cli(*shlex.split(command)) == 0, command
+    assert set(asked) == {"validate", "run", "frame", "install", "listing"}
+    # The same install line as every template's README, and pages that exist.
+    install = re.search(r'pip install "clipskitty-sdk[^"]+"', NOTES).group()
+    assert install in (scaffold.TEMPLATES_DIR / "game-events" / "README.md").read_text(encoding="utf-8")
+    pages = re.findall(rf"{re.escape(REPO)}/blob/main/([\w/.-]+)", NOTES)
+    assert len(pages) >= 6
+    assert [p for p in pages if not (ROOT / p).is_file()] == []
 
 
 # ---- what the app and the lint say ----------------------------------------------------------
@@ -584,7 +673,7 @@ def test_template_links_name_pages_in_this_checkout():
                 elif anchor and f"## {anchor.replace('-', ' ')}" not in (ROOT / path).read_text(
                         encoding="utf-8").lower():
                     problems.append(f"{rel}: {link} names no heading")
-            elif link not in (f"{REPO}#subdirectory=sdk/python", SCHEMA_URL):
+            elif link not in (REPO, f"{REPO}#subdirectory=sdk/python", SCHEMA_URL):
                 problems.append(f"{rel}: {link} is a link this test doesn't know")
     assert problems == []
 

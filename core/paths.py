@@ -264,6 +264,24 @@ def picked_file(
     return None
 
 
+def local_video_id(src: Path, src_stat) -> str:
+    """The video id a file on this PC gets, whichever way it comes in (POST
+    /videos/local, a watched folder): its resolved path, size and modified
+    time (picked_file's), so bringing the same file in again reuses its
+    downloads/ entry. AI Chat finds an import's job by it, too.
+
+    usedforsecurity=False because this is a naming scheme, not a defence:
+    nothing trusts it, and collisions cost a duplicate import rather than
+    anything worse. Saying so explicitly keeps the security scanners from
+    reading it as a weak digest."""
+    import hashlib
+
+    return "local_" + hashlib.md5(
+        f"{src}|{src_stat.st_size}|{int(src_stat.st_mtime)}".encode(),
+        usedforsecurity=False,
+    ).hexdigest()[:12]
+
+
 def inside(base, name) -> Path | None:
     """`base` joined with `name`, or None when the result would leave `base`.
 

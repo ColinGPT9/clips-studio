@@ -81,6 +81,7 @@ interface Window {
     logsFolder: () => Promise<string>
     openLogsFolder: () => Promise<boolean>
     pickFolder: () => Promise<string | null>
+    pickRecordingsFolder: () => Promise<string | null>
     /** Where Clips Kitty keeps its files (Settings, #313). Absent in the
      *  browser shim and in a preload older than the renderer. */
     storage?: {
