@@ -27,6 +27,10 @@ GRACE_S = 25.0
 # The jobs and how long each may take, as campaignBrowser.ts LIMITS has them.
 LIMITS = {"try": 40, "sign_in": 30, "check_sign_in": 45, "read": 45, "join": 90, "submit_page": 90}
 BROWSERS = ("chrome", "msedge")
+# After a robot check a campaign is left alone for this long; when a second
+# one has one within the hour, the browser is.
+REST_S = 6 * 3600.0
+NEAR_S = 3600.0
 
 # What the browser answers when it did not do a job.
 REASONS = frozenset({
@@ -49,7 +53,8 @@ REASONS = frozenset({
 
 class BrowserError(Exception):
     """A job that was not done. `reason` is one of REASONS, "no_app" (the
-    desktop app isn't asking for work) or "busy" (another job runs)."""
+    desktop app isn't asking for work), "busy" (another job runs) or
+    "resting" (not asked, because of a robot check before)."""
 
     def __init__(self, reason: str):
         super().__init__(reason)
@@ -68,6 +73,8 @@ class Bridge:
         self._waiting: dict | None = None    # the job the desktop app has not fetched yet
         self._current = ""                   # the job whose answer is waited for
         self._answer: dict | None = None
+        self._checks: dict[str, float] = {}  # a campaign ('' = none), and when it had a robot check
+        self._rest_until = float("-inf")     # the whole browser
 
     # ---- the desktop app's side ---------------------------------------------------------------
 
@@ -125,15 +132,33 @@ class Bridge:
         if not self._one.acquire(timeout=max(0.0, wait)):
             raise BrowserError("busy")
         started = self._clock()
-        outcome = "ok"
+        outcome, about = "ok", args.get("uuid", "")
         try:
-            return self._run(name, browser, args)
+            if name not in ("try", "sign_in") and self._rests(about):
+                raise BrowserError("resting")
+            done = self._run(name, browser, args)
+            if name == "sign_in":           # a person is there: they can answer one
+                self._checks, self._rest_until = {}, float("-inf")
+            return done
         except BrowserError as e:
             outcome = e.reason
+            if e.reason == "robot_check":
+                self._checked(about)
             raise
         finally:
             self._one.release()
             print(f"  Clipto Mining: {name}: {outcome} ({self._clock() - started:.0f} s)")
+
+    def _rests(self, uuid: str) -> bool:
+        now = self._clock()
+        return now < self._rest_until or (uuid in self._checks and now - self._checks[uuid] < REST_S)
+
+    def _checked(self, uuid: str) -> None:
+        """A robot check: never answered, never tried around."""
+        now = self._clock()
+        if any(other != uuid and now - at < NEAR_S for other, at in self._checks.items()):
+            self._rest_until = now + REST_S
+        self._checks[uuid] = now
 
     def _run(self, name: str, browser: str, args: dict) -> dict:
         with self._cv:
