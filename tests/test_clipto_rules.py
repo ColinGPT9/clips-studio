@@ -47,6 +47,7 @@ class Ai:
     ("one_only", "Footage must come from the approved Harbour Cup streamers only."),
     ("one_only", "Use only the episodes in the campaign folder."),
     ("one_only", "Approved Copperline assets only."),
+    ("one_only", "Download clips from the official Copperline tracker sheet and post them."),
     ("one_only", "Create short edits from the provided videos."),
     ("one_only", "We give you the footage."),
     ("one_only", "Content must be sourced from The Quillfeather Podcast Episode 1 with Tamsin Oake."),
@@ -77,6 +78,7 @@ def test_what_it_cannot_do(kind, line):
     "Submitted videos must feature Moonpetal playing Kart Garden as the main focus.",
     "Clips must show at least 2 members of the crew in the same clip.",
     "Only approved videos count, and they must meet the total view requirement.",
+    "Download his streams and cut the best moments. Payouts are listed in the sheet.",
     "Clips are reviewed within a day.",
     "Payouts start once your video hits 10,000 views and is approved.",
     "Before you post your first clip, review these requirements.",
@@ -158,7 +160,7 @@ def test_followers_views_pay_and_subject_change_nothing():
 
 
 def said(**given):
-    return {"logo_needed": 0, "sound_needed": 0, "no_logo": 0, "one_only": 0, "draft_first": 0, "apply": 0, **given}
+    return {"logo_needed": 0, "sound_needed": 0, "no_logo": 0, "one_only": 0, "apply": 0, **given}
 
 
 def test_the_ai_gets_only_what_no_pattern_knows():
@@ -175,6 +177,12 @@ def test_an_ai_yes_needs_its_sentence():
     assert (read.cannot, read.sentence) == ("one_only", lines[1])
     for wrong in (9, -1, True, "2", None, [2]):
         assert rules.read(page(*lines), llm=Ai(said(one_only=wrong))) == rules.Rules()
+
+
+def test_a_draft_first_is_not_the_ais_to_say():
+    ai = Ai(said(draft_first=1))
+    assert rules.read(page("Only approved videos count toward the pool."), llm=ai) == rules.Rules()
+    assert "draft" not in ai.asked[0]
 
 
 def test_an_ai_no_proves_nothing():

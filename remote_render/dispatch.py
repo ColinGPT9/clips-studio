@@ -72,13 +72,18 @@ def _assets(render_opts: dict | None, config: dict) -> dict:
     return {str(name): True} if name else {}
 
 
-def _needs_this_pc(render_opts: dict | None) -> bool:
+def _needs_this_pc(render_opts: dict | None, config: dict | None = None) -> bool:
     """Whether a clip is made on this PC: one with the person's own music
     file added in the editor (edit.music.path), which a render PC can't
     fetch and would leave out (video_editor/export.py), and one from a
     development build that names a free track the app never released
     (edit.music.library): it is made here without that music, so a render
-    PC on an older version never adds it."""
+    PC on an older version never adds it. A campaign's clip too
+    (server/clipto.py): a render PC on an older version would leave out its
+    "Ad" text and put the end card on."""
+    clips = {**((config or {}).get("clips") or {}), **(render_opts or {})}
+    if clips.get("ad_label") or clips.get("no_logo"):
+        return True
     edit = (render_opts or {}).get("edit")
     music = edit.get("music") if isinstance(edit, dict) else None
     return _own_music_file(render_opts) or (
@@ -145,7 +150,7 @@ class RemoteRenderer:
 
         where = self._worker_name(self.target) if self.target else "a render worker"
         # Only the clips that go out: one with music from this PC renders here (below).
-        sent = sum(not _needs_this_pc(opts_of(c)) for c, _m in items)
+        sent = sum(not _needs_this_pc(opts_of(c), config) for c, _m in items)
         if sent:
             print(f"      Remote rendering: sending {sent} clip(s) to {where}")
         pending: dict[str, tuple] = {}
@@ -153,7 +158,7 @@ class RemoteRenderer:
         for candidate, meta in items:
             cancel.check_active()
             ropts = opts_of(candidate)
-            if _needs_this_pc(ropts):
+            if _needs_this_pc(ropts, config):
                 # Only the person's own music file is "a file on this computer";
                 # a dev-build library track names no file, so no reason is given.
                 reason = " (its music is a file on this computer)" if _own_music_file(ropts) else ""

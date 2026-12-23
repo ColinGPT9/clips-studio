@@ -43,6 +43,12 @@ def assemble(
     segdir.mkdir(exist_ok=True)
     try:
         parts: list[Path] = []
+        ad = ""
+        if ((config or {}).get("clips") or {}).get("ad_label"):
+            # A campaign's video says "Ad" in its first seconds (server/clipto.py).
+            from video_editor import ad_label
+
+            ad = ",subtitles=" + ad_label.ensure_ad(None, segdir / "ad.ass", (1920, 1080), [ad_label.HOOK]).name
         for i, (a, b) in enumerate(keep):
             cancel.check(video_id)
             seg = segdir / f"seg_{i:05d}.mp4"
@@ -50,14 +56,14 @@ def assemble(
                 ffmpeg(), "-y",
                 "-ss", f"{a:.2f}", "-i", str(source.resolve()),
                 "-t", f"{b - a:.2f}",
-                "-vf", _FIT,
+                "-vf", _FIT + (ad if i == 0 else ""),
                 *video_encoder_args(),
                 "-c:a", "aac", "-b:a", "160k", "-ar", "48000", "-ac", "2",
                 "-af", "aresample=async=1",
                 "-fps_mode", "cfr",
                 str(seg.resolve()),
             ]
-            r = subprocess.run(cmd, capture_output=True, text=True)
+            r = subprocess.run(cmd, capture_output=True, text=True, **({"cwd": segdir} if ad else {}))
             if r.returncode != 0:
                 raise RuntimeError(f"segment {i} cut failed:\n{r.stderr[-800:]}")
             parts.append(seg)

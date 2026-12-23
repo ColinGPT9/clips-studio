@@ -1184,7 +1184,7 @@ def _gaming_prepare(source: Path, candidates: list, clip_dir: Path, config: dict
 
 
 def _try_gaming_render(intermediate: Path, render_path: Path, opts: dict, config: dict,
-                       ass_path: Path | None, vf_extra: str, normalize: bool) -> dict | None:
+                       ass_path: Path | None, vf_extra: str, normalize: bool, **ad) -> dict | None:
     """One clip in the gaming layout (gaming/run.py). None means the standard
     renderer takes it: a camera filling the frame, or any error at all."""
     try:
@@ -1192,7 +1192,7 @@ def _try_gaming_render(intermediate: Path, render_path: Path, opts: dict, config
 
         g = opts.get("gaming")
         return gaming_run.render(intermediate, render_path, g if isinstance(g, dict) else {}, config,
-                                 ass_path=ass_path, vf_extra=vf_extra, normalize=normalize)
+                                 ass_path=ass_path, vf_extra=vf_extra, normalize=normalize, **ad)
     except Exception as e:
         if config.get("clips", {}).get("whole"):
             # Detection can fail; preserve the entire frame using the existing
@@ -1568,6 +1568,13 @@ def _render_files(
     if config["clips"].get("whole") or opts.get("whole"):
         config = {**config, "clips": {**config["clips"], "whole": True, "outro": False}}
         opts["whole"] = True
+    # A campaign's clip (server/clipto.py): "Ad" on its first seconds, and no
+    # logo of anybody where the campaign takes none. Kept with the clip, so
+    # every later render of it does the same.
+    ad = bool(config["clips"].get("ad_label") or opts.get("ad_label"))
+    if config["clips"].get("no_logo") or opts.get("no_logo"):
+        config = {**config, "clips": {**config["clips"], "outro": False}}
+        opts.update(no_logo=True, watermark=None)
     # Deterministic timestamp-based name: re-runs overwrite instead of piling up.
     stem = f"clip_{int(candidate.start):05d}-{int(candidate.end):05d}"
     final_path = clip_dir / f"{stem}.mp4"
@@ -1731,6 +1738,13 @@ def _render_files(
         ass_path = _wm.ensure_text(
             ass_path, clip_dir / f"{stem}.ass", wm_cfg, canvas, duration=candidate.duration
         )
+    if ad:
+        from video_editor import ad_label
+
+        ass_path = ad_label.ensure_ad(
+            ass_path, clip_dir / f"{stem}.ass", canvas,
+            ad_label.busy_rows(caption_style, canvas, language=content_language),
+        )
 
     # Whisper's word timestamps often end a hair BEFORE the word is finished
     # being spoken, so a cut exactly at the last word's end clips its audio —
@@ -1776,7 +1790,7 @@ def _render_files(
 
             if gaming:
                 gaming_kept = _try_gaming_render(intermediate, render_path, opts, config,
-                                                 ass_path, vf_extra, normalize)
+                                                 ass_path, vf_extra, normalize, **({"ad_label": True} if ad else {}))
             if gaming_kept is not None:
                 pass  # rendered in the gaming layout (split or game only)
             elif podcast:
@@ -1882,6 +1896,8 @@ def _render_files(
             discard(p)
 
     if ass_path is not None:
+        if ad:
+            opts["ad_label"] = ad_label.placed(ass_path, canvas)   # where it stands, for the editor
         discard(ass_path)
         # A bundled caption font's files were copied beside it for the burn:
         # gone once no clip in this folder still has captions to burn.
