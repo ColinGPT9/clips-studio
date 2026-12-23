@@ -875,7 +875,7 @@ export const api = {
       method: 'POST'
     }),
   storageForgetPartial: () =>
-    voiceRequest<{ removed: number }>('/storage/location/forget-partial', { method: 'POST' }),
+    voiceRequest<{ removed: number; kept: string }>('/storage/location/forget-partial', { method: 'POST' }),
   voice: () => voiceRequest<VoiceStatus>('/voice'),
   /** Settings → AI → Connect AI apps (step K6): the switch that lets the
    *  person's own AI apps edit the project open on the Editor page, and the

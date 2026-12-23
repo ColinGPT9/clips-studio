@@ -505,6 +505,10 @@ def _both(data, editor):
     return {**_tree(data), **{f"editor:{k}": v for k, v in _tree(editor).items()}}
 
 
+def _without_saved(data, editor):
+    return {k: v for k, v in _both(data, editor).items() if not k.startswith(storage_move.KEPT_NAME)}
+
+
 def _start_from(home, folder, away, data_id=None):  # noqa: F811
     """What the desktop app writes for "Use the older copy" (storageMove.ts)."""
     paths.write_json_atomic(home / paths.POINTER_NAME, {
@@ -525,7 +529,7 @@ def test_the_older_copy_is_as_it_was_after_a_cut_off_move_back(home, tmp_path, c
     assert cli(capsys, "--forget-partial", tmp_path / "elsewhere")[0] == 0  # not that move's folder
     assert storage_move.read_journal(home)
     assert cli(capsys, "--forget-partial", data)[0] == 0
-    assert _both(data, editor) == kept and storage_move.read_journal(home) is None
+    assert _without_saved(data, editor) == kept and storage_move.read_journal(home) is None
 
     marker = storage_move.fork_library(data)
     _start_from(home, data, away, marker["data_id"])
@@ -533,6 +537,99 @@ def test_the_older_copy_is_as_it_was_after_a_cut_off_move_back(home, tmp_path, c
     assert storage_move.check_target(away, data_dir=data, home=home, env={})["kind"] == "library"
     storage_move.use_existing(home, away, current_data_dir=data)
     assert (away / "clips" / "clip_1.mp4").read_bytes() == b"made again"
+
+
+@pytest.mark.parametrize("old_copy", ["kept", "removed"])
+@pytest.mark.parametrize("phase", ["database", "verify", "switch"])
+def test_what_was_copied_from_a_drive_that_died_is_kept(home, tmp_path, capsys, phase, old_copy):  # noqa: F811
+    data, away = home / "data", tmp_path / "E"
+    make_library(data)
+    editor = make_editor(home)
+    move_all(home, data, away)
+    if old_copy == "removed":
+        storage_move.remove_old(home)
+    before = _both(data, editor)
+    (away / "clips" / "clip_1.mp4").write_bytes(b"made again")
+    (away / "clips" / "new.mp4").write_bytes(b"made since")
+    (away / "editor-data" / "voices" / "me.wav").write_bytes(b"said again")
+    (away / "editor-data" / "voices" / "new.wav").write_bytes(b"said since")
+    con = sqlite3.connect(away / "state.db")
+    con.execute("CREATE TABLE since (x)")
+    con.commit()
+    con.close()
+    clips = _tree(away / "clips")
+    _cut_off_move_back(home, away, data, phase)
+    shutil.rmtree(away)
+    code, events = cli(capsys, "--forget-partial", data)
+    saved = data / storage_move.KEPT_NAME
+    assert code == 0 and events == [{"kept": str(saved)}] and storage_move.read_journal(home) is None
+    # The library the app starts from is as it was, beside that folder.
+    assert _without_saved(data, editor) == before
+    there = _tree(saved)
+    assert there["clips/new.mp4"] == b"made since" and there["clips/clip_1.mp4"] == b"made again"
+    assert there["editor-data/voices/new.wav"] == b"said since" and there["editor-data/voices/me.wav"] == b"said again"
+    if old_copy == "removed":
+        assert _tree(saved / "clips") == clips
+    if phase != "database":
+        with sqlite3.connect(saved / "state.db") as con:
+            con.execute("SELECT * FROM since")
+        con.close()
+
+
+def test_a_second_folder_is_made_for_what_is_kept(home, tmp_path):  # noqa: F811
+    data, away, third = home / "data", tmp_path / "E", tmp_path / "F"
+    make_library(data)
+    move_all(home, data, away)
+    _cut_off_move_back(home, away, third, "verify")
+    (third / storage_move.KEPT_NAME).mkdir()
+    (third / storage_move.KEPT_NAME / "mine.txt").write_text("mine", encoding="utf-8")
+    away.rename(tmp_path / "unplugged")
+    result = storage_move.forget_partial(home)
+    assert result == {"removed": 0, "kept": str(third / f"{storage_move.KEPT_NAME} 2")}
+    assert _tree(third / storage_move.KEPT_NAME) == {"mine.txt": b"mine"}
+    assert _tree(Path(result["kept"]) / "clips") == _tree(data / "clips")
+
+
+@pytest.mark.parametrize("carry_on", [True, False])
+@pytest.mark.parametrize("how", ["clips linked", "voices linked", "editor-data deleted"])
+@pytest.mark.parametrize("old_copy", ["kept", "removed"])
+def test_a_stopped_moves_files_stay_while_the_library_uses_them(home, tmp_path, how, carry_on, old_copy):  # noqa: F811
+    """After a stopped move the person links a folder in use to what was
+    copied, or deletes the drive's editor-data, so the editor is back in its
+    usual folder: those are the only copies then."""
+    data, away = home / "data", tmp_path / "E"
+    make_library(data)
+    editor = make_editor(home)
+    if how == "clips linked":
+        source, target, used = data, away, away / "clips"
+        if old_copy == "removed":
+            pytest.skip("the first move has no old copy")
+    else:
+        source, target, used = away, data, editor / "voices" if how == "voices linked" else editor
+        move_all(home, data, away)
+        if old_copy == "removed":
+            storage_move.remove_old(home)
+        (away / "editor-data" / "voices" / "me.wav").write_bytes(b"said again")
+    older = (editor / "voices" / "me.wav").read_bytes() if old_copy == "kept" else None
+    _cut_off_move_back(home, source, target, "verify")
+    if how == "editor-data deleted":
+        shutil.rmtree(away / "editor-data")
+        assert storage_move.editor_folder_in_use(away, home) == editor
+    else:
+        link = data / "clips" if how == "clips linked" else away / "editor-data" / "voices"
+        shutil.rmtree(link)
+        _link_folder(link, used)
+    before = _tree(used)
+    assert before
+    if carry_on:
+        move_all(home, source, target)
+    else:
+        kept = storage_move.forget_partial(home)["kept"]
+        if how != "clips linked" and old_copy == "kept":  # the version it had replaced
+            assert (Path(kept) / "editor-data" / "voices" / "me.wav").read_bytes() == older
+        else:
+            assert kept == ""
+    assert _tree(used) == before
 
 
 @pytest.mark.parametrize("empty", [False, True])

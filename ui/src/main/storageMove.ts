@@ -56,8 +56,9 @@ let moving = false
 let waiting = false
 let lastFound: FindResult | null = null
 let lastPicked: string | null = null
-/** Set when the app couldn't start from a new folder and went back. */
-let notice: { kind: 'went_back'; target: string; source: string } | null = null
+/** Set when the app couldn't start from a new folder and went back, or when
+ *  what a stopped move had copied was kept in a folder of its own. */
+let notice: { kind: 'went_back' | 'kept'; target: string; source: string } | null = null
 
 export function localAppData(): string {
   return process.env.LOCALAPPDATA ?? join(app.getPath('home'), 'AppData', 'Local')
@@ -330,7 +331,9 @@ async function clearPartialCopy(h: string, folder: string): Promise<void> {
   if (!partialCopyIn(readJournal(h), readPointer(h), folder)) return
   moving = true
   try {
-    await runMover(['--forget-partial', folder], () => undefined)
+    await runMover(['--forget-partial', folder], (event) => {
+      if (typeof event.kept === 'string') notice = { kind: 'kept', target: event.kept, source: '' }
+    })
   } finally {
     moving = false
   }
