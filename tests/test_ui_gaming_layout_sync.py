@@ -162,10 +162,34 @@ def test_the_picker_waits_for_the_remembered_layout(tmp_path):
     checked in its source, as tests/test_ui_steps.py does."""
     row = (LIB.parent / "components" / "queue" / "AddVideos.tsx").read_text(encoding="utf-8")
     opens = [line.strip() for line in row.splitlines() if "setSplitFor(" in line]
-    assert opens == ["setSplitFor(opening)", "onClose={() => setSplitFor(null)}"]
-    gate = row[row.index("const waiting ="):row.index("setSplitFor(opening)")]
-    assert "remembered?.name !== creator" in gate and "if (opening === null || waiting) return" in gate
-    assert row.count("setOpening(slot.key)") == 1 and "? slot.key : null)" in row
+    assert opens == ["if (open) setSplitFor(open)", "onClose={() => setSplitFor(null)}"]
+    gate = row[row.index("const waiting ="):row.index("setSplitFor(open)")]
+    assert "remembered?.name !== creator" in gate and "nextPicker(opening, slots, waiting)" in gate
+    assert "opening.includes(slot.key)\n                    ? t('Loading…')" in row   # the button says it waits
+    # Asked again once files were sent: one of them may have changed it.
+    assert "[channel, asksLayout, sent])" in row and "setSent((n) => n + 1)" in row
+
+
+def test_the_pickers_asked_for_open_one_after_another(tmp_path):
+    """Unticking another row cancelled the one that waited, a second row took
+    its place, and a row whose Gaming was off again still got its picker."""
+    def row(key, path=True, gaming=True):
+        return {"key": key, "path": "x.mp4" if path else None, "options": {"gaming": True} if gaming else {}}
+
+    a, b, link = row("a"), row("b"), row("link", path=False)
+    cases = [
+        (["a"], [a, b], True, None, ["a"]),
+        (["a"], [a, b], False, "a", []),
+        (["a", "b"], [a, b], True, None, ["a", "b"]),
+        (["a", "b"], [a, b], False, "a", ["b"]),
+        (["a"], [a, row("b", gaming=False)], True, None, ["a"]),       # another row unticked
+        (["a"], [row("a", gaming=False), b], True, None, []),          # Podcast ticked meanwhile
+        (["a", "b"], [b], False, "b", []),                             # its row is gone
+        (["a", "link"], [a, link], True, "link", ["a"]),               # a link has nothing to wait for
+    ]
+    script = _import_layout(tmp_path) + (
+        f"console.log(JSON.stringify({json.dumps([c[:3] for c in cases])}.map((c) => m.nextPicker(...c))));")
+    assert json.loads(_run_ts(script)) == [{"open": c[3], "left": c[4]} for c in cases]
 
 
 def test_the_editors_copy_of_the_layout_table_is_the_same(tmp_path):

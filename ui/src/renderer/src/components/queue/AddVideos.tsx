@@ -20,7 +20,7 @@ import {
   usableFor,
   type JobStep
 } from '../../lib/steps'
-import { inheritedLayout, PRESETS } from '../../lib/gamingLayout'
+import { inheritedLayout, nextPicker, PRESETS } from '../../lib/gamingLayout'
 import {
   fitSport,
   lastSport,
@@ -468,15 +468,17 @@ export default function AddVideos({ onAdded }: { onAdded?: () => void }): JSX.El
   const [openStyle, setOpenStyle] = useState<string | null>(null)
   // The row whose Gaming / Reaction split is being set up, on its own frames.
   const [splitFor, setSplitFor] = useState<string | null>(null)
-  // The row whose picker was asked for. It opens (splitFor) once the layout it
-  // starts from is known, and then stays, whatever is typed as the name.
-  const [opening, setOpening] = useState<string | null>(null)
+  // The rows whose picker was asked for. One opens (splitFor) once the layout
+  // it starts from is known, and then stays, whatever is typed as the name.
+  const [opening, setOpening] = useState<string[]>([])
   // The layout remembered for the creator the uploaded files go under: what
   // a Gaming / Reaction file gets unless another is picked. Null until the
   // engine has answered for the name as it is now.
   const [remembered, setRemembered] = useState<{ name: string; layout?: GamingSettings } | null>(null)
   const creator = channel.trim()
   const asksLayout = slots.some((s) => s.path && s.options.gaming)
+  // Counts the lists sent: a file in one may have changed what is remembered.
+  const [sent, setSent] = useState(0)
   const lastChannel = useRef(channel)
   useEffect(() => {
     const typing = lastChannel.current !== channel
@@ -501,13 +503,16 @@ export default function AddVideos({ onAdded }: { onAdded?: () => void }): JSX.El
       clearTimeout(wait)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [channel, asksLayout])
+  }, [channel, asksLayout, sent])
   const waiting = asksLayout && creator !== '' && remembered?.name !== creator
   useEffect(() => {
-    if (opening === null || waiting) return
-    setSplitFor(opening)
-    setOpening(null)
-  }, [opening, waiting])
+    if (opening.length === 0 || slots.some((s) => s.key === splitFor)) return
+    const { open, left } = nextPicker(opening, slots, waiting)
+    if (open) setSplitFor(open)
+    if (left.length < opening.length) setOpening(left)
+  }, [opening, waiting, slots, splitFor])
+  const askPicker = (key: string, on = true): void =>
+    setOpening((prev) => [...prev.filter((k) => k !== key), ...(on ? [key] : [])])
   const layoutOf = (slot: Slot): GamingSettings | undefined => {
     if (slot.options.gaming_layout || !slot.path || !creator) return slot.options.gaming_layout
     const above = slots.slice(0, slots.indexOf(slot)).filter((s) => s.path)
@@ -1040,6 +1045,7 @@ export default function AddVideos({ onAdded }: { onAdded?: () => void }): JSX.El
           failures.set(slot.path as string, e instanceof Error ? e.message : String(e))
         }
       }
+      if (list.some((s) => s.path)) setSent((n) => n + 1)
 
       // Only now does anything begin.
       if (ok > 0 && !queueRunning) await api.resumeQueue()
@@ -1167,7 +1173,7 @@ export default function AddVideos({ onAdded }: { onAdded?: () => void }): JSX.El
                       onChange={(e) => {
                         replaceOptions(slot.key, toggle(slot.options, tg.key, e.target.checked))
                         if (tg.key === 'gaming')
-                          setOpening(e.target.checked && (slot.path || slot.url.trim()) ? slot.key : null)
+                          askPicker(slot.key, e.target.checked && Boolean(slot.path || slot.url.trim()))
                       }}
                     />
                     {t(tg.label)} <span className="text-muted">{t(tg.hint)}</span>
@@ -1384,9 +1390,14 @@ export default function AddVideos({ onAdded }: { onAdded?: () => void }): JSX.El
                   className="btn-ghost !py-1 shrink-0"
                   disabled={!slot.path && !slot.url.trim()}
                   title={!slot.path && !slot.url.trim() ? t('Paste a link or add a file first') : undefined}
-                  onClick={() => setOpening(slot.key)}
+                  aria-busy={opening.includes(slot.key)}
+                  onClick={() => askPicker(slot.key)}
                 >
-                  {layoutOf(slot) ? t('Change layout…') : t('Choose layout…')}
+                  {opening.includes(slot.key)
+                    ? t('Loading…')
+                    : layoutOf(slot)
+                      ? t('Change layout…')
+                      : t('Choose layout…')}
                 </button>
               </div>
             )}

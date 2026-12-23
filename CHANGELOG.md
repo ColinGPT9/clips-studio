@@ -211,7 +211,8 @@ fixed were often broken in a way that only showed up on somebody else's machine.
   for people. The picker also starts from the layout remembered for the creator an uploaded file
   is filed under, with **Find it** if that was the choice, and no longer marks part of the picture
   as left out in a layout that shows it all. A layout ticked **Remember for this creator's next
-  videos** is remembered as soon as the file is added, not when its turn comes.
+  videos** is remembered as soon as the file is added, not when its turn comes, and a file that
+  waits keeps the layout the list showed for it.
 
 - **A clip saved from the editor is as loud as the clip Clips Kitty made.** After **Layout…**
   (Letterbox, Center, Two boxes, a gaming layout, or Auto from the original video), or for a clip

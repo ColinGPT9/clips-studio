@@ -39,6 +39,20 @@ export function inheritedLayout(above: JobOptions[], remembered?: GamingSettings
   return above.filter((o) => o.gaming && o.gaming_remember && o.gaming_layout).at(-1)?.gaming_layout ?? remembered
 }
 
+/** Which row's picker opens next, and the rows still in line for theirs.
+ *  `asked` is in the order they were asked for. A file waits while the engine
+ *  has not said which layout is remembered (`waiting`), a link does not, and
+ *  a row that is gone or no longer Gaming / Reaction leaves the line. */
+export function nextPicker(
+  asked: string[],
+  rows: { key: string; path?: string | null; options: JobOptions }[],
+  waiting: boolean
+): { open: string | null; left: string[] } {
+  const line = asked.flatMap((key) => rows.filter((r) => r.key === key && r.options.gaming))
+  const open = line.find((r) => !(waiting && r.path))?.key ?? null
+  return { open, left: line.map((r) => r.key).filter((key) => key !== open) }
+}
+
 /** [x, y, w, h] in pixels (source or canvas). */
 export type PxBox = [number, number, number, number]
 /** The streamer's head in source px: [centre x, top, chin]. */
