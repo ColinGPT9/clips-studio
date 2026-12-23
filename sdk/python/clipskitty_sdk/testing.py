@@ -53,7 +53,7 @@ import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import devrun, host, samples
+from . import _scoreboard, devrun, host, samples
 from .contract import MAX_RANGES, ContractError
 from .job import RESULT_FILE, Moment, _handed
 from .job import _number as _float
@@ -62,6 +62,8 @@ from .manifest import MANIFEST_FILE, uses_steps, validate_folder
 # The sample's length, 40.0 seconds, and what is said in it (clipskitty_sdk.samples).
 SAMPLE_VIDEO_SECONDS = samples.SAMPLE_VIDEO_SECONDS
 sample_transcript = samples.sample_transcript
+# Where counter_video() draws its clock and numbers, for counters.read(job, [testing.COUNTER_LAYOUT]).
+COUNTER_LAYOUT = _scoreboard.LAYOUT
 # What sample_video() says when there is no FFmpeg on PATH, outside pytest.
 NO_FFMPEG = ("the sample video needs FFmpeg, and there is none on PATH. Install FFmpeg, or add the folder "
              f"holding it to PATH. An installed Clips Kitty has it, in {samples.INSTALLED_FFMPEG}.")
@@ -125,15 +127,9 @@ def _under_pytest() -> bool:
     return "pytest" in sys.modules and bool(os.environ.get("PYTEST_CURRENT_TEST"))
 
 
-def sample_video(folder) -> Path:
-    """Make the 40-second sample video (clipskitty_sdk.samples) in `folder`,
-    as sample.mp4 with sample.transcript.json beside it, and return its path.
-
-    It needs FFmpeg on PATH. Without it, a pytest test that calls this is
-    skipped ("needs FFmpeg"); anywhere else it raises SampleUnavailable. A
-    folder inside a plugin's folder is refused (ValueError), because Clips
-    Kitty copies everything there on install: use pytest's tmp_path."""
-    out = Path(folder) / "sample.mp4"
+def _drawing(folder, name: str) -> tuple[Path, str]:
+    """Where a test video goes and the FFmpeg that makes it, or why there can be none."""
+    out = Path(folder) / name
     if samples.plugin_folder_holding(out) is not None:
         raise ValueError("that is inside a plugin's folder, and Clips Kitty copies everything there on install. "
                          "Make the sample somewhere else, such as pytest's tmp_path")
@@ -144,7 +140,47 @@ def sample_video(folder) -> Path:
 
             pytest.skip("needs FFmpeg")
         raise SampleUnavailable(NO_FFMPEG)
+    return out, ffmpeg
+
+
+def sample_video(folder) -> Path:
+    """Make the 40-second sample video (clipskitty_sdk.samples) in `folder`,
+    as sample.mp4 with sample.transcript.json beside it, and return its path.
+
+    It needs FFmpeg on PATH. Without it, a pytest test that calls this is
+    skipped ("needs FFmpeg"); anywhere else it raises SampleUnavailable. A
+    folder inside a plugin's folder is refused (ValueError), because Clips
+    Kitty copies everything there on install: use pytest's tmp_path."""
+    out, ffmpeg = _drawing(folder, "sample.mp4")
     return samples.make_sample(out, ffmpeg)[0]
+
+
+def counter_video(folder, script=(), *, seconds: float = 120, clock: int | None = 60, size=(1920, 1080),
+                  fps: float = 10, place=_scoreboard.PLACE, scale: float = 1.0, bright: bool = False,
+                  decoys: bool = False, name: str = "scoreboard.mp4") -> Path:
+    """Draw a game's scoreboard in `folder` and return the video's path, for
+    a plugin that reads numbers with clipskitty_sdk.counters:
+
+        video = testing.counter_video(tmp_path, [
+            (20, "kills"), (20, "left"),       # 20 seconds in, both go up by one
+            (28, "kills", 2),                  # up by two
+            (40, "hide"), (60, "show"),        # the board is covered
+            (90, "new game"),                  # the clock and the numbers start again
+        ])
+
+    The board has a clock, "kills/deaths/assists" and the two teams' scores,
+    "left" and "right"; testing.COUNTER_LAYOUT says where. Times are seconds
+    of the video, to the nearest half. `clock` is what the game's clock shows
+    at the start, in seconds (None draws no clock). `place` moves the board
+    (its left and top edge, as parts of the picture) and `scale` its size;
+    `bright` draws dark text on a light board, and `decoys` a countdown and
+    the time of day under it. The game's lettering is made up.
+
+    Like sample_video, it needs FFmpeg on PATH (4.4 or later), skips a pytest
+    test without it, and refuses a folder inside a plugin's folder."""
+    out, ffmpeg = _drawing(folder, name)
+    return _scoreboard.draw(out, ffmpeg, list(script), seconds=seconds, clock=clock, size=size, fps=fps,
+                            place=place, scale=scale, bright=bright, decoys=decoys)
 
 
 # ---- the job --------------------------------------------------------------------------
@@ -463,5 +499,5 @@ def run_plugin(plugin, *, video=None, transcript=None, duration=None, settings=N
     return run
 
 
-__all__ = ["NO_FFMPEG", "SAMPLE_VIDEO_SECONDS", "VIDEO_NEEDED", "PluginRun", "SampleUnavailable", "make_job",
-           "run_plugin", "sample_transcript", "sample_video"]
+__all__ = ["COUNTER_LAYOUT", "NO_FFMPEG", "SAMPLE_VIDEO_SECONDS", "VIDEO_NEEDED", "PluginRun", "SampleUnavailable",
+           "counter_video", "make_job", "run_plugin", "sample_transcript", "sample_video"]
