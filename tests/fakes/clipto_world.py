@@ -55,7 +55,7 @@ class ChannelFeed:
                                    "file": str(file or self.video)})
         return url
 
-    def _handler(feed):  # noqa: N805
+    def _handler(feed):
         class Handler(BaseHTTPRequestHandler):
             def log_message(self, *_args):
                 pass

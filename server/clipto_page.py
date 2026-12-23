@@ -279,6 +279,8 @@ class Page:
 
     def switch(self, d: StateDB, watch, *, on: bool | None, without: str | None) -> None:
         """On, off, or what to do when there is no campaign."""
+        from server import automation
+
         if without is not None:
             d.set_watch(watch["id"], clipto_without=without)
         if on and watch["clipto"] != "on":
@@ -288,6 +290,10 @@ class Page:
                 raise Refused(SIGN_IN_FIRST)
             d.set_clipto_browser(self.browser(d))
             d.set_watch(watch["id"], clipto="on", clipto_stopping=0)
+            # The one OK is all it takes. Not when it would start other
+            # channels the person has standing still: the fold says "paused".
+            if not automation.is_enabled(d) and not any(w["enabled"] for w in d.list_watches() if w["id"] != watch["id"]):
+                d.set_flag(automation.ENABLED_KEY, "1")
         elif on is False:
             d.set_watch(watch["id"], clipto="")
         self.tell()

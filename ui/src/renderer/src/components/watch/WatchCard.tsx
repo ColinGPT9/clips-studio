@@ -255,7 +255,7 @@ export default function WatchCard({
             title={t("Finds paid campaigns for this creator, joins them, and puts your posts' links in. By itself.")}
             onClick={() => setOpenClipto(!openClipto)}
           >
-            {t('Clipto Mining')}: {cliptoTitle(watch, clipto)} {openClipto ? '▾' : '▸'}
+            {t('Clipto Mining')}: {cliptoTitle(watch, clipto, automation)} {openClipto ? '▾' : '▸'}
           </button>
         )}
         {watch.clipto_stopping && (
