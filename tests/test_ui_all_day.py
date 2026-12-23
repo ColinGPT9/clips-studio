@@ -78,3 +78,22 @@ def test_index_starts_it_again_and_takes_it_back_when_the_engine_is_stopped():
     assert "heard: allDay.heard" in index
     assert "allDay?.release()" in index[index.index("app.on('before-quit'"):]
     assert Path(MAIN / "campaignBrowser.ts").read_text(encoding="utf-8").count("'/automation'") == 1    # asked once, for both
+
+
+def test_a_sign_in_that_ended_is_told_once(tmp_path):
+    """One Windows notification each time, however often the engine says so;
+    kept in the page's own storage, so a restart doesn't tell it again."""
+    whole = (RENDERER / "lib" / "clipto.ts").read_text(encoding="utf-8")
+    alone = tmp_path / "told" / "told.ts"           # without the page's other files, which Node can't load
+    alone.parent.mkdir()
+    alone.write_text(whole[whole.index("const TOLD"):], encoding="utf-8")
+    out = _run(tmp_path, alone,
+               "const said = []; const kept = {}; globalThis.localStorage = { getItem: (k) => kept[k] ?? null,"
+               " setItem: (k, v) => { kept[k] = v }, removeItem: (k) => { delete kept[k] } };"
+               "const tell = (out) => m.tellSignedOut({ signed_out: out }, (title, body) => said.push(body), 'Sign in again.');"
+               "tell(false); tell(true); tell(true); tell(true); const once = said.length; tell(false); tell(true);"
+               "console.log(JSON.stringify([once, said.length]));")
+    assert out == [1, 2]
+    source = (RENDERER / "lib" / "queueNotifications.ts").read_text(encoding="utf-8")
+    body = source[source.index("async function noticeSignedOut"):]
+    assert body.index("automation.clipto !== true) return") < body.index("clipto.status()")     # off: not asked

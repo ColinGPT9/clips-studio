@@ -4,6 +4,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 UI = ROOT / "ui" / "src" / "renderer" / "src"
 FILES = (
+    "components/watch/CliptoMining.tsx",
+    "components/watch/CliptoBox.tsx",
+    "components/watch/AddCampaign.tsx",
     "components/WatermarkCard.tsx",
     "pages/Models.tsx",
     "pages/Watch.tsx",
