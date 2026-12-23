@@ -758,6 +758,7 @@ def process_video(url: str, config: dict, db: StateDB, force: bool = False) -> l
     # keeps the job's look. Read here: the renders run in worker threads,
     # and sqlite stays on this one.
     choices = _creator_choices(db, video.video_id, config, gaming_opts)
+    _name_files(db, video.video_id, candidates, clip_dir)
     again = sum(bool(choices.get(_window(c))) for c in candidates)
     if again:
         print(f"      {again} clip(s) you edited are made again with your edits"
@@ -1022,6 +1023,9 @@ _BY_HAND = ("edit", "crop", "caption_lines", "speaker_edits", "adjust", "caption
 # profile, Podcast, Two people, Vertical Live, the sport, and who is heard talking,
 # which every render hears again.
 _JOB_DECIDES = ("profile", "podcast", "two_people", "vertical_live", "sport", "speaker_turns", "job_captions", "stop_by")
+# What a render saves about how it framed the clip, and where the app put its
+# captions for that.
+_FRAMED_BY = ("gaming", "podcast", "two_people", "captions_placed", "vertical_live", "sport", "sport_screen")
 # A webcam a person chose for the whole job (gaming/run.py TRUSTED): set up
 # for this video before processing, or remembered for the creator.
 _JOB_PERSON = ("user", "creator")
@@ -1057,6 +1061,27 @@ def _clear_render_leftovers(clip_dir: Path, data_dir: Path) -> None:
 def _window(candidate) -> tuple[float, float]:
     """A clip's window as its row is known by (core/state.py add_clip)."""
     return round(candidate.start, 2), round(candidate.end, 2)
+
+
+def _name_files(db: StateDB, video_id: str, candidates: list, clip_dir: Path, own: int | None = None) -> None:
+    """Give each clip about to be made a file of its own. The usual name is
+    from whole seconds, so two clips that start and end in the same seconds
+    (179.96-199.98 and 179.96-199.04) would share one, and the older one play
+    the newer one's video: the second gets "-2". A clip made again keeps its
+    file. `own`: the row being made again, whatever its new window."""
+    taken: dict[str, set] = {}
+    for row in db.clips_for_video(video_id):
+        if row["path"] and row["id"] != own and Path(row["path"]).parent.name == clip_dir.name:
+            taken.setdefault(Path(row["path"]).stem, set()).add((row["start_s"], row["end_s"]))
+    for candidate in candidates:
+        window, usual, n = _window(candidate), candidate.file_stem, 1
+        name = usual
+        while taken.get(name, set()) - {window}:
+            n += 1
+            name = f"{usual}-{n}"
+        taken.setdefault(name, set()).add(window)
+        if n > 1:
+            candidate.file_name = name
 
 
 def _edited(opts: dict) -> bool:
@@ -1570,8 +1595,7 @@ def _render_files(
     if config["clips"].get("whole") or opts.get("whole"):
         config = {**config, "clips": {**config["clips"], "whole": True, "outro": False}}
         opts["whole"] = True
-    # Deterministic timestamp-based name: re-runs overwrite instead of piling up.
-    stem = f"clip_{int(candidate.start):05d}-{int(candidate.end):05d}"
+    stem = candidate.file_stem
     final_path = clip_dir / f"{stem}.mp4"
     clip_dir.mkdir(parents=True, exist_ok=True)
 
@@ -2562,11 +2586,18 @@ def _register_clip(
                 if rendered.get("speaker_turns"):
                     kept["speaker_turns"] = rendered["speaker_turns"]
                 fresh["render_opts"] = json.dumps(kept)
-            if rendered.get("gaming"):
-                # Gaming / Reaction: the row's split must be the one this file
-                # was rendered with, or the editor starts from a stale one.
-                kept = {**kept, "gaming": rendered["gaming"]}
-                fresh["render_opts"] = json.dumps(kept)
+            from core import modes
+
+            # How this file is framed: the row's must be the same, or the
+            # editor opens the clip in a layout its file no longer has (a
+            # plain clip made again with Two people, or the other way). A
+            # match keeps what the creator saved on the clip, as its look.
+            for key in ("two_people", "captions_placed") if modes.sport(config or {}) else _FRAMED_BY:
+                if rendered.get(key) != kept.get(key) or (key in rendered) != (key in kept):
+                    kept = {k: v for k, v in kept.items() if k != key}
+                    if key in rendered:
+                        kept[key] = rendered[key]
+                    fresh["render_opts"] = json.dumps(kept)
             for key in ("captions", "caption_style"):
                 # The caption look this file was burned with: the row must
                 # carry it, or the editor opens the clip in the old style.

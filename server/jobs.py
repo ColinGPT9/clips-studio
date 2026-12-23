@@ -1373,6 +1373,7 @@ class Worker(threading.Thread):
         from core.pipeline import (
             _drop_post_style,
             _end_dip,
+            _name_files,
             _next_sound,
             _quietest,
             _register_clip,
@@ -1517,6 +1518,7 @@ class Worker(threading.Thread):
         # nothing put back: the next start re-ran the job on a clip that was
         # no longer there. The render itself never reads the database.
         content_lang = detected_language(video_id, data_dir / "transcripts")
+        _name_files(db, video_id, [candidate], clip_dir, own=clip["id"])
         final_path, rendered_opts = _render_files(
             source, candidate, segments, clip_dir, self.config, render_opts, content_lang
         )

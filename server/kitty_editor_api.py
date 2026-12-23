@@ -285,7 +285,9 @@ def install(app, *, db, data_dir: Path, session_secret: str, broadcaster, config
             # editor since: the layout as the saved file shows it.
             out.update(_reconciled(out))
         out.pop("live", None)       # the engine's own record
-        chosen = {"layout": out.get("layout")}
+        # A clip made again since (`clip_changed`) may have another layout
+        # than this project was made with.
+        chosen = {"layout": out.get("layout") or ((clip or {}).get("layout") if changed else None)}
         out["layout"] = None
         if (row is not None and out.get("kind") == "clip" and out.get("state") == "ready"
                 and not {build.NOTE_EXPORT, build.NOTE_SOURCE} & set(out.get("notes") or ())):
@@ -417,7 +419,8 @@ def install(app, *, db, data_dir: Path, session_secret: str, broadcaster, config
             raise Failure("This clip isn't in Clips Kitty any more.")
         opts = json.loads(row["render_opts"]) if row["render_opts"] else {}
         clip_file = Path(row["path"]) if row["path"] else None
-        stood_on = {"file": str(clip_file) if clip_file else "", "file_stamp": registry.stamp(clip_file)}
+        stood_on = {"file": str(clip_file) if clip_file else "", "file_stamp": registry.stamp(clip_file),
+                    "layout": sections.layout_of(opts, manifest, config)}
         base = _video_target(manifest, ".mp4")
         plain = None        # set when the clip's finished file is the video: nothing else is carried
         progress(0.05, force=True)

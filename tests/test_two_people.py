@@ -543,3 +543,91 @@ def test_a_trimmed_clip_keeps_this_renders_shots_and_caption_place(tmp_path, mon
     alone = saved({"two_people": {"v": 1}, "caption_style": {"position": "bottom"}}, end=5.0)
     assert alone == {"two_people": {"v": 1}, "caption_style": {"position": "bottom"}}
     db.close()
+
+
+def test_auto_in_the_editor_comes_from_the_clips_own_record(tmp_path, monkeypatch):
+    """Layout... > Auto on a Two people clip: the whole clip as Auto shows it,
+    from the source, with no render of it."""
+    from kitty_editor import reframe, sections
+
+    monkeypatch.setattr(reframe, "lead", lambda _s: 0.0)
+    samples = _samples(12, lambda t: {1: _person(0.2), 2: _person(0.8)} if t < 4 else {1: _person(0.2)}, cuts=(4,))
+    record = _record(samples, 12, {"mode": "track", "path": [(0.0, 0.7), (3.97, 0.7), (4.0, 0.3), (12.0, 0.3)],
+                                   "face_y": 0.4})
+    assert record["auto"]["shots"] == [[0, 128], [128, 384]]
+    opts = {"two_people": record, "captions_placed": record["captions_y"]}
+    lanes, framing = reframe.prepare("track", {"path": None}, opts, {}, tmp_path / "s.mp4", tmp_path, size=(W, H),
+                                     start=100.0, length=12.0, fps="32/1")
+    assert framing["boxes"] == [None, None] and "captions_y" not in framing and len(lanes) == 1
+    project = {"media": [{"id": "m1", "path": "s"}], "timelines": [{
+        "id": "t", "tracks": [{"id": "v"}],
+        "clips": [{"id": "c1", "trackId": "v", "kind": "video", "mediaId": "m1", "start": 0.0, "duration": 12.0,
+                   "sourceStart": 100.0}]}]}
+    count = iter(range(1, 99))
+
+    def mint(prefix):
+        return f"new:{prefix}{next(count)}"
+    reframe.split(project, framing, mint, ["m1"])
+    sections.place(project, lanes, ["m1"], mint)
+    reframe.tag(project, lanes, framing)
+    clips = project["timelines"][0]["clips"]
+    assert [(c["sourceStart"], c["kittyRole"]) for c in clips] == [(100.0, "picture"), (104.0, "picture")]
+    crop_w = record["crop_w"]
+    assert [c["offsetX"] for c in clips] == [
+        pytest.approx(reframe.offset_x(x * W - crop_w / 2, "full", W, H), abs=2e-3) for x in (0.7, 0.3)]
+    assert not any("crop" in c for c in clips)
+    # A colour look the editor can't make: rendered as a base, as any clip with one.
+    with pytest.raises(reframe.NotReframed):
+        reframe.prepare("track", {"path": None}, {**opts, "filter": "vibrant"}, {}, tmp_path / "s.mp4", tmp_path,
+                        size=(W, H), start=100.0, length=12.0, fps="32/1")
+
+
+# ---- processed again ------------------------------------------------------------------------------
+
+def test_processed_again_the_clip_says_how_its_new_file_is_framed(tmp_path):
+    pytest.importorskip("numpy")
+    from analysis.metadata import ClipMetadata
+    from core.models import ClipCandidate
+    from core.pipeline import _register_clip
+    from core.state import StateDB
+
+    db = StateDB(tmp_path / "state.db")
+    db.conn.execute("INSERT INTO videos (video_id, title, status, created_at, updated_at) "
+                    "VALUES ('v1', 't', 'done', '2026-01-01', '2026-01-01')")
+    meta = ClipMetadata(title="Kept", description="", hashtags=[])
+
+    def run(made):
+        _register_clip(db, "v1", ClipCandidate(start=1.0, end=7.0, score=80), tmp_path / "clip.mp4", meta,
+                       json.dumps(made) if made else "")
+        return json.loads(db.conn.execute("SELECT render_opts FROM clips").fetchone()["render_opts"] or "{}")
+    both = {"two_people": {"v": 1, "shots": [[0, 9]], "boxes": [{}]}, "captions_placed": 0.47,
+            "caption_style": {"position": "bottom", "y": 0.47}}
+    gaming = {"gaming": {"preset": "dual_blur"}}
+    for made in ({}, both, {}, gaming, both, {"podcast": True}, both, {"vertical_live": True}, {"sport": "soccer"}, both):
+        assert run(made) == made
+    db.close()
+
+
+def test_two_clips_in_the_same_seconds_have_a_file_each(tmp_path):
+    pytest.importorskip("numpy")
+    from core.models import ClipCandidate
+    from core.pipeline import _name_files
+    from core.state import StateDB
+
+    db = StateDB(tmp_path / "state.db")
+    db.conn.execute("INSERT INTO videos (video_id, title, status, created_at, updated_at) "
+                    "VALUES ('v1', 't', 'done', '2026-01-01', '2026-01-01')")
+    folder = tmp_path / "Video [v1]"
+    first = db.add_clip("v1", 179.96, 199.98, 80, "a", path=str(folder / "clip_00179-00199.mp4"))
+
+    def named(*windows, own=None):
+        clips = [ClipCandidate(start=a, end=b, score=80) for a, b in windows]
+        _name_files(db, "v1", clips, folder, own=own)
+        return [c.file_stem for c in clips]
+    assert named((179.96, 199.98), (10.2, 30.9)) == ["clip_00179-00199", "clip_00010-00030"]     # as always
+    assert named((179.96, 199.04)) == ["clip_00179-00199-2"]
+    assert named((179.96, 199.04), (179.5, 199.5)) == ["clip_00179-00199-2", "clip_00179-00199-3"]
+    assert named((179.96, 199.04), own=first) == ["clip_00179-00199"]                              # that clip, trimmed
+    db.add_clip("v1", 179.96, 199.04, 80, "b", path=str(folder / "clip_00179-00199-2.mp4"))
+    assert named((179.96, 199.04), (179.96, 199.98)) == ["clip_00179-00199-2", "clip_00179-00199"]    # each its own
+    db.close()
