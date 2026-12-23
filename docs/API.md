@@ -589,7 +589,9 @@ Job objects here are **richer than in `GET /jobs`**. They add `log_path`,
 `settings` snapshot. A finished **Make clips again** (the app's own, queued by
 an internal route) also has `result`, what it did, such as
 `{"made": 3, "new": 3, "again": 0, "removed": 2, "replaced": 2, "kept": 1, "unchanged": 1}`;
-no other job has the key. Its `job` event with `"status": "done"` carries the
+no other job has the key. A queued job of a [watched folder](#watched-folders) has
+`"waiting_for_recording": true` while something is being recorded in one: it keeps
+its place, and the videos behind it go first. Its `job` event with `"status": "done"` carries the
 same `result`, and `GET /jobs` shows the column as stored (JSON text, `""`
 for every other job). Details:
 [docs/editor-suite/api/step2-remake.md](editor-suite/api/step2-remake.md).
@@ -1611,6 +1613,9 @@ returns `{"total": 3, "items": [...]}`, newest first. The items are those of
 the folder now); `url` is `""`. With `already_there=true` it lists what was
 there when the folder was switched on (`status` `earlier`), which
 `POST /automation/items/{id}/queue` clips.
+
+For a recording, that route and `/publish` answer 403 to a web page of another
+origin.
 
 ### `GET /automation/activity`
 

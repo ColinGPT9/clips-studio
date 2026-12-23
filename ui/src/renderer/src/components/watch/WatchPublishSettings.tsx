@@ -183,6 +183,14 @@ export default function WatchPublishSettings({
           ))}
         </div>
         <p className="text-xs text-muted">{t(MODES.find((m) => m.id === mode)?.hint ?? '')}</p>
+        {folder && (
+          // Always there, not only once Automatic is on: a click here is saved at once.
+          <p className={`text-xs ${mode === 'auto' ? 'text-warn' : 'text-muted'}`}>
+            {t(
+              'Automatic posts every new video in this folder without asking you, even a private recording or an old video you move into it.'
+            )}
+          </p>
+        )}
       </div>
 
       {destinations.length > 0 && !folder && (

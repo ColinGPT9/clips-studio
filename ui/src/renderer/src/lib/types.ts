@@ -681,6 +681,8 @@ export interface QueueJob {
   created_at: string
   updated_at: string
   log_path: string
+  /** A watched folder's recording, held back while another one is being recorded. */
+  waiting_for_recording?: true
   /** What a finished Make clips again did; absent for every other job. */
   result?: RemakeResult
 }

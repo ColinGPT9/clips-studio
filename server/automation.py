@@ -28,7 +28,7 @@ from contextlib import contextmanager
 from datetime import datetime
 from typing import Literal
 
-from fastapi import HTTPException
+from fastapi import HTTPException, Request
 from pydantic import BaseModel, Field
 
 from core import in_use, queue, storage_hold
@@ -444,6 +444,14 @@ def _deliveries(d: StateDB, video_id: str) -> list[dict]:
     return [dict(r) for r in rows]
 
 
+def _queued(d: StateDB) -> list:
+    """The items whose job is watched over: the newest 200 of the channels, and
+    every recording of a watched folder. One that was already there got its
+    row when the folder was added, however late it is clipped."""
+    return [*d.watch_items(states=("queued",), folders=False),
+            *d.watch_items(states=("queued",), folders=True, limit=-1)]
+
+
 def view_item(d: StateDB, item, worker) -> dict:
     out = {
         key: item[key]
@@ -476,7 +484,7 @@ def view_item(d: StateDB, item, worker) -> dict:
             out["details"] = ((job["error"] if job is not None else "") or "")[:500]
     out["status"] = status
     if folders.is_folder(item):
-        folders.view_recording(out, item)
+        folders.view_recording(out, item, held=status == "queued" and item["job_id"] in worker.held_jobs(d))
     if status == "complete":
         out["clips"] = d.conn.execute(
             "SELECT COUNT(*) FROM clips WHERE video_id = ?", (item["video_id"],)
@@ -1060,6 +1068,8 @@ class ChannelWatcher(threading.Thread):
             watch = d.get_watch(item["watch_id"])
             if watch is None or not (watch["enabled"] or folders.asked_for(item)):
                 continue
+            if folders.is_folder(item) and not self.folders.may_queue(d, watch, item):
+                continue
             title = item["title"] or f"{watch['name'] or watch['channel_key']} video"
             payload = job_payload(watch, item["url"], "manual" if item["requested"] else "watch")
             if item["orientation"] == "horizontal":
@@ -1120,7 +1130,7 @@ class ChannelWatcher(threading.Thread):
         every clip already sent or on its way, so a repeat sends only what is
         missing or failed."""
         now = self._clock()
-        for item in d.watch_items(states=("queued",)):
+        for item in _queued(d):
             if item["publish_state"] not in ("", "publishing"):
                 continue
             if item["publish_state"] == "" and not new:
@@ -1346,7 +1356,7 @@ class ChannelWatcher(threading.Thread):
     def _retry_failed_runs(self, d: StateDB, now: float) -> None:
         """A download or processing run that failed is queued again later."""
         started = False
-        for item in d.watch_items(states=("queued",)):
+        for item in _queued(d):
             tries = int(item["retries"] or 0)
             if item["publish_state"] != "" or tries >= len(PROCESS_RETRY_DELAYS):
                 continue
@@ -1355,7 +1365,7 @@ class ChannelWatcher(threading.Thread):
             if not item["retry_at"]:
                 d.set_watch_item(item["id"], retry_at=now + PROCESS_RETRY_DELAYS[tries])
                 continue
-            if item["retry_at"] > now:
+            if item["retry_at"] > now or (folders.is_folder(item) and self.folders.hold()):
                 continue
             if queue.retry(d, item["job_id"]) is None:
                 continue
@@ -1376,7 +1386,7 @@ class ChannelWatcher(threading.Thread):
         so this looks at finished items rather than at the publish itself. The
         re-send goes through publish(), where publish_clips(once=True) passes
         over every clip already published or on its way."""
-        for item in d.watch_items(states=("queued",)):
+        for item in _queued(d):
             tries = int(item["delivery_retries"] or 0)
             if item["publish_state"] != "done" or tries >= len(DELIVERY_RETRY_DELAYS):
                 continue
@@ -1827,13 +1837,14 @@ def install(
             d.close()
 
     @app.post("/automation/items/{item_id}/queue")
-    def clip_this(item_id: int):
+    def clip_this(item_id: int, request: Request):
         """Clip a video the watch set aside: back catalogue, missed while
         closed, too short, or anything else skipped. The person asking is the
         go-ahead, so the minimum length does not apply."""
         d = db()
         try:
             item = load_item(d, item_id)
+            folders.refuse_web_page(item, request)
             if item["state"] not in ("baseline", "skipped", "error"):
                 return view_item(d, item, worker)
             if folders.is_folder(item):
@@ -1854,7 +1865,7 @@ def install(
         return result
 
     @app.post("/automation/items/{item_id}/publish")
-    def publish_item(item_id: int):
+    def publish_item(item_id: int, request: Request):
         """Publish a finished video's clips with its watch's settings: the
         answer to "ask first", and the retry for any that failed. Only what is
         not already sent or on its way goes out. Runs on the watcher's thread,
@@ -1862,6 +1873,7 @@ def install(
         d = db()
         try:
             item = load_item(d, item_id)
+            folders.refuse_web_page(item, request)
             try:
                 changed = approve_item(d, item)
                 if changed and watcher._texts is not None and getattr(watcher._texts, 'enabled', lambda _: False)(d):

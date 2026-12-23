@@ -37,6 +37,13 @@ def test_a_new_folder_asks_before_it_publishes():
     assert "mode: 'ask'" in CARD and "mode: 'auto'" not in CARD
 
 
+def test_what_automatic_does_is_said_before_it_is_picked():
+    """A click on Automatic is saved at once, so the words can't wait for it."""
+    text = _read("components", "watch", "WatchPublishSettings.tsx")
+    at = text.index("Automatic posts every new video in this folder without asking you")
+    assert "{folder && (" in text[at - 400:at] and "private recording" in text[at:at + 200]
+
+
 def test_every_word_goes_through_t():
     """Text between tags, or in a title, that is not handed to t()."""
     bare = re.findall(r">\s*([A-Z][a-z]+[^<>{}=]*)</", CARD) + re.findall(r'(?:title|placeholder)="([^"]+)"', CARD)

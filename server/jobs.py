@@ -138,6 +138,9 @@ class Worker(threading.Thread):
         # publishing, copying or otherwise working with (core/in_use.py) are
         # kept too: core/remake.py adds them itself.
         self.clips_in_use = lambda: ()
+        # The queued jobs that may not start now: a watched folder's, while
+        # something is being recorded there. server/folders.py sets it.
+        self.held_jobs = lambda db: ()
 
     def start(self) -> None:
         """The pipeline worker, and the Layout worker beside it."""
@@ -240,7 +243,8 @@ class Worker(threading.Thread):
                 self._wake.wait(timeout=2.0)
                 self._wake.clear()
                 continue
-            job = db.claim_next_job(skip=LAYOUT_JOBS)   # the Layout worker's (run_layouts)
+            # LAYOUT_JOBS are the Layout worker's (run_layouts)
+            job = db.claim_next_job(skip=LAYOUT_JOBS, held=self.held_jobs(db))
             if job is None:
                 self._wake.wait(timeout=2.0)
                 self._wake.clear()

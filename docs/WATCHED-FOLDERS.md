@@ -11,7 +11,9 @@ recording is finished, it is clipped by itself.
    In OBS it is under Settings, Output, Recording.
 3. Set how the clips are made and where they go. These are the same **Clip
    settings** and **Publishing** a watched channel has. A new folder asks you
-   before it publishes anything.
+   before it publishes anything. If you set it to **Automatic**, every new video in
+   that folder is clipped and posted without asking you, even a private recording
+   or an old video you move into it. Use a folder that holds nothing else.
 
 Each folder has its own **On/Off**. It works with watching channels switched
 off, too. Clips Kitty has to be running. With "Keep watching when the window is
@@ -42,7 +44,15 @@ Recordings made while Clips Kitty was closed are clipped the next time it runs.
   makes its own copy to work on, so it needs as much free space as the recording
   itself. "Delete each watched video's download once its clips are published"
   deletes that copy, never your recording.
-- **MKV and MP4 of the same recording** (OBS can save both) are clipped once.
+- **MKV and MP4 of the same recording** (OBS can save both) are clipped once. A copy
+  saved later under another name counts as a new recording.
+- **The same stream twice**: if you watch your own channel and also the folder you
+  record it into, or have the same file in two watched folders, it is clipped, and
+  on Automatic posted, twice. Watch only one of them.
+- **A recording saved over an old one** under the same file name is not clipped again.
+  Let your recorder give each one its own name, as OBS does unless told otherwise.
+- **A file whose name is not proper text**, such as one cut off in the middle of an
+  emoji, is left out of the list. Rename it and it is seen.
 - **A copy ending in "-vert"**, which Streamlabs makes for vertical video, is
   listed and not clipped by itself. Press **Clip this** if you want it.
 - **Only the folder itself** is looked at, not the folders inside it.

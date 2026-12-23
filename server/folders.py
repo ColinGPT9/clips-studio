@@ -39,11 +39,11 @@ import uuid
 from dataclasses import dataclass
 from pathlib import Path
 
-from fastapi import HTTPException
+from fastapi import HTTPException, Request
 from pydantic import BaseModel, Field
 
 from core import own_files, queue, storage_hold
-from core.paths import discard, local_video_id, picked_file
+from core.paths import cached_source, discard, local_video_id, picked_file
 
 PLATFORM = "folder"
 SUFFIXES = (".mkv", ".mp4", ".mov")
@@ -76,7 +76,10 @@ GONE = "It isn't in the folder any more."
 OURS = "Made by Clips Kitty."
 VERTICAL_COPY = "The vertical copy of a recording. Clip it yourself if you want this one."
 NOT_VERTICAL = "Not a vertical recording (this folder is set to Vertical Live)."
-STILL_OPEN = "Another program still has this file open."
+STILL_OPEN = ("Another program still has this file open. If the recording is only paused, it is taken up "
+              "again when it goes on.")
+TOO_LONG = ("The folder and file name are too long for Windows together. Give the file a shorter name, or "
+            "move it to a folder higher up.")
 BROKEN = ("This file can't be opened as a video. The recording was probably cut off "
           "before it was finished.")
 NO_PICTURE = "There is no picture in this file."
@@ -92,6 +95,7 @@ FULL = f"Waiting for room in the queue ({queue.MAX_ACTIVE} videos at most)."
 
 FOLDER_GONE = "This folder can't be found right now. Clips Kitty keeps looking for it."
 FOLDER_CLOSED = "Clips Kitty isn't allowed to open this folder."
+FOLDER_TROUBLE = "Something went wrong while looking into this folder. Clips Kitty keeps trying."
 
 # Set while a recording is brought in: the data folder is not moved meanwhile
 # (server/storage_api.py busy_list).
@@ -131,6 +135,15 @@ def refuse_campaigns(publish) -> None:
         raise HTTPException(400, _NO_CAMPAIGNS)
 
 
+def refuse_web_page(item, request: Request) -> None:
+    """A page in the person's browser can post here too, and must not get a
+    private recording clipped or published."""
+    from server.projects_api import local_origin
+
+    if is_folder(item) and not local_origin(request.headers.get("origin"), request.headers.get("host")):
+        raise HTTPException(403, "Only the app can do that with a recording.")
+
+
 def footer_values(watch) -> dict:
     """What the caption placeholders say for a recording. Its path is never
     among them: it would put the person's folder names in a public post."""
@@ -148,8 +161,11 @@ def creator_platform(d, name: str) -> str:
     return row["platform"] if row else "youtube"
 
 
-def view_recording(out: dict, item) -> None:
-    """What a recording says differently from a channel's video."""
+def view_recording(out: dict, item, *, held: bool) -> None:
+    """What a recording says differently from a channel's video. `held`: its
+    job is in the queue and may not start now."""
+    if held:
+        out["reason"] = HOLD
     out["file"] = item["file_name"]
     out["gone"] = bool(item["file_gone"])
     out["url"] = ""  # a file on this PC, not a link
@@ -183,6 +199,8 @@ class FoldersOnly:
         return getattr(self._d, name)
 
     def watch_items(self, **kwargs):
+        if kwargs.get("folders") is False:
+            return []
         return self._d.watch_items(**{**kwargs, "folders": True})
 
     def list_watches(self):
@@ -208,7 +226,8 @@ def carry_on(watcher, d, now: float) -> None:
 
 def listing(path: str) -> dict[str, tuple[int, int]]:
     """{file name: (size, modified time)} of the videos in the folder itself.
-    Raises OSError when the folder can't be listed."""
+    Raises OSError when the folder can't be listed. A name that is no text
+    (half an emoji, where a title was cut off) can't be written down: left out."""
     found = {}
     with os.scandir(path) as entries:
         for entry in entries:
@@ -216,11 +235,11 @@ def listing(path: str) -> dict[str, tuple[int, int]]:
             if name.startswith(".") or not name.lower().endswith(SUFFIXES):
                 continue
             try:
+                name.encode()
                 if entry.is_file():
-                    st = entry.stat()
-                    found[name] = (st.st_size, st.st_mtime_ns)
-            except OSError:
-                continue  # gone between the two calls
+                    found[name] = _like(entry.stat())
+            except (OSError, UnicodeEncodeError):
+                continue  # gone between the two calls, or no text
     return found
 
 
@@ -327,7 +346,8 @@ def allowed(raw: str, *, data_dir=None, export_folder: str = "") -> str:
     path = os.path.abspath(text)
     if not os.path.isdir(path):
         raise HTTPException(400, "That folder doesn't exist.")
-    if os.path.ismount(path) or os.path.dirname(path) == path:
+    real = os.path.realpath(path)  # a link to a whole drive is one, too
+    if any(os.path.ismount(p) or os.path.dirname(p) == p for p in (path, real)):
         raise HTTPException(400, "That's a whole drive. Pick the folder your recordings are saved in.")
     if data_dir is not None and _within(path, str(data_dir)):
         raise HTTPException(400, "That's where Clips Kitty keeps its own files. Pick the folder your "
@@ -381,6 +401,7 @@ class FolderWatcher(threading.Thread):
         self._last: dict[int, dict] = {}           # watch id -> what the last look found
         self._looked: dict[int, float] = {}        # watch id -> the last look that worked
         self._bringing_in = 0                      # the item whose copy is being made, 0 for none
+        self._looked_once = False                  # every folder was looked at since the app started
 
     # -- the thread --
 
@@ -409,16 +430,65 @@ class FolderWatcher(threading.Thread):
         d = self._db()
         try:
             with self.lock:
-                looked = [self._look(d, w) for w in split(d.list_watches())[0]]
+                held = self.hold()
+                watches = split(d.list_watches())[0]
+                looked = [self._look(d, w) for w in watches]
+                for gone in set(self._busy) - {w["id"] for w in watches}:
+                    del self._busy[gone]  # removed while something was recorded there
+                self._looked_once = True
                 self._next(d)
+            if held and not self.hold():
+                self._watcher.wake()
             return any(looked)
         finally:
             d.close()
 
+    # -- may a recording be clipped now? --
+    #
+    # Asked by everything that brings one closer to the graphics card: before
+    # its copy (_next), before it is queued (may_queue) or queued again
+    # (automation.py _retry_failed_runs), and before its job starts, whatever
+    # put that in the queue (held_jobs, asked by server/jobs.py).
+
+    def hold(self) -> str:
+        """Why no recording may be clipped now, "" when one may: something is
+        being recorded, or nobody has looked yet since the app started."""
+        return HOLD if any(list(self._busy.values())) else "" if self._looked_once else READYING
+
+    def may_queue(self, d, watch, item) -> bool:
+        """Whether a `waiting` recording may go into the queue now."""
+        if not (watch["last_ok_poll_at"] or item["requested"]):
+            return False  # switched on again a moment ago: the first look decides about it
+        now = d.get_watch_item(item["id"])  # that look may just have done so
+        if now is None or now["state"] != "waiting":
+            return False
+        why = self.hold()
+        if why and now["reason"] != why:
+            self._set(d, item, reason=why)
+            self._changed()
+        return not why
+
+    def held_jobs(self, d) -> tuple[int, ...]:
+        """The queued jobs of recordings that may not start now."""
+        if not self.hold():
+            return ()
+        return tuple(r["id"] for r in d.conn.execute(
+            "SELECT j.id FROM jobs j JOIN watch_items i ON i.job_id = j.id "
+            "WHERE i.platform = ? AND i.state = 'queued' AND j.status = 'queued'", (PLATFORM,)))
+
     # -- one folder --
 
     def _look(self, d, watch) -> bool:
-        """False when the folder is off and nothing in it was asked for."""
+        """False when the folder is off and nothing in it was asked for. What
+        goes wrong in one folder never keeps the others from being looked at."""
+        try:
+            return self._look_into(d, watch)
+        except Exception:
+            traceback.print_exc()
+            self._lost(d, watch, FOLDER_TROUBLE)
+            return True
+
+    def _look_into(self, d, watch) -> bool:
         watch_id, now = watch["id"], self._clock()
         if not watch["enabled"]:
             self._busy.pop(watch_id, None)
@@ -431,15 +501,15 @@ class FolderWatcher(threading.Thread):
         except OSError as e:
             self._lost(d, watch, FOLDER_CLOSED if isinstance(e, PermissionError) else FOLDER_GONE)
             return True
-        if watch["last_error"]:
-            d.set_watch(watch_id, last_error="")
-            self._changed()
-        self._looked[watch_id] = now
         if watch["enabled"] and not self._same_as_before(d, watch, there):
             self._list(d, watch, there, now)
             self._last[watch_id] = there
         busy = self._files_in_use(d, watch, there)
         self._busy[watch_id] = self._finish(d, watch, now) or busy
+        self._looked[watch_id] = now
+        if watch["last_error"]:
+            d.set_watch(watch_id, last_error="")
+            self._changed()
         return True
 
     def _same_as_before(self, d, watch, there: dict) -> bool:
@@ -461,6 +531,8 @@ class FolderWatcher(threading.Thread):
     def _list(self, d, watch, there: dict, now: float) -> None:
         """Compare what is in the folder with what was known, in one write."""
         watch_id = watch["id"]
+        if not watch["last_ok_poll_at"]:
+            self._drop_waiting(d, watch_id)
         volume = _volume(watch["channel_key"])
         flag = f"folder_watch:{watch_id}"
         saved = d.get_flag(flag, "")
@@ -500,6 +572,8 @@ class FolderWatcher(threading.Thread):
                     self._add(d, watch, name, size, mtime, now, "baseline", "")
                 elif twin is not None:
                     self._add(d, watch, name, size, mtime, now, "skipped", f"A copy of {twin['file_name']}.")
+                elif own_files.is_own(os.path.join(watch["channel_key"], name)):
+                    self._add(d, watch, name, size, mtime, now, "skipped", OURS)
                 elif _stem(name).endswith("-vert"):
                     self._add(d, watch, name, size, mtime, now, "skipped", VERTICAL_COPY)
                 else:
@@ -546,6 +620,8 @@ class FolderWatcher(threading.Thread):
                     # now is kept, so a new name is not taken for a new file.
                     d._write("UPDATE watch_items SET file_size = ?, file_mtime = ?, published_at = ? WHERE id = ?",
                              (size, mtime, mtime / 1e9, r["id"]))
+                    if watch_id in self._recording:  # perhaps a recorder saving over it
+                        self._recording[watch_id].add(name)
             if first:
                 d._write("UPDATE watches SET last_ok_poll_at = ? WHERE id = ?", (now, watch_id))
                 if volume:
@@ -559,6 +635,19 @@ class FolderWatcher(threading.Thread):
             self._watcher._say(f"New recording in {_folder_name(watch)}: {_quoted(name)}", "found")
         if first or touched:
             self._changed()
+
+    def _drop_waiting(self, d, watch_id: int) -> None:
+        """The folder was switched off while our copy of a recording waited for
+        its turn, and is switched on again: that one was already there, too.
+        Our copy goes, unless the video is used for something else."""
+        for item in d.conn.execute("SELECT id, video_id FROM watch_items WHERE watch_id = ? AND state = 'waiting' "
+                                   "AND requested = 0", (watch_id,)).fetchall():
+            d.set_watch_item(item["id"], state="baseline", reason="")
+            video_id = item["video_id"]
+            if d.video_status(video_id) == "queued" and not d.conn.execute(
+                    "SELECT 1 FROM jobs WHERE video_id = ? LIMIT 1", (video_id,)).fetchone():
+                discard(cached_source(self._data_dir / "downloads", video_id))
+                d.delete_video(video_id)
 
     def _add(self, d, watch, name: str, size: int, mtime: int, now: float, state: str, reason: str) -> None:
         from core.state import _now
@@ -607,11 +696,13 @@ class FolderWatcher(threading.Thread):
             full = os.path.join(watch["channel_key"], item["file_name"])
             like = _stat(full)
             if like is None:
+                if _too_long(full):  # it is there, and Windows doesn't let us at it
+                    self._cant_read(d, item, (item["file_size"], item["file_mtime"]), TOO_LONG)
                 continue  # the next listing says so
             seen = self._seen.get(item["id"])
             if seen is None and item["state"] == "not_ready" and like == (item["file_size"], item["file_mtime"]):
                 continue  # finished before a restart, and the same file still
-            if seen is None or (seen.size, seen.mtime) != like:
+            if seen is None or (seen.size, seen.mtime) != like or now < seen.since:  # the PC's clock was set back
                 seen = self._seen[item["id"]] = _Seen(*like, since=now)
             quiet = now - seen.since
             if quiet < QUIET_SECONDS:
@@ -727,9 +818,9 @@ class FolderWatcher(threading.Thread):
         ).fetchall()
         if not rows:
             return
-        why = ""
-        if any(self._busy.values()):
-            why = HOLD
+        why = self.hold()
+        if why:
+            pass
         elif self._bringing_in or self._one_under_way(d):
             why = AFTER
         elif queue.capacity(d) <= 0:
@@ -795,7 +886,7 @@ class FolderWatcher(threading.Thread):
         full = os.path.join(item["channel_key"], item["file_name"])
         like = (item["file_size"], item["file_mtime"])
         picked = picked_file(full, SUFFIXES)
-        if picked is None or (picked[2].st_size, picked[2].st_mtime_ns) != like:
+        if picked is None or _like(picked[2]) != like:
             self._still(d, item, state="new", reason="")  # changed or gone: looked at again
             return
         src, _suffix, st = picked
@@ -849,6 +940,8 @@ class FolderWatcher(threading.Thread):
         watch = d.get_watch(item["watch_id"])
         full = os.path.join(watch["channel_key"], item["file_name"]) if watch and item["file_name"] else ""
         like = _stat(full) if full else None
+        if like is None and full and _too_long(full):
+            raise HTTPException(409, TOO_LONG)
         if like is None:
             raise HTTPException(409, "That recording isn't in the folder any more." if watch is None
                                 or os.path.isdir(watch["channel_key"]) else FOLDER_GONE)
@@ -881,14 +974,23 @@ class FolderWatcher(threading.Thread):
         self._broadcaster.publish({"type": "automation"})
 
 
+def _like(st) -> tuple[int, int]:
+    """(size, modified time in ns), the time held to what the database takes:
+    a file can claim to be from the year 30000."""
+    return st.st_size, max(-(1 << 63), min(st.st_mtime_ns, (1 << 63) - 1))
+
+
+def _too_long(full: str) -> bool:
+    return WINDOWS and len(os.path.abspath(full)) >= 260
+
+
 def _stat(full: str) -> tuple[int, int] | None:
     """(size, modified time) from the file itself. A folder's listing can be
     hours behind for a file that is still open."""
     try:
-        st = os.stat(full)
+        return _like(os.stat(full))
     except OSError:
         return None
-    return st.st_size, st.st_mtime_ns
 
 
 def _undecided(row) -> bool:
@@ -948,6 +1050,8 @@ def install(app, *, db, watcher, broadcaster, worker, options_from, pinned, data
                 (watch["id"],)).fetchone()[0]
         return {**shown, "path": watch["channel_key"], "folder": _folder_name(watch),
                 "looked_at": watcher.folders.looked_at(watch["id"])}
+
+    worker.held_jobs = watcher.folders.held_jobs
 
     @app.get("/automation/folders")
     def list_folders():

@@ -1449,7 +1449,12 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
     def queue_snapshot():
         d = db()
         try:
-            return queue.snapshot(d)
+            shown = queue.snapshot(d)
+            held = worker.held_jobs(d)
+            for job in shown["queued"]:
+                if job["id"] in held:
+                    job["waiting_for_recording"] = True
+            return shown
         finally:
             d.close()
 

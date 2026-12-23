@@ -3,8 +3,7 @@
 Someone who exports into the folder they record into would otherwise see a
 finished clip taken for a new recording and clipped again (server/folders.py
 asks here before it takes one). In memory only: a watched folder writes down
-every file it sees within seconds, and an export finishes long before the
-app can be closed and opened again. Standard library only.
+whose file it is at its next look, within 15 seconds. Standard library only.
 """
 
 from __future__ import annotations
