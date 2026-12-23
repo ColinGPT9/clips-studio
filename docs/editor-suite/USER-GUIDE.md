@@ -597,7 +597,9 @@ from (date)** starts from it; clips made after that date stay on the missing dri
 **Change folder...** then **Use the files in this folder** switches back to them once the drive is
 plugged in. From then on they are two libraries: before you switch, Clips Kitty says how many clips
 are only in the one you leave. They are never deleted, also not by **Remove old copy**, and you can
-switch between the two the same way.
+switch between the two the same way, also when the drive goes missing again. If the drive went away
+while your files were moving back, Clips Kitty first takes out what that move had already copied, so
+the older copy is as it was.
 
 ### After reinstalling
 

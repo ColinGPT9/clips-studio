@@ -485,3 +485,243 @@ def test_a_project_file_of_the_same_size_is_not_taken_for_copied(home, tmp_path)
     assert result["clips"] == 3
     assert json.loads((data / project).read_text(encoding="utf-8"))["media"][0]["path"].startswith(str(data))
     assert _sha(data / "clips/clip_0.mp4") == _sha(away / "clips/clip_0.mp4")
+
+
+# --- a move back cut off, then started from the default folder ------------------------------------
+
+def _stop_at(phase, home):  # noqa: F811
+    def emit(event):
+        if event.get("phase") == phase:
+            (home / storage_move.CANCEL_NAME).write_text("stop", encoding="utf-8")
+    return emit
+
+
+def _cut_off_move_back(home, away, data, phase):  # noqa: F811
+    with pytest.raises(storage_move.MoveStopped):
+        storage_move.run_move(away, data, home=home, emit=_stop_at(phase, home), waits=(0, 0, 0))
+
+
+def _both(data, editor):
+    return {**_tree(data), **{f"editor:{k}": v for k, v in _tree(editor).items()}}
+
+
+def _start_from(home, folder, away, data_id=None):  # noqa: F811
+    """What the desktop app writes for "Use the older copy" (storageMove.ts)."""
+    paths.write_json_atomic(home / paths.POINTER_NAME, {
+        "version": 1, "path": str(folder), "data_id": data_id, "generation": 0, "previous": [str(away)],
+        "aliases": [str(folder)]})
+
+
+@pytest.mark.parametrize("phase", ["copy", "database", "verify", "switch"])
+def test_the_older_copy_is_as_it_was_after_a_cut_off_move_back(home, tmp_path, capsys, phase):  # noqa: F811
+    data, away = home / "data", tmp_path / "E"
+    make_library(data)
+    editor = make_editor(home)
+    move_all(home, data, away)
+    kept = _both(data, editor)
+    (away / "clips" / "clip_1.mp4").write_bytes(b"made again")
+    _cut_off_move_back(home, away, data, phase)
+    away.rename(tmp_path / "unplugged")
+    assert cli(capsys, "--forget-partial", tmp_path / "elsewhere")[0] == 0  # not that move's folder
+    assert storage_move.read_journal(home)
+    assert cli(capsys, "--forget-partial", data)[0] == 0
+    assert _both(data, editor) == kept and storage_move.read_journal(home) is None
+
+    marker = storage_move.fork_library(data)
+    _start_from(home, data, away, marker["data_id"])
+    (tmp_path / "unplugged").rename(away)
+    assert storage_move.check_target(away, data_dir=data, home=home, env={})["kind"] == "library"
+    storage_move.use_existing(home, away, current_data_dir=data)
+    assert (away / "clips" / "clip_1.mp4").read_bytes() == b"made again"
+
+
+@pytest.mark.parametrize("empty", [False, True])
+@pytest.mark.parametrize("restarted", [False, True])
+def test_someone_already_stuck_gets_the_newer_files_back(home, tmp_path, empty, restarted):  # noqa: F811
+    """Started from the stopped move's own target by a version that did not
+    clear it first: the drive's folder can be picked, and nothing made in the
+    default folder is copied over or removed afterwards."""
+    data, away = home / "data", tmp_path / "E"
+    make_library(data)
+    make_editor(home)
+    move_all(home, data, away)
+    if empty:
+        storage_move.remove_old(home)
+    _cut_off_move_back(home, away, data, "verify")
+    if empty:
+        _start_from(home, data, away)
+        marker = paths.ensure_marker(data)
+    else:
+        marker = storage_move.fork_library(data)
+    _start_from(home, data, away, marker["data_id"])
+    (data / "clips" / "made meanwhile.mp4").write_bytes(b"new")
+    before = _tree(data)
+    with pytest.raises(storage_move.MoveStopped):
+        storage_move.forget_partial(home)
+    if restarted:
+        storage_move.finish_pending(home)
+        assert storage_move.read_journal(home) is None
+        assert storage_move.check_target(tmp_path / "F", data_dir=data, home=home, env={})["kind"] == "fine"
+    assert storage_move.check_target(away, data_dir=data, home=home, env={})["kind"] == "library"
+    storage_move.use_existing(home, away, current_data_dir=data)
+    assert storage_move.read_journal(home) is None  # no Carry on over the default folder's library
+    assert storage_move.check_target(data, data_dir=away, home=home, env={})["kind"] == "library"
+    assert _tree(data) == before
+
+
+def test_the_source_of_a_stopped_move_can_always_be_used(home, tmp_path):  # noqa: F811
+    """E to F stopped, E away, the older copy used: E is offered again while
+    F still has its partial copy, which can be carried on afterwards."""
+    data, away, third = home / "data", tmp_path / "E" / "Clips Kitty", tmp_path / "F"
+    make_library(data)
+    move_all(home, data, away)
+    _cut_off_move_back(home, away, third, "verify")
+    marker = storage_move.fork_library(data)
+    _start_from(home, data, away, marker["data_id"])
+    for picked in (away, away.parent):
+        answer = storage_move.check_target(picked, data_dir=data, home=home, env={})
+        assert answer["kind"] == "library" and answer["final"] == str(away)
+    assert storage_move.check_target(tmp_path / "G", data_dir=data, home=home, env={})["reason"] == "partial_left"
+    storage_move.use_existing(home, away, current_data_dir=data)
+    assert storage_move.check_target(third, data_dir=away, home=home, env={})["kind"] == "fine"
+    move_all(home, away, third)
+
+
+# --- paths longer than Windows' 260 characters ----------------------------------------------------
+
+@pytest.mark.parametrize("length", [200, 245, 300])
+def test_long_paths_are_set_aside_put_back_and_followed(home, tmp_path, length):  # noqa: F811
+    data, away = home / "data", tmp_path / "E"
+    make_library(data)
+    base = data / "editor" / "projects"
+    room = length - len(str(base)) - len("/project.concat") - 2
+    if room < 1:
+        pytest.skip("the temporary folder's own path is too long for this case")
+    rel = Path("editor", "projects", *(["n" * room] if room < 200 else ["n" * (room // 2), "n" * (room - room // 2)]),
+               "project.concat")
+
+    def write(root, clip):
+        file = storage_move._long(root / rel)
+        os.makedirs(os.path.dirname(file), exist_ok=True)
+        Path(file).write_text(json.dumps({"path": str(root / "clips" / clip)}), encoding="utf-8")
+
+    def read(root):
+        return Path(storage_move._long(root / rel)).read_text(encoding="utf-8")
+
+    write(data, "clip_0.mp4")
+    kept = read(data)
+    move_all(home, data, away)
+    assert json.loads(read(away))["path"] == str(away / "clips" / "clip_0.mp4")
+    write(away, "clip_1.mp4")
+    for _ in range(2):  # stopped, carried on, stopped again
+        _cut_off_move_back(home, away, data, "verify")
+    assert json.loads(read(data))["path"] == str(data / "clips" / "clip_1.mp4")
+    storage_move.forget_partial(home)
+    assert read(data) == kept
+    # A partial copy in a new folder leaves nothing behind.
+    _cut_off_move_back(home, away, tmp_path / "F", "verify")
+    storage_move.forget_partial(home)
+    assert not (tmp_path / "F").exists()
+
+
+def test_a_database_with_a_long_path_keeps_its_last_writes(tmp_path):
+    folder = tmp_path / ("d" * 100) / ("e" * 100)
+    os.makedirs(storage_move._long(folder))
+    db = folder / "a library with a long name.sqlite3"
+    con = sqlite3.connect(storage_move._long(db))
+    con.execute("PRAGMA journal_mode=WAL")
+    con.execute("CREATE TABLE t (x)")
+    con.execute("INSERT INTO t VALUES (1)")
+    con.commit()
+    try:  # still open: the row is only in the -wal
+        with storage_move._ReadOnly(db, tmp_path) as copy:
+            assert copy.execute("SELECT x FROM t").fetchall() == [(1,)]
+    finally:
+        con.close()
+    with storage_move._ReadOnly(db, tmp_path) as plain:
+        assert plain.execute("SELECT x FROM t").fetchall() == [(1,)]
+
+
+# --- the editor's folder: shared, deleted since, linked elsewhere -----------------------------------
+
+def test_the_default_librarys_editor_files_stay_when_another_moves_on(home, tmp_path):  # noqa: F811
+    data, other = home / "data", tmp_path / "D"
+    make_library(data)
+    editor = make_editor(home)
+    before = _tree(editor)
+    make_library(other)
+    paths.write_json_atomic(other / paths.MARKER_NAME, {"data_id": "lib-2", "generation": 0})
+    storage_move.use_existing(home, other, current_data_dir=data)
+    move_all(home, other, tmp_path / "F")
+    pytest.importorskip("fastapi")
+    from server.storage_api import _old_copy_bytes
+
+    said = _old_copy_bytes(storage_move.read_journal(home))
+    result = storage_move.remove_old(home)
+    assert result["freed_bytes"] == said and result["kept"] == []
+    assert _tree(editor) == before and not (other / "state.db").exists()
+    assert (tmp_path / "F" / "editor-data" / "voices" / "me.wav").is_file()
+
+
+def test_a_voice_deleted_on_the_other_drive_stays_deleted(home, tmp_path):  # noqa: F811
+    data, away = home / "data", tmp_path / "E"
+    make_library(data)
+    editor = make_editor(home)
+    for name in ("old one", "changed"):
+        (editor / "voices" / name).mkdir()
+        (editor / "voices" / name / "voice.wav").write_bytes(name.encode())
+    move_all(home, data, away)
+    kept = _both(data, editor)
+    shutil.rmtree(away / "editor-data" / "voices" / "old one")
+    shutil.rmtree(away / "editor-data" / "voices" / "changed")
+    _cut_off_move_back(home, away, data, "verify")
+    _cut_off_move_back(home, away, data, "verify")
+    assert not (editor / "voices" / "old one").exists()
+    storage_move.forget_partial(home)
+    assert _both(data, editor) == kept
+    # One recorded again in the usual folder meanwhile is not the copied file.
+    (editor / "voices" / "changed" / "voice.wav").write_bytes(b"recorded again")
+    move_all(home, away, data)
+    assert not (editor / "voices" / "old one").exists()
+    assert (editor / "voices" / "changed" / "voice.wav").read_bytes() == b"recorded again"
+    assert (editor / "voices" / "me.wav").is_file()
+
+
+@pytest.mark.skipif(not WINDOWS, reason="junctions are a Windows case")
+def test_a_target_inside_a_linked_editor_folder_is_refused(home, tmp_path):  # noqa: F811
+    import _winapi
+
+    data, own = home / "data", tmp_path / "own"
+    make_library(data)
+    own.mkdir()
+    (own / "a.wav").write_bytes(b"mine")
+    _winapi.CreateJunction(str(own), str(home.parent / "com.clipskitty.editor"))
+    for picked in (own, own / "new"):
+        answer = storage_move.check_target(picked, data_dir=data, home=home, env={})
+        assert (answer["kind"], answer.get("reason")) == ("refused", "nested")
+
+
+# --- the drive the files are on goes away -----------------------------------------------------------
+
+@pytest.mark.parametrize("phase", ["copy", "verify"])
+def test_the_drive_the_files_are_on_going_away_is_named(home, tmp_path, monkeypatch, phase):  # noqa: F811
+    data, away = home / "data", tmp_path / "E"
+    make_library(data)
+    move_all(home, data, away)
+
+    copy_file = storage_move._copy_file
+
+    def unplug(event):
+        if event.get("phase") == phase and away.exists():
+            away.rename(tmp_path / "unplugged")
+
+    def copy(*args):
+        unplug({"phase": "copy"})
+        copy_file(*args)
+
+    monkeypatch.setattr(storage_move, "_copy_file", copy)
+    with pytest.raises(storage_move.MoveStopped) as e:
+        storage_move.run_move(away, tmp_path / "F", home=home, emit=unplug if phase == "verify" else None,
+                              waits=(0, 0, 0))
+    assert (e.value.reason, e.value.detail) == ("source_unplugged", str(away))
+    assert paths.read_pointer(home)["path"] == str(away)

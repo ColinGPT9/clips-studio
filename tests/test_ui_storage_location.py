@@ -428,3 +428,46 @@ def test_using_the_older_copy_makes_it_a_library_of_its_own(tmp_path):
     use = (MAIN / "storageMove.ts").read_text(encoding="utf-8")
     use = use[use.index("ipcMain.handle('storage:use-older'"):]
     assert use.index("fork(older)") < use.index("repoint(h, pointer, older)")
+
+
+def test_the_older_copy_is_offered_again_after_it_was_used_once(tmp_path):
+    older = tmp_path / "C"
+    older.mkdir()
+    (older / "state.db").write_bytes(b"")
+    paths.write_json_atomic(older / paths.MARKER_NAME, {"data_id": "lib-1", "generation": 0, "created": "2026-12-03"})
+    body = """
+      m.fork(data.older)
+      const pointer = { path: 'X:\\\\Clips Kitty', data_id: 'lib-1', generation: 1, previous: [data.older] }
+      const other = { ...pointer, data_id: 'lib-9' }
+      return [m.findAmong(pointer, []), m.findAmong(other, []), m.judgeFolder(data.older, pointer),
+              m.forkedFrom(m.readMarker(data.older), pointer)]
+    """
+    offered, unrelated, verdict, forked = _run(tmp_path, body, {"older": str(older)})
+    assert offered == {"found": None, "older": {"path": str(older), "created": "2026-12-03"}}
+    assert unrelated == {"found": None, "older": None}
+    assert (verdict, forked) == ("other", True)
+
+
+def test_a_stopped_moves_partial_copy_is_known_before_starting_from_it(tmp_path):
+    target = tmp_path / "home" / "data"
+    target.mkdir(parents=True)
+    (target / "state.db").write_bytes(b"")
+    pointer = {"path": "X:\\Clips Kitty", "data_id": "lib-1", "generation": 1, "previous": []}
+    journal = {"target": str(target), "data_id": "lib-1", "generation": 2, "state": "stopped"}
+    body = ("return [m.partialCopyIn(data.journal, data.pointer, data.folder),"
+            " m.olderUnderPartial(data.journal, data.pointer)]")
+
+    def ask(folder=target, live=pointer, **changed):
+        return _run(tmp_path, body, {"journal": {**journal, **changed}, "pointer": live, "folder": str(folder)})
+
+    from core import storage_move
+
+    for state in storage_move.PARTIAL_STATES:
+        assert ask(state=state) == [True, None]
+    assert ask(state="done")[0] is False and ask(folder=tmp_path)[0] is False
+    # It had switched already: a finished move, never taken back here.
+    assert ask(live={**pointer, "path": str(target), "generation": 2})[0] is False
+    # Cut off at the very end: the older copy's marker is only in the journal.
+    before = {"data_id": "lib-1", "generation": 0, "created": "2026-12-03"}
+    assert ask(target_marker_before=before)[1] == {"path": str(target), "created": "2026-12-03"}
+    assert ask(target_marker_before={**before, "data_id": "lib-9"})[1] is None

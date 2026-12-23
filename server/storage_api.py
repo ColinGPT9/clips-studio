@@ -244,13 +244,17 @@ def _old_copy_bytes(journal: dict, home=None) -> int:
     home = paths.storage_home() if home is None else home
     total = 0
     live = journal.get("target") or ""
-    for copy in [journal, *(journal.get("earlier") or [])]:
-        if not copy.get("target") or storage_move.own_library(copy):
-            continue
+    copies = [c for c in [journal, *(journal.get("earlier") or [])]
+              if c.get("target") and not storage_move.own_library(c)]
+    stays = storage_move.shared_editor_folder(home, copies)
+    for copy in copies:
         manifest = paths.read_json(Path(copy["target"]) / storage_move.MANIFEST_NAME) or {}
         for entry in manifest.get("files") or []:
-            if live and storage_move.in_use(str(entry.get("src") or ""), live, home):
+            src = str(entry.get("src") or "")
+            if live and storage_move.in_use(src, live, home):
                 continue  # in a folder used now (a move back): never removed
+            if stays is not None and storage_move.is_inside(src, stays):
+                continue  # another library's too: never removed
             try:
                 total += os.stat(entry["src"]).st_size
             except (OSError, KeyError, TypeError):

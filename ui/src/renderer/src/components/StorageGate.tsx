@@ -248,6 +248,17 @@ function Missing({ status, onFixed }: { status: StorageIpcStatus; onFixed: () =>
   const [other, setOther] = useState<string | null>(null)
   const [emptyAsk, setEmptyAsk] = useState(false)
   const [olderAsk, setOlderAsk] = useState(false)
+  // Taking back a move that stopped part way can take a moment.
+  const [working, setWorking] = useState(false)
+  const start = async (how: () => Promise<boolean> | undefined): Promise<void> => {
+    setWorking(true)
+    setNote(t('One moment…'))
+    if (await how()) onFixed()
+    else {
+      setWorking(false)
+      setNote(t('Those files could not be used.'))
+    }
+  }
   const storage = window.studio.storage!
   const heading =
     problem.status === 'other_library'
@@ -293,9 +304,8 @@ function Missing({ status, onFixed }: { status: StorageIpcStatus; onFixed: () =>
                 </span>
                 <button
                   className="btn-accent !py-1"
-                  onClick={async () =>
-                    (await storage.useOlder?.()) ? onFixed() : setNote(t('Those files could not be used.'))
-                  }
+                  disabled={working}
+                  onClick={() => start(() => storage.useOlder?.())}
                 >
                   {t('Use it')}
                 </button>
@@ -325,16 +335,22 @@ function Missing({ status, onFixed }: { status: StorageIpcStatus; onFixed: () =>
           </button>
         </div>
       )}
-      {note && <p className="text-xs">{note}</p>}
+      {note && (
+        <p className="text-xs" aria-live="polite">
+          {note}
+        </p>
+      )}
       <div className="flex flex-wrap gap-2">
         <button
           className="btn-accent"
+          disabled={working}
           onClick={async () => ((await storage.tryAgain()) ? onFixed() : setNote(t('Still not found.')))}
         >
           {t('Try again')}
         </button>
         <button
           className="btn-ghost"
+          disabled={working}
           onClick={async () => {
             setNote('')
             setOther(null)
@@ -359,7 +375,7 @@ function Missing({ status, onFixed }: { status: StorageIpcStatus; onFixed: () =>
             <span className="flex-1">
               {t('Start again with no clips? Your files stay where they are and can be found again later.')}
             </span>
-            <button className="btn-ghost !py-1" onClick={async () => ((await storage.startEmpty()) ? onFixed() : undefined)}>
+            <button className="btn-ghost !py-1" disabled={working} onClick={() => start(() => storage.startEmpty())}>
               {t('Start empty')}
             </button>
             <button className="btn-ghost !py-1" onClick={() => setEmptyAsk(false)}>

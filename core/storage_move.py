@@ -46,6 +46,7 @@ import sys
 import time
 import uuid
 from pathlib import Path
+from urllib.parse import quote
 
 from core import paths
 
@@ -128,6 +129,11 @@ def _long(path) -> str:
     return text
 
 
+def _isfile(path) -> bool:
+    """os.path.isfile, also for a path Windows' plain calls can't reach."""
+    return os.path.isfile(_long(path))
+
+
 # ---------------------------------------------------------------------------
 # The journal
 # ---------------------------------------------------------------------------
@@ -165,6 +171,46 @@ def _settled_journal(home) -> dict | None:
             journal.pop(key, None)
         _write_journal(home, journal)
     return journal
+
+
+def _partial_journal(home) -> dict | None:
+    """The journal of a move that stopped part way, or None. Not one whose
+    target the app runs from (_target_in_use): that is no partial copy any
+    more."""
+    journal = read_journal(home) if home is not None else None
+    if journal is None or journal.get("state") not in PARTIAL_STATES or _target_in_use(home, journal):
+        return None
+    return journal
+
+
+def _target_in_use(home, journal: dict) -> bool:
+    """Whether a stopped move's target became a library people work in: its
+    drive went away during a move back and the app was started from the
+    default folder. Carrying on would copy over it, and removing the partial
+    copy would take files from it."""
+    target = journal.get("target") or ""
+    pointer = paths.read_pointer(home)
+    if pointer is not None and same_folder(pointer["path"], target):
+        return not switched_to(home, journal)
+    if "target_id" not in journal:
+        return False
+    found = (paths.read_marker(target) or {}).get("data_id")
+    return bool(found) and found not in (journal.get("data_id"), journal["target_id"])
+
+
+def drop_abandoned(home) -> bool:
+    """Forget a stopped move whose target is a library of its own now. No
+    file is touched. Without this, the folder it came from could not be
+    picked again, and nothing could be moved."""
+    journal = read_journal(home) if home is not None else None
+    if journal is None or journal.get("state") not in PARTIAL_STATES or not _target_in_use(home, journal):
+        return False
+    if journal.get("settings_after"):
+        with contextlib.suppress(OSError):
+            Path(journal["settings_after"]).unlink()
+    with contextlib.suppress(OSError):
+        journal_path(home).unlink()
+    return True
 
 
 # ---------------------------------------------------------------------------
@@ -296,21 +342,23 @@ class _ReadOnly:
 
     def __enter__(self) -> sqlite3.Connection:
         sides = [s for s in ("-wal", "-journal")
-                 if Path(str(self.db) + s).exists() and Path(str(self.db) + s).stat().st_size > 0]
+                 if _isfile(f"{self.db}{s}") and os.path.getsize(_long(f"{self.db}{s}")) > 0]
         if sides:
             self.tmp = self._private_dir()
             copy = self.tmp / self.db.name
             try:
-                shutil.copyfile(self.db, copy)
+                shutil.copyfile(_long(self.db), _long(copy))
                 for side in sides:
-                    shutil.copyfile(str(self.db) + side, str(copy) + side)
+                    shutil.copyfile(_long(f"{self.db}{side}"), _long(f"{copy}{side}"))
             except OSError:
                 shutil.rmtree(self.tmp, ignore_errors=True)
                 self.tmp = None
                 raise
-            self.con = sqlite3.connect(str(copy))
+            self.con = sqlite3.connect(_long(copy))
         else:
-            self.con = sqlite3.connect(f"{self.db.as_uri()}?mode=ro&immutable=1", uri=True)
+            name = _long(self.db)
+            uri = f"file:{quote(name)}" if name.startswith("\\\\?\\") else Path(os.path.abspath(self.db)).as_uri()
+            self.con = sqlite3.connect(f"{uri}?mode=ro&immutable=1", uri=True)
         return self.con
 
     def __exit__(self, *exc) -> None:
@@ -425,11 +473,17 @@ def check_target(picked, *, data_dir, home=None, source_bytes: int | None = None
     # partial copy has files and maybe the mover's marker, which would
     # otherwise send the copy into a "Clips Kitty" folder inside it, or call
     # it the library itself.
-    journal = read_journal(home) if home is not None else None
-    partial = journal if journal is not None and journal.get("state") in PARTIAL_STATES else None
+    partial = _partial_journal(home)
     carry_on = partial is not None and same_folder(partial.get("target", ""), picked) and \
         same_folder(partial.get("source", ""), data_dir)
     if partial is not None and not carry_on:
+        # The library it was copying, while an older copy of it is in use:
+        # that one can always be used again.
+        for folder in (picked, picked / "Clips Kitty"):
+            if same_folder(folder, partial.get("source", "")) and not same_folder(folder, data_dir):
+                info = library_info(folder)
+                if info is not None:
+                    return _library_answer(folder, info, data_dir)
         # Starting elsewhere would leave that partial copy where the app can
         # no longer offer to remove it.
         return refused("partial_left", partial=str(partial.get("target", "")))
@@ -452,6 +506,10 @@ def check_target(picked, *, data_dir, home=None, source_bytes: int | None = None
     # it really is.
     real_final = os.path.realpath(str(final))
     data_forms = {str(data_dir), os.path.realpath(str(data_dir))}
+    # Folders outside it that move along (the editor's own), which a link can
+    # put anywhere: a copy inside one would be copied into itself.
+    along = {form for folder, _rel in extras_for(Path(data_dir), home, paths.read_pointer(home) if home else None)
+             for form in (str(folder), os.path.realpath(str(folder)))}
 
     def under(candidate, base) -> bool:
         return bool(base) and (same_folder(candidate, base) or is_inside(candidate, base))
@@ -462,6 +520,8 @@ def check_target(picked, *, data_dir, home=None, source_bytes: int | None = None
                 return refused("same")
             if is_inside(candidate, data) or is_inside(data, candidate):
                 return refused("nested")
+        if any(under(candidate, folder) for folder in along):
+            return refused("nested")
         parts = [p.lower() for p in Path(candidate).parts]
         if "windowsapps" in parts or any(under(candidate, d) for d in install_dirs):
             return refused("install")
@@ -653,12 +713,12 @@ def _is_junction(path: str) -> bool:
 
 
 def _is_link_or_junction(path) -> bool:
-    return os.path.islink(path) or _is_junction(str(path))
+    return os.path.islink(_long(path)) or _is_junction(str(path))
 
 
 def _readlink(path: str) -> str:
     try:
-        text = os.readlink(path)
+        text = os.readlink(_long(path))
     except OSError:
         return ""
     return text[4:] if text.startswith("\\\\?\\") else text
@@ -1003,7 +1063,11 @@ def _no_space(e: BaseException) -> bool:
     return isinstance(e, OSError) and (e.errno == errno.ENOSPC or getattr(e, "winerror", None) in (39, 112))
 
 
-def _retry(fn, what: str, target_root: Path, waits=None):
+def _there(folder: Path) -> bool:
+    return Path(folder.anchor or os.sep).exists() and folder.exists()
+
+
+def _retry(fn, what: str, source_root: Path, target_root: Path, waits=None):
     waits = RETRY_WAIT if waits is None else waits
     last = None
     for attempt in range(RETRIES):
@@ -1015,8 +1079,10 @@ def _retry(fn, what: str, target_root: Path, waits=None):
             last = e
             if _no_space(e):
                 raise MoveStopped("no_space", what) from e
-    if not Path(target_root.anchor or os.sep).exists() or not target_root.exists():
+    if not _there(target_root):
         raise MoveStopped("unplugged", what) from last
+    if not _there(source_root):
+        raise MoveStopped("source_unplugged", str(source_root)) from last
     if isinstance(last, PermissionError):
         raise MoveStopped("in_use", what) from last
     raise MoveStopped("copy_error", f"{what}: {last}") from last
@@ -1220,10 +1286,10 @@ def _make_link(entry: dict, dst: str, source: Path, target: Path) -> bool:
                 break
     try:
         os.makedirs(os.path.dirname(_long(dst)), exist_ok=True)
-        if os.path.lexists(dst):
-            os.unlink(dst)
-        is_dir = os.path.isdir(entry["src"])
-        os.symlink(link, dst, target_is_directory=is_dir)
+        if os.path.lexists(_long(dst)):
+            os.unlink(_long(dst))
+        is_dir = os.path.isdir(_long(entry["src"]))
+        os.symlink(link, _long(dst), target_is_directory=is_dir)
         return True
     except (OSError, NotImplementedError):
         return False
@@ -1294,6 +1360,7 @@ def _run_locked(source, target, home, settings, emit, extras, waits, pointer) ->
     data_id = marker.get("data_id") or (pointer or {}).get("data_id") or str(uuid.uuid4())
     generation = paths.marker_generation(marker) + 1
 
+    drop_abandoned(home)
     journal = read_journal(home)
     if journal is not None and journal.get("state") in PARTIAL_STATES and not (
             same_folder(journal.get("target", ""), target) and same_folder(journal.get("source", ""), source)):
@@ -1311,7 +1378,8 @@ def _run_locked(source, target, home, settings, emit, extras, waits, pointer) ->
         journal = {"version": 1, "source": str(source), "target": str(target), "data_id": data_id,
                    "generation": generation, "started": _now(),
                    # The person's own folder stays when a partial copy is removed.
-                   "target_existed": target.is_dir()}
+                   "target_existed": target.is_dir(),
+                   "target_id": (paths.read_marker(target) or {}).get("data_id")}
         if earlier:
             journal["earlier"] = earlier
         # What an earlier, finished move into this folder left there says
@@ -1335,6 +1403,11 @@ def _run_locked(source, target, home, settings, emit, extras, waits, pointer) ->
             # rewritten path file while checking) says so like one during it.
             if _no_space(e):
                 raise MoveStopped("no_space", str(e)) from e
+            # So does a drive that went away outside one.
+            if not _there(target):
+                raise MoveStopped("unplugged", str(e)) from e
+            if not _there(source):
+                raise MoveStopped("source_unplugged", str(source)) from e
             raise
     except MoveStopped as stop:
         journal["state"] = "stopped"
@@ -1387,14 +1460,28 @@ def _move(source, target, home, settings, emit, extras, cancel, journal, data_id
         has there aside, so Remove the partial copy can put it back."""
         dst = place(rel)
         if rel not in written:
-            written[rel] = dst.is_file() and not _is_link_or_junction(dst)
+            written[rel] = _isfile(dst) and not _is_link_or_junction(dst)
             with open(written_log, "a", encoding="utf-8") as f:
                 f.write(json.dumps({"rel": rel, "replaced": True} if written[rel] else rel) + "\n")
         aside = target / ASIDE_NAME / rel
-        if written[rel] and not aside.exists():
+        if written[rel] and not _isfile(aside):
             for side in ("-wal", "-shm", "-journal", ""):  # the file itself last: it says all are there
-                if os.path.isfile(_long(f"{dst}{side}")):
+                if _isfile(f"{dst}{side}"):
                     _shift(f"{dst}{side}", f"{aside}{side}")
+
+    if to_default:
+        # The editor's files that the move away took along and that were
+        # deleted since: the kept old copy still has them, and the editor
+        # lists what is in its folder, so a deleted voice would come back.
+        # Set aside like a replaced file, never one that changed.
+        here = {rel.lower() for rel in present}
+        for f in (paths.read_json(source / MANIFEST_NAME) or {}).get("files") or []:
+            rel = str(f.get("rel") or "")
+            if rel.lower().startswith(paths.EDITOR_DATA + "/") and rel.lower() not in here and \
+                    same_folder(f.get("src") or "", place(rel)) and _as_verified(f):
+                note_written(rel)
+                with contextlib.suppress(OSError):
+                    os.removedirs(_long(place(rel).parent))  # only folders left empty
 
     def unchanged(e, dst) -> bool:
         """Already copied. A text file whose paths are rewritten keeps its
@@ -1410,10 +1497,10 @@ def _move(source, target, home, settings, emit, extras, cancel, journal, data_id
         prog.files_done = index
         rel = e["rel"]
         dst = str(place(rel))
-        if e["size"] >= 16 and _retry(lambda e=e: _is_database(e["src"]), rel, target, waits):
+        if e["size"] >= 16 and _retry(lambda e=e: _is_database(e["src"]), rel, root, target, waits):
             sqlite_files.append((root, e))
             continue
-        if to_default and rel.lower().startswith("logs/") and os.path.exists(dst) and rel not in written:
+        if to_default and rel.lower().startswith("logs/") and _isfile(dst) and rel not in written:
             prog.done += e["size"]
             continue  # the app's own log beside it wins; never overwritten
         _stop_if_asked(cancel)
@@ -1426,15 +1513,16 @@ def _move(source, target, home, settings, emit, extras, cancel, journal, data_id
             note_written(rel)
             if key is not None and key in links_made and not loose:
                 try:
-                    if os.path.lexists(dst):
-                        os.unlink(dst)
-                    os.makedirs(os.path.dirname(dst), exist_ok=True)
-                    os.link(links_made[key], dst)
+                    if os.path.lexists(_long(dst)):
+                        os.unlink(_long(dst))
+                    os.makedirs(os.path.dirname(_long(dst)), exist_ok=True)
+                    os.link(_long(links_made[key]), _long(dst))
                     prog.done += e["size"]
                     continue
                 except OSError:
                     pass
-            _retry(lambda e=e, dst=dst, rel=rel: _copy_file(e["src"], dst, prog, cancel, rel), rel, target, waits)
+            _retry(lambda e=e, dst=dst, rel=rel: _copy_file(e["src"], dst, prog, cancel, rel), rel, root,
+                   target, waits)
             if key is not None:
                 links_made.setdefault(key, dst)
         try:
@@ -1453,8 +1541,8 @@ def _move(source, target, home, settings, emit, extras, cancel, journal, data_id
             note_written(e["rel"])
             if not _make_link(e, dst, source, target):
                 real = os.path.realpath(e["src"])
-                if os.path.isfile(real) and (is_inside(real, source) or is_inside(real, root)):
-                    shutil.copy2(real, dst)
+                if _isfile(real) and (is_inside(real, source) or is_inside(real, root)):
+                    shutil.copy2(_long(real), _long(dst))
                     copied_instead.append(e["rel"])
                 else:
                     not_moved.append(e["rel"])
@@ -1480,7 +1568,7 @@ def _move(source, target, home, settings, emit, extras, cancel, journal, data_id
         _stop_if_asked(cancel)
         dst = str(place(e["rel"]))
         note_written(e["rel"])
-        _retry(lambda e=e, dst=dst: _sqlite_backup(e["src"], dst), e["rel"], target, waits)
+        _retry(lambda e=e, dst=dst: _sqlite_backup(e["src"], dst), e["rel"], root, target, waits)
         prog.done += e["size"]
         # the editor's folder and each extra have a place of their own
         for old_forms, new in renames:
@@ -1503,7 +1591,7 @@ def _move(source, target, home, settings, emit, extras, cancel, journal, data_id
         dst = str(place(rel))
         if to_default and rel.lower().startswith("logs/") and rel not in written:
             continue
-        if not os.path.isfile(dst):
+        if not _isfile(dst):
             continue
         if _sha(e["src"], e["size"]) != _sha(dst):
             raise MoveStopped("verify_failed", rel)
@@ -1547,6 +1635,8 @@ def _move(source, target, home, settings, emit, extras, cancel, journal, data_id
         try:
             st = os.stat(_long(e["src"]))
         except OSError:
+            if not _there(root):
+                raise MoveStopped("source_unplugged", str(root)) from None
             continue  # gone from the source since measure: nothing to keep track of
         entry = {"src": e["src"], "rel": rel, "size": st.st_size, "mtime_ns": st.st_mtime_ns}
         if is_db:
@@ -1655,20 +1745,20 @@ def _take_back(target: Path, dst: Path, rel: str, replaced: bool) -> bool:
     for half in ("", "-journal", "-wal", "-shm"):
         with contextlib.suppress(OSError):
             os.unlink(_long(f"{dst}.ckmove{half}"))
-    if replaced and not os.path.isfile(_long(aside)):
+    if replaced and not _isfile(aside):
         return False  # never got as far as replacing it: still the older copy's own
     removed = False
     try:
-        if os.path.islink(dst) or dst.is_file():
+        if os.path.islink(_long(dst)) or _isfile(dst):
             os.unlink(_long(dst))
             removed = True
         elif _is_junction(str(dst)):
-            os.rmdir(dst)
+            os.rmdir(_long(dst))
     except OSError:
         pass
     if replaced:
         for side in ("-wal", "-shm", "-journal", ""):
-            if os.path.isfile(_long(aside + side)):
+            if _isfile(aside + side):
                 with contextlib.suppress(OSError):
                     _shift(aside + side, f"{dst}{side}")
     return removed
@@ -1763,13 +1853,14 @@ def apply_settings(home) -> bool:
 
 def finish_pending(home) -> None:
     """At any start: a move that switched but never applied settings.yaml
-    (crash in between) gets it applied now."""
+    (crash in between) gets it applied now, and a stopped move whose target
+    the app was started from is forgotten (drop_abandoned)."""
     if home is None:
         return
-    try:
+    with contextlib.suppress(OSError):
         apply_settings(home)
-    except OSError:
-        pass
+    with contextlib.suppress(OSError):
+        drop_abandoned(home)
 
 
 def mark_done(home) -> bool:
@@ -1857,8 +1948,9 @@ def remove_old(home, emit=None) -> dict:
         raise MoveStopped("not_ready", "the move's list of files is missing")
     total = {"freed_bytes": 0, "removed": 0, "kept": []}
     copies = [c for c in (journal, *reversed(journal.get("earlier") or [])) if not own_library(c)]
+    stays = shared_editor_folder(home, copies)
     for copy in copies:
-        _remove_copy(home, copy, live, emit, total)
+        _remove_copy(home, copy, live, emit, total, stays)
     for copy in copies:
         manifest_at = Path(copy.get("target") or "")
         for name in (MANIFEST_NAME, WRITTEN_NAME):
@@ -1867,7 +1959,7 @@ def remove_old(home, emit=None) -> dict:
             except OSError:
                 pass
     for copy in copies:
-        _tidy_old_folder(home, copy, live)
+        _tidy_old_folder(home, copy, live, stays)
     try:
         journal_path(home).unlink()
     except OSError:
@@ -1886,7 +1978,30 @@ def own_library(copy: dict) -> bool:
     return bool(marker.get("data_id") and manifest.get("data_id")) and marker["data_id"] != manifest["data_id"]
 
 
-def _remove_copy(home: Path, copy: dict, live: Path, emit, total: dict) -> dict | None:
+def _as_verified(entry: dict) -> bool:
+    """Whether a file of the manifest is still a plain file exactly as it was
+    when the move checked its copy."""
+    src = entry["src"]
+    try:
+        st = os.lstat(_long(src))
+        return stat.S_ISREG(st.st_mode) and st.st_size == entry.get("size") and \
+            st.st_mtime_ns == entry.get("mtime_ns") and \
+            ("sha256" not in entry or _sha(src, st.st_size) == entry["sha256"])
+    except OSError:
+        return False
+
+
+def shared_editor_folder(home, copies) -> Path | None:
+    """The editor's usual folder when the library in the default folder still
+    needs it: that library is not one of the old `copies` being removed, so
+    its projects use the models, sounds and voices there."""
+    default = paths.default_data_dir()
+    if not (default / "state.db").is_file() or any(same_folder(c.get("source") or "", default) for c in copies):
+        return None
+    return paths.default_editor_data(home)
+
+
+def _remove_copy(home: Path, copy: dict, live: Path, emit, total: dict, stays=None) -> dict | None:
     """One old copy's verified, unchanged files (remove_old)."""
     if not copy.get("source") or not copy.get("target"):
         return None
@@ -1902,7 +2017,7 @@ def _remove_copy(home: Path, copy: dict, live: Path, emit, total: dict) -> dict 
             continue
         if any(same_folder(src, p) or is_inside(src, p) for p in protected):
             continue
-        if in_use(src, live, home):
+        if in_use(src, live, home) or (stays is not None and is_inside(src, stays)):
             continue
         try:
             st = os.lstat(_long(src))
@@ -1934,7 +2049,7 @@ def _remove_copy(home: Path, copy: dict, live: Path, emit, total: dict) -> dict 
     return total
 
 
-def _tidy_old_folder(home: Path, copy: dict, live: Path) -> None:
+def _tidy_old_folder(home: Path, copy: dict, live: Path, stays=None) -> None:
     """What is left of an old copy after its files went: the folders the app
     rebuilds (cache, tmp; never while an engine still runs there), its marker
     and its empty folders. Logs in <home>/data/logs stay (Electron writes
@@ -1971,10 +2086,10 @@ def _tidy_old_folder(home: Path, copy: dict, live: Path) -> None:
     roots = [source] + [Path(p) for p, _r in copy.get("extras") or []]
     for folder in {str(source / paths.EDITOR_DATA)} | {p for p, r in copy.get("extras") or []
                                                        if r == paths.EDITOR_DATA}:
-        if not in_use(folder, live, home):
+        if not in_use(folder, live, home) and not (stays is not None and same_folder(folder, stays)):
             _remove_tree_no_links(Path(folder) / "caption-previews")
     for r in roots:
-        if in_use(r, live, home):
+        if in_use(r, live, home) or (stays is not None and same_folder(r, stays)):
             continue
         _remove_empty_dirs(r, keep=[home / "data" / "logs"], lone=SKIP_NAMES)
 
@@ -1998,7 +2113,7 @@ def _remove_empty_dirs(root: Path, keep=(), lone=()) -> None:
     Never walks into a link or junction (os.walk does on Python 3.11 when
     the junction is not a symlink), never removes one. A file named in
     `lone` (a stale editor lock) goes too when it is all a folder has left."""
-    if not root.is_dir() or _is_link_or_junction(root):
+    if not os.path.isdir(_long(root)) or _is_link_or_junction(root):
         return
 
     def visit(folder: str) -> None:
@@ -2037,7 +2152,7 @@ def _remove_tree_no_links(root: Path) -> None:
     """Delete a folder the app rebuilds by itself (cache, tmp) from an old
     copy. A link or junction inside is removed as a link; what it points at
     is never touched."""
-    if not root.is_dir() or _is_link_or_junction(root):
+    if not os.path.isdir(_long(root)) or _is_link_or_junction(root):
         return
     try:
         entries = list(os.scandir(_long(root)))
@@ -2072,7 +2187,7 @@ def forget_partial(home) -> dict:
         raise MoveStopped("not_ready")
     target = Path(journal["target"])
     pointer = paths.read_pointer(home)
-    if pointer is not None and same_folder(pointer["path"], target):
+    if (pointer is not None and same_folder(pointer["path"], target)) or _target_in_use(home, journal):
         raise MoveStopped("not_ready", "Clips Kitty is using that folder")
     removed = 0
     for rel, replaced in _read_written(target / WRITTEN_NAME).items():
@@ -2122,6 +2237,24 @@ def forget_partial(home) -> dict:
     except OSError:
         pass
     return {"removed": removed}
+
+
+def forget_partial_in(home, folder) -> bool:
+    """Before the app starts from `folder` because its drive is missing
+    ("Use the older copy", "Start with an empty library"): when a move that
+    stopped was copying into it, that partial copy goes first, so the older
+    copy is as it was and no half-moved file ends up in the library. The
+    pointer still names the missing folder here; forget_partial refuses the
+    folder in use. False when it could not be done."""
+    journal = _partial_journal(home)
+    if journal is None or not same_folder(journal.get("target") or "", folder):
+        return True
+    try:
+        with _MoverLock(Path(home)):
+            forget_partial(home)
+    except (MoveStopped, OSError):
+        return False
+    return True
 
 
 RELOCATED_KEY = "relocated_from"
@@ -2246,6 +2379,7 @@ def use_existing(home, folder, *, current_data_dir) -> dict:
     live_gen = max(paths.marker_generation(live), int((pointer or {}).get("generation") or 0))
     if live_id and info["data_id"] == live_id and info["generation"] < live_gen:
         raise MoveStopped("older_copy")
+    drop_abandoned(home)  # while the pointer still says which folder was in use
     if live.get("data_id") == info["data_id"] and not same_folder(folder, current_data_dir):
         fork_library(current_data_dir)
     previous = paths.root_aliases(current_data_dir) + list((pointer or {}).get("previous") or [])
@@ -2263,7 +2397,7 @@ def use_existing(home, folder, *, current_data_dir) -> dict:
 
 def cli(argv: list[str]) -> int:
     """`move-storage --to FOLDER [--settings FILE] [--source FOLDER]`, and the
-    one-word steps `--undo-switch`, `--mark-done`. Progress is one JSON object
+    steps `--undo-switch`, `--mark-done` and `--forget-partial FOLDER`. Progress is one JSON object
     a line on stdout. Exit 0 when switched (or the step worked), 2 when it
     stopped, 1 on a usage error."""
     import argparse
@@ -2274,6 +2408,8 @@ def cli(argv: list[str]) -> int:
     p.add_argument("--settings")
     p.add_argument("--undo-switch", action="store_true")
     p.add_argument("--mark-done", action="store_true")
+    p.add_argument("--forget-partial", metavar="FOLDER",
+                   help="remove a stopped move's partial copy, when FOLDER is where it went")
     p.add_argument("--parent", type=int, help="the app's process: the move stops when it ends")
     a = p.parse_args(argv)
     home = paths.storage_home()
@@ -2304,6 +2440,8 @@ def cli(argv: list[str]) -> int:
         return 0 if undo_switch(home) else 2
     if a.mark_done:
         return 0 if mark_done(home) else 2
+    if a.forget_partial:
+        return 0 if forget_partial_in(home, a.forget_partial) else 2
     if not a.to:
         p.error("--to is required")
     global _app_gone
