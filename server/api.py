@@ -1430,13 +1430,18 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
             # again" on an uploaded file finished at once, with nothing made.
             payload = _process_options(body, {"url": f"local:{vid}", "force": body.force}, data_dir=data_dir)
             _pin_then(d, payload, data_dir)
-            if (creator_id is not None and payload.get("gaming") and payload.get("gaming_layout")
-                    and payload.pop("gaming_remember", None)):
-                # The creator is known already, so their layout is remembered
-                # from now on, not from when this job gets its turn: the next
-                # file added meanwhile starts from it.
-                d.set_creator_gaming_layout(
-                    creator_id, {k: v for k, v in payload["gaming_layout"].items() if k != "by"})
+            if creator_id is not None and payload.get("gaming"):
+                # The creator is known already, so both are settled now and
+                # not when this job gets its turn: a layout to remember is
+                # remembered, and a file without one of its own keeps the one
+                # remembered now, whatever is remembered while it waits.
+                if not payload.get("gaming_layout"):
+                    remembered = d.creator_gaming_layout(creator_id)
+                    if remembered:
+                        payload["gaming_layout"] = {**remembered, "by": "creator"}
+                elif payload.pop("gaming_remember", None):
+                    d.set_creator_gaming_layout(
+                        creator_id, {k: v for k, v in payload["gaming_layout"].items() if k != "by"})
             job_id = d.add_job("process", json.dumps(payload), video_id=vid, title=title)
         finally:
             d.close()

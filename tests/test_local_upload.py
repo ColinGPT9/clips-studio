@@ -107,6 +107,36 @@ def test_a_files_layout_is_remembered_when_it_is_added(api, tmp_path):
     assert "gaming_remember" not in kept and kept["gaming_layout"] == {**layout, "by": "user"}
 
 
+def test_a_waiting_file_keeps_the_layout_remembered_when_it_was_added(api, tmp_path):
+    """The form said Dual blur, and the file was framed as Split: another file
+    of that creator had Split remembered while this one waited."""
+    from core import remake
+
+    client, data_dir = api
+    dual = {"preset": "dual_blur", "cam": [0.0, 0.7, 0.2, 0.3]}
+
+    def add(size: str, channel: str = "Some Streamer", **more) -> dict:
+        res = client.post("/videos/local", json={"path": _video(tmp_path, size), "channel": channel, **more})
+        assert res.status_code == 200, res.text
+        return {**_job(data_dir, res.json()["job_id"]), "job": res.json()["job_id"], "video": res.json()["video_id"]}
+
+    add("640x360", gaming=True, gaming_remember=True, gaming_layout=dual)
+    waits = add("320x180", gaming=True)
+    add("480x270", gaming=True, gaming_remember=True, gaming_layout={"preset": "split"})
+    assert waits["gaming_layout"] == {**dual, "by": "creator"}
+    assert _job(data_dir, waits["job"])["gaming_layout"]["preset"] == "dual_blur"
+    # Not Gaming / Reaction, and a creator with nothing remembered: as before.
+    assert "gaming_layout" not in add("426x240")
+    assert "gaming_layout" not in add("256x144", channel="Somebody New", gaming=True)
+    # Nobody picked it for this video, so Make clips again doesn't hold on to it.
+    db = StateDB(data_dir / "state.db")
+    try:
+        db.finish_job(waits["job"], "done")
+        assert remake.last_options(db, waits["video"])[0] == {"gaming": True}
+    finally:
+        db.conn.close()
+
+
 def test_make_clips_again_on_a_file_really_runs_again(api, tmp_path):
     client, data_dir = api
     res = client.post("/videos/local", json={"path": _video(tmp_path, "1920x1080"), "force": True})
