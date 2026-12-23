@@ -122,7 +122,7 @@ BASE_VERSION = 2
 # watermark, an old title card, animations): a change to them alone keeps the base.
 _OVERLAY_OPTS = ("caption_style", "caption_lines", "captions", "job_captions", "speaker_edits",
                  "speaker_turns", "watermark", "headline", "subline", "post_style", "card_position",
-                 "overlays")
+                 "overlays", "ad_label", "no_logo")
 
 
 def base_key(row, config: dict, data_dir: Path) -> str:
@@ -212,7 +212,7 @@ def _render_full(row, opts: dict, config: dict, data_dir: Path, source: Path, wo
     # base is the picture under them; the animations come into the editor's
     # project as layers of their own (kitty_editor/animations.py).
     opts = {**opts, "captions": False, "watermark": None}
-    for key in ("caption_lines", "edit", "overlays"):
+    for key in ("caption_lines", "edit", "overlays", "ad_label"):
         opts.pop(key, None)
     transcript = Path(data_dir) / "transcripts" / f"{row['video_id']}.json"
     segments = []
@@ -394,6 +394,8 @@ def caption_record(source, plan: dict) -> dict | None:
             titles.append([0.0, float(plan["hook"]["seconds"])])
         if plan.get("watermark_text"):
             titles.append([0.0, float(plan.get("length") or 0.0)])
+        if plan.get("ad"):
+            titles.append([0.0, float(plan["ad"]["seconds"])])
     except (KeyError, TypeError, ValueError):
         return None
     return {"lines": [{k: line[k] for k in ("start", "end", "text")} for line in placed], "source": out,
@@ -505,6 +507,20 @@ def plan_clip(*, opts: dict, window: float, base_seconds: float, lines, canvas: 
             mark_image = {"file": str(watermark_image), "scale": scale, "opacity": opacity, "padding": padding,
                           "corner": where[2]}
 
+    ad = None
+    if opts.get("ad_label"):
+        # A campaign's clip: its "Ad" is a title here, where the render put it.
+        from video_editor import ad_label
+
+        top = opts["ad_label"] if opts["ad_label"] is not True else ad_label.PLACES[0]
+        share = canvas[1] / 1920
+        ad = {"text": ad_label.TEXT, "seconds": round(min(ad_label.SECONDS, length), 3),
+              "offsetX": round((ad_label.LEFT + ad_label.WIDTH / 2) * share / canvas[0] - 0.5, 5),
+              "offsetY": round((float(top) + ad_label.HEIGHT / 2) / 1920 - 0.5, 5),
+              "style": {"fontSize": round(38 / 1920, 5), "fontWeight": 700, "color": "#ffffff", "background": "#000000c7",
+                        "backgroundPaddingX": round(15 / 1080, 5), "backgroundPaddingY": round(8 / 1920, 5),
+                        "backgroundRadius": 0.0}}
+
     seen: list[str] = []
     for note in notes:
         if note not in seen:
@@ -513,7 +529,7 @@ def plan_clip(*, opts: dict, window: float, base_seconds: float, lines, canvas: 
             "fade_in": edit.fade_in if edit is not None else 0.0,
             "fade_out": edit.fade_out if edit is not None else 0.0,
             "length": round(length, 4), "captions": groups, "hook": hook, "music": music,
-            "watermark_text": mark_text, "watermark_image": mark_image, "notes": seen}
+            "watermark_text": mark_text, "watermark_image": mark_image, "notes": seen, **({"ad": ad} if ad else {})}
 
 
 def _watermark_place(cfg: dict) -> tuple[float, float, tuple[float, float]]:
@@ -682,6 +698,13 @@ def apply_clip_plan(session, home: Path, name: str, canvas: dict, base: Path, pl
         made = session.tool("title_add", path=path, start=0.0, duration=length, offsetY=mark["offsetY"],
                             trackId=lane, style={"content": mark["text"], **mark["style"]})
         if abs(mark["offsetX"]) > 0.001 and made.get("createdId"):
+            session.tool("clip_transform", path=path, clipId=made["createdId"], offsetX=mark["offsetX"])
+    if plan.get("ad"):
+        mark = plan["ad"]
+        lane = session.tool("track_add", path=path)["createdId"]
+        made = session.tool("title_add", path=path, start=0.0, duration=min(mark["seconds"], length),
+                            offsetY=mark["offsetY"], trackId=lane, style={"content": mark["text"], **mark["style"]})
+        if made.get("createdId"):
             session.tool("clip_transform", path=path, clipId=made["createdId"], offsetX=mark["offsetX"])
     if plan["watermark_image"]:
         _add_logo(session, path, plan["watermark_image"], length, canvas)
