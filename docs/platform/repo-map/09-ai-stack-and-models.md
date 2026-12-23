@@ -65,7 +65,7 @@ Docs: `docs/AI-BACKENDS.md` sections 1 local, 2 OpenRouter, 3 direct APIs, plan 
 
 ## 2. Model manager (`llm/manager.py`)
 
-- `RECOMMENDATIONS: list[(hardware, tag, note)]` (`llm/manager.py:31-43`): CPU/iGPU -> `gemma3:4b`; <6 GB -> `gemma4:e2b`; 6 GB -> `gemma4:e4b`; 8 GB -> `gemma:7b`; 10-12 GB -> `gemma3:12b`; 16-24 GB -> `gemma3:27b`.
+- `RECOMMENDATIONS: list[(hardware, tag, note, download size in GB)]` (`llm/manager.py:31-43`): CPU/iGPU -> `gemma3:4b`; <6 GB -> `gemma4:e2b`; 6 GB -> `gemma4:e4b`; 8 GB -> `gemma:7b`; 10-12 GB -> `gemma3:12b`; 16-24 GB -> `gemma3:27b`.
 - `OTHER_MODELS: list[(purpose, tags, note)]` (`:66-84`): qwen3:8b/14b, mistral-nemo:12b/phi4:14b, llama3.1:8b/qwen2.5:14b, deepseek-r1:8b/14b, gpt-oss:20b, nemotron-3-nano:4b. Licence notes are free text in the note column (`:52-65`).
 - `recommend_for(vram_gb: float | None) -> {"model", "reason"}` (`:87-133`): thresholds >=16 -> gemma3:27b, >=10 -> gemma3:12b, >=7 -> gemma:7b, >=6 -> gemma4:e4b, else gemma4:e2b, None/0 -> gemma3:4b.
 - `installed_models(host, timeout=15) -> [{"name","size_gb"}]` = GET `{host}/api/tags` (`:138-145`).

@@ -1,0 +1,132 @@
+# @@NAME@@: notes for AI coding assistants
+
+This folder is a plugin for [Clips Kitty](https://github.com/ColinGPT9/clips-studio), a free desktop app that turns long videos and streams into short clips. A plugin does one part of that: it finds the moments worth a clip, or it rates, describes or suggests edits for moments found before it. Clips Kitty does the rest: downloading, writing down what is said, cutting, framing, captions and posting. Don't build any of that here.
+
+It was started from the SDK's `@@TEMPLATE@@` template. Read `clipskitty.yaml` and `src/main.py` first. Anything about Quarkbloom Arena in them is a made-up game: replace it.
+
+Commands are written for Windows (`py -m clipskitty_sdk`). On macOS and Linux it is `python -m clipskitty_sdk`. Run them in this folder.
+
+## Start with the person
+
+They know the game or the show; you know the code. Ask for what you don't have yet:
+
+- which game, sport or show, and which moments are worth a clip
+- a recording of it on this PC, and a second one for the last check
+- a few of those moments, with their times
+
+Then measure on the recording. Don't go by what you remember about the game.
+
+1. Look at pictures from before, during and after those moments: `py -m clipskitty_sdk frame "C:/Videos/match.mp4" --at 95 --out ../frame.png`. Add `--region "0.30,0.10,0.40,0.10"` to draw a box around a part of the screen: left, top, width and height, from 0 to 1.
+2. Find a sign that is there every time and at no other time: a banner, an icon, a colour, a number that goes up, a crowd that gets loud, a word that is said.
+3. Write the smallest check for that sign and run it on the whole recording: `py -m clipskitty_sdk run . --video "C:/Videos/match.mp4"`.
+4. Compare with the person's moments, and look at a picture of each one you found that isn't on their list. Tell them how many were right, missed and wrong, with the times.
+5. Run it on the second recording without changing anything. Those numbers are the honest result: put them in `README.md`, with what the plugin can't see.
+
+## Rules
+
+- **Python @@PYTHON@@ with its standard library and `clipskitty_sdk`, nothing else.** Clips Kitty runs the plugin on its own Python, and packages can't be added to it. So no OpenCV, NumPy, OCR or anything from pip.
+- Import `clipskitty_sdk` at the top of the file. Your own modules go in `src/`.
+- Read the video with `clipskitty_sdk.media`, or start FFmpeg from the path in `job.tools.ffmpeg`. Plain `ffmpeg` isn't there on a creator's PC.
+- Go through the video once, with few frames a second and only the part of the screen you need. An hour of video should take minutes. A run is stopped after `run.timeout_minutes` in `clipskitty.yaml` (60 for finding moments when it isn't set).
+- Ask only for the permissions the code uses: creators see each one before they install. Stay off the internet unless the plugin can't work without it. If it can't, `clipskitty.yaml` has to say where it connects and what it sends.
+- It has to work with no setting changed. Keep settings few, and write each `title` so a creator understands it.
+- Give every moment a short `reason` that says what was seen, and a `score` when some are better than others: when a creator asks for five clips, Clips Kitty keeps the five best.
+- Finding nothing is a fine answer. Never fill up with guesses.
+- When the plugin can't go on, call `job.fail` with a sentence the creator can do something with.
+- Write files only in `job.output_dir`, and open text files with `encoding="utf-8"`.
+- Keep recordings, pictures and virtual environments outside this folder. Clips Kitty copies everything in it when it installs the plugin.
+- Leave `TEMPLATE-LICENSE.txt` as it is.
+
+## How a finder is built
+
+Signs become times, times become stretches, stretches become moments. This one finds the red banner in the SDK's sample video:
+
+```python
+from clipskitty_sdk import media, run, signals
+
+BANNER = media.Region(0.30, 0.10, 0.40, 0.10)  # left, top, width, height
+
+
+def main(job):
+    job.progress(0.1, "Looking for the banner")
+    seen = [frame.t for frame in media.frames(job, fps=4, region=BANNER)
+            if signals.colour_share(frame, "e0303a") >= 0.5]
+    for first, last in signals.stretches(seen):
+        start, end = signals.around(job, first, last)
+        job.add_range(start, end, label="quark_burst", reason=f"the banner shows at {first:.0f} s")
+    job.finish(notes=f"The banner shows {len(job.ranges)} time(s).")
+
+
+if __name__ == "__main__":
+    run(main)
+```
+
+List each `label` under `events` in `clipskitty.yaml`.
+
+## What the SDK gives you
+
+```python
+media.probe(job)                                            # width, height, fps, duration
+media.frames(job, fps=4, region=None, size=(32, 8))         # one frame at a time: t, width, height, rgb, pixel(x, y)
+media.jpeg(job, t, max_side=896)                            # a picture, for local_model.ask
+media.loudness(job)                                         # one value for each second, in LUFS
+media.scene_cuts(job, threshold=0.3)                        # the times the picture changes
+
+signals.colour_share(frame, colour="e0303a", tolerance=60)  # how much of the frame is that colour, 0 to 1
+signals.brightness(frame)                                   # 0 to 255
+signals.difference(a, b)                                    # how different two frames are, 0 to 255
+signals.spikes(values, louder_by=6.0, window=30)            # the positions that stand out from what is around them
+signals.stretches(times, gap=1.0, min_length=0.5)           # times joined into (first, last)
+signals.merge(ranges, gap=2.0)                              # ranges joined where they are close
+signals.around(job, start, end, lead=6.0, tail=3.0)         # (start, end), fitted to the clip length the creator chose
+
+text.said(job, words)                                       # each time a word is said: (start, end, word)
+text.hits(job, moment, words)                               # the words said during a moment
+text.words_of(setting)                                      # "ace, clutch" as a list
+
+local_model.can_see(job)                                    # can the creator's own AI model look at pictures?
+local_model.ask(job, prompt, images=(), json=False, timeout=120)
+
+job.settings, job.video, job.transcript, job.limits, job.focus, job.moments, job.ranges
+job.progress(fraction, message="")
+job.log(message)
+job.add_range(start, end, score=None, label="", title="", reason="")
+job.rate(m, score, reason="")                               # these three are for moments found before this plugin
+job.understand(m, text)
+job.suggest_edit(m)
+job.fail(message, code=1)
+job.finish(notes="")
+```
+
+`size=None` keeps a region's full size, for anything finer than a colour. `text` needs `transcript` in `inputs` and `transcript.read` in `permissions`; `local_model` needs `ollama`. A model is slow: use it to check a few moments, never to go through the whole video.
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `py -m clipskitty_sdk validate .` | Checks `clipskitty.yaml` and the code as Clips Kitty does. Run it after every change. |
+| `py -m clipskitty_sdk run . --sample` | Runs the plugin on a 40-second test video: a red banner and a loud sound from 22 to 27 s, and the words "quark burst". |
+| `py -m clipskitty_sdk run . --video "C:/Videos/match.mp4" --set "name=value"` | Runs it on a recording as Clips Kitty would, and prints each moment with its reason. |
+| `py -m pytest -q` | Runs the plugin's tests. |
+| `py -m clipskitty_sdk install .` | Puts it into the Clips Kitty that is open on this PC. It asks before it installs, so let the person run it. |
+
+If `clipskitty_sdk` is missing: `py -m pip install "clipskitty-sdk[yaml,test] @ git+https://github.com/ColinGPT9/clips-studio#subdirectory=sdk/python"`. FFmpeg has to be on `PATH` too.
+
+Once the plugin is for a real game, the sample video no longer has anything for it to find. Change `tests/test_main.py` with it: draw what your game shows with FFmpeg, or give your functions made-up numbers, so the tests run on GitHub without anyone's recordings.
+
+## Sharing it
+
+Anyone can post a plugin in Clips Kitty's Marketplace. This is the person's step: don't push, post or open a pull request unless they ask.
+
+1. They put this folder on GitHub as its own public repository. The `id` in `clipskitty.yaml` starts with their GitHub name.
+2. In the folder above this one: `py -m clipskitty_sdk listing FOLDER --section gaming/generic --open` writes the listing and opens the page to post it on.
+
+Before each new version, raise `version` in `clipskitty.yaml` and add a line to `CHANGELOG.md`.
+
+## More
+
+- [Your first game pipeline](https://github.com/ColinGPT9/clips-studio/blob/main/docs/developers/first-game-pipeline.md): the whole way, step by step
+- [Signals cookbook](https://github.com/ColinGPT9/clips-studio/blob/main/docs/developers/signals-cookbook.md): a recipe for each kind of sign
+- [SDK](https://github.com/ColinGPT9/clips-studio/blob/main/docs/developers/sdk.md) and [Plugin manifest](https://github.com/ColinGPT9/clips-studio/blob/main/docs/developers/plugin-manifest.md): every call and every field
+- [Steps](https://github.com/ColinGPT9/clips-studio/blob/main/docs/developers/steps.md): plugins that rate, describe or suggest edits
+- [Marketplace publishing](https://github.com/ColinGPT9/clips-studio/blob/main/docs/developers/marketplace-publishing.md): posting it

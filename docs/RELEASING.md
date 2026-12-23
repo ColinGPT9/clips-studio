@@ -293,6 +293,9 @@ Check after publishing:
 - [ ] Payload, zip and feed file uploaded to Hugging Face; Web Setup on the
       GitHub release
 - [ ] Nothing over 2 GiB was attached to the GitHub release
+- [ ] `win32.clips-kitty-gemini.zip` attached to the GitHub release too
+      (`py scripts/build_gemini_extension.py` makes it in `release/`). Gemini CLI installs
+      from the newest release: without this file it downloads the setup program and fails
 - [ ] Tag matches `ui/package.json`
 - [ ] `VERSION` bumped in ColinGPT9/clips-kitty-web (`web/lib/content.ts`), and
       its `scripts/check_sync.py` passes

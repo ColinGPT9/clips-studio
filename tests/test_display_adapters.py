@@ -466,6 +466,7 @@ def test_preflight_model_state_reads_each_module_and_survives_a_broken_one(monke
 
 @pytest.mark.parametrize("is_frozen", [True, False])
 def test_preflight_names_the_export_only_from_source(fake, monkeypatch, is_frozen):
+    pytest.importorskip("numpy")  # the check asks for the game sounds' model; CI's light install has no numpy
     monkeypatch.setattr(sys, "frozen", is_frozen, raising=False)
     preflight = _parts(monkeypatch, None, "missing", "missing", "ready")
     fake(META_VM, RX9070)

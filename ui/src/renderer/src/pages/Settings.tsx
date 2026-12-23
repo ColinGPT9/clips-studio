@@ -9,6 +9,7 @@ import {
 } from '../lib/appearance'
 import { api, errorText } from '../lib/api'
 import type { Preflight, Settings as SavedSettings } from '../lib/types'
+import { AI_CHANGED } from '../lib/aiSetup'
 import { getExportFolder, pickExportFolder, setExportFolder } from '../lib/exportFolder'
 import {
   notifyOnFinish,
@@ -26,6 +27,7 @@ import {
   t
 } from '../lib/i18n'
 import AICard from '../components/AICard'
+import LowMemoryPrompt from '../components/LowMemoryPrompt'
 import VoiceCard from '../components/VoiceCard'
 import ConnectAppsCard from '../components/ConnectAppsCard'
 import UploadPostCard from '../components/UploadPostCard'
@@ -540,12 +542,18 @@ function UpdateCard(): JSX.Element {
 function SetupCard(): JSX.Element {
   const [pre, setPre] = useState<Preflight | null>(null)
   useEffect(() => {
-    api.preflight().then(setPre).catch(() => setPre(null))
+    const read = (): void => void api.preflight().then(setPre).catch(() => setPre(null))
+    read()
+    // The checks follow the AI in use: the memory line goes once it runs online.
+    window.addEventListener(AI_CHANGED, read)
+    return () => window.removeEventListener(AI_CHANGED, read)
   }, [])
   // AMD and Intel cards only: their speech-to-text model, downloaded here.
   const [speech, refreshSpeech] = useGpuSpeech()
 
   const missing = (pre?.checks ?? []).filter((c) => !c.ok && c.blocking)
+  // Not missing, so not in that list: a warning of its own.
+  const lowMemory = pre?.checks.find((c) => c.name === 'memory')
 
   return (
     <div className="card space-y-3" aria-label={t("Setup")}>
@@ -570,6 +578,7 @@ function SetupCard(): JSX.Element {
           </ul>
         </div>
       )}
+      {lowMemory && <LowMemoryPrompt check={lowMemory} />}
       <GpuSpeechRow info={speech} refresh={refreshSpeech} />
       <button
         className="btn-ghost !py-1.5"
@@ -832,7 +841,7 @@ function KeepAwakeSetting(): JSX.Element | null {
         checked={on}
         onChange={(e) => void window.studio?.awake?.set(e.target.checked).then((got) => setOn(got.keepAwake))}
       />
-      {t('Keep the PC awake while channels are watched')}
+      {t('Keep the PC awake while channels or folders are watched')}
     </label>
   )
 }

@@ -327,7 +327,7 @@
   "Connecting…": "সংযোগ হচ্ছে…",
   "Another way to post to your socials, if you already have an Upload-Post account or want Bluesky, custom thumbnails, first comments or a posting queue. Otherwise WoopSocial above covers most of this on a free plan.": "আপনার যদি আগে থেকেই Upload-Post অ্যাকাউন্ট থাকে, অথবা Bluesky, নিজের থাম্বনেইল, প্রথম মন্তব্য বা পোস্টের কিউ চান, তাহলে সোশ্যাল মিডিয়ায় পোস্ট করার এটি আরেকটি উপায়। নইলে ওপরের WoopSocial-ই ফ্রি প্ল্যানে এর বেশিরভাগ কাজ করে দেয়।",
   "When a channel posts, Clips Kitty clips the new video and publishes the clips the way you set it up.": "কোনো চ্যানেল পোস্ট করলে Clips Kitty নতুন ভিডিওর ক্লিপ বানায় এবং আপনার ঠিক করা নিয়মে ক্লিপগুলো প্রকাশ করে।",
-  "Off. Nothing is checked, queued or published until you switch it on.": "বন্ধ। আপনি চালু না করা পর্যন্ত কিছুই চেক করা, কিউতে যোগ করা বা প্রকাশ করা হবে না।",
+  "Off. No channel is checked, and none of their videos is queued or published, until you switch it on.": "বন্ধ। আপনি চালু না করা পর্যন্ত কোনো চ্যানেল চেক করা হবে না এবং সেগুলোর কোনো ভিডিও কিউতে যোগ বা প্রকাশ করা হবে না।",
   "System (Windows) language": "সিস্টেম (Windows) ভাষা",
   "Not set": "সেট করা নেই",
   "Translating into {language}": "অনুবাদ হচ্ছে: {language}"

@@ -21,9 +21,23 @@ fixed were often broken in a way that only showed up on somebody else's machine.
   is off until you turn it on, it needs WoopSocial, and Clips Kitty takes no share. The new guide,
   [Clipto Mining](docs/CLIPTO-MINING.md), says what it does and what it can't do.
 
-- **Watched channels keep going by themselves.** While channels are watched, Clips Kitty keeps the
+- **Watching keeps going by itself.** While channels or folders are watched, Clips Kitty keeps the
   PC awake (the screen can still turn off) and starts its engine again when it stops. The switch is
-  in Settings, Advanced settings: "Keep the PC awake while channels are watched".
+  in Settings, Advanced settings: "Keep the PC awake while channels or folders are watched".
+
+- **Watched folders: your own recordings are clipped by themselves.** Do you record with OBS or
+  Streamlabs? On the Watched channels page, press **Add a folder** and pick where your recordings are
+  saved. When a recording is finished, Clips Kitty clips it with that folder's own clip and publishing
+  settings. It waits while a recording is still running or paused, takes a recording that was saved as
+  both MKV and MP4 only once, and starts none while another one is being recorded. Recordings that were
+  already there are only listed, with a **Clip this** button. Your files are never moved, changed or
+  deleted. More in [docs/WATCHED-FOLDERS.md](docs/WATCHED-FOLDERS.md).
+
+- **Ask Google's Gemini CLI to make your Shorts.** One command connects it:
+  `gemini extensions install https://github.com/ColinGPT9/clips-studio`. Then Gemini can queue videos,
+  read back the clips, fix titles, add animations and post them, through the MCP server the app already
+  has. It needs Clips Kitty installed with the setup program; Windows does not let other programs start
+  the Microsoft Store version. (#381)
 
 - **Use an AI app you already run.** Settings, Advanced settings has a new section, "Local server
   (LM Studio and others)", for people who already run LM Studio, Jan, llama-server, KoboldCpp or
@@ -170,6 +184,11 @@ fixed were often broken in a way that only showed up on somebody else's machine.
   room goes out in its own slot, or the next free one, on the plan it was set to, so a backlog
   doesn't all post at once. (#347)
 
+- **Make a plugin for your game with Claude Code or Codex.** Every new plugin folder now holds notes for
+  AI coding assistants: how a plugin works, how to measure on a real recording and what the rules are.
+  Open the folder in one, say what your game shows when something great happens, and it can write the
+  plugin with you. The Marketplace says under its list how to make one for a game that is missing.
+
 ### Fixed
 
 - **A clip saved from the editor is as loud as the clip Clips Kitty made.** After **Layout…**
@@ -256,6 +275,26 @@ fixed were often broken in a way that only showed up on somebody else's machine.
 
 ### Changed
 
+- **Clips Kitty asks before it closes in the middle of work.** Closing the window used to stop a video
+  without a word. Now one box names what is not finished (a video, a clip being made again, a
+  translation, a Layout change, a thumbnail, an animation, an export, an upload, a download) and says
+  what happens to it: a video goes back in the queue and carries on the next time you open the app, a
+  post that was being uploaded is never sent again by itself. **Keep going** is the default. It is one
+  question even with a model download or an export in the editor on top, which used to ask one after
+  the other. With nothing running it closes as before.
+
+- **Setup says how big its download is.** The first page said "about a minute". It now names the AI
+  model your PC gets and its size (3 to 17 GB, depending on your graphics card), says that the time
+  depends on your internet connection, and shows the same size while it downloads. When the model is
+  already there, it says so.
+- **Set up OpenRouter works when Settings is already open.** After **Run setup again** in Settings the
+  link closed setup and stayed where you were. It now goes to the OpenRouter setup.
+- **Setup warns a PC with less than 16 GB of memory.** One friendly line says that AI on this PC may be
+  very slow or stop partway, with **Set up OpenRouter** (your own key) as the easy way. You see it on
+  the first page, before the AI model starts to download. It never stops you, and Settings, under
+  Setup, says the same. PCs with 16 GB are not warned, even when graphics
+  keep a part of it.
+
 - **The app now runs on Electron 45 (Chromium 156).** It was on Electron 31. This brings two
   years of Chromium security fixes, and it is the change a community contributor made so the app
   can start on macOS (#259). Your settings carry over. File pickers now open in the
@@ -292,6 +331,11 @@ fixed were often broken in a way that only showed up on somebody else's machine.
 - **Running from source: the editor is set up by one command.** `py scripts/fetch_editor.py` in the
   Clips Kitty folder downloads and checks it, and the app finds it there by itself, with no variable
   to set.
+
+- **New Clips Kitty plugins no longer wait for an app update.** A plugin made by Clips Kitty itself, or
+  a new version of one, now shows up in the Marketplace as soon as it is on the
+  [Awesome Clips Kitty](https://github.com/ColinGPT9/awesome-clips-kitty) list, marked ✓ Official.
+  Everybody else's plugins already worked that way, and still do.
 
 ## 3.0.0 (2026-12-06): the Clips Kitty Editor, animations and AI Chat
 

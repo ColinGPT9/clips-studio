@@ -88,6 +88,7 @@ there is no cap on how many clips you make.
 ## Contents
 
 - [What it does](#what-it-does)
+- [Make a plugin for your game](#make-a-plugin-for-your-game)
 - [How it compares to Opus Clip, Klap, Vizard and CapCut](#how-it-compares-to-opus-clip-klap-vizard-and-capcut)
 - [How it works](#how-it-works)
 - [Features](#features)
@@ -119,6 +120,21 @@ clips you can post, plus a studio to review and fix them before you do.
 It is built for the content most clipping tools handle worst: **live streams, IRL and
 talking-head footage, podcasts, and gym/fitness content**: long, loosely structured
 videos where the good moments are buried and a transcript alone won't find them.
+
+## Make a plugin for your game
+
+Clips Kitty finds good moments in any video, but someone who knows a game finds them
+better. So anyone can make a plugin for a game, a sport or a kind of show. It picks the
+moments, and Clips Kitty cuts, frames and captions them. You can post it in the app's
+Marketplace, free, where everyone who uses Clips Kitty can install it.
+
+An AI coding assistant such as Claude Code or Codex can write the code with you. A new
+plugin's folder holds notes that tell it how plugins work, so you say what your game shows
+when something great happens and give it a recording to try.
+
+So far only [GTA 6](https://github.com/ColinGPT9/Grand-Theft-Auto-6-Clips-Kitty-Plugin) has
+its own plugin. [Write a plugin](#write-a-plugin) has the three commands to start one for
+your game.
 
 ## How it compares to Opus Clip, Klap, Vizard and CapCut
 
@@ -800,6 +816,10 @@ python -m clipskitty_sdk run quarkbloom-bursts --sample
 ```
 
 Clips Kitty 2.1.0 is the first release that runs plugins, and it comes with SDK 1.3.0.
+
+To have it written with you, open the new folder in Claude Code, Codex or another AI
+coding assistant and say what your game shows: `AGENTS.md` in it tells the assistant how
+plugins work, how to measure on your recording and what the rules are.
 
 **[Your first game pipeline](docs/developers/first-game-pipeline.md)** goes on from
 there, step by step, to a plugin installed in Clips Kitty and listed in its Marketplace.

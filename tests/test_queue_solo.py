@@ -65,7 +65,14 @@ def test_the_worker_asks_for_it():
 
     source = (Path(__file__).resolve().parent.parent / "server" / "jobs.py").read_text(encoding="utf-8")
     assert "alone = queue.solo(db) if queue.is_paused(db) else None" in source
-    assert "db.claim_next_job(skip=LAYOUT_JOBS, ids=alone)" in source
+    assert "db.claim_next_job(skip=LAYOUT_JOBS, ids=alone, held=self.held_jobs(db))" in source
+
+
+def test_a_job_that_is_held_back_waits_even_if_it_may_run_on_its_own(tmp_path):
+    d = _db(tmp_path)
+    mine, next_ = (queue.enqueue(d, "process", {"url": u}, video_id=u) for u in ("mine", "next"))
+    assert d.claim_next_job(ids=(mine,), held=(mine,)) is None
+    assert d.claim_next_job(ids=(mine, next_), held=(mine,))["id"] == next_
 
 
 def test_the_channel_does_not_say_the_queue_holds_it(tmp_path):

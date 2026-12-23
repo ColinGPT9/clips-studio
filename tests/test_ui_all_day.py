@@ -1,4 +1,4 @@
-"""Running all day for watched channels: the PC is kept awake and a dead engine
+"""Running all day for watched channels and folders: the PC is kept awake and a dead engine
 is started again (ui/src/main/allDay.ts, engineLog.ts restartWait).
 
 Both files have no Electron in them and run here under Node; how index.ts
@@ -36,6 +36,8 @@ def test_awake_while_channels_are_watched_and_given_back_after(tmp_path):
     assert _day(tmp_path, _heard(WATCHING) + _heard(None)) == held              # an engine that is down changes nothing
     assert _day(tmp_path, _heard(WATCHING) + _heard({"enabled": False, "watching": 2})) == [*held, "stop 1"]
     assert _day(tmp_path, _heard({"enabled": False, "watching": 0, "clipto": True})) == held    # links are left
+    folder = {"enabled": False, "watching": 0, "folders_watching": 1}    # it has its own On/Off
+    assert _day(tmp_path, _heard(folder) + _heard({**folder, "folders_watching": 0})) == [*held, "stop 1"]
     assert _day(tmp_path, _heard(WATCHING) + "day.release();" + _heard(WATCHING)) == [*held, "stop 1"]
 
 

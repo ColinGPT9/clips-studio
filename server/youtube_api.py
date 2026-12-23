@@ -26,6 +26,7 @@ from campaigns import post_links
 from core import in_use
 from core.paths import within
 from publish.errors import PublishError
+from server import unfinished
 from server import youtube_service as service
 from server.feedback import redact
 
@@ -740,7 +741,7 @@ def install(app, *, config, db, data_dir, worker, publish_worker) -> None:
         """
         # Held while they are made from its file (core/in_use.py): Make clips
         # again keeps the clip meanwhile.
-        with in_use.holding([clip_id]):
+        with in_use.holding([clip_id]), unfinished.during("thumbnail", [clip_id]):
             return _generate_thumbnails(clip_id, count)
 
     def _generate_thumbnails(clip_id: int, count: int):

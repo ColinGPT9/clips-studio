@@ -133,7 +133,9 @@ export default function QueueItem({
 
           {waiting && (
             <p className="text-sm text-muted mt-0.5">
-              {job.interrupted
+              {job.waiting_for_recording
+                ? t('Waiting until the recording that is running now is finished.')
+                : job.interrupted
                 ? t('Restarted after an interruption - resumes from its last finished stage')
                 : t('Waiting')}
             </p>

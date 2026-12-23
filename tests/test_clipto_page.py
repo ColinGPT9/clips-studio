@@ -238,6 +238,9 @@ def test_what_has_to_be_there_first(world):
     on = {"on": True, "agreed": True}
     assert world.ask("GET", f"/watches/{clips}/clipto")["cannot"] == "Clipto Mining doesn't work with Twitch clips."
     assert world.ask("PUT", f"/watches/{clips}/clipto", on, 409)
+    recordings = world.watch(platform="folder", key="recordings", name="My recordings")
+    refused = world.ask("PUT", f"/watches/{recordings}/clipto", on, 409)["detail"]
+    assert refused == "Clipto Mining works with channels, not with folders."
     assert world.ask("PUT", f"/watches/{watch}/clipto", on, 409)["detail"] == "Connect WoopSocial first."
     world.woop()
     assert world.ask("PUT", f"/watches/{watch}/clipto", on, 409)["detail"].startswith("Choose where this channel's clips go")

@@ -7,6 +7,7 @@ import WatchCard from '../components/watch/WatchCard'
 import WatchLive from '../components/watch/WatchLive'
 import AddCampaign from '../components/watch/AddCampaign'
 import CliptoBox from '../components/watch/CliptoBox'
+import WatchedFolders from '../components/watch/WatchedFolders'
 import ConnectedAccountsCard, { type WatchChoices } from '../components/ConnectedAccountsCard'
 import { useWoopAccounts } from '../components/watch/WatchPublishSettings'
 import WatchSchedule, { type ScheduleValue } from '../components/watch/WatchSchedule'
@@ -239,7 +240,13 @@ export default function Watch({
         <h1 className="text-xl font-bold">{t('Watched channels')}</h1>
         <AwayToggle />
         <p className="text-sm text-muted">
-          {t('When a channel posts, Clips Kitty clips the new video and publishes the clips the way you set it up.')}
+          {t('When a channel posts, Clips Kitty clips the new video and publishes the clips the way you set it up.')}{' '}
+          <button
+            className="underline underline-offset-2 hover:text-ink"
+            onClick={() => document.getElementById('watched-folders')?.scrollIntoView({ behavior: 'smooth' })}
+          >
+            {t('Recording yourself? Watch a folder.')}
+          </button>
         </p>
       </div>
 
@@ -306,7 +313,7 @@ export default function Watch({
             <p className="text-sm text-muted mt-1 max-w-2xl">
               {status?.enabled
                 ? `${t('Each channel is checked every')} ${status.interval_minutes} ${t('minutes while Clips Kitty is open. Hands-off channels are queued, clipped and published with nobody at the PC, so leave Clips Kitty running.')}`
-                : t('Off. Nothing is checked, queued or published until you switch it on.')}
+                : t('Off. No channel is checked, and none of their videos is queued or published, until you switch it on.')}
             </p>
           </div>
           <label className="inline-flex items-center gap-2 text-sm shrink-0">
@@ -687,6 +694,14 @@ export default function Watch({
           />
         ))}
       {!watches && !error && <p className="text-sm text-muted">{t('Loading…')}</p>}
+      <WatchedFolders
+        automation={status}
+        version={version}
+        woop={woop}
+        onChanged={() => void refresh()}
+        onOpenInStudio={onOpenInStudio}
+        onOpenCreator={onOpenCreator}
+      />
       {addingCampaign && (
         <AddCampaign
           addChannel={addCampaignChannel}

@@ -5,7 +5,7 @@ plugin in Awesome Clips Kitty, the catalog Clips Kitty's Marketplace reads,
 made from the plugin's folder and its git repository.
 
     python -m clipskitty_sdk listing FOLDER --section gaming/generic [--alias WORDS ...]
-                                     [--to EXISTING.yaml] [--out FILE]
+                                     [--to EXISTING.yaml] [--out FILE] [--open]
 
 In order, it:
 
@@ -22,8 +22,10 @@ In order, it:
    full commit, plus `tag: v{version}` when that tag points at the commit),
    or with --to adds this version to a listing that exists, refusing a
    version that is already listed;
-5. prints what to do next (NEXT): the pull request must carry the rebuilt
-   index.json and README.md, because CI fails one without them.
+5. prints what to do next (next_text): GitHub's own page for adding the file
+   to the catalog, with its name and text filled in (post_page). GitHub makes
+   the person's copy of the catalog there and helps them open the pull
+   request. --open opens that page in their browser.
 
 Read only: the only git commands it runs are ones that read (read_only), with
 optional locks off, so even `git status` writes nothing. It never pushes,
@@ -43,6 +45,7 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
+from urllib.parse import quote
 
 from . import devrun, samples, scaffold
 from .manifest import MANIFEST_FILE, line_marks, validate_folder, yaml_data
@@ -50,6 +53,11 @@ from .manifest import MANIFEST_FILE, line_marks, validate_folder, yaml_data
 # The catalog: the repository that holds it, and the folder a pipeline's listing goes in.
 CATALOG_REPOSITORY = "ColinGPT9/awesome-clips-kitty"
 CATALOG_FOLDER = "registry/pipelines"
+# GitHub's own pages for a new file in it and for changing one, and the longest link to give: Windows
+# opens no longer one, and only words in other alphabets come near it.
+NEW_FILE = f"https://github.com/{CATALOG_REPOSITORY}/new/main"
+CHANGE_FILE = f"https://github.com/{CATALOG_REPOSITORY}/edit/main"
+MAX_LINK = 2000
 # The catalog's own rules (plugins/catalog.py SECTION_RE and OFFICIAL_OWNERS, and
 # plugins/registry.py check_listing); tests/test_registry.py checks they match.
 SECTION_PATTERN = r"^[a-z0-9]+(-[a-z0-9]+)*(/[a-z0-9]+(-[a-z0-9]+)*)?$"
@@ -74,15 +82,25 @@ PLACEHOLDER = "the plugin still has the template's placeholder {word}: a catalog
 ALREADY_LISTED = "version {v} is already listed; a listed version never changes"
 NO_TAG = "no tag v{version} at this commit; the listing names the commit only"
 CHECK_SECTION = f"check that {{section}} is in registry/sections.yaml of {CATALOG_REPOSITORY}"
-NEXT = f"""Next, in a copy of {CATALOG_REPOSITORY}:
-  1. {{first}}
-  2. open a pull request with that one file.
+POST_NEW = f"""Next, post it to {CATALOG_REPOSITORY}:
+  1. open this page and sign in to GitHub. The file's name and text are filled in:
+     {{link}}
+     (If the page is empty: the name is {{where}}, the text is what {{file}} holds.)
+  2. press the green button there (Commit changes, or Propose changes). GitHub makes your own copy of the
+     list and helps you open a pull request with that one file."""
+POST_CHANGE = f"""Next, post it to {CATALOG_REPOSITORY}:
+  1. open this page, sign in to GitHub, and put what {{file}} holds in place of the text there:
+     {{link}}
+  2. press the green button there (Commit changes, or Propose changes). GitHub makes your own copy of the
+     list and helps you open a pull request with that one file."""
+IN_PLACE = f"""Next, in your copy of {CATALOG_REPOSITORY}, where the file is already {{where}}:
+  open a pull request with that one file."""
+NEXT = """{post}
 Its check builds the catalog with your file and says why if it is refused. Leave index.json and README.md
 alone: a job rebuilds both after the merge.
 Once that is done, Clips Kitty versions with the Marketplace see it after Check for new pipelines."""
-ADD_AS = "add this file as {where}"
-REPLACE = "put this file in place of {where}"
-IN_PLACE = "the file is already {where}"
+OPENED = "The page is open in your browser."
+NOT_OPENED = "Couldn't open a browser here: open the page above yourself."
 
 NO_GIT = "listing reads the plugin's git repository, and git isn't on PATH. Install Git, then run this again"
 NOT_A_REPOSITORY = ("{folder} isn't in a git repository: a listing names a commit of your plugin's GitHub "
@@ -473,15 +491,44 @@ def catalog_path(manifest: dict) -> str:
     return f"{CATALOG_FOLDER}/{manifest['id']}.yaml"
 
 
-def next_text(manifest: dict, target: Path, *, adding: bool) -> str:
+def post_page(manifest: dict, written: str, *, adding: bool) -> str:
+    """GitHub's page where the person posts the listing: a new file in the
+    catalog with its name and text filled in, or the edit page of a listing
+    that is there. Somebody who can't write to the catalog gets a copy of
+    their own from GitHub, and its help to open the pull request from it."""
+    where = catalog_path(manifest)
+    if adding:
+        return f"{CHANGE_FILE}/{where}"
+    page = f"{NEW_FILE}?filename={quote(where, safe='/')}"
+    filled = f"{page}&value={quote(written, safe='')}"
+    return filled if len(filled) <= MAX_LINK else page
+
+
+def in_place(manifest: dict, target: Path) -> bool:
+    """Whether the listing was written where it goes, in a copy of the catalog."""
+    where = tuple(catalog_path(manifest).lower().split("/"))
+    return tuple(p.lower() for p in Path(target).resolve().parts[-len(where):]) == where
+
+
+def next_text(manifest: dict, target: Path, written: str, *, adding: bool) -> str:
     """What to do after `listing`, as it prints it."""
     where = catalog_path(manifest)
-    parts = Path(target).resolve().parts
-    if tuple(p.lower() for p in parts[-len(where.split("/")):]) == tuple(where.lower().split("/")):
-        first = IN_PLACE.format(where=where)
+    if in_place(manifest, target):
+        post = IN_PLACE.format(where=where)
     else:
-        first = (REPLACE if adding else ADD_AS).format(where=where)
-    return NEXT.format(first=first)
+        post = (POST_CHANGE if adding else POST_NEW).format(
+            link=post_page(manifest, written, adding=adding), where=where, file=Path(target).name)
+    return NEXT.format(post=post)
+
+
+def _open(page: str) -> bool:
+    """Open a page in the person's own browser; False when there is none to open."""
+    import webbrowser
+
+    try:
+        return bool(webbrowser.open(page))
+    except (webbrowser.Error, OSError):
+        return False
 
 
 def _today() -> str:
@@ -512,10 +559,11 @@ def _same_file(a: Path, b: Path) -> bool:
 # ---- the command ---------------------------------------------------------------------------
 
 
-def run(folder, *, section: str | None = None, aliases=(), to=None, out=None, stdout=None, stderr=None,
-        today: str | None = None, git: str | None = None) -> int:
+def run(folder, *, section: str | None = None, aliases=(), to=None, out=None, open_page: bool = False,
+        stdout=None, stderr=None, today: str | None = None, git: str | None = None) -> int:
     """`listing`: check the plugin and its repository, write its listing (or
-    add this version to the one --to names), and say what to do next.
+    add this version to the one --to names), and say what to do next, with
+    the page to post it on; `open_page` opens that page in the browser.
     Returns the exit code: 0 written, 2 refused."""
     stdout = stdout or sys.stdout
     stderr = stderr or sys.stderr
@@ -559,5 +607,7 @@ def run(folder, *, section: str | None = None, aliases=(), to=None, out=None, st
     if to is None:
         print(f"note: {CHECK_SECTION.format(section=section)}", file=stderr)
     print(f"wrote {target}: {manifest['id']} {manifest['version']} at commit {where['commit'][:7]}", file=stdout)
-    print(next_text(manifest, target, adding=to is not None), file=stdout)
+    print(next_text(manifest, target, written, adding=to is not None), file=stdout)
+    if open_page and not in_place(manifest, target):
+        print(OPENED if _open(post_page(manifest, written, adding=to is not None)) else NOT_OPENED, file=stdout)
     return 0
