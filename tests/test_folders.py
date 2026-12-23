@@ -28,6 +28,7 @@ from server import automation, folders
 from sources.channel_feed import Channel, Readiness
 
 OLD = time.time() - 30 * 24 * 3600
+SECRET = "the-secret-of-the-apps-window"
 
 
 class Feed:
@@ -85,7 +86,7 @@ class Env:
         app = FastAPI()
         self.watcher = automation.install(
             app, db=self.db, worker=Worker(), broadcaster=Broadcaster(), options_from=dict, feed=Feed(),
-            clock=lambda: self.now, publisher=self.publisher, data_dir=self.data)
+            clock=lambda: self.now, publisher=self.publisher, data_dir=self.data, session_secret=SECRET)
         self.folders = self.watcher.folders
         self.folders._probe = fake_probe
         self.folders._is_open = lambda path: os.path.basename(path) in self.open
@@ -261,8 +262,27 @@ def test_a_growing_recording_waits_until_it_stops(env):
     assert env.clipped() == ["live"]
 
 
+def test_a_paused_recording_waits_however_long_the_pause_is(env):
+    """It grew, stands still, and OBS still has it: after a restart too."""
+    env.add()
+    env.put("game.mkv")
+    env.open.add("game.mkv")
+    env.look(2)
+    env.put("game.mkv", more="and on")
+    env.look(2)
+    env.put("short.mp4", seconds=30)
+    for _ in range(3):
+        env.look(60)  # a quarter of an hour each
+        assert env.status("game.mkv") == ("waiting_for_video", "")
+        assert env.status("short.mp4") == ("waiting_for_queue", folders.HOLD)
+        env.start()
+    env.open.clear()
+    env.settle()
+    assert env.clipped() == ["game"]
+
+
 def test_a_file_a_program_has_open_waits_and_after_ten_minutes_says_so(env):
-    """OBS paused: the file stands still, and OBS still has it."""
+    """Nothing was added to it since it was first seen: no recording."""
     env.add()
     env.put("paused.mkv")
     env.open.add("paused.mkv")
@@ -549,6 +569,49 @@ def test_a_recording_that_ran_when_the_folder_was_added_holds_the_rest(env, monk
     assert env.clipped() == ["replay"] and "running.mkv" in env.items(already_there=True)
 
 
+def test_a_file_another_program_keeps_open_holds_the_rest_for_ten_minutes(env, monkeypatch):
+    """An editor or a player has a video open that was already there."""
+    monkeypatch.setattr(folders, "WINDOWS", True)
+    monkeypatch.setattr(folders, "_volume", lambda path: "")
+    env.put("old.mkv")
+    env.open.add("old.mkv")
+    env.add()
+    env.put("one.mp4")
+    env.look(30)
+    assert env.jobs() == [] and env.status("one.mp4")[1] == folders.HOLD
+    env.look(20)
+    assert env.clipped() == ["one"]
+    env.finish_job()
+    env.put("old.mkv", more="and on")  # a paused recording after all
+    env.put("two.mp4")
+    env.look(60)
+    assert env.clipped() == ["one"] and env.status("two.mp4")[1] == folders.HOLD
+    env.open.clear()
+    env.settle()
+    assert env.clipped() == ["one", "two"]
+
+
+def test_a_folder_that_is_gone_holds_no_other_folder_back(env):
+    """Switched off and on again while its drive is away, with a copy that
+    was waiting for its turn."""
+    env.add()
+    second = env.dir.parent / "Second"
+    second.mkdir()
+    env.client.post("/automation/folders", json={"path": str(second)})
+    env.put("one.mkv")
+    for _ in range(6):
+        env.now += folders.LOOK_SECONDS
+        env.folders.tick()
+    assert env.run(lambda d: [r["state"] for r in d.watch_items()]) == ["waiting"]
+    env.dir.rename(env.dir.parent / "unplugged")
+    env.client.patch("/automation/watches/1", json={"enabled": False})
+    env.client.patch("/automation/watches/1", json={"enabled": True})
+    (second / "two.mkv").write_text("60 h264 1920x1080\ntwo", encoding="utf-8")
+    os.utime(second / "two.mkv", (OLD, OLD))
+    env.settle()
+    assert env.clipped() == ["two"]
+
+
 def test_one_recording_at_a_time(env):
     env.add()
     for n in range(3):
@@ -813,6 +876,31 @@ def test_nothing_in_the_folder_changes_even_when_downloads_are_deleted(env):
     assert list((env.data / "downloads").iterdir()) == []  # only the app's own copies
 
 
+def test_our_copy_goes_when_there_is_no_clip_to_ask_about(env):
+    """On "ask first" with no clips the page has no button to answer with."""
+    env.client.patch("/automation", json={"delete_sources": True})
+    env.add()
+    env.put("dull.mkv")
+    env.put("good.mkv")
+    env.settle()
+    env.finish_job()
+    env.settle()
+    good = env.jobs()[0]["video_id"]
+    env.finish_job()
+    env.run(lambda d: d.add_clip(good, 0, 30, 90, "hook"))
+    env.settle()
+    assert [i["publish_state"] for i in env.items().values()] == ["ask", "ask"]
+    assert [p.stem for p in (env.data / "downloads").iterdir()] == [good]  # this one still asks
+    env.run(lambda d: [d.delete_clip(c["id"]) for c in d.clips_for_video(good)])
+    again = env.run(lambda d: d.add_job("process", "{}", video_id=good))
+    env.settle()
+    assert (env.data / "downloads" / f"{good}.mp4").exists()  # being clipped again
+    env.run(lambda d: d.set_job(again, status="done"))
+    env.settle()
+    assert list((env.data / "downloads").iterdir()) == []
+    assert sorted(p.name for p in env.dir.iterdir()) == ["dull.mkv", "good.mkv"]
+
+
 def test_a_clip_exported_into_the_folder_is_not_clipped_again(env):
     env.add()
     own_files.note(env.put("My best clip.mp4"))
@@ -831,13 +919,22 @@ def test_a_clip_exported_just_before_the_app_closed_is_not_clipped_either(env):
 
 
 def test_a_web_page_can_not_clip_or_publish_a_recording(env):
+    """Nor one in a sandbox, which calls itself "null" as the app's window does."""
     env.put("private.mkv")
     env.add()
     item = env.items(already_there=True)["private.mkv"]["id"]
+    for origin in ("https://some-page.example", "null", "file://"):
+        for what in ("queue", "publish"):
+            got = env.client.post(f"/automation/items/{item}/{what}", headers={"Origin": origin})
+            assert got.status_code == 403, origin
+    window = {"Origin": "null", "X-Clips-Kitty-Session": SECRET}
+    assert env.client.post(f"/automation/items/{item}/queue", headers=window).status_code == 200
+
+
+def test_the_apps_window_shows_its_secret_for_a_recording():
+    api = (Path(folders.__file__).parents[1] / "ui/src/renderer/src/lib/api.ts").read_text(encoding="utf-8")
     for what in ("queue", "publish"):
-        got = env.client.post(f"/automation/items/{item}/{what}", headers={"Origin": "https://some-page.example"})
-        assert got.status_code == 403
-    assert env.client.post(f"/automation/items/{item}/queue", headers={"Origin": "file://"}).status_code == 200
+        assert f"/automation/items/${{id}}/{what}`, {{ method: 'POST', headers: await sessionHeaders() }}" in api
 
 
 def test_an_old_recording_is_published_however_many_came_after_it(env):
@@ -968,6 +1065,15 @@ def test_folders_that_are_refused(env, path, words):
 def test_the_same_folder_twice_is_one(env):
     assert env.add()["created"] is True
     assert env.add(path=str(env.dir) + os.sep)["created"] is False
+
+
+def test_a_vertical_live_folder_takes_the_vertical_copy(env):
+    env.add(options={"vertical_live": True})
+    env.put("live.mp4")
+    env.put("live-vert.mp4", size="1080x1920")
+    env.settle()
+    assert env.clipped() == ["live-vert"]
+    assert env.status("live.mp4") == ("skipped", folders.NOT_VERTICAL)
 
 
 def test_a_vertical_live_folder_leaves_landscape_recordings(env):

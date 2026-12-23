@@ -76,8 +76,8 @@ GONE = "It isn't in the folder any more."
 OURS = "Made by Clips Kitty."
 VERTICAL_COPY = "The vertical copy of a recording. Clip it yourself if you want this one."
 NOT_VERTICAL = "Not a vertical recording (this folder is set to Vertical Live)."
-STILL_OPEN = ("Another program still has this file open. If the recording is only paused, it is taken up "
-              "again when it goes on.")
+STILL_OPEN = ("Another program has this file open and nothing is being added to it. It is taken up when the "
+              "program lets go of it, or when a paused recording goes on.")
 TOO_LONG = ("The folder and file name are too long for Windows together. Give the file a shorter name, or "
             "move it to a folder higher up.")
 BROKEN = ("This file can't be opened as a video. The recording was probably cut off "
@@ -135,12 +135,20 @@ def refuse_campaigns(publish) -> None:
         raise HTTPException(400, _NO_CAMPAIGNS)
 
 
-def refuse_web_page(item, request: Request) -> None:
+def refuse_web_page(item, request: Request, session_secret: str) -> None:
     """A page in the person's browser can post here too, and must not get a
-    private recording clipped or published."""
+    private recording clipped or published. The app's own window calls itself
+    "null", and so does a website's page in a sandbox: the window shows its
+    session secret as well (plugins/session.py)."""
+    from plugins import session
     from server.projects_api import local_origin
 
-    if is_folder(item) and not local_origin(request.headers.get("origin"), request.headers.get("host")):
+    if not is_folder(item):
+        return
+    origin = request.headers.get("origin")
+    unnamed = (origin or "").strip().lower() in ("null", "file://")
+    if (not local_origin(origin, request.headers.get("host"))
+            or (unnamed and not session.matches(session_secret, request.headers.get(session.HEADER)))):
         raise HTTPException(403, "Only the app can do that with a recording.")
 
 
@@ -372,6 +380,7 @@ class _Seen:
     size: int
     mtime: int
     since: float  # when it was first seen like this
+    grew: bool = False  # it looked different before
     facts: dict | None = None
     probed_at: float = float("-inf")
 
@@ -396,7 +405,7 @@ class FolderWatcher(threading.Thread):
         self._wake = threading.Event()
         self._stop = threading.Event()
         self._seen: dict[int, _Seen] = {}          # item id -> its last looks
-        self._recording: dict[int, set[str]] = {}  # watch id -> known files being written now
+        self._recording: dict[int, dict[str, _Seen | None]] = {}  # watch id -> known files a program has open
         self._busy: dict[int, bool] = {}           # watch id -> something is being written there
         self._last: dict[int, dict] = {}           # watch id -> what the last look found
         self._looked: dict[int, float] = {}        # watch id -> the last look that worked
@@ -530,6 +539,8 @@ class FolderWatcher(threading.Thread):
 
     def _list(self, d, watch, there: dict, now: float) -> None:
         """Compare what is in the folder with what was known, in one write."""
+        from server.automation import watch_options
+
         watch_id = watch["id"]
         if not watch["last_ok_poll_at"]:
             self._drop_waiting(d, watch_id)
@@ -549,6 +560,7 @@ class FolderWatcher(threading.Thread):
             or (r["state"] not in ("new", "not_ready") and there[by_key[k]] != (r["file_size"], r["file_mtime"])))]
         if not (first or fresh or missing or changes):
             return
+        vertical = watch_options(watch).get("vertical_live")  # then the vertical copy is the one to clip
         added, touched = [], False
         with d.transaction():
             # A new name for a file already known: the size and time it had.
@@ -574,7 +586,7 @@ class FolderWatcher(threading.Thread):
                     self._add(d, watch, name, size, mtime, now, "skipped", f"A copy of {twin['file_name']}.")
                 elif own_files.is_own(os.path.join(watch["channel_key"], name)):
                     self._add(d, watch, name, size, mtime, now, "skipped", OURS)
-                elif _stem(name).endswith("-vert"):
+                elif _stem(name).endswith("-vert") and not vertical:
                     self._add(d, watch, name, size, mtime, now, "skipped", VERTICAL_COPY)
                 else:
                     self._add(d, watch, name, size, mtime, now, "new", "")
@@ -621,7 +633,7 @@ class FolderWatcher(threading.Thread):
                     d._write("UPDATE watch_items SET file_size = ?, file_mtime = ?, published_at = ? WHERE id = ?",
                              (size, mtime, mtime / 1e9, r["id"]))
                     if watch_id in self._recording:  # perhaps a recorder saving over it
-                        self._recording[watch_id].add(name)
+                        self._recording[watch_id][name] = _Seen(size, mtime, since=now, grew=True)
             if first:
                 d._write("UPDATE watches SET last_ok_poll_at = ? WHERE id = ?", (now, watch_id))
                 if volume:
@@ -652,6 +664,9 @@ class FolderWatcher(threading.Thread):
     def _add(self, d, watch, name: str, size: int, mtime: int, now: float, state: str, reason: str) -> None:
         from core.state import _now
 
+        if state == "new":
+            # As it is, not as listed: _finish tells by it whether it grew since.
+            size, mtime = _stat(os.path.join(watch["channel_key"], name)) or (size, mtime)
         stamp = _now()
         # The id a file goes by in the app depends on its size and time, so it
         # gets that one when it is finished. Until then, one of its own.
@@ -664,16 +679,29 @@ class FolderWatcher(threading.Thread):
 
     def _files_in_use(self, d, watch, there: dict) -> bool:
         """Whether a file that is already known is being written now: OBS was
-        recording when the folder was added, or when the app started."""
-        watch_id, path = watch["id"], watch["channel_key"]
-        names = self._recording.get(watch_id)
-        if names is None:
-            names = set(sorted(there, key=lambda n: there[n][1], reverse=True)[:NEWEST])
-        elif not names:
+        recording when the folder was added, or when the app started. One that
+        a program only keeps open, and that never grows, holds the others for
+        as long as a new one would (_finish)."""
+        watch_id, path, now = watch["id"], watch["channel_key"], self._clock()
+        known = self._recording.get(watch_id)
+        if known is None:
+            known = dict.fromkeys(sorted(there, key=lambda n: there[n][1], reverse=True)[:NEWEST])
+        elif not known:
             return False
-        writing = {n for n in names if n in there and self._written_now(os.path.join(path, n))}
-        self._recording[watch_id] = writing
-        return bool(writing)
+        still, busy = {}, False
+        for name, seen in known.items():
+            full = os.path.join(path, name)
+            if name not in there or not self._written_now(full):
+                continue
+            like = _stat(full) or there[name]
+            if seen is None or now < seen.since:  # the PC's clock was set back
+                seen = _Seen(*like, since=now, grew=bool(seen and seen.grew))
+            elif (seen.size, seen.mtime) != like:
+                seen = _Seen(*like, since=now, grew=True)
+            still[name] = seen
+            busy = busy or seen.grew or now - seen.since < GIVE_UP_SECONDS
+        self._recording[watch_id] = still
+        return busy
 
     def _written_now(self, full: str) -> bool:
         if WINDOWS:
@@ -713,7 +741,9 @@ class FolderWatcher(threading.Thread):
             if item["state"] == "not_ready":
                 continue
             if self._is_open(full):
-                if quiet >= GIVE_UP_SECONDS:
+                # One that grew since it was first listed is a paused recording,
+                # however long the pause, and after a restart too.
+                if quiet >= GIVE_UP_SECONDS and like == (item["file_size"], item["file_mtime"]):
                     self._cant_read(d, item, like, STILL_OPEN)
                 else:
                     writing = True
@@ -835,9 +865,12 @@ class FolderWatcher(threading.Thread):
                 self._set(d, item, reason=reason)
 
     def _one_under_way(self, d) -> bool:
+        """The recording before is not done. One of a folder that was switched
+        on again and has not been found since doesn't count (may_queue)."""
         return d.conn.execute(
             "SELECT 1 FROM watch_items i JOIN watches w ON w.id = i.watch_id LEFT JOIN jobs j ON j.id = i.job_id "
-            "WHERE i.platform = ? AND ((i.state = 'waiting' AND (w.enabled = 1 OR i.requested = 1)) "
+            "WHERE i.platform = ? AND ((i.state = 'waiting' "
+            "AND ((w.enabled = 1 AND w.last_ok_poll_at > 0) OR i.requested = 1)) "
             "OR (i.state = 'queued' AND j.status IN ('queued', 'running'))) LIMIT 1", (PLATFORM,),
         ).fetchone() is not None
 

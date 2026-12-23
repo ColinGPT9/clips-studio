@@ -1507,12 +1507,12 @@ export const api = {
   watchItems: (watchId: number, limit = 100) =>
     request<WatchItem[]>(`/automation/items?watch_id=${watchId}&limit=${limit}`),
   /** Clip a video the watch set aside (back catalogue, missed, too short). */
-  clipWatchItem: (id: number) =>
-    request<WatchItem>(`/automation/items/${id}/queue`, { method: 'POST' }),
+  clipWatchItem: async (id: number) =>
+    request<WatchItem>(`/automation/items/${id}/queue`, { method: 'POST', headers: await sessionHeaders() }),
   /** Publish with the watch's settings. Also the retry: only what is not
    *  already sent, or on its way, goes out. */
-  publishWatchItem: (id: number) =>
-    request<WatchItem>(`/automation/items/${id}/publish`, { method: 'POST' }),
+  publishWatchItem: async (id: number) =>
+    request<WatchItem>(`/automation/items/${id}/publish`, { method: 'POST', headers: await sessionHeaders() }),
   skipWatchItem: (id: number) =>
     request<WatchItem>(`/automation/items/${id}/skip`, { method: 'POST' }),
 
