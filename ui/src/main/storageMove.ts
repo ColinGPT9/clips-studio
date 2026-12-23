@@ -45,7 +45,8 @@ interface Deps {
   secret: string
   startChildren: () => void
   stopChildren: () => void
-  closeEditor: (waitMs: number) => Promise<void>
+  /** False: it is still there after the wait. */
+  closeEditor: (waitMs: number, longerMs: number) => Promise<boolean>
   editorExporting: () => Promise<boolean>
 }
 
@@ -275,8 +276,18 @@ async function move(target: string): Promise<Record<string, unknown>> {
     }
     blocker = powerSaveBlocker.start('prevent-app-suspension')
     // The editor saves and closes first, then the engine and Ollama stop
-    // (they would otherwise hold the files being copied).
-    await deps.closeEditor(10000).catch(() => undefined)
+    // (they would otherwise hold the files being copied). An editor that is
+    // still there could save after its files were copied: nothing is moved.
+    clearStaleCancel()
+    send('storage:progress', { phase: 'closing' })
+    const left = await deps.closeEditor(10000, 60000).catch(() => false)
+    const stopped = existsSync(join(home() ?? '', CANCEL_NAME)) // Stop, pressed during the wait
+    if (left === false || stopped) {
+      clearStaleCancel()
+      await resumeEngine()
+      return { result: 'stopped', reason: stopped ? 'cancelled' : 'editor_open' }
+    }
+    send('storage:progress', { phase: 'measure' })
     deps.stopChildren()
     let last: Record<string, unknown> = {}
     // The mover watches this process and stops before switching when it ends.

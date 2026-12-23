@@ -22,9 +22,9 @@ which differs per kind:
     models_page, settings   a download that carries on once started again
     make_again    lived only in this process: it has to be made again
 
-Work that is not a row anywhere (a thumbnail, an animation, an upload inside
-a request) is noted here with during() while it runs, in memory only: it is
-gone with the engine.
+Work that is not a row anywhere (a thumbnail, an animation, a voice-over, an
+upload inside a request) is noted here with during() while it runs, in memory
+only: it is gone with the engine.
 """
 
 from __future__ import annotations
@@ -46,8 +46,8 @@ _JOBS = {"process": "video", "render": "clip", "translate": "translation",
 
 @contextmanager
 def during(what: str, clip_ids: Iterable = (), *, after: str = "make_again") -> Iterator[None]:
-    """Note `what` ("upload", "thumbnail", "animation") as running until the
-    block ends, however it ends. `after` is the item's `next`."""
+    """Note `what` ("upload", "thumbnail", "animation", "voiceover") as running
+    until the block ends, however it ends. `after` is the item's `next`."""
     ids = [int(c) for c in clip_ids if str(c).isdigit()]
     with _lock:
         key = next(_ids)
@@ -57,6 +57,12 @@ def during(what: str, clip_ids: Iterable = (), *, after: str = "make_again") -> 
     finally:
         with _lock:
             _now.pop(key, None)
+
+
+def count(what: str) -> int:
+    """How many of `what` are noted as running now."""
+    with _lock:
+        return sum(1 for noted, _after, _ids in _now.values() if noted == what)
 
 
 def _clip_title(con, clip_id) -> str:

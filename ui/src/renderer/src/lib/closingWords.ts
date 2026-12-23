@@ -23,6 +23,7 @@ function closingWords(): Record<string, string> {
     thumbnail: t('The thumbnail for “{title}” is not finished.'),
     thumbnail_: t('A thumbnail is not finished.'),
     animation_: t('An animation is not finished.'),
+    voiceover_: t('A voice-over is not finished.'),
     export: t('The export of “{title}” is not finished.'),
     export_: t('An export is not finished.'),
     editor_export: t('The export of “{title}” in the editor is not finished.'),

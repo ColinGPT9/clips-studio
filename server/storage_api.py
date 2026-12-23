@@ -25,6 +25,7 @@ from fastapi import Depends, HTTPException, Query
 from pydantic import BaseModel
 
 from core import paths, storage_hold, storage_move
+from server import unfinished
 
 
 class FolderIn(BaseModel):
@@ -33,7 +34,8 @@ class FolderIn(BaseModel):
 
 def busy_list(db, *, data_dir, editor_lane=None) -> list[dict]:
     """What stopping the engine now would cut short, as [{"what", "count"}]:
-    jobs (running, or queued while the queue runs), uploads, model_download,
+    jobs (running, or queued while the queue runs), voiceover (one being
+    made, maybe with a paid voice), uploads, model_download,
     speech_download, exports, elsewhere (another engine on this folder).
     Empty when it is safe to stop. Posts scheduled for later are not here:
     the engine picks them up again when it starts."""
@@ -59,6 +61,9 @@ def busy_list(db, *, data_dir, editor_lane=None) -> list[dict]:
         d.close()
     if running + waiting:
         out.append({"what": "jobs", "count": int(running + waiting)})
+    voiceovers = unfinished.count("voiceover")
+    if voiceovers:
+        out.append({"what": "voiceover", "count": voiceovers})
     if uploads:
         out.append({"what": "uploads", "count": int(uploads)})
     try:
@@ -247,12 +252,13 @@ def _old_copy_bytes(journal: dict, home=None) -> int:
     copies = [c for c in [journal, *(journal.get("earlier") or [])]
               if c.get("target") and not storage_move.own_library(c)]
     stays = storage_move.shared_editor_folder(home, copies)
+    linked = storage_move.links_from(live, home) if live else ()
     for copy in copies:
         manifest = paths.read_json(Path(copy["target"]) / storage_move.MANIFEST_NAME) or {}
         for entry in manifest.get("files") or []:
             src = str(entry.get("src") or "")
-            if live and storage_move.in_use(src, live, home):
-                continue  # in a folder used now (a move back): never removed
+            if live and storage_move.in_use(src, live, home, linked):
+                continue  # in a folder used now (a move back, a link): never removed
             if stays is not None and storage_move.is_inside(src, stays):
                 continue  # another library's too: never removed
             try:
