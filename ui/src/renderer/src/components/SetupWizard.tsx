@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, errorText } from '../lib/api'
 import { isChecking, pullPercent, pullStep } from '../lib/modelPull'
+import { setupDownloads } from '../lib/setupDownloads'
 import { useEvents } from '../lib/useEvents'
 import { useEditorCover } from '../lib/editorCover'
 import { t } from '../lib/i18n'
 import { offlineReason } from '../lib/offlineReason'
-import type { ModelPull, Preflight, PreflightCheck, SystemStats } from '../lib/types'
+import type { ModelPull, ModelsInfo, Preflight, PreflightCheck, SystemStats } from '../lib/types'
 import OpenRouterPrompt from './OpenRouterPrompt'
+import LowMemoryPrompt from './LowMemoryPrompt'
 import ExistingFolderLink from './ExistingFolderLink'
 import GpuSpeechRow, { speechDownloading, speechSize, useGpuSpeech } from './GpuSpeechRow'
 
@@ -40,6 +42,7 @@ const LABEL: Record<string, string> = {
   transcription: 'Transcription',
   gpu: 'Graphics card',
   disk: 'Free space',
+  memory: 'Memory',
   voice: 'Voice'
 }
 
@@ -87,7 +90,7 @@ export default function SetupWizard({ onClose }: { onClose: () => void }): JSX.E
   const [step, setStep] = useState(0)
   const [pre, setPre] = useState<Preflight | null>(null)
   const [stats, setStats] = useState<SystemStats | null>(null)
-  const [rec, setRec] = useState<{ model: string; reason: string; first_pull?: string } | null>(null)
+  const [rec, setRec] = useState<ModelsInfo['recommended'] | null>(null)
   const [checking, setChecking] = useState(false)
   const [pullStatus, setPullStatus] = useState<string | null>(null)
   const [pullPct, setPullPct] = useState<number | null>(null)
@@ -145,6 +148,8 @@ export default function SetupWizard({ onClose }: { onClose: () => void }): JSX.E
     pre?.checks.find((c) => c.name === name)
   const ollamaOk = check('ollama')?.ok ?? false
   const modelOk = check('model')?.ok ?? false
+  // An online AI or the person's own local server: setup downloads no model.
+  const ownAi = check('ai')
 
   // A pull is server-side and survives this component, so "have we already
   // asked for one" is not something the render state can be trusted for —
@@ -279,14 +284,15 @@ export default function SetupWizard({ onClose }: { onClose: () => void }): JSX.E
   // The bundled AI runtime starts with the window and spends its first
   // seconds (longer after a driver update) looking at the graphics card
   // before it answers. One look as the window opens can land inside that, so
-  // keep looking while this step is open, for about three minutes; once it
+  // keep looking while the first page (which says how big the download is) or
+  // this step is open, for about three minutes; once it
   // answers, the download above starts by itself (#280).
   // A cloud AI has no ollama check, so there is nothing to wait for. Each
   // look runs the whole preflight, which can take longer than 5 s on a slow
   // laptop, so the next look waits for the last one to finish.
   const waitForOllama = pre === null || (check('ollama') !== undefined && !ollamaOk)
   useEffect(() => {
-    if (step !== 1 || !waitForOllama) return
+    if (step > 1 || !waitForOllama) return
     let tries = 0
     let stopped = false
     let timer: number | undefined
@@ -333,6 +339,11 @@ export default function SetupWizard({ onClose }: { onClose: () => void }): JSX.E
   // screen, the setup check's own "Speech-to-text model" row, which points to
   // Settings, is left out.
   const speechShown = (c: PreflightCheck, shown: boolean): boolean => !(shown && c.name === 'gpu_speech')
+  // Said in the OpenRouter prompt rather than again as a row. On the first
+  // page already: the next one starts the download, which somebody who takes
+  // OpenRouter instead does not need.
+  const lowMemory = check('memory')
+  const rowShown = (c: PreflightCheck, shown: boolean): boolean => c.name !== 'memory' && speechShown(c, shown)
   const next = (): void => {
     if (step === 1 && offerSpeech && speechTick && !speechDownloading(speech)) {
       void api
@@ -342,6 +353,18 @@ export default function SetupWizard({ onClose }: { onClose: () => void }): JSX.E
     }
     setStep((n) => n + 1)
   }
+
+  const downloads = setupDownloads(
+    {
+      modelThere: modelOk,
+      ownAi: !!ownAi,
+      model: recModel,
+      sizeGb: rec?.size_gb,
+      cardSpeech: offerSpeech && speech ? speechSize(speech) : '',
+      speechMissing: check('whisper')?.ok === false
+    },
+    t
+  )
 
   const steps = ['Welcome', 'Setting up', 'Ready']
 
@@ -382,9 +405,11 @@ export default function SetupWizard({ onClose }: { onClose: () => void }): JSX.E
                 is no subscription, and there is no limit on how many clips you make.
               </p>
               <p className="text-sm text-muted mt-3 leading-relaxed">
-                This takes about a minute. We&apos;ll check everything is installed, then pick
-                an AI model that suits your graphics card.
+                {t('We’ll check everything is installed, then pick an AI model that suits your graphics card.')}{' '}
+                {downloads.line}
               </p>
+              {downloads.also && <p className="text-sm text-muted mt-3 leading-relaxed">{downloads.also}</p>}
+              {lowMemory && !modelOk && <LowMemoryPrompt className="mt-3" check={lowMemory} onSetup={finish} />}
               <ExistingFolderLink />
             </>
           )}
@@ -407,6 +432,7 @@ export default function SetupWizard({ onClose }: { onClose: () => void }): JSX.E
               {(() => {
                 const vram = stats?.gpu?.vram_total ?? 0
                 const lowSpec = !!stats && (!stats.gpu || vram < 5.5 * 1024 ** 3)
+                if (lowMemory) return <LowMemoryPrompt className="mt-3" check={lowMemory} onSetup={finish} />
                 return (
                   <OpenRouterPrompt
                     className="mt-3"
@@ -458,9 +484,11 @@ export default function SetupWizard({ onClose }: { onClose: () => void }): JSX.E
                     <p className="text-sm font-semibold mt-1">
                       {modelOk
                         ? `✓ ${check('model')?.detail}`
-                        : `Downloading ${recModel ?? '…'}`}
+                        : ownAi
+                          ? `${ownAi.ok ? '✓ ' : ''}${ownAi.detail}`
+                          : `Downloading ${recModel ?? '…'}${downloads.size ? ` (${downloads.size})` : ''}`}
                     </p>
-                    <p className="text-xs text-muted mt-1 leading-relaxed">{rec?.reason ?? ''}</p>
+                    <p className="text-xs text-muted mt-1 leading-relaxed">{ownAi ? '' : (rec?.reason ?? '')}</p>
 
                     {!modelOk && pullStatus && (
                       <div className="mt-3">
@@ -515,7 +543,7 @@ export default function SetupWizard({ onClose }: { onClose: () => void }): JSX.E
                   )}
 
                   <div className="mt-4">
-                    {pre.checks.filter((c) => speechShown(c, offerSpeech)).map((c) => (
+                    {pre.checks.filter((c) => rowShown(c, offerSpeech)).map((c) => (
                       <CheckRow key={c.name} check={c} />
                     ))}
                   </div>
@@ -552,7 +580,7 @@ export default function SetupWizard({ onClose }: { onClose: () => void }): JSX.E
                     the app will tell you what it needs when you try to make a clip.
                   </p>
                   <div className="mt-4">
-                    {(pre?.checks ?? []).filter((c) => !c.ok && speechShown(c, !!speech?.offered)).map((c) => (
+                    {(pre?.checks ?? []).filter((c) => !c.ok && rowShown(c, !!speech?.offered)).map((c) => (
                       <CheckRow key={c.name} check={c} />
                     ))}
                   </div>

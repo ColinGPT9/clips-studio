@@ -350,7 +350,7 @@ function statusText(item: WatchItem): { text: string; tone: string } {
     case 'processing':
       return { text: 'Making clips', tone: 'text-accent' }
     case 'complete':
-      return { text: 'Clips made', tone: 'text-accent' }
+      return item.clips === 0 ? { text: 'No clips', tone: 'text-muted' } : { text: 'Clips made', tone: 'text-accent' }
     case 'failed':
       return { text: 'Failed', tone: 'text-error' }
     case 'cancelled':
@@ -392,18 +392,24 @@ function deliverySummary(item: WatchItem): {
   return [...by.values()]
 }
 
-function ItemRow({
+/** One video of a watched channel, or one recording of a watched folder
+ *  (`words` is what a recording's status is called). */
+export function ItemRow({
   item,
   busy,
   act,
-  onOpenInStudio
+  onOpenInStudio,
+  words
 }: {
   item: WatchItem
   busy: boolean
   act: (fn: () => Promise<unknown>) => Promise<void>
   onOpenInStudio?: (videoId: string) => void
+  words?: Partial<Record<WatchItem['status'], string>>
 }): JSX.Element {
-  const { text, tone } = statusText(item)
+  const known = statusText(item)
+  const tone = known.tone
+  const text = words?.[item.status] ?? known.text
   const clipUpdates = useClipUpdates()
   const deliveries = deliverySummary(item)
   const anyFailed = deliveries.some((d) => d.failed > 0 || d.skipped > 0)
@@ -415,16 +421,14 @@ function ItemRow({
   if (item.status === 'queued') {
     detail = item.queue_paused
       ? t('The queue is stopped. Press Start queue on the Queue page.')
-      : item.waiting_behind
-        ? `${item.waiting_behind} ${t('ahead of it')}`
-        : ''
+      : item.reason || (item.waiting_behind ? `${item.waiting_behind} ${t('ahead of it')}` : '')
   } else if (item.status === 'processing' && item.progress?.percent != null) {
     detail = `${item.progress.percent}% · ${item.progress.label ?? ''}`
   } else if (item.status === 'failed') {
     detail = item.retry_at
       ? `${t('Trying again at')} ${clockTime(item.retry_at)} (${t('retry')} ${item.retries + 1} ${t('of')} 2)`
       : item.details || ''
-  } else if (item.status === 'complete') {
+  } else if (item.status === 'complete' && item.clips !== 0) {
     detail = `${item.clips ?? 0} ${item.clips === 1 ? t('clip') : t('clips')}`
   }
 
@@ -433,13 +437,19 @@ function ItemRow({
     <div className="rounded-lg bg-raised/40 px-3 py-2 space-y-1.5">
       <div className="flex items-start gap-3 flex-wrap">
         <div className="min-w-0 flex-1">
-          <button
-            className="text-sm font-medium text-left hover:text-accent truncate max-w-full block"
-            title={item.url}
-            onClick={() => void window.studio?.openExternal(item.url)}
-          >
-            {item.title || item.video_id}
-          </button>
+          {item.url ? (
+            <button
+              className="text-sm font-medium text-left hover:text-accent truncate max-w-full block"
+              title={item.url}
+              onClick={() => void window.studio?.openExternal(item.url)}
+            >
+              {item.title || item.video_id}
+            </button>
+          ) : (
+            <span className="text-sm font-medium truncate max-w-full block" title={item.file}>
+              {item.file || item.title}
+            </span>
+          )}
           <p className="text-xs text-muted">
             {when ? relative(when) : ''}
             {item.platform === 'twitch_clips' && <span className="ml-2">
@@ -488,7 +498,7 @@ function ItemRow({
 
       {item.status === 'complete' && (
         <div className="text-xs space-y-1">
-          {item.publish_state === 'ask' && (
+          {item.publish_state === 'ask' && item.clips !== 0 && (
             <div className="flex items-center gap-2 flex-wrap">
               <span className="text-warn">{t('Ready to publish.')}</span>
               {clipUpdates.status?.enabled ? <>
@@ -529,9 +539,13 @@ function ItemRow({
             </span>
           )}
           {item.source_freed === 1 && (
-            <span className="text-muted block">{t('Download deleted to save space.')}</span>
+            <span className="text-muted block">
+              {item.platform === 'folder'
+                ? t('Clips Kitty’s own copy was deleted to save space. Your recording is untouched.')
+                : t('Download deleted to save space.')}
+            </span>
           )}
-          {item.publish_state === 'off' && deliveries.length === 0 && (
+          {item.publish_state === 'off' && item.clips !== 0 && deliveries.length === 0 && (
             <span className="text-muted">{t('Not published.')}</span>
           )}
           {item.publish_error && <p className="text-warn">{item.publish_error}</p>}

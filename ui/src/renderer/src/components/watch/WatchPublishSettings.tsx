@@ -103,6 +103,8 @@ export default function WatchPublishSettings({
   const [lookbackDays, setLookbackDays] = useState(watch.lookback_days ?? 7)
   const [maxPending, setMaxPending] = useState(watch.max_pending ?? 5)
   const clipWatch = watch.platform === 'twitch_clips'
+  // A folder of recordings: no Discord links, and nothing is "posted" or too short.
+  const folder = watch.platform === 'folder'
   const woop = useWoopAccounts()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -129,7 +131,7 @@ export default function WatchPublishSettings({
             .filter(Boolean),
           ai_hashtags: aiHashtags,
           footer,
-          discord_destination_id: discordDestination,
+          discord_destination_id: folder ? null : discordDestination,
           overrides,
           accounts
         },
@@ -181,9 +183,17 @@ export default function WatchPublishSettings({
           ))}
         </div>
         <p className="text-xs text-muted">{t(MODES.find((m) => m.id === mode)?.hint ?? '')}</p>
+        {folder && (
+          // Always there, not only once Automatic is on: a click here is saved at once.
+          <p className={`text-xs ${mode === 'auto' ? 'text-warn' : 'text-muted'}`}>
+            {t(
+              'Automatic posts every new video in this folder without asking you, even a private recording or an old video you move into it, and every recording you press Clip this on.'
+            )}
+          </p>
+        )}
       </div>
 
-      {destinations.length > 0 && (
+      {destinations.length > 0 && !folder && (
         <label className="block text-sm space-y-1">
           <span className="label block">{t('Send links to Discord')}</span>
           <select
@@ -349,7 +359,7 @@ export default function WatchPublishSettings({
         </>
       )}
 
-      <div className="flex gap-x-6 gap-y-3 flex-wrap items-end">
+      {!folder && <div className="flex gap-x-6 gap-y-3 flex-wrap items-end">
         <label className="text-sm space-y-1">
           <span className="label block">
             {t('If several videos were posted while Clips Kitty was not watching, clip')}
@@ -389,7 +399,7 @@ export default function WatchPublishSettings({
           <input type="number" min={1} max={100} className="input !w-24" value={maxPending}
             onChange={(e) => setMaxPending(Math.max(1, Math.min(100, Number(e.target.value) || 1)))} />
         </label>}
-      </div>
+      </div>}
 
       <div className="flex items-center gap-3">
         <span className="text-xs text-muted">

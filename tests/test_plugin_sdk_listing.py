@@ -21,6 +21,7 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
+from urllib.parse import parse_qs, quote, urlsplit
 
 import pytest
 
@@ -69,14 +70,26 @@ def main(job):
 if __name__ == "__main__":
     run(main)
 """
-NEXT = [
-    "Next, in a copy of ColinGPT9/awesome-clips-kitty:",
-    f"  1. add this file as registry/pipelines/{PLUGIN_ID}.yaml",
-    "  2. open a pull request with that one file.",
+WHERE = f"registry/pipelines/{PLUGIN_ID}.yaml"
+CATALOG = "https://github.com/ColinGPT9/awesome-clips-kitty"
+AFTER = [
     "Its check builds the catalog with your file and says why if it is refused. Leave index.json and README.md",
     "alone: a job rebuilds both after the merge.",
     "Once that is done, Clips Kitty versions with the Marketplace see it after Check for new pipelines.",
 ]
+GREEN_BUTTON = [
+    "  2. press the green button there (Commit changes, or Propose changes). GitHub makes your own copy of the",
+    "     list and helps you open a pull request with that one file.",
+]
+
+
+def next_lines(text: str, file: str = f"{NAME}.yaml") -> list[str]:
+    """What `listing` prints after it wrote a new listing holding `text`."""
+    return ["Next, post it to ColinGPT9/awesome-clips-kitty:",
+            "  1. open this page and sign in to GitHub. The file's name and text are filled in:",
+            f"     {CATALOG}/new/main?filename={WHERE}&value={quote(text, safe='')}",
+            f"     (If the page is empty: the name is {WHERE}, the text is what {file} holds.)",
+            *GREEN_BUTTON, *AFTER]
 
 
 def git(cwd, *args) -> str:
@@ -171,7 +184,8 @@ def test_listing_writes_the_catalog_format(repo, capsys):
         "id": PLUGIN_ID, "repository": GITHUB, "path": ".", "section": "gaming/generic",
         "aliases": ["word moments", "spoken"], "added": datetime.date(2026, 10, 7),
         "versions": [{"version": "1.0.0", "commit": commit}]}
-    assert out.splitlines() == [f"wrote {NAME}.yaml: {PLUGIN_ID} 1.0.0 at commit {commit[:7]}", *NEXT]
+    text = Path(f"{NAME}.yaml").read_text(encoding="utf-8")
+    assert out.splitlines() == [f"wrote {NAME}.yaml: {PLUGIN_ID} 1.0.0 at commit {commit[:7]}", *next_lines(text)]
     assert err.splitlines() == ["note: no tag v1.0.0 at this commit; the listing names the commit only",
                                 "note: check that gaming/generic is in registry/sections.yaml of ColinGPT9/awesome-clips-kitty"]
 
@@ -437,7 +451,7 @@ def test_listing_to_appends_a_version_and_refuses_a_duplicate(repo, capsys):
     assert yaml.safe_load(after)["versions"] == [{"version": "1.0.0", "commit": first},
                                                  {"version": "1.1.0", "commit": second, "tag": "v1.1.0"}]
     assert out.splitlines()[0] == f"wrote {path}: {PLUGIN_ID} 1.1.0 at commit {second[:7]}"
-    assert out.splitlines()[2] == f"  1. put this file in place of registry/pipelines/{PLUGIN_ID}.yaml"
+    assert out.splitlines()[3] == f"     {CATALOG}/edit/main/{WHERE}"  # the page of the listing that is there
     assert "check that" not in err  # the section is the listing's own
 
     # A listed version never changes.
@@ -467,7 +481,7 @@ def test_listing_to_keeps_the_rest_of_a_hand_written_listing(repo, capsys):
     after = path.read_bytes().decode("utf-8")
     assert after == text.replace("  date: 2026-09-01\r\n", f"  date: 2026-09-01\r\n- version: 1.2.0\r\n  commit: "
                                                          f"{third}\r\n")
-    assert out.splitlines()[2] == f"  1. the file is already registry/pipelines/{PLUGIN_ID}.yaml"
+    assert f"where the file is already {WHERE}:" in out.splitlines()[1]
 
     # Not another plugin's listing, nor one whose code is elsewhere.
     other = repo.root.parent / "other.yaml"
@@ -537,7 +551,9 @@ def test_listing_runs_no_git_command_that_writes(repo, capsys, monkeypatch):
     for node in ast.walk(tree):
         if isinstance(node, (ast.Import, ast.ImportFrom)):
             names = [a.name for a in node.names] if isinstance(node, ast.Import) else [node.module or ""]
-            assert not any(n.split(".")[0] in ("urllib", "http", "socket", "ssl", "requests") for n in names)
+            # urllib.parse only writes the link; the page is opened by the person's own browser.
+            assert not any(n.split(".")[0] in ("urllib", "http", "socket", "ssl", "requests") for n in names
+                           if n != "urllib.parse")
     callers = [f.name for f in ast.walk(tree) if isinstance(f, ast.FunctionDef)
                and any(isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name) and n.value.id == "subprocess"
                        and n.attr in ("run", "Popen", "call", "check_call", "check_output") for n in ast.walk(f))]
@@ -552,7 +568,7 @@ def test_listing_says_where_the_file_goes_and_who_rebuilds_the_index(repo, capsy
     code, out, err = _listing(capsys, NAME, "--section", "gaming/generic")
     assert code == 0, err
     text = "\n".join(out.splitlines()[1:])
-    assert text == "\n".join(NEXT)
+    assert text == "\n".join(next_lines(Path(f"{NAME}.yaml").read_text(encoding="utf-8")))
     assert "ColinGPT9/awesome-clips-kitty" in text and "clips-studio" not in text
     assert "build_registry_index.py" not in text
 
@@ -563,3 +579,72 @@ def test_listing_says_where_the_file_goes_and_who_rebuilds_the_index(repo, capsy
     for gone in ("with the file alone fails", "the updated `awesome-clips-kitty/index.json`", "In a copy of this repository"):
         assert gone not in docs, gone
     assert not (ROOT / "awesome-clips-kitty").exists(), "the catalog is its own repository, not a folder here"
+
+
+def test_listing_gives_the_page_to_post_on_and_opens_it_only_when_asked(repo, capsys, monkeypatch):
+    """The link is GitHub's own page for a new file in the catalog: what it
+    fills in is the listing, byte for byte. No browser opens by itself."""
+    opened = []
+    monkeypatch.setattr(listing, "_open", lambda page: opened.append(page) or True)
+    code, out, err = _listing(capsys, NAME, "--section", "gaming/generic", "--alias", "say & do = 100%", "+1 #2")
+    assert code == 0, err
+    (link,) = [line.strip() for line in out.splitlines() if line.strip().startswith("https://")]
+    page = urlsplit(link)
+    assert f"{page.scheme}://{page.netloc}{page.path}" == f"{CATALOG}/new/main"
+    assert parse_qs(page.query) == {"filename": [WHERE], "value": [Path(f"{NAME}.yaml").read_text(encoding="utf-8")]}
+    assert opened == [] and listing.OPENED not in out
+
+    code, out, err = _listing(capsys, NAME, "--section", "gaming/generic", "--out", "again.yaml", "--open")
+    assert code == 0, err
+    assert out.splitlines()[-1] == listing.OPENED and len(opened) == 1 and opened[0] in out
+    monkeypatch.setattr(listing, "_open", lambda page: False)
+    code, out, err = _listing(capsys, NAME, "--section", "gaming/generic", "--out", "third.yaml", "--open")
+    assert code == 0 and out.splitlines()[-1] == listing.NOT_OPENED, err
+
+
+def test_a_new_version_is_posted_on_the_listings_own_page(repo, capsys, monkeypatch):
+    opened = []
+    monkeypatch.setattr(listing, "_open", lambda page: opened.append(page) or True)
+    assert _listing(capsys, NAME, "--section", "gaming/generic")[0] == 0
+    repo.write_manifest(version="1.1.0")
+    repo.commit("1.1.0")
+    repo.push()
+    code, out, err = _listing(capsys, NAME, "--to", f"{NAME}.yaml", "--open")
+    assert code == 0, err
+    assert opened == [f"{CATALOG}/edit/main/{WHERE}"]
+    assert out.splitlines()[1:] == [
+        "Next, post it to ColinGPT9/awesome-clips-kitty:",
+        f"  1. open this page, sign in to GitHub, and put what {NAME}.yaml holds in place of the text there:",
+        f"     {opened[0]}", *GREEN_BUTTON, *AFTER, listing.OPENED]
+
+
+def test_a_listing_written_into_a_copy_of_the_catalog_needs_no_page(repo, capsys, monkeypatch):
+    monkeypatch.setattr(listing, "_open", lambda page: pytest.fail("opened a page"))
+    target = Path("catalog") / WHERE
+    target.parent.mkdir(parents=True)
+    code, out, err = _listing(capsys, NAME, "--section", "gaming/generic", "--out", str(target), "--open")
+    assert code == 0, err
+    assert "https://" not in out and f"where the file is already {WHERE}" in out
+
+
+def test_a_link_too_long_to_open_leaves_the_text_out(repo, capsys):
+    """Ten long aliases in another alphabet: percent signs triple them. The
+    file's name is still filled in, and the text says where the rest is."""
+    words = [f"{chr(0x3042 + i) * 38}" for i in range(10)]
+    code, out, err = _listing(capsys, NAME, "--section", "gaming/generic", "--alias", *words)
+    assert code == 0, err
+    (link,) = [line.strip() for line in out.splitlines() if line.strip().startswith("https://")]
+    assert link == f"{CATALOG}/new/main?filename={WHERE}"
+    assert f"the text is what {NAME}.yaml holds" in out
+
+
+def test_no_browser_to_open_is_not_a_crash(monkeypatch):
+    import webbrowser
+
+    def fails(*a, **k):
+        raise webbrowser.Error("no browser")
+
+    monkeypatch.setattr(webbrowser, "open", fails)
+    assert listing._open("https://github.com/") is False
+    monkeypatch.setattr(webbrowser, "open", lambda *a, **k: False)
+    assert listing._open("https://github.com/") is False

@@ -30,18 +30,23 @@ from llm.providers.base import LLMError
 # The Gemma 4 edge builds belong here, not off to one side. e2b and e4b are
 # built to run on ordinary local machines, which is precisely this audience —
 # treating them as exotic would be wrong.
+#
+# The last value is what a fresh download of the model is, in whole GB (1e9
+# bytes): the layers of its public manifest added up,
+# https://registry.ollama.ai/v2/library/<model>/manifests/<tag>, read on
+# 2026-12-21. Setup says it before it downloads. Change a model, change its size.
 RECOMMENDATIONS = [
     ("CPU / iGPU, no graphics card", "gemma3:4b",
-     "runs on the processor. Slower, but it works — and it is one of the three tested"),
+     "runs on the processor. Slower, but it works — and it is one of the three tested", 3),   # 3.35
     ("Under 6 GB VRAM, or an older PC", "gemma4:e2b",
-     "smallest edge build; made to run on modest hardware"),
+     "smallest edge build; made to run on modest hardware", 5),   # 4.59
     ("6 GB VRAM", "gemma4:e4b",
-     "the larger edge build, a step up from e2b at the same job"),
+     "the larger edge build, a step up from e2b at the same job", 7),   # 6.58
     ("8 GB VRAM", "gemma:7b",
-     "the model everything here was tested on, and the default in settings.yaml"),
+     "the model everything here was tested on, and the default in settings.yaml", 5),   # 5.01
     ("10-12 GB VRAM", "gemma3:12b",
-     "big quality jump for scoring, and tested here"),
-    ("16-24 GB VRAM", "gemma3:27b", "best local Gemma"),
+     "big quality jump for scoring, and tested here", 8),   # 8.16
+    ("16-24 GB VRAM", "gemma3:27b", "best local Gemma", 17),   # 17.41
 ]
 
 # NOTE ON TESTING, true of both tables: only gemma:7b, gemma3:4b and gemma3:12b
@@ -192,6 +197,12 @@ def _recommend_by_size(vram_gb: float | None) -> dict:
     }
 
 
+def download_gb(tag: str) -> int | None:
+    """What downloading a recommended model is, in whole GB; None for a model
+    the table doesn't list."""
+    return next((gb for _hardware, model, _note, gb in RECOMMENDATIONS if model == tag), None)
+
+
 def installed_models(host: str, timeout: float = 15) -> list[dict]:
     """Models currently pulled in Ollama: [{"name", "size_gb"}]."""
     response = requests.get(f"{host.rstrip('/')}/api/tags", timeout=timeout)
@@ -231,7 +242,7 @@ def installed_as(tag: str, installed: list[str]) -> str | None:
     # got the 27b whenever it was pulled second. RECOMMENDATIONS runs smallest
     # first, so the member taken is the one that runs on the most machines. A
     # family it doesn't list keeps Ollama's order.
-    for _hardware, recommended, _note in RECOMMENDATIONS:
+    for _hardware, recommended, _note, _gb in RECOMMENDATIONS:
         if recommended in family:
             return recommended
     return family[0] if family else None
@@ -283,7 +294,7 @@ def usable_model_in(configured: str, installed: list[str]) -> str | None:
     # Nothing selected that can be used, so pick for them rather than stopping.
     # Preferring the recommendation order means the choice matches what the
     # Models page would have suggested, instead of whatever Ollama lists first.
-    for _hardware, tag, _note in RECOMMENDATIONS:
+    for _hardware, tag, _note, _gb in RECOMMENDATIONS:
         name = installed_as(tag, installed)
         if name:
             return name

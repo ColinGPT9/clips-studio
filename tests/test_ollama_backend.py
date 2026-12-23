@@ -72,7 +72,7 @@ def test_a_model_that_cannot_think_gets_todays_request(monkeypatch, json_mode):
     assert _sent(calls) == _todays_request("llama3.1:8b", json_mode)
 
 
-@pytest.mark.parametrize("tag", [tag for _hardware, tag, _note in RECOMMENDATIONS
+@pytest.mark.parametrize("tag", [tag for _hardware, tag, _note, _gb in RECOMMENDATIONS
                                  if not tag.startswith("gemma4")])
 def test_the_models_setup_installs_are_left_alone(monkeypatch, tag):
     """The setup models that cannot think get today's request, without even an

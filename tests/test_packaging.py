@@ -10,6 +10,7 @@ Python package lying around, so excluding one from the bundle changes nothing
 locally and breaks the release.
 """
 
+import importlib.metadata
 import importlib.util
 import re
 import sys
@@ -263,6 +264,30 @@ def test_the_build_refuses_another_python():
     assert "python_problem" in main
 
 
+def test_the_build_refuses_an_old_node(monkeypatch):
+    from video.hyperframes import NODE_MIN
+
+    build = _build_installer()
+    assert build.NODE_MIN == NODE_MIN  # one number, HyperFrames' own
+    assert build.node_problem("v22.11.0\n") == (
+        "Node.js 22.19 or newer is needed to build Clips Kitty, and this PC has 22.11.0. "
+        "Install the current Node.js 22 LTS from https://nodejs.org, then build again.")
+    assert "this PC has unknown" in build.node_problem("")
+    for fine in ("v22.19.0\n", "v22.24.0", "v24.1.0"):
+        assert build.node_problem(fine) is None
+
+    # Both builds call check_tools before they freeze; --skip-ui does not skip it.
+    monkeypatch.setattr(build, "installed_node_version", lambda: "v22.11.0\n")
+    for skip_ui in (False, True):
+        with pytest.raises(SystemExit) as stop:
+            build.check_tools(skip_ui)
+        assert "Node.js 22.19 or newer is needed" in str(stop.value)
+    for script in ("build_installer.py", "build_msix.py"):
+        source = (ROOT / "scripts" / script).read_text(encoding="utf-8")
+        main = source[source.index("\ndef main("):]
+        assert main.index("check_tools(") < main.index("freeze_backend()"), script
+
+
 def test_ci_tests_the_sdk_on_clips_kittys_python():
     """CI's SDK (Windows) job runs the SDK's tests on the app's own Python."""
     yaml = pytest.importorskip("yaml")
@@ -273,6 +298,10 @@ def test_ci_tests_the_sdk_on_clips_kittys_python():
     versions = [step["with"]["python-version"] for step in job["steps"]
                 if str(step.get("uses", "")).startswith("actions/setup-python")]
     assert versions == [".".join(map(str, APP_PYTHON))]
+
+
+def _numbers(version: str) -> tuple[int, ...]:
+    return tuple(int(part) for part in version.split(".")[:3])
 
 
 def test_the_spec_bundles_quickjs_and_the_youtube_solver_scripts():
@@ -289,8 +318,10 @@ def test_the_spec_bundles_quickjs_and_the_youtube_solver_scripts():
     pinned = re.search(r"^yt-dlp-ejs==(\S+)", requirements, re.M)
     assert pinned, "yt-dlp-ejs is no longer pinned"
     # It must be the version this yt-dlp expects, or yt-dlp ignores the scripts.
+    # Only a yt-dlp the requirements allow has a say (an older one wants an older one).
+    floor = re.search(r"^yt-dlp>=(\S+)", requirements, re.M).group(1)
     info = importlib.util.find_spec("yt_dlp")
-    if info is not None:
+    if info is not None and _numbers(importlib.metadata.version("yt-dlp")) >= _numbers(floor):
         expected = (Path(info.origin).parent / "extractor" / "youtube" / "jsc" / "_builtin" / "vendor" / "_info.py")
         if expected.exists():
             version = re.search(r"VERSION = '([^']+)'", expected.read_text(encoding="utf-8")).group(1)

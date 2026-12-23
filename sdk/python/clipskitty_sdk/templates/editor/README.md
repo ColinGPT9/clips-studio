@@ -66,6 +66,7 @@ src/main.py            the plugin: Clips Kitty starts it with a job folder
 tests/test_main.py     its tests, on the sample's transcript and on a clip of their own
 LICENSE                your licence for the plugin
 TEMPLATE-LICENSE.txt   the MIT licence of the code that came from the template
+AGENTS.md              notes for AI coding assistants, for when you write the plugin with one
 ```
 
 The SDK's helpers and the job's contract: [SDK](https://github.com/ColinGPT9/clips-studio/blob/main/docs/developers/sdk.md). How finding, understanding, rating and suggesting edits fit together: [Steps](https://github.com/ColinGPT9/clips-studio/blob/main/docs/developers/steps.md).

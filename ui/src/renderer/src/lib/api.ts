@@ -92,6 +92,7 @@ import type {
   VoiceStatus,
   Watch,
   WatchItem,
+  WatchedFolder,
   WatchPlatform,
   WatchPublish,
   WatermarkConfig,
@@ -1486,6 +1487,8 @@ export const api = {
     id: number,
     patch: {
       enabled?: boolean
+      /** A watched folder's creator, "" for none. */
+      name?: string
       preset?: string
       options?: Partial<JobOptions> & { clear?: string[] }
       publish?: WatchPublish
@@ -1508,14 +1511,33 @@ export const api = {
   watchItems: (watchId: number, limit = 100) =>
     request<WatchItem[]>(`/automation/items?watch_id=${watchId}&limit=${limit}`),
   /** Clip a video the watch set aside (back catalogue, missed, too short). */
-  clipWatchItem: (id: number) =>
-    request<WatchItem>(`/automation/items/${id}/queue`, { method: 'POST' }),
+  clipWatchItem: async (id: number) =>
+    request<WatchItem>(`/automation/items/${id}/queue`, { method: 'POST', headers: await sessionHeaders() }),
   /** Publish with the watch's settings. Also the retry: only what is not
    *  already sent, or on its way, goes out. */
-  publishWatchItem: (id: number) =>
-    request<WatchItem>(`/automation/items/${id}/publish`, { method: 'POST' }),
+  publishWatchItem: async (id: number) =>
+    request<WatchItem>(`/automation/items/${id}/publish`, { method: 'POST', headers: await sessionHeaders() }),
   skipWatchItem: (id: number) =>
     request<WatchItem>(`/automation/items/${id}/skip`, { method: 'POST' }),
+
+  // ---- watched folders ----
+  // Settings, On/Off, removing and "look now" go through the watch's own calls above.
+
+  watchedFolders: () => request<WatchedFolder[]>('/automation/folders'),
+  addFolder: (body: {
+    path: string
+    publish: Partial<WatchPublish>
+    options: Partial<JobOptions>
+    export_folder: string
+  }) =>
+    request<WatchedFolder & { created: boolean }>('/automation/folders', {
+      method: 'POST',
+      body: JSON.stringify(body)
+    }),
+  folderRecordings: (id: number, alreadyThere: boolean, limit: number) =>
+    request<{ total: number; items: WatchItem[] }>(
+      `/automation/folders/${id}/recordings?already_there=${alreadyThere}&limit=${limit}`
+    ),
 
   // ---- Remote rendering (Settings -> Advanced settings) ----
   remoteRender: () => request<RemoteRenderState>('/remote-render'),
@@ -1775,6 +1797,8 @@ export interface PublishSyncResult {
   time_changed: number
   errors: number
   notes: string[]
+  /** The clips whose post was removed on a service, once per clip. */
+  removed_posts?: { clip_id: number; provider: string; title: string }[]
 }
 
 export interface WoopSpace {

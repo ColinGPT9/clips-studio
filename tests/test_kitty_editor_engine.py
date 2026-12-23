@@ -107,10 +107,44 @@ class Lib:
 # ---- finding the editor (E1) -------------------------------------------------------------------
 
 
-def test_the_editor_is_found_only_where_it_was_put(tmp_path, monkeypatch):
+def test_an_ordinary_test_run_has_no_editor():
+    """conftest.py: also on a PC where build/editor is filled."""
+    named = os.environ["CLIPS_KITTY_EDITOR_DIR"]
+    assert named
+    if Path(named).name == "no-editor-here":
+        assert not Path(named).exists() and binaries.editor_exe() is None
+
+
+def test_a_run_from_source_finds_the_editor_in_its_own_build_folder(tmp_path, monkeypatch):
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parent.parent / "scripts"))
+    import fetch_editor
+
+    assert binaries.CHECKOUT_EDITOR == fetch_editor.DEST                        # where the command puts it
+    built = tmp_path / "checkout" / "build" / "editor"
+    monkeypatch.setattr(binaries, "CHECKOUT_EDITOR", built)
     monkeypatch.delenv("CLIPS_KITTY_EDITOR_DIR", raising=False)
     monkeypatch.setattr(sys, "frozen", False, raising=False)
-    assert binaries.editor_dir() is None and binaries.editor_exe() is None      # a checkout has none
+    assert binaries.editor_dir() is None and binaries.editor_exe() is None      # the command was not run
+    built.mkdir(parents=True)
+    assert binaries.editor_dir() is None and binaries.editor_exe() is None      # the folder, but no program in it
+    (built / EXE_NAME).write_bytes(b"")
+    assert binaries.editor_dir() == built and binaries.editor_exe() == str(built / EXE_NAME)
+
+    # The variable, when set, is the only place looked in.
+    monkeypatch.setenv("CLIPS_KITTY_EDITOR_DIR", str(tmp_path / "elsewhere"))
+    assert binaries.editor_dir() is None
+    # An installed app never looks into a checkout.
+    monkeypatch.delenv("CLIPS_KITTY_EDITOR_DIR")
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "executable", str(tmp_path / "resources" / "backend" / "api.exe"))
+    assert binaries.editor_dir() is None
+
+
+def test_the_editor_is_found_only_where_it_was_put(tmp_path, monkeypatch):
+    monkeypatch.setattr(binaries, "CHECKOUT_EDITOR", tmp_path / "checkout" / "build" / "editor")
+    monkeypatch.delenv("CLIPS_KITTY_EDITOR_DIR", raising=False)
+    monkeypatch.setattr(sys, "frozen", False, raising=False)
+    assert binaries.editor_dir() is None and binaries.editor_exe() is None      # nothing was put there
 
     empty = tmp_path / "empty"
     empty.mkdir()

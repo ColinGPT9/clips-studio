@@ -41,6 +41,12 @@ versions the record names (`versions` in `config/vision-onnx.json`): keep torch
 at the version on the first line above and ultralytics at that version too
 (`pip install ultralytics==<recorded>`), or re-record with
 `--write-manifest` and rerun `scripts/gpu_parity.py` before committing.
+The speaker-detection model gets the same treatment from
+`scripts/export_talknet_onnx.py` (`talknet.onnx`, checked against
+`config/talknet-onnx.json`, needs `onnx` only); it is skipped when the TalkNet
+weights are not in `models/`. So does the game-sound model, from
+`scripts/export_panns_onnx.py` (`panns.onnx`, checked against
+`config/panns-onnx.json`).
 
 **The torch line goes first.** Installed after `requirements.txt`, it does
 nothing: ultralytics has already pulled the CPU-only torch from PyPI, and pip
@@ -65,7 +71,12 @@ the check on its own with `python scripts/check_release_deps.py`.
 the newest version the ranges allow, versions nobody has run the app on.
 Install the files as above, which raises only what is below a floor, and
 upgrade yt-dlp on its own: it is the one package that should always be newest,
-because sites change.
+because sites change. **yt-dlp and yt-dlp-ejs move together:** each yt-dlp asks
+for one exact yt-dlp-ejs and ignores any other, which breaks the YouTube
+cookies fallback. When a newer yt-dlp asks for another one, the build check
+stops and names it: change both lines in `requirements.txt`, then run
+`pip install -r requirements.txt -r requirements-build.txt` again and, as
+always after a pip install, the two onnxruntime lines.
 
 The front end is installed with `npm ci`, exactly as `ui/package-lock.json`
 says. After packing, the build checks that `resources/legal/` (LICENSE,
@@ -282,6 +293,9 @@ Check after publishing:
 - [ ] Payload, zip and feed file uploaded to Hugging Face; Web Setup on the
       GitHub release
 - [ ] Nothing over 2 GiB was attached to the GitHub release
+- [ ] `win32.clips-kitty-gemini.zip` attached to the GitHub release too
+      (`py scripts/build_gemini_extension.py` makes it in `release/`). Gemini CLI installs
+      from the newest release: without this file it downloads the setup program and fails
 - [ ] Tag matches `ui/package.json`
 - [ ] `VERSION` bumped in ColinGPT9/clips-kitty-web (`web/lib/content.ts`), and
       its `scripts/check_sync.py` passes

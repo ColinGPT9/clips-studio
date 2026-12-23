@@ -24,6 +24,7 @@ from pathlib import Path
 import pytest
 from fakes.doc_editor import old_shape, write_project
 
+from core import own_files
 from core.state import StateDB
 
 FAKE = Path(__file__).resolve().parent / "fakes" / "fake_kitty_editor.py"
@@ -232,8 +233,8 @@ def test_status_says_in_plain_words_when_the_editor_is_missing(env, monkeypatch,
     monkeypatch.delattr(sys, "frozen", raising=False)                # a run from source
     status = env.get("/editor/status").json()
     assert status["reason"] == "missing" and status["message"] == kitty_editor_api.SOURCE_MISSING
-    for words in ("zip", "release page", "unzip", "CLIPS_KITTY_EDITOR_DIR", "npm run dev"):
-        assert words in status["message"]
+    assert status["message"] == ("The editor is not set up in this copy. Run py scripts/fetch_editor.py in the "
+                                 "Clips Kitty folder, then start the app again.")
     r = env.get("/editor/launch")
     assert r.status_code == 503 and r.json()["detail"] == {"message": status["message"], "reason": "missing"}
     r = env.post("/editor/projects/open", {"kind": "clip", "clip_id": env.clip()})
@@ -870,6 +871,7 @@ def test_a_whole_videos_export_goes_to_the_export_folder(env):
                  {"file": "Friday stream.mp4", "export_folder": str(folder)})
     assert r.status_code == 200, r.text
     assert r.json()["result"] == "saved_to_folder"
+    assert own_files.is_own(r.json()["path"])  # a watched folder leaves it alone
     assert r.json()["file"] == f"Friday stream - {date.today().isoformat()}.mp4"
     # The Export sheet starts with the name the file will have (UX round).
     assert project["export_name"] == f"Friday stream - {date.today().isoformat()}"
