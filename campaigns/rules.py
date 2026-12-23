@@ -285,10 +285,10 @@ For each question give the number of the line that clearly says so, or 0 when no
 - sound_needed: must every clip have a given song or sound?
 - no_logo: are logos or watermarks forbidden?
 - one_only: do only clips from one given stream, episode or event count, or only from files they hand out?
-- draft_first: does a draft have to be sent in and approved before it is posted? (Being approved later, to be paid, is 0.)
 - apply: is it only for invited people, staff, or people who applied?
-Answer with JSON only: {{"logo_needed": 0, "sound_needed": 0, "no_logo": 0, "one_only": 0, "draft_first": 0, "apply": 0}}"""
-_KINDS = ("logo_needed", "sound_needed", "no_logo", "one_only", "draft_first", "apply")
+Answer with JSON only: {{"logo_needed": 0, "sound_needed": 0, "no_logo": 0, "one_only": 0, "apply": 0}}"""
+#: No draft_first here: the site says that itself, and AI models take "only approved videos count" for it.
+_KINDS = ("logo_needed", "sound_needed", "no_logo", "one_only", "apply")
 _SHAPE = {"type": "object", "additionalProperties": False, "required": list(_KINDS), "properties": {k: {"type": "integer"} for k in _KINDS}}
 
 

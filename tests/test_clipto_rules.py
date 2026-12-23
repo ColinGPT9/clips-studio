@@ -158,7 +158,7 @@ def test_followers_views_pay_and_subject_change_nothing():
 
 
 def said(**given):
-    return {"logo_needed": 0, "sound_needed": 0, "no_logo": 0, "one_only": 0, "draft_first": 0, "apply": 0, **given}
+    return {"logo_needed": 0, "sound_needed": 0, "no_logo": 0, "one_only": 0, "apply": 0, **given}
 
 
 def test_the_ai_gets_only_what_no_pattern_knows():
@@ -175,6 +175,12 @@ def test_an_ai_yes_needs_its_sentence():
     assert (read.cannot, read.sentence) == ("one_only", lines[1])
     for wrong in (9, -1, True, "2", None, [2]):
         assert rules.read(page(*lines), llm=Ai(said(one_only=wrong))) == rules.Rules()
+
+
+def test_a_draft_first_is_not_the_ais_to_say():
+    ai = Ai(said(draft_first=1))
+    assert rules.read(page("Only approved videos count toward the pool."), llm=ai) == rules.Rules()
+    assert "draft" not in ai.asked[0]
 
 
 def test_an_ai_no_proves_nothing():
