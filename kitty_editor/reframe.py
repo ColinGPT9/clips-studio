@@ -74,14 +74,12 @@ def candidate(opts: dict, config: dict, clip_path) -> bool:
     no colour look (the editor can't make it yet), and its file at hand.
     Whether its framing can be read is found out by framing_for."""
     from kitty_editor import fastbase
-    from video.filters import combined_chain
 
     if not clip_path or not Path(str(clip_path)).is_file():
         return False
     if not fastbase.plain_layout(opts, config):
         return False
-    filter_name = opts.get("filter") or (config.get("clips") or {}).get("filter") or "none"
-    return combined_chain(filter_name, opts.get("adjust")) == ""
+    return _no_look(opts, config)
 
 
 def framing_for(row, opts: dict, config: dict, source, clip_file, home, progress=None, compute: bool = True) -> dict:
@@ -404,6 +402,28 @@ def _two_people(row, opts: dict, config: dict, source, home, *, size: tuple, sta
     return out
 
 
+def _no_look(opts: dict, config: dict) -> bool:
+    """No colour look on the clip: the editor can't make one yet."""
+    from video.filters import combined_chain
+
+    return combined_chain(opts.get("filter") or (config.get("clips") or {}).get("filter") or "none",
+                          opts.get("adjust")) == ""
+
+
+def auto_of_two_people(opts: dict, config: dict) -> bool:
+    """Whether Auto on this clip can come from its Two people record: its
+    file has the boxes, so Auto's crop can't be read back from it."""
+    from core import modes
+
+    return modes.shows_two_people(opts) and _no_look(opts, config)
+
+
+def _as_auto(record: dict) -> dict:
+    """A Two people record as Auto alone: every shot framed as Auto."""
+    out = {k: v for k, v in record.items() if k not in ("auto", "captions_y")}
+    return {**out, **copy.deepcopy(record["auto"]), "boxes": [None] * len(record["auto"]["shots"])}
+
+
 def _look_again(source, config: dict, home, start: float, length: float) -> dict | None:
     """video/two_people.py's record for a stretch of the source."""
     from core.models import ClipCandidate
@@ -434,8 +454,18 @@ def prepare(kind: str, row, opts: dict, config: dict, source, home, *, size: tup
     """The lanes and the framing for "track" (Auto, from the source) or
     "two_boxes": (lanes, framing). Raises NotReframed for a track clip whose
     framing can't be read (it opens or changes as before)."""
+    from core import modes
+
     path = row["path"] if "path" in row.keys() else None
     clip_file = Path(path) if path else None
+    if kind == "track" and modes.shows_two_people(opts):
+        made = _two_people(row, opts, config, source, home, size=size, start=start, length=length, fps=fps) \
+            if auto_of_two_people(opts, config) else None
+        if made is None or not made.get("auto"):
+            raise NotReframed("the clip's Two people record has no Auto framing")
+        framing = _as_auto(made)
+        # One lane: every shot is Auto's, so nothing goes in the bottom box.
+        return [{**box_specs(*size)[0], "name": ""}], framing
     if kind == "track":
         framing = framing_for(row, opts, config, source, clip_file, home, progress=progress)
         return lane_specs(framing), framing
