@@ -137,6 +137,11 @@ export default function CliptoBox({
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const live = useRef(true)
+  // The browser is the same for every channel. Another one picked here and not
+  // signed in there would stop the channels that run, so it is put back.
+  const before = useRef<CliptoStatus['browser']>('')
+  const now = useRef<CliptoStatus | null>(null)
+  now.current = status
   useDialogFocus(box, onClose)
 
   const check = async (): Promise<void> => {
@@ -156,6 +161,7 @@ export default function CliptoBox({
         let seen = await clipto.status(5)
         while (live.current && looking(seen)) seen = await clipto.status(5)
         if (!live.current) return
+        before.current = seen.browser
         setStatus(seen)
         // Now, not at the first campaign: a PC that blocks this is noticed here.
         if (!seen.problem && !seen.window_open) await check()
@@ -166,6 +172,10 @@ export default function CliptoBox({
     return () => {
       live.current = false
       closed()
+      const left = now.current
+      if (before.current && left && left.browser !== before.current && !left.signed_in) {
+        void clipto.chooseBrowser(before.current).catch(() => undefined)
+      }
     }
   }, [watch.id])
 

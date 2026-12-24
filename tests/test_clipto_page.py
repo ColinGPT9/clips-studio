@@ -157,6 +157,19 @@ def test_a_pc_that_blocks_it_is_noticed_before_the_switch(world):
     assert world.db.get_watch(watch)["clipto"] == ""
 
 
+def test_a_browser_picked_and_left_without_signing_in_is_put_back():
+    """It is the same for every channel, so the ones that run would stop. The
+    box has no React test harness: read in its source, as test_ui_steps.py does."""
+    source = (UI / "components" / "watch" / "CliptoBox.tsx").read_text(encoding="utf-8")
+    left = source[source.index("live.current = false"):source.index("}, [watch.id])")]
+    assert "left.browser !== before.current && !left.signed_in" in left and "clipto.chooseBrowser(before.current)" in left
+
+
+def test_stop_on_the_queue_says_that_a_campaigns_next_video_still_runs():
+    source = (UI / "pages" / "Queue.tsx").read_text(encoding="utf-8")
+    assert "mining ? ` ${t(\"With Clipto Mining on, a campaign's next new video still runs by itself.\")}` : ''" in source
+
+
 def test_a_chosen_browser_that_was_uninstalled(world):
     world.woop()
     world.signed_in()

@@ -105,7 +105,9 @@ class Bridge:
     # ---- the engine's side ----------------------------------------------------------------------
 
     def _here(self) -> bool:
-        return self._seen_at is not None and self._clock() - self._seen_at <= SEEN_S
+        # While it does a job it doesn't ask for the next one, and a slow page takes longer than SEEN_S.
+        at_work = bool(self._current) and self._waiting is None and self._answer is None
+        return self._seen_at is not None and (at_work or self._clock() - self._seen_at <= SEEN_S)
 
     def status(self) -> dict:
         """What the desktop app last said about this PC: {here, installed,
