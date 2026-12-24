@@ -288,9 +288,9 @@ EDIT_CLAIM = re.compile(
 # A stretch it cuts again is no change (chat_tools.py CUT_ALREADY), and the new
 # length is left out: its times are still the ones the person asked in.
 # What the model writes after it is never shown.
-DONE_NOTE = ("Done in the editor so far: {done} If their last message asked for something more that is not in this list, "
-             "call the tools for that now. Never do anything they did not "
-             "ask for, and nothing twice. If it is all done, answer: Done.")
+DONE_NOTE = ('Their last message was: "{asked}" Done in the editor so far: {done} Compare the two. If they asked for something '
+             "more that is not in this list, call the tools for that now. Never do anything they did not ask for, and "
+             "nothing twice. If it is all done, answer: Done.")
 # "Split it at 10": there is no tool for it, and the model is told what to say
 # (chat_tools.py LINE_SPLIT). A reply with that key in it gets these words.
 SPLIT_KEY = re.compile(r"\bctrl\s*\+\s*b\b", re.IGNORECASE)
@@ -1373,7 +1373,8 @@ def _exchange(messages: list[dict], specs: list[dict], call_tool, ask, model_nam
                     told = True
                     entry["action"] = "done_note"
                     log_turn(log_dir, entry)
-                    messages.append({"role": "user", "content": DONE_NOTE.format(done=done_so_far(steps, editing))})
+                    messages.append({"role": "user", "content": DONE_NOTE.format(
+                        done=done_so_far(steps, editing), asked=" ".join(str(last_user.get("content") or "").split())[:500])})
                     continue
                 entry["action"] = "edit_reply"
                 log_turn(log_dir, entry)

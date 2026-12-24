@@ -371,7 +371,8 @@ def test_a_cut_keeps_the_linked_pieces_together_and_the_models_path_is_ignored(d
 @pytest.mark.parametrize(("args", "left", "said"), [
     ({"to": 3}, [(0, 17)], "0-3"), ({"from": 15}, [(0, 15)], "15-20"), ({"from": 0, "to": 3}, [(0, 17)], "0-3"),
     ({"from": 15, "to": 60}, [(0, 15)], "15-20"), ({"from": "4", "to": "9.5"}, [(0, 4), (4, 10.5)], "4-9.5"),
-    ({"from": None, "to": 3}, [(0, 17)], "0-3")])
+    ({"from": None, "to": 3}, [(0, 17)], "0-3"), ({"from": -5}, [(0, 15)], "15-20"),
+    ({"from": -5, "to": -2}, [(0, 15), (15, 2)], "15-18")])
 def test_a_stretch_goes_and_the_rest_closes_up(desk, args, left, said):
     edits, screen = desk()
     edits.call("cut_out", args)
@@ -417,7 +418,7 @@ def test_a_cut_after_a_speed_change_is_still_in_the_times_from_before_it(desk):
     ({"from": 40, "to": 44}, "The video ends at 20 s, so nothing was cut from 40 s."),
     ({"from": 20}, "The video ends at 20 s, so nothing was cut from 20 s."),
     ({"from": 4, "to": 4.02}, "From 4 to 4.02 s is shorter than one picture of the video, so it wasn't cut."),
-    ({"from": -5}, "Times count from the start of the video, which is 20 s long. Nothing was cut."),
+    ({"from": -25}, "The video is only 20 s long, so nothing was cut."),
     ({"from": "the start", "to": 3}, chat_tools.NOT_SECONDS_PLAIN), ({"from": True}, chat_tools.NOT_SECONDS_PLAIN),
     ({"from": float("nan")}, chat_tools.NOT_SECONDS_PLAIN)])
 def test_a_stretch_that_makes_no_sense_is_refused_before_anything_is_split(desk, args, said):

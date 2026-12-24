@@ -77,7 +77,8 @@ CUT_TOOL = {
     "description": (
         "Cuts one stretch out of the open video: what lies between from and to goes, the rest stays and closes up. "
         "Both are seconds of the whole video as it was when the person asked, also after another cut. Leave out from "
-        "to cut from the start; leave out to to cut to the end. For two stretches call it twice. To keep only 10 to 15 "
+        "to cut from the start; leave out to to cut to the end. For the last 5 seconds send only from -5: a time below 0 "
+        "counts from the end. For two stretches call it twice. To keep only 10 to 15 "
         "call it twice: once with to 10, once with from 15."),
     "inputSchema": {"type": "object", "properties": {
         "from": {"type": "number", "description": "Where the stretch that goes starts, in seconds."},
@@ -104,12 +105,14 @@ NOTHING_LEFT_PLAIN = "Together the cuts would have left nothing of the video, so
 HALF_BACK = "The cuts were taken back only in part. Press Ctrl+Z in the editor until the video is as it was."
 NOT_SECONDS = "from and to are seconds, as plain numbers."
 NOT_SECONDS_PLAIN = "The times to cut weren't clear, so nothing was cut."
-BEFORE_START = "Times count from the start of the video, which is {end} s long. Nothing was cut."
+TOO_LONG = "The video is only {end} s long, so nothing was cut."
 BACKWARDS = "A stretch can't end at {b} s when it starts at {a} s, so it wasn't cut."
 CUT_PAST_END = "The video ends at {end} s, so nothing was cut from {a} s."
 TOO_SHORT = "From {a} to {b} s is shorter than one picture of the video, so it wasn't cut."
 HOLE = ("The video has an empty stretch between its pieces from {a} to {b} s, so AI Chat can't cut there. You can do it by "
         "hand in the editor.")
+# With the answer to a cut, for the model.
+CUT_TIMES = "still those from before the cut"
 CUT_ALREADY = "Nothing to change: that stretch is cut out already."
 NOT_CUT_WHOLE = "Nothing was cut. {why}"
 BENT = ("The speed wasn't changed: the video plays at a changing speed there, and some captions would no longer fit it. You "
@@ -459,8 +462,11 @@ class Window:
             raise No(NO_PICTURE)
         whole = max(_end(c) for c in main_pieces(self.first))
         a, b = _seconds(start, 0.0), _seconds(end, whole)
+        # The last 5 seconds as -5: gemma4:e4b wrote the sum itself ("21.9 - 5")
+        # into its call, which Ollama then could not read.
+        a, b = (whole + t if t < 0 else t for t in (a, b))
         if a < 0 or b < 0:
-            raise No(BEFORE_START.format(end=_n(whole)))
+            raise No(TOO_LONG.format(end=_n(whole)))
         if a >= whole - 0.001:
             raise No(CUT_PAST_END.format(end=_n(whole), a=_n(a)))
         if b <= a:
@@ -1177,9 +1183,9 @@ class Edits:
             return window.landed, {"said": window.landed, "stop": True}
         window.ran.add(CUT)
         window.uncut = window.uncut or uncut
-        done = {"done": f"{_n(_seconds(given.get('from'), 0.0))} to "
-                        f"{_n(_seconds(given.get('to'), max(_end(c) for c in main_pieces(window.first))))} s is cut out.",
-                "times": "still those from before the cut"}
+        whole = max(_end(c) for c in main_pieces(window.first))
+        asked = [t + whole if t < 0 else t for t in (_seconds(given.get("from"), 0.0), _seconds(given.get("to"), whole))]
+        done = {"done": f"{_n(asked[0])} to {_n(min(asked[1], whole))} s is cut out.", "times": CUT_TIMES}
         return json.dumps(done, separators=(",", ":"), ensure_ascii=False), {"said": SAID_BY[CUT]}
 
     def steps(self) -> int:
