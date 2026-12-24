@@ -43,11 +43,12 @@ themselves.
   bursts, scene cuts, motion, on-screen reactions.
 - **Reframes** to 9:16 with YOLO pose tracking and active-speaker detection, so
   the person talking stays in shot and it cuts between speakers rather than
-  zooming out to hold both.
+  zooming out to hold both. "Two people" keeps both on screen, one above the
+  other.
 - **Frames matches and game streams**: a soccer match or a basketball game
   follows the ball, a basketball shot with the rim in the picture (the Sports
   toggle); Gaming / Reaction puts the webcam and the game together in one
-  of eleven layouts; a stream that was 9:16 all along keeps its own layout
+  of twelve layouts; a stream that was 9:16 all along keeps its own layout
   (Vertical Live).
 - **Watches channels**: new videos on a YouTube, Twitch or Kick channel are
   spotted (YouTube's through its RSS feed) and clipped by themselves.

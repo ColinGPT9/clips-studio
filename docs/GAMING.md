@@ -122,7 +122,7 @@ on the video's own frames before any processing starts. Tick **Gaming /
 Reaction** on a video in the Generate bar (a YouTube, Twitch or Kick link, or a
 file) and **Choose a layout** opens:
 
-- **Layouts**: the eleven cards, each a live miniature of this frame;
+- **Layouts**: the twelve cards, each a live miniature of this frame;
 - **the frame**, with a box for each thing the layout uses (Webcam, Game, Game
   UI, Webcam 2), already on it when it opens, as in StreamLadder: drag a box
   to move it, any of its eight handles to resize it. Boxes snap to the frame's
