@@ -1,7 +1,7 @@
 """Vyro's public list and what a brief says, on the engine's side
 (campaigns/vyro.py, campaigns/lookup.py), against its stand-in: which
-campaigns are open and whose they are, what to put on a clip and its post,
-what can't be done, and that somebody who uses one site never asks the other.
+campaigns are open and whose they are, what goes into the caption, that the
+campaign's rules change nothing else, and that somebody who uses one site never asks the other.
 Creators, brands and pages are invented."""
 
 from __future__ import annotations
@@ -44,12 +44,11 @@ class World:
         self.read.append(id)
         c = self.vyro.campaigns[id]
         assert name == c["title"]
-        lines, links, heads = [name, c["brand"]], [], [name]
+        lines, links = [name, c["brand"]], []
         for label, said in c["brief"]:
             lines += [label, *said]
-            heads.append(label)
             links += [{"url": s, "text": s, "under": label.lower()} for s in said if s.startswith("https://")]
-        return {"joined": False, "lines": lines, "links": links, "heads": heads, "icons": c["icons"] if c["named"] else []}
+        return {"joined": False, "lines": lines, "links": links, "icons": c["icons"] if c["named"] else []}
 
     def find(self, who=MOON, places=PLACES, **more):
         return self.look.find(self.db, who, places, inside=self.inside, **more)
@@ -132,7 +131,7 @@ def test_an_empty_board_is_not_a_changed_one():
 
 def test_a_title_says_where_it_may_be_posted():
     assert [vyro.in_title(t) for t in ("A (YT only)", "A (IG & TT)", "A (TikTok, Reels and X)", "A (US audience)", "A", "A (Part 2)")] == \
-        [["youtube"], ["instagram", "tiktok"], ["tiktok", "instagram"], [], [], []]
+        [["youtube"], ["instagram", "tiktok"], ["tiktok", "instagram", "x"], [], [], []]
 
 
 def test_locked_or_gone_is_not_open_and_can_come_back(world):
@@ -191,55 +190,51 @@ def test_whose_campaign_it_is(world):
 def test_this_very_video_counts_only_as_what_to_use(world):
     link, title = "https://youtu.be/abcdefghijk", "Moonpetal x Brindle Fox"
     [fit] = world.one(("Content to use", [link]), title=title).fits
-    assert fit.match.why == "video" and not fit.rules.cannot
+    assert fit.match.why == "video"
     assert world.one(("Content brief", ["An example of a good clip", link]), title=title).fits == []
 
 
-@pytest.mark.parametrize("content,reason", [
-    ([CHANNEL], ""), (["https://www.twitch.tv/moonpetal"], ""), (["https://drive.google.com/x", CHANNEL], ""),
-    (["https://drive.google.com/drive/folders/x"], "one_only"), (["https://www.youtube.com/watch?v=otherothers"], "one_only")])
-def test_only_what_the_brief_hands_out(world, content, reason):
-    answer = world.one(("Content brief", ["Clip Moonpetal's best moments."]), ("Content to use", content))
-    assert answer.reason == reason and bool(answer.fits) is not bool(reason)
+# ---- what a brief changes, and what it doesn't -------------------------------------------------------------------
 
 
-# ---- the rules --------------------------------------------------------------------------------------------------
-
-
-def test_what_goes_on_the_clip_and_the_post(world):
-    [fit] = world.one(("Platforms", []), ("Video length", ["15 seconds"]), ("Hashtags", ["#moonpetal", "#nightclips", "#ad"]),
-                      ("Disclosure", ["Hashtag #VyroPartner"]), ("Content brief", ["Mention @moonpetal in the caption."]),
-                      ("Content to use", [CHANNEL])).fits
+def test_the_words_for_the_caption(world):
+    [fit] = world.one(("Platforms", []), ("Hashtags", ["#moonpetal", "#nightclips", "#ad"]), ("Disclosure", ["Hashtag #VyroPartner"]),
+                      ("Caption", ["@moonpetal in every one"]), ("Content to use", [CHANNEL])).fits
     # Vyro takes no post without its own hashtag, so that is the first.
-    assert fit.rules.hashtags == ["VyroPartner", "moonpetal", "nightclips"] and fit.rules.min_s == 15 and fit.rules.max_s == 0
-    assert fit.rules.mention == "@moonpetal" and fit.campaign.platforms == ["youtube", "tiktok"]
+    assert fit.rules == rules.Rules(["VyroPartner", "moonpetal", "nightclips"], "@moonpetal")
     facts = json.loads(json.dumps(fit.facts()))
     assert facts["platforms"] == ["youtube", "tiktok"] and facts["pool"] is False and fit.campaign.rates == {"youtube": 100, "tiktok": 100}
-    # Also when the brief never says it.
+    # Also when the brief never says it, and on top of five of the campaign's.
     assert world.one(("Content to use", [CHANNEL])).fits[0].rules.hashtags == ["VyroPartner"]
-    five = [f"#tag{n}" for n in range(8)]
-    assert len(world.one(("Hashtags", five), ("Content to use", [CHANNEL])).fits[0].rules.hashtags) == 6
+    eight = [f"#tag{n}" for n in range(8)]
+    assert len(world.one(("Hashtags", eight), ("Content to use", [CHANNEL])).fits[0].rules.hashtags) == 6
+    # The other site's campaigns never get it.
+    assert rules.read(sites.Campaign("11111111-2222-4333-8444-555555555555", rules=["Use #moon"])).hashtags == ["moon"]
 
 
-def test_one_line_with_its_label_reads_the_same():
-    page = {"lines": ["Moonpetal Clips", "Video length: 20 seconds", "Hashtags: #moon", "Clip the streams."], "links": []}
-    c = vyro.campaign("moon-clips-Ab_-1234", "Moonpetal Clips", {}, page)
-    assert c.settings["min_s"] == 20 and c.platforms == list(vyro.PLACES) and c.rates == {}
-    assert rules.read(c).hashtags == ["moon"]
+@pytest.mark.parametrize("brief", [
+    ("Video length", ["45 seconds"]), ("Audio", ["Use the official sound", "https://www.tiktok.com/music/night-1"]),
+    ("Disclosure", ["Native platform label"]), ("Content to use", ["https://drive.google.com/drive/folders/x"]),
+    ("Content to use", ["https://www.youtube.com/watch?v=otherothers"]), ("Rules", ["Put our logo on every clip.", "US viewers only."])])
+def test_a_campaigns_rules_are_the_persons_own(world, brief):
+    """None of them passes a campaign over or changes a thing."""
+    ask = ("Content brief", ["Clip Moonpetal's best moments."])
+    [plain], [fit] = world.one(ask).fits, world.one(ask, brief).fits
+    assert fit.rules == plain.rules and fit.campaign.platforms == plain.campaign.platforms and fit.campaign.settings == {}
+    assert {**fit.facts(), "created": 0} == {**plain.facts(), "created": 0}
+
+
+def test_where_it_can_be_posted(world):
+    theirs = ("Content to use", [CHANNEL])
+    assert world.one(theirs, icons=()).fits[0].campaign.platforms == list(vyro.PLACES)     # none named: any of them
+    assert world.one(theirs, icons=("X", "YouTube"), places=["x"]).fits[0].campaign.platforms == ["x", "youtube"]
+    assert world.one(theirs, title="Moonpetal Clips (YT only)").fits[0].campaign.platforms == ["youtube"]
+    assert world.one(theirs, places=["facebook"]).reason == "places"
+
+
+def test_a_brief_that_isnt_there():
     with pytest.raises(ValueError):
         vyro.campaign("moon-clips-Ab_-1234", "Moonpetal Clips", {}, {"lines": ["Moonpetal Clips"]})
-
-
-@pytest.mark.parametrize("brief,places,reason,left", [
-    ([("Disclosure", ["Native platform label"])], PLACES, "", ["tiktok"]),
-    ([("Disclosure", ["Native platform label"])], ["youtube"], "label", None),
-    ([("Audio", ["Use the official sound", "https://www.tiktok.com/music/night-1"])], PLACES, "", ["youtube"]),
-    ([("Audio", ["https://www.instagram.com/reels/audio/123/"])], ["instagram"], "sound_needed", None),
-    ([], ["facebook", "x"], "places", None)], ids=["label", "label, no tiktok", "sound", "sound, no youtube", "places"])
-def test_what_a_place_cant_do_is_left_out(world, brief, places, reason, left):
-    answer = world.one(*brief, ("Content to use", [CHANNEL]), places=places)
-    assert answer.reason == reason and (answer.fits[0].campaign.platforms if answer.fits else None) == left
-    assert not reason or rules.REASONS[reason]
 
 
 # ---- reading a brief ------------------------------------------------------------------------------------------------
@@ -259,10 +254,14 @@ def test_a_brief_is_read_once_an_hour_and_only_for_a_hit(world):
     answer = world.look.find(world.db, MOON, PLACES)
     assert (answer.state, answer.reason) == ("later", "signed_out")
 
-    def offline(_id, _name):
-        raise Unreachable("offline")
+    world.look.refresh(world.db)
+    for why, state in (("offline", "later"), ("region", "none")):
+        def fails(_id, _name, why=why):
+            raise Unreachable(why)
 
-    assert world.look.find(world.db, MOON, PLACES, inside=offline).reason == "offline"
+        answer = world.look.find(world.db, MOON, PLACES, inside=fails)
+        assert (answer.state, answer.reason) == (state, why)
+    assert rules.REASONS["region"]
 
 
 def test_vyros_campaigns_never_push_out_or_doubt_the_other_sites(world):

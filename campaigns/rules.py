@@ -14,6 +14,7 @@ import re
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 
+from campaigns import sites, vyro
 from campaigns.sites import LONGEST, Campaign, ReachPage
 
 #: Why a campaign is passed over, in the words the page shows (through t()).
@@ -26,7 +27,6 @@ REASONS = {
     "places": "It doesn't take the places you post to.",
     "not_there": "It isn't on Content Rewards.",
     "region": "It isn't open where you live.",
-    "label": "Clips need the platform's own ad label.",
 }
 #: A longer sentence is cut here: some patterns take far longer on a long one.
 SENTENCE = 600
@@ -123,6 +123,8 @@ def read(campaign: Campaign, reach: ReachPage | None = None, *, name: str = "", 
     for tag in rules.hashtags:
         first.setdefault(tag.casefold(), tag)
     rules.hashtags = [tag for low, tag in first.items() if low != "ad"][:5]      # every campaign post says #ad already
+    if sites.site_of(campaign.uuid) == sites.VYRO:
+        rules.hashtags = vyro.hashtags(rules.hashtags)
     return rules
 
 

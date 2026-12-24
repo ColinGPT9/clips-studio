@@ -173,7 +173,6 @@ def test_the_brief_is_read_and_it_joins_once(world, page):
     assert not any("notthisone" in line or "Beside it" in line for line in read["lines"])
     assert {"url": "https://www.youtube.com/@moonpetal", "text": "https://www.youtube.com/@moonpetal", "under": "content to use"} in read["links"]
     assert read["icons"] == ["YouTube", "TikTok"]
-    assert [h.lower() for h in read["heads"]] == [c["now"].lower(), "platforms", "content brief", "video length", "hashtags", "content to use"]
     before = len(vyro.presses)
     assert _job(world, "join", c)["result"] == {"joined": True, "already": False}
     assert _pressed(vyro, before) == ["Join campaign"]
