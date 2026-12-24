@@ -5,6 +5,22 @@
       {
         "step": "the one-encode cut, landscape",
         "argv": [
+          "ffprobe",
+          "-v",
+          "error",
+          "-select_streams",
+          "v:0",
+          "-show_entries",
+          "stream=pix_fmt,height,color_space,color_range",
+          "-of",
+          "json",
+          "<SRC>"
+        ],
+        "via": "run"
+      },
+      {
+        "step": "the one-encode cut, landscape",
+        "argv": [
           "ffmpeg",
           "-y",
           "-hwaccel",
@@ -44,6 +60,7 @@
             "PlayResX: 1920",
             "PlayResY: 1080",
             "WrapStyle: 0",
+            "YCbCr Matrix: None",
             "",
             "[V4+ Styles]",
             "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
@@ -62,6 +79,22 @@
             "Dialogue: 0,0:00:09.75,0:00:09.98,Default,,0,0,0,,{\\an5\\pos(960,918)\\xshad2.7\\yshad3.78}see"
           ]
         }
+      },
+      {
+        "step": "the editor's pass, with cuts",
+        "argv": [
+          "ffprobe",
+          "-v",
+          "error",
+          "-select_streams",
+          "v:0",
+          "-show_entries",
+          "stream=pix_fmt,height,color_space,color_range",
+          "-of",
+          "json",
+          "<TMP>/edited.source.mp4"
+        ],
+        "via": "run"
       },
       {
         "step": "the editor's pass, with cuts",
@@ -101,6 +134,7 @@
             "PlayResX: 1920",
             "PlayResY: 1080",
             "WrapStyle: 0",
+            "YCbCr Matrix: None",
             "",
             "[V4+ Styles]",
             "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
@@ -134,6 +168,22 @@
   },
   "nvenc": {
     "commands": [
+      {
+        "step": "the one-encode cut, landscape",
+        "argv": [
+          "ffprobe",
+          "-v",
+          "error",
+          "-select_streams",
+          "v:0",
+          "-show_entries",
+          "stream=pix_fmt,height,color_space,color_range",
+          "-of",
+          "json",
+          "<SRC>"
+        ],
+        "via": "run"
+      },
       {
         "step": "the one-encode cut, landscape",
         "argv": [
@@ -180,6 +230,7 @@
             "PlayResX: 1920",
             "PlayResY: 1080",
             "WrapStyle: 0",
+            "YCbCr Matrix: None",
             "",
             "[V4+ Styles]",
             "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
@@ -198,6 +249,22 @@
             "Dialogue: 0,0:00:09.75,0:00:09.98,Default,,0,0,0,,{\\an5\\pos(960,918)\\xshad2.7\\yshad3.78}see"
           ]
         }
+      },
+      {
+        "step": "the editor's pass, with cuts",
+        "argv": [
+          "ffprobe",
+          "-v",
+          "error",
+          "-select_streams",
+          "v:0",
+          "-show_entries",
+          "stream=pix_fmt,height,color_space,color_range",
+          "-of",
+          "json",
+          "<TMP>/edited.source.mp4"
+        ],
+        "via": "run"
       },
       {
         "step": "the editor's pass, with cuts",
@@ -241,6 +308,7 @@
             "PlayResX: 1920",
             "PlayResY: 1080",
             "WrapStyle: 0",
+            "YCbCr Matrix: None",
             "",
             "[V4+ Styles]",
             "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",

@@ -110,13 +110,15 @@ def test_two_rates_that_round_the_same_do_not_share_a_card():
 def test_integer_rates_keep_the_shipped_name():
     """Cards ship with the app for 30 and 60fps. They have to be found."""
     key = outro._key({**FMT, "fps": 30.0, "rate": "30/1", "sample_rate": 48000})
-    assert key == "outro2_1080x1920_30_yuv420p_48000_2.mp4"
+    assert key == "outro3_1080x1920_30_yuv420p_48000_2.mp4"
+    assert outro._bundled(key), "the card for this format has to be in assets/outro"
 
 
-def test_the_name_changed_when_b_frames_were_removed():
-    """Cards built before the fix are cached on every machine that ever made
-    one, and they freeze. The old name must stop being used."""
-    assert outro._key(FMT).startswith("outro2_")
+def test_the_name_changed_with_every_new_card():
+    """Cards built before B-frames were removed ("outro") freeze, and the next
+    ones ("outro2") have slightly wrong colours. They are cached on every
+    machine that ever made one: the old names must stop being used."""
+    assert outro._key(FMT).startswith("outro3_")
 
 
 # ---- the guard ---------------------------------------------------------------

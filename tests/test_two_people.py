@@ -352,6 +352,7 @@ def test_white_captions_are_drawn_white(monkeypatch, tmp_path):
     np = pytest.importorskip("numpy")
     cv2 = pytest.importorskip("cv2")
     from video import cropper
+    from video.colours import FROM_RGB
 
     clip = tmp_path / "s.mp4"
     out = cv2.VideoWriter(str(clip), cv2.VideoWriter_fourcc(*"mp4v"), 10, (640, 360))
@@ -365,7 +366,7 @@ def test_white_captions_are_drawn_white(monkeypatch, tmp_path):
         cropper.render_vertical(clip, {"mode": "track", "path": [(0.0, 0.5)], "two_people": record},
                                 tmp_path / "o.mp4", ass_path=tmp_path / "subs.ass", vf_extra=extra)
         steps = ran[-1][ran[-1].index("-vf") + 1].split(",")
-        assert steps == ["format=yuv420p", "setsar=1", *([extra] if extra else []), "subtitles=subs.ass"]
+        assert steps == [*FROM_RGB.split(","), "setsar=1", *([extra] if extra else []), "subtitles=subs.ass"]
 
 
 # ---- the job ---------------------------------------------------------------------------------------
