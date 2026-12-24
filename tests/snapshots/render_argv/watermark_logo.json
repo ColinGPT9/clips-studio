@@ -11,7 +11,7 @@
           "-select_streams",
           "v:0",
           "-show_entries",
-          "stream=pix_fmt,height,color_space,color_range",
+          "stream=pix_fmt,height,color_space,color_range,color_transfer,color_primaries",
           "-of",
           "json",
           "<TMP>/clip.mp4"
@@ -54,7 +54,7 @@
           "-select_streams",
           "v:0",
           "-show_entries",
-          "stream=pix_fmt,height,color_space,color_range",
+          "stream=pix_fmt,height,color_space,color_range,color_transfer,color_primaries",
           "-of",
           "json",
           "<TMP>/clip.mp4"
@@ -97,7 +97,7 @@
           "-select_streams",
           "v:0",
           "-show_entries",
-          "stream=pix_fmt,height,color_space,color_range",
+          "stream=pix_fmt,height,color_space,color_range,color_transfer,color_primaries",
           "-of",
           "json",
           "<TMP>/clip.mp4"
@@ -148,7 +148,7 @@
           "-select_streams",
           "v:0",
           "-show_entries",
-          "stream=pix_fmt,height,color_space,color_range",
+          "stream=pix_fmt,height,color_space,color_range,color_transfer,color_primaries",
           "-of",
           "json",
           "<TMP>/clip.mp4"
@@ -195,7 +195,7 @@
           "-select_streams",
           "v:0",
           "-show_entries",
-          "stream=pix_fmt,height,color_space,color_range",
+          "stream=pix_fmt,height,color_space,color_range,color_transfer,color_primaries",
           "-of",
           "json",
           "<TMP>/clip.mp4"
@@ -242,7 +242,7 @@
           "-select_streams",
           "v:0",
           "-show_entries",
-          "stream=pix_fmt,height,color_space,color_range",
+          "stream=pix_fmt,height,color_space,color_range,color_transfer,color_primaries",
           "-of",
           "json",
           "<TMP>/clip.mp4"

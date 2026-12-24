@@ -124,9 +124,10 @@ def _render_fit_blur(
     # (capped at the screen so an unusually tall region can never overflow).
     fg = (
         f"{crop_region},scale=1080:-2:flags=lanczos,crop=w=1080:h=min(ih\\,1920)"
-        + (f",{vf_extra}" if vf_extra else "")
+        + (f",{colours.kept(clip_path, vf_extra)}" if vf_extra else "")
     )
-    filters = f"[0:v]split=2[a][b];[a]{bg}[bg];[b]{fg}[fg];[bg][fg]overlay=0:(H-h)/2,setsar=1[v]"
+    # yuv420p: from a video with more than 8 bits (HDR) FFmpeg would hand NVIDIA's encoder RGB pictures.
+    filters = f"[0:v]split=2[a][b];[a]{bg}[bg];[b]{fg}[fg];[bg][fg]overlay=0:(H-h)/2,setsar=1,format=yuv420p[v]"
     if ass_path is not None:
         filters += f";[v]{subtitles_filter(ass_path)}[v2]"
         vout = "[v2]"
@@ -608,10 +609,10 @@ def _render_split(
         f"crop=1080:{CAM_H},setsar=1[cam];"
         f"[0:v]crop={game_w}:{src_h}:{game_x}:0,"
         f"scale=1080:{GAME_H}:flags=lanczos,setsar=1[game];"
-        f"{stack}vstack=inputs=2[v]"
+        f"{stack}vstack=inputs=2,format=yuv420p[v]"   # more than 8 bits: NVIDIA's encoder refuses them
     )
     if vf_extra:
-        filters += f";[v]{vf_extra}[v]"
+        filters += f";[v]{colours.kept(clip_path, vf_extra)}[v]"
     if ass_path is not None:
         filters += f";[v]{subtitles_filter(ass_path)}[v]"
 

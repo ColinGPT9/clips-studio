@@ -34,6 +34,7 @@ def _says(monkeypatch, **stream) -> None:
     ({"color_space": "bt2020nc", "height": 2160}, "bt2020nc"),
     ({"height": 720}, "bt709"),                       # says nothing: players go by its size
     ({"color_space": "unknown", "height": 719}, "bt601"),
+    ({"color_transfer": "smpte2084", "height": 1080}, "bt2020nc"),        # HDR that only leaves out the recipe
     ({}, "bt709"),                                    # can't be read: a clip, most likely
 ])
 def test_which_colours_a_player_takes_a_video_for(monkeypatch, stream, matrix):
@@ -44,16 +45,32 @@ def test_which_colours_a_player_takes_a_video_for(monkeypatch, stream, matrix):
 def test_only_a_video_that_says_nothing_is_marked(monkeypatch):
     for said in ({"pix_fmt": "yuv420p", "height": 1080, "color_space": "bt709"},
                  {"pix_fmt": "yuv420p", "height": 480, "color_space": "smpte170m"},
-                 {"pix_fmt": "yuv420p10le", "height": 2160},      # HDR most of the time: nothing is known to be right
+                 {"pix_fmt": "gbrp", "height": 1080},             # red, green and blue: no recipe
                  {}):
         _says(monkeypatch, **said)
         assert colours.mark("a.mp4") == ""
         assert colours.marked("a.mp4", "", "scale=2:2") == "scale=2:2"
     _says(monkeypatch, pix_fmt="yuv420p", height=1080)
-    hd = "setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709"
+    hd = "format=yuv420p,setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709"
     assert colours.mark("a.mp4") == hd and colours.marked("a.mp4", "", "scale=2:2") == f"{hd},scale=2:2"
     _says(monkeypatch, pix_fmt="yuvj420p", height=480)
-    assert colours.mark("a.mp4") == "setparams=color_primaries=smpte170m:color_trc=smpte170m:colorspace=smpte170m"
+    assert colours.mark("a.mp4") == "format=yuvj420p,setparams=color_primaries=smpte170m:color_trc=smpte170m:colorspace=smpte170m"
+    _says(monkeypatch, pix_fmt="yuv420p10le", height=1080)       # more than 8 bits: players go by the size too
+    assert colours.mark("a.mp4") == hd.replace("yuv420p", "yuv420p10le")
+    _says(monkeypatch, pix_fmt="yuv420p10le", height=1080, color_transfer="arib-std-b67")
+    assert colours.mark("a.mp4") == "format=yuv420p10le,setparams=colorspace=bt2020nc"      # and HDR stays HDR
+
+
+def test_the_way_back_to_video_is_the_videos_own(monkeypatch):
+    warm = filters.combined_chain("warm", None)
+    for said in ({}, {"color_space": "bt709"}, {"color_space": "smpte170m"}, {"height": 480}, {"color_space": "gbr"}):
+        _says(monkeypatch, **said)
+        assert colours.back("a.mp4") == colours.FROM_RGB and colours.kept("a.mp4", warm) == warm
+    _says(monkeypatch, color_space="bt2020nc", color_transfer="arib-std-b67", color_primaries="bt2020")
+    assert colours.back("a.mp4") == ("scale=out_color_matrix=bt2020nc:out_range=tv,format=yuv420p,"
+                                     "setparams=range=tv:color_primaries=bt2020:color_trc=arib-std-b67:colorspace=bt2020nc")
+    assert colours.kept("a.mp4", f"hflip,{warm}") == f"hflip,{filters.PRESETS['warm']},{colours.back('a.mp4')}"
+    assert colours.kept("a.mp4", "") == "" and colours.kept("a.mp4", "hflip") == "hflip"
 
 
 def test_a_link_or_a_missing_file_says_nothing(tmp_path):
@@ -100,19 +117,24 @@ def tools():
 
 @pytest.fixture(scope="module")
 def media(tools, tmp_path_factory):
-    """The flat colours as HD video that says so, HD that says nothing, and small video that says nothing."""
+    """The flat colours as HD video that says so, HD that says nothing, small video that says nothing, HD with 10 bits
+    that says nothing, and HDR."""
     import numpy as np
 
     folder = tmp_path_factory.mktemp("colours")
     pictures = b"".join(np.full((18, 32, 3), c, np.uint8).tobytes() * HOLD for c in COLOURS)
     made = {}
-    for name, size, matrix, tag in (("hd", "1280:720", "bt709", "bt709"), ("hd_silent", "1280:720", "bt709", "unknown"),
-                                    ("small_silent", "640:360", "bt601", "unknown")):
+    says_nothing = ("unknown",) * 3
+    for name, size, matrix, tags, pixels in (
+            ("hd", "1280:720", "bt709", ("bt709",) * 3, "yuv420p"), ("hd_silent", "1280:720", "bt709", says_nothing, "yuv420p"),
+            ("small_silent", "640:360", "bt601", says_nothing, "yuv420p"),
+            ("deep_silent", "1280:720", "bt709", says_nothing, "yuv420p10le"),
+            ("hdr", "1280:720", "bt2020nc", ("bt2020", "arib-std-b67", "bt2020nc"), "yuv420p10le")):
         made[name] = folder / f"{name}.mp4"
         subprocess.run([tools[0], "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", "32x18", "-r", str(RATE),
                         "-i", "pipe:0", "-f", "lavfi", "-i", f"sine=440:duration={SECONDS}", "-vf",
                         f"scale={size}:flags=neighbor+accurate_rnd+full_chroma_int:out_color_matrix={matrix}:out_range=tv,"
-                        f"format=yuv420p,setparams=color_primaries={tag}:color_trc={tag}:colorspace={tag}",
+                        f"format={pixels},setparams=color_primaries={tags[0]}:color_trc={tags[1]}:colorspace={tags[2]}",
                         "-c:v", "libx264", "-preset", "ultrafast", "-crf", "10", "-c:a", "aac", "-shortest",
                         str(made[name])], input=pictures, check=True)
     captions = folder / "drawn.ass"
@@ -147,7 +169,7 @@ def _shown(tools, video: Path, x: float, y: float):
                                       "stream=height,color_space", "-of", "json", str(video)],
                                      capture_output=True, text=True, check=True).stdout)["streams"][0]
     space = said.get("color_space", "unknown")
-    matrix = {"bt709": "bt709", "smpte170m": "bt601"}.get(space, "bt709" if said["height"] >= 720 else "bt601")
+    matrix = {"bt709": "bt709", "smpte170m": "bt601", "bt2020nc": "bt2020nc"}.get(space, "bt709" if said["height"] >= 720 else "bt601")
     raw = subprocess.run([tools[0], "-v", "error", "-nostdin", "-i", str(video), "-map", "0:v:0", "-vf",
                           f"crop=32:32:iw*{x}-16:ih*{y}-16,scale=16:16:in_color_matrix={matrix}:in_range=tv:"
                           "flags=accurate_rnd+full_chroma_int+bicubic", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
@@ -208,6 +230,108 @@ def test_a_look_never_changes_the_picture_format(media, on_the_cpu, tmp_path):
                     vf_extra=filters.combined_chain("warm", None), final=True)
     said = colours.said(warm)
     assert (said["pix_fmt"], said["color_space"], said["color_range"]) == ("yuv420p", "bt709", "tv")
+
+
+# Next to no change, one on red, green and blue and one on video: the colours can be compared with the source's.
+FAINT = {"temperature": 0.034}, {"saturation": 1.01}
+
+
+@pytest.mark.parametrize("adjust", FAINT, ids=("on pictures", "on video"))
+@pytest.mark.parametrize("layout", ["wide", "whole picture", "split", "gaming"])
+def test_a_look_leaves_an_hdr_video_hdr(tools, media, on_the_cpu, tmp_path, layout, adjust):
+    """Called BT.709 with its light as it was, a skin colour of 255, 140, 67 was shown as 237, 194, 120."""
+    look = filters.combined_chain("none", adjust)
+    if layout == "wide":
+        from core.models import ClipCandidate
+        from video.cutter import cut_clip
+
+        out = cut_clip(media["hdr"], ClipCandidate(start=0.0, end=SECONDS, score=0), tmp_path / "wide.mp4", vf_extra=look,
+                       final=True)
+    else:
+        pytest.importorskip("cv2")
+        clip = _cut(media["hdr"], tmp_path / "cut.mp4")
+        if layout == "gaming":
+            from gaming import compose
+            from gaming.layout import OUT_H, OUT_W, Element, Plan
+
+            screen = Element("game", src=(438, 0, 404, 720), dest=(0, 0, OUT_W, OUT_H))
+            out = compose.render(clip, tmp_path / "clip.mp4", Plan("fullscreen", (screen,)), vf_extra=look)
+        else:
+            from video import cropper
+
+            how = LAYOUTS[layout] if layout in LAYOUTS else {"mode": "split", "webcam_box": (0.0, 0.0, 0.3, 0.3)}
+            out = cropper.render_vertical(clip, how, tmp_path / "clip.mp4", vf_extra=look)
+    said = colours.said(out)
+    assert (said["pix_fmt"], said["color_space"], said["color_transfer"], said["color_primaries"], said["color_range"]) == (
+        "yuv420p", "bt2020nc", "arib-std-b67", "bt2020", "tv")
+    shown, _ = _shown(tools, out, 0.5, 0.5)
+    assert _off(shown) <= 8
+
+
+@pytest.mark.parametrize("layout", ["whole picture", "split"])
+def test_a_10_bit_video_becomes_a_clip_every_encoder_takes(tools, media, on_the_cpu, tmp_path, layout):
+    """Handed on with 10 bits, NVIDIA's encoder got RGB pictures for the first of these and refused the second."""
+    pytest.importorskip("cv2")
+    from video import cropper
+
+    how = LAYOUTS[layout] if layout in LAYOUTS else {"mode": "split", "webcam_box": (0.0, 0.0, 0.3, 0.3)}
+    out = cropper.render_vertical(_cut(media["hdr"], tmp_path / "cut.mp4"), how, tmp_path / "clip.mp4")
+    shown, space = _shown(tools, out, 0.5, 0.5)
+    assert (space, colours.said(out)["pix_fmt"]) == ("bt2020nc", "yuv420p") and _off(shown) <= 4
+
+
+@pytest.mark.parametrize("source", ["hd_silent", "deep_silent", "small_silent"])
+@pytest.mark.parametrize("adjust", FAINT, ids=("on pictures", "on video"))
+def test_a_look_on_a_video_that_says_nothing_keeps_its_colours(tools, media, on_the_cpu, tmp_path, adjust, source):
+    pytest.importorskip("cv2")
+    from core.models import ClipCandidate
+    from video import cropper
+    from video.cutter import cut_clip
+
+    look = filters.combined_chain("none", adjust)
+    wide = cut_clip(media[source], ClipCandidate(start=0.0, end=SECONDS, score=0), tmp_path / "wide.mp4", vf_extra=look,
+                    final=True)
+    crop = cropper.render_vertical(_cut(media[source], tmp_path / "cut.mp4"), LAYOUTS["crop"], tmp_path / "crop.mp4",
+                                   vf_extra=look)
+    for out in (wide, crop):
+        shown, space = _shown(tools, out, 0.5, 0.5)
+        assert space == "bt709" and colours.said(out)["pix_fmt"] == "yuv420p" and _off(shown) <= 8
+
+
+@pytest.mark.parametrize("source,codec,plain", [
+    ("hd", ["prores_ks", "-profile:v", "4444", "-pix_fmt", "yuva444p10le"], 1),
+    ("hd", ["prores_ks", "-profile:v", "4444", "-pix_fmt", "yuva444p10le"], 2),
+    ("hd", ["qtrle"], 1), ("hdr", ["prores_ks", "-profile:v", "4444", "-pix_fmt", "yuva444p10le"], 1)])
+def test_a_plain_animation_never_makes_the_clip_rgb(tools, media, tmp_path, source, codec, plain):
+    """NVIDIA's and AMD's encoders take RGB pictures too, and FFmpeg chose those for them: the file said RGB in the
+    full range and held BT.601 numbers. Their choice of formats is asked for here, so no card is needed."""
+    from video import hyperframes
+
+    nothing = tmp_path / "nothing.mov"
+    subprocess.run([tools[0], "-v", "error", "-y", "-f", "lavfi", "-i",
+                    f"color=black@0.0:s=1280x720:r={RATE}:d={SECONDS},format=argb", "-c:v", *codec, str(nothing)], check=True)
+    out = tmp_path / "over.mkv"
+    graph = hyperframes.overlay_graph([0.0] * plain, colours.mark(media[source]), colours.back(media[source]))
+    subprocess.run([tools[0], "-v", "error", "-y", "-i", str(media[source]), *(["-i", str(nothing)] * plain),
+                    "-filter_complex", f"{graph};[vout]format=yuv420p|nv12|yuv444p|bgr0|rgb0|bgra|rgba|argb|gbrp[seen]",
+                    "-map", "[seen]", "-c:v", "ffv1", str(out)], check=True)
+    shown, space = _shown(tools, out, 0.5, 0.5)
+    said = colours.said(out)
+    assert (said["pix_fmt"], said["color_range"]) == ("yuv420p", "tv")
+    assert space == ("bt2020nc" if source == "hdr" else "bt709") and _off(shown) <= 5
+
+
+def test_a_blended_animation_leaves_an_hdr_clip_hdr(tools, media, on_the_cpu, tmp_path):
+    from video import hyperframes
+
+    clip = tmp_path / "clip.mp4"
+    clip.write_bytes(media["hdr"].read_bytes())
+    subprocess.run([tools[0], "-v", "error", "-y", "-f", "lavfi", "-i",
+                    f"color=black@0.0:s=1280x720:r={RATE}:d={SECONDS},format=argb", "-c:v", "qtrle",
+                    str(tmp_path / "nothing.mov")], check=True)
+    assert hyperframes.apply_overlays(clip, [{"file": "nothing.mov", "start": 0, "blend": "screen"}], tmp_path) == 1
+    shown, space = _shown(tools, clip, 0.5, 0.5)
+    assert (space, colours.said(clip)["pix_fmt"]) == ("bt2020nc", "yuv420p") and _off(shown) <= 5
 
 
 def test_frames_from_opencv_get_the_videos_colours(media):

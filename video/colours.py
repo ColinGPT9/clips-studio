@@ -15,7 +15,9 @@ Two rules keep them right, and every step that writes a video follows them:
 - A video that doesn't say what it uses is marked first with what players take
   it for (`mark`). That changes the label, never the picture.
 - A step that turns pictures into video says which recipe it uses: TO_VIDEO in
-  its scale filter and MARKED after it, or FROM_RGB, which is both.
+  its scale filter and MARKED after it, or FROM_RGB, which is both. A step that
+  works on a video's own pictures goes back to that video's recipe: `back`, and
+  `kept` for a look.
 
 Captions need one line more, in their own file: ASS_COLOURS. And a picture taken
 from a video is written with `still`: a JPEG is always read as BT.601, whatever
@@ -29,7 +31,7 @@ from functools import lru_cache
 from pathlib import Path
 
 HD_LINES = 720          # from this height players take an unmarked video for BT.709
-EIGHT_BIT = {"yuv420p", "yuvj420p", "yuv422p", "yuvj422p", "yuv444p", "yuvj444p", "nv12"}
+HDR_LIGHT = {"smpte2084", "arib-std-b67"}     # PQ and HLG
 
 # Options for the scale filter that turns RGB pictures into video.
 TO_VIDEO = "out_color_matrix=bt709:out_range=tv"
@@ -53,26 +55,55 @@ def matrix(path) -> str:
         return "bt601"
     if space not in ("unknown", "unspecified", "reserved"):
         return space
+    if looked.get("color_transfer") in HDR_LIGHT or looked.get("color_primaries") == "bt2020":
+        return "bt2020nc"
     return "bt709" if int(looked.get("height") or HD_LINES) >= HD_LINES else "bt601"
 
 
 def mark(path) -> str:
     """The filter that writes on this video what players take it for, or ""
-    when it says so itself, or when nothing is known to be right for it (more
-    than 8 bits a colour: HDR most of the time). The picture stays as it is."""
+    when it says so itself or holds red, green and blue. One that says it is
+    HDR and only leaves out the recipe keeps its HDR. The picture stays as it is.
+
+    Its own format is named too. With a look on red, green and blue right after
+    the label, FFmpeg turned the pictures into those before it, by BT.601."""
     looked = said(path)
-    if (looked.get("color_space") or "unknown") not in ("unknown", "unspecified") or looked.get("pix_fmt") not in EIGHT_BIT:
+    if (looked.get("color_space") or "unknown") not in ("unknown", "unspecified") \
+            or not str(looked.get("pix_fmt") or "").startswith(("yuv", "nv", "p0")):
         return ""
-    if matrix(path) == "bt709":
+    if matrix(path) == "bt2020nc":
+        name = {"colorspace": "bt2020nc"}
+    elif matrix(path) == "bt709":
         name = {"color_primaries": "bt709", "color_trc": "bt709", "colorspace": "bt709"}
     else:
         name = {"color_primaries": "smpte170m", "color_trc": "smpte170m", "colorspace": "smpte170m"}
-    return "setparams=" + ":".join(f"{k}={v}" for k, v in name.items())
+    return f"format={looked['pix_fmt']},setparams=" + ":".join(f"{k}={v}" for k, v in name.items())
 
 
 def marked(path, *filters: str) -> str:
     """A filter chain for this video: its mark, when it needs one, then `filters`. Empty ones are left out."""
     return ",".join(f for f in (mark(path), *filters) if f)
+
+
+def back(path) -> str:
+    """The step that makes this video's pictures video again, after a filter
+    that works on red, green and blue: FROM_RGB. An HDR video goes back to its
+    own recipe and keeps its label, since its light isn't changed: called
+    BT.709, its pictures were shown pale and washed out."""
+    if matrix(path) != "bt2020nc":
+        return FROM_RGB
+    looked = said(path)
+    label = {"range": "tv", "color_primaries": looked.get("color_primaries"), "color_trc": looked.get("color_transfer"),
+             "colorspace": "bt2020nc"}
+    label = ":".join(f"{k}={v}" for k, v in label.items() if v and v not in ("unknown", "unspecified", "reserved"))
+    return f"scale=out_color_matrix=bt2020nc:out_range=tv,format=yuv420p,setparams={label}"
+
+
+def kept(path, look: str) -> str:
+    """A look (video/filters.py combined_chain) for a step that lays it on this
+    video's own pictures. Without this it is one for pictures that are BT.709
+    already, as in a crop that follows somebody."""
+    return look.replace(FROM_RGB, back(path)) if FROM_RGB in look else look
 
 
 def still(path, *filters: str) -> str:
@@ -82,7 +113,7 @@ def still(path, *filters: str) -> str:
 
 def said(path) -> dict:
     """What the file says about its picture: pix_fmt, height, color_space,
-    color_range. {} for one that can't be read, and for a link or None."""
+    color_range, color_transfer, color_primaries. {} for one that can't be read, and for a link or None."""
     try:
         path = Path(path)
         s = os.stat(path)
@@ -99,7 +130,7 @@ def _probe(path: str, _size: int, _changed: int) -> dict:
     try:
         done = subprocess.run(
             [ffprobe(), "-v", "error", "-select_streams", "v:0",
-             "-show_entries", "stream=pix_fmt,height,color_space,color_range", "-of", "json", path],
+             "-show_entries", "stream=pix_fmt,height,color_space,color_range,color_transfer,color_primaries", "-of", "json", path],
             capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60, **flags)
         return (json.loads(done.stdout or "{}").get("streams") or [{}])[0]
     except (OSError, ValueError, subprocess.SubprocessError):

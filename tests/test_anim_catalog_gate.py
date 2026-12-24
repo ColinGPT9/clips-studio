@@ -271,8 +271,8 @@ def test_blend_from_css_then_tags():
 
 def test_the_normal_burn_graph_is_todays_exactly():
     # A plain start and a normal dict give the graph a plain clipping run always gave.
-    today = ("[1:v]setpts=PTS-STARTPTS+1.500/TB[a1];[0:v][a1]overlay=0:0:eof_action=pass:format=auto[v1];"
-             "[2:v]setpts=PTS-STARTPTS+4.000/TB[a2];[v1][a2]overlay=0:0:eof_action=pass:format=auto[vout]")
+    today = ("[1:v]setpts=PTS-STARTPTS+1.500/TB[a1];[0:v][a1]overlay=0:0:eof_action=pass:format=auto,format=yuv420p[v1];"
+             "[2:v]setpts=PTS-STARTPTS+4.000/TB[a2];[v1][a2]overlay=0:0:eof_action=pass:format=auto,format=yuv420p[vout]")
     assert hf.overlay_graph([1.5, 4]) == today
     assert hf.overlay_graph([{"start": 1.5, "blend": "normal"}, 4]) == today
 

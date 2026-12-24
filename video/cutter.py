@@ -61,7 +61,7 @@ def cut_clip(
     ]
     # A video that doesn't say which colours it uses is marked with what players
     # take it for, so every later step reads it the way a viewer sees it.
-    vf_parts = [p for p in (colours.mark(source), vf_extra) if p]
+    vf_parts = [p for p in (colours.mark(source), colours.kept(source, vf_extra)) if p]
     if ass_path is not None:
         # Bare filename + cwd avoids Windows path escaping in filter args.
         vf_parts.append(subtitles_filter(ass_path))
