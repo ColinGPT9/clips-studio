@@ -408,7 +408,7 @@ export default function QueueItemSettings({
               setSport(null)
             }
           },
-          'Game streams and reaction videos: the streamer’s webcam in the top half, the game or the video they’re reacting to in the bottom half. With no webcam, the game fills the screen.'
+          'Game streams and reaction videos: the streamer’s webcam and the game (or the video they’re reacting to) together. With no webcam, the game is shown alone.'
         )}
         {(sports.length > 0 || sport) &&
           toggle(

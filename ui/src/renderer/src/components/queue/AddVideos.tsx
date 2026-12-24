@@ -138,7 +138,7 @@ const TOGGLES: { key: ToggleKey; label: string; hint: string; title: string }[] 
     label: 'Gaming / Reaction',
     hint: '(split-screen)',
     title:
-      'For game streams and reaction videos: the streamer’s webcam in the top half, the game (or the video they’re reacting to) in the bottom half. With no webcam, the game fills the screen. The streamer is whoever is talking, never the biggest face. Drawing the webcam and game areas yourself in the editor comes in a later update.'
+      'For game streams and reaction videos: the streamer’s webcam and the game (or the video they’re reacting to) together, in the layout you pick. With no webcam, the game is shown alone. The streamer is whoever is talking, never the biggest face.'
   },
   {
     key: 'sport',

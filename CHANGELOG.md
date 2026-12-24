@@ -364,6 +364,8 @@ fixed were often broken in a way that only showed up on somebody else's machine.
   a new version of one, now shows up in the Marketplace as soon as it is on the
   [Awesome Clips Kitty](https://github.com/ColinGPT9/awesome-clips-kitty) list, marked ✓ Official.
   Everybody else's plugins already worked that way, and still do.
+- **Point at a gaming layout card and it says what the layout does.** The tips beside
+  **Gaming / Reaction** no longer describe only a half and half split.
 
 ## 3.0.0 (2026-12-06): the Clips Kitty Editor, animations and AI Chat
 

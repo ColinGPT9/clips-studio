@@ -52,4 +52,7 @@ def test_a_saved_draft_drops_rows_that_are_not_video_files():
     assert "isVideoPath" in load
     # URL rows and empty rows stay; an emptied list still gives one empty row.
     assert "!s.path ||" in load
-    assert "return [emptySlot()]" in load
+    assert ": [emptySlot()]" in load
+    # A corrupt draft starts clean.
+    stored = _function(_source(), "function storedDraft")
+    assert "catch" in stored and "return []" in stored
