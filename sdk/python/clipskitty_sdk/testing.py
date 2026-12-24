@@ -169,7 +169,8 @@ def counter_video(folder, script=(), *, seconds: float = 120, clock: int | None 
         ])
 
     The board has a clock, "kills/deaths/assists" and the two teams' scores,
-    "left" and "right"; testing.COUNTER_LAYOUT says where. Times are seconds
+    "left" and "right"; testing.COUNTER_LAYOUT says where. A team's score can
+    go up to 999, the other three to 99 each: more than that is a ValueError. Times are seconds
     of the video, to the nearest half. `clock` is what the game's clock shows
     at the start, in seconds (None draws no clock). `place` moves the board
     (its left and top edge, as parts of the picture) and `scale` its size;
