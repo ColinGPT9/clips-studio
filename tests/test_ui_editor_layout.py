@@ -3,7 +3,7 @@
 - "Layout…" sits in the strip before "Publish", shown for a clip project
   with a layout to pick ("Other languages" moved into the editor, step
   "langs");
-- a gaming clip gets the existing GamingLayoutEditor (its 11 layouts and
+- a gaming clip gets the existing GamingLayoutEditor (its 12 layouts and
   "Remember for this creator"); any other clip the small FramingPicker
   (Auto, Letterbox, Center), each option with a tooltip;
 - both hold the editor's cover while open, every string goes through t(),
@@ -85,3 +85,15 @@ def test_the_rebuild_follows_the_language_tabs_flow():
                  "t('Changing the layout. You can keep editing.')",
                  "t('The editor reopens with the new layout in a moment.')"):
         assert step in body, step
+
+
+def test_the_guides_do_not_call_the_layout_or_remember_missing():
+    gaming = _read(ROOT / "docs" / "GAMING.md")
+    guide = _read(ROOT / "docs" / "editor-suite" / "USER-GUIDE.md")
+    editor = _read(UI / "components" / "GamingLayoutEditor.tsx")
+    assert "canRemember = true," in editor and "Remember for this creator’s next videos" in editor
+    assert "is not in the app right now" not in gaming and "coming gaming update" not in gaming.replace("\n  ", " ")
+    assert "**Layout…** at the top of the Editor page" in gaming
+    missing = guide[guide.index("### Not in the editor yet"):]
+    assert "Remember for this creator" not in missing
+    assert "Remember for this creator's next videos" in guide[:guide.index("### Not in the editor yet")]

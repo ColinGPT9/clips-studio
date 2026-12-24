@@ -196,6 +196,7 @@ def publish(
     # the video the dub is laid over.
     base = None
     caption_style = None
+    usual = []          # where a Two people clip's captions are at their usual place
     if (burn or dub) and clip_row is not None and config is not None and data_dir is not None:
         import json as _json
 
@@ -205,6 +206,10 @@ def publish(
         # Subtitles get their own look when one was chosen in the editor;
         # otherwise they inherit the clip's caption style.
         caption_style = style or opts.get("caption_style")
+        from video import caption_presets, two_people
+
+        if caption_presets.placed_by_app({**opts, "caption_style": caption_style}):
+            usual = two_people.usual_spans(opts.get("two_people"))
         try:
             if opts.get("captions") is False and clip_path is not None and clip_path.exists():
                 # The clip has no captions burned into it, so it IS the clean
@@ -272,7 +277,7 @@ def publish(
                 step(f"Adding {english_name(code)} subtitles to the video")
                 burned = burner.burn(
                     base, translated, code, out_dir / f"{stem}.{code}.mp4",
-                    caption_style, config or {},
+                    caption_style, config or {}, **({"usual": usual} if usual else {}),
                 )
                 step(f"Subtitled {english_name(code)}", 1)
                 if burned is not None:

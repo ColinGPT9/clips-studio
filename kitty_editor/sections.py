@@ -100,7 +100,7 @@ def gaming_of(opts: dict) -> dict | None:
 def layout_of(opts: dict, manifest: dict | None, config: dict) -> dict | None:
     """What the Layout picker shows for a clip's project:
     {"kind": "gaming", "gaming": settings}, {"kind": "framing", "crop":
-    "track" | "letterbox" | "center"}, or None for a clip with no layout to
+    "track" | "letterbox" | "center" | "two_boxes"}, or None for a clip with no layout to
     pick (Longform, Vertical Live, Podcast, sport). A choice made in the
     picker (manifest["layout"]) wins over the clip's own."""
     if _no_layout(opts, config):
@@ -114,6 +114,10 @@ def layout_of(opts: dict, manifest: dict | None, config: dict) -> dict | None:
     gaming = gaming_of(opts)
     if gaming is not None:
         return {"kind": "gaming", "gaming": gaming}
+    from core import modes
+
+    if modes.shows_two_people(opts):
+        return {"kind": "framing", "crop": "two_boxes"}      # made with Two people (video/two_people.py)
     crop = opts.get("crop")
     return {"kind": "framing", "crop": crop if crop in ("letterbox", "center") else "track"}
 
@@ -779,7 +783,7 @@ def media_ids_for(project: dict, path) -> list[str]:
 
 
 def finish_source(lanes: list[dict], video, captions=None, reframe=None, layers=None, app=None, caption_lanes=None,
-                  level=None):
+                  level=None, caption_rows=None):
     """place() on a fresh build from the source, as one transform of the
     project (kitty_editor/saved.py patch_open, in the build's own session).
     With `reframe` (a clip's framing, step RF) the main lane is first cut at
@@ -787,8 +791,9 @@ def finish_source(lanes: list[dict], video, captions=None, reframe=None, layers=
     tagged for the editor's slide (kitty_editor/reframe.py tag). `level`:
     the gain in dB (level_gain) of the Even Loudness every main lane piece
     gets (level_main_lane), as the clip the app made was levelled; None for
-    none. Then finish_clip's
-    animation layers and phone preview app."""
+    none. `caption_rows`: where this layout wants the captions
+    (kitty_editor/reframe.py caption_rows). Then finish_clip's animation
+    layers and phone preview app."""
 
     def finish(project: dict) -> dict:
         import itertools
@@ -811,6 +816,7 @@ def finish_source(lanes: list[dict], video, captions=None, reframe=None, layers=
         if captions:
             for timeline in _timelines(project):
                 hear_captions(timeline, captions, ids)
+                reframing.place_captions(timeline, caption_rows, reframe, captions, ids)
         return finish_clip(None, layers, app)(project)
 
     return finish

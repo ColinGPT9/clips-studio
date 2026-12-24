@@ -38,7 +38,8 @@ def test_every_layout_stays_on_the_canvas_in_even_sizes(preset):
         assert 0 <= sx and 0 <= sy and sx + sw <= W and sy + sh <= H, (preset, e)
 
 
-@pytest.mark.parametrize("preset", [k for k, v in layout.PRESETS.items() if v["type"] == "stack"])
+@pytest.mark.parametrize("preset", [k for k, v in layout.PRESETS.items()
+                                    if v["type"] == "stack" and v.get("game_place") != "center"])
 def test_stacked_rows_meet_exactly_top_to_bottom(preset):
     p = _plan(preset, ui_box=[0.3, 0.0, 0.4, 0.08], cam2=[0.75, 0.0, 0.25, 1 / 3])
     edges = sorted({(e.dest[1], e.dest[1] + e.dest[3]) for e in p.elements
@@ -70,7 +71,7 @@ def test_a_whole_game_sits_right_against_the_webcam_with_the_blur_above_and_belo
     above the two (just clear of the platform's top bar, so the head isn't
     under it) and below them."""
     for preset, spec in layout.PRESETS.items():
-        if spec["type"] != "stack":
+        if spec["type"] != "stack" or spec.get("game_place") == "center":
             continue
         p = _plan(preset, game_fit="fit", order=order, safe=safe, ui_box=[0.3, 0, 0.4, 0.08],
                   cam2=[0.75, 0.7, 0.25, 0.3])
@@ -89,10 +90,57 @@ def test_a_whole_game_sits_right_against_the_webcam_with_the_blur_above_and_belo
 
 def test_a_zoomed_game_fills_its_row_with_no_blur_at_all():
     for preset, spec in layout.PRESETS.items():
-        if spec["type"] == "stack":
+        if spec["type"] == "stack" and spec.get("game_place") != "center":
             p = _plan(preset, game_fit="fill", ui_box=[0.3, 0, 0.4, 0.08], cam2=[0.75, 0, 0.25, 0.3])
             assert all(e.role != "bg" for e in p.elements), preset
             assert p.element("game").fit == "cover", preset
+
+
+@pytest.mark.parametrize("order", layout.ORDERS)
+@pytest.mark.parametrize("divider", [None, 0.25, 0.5])
+def test_dual_blur_centres_the_whole_game_in_its_own_part(order, divider):
+    for fit in (None, "fit", "fill"):          # the layout decides, not the Whole / Zoom switch
+        p = _plan("dual_blur", order=order, divider=divider, game_fit=fit)
+        cam, g, bg = p.element("cam"), p.element("game"), p.elements[0]
+        assert bg.role == "bg" and bg.dest == (0, 0, 1080, 1920)
+        assert cam.dest[1] == 0 if order == "cam_top" else cam.dest[1] + cam.dest[3] == 1920
+        top, bottom = (cam.dest[3], 1920) if order == "cam_top" else (0, cam.dest[1])
+        above, below = g.dest[1] - top, bottom - (g.dest[1] + g.dest[3])
+        assert above > 40 and abs(above - below) <= 4
+        assert abs(g.dest[2] / g.dest[3] - g.src[2] / g.src[3]) < 0.02      # never stretched, never cut
+        assert g.src == (0, 0, 1920, 1080) and g.dest[2] == 1080            # the whole frame, the full width
+        y = layout.caption_y(p)
+        if above >= layout.CAPTION_BAND:
+            band = (cam.dest[3], g.dest[1]) if order == "cam_top" else (g.dest[1] + g.dest[3], cam.dest[1])
+            assert abs(y * 1920 - sum(band) / 2) <= 1
+        else:
+            assert y is None
+
+
+def test_dual_blur_shows_the_whole_frame_wherever_the_webcam_or_a_panel_is():
+    for cam in ([0.365, 0.6556, 0.27, 0.3444], [0, 0, 0.3, 0.3], [0.7, 0.7, 0.3, 0.3]):
+        for panels in ([], [[0.8, 0.0, 0.2, 1.0]]):
+            p = _plan("dual_blur", cam=cam, panels=panels)
+            assert p.element("game").src == (0, 0, 1920, 1080)
+            assert layout.caption_y(p) is not None
+    # A game area the person drew is theirs.
+    assert _plan("dual_blur", game_box=[0.2, 0, 0.8, 0.8]).element("game").src == (384, 0, 1536, 864)
+
+
+def test_dual_blur_captions_never_go_over_a_webcam_at_the_bottom():
+    """A 4:3 video with a big webcam: the band is too thin for a caption."""
+    s = {"preset": "dual_blur", "cam": [0, 0, 0.3, 0.3], "divider": 0.5}
+    p = layout.plan(1440, 1080, {**s, "order": "game_top"})
+    assert layout.caption_y(p) * 1920 + layout.CAPTION_BAND / 2 <= p.element("cam").dest[1] + 1
+    assert layout.caption_y(layout.plan(1440, 1080, s)) is None
+
+
+def test_only_dual_blur_moves_the_captions():
+    for preset in layout.PRESETS:
+        p = _plan(preset, ui_box=[0.3, 0, 0.4, 0.08], cam2=[0.75, 0.7, 0.25, 0.3])
+        assert (layout.caption_y(p) is None) == (preset != "dual_blur"), preset
+    assert _plan("dual_blur", cam=None).preset == "blurred"
+    assert layout.caption_y(_plan("dual_blur", cam=None)) is None
 
 
 def test_the_blurred_layout_is_the_only_one_that_centres_the_game_on_the_short():

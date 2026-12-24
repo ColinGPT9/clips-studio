@@ -22,7 +22,10 @@ import socket
 # update.
 # The app ships no music now: such a job is made on the main PC and never
 # sent (remote_render/dispatch.py), and the number stays.
-PROTOCOL = 3
+# 4: Two people and the Dual blur gaming layout. A worker on an older app
+# knows neither and would frame the clip its own way, so it too is told to
+# update.
+PROTOCOL = 4
 
 # The config sections a render reads (core/pipeline._render_files and what it
 # calls: captions, tracking, the encoder, the end card). Nothing else leaves

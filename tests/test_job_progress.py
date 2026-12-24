@@ -144,6 +144,17 @@ def test_cancel_targets_the_running_job_not_the_next_download(tmp_path):
     assert _apply_events(tmp_path, events[:1] + events[2:3], "videoId") == ["", ""]
 
 
+def test_the_apps_frame_follows_the_job_on_every_page():
+    """Only some pages show the bar, and only they followed the events: a
+    video that ended while the Editor page was open was still at 55%, with a
+    Cancel button, back on Clips. App.tsx has no React test harness, so this
+    is checked in its source."""
+    app = (JOB_PROGRESS.parent.parent / "App.tsx").read_text(encoding="utf-8")
+    listens = app[app.index("  useEvents((e: StudioEvent) => {"):]
+    first = next(line.strip() for line in listens.splitlines()[1:] if not line.strip().startswith("//"))
+    assert first == "progressStore.current = applyEvent(progressStore.current, e)"
+
+
 def test_the_app_names_the_plugin_in_the_label_too(tmp_path):
     """applyEvent in jobProgress.ts, run under Node: the same labels."""
     node = shutil.which("node")

@@ -758,6 +758,7 @@ def process_video(url: str, config: dict, db: StateDB, force: bool = False) -> l
     # keeps the job's look. Read here: the renders run in worker threads,
     # and sqlite stays on this one.
     choices = _creator_choices(db, video.video_id, config, gaming_opts)
+    _name_files(db, video.video_id, candidates, clip_dir)
     again = sum(bool(choices.get(_window(c))) for c in candidates)
     if again:
         print(f"      {again} clip(s) you edited are made again with your edits"
@@ -1019,9 +1020,12 @@ def _free_end(db: StateDB, video_id: str, start: float, end: float, own: int | N
 # edit set the others. A first run writes none.
 _BY_HAND = ("edit", "crop", "caption_lines", "speaker_edits", "adjust", "captions", "normalize_audio")
 # What the job decides for every clip, whatever a clip saved: Longform's
-# profile, Podcast, Vertical Live, the sport, and who is heard talking,
+# profile, Podcast, Two people, Vertical Live, the sport, and who is heard talking,
 # which every render hears again.
-_JOB_DECIDES = ("profile", "podcast", "vertical_live", "sport", "speaker_turns", "job_captions", "stop_by")
+_JOB_DECIDES = ("profile", "podcast", "two_people", "vertical_live", "sport", "speaker_turns", "job_captions", "stop_by")
+# What a render saves about how it framed the clip, and where the app put its
+# captions for that.
+_FRAMED_BY = ("gaming", "podcast", "two_people", "captions_placed", "vertical_live", "sport", "sport_screen")
 # A webcam a person chose for the whole job (gaming/run.py TRUSTED): set up
 # for this video before processing, or remembered for the creator.
 _JOB_PERSON = ("user", "creator")
@@ -1057,6 +1061,27 @@ def _clear_render_leftovers(clip_dir: Path, data_dir: Path) -> None:
 def _window(candidate) -> tuple[float, float]:
     """A clip's window as its row is known by (core/state.py add_clip)."""
     return round(candidate.start, 2), round(candidate.end, 2)
+
+
+def _name_files(db: StateDB, video_id: str, candidates: list, clip_dir: Path, own: int | None = None) -> None:
+    """Give each clip about to be made a file of its own. The usual name is
+    from whole seconds, so two clips that start and end in the same seconds
+    (179.96-199.98 and 179.96-199.04) would share one, and the older one play
+    the newer one's video: the second gets "-2". A clip made again keeps its
+    file. `own`: the row being made again, whatever its new window."""
+    taken: dict[str, set] = {}
+    for row in db.clips_for_video(video_id):
+        if row["path"] and row["id"] != own and Path(row["path"]).parent.name == clip_dir.name:
+            taken.setdefault(Path(row["path"]).stem, set()).add((row["start_s"], row["end_s"]))
+    for candidate in candidates:
+        window, usual, n = _window(candidate), candidate.file_stem, 1
+        name = usual
+        while taken.get(name, set()) - {window}:
+            n += 1
+            name = f"{usual}-{n}"
+        taken.setdefault(name, set()).add(window)
+        if n > 1:
+            candidate.file_name = name
 
 
 def _edited(opts: dict) -> bool:
@@ -1184,7 +1209,8 @@ def _gaming_prepare(source: Path, candidates: list, clip_dir: Path, config: dict
 
 
 def _try_gaming_render(intermediate: Path, render_path: Path, opts: dict, config: dict,
-                       ass_path: Path | None, vf_extra: str, normalize: bool, **ad) -> dict | None:
+                       ass_path: Path | None, vf_extra: str, normalize: bool,
+                       place_captions=None, **ad) -> dict | None:
     """One clip in the gaming layout (gaming/run.py). None means the standard
     renderer takes it: a camera filling the frame, or any error at all."""
     try:
@@ -1192,7 +1218,8 @@ def _try_gaming_render(intermediate: Path, render_path: Path, opts: dict, config
 
         g = opts.get("gaming")
         return gaming_run.render(intermediate, render_path, g if isinstance(g, dict) else {}, config,
-                                 ass_path=ass_path, vf_extra=vf_extra, normalize=normalize, **ad)
+                                 ass_path=ass_path, vf_extra=vf_extra, normalize=normalize,
+                                 place_captions=place_captions, **ad)
     except Exception as e:
         if config.get("clips", {}).get("whole"):
             # Detection can fail; preserve the entire frame using the existing
@@ -1575,8 +1602,7 @@ def _render_files(
     if config["clips"].get("no_logo") or opts.get("no_logo"):
         config = {**config, "clips": {**config["clips"], "outro": False}}
         opts.update(no_logo=True, watermark=None)
-    # Deterministic timestamp-based name: re-runs overwrite instead of piling up.
-    stem = f"clip_{int(candidate.start):05d}-{int(candidate.end):05d}"
+    stem = candidate.file_stem
     final_path = clip_dir / f"{stem}.mp4"
     clip_dir.mkdir(parents=True, exist_ok=True)
 
@@ -1630,6 +1656,15 @@ def _render_files(
     gaming = (not landscape and not vertical_live and not podcast
               and (modes.is_gaming(opts)
                    or (modes.is_gaming(config) and not ("gaming" in opts and opts["gaming"] is None))))
+    # Two people (video/two_people.py): opt-in, per video. Both people on
+    # screen, one above the other. The clip's own Layout choice wins over it;
+    # it wins over Podcast, since the person asked for both of them.
+    two_people = (not landscape and not vertical_live and not gaming and not sport_name
+                  and (opts.get("crop") == "two_boxes" or (opts.get("crop") is None and (
+                      modes.two_people(opts) or modes.two_people(config)))))
+    if two_people:
+        podcast = False
+    people_kept = None       # its shots, saved with the clip
     gaming_kept = None
     framing_quality = None   # the sport framing's quality, saved with the clip
     canvas = (1920, 1080) if landscape else (1080, 1920)
@@ -1659,7 +1694,7 @@ def _render_files(
 
         edit = EditList.from_dict(opts["edit"], duration=candidate.duration)
 
-    ass_path = None
+    lines = None
     # Per-clip style wins; otherwise the job/config default chosen at generate time.
     caption_style = _plain_caption_style(opts.get("caption_style") or config["clips"].get("caption_style"))
     if caption_style:
@@ -1667,6 +1702,14 @@ def _render_files(
         from video.caption_presets import normalize
 
         caption_style = normalize(caption_style)
+    from video import caption_presets
+    from video import two_people as two_people_mod
+
+    # Captions the app itself put in a layout's own place start from their
+    # usual one again: this render says where they go.
+    if caption_presets.placed_by_app(opts):
+        caption_style = {k: v for k, v in caption_style.items() if k != "y"}
+        opts = {k: v for k, v in opts.items() if k != "captions_placed"}
     # Where someone other than the main speaker talks, when the caption style
     # asks for them in a second colour (#126). Empty for every other clip.
     turns: list = []
@@ -1708,25 +1751,6 @@ def _render_files(
                 lines = build_caption_lines(segments, candidate, wpc,
                                             fit=line_fit(caption_style, canvas, content_language))
             lines = remap_lines(lines, edit)
-        ass_path = build_captions(
-            segments, candidate, clip_dir / f"{stem}.ass",
-            style=caption_style,
-            lines=lines,
-            canvas=canvas,
-            language=content_language,
-        )
-
-    # Hook title (big text, top third, first few seconds) burns through the
-    # same ASS/subtitles path as captions — correct at final resolution.
-    if edit is not None and edit.hook:
-        from video.captions import caption_font_for
-        from video_editor.overlay import ensure_hook
-
-        ass_path = ensure_hook(
-            ass_path, clip_dir / f"{stem}.ass", edit.hook, canvas=canvas,
-            font=caption_font_for(content_language, None) or "Arial Black",
-        )
-
     # Watermark & branding (opts["watermark"], else the job/config default).
     # Text folds into the ASS burn now; the image overlay runs after the
     # final render. Absent -> no branding, path unchanged.
@@ -1734,17 +1758,61 @@ def _render_files(
 
     wm_cfg = opts["watermark"] if "watermark" in opts else config["clips"].get("watermark")
     wm_assets = Path(config["paths"]["data_dir"]) / "branding" / "assets"
-    if wm_cfg and _wm.has_text(wm_cfg):
-        ass_path = _wm.ensure_text(
-            ass_path, clip_dir / f"{stem}.ass", wm_cfg, canvas, duration=candidate.duration
-        )
-    if ad:
-        from video_editor import ad_label
 
-        ass_path = ad_label.ensure_ad(
-            ass_path, clip_dir / f"{stem}.ass", canvas,
-            ad_label.busy_rows(caption_style, canvas, language=content_language),
-        )
+    def text_file(style: dict | None, usual: list | None = None) -> Path | None:
+        """The words burned into the clip, as one ASS file: its captions in
+        `style`, the hook title, the watermark's text, a campaign's "Ad".
+        None without any."""
+        path = None
+        if captions_on(config, opts):
+            path = build_captions(
+                segments, candidate, clip_dir / f"{stem}.ass",
+                style=style,
+                lines=lines,
+                canvas=canvas,
+                language=content_language,
+                **({"usual": usual} if usual else {}),
+            )
+        # Hook title (big text, top third, first few seconds) burns through the
+        # same ASS/subtitles path as captions — correct at final resolution.
+        if edit is not None and edit.hook:
+            from video.captions import caption_font_for
+            from video_editor.overlay import ensure_hook
+
+            path = ensure_hook(
+                path, clip_dir / f"{stem}.ass", edit.hook, canvas=canvas,
+                font=caption_font_for(content_language, None) or "Arial Black",
+            )
+        if wm_cfg and _wm.has_text(wm_cfg):
+            path = _wm.ensure_text(
+                path, clip_dir / f"{stem}.ass", wm_cfg, canvas, duration=candidate.duration
+            )
+        if ad:
+            from video_editor import ad_label
+
+            path = ad_label.ensure_ad(
+                path, clip_dir / f"{stem}.ass", canvas,
+                ad_label.busy_rows(style, canvas, language=content_language),
+            )
+        return path
+
+    ass_path = text_file(caption_style)
+
+    def place_captions(y: float, usual: list | None = None) -> Path | None:
+        """The words again with the captions centred at `y` (a share of the
+        height), for a layout with a better place for them than the usual one
+        (Dual blur, Two people), saved with the clip; in the `usual` stretches
+        (seconds) they stay at the usual one. Only captions still at their
+        usual place: one a person chose, or put back at the bottom after the
+        app had moved them ("captions_placed" says where to), is kept."""
+        nonlocal ass_path, caption_style, opts
+        if captions_on(config, opts) and "captions_placed" not in opts:
+            style = caption_presets.normalize(caption_style)
+            if style["position"] == "bottom" and style.get("y") is None:
+                caption_style = {**style, "y": y}
+                opts = {**opts, "captions_placed": y}
+                ass_path = text_file(caption_style, usual)
+        return ass_path
 
     # Whisper's word timestamps often end a hair BEFORE the word is finished
     # being spoken, so a cut exactly at the last word's end clips its audio —
@@ -1790,7 +1858,8 @@ def _render_files(
 
             if gaming:
                 gaming_kept = _try_gaming_render(intermediate, render_path, opts, config,
-                                                 ass_path, vf_extra, normalize, **({"ad_label": True} if ad else {}))
+                                                 ass_path, vf_extra, normalize, place_captions,
+                                                 **({"ad_label": True} if ad else {}))
             if gaming_kept is not None:
                 pass  # rendered in the gaming layout (split or game only)
             elif podcast:
@@ -1838,6 +1907,24 @@ def _render_files(
                     framing_quality = sport_framing.pop("quality", None)
                 if crop_mode == "center":
                     tracking = {"mode": "track", "path": [(0.0, 0.5)]}
+                elif two_people:
+                    tracking_cfg = config["tracking"]
+                    tracking = two_people_mod.analyze(
+                        intermediate,
+                        model_name=tracking_cfg["detector"],
+                        sample_fps=tracking_cfg["sample_fps"],
+                        shot_aware=cuts.shot_aware_on(tracking_cfg),
+                        no_subject=tracking_cfg.get("shot_aware_no_subject", "center"),
+                    )
+                    # Saved even when no shot has both, so a longer cut of the
+                    # clip is looked at again.
+                    people_kept = tracking.get("two_people") or {"v": two_people_mod.VERSION}
+                    if tracking.get("two_people"):
+                        # Which stretch of the video it is about: the editor checks.
+                        people_kept = {**people_kept, "start": round(candidate.start, 3)}
+                    if tracking.get("two_people") and ass_path is not None:
+                        # Clear of both faces: between the chin above and the head below.
+                        ass_path = place_captions(people_kept["captions_y"], two_people_mod.usual_spans(people_kept))
                 elif sport_framing is not None:
                     # A match (sports/): the ball and the play, not a face.
                     tracking = sport_framing
@@ -1897,6 +1984,8 @@ def _render_files(
 
     if ass_path is not None:
         if ad:
+            from video_editor import ad_label
+
             opts["ad_label"] = ad_label.placed(ass_path, canvas)   # where it stands, for the editor
         discard(ass_path)
         # A bundled caption font's files were copied beside it for the burn:
@@ -1932,6 +2021,11 @@ def _render_files(
     # The other speaker's turns are the ones this file was burned with, or
     # none: never ones left over from an earlier render.
     opts = {k: v for k, v in opts.items() if k not in ("speaker_turns", "framing")}
+    # So are the shots of Two people: a clip made again another way keeps none
+    # (a language's captions would follow them).
+    opts = {k: v for k, v in opts.items() if k != "two_people"}
+    if two_people:
+        opts = {k: v for k, v in opts.items() if k != "podcast"}     # it has no say in them
     job_captions = bool(config["clips"].get("captions", True)) and opts.get("job_captions", True)
     # A run with captions off burns none, whatever a clip had switched on in
     # an earlier one: saved, that switch would put them back at its next edit.
@@ -1948,6 +2042,9 @@ def _render_files(
             # Persist podcast (a video-level job flag) per clip, so an editor
             # re-render keeps the letterbox instead of falling back to tracking.
             **({"podcast": True} if podcast else {}),
+            # Two people: which shots show both, and where, so the editor opens
+            # the clip with the same crops and a re-render looks again.
+            **({"two_people": people_kept} if people_kept is not None else {}),
             # Same for Vertical Live: a re-render must keep the whole frame,
             # never fall back to tracking. Always written when set, whatever
             # else the clip has (a job with no caption style or filter would
@@ -1969,7 +2066,7 @@ def _render_files(
             # uncertain, and what that rests on): this render's, never an old one.
             **({"framing": framing_quality} if framing_quality else {}),
         }
-    ) if (opts or caption_style or filter_name != "none" or wm_cfg or vertical_live or sport_name
+    ) if (opts or caption_style or filter_name != "none" or wm_cfg or vertical_live or sport_name or people_kept
           or not job_captions) else ""
     return final_path, render_opts_json
 
@@ -2509,11 +2606,18 @@ def _register_clip(
                 if rendered.get("speaker_turns"):
                     kept["speaker_turns"] = rendered["speaker_turns"]
                 fresh["render_opts"] = json.dumps(kept)
-            if rendered.get("gaming"):
-                # Gaming / Reaction: the row's split must be the one this file
-                # was rendered with, or the editor starts from a stale one.
-                kept = {**kept, "gaming": rendered["gaming"]}
-                fresh["render_opts"] = json.dumps(kept)
+            from core import modes
+
+            # How this file is framed: the row's must be the same, or the
+            # editor opens the clip in a layout its file no longer has (a
+            # plain clip made again with Two people, or the other way). A
+            # match keeps what the creator saved on the clip, as its look.
+            for key in ("two_people", "captions_placed") if modes.sport(config or {}) else _FRAMED_BY:
+                if rendered.get(key) != kept.get(key) or (key in rendered) != (key in kept):
+                    kept = {k: v for k, v in kept.items() if k != key}
+                    if key in rendered:
+                        kept[key] = rendered[key]
+                    fresh["render_opts"] = json.dumps(kept)
             for key in ("captions", "caption_style"):
                 # The caption look this file was burned with: the row must
                 # carry it, or the editor opens the clip in the old style.

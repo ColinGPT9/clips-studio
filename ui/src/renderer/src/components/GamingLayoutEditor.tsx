@@ -4,12 +4,14 @@ import {
   clearZone,
   elementOf,
   faceClear,
+  headOnCanvas,
   OUT_H,
   OUT_W,
   plan,
   PRESETS,
   SAFE_ZONES,
   safeZone,
+  startingCam,
   type Element,
   type GamingPlan,
   type Head,
@@ -56,8 +58,15 @@ const HANDLES: [Handle, number, number, string][] = [
 ]
 const ON_CIRCLE = (f: number): number => (f === 0.5 ? 0.5 : 0.5 + (f - 0.5) * Math.SQRT1_2)
 
+/** A card's tooltip where its name alone doesn't say enough. */
+const CARD_HINT: Record<string, string> = {
+  dual_blur:
+    'Webcam on top and the whole video below it, webcam corner included, with blur above and below. Captions go in the blur.'
+}
+
 const CARD_ORDER = [
   'split',
+  'dual_blur',
   'basecam',
   'half',
   'fullscreen',
@@ -196,6 +205,21 @@ function Composition({
   )
 }
 
+/** Whether the game on the Short has this panel of the frame in it. */
+function shownWhole(p: GamingPlan, src: { w: number; h: number }, [x, y, w, h]: FrameBox): boolean {
+  const near = 0.01
+  return p.elements.some((e) => {
+    const [ex, ey, ew, eh] = [e.src[0] / src.w, e.src[1] / src.h, e.src[2] / src.w, e.src[3] / src.h]
+    return (
+      e.role === 'game' &&
+      ex <= x + near &&
+      ey <= y + near &&
+      ex + ew >= x + w - near &&
+      ey + eh >= y + h - near
+    )
+  })
+}
+
 export default function GamingLayoutEditor({
   source,
   context,
@@ -233,18 +257,9 @@ export default function GamingLayoutEditor({
   const decided = settings.by === 'user' || settings.by === 'creator'
   const found: FrameBox | null = settings.used_cam ?? (settings.by === 'video' ? settings.cam ?? null : null)
   // Draw it is the default: the webcam and game boxes are on the frame from
-  // the start, to drag onto the webcam and round the gameplay. A clip that
-  // was rendered with no webcam starts from None.
-  const [camMode, setCamMode] = useState<CamMode>(
-    decided && 'cam' in settings
-      ? settings.cam
-        ? 'draw'
-        : 'none'
-      : context === 'clip' && settings.used_preset && !settings.used_cam
-        ? 'none'
-        : 'draw'
-  )
-  const camTouched = useRef(Boolean(decided || found))
+  // the start, to drag onto the webcam and round the gameplay.
+  const [camMode, setCamMode] = useState<CamMode>(() => startingCam(settings, context))
+  const camTouched = useRef(Boolean(decided || found || camMode === 'auto'))
   const [boxes, setBoxes] = useState<Record<BoxRole, FrameBox | null>>({
     cam: (decided ? settings.cam : found) ?? NEW_BOX.cam,
     cam2: settings.cam2 ?? null,
@@ -453,6 +468,14 @@ export default function GamingLayoutEditor({
   const camEl = elementOf(p, 'cam')
   const face =
     camEl && cleanHeads.cam ? faceClear(cleanHeads.cam, camEl.src, camEl.dest, camEl.shift, zone) : null
+  // A webcam below the app's top bar: nothing covers the head there, but its
+  // top can be cut off by the webcam's part. A sliver is not worth a warning
+  // (the head's top is an estimate).
+  const camBelowBar = !!camEl && camEl.dest[1] >= zone.top
+  if (face && !face.top && camBelowBar && camEl && cleanHeads.cam) {
+    const [top, chin] = headOnCanvas(cleanHeads.cam, camEl.src, camEl.dest, camEl.shift)
+    if (camEl.dest[1] - top <= 0.06 * (chin - top)) face.top = true
+  }
 
   const setBox = (role: BoxRole, box: FrameBox): void => setBoxes((b) => ({ ...b, [role]: box }))
 
@@ -524,6 +547,8 @@ export default function GamingLayoutEditor({
 
   // ---- the divider on the preview ------------------------------------------------------
   const spec = PRESETS[shownPreset]
+  // Fullscreen, Blurred and Dual blur decide themselves whether the game is whole.
+  const fixedFit = spec.type === 'full' || spec.game_place === 'center'
   const canDivide = spec.type === 'stack' && spec.divider && spec.divider[0] < spec.divider[1]
   // The preview grows with the screen in fullscreen.
   const PW = full ? Math.round(clamp((viewH - 330) * (OUT_W / OUT_H), 270, 540)) : 270
@@ -708,7 +733,9 @@ export default function GamingLayoutEditor({
           : face.top && face.bottom
             ? `✓ ${t('Face clear of')} ${zoneLabel}${t('’s UI')}`
             : !face.top
-              ? `⚠ ${t('Head under')} ${zoneLabel}${t('’s top bar')}`
+              ? camBelowBar
+                ? `⚠ ${t('The top of the head is cut off')}`
+                : `⚠ ${t('Head under')} ${zoneLabel}${t('’s top bar')}`
               : `⚠ ${t('Chin under')} ${zoneLabel}${t('’s captions')}${order === 'game_top' ? ` — ${t('try Camera top')}` : ''}`
 
   const title = context === 'video' ? t('Choose a layout before processing') : t('Gaming / Reaction layout')
@@ -799,7 +826,7 @@ export default function GamingLayoutEditor({
                     className={`rounded-lg p-1 text-[10px] flex flex-col items-center gap-1 border ${
                       selected ? 'border-accent bg-accent/10 text-accent' : 'border-raised hover:border-muted text-muted'
                     }`}
-                    title={t(PRESETS[id].label)}
+                    title={t(CARD_HINT[id] ?? PRESETS[id].label)}
                   >
                     <span className="truncate w-full text-center">{t(PRESETS[id].label)}</span>
                     {loaded ? (
@@ -907,7 +934,8 @@ export default function GamingLayoutEditor({
                 )}
               {loaded &&
                 !boxes.game &&
-                (panels ?? []).map(([x, y, w, h], i) => (
+                // A layout that shows the whole picture (Dual blur) leaves none out.
+                (panels ?? []).filter((panel) => !shownWhole(p, src, panel)).map(([x, y, w, h], i) => (
                   <div
                     key={`panel${i}`}
                     className="absolute pointer-events-none flex items-start justify-end"
@@ -1246,7 +1274,7 @@ export default function GamingLayoutEditor({
               </div>
             )}
             <div className="space-y-1">
-              <div className={`flex items-center gap-2 ${spec.type === 'full' ? 'hidden' : ''}`}>
+              <div className={`flex items-center gap-2 ${fixedFit ? 'hidden' : ''}`}>
                 <span className="text-muted w-14" style={{ color: COLOUR.game }}>
                   {t('Game')}
                 </span>
@@ -1259,7 +1287,7 @@ export default function GamingLayoutEditor({
                   setGameFit
                 )}
               </div>
-              {(spec.type === 'full' ? spec.game_fit === 'fill' : gameFit === 'fill') && !boxes.game && (
+              {(fixedFit ? spec.game_fit === 'fill' : gameFit === 'fill') && !boxes.game && (
                 <div className="flex items-center gap-2">
                   <span className="text-muted w-14">{t('Crop')}</span>
                   {segment(

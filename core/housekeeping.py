@@ -46,7 +46,7 @@ EDITOR_PROJECTS = ("editor", "projects")
 # file and the in-between videos, each deleted when its render ends. An app
 # closed in the middle of a render leaves them in the clip's folder.
 _RENDER_SCRATCH = re.compile(
-    r"^clip_\d{5,}-\d{5,}(?:\.(?:source|edited|plain|cropped|pre-card)\.mp4|\.ass)$")
+    r"^clip_\d{5,}-\d{5,}(?:-\d+)?(?:\.(?:source|edited|plain|cropped|pre-card)\.mp4|\.ass)$")
 
 
 def clear_render_leftovers(clip_dir: Path, data_dir: Path) -> int:
