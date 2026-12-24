@@ -21,6 +21,7 @@ VYRO = "vyro"               # its pages are campaigns/vyro.py's
 _HOMES = {CONTENT_REWARDS: ("https://contentrewards.com", "CLIPS_KITTY_TEST_CR_URL"),
           REACH: ("https://reachclipping.com", "CLIPS_KITTY_TEST_REACH_URL"),
           VYRO: ("https://vyro.com", "CLIPS_KITTY_TEST_VYRO_URL")}
+NAMES = {CONTENT_REWARDS: "Content Rewards", VYRO: "Vyro"}
 UUID = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
 #: Reach's name as an organization on Content Rewards.
 REACH_BRAND = "Reach"
@@ -52,6 +53,11 @@ def site_of(uuid: str) -> str:
     from campaigns import vyro
 
     return VYRO if re.fullmatch(vyro.ID, uuid) and not re.fullmatch(UUID, uuid) else CONTENT_REWARDS
+
+
+def about(site: str, text: str) -> str:
+    """A sentence about Content Rewards, said of the site it is about."""
+    return text.replace(NAMES[CONTENT_REWARDS], NAMES[site])
 
 
 def signed_in(signin: dict[str, str]) -> set[str]:

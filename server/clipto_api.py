@@ -57,6 +57,10 @@ class SettingsIn(BaseModel):
     browser: Literal["chrome", "msedge"]
 
 
+class SignInIn(BaseModel):
+    site: Literal["content_rewards", "vyro"] = "content_rewards"
+
+
 class CampaignIn(BaseModel):
     campaign: str = Field(min_length=1, max_length=500)
     watch_id: int | None = Field(default=None, ge=1)
@@ -199,11 +203,12 @@ def install(app: FastAPI, *, db=None, data_dir=None, session_secret: str = "", b
             return {"problem": page_of(request).try_out(d)}
 
     @app.post("/clipto/sign-in", dependencies=guarded)
-    def sign_in(request: Request):
-        """Open the sign-in window at what is missing."""
+    def sign_in(request: Request, body: SignInIn | None = None):
+        """Open a site's sign-in window, Content Rewards' without a body: at
+        what is missing there."""
         page = page_of(request)
         with opened() as d:
-            page.sign_in(d)
+            page.sign_in(d, (body or SignInIn()).site)
             return page.status(d)
 
     @app.get("/clipto/callback", response_class=HTMLResponse)

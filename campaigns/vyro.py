@@ -23,6 +23,9 @@ PLACES = ("youtube", "tiktok", "instagram", "x")
 #: Without it Vyro doesn't take a post.
 HASHTAG = "VyroPartner"
 
+#: The form's answer about a place the campaign doesn't take.
+NOT_ON = re.compile(r"\bplatform not in this campaign\b", re.I)
+
 _ROW = re.compile(rf"^\[(?P<top>[^\n]*?)\d+[a-z]+ ago(?P<flags>[^\n]*)\n+(?P<title>[^\n]+)\n(?P<rest>.*?)"
                   rf"\]\(https?://[^\s/()]+/campaigns/(?P<id>{ID})\)", re.M | re.S)
 _SHORT = {"yt": "youtube", "youtube": "youtube", "shorts": "youtube", "tt": "tiktok", "tiktok": "tiktok",

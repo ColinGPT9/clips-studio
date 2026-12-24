@@ -286,7 +286,7 @@ def test_what_has_to_be_there_first(world):
     world.woop()
     assert world.ask("PUT", f"/watches/{watch}/clipto", on, 409)["detail"].startswith("Choose where this channel's clips go")
     world.db.set_watch(watch, publish=json.dumps({"platforms": ["youtube"]}))
-    assert world.ask("PUT", f"/watches/{watch}/clipto", on, 409)["detail"] == "Sign in to Content Rewards first."
+    assert world.ask("PUT", f"/watches/{watch}/clipto", on, 409)["detail"] == "Sign in to Content Rewards or Vyro first."
     world.signed_in()
     world.ask("PUT", f"/watches/{watch}/clipto", {"on": True}, 400)          # not without the box's OK
     assert world.db.get_watch(watch)["clipto"] == ""
@@ -417,7 +417,7 @@ def test_one_the_app_cannot_do_says_why(world):
                      (tiktok, "It doesn't take the places you post to.")):
         assert world.ask("POST", add, {"campaign": one["uuid"], "watch_id": watch}, 409)["detail"] == why
     for not_one in ("https://example.com/c/campaigns/" + apply["uuid"], "hello"):
-        assert world.ask("POST", add, {"campaign": not_one}, 409)["detail"] == "That isn't a campaign on Content Rewards."
+        assert world.ask("POST", add, {"campaign": not_one}, 409)["detail"] == "That isn't a campaign on Content Rewards or Vyro."
     assert world.db.get_watch(watch)["clipto_links"] == "[]"
     # What its rules ask for is up to the person.
     assert world.ask("POST", add, {"campaign": logo["uuid"], "watch_id": watch})["watch_id"] == watch
