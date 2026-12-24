@@ -843,6 +843,7 @@ const EXTERNAL_ALLOWED = [
   // Clipto Mining: a campaign's own page.
   /^https:\/\/contentrewards\.com\/c\/campaigns\//,
   /^https:\/\/reachclipping\.com\//,
+  /^https:\/\/vyro\.com\/campaigns\//,
   // YouTube publishing: the setup wizard sends people to Cloud Console and
   // the audit form, and a published clip links to its own watch/Studio page.
   /^https:\/\/console\.cloud\.google\.com\//,

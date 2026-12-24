@@ -162,7 +162,7 @@ export default function AddCampaign({
                         {c.name || c.address}
                       </p>
                       <p className="text-xs text-muted">
-                        {[...c.platforms.map(platformLabel), ...(c.pool === null ? [] : [t(c.pool ? 'Pool' : 'Pays per view')])].join(' · ')}
+                        {[...(c.site === 'vyro' ? ['Vyro'] : []), ...c.platforms.map(platformLabel), ...(c.pool === null ? [] : [t(c.pool ? 'Pool' : 'Pays per view')])].join(' · ')}
                       </p>
                       {reason && <p className="text-xs text-warn">{t(reason)}</p>}
                     </div>

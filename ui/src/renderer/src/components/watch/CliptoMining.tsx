@@ -82,6 +82,8 @@ function eventText(e: CliptoEvent): { text: string; tone: string } {
       return { text: t('Joined'), tone: 'text-accent' }
     case 'in':
       return { text: t('Link in') + why, tone: 'text-accent' }
+    case 'waiting':
+      return { text: t('Link not in yet') + why, tone: 'text-warn' }
     case 'approved':
       return { text: t('Approved'), tone: 'text-success' }
     case 'refused':
@@ -215,7 +217,7 @@ export default function CliptoMining({
           <SignIn
             status={status}
             disabled={busy || Boolean(status.problem)}
-            onSignIn={() => void act(() => clipto.signIn())}
+            onSignIn={(site) => void act(() => clipto.signIn(site))}
           />
         </>
       )}

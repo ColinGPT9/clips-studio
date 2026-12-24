@@ -7,6 +7,17 @@ import { plainRequest, sessionHeaders } from './api'
 export type CliptoBrowser = 'chrome' | 'msedge'
 export const BROWSER_NAME: Record<CliptoBrowser, string> = { chrome: 'Chrome', msedge: 'Edge' }
 
+export type CliptoSiteId = 'content_rewards' | 'vyro'
+
+/** One campaign site and whether the person is signed in there. */
+export interface CliptoSite {
+  id: CliptoSiteId
+  name: string
+  state: '' | 'ok' | 'ended'
+  /** A sentence to show beside it, or ''. */
+  note: string
+}
+
 /** The browser and the sign-in, the same for every channel. */
 export interface CliptoStatus {
   /** The desktop app has said which browsers this PC has. */
@@ -16,8 +27,10 @@ export interface CliptoStatus {
   browsers: CliptoBrowser[]
   /** Why no switch can go on here, '' when nothing is in the way. */
   problem: string
-  signin: { site: '' | 'ok' | 'ended'; api: '' | 'ok' | 'ended' }
-  /** Both halves hold: the site in its browser, and the connection. */
+  signin: { site: '' | 'ok' | 'ended'; api: '' | 'ok' | 'ended'; vyro?: 'ok' | 'ended' }
+  sites: CliptoSite[]
+  /** One site is enough. Content Rewards' needs both halves: the site in its
+   *  browser, and the connection. */
   signed_in: boolean
   /** A sign-in there was has run out. */
   signed_out: boolean
@@ -26,7 +39,7 @@ export interface CliptoStatus {
 
 export interface CliptoEvent {
   at: number
-  what: 'joined' | 'in' | 'approved' | 'refused' | 'failed' | 'skipped' | 'normal' | 'ended'
+  what: 'joined' | 'in' | 'waiting' | 'approved' | 'refused' | 'failed' | 'skipped' | 'normal' | 'ended'
   campaign: string
   /** The campaign's own page, '' when the line is about none. */
   address: string
@@ -58,6 +71,7 @@ export interface CliptoCampaign {
   address: string
   platforms: string[]
   pool: boolean | null
+  site: CliptoSiteId
   /** Why the app can't do it, '' when nothing is known against it. */
   reason: string
 }
@@ -84,7 +98,7 @@ export const clipto = {
   status: (wait = 0) => call<CliptoStatus>(`/clipto/status?wait=${wait}`),
   chooseBrowser: (browser: CliptoBrowser) => call<CliptoStatus>('/clipto/settings', 'PATCH', { browser }),
   tryBrowser: () => call<{ problem: string }>('/clipto/try', 'POST'),
-  signIn: () => call<CliptoStatus>('/clipto/sign-in', 'POST'),
+  signIn: (site: CliptoSiteId) => call<CliptoStatus>('/clipto/sign-in', 'POST', { site }),
   view: (watchId: number) => call<CliptoView>(`/watches/${watchId}/clipto`),
   /** `agreed` only from the box that says what it does by itself. */
   set: (watchId: number, change: { on?: boolean; without?: CliptoView['without']; agreed?: boolean }) =>
@@ -122,16 +136,16 @@ export function channelLink(text: string): { platform: 'youtube' | 'twitch' | 'k
   return { platform: host === 'youtube.com' ? 'youtube' : host === 'twitch.tv' ? 'twitch' : 'kick', channel: text.trim() }
 }
 
-const TOLD = 'clipto-signed-out-told'
+const TOLD: Record<CliptoSiteId, string> = { content_rewards: 'clipto-signed-out-told', vyro: 'clipto-signed-out-told-vyro' }
 
-/** One Windows notification each time the sign-in runs out, however often
- *  the engine says so and whichever page is open. */
-export function tellSignedOut(status: Pick<CliptoStatus, 'signed_out'>, say: (title: string, body: string) => void, text: string): void {
-  if (!status.signed_out) {
-    localStorage.removeItem(TOLD)
-    return
+/** One Windows notification each time a site's sign-in runs out, however
+ *  often the engine says so and whichever page is open. */
+export function tellSignedOut(status: Pick<CliptoStatus, 'sites'>, say: (title: string, body: string) => void, texts: Record<CliptoSiteId, string>): void {
+  for (const { id, state } of status.sites) {
+    if (state !== 'ended') localStorage.removeItem(TOLD[id])
+    else if (!localStorage.getItem(TOLD[id])) {
+      localStorage.setItem(TOLD[id], '1')
+      say('Clips Kitty', texts[id])
+    }
   }
-  if (localStorage.getItem(TOLD)) return
-  localStorage.setItem(TOLD, '1')
-  say('Clips Kitty', text)
 }
