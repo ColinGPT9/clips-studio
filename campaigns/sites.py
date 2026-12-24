@@ -280,7 +280,7 @@ class Campaign:
     rules: list[str] = field(default_factory=list)           # its texts, whole
     settings: dict = field(default_factory=dict)             # rule fields of older pages
     reach: str = ""                                          # its page on Reach's site
-    content: list[str] = field(default_factory=list)         # the only footage a Vyro brief allows, as links
+    content: list[str] = field(default_factory=list)         # the links under a Vyro brief's "Content to use"
 
     @property
     def address(self) -> str:

@@ -100,8 +100,6 @@ interface Said {
   lines: string[]
   links: { url: string; text: string; under: string }[]
   icons: string[]
-  /** Its headings and labels, in the order they stand. */
-  heads: string[]
   gone: boolean
   boxes: { name: string; value: string }[]
   ticks: { name: string; on: boolean }[]
@@ -132,7 +130,7 @@ function eye(ask: Omit<Ask, 'old' | 'form'> & { old?: Element[]; form?: Element 
   }
   const PRESS = 'button, a, [role="button"], [role="link"], [role="tab"]'
   const said: Said = {
-    dialogs: 0, press: 0, nav: 0, out: false, privacy: false, kind: '', lines: [], links: [], icons: [], heads: [], gone: false, boxes: [], ticks: [], files: [],
+    dialogs: 0, press: 0, nav: 0, out: false, privacy: false, kind: '', lines: [], links: [], icons: [], gone: false, boxes: [], ticks: [], files: [],
     odd: 0, choices: [], buttons: [], titled: false, other: false, loud: [], options: [], rows: [], partly: '', empty: false
   }
   const done = (): { said: Said; els: Record<string, Element[]> } => {
@@ -237,7 +235,6 @@ function eye(ask: Omit<Ask, 'old' | 'form'> & { old?: Element[]; form?: Element 
     let under = ''
     const head = (text: string): void => {
       under = low(text).replace(/:$/, '')
-      if (said.heads.length < 100) said.heads.push(even(text).slice(0, 600))
     }
     const walk = document.createTreeWalker(whole, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT)
     while (walk.nextNode()) {
@@ -448,7 +445,7 @@ export class Vyro {
 
   async read(id: string, title: string): Promise<Record<string, unknown>> {
     const { said } = await this.campaign(id, title, await this.hands.open(this.hands.site.campaign(id)))
-    return { joined: said.kind === 'joined', lines: said.lines, links: said.links, icons: said.icons, heads: said.heads }
+    return { joined: said.kind === 'joined', lines: said.lines, links: said.links, icons: said.icons }
   }
 
   async join(id: string, title: string): Promise<Record<string, unknown>> {
