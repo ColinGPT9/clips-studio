@@ -216,7 +216,8 @@ capped, and can be switched off.
 
 **Video editor.** Clips Kitty Editor, built on the open-source Concat editor, opens each
 clip on a timeline: cuts, mutes, volume, fades, speed, captions, music, colour looks,
-titles and images over the video. Subtitles and dubbing in other languages are there too.
+titles and images over the video. Voice-overs from a script, and subtitles and dubbing in other
+languages, are there too.
 The AI edit chat comes back in a later update. Animations, added by hand or with AI Chat, sit on the same timeline as their own layers.
 
 **Long-form processing.** An opt-in 16:9 path using the same analysis: horizontal
@@ -295,6 +296,9 @@ with CPU fallback), and the LLM on GPU through Ollama.
   better. Everything stays on your computer, and you can inspect, correct, or wipe it.
 - **Multilingual publishing**: 19 languages, with review before anything is burned.
 - **AI dubbing**: local text-to-speech with voice auditioning per language.
+- **Voice-overs**: type a script in the editor and it's spoken under your clip, with captions
+  timed to the words. The built-in voice is free and runs on your PC. Your own Voicebox or
+  VoiceStudio works too, and so do ElevenLabs and OpenRouter voices on your own key.
 - **Long-form export**: 16:9 clips, highlight reels, or a de-duplicated stream edit.
   A highlight reel's description carries **chapter timestamps**, so viewers can skip
   between moments on YouTube.

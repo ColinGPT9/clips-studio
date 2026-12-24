@@ -65,12 +65,15 @@ themselves.
   open-source Concat editor): layers, gaming layouts as layers, captions in 45
   styles, phone previews for TikTok, Reels and Shorts, subtitles and dubbing in 19
   languages with a built-in voice, export presets, and Save back into the clip.
+  Voice-overs from a script: each line spoken on its own voice track with captions
+  timed to the words, by the free voice on the PC, the user's own Voicebox or
+  VoiceStudio, or ElevenLabs or OpenRouter on the user's own key.
 - **Animations**: HyperFrames animations made on the PC (a GG pop, lower thirds,
   subscribe buttons, title cards), by hand on the editor's Animations page or from
   AI Chat, each its own layer.
-- **Connects to AI apps**: an MCP server (27 tools) lets Claude Desktop, Claude Code,
+- **Connects to AI apps**: an MCP server (28 tools) lets Claude Desktop, Claude Code,
   Codex and other MCP apps on the PC queue videos, read clips, add animations and
-  plan posts. No API key.
+  voice-overs, and plan posts. No API key.
 
 ## What it is good and bad at
 
