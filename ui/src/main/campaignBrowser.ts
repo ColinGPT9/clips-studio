@@ -69,8 +69,8 @@ export type Answer = { ok: true; result: Record<string, unknown> } | { ok: false
 export const LIMITS: Readonly<Record<string, number>> = {
   try: 40,
   sign_in: 30,
-  check_sign_in: 45,
-  read: 45,
+  check_sign_in: 75,
+  read: 75,
   join: 90,
   submit_page: 90
 }
@@ -86,6 +86,8 @@ const EDGE_SIGN_IN = 'msImplicitSignin'
 const EDGE_OFF = [EDGE_SIGN_IN, 'msForceBrowserSignIn', 'AvoidCorsURLLoaderRestartOnRedirect', 'ThirdPartyStoragePartitioning',
   'HttpsFirstBalancedModeAutoEnable', 'HttpsUpgrades', 'MediaRouter', 'OptimizationHints', 'PaintHolding', 'Translate']
 const IDLE_MS = 2 * 60_000
+/** How long a page may take to show what it has for this person. */
+const SETTLE_MS = 12_000
 const UNCLEAR_KEEP = 10
 const UNCLEAR_MS = 7 * 24 * 60 * 60_000
 const LINES_MAX = 600
@@ -112,7 +114,7 @@ export const readRegistry: Registry = (key) =>
   new Promise((resolve) => {
     if (process.platform !== 'win32') return resolve({})
     const reg = win32.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'reg.exe')
-    execFile(reg, ['query', key], { windowsHide: true, timeout: 5000 }, (error, out) =>
+    execFile(reg, ['query', key], { windowsHide: true, timeout: 15_000 }, (error, out) =>
       resolve(error ? {} : registryValues(String(out)))
     )
   })
@@ -204,6 +206,7 @@ export interface CampaignBrowserDeps {
   env?: Record<string, string | undefined>
   registry?: Registry
   idleMs?: number
+  settleMs?: number
   window?: 'none' | 'minimised'
 }
 
@@ -245,25 +248,27 @@ export class CampaignBrowser {
     }
   }
 
+  /** All keys at once: on a busy PC each one takes a second or more, and the
+   *  engine hears nothing of this app before they are read. */
   private async look(): Promise<NonNullable<typeof this.known>> {
     if (this.known && Date.now() - this.known.at < 5 * 60_000) return this.known
+    const choice = Promise.all([`${HTTPS_CHOICE}\\UserChoiceLatest\\ProgId`, `${HTTPS_CHOICE}\\UserChoice`].map(this.registry))
     const exes = { chrome: '', msedge: '' }
     const blocked = { chrome: false, msedge: false }
-    for (const browser of BROWSERS) {
+    await Promise.all(BROWSERS.map(async (browser) => {
       const places = ['LOCALAPPDATA', 'PROGRAMFILES', 'PROGRAMFILES(X86)']
         .map((name) => this.env[name])
         .filter((base): base is string => !!base)
         .map((base) => win32.join(base, EXES[browser]))
-      for (const root of ['HKLM', 'HKCU']) {
-        const key = `${root}\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\App Paths\\${win32.basename(EXES[browser])}`
-        const named = (await this.registry(key))['']
-        if (named) places.push(named.replace(/^"|"$/g, ''))
-        if (blockedBy(await this.registry(`${root}\\${POLICIES[browser]}`))) blocked[browser] = true
-      }
+      const roots = ['HKLM', 'HKCU']
+      const appPaths = `SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\App Paths\\${win32.basename(EXES[browser])}`
+      const [named, rules] = await Promise.all([appPaths, POLICIES[browser]].map((key) =>
+        Promise.all(roots.map((root) => this.registry(`${root}\\${key}`)))))
+      for (const { '': path } of named) if (path) places.push(path.replace(/^"|"$/g, ''))
+      blocked[browser] = rules.some(blockedBy)
       exes[browser] = places.find((path) => existsSync(path)) ?? ''
-    }
-    const chosen = (await this.registry(`${HTTPS_CHOICE}\\UserChoiceLatest\\ProgId`)).ProgId ||
-      (await this.registry(`${HTTPS_CHOICE}\\UserChoice`)).ProgId || ''
+    }))
+    const chosen = (await choice).map((values) => values.ProgId).find(Boolean) ?? ''
     this.known = { at: Date.now(), exes, normal: normalOf(chosen), blocked }
     return this.known
   }
@@ -496,11 +501,11 @@ export class CampaignBrowser {
     return this.settle(await page.goto(address, { waitUntil: 'domcontentloaded', timeout: 0 }))
   }
 
-  private async reload(): Promise<Snapshot> {
-    return this.settle(await this.page!.reload({ waitUntil: 'domcontentloaded', timeout: 0 }))
+  private load(): Promise<Response | null> {
+    return this.page!.reload({ waitUntil: 'domcontentloaded', timeout: 0 })
   }
 
-  private async settle(response: Response | null): Promise<Snapshot> {
+  private async settle(response: Response | null, again = true): Promise<Snapshot> {
     await this.onOurs()
     const status = response?.status() ?? 200
     if (status === 404 || status === 410) throw new Stop('gone')
@@ -509,18 +514,23 @@ export class CampaignBrowser {
     let same = 0
     let seen: Snapshot | null = null
     // The page as sent shows "Sign in" and "Join Campaign" to everybody until
-    // its scripts have run, so nothing is believed before it stands still.
-    for (const until = Date.now() + 12_000; Date.now() < until; await sleep(250)) {
+    // its scripts have run, so nothing is believed before it stands still. On a
+    // busy PC that takes a while: "Sign in" gets all the time there is, and a
+    // second load, before it means that the person is signed out.
+    let unsure = false
+    for (const until = Date.now() + (this.deps.settleMs ?? SETTLE_MS); Date.now() < until; await sleep(250)) {
       seen = await this.snapshot()
+      unsure = seen.signIn && !seen.password && !this.site.isSignIn(this.page!.url())
       const now = JSON.stringify(seen)
       same = now === last ? same + 1 : 0
       last = now
-      if (seen.drawn && same >= (seen.signIn ? 8 : 3)) break
+      if (seen.drawn && !unsure && same >= 3) break
     }
     // 403 and 429 are the site saying no to a program: the same rest as for a
     // robot check. 5xx is its own trouble.
     if (status === 403 || status === 429) throw new Stop('robot_check')
     if (status >= 500) throw new Stop('offline')
+    if (unsure && again) return this.settle(await this.load(), false)
     if (!seen?.drawn) throw new Stop('changed')
     return seen
   }
@@ -661,7 +671,7 @@ export class CampaignBrowser {
       if (now.dialogs > seen.dialogs || this.joined(now) !== false) break
     }
     await this.page!.waitForLoadState('networkidle', { timeout: 5000 }).catch(() => undefined)
-    const after = await this.checked(await this.reload(), uuid)
+    const after = await this.checked(await this.settle(await this.load()), uuid)
     if (this.joined(after.seen) !== true) throw new Stop('changed')
     return { joined: true, already: false }
   }
@@ -807,7 +817,7 @@ export interface BridgeDeps {
 }
 
 /** Asks the engine for work, but only while a channel has Clipto Mining on
- *  (or something of it is left) or its switch-on box is open. */
+ *  (or something of it is left) or its switch-on box or fold is open. */
 export function startCampaignBridge(deps: BridgeDeps): { box: (open: boolean) => void; stop: () => void } {
   const askMs = deps.askMs ?? 60_000
   let stopped = !deps.secret
@@ -894,8 +904,9 @@ export function setupCampaignBrowser(deps: { apiPort: number; bridgeSecret: stri
       return browser
     }
   })
-  // The page says when its switch-on box is open, so the box can find the
-  // browsers, try one and open the sign-in window before anything is on.
+  // The page says when its switch-on box, or the fold of a channel that has it
+  // on, is open: both show the browsers and can open the sign-in window, also
+  // while nothing is watched.
   let page: WebContents | null = null
   ipcMain.handle('campaign-browser:box', (event, open: unknown) => {
     bridge?.box(open === true)

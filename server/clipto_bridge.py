@@ -25,7 +25,7 @@ SEEN_S = 45.0
 GRACE_S = 25.0
 
 # The jobs and how long each may take, as campaignBrowser.ts LIMITS has them.
-LIMITS = {"try": 40, "sign_in": 30, "check_sign_in": 45, "read": 45, "join": 90, "submit_page": 90}
+LIMITS = {"try": 40, "sign_in": 30, "check_sign_in": 75, "read": 75, "join": 90, "submit_page": 90}
 BROWSERS = ("chrome", "msedge")
 # After a robot check a campaign is left alone for this long; when a second
 # one has one within the hour, the browser is.

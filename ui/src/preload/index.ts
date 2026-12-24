@@ -131,7 +131,7 @@ contextBridge.exposeInMainWorld('studio', {
     get: (): Promise<{ keepAwake: boolean }> => ipcRenderer.invoke('awake:get'),
     set: (on: boolean): Promise<{ keepAwake: boolean }> => ipcRenderer.invoke('awake:set', on)
   },
-  // Clipto Mining's switch-on box is open or closed (./campaignBrowser.ts in
+  // Clipto Mining's switch-on box or fold is open or closed (./campaignBrowser.ts in
   // the main process): while it is open the engine can find, try and sign in
   // with this PC's Chrome or Edge.
   campaignBox: (open: boolean): Promise<void> => ipcRenderer.invoke('campaign-browser:box', open),

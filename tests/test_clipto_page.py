@@ -157,6 +157,34 @@ def test_a_pc_that_blocks_it_is_noticed_before_the_switch(world):
     assert world.db.get_watch(watch)["clipto"] == ""
 
 
+def test_a_chosen_browser_that_was_uninstalled(world):
+    world.woop()
+    world.signed_in()
+    watch = world.watch()
+    world.db.set_clipto_browser("chrome")
+    world.desktop.pc["installed"]["chrome"] = False
+    said = world.ask("GET", "/clipto/status")
+    assert (said["browser"], said["problem"], said["signed_in"]) == ("msedge", "", False)      # Chrome's sign-in isn't Edge's
+    world.ask("PUT", f"/watches/{watch}/clipto", {"on": True, "agreed": True}, 409)
+    assert world.db.clipto_browser() == "chrome" and world.db.clipto_signin()["site"] == "ok"  # only looked at
+    world.desktop.knows["msedge"] = True
+    world.ask("POST", "/clipto/sign-in")
+    assert world.desktop.done("sign_in")[0][0] == "msedge" and world.db.clipto_browser() == "msedge"
+    world.desktop.pc["signin_open"] = False
+    assert _until(lambda: world.ask("GET", "/clipto/status")["signed_in"])
+    world.desktop.pc.update(here=False, installed={"chrome": False, "msedge": False})
+    assert world.ask("GET", "/clipto/status")["browser"] == "msedge"       # the desktop app isn't there to say
+
+
+def test_the_page_keeps_asking_while_the_desktop_app_is_slow(world):
+    world.desktop.pc["here"] = False
+    assert world.ask("GET", "/clipto/status")["here"] is False
+    box = FILES[1].read_text(encoding="utf-8")
+    assert "while (live.current && looking(seen)) seen = await clipto.status(5)" in box
+    fold = FILES[0].read_text(encoding="utf-8")
+    assert "useEffect(() => (on ? needBrowser() : undefined), [on])" in fold and "if (status.problem && !wait)" in fold
+
+
 def test_another_browser_has_a_sign_in_of_its_own(world):
     world.signed_in()
     world.desktop.knows["chrome"] = True
@@ -345,6 +373,24 @@ def test_the_channel_on_its_other_page_is_found_without_a_link_to_it(world):
         "slug": "Brindle-Fox", "powered_by": "Brindle Fox", "requirements": ["Clip the streams."], "links": ["https://www.twitch.tv/brindlefox"]}))
     world.ask("GET", "/clipto/campaigns?q=brindle")
     assert world.ask("POST", "/clipto/campaigns/add", {"campaign": fox["uuid"]})["channel"] == {"platform": "twitch", "channel": "brindlefox"}
+
+
+def test_a_folder_never_gets_a_campaign(world):
+    c = world.sites.add(campaign("Moonpetal Clipping"))
+    for platform, words in (("folder", "not with folders"), ("twitch_clips", "Twitch clips")):
+        watch = world.watch(name=platform, platform=platform)
+        said = world.ask("POST", "/clipto/campaigns/add", {"campaign": c["uuid"], "watch_id": watch}, 409)
+        assert words in said["detail"] and world.db.get_watch(watch)["clipto_links"] in ("", "[]")
+
+
+def test_picking_a_refused_campaign_looks_at_it_again_and_an_id_takes_it_back(world):
+    c = world.sites.add(campaign("Moonpetal Clipping"))
+    watch = world.watch()
+    cid = world.db.keep_site_campaign("content_rewards", c["uuid"], c["name"], method="content_rewards")
+    world.db.set_campaign(cid, join_state="refused")
+    world.ask("POST", "/clipto/campaigns/add", {"campaign": c["uuid"], "watch_id": watch})
+    assert world.db.get_campaign(cid)["join_state"] == "joining"
+    assert world.ask("POST", f"/watches/{watch}/clipto/forget", {"campaign": c["uuid"]})["links"] == []
 
 
 def test_one_the_app_cannot_do_says_why(world):

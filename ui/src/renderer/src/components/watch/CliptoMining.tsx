@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { errorText } from '../../lib/api'
-import { clipto, type CliptoEvent, type CliptoStatus, type CliptoView } from '../../lib/clipto'
+import { clipto, looking, needBrowser, type CliptoEvent, type CliptoStatus, type CliptoView } from '../../lib/clipto'
 import { t } from '../../lib/i18n'
 import type { AutomationStatus, Watch } from '../../lib/types'
 import { platformLabel } from '../../lib/uploadpost'
@@ -145,6 +145,17 @@ export default function CliptoMining({
     void window.studio?.tray?.get().then((got) => setTray(got.keepInTray))
   }, [watch.clipto])
 
+  // On, but paused or with watching off: only this fold needs the browser then.
+  const on = view?.on === true
+  useEffect(() => (on ? needBrowser() : undefined), [on])
+  const wait = on && status !== null && looking(status)
+  const load = state.load
+  useEffect(() => {
+    if (!wait) return
+    const id = setInterval(() => void load(), 1500)
+    return () => clearInterval(id)
+  }, [wait, load])
+
   const change = (fn: () => Promise<unknown>): void =>
     void act(async () => {
       await fn()
@@ -157,7 +168,7 @@ export default function CliptoMining({
   if (view.on) {
     if (!automation.enabled) notes.push(t('Watch channels is off. Switch it on at the top of this page.'))
     else if (!watch.enabled) notes.push(t('This channel is paused.'))
-    if (status.problem) notes.push(t(status.problem))
+    if (status.problem && !wait) notes.push(t(status.problem))
     if (!tray) notes.push(t('Clips Kitty has to stay open.'))
   }
   const doing = status.window_open
@@ -185,6 +196,7 @@ export default function CliptoMining({
           {note}
         </p>
       ))}
+      {wait && <p className="text-sm text-muted">{t('Looking for your browser…')}</p>}
       {view.on && doing && <p className="text-sm text-accent">{doing}</p>}
       {view.on && (
         <>
@@ -193,11 +205,13 @@ export default function CliptoMining({
             disabled={busy}
             onChange={(without) => change(() => clipto.set(watch.id, { without }))}
           />
-          <BrowserChoice
-            status={status}
-            disabled={busy || status.window_open}
-            onChange={(b) => void act(() => clipto.chooseBrowser(b))}
-          />
+          {!wait && (
+            <BrowserChoice
+              status={status}
+              disabled={busy || status.window_open}
+              onChange={(b) => void act(() => clipto.chooseBrowser(b))}
+            />
+          )}
           <SignIn
             status={status}
             disabled={busy || Boolean(status.problem)}

@@ -445,7 +445,11 @@ Clipto Mining: Playwright
                           is already on the PC; no browser is bundled or
                           downloaded. It is inside resources/app.asar
                           (node_modules/playwright-core/) with its LICENSE,
-                          NOTICE and ThirdPartyNotices.txt. Its NOTICE says:
+                          NOTICE and ThirdPartyNotices.txt, and in its lib/
+                          utilsBundle.js.LICENSE, serverRegistry.js.LICENSE
+                          and webp_codec.LICENSE for the packages bundled in
+                          it. Its own web pages (lib/vite/) are left out.
+                          Its NOTICE says:
                           "Playwright. Copyright (c) Microsoft Corporation.
                           This software contains code derived from the
                           Puppeteer project

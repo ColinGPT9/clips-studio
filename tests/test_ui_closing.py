@@ -202,7 +202,7 @@ globalThis.fakes = {
   './mediaPermissions': { setupMediaPermissions: none },
   './engineLog': { GOOD_RUN_MS: 600000, noteEngineLog: none, noteOllamaLog: none, openEngineLog: () => null,
     restartWait: () => null, shouldRestartEngine: () => false },
-  './campaignBrowser': { closeCampaignBrowser: async () => { log.push('browser closed') }, setupCampaignBrowser: none },
+  './campaignBrowser': { closeCampaignBrowser: async () => { log.push('browser closed') }, setupCampaignBrowser: (d) => { if (s.busy) d.heard({ clipto: true }) } },
   './stalePartials': { dropStalePartials: none },
   './pickerFolders': { lastFolder: none, rememberFolder: none },
   './storageLocation': { modelsFolder: () => DIR, STORAGE_EXIT_CODE: 78 }
@@ -213,6 +213,7 @@ const asked = []
 globalThis.fetch = async (url, options) => {
   const path = new URL(url).pathname
   asked.push(path)
+  if (path === '/automation' && s.busy) throw new Error('timeout')
   if (path === '/automation') return { ok: true, json: async () => ({ enabled: s.watching === true, watching: 1, folders_watching: s.folders ?? 0 }) }
   if (path !== '/unfinished') return { ok: false }
   if (s.engine === 'down') throw new TypeError('fetch failed')
@@ -223,7 +224,7 @@ globalThis.fetch = async (url, options) => {
   return { ok: true, json: async () => ({ items: s.items ?? [] }) }
 }
 globalThis.__dirname = DIR
-process.env.BACKEND_EXTERNAL = '1'
+if (!s.busy) process.env.BACKEND_EXTERNAL = '1'
 await import(INDEX)
 await tick(50)
 if (s.words) handlers['closing:words']({}, s.words)
@@ -325,6 +326,11 @@ def test_an_update_shutdown_and_a_move_behave_as_before(tmp_path):
 def test_a_window_that_only_hides_in_the_tray_asks_nothing(tmp_path):
     got = _close(tmp_path, items=[VIDEO], keepInTray=True, watching=True)
     assert got["boxes"] == [] and not got["left"] and not got["shown"] and "/unfinished" not in got["asked"]
+
+
+def test_an_engine_too_busy_to_answer_still_keeps_the_app_in_the_tray(tmp_path):
+    got = _close(tmp_path, busy=True, keepInTray=True)
+    assert not got["left"] and not got["shown"]
 
 
 def test_a_watched_folder_alone_keeps_the_app_in_the_tray(tmp_path):

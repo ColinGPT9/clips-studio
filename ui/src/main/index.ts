@@ -178,9 +178,9 @@ function dropTray(): void {
 /** True only when the engine says watching is switched on with at least one
  *  channel on, that a watched folder is on (those have their own On/Off), or
  *  that posts or links of a campaign are left (Clipto Mining).
- *  Anything else, an engine that is down or doesn't answer included, is false:
- *  then there is nothing to keep running for. Except one that is about to be
- *  started again because of one of these. */
+ *  An engine that runs but is too busy to answer counts as it last did, and so
+ *  does one that is about to be started again because of one of these. Any
+ *  other that is down is false: then there is nothing to keep running for. */
 async function isWatching(): Promise<boolean> {
   try {
     const res = await fetch(`http://127.0.0.1:${API_PORT}/automation`, {
@@ -189,7 +189,7 @@ async function isWatching(): Promise<boolean> {
     if (!res.ok) return false
     return isNeeded((await res.json()) as Record<string, unknown>)
   } catch {
-    return reviving !== null
+    return reviving !== null || (backend !== null && allDay?.needed() === true)
   }
 }
 
