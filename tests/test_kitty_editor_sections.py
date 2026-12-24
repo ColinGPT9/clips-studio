@@ -4,7 +4,7 @@ editor's own picture lanes (kitty_editor/sections.py).
 A1: every lane, rebuilt by the editor's own placement rule (crop, then
 contain-fit, then scale, stretch and offset: concat stage.rs footprint),
 lands on the auto render's Plan (gaming.layout.plan) within a pixel, for
-all 11 layouts. A2: placing the lanes on a saved project keeps the cuts,
+all 12 layouts. A2: placing the lanes on a saved project keeps the cuts,
 speed, captions, music and language tabs, and puts the section lanes
 directly above the main lane."""
 

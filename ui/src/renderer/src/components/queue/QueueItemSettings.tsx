@@ -102,6 +102,7 @@ export default function QueueItemSettings({
   const [longClips, setLongClips] = useState(Boolean(s.long_clips))
   const [maxClips, setMaxClips] = useState<number | undefined>(cleanMaxClips(s.max_clips))
   const [podcast, setPodcast] = useState(Boolean(s.podcast))
+  const [twoPeople, setTwoPeople] = useState(Boolean(s.two_people))
   const [verticalLive, setVerticalLive] = useState(Boolean(s.vertical_live))
   const [gamingScoring, setGamingScoring] = useState(Boolean(s.gaming_scoring))
   const [gaming, setGaming] = useState(Boolean(s.gaming))
@@ -166,6 +167,8 @@ export default function QueueItemSettings({
       else clear.push('max_clips')
       if (podcast) patch.podcast = true
       else clear.push('podcast')
+      if (twoPeople) patch.two_people = true
+      else clear.push('two_people')
       if (verticalLive) patch.vertical_live = true
       else clear.push('vertical_live')
       if (verticalLive && gamingScoring && !sport) patch.gaming_scoring = true
@@ -215,6 +218,7 @@ export default function QueueItemSettings({
     longClips,
     maxClips,
     podcast,
+    twoPeople,
     verticalLive,
     gamingScoring,
     gaming,
@@ -297,6 +301,7 @@ export default function QueueItemSettings({
               if (on) {
                 // The AI picks no moments: what picks them goes off.
                 setLongClips(false)
+                setTwoPeople(false)
                 setLongform(false)
                 setSport(null)
                 setPipeline(null)
@@ -327,6 +332,7 @@ export default function QueueItemSettings({
           (on) => {
             setLongform(on)
             if (on) {
+              setTwoPeople(false)
               setVerticalLive(false)
               setGaming(false)
               setPipeline(null)
@@ -348,6 +354,7 @@ export default function QueueItemSettings({
             setVerticalLive(on)
             if (on) {
               setPodcast(false)
+              setTwoPeople(false)
               setLongform(false)
               setGaming(false)
             }
@@ -369,6 +376,24 @@ export default function QueueItemSettings({
           'For multi-camera podcasts: each shot gets one steady crop on whoever is talking.'
         )}
         {toggle(
+          'Two people',
+          '(both on screen)',
+          twoPeople,
+          (on) => {
+            // For regular videos, Podcast included: the other layouts go off.
+            setTwoPeople(on)
+            if (on) {
+              setLongform(false)
+              setVerticalLive(false)
+              setGaming(false)
+              setSport(null)
+              wholeOff()
+            }
+          },
+          'Keeps both people on screen, one above the other, instead of moving to whoever talks. Parts with one person, or two too close together, are framed as usual. With Podcast on as well, this decides the framing.',
+          Boolean(channel?.presetLongform)
+        )}
+        {toggle(
           'Gaming / Reaction',
           '(split-screen)',
           gaming,
@@ -377,6 +402,7 @@ export default function QueueItemSettings({
             setGaming(on)
             if (on) {
               setPodcast(false)
+              setTwoPeople(false)
               setLongform(false)
               setVerticalLive(false)
               setSport(null)
@@ -394,6 +420,7 @@ export default function QueueItemSettings({
               setSport(on ? (sport ?? startingSport(sports)) : null)
               if (on) {
                 setPodcast(false)
+                setTwoPeople(false)
                 setGaming(false)
                 setGamingScoring(false)
                 setPipeline(null)

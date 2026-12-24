@@ -95,6 +95,29 @@ def sport(config_or_opts: dict | None) -> str | None:
     return str(raw).strip().lower() or None if raw else None
 
 
+def two_people(config_or_opts: dict | None) -> bool:
+    """Two people (video/two_people.py): a job (its clips section) or a clip's
+    render options where both people on screen are shown, one above the
+    other, instead of the crop moving to whoever talks. Off unless asked for;
+    never combined with Gaming / Reaction, Sports, Vertical Live or Longform.
+    A clip's own layout choice (its `crop`) wins over it."""
+    if not config_or_opts:
+        return False
+    if config_or_opts.get("two_people"):
+        return True
+    clips = config_or_opts.get("clips")
+    return bool(isinstance(clips, dict) and clips.get("two_people"))
+
+
+def shows_two_people(opts: dict | None) -> bool:
+    """Whether a clip was rendered with two people in at least one of its
+    shots: its saved record has them, and no other layout was picked since. A
+    clip that only ever had one is Auto's."""
+    record = (opts or {}).get("two_people")
+    return bool(isinstance(record, dict) and any(record.get("boxes") or ())
+                and (opts or {}).get("crop") in (None, "two_boxes"))
+
+
 GAMING_BY = ("user", "creator", "video", "clip")
 
 

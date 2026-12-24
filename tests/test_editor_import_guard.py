@@ -349,11 +349,14 @@ KITTY_ASKS_INSIDE_A_FUNCTION = {
     "sections.py": {"core.binaries", "core.modes", "gaming", "video.encoding"},
     # The Phone preview's first app: the caption style's default safe zone.
     "phone.py": {"video.caption_presets"},
-    # The Layout picker (KG): the cached source and a layout's presets.
-    "relayout.py": {"core.paths", "gaming.layout"},
+    # The Layout picker (KG): the cached source, a layout's presets, and whether the clip shows
+    # Two people.
+    "relayout.py": {"core.modes", "core.paths", "gaming.layout"},
     # The reframe (RF): a still of each shot (FFmpeg), the people on it (the layout editor's
-    # finder), and whether the clip has a colour look.
-    "reframe.py": {"core.binaries", "gaming", "video.filters"},
+    # finder), and whether the clip has a colour look. A Two people clip: its boxes' crops, the
+    # look at a stretch of the source again, and the captions' usual place.
+    "reframe.py": {"core.binaries", "core.models", "core.modes", "core.paths", "gaming", "video.caption_presets",
+                   "video.cuts", "video.cutter", "video.filters", "video.two_people"},
     # The editor's program for a headless change of a closed project (the Concat update):
     # a missing animation taken off, a live layout's old video taken out of the bin.
     "animations.py": {"core.binaries"},

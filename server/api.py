@@ -63,6 +63,7 @@ class JobIn(BaseModel):
     longform: dict | None = None  # {"mode": short_clips|clips_140|highlights|edited_stream}
     watermark_profile_id: int | None = None  # branding profile applied to all clips
     podcast: bool | None = None   # multi-cam podcast: letterbox, no subject tracking
+    two_people: bool | None = None  # both people on screen, one above the other (wins over podcast)
     vertical_live: bool | None = None  # an already-composed 9:16 live: keep its layout, no face tracking
     gaming: bool | None = None  # Gaming / Split-Screen: webcam over the game, or the game alone
     gaming_scoring: bool | None = None  # score as a gaming stream (with Vertical Live etc.)
@@ -106,6 +107,7 @@ class JobPatch(BaseModel):
     longform: dict | None = None
     watermark_profile_id: int | None = None
     podcast: bool | None = None
+    two_people: bool | None = None  # both people on screen, one above the other (wins over podcast)
     vertical_live: bool | None = None
     gaming: bool | None = None
     gaming_scoring: bool | None = None  # score as a gaming stream (with Vertical Live etc.)
@@ -140,6 +142,7 @@ class RemakeIn(BaseModel):
     sport: dict | str | None = None
     watermark_profile_id: int | None = None
     podcast: bool | None = None
+    two_people: bool | None = None  # both people on screen, one above the other (wins over podcast)
     vertical_live: bool | None = None
     gaming: bool | None = None
     gaming_scoring: bool | None = None
@@ -175,6 +178,7 @@ class BatchItemIn(BaseModel):
     longform: dict | None = None
     watermark_profile_id: int | None = None
     podcast: bool | None = None
+    two_people: bool | None = None  # both people on screen, one above the other (wins over podcast)
     vertical_live: bool | None = None
     gaming: bool | None = None
     gaming_scoring: bool | None = None  # score as a gaming stream (with Vertical Live etc.)
@@ -278,6 +282,7 @@ class LocalVideoIn(BaseModel):
     caption_style: dict | None = None
     long_clips: bool | None = None
     podcast: bool | None = None  # multi-cam podcast: letterbox, no subject tracking
+    two_people: bool | None = None  # both people on screen, one above the other (wins over podcast)
     vertical_live: bool | None = None  # an already-composed 9:16 live: keep its layout, no face tracking
     gaming: bool | None = None  # Gaming / Split-Screen: webcam over the game, or the game alone
     gaming_scoring: bool | None = None  # score as a gaming stream (with Vertical Live etc.)
@@ -613,6 +618,8 @@ def _process_options(body, into: dict | None = None, data_dir: Path | None = Non
         payload["long_clips"] = True
     if getattr(body, "podcast", None):
         payload["podcast"] = True
+    if getattr(body, "two_people", None):
+        payload["two_people"] = True
     if getattr(body, "vertical_live", None):
         payload["vertical_live"] = True
     if getattr(body, "gaming", None):
@@ -731,6 +738,13 @@ def _process_options(body, into: dict | None = None, data_dir: Path | None = Non
                                   or payload.get("longform")):
         raise HTTPException(400, "Gaming / Split-Screen can't be combined with Vertical Live, "
                                  "Podcast or Longform: each lays out the video its own way. "
+                                 "Turn one of them off.")
+    # Two people is a way to frame a regular video (Podcast included, which it
+    # wins over); each of these lays out the frame its own way.
+    if payload.get("two_people") and any(payload.get(k) for k in ("gaming", "sport", "vertical_live", "longform",
+                                                                  "whole")):
+        raise HTTPException(400, "Two people can't be combined with Gaming / Reaction, Sports, Vertical Live, "
+                                 "Longform or whole clips: each lays out the video its own way. "
                                  "Turn one of them off.")
     # A plugin pipeline picks the moments its own way, as Sports and Gaming
     # scoring do theirs; Longform is a different system altogether.
@@ -1415,14 +1429,27 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
             original = body.source_url.strip()
             if original and platform_of_link(original):
                 d.set_video_source(vid, original, platform_of_link(original))
+            creator_id = None
             if body.channel.strip():
                 from creator.identity import tag_video
 
-                tag_video(d, vid, body.channel.strip(), platform=platform)
+                creator_id = tag_video(d, vid, body.channel.strip(), platform=platform)
             # force is part of the job, as for a pasted link: without it "Make clips
             # again" on an uploaded file finished at once, with nothing made.
             payload = _process_options(body, {"url": f"local:{vid}", "force": body.force}, data_dir=data_dir)
             _pin_then(d, payload, data_dir)
+            if creator_id is not None and payload.get("gaming"):
+                # The creator is known already, so both are settled now and
+                # not when this job gets its turn: a layout to remember is
+                # remembered, and a file without one of its own keeps the one
+                # remembered now, whatever is remembered while it waits.
+                if not payload.get("gaming_layout"):
+                    remembered = d.creator_gaming_layout(creator_id)
+                    if remembered:
+                        payload["gaming_layout"] = {**remembered, "by": "creator"}
+                elif payload.pop("gaming_remember", None):
+                    d.set_creator_gaming_layout(
+                        creator_id, {k: v for k, v in payload["gaming_layout"].items() if k != "by"})
             job_id = d.add_job("process", json.dumps(payload), video_id=vid, title=title)
         finally:
             d.close()
@@ -2529,7 +2556,8 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
         for f in frames:
             img = cv2.imread(str(f), cv2.IMREAD_GRAYSCALE)
             if img is not None:
-                h, w = img.shape
+                h, w = img.shape[:2]        # ultralytics' own cv2.imread adds a third, of 1
+                img = img.reshape(h, w)
                 stills.append(cv2.resize(img, (detect.STILLS_WIDTH, round(h * detect.STILLS_WIDTH / w))))
         snapped, bordered = detect.snap_details(tuple(unit), stills)
         return {"box": [round(v, 4) for v in snapped], "bordered": bordered}
@@ -3285,6 +3313,23 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
         return FileResponse(match)
 
     # ---- creator profiles (creator intelligence) -----------------------------
+
+    @app.get("/creators/gaming-layout")
+    def creator_gaming_layout_by_name(name: str):
+        """The Gaming / Reaction layout remembered for the creator an uploaded
+        file is filed under (`name`, as typed under "Creator profile"), which
+        it gets unless another is picked. `layout` is null when there is none."""
+        from creator import identity
+
+        d = db()
+        try:
+            # The profile /videos/local files it under: the same name on
+            # Twitch or Kick is another profile until the two are merged.
+            creator_id = identity.find(d, LocalVideoIn.model_fields["platform"].default, name)
+            layout = d.creator_gaming_layout(creator_id) if creator_id is not None else None
+        finally:
+            d.close()
+        return {"layout": {**layout, "by": "creator"} if layout else None}
 
     @app.get("/creators")
     def creators():

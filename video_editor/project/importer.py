@@ -38,7 +38,7 @@ from video_editor.project import model
 
 # What the job that made a clip decides, or the render writes back: carried
 # with the project and never edited there.
-JOB_KEYS = ("profile", "podcast", "vertical_live", "sport", "speaker_turns", "job_captions", "stop_by",
+JOB_KEYS = ("profile", "podcast", "two_people", "vertical_live", "sport", "speaker_turns", "job_captions", "stop_by",
             "sport_screen", "sport_moment", "framing", "whole", "reel", "of")
 # The keys the project holds in a place of its own.
 MAPPED_KEYS = ("edit", "crop", "gaming", "captions", "caption_style", "caption_lines", "speaker_edits",

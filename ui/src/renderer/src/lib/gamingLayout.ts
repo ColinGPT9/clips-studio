@@ -6,7 +6,7 @@
  *  and compares every number with the Python (tests/test_ui_gaming_layout_sync.py). */
 
 import { LAYOUTS } from './gamingLayouts'
-import type { FrameBox } from './types'
+import type { FrameBox, GamingSettings, JobOptions } from './types'
 
 export const OUT_W = LAYOUTS.canvas[0]
 export const OUT_H = LAYOUTS.canvas[1]
@@ -21,6 +21,37 @@ export const CAM_CLEAR = 0.01
 export const MIN_PLACE = 0.12
 /** Layers moved and resized on the Short itself. */
 export type Placeable = 'cam' | 'cam2' | 'ui'
+
+/** What the picker's Webcam switch starts on. Before processing, a layout
+ *  picked or remembered without a webcam box is Find it. A clip that was
+ *  rendered with no webcam starts from None, and anything else from Draw it. */
+export function startingCam(s: GamingSettings, context: 'video' | 'clip'): 'auto' | 'draw' | 'none' {
+  const decided = s.by === 'user' || s.by === 'creator'
+  if (decided && 'cam' in s) return s.cam ? 'draw' : 'none'
+  if (context === 'video') return decided || s.preset ? 'auto' : 'draw'
+  return s.used_preset && !s.used_cam ? 'none' : 'draw'
+}
+
+/** The layout a file gets when none is picked for it: the one a file above it
+ *  in the list (`above`, in order) is about to have remembered for the
+ *  creator, as they run one after the other, or the one remembered now. */
+export function inheritedLayout(above: JobOptions[], remembered?: GamingSettings): GamingSettings | undefined {
+  return above.filter((o) => o.gaming && o.gaming_remember && o.gaming_layout).at(-1)?.gaming_layout ?? remembered
+}
+
+/** Which row's picker opens next, and the rows still in line for theirs.
+ *  `asked` is in the order they were asked for. A file waits while the engine
+ *  has not said which layout is remembered (`waiting`), a link does not, and
+ *  a row that is gone or no longer Gaming / Reaction leaves the line. */
+export function nextPicker(
+  asked: string[],
+  rows: { key: string; path?: string | null; options: JobOptions }[],
+  waiting: boolean
+): { open: string | null; left: string[] } {
+  const line = asked.flatMap((key) => rows.filter((r) => r.key === key && r.options.gaming))
+  const open = line.find((r) => !(waiting && r.path))?.key ?? null
+  return { open, left: line.map((r) => r.key).filter((key) => key !== open) }
+}
 
 /** [x, y, w, h] in pixels (source or canvas). */
 export type PxBox = [number, number, number, number]
@@ -79,6 +110,7 @@ type Spec = {
   overlay?: readonly string[]
   order?: string
   game_fit?: string
+  game_place?: string
   cams?: readonly string[]
   pip_width?: number
   pip_aspect?: number
@@ -380,6 +412,19 @@ function stackRegions(
   return out
 }
 
+/** The rows with the game's one cut down to the whole game itself, in the
+ *  middle of its row (Dual blur; layout._centred_game). */
+function centredGame(regions: [string, PxBox, Element['anchor']][], src: PxBox): [string, PxBox, Element['anchor']][] {
+  return regions.map(([role, dest, anchor]) => {
+    if (role !== 'game') return [role, dest, anchor]
+    const [x, y, w, h] = dest
+    const k = Math.min(w / src[2], h / src[3])
+    const gw = Math.min(w, even(src[2] * k))
+    const gh = Math.min(h, even(src[3] * k))
+    return [role, [pos(x + (w - gw) / 2), pos(y + (h - gh) / 2), gw, gh], 'center']
+  })
+}
+
 function pipRegions(spec: Spec, safe: SafeZone): [string, PxBox][] {
   const cams = spec.cams ?? ['cam']
   const w = even(OUT_W * (spec.pip_width ?? 0.4))
@@ -427,9 +472,10 @@ export function plan(
     | 'game_top'
   const safeName = s.safe && s.safe in SAFE_ZONES ? s.safe : 'tiktok'
   const safe = safeZone(safeName)
-  // Blurred and Fullscreen ARE the game shown whole or zoomed: the layout decides.
+  // Blurred, Fullscreen and Dual blur ARE the game shown whole or zoomed: the layout decides.
+  const centred = spec.game_place === 'center'
   const fit =
-    spec.type === 'full'
+    spec.type === 'full' || centred
       ? (spec.game_fit as string)
       : s.game_fit === 'fit' || s.game_fit === 'fill'
         ? s.game_fit
@@ -478,10 +524,15 @@ export function plan(
     if (fit === 'fit') {
       // The whole game right against the webcam; blur above and below the two.
       const space = (regions.find(([role]) => role === 'game') as [string, PxBox, Element['anchor']])[1]
-      wholeGame = gameSrc(srcW, srcH, s, space[2] / space[3], fit, shownCams, panels)
-      regions = stackRegions(spec, order, s.divider, (OUT_W * wholeGame[3]) / wholeGame[2], safe.top)
+      // Dual blur: the frame as it is, its own webcam included.
+      wholeGame = centred
+        ? clampBox(s.game_box ?? [0, 0, 1, 1], srcW, srcH)
+        : gameSrc(srcW, srcH, s, space[2] / space[3], fit, shownCams, panels)
+      regions = centred
+        ? centredGame(regions, wholeGame)
+        : stackRegions(spec, order, s.divider, (OUT_W * wholeGame[3]) / wholeGame[2], safe.top)
       const last = regions[regions.length - 1][1]
-      if (regions[0][1][1] > 0 || last[1] + last[3] < OUT_H)
+      if (centred || regions[0][1][1] > 0 || last[1] + last[3] < OUT_H)
         elements.push({ role: 'bg', src: wholeGame, dest: [0, 0, OUT_W, OUT_H], fit: 'blur', anchor: 'center', shift: 0, shape: 'rect' })
     }
     for (const [role, dest, anchor] of regions) {

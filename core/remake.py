@@ -88,7 +88,7 @@ from core.state import LANGUAGE_EXPORT, UNMARKED_CLIPS, _now, as_made
 # tests/test_remake_routes.py keeps it in step with JobIn.
 OPTIONS = (
     "whole", "max_clips", "caption_style", "captions", "long_clips", "filter", "min_score",
-    "focus", "sport", "watermark_profile_id", "podcast", "vertical_live", "gaming",
+    "focus", "sport", "watermark_profile_id", "podcast", "two_people", "vertical_live", "gaming",
     "gaming_scoring", "gaming_layout", "gaming_remember", "hashtags", "pipeline", "rate",
     "understand", "edit",
 )
@@ -226,7 +226,13 @@ def last_options(db, video_id: str) -> tuple[dict, int | None]:
     if found is None:
         return {}, None
     row, payload = found
-    return {k: payload[k] for k in OPTIONS if payload.get(k) is not None}, int(row["id"])
+    options = {k: payload[k] for k in OPTIONS if payload.get(k) is not None}
+    layout = options.get("gaming_layout")
+    if isinstance(layout, dict) and layout.get("by") == "creator":
+        # The one remembered for the creator when the file was added, not one
+        # picked for it: made again, the video gets the one remembered now.
+        del options["gaming_layout"]
+    return options, int(row["id"])
 
 
 def find_link(db, video_id: str) -> str:

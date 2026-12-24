@@ -85,6 +85,58 @@ def test_a_vertical_live_file_keeps_its_switch_and_original_link(api, tmp_path):
     assert (row["source_url"], row["source_platform"]) == ("https://www.tiktok.com/@someone/live", "tiktok")
 
 
+def test_a_files_layout_is_remembered_when_it_is_added(api, tmp_path):
+    """Not when its job gets its turn: the next file added while it waits
+    started from Split."""
+    client, data_dir = api
+    layout = {"preset": "dual_blur", "cam": [0.0, 0.7, 0.2, 0.3]}
+
+    def remembered():
+        return client.get("/creators/gaming-layout", params={"name": "some streamer"}).json()["layout"]
+
+    def add(size: str, **more) -> dict:
+        res = client.post("/videos/local", json={"path": _video(tmp_path, size), "channel": "Some Streamer", **more})
+        assert res.status_code == 200, res.text
+        return _job(data_dir, res.json()["job_id"])
+
+    once = add("640x360", gaming=True, gaming_layout=layout)                    # for this video only
+    assert once["gaming_layout"]["preset"] == "dual_blur" and remembered() is None
+    kept = add("320x180", gaming=True, gaming_remember=True, gaming_layout=layout)
+    assert remembered() == {**layout, "by": "creator"}
+    # Kept already: the job must not put it back over a later choice.
+    assert "gaming_remember" not in kept and kept["gaming_layout"] == {**layout, "by": "user"}
+
+
+def test_a_waiting_file_keeps_the_layout_remembered_when_it_was_added(api, tmp_path):
+    """The form said Dual blur, and the file was framed as Split: another file
+    of that creator had Split remembered while this one waited."""
+    from core import remake
+
+    client, data_dir = api
+    dual = {"preset": "dual_blur", "cam": [0.0, 0.7, 0.2, 0.3]}
+
+    def add(size: str, channel: str = "Some Streamer", **more) -> dict:
+        res = client.post("/videos/local", json={"path": _video(tmp_path, size), "channel": channel, **more})
+        assert res.status_code == 200, res.text
+        return {**_job(data_dir, res.json()["job_id"]), "job": res.json()["job_id"], "video": res.json()["video_id"]}
+
+    add("640x360", gaming=True, gaming_remember=True, gaming_layout=dual)
+    waits = add("320x180", gaming=True)
+    add("480x270", gaming=True, gaming_remember=True, gaming_layout={"preset": "split"})
+    assert waits["gaming_layout"] == {**dual, "by": "creator"}
+    assert _job(data_dir, waits["job"])["gaming_layout"]["preset"] == "dual_blur"
+    # Not Gaming / Reaction, and a creator with nothing remembered: as before.
+    assert "gaming_layout" not in add("426x240")
+    assert "gaming_layout" not in add("256x144", channel="Somebody New", gaming=True)
+    # Nobody picked it for this video, so Make clips again doesn't hold on to it.
+    db = StateDB(data_dir / "state.db")
+    try:
+        db.finish_job(waits["job"], "done")
+        assert remake.last_options(db, waits["video"])[0] == {"gaming": True}
+    finally:
+        db.conn.close()
+
+
 def test_make_clips_again_on_a_file_really_runs_again(api, tmp_path):
     client, data_dir = api
     res = client.post("/videos/local", json={"path": _video(tmp_path, "1920x1080"), "force": True})

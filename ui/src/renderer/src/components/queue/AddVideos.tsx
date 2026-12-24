@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { api } from '../../lib/api'
-import type { CaptionStyle, JobOptions, PipelineChoice } from '../../lib/types'
+import type { CaptionStyle, GamingSettings, JobOptions, PipelineChoice } from '../../lib/types'
 import CaptionStyleControls, { DEFAULT_CAPTION_STYLE } from '../CaptionStyleControls'
 import BrandingEditor, { setWatermarkEnabled, watermarkSelection } from '../WatermarkCard'
 import GamingLayoutEditor from '../GamingLayoutEditor'
@@ -20,7 +20,7 @@ import {
   usableFor,
   type JobStep
 } from '../../lib/steps'
-import { PRESETS } from '../../lib/gamingLayout'
+import { inheritedLayout, nextPicker, PRESETS } from '../../lib/gamingLayout'
 import {
   fitSport,
   lastSport,
@@ -77,6 +77,7 @@ type ToggleKey =
   | 'captions'
   | 'long_clips'
   | 'podcast'
+  | 'two_people'
   | 'vertical_live'
   | 'gaming'
   | 'sport'
@@ -87,7 +88,10 @@ type ToggleKey =
   | 'watermark'
 
 /** Each of these decides what the frame is, so only one can be on. */
-const LAYOUT_MODES = ['podcast', 'vertical_live', 'gaming', 'longform'] as const
+const LAYOUT_MODES = ['podcast', 'two_people', 'vertical_live', 'gaming', 'longform'] as const
+/** The ones that go together: Podcast has always been allowed with Longform,
+ *  and Two people decides the framing of a podcast too. */
+const TOGETHER = ['podcast+longform', 'longform+podcast', 'podcast+two_people', 'two_people+podcast']
 
 /** The switches after Captions. Captions is rendered on its own so the
  *  "Caption style" button can sit immediately beside it, where it belongs —
@@ -120,6 +124,13 @@ const TOGGLES: { key: ToggleKey; label: string; hint: string; title: string }[] 
     hint: '(multi-cam)',
     title:
       'For multi-camera podcasts (cuts between angles, several people). Frames shot by shot: each camera shot gets one steady crop centered on whoever is talking, and cuts land directly on the speaker’s face — no panning, no split screens. Leave OFF for normal one-camera streams.'
+  },
+  {
+    key: 'two_people',
+    label: 'Two people',
+    hint: '(both on screen)',
+    title:
+      'Keeps both people on screen, one above the other, instead of moving to whoever talks. Parts with one person, or two too close together, are framed as usual. With Podcast on as well, this decides the framing.'
   },
   {
     key: 'gaming',
@@ -188,6 +199,7 @@ const PREF = {
   captions: 'generate-captions',
   long_clips: 'generate-long-clips',
   podcast: 'generate-podcast',
+  two_people: 'generate-two-people',
   vertical_live: 'generate-vertical-live',
   gaming: 'generate-gaming',
   gaming_scoring: 'generate-gaming-scoring',
@@ -300,6 +312,7 @@ function remember(key: ToggleKey, on: boolean, mode?: string): void {
     if (key === 'captions') localStorage.setItem(PREF.captions, String(on))
     else if (key === 'long_clips') localStorage.setItem(PREF.long_clips, String(on))
     else if (key === 'podcast') localStorage.setItem(PREF.podcast, String(on))
+    else if (key === 'two_people') localStorage.setItem(PREF.two_people, String(on))
     else if (key === 'vertical_live') localStorage.setItem(PREF.vertical_live, String(on))
     else if (key === 'gaming') localStorage.setItem(PREF.gaming, String(on))
     else if (key === 'sport') localStorage.setItem(PREF.sport, String(on))
@@ -350,6 +363,16 @@ export function seedOptions(): JobOptions {
   if (match) {
     o.sport = match
     delete o.gaming_scoring
+  }
+  // Two people is for regular videos (Podcast included): the others win over it.
+  if (
+    localStorage.getItem(PREF.two_people) === 'true' &&
+    !o.longform &&
+    !o.vertical_live &&
+    !o.gaming &&
+    !o.sport
+  ) {
+    o.two_people = true
   }
   if (wm.enabled && wm.profileId) o.watermark_profile_id = wm.profileId
   return o
@@ -445,6 +468,56 @@ export default function AddVideos({ onAdded }: { onAdded?: () => void }): JSX.El
   const [openStyle, setOpenStyle] = useState<string | null>(null)
   // The row whose Gaming / Reaction split is being set up, on its own frames.
   const [splitFor, setSplitFor] = useState<string | null>(null)
+  // The rows whose picker was asked for. One opens (splitFor) once the layout
+  // it starts from is known, and then stays, whatever is typed as the name.
+  const [opening, setOpening] = useState<string[]>([])
+  // The layout remembered for the creator the uploaded files go under: what
+  // a Gaming / Reaction file gets unless another is picked. Null until the
+  // engine has answered for the name as it is now.
+  const [remembered, setRemembered] = useState<{ name: string; layout?: GamingSettings } | null>(null)
+  const creator = channel.trim()
+  const asksLayout = slots.some((s) => s.path && s.options.gaming)
+  // Counts the lists sent: a file in one may have changed what is remembered.
+  const [sent, setSent] = useState(0)
+  const lastChannel = useRef(channel)
+  useEffect(() => {
+    const typing = lastChannel.current !== channel
+    lastChannel.current = channel
+    setRemembered(null)
+    if (!creator || !asksLayout) return
+    let live = true
+    const answer = (layout?: GamingSettings): void => {
+      if (live) setRemembered({ name: creator, layout })
+    }
+    const wait = setTimeout(
+      () => {
+        api
+          .creatorGamingLayoutByName(creator)
+          .then((r) => answer(r.layout ?? undefined))
+          .catch(() => answer()) // the form says to pick one, as without a remembered layout
+      },
+      typing ? 300 : 0
+    )
+    return () => {
+      live = false
+      clearTimeout(wait)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [channel, asksLayout, sent])
+  const waiting = asksLayout && creator !== '' && remembered?.name !== creator
+  useEffect(() => {
+    if (opening.length === 0 || slots.some((s) => s.key === splitFor)) return
+    const { open, left } = nextPicker(opening, slots, waiting)
+    if (open) setSplitFor(open)
+    if (left.length < opening.length) setOpening(left)
+  }, [opening, waiting, slots, splitFor])
+  const askPicker = (key: string, on = true): void =>
+    setOpening((prev) => [...prev.filter((k) => k !== key), ...(on ? [key] : [])])
+  const layoutOf = (slot: Slot): GamingSettings | undefined => {
+    if (slot.options.gaming_layout || !slot.path || !creator) return slot.options.gaming_layout
+    const above = slots.slice(0, slots.indexOf(slot)).filter((s) => s.path)
+    return inheritedLayout(above.map((s) => s.options), remembered?.layout)
+  }
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [added, setAdded] = useState<number | null>(null)
@@ -687,6 +760,9 @@ export default function AddVideos({ onAdded }: { onAdded?: () => void }): JSX.El
     } else if (key === 'podcast') {
       if (on) next.podcast = true
       else delete next.podcast
+    } else if (key === 'two_people') {
+      if (on) next.two_people = true
+      else delete next.two_people
     } else if (key === 'vertical_live') {
       if (on) next.vertical_live = true
       else {
@@ -746,22 +822,21 @@ export default function AddVideos({ onAdded }: { onAdded?: () => void }): JSX.El
     // Vertical Live keeps the live's own layout, Gaming splits webcam and game,
     // Podcast reframes a multi-camera set and Longform makes 16:9: each is a
     // different answer to what the frame is, so turning one on turns the rest
-    // off. (Podcast and Longform have always been allowed together.)
+    // off (but for the ones in TOGETHER).
     if (on && (LAYOUT_MODES as readonly string[]).includes(key)) {
       for (const other of LAYOUT_MODES) {
-        if (other === key || (key === 'podcast' && other === 'longform') || (key === 'longform' && other === 'podcast'))
-          continue
+        if (other === key || TOGETHER.includes(`${key}+${other}`)) continue
         if (next[other]) {
           delete next[other]
           remember(other, false)
         }
       }
     }
-    // Sports scores a match as a match; Podcast and Gaming each score and
+    // Sports scores a match as a match; Podcast, Two people and Gaming each score and
     // frame the video their own way. It goes with Longform (16:9) and
     // Vertical Live (a match filmed 9:16), which only decide the shape.
     if (on && key === 'sport') {
-      for (const other of ['podcast', 'gaming'] as const) {
+      for (const other of ['podcast', 'two_people', 'gaming'] as const) {
         if (next[other]) {
           delete next[other]
           remember(other, false)
@@ -770,7 +845,7 @@ export default function AddVideos({ onAdded }: { onAdded?: () => void }): JSX.El
       delete next.gaming_layout
       delete next.gaming_remember
       delete next.gaming_scoring
-    } else if (on && (key === 'podcast' || key === 'gaming') && next.sport) {
+    } else if (on && (key === 'podcast' || key === 'two_people' || key === 'gaming') && next.sport) {
       delete next.sport
       remember('sport', false)
     }
@@ -868,6 +943,7 @@ export default function AddVideos({ onAdded }: { onAdded?: () => void }): JSX.El
     if (key === 'captions') return o.captions !== false
     if (key === 'long_clips') return Boolean(o.long_clips)
     if (key === 'podcast') return Boolean(o.podcast)
+    if (key === 'two_people') return Boolean(o.two_people)
     if (key === 'vertical_live') return Boolean(o.vertical_live)
     if (key === 'gaming') return Boolean(o.gaming)
     if (key === 'sport') return Boolean(o.sport)
@@ -969,6 +1045,7 @@ export default function AddVideos({ onAdded }: { onAdded?: () => void }): JSX.El
           failures.set(slot.path as string, e instanceof Error ? e.message : String(e))
         }
       }
+      if (list.some((s) => s.path)) setSent((n) => n + 1)
 
       // Only now does anything begin.
       if (ok > 0 && !queueRunning) await api.resumeQueue()
@@ -1095,8 +1172,8 @@ export default function AddVideos({ onAdded }: { onAdded?: () => void }): JSX.El
                       disabled={disabled}
                       onChange={(e) => {
                         replaceOptions(slot.key, toggle(slot.options, tg.key, e.target.checked))
-                        if (tg.key === 'gaming' && e.target.checked && (slot.path || slot.url.trim()))
-                          setSplitFor(slot.key)
+                        if (tg.key === 'gaming')
+                          askPicker(slot.key, e.target.checked && Boolean(slot.path || slot.url.trim()))
                       }}
                     />
                     {t(tg.label)} <span className="text-muted">{t(tg.hint)}</span>
@@ -1301,22 +1378,26 @@ export default function AddVideos({ onAdded }: { onAdded?: () => void }): JSX.El
               <div className="flex items-center gap-3 flex-wrap mt-2 text-xs">
                 <span className="label shrink-0">{t('Layout')}</span>
                 <span className="text-muted">
-                  {slot.options.gaming_layout
-                    ? `${t(PRESETS[slot.options.gaming_layout.preset ?? 'half']?.label ?? 'Split')}${
-                        slot.options.gaming_layout.order === 'game_top' &&
-                        PRESETS[slot.options.gaming_layout.preset ?? 'half']?.type === 'stack'
+                  {layoutOf(slot)
+                    ? `${t(PRESETS[layoutOf(slot)?.preset ?? 'half']?.label ?? 'Split')}${
+                        layoutOf(slot)?.order === 'game_top' && PRESETS[layoutOf(slot)?.preset ?? 'half']?.type === 'stack'
                           ? ` · ${t('game on top')}`
                           : ''
-                      }${slot.options.gaming_remember ? ` · ${t('remembered for the creator')}` : ''}`
-                    : t('Not chosen yet: pick a layout on the video’s own frames before processing.')}
+                      }${slot.options.gaming_remember || !slot.options.gaming_layout ? ` · ${t('remembered for the creator')}` : ''}`
+                    : t('Not chosen yet: a layout remembered for this creator is used, or pick one on the video’s own frames.')}
                 </span>
                 <button
                   className="btn-ghost !py-1 shrink-0"
                   disabled={!slot.path && !slot.url.trim()}
                   title={!slot.path && !slot.url.trim() ? t('Paste a link or add a file first') : undefined}
-                  onClick={() => setSplitFor(slot.key)}
+                  aria-busy={opening.includes(slot.key)}
+                  onClick={() => askPicker(slot.key)}
                 >
-                  {slot.options.gaming_layout ? t('Change layout…') : t('Choose layout…')}
+                  {opening.includes(slot.key)
+                    ? t('Loading…')
+                    : layoutOf(slot)
+                      ? t('Change layout…')
+                      : t('Choose layout…')}
                 </button>
               </div>
             )}
@@ -1324,7 +1405,7 @@ export default function AddVideos({ onAdded }: { onAdded?: () => void }): JSX.El
               <GamingLayoutEditor
                 source={slot.path ? { path: slot.path } : { url: slot.url.trim() }}
                 context="video"
-                settings={slot.options.gaming_layout ?? {}}
+                settings={layoutOf(slot) ?? {}}
                 remember={Boolean(slot.options.gaming_remember)}
                 onClose={() => setSplitFor(null)}
                 onDone={(layout, remember) =>
@@ -1445,7 +1526,8 @@ export default function AddVideos({ onAdded }: { onAdded?: () => void }): JSX.El
             {alreadyDone.length === 1
               ? t('That video was already processed.')
               : `${alreadyDone.length} ${t('of those were already processed.')}`}{' '}
-            {t('Make clips again with the settings you chose? Existing clips are kept - new ones are added alongside them.')}
+            {t('Make clips again with the settings you chose? New moments are added. A moment that already has a clip is made again and replaces it.')}{' '}
+            {t('Clips this run does not pick again stay as they are.')}
           </p>
           <button
             className="btn-accent shrink-0"

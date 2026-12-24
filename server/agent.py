@@ -968,7 +968,11 @@ def aim_at_open_clip(arguments: dict, context: str, message: str, project_exists
 def with_defaults(arguments: dict, defaults: dict | None) -> dict:
     """queue_video's or queue_local_file's arguments with the bar's defaults
     filled in where the model said nothing (an explicit "no captions" still wins). Never
-    publish_when_done, even from the defaults: posting waits for a click."""
+    publish_when_done, even from the defaults: posting waits for a click. Nor
+    the bar's Two people beside a layout the chat asked for: the engine
+    refuses the two together."""
+    if any(arguments.get(k) for k in ("gaming", "sport", "vertical_live", "longform", "whole")):
+        defaults = {k: v for k, v in (defaults or {}).items() if k != "two_people"}
     for key, value in (defaults or {}).items():
         if key != DEFERRED_PUBLISH:
             arguments.setdefault(key, value)

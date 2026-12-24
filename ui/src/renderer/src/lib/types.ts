@@ -580,6 +580,9 @@ export interface JobOptions {
   caption_style?: CaptionStyle
   long_clips?: boolean
   podcast?: boolean
+  /** Both people on screen, one above the other (video/two_people.py). With
+   *  podcast it decides the framing; not with the other layouts. */
+  two_people?: boolean
   /** An already-composed 9:16 live: keep its layout, skip face tracking
    *  (core/modes.py). Its own toggle; not combined with podcast or longform. */
   vertical_live?: boolean

@@ -282,13 +282,13 @@ def crops_for(config: dict) -> tuple[str, ...]:
     """The layouts this job's clips can use, as an edit run's `limits.crops`:
     the timeline editor's three (contract.CROPS) for a standard vertical job,
     none for every other kind. Sports and Podcast give a layout their own
-    meaning, Gaming / Reaction keeps its split, and Vertical Live (a Sports
+    meaning, Gaming / Reaction keeps its split, Two people its boxes, and Vertical Live (a Sports
     match filmed 9:16 included) and a job with `vertical` off frame no clip."""
     from core import modes
 
     clips = config.get("clips") or {}
     if (not clips.get("vertical", True) or modes.is_vertical_live(config) or modes.is_gaming(config)
-            or clips.get("podcast") or modes.sport(config)):
+            or clips.get("podcast") or modes.two_people(config) or modes.sport(config)):
         return ()
     return tuple(contract.CROPS)
 

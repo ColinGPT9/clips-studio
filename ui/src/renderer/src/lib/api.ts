@@ -382,6 +382,7 @@ export const api = {
         caption_style: opts.caption_style ?? null,
         long_clips: opts.long_clips ?? null,
         podcast: opts.podcast ?? null,
+        two_people: opts.two_people ?? null,
         vertical_live: opts.vertical_live ?? null,
         gaming: opts.gaming ?? null,
         gaming_scoring: opts.gaming_scoring ?? null,
@@ -783,6 +784,9 @@ export const api = {
         ? `/clips/${source.clipId}/snap?box=${box.join(',')}`
         : `/sources/snap?box=${box.join(',')}${layoutQuery(source)}`
     ),
+  /** The layout remembered for the creator an uploaded file is filed under. */
+  creatorGamingLayoutByName: (name: string) =>
+    request<{ layout: GamingSettings | null }>(`/creators/gaming-layout?name=${encodeURIComponent(name)}`),
   creatorGamingLayout: (clipId: number) =>
     request<{ creator_id: number | null; layout: GamingSettings | null }>(
       `/clips/${clipId}/creator-gaming-layout`

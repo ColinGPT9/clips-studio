@@ -562,12 +562,15 @@ def build_captions(
     lines: list[dict] | None = None,
     canvas: tuple[int, int] = (1080, 1920),
     language: str = "en",
+    usual: list[tuple[float, float]] | None = None,
 ) -> Path | None:
     """Write an ASS file with times relative to the clip start.
     `lines` (user-corrected caption text) overrides the generated ones.
     `canvas` is the output frame (default portrait Shorts; longform passes
-    1920x1080 and the style scales to it). Returns the path, or None if
-    there is nothing to caption."""
+    1920x1080 and the style scales to it). `usual`: stretches (seconds) whose
+    captions sit where the style's named place puts them, not at its `y`
+    (video/two_people.py). Returns the path, or None if there is nothing to
+    caption."""
     opts = presets.normalize(style)
     look = presets.resolve(opts, canvas, language)
     if _font_missing(look):
@@ -591,6 +594,8 @@ def build_captions(
     if look["shadow"]:
         place += f"\\xshad{_num(look['shadow'][0])}\\yshad{_num(look['shadow'][1])}"
 
+    named = f"\\pos({look['x']},{presets.resolve({**opts, 'y': None}, canvas, language)['y']})" if usual else ""
+
     zoned = _zoned(opts, canvas)
     dialogue = []
     for line in lines:
@@ -609,8 +614,14 @@ def build_captions(
                 continue
         # A safe zone: a word too wide for the safe area shrinks its caption.
         fit = _fit_scale(text, look, canvas) if zoned else None
-        dialogue.append(f"Dialogue: 0,{_ass_time(start)},{_ass_time(end)},{_EVENT_TEXT}"
-                        f"{{{_scale_tag(fit)}{place}{tint}}}{text}")
+        # A caption that runs over a change of place is two events.
+        edges = [start, *sorted({t for span in usual or () for t in span if start < t < end}), end]
+        for a, b in zip(edges, edges[1:]):
+            at = place
+            if any(p <= (a + b) / 2 < q for p, q in usual or ()):
+                at = place.replace(f"\\pos({look['x']},{look['y']})", named)
+            dialogue.append(f"Dialogue: 0,{_ass_time(a)},{_ass_time(b)},{_EVENT_TEXT}"
+                            f"{{{_scale_tag(fit)}{at}{tint}}}{text}")
 
     if not dialogue:
         return None

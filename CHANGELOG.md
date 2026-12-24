@@ -12,6 +12,21 @@ fixed were often broken in a way that only showed up on somebody else's machine.
 
 ### Added
 
+- **Dual blur, a twelfth gaming layout.** The webcam on top and the whole video in the middle of
+  the part below it, with a blurred copy of it above and below. Nothing is cut off, so the webcam's
+  corner of the video shows small there too, and captions go into the blurred band between the two
+  when it is high enough for them, so they cover neither the face nor the game. Move the divider or
+  put the game on top as in Split, remember it for a creator, and switch to or from it in Clips
+  Kitty Editor. Pick it from the layout cards; it is never chosen by itself. Thanks to @niloysannyal for the idea. (#300)
+
+- **Two people: keep both on screen.** A new choice for regular videos, beside Podcast when you add
+  a video, in a watched channel's settings and for AI apps that queue videos: both people one above
+  the other, instead of the picture moving to whoever talks. The person on the left goes on top.
+  Parts of a clip with one person on screen, or with two too close together to give each a box, are
+  framed as usual, so nobody is shown twice, and captions sit between the two faces. The clip opens
+  in Clips Kitty Editor as Two boxes, where each box can be moved. Off unless you tick it; ticked with Podcast, it decides the framing. Not with
+  Gaming / Reaction, Sports, Vertical Live or Longform. Thanks to @niloysannyal for the idea. (#300)
+
 - **Clipto Mining: your clips in the creator's campaign, by itself.** Many creators pay for clips
   of their streams. Turn on **Clipto Mining** on a watched channel, sign in to Content Rewards once,
   and Clips Kitty does the rest for every new video: it finds the creator's campaign, joins it, makes
@@ -190,6 +205,27 @@ fixed were often broken in a way that only showed up on somebody else's machine.
   plugin with you. The Marketplace says under its list how to make one for a game that is missing.
 
 ### Fixed
+
+- **A video processed again opens in the editor as its new clips look.** A clip made again with another
+  layout (Gaming / Reaction, Podcast or Two people switched on or off) opened in the old one.
+  A clip you had only looked at in the editor now opens as it is now, without a question. One you
+  changed there still asks which to open, and says what each choice shows.
+  Two clips that start and end in the same seconds now have a file each; before, the older one
+  played the newer one's video. And the question before **Process again** says what happens: a
+  moment that already has a clip is made again and replaces it, and clips the run does not pick
+  again stay as they are.
+- **The progress bar no longer stays at "55%" for a video that has finished.** That happened when it
+  ended while you were on a page without the bar, such as the Editor.
+- **A clip from the very end of a video opens in the editor as quickly as the others,** with its
+  framing editable, instead of as one finished picture after a minute.
+- **The gaming layout picker no longer says "Head under TikTok's top bar" for a webcam at the
+  bottom.** It says when the top of the head is cut off there.
+- **"Snap to the webcam's border" works again** in the gaming layout picker once the app has looked
+  for people. The picker also starts from the layout remembered for the creator an uploaded file
+  is filed under, with **Find it** if that was the choice, and no longer marks part of the picture
+  as left out in a layout that shows it all. A layout ticked **Remember for this creator's next
+  videos** is remembered as soon as the file is added, not when its turn comes, and a file that
+  waits keeps the layout the list showed for it.
 
 - **A clip saved from the editor is as loud as the clip Clips Kitty made.** After **Layout…**
   (Letterbox, Center, Two boxes, a gaming layout, or Auto from the original video), or for a clip

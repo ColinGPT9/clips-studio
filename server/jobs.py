@@ -331,6 +331,10 @@ class Worker(threading.Thread):
                     if payload.get("podcast"):
                         # Multi-cam podcast: letterbox every clip, no tracking.
                         cfg["clips"]["podcast"] = True
+                    if payload.get("two_people"):
+                        # Both people on screen, one above the other
+                        # (video/two_people.py).
+                        cfg["clips"]["two_people"] = True
                     if payload.get("vertical_live"):
                         # An already-composed 9:16 live (core/modes.py): keep
                         # its layout, skip face tracking and reframing.
@@ -1383,6 +1387,7 @@ class Worker(threading.Thread):
         from core.pipeline import (
             _drop_post_style,
             _end_dip,
+            _name_files,
             _next_sound,
             _quietest,
             _register_clip,
@@ -1527,6 +1532,7 @@ class Worker(threading.Thread):
         # nothing put back: the next start re-ran the job on a clip that was
         # no longer there. The render itself never reads the database.
         content_lang = detected_language(video_id, data_dir / "transcripts")
+        _name_files(db, video_id, [candidate], clip_dir, own=clip["id"])
         final_path, rendered_opts = _render_files(
             source, candidate, segments, clip_dir, self.config, render_opts, content_lang
         )
@@ -1549,6 +1555,20 @@ class Worker(threading.Thread):
             render_opts["framing"] = framing
         else:
             render_opts.pop("framing", None)
+        # The shots of a Two people clip, and where the app put its captions
+        # for its layout: this render's, or none.
+        from video.caption_presets import placed_by_app
+
+        made = _json.loads(rendered_opts) if rendered_opts else {}
+        if placed_by_app(render_opts) and "captions_placed" not in made:
+            render_opts["caption_style"] = {k: v for k, v in render_opts["caption_style"].items() if k != "y"}
+        for key in ("two_people", "captions_placed"):
+            if key in made:
+                render_opts[key] = made[key]
+            else:
+                render_opts.pop(key, None)
+        if placed_by_app(made):
+            render_opts["caption_style"] = made["caption_style"]
         _mark_suggestions(candidate, payload, saved_opts, render_opts,
                           (float(clip["start_s"]), float(clip["end_s"])), (start, end))
 

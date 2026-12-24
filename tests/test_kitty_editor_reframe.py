@@ -13,6 +13,7 @@ import json
 import pytest
 
 from kitty_editor import languages, reframe, sections
+from video import two_people
 
 W, H = 1920, 1080
 RATE = 60
@@ -253,22 +254,22 @@ def test_two_boxes_take_the_left_person_on_top_and_slide_on_their_own():
     people = [{"box": [0.6, 0.2, 0.2, 0.6], "head": [0.72, 0.22, 0.4]},
               {"box": [0.1, 0.2, 0.15, 0.5], "head": [0.2, 0.25, 0.42]},
               {"box": [0.45, 0.6, 0.02, 0.05], "head": None}]       # a bystander, too small to count
-    boxes = reframe.boxes_for(people, W, H)
-    w, h, x, y, _half = reframe.split_geometry(W, H, 1080, 1920, (0.2 * W, 0.335 * H))
+    boxes = two_people.boxes_for(people, W, H)
+    w, h, x, y, _half = two_people.split_geometry(W, H, 1080, 1920, (0.2 * W, 0.335 * H))
     assert (w, h) == (972, 864)
     assert boxes["picture"] == {"left": round(x / W, 6), "top": round(y / H, 6),
                                 "right": round(1 - (x + w) / W, 6), "bottom": round(1 - (y + h) / H, 6)}
-    w, h, x, y, _half = reframe.split_geometry(W, H, 1080, 1920, (0.72 * W, 0.31 * H))
+    w, h, x, y, _half = two_people.split_geometry(W, H, 1080, 1920, (0.72 * W, 0.31 * H))
     assert boxes["picture2"]["left"] == round(x / W, 6)
     # One person: 0.2 of the width either side of them.
-    one = reframe.boxes_for(people[:1], W, H)
-    assert one["picture"] == reframe.box_crop(W, H, ((0.72 - 0.2) * W, 0.31 * H))
-    assert one["picture2"] == reframe.box_crop(W, H, ((0.72 + 0.2) * W, 0.31 * H))
+    one = two_people.boxes_for(people[:1], W, H)
+    assert one["picture"] == two_people.box_crop(W, H, ((0.72 - 0.2) * W, 0.31 * H))
+    assert one["picture2"] == two_people.box_crop(W, H, ((0.72 + 0.2) * W, 0.31 * H))
     # Two side by side (closer than 0.2 of the width) are framed as one: the larger.
-    close = reframe.boxes_for([people[0], {"box": [0.6, 0.2, 0.1, 0.3], "head": [0.6, 0.22, 0.4]}], W, H)
+    close = two_people.boxes_for([people[0], {"box": [0.6, 0.2, 0.1, 0.3], "head": [0.6, 0.22, 0.4]}], W, H)
     assert close == one
-    nobody = reframe.boxes_for([], W, H, fallback_x=500.0)
-    assert nobody["picture"] == reframe.box_crop(W, H, (500 - 0.2 * W, H / 2))
+    nobody = two_people.boxes_for([], W, H, fallback_x=500.0)
+    assert nobody["picture"] == two_people.box_crop(W, H, (500 - 0.2 * W, H / 2))
 
     framing = _framing(boxes=[boxes, one, nobody])
     lanes = reframe.lane_specs(framing)
@@ -313,7 +314,7 @@ def test_the_people_in_each_shot_are_looked_for_on_its_middle_frame(tmp_path, mo
     made = reframe.people_per_shot("src.mp4", _framing(), start=START, length=10.0, fps="60/1", size=(W, H),
                                    home=tmp_path)
     assert seen == [START + 2.0, START + 5.5, START + 8.5]
-    assert len(made["boxes"]) == 3 and made["boxes"][0] == reframe.boxes_for(
+    assert len(made["boxes"]) == 3 and made["boxes"][0] == two_people.boxes_for(
         [{"box": [0.1, 0.1, 0.2, 0.5]}, {"box": [0.6, 0.1, 0.2, 0.5]}], W, H)
     alone = reframe.people_per_shot("src.mp4", None, start=START, length=2.0, fps="30/1", size=(W, H), home=tmp_path)
     assert alone["shots"] == [[0, 60]] and alone["src"] == [W, H] and len(alone["boxes"]) == 1

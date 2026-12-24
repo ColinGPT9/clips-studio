@@ -38,7 +38,7 @@ STYLE = {"font": "Arial", "font_size": 84, "color": "#FFFFFF", "position": "bott
          "uppercase": True, "highlight": False, "highlight_color": "#FFE600", "second_speaker": False,
          "second_speaker_color": "#5CE1FF"}
 UNCHANGED = {"captions": True, "long_clips": True, "caption_style": STYLE,
-             "clear": ["podcast", "vertical_live", "gaming_scoring", "gaming", "gaming_layout", "gaming_remember",
+             "clear": ["podcast", "two_people", "vertical_live", "gaming_scoring", "gaming", "gaming_layout", "gaming_remember",
                        "sport", "longform", "pipeline", "watermark_profile_id"]}
 
 
@@ -334,6 +334,27 @@ def test_a_whole_video_shows_as_a_switch_when_asked():
     assert "if (wholeShown) setWhole(false)" in settings
 
 
+def test_no_other_layout_is_saved_with_two_people():
+    """The engine refuses Two people with these (server/api.py
+    _process_options), and then saves nothing on the panel: switching one of
+    them on turns Two people off, and Two people turns each of them off."""
+    api = (ROOT / "server" / "api.py").read_text(encoding="utf-8")
+    rule = re.search(r'if payload\.get\("two_people"\) and any\(payload\.get\(k\) for k in \(([^)]*)\)', api)
+    assert rule
+    switches = {"gaming": ("'Gaming / Reaction',", "setGaming(false)"), "sport": ("'Sports',", "setSport(null)"),
+                "vertical_live": ("'Vertical Live',", "setVerticalLive(false)"),
+                "longform": ("'Longform',", "setLongform(false)"), "whole": ("'Whole video',", "wholeOff()")}
+    assert set(re.findall(r'"(\w+)"', rule.group(1))) == set(switches)
+    settings = _source("components/queue/QueueItemSettings.tsx")
+
+    def handler(label):
+        rest = settings[settings.index(label):]
+        return rest[: rest.index("\n        {")]             # up to the next switch
+    for key, (label, off) in switches.items():
+        assert "setTwoPeople(false)" in handler(label), key
+        assert off in handler("'Two people',"), key
+
+
 def test_the_whole_video_switch_follows_the_engines_rule():
     """The engine refuses a whole-video clip with Longform, 60s+, Sports, a
     pipeline, Rate or Suggest edits (server/api.py _process_options). On the
@@ -428,7 +449,8 @@ def test_the_queue_row_says_what_it_did():
 
 def test_process_again_in_add_videos_is_as_it_was():
     form = _source("components/queue/AddVideos.tsx")
-    assert ("{t('Make clips again with the settings you chose? Existing clips are kept - new ones are added "
-            "alongside them.')}") in form
+    assert ("{t('Make clips again with the settings you chose? New moments are added. A moment that already "
+            "has a clip is made again and replaces it.')}") in form
+    assert "{t('Clips this run does not pick again stay as they are.')}" in form
     assert "onClick={() => generate(true, alreadyDone)}" in form and "{t('Process again')}" in form
     assert "remake" not in form.lower()

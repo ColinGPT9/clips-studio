@@ -391,3 +391,42 @@ def test_a_clip_made_without_levelling_stays_as_the_source_is(made, monkeypatch)
     _change(data, manifest, row, {"crop": "track"})
     _change(data, manifest, row, {"crop": "letterbox"})
     assert all(not c.get("filters") for c in _main_pieces(_read(project_dir)))
+
+
+def test_captions_nobody_moved_follow_the_layouts_own_place(made):
+    """Dual blur's captions sit in its blurred band; a caption a person moved
+    stays, and any other layout puts the rest back at the usual place."""
+    from kitty_editor import doc, reframe
+
+    data, manifest, row, project_dir, _bases = made
+    opts = json.loads(row["render_opts"])
+    usual = reframe.caption_rows(opts, CONFIG)["usual"]
+    document = doc.load(project_dir)
+    project = doc.view(document)
+    words = _captions(project)
+    words[0]["offsetY"], words[1]["offsetY"] = usual, 0.1
+    write_project(project_dir, project)
+
+    def rows():
+        return [round(c["offsetY"], 4) for c in _captions(_read(project_dir))]
+    dual = {**GAMING, "preset": "dual_blur"}
+    _change(data, manifest, row, {"gaming": dual})
+    band = reframe.caption_rows(opts, CONFIG, gaming=dual, size=(1920, 1080))["row"]
+    assert band < 0 and rows() == [round(band, 4), 0.1]
+    _change(data, manifest, row, {"gaming": {**dual, "divider": 0.5}})
+    assert band < rows()[0] < usual
+    _change(data, manifest, row, {"crop": "center"})
+    assert rows() == [round(usual, 4), 0.1]
+
+
+def test_a_piece_at_the_end_of_the_video_ends_with_the_new_base(made, monkeypatch):
+    """A clip that ends where its video ends: its base is a little shorter
+    than the source said, and the editor refuses a piece that shows more."""
+    data, manifest, row, project_dir, _bases = made
+    source = build.probe("")
+    monkeypatch.setattr(build, "probe", lambda path: {**source, "seconds": 8.9} if Path(path).name != "vid1.mp4" else source)
+    _change(data, manifest, row, {"crop": "track"})
+    main = [c for c in _read(project_dir)["timelines"][0]["clips"] if c["kind"] == "video"]
+    ends = [c["sourceStart"] + c["duration"] * c["speed"] for c in main]
+    assert max(ends) == pytest.approx(8.9, abs=1e-5)
+    assert [c["duration"] for c in sorted(main, key=lambda c: c["start"])] == [2.4, pytest.approx(3.92, abs=1e-5)]

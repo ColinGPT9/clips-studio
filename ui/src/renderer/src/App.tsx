@@ -28,6 +28,7 @@ import { activeLocale, t } from './lib/i18n'
 import { api } from './lib/api'
 import type { AutomationStatus, StudioEvent } from './lib/types'
 import { useEvents } from './lib/useEvents'
+import { applyEvent, progressStore } from './lib/jobProgress'
 import { panelSide, panelState, rightEdgeTakes, subscribePanel, togglePanel } from './lib/assistantPanel'
 import { useQueueNotifications } from './lib/queueNotifications'
 import { ApprovalCards, ClipUpdatesProvider, usePendingApprovals } from './components/ApprovalCard'
@@ -247,6 +248,10 @@ function Shell(): JSX.Element {
     return () => clearInterval(id)
   }, [])
   useEvents((e: StudioEvent) => {
+    // The running job's progress is kept up to date here, on every page: only
+    // some show the bar, and a video that ended while another page was open
+    // was still "55%" on it, with a Cancel button.
+    progressStore.current = applyEvent(progressStore.current, e)
     if ((e.type as string) === 'editor_project') onEditorProjectEvent(e)
     // An animation from AI Chat for the project the editor shows (HF-L).
     onEditorAnimationsEvent(e as { type?: string; project_id?: string; state?: string })

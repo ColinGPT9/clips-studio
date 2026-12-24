@@ -15,8 +15,9 @@ editor's window holds the project while it is shown:
   closed for a few seconds): the main lane is pointed at the new video
   (the source, or Auto's base), its pieces' times moved between the two
   clocks, the old section lanes taken off and the new ones placed. Only
-  picture lanes change: cuts, speed, captions, titles, music and language
-  tabs stay as they are.
+  picture lanes change: cuts, speed, titles, music and language tabs stay as
+  they are, and the captions too, except that those nobody moved go where
+  the layout wants them (reframe.py caption_rows).
 
 Standard library only when imported (kitty_editor/__init__.py).
 """
@@ -117,6 +118,7 @@ def prepare(data_dir, project_id: str, body: dict, *, row, config: dict, progres
     # so a layout from the source levels it too (transform).
     pending = {"layout": choice, "start": start, "length": length,
                "level": bool(opts.get("normalize_audio", True))}
+    heads = None
     if choice["kind"] == "gaming":
         settings = choice["gaming"]
         cached = manifest.get("heads") if isinstance(manifest.get("heads"), dict) else {}
@@ -140,9 +142,12 @@ def prepare(data_dir, project_id: str, body: dict, *, row, config: dict, progres
         # Auto: the tracker's framing, rendered as the clip's base video.
         if progress:
             progress("Framing the clip", 0, 1)
-        tracked = sections.gaming_of(opts) is None and opts.get("crop", "track") == "track"
+        from core import modes
+
+        tracked = sections.gaming_of(opts) is None and not modes.shows_two_people(opts) and opts.get("crop", "track") == "track"
         # "gaming": None keeps a gaming job's split off (core.pipeline D33).
-        plain = {**{k: v for k, v in opts.items() if k != "gaming"}, "crop": "track", "gaming": None}
+        plain = {**{k: v for k, v in opts.items() if k not in ("gaming", "two_people")}, "crop": "track",
+                 "gaming": None}
         auto_row = {k: row[k] for k in row.keys()}
         auto_row["render_opts"] = json.dumps(plain)
         if not tracked:
@@ -157,7 +162,12 @@ def prepare(data_dir, project_id: str, body: dict, *, row, config: dict, progres
         target.parent.mkdir(parents=True, exist_ok=True)
         os.replace(made, target)
         pending.update(video=str(target), clock="base", lanes=sections.framing_specs("track", 1080, 1920),
+                       seconds=float(build.probe(target)["seconds"] or 0),
                        base_key=build.base_key(auto_row, config, data_dir))
+    from kitty_editor.reframe import caption_rows
+
+    pending["caption_rows"] = caption_rows(
+        opts, config, gaming=choice.get("gaming"), heads=heads, framing=pending.get("reframe"), size=(width, height))
     if pending.get("clock") == "source" and pending["level"]:
         # One gain for the whole clip, measured here once, so every piece
         # (and every piece a cut makes later) gets the same (transform).
@@ -173,7 +183,8 @@ def _reframed(pending: dict, crop: str, data_dir, project_id: str, row, opts: di
     clip's framing can't be read: it is made as a base video then."""
     from kitty_editor import reframe
 
-    if crop == "track" and not reframe.candidate(opts, config, row["path"]):
+    if (crop == "track" and not reframe.candidate(opts, config, row["path"])
+            and not reframe.auto_of_two_people(opts, config)):
         return False
     if progress:
         progress("Framing the clip" if crop == "track" else "Finding the people in each shot", 0, 1)
@@ -215,9 +226,22 @@ def _clock(manifest: dict) -> str:
     return "source" if manifest.get("clock") == "source" else "base"
 
 
+def _hold_inside(clip: dict, seconds) -> None:
+    """A piece that ends past the new video's end ends with it: a base made
+    of a clip at the very end of its video is a few frames shorter than the
+    source said, and the editor refuses a piece that shows more than there
+    is."""
+    speed = float(clip.get("speed") or 1.0)
+    if not seconds or speed <= 0 or clip.get("speedCurve"):
+        return
+    room = (float(seconds) - float(clip["sourceStart"])) / speed
+    if 0 < room < float(clip.get("duration") or 0.0):
+        clip["duration"] = round(room, 6)
+
+
 # The manifest fields a layout change sets, which an undo in the editor puts
 # back (kitty_editor/live.py reconcile).
-FIELDS = ("layout", "video_file", "clock", "base_key", "notes")
+FIELDS = ("layout", "video_file", "clock", "base_key", "notes", "caption_row")
 
 
 def transform(project: dict, pending: dict, manifest: dict, mint, *, video_ids: list) -> dict:
@@ -243,12 +267,20 @@ def transform(project: dict, pending: dict, manifest: dict, mint, *, video_ids: 
             if (isinstance(clip, dict) and str(clip.get("trackId")) == str(lane)
                     and str(clip.get("mediaId")) in ours):
                 clip["sourceStart"] = round(max(0.0, float(clip.get("sourceStart") or 0.0) + shift), 6)
+                _hold_inside(clip, pending.get("seconds"))
                 clip["mediaId"] = video_ids[0]
     framing = pending.get("reframe")
     if framing:     # cut at the camera shots before the lanes are copied (step RF)
         reframe.split(project, framing, mint, set(video_ids))
     sections.place(project, pending["lanes"], set(video_ids), mint, captions=manifest.get("captions"))
     reframe.tag(project, pending["lanes"], framing)
+    rows = pending.get("caption_rows")
+    if rows:        # the captions nobody moved go where this layout wants them
+        if manifest.get("caption_row") is not None:
+            rows = {**rows, "ours": [*rows["ours"], manifest["caption_row"]]}
+        for timeline in project.get("timelines") or ():
+            if isinstance(timeline, dict):
+                reframe.place_captions(timeline, rows, framing, manifest.get("captions"), set(video_ids))
     if before != after:
         # The source's sound is levelled in the editor as the clip's render
         # levelled it; a base video already is (sections.level_main_lane).
@@ -266,6 +298,8 @@ def _note(m: dict, pending: dict, video: Path, manifest: dict) -> None:
         if key in manifest:
             m[key] = copy.deepcopy(manifest[key])
     m.update(layout=pending["layout"], video_file=str(video), clock=after)
+    if pending.get("caption_rows"):
+        m["caption_row"] = pending["caption_rows"]["row"]
     if pending.get("heads"):
         m["heads"] = {**(m.get("heads") or {}), **pending["heads"]}
     if after == "base":

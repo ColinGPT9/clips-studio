@@ -187,6 +187,15 @@ def normalize(style) -> dict:
     return out
 
 
+def placed_by_app(opts: dict | None) -> bool:
+    """Whether a clip's captions are where the app put them for its layout
+    (Dual blur, Two people), not where a person did: the clip keeps that
+    place under "captions_placed", and a person who moves them moves only the
+    style's own."""
+    placed, style = (opts or {}).get("captions_placed"), (opts or {}).get("caption_style")
+    return placed is not None and isinstance(style, dict) and style.get("y") == placed
+
+
 def fraction(value) -> float | None:
     """A dragged position's x or y: a number held to 0..1 (4 places), else None."""
     if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):

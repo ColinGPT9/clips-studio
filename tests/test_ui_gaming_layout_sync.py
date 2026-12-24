@@ -93,16 +93,20 @@ def _run_ts(script: str) -> str:
     return r.stdout
 
 
-def test_the_preview_plans_every_case_like_the_render(tmp_path):
-    cases = _cases()
-    (tmp_path / "cases.json").write_text(json.dumps(cases), encoding="utf-8")
+def _import_layout(tmp_path) -> str:
+    """The line that loads gamingLayout.ts as `m`."""
     # gamingLayout.ts imports './gamingLayouts' without an extension (Vite
     # resolves it); Node needs the file name, so a copy is made beside it.
     for name in ("gamingLayout.ts", "gamingLayouts.ts"):
         text = (LIB / name).read_text(encoding="utf-8").replace("from './gamingLayouts'", "from './gamingLayouts.ts'")
         (tmp_path / name).write_text(text, encoding="utf-8")
-    script = (
-        f"const m = await import({json.dumps((tmp_path / 'gamingLayout.ts').as_uri())});"
+    return f"const m = await import({json.dumps((tmp_path / 'gamingLayout.ts').as_uri())});"
+
+
+def test_the_preview_plans_every_case_like_the_render(tmp_path):
+    cases = _cases()
+    (tmp_path / "cases.json").write_text(json.dumps(cases), encoding="utf-8")
+    script = _import_layout(tmp_path) + (
         "const fs = await import('node:fs');"
         f"const cases = JSON.parse(fs.readFileSync({json.dumps(str(tmp_path / 'cases.json'))}, 'utf8'));"
         "console.log(JSON.stringify(cases.map(([w, h, s, heads]) => m.plan(w, h, s, heads))));"
@@ -111,6 +115,81 @@ def test_the_preview_plans_every_case_like_the_render(tmp_path):
     assert len(ts) == len(cases)
     for case, got in zip(cases, ts, strict=True):
         assert got == _python(*case), case
+
+
+def test_the_picker_starts_on_the_webcam_choice_that_was_made(tmp_path):
+    """Find it has no webcam box, and came back as Draw it: using the layout
+    again then replaced it with a box nobody had drawn."""
+    cam = [0.0, 0.7, 0.2, 0.3]
+    cases = [
+        ({}, "video", "draw"),                                                     # nothing picked yet
+        ({"preset": "split"}, "video", "auto"),                                    # Find it, picked just now
+        ({"preset": "split", "by": "creator"}, "video", "auto"),                   # ...or remembered
+        ({"cam_position": "bottom", "by": "creator"}, "video", "auto"),            # from before layouts
+        ({"preset": "dual_blur", "cam": cam, "by": "creator"}, "video", "draw"),
+        ({"preset": "fullscreen", "cam": None, "by": "creator"}, "video", "none"),
+        ({"preset": "split", "cam": cam, "by": "user"}, "clip", "draw"),
+        ({"preset": "split", "cam": None, "by": "user"}, "clip", "none"),
+        ({"preset": "split", "used_preset": "split", "used_cam": cam, "by": "video"}, "clip", "draw"),
+        ({"preset": "split", "used_preset": "fullscreen", "used_cam": None, "by": "video"}, "clip", "none"),
+        ({"preset": "split"}, "clip", "draw"),
+    ]
+    script = _import_layout(tmp_path) + (
+        f"console.log(JSON.stringify({json.dumps([c[:2] for c in cases])}.map(([s, where]) => m.startingCam(s, where))));")
+    assert json.loads(_run_ts(script)) == [c[2] for c in cases]
+
+
+def test_a_file_starts_from_what_a_file_above_it_will_have_remembered(tmp_path):
+    split, dual, basecam = {"preset": "split"}, {"preset": "dual_blur"}, {"preset": "basecam"}
+    kept = {"gaming": True, "gaming_layout": dual, "gaming_remember": True}
+    cases = [
+        ([], split, split),                                              # the one remembered now
+        ([], None, None),
+        ([kept], split, dual),                                           # the one about to be remembered
+        ([kept, {"gaming": True, "gaming_layout": basecam}], split, dual),     # that one is for its video only
+        ([kept, {**kept, "gaming_layout": basecam}, {"gaming": True}], None, basecam),
+        ([{**kept, "gaming": False}], split, split),
+    ]
+    script = _import_layout(tmp_path) + (
+        f"console.log(JSON.stringify({json.dumps([c[:2] for c in cases])}"
+        ".map(([above, now]) => m.inheritedLayout(above, now ?? undefined) ?? null)));")
+    assert json.loads(_run_ts(script)) == [c[2] for c in cases]
+
+
+def test_the_picker_waits_for_the_remembered_layout(tmp_path):
+    """Ticking Gaming / Reaction opened it before the engine had answered, on
+    Split, and it stayed there. The row has no React test harness, so this is
+    checked in its source, as tests/test_ui_steps.py does."""
+    row = (LIB.parent / "components" / "queue" / "AddVideos.tsx").read_text(encoding="utf-8")
+    opens = [line.strip() for line in row.splitlines() if "setSplitFor(" in line]
+    assert opens == ["if (open) setSplitFor(open)", "onClose={() => setSplitFor(null)}"]
+    gate = row[row.index("const waiting ="):row.index("setSplitFor(open)")]
+    assert "remembered?.name !== creator" in gate and "nextPicker(opening, slots, waiting)" in gate
+    assert "opening.includes(slot.key)\n                    ? t('Loading…')" in row   # the button says it waits
+    # Asked again once files were sent: one of them may have changed it.
+    assert "[channel, asksLayout, sent])" in row and "setSent((n) => n + 1)" in row
+
+
+def test_the_pickers_asked_for_open_one_after_another(tmp_path):
+    """Unticking another row cancelled the one that waited, a second row took
+    its place, and a row whose Gaming was off again still got its picker."""
+    def row(key, path=True, gaming=True):
+        return {"key": key, "path": "x.mp4" if path else None, "options": {"gaming": True} if gaming else {}}
+
+    a, b, link = row("a"), row("b"), row("link", path=False)
+    cases = [
+        (["a"], [a, b], True, None, ["a"]),
+        (["a"], [a, b], False, "a", []),
+        (["a", "b"], [a, b], True, None, ["a", "b"]),
+        (["a", "b"], [a, b], False, "a", ["b"]),
+        (["a"], [a, row("b", gaming=False)], True, None, ["a"]),       # another row unticked
+        (["a"], [row("a", gaming=False), b], True, None, []),          # Podcast ticked meanwhile
+        (["a", "b"], [b], False, "b", []),                             # its row is gone
+        (["a", "link"], [a, link], True, "link", ["a"]),               # a link has nothing to wait for
+    ]
+    script = _import_layout(tmp_path) + (
+        f"console.log(JSON.stringify({json.dumps([c[:3] for c in cases])}.map((c) => m.nextPicker(...c))));")
+    assert json.loads(_run_ts(script)) == [{"open": c[3], "left": c[4]} for c in cases]
 
 
 def test_the_editors_copy_of_the_layout_table_is_the_same(tmp_path):

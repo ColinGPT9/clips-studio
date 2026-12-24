@@ -11,6 +11,9 @@ Three modes (see video/tracker.py for how they're chosen):
   split    - gameplay + facecam layout: webcam region stacked on top (35%),
              centered gameplay crop below (65%). Both regions static, so this
              renders in ONE pure-FFmpeg pass with no per-frame Python.
+  (either, with "two_people") - the shots that show two people as two crops
+             of the frame, one above the other, and the rest as above
+             (video/two_people.py). OpenCV composes each frame, in one encode.
   fit_blur - subjects too spread out to crop without cutting someone off: show
              the full width fit into 1080 wide, centered, with the empty top
              and bottom filled by a blurred, zoomed copy of the video.
@@ -21,7 +24,7 @@ ever gets uniformly scaled — distortion is impossible by construction.
 
 import subprocess
 import threading
-from bisect import bisect_left
+from bisect import bisect_left, bisect_right
 from functools import cache
 from pathlib import Path
 
@@ -66,6 +69,11 @@ def render_vertical(
     Every mode writes the clip itself (or what the end card is joined to),
     so each is written with final_movflags(): the first frame at 0 in every
     app."""
+    if tracking.get("two_people"):
+        return _render_tracked(
+            clip_path, tracking.get("path") or [(0.0, 0.5)], output_path, ass_path, vf_extra,
+            normalize=normalize, two_people=tracking["two_people"],
+        )
     if tracking["mode"] == "split":
         return _render_split(
             clip_path, tracking["webcam_box"], output_path, ass_path, vf_extra,
@@ -158,6 +166,7 @@ def _render_tracked(
     zoom: list[tuple[float, float]] | None = None,
     band_top: float | None = None,
     band_bottom: float | None = None,
+    two_people: dict | None = None,
 ) -> Path:
     """rows: the band of the frame's height the crop keeps, (top, bottom) in
     fractions of it; all of it when None. A sport's framing leaves its TV
@@ -177,7 +186,10 @@ def _render_tracked(
     than 9:16; the band is a blurred copy of it. Takes the place of `zoom`.
 
     band_bottom: the same across the bottom, under the apps' caption,
-    username and music line, so the picture sits between the two bands."""
+    username and music line, so the picture sits between the two bands.
+
+    two_people: video/two_people.py's record: every frame is composed from it
+    (_TwoPeopleComposer), and none of the options above apply."""
     with video_capture(clip_path) as cap:
 
         fps = cap.get(cv2.CAP_PROP_FPS) or 30.0
@@ -215,7 +227,9 @@ def _render_tracked(
             crop_h = keep
 
         composer = None
-        if banded:
+        if two_people:
+            composer = _TwoPeopleComposer(two_people)
+        elif banded:
             composer = _ZoomComposer(src_w, crop_w, y0, y1, top=band_px, bottom=bottom_px)
         elif zoom and not top_safe and any(w * src_w > crop_w + ZOOM_SLACK_PX for _, w in zoom):
             composer = _ZoomComposer(src_w, crop_w, y0, y1)
@@ -339,6 +353,9 @@ def _render_tracked(
         vf = "scale=1080:1920:flags=lanczos,setsar=1"
         if composer is not None:
             vf = "setsar=1"   # the composed frames are 1080x1920 already
+            if two_people:
+                # Drawn on RGB frames, white captions came out grey (233 of 255).
+                vf = f"format=yuv420p,{vf}"
         if vf_extra:
             vf += f",{vf_extra}"
         if ass_path is not None:
@@ -489,6 +506,52 @@ class _ZoomComposer:
         out[:top] = self.wash[:top]
         out[top:top + fh] = _resized(region, (1080, fh))
         out[top + fh:] = self.wash[top + fh:]
+        return memoryview(out).cast("B")
+
+
+class _TwoPeopleComposer:
+    """Builds each 1080x1920 frame of a clip that shows two people one above
+    the other (video/two_people.py): a shot with both is their two crops, each
+    filling half the screen, and every other shot is what Auto shows, laid
+    out as _render_tracked and _render_fit_blur lay it out."""
+
+    def __init__(self, record: dict):
+        self.src_w, self.src_h = record["src"]
+        self.layout, self.crop_w = record["layout"], record["crop_w"]
+        self.ends = [end for _start, end in record["shots"]]
+        self.boxes = [None if b is None else (self._px(b["picture"]), self._px(b["picture2"]))
+                      for b in record["boxes"]]
+        x0, y0, x1, y1 = record.get("region") or (0.0, 0.0, 1.0, 1.0)
+        self.region = (round(y0 * self.src_h), round(y1 * self.src_h), round(x0 * self.src_w), round(x1 * self.src_w))
+        self.wash, self.wash_at = None, (-1, 0)          # made at (shot, frame)
+
+    def _px(self, crop: dict) -> tuple[int, int, int, int]:
+        x, y = round(crop["left"] * self.src_w), round(crop["top"] * self.src_h)
+        return y, round((1 - crop["bottom"]) * self.src_h), x, round((1 - crop["right"]) * self.src_w)
+
+    def frame(self, frame, frame_idx: int, center: float, width: float) -> memoryview:
+        shot = min(bisect_right(self.ends, frame_idx), len(self.ends) - 1)
+        out = np.empty((1920, 1080, 3), np.uint8)
+        if self.boxes[shot] is not None:
+            for n, (y0, y1, x0, x1) in enumerate(self.boxes[shot]):
+                out[960 * n:960 * (n + 1)] = _resized(frame[y0:y1, x0:x1], (1080, 960))
+            return memoryview(out).cast("B")
+        if self.layout == "region":
+            y0, y1, x0, x1 = self.region
+            picture = frame[y0:y1, x0:x1]
+        else:
+            x0 = max(0, min(self.src_w - self.crop_w, int(round(center * self.src_w - self.crop_w / 2))))
+            picture = frame[:, x0:x0 + self.crop_w]
+        if self.layout == "full":
+            return memoryview(_resized(picture, (1080, 1920))).cast("B")
+        made_in, made_at = self.wash_at
+        if made_in != shot or not 0 <= frame_idx - made_at < WASH_EVERY:
+            self.wash, self.wash_at = _wash(picture), (shot, frame_idx)
+        shown = _resized(picture, (1080, _even(1080 * picture.shape[0] / picture.shape[1])))[:1920]
+        top = int(0.115 * 1920) if self.layout == "face" else (1920 - shown.shape[0]) // 2
+        shown = shown[:1920 - top]
+        out[:] = self.wash
+        out[top:top + shown.shape[0]] = shown
         return memoryview(out).cast("B")
 
 

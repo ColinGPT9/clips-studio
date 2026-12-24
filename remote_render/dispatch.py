@@ -12,6 +12,7 @@ that worker unless the user presses Render locally.
 """
 
 import dataclasses
+import json
 import shutil
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -44,7 +45,7 @@ def renderer_for(config: dict):
 
 
 def _clip_name(candidate) -> str:
-    return f"clip_{int(candidate.start):05d}-{int(candidate.end):05d}.mp4"
+    return f"{candidate.file_stem}.mp4"
 
 
 def _candidate_dict(candidate) -> dict:
@@ -70,6 +71,18 @@ def _assets(render_opts: dict | None, config: dict) -> dict:
         else (config.get("clips") or {}).get("watermark")
     name = (wm or {}).get("image_asset") if isinstance(wm, dict) else None
     return {str(name): True} if name else {}
+
+
+def _on_source_clock(render_opts: str, candidate) -> str:
+    """A returned clip's render options with the start of its Two people
+    record (video/two_people.py) on the whole video's clock, as a clip made
+    here has it: the worker's is on the piece's."""
+    opts = json.loads(render_opts) if "two_people" in render_opts else {}
+    record = opts.get("two_people")
+    if not isinstance(record, dict) or "start" not in record:
+        return render_opts
+    record["start"] = round(candidate.start, 3)
+    return json.dumps(opts)
 
 
 def _needs_this_pc(render_opts: dict | None, config: dict | None = None) -> bool:
@@ -282,7 +295,7 @@ class RemoteRenderer:
         except OSError as e:
             return _raiser(RuntimeError(f"could not save the rendered clip: {e}"))
         opts = job.get("render_opts") or ""
-        return lambda: (dest, opts)
+        return lambda: (dest, _on_source_clock(opts, candidate))
 
     def _discard_piece(self, jid: str) -> None:
         # A piece still open elsewhere is cleared with the next one; it's scratch.
