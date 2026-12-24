@@ -28,11 +28,12 @@ fixed were often broken in a way that only showed up on somebody else's machine.
   Gaming / Reaction, Sports, Vertical Live or Longform. Thanks to @niloysannyal for the idea. (#300)
 
 - **Clipto Mining: your clips in the creator's campaign, by itself.** Many creators pay for clips
-  of their streams. Turn on **Clipto Mining** on a watched channel, sign in to Content Rewards once,
+  of their streams. Turn on **Clipto Mining** on a watched channel, sign in to Content Rewards or Vyro once,
   and Clips Kitty does the rest for every new video: it finds the creator's campaign, joins it, makes
   the clips, posts them on your accounts and puts each post's link in. Or start from a campaign:
   **Add a campaign** finds one by its name or link and adds the creator's channel for you. You choose
   Chrome or Edge, and what happens to a video without a campaign: do nothing, or post normally. It
+  works with both sites: one sign-in is enough, and when one is out, the other goes on. It
   is off until you turn it on, it needs WoopSocial, and Clips Kitty takes no share. A campaign's
   rules and its payments are between you and the campaign. The new guide,
   [Clipto Mining](docs/CLIPTO-MINING.md), says how it works.
