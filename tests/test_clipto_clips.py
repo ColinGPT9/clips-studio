@@ -1,7 +1,6 @@
-"""What a paid campaign's clips have over others (video_editor/ad_label.py,
-server/clipto.py for_job): "Ad" on the first seconds, no logo where the
-campaign takes none, in every later render and in the editor too. And the
-background browser's rests after a robot check."""
+"""What a paid campaign's clips have over others (video_editor/ad_label.py):
+"Ad" on the first seconds, in every later render and in the editor too. And
+the background browser's rests after a robot check."""
 
 import json
 import re
@@ -82,41 +81,20 @@ def _render(tmp_path, monkeypatch, clips, opts):
     return json.dumps(h.result(), default=str), json.loads(saved)
 
 
-def test_ad_and_no_logo_stay_with_the_clip(tmp_path, monkeypatch):
+def test_ad_stays_with_the_clip_and_the_rest_is_the_channels_own(tmp_path, monkeypatch):
     mark = {"type": "text", "text": "@mybrand", "position": "top-left"}
     with monkeypatch.context() as mp:
-        first, saved = _render(tmp_path / "1", mp, {"ad_label": True, "no_logo": True, "watermark": None, "outro": True}, {})
-    assert ",Ad,,0,0,0,," in first and saved["ad_label"] == 560 and saved["no_logo"] is True
-    # Made again later, with the channel's own logo and end card on: as before.
+        first, saved = _render(tmp_path / "1", mp, {"ad_label": True, "watermark": mark}, {})
+    assert ",Ad,,0,0,0,," in first and "@mybrand" in first and saved["ad_label"] == 560
+    # Made again later, by hand: it still says so.
     with monkeypatch.context() as mp:
-        again, saved = _render(tmp_path / "2", mp, {"watermark": mark, "outro": True}, saved)
-    assert ",Ad,,0,0,0,," in again and "@mybrand" not in again and saved["no_logo"] is True
-
-
-def test_a_campaign_that_allows_logos_keeps_them(tmp_path, monkeypatch):
-    mark = {"type": "text", "text": "@mybrand", "position": "top-left"}
-    out, saved = _render(tmp_path, monkeypatch, {"ad_label": True, "watermark": mark}, {})
-    assert "@mybrand" in out and ",Ad,,0,0,0,," in out and "no_logo" not in saved
+        again, saved = _render(tmp_path / "2", mp, {}, saved)
+    assert ",Ad,,0,0,0,," in again and saved["ad_label"] == 560
 
 
 def test_any_other_clip_has_none_of_it(tmp_path, monkeypatch):
     out, saved = _render(tmp_path, monkeypatch, {}, {})
-    assert ",Ad,," not in out and "ad_label" not in saved and "no_logo" not in saved
-
-
-def test_the_job_asks_for_what_the_campaign_wants():
-    pytest.importorskip("fastapi")
-    from server import clipto
-
-    cfg = {"clips": {"min_duration": 20, "max_duration": 90, "watermark": {"text": "@me"}}}
-    clipto.for_job(cfg, {"campaign_id": 1, "no_logo": True, "min_s": 15, "max_s": 60})
-    assert cfg["clips"] == {"min_duration": 20, "max_duration": 59, "watermark": None, "no_logo": True, "outro": False, "ad_label": True}
-    cfg = {"clips": {"min_duration": 20, "max_duration": 90, "watermark": {"text": "@me"}}}
-    clipto.for_job(cfg, {"campaign_id": 1, "no_logo": False, "min_s": 0, "max_s": 0})
-    assert cfg["clips"]["watermark"] == {"text": "@me"} and cfg["clips"]["max_duration"] == 90
-    cfg = {"clips": {"min_duration": 30, "max_duration": 90}}
-    clipto.for_job(cfg, {"campaign_id": 1, "min_s": 0, "max_s": 15})        # both at once can't be: the channel's own stay
-    assert (cfg["clips"]["min_duration"], cfg["clips"]["max_duration"]) == (30, 90)
+    assert ",Ad,," not in out and "ad_label" not in saved
 
 
 def test_the_long_video_says_it_too(tmp_path, monkeypatch):
@@ -146,7 +124,7 @@ def test_it_renders_on_this_pc():
     from remote_render import dispatch
 
     assert dispatch._needs_this_pc({}, {"clips": {"ad_label": True}}) and dispatch._needs_this_pc({"ad_label": 560})
-    assert dispatch._needs_this_pc({"no_logo": True}) and not dispatch._needs_this_pc({}, {"clips": {}})
+    assert not dispatch._needs_this_pc({}, {"clips": {}})
 
 
 # ---- the editor -------------------------------------------------------------------------------------------
@@ -157,7 +135,7 @@ def _plan(opts, **more):
 
 
 def test_the_editor_has_it_where_the_clip_had_it():
-    made = _plan({"ad_label": 924, "no_logo": True})
+    made = _plan({"ad_label": 924})
     ad = made["ad"]
     assert (ad["text"], ad["seconds"]) == ("Ad", 5.0)
     assert ad["offsetY"] == pytest.approx((924 + 30) / 1920 - 0.5, abs=1e-4) and ad["offsetX"] < -0.4

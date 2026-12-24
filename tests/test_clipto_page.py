@@ -157,6 +157,19 @@ def test_a_pc_that_blocks_it_is_noticed_before_the_switch(world):
     assert world.db.get_watch(watch)["clipto"] == ""
 
 
+def test_a_browser_picked_and_left_without_signing_in_is_put_back():
+    """It is the same for every channel, so the ones that run would stop. The
+    box has no React test harness: read in its source, as test_ui_steps.py does."""
+    source = (UI / "components" / "watch" / "CliptoBox.tsx").read_text(encoding="utf-8")
+    left = source[source.index("live.current = false"):source.index("}, [watch.id])")]
+    assert "left.browser !== before.current && !left.signed_in" in left and "clipto.chooseBrowser(before.current)" in left
+
+
+def test_stop_on_the_queue_says_that_a_campaigns_next_video_still_runs():
+    source = (UI / "pages" / "Queue.tsx").read_text(encoding="utf-8")
+    assert "mining ? ` ${t(\"With Clipto Mining on, a campaign's next new video still runs by itself.\")}` : ''" in source
+
+
 def test_a_chosen_browser_that_was_uninstalled(world):
     world.woop()
     world.signed_in()
@@ -400,12 +413,14 @@ def test_one_the_app_cannot_do_says_why(world):
     tiktok = world.sites.add(campaign("Only TikTok", platforms=["tiktok"]))
     watch = world.watch(places=["youtube"])
     add = "/clipto/campaigns/add"
-    for one, why in ((apply, "You have to apply for this campaign."), (logo, "Clips need a brand's logo or watermark."),
-                     (over, "This campaign is over."), (tiktok, "It doesn't take the places you post to.")):
+    for one, why in ((apply, "You have to apply for this campaign."), (over, "This campaign is over."),
+                     (tiktok, "It doesn't take the places you post to.")):
         assert world.ask("POST", add, {"campaign": one["uuid"], "watch_id": watch}, 409)["detail"] == why
     for not_one in ("https://example.com/c/campaigns/" + apply["uuid"], "hello"):
         assert world.ask("POST", add, {"campaign": not_one}, 409)["detail"] == "That isn't a campaign on Content Rewards."
     assert world.db.get_watch(watch)["clipto_links"] == "[]"
+    # What its rules ask for is up to the person.
+    assert world.ask("POST", add, {"campaign": logo["uuid"], "watch_id": watch})["watch_id"] == watch
 
 
 def test_the_watcher_starts_at_once_and_does_not_wait_for_its_next_round(world):

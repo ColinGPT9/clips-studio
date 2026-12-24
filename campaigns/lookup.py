@@ -107,7 +107,7 @@ class Found:
         c, r = self.campaign, self.rules
         return {"why": self.match.why, "platforms": c.platforms or [], "pool": c.pool, "ends_at": rules.ends_at(c, self.reach),
                 "created": c.created, "reach": self.reach.address if self.reach else "", "hashtags": r.hashtags,
-                "mention": r.mention, "no_logo": r.no_logo, "min_s": r.min_s, "max_s": r.max_s}
+                "mention": r.mention}
 
 
 @dataclass
@@ -323,6 +323,8 @@ class Lookup:
             except Unreachable as e:
                 if e.why == "gone":
                     one.reason = "none"
+                elif e.why == "region":
+                    one.reason = e.why
                 else:
                     one.missing = e.why
                 continue
@@ -334,8 +336,6 @@ class Lookup:
             if one.reason or one.missing:
                 continue
             can, why = rules.can_join(one.campaign, one.reach, places, self.now())
-            if sites.site_of(one.uuid) == VYRO and (reason := vyro.cannot(one.campaign, places)):
-                can, why = "no", reason
             if can == "no" and why == "none":
                 one.reason = why        # closed: whose it is doesn't matter
             elif one.match.sure == "unsure" and one.match.why == "channel":
@@ -347,9 +347,7 @@ class Lookup:
             elif can == "later":
                 one.missing = "changed"
             else:
-                self.judge(one, who.name, llm)
-                if not one.reason and not vyro.footage(one.campaign, who):
-                    one.reason = "one_only"
+                one.rules = rules.read(one.campaign, one.reach, name=who.name)
         fits = [one for one in found if not one.reason and not one.missing]
         fits.sort(key=lambda one: _worth(one, who, places))
         skipped = [one for one in found if one.reason and one.reason != "none"]
@@ -384,14 +382,6 @@ class Lookup:
         one.campaign = self._page(row["address"], lambda page: vyro.campaign(one.uuid, one.name, facts, page), fresh,
                                   get=lambda _address: inside(one.uuid, one.name))
         one.campaign.brand = row["brand"]
-
-    def judge(self, one: Found, name: str, llm=None, more: Iterable[str] = ()) -> None:
-        """Its rules, and the reason when the app can't do what they ask.
-        `more`: lines that showed only after joining."""
-        one.rules = rules.read(one.campaign, one.reach, name=name, llm=llm, more=more)
-        one.reason = one.rules.cannot
-        if sites.site_of(one.uuid) == VYRO:
-            one.rules.hashtags = vyro.hashtags(one.rules.hashtags)
 
     def _page(self, address: str, understand: Callable, fresh: bool, get: Callable | None = None):
         at, page = self._pages.get(address, (0.0, None))
