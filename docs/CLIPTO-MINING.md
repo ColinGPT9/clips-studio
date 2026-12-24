@@ -8,8 +8,9 @@ When the creator posts a new video, Clips Kitty finds their campaign, joins it,
 makes the clips, posts them on your accounts and puts every link in. You get the
 money from the campaign site. Clips Kitty takes nothing.
 
-It works with campaigns on [Content Rewards](https://contentrewards.com),
-including those of Reach.
+It works with campaigns on two sites: [Content Rewards](https://contentrewards.com),
+including those of Reach, and [Vyro](https://vyro.com). One is enough. With both,
+a creator's better paid campaign comes first.
 
 ## Before you start
 
@@ -17,8 +18,8 @@ including those of Reach.
   in it, in the background, separate from your own windows.
 - **WoopSocial** has to be connected, with the places the channel posts to
   picked under **Publishing** on the channel. That is how the clips get posted.
-- **Your Content Rewards account.** Link your YouTube, TikTok or Instagram there
-  too, so they know who to pay.
+- **Your account on Content Rewards, Vyro or both.** Link your YouTube, TikTok or
+  Instagram there too, so they know who to pay.
 
 ## Turning it on
 
@@ -32,8 +33,9 @@ There are two ways in.
    That goes for clips that are ready when their campaign ends, too: they go out
    without the campaign's words and links, only the small "Ad" text stays on them.
 2. Pick Chrome or Edge.
-3. Press **Sign in**. Sign in in the window that opens, let Clips Kitty connect
-   with **Read and write**, and close the window.
+3. Press **Sign in** beside a site. Sign in in the window that opens and close it.
+   Content Rewards also asks whether Clips Kitty may connect: choose **Read and
+   write**.
 4. Press **Turn on**.
 
 **By campaign.** Press **Add a campaign** at the top of **Watched channels** (or on a
@@ -50,7 +52,7 @@ After that it does everything by itself.
 3. It makes the clips the way the channel is set up. They say "Ad" for the first
    seconds.
 4. It posts them publicly at the channel's posting times, with "#ad" and the
-   hashtags the campaign asks for.
+   hashtags the campaign asks for. On Vyro that includes "#VyroPartner".
 5. As soon as a post is out, its link goes in. Many campaigns want that within
    30 minutes.
 
@@ -70,10 +72,20 @@ put a link in:
 
 - you have to apply, or it is by invitation only,
 - it wants a draft first, not a link,
+- it isn't open where you live,
 - it doesn't take the places you post to.
 
 Clips Kitty never gets around a "confirm you are human" page: it stops, and tries
 again later.
+
+## How many clips Vyro takes
+
+- **3 clips in a campaign until one of them is approved.** Vyro looks at a clip
+  only once it has enough views, so a new account can wait at 3 for a while.
+- **5 clips a day** in a campaign from each of your accounts.
+
+Clips Kitty keeps to that: it posts fewer clips for the campaign, or lets a link
+wait and puts it in as soon as there is room. The list says when one waits.
 
 ## Leaving it on
 
@@ -86,7 +98,8 @@ again later.
   itself. To stop that too, turn Clipto Mining off.
 - It doesn't start with Windows. After a restart, open Clips Kitty once.
 - If a sign-in ends, Clips Kitty tells you once. Press **Sign in again** on the
-  channel. Links that were waiting go in after that.
+  channel. Links that were waiting go in after that. The other site goes on
+  meanwhile.
 
 ## Turning it off
 
@@ -100,7 +113,10 @@ Clips you have stay in your Library.
 - Clips you post yourself are yours. Clips Kitty doesn't put their links in a
   campaign, and never takes them off your schedule.
 - A campaign site can close an account when it doesn't like that a program
-  does the work. That is between you and the site.
+  does the work. Vyro's rules forbid automation that collects or changes its
+  data. That is between you and the site.
+- "Check Vyro" in the list means nobody saw whether a link went in. Clips Kitty
+  never puts the same link in twice, so look at your posts there.
 - Your sign-in stays on this PC, in a folder that is never part of a report.
   Clips Kitty uses the connection only to see the campaigns you joined and to
   put your links in and follow them.
