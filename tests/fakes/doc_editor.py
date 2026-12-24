@@ -214,6 +214,14 @@ def apply_patch(document: dict, command: dict, mint, refs: dict | None = None) -
     return d
 
 
+def nested(record: dict) -> list[str]:
+    """The ids inside a record: its effects, masks and markers."""
+    cut = record.get("cut_in") or {}
+    rows = [*(record.get("effects") or ()), *(record.get("filters") or ()), *(record.get("masks") or ()),
+            *(record.get("markers") or ()), cut.get("effect") or {}]
+    return [r["id"] for r in rows if r.get("id")]
+
+
 def check(d: dict) -> None:
     """The model's rules the stand-in keeps: every lane in a sequence,
     every item on a lane and playing a file in the bin, tabs naming
@@ -233,6 +241,12 @@ def check(d: dict) -> None:
     tabs = d["view"].get("tabs") or []
     if any(t not in d["sequences"] for t in tabs):
         raise Refused("A tab names no sequence.")
+    holder: dict[str, str] = {}
+    for rid, record in (*d["sequences"].items(), *d["items"].items()):
+        for inner in nested(record):
+            if inner in holder:
+                raise Refused(f"item {rid}: {inner} is held by {holder[inner]} too")
+            holder[inner] = rid
 
 
 def heard_rule(d: dict) -> None:
