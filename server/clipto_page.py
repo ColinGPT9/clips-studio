@@ -35,7 +35,10 @@ NO_WOOP = "Connect WoopSocial first."
 NO_PLACES = "Choose where this channel's clips go first, under Publishing."
 NO_CLIPS = "Clipto Mining doesn't work with Twitch clips."
 NO_FOLDER = "Clipto Mining works with channels, not with folders."
-SIGN_IN_FIRST = "Sign in to Content Rewards first."
+SIGN_IN_FIRST = "Sign in to Content Rewards or Vyro first."
+SIGN_IN_VYRO = "Sign in to Vyro first."
+WAITS = "Links for Content Rewards wait until then."
+UNSURE = "Clips Kitty can't tell whether you're signed in. If Vyro still asks you something, answer it, then close the window."
 CANT_REACH = "Can't reach Content Rewards. Try again in a moment."
 
 #: What stays the same while a sign-in window is open: how often it is looked at.
@@ -64,6 +67,7 @@ class Page:
         self._lock = threading.Lock()
         self._works: dict[str, bool] = {}       # browser: whether it started here
         self._window: threading.Thread | None = None
+        self._unsure = False    # Vyro's page said neither yes nor no after the window
 
     def tell(self) -> None:
         self._broadcaster.publish({"type": "clipto"})
@@ -102,9 +106,16 @@ class Page:
         browser, signin = self.browser(d, seen), d.clipto_signin()
         if d.clipto_browser() not in ("", browser):
             signin["site"] = ""         # it was the other browser's
+            if "vyro" in signin:
+                signin["vyro"] = "ended"
+        there = sites.signed_in(signin)
+        ended = {sites.CONTENT_REWARDS: "ended" in (signin["site"], signin["api"]), sites.VYRO: signin.get("vyro") == "ended"}
+        rows = [{"id": site, "name": name, "state": "ok" if site in there else "ended" if ended[site] else "",
+                 "note": UNSURE if site == sites.VYRO and self._unsure and site not in there
+                 else sites.about(site, WAITS) if ended[site] and there else ""} for site, name in sites.NAMES.items()]
         return {"here": seen["here"], "browser": browser, "browsers": [b for b in BROWSERS if seen["installed"][b]],
                 "problem": self._browser_problem(browser, seen), "signin": signin,
-                "signed_in": signin == {"site": "ok", "api": "ok"},
+                "sites": rows, "signed_in": bool(there),
                 "signed_out": "ended" in signin.values(),
                 "window_open": seen["signin_open"] or self._waiting()}
 
@@ -112,7 +123,7 @@ class Page:
         """Another browser has a sign-in of its own; the connection stays."""
         if not self._use(d, browser):
             return
-        threading.Thread(target=self._check_site, daemon=True, name="clipto-check").start()
+        threading.Thread(target=self._check_sites, daemon=True, name="clipto-check").start()
         self.tell()
 
     def _use(self, d: StateDB, browser: str) -> bool:
@@ -122,6 +133,8 @@ class Page:
         d.set_clipto_browser(browser)
         if moved:
             d.set_clipto_signin("site", "")
+            if d.clipto_signin().get("vyro") == "ok":
+                d.set_clipto_signin("vyro", "ended")
         return moved
 
     def try_out(self, d: StateDB) -> str:
@@ -152,33 +165,34 @@ class Page:
         with self._lock:
             return self._window is not None and self._window.is_alive()
 
-    def sign_in(self, d: StateDB) -> None:
-        """Open the sign-in window at what is missing: the connection first,
-        whose last page goes on to the site, else the site alone."""
+    def sign_in(self, d: StateDB, site: str = sites.CONTENT_REWARDS) -> None:
+        """Open the sign-in window of a site. On Content Rewards at what is
+        missing: the connection first, whose last page goes on to the site,
+        else the site alone."""
         browser = self.browser(d)
         if problem := self._browser_problem(browser, self._bridge.status()):
             raise Refused(problem)
         if self._waiting():
             raise Refused("Close the sign-in window to go on.")
         self._use(d, browser)
-        address = cr.site_url()
-        if d.clipto_signin()["api"] != "ok":
+        where = {"address": cr.site_url()} if site == sites.CONTENT_REWARDS else {"site": site}
+        if site == sites.CONTENT_REWARDS and d.clipto_signin()["api"] != "ok":
             try:
-                address = cr.start_sign_in(self._dir, self._http, self._pending, port=self._port, now=self._clock())
+                where["address"] = cr.start_sign_in(self._dir, self._http, self._pending, port=self._port, now=self._clock())
             except cr.ApiError as e:
                 print(f"  Clipto Mining: signing in couldn't start: {e.code}")
                 raise Refused(CANT_REACH) from None
         try:
-            self._bridge.call("sign_in", browser, wait=60, address=address)
+            self._bridge.call("sign_in", browser, wait=60, **where)
         except BrowserError as e:
             raise Refused({"no_app": NEEDS_APP, "no_browser": NO_BROWSER, "blocked": BLOCKED_ALL,
                            "signin_open": "Close the sign-in window to go on."}.get(e.reason, NOT_STARTED)) from None
         with self._lock:
-            self._window = threading.Thread(target=self._until_closed, daemon=True, name="clipto-sign-in")
+            self._window = threading.Thread(target=self._until_closed, args=(site,), daemon=True, name="clipto-sign-in")
             self._window.start()
         self.tell()
 
-    def _until_closed(self) -> None:
+    def _until_closed(self, site: str) -> None:
         """Wait until the person closed the window, then look at the site."""
         end = time.monotonic() + WINDOW_LONGEST_S
         # The desktop app says it with its next question, a moment after the job.
@@ -187,20 +201,36 @@ class Page:
             if time.monotonic() > end:
                 return
             self._sleep(WINDOW_EVERY_S)
-        self._check_site()
+        self._check_site(site)
 
-    def _check_site(self) -> None:
+    def _check_sites(self) -> None:
+        """Another browser was picked: whether it knows the person already."""
+        self._check_site(sites.CONTENT_REWARDS)
         d = self._db()
+        try:
+            vyro = "vyro" in d.clipto_signin()
+        finally:
+            d.close()
+        if vyro:
+            self._check_site(sites.VYRO)
+
+    def _check_site(self, site: str) -> None:
+        d, vyro = self._db(), site == sites.VYRO
         try:
             for _ in range(3):
                 try:
-                    here = self._bridge.call("check_sign_in", self.browser(d), wait=120)["signed_in"]
+                    here = self._bridge.call("check_sign_in", self.browser(d), wait=120, **({"site": site} if vyro else {}))["signed_in"]
                 except BrowserError as e:
                     if e.reason not in ("offline", "timeout", "crashed", "busy"):
+                        self._unsure = vyro and e.reason == "changed"
                         return
                     self._sleep(5)
                     continue
-                d.set_clipto_signin("site", "ok" if here else "")
+                if vyro:        # one that was there before has ended, and its links wait
+                    self._unsure = False
+                    d.set_clipto_signin("vyro", "ok" if here else "ended" if "vyro" in d.clipto_signin() else "")
+                else:
+                    d.set_clipto_signin("site", "ok" if here else "")
                 return
         finally:
             d.close()
@@ -228,11 +258,11 @@ class Page:
         return "" if publish_settings(watch).platforms else NO_PLACES
 
     def picked(self, d: StateDB, watch) -> list[dict]:
-        pages = {sites.campaign_uuid(r["address"]): r["name"] for r in d.clipto_pages(sites.CONTENT_REWARDS)}
+        pages = {sites.campaign_uuid(r["address"]): r["name"] for r in d.clipto_pages() if r["site"] != sites.REACH}
         out = []
         for address in json_field(watch["clipto_links"], []):
             if uuid := sites.campaign_uuid(address):
-                row = d.site_campaign(sites.CONTENT_REWARDS, uuid)
+                row = d.site_campaign(sites.site_of(uuid), uuid)
                 out.append({"uuid": uuid, "address": address, "name": row["name"] if row else pages.get(uuid) or ""})
         return out
 
@@ -289,6 +319,12 @@ class Page:
                 add(_at(s["confirmed_at"]) or _at(s["updated_at"]), "approved", s["name"], address, **post)
             elif s["status"] == "rejected":
                 add(_at(s["updated_at"]), "refused", s["name"], address, s["confirmation_note"], **post)
+        # Vyro's links can wait for days, for an account or an approval: said why.
+        for s in d.conn.execute("SELECT s.*, c.name, c.site_id FROM campaign_submissions s JOIN campaigns c ON c.id = s.campaign_id "
+                                "AND c.site = 'vyro' JOIN watch_items i ON i.video_id = s.video_id AND i.clipto_campaign_id = s.campaign_id "
+                                "WHERE i.watch_id = ? AND s.status = 'ready' AND s.status_reason != ''", (watch_id,)):
+            add(_at(s["updated_at"]), "waiting", s["name"], sites.campaign_address(s["site_id"]), s["status_reason"],
+                platform=s["platform"], url=s["post_url"])
         return sorted(out, key=lambda e: e["at"], reverse=True)[:NEWEST]
 
     # ---- the switch -------------------------------------------------------------------
@@ -334,9 +370,12 @@ class Page:
         known = [n for r in d.conn.execute("SELECT display_name, aliases FROM creators")
                  for n in (r["display_name"], *json_field(r["aliases"], []))]
         found = self._look.search(d, text.strip(), known=known)
+        signin = d.clipto_signin()
         for one in found:
-            one["reason"] = rules.REASONS.get(one["reason"], "")
-        return {"campaigns": found, "problem": CANT_REACH if trouble != "complete" and not found else ""}
+            no_vyro = one["site"] == sites.VYRO and signin.get("vyro") != "ok"
+            one["reason"] = SIGN_IN_VYRO if no_vyro else rules.REASONS.get(one["reason"], "")
+        site = sites.CONTENT_REWARDS if sites.CONTENT_REWARDS in sites.used(signin) else sites.VYRO
+        return {"campaigns": found, "problem": sites.about(site, CANT_REACH) if trouble != "complete" and not found else ""}
 
     def pick(self, d: StateDB, campaign: str, watch_id: int | None = None) -> dict:
         """Keep a campaign for its creator's channel, before all others.
@@ -346,20 +385,23 @@ class Page:
         names none: the page adds the channel and asks again with its id."""
         uuid = _uuid(campaign)
         if not uuid:
-            raise Refused("That isn't a campaign on Content Rewards.")
+            raise Refused("That isn't a campaign on Content Rewards or Vyro.")
         watch = d.get_watch(watch_id) if watch_id else None
         if watch and (never := _never(watch)):
             raise Refused(never)
         one = lookup.Found(uuid)
         try:
-            self._look.read(one, self._look.reach_address(d, uuid))
+            if sites.site_of(uuid) == sites.VYRO:
+                self._read_vyro(d, one)
+            else:
+                self._look.read(one, self._look.reach_address(d, uuid))
         except lookup.Unreachable as e:
-            raise Refused(rules.REASONS["none"] if e.why == "gone" else CANT_REACH) from None
+            raise Refused(rules.REASONS["none"] if e.why == "gone" else sites.about(sites.site_of(uuid), CANT_REACH)) from None
         places = _places(watch) if watch else sites.PLATFORMS.values()
         can, why = rules.can_join(one.campaign, one.reach, places, self._clock())
         if can != "yes":
             raise Refused("This campaign is over." if why == "none" else rules.REASONS.get(why, CANT_REACH))
-        links = [link for text in one.campaign.rules for link in sites.channels(text)] + (one.reach.links if one.reach else [])
+        links = [link for text in [*one.campaign.rules, *one.campaign.content] for link in sites.channels(text)] + (one.reach.links if one.reach else [])
         watch = watch or self._whose(d, one)
         if watch is None:
             there = next((link for place in WATCHABLE for link in links if link.startswith(place + ":")), "")
@@ -367,13 +409,36 @@ class Page:
             return {"channel": {"platform": platform, "channel": channel} if there else None, "name": one.name}
         kept = [a for a in json_field(watch["clipto_links"], []) if sites.campaign_uuid(a) != uuid]
         d.set_watch(watch["id"], clipto_links=json.dumps([sites.campaign_address(uuid), *kept]))
-        row = d.site_campaign(sites.CONTENT_REWARDS, uuid)
+        row = d.site_campaign(sites.site_of(uuid), uuid)
         if row is not None and row["join_state"] == "refused":
             from server import clipto
 
             clipto.look_again(d, row)
         self.tell()
         return {"watch_id": watch["id"], "name": one.name}
+
+    def _read_vyro(self, d: StateDB, one: lookup.Found) -> None:
+        """A Vyro campaign's brief is only there for somebody signed in."""
+        if d.clipto_signin().get("vyro") != "ok":
+            raise Refused(SIGN_IN_VYRO)
+        self._look.refresh(d, only=("vyro",))
+
+        def inside(uuid: str, name: str) -> dict:
+            try:
+                return self._bridge.call("read", self.browser(d), wait=60, site=sites.VYRO, uuid=uuid, name=name)
+            except BrowserError as e:
+                if e.reason == "signed_out":
+                    d.set_clipto_signin("vyro", "ended")
+                    self.tell()
+                    raise Refused(SIGN_IN_VYRO) from None
+                if e.reason in ("ended", "gone"):
+                    raise lookup.Unreachable("gone") from None
+                raise Refused({"region": rules.REASONS["region"], "changed": "The campaign's page looks different.",
+                               "no_app": NEEDS_APP, "signin_open": "Close the sign-in window to go on."}.get(
+                                   e.reason, sites.about(sites.VYRO, CANT_REACH))) from None
+
+        listed = {sites.campaign_uuid(r["address"]): r for r in d.clipto_pages(sites.VYRO)}
+        self._look.read_brief(one, listed.get(one.uuid), inside)
 
     def _whose(self, d: StateDB, one: lookup.Found):
         """The watched channel this campaign is about, by the same rules a

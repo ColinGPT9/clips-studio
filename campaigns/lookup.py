@@ -117,6 +117,7 @@ class Answer:
 
     state: str
     reason: str = ""
+    site: str = CONTENT_REWARDS     # whose page is in the way
     fits: list[Found] = field(default_factory=list)
     skipped: list[Found] = field(default_factory=list)
 
@@ -353,9 +354,10 @@ class Lookup:
         skipped = [one for one in found if one.reason and one.reason != "none"]
         if fits:
             return Answer("campaign", fits=fits, skipped=skipped)
-        waits = next((one.missing for one in found if one.missing), "") or self._behind(d)
-        if waits:
-            return Answer("later", waits, skipped=skipped)
+        if late := next((one for one in found if one.missing), None):
+            return Answer("later", late.missing, sites.site_of(late.uuid), skipped=skipped)
+        if waits := self._behind(d):
+            return Answer("later", waits, CONTENT_REWARDS if CONTENT_REWARDS in sites.used(d.clipto_signin()) else VYRO, skipped=skipped)
         return Answer("none", skipped[0].reason if skipped else "none", skipped=skipped)
 
     def read(self, one: Found, reach_address: str = "", *, fresh: bool = False) -> None:
@@ -478,7 +480,7 @@ def _shown(uuid: str, row, reach) -> dict:
     facts = json.loads(row["facts"]) if row else {}
     return {"uuid": uuid, "name": row["name"] if row else "", "address": row["address"] if row else sites.campaign_address(uuid),
             "platforms": facts.get("platforms") or [], "pool": facts.get("pool"), "links": _links(row, reach) if row else [],
-            "reason": "" if uuid else "not_there"}
+            "reason": "" if uuid else "not_there", "site": sites.site_of(uuid)}
 
 
 def _worth(one: Found, who: Who, places: list[str]) -> tuple:
