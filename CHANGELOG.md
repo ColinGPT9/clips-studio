@@ -203,6 +203,11 @@ fixed were often broken in a way that only showed up on somebody else's machine.
   again stay as they are.
 - **The progress bar no longer stays at "55%" for a video that has finished.** That happened when it
   ended while you were on a page without the bar, such as the Editor.
+- **A video you add while the others are still being sent stays in the list.** The seconds after
+  **Add to queue** used to clear the whole list, a video added meanwhile with it, and so did
+  **Process again** with a link typed before it.
+- **A watched channel or folder with Gaming / Reaction ticked says which layout it uses:** the one
+  remembered for that creator, when there is one.
 - **A clip from the very end of a video opens in the editor as quickly as the others,** with its
   framing editable, instead of as one finished picture after a minute.
 - **The gaming layout picker no longer says "Head under TikTok's top bar" for a webcam at the

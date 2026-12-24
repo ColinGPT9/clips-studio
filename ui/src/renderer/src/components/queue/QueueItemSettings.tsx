@@ -498,6 +498,15 @@ export default function QueueItemSettings({
         )}
       </div>
 
+      {channel && gaming && (
+        <p
+          className="text-xs text-muted"
+          title={t('To pick one, make clips of one of their videos, open a clip in the Editor, choose Layout… and tick Remember for this creator’s next videos.')}
+        >
+          {t('Uses the layout remembered for this creator, when there is one.')}
+        </p>
+      )}
+
       {stepsKept && !channel?.presetLongform && stepsGone.length + postingLines.length > 0 && (
         <div className="space-y-1">
           {stepsGone.map((name) => (
