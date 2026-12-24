@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { errorText } from '../../lib/api'
-import { clipto, looking, needBrowser, BROWSER_NAME, type CliptoBrowser, type CliptoStatus, type CliptoView } from '../../lib/clipto'
+import { clipto, looking, needBrowser, BROWSER_NAME, type CliptoBrowser, type CliptoSiteId, type CliptoStatus, type CliptoView } from '../../lib/clipto'
 import { t } from '../../lib/i18n'
 import type { Watch } from '../../lib/types'
 import { useDialogFocus } from '../../lib/useDialogFocus'
@@ -77,7 +77,8 @@ export function BrowserChoice({
   )
 }
 
-/** Signing in at Content Rewards: one window, closed by the person. */
+/** Signing in at the campaign sites, a row for each: one window, closed by
+ *  the person. One site is enough. */
 export function SignIn({
   status,
   disabled = false,
@@ -85,8 +86,10 @@ export function SignIn({
 }: {
   status: CliptoStatus
   disabled?: boolean
-  onSignIn: () => void
+  onSignIn: (site: CliptoSiteId) => void
 }): JSX.Element {
+  // Which row's window is open: the engine only says that one is.
+  const [asked, setAsked] = useState<CliptoSiteId>('content_rewards')
   // One half holds and the other doesn't: said, so a second round makes sense.
   const missing =
     status.signin.api === 'ok' && status.signin.site !== 'ok'
@@ -94,26 +97,44 @@ export function SignIn({
       : status.signin.site === 'ok' && status.signin.api !== 'ok'
         ? t('Almost: let Clips Kitty connect too.')
         : ''
+  const hint: Record<CliptoSiteId, string> = {
+    content_rewards: t(
+      'Link your social accounts there too, so they know who to pay. Their sign-in also covers things Clips Kitty never uses.'
+    ),
+    vyro: t(
+      "Link your social accounts there too, so they know who to pay. Vyro's rules forbid automation that collects or changes its data, so it could close your account."
+    )
+  }
   return (
-    <div
-      className="flex items-center gap-2 flex-wrap text-sm"
-      title={t(
-        'Link your social accounts there too, so they know who to pay. Their sign-in also covers things Clips Kitty never uses.'
-      )}
-    >
-      <span className="label">Content Rewards:</span>
-      {status.window_open ? (
-        <span className="text-accent">{t('Sign in in the window that opened, then close it.')}</span>
-      ) : status.signed_in ? (
-        <span className="text-success">{t('Signed in')}</span>
-      ) : (
-        <>
-          <button className="btn-accent !px-2 !py-1 text-xs" disabled={disabled} onClick={onSignIn}>
-            {status.signed_out ? t('Sign in again') : t('Sign in')}
-          </button>
-          {missing && <span className="text-warn">{missing}</span>}
-        </>
-      )}
+    <div className="space-y-1">
+      {status.sites.map((site) => {
+        const note = site.note ? t(site.note) : site.id === 'content_rewards' ? missing : ''
+        return (
+          <div key={site.id} className="flex items-center gap-2 flex-wrap text-sm" title={hint[site.id]}>
+            <span className="label">{site.name}:</span>
+            {status.window_open && asked === site.id ? (
+              <span className="text-accent">{t('Sign in in the window that opened, then close it.')}</span>
+            ) : site.state === 'ok' ? (
+              <span className="text-success">{t('Signed in')}</span>
+            ) : (
+              <>
+                <button
+                  className="btn-accent !px-2 !py-1 text-xs"
+                  aria-label={`${site.name}: ${site.state === 'ended' ? t('Sign in again') : t('Sign in')}`}
+                  disabled={disabled || status.window_open}
+                  onClick={() => {
+                    setAsked(site.id)
+                    onSignIn(site.id)
+                  }}
+                >
+                  {site.state === 'ended' ? t('Sign in again') : t('Sign in')}
+                </button>
+                {note && <span className="text-warn">{note}</span>}
+              </>
+            )}
+          </div>
+        )
+      })}
     </div>
   )
 }
@@ -210,7 +231,7 @@ export default function CliptoBox({
     : problem
       ? t(problem)
       : !status.signed_in
-        ? t('Sign in to Content Rewards first.')
+        ? t('Sign in to Content Rewards or Vyro first.')
         : ''
 
   return (
@@ -242,7 +263,7 @@ export default function CliptoBox({
               <SignIn
                 status={status}
                 disabled={busy || Boolean(status.problem)}
-                onSignIn={() => void act(async () => setStatus(await clipto.signIn()))}
+                onSignIn={(site) => void act(async () => setStatus(await clipto.signIn(site)))}
               />
             </>
           )

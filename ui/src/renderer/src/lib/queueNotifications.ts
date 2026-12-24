@@ -52,7 +52,10 @@ async function noticeSignedOut(): Promise<void> {
   tellSignedOut(
     await clipto.status(),
     (title, body) => void window.studio?.notify?.(title, body),
-    t('Content Rewards signed you out. Sign in again to keep putting links in.')
+    {
+      content_rewards: t('Content Rewards signed you out. Sign in again to keep putting links in.'),
+      vyro: t('Vyro signed you out. Sign in again to keep putting links in.')
+    }
   )
 }
 
