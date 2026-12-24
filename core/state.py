@@ -756,7 +756,7 @@ CLIPTO_PAGE_COLUMNS = frozenset({"lastmod", "name", "brand", "links", "facts", "
 # app_state keys.
 CLIPTO_BROWSER = "clipto_browser"   # chrome | msedge
 CLIPTO_LISTS = "clipto_lists"       # JSON {list: when it was last read}
-CLIPTO_SIGNIN = "clipto_signin"     # JSON {"site": ..., "api": ...}, each ok | ended | ''
+CLIPTO_SIGNIN = "clipto_signin"     # JSON {"site": ..., "api": ..., "vyro": ...}, each ok | ended | ''
 
 
 class StateDB:
@@ -2895,17 +2895,18 @@ class StateDB:
 
     def clipto_signin(self) -> dict[str, str]:
         """{"site": ..., "api": ...}: the sign-in in the browser and the
-        connection, each ok, ended or '' (never signed in)."""
+        connection, each ok, ended or '' (never signed in). "vyro" is the
+        sign-in there, and only in it when there was one."""
         said = self._flag_parts(CLIPTO_SIGNIN)
         return {half: said.get(half) if said.get(half) in ("ok", "ended") else ""
-                for half in ("site", "api")}
+                for half in ("site", "api", "vyro") if half != "vyro" or said.get(half) in ("ok", "ended")}
 
     def set_clipto_signin(self, half: str, value: str) -> bool:
         """Set one half and leave the other alone: two threads write them.
         True when that changed it, so whoever ended a sign-in tells the
         person once."""
-        if half not in ("site", "api") or value not in ("ok", "ended", ""):
-            raise ValueError("a sign-in half is site or api, and ok, ended or empty")
+        if half not in ("site", "api", "vyro") or value not in ("ok", "ended", ""):
+            raise ValueError("a sign-in half is site, api or vyro, and ok, ended or empty")
         return self._set_flag_part(CLIPTO_SIGNIN, half, value)
 
     def _flag_parts(self, key: str) -> dict:

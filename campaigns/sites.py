@@ -16,9 +16,11 @@ from dataclasses import dataclass, field
 
 CONTENT_REWARDS = "content_rewards"
 REACH = "reach"             # lists rules only: joining is always on Content Rewards
+VYRO = "vyro"               # its pages are campaigns/vyro.py's
 
 _HOMES = {CONTENT_REWARDS: ("https://contentrewards.com", "CLIPS_KITTY_TEST_CR_URL"),
-          REACH: ("https://reachclipping.com", "CLIPS_KITTY_TEST_REACH_URL")}
+          REACH: ("https://reachclipping.com", "CLIPS_KITTY_TEST_REACH_URL"),
+          VYRO: ("https://vyro.com", "CLIPS_KITTY_TEST_VYRO_URL")}
 UUID = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
 #: Reach's name as an organization on Content Rewards.
 REACH_BRAND = "Reach"
@@ -38,20 +40,50 @@ def lists(site: str) -> dict[str, str]:
     """The site's public lists, the short ones first."""
     if site == REACH:
         return {"reach_live": home(REACH) + "/llms.txt"}
+    if site == VYRO:
+        return {"vyro": home(VYRO) + "/campaigns.md"}
     base = home(CONTENT_REWARDS)
     return {"clipping": f"{base}/c/discover/clipping.md", "reach": f"{base}/reach",
             "sitemap": f"{base}/sitemap-campaigns.xml"}
 
 
+def site_of(uuid: str) -> str:
+    """Whose campaign an id is: the two kinds can't be mistaken."""
+    from campaigns import vyro
+
+    return VYRO if re.fullmatch(vyro.ID, uuid) and not re.fullmatch(UUID, uuid) else CONTENT_REWARDS
+
+
+def signed_in(signin: dict[str, str]) -> set[str]:
+    """The sites that can be used now, from core/state.py `clipto_signin`."""
+    out = {CONTENT_REWARDS} if signin.get("site") == signin.get("api") == "ok" else set()
+    return out | {VYRO} if signin.get("vyro") == "ok" else out
+
+
+def used(signin: dict[str, str]) -> set[str]:
+    """The sites whose lists are read: the ones the person signed in to, also
+    while that has ended. Content Rewards' as long as there is none."""
+    vyro = {VYRO} if signin.get("vyro") else set()
+    return vyro if vyro and not signin.get("api") else {CONTENT_REWARDS, REACH} | vyro
+
+
 def campaign_address(uuid: str) -> str:
+    if site_of(uuid) == VYRO:
+        from campaigns import vyro
+
+        return vyro.address(uuid)
     return f"{home(CONTENT_REWARDS)}/c/campaigns/{uuid}"
 
 
 def campaign_uuid(address: str) -> str:
     """The id in a campaign's address, as a person may paste it, or ''."""
     url = _parsed(address)
-    if url is None or _host(url) != _host(_parsed(home(CONTENT_REWARDS))):
+    if url is None:
         return ""
+    if _host(url) != _host(_parsed(home(CONTENT_REWARDS))):
+        from campaigns import vyro
+
+        return vyro.id_in(url)
     found = re.fullmatch(rf"/c/campaigns/({UUID})(?:\.md)?/?", url.path.lower())
     return found.group(1) if found else ""
 
@@ -112,6 +144,20 @@ def channels(text: str) -> list[str]:
     return list(dict.fromkeys(found))
 
 
+_VIDEO = re.compile(r"(?:https?://)?(?:[\w-]{1,63}\.){0,4}(?:(youtube)\.com/(?:watch\?(?:[^\s#]*&)?v=|live/|shorts/|embed/)([\w-]{11})"
+                    r"|(youtu)\.be/([\w-]{11})|(twitch)\.tv/videos/(\d+)|(kick)\.com/[\w-]+/videos/([\w-]+))", re.I)
+
+
+def video(address: str) -> str:
+    """The one video an address is, as "youtube:<id>", "twitch:<number>" or
+    "kick:<id>", or ''."""
+    found = _VIDEO.match(str(address or "").strip())
+    if not found:
+        return ""
+    platform, name = (g for g in found.groups() if g)
+    return f"{'youtube' if platform.lower() == 'youtu' else platform.lower()}:{name}"
+
+
 # ---- the lists --------------------------------------------------------------------
 
 @dataclass
@@ -130,6 +176,10 @@ class Listed:
 def read_list(which: str, text: str) -> list[Listed]:
     """The campaigns on one of `lists`. ValueError when the text is not that
     list any more, so nobody takes a changed page for an empty one."""
+    if which == "vyro":
+        from campaigns import vyro
+
+        return vyro.board(text)
     found = {"sitemap": _sitemap, "clipping": _clipping, "reach": _organization, "reach_live": _live}[which](text)
     if not found and which != "reach_live":
         raise ValueError(f"no campaigns in the {which} list")
@@ -210,7 +260,7 @@ def text_page(address: str, text: str) -> Listed:
 
 @dataclass
 class Campaign:
-    """One Content Rewards campaign, from its page's data. A field the page
+    """One campaign, from its page's data (Vyro's: campaigns/vyro.py). A field the page
     doesn't have is None: that is never taken for a no."""
 
     uuid: str
@@ -230,6 +280,7 @@ class Campaign:
     rules: list[str] = field(default_factory=list)           # its texts, whole
     settings: dict = field(default_factory=dict)             # rule fields of older pages
     reach: str = ""                                          # its page on Reach's site
+    content: list[str] = field(default_factory=list)         # the only footage a Vyro brief allows, as links
 
     @property
     def address(self) -> str:

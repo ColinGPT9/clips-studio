@@ -48,6 +48,7 @@ class Who:
     handle: str = ""                    # a YouTube channel's @name; '' when YouTube didn't say
     aliases: tuple[str, ...] = ()
     picked: tuple[str, ...] = ()        # uuids of campaigns the person chose
+    video: str = ""                     # the video it is about, as sites.video gives it
 
     def names(self) -> set[str]:
         """The names to look for, as `key` gives them."""
@@ -58,6 +59,9 @@ class Who:
             said = [s for s in said if s != self.channel]
         out = {key(s) for s in said}
         return {n for n in out | {_short(n) for n in out} if n}
+
+    def is_video(self, address: str) -> bool:
+        return bool(self.video) and sites.video(address) == self.video
 
     def is_channel(self, link: str) -> bool | None:
         """Whether "platform:name" is this channel. None: can't tell."""
@@ -142,7 +146,9 @@ def decide(who: Who, campaign: Campaign, reach: ReachPage | None = None, brand: 
     """`brand` is who Reach's list says the campaign is powered by."""
     if campaign.uuid in who.picked:
         return Match("yes", "picked")
-    links = list(dict.fromkeys([*(link for text in campaign.rules for link in sites.channels(text)), *(reach.links if reach else ())]))
+    if any(map(who.is_video, campaign.content)):
+        return Match("yes", "video")
+    links = list(dict.fromkeys([*(link for text in [*campaign.rules, *campaign.content] for link in sites.channels(text)), *(reach.links if reach else ())]))
     here = [link for link in links if link.partition(":")[0] == who.platform]
     said = {link: who.is_channel(link) for link in here}
     if any(said.values()):
