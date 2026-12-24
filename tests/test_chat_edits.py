@@ -1043,6 +1043,28 @@ def test_the_look_back_never_cuts_the_same_stretch_a_second_time(desk):
     assert out["steps"][1]["result"] == chat_tools.CUT_ALREADY
 
 
+def test_cuts_that_leave_nothing_are_all_taken_back_and_asked_again(desk):
+    """"Keep only 4 to 9" came as 4 to 9, 0 to 4 and 9 to the end."""
+    a, b, c = (("cut_out", {"from": x, "to": y}) for x, y in ((4, 9), (0, 4), (9, 20)))
+    edits, screen = desk()
+    before = copy.deepcopy(screen.raw["items"])
+    out, asked = chat([say(MUTE, a, b, c), say(text="Done.")], edits.call, message="keep only 4 to 9")
+    assert out["reply"] == f"The video's sound is now off.\n{chat_tools.NOTHING_LEFT_PLAIN}" and edits.steps() == 1
+    assert chat_tools.NOTHING_LEFT in str(asked[1]) and pieces(screen) == [(0, 20)]
+    edits.call("edit_undo", {})
+    assert screen.raw["items"] == before
+    edits.close()
+    edits, screen = desk()
+    out, _ = chat([say(a, b, c), say(b, c)], edits.call, message="keep only 4 to 9")
+    assert out["reply"] == "Cut out 0-4, 9-20 s.\nThe video is now 5 s long. It was 20 s." and pieces(screen) == [(0, 5)]
+    edits.close()
+    edits, screen = desk()
+    for call in (a, b):
+        edits.call(*call)
+    screen.next = ["", "drag"]
+    assert edits.call(*c)[1] == {"said": chat_tools.HALF_BACK, "stop": True}
+
+
 def test_a_stretch_that_was_refused_is_told_beside_one_that_was_cut(desk):
     for calls in ((40, 44), (5, 8)), ((5, 8), (40, 44)):
         edits, _ = desk()

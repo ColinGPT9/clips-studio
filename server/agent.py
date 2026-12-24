@@ -658,10 +658,13 @@ def edits_refused(steps: list[dict]) -> list[str]:
     """What was refused in this reply and not done after all: no later call
     of the same tool worked. A stretch that was refused is always told: the
     cut after it may be the other one they asked for."""
+    from kitty_editor.chat_tools import NOTHING_LEFT_PLAIN
+
     out = []
     for i, s in enumerate(steps):
         worked = {t.get("tool") for t in steps[i + 1:] if _changed(t)}
-        if _refused(s) and (s.get("tool") == "cut_out" or s.get("tool") not in worked):
+        a_stretch = s.get("tool") == "cut_out" and not str(s.get("result")).endswith(NOTHING_LEFT_PLAIN)
+        if _refused(s) and (a_stretch or s.get("tool") not in worked):
             text = str(s.get("result") or "").strip()
             if worked and text.startswith("There is no tool called"):       # a wrong name, then the right one
                 continue

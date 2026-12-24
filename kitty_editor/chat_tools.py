@@ -96,6 +96,12 @@ UNSURE = "The editor didn't answer in time. Look at the project before you ask a
 HAND_UNDO = "The project was changed since. Press Ctrl+Z in the editor."
 NO_UNDO = "There is nothing more from AI Chat to take back. Press Ctrl+Z in the editor to go further back."
 WHOLE = "That would leave nothing of the video, so it wasn't cut."
+# "Keep only 4 to 9" came as 4 to 9, 0 to 4 and 9 to the end: which of them was
+# meant isn't known, so none stays and the model is told how to ask.
+NOTHING_LEFT = ("Together these cuts would leave nothing of the video, so all of them were taken back. To keep only a part, "
+                "cut what is before it and what is after it, never the part itself.")
+NOTHING_LEFT_PLAIN = "Together the cuts would have left nothing of the video, so none was made."
+HALF_BACK = "The cuts were taken back only in part. Press Ctrl+Z in the editor until the video is as it was."
 NOT_SECONDS = "from and to are seconds, as plain numbers."
 NOT_SECONDS_PLAIN = "The times to cut weren't clear, so nothing was cut."
 BEFORE_START = "Times count from the start of the video, which is {end} s long. Nothing was cut."
@@ -327,6 +333,7 @@ class Window:
         # this reply, in the times the video had then.
         self.bends: list[tuple[float, float, float]] = []
         self.root: dict[str, str] = {}          # a piece a cut made -> the one the model knows
+        self.uncut: tuple | None = None         # how this reply stood before its first cut
 
     def _read(self):
         snap = self.bridge.read(self.project_id, self.path)
@@ -479,6 +486,8 @@ class Window:
         if filled_s < b_now - a_now - 0.01:
             raise No(HOLE.format(a=_n(a), b=_n(b)))
         if len(inside) == len(pieces) and a_now <= min(edges) + 0.001 and b_now >= max(edges) - 0.001:
+            if self.uncut is not None:
+                self._cuts_back()
             raise No(WHOLE)
         self._fits(max(edges) - (b_now - a_now))
         return a_now, b_now
@@ -489,6 +498,28 @@ class Window:
 
     def inside(self, a: float, b: float) -> list[str]:
         return [c["id"] for c in main_pieces(self.view) if c["start"] >= a - 0.001 and _end(c) <= b + 0.001]
+
+    def _cuts_back(self) -> None:
+        """Every cut of this reply taken back, with what came after the first."""
+        to, landed, same, splits, bends, root = self.uncut
+        rev = self.rev
+        while len(self.trail) > to:
+            rev, why, _ = self._step_back(rev, self.trail[-1])
+            if why is not None:
+                self._after(rev)
+                self._start_over()
+                self.stopped = HALF_BACK
+                raise Stop(HALF_BACK)
+            self.trail.pop()
+        self._after(rev)
+        self.landed_ops, self.same_ops, self.splits, self.bends, self.root = landed, same, splits, bends, root
+        self.cuts, self.uncut = [], None
+        raise No(NOTHING_LEFT, NOTHING_LEFT_PLAIN)
+
+    def standing(self) -> tuple:
+        """What `_cuts_back` goes back to."""
+        return (len(self.trail), list(self.landed_ops), list(self.same_ops), list(self.splits), list(self.bends),
+                dict(self.root))
 
     def take_back(self, to: int) -> None:
         """The steps of this reply after the first `to`, all of them splits:
@@ -1123,6 +1154,7 @@ class Edits:
         if found is None:
             return CUT_ALREADY, {"said": CUT_ALREADY}
         a, b = found
+        uncut = window.standing()
         try:
             for at in (a, b):
                 piece = window.over(at)
@@ -1144,6 +1176,7 @@ class Edits:
         if window.landed:
             return window.landed, {"said": window.landed, "stop": True}
         window.ran.add(CUT)
+        window.uncut = window.uncut or uncut
         done = {"done": f"{_n(_seconds(given.get('from'), 0.0))} to "
                         f"{_n(_seconds(given.get('to'), max(_end(c) for c in main_pieces(window.first))))} s is cut out.",
                 "times": "still those from before the cut"}
