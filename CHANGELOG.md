@@ -33,8 +33,9 @@ fixed were often broken in a way that only showed up on somebody else's machine.
   the clips, posts them on your accounts and puts each post's link in. Or start from a campaign:
   **Add a campaign** finds one by its name or link and adds the creator's channel for you. You choose
   Chrome or Edge, and what happens to a video without a campaign: do nothing, or post normally. It
-  is off until you turn it on, it needs WoopSocial, and Clips Kitty takes no share. The new guide,
-  [Clipto Mining](docs/CLIPTO-MINING.md), says what it does and what it can't do.
+  is off until you turn it on, it needs WoopSocial, and Clips Kitty takes no share. A campaign's
+  rules and its payments are between you and the campaign. The new guide,
+  [Clipto Mining](docs/CLIPTO-MINING.md), says how it works.
 
 - **Watching keeps going by itself.** While channels or folders are watched, Clips Kitty keeps the
   PC awake (the screen can still turn off) and starts its engine again when it stops. The switch is

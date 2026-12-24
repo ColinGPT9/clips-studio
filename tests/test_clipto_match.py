@@ -27,6 +27,18 @@ class Ai:
         return self.said
 
 
+class Broken:
+    name = "test"
+
+    def __init__(self, said):
+        self.said = said
+
+    def generate(self, prompt, *, json_mode=False):
+        if isinstance(self.said, Exception):
+            raise self.said
+        return self.said
+
+
 def sure(who, campaign, reach=None, brand="", llm=None):
     m = match.decide(who, campaign, reach, brand, llm)
     return m.sure, m.why
@@ -87,7 +99,8 @@ def test_a_name_in_a_longer_title():
     ai = Ai()
     assert sure(who, deal, llm=ai) == ("yes", "words")
     assert "1. Clip Moonpetal's streams at the diner." in ai.asked[0] and "Eat well" not in ai.asked[0]
-    for no in (Ai("unsure"), Ai("no"), Ai(line=0), Ai(line=2), Ai(line=None), Ai("YES!")):
+    for no in (Ai("unsure"), Ai("no"), Ai(line=0), Ai(line=2), Ai(line=None), Ai("YES!"),
+               Broken("Sorry, I can't."), Broken("[1, 2]"), Broken(RuntimeError("gone"))):
         assert sure(who, deal, llm=no) == ("unsure", "part")
     song = page("Moonpetal - Night Song", "Clip Moonpetal's \"Night Song\" on TikTok.")
     assert sure(who, song, llm=Ai()) == ("unsure", "part")

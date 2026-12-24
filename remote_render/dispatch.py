@@ -93,9 +93,9 @@ def _needs_this_pc(render_opts: dict | None, config: dict | None = None) -> bool
     (edit.music.library): it is made here without that music, so a render
     PC on an older version never adds it. A campaign's clip too
     (server/clipto.py): a render PC on an older version would leave out its
-    "Ad" text and put the end card on."""
+    "Ad" text."""
     clips = {**((config or {}).get("clips") or {}), **(render_opts or {})}
-    if clips.get("ad_label") or clips.get("no_logo"):
+    if clips.get("ad_label"):
         return True
     edit = (render_opts or {}).get("edit")
     music = edit.get("music") if isinstance(edit, dict) else None

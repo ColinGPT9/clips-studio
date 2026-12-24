@@ -45,10 +45,10 @@ After that it does everything by itself.
 
 ## What it does with a video
 
-1. It looks for an open campaign for the creator and reads its rules.
+1. It looks for an open campaign for the creator.
 2. It joins the campaign, which means agreeing to its rules.
-3. It makes the clips. They say "Ad" for the first seconds, and leave your
-   watermark out when the campaign doesn't allow one.
+3. It makes the clips the way the channel is set up. They say "Ad" for the first
+   seconds.
 4. It posts them publicly at the channel's posting times, with "#ad" and the
    hashtags the campaign asks for.
 5. As soon as a post is out, its link goes in. Many campaigns want that within
@@ -57,20 +57,23 @@ After that it does everything by itself.
 The list under the switch shows what happened: joined, link in, approved or
 refused, and why a video was skipped.
 
-## What it can't do
+## The campaign's rules are yours
 
-It skips a campaign, and says so in the list, when:
+Clips Kitty does the work. It doesn't check a campaign's rules and doesn't skip a
+campaign because of them: which videos count, a logo or a sound on the clips, how
+long they are, how many followers you need. Set the channel up the way you want
+your clips, and look at the campaign's page when one is refused. Whether a clip is
+accepted and paid is between you and the campaign.
+
+It passes over a campaign, and says so in the list, only when it can't join it or
+put a link in:
 
 - you have to apply, or it is by invitation only,
-- clips have to be approved before you post them,
-- clips need a brand's logo or watermark on them,
-- clips need a certain song or sound,
-- only certain videos count,
+- it wants a draft first, not a link,
 - it doesn't take the places you post to.
 
-Everything else, such as how many followers you need, is up to the campaign.
-Clips Kitty doesn't check it. Clips Kitty never gets around a "confirm you are
-human" page: it stops, and tries again later.
+Clips Kitty never gets around a "confirm you are human" page: it stops, and tries
+again later.
 
 ## Leaving it on
 

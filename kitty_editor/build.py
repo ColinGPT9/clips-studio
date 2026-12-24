@@ -122,7 +122,7 @@ BASE_VERSION = 2
 # watermark, an old title card, animations): a change to them alone keeps the base.
 _OVERLAY_OPTS = ("caption_style", "caption_lines", "captions", "job_captions", "speaker_edits",
                  "speaker_turns", "watermark", "headline", "subline", "post_style", "card_position",
-                 "overlays", "ad_label", "no_logo")
+                 "overlays", "ad_label")
 
 
 def base_key(row, config: dict, data_dir: Path) -> str:

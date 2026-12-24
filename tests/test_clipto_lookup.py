@@ -194,7 +194,7 @@ def test_everything_a_campaign_needs(world):
     assert json.loads(json.dumps(answer.fits[0].facts())) == {
         "why": "link", "platforms": ["youtube", "tiktok", "instagram"], "pool": False, "ends_at": 4071718800.0,
         "created": "2026-12-06T02:03:30.000Z", "reach": f"{world.sites.reach_url}/Moonpetal", "hashtags": ["moonpetal"],
-        "mention": "", "no_logo": True, "min_s": 15, "max_s": 60}
+        "mention": ""}
     assert answer.fits[0].uuid == c["uuid"]
 
 
@@ -241,14 +241,22 @@ def test_two_people_of_one_name(world):
 
 @pytest.mark.parametrize("fields, reason", [
     ({"application": True}, "apply"), ({"draft": True}, "draft_first"), ({"platforms": ["x"]}, "places"),
-    ({"status": "paused", "reason": "budget_exhausted"}, "none"), ({"end_date": "2026-01-01T00:00:00.000Z"}, "none"),
-    ({"description": "The Copperline logo must be visible."}, "logo_needed"), ({"description": "Use only the episodes in the folder."}, "one_only")])
+    ({"status": "paused", "reason": "budget_exhausted"}, "none"), ({"end_date": "2026-01-01T00:00:00.000Z"}, "none")])
 def test_one_that_cant_be_done(world, fields, reason):
     world.add(campaign("Moonpetal Clipping", **fields))
     world.refresh()
     answer = world.find(Who("twitch", "moonpetal"))
     assert (answer.state, answer.reason) == ("none", reason)
     assert answer.reason in rules.REASONS
+
+
+@pytest.mark.parametrize("rule", ["The Copperline logo must be visible.", "Use only the episodes in the folder.", "Official sound only.",
+                                  "Send us a draft first.", "Clips must be 300 seconds long.", "At least 50,000 followers."])
+def test_no_rule_keeps_it_from_a_campaign(world, rule):
+    world.add(campaign("Moonpetal Clipping", description=rule, reach=reach("Moonpetal", "Moonpetal", rule)))
+    world.refresh()
+    answer = world.find(Who("twitch", "moonpetal"))
+    assert (answer.state, names(answer.fits), answer.skipped) == ("campaign", ["Moonpetal Clipping"], [])
 
 
 @pytest.mark.parametrize("page", ["changed", "robot", "unreachable"])
@@ -301,7 +309,7 @@ def test_reach_campaigns(world):
     world.refresh()
     by_title = world.find(Who("twitch", "tamsinoake")).fits[0]
     assert by_title.reach.address.endswith("/Cup") and by_title.match.why == "name"
-    assert world.find(Who("twitch", "moonpetal")).fits[0].rules.no_logo
+    assert world.find(Who("twitch", "moonpetal")).fits[0].rules.hashtags == ["moonpetal"]
 
     world.sites.down[f"/c/campaigns/{c['uuid']}"] = 404
     world.clock += HOUR
@@ -349,16 +357,11 @@ def test_the_ai_is_asked_the_same_thing_once_and_again_after_no_answer(world):
     assert world.find(who, ai).state == "campaign" and ai.asked == asked
 
 
-def test_what_shows_after_joining(world):
-    world.add(moonpetal())
-    world.refresh()
-    one = world.find(Who("twitch", "moonpetal")).fits[0]
-    world.look.judge(one, "Moonpetal", more=["The Copperline logo must be visible at all times."])
-    assert one.reason == "logo_needed"
-    data = {"id": one.uuid, "name": "Moonpetal", "status": "active", "description": "Use #petal."}
-    assert sites.campaign_from(data, one.uuid).rules == ["Use #petal."]
+def test_the_page_a_person_who_joined_sees():
+    data = {"id": "u", "name": "Moonpetal", "status": "active", "description": "Use #petal."}
+    assert sites.campaign_from(data, "u").rules == ["Use #petal."]
     with pytest.raises(ValueError):
-        sites.campaign_from({**data, "id": "other"}, one.uuid)
+        sites.campaign_from({**data, "id": "other"}, "u")
 
 
 def test_the_creator_of_a_watch(world, monkeypatch):

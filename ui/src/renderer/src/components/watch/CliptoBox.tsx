@@ -252,7 +252,7 @@ export default function CliptoBox({
         <div className="text-sm space-y-1">
           <p>{t('From now on Clips Kitty will, by itself:')}</p>
           <ul className="list-disc pl-5 space-y-0.5 text-muted">
-            <li>{t('join campaigns and agree to their rules')}</li>
+            <li>{t('join campaigns and agree to their rules. Following them is up to you.')}</li>
             <li>{t('post campaign clips publicly')}</li>
             <li>{t('keep running when you close the window')}</li>
             <li>{t("delete a campaign video's download once its clips are posted. Your clips stay.")}</li>

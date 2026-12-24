@@ -357,10 +357,7 @@ class Page:
             raise Refused(rules.REASONS["none"] if e.why == "gone" else CANT_REACH) from None
         places = _places(watch) if watch else sites.PLATFORMS.values()
         can, why = rules.can_join(one.campaign, one.reach, places, self._clock())
-        if can == "yes":
-            self._look.judge(one, watch["name"] if watch else "")
-            why = one.reason
-        if can == "no" or why:
+        if can != "yes":
             raise Refused("This campaign is over." if why == "none" else rules.REASONS.get(why, CANT_REACH))
         links = [link for text in one.campaign.rules for link in sites.channels(text)] + (one.reach.links if one.reach else [])
         watch = watch or self._whose(d, one)
