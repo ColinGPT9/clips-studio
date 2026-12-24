@@ -2,10 +2,11 @@
 page here is invented."""
 
 import json
+import time
 
 import pytest
 
-from campaigns import rules
+from campaigns import rules, sites
 from campaigns.sites import Campaign, ReachPage
 
 NOW = 1_800_000_000.0
@@ -100,6 +101,16 @@ def test_what_it_cannot_do(kind, line):
 ])
 def test_what_is_no_reason(line):
     assert rules.read(page(line)).cannot == ""
+
+
+def test_a_text_made_to_take_long_does_not():
+    began = time.perf_counter()
+    for text in ("from the x " * 1800, "a." * 10_000, "a/" * 10_000, "a" * 20_000, "clip a-a " * 2200):
+        rules.read(Campaign("u", rules=[text]), name="Moonpetal")
+        sites.channels(text)
+        sites._reach_link(text)
+    assert time.perf_counter() - began < 5
+    assert sites.channels("See clips.example.www.twitch.tv/moonpetal") == ["twitch:moonpetal"]
 
 
 def test_what_goes_on_the_clip_and_the_post():

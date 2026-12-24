@@ -54,6 +54,8 @@ JOINS_A_DAY = 3
 READ_EVERY_S = 3600             # the page of a campaign that has clips to post
 SURE_AFTER_S = 600              # a campaign is over when two looks this far apart say so
 FRESH_S = 2 * 3600              # nothing is posted on an older look than this
+SIGN_IN_EVERY_S = 3600          # a sign-in that ended is looked at again by itself
+REFUSED_S = 86400               # and so is a campaign that couldn't be done
 HOLD_S = 3600                   # a post that needs a person's hand is tried again after this
 ROOM = 20 * 1024 ** 3
 A_TURN_S = 60                   # how long reading the lists may take before other work gets a turn
@@ -107,6 +109,12 @@ def goes_on(d: StateDB, item, watch) -> bool:
     """Whether a campaign's video still goes to it: the switch on, the campaign open."""
     return (watch is not None and watch["clipto"] == "on" and item["clipto_state"] == "campaign"
             and not _over(d.get_campaign(item["clipto_campaign_id"])))
+
+
+def _not_yet(at: float, now: float, longest: float) -> bool:
+    """Whether a planned time is still to come. One further off than it was
+    ever planned doesn't count: the PC's clock was ahead then."""
+    return now < at <= now + longest
 
 
 def _posts(d: StateDB, item, *states: str) -> list:
@@ -244,7 +252,8 @@ def publish(watcher, d: StateDB, item, watch) -> dict:
             return {}
         _sending.add(item["id"])
     try:
-        if not _posts(d, item, *_POSTED):
+        # Also when the person posted a clip of it by hand: that chose nothing.
+        if not item["chosen_clips"] or not _posts(d, item, *_POSTED):
             picked, why = pick(d, item, automation.publish_settings(watch), facts, now)
             if not picked:
                 d.move_clipto(item["id"], "campaign", "ended", "queued", publish_state="off", publish_error=why, clipto_note=why)
@@ -310,6 +319,12 @@ def switch_off(d: StateDB, watch) -> None:
     d.set_watch(watch["id"], clipto="", clipto_stopping=1)
 
 
+def look_again(d: StateDB, campaign) -> None:
+    """One that couldn't be done is taken up as if it were being joined: its
+    page is read, and Join is pressed only if it still shows not joined."""
+    d.set_campaign(campaign["id"], join_state="joining")
+
+
 def stop_these(d: StateDB, watch) -> None:
     """After it was turned off: what still waits doesn't go out either."""
     d.set_watch(watch["id"], clipto_stopping=2)
@@ -319,7 +334,7 @@ def doing(d: StateDB, watch, now: float) -> dict:
     """The fold's one line: {"text", "at"}: `at` is when it tries again, 0 for no time."""
     for item in d.watch_items(watch_id=watch["id"], limit=50):
         if item["state"] == "waiting" and item["clipto_state"] == "looking":
-            return {"text": item["clipto_note"] or LOOKING, "at": item["clipto_next_at"] if item["clipto_next_at"] > now else 0}
+            return {"text": item["clipto_note"] or LOOKING, "at": item["clipto_next_at"] if _not_yet(item["clipto_next_at"], now, AGAIN_S[-1]) else 0}
         if item["state"] == "waiting" and item["clipto_state"] == "campaign":
             return {"text": item["reason"], "at": 0}
         if item["clipto_state"]:
@@ -369,6 +384,7 @@ class Runner:
         self._thread: threading.Thread | None = None
         self._waiting: dict[int, _Waiting] = {}
         self._read_again: dict[int, float] = {}      # a campaign's page that couldn't be read
+        self._sign_in_again = 0.0
 
     # ---- the thread -------------------------------------------------------------------------
 
@@ -410,6 +426,7 @@ class Runner:
     # ---- one look ------------------------------------------------------------------------------
 
     def look(self, d: StateDB) -> None:
+        self._sign_in_back(d)
         self._read_campaigns(d)
         for item in d.clipto_items("campaign"):
             self._settle(d, item)
@@ -418,6 +435,21 @@ class Runner:
                 return
             self._decide(d, item)
         self._stopping(d)
+
+    def _sign_in_back(self, d: StateDB) -> None:
+        """While the site's half of the sign-in is gone, the page is looked at
+        now and then: nobody may be there, and it may have been read wrong."""
+        now = self.clock()
+        if d.clipto_signin()["site"] == "ok" or _not_yet(self._sign_in_again, now, SIGN_IN_EVERY_S):
+            return
+        self._sign_in_again, browser = now + SIGN_IN_EVERY_S, d.clipto_browser()
+        try:
+            here = self.home.bridge.call("check_sign_in", browser or "chrome", wait=120)["signed_in"]
+        except BrowserError:
+            self._sign_in_again = now + SURE_AFTER_S
+            return
+        if here and d.clipto_browser() == browser and d.set_clipto_signin("site", "ok"):
+            self._tell()
 
     # ---- is there a campaign -----------------------------------------------------------------------
 
@@ -430,7 +462,7 @@ class Runner:
         if watch["clipto"] != "on":
             self._no_campaign(d, item, TURNED_OFF)
             return
-        if not watch["enabled"] or not automation.is_enabled(d) or item["clipto_next_at"] > now:
+        if not watch["enabled"] or not automation.is_enabled(d) or _not_yet(item["clipto_next_at"], now, AGAIN_S[-1]):
             return
         try:
             self._find_and_join(d, item, watch)
@@ -557,7 +589,9 @@ class Runner:
         why it can't be, a key of rules.REASONS. Raises _Later."""
         row = d.site_campaign(SITE, one.uuid)
         if row is not None and row["join_state"] == "refused":
-            return _facts(row).get("reason") or "none"
+            if 0 <= self.clock() - row["checked_at"] < REFUSED_S:
+                return _facts(row).get("reason") or "none"
+            look_again(d, row)
         if d.clipto_signin() != {"site": "ok", "api": "ok"}:
             raise _Later(SIGNED_OUT, every=True)
         row = self._keep(d, item, one)
@@ -606,12 +640,12 @@ class Runner:
             facts["added"] = dataclasses.asdict(rules.read(sites.Campaign(one.uuid), name=watch["name"], llm=llm, more=new))
         added = rules.Rules(**facts.get("added") or {})
         _add(one.rules, added)
-        facts.pop("before", None)
         facts.update(one.facts())
         d.set_campaign(cid, facts=facts)
         if reason := one.reason or added.cannot:
             return self._refuse(d, cid, reason)
-        d.set_campaign(cid, join_state="joined", checked_at=self.clock())
+        facts.pop("before", None)
+        d.set_campaign(cid, join_state="joined", facts=facts, checked_at=self.clock())
         if d.move_clipto(item["id"], "looking", "campaign", "waiting", clipto_campaign_id=cid, clipto_note="",
                          clipto_next_at=0, reason=""):
             self._waiting.pop(item["id"], None)
@@ -673,7 +707,7 @@ class Runner:
             if self._stop.is_set():
                 return
             over, asked = _facts(row).get("over") or 0, float(row["checked_at"] or 0)
-            if self._read_again.get(row["id"], 0) > now or (over and now - over < SURE_AFTER_S):
+            if _not_yet(self._read_again.get(row["id"], 0), now, SURE_AFTER_S) or (over and 0 <= now - over < SURE_AFTER_S):
                 continue
             if over or not asked or not 0 <= now - asked < READ_EVERY_S:
                 try:

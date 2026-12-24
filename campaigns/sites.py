@@ -82,7 +82,9 @@ def _host(url) -> str:
 
 # ---- channels named on a page -----------------------------------------------------
 
-_LINK = re.compile(r"(?:https?://)?(?:[\w-]+\.)*(youtube\.com|twitch\.tv|kick\.com)/([^\s<>\"')\]]+)", re.I)
+#: No more of one text is looked at. A page's own are under 2,000 characters.
+LONGEST = 20_000
+_LINK = re.compile(r"(?:https?://)?(?:[\w-]{1,63}\.){0,4}(youtube\.com|twitch\.tv|kick\.com)/([^\s<>\"')\]]+)", re.I)
 _NOT_A_CHANNEL = frozenset({
     "watch", "playlist", "shorts", "live", "embed", "results", "feed", "hashtag", "redirect", "clip", "clips",
     "videos", "directory", "category", "categories", "search", "video", "downloads", "settings"})
@@ -92,7 +94,7 @@ def channels(text: str) -> list[str]:
     """The channels a text links to, as "youtube:<handle or UC id>",
     "twitch:<login>" or "kick:<slug>". A link to one video names none."""
     found = []
-    for host, path in _LINK.findall(text or ""):
+    for host, path in _LINK.findall((text or "")[:LONGEST]):
         platform = host.lower().split(".")[0]
         parts = [p for p in re.split(r"[?#]", path)[0].split("/") if p]
         if not parts:
@@ -312,7 +314,7 @@ def _words(markup: str) -> str:
 
 
 def _reach_link(text: str) -> str:
-    for address in re.findall(r"(?:https?://)?[\w.:-]+/[A-Za-z0-9_-]+", text or ""):
+    for address in re.findall(r"(?:https?://)?[\w.:-]{1,100}/[A-Za-z0-9_-]+", (text or "")[:LONGEST]):
         if page := reach_page(address):
             return page
     return ""

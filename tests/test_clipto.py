@@ -19,7 +19,7 @@ from clipto_desk import Desk, Ended, Killer, moonpetal
 from fakes.campaign_sites_standin import CampaignSites, campaign
 
 from core import queue
-from server import automation, clipto
+from server import automation, clipto, woopsocial_service
 from sources.channel_feed import NewSourceVideo, Readiness
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -267,6 +267,73 @@ def test_a_browser_that_cant_now_is_asked_again(desk, reason, note):
     assert desk.item()["clipto_state"] == "campaign" and len(desk.sites.joins) == 1
 
 
+def test_a_page_read_wrong_once_does_not_end_it(desk):
+    """One "signed out" that wasn't true: found out without a person."""
+    desk.sites.add(moonpetal())
+    desk.browser.fail = {"read": ["signed_out"]}
+    real = desk.browser.call
+
+    def call(job, *a, **kw):
+        try:
+            return real(job, *a, **kw)
+        finally:
+            if not desk.browser.fail.get(job):
+                desk.browser.fail.pop(job, None)
+
+    desk.browser.call = call
+    desk.post()
+    desk.round(16 * 60)
+    assert desk.item()["clipto_note"] == clipto.SIGNED_OUT and desk.run(lambda d: d.clipto_signin())["site"] == "ended"
+    desk.until(300, every=60)
+    assert desk.run(lambda d: d.clipto_signin()) == {"site": "ok", "api": "ok"}
+    assert desk.item()["clipto_state"] == "campaign" and len(desk.sites.joins) == 1
+
+
+def test_a_sign_in_that_is_really_gone_is_looked_at_once_an_hour(desk):
+    desk.run(lambda d: d.set_clipto_signin("site", "ended"))
+    desk.browser.knows = False
+    desk.until(3 * HOUR - 60, every=60)
+    assert desk.browser.asked == ["check_sign_in"] * 3
+    assert desk.run(lambda d: d.clipto_signin())["site"] == "ended"
+    desk.browser.knows = True
+    desk.round(HOUR)
+    assert desk.run(lambda d: d.clipto_signin())["site"] == "ok"
+    desk.until(3 * HOUR, every=HOUR)
+    assert len(desk.browser.asked) == 4         # signed in: not asked
+
+
+def test_another_browser_picked_meanwhile_keeps_its_own_answer(desk):
+    desk.run(lambda d: (d.set_clipto_browser("chrome"), d.set_clipto_signin("site", "ended")))
+    real = desk.browser.call
+
+    def call(job, browser, /, **kw):
+        desk.run(lambda d: (d.set_clipto_browser("msedge"), d.set_clipto_signin("site", "")))
+        return real(job, browser, **kw)
+
+    desk.browser.call = call
+    desk.look()
+    assert desk.run(lambda d: d.clipto_signin())["site"] == ""
+
+
+def test_a_clock_that_was_ahead_holds_nothing_up(desk):
+    desk.sites.add(moonpetal())
+    desk.now += 30 * 24 * HOUR
+    desk.browser.fail = {"read": "offline"}
+    desk.post()
+    desk.round(16 * 60)
+    assert desk.item()["clipto_next_at"] > desk.now
+    desk.browser.fail = {}
+    desk.now -= 30 * 24 * HOUR
+    desk.round(60)
+    assert desk.item()["clipto_state"] == "campaign"
+    desk.now += 30 * 24 * HOUR
+    desk.until(2 * HOUR, every=600)
+    desk.now -= 30 * 24 * HOUR
+    desk.work()
+    desk.until(HOUR, every=600)
+    assert desk.item()["publish_state"] == "done" and desk.sent
+
+
 def test_a_join_that_never_takes_is_pressed_three_times_a_day(desk):
     desk.sites.add(moonpetal())
     desk.post()
@@ -285,6 +352,29 @@ def test_a_campaign_that_wants_an_application_is_not_asked_twice(desk):
     desk.post("v2")
     desk.round(HOUR)
     assert desk.item("v2")["clipto_state"] == "skipped" and desk.browser.asked.count("join") == 1
+
+
+@pytest.mark.parametrize("how", ["a day later", "picked by hand"])
+def test_a_refused_campaign_is_looked_at_again(desk, how):
+    c = moonpetal(rules=("Clip the streams.",), hidden_rules=["The clip must show our logo at all times."])
+    desk.sites.add(c)
+    desk.post()
+    desk.round(16 * 60)
+    assert desk.item()["clipto_state"] == "skipped" and desk.campaign()["join_state"] == "refused"
+    desk.now += HOUR if how == "picked by hand" else 25 * HOUR
+    if how == "picked by hand":
+        desk.run(lambda d: clipto.look_again(d, desk.campaign()))
+    desk.post("v2")
+    desk.round(16 * 60)
+    assert desk.item("v2")["clipto_state"] == "skipped"         # its page still says so
+    c["hidden_rules"].clear()                                   # now it doesn't
+    desk.now += HOUR if how == "picked by hand" else 25 * HOUR
+    if how == "picked by hand":
+        desk.run(lambda d: clipto.look_again(d, desk.campaign()))
+    desk.post("v3")
+    desk.round(16 * 60)
+    assert desk.item("v3")["clipto_state"] == "campaign" and desk.campaign()["join_state"] == "joined"
+    assert len(desk.sites.joins) == 1
 
 
 # ---- a person decides -----------------------------------------------------------------------------------------
@@ -598,6 +688,21 @@ def test_only_clips_of_the_length_it_asks_for_the_best_first(desk):
     desk.round(60)
     (post,) = desk.woop.posts
     assert "Moment 100" in post["text"]
+
+
+def test_a_clip_posted_by_hand_first_changes_no_choice(desk):
+    desk.sites.add(moonpetal(rules=("Clips must be at least 30 seconds long.",)))
+    desk.post()
+    desk.round(16 * 60)
+    desk.round(60)
+    desk.work(clips=((0, 12, 95), (60, 95, 80)))
+    first = desk.run(lambda d: next(c["id"] for c in d.clips_for_video("v1") if c["end_s"] == 12))
+    desk.run(lambda d: woopsocial_service.publish_clips(d, desk.dir, once=True, clip_ids=[first], platforms=["youtube"]))
+    desk.round(60)
+    desk.round(60)
+    [sent] = desk.sent
+    assert first not in sent["clip_ids"] and len(sent["clip_ids"]) == 1
+    assert json.loads(desk.item()["chosen_clips"]) == [[60.0, 95.0]]
 
 
 def test_no_clip_of_the_length_it_asks_for(desk):
