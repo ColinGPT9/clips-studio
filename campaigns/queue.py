@@ -538,7 +538,8 @@ def attach_for_watch(db, *, watch, item, campaign_ids, job_payload: dict | None 
     the clip_publishes rows of the item's video still alive (queued,
     processing, published, sending), limited to the item's chosen clips when
     it has them. A platform that was skipped or refused has no such row and
-    so gets no submission. Each campaign must be on, not archived, take the
+    so gets no submission. A campaign found on a site takes only the posts
+    made for it (Clipto Mining), never one made by hand. Each campaign must be on, not archived, take the
     platform, have a deadline that holds for the post's time, and route the
     clip (a filter that is set never matches a clip whose source is
     unknown). Rows start with no hold and the campaign's Review first.
@@ -560,7 +561,7 @@ def attach_for_watch(db, *, watch, item, campaign_ids, job_payload: dict | None 
         for row, clip in picked:
             if row["platform"] not in PLATFORMS or campaign_refusal(
                     campaign, platform=row["platform"], scheduled_for=str(cell(row, "scheduled_for", "") or ""),
-                    now=moment):
+                    now=moment) or (campaign["site"] and row["campaign_id"] != cid):
                 continue
             if routed:
                 source = eligibility.clip_source(db, video_id=video_id, start_s=row["start_s"],
@@ -609,6 +610,15 @@ def watch_posts(db, item, states) -> list[tuple]:
                 continue
         picked.append((row, clip))
     return picked
+
+
+def campaign_posts(db, item, states) -> list:
+    """The posts Clipto Mining made for the campaign of an item's video."""
+    return db.conn.execute(
+        f"SELECT * FROM clip_publishes WHERE video_id = ? AND campaign_id = ? AND campaign_id != 0 "
+        f"AND state IN ({','.join('?' * len(states))}) ORDER BY clip_id, platform",
+        (item["video_id"], item["clipto_campaign_id"], *states),
+    ).fetchall()
 
 
 # ---- following a post ----------------------------------------------------------------------

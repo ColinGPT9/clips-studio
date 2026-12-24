@@ -166,6 +166,99 @@ def test_stop_these_too(tmp_path, monkeypatch, world):
     assert sum(got["posts"].values()) == 2 and len(got["links"]) == 2 and desk.view()["left"] == {"posts": 0, "links": 0}
 
 
+def _by_hand(desk, n=0, **kw) -> None:
+    """The person posts the video's nth clip to TikTok from the Library."""
+    def send(d):
+        clip = [r["id"] for r in d.clips_for_video("v1")][n]
+        woopsocial_service.publish_clips(d, desk.dir, clip_ids=[clip], platforms=["tiktok"], **kw)
+    desk.run(send)
+
+
+@pytest.mark.parametrize("off", [False, True])
+def test_a_clip_posted_by_hand_later_is_the_persons(tmp_path, monkeypatch, world, off):
+    from server import clipto
+
+    desk = Joined(tmp_path, monkeypatch, world)
+    desk.settings(platforms=["youtube"], mode="auto", spread=False, max_posts=2)
+    desk.post()
+    desk.whole()
+    links = desk.outside()["links"]
+    assert len(links) == 2
+    if off:         # another channel keeps its switch on
+        desk.feed.listings["other"] = []
+        other = desk.env.add("other", "twitch")["id"]
+        desk.run(lambda d: d.set_watch(other, clipto="on"))
+        desk.run(lambda d: clipto.switch_off(d, d.get_watch(desk.watch)))
+    desk.until(24 * HOUR, every=HOUR)
+    _by_hand(desk)
+    desk.until(HOUR, every=300)
+    assert desk.outside()["posts"]["Moment 0", "tiktok"] == 1 and desk.outside()["links"] == links
+
+
+def test_a_clip_posted_by_hand_first_is_the_persons(tmp_path, monkeypatch, world):
+    desk = Joined(tmp_path, monkeypatch, world)
+    desk.post()
+    desk.round(16 * 60)
+    desk.round(60)
+    desk.work()
+    _by_hand(desk)
+    desk.until(HOUR / 2, every=60)
+    got = desk.outside()
+    assert got["posts"] == {("Moment 0", "tiktok"): 1, ("#ad Moment 0", "youtube"): 1, ("#ad Moment 60", "youtube"): 1,
+                            ("#ad Moment 60", "tiktok"): 1}
+    assert len(got["links"]) == 3
+
+
+@pytest.mark.parametrize("how", ["ends", "stop these too"])
+def test_a_post_scheduled_by_hand_stays(tmp_path, monkeypatch, world, how):
+    from datetime import datetime, timezone
+
+    from server import clipto
+
+    desk = Joined(tmp_path, monkeypatch, world, **SPACED)
+    desk.settings(platforms=["youtube"], mode="auto", **SPACED)
+    desk.post()
+    desk.whole()
+    _by_hand(desk, start_at=datetime.fromtimestamp(desk.now + 48 * HOUR, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"))
+    if how == "ends":
+        for one in world.sites.campaigns.values():
+            one["status"] = "paused"
+    else:
+        desk.run(lambda d: clipto.switch_off(d, d.get_watch(desk.watch)))
+        desk.round(60)
+        desk.run(lambda d: clipto.stop_these(d, d.get_watch(desk.watch)))
+    desk.until(2 * HOUR, every=300)
+    assert desk.outside()["posts"] == {("#ad Moment 0", "youtube"): 1, ("Moment 0", "tiktok"): 1}
+    assert desk.item()["clipto_state"] == "ended" and desk.view()["left"] == {"posts": 0, "links": 0}
+    if how != "ends":
+        assert desk.run(lambda d: d.get_watch(desk.watch)["clipto_stopping"]) == 0
+
+
+@pytest.mark.parametrize("by_person", [False, True])
+def test_a_campaign_post_sent_again_is_still_the_campaigns(tmp_path, monkeypatch, world, by_person):
+    from server import publish_retry
+
+    desk = Joined(tmp_path, monkeypatch, world)
+    desk.post()
+    desk.round(16 * 60)
+    desk.round(60)
+    desk.work()
+    # No room on the first try: nothing reached WoopSocial.
+    from publish.errors import StorageFull
+    start = woopsocial.WoopSocialPublisher.start
+    def full(*a, **k):
+        raise StorageFull("full")
+    monkeypatch.setattr(woopsocial.WoopSocialPublisher, "start", full)
+    desk.round(60)
+    monkeypatch.setattr(woopsocial.WoopSocialPublisher, "start", start)
+    waiting = desk.run(lambda d: d.conn.execute("SELECT * FROM clip_publishes").fetchall())
+    assert {r["state"] for r in waiting} == {"waiting_space"} and len(waiting) == 4
+    for row in waiting:
+        assert desk.run(lambda d, r=row: publish_retry.retry_row(d, desk.dir, r, by_person=by_person))["sent"]
+    desk.until(HOUR / 2, every=60)
+    desk.once()
+
+
 def _ended_at(folder, monkeypatch, at: int, after: bool) -> bool:
     """The whole way with the engine ended at write number `at`, started again
     and left alone. False when the way has no such write."""

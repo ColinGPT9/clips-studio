@@ -10,7 +10,7 @@ from datetime import datetime
 import pytest
 
 pytest.importorskip("requests")
-from clipto_rig import Rig, stamp
+from clipto_rig import Rig, made_for_campaign, stamp
 from fakes.content_rewards_standin import ContentRewards
 from fakes.woopsocial_standin import WoopSocialStandIn
 
@@ -41,8 +41,9 @@ def rig(tmp_path, monkeypatch):
     publisher.stop()
 
 
-def schedule(rig, clip: int, *platforms: str, at: float) -> str:
-    """The clip on WoopSocial for this time, as a publish writes it down."""
+def schedule(rig, clip: int, *platforms: str, at: float, by_hand: bool = False) -> str:
+    """The clip on WoopSocial for this time, as a publish writes it down: the
+    campaign's own, or the person's."""
     post = rig.woop._create({"schedule": {"type": "SCHEDULE_FOR_LATER", "scheduledFor": stamp(at)}, "socialAccounts": [
         {"platform": p.upper(), "socialAccountId": ACCOUNT[p]} for p in platforms]})
     woop.record_outcomes(rig.db, clip, rig.db.get_clip(clip), FanOutResult(request_id=post["id"], outcomes=[
@@ -51,6 +52,8 @@ def schedule(rig, clip: int, *platforms: str, at: float) -> str:
     rig.db.conn.execute("UPDATE clip_publishes SET created_at = ? WHERE clip_id = ?",
                         (datetime.fromtimestamp(rig.now).isoformat(timespec="seconds"), clip))
     rig.db.conn.commit()
+    if not by_hand:
+        made_for_campaign(rig.db, clip)
     return post["id"]
 
 
@@ -109,7 +112,7 @@ def test_ordinary_posts_are_not_asked_about(rig):
     _item, (theirs,) = rig.video(campaign)
     rig.db.upsert_video("mine", title="Mine")
     mine = rig.db.add_clip("mine", 0, 30, 90, "hook")
-    first, other = (schedule(rig, c, "youtube", at=rig.now + 60) for c in (theirs, mine))
+    first, other = (schedule(rig, c, "youtube", at=rig.now + 60, by_hand=c == mine) for c in (theirs, mine))
     rig.until(3600, every=20)
     assert rig.woop.asked_about(first) and rig.woop.asked_about(other) == 0
 
@@ -202,8 +205,8 @@ def test_a_post_with_a_platform_that_is_out_stays(rig):
 def test_posts_that_are_not_on_woopsocial(rig, fields, waits, then):
     item, (clip,) = rig.video(rig.campaign())
     rig.db.record_clip_publish(clip, "youtube", {"provider": "woopsocial", "video_id": "vid1", "start_s": 0.0,
-                                                 "end_s": 30.0, "scheduled_for": stamp(rig.now + 7200), **fields})
-    rig.db.set_watch_item(item, chosen_clips="[[0.0, 30.0]]")       # written by every publish of a watched channel
+                                                 "end_s": 30.0, "scheduled_for": stamp(rig.now + 7200), "campaign_id": 1,
+                                                 **fields})
     rig.look()
     assert cl.take_off(rig.db, item, WHY) == waits and state(rig, clip) == then
     assert not rig.woop.requests("DELETE")
@@ -211,18 +214,30 @@ def test_posts_that_are_not_on_woopsocial(rig, fields, waits, then):
 
 def test_a_clip_of_another_video_and_the_persons_own_posts_stay(rig):
     campaign = rig.campaign()
-    first, (one,) = rig.video(campaign)
+    first, (one, own) = rig.video(campaign, clips=2)
     _second, (two,) = rig.video(campaign)
-    rig.db.upsert_video("vid1")
-    own = rig.db.add_clip("vid1", 500, 530, 90, "hook")
     for c in (one, two):
         schedule(rig, c, "youtube", at=rig.now + 7200)
     rig.look()
-    # Posted by hand from the same video afterwards: not one the switch made.
-    rig.db.set_watch_item(first, chosen_clips="[[0.0, 30.0]]")
-    schedule(rig, own, "youtube", at=rig.now + 7200)
+    # Scheduled by hand afterwards, one of the chosen clips: not one the switch made.
+    rig.db.set_watch_item(first, chosen_clips="[[0.0, 30.0], [40.0, 70.0]]")
+    schedule(rig, own, "youtube", at=rig.now + 7200, by_hand=True)
+    rig.look()
+    assert len(rig.rows()) == 2
     cl.take_off(rig.db, first, WHY)
     assert [state(rig, c) for c in (one, two, own)] == ["removed", "queued", "queued"]
+
+
+def test_a_clip_posted_again_by_hand_before_its_link_is_known(rig):
+    """The library keeps one post per clip and place: the campaign's is gone from it."""
+    _item, (clip,) = rig.video(rig.campaign())
+    schedule(rig, clip, "youtube", at=rig.now + 600)
+    rig.look()
+    schedule(rig, clip, "youtube", at=rig.now, by_hand=True)
+    rig.woop.publish_after = 5
+    rig.until(1200, every=30)
+    assert [(r["status"], r["status_reason"]) for r in rig.rows()] == [("cancelled", cl.POSTED_AGAIN)]
+    assert rig.server.called("create_my_submission") == 0
 
 
 def test_links_alone_can_be_cancelled_and_the_posts_go_out(rig):
