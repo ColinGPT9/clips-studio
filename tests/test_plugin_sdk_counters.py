@@ -22,7 +22,7 @@ SDK = ROOT / "sdk" / "python"
 if str(SDK) not in sys.path:
     sys.path.insert(0, str(SDK))
 
-from clipskitty_sdk import counters, host, media, read_job, testing  # noqa: E402
+from clipskitty_sdk import _scoreboard, counters, host, media, read_job, testing  # noqa: E402
 
 FFMPEG, FFPROBE = shutil.which("ffmpeg"), shutil.which("ffprobe")
 # One minute: a double kill, a death while the board is covered for a while, and an assist.
@@ -73,7 +73,7 @@ def test_every_change_is_found_at_its_time(tmp_path, drawn):
     assert [r.count for r in board.runs("kills", gap=7)] == [1, 1]
     assert [r.times for r in board.runs("right", gap=5)] == [(30.0, 30.0)]
     assert [board.value("kills", t) for t in (5, 9.9, 10, 17.4, 17.5, 59)] == [0, 0, 1, 1, 2, 2]
-    assert board.value("kills", 75) is None and board.value("gold", 20) is None
+    assert board.value("kills", 75) is None
     assert board.clock(20) == drawn.get("clock", 60) + 20 and board.clock(75) is None
 
 
@@ -119,6 +119,71 @@ def test_the_layout_that_fits_is_taken(tmp_path):
     board = _read(tmp_path, layouts=half)
     assert board.found and board.why == "These numbers couldn't be read: gold"
     assert [c.after for c in board.changes] == [1, 2] and board.value("gold", 30) is None
+
+
+def test_a_wrong_name_is_an_error_and_not_an_empty_answer(tmp_path):
+    other = counters.Layout("another view", clock="0.05,0.8,0.05,0.03", numbers={"gold": "0.12,0.8,0.05,0.03"})
+    for drawn in ({}, {"seconds": 40}):  # a board that was read, and one that wasn't
+        board = _read(tmp_path, layouts=[testing.COUNTER_LAYOUT, other], **drawn)
+        for ask, more in ((board.runs, 10), (board.value, 20)):
+            with pytest.raises(ValueError, match=r'no number "kill" in your layouts, only .*kills.*gold'):
+                ask("kill", more)
+        # A number of the layout that wasn't the one on the screen is no mistake.
+        assert board.runs("gold", gap=10) == [] and board.value("gold", 20) is None
+
+
+def test_the_example_at_the_top_of_the_module(tmp_path):
+    """Run as printed, but for where the score is. Kills in the first seconds, a real double, and three nobody saw."""
+    lines = counters.__doc__.split("def main(job):")[1].split("\nA Layout says")[0]
+    names = {"counters": counters, "signals": __import__("clipskitty_sdk.signals", fromlist=["signals"]),
+             "MY_GAME": testing.COUNTER_LAYOUT}
+    exec("def main(job):" + lines.replace("\n    ", "\n"), names)
+    script = [(4, "kills"), (7, "kills"), (30, "hide"), (40, "kills", 3), (45, "show")]
+    job = _job(tmp_path, testing.counter_video(tmp_path, script, seconds=120, fps=4))
+    names["main"](job)
+    assert [(m["start"], m["end"], m["reason"]) for m in job.ranges] == [(0.0, 12.0, "2 kills")]
+
+
+# ---- videos that were cut, and clocks that count down -------------------------------------
+
+
+def _cut(video, start, end):
+    """The same video without what is between `start` and `end` seconds."""
+    out = video.with_name("cut.mp4")
+    _ffmpeg("-i", video, "-vf", f"select='lt(t,{start})+gte(t,{end})',setpts=N/4/TB", "-r", "4", "-c:v", "mpeg4", "-q:v", "3", out)
+    return out
+
+
+def test_kills_that_were_cut_out_are_no_multikill(tmp_path):
+    script = [(20, "kills"), (70, "kills"), (80, "kills"), (90, "kills"), (125, "kills"), (131, "kills")]
+    video = _cut(testing.counter_video(tmp_path, script, seconds=170, fps=4), 60, 120)
+    board = counters.read(_job(tmp_path, video), testing.COUNTER_LAYOUT)
+    assert [(c.t, c.before, c.after, c.hidden) for c in board.changes] == [
+        (20, 0, 1, False), (60, 1, 4, True), (65, 4, 5, False), (71, 5, 6, False)]
+    # The double kill right after the cut was seen, and stays one.
+    assert [(r.start, r.count, r.hidden) for r in board.runs("kills", gap=10)] == [(20, 1, False), (60, 3, True), (65, 2, False)]
+
+
+def test_a_kill_on_each_side_of_a_cut_is_no_double(tmp_path):
+    video = testing.counter_video(tmp_path, [(57, "kills"), (123, "kills")], seconds=170, fps=4)
+    board = counters.read(_job(tmp_path, _cut(video, 60, 120)), testing.COUNTER_LAYOUT)
+    assert [(c.t, c.hidden) for c in board.changes] == [(57, False), (63, False)]
+    assert [r.count for r in board.runs("kills", gap=10)] == [1, 1]
+
+
+@pytest.mark.parametrize("time", [lambda s: 1500 - s, lambda s: 100 - s % 100], ids=["one-countdown", "rounds"])
+@pytest.mark.parametrize("drawn", [{}, {"place": (0.2, 0.6), "scale": 0.8}], ids=["in-place", "elsewhere"])
+def test_a_clock_that_counts_down_says_so(tmp_path, monkeypatch, time, drawn):
+    monkeypatch.setattr(_scoreboard, "_time", lambda s, real=_scoreboard._time: real(time(s)))
+    board = _read(tmp_path, [(t, "kills") for t in range(15, 300, 20)], seconds=300, clock=0, **drawn)
+    assert (board.found, board.why, board.changes) == (False, counters.COUNTS_DOWN, [])
+
+
+def test_short_rounds_are_games_of_their_own(tmp_path):
+    script = [(10, "kills"), (16, "kills"), (40, "new game"), (55, "kills"), (61, "kills"), (100, "new game"), (112, "kills")]
+    board = _read(tmp_path, script, seconds=130)
+    assert _changes(board) == [(10, "kills", 0, 1), (16, "kills", 1, 2), (55, "kills", 0, 1), (61, "kills", 1, 2), (112, "kills", 0, 1)]
+    assert [start for start, _ in board.games] == [0, 40, 100]
 
 
 # ---- other videos ---------------------------------------------------------------------
@@ -194,8 +259,22 @@ def test_it_stops_before_the_app_would_stop_it(tmp_path, monkeypatch):
     monkeypatch.setattr(counters, "read_clock", lambda rgb, box, real=counters.read_clock: looks.append(1) or real(rgb, box))
     monkeypatch.setattr(counters._Watch, "late", lambda self: len(looks) > 70)
     board = counters.read(job, testing.COUNTER_LAYOUT)
-    assert board.found and board.why == "There was only time to read the first 0 h 0 min of the video"
+    assert board.found and board.why == f"There was only time to read the first {int(board.until)} seconds of the video"
     assert 35 <= board.until <= 41 and _changes(board) == SHORT_READ[:6]
+
+
+@pytest.mark.parametrize("looks", [0, 5, 30, 100])
+def test_the_time_is_looked_at_while_the_score_is_searched(tmp_path, monkeypatch, looks):
+    """However far the search is: once the time is over, nothing more is read."""
+    job, asked, read = _job(tmp_path, testing.counter_video(tmp_path, SHORT, seconds=60, fps=4)), [], []
+    monkeypatch.setattr(counters._Watch, "late", lambda self: asked.append(1) or len(asked) > looks)
+    monkeypatch.setattr(counters, "_read_all", lambda *_: read.append(1))
+    board = counters.read(job, testing.COUNTER_LAYOUT)
+    assert board.why == "There was no time to find the score" and not read and len(asked) == looks + 1
+
+
+def test_a_length_of_time_in_words():
+    assert [counters._length(s) for s in (37.5, 60, 754, 3600, 3905)] == ["37 seconds", "1 min", "12 min", "1 h 0 min", "1 h 5 min"]
 
 
 def test_two_minutes_are_kept_for_the_plugin(monkeypatch):
@@ -276,6 +355,24 @@ def test_a_replay_is_not_a_new_game_and_a_new_game_is():
 
     assert games((600, 200), (640, 40), (700, 100)) == [(0.0, 169.5)]  # a minute back
     assert games((1500, 200), (5, 100)) == [(0.0, 99.5), (100.0, 149.5)]
+    assert games((0, 180), (0, 200)) == [(0.0, 89.5), (90.0, 189.5)]  # a round of a minute and a half, and the next
+    assert games((60, 80), (0, 200)) == [(0.0, 39.5), (40.0, 139.5)]
+
+
+def _joined(*parts, gap=10):
+    """The runs of a number that goes up at the start of each part but the first: (what the clock shows, looks)."""
+    clock = [start + i // 2 for start, looks in parts for i in range(looks)]
+    values = [(n, 1.0) for n, (_, looks) in enumerate(parts) for _ in range(looks)]
+    board = counters._board(clock, {"n": values}, 2.0)
+    return [(run.count, run.hidden) for run in board.runs("n", gap=gap)]
+
+
+def test_seconds_that_were_cut_out_count():
+    assert _joined((600, 20), (610, 10), (615, 20)) == [(2, False)]  # five seconds apart, no cut
+    assert _joined((600, 20), (610, 10), (618, 20)) == [(2, False)]  # three seconds cut out between them: eight apart
+    assert _joined((600, 20), (610, 10), (618, 20), gap=7) == [(1, False), (1, False)]
+    assert _joined((600, 20), (610, 10), (660, 20)) == [(1, False), (1, True)]
+    assert _joined((900, 20), (910, 10), (840, 20)) == [(1, False), (1, True)]  # and a clock that falls back
 
 
 def test_a_digit_misread_for_a_while_is_not_a_new_game():
@@ -286,7 +383,7 @@ def test_a_digit_misread_for_a_while_is_not_a_new_game():
         clock[i] -= 600
     board = counters._board(clock, {"n": [(1 + (i > 290) + (i > 305), 1.0) for i in range(1000)]}, 2.0)
     assert board.games == [(0.0, 499.5)]
-    assert [run.count for run in board.runs("n", gap=10)] == [2]
+    assert [(run.count, run.hidden) for run in board.runs("n", gap=10)] == [(2, False)]
 
 
 def test_a_layout_says_what_is_wrong_with_it():
