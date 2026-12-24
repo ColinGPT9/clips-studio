@@ -221,14 +221,21 @@ class _Digits:
 
     def clock(self, marks: list[_Mark], high: int) -> int | None:
         """The clock's time in seconds from its characters, such as 12:34 or
-        1:02:33. It taught the digits itself, so they have to fit it well."""
+        1:02:33, or None."""
+        found = self.time(marks, high)
+        return found[0] * 60 + found[1] if found and found[1] < 60 else None
+
+    def time(self, marks: list[_Mark], high: int) -> tuple[int, int] | None:
+        """The minutes and the two digits after them, which can be 60 or more
+        when these are no clock's digits. It taught the digits itself, so
+        they have to fit it well."""
         for group in reversed(_groups(marks, high)):
             text = "".join(":" if m.colon else "?" if m.shape is None or (d := self.read(m.shape, 0.4)[0]) is None else str(d)
                            for m in group)
             found = _CLOCK.search(text)
             if found:
                 hours, minutes, seconds = (int(part or 0) for part in found.groups())
-                return hours * 3600 + minutes * 60 + seconds if seconds < 60 else None
+                return hours * 60 + minutes, seconds
         return None
 
 
@@ -278,6 +285,7 @@ class Teacher:
     right: int  # how many of its readings run on with the video
     clocks: list  # one list of readings per piece
     text: tuple = ()  # the middle and the width of "12:34" in the picture: (x, y, width)
+    down: bool = False  # it counts down, so what it taught is wrong
 
     @property
     def high(self) -> float:
@@ -287,7 +295,8 @@ class Teacher:
 def learn(box: Box, pieces: list[list[bytes]]) -> list[Teacher]:
     """Learn the digits from one box in these pieces. Gives the ways of
     reading it that worked about equally well, the best first, for the
-    numbers to choose from; none when no clock that counts up is in it."""
+    numbers to choose from, or one that is `down` when the clock in it counts
+    down; none when no clock is in it."""
     found: list[Teacher] = []
     for way in range(3):
         greys = [[_grey(rgb, way) for rgb in piece] for piece in pieces]
@@ -295,6 +304,9 @@ def learn(box: Box, pieces: list[list[bytes]]) -> list[Teacher]:
             found += [taught for taught in [_taught(replace(box, way=way, rows=rows), greys)] if taught]
         if any(taught.lessons >= 2 * LESSONS for taught in found):
             break
+    if found and all(taught.down for taught in found):
+        return found[:1]
+    found = [taught for taught in found if not taught.down]
     found.sort(key=lambda taught: -taught.right)
     return [t for t in found if t.right >= max(10 * LESSONS, 0.95 * found[0].right)][:4]
 
@@ -305,22 +317,25 @@ def _taught(box: Box, greys: list[list[bytes]]) -> Teacher | None:
     if lessons < LESSONS or not all(shown.values()):
         return None
     digits = _Digits({d: _average(shapes) for d, shapes in shown.items()})
-    high, clocks, spots = box.rows[1] - box.rows[0], [], []
+    high, clocks, spots, right_way, wrong_way = box.rows[1] - box.rows[0], [], [], 0, 0
     for piece in greys:
         clocks.append([])
         for grey in piece:
             marks = _marks(grey, box.wide, box.rows, digits.widest)
-            clocks[-1].append(digits.clock(marks, high))
+            time = digits.time(marks, high)
+            clocks[-1].append(time[0] * 60 + time[1] if time and time[1] < 60 else None)
+            right_way += clocks[-1][-1] is not None
+            wrong_way += time is not None and time[1] >= 60
             last = [m for m in marks if m.shape][-4:]
             if clocks[-1][-1] is not None and len(last) == 4 and all(digits.read(m.shape)[0] is not None for m in last):
                 spots.append((last[0].x0, last[-1].x1))
-    # A clock that counts down teaches its digits back to front. Most of its seconds are then 60 or more, and unread.
+    # A clock that counts down teaches its digits back to front, 9 for 0. Its seconds from 39 down then read as 60 or more.
     right = sum(sum(running(clock, 2)) for clock in clocks)
     scale, text = box.h / box.tall, ()
     if spots:  # a 1 is narrower than the other digits: from the widest text, but for a few looks that went wrong
         left, end = sorted(spot[0] for spot in spots)[len(spots) // 10], sorted(spot[1] for spot in spots)[-1 - len(spots) // 10]
         text = (box.x + (left + end) / 2 * scale, box.y + sum(box.rows) / 2 * scale, (end - left) * scale)
-    return Teacher(replace(box, digits=digits), lessons, right, clocks, text)
+    return Teacher(replace(box, digits=digits), lessons, right, clocks, text, down=wrong_way > right_way)
 
 
 # ---- reading a number -----------------------------------------------------------------------

@@ -6,7 +6,7 @@ The installed app puts its own SDK on the plugin's path, and it wins over one in
 
 ## Unreleased
 
-- `counters` reads a game's score off the screen: `counters.read(job, [layout])` gives each change of each number with its time, with `runs()`, `value()`, `clock()`, `games` and `seen`. A `Layout` says where the game's clock and its numbers are; the clock, which counts up, teaches it this video's digits, so it needs no font and no model. `testing.counter_video(folder, script)` draws a scoreboard to test with.
+- `counters` reads a game's score off the screen: `counters.read(job, [layout])` gives each change of each number with its time, with `runs()`, `value()`, `clock()`, `games` and `seen`. A `Layout` says where the game's clock and its numbers are; the clock, which counts up, teaches it this video's digits, so it needs no font and no model. A change nobody saw, because the score was covered or the video was cut there, is `hidden`. `testing.counter_video(folder, script)` draws a scoreboard to test with.
 - `media.frames` hands over the picture that is on screen at a frame's time. It was one from up to half a step later: at 1 frame a second, the picture half a second after `t`. A plugin that corrected for that itself should stop.
 - `signals.around(..., keep="end")` cuts the lead-in of a moment that is too long, and not its end.
 - The sample video's banner and icon go at 27 seconds sharp, not one picture later.
