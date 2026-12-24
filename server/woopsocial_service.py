@@ -138,7 +138,7 @@ NONE_CONNECTED = ("None of those platforms are connected to WoopSocial yet. "
 
 
 def _gone_row(db, clip_id: int, clip, platform: str, reason: str, *, project_id: str,
-              accounts, plan: dict | None) -> None:
+              accounts, plan: dict | None, campaign_id: int = 0) -> None:
     """A background send's platform whose chosen account isn't connected any
     more: nothing goes there, and the row says why. A person picks the
     channel in Try again; nothing sends it by itself."""
@@ -152,6 +152,7 @@ def _gone_row(db, clip_id: int, clip, platform: str, reason: str, *, project_id:
         "scheduled_for": "", "account_id": "", "account_label": "", "child_id": "",
         "job_id": "", "provider_project": project_id or "", "media_id": "", "retries": 0,
         "retry_at": "", "state": "failed", "error": reason[:300], "error_kind": "needs_person",
+        "campaign_id": campaign_id,
         "send_spec": send_spec(title=title, text="", overrides=None,
                                accounts={platform: pinned}, platform=platform, plan=plan),
     })
@@ -611,7 +612,7 @@ def upload_recorder(db, *, project_id: str, clip_id: int, clip, landed: list | N
 
 def record_outcomes(db, clip_id: int, clip, result, *, scheduled_for: str = "",
                     caption="", visibility="", project_id: str = "",
-                    fresh: bool = True, spec: dict | None = None) -> None:
+                    fresh: bool = True, spec: dict | None = None, campaign_id: int = 0) -> None:
     """Write one row per platform for a fan-out that was just sent.
 
     Publish time only: this is what the post IS. The identity (video_id and
@@ -653,6 +654,7 @@ def record_outcomes(db, clip_id: int, clip, result, *, scheduled_for: str = "",
             "job_id": "",   # Upload-Post's, from an earlier post of this clip
             "error_kind": "",
             "retry_at": "",
+            "campaign_id": campaign_id,
         }
         if fresh:
             # A new send starts the retry count again; the retry worker's own
@@ -1010,6 +1012,7 @@ def publish_clips(
     keep_plan: dict | None = None,
     from_window: bool = True,
     caption_lead: str = "",
+    campaign_id: int = 0,
 ) -> dict:
     """Publish a set of clips, optionally spaced out over time.
 
@@ -1062,7 +1065,8 @@ def publish_clips(
     in `waiting`, apart from the `skipped` ones nothing more happens to.
 
     `caption_lead` ("#ad") opens the caption, so nothing trims it off, and is
-    not said again among the hashtags.
+    not said again among the hashtags. `campaign_id` marks the posts as made
+    for that campaign (Clipto Mining); a post without it is the person's own.
     """
     from datetime import datetime, timedelta
     from datetime import timezone as tz
@@ -1152,7 +1156,7 @@ def publish_clips(
         for platform in [p for p in wanted if p in gone]:
             if not (once and platform in already_sent(db, clip, [platform], retrying=retrying)):
                 _gone_row(db, clip_id, clip, platform, gone[platform], project_id=project_id,
-                          accounts=asked_for, plan=plan)
+                          accounts=asked_for, plan=plan, campaign_id=campaign_id)
                 skipped.append({"clip_id": clip_id, "reason": gone[platform]})
         wanted = [p for p in wanted if p not in gone]
         if not wanted:
@@ -1287,6 +1291,7 @@ def publish_clips(
                     # Its channel by name, so a send that fails before
                     # WoopSocial answers still says where it was going.
                     "account_label": account_names(rows, send_accounts, platform),
+                    "campaign_id": campaign_id,
                 })
 
             def on_media(media_id, clip_id=clip_id, targets=tuple(wanted), uploaded=uploaded):
@@ -1396,7 +1401,7 @@ def publish_clips(
 
         record_outcomes(db, clip_id, clip, result, scheduled_for=when, caption=text,
                         visibility=visibility, project_id=project_id, fresh=not keep_retries,
-                        spec=asked)
+                        spec=asked, campaign_id=campaign_id)
         record_upload(db, media_id=getattr(result, "media_id", ""), project_id=project_id,
                       clip_id=clip_id, clip=clip, post_id=result.request_id,
                       size=getattr(result, "media_bytes", 0))

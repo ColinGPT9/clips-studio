@@ -341,8 +341,7 @@ def test_the_link_thread_and_the_browser_together(world, tmp_path, monkeypatch):
     """server/clipto_links.py with the real browser and both stand-ins, which
     share what went in: once by the form, once by the connection."""
     pytest.importorskip("requests")
-    from campaign_fake import FakePublisher
-    from clipto_rig import Rig
+    from clipto_rig import CampaignPublisher, Rig
     from fakes.content_rewards_standin import ContentRewards, object_id
 
     from server.clipto_bridge import BrowserError
@@ -372,7 +371,7 @@ def test_the_link_thread_and_the_browser_together(world, tmp_path, monkeypatch):
                                                     join_state="joined", facts={"created": "2026-12-06T02:03:30Z"})
             _item, (clip_id,) = rig.video(campaign_id)
             link = LINK.format(f"{browser[:6]}link{n}")
-            FakePublisher(rig.db).publish(clip_id, ["youtube"], state="published", url=link)
+            CampaignPublisher(rig.db).publish(clip_id, ["youtube"], state="published", url=link)
             pressed = len(sites.presses)
             rig.look()
             rig.until(180, every=60)

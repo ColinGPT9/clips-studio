@@ -118,7 +118,7 @@ def _not_yet(at: float, now: float, longest: float) -> bool:
 
 
 def _posts(d: StateDB, item, *states: str) -> list:
-    return [p for p, _clip in submissions.watch_posts(d, item, states)]
+    return submissions.campaign_posts(d, item, states)
 
 
 def _unsent(d: StateDB, item) -> bool:
@@ -252,7 +252,6 @@ def publish(watcher, d: StateDB, item, watch) -> dict:
             return {}
         _sending.add(item["id"])
     try:
-        # Also when the person posted a clip of it by hand: that chose nothing.
         if not item["chosen_clips"] or not _posts(d, item, *_POSTED):
             picked, why = pick(d, item, automation.publish_settings(watch), facts, now)
             if not picked:
@@ -300,7 +299,8 @@ def post_args(d: StateDB, item, args: dict) -> dict:
     overrides = copy.deepcopy(args.get("overrides") or {})
     overrides["youtube"] = {**(overrides.get("youtube") or {}), "privacy": "public"}
     overrides["tiktok"] = {**(overrides.get("tiktok") or {}), "privacyLevel": "PUBLIC_TO_EVERYONE", "isBrandedContent": True}
-    return {**args, "caption_lead": "#ad", "lead_hashtags": [*(facts.get("hashtags") or []), *args["lead_hashtags"]],
+    return {**args, "campaign_id": int(item["clipto_campaign_id"]), "caption_lead": "#ad",
+            "lead_hashtags": [*(facts.get("hashtags") or []), *args["lead_hashtags"]],
             "footer": footer, "overrides": overrides}
 
 

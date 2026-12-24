@@ -987,6 +987,12 @@ class StateDB:
             self.conn.execute(
                 "ALTER TABLE clip_publishes ADD COLUMN retries INTEGER NOT NULL DEFAULT 0"
             )
+        if "campaign_id" not in publish_cols:
+            # The campaign Clipto Mining made this post for, 0 for every other
+            # post: one made by hand is the person's own (server/clipto.py).
+            self.conn.execute(
+                "ALTER TABLE clip_publishes ADD COLUMN campaign_id INTEGER NOT NULL DEFAULT 0"
+            )
         # The copies the app itself uploaded to WoopSocial's media library, one
         # row per media id. clip_publishes keeps one row per clip and platform
         # and overwrites it on a re-send, so the ids would otherwise be lost.
@@ -1951,7 +1957,8 @@ class StateDB:
         `created_at` (the publish-time writers do), so a post's waiting windows
         count from this send rather than the first one (server/posts.py
         due_time). A post that already went out is copied to
-        clip_publishes_past first, so a repost never loses its link.
+        clip_publishes_past first, so a repost never loses its link. Such a
+        write is a new post, so it is no campaign's unless it says so.
         """
         allowed = {r["name"] for r in self.conn.execute("PRAGMA table_info(clip_publishes)")}
         row = {
@@ -1961,6 +1968,7 @@ class StateDB:
         row["updated_at"] = _now()
         sent = str(fields.get("created_at") or "")
         if sent:
+            row.setdefault("campaign_id", 0)
             # One with a link went out at least somewhere, even where the row
             # says "failed" (two channels, one posted and one failed).
             self.conn.execute(
@@ -2961,7 +2969,8 @@ class StateDB:
             "SELECT * FROM campaigns c WHERE site != '' AND ended_at = '' AND (EXISTS ("
             "SELECT 1 FROM watch_items i WHERE i.clipto_campaign_id = c.id AND i.clipto_state = 'campaign' "
             "AND i.state IN ('waiting', 'queued') AND (i.publish_state != 'done' OR EXISTS (SELECT 1 FROM clip_publishes p "
-            "WHERE p.video_id = i.video_id AND (p.state IN ('queued', 'processing', 'sending', 'waiting_space') "
+            "WHERE p.video_id = i.video_id AND p.campaign_id = c.id "
+            "AND (p.state IN ('queued', 'processing', 'sending', 'waiting_space') "
             "OR (p.state = 'failed' AND p.retry_at != ''))))) OR (checked_at = 0 AND EXISTS ("
             "SELECT 1 FROM campaign_submissions s WHERE s.campaign_id = c.id AND s.status = 'ready'))) ORDER BY id").fetchall()
 
@@ -2988,10 +2997,11 @@ class StateDB:
             f"AND status IN ({','.join('?' * len(statuses))}) ORDER BY next_attempt_at, id", statuses).fetchall()
 
     def clipto_items_to_attach(self) -> list[sqlite3.Row]:
-        """The campaign videos with a post that has no submission yet."""
+        """The campaign videos with a post made for the campaign that has no submission yet."""
         return self.conn.execute(
             "SELECT * FROM watch_items i WHERE i.clipto_state = 'campaign' AND i.clipto_campaign_id > 0 "
             "AND i.video_id != '' AND EXISTS (SELECT 1 FROM clip_publishes p WHERE p.video_id = i.video_id "
+            "AND p.campaign_id = i.clipto_campaign_id "
             "AND p.state IN ('queued', 'processing', 'published', 'sending') AND NOT EXISTS ("
             "SELECT 1 FROM campaign_submissions s WHERE s.campaign_id = i.clipto_campaign_id "
             "AND s.video_id = p.video_id AND s.start_s = p.start_s AND s.end_s = p.end_s "

@@ -34,7 +34,7 @@ from pathlib import Path
 
 from campaigns import content_rewards as cr
 from campaigns import queue, statemachine, urls
-from campaigns.model import PRE_SEND, STATUSES, json_field, parse_utc, platform_label
+from campaigns.model import PRE_SEND, json_field, parse_utc, platform_label
 from core import storage_hold
 from core.state import StateDB
 from server import posts
@@ -70,6 +70,7 @@ MAYBE = "Check Content Rewards: it may have gone in"
 ENDED = "The campaign ended"
 REMOVED = "The campaign was removed"
 TAKEN_OFF = "The post was taken off the schedule"
+POSTED_AGAIN = "You posted this clip again yourself"
 NO_SIGN_IN = "Nobody signed in to Content Rewards again in time"
 CANT_JOIN = "Content Rewards doesn't take this link"
 
@@ -182,6 +183,9 @@ class Links:
         post = urls.provider_row(d, sub)
         if post is not None and post["state"] == "removed":
             self._apply(d, row, "cancel", status_reason=TAKEN_OFF)
+            return
+        if post is not None and sub["origin"] == "watch" and post["campaign_id"] != campaign["id"]:
+            self._apply(d, row, "cancel", status_reason=POSTED_AGAIN)
             return
         due = posts.due_time(post, now=now).timestamp() if post is not None else now
         if not (post is not None and post["state"] == "published" and post["post_url"]):
@@ -623,7 +627,7 @@ def cancel_links(d: StateDB, item_id: int, why: str) -> None:
 
 
 def take_off(d: StateDB, item_id: int, why: str) -> int:
-    """Take one video's waiting posts off the schedule, and cancel its links
+    """Take one video's waiting campaign posts off the schedule, and cancel its links
     that didn't go in yet. Posts that are out, going out, or due within ten
     minutes stay. Returns how many couldn't be taken off yet: ask again."""
     from publish.errors import PostGone, PublishError
@@ -632,14 +636,10 @@ def take_off(d: StateDB, item_id: int, why: str) -> int:
     item = d.get_watch_item(int(item_id))
     if item is None:
         return 0
-    links = {(r["start_s"], r["end_s"], r["platform"])
-             for r in _item_links(d, item, *STATUSES)}
     cancel_links(d, item_id, why)
-    mine = [post for post, _clip in queue.watch_posts(d, item, _POST_STATES)
-            if queue.chosen_windows(item) or (post["start_s"], post["end_s"], post["platform"]) in links]
     left, soon = 0, posts.as_utc(None) + timedelta(minutes=KEEP_MINUTES)
     calls: dict[str, list] = {}
-    for post in mine:
+    for post in queue.campaign_posts(d, item, _POST_STATES):
         if post["state"] == "sending":
             left += 1           # nobody knows its number yet: the next pass takes it off
         elif post["state"] == "waiting_space" or (post["state"] == "failed" and post["retry_at"]):
@@ -683,8 +683,7 @@ def left(d: StateDB, watch_id: int) -> dict:
     links = 0
     for item in d.conn.execute("SELECT * FROM watch_items WHERE watch_id = ? AND clipto_campaign_id > 0 "
                                "AND clipto_state IN ('campaign', 'ended')", (int(watch_id),)).fetchall():
-        there = [p for p, _clip in queue.watch_posts(d, item, _POST_STATES)]
-        clips |= {int(p["clip_id"]) for p in there if _unsent(p)}
+        clips |= {int(p["clip_id"]) for p in queue.campaign_posts(d, item, _POST_STATES) if _unsent(p)}
         for row in _item_links(d, item, *WAITING, "ready", "sending"):
             post = urls.provider_row(d, dict(row))
             if row["status"] in WAITING and (post is None or not (_unsent(post) or post["state"] == "published")):

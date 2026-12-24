@@ -16,7 +16,7 @@ import pytest
 
 pytest.importorskip("requests")
 from campaign_fake import FakePublisher, clip, link
-from clipto_rig import Ended, FakeBridge, Rig
+from clipto_rig import CampaignPublisher, Ended, FakeBridge, Rig
 from fakes.content_rewards_standin import READ, ContentRewards, Refusal
 
 from campaigns import content_rewards as cr
@@ -64,7 +64,7 @@ def test_every_post_of_a_video_gets_its_own_link_in(rig):
     for n, one in enumerate(clips):
         for platform in ("youtube", "tiktok"):
             urls.append(link(platform, n + 1))
-            FakePublisher(rig.db).publish(one, [platform], state="published", url=urls[-1])
+            CampaignPublisher(rig.db).publish(one, [platform], state="published", url=urls[-1])
     rig.look()
     for url in urls:
         went_in(rig, url)
@@ -85,7 +85,7 @@ def test_the_same_link_in_another_row_is_not_sent_again(rig):
     url = rig.post(campaign)
     rig.look()
     _item, (again,) = rig.video(rig.campaign("Example Two"))
-    FakePublisher(rig.db).publish(again, ["youtube"], state="published", url=url)
+    CampaignPublisher(rig.db).publish(again, ["youtube"], state="published", url=url)
     rig.look(3)
     assert rig.server.in_it(url) == 1 and rig.server.called("create_my_submission") == 1
     assert rig.rows()[-1]["status"] == "cancelled"
@@ -687,7 +687,7 @@ def test_how_often_a_decision_is_asked_for(rig):
 def test_with_the_switch_off_what_is_left_goes_in_and_then_nothing_is_asked(rig):
     url = rig.post(rig.campaign())
     _item, (waiting,) = rig.video(1)
-    later = FakePublisher(rig.db)
+    later = CampaignPublisher(rig.db)
     later.publish(waiting, ["youtube"])
     rig.links._attach(rig.db)
     rig.db.conn.execute("UPDATE watches SET clipto = '', clipto_stopping = 1")

@@ -89,6 +89,8 @@ Clips you have stay in your Library.
 
 ## Good to know
 
+- Clips you post yourself are yours. Clips Kitty doesn't put their links in a
+  campaign, and never takes them off your schedule.
 - A campaign site can close an account when it doesn't like that a program
   does the work. That is between you and the site.
 - Your sign-in stays on this PC, in a folder that is never part of a report.

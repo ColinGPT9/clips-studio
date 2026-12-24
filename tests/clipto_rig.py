@@ -22,6 +22,22 @@ class Ended(BaseException):
     """The engine is ended right here."""
 
 
+def made_for_campaign(db, clip: int) -> None:
+    """Mark a clip's posts as its campaign's own, as the campaign's send does."""
+    db.conn.execute("UPDATE clip_publishes SET campaign_id = (SELECT clipto_campaign_id FROM watch_items w "
+                    "WHERE w.video_id = clip_publishes.video_id) WHERE clip_id = ?", (clip,))
+    db.conn.commit()
+
+
+class CampaignPublisher(FakePublisher):
+    """The campaign's own send."""
+
+    def publish(self, clip_id: int, platforms, **kw) -> str:
+        sent = super().publish(clip_id, platforms, **kw)
+        made_for_campaign(self.db, clip_id)
+        return sent
+
+
 class FakeBridge:
     """The background browser: what submit_page answers, in order; the last
     one stays. A callable runs, and gives the answer."""
@@ -89,7 +105,7 @@ class Rig:
         """A clip that is live, and its link."""
         _item, (clip,) = self.video(campaign)
         url = link(platform, self.videos)
-        FakePublisher(self.db).publish(clip, [platform], state="published", url=url)
+        CampaignPublisher(self.db).publish(clip, [platform], state="published", url=url)
         return url
 
     def look(self, times: int = 1, *, apart: float = 5) -> None:
