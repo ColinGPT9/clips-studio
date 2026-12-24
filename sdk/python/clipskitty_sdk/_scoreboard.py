@@ -24,13 +24,13 @@ _DOTS = {
     "8": "01110 10001 10001 01110 10001 10001 01110", "9": "01110 10001 10001 01111 00001 00010 01100",
     "/": "00001 00001 00010 00100 01000 10000 10000", ":": "0 1 0 0 0 1 0",
 }
-# The board in dots: where each text starts, and how wide its region is.
-_WIDE, _HIGH = 144, 11
-_PLACES = {"left": (1, 16), "right": (24, 16), "kills/deaths/assists": (47, 59), "clock": (110, 30)}
+# The board in dots: where each text starts, and how wide its region is. A team's score has room for three digits.
+_WIDE, _HIGH = 162, 11
+_PLACES = {"left": (1, 23), "right": (32, 23), "kills/deaths/assists": (65, 59), "clock": (128, 30)}
 _DOT = 1.6 / 1920  # how wide a dot is, as a part of a video's width: digits 12 pixels high at 1080p
 _FINE = 3  # pixels a dot, so that strokes can be wider than one dot
 PLACE = (0.6, 0.02)  # where the board is, as parts of the picture, when the script doesn't say
-NUMBERS = ("kills", "deaths", "assists", "left", "right")
+NUMBERS = {"kills": 99, "deaths": 99, "assists": 99, "left": 999, "right": 999}  # and the highest the board has room for
 _DARK = {"plate": (12, 18, 24, 205), "text": (240, 240, 236, 255), "left": (80, 160, 230, 255), "right": (225, 70, 70, 255),
          "sky": ("0x203a20", "0x46543a")}
 _BRIGHT = {"plate": (236, 238, 240, 225), "text": (24, 26, 30, 255), "left": (20, 60, 150, 255), "right": (150, 20, 20, 255),
@@ -83,6 +83,8 @@ def _pictures(script, seconds: float, clock, colours: dict, decoys: bool):
                 shown = what == "show"
             else:
                 values[what] += int(more[0]) if more else 1
+                if values[what] > NUMBERS[what]:
+                    raise ValueError(f'"{what}" is {values[what]} at {t:g} seconds, and the test scoreboard has room for {NUMBERS[what]} at most')
         texts = [(_PLACES[name][0], 0, str(values[name]), colours[name]) for name in ("left", "right")]
         kda = "/".join(str(values[name]) for name in ("kills", "deaths", "assists"))
         texts.append((_PLACES["kills/deaths/assists"][0], 0, kda, colours["text"]))

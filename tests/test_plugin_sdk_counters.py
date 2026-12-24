@@ -14,6 +14,7 @@ import subprocess
 import sys
 import time
 import tracemalloc
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -91,10 +92,69 @@ def test_a_board_somewhere_else_is_found(tmp_path, drawn):
     assert board.clock(20) == 80
 
 
+def test_a_place_that_shows_a_part_of_a_number_counts_for_nothing():
+    """A box that begins between the digits of 12 reads a clear 2 in every look. The places beside it show the 12."""
+    def read(*values):
+        return (0.0 if None in values else 1.0, [None if v is None else ((v,), 1.0) for v in values])
+
+    assert counters._whole([read(2, 3, 4, 4), read(12, 13, 14, 14), read(1, 1, 1, 1)]) == [0.0, 1.0, 0.0]
+    assert counters._whole([read(9, 9, 9, 9), read(9, 9, 19, 19)]) == [0.0, 1.0]  # cut off only from the tenth on
+    assert counters._whole([read(2, 3, 4, 4), read(2, 3, 4, 4), read(None, None, None, None)]) == [1.0, 1.0, 0.0]
+    assert counters._whole([read(12, 12, 12), read(5, 5, 5)]) == [1.0, 1.0]  # another number is no part
+
+
+def test_the_numbers_of_a_board_have_one_size():
+    """The word beside a score reads as a digit at one size, where another number can't be read at all."""
+    kda = [0, 0, 1, 1, 0, 1, 1, 1, 0.2, 1, 1]
+    left = [0, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0]
+    right = [0, 0, 0.9, 0, 0, 0, 1, 0, 0, 0, 0]  # the word, four sizes away
+    assert counters._together({"kda": kda, "left": left, "right": right}) == {"kda": 2, "left": 2, "right": 2}
+    # A number that isn't clear at that size, but is just beside it. Further away it is not looked for.
+    assert counters._together({"kda": [0, 0, 0, 0, 1, 0, 0, 1, 1, 0, 0], "left": left, "gold": left})["kda"] == 4
+    assert counters._together({"kda": [0] * 7 + [1, 1, 0, 0], "left": left, "gold": left})["kda"] < 7
+
+
+@pytest.mark.parametrize("at, rows, reads", [
+    (2, (13, 27), lambda real: 5),  # the small "s" of "vs" is always there and always a 5
+    (6, (9, 31), lambda real: real % 10),  # the box begins between the two digits
+], ids=["a word beside it", "half of the number"])
+def test_what_reads_best_at_a_moved_place_can_be_the_wrong_thing(monkeypatch, at, rows, reads):
+    """The score, 11 to 14, reads in 19 of 20 looks at its own place, and something else reads in all of them at another."""
+    layout = counters.Layout("two scores", clock="0.5,0,0.05,0.05", numbers={"left": "0.4,0,0.05,0.05", "right": "0.6,0,0.05,0.05"})
+    places = [{name: _digits.Box(place, 0, 40, 20) for name in layout.numbers} for place in range(15)]
+    looks = [[(name, i) for _ in places for name in layout.numbers] for i in range(80)]
+
+    def settle(box, name, looks, digits):
+        fits = {("left", 7): ((9, 31), 0.95), ("right", 7): ((9, 31), 0.95), ("right", at): (rows, 1.0)}.get((name, box.x))
+        return (replace(box, rows=fits[0]), fits[1]) if fits else (box, 0.0)
+
+    def read_number(look, box, parts):
+        name, i = look
+        real = 11 + i // 20
+        return ((reads(real) if (name, box.x) == ("right", at) else real,), 1.0)
+
+    monkeypatch.setattr(counters, "settle", settle)
+    monkeypatch.setattr(counters, "read_number", read_number)
+    clock = _digits.Teacher(_digits.Box(0, 0, 40, 20, rows=(9, 31)), 5, 80, [[i // 2 for i in range(80)]])
+    watch = counters._Watch(None, (0.0, 0.8))
+    monkeypatch.setattr(watch, "check", lambda: None)
+    sight = counters._numbers(layout, places, [clock], [looks], 0, watch)
+    assert {name: box.x for name, box in sight.boxes.items()} == {"left": 7, "right": 7}
+
+
 def test_a_seven_is_no_slash(tmp_path):
     board = _read(tmp_path, [(8, "kills", 6), (20, "kills"), (28, "deaths", 7), (36, "assists", 17), (44, "kills")], size=(1280, 720))
     assert _changes(board) == [(8, "kills", 0, 6), (20, "kills", 6, 7), (28, "deaths", 0, 7), (36, "assists", 0, 17),
                                (44, "kills", 7, 8)]
+
+
+def test_a_score_over_99_is_read_whole(tmp_path):
+    """The hundredth point is a third digit: 95, 99, 101, 112, 120 are no 9 and no 10, 11 and 12."""
+    script = [(1, "left", 95), (12, "left", 4), (20, "left", 2), (28, "left"), (36, "left", 10), (44, "left", 8), (30, "right", 125)]
+    board = _read(tmp_path, script, layouts=testing.COUNTER_LAYOUT)
+    assert board.why == "" and [(c.t, c.after) for c in board.changes if c.name == "left" and c.t > 5] == [
+        (12, 99), (20, 101), (28, 102), (36, 112), (44, 120)]
+    assert board.value("right", 40) == 125
 
 
 def test_a_covered_board_and_a_second_game(tmp_path):
@@ -385,6 +445,45 @@ def test_a_score_that_is_hard_to_read_says_so():
     assert counters._board([i // 2 for i in range(400)], looks, 2.0).why == counters.HARD
 
 
+def test_a_score_that_leaves_its_place_for_good_says_from_when_on():
+    """The streamer changes the scene, and the score is somewhere else from then on."""
+    def why(looks, gone):
+        return counters._board([i // 2 for i in range(looks)] + [None] * gone, {"n": [(1, 1.0)] * (looks + gone)}, 2.0).why
+
+    assert why(1500, 240) == "The score was not at this place any more after 12 min, so nothing was read from there on"
+    assert why(1500, 100) == ""  # the last words of a stream, after the game
+    hard = counters._board([i // 2 for i in range(400)] + [None] * 200, {"n": [None if i % 5 == 0 else (1, 1.0) for i in range(600)]}, 2.0)
+    assert hard.why.startswith(counters.HARD + ". The score was not at this place any more after 3 min")
+
+
+def test_points_all_the_time_for_ten_hours():
+    """A point every second: read as they are, soon, and in little memory."""
+    looks = {name: [(i // 2, 1.0) for i in range(72000)] for name in ("home", "guests")}
+    clock = [i // 2 for i in range(72000)]
+    tracemalloc.start()
+    try:
+        began = time.monotonic()
+        board = counters._board(clock, looks, 2.0)
+        took, most = time.monotonic() - began, tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    assert len(board.changes) == 2 * 35999 and board.why == ""
+    assert took < 60 and most < 100e6, f"{took:.0f} s, {most / 1e6:.0f} MB"
+
+
+def test_a_number_whose_readings_do_not_go_up_is_not_told():
+    """Too fast to be seen twice, or misread: more than a few readings that can't be true, and `why` says it."""
+    clock, right = [600 + i // 2 for i in range(400)], [(i // 100, 1.0) for i in range(400)]
+    assert counters._board(clock, {"n": [(i // 2, 1.0) for i in range(400)]}, 2.0).why == ""  # one a second is slow enough
+    fast = counters._board(clock, {"n": [(i, 1.0) for i in range(400)], "m": right}, 2.0)  # two a second: none is seen twice
+    assert fast.why == "These numbers couldn't be read: n" and fast.value("n", 50) is None
+    assert {change.name for change in fast.changes} == {"m"}
+    alone = counters._board(clock, {"n": [(i, 1.0) for i in range(400)]}, 2.0)
+    assert (alone.found, alone.why, alone.changes) == (False, counters.NO_NUMBERS, [])
+    some = counters._board(clock, {"n": [(7 if i % 5 == 0 else i // 100, 1.0) for i in range(400)]}, 2.0)
+    assert some.why == counters.FAST and [c.after for c in some.changes] == [1, 2, 3]
+
+
 def test_a_clock_that_is_no_game_clock_counts_for_nothing():
     looks = {"n": [(1, 1.0)] * 40}
     assert not counters._board([None] * 40, looks, 2.0).found
@@ -532,6 +631,9 @@ def test_counter_video_says_what_a_script_may_hold(tmp_path):
     for line in ((5, "gold"), (5,), (5, "kills", 1, 2)):
         with pytest.raises(ValueError, match="a line of the script is"):
             testing.counter_video(tmp_path, [line], seconds=5)
+    for what, most in (("left", 999), ("kills", 99)):  # what the board has no room for is not drawn cut off
+        with pytest.raises(ValueError, match=f'"{what}" is {most + 1} at 2 seconds, and the test scoreboard has room for {most} at most'):
+            testing.counter_video(tmp_path, [(1, what, most), (2, what)], seconds=5)
     (tmp_path / "plugin").mkdir()
     (tmp_path / "plugin" / "clipskitty.yaml").write_text("id: a/b\n", encoding="utf-8")
     with pytest.raises(ValueError, match="inside a plugin's folder"):
