@@ -1067,36 +1067,55 @@ def test_cuts_that_leave_nothing_are_all_taken_back_and_asked_again(desk):
 
 
 def test_a_stretch_they_want_to_keep_is_not_cut(desk):
-    """The model's own second look, before anything changes."""
+    """The part the message names is read once, before anything changes."""
     looks = []
 
-    def meant(message, asked_back, span):
-        looks.append((message, asked_back, span))
-        return span[0] != 4
+    def meant(*asked):
+        looks.append(asked)
+        return True, 4, 9
 
     keep, a, b = (("cut_out", args) for args in ({"from": 4, "to": 9}, {"to": 4}, {"from": -11}))
     edits, screen = desk()
     out, asked = chat([say(keep), say(a, b)], edits.call, message="keep only 4 to 9", meant=meant)
     assert out["reply"] == "Cut out 0-4, 9-20 s.\nThe video is now 5 s long. It was 20 s." and pieces(screen) == [(0, 5)]
-    assert looks == [("keep only 4 to 9", "", span) for span in ((4, 9, 20), (0, 4, 20), (9, 20, 20))]
-    assert "They did not ask for 4 to 9 s to go." in str(asked[1])
+    assert looks == [("keep only 4 to 9", "", 20)] and chat_tools.KEEP_IT.format(a=4, b=9) in str(asked[1])
     edits.close()
     edits, screen = desk()
     out, _ = chat([say(keep), say(text="I cut it.")], edits.call, message="keep only 4 to 9", meant=meant)
     assert out["reply"] == chat_tools.NOT_MEANT_PLAIN and screen.rev == 0
     # An answer that can't be read, and a failed look, hold nothing back.
     for look in (lambda *a: None, lambda *a: 1 / 0):
-        edits.call("edit_undo", {})
         edits.close()
         edits, screen = desk()
         assert chat([say(keep)], edits.call, meant=look)[0]["reply"].startswith("Cut out 4-9 s.")
 
 
-@pytest.mark.parametrize(("answer", "right"), [('{"stretch": "gone"}', True), ('{"stretch":"stays"}', False), ("hm", None)])
-def test_the_question_before_a_cut(answer, right):
+def test_the_other_side_of_the_cut_is_not_cut(desk):
+    """"Chop off the last 5 seconds" came as 0 to 15 of 20."""
+    edits, screen = desk()
+    out, asked = chat([say(("cut_out", {"to": 15})), say(("cut_out", {"from": 15}))], edits.call,
+                      message="chop off the last 5 seconds", meant=lambda *a: (False, 15, 20))
+    assert out["reply"] == "Cut out 15-20 s.\nThe video is now 15 s long. It was 20 s." and pieces(screen) == [(0, 15)]
+    assert chat_tools.NOT_MEANT.format(a=15, b=20) in str(asked[1])
+
+
+@pytest.mark.parametrize(("named", "cut", "wrong"), [
+    ((True, 4, 9), (4, 9), True), ((True, 4, 9), (0, 9), True), ((True, 4, 9), (6, 7), True), ((True, 4, 9), (0, 4.1), False),
+    ((True, 4, 9), (9, 20), False), ((False, 15, 20), (0, 15), True), ((False, 0, 3), (3, 20), True), ((False, 4, 9), (4, 9), False),
+    ((False, 5, 8), (12, 14), False), ((False, 5, 14), (5, 8), False)])
+def test_which_cut_is_on_the_wrong_side(named, cut, wrong):
+    assert agent.wrong_side(named, *cut) is wrong
+
+
+@pytest.mark.parametrize(("answer", "named"), [
+    ('{"says": "keep", "from": 4, "to": 9}', (True, 4, 9)), ('{"says": "cut", "from": 15, "to": 99}', (False, 15, 20)),
+    ('{"says": "cut", "from": 0, "to": 20}', None), ('{"says": "keep", "from": 0, "to": 0}', None),
+    ('{"says": "keep", "from": 9}', None), ('{"says": 4', None), ("hm", None), (None, None)])
+def test_the_question_before_a_cut(answer, named):
     got = []
-    assert agent.cut_meant("4 to 9", "Which part should go?", (4, 9.123, 20), lambda p, shape: got.append(p) or answer) is right
-    assert "Which part should go?" in got[0][1]["content"] and "runs from 0 to 20 s. The stretch to delete: 4 to 9.12 s." in got[0][1]["content"]
+    assert agent.cut_named("4 to 9", "Which part should go?", 20, lambda p, shape: got.append(p) or answer) == named
+    asked = got[0][1]["content"]
+    assert "Which part should go?" in asked and asked.endswith("4 to 9\nThe video runs from 0 to 20 s.")
 
 
 def test_a_stretch_that_was_refused_is_told_beside_one_that_was_cut(desk):
