@@ -401,14 +401,15 @@ With a clip open in the editor, ask **AI Chat** for an animation ("add a lower t
 
 With a project open on the Editor page, you can ask **AI Chat** for simple edits, and they show in the editor at once:
 
-- **Cut:** "cut the first 3 seconds", "delete from 10 to 15 seconds", "cut everything after 20 seconds", "split it at 10 seconds".
+- **Cut:** "cut the first 3 seconds", "delete from 10 to 15 seconds", "cut everything after 20 seconds", "cut out 5 to 8 and 12 to 14", "keep only 4 to 9". "Cut 10 to 15" takes that stretch out and keeps the rest. The times always mean the video as it is when you ask, also for the second stretch. A cut is made whole or not at all.
 - **Speed and sound:** "make it 1.5x faster", "turn the volume down to 50%", "mute it".
 - **Titles:** "add a title that says LETS GO at the start". A title never makes the video longer: one that would run past the end is made shorter or moved back.
 - **Undo:** "undo that" takes back everything the last changing reply did. If you changed something yourself since, it does nothing and tells you to press **Ctrl+Z** in the editor.
 
-The reply lists what really changed in the project ("Cut out 0-3 s. The video is now 18.9 s long."), so when you asked for two things and only one is listed, ask for the other again. Every reply that edited the project ends with how to take it back: **Ctrl+Z**, once or several times. Captions and the game, webcam and overlay pieces of a gaming clip stay in step with a cut, as when you cut by hand.
+The reply lists what really changed in the project ("Cut out 0-3 s. The video is now 18.9 s long."), so when you asked for two things and only one is listed, ask for the other again. Every reply that edited the project ends with how to take it back: **Ctrl+Z**, once or several times. Captions and the game, webcam and overlay pieces of a gaming clip stay in step with a cut or a new speed.
 
 - Say exactly what you want, with times. "Make it better" gets a question back. A small AI model still gets an ask wrong now and then, so look at the result.
+- To split the video without cutting anything out, put the playhead there in the editor and press **Ctrl+B**: AI Chat doesn't do that one.
 - Other settings, like effects, zoom or the look of the captions, are changed in the editor's own panels.
 - It edits only the video open in the editor, on the language tab that shows. Name another clip by its number and it tells you to open that one first.
 - **No cuts or speed changes when something would be left behind.** A title later in the video, an animation, a voice-over or a dub stays where it is when the picture under it is cut, also by hand. If the project has one, AI Chat says so instead of cutting. You can still make the cut by hand in the editor. So ask for cuts first, and titles and animations after.

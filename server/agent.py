@@ -285,18 +285,17 @@ EDIT_CLAIM = re.compile(
     re.IGNORECASE)
 # One look back after an edit, with what the app sees in the project: half of
 # "cut the first 3 seconds and mute it" was left out about one time in two.
-# Never for a second cut: the times have moved, and gemma4:e4b then cut the
-# same stretch again, further on (CUT_MADE).
+# A stretch it cuts again is no change (chat_tools.py CUT_ALREADY), and the new
+# length is left out: its times are still the ones the person asked in.
 # What the model writes after it is never shown.
-DONE_NOTE = ("Done in the editor so far: {done} If their last message asked for something more that is not in this list, or "
-             "a stretch was only split and should be gone, call the tools for that now. Never do anything they did not "
+DONE_NOTE = ("Done in the editor so far: {done} If their last message asked for something more that is not in this list, "
+             "call the tools for that now. Never do anything they did not "
              "ask for, and nothing twice. If it is all done, answer: Done.")
-CUT_MADE = "Nothing to change: the cut is already made and the times have moved. Do only what is no cut, or answer: Done."
-SPLIT_NOTE = ("You only split the video, nothing was removed. If they asked for a cut, call clips_remove now for the piece "
-              "between. If they only asked for a split, answer: Done.")
-# "Cut the first 3 seconds and mute it": split and muted, the piece forgotten.
-NOT_REMOVED = (" The video was split, but nothing was removed. If they asked for a cut, call clips_remove now for that "
-               "piece, and do what else they asked for the whole video.")
+# "Split it at 10": there is no tool for it, and the model is told what to say
+# (chat_tools.py LINE_SPLIT). A reply with that key in it gets these words.
+SPLIT_KEY = re.compile(r"\bctrl\s*\+\s*b\b", re.IGNORECASE)
+SPLIT_BY_HAND = ("AI Chat can't split the video without cutting something out. In the editor, put the playhead where you want "
+                 "the split and press Ctrl+B.")
 # gemma4:e4b asks for "the clip's ID" about one time in ten, with the one video
 # they can mean open in front of them.
 WHICH_NUDGE = ("They mean the whole video open in the editor; you have its pieces. If they said what to change, do it "
@@ -657,12 +656,12 @@ CHECK_PART = ("One tool changed something, but another was refused, so part of w
 
 def edits_refused(steps: list[dict]) -> list[str]:
     """What was refused in this reply and not done after all: no later call
-    of the same tool worked, nor a removal after a refused split."""
+    of the same tool worked. A stretch that was refused is always told: the
+    cut after it may be the other one they asked for."""
     out = []
     for i, s in enumerate(steps):
         worked = {t.get("tool") for t in steps[i + 1:] if _changed(t)}
-        if _refused(s) and s.get("tool") not in worked and not (
-                s.get("tool") == "clips_split" and "clips_remove" in worked):
+        if _refused(s) and (s.get("tool") == "cut_out" or s.get("tool") not in worked):
             text = str(s.get("result") or "").strip()
             if worked and text.startswith("There is no tool called"):       # a wrong name, then the right one
                 continue
@@ -682,6 +681,13 @@ def edit_reply(steps: list[dict], editing, *more: str) -> dict:
     said = [*lines, *({"text": x, "values": {}} for x in dict.fromkeys([*own, *edits_refused(steps), *more]) if x)]
     said = said or [{"text": NOTHING_CHANGED_LINE, "values": {}}]
     return {"reply": "\n".join(filled(x) for x in said), "said": said}
+
+
+def done_so_far(steps: list[dict], editing) -> str:
+    """edit_reply for the model: without the video's new length."""
+    from kitty_editor.chat_tools import LENGTH, filled
+
+    return "\n".join(filled(x) for x in edit_reply(steps, editing)["said"] if x["text"] != LENGTH)
 
 
 def without_claims(text: str, editing: bool = False) -> str:
@@ -1299,7 +1305,7 @@ def _exchange(messages: list[dict], specs: list[dict], call_tool, ask, model_nam
     steps: list[dict] = []
     plan: dict | None = None
     nudged = checked = acted = False
-    judged = which_nudged = retried = told = cut_made = False
+    judged = which_nudged = retried = told = False
     edits = editing is not None
     first_words = ""            # the reply before one of the app's notes
     wants = None
@@ -1360,21 +1366,20 @@ def _exchange(messages: list[dict], specs: list[dict], call_tool, ask, model_nam
             first_words = ""
         else:
             if edits and any(s.get("tool") in editing.names for s in steps):
-                done = edit_reply(steps, editing)["reply"]
                 if not told and changed_something(steps) and not edits_refused(steps):
                     told = True
-                    cut_made = any(s.get("tool") == "clips_remove" and _changed(s) for s in steps)
                     entry["action"] = "done_note"
                     log_turn(log_dir, entry)
-                    ran = {s.get("tool") for s in steps if _changed(s)}
-                    note = SPLIT_NOTE if ran == {"clips_split"} else DONE_NOTE.format(done=done)
-                    if "clips_split" in ran and "clips_remove" not in ran and note != SPLIT_NOTE:
-                        note += NOT_REMOVED
-                    messages.append({"role": "user", "content": note})
+                    messages.append({"role": "user", "content": DONE_NOTE.format(done=done_so_far(steps, editing))})
                     continue
                 entry["action"] = "edit_reply"
                 log_turn(log_dir, entry)
                 return ended()
+            if edits and not changed_something(steps) and plan is None and SPLIT_KEY.search(text):
+                entry["action"] = "split_by_hand"
+                log_turn(log_dir, entry)
+                return {"reply": SPLIT_BY_HAND, "said": [{"text": SPLIT_BY_HAND, "values": {}}], "steps": steps,
+                        "plan": None, "model": model_name}
             if edits and not which_nudged and not changed_something(steps) and _ASKS_WHICH.search(text):
                 which_nudged = True
                 first_words = text
@@ -1470,8 +1475,6 @@ def _exchange(messages: list[dict], specs: list[dict], call_tool, ask, model_nam
                 # The same call, refused earlier in this reply: never a second
                 # render with the same answer (review:anim R2, A7).
                 result, structured = SAME_REFUSED + seen, None
-            elif cut_made and name in ("clips_split", "clips_remove"):
-                result, structured = CUT_MADE, None
             else:
                 result, structured = guarded_call(name, args, call_tool)
                 if name not in READ_ONLY and _NOTHING_CHANGED.match(str(result or "").strip()):

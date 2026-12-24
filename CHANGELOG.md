@@ -12,8 +12,8 @@ fixed were often broken in a way that only showed up on somebody else's machine.
 
 ### Added
 
-- **AI Chat can edit the project open in the editor.** Ask it to cut, split, change the speed or the
-  volume, mute, or add a title ("cut the first 3 seconds"), and it happens in the editor at once with
+- **AI Chat can edit the project open in the editor.** Ask it to cut out a stretch, change the speed or
+  the volume, mute, or add a title ("cut the first 3 seconds"), and it happens in the editor at once with
   the editor's own tools; Ctrl+Z or "undo that" takes it back. It says so instead of cutting when a
   title, animation, voice-over or dub would be left behind.
 

@@ -6,14 +6,19 @@ editor's own MCP server (Concat's, as it is).
     here, which stands where that server expects the window -> the live
     bridge (kitty_editor/live.py) -> the editor's window
 
-Nothing about a tool is written down here: names, descriptions and
-parameters come from the live tools/list, and the server makes each edit.
-Clips Kitty only starts it, chooses which tools AI Chat offers (NAMES) and
-which settings of clip_update (SOUND), fills in the project's path (the model
-never sees or writes it) and says what happened: the model gets a short
-answer to each call, and the person the app's own account of the project
-before and after (Window.lines), never the model's. "Undo that" is done by
-the app too: the model is not offered edit_undo.
+Names, descriptions and parameters come from the live tools/list, and the
+server makes each edit. Clips Kitty only starts it, chooses which tools AI
+Chat offers (NAMES) and which settings of clip_update (SOUND), fills in the
+project's path (the model never sees or writes it) and says what happened: the
+model gets a short answer to each call, and the person the app's own account
+of the project before and after (Window.lines), never the model's. "Undo that"
+is done by the app too: the model is not offered edit_undo.
+
+One tool is the app's own: cut_out (CUT_TOOL), a stretch in seconds. The app
+makes the editor's clips_split and clips_remove calls for it (Edits.cut_out):
+a small model that split and removed by itself took out the wrong part about
+one time in three. Its times always mean the video as it was when the person
+asked, and it is made whole or not at all.
 
 The Relay listens on 127.0.0.1 with a token made for one message and given
 only to that one process, takes one connection and answers four calls. So
@@ -39,27 +44,44 @@ import re
 import secrets
 import socket
 import threading
+import time
 from pathlib import Path
 
-from kitty_editor import automation, live, ops, registry
+from kitty_editor import automation, chat_captions, live, ops, registry
 from kitty_editor import doc as docs
 from kitty_editor.sections import MAIN_ROLES, ROLE, VOICE_ROLES
 
 # The tools AI Chat offers, in this order: those gemma4:e4b gets right. One
-# the editor no longer has is simply not offered.
+# the editor no longer has is simply not offered; CUT needs SPLIT and REMOVE.
 SPLIT, REMOVE, SPEED, UPDATE, UNDO = "clips_split", "clips_remove", "clip_speed", "clip_update", "edit_undo"
 TITLE = "title_add"
-NAMES = (SPLIT, REMOVE, UPDATE, SPEED, TITLE)
+CUT = "cut_out"
+NAMES = (CUT, UPDATE, SPEED, TITLE)
 # The settings of clip_update it offers. The editor stores an effect name that
 # doesn't exist, and gemma4:e4b makes them up ("black_and_white").
 SOUND = ("volume", "muted")
 VOLUME_TOP = 4.0                # 400%: the editor itself takes any number
 SPEEDS = (0.0625, 16.0)         # clip_speed's own range; the editor moves others into it silently
-CUTS = (SPLIT, REMOVE, SPEED)
 READ = "timeline_read"          # asked by code, once a message; never offered
 CUT_OPS = ("splitClips", "removeClips", "setClipSpeed")
 # The commands those tools send: the relay passes on nothing else.
 OPS = (*CUT_OPS, "updateClip", "addTextClip")
+
+# The shortest piece the editor makes (concat-doc MIN_LEN, 1/60 s): a cut this
+# close to a join is made at the join.
+TOUCH = 1 / 60 + 0.0005
+BACK_TRIES = 4                  # a step taken back is tried again this often,
+BACK_WAIT = 0.5                 # this many seconds apart: a drag or a Save ends
+CUT_TOOL = {
+    "name": CUT,
+    "description": (
+        "Cuts one stretch out of the open video: what lies between from and to goes, the rest stays and closes up. "
+        "Both are seconds of the whole video as it was when the person asked, also after another cut. Leave out from "
+        "to cut from the start; leave out to to cut to the end. For two stretches call it twice. To keep only 10 to 15 "
+        "call it twice: once with to 10, once with from 15."),
+    "inputSchema": {"type": "object", "properties": {
+        "from": {"type": "number", "description": "Where the stretch that goes starts, in seconds."},
+        "to": {"type": "number", "description": "Where the stretch that goes ends, in seconds."}}, "required": []}}
 
 CALL_S = 90.0                   # one tool call, its changes and reads included
 AUTH_LIMIT = 4096               # the longest first line the relay reads
@@ -73,26 +95,32 @@ GONE = "The project isn't open in the editor any more, so nothing was changed."
 UNSURE = "The editor didn't answer in time. Look at the project before you ask again."
 HAND_UNDO = "The project was changed since. Press Ctrl+Z in the editor."
 NO_UNDO = "There is nothing more from AI Chat to take back. Press Ctrl+Z in the editor to go further back."
-WHOLE = ("That would delete the whole video. Split it at the start and the end of the stretch first, then remove "
-         "only the piece between.")
-WHOLE_PLAIN = "That would have deleted the whole video, so nothing was removed."
+WHOLE = "That would leave nothing of the video, so it wasn't cut."
+NOT_SECONDS = "from and to are seconds, as plain numbers."
+NOT_SECONDS_PLAIN = "The times to cut weren't clear, so nothing was cut."
+BEFORE_START = "Times count from the start of the video, which is {end} s long. Nothing was cut."
+BACKWARDS = "A stretch can't end at {b} s when it starts at {a} s, so it wasn't cut."
+CUT_PAST_END = "The video ends at {end} s, so nothing was cut from {a} s."
+TOO_SHORT = "From {a} to {b} s is shorter than one picture of the video, so it wasn't cut."
+HOLE = ("The video has an empty stretch between its pieces from {a} to {b} s, so AI Chat can't cut there. You can do it by "
+        "hand in the editor.")
+CUT_ALREADY = "Nothing to change: that stretch is cut out already."
+NOT_CUT_WHOLE = "Nothing was cut. {why}"
+BENT = ("The speed wasn't changed: the video plays at a changing speed there, and some captions would no longer fit it. You "
+        "can do it by hand in the editor.")
 NO_PIECE = "The piece to change wasn't found, so that change wasn't made."
-NOT_INSIDE = "The video can't be split at {at:g} s."
 NOT_TAKEN = "The editor didn't take that change."
 NOT_SOUND = ("AI Chat can't change that setting, only the volume and the sound on or off. The editor's own panel has the "
              "rest.")
 NOT_VOLUME = "The volume can be from 0 to 400%."
 NOT_SPEED = "The speed can be from 0.0625x to 16x."
-MOVED = ("A stretch is cut out already, so every time after it has moved. No more splits in this reply: do only what is no "
-         "cut, or answer: Done.")
-MOVED_PLAIN = "Only the cut above was made. Ask for the next one now, in the video's new times."
-NO_PIECES = "No piece was named, so nothing was removed."
 SAME = "Nothing to change: it is already so."
+PIECE_GONE = "Nothing to change: that piece is cut out."
 NO_PICTURE = "There is no video on this timeline to cut."
 UNREAD = "The change went in, but the editor didn't say how the project looks now. Look at it before you ask again."
 # What a step says in the chat instead of the tool's own data.
 SAID = "The change is in the editor."
-SAID_BY = {SPLIT: "The video was split.", REMOVE: "The piece was removed.", SPEED: "The speed was changed.",
+SAID_BY = {CUT: "The stretch was cut out.", SPEED: "The speed was changed.",
            TITLE: "The title was added."}
 SAID_UNDO = "It was taken back in the editor."
 
@@ -101,14 +129,12 @@ LINE_WHOLE = ('"It", "this" and "the video" mean the whole video open in the edi
               "clip or part. Its pieces are {ids}; the editing tools take those ids, never the clip's number.")
 LINE_EACH = " For its {what}, call the tool once for each of {ids}, all at once."
 LINE_TITLE = "A title: its words go in style.content, and it starts at 0 unless they say when. Never ask when or how long."
-LINE_CUT = ("\"Cut 10 to 15\" means that stretch goes and the rest stays. To cut or delete a stretch: clips_split at its start and again at its end (not needed at 0 or at the "
-            "video's end), then clips_remove only the video pieces inside the stretch, with ripple true. For two "
-            "stretches: all the splits first, then one clips_remove for the pieces of both. Every time "
-            "counts from the start of the whole video, never of a piece; read the new pieces' ids and times in each "
-            "result.")
+LINE_CUT = '"Cut 10 to 15" means that stretch goes and the rest stays.'
+LINE_SPLIT = ('Only splitting the video ("split it at 10") can\'t be done from here. Tell them: put the playhead there and '
+              "press Ctrl+B in the editor.")
 LINE_ASK = ('If they don\'t say what to change ("make it better"), ask one short question and change nothing.')
-LINE_NO_CUT = ("Cutting this video or changing its speed can't be done from here: {why} If they ask for that, tell "
-               "them so in one sentence and change nothing.")
+LINE_NO_SPEED = ("Changing this video's speed{sound} can't be done from here: it has too many pieces. They can do it by hand "
+                 "in the editor. If they ask for that, tell them so in one sentence and change nothing.")
 NOT_CUT = ("The cut or speed change wasn't made: the video has {what} that would no longer fit the picture, but you can "
            "do it by hand in the editor.")
 PAST_END = "The video ends at {end:g} s, so a title can't start at {start:g} s."
@@ -117,8 +143,6 @@ NO_WORDS_PLAIN = "The title had no words, so it wasn't added."
 # What the person reads: the project before and after, never the model's word.
 # The window says these in its own language (assistantChat.ts editSaid).
 CUT_OUT = "Cut out {what} s."
-CUT_SOME = "A piece of the video was cut out."
-TOOK_OUT = "Removed: {what}."
 SPLIT_AT = "Split at {what} s. Nothing was removed."
 LENGTH = "The video is now {now} s long. It was {was} s."
 SPEED_ALL = "The speed is now {to}x for the whole video."
@@ -135,7 +159,6 @@ WAS_SPEED = "The speed was already {to}x, so it wasn't changed."
 WAS_VOLUME = "The volume was already {to}%, so it wasn't changed."
 WAS_MUTED = {True: "The sound was already off.", False: "The sound was already on."}
 MOVED_IN = "It runs from {start:g} to {end:g} s, so the video doesn't get longer."
-TOO_MANY = "it has too many pieces. They can cut it by hand in the editor."
 OTHER_CLIP = ("They named another clip. Cuts, speed, volume and titles work only on the video open in the editor{open}. "
               "If they ask for one of those, say so, and that they can open the other clip in the editor first.")
 BUSY = ("AI Chat is still working on another message for the video open in the editor. If they ask for a cut, speed, "
@@ -300,8 +323,10 @@ class Window:
         self.same_ops: list[dict] = []
         self.cuts: list[tuple[float, float]] = []       # in the times of `first`
         self.splits: list[float] = []
-        self.took: list[str] = []
-        self.blurred = False    # the speed changed before a cut: its times are others
+        # Each cut (start, end, 0) and speed change (start, end, factor) of
+        # this reply, in the times the video had then.
+        self.bends: list[tuple[float, float, float]] = []
+        self.root: dict[str, str] = {}          # a piece a cut made -> the one the model knows
 
     def _read(self):
         snap = self.bridge.read(self.project_id, self.path)
@@ -340,7 +365,7 @@ class Window:
         command = self._checked(command)
         before, was, was_rev = mark(self.raw), self.view, self.rev
         try:
-            done = self.bridge.apply(self.project_id, self.path, command, rev=self.rev)
+            done = self.bridge.apply(self.project_id, self.path, self._with_captions(command), rev=self.rev)
             rev, created = done.rev_after, done.created_id
         except live.NotShown:
             raise No(GONE) from None
@@ -369,31 +394,117 @@ class Window:
         op = command["op"]
         self.landed_ops.append((command, created))
         if op == "setClipSpeed":
-            self.blurred = True
+            old, new = ({c["id"]: c for c in main_pieces(v)}.get(command["clipId"]) for v in (was, self.view))
+            if old and new and old["duration"] > 0:
+                self.bends.append((old["start"], _end(old), new["duration"] / old["duration"]))
         elif op == "splitClips":
             self.splits.append(self._then(float(command["time"]), True))
+            known = {c["id"] for c in main_pieces(was)}
+            parent = command["clipIds"][0]
+            for c in main_pieces(self.view):
+                if c["id"] not in known:
+                    self.root[c["id"]] = self.root.get(parent, parent)
         elif op == "removeClips":
-            named = command.get("clipIds") or ()
-            ours = [c for c in main_pieces(was) if c["id"] in named]
-            gone = [(self._then(c["start"], False), self._then(_end(c), True)) for c in ours]
+            gone = [c for c in main_pieces(was) if c["id"] in command["clipIds"]]
+            a, b = min(c["start"] for c in gone), max(_end(c) for c in gone)
             merged: list[tuple[float, float]] = []
-            for a, b in sorted([*self.cuts, *gone]):
-                if merged and a <= merged[-1][1] + 0.01:
-                    merged[-1] = (merged[-1][0], max(b, merged[-1][1]))
+            for x, y in sorted([*self.cuts, (self._then(a, False), self._then(b, True))]):
+                if merged and x <= merged[-1][1] + 0.01:
+                    merged[-1] = (merged[-1][0], max(y, merged[-1][1]))
                 else:
-                    merged.append((a, b))
+                    merged.append((x, y))
             self.cuts = merged
-            others = [c for c in _tab(was)["clips"] if c["id"] in named and c not in ours]
-            if others:
-                self.took.append(_named(others, was, self.languages))
+            self.bends.append((a, b, 0.0))
 
     def _then(self, at: float, end: bool) -> float:
-        """A time on the video as it is, in the times it had before this
-        reply's cuts (what the person asked in)."""
-        for a, b in self.cuts:
-            if a < at - 0.005 or (not end and a <= at + 0.005):
+        """A time on the video as it is, in the times it had when the person
+        asked. `end`: of a stretch that ends there, so what was cut out right
+        at that time is not in it."""
+        for a, b, factor in reversed(self.bends):
+            if factor:
+                stop = a + (b - a) * factor
+                at = at if at <= a else at + b - stop if at >= stop else a + (at - a) / factor
+            elif a < at - 0.005 or (not end and a <= at + 0.005):
                 at += b - a
         return at
+
+    def _now(self, at: float) -> float:
+        """A time the person asked in, on the video as it is now."""
+        for a, b, factor in self.bends:
+            at = at if at <= a else at + (b - a) * (factor - 1) if at >= b else a + (at - a) * factor
+        return at
+
+    def now_ids(self, clip_id) -> list[str]:
+        """The pieces a piece the model knows is now: a cut inside it left
+        two, and one at its start gave the rest a new id. None when all of it
+        is cut out; an id that is none of the video's pieces stays."""
+        now = [c["id"] for c in main_pieces(self.view) if self.root.get(c["id"], c["id"]) == clip_id]
+        return now if now or clip_id in {c["id"] for c in main_pieces(self.first)} else [clip_id]
+
+    # ---- a stretch to cut out
+
+    def stretch(self, start, end) -> tuple[float, float] | None:
+        """The stretch the model named, on the video as it is now, with
+        everything that would refuse it checked before anything is changed;
+        None when it is cut out already."""
+        pieces = main_pieces(self.view)
+        if not pieces:
+            raise No(NO_PICTURE)
+        whole = max(_end(c) for c in main_pieces(self.first))
+        a, b = _seconds(start, 0.0), _seconds(end, whole)
+        if a < 0 or b < 0:
+            raise No(BEFORE_START.format(end=_n(whole)))
+        if a >= whole - 0.001:
+            raise No(CUT_PAST_END.format(end=_n(whole), a=_n(a)))
+        if b <= a:
+            raise No(BACKWARDS.format(a=_n(a), b=_n(b)))
+        b = min(b, whole)
+        edges = [x for c in pieces for x in (c["start"], _end(c))]
+
+        def at(asked: float) -> float:
+            """At a join, when the editor could make no piece that short."""
+            now = self._now(asked)
+            near = min(edges, key=lambda x: abs(x - now))
+            return near if abs(near - now) < TOUCH else now
+
+        rate = (((self.raw.get("sequences") or {}).get(docs.showing(self.raw)) or {}).get("frame") or {}).get("rate")
+        rate = rate if isinstance(rate, dict) and rate.get("num") else {"num": 60, "den": 1}
+        a_now, b_now = at(a), at(b)
+        if b_now - a_now < max(TOUCH, (rate.get("den") or 1) / rate["num"] - 0.0005):
+            if any(x <= a + TOUCH and b <= y + TOUCH for x, y in self.cuts):
+                return None
+            raise No(TOO_SHORT.format(a=_n(a, 3), b=_n(b, 3)))
+        inside = [c for c in pieces if _end(c) > a_now + 0.001 and c["start"] < b_now - 0.001]
+        filled_s = sum(min(_end(c), b_now) - max(c["start"], a_now) for c in inside)
+        if filled_s < b_now - a_now - 0.01:
+            raise No(HOLE.format(a=_n(a), b=_n(b)))
+        if len(inside) == len(pieces) and a_now <= min(edges) + 0.001 and b_now >= max(edges) - 0.001:
+            raise No(WHOLE)
+        self._fits(max(edges) - (b_now - a_now))
+        return a_now, b_now
+
+    def over(self, at: float) -> str | None:
+        """The piece that plays on across `at`."""
+        return next((c["id"] for c in main_pieces(self.view) if c["start"] + 0.001 < at < _end(c) - 0.001), None)
+
+    def inside(self, a: float, b: float) -> list[str]:
+        return [c["id"] for c in main_pieces(self.view) if c["start"] >= a - 0.001 and _end(c) <= b + 0.001]
+
+    def take_back(self, to: int) -> None:
+        """The steps of this reply after the first `to`, all of them splits:
+        a cut that could not be finished. What refused it may refuse this too
+        (an open window, a drag), so it is tried again for a moment."""
+        rev, left = self.rev, BACK_TRIES
+        while len(self.trail) > to and not self.stopped:
+            rev, why, code = self._step_back(rev, self.trail[-1])
+            if why is None:
+                self.trail.pop(), self.landed_ops.pop(), self.splits.pop()
+                self._after(rev)
+                continue
+            left -= 1
+            if left < 1 or code not in (*live.WINDOW_REFUSALS, "busy"):
+                return
+            time.sleep(BACK_WAIT)
 
     def lines(self) -> list[dict]:
         """What this reply did to the project, as {"text", "values"}: read
@@ -417,14 +528,11 @@ class Window:
         if self.taken_back:
             say(SAID_UNDO)
         if self.cuts:
-            if self.blurred:
-                say(CUT_SOME)
-            else:
-                say(CUT_OUT, what=", ".join(f"{_n(a)}-{_n(b)}" for a, b in self.cuts))
-        if self.took:
-            say(TOOK_OUT, what=", ".join(self.took))
-        if self.splits and not self.cuts:
-            say(SPLIT_AT, what=", ".join(_n(t) for t in self.splits))
+            say(CUT_OUT, what=", ".join(f"{_n(a)}-{_n(b)}" for a, b in self.cuts))
+        # Only what a cut that failed could not take back.
+        left = [t for t in self.splits if not any(a - 0.02 <= t <= b + 0.02 for a, b in self.cuts)]
+        if left:
+            say(SPLIT_AT, what=", ".join(_n(t) for t in left))
         now, was = (max((_end(c) for c in some), default=0.0) for some in (pieces, before))
         for to in dict.fromkeys(float(c["speed"]) for c in ops_done if c["op"] == "setClipSpeed"):
             of([c for c in pieces if abs(c["speed"] - to) < 0.005], SPEED_ALL, SPEED_SOME, to=_n(to))
@@ -504,8 +612,6 @@ class Window:
             self.sound_only(command.get("patch"))
         if op == "setClipSpeed" and not _within(command.get("speed"), *SPEEDS):
             raise No(NOT_SPEED)
-        if op == "removeClips" and not command.get("clipIds"):
-            raise No(NO_PIECES)
         if op == "addTextClip" and not command.get("trackId"):
             command["above"] = True             # over the picture, as a title is
         if op == "addTextClip":
@@ -521,14 +627,35 @@ class Window:
                 ids = ", ".join(c["id"] for c in pieces[:IDS_LIMIT])
                 raise No(f"There is no piece {one}. The video's pieces are {ids}." if ids else NO_PICTURE,
                          NO_PIECE if ids else "")
-        ours = [c for c in pieces if c["id"] in named]
-        if op in ("removeClips", "setClipSpeed"):
-            # The video's pieces always close up, whatever the model sent: no
-            # black between them. Titles on a lane stay in place.
-            command["ripple"] = bool(ours)
-        if op in CUT_OPS and (ours or op != "removeClips"):
-            self._cut(op, command, named, ours, pieces)
+        if op in CUT_OPS:
+            ours = [c for c in pieces if c["id"] in named]
+            if not ours or len(ours) < len(named):
+                raise No(NO_PICTURE)
+            if op != "splitClips":
+                # The video's pieces always close up, whatever the model sent:
+                # no black between them.
+                command["ripple"] = True
+            self._cut(op, command, ours, pieces)
         return command
+
+    def _with_captions(self, command: dict) -> dict:
+        """What is sent for `command`: with the captions the editor would
+        leave behind (kitty_editor/chat_captions.py)."""
+        op, tab = command["op"], _tab(self.view)
+        if op not in ("removeClips", "setClipSpeed"):
+            return command
+        clips = chat_captions.exact(tab["clips"], self.raw)
+        if op == "removeClips":
+            sent = chat_captions.removed(command, clips)
+        else:
+            # The editor's own rule (concat-doc place.rs): the bottom lane
+            # takes the others along unless that is switched off.
+            sequence = (self.raw.get("sequences") or {}).get(tab["id"]) or {}
+            lane = next(c["trackId"] for c in clips if c["id"] == command["clipId"])
+            sent = chat_captions.sped(command, clips, bool(sequence.get("linkage", True)) and tab["tracks"][0]["id"] == lane)
+        if sent is not command:
+            ops.check(sent, kind="chat", roots=self.roots)
+        return sent
 
     @staticmethod
     def sound_only(patch) -> None:
@@ -557,42 +684,27 @@ class Window:
         command["start"], command["duration"] = start, end - start
         self.note = MOVED_IN.format(start=round(start, 2), end=round(end, 2))
 
-    def _cut(self, op: str, command: dict, named: list, ours: list, pieces: list) -> None:
+    def _cut(self, op: str, command: dict, ours: list, pieces: list) -> None:
         """A split, a remove or a speed change of the video, on the document
         as it is now: a title or an animation added earlier in the same reply
         counts too."""
-        if not pieces:
-            raise No(NO_PICTURE)
+        new_end = max(_end(c) for c in pieces)
+        if op == "removeClips":
+            if len(ours) == len(pieces):
+                raise No(WHOLE)
+            new_end -= sum(c["duration"] for c in ours)
+        elif op == "setClipSpeed":
+            new_end += sum(c["duration"] * ((c.get("speed") or 1.0) / command["speed"] - 1.0) for c in ours)
+        self._fits(new_end)
+        if op == "setClipSpeed" and chat_captions.bent(_tab(self.view)["clips"], ours[0]):
+            raise No(BENT)
+
+    def _fits(self, new_end: float) -> None:
+        """Whether everything but the pieces follows a cut or a speed change
+        that makes the video end at `new_end`."""
         left = loose(self.view)
         if left:
             raise No(NOT_CUT.format(what=_named(left, self.view, self.languages)))
-        if op == "splitClips" and self.cuts:
-            # gemma4:e4b goes on in the old times ("5 to 8 and 12 to 14" took
-            # out 15 to 17): the wrong stretch is worse than one cut fewer.
-            raise No(MOVED, MOVED_PLAIN)
-        end = new_end = max(_end(c) for c in pieces)
-        if op == "splitClips":
-            at = float(command.get("time") or 0.0)
-            inside = [c for c in _tab(self.view)["clips"] if c["id"] in named]
-            if not any(c["start"] < at < _end(c) for c in inside):
-                # Two splits asked for at once: the second names the piece as
-                # it was before the first. The time says which one is meant.
-                there = next((c["id"] for c in pieces if c["start"] < at < _end(c)), None)
-                if there is not None and all(c in pieces for c in inside):
-                    command["clipIds"] = [there]
-                    return
-                where = ", ".join(f"{c['id']} ({c['start']:g} to {round(_end(c), 2):g} s)" for c in inside)
-                raise No(f"{at:g} s is not inside {where}. Times count from the start of the whole video.",
-                         NOT_INSIDE.format(at=at))
-            return
-        if op == "removeClips":
-            if len(ours) == len(pieces):
-                raise No(WHOLE, WHOLE_PLAIN)
-            new_end = end - sum(c["duration"] for c in ours)
-        else:
-            speed = float(command.get("speed") or 0.0)
-            if speed > 0:
-                new_end = end + sum(c["duration"] * ((c.get("speed") or 1.0) / speed - 1.0) for c in ours)
         if any(_hook_title(c) and not c.get(docs.HEARD) and not c.get("kittyLookLink") and _end(c) > new_end + 0.05
                for c in _tab(self.view)["clips"]):
             raise No("The title at the start would then last longer than the video. Make the title shorter in the "
@@ -620,23 +732,9 @@ class Window:
         self.undone = True
         total, rev, why = len(trail), self.rev, None
         while trail and why is None:
-            try:
-                rev = self.bridge.undo(self.project_id, self.path, rev=rev).rev_after
-            except live.NotShown:
-                why = No(GONE)
-                continue
-            except live.Refused as e:
-                if e.code != "timeout":
-                    sentence = self._refusal(e)
-                    why = No(HAND_UNDO if e.code == "conflict" else sentence)
-                    continue
-                snap = self._look()
-                if snap is None or snap.rev == rev or mark(snap.raw) != trail[-1]:
-                    self.stopped = UNSURE
-                    why = Stop(UNSURE)
-                    continue
-                rev = snap.rev
-            trail.pop()
+            rev, why, _ = self._step_back(rev, trail[-1])
+            if why is None:
+                trail.pop()
         back = total - len(trail)
         if ours:
             self.trail = trail
@@ -652,6 +750,23 @@ class Window:
             raise why
         # Some of it: said as it is.
         self.landed = f"{back} of {total} steps were taken back. {why}"
+
+    def _step_back(self, rev: int, before: str) -> tuple[int, No | None, str]:
+        """The editor's own undo of one step, to the project hashed `before`:
+        (the revision after it, why it wasn't made, the refusal's code)."""
+        try:
+            return self.bridge.undo(self.project_id, self.path, rev=rev).rev_after, None, ""
+        except live.NotShown:
+            return rev, No(GONE), "gone"
+        except live.Refused as e:
+            if e.code != "timeout":
+                sentence = self._refusal(e)
+                return rev, No(HAND_UNDO if e.code == "conflict" else sentence), e.code
+            snap = self._look()
+            if snap is None or snap.rev == rev or mark(snap.raw) != before:
+                self.stopped = UNSURE
+                return rev, Stop(UNSURE), e.code
+            return snap.rev, None, ""
 
     # ---- the app's own tools in the same reply
 
@@ -689,6 +804,19 @@ class Window:
 
 def _n(value: float, digits: int = 2) -> str:
     return f"{round(value, digits):g}"
+
+
+def _seconds(value, default: float) -> float:
+    """A time the model gave; `default` when it left it out."""
+    if value is None or value == "":
+        return default
+    try:
+        at = float("nan") if isinstance(value, bool) else float(value)
+    except (TypeError, ValueError):
+        at = float("nan")
+    if not abs(at) < 1e7:
+        raise No(NOT_SECONDS, NOT_SECONDS_PLAIN)
+    return at
 
 
 def _within(value, low: float, high: float) -> bool:
@@ -877,20 +1005,17 @@ class Edits:
         ids = [c["id"] for c in main_pieces(view)]
         if not set(ids) <= {c.get("id") for c in timeline["clips"] if isinstance(c, dict)}:
             raise automation.EditorError("The timeline was not read as the project has it.")
-        names = [n for n in NAMES if n in have]
-        if SPLIT not in names or REMOVE not in names:
-            names = [n for n in names if n not in (SPLIT, REMOVE)]
+        names = [n for n in NAMES if n in have or (n == CUT and ids and SPLIT in have and REMOVE in have)]
         told = json.dumps({"duration": timeline.get("duration"), "clips": timeline["clips"]},
                           separators=(",", ":"), ensure_ascii=False)
-        why = ""
-        if len(told) > FACTS_LIMIT:
-            why = TOO_MANY
+        many = len(told) > FACTS_LIMIT
+        if many:
             told = json.dumps({"duration": timeline.get("duration")})
             if len(ids) > IDS_LIMIT:
                 names = [n for n in names if n != UPDATE]
-        if why or not ids:
-            names = [n for n in names if n not in CUTS]
-        tools = [without_path(have[n]) for n in names]
+        if many or not ids:
+            names = [n for n in names if n != SPEED]
+        tools = [copy.deepcopy(CUT_TOOL) if n == CUT else without_path(have[n]) for n in names]
         if not tools or None in tools:
             raise automation.EditorError("The editor's tools take no project path.")
         for tool in tools:
@@ -906,12 +1031,12 @@ class Edits:
                                            "volume" if UPDATE in names else "",
                                            "mute (muted true)" if UPDATE in names else "") if x)
             lines.append(LINE_WHOLE.format(ids=each) + (LINE_EACH.format(what=what, ids=each) if what else ""))
-        if SPLIT in names:
-            lines.append(LINE_CUT)
+        if CUT in names:
+            lines += [LINE_CUT, LINE_SPLIT]
         if TITLE in names:
             lines.append(LINE_TITLE)
-        if why:
-            lines.append(LINE_NO_CUT.format(why=why))
+        if many and ids:
+            lines.append(LINE_NO_SPEED.format(sound="" if UPDATE in names else ", volume or sound"))
         lines.append(LINE_ASK)
         self.facts = "\n".join(lines)
 
@@ -935,6 +1060,9 @@ class Edits:
         timeline: one for each of 20 pieces pushed the ask itself out of a
         small model's memory."""
         window = self.window
+        if name not in self.names:
+            text = f"There is no tool called {name}."
+            return text, {"said": text}
         window.why = window.plain = window.landed = window.note = ""
         window.same = False
         given = {k: v for k, v in (arguments or {}).items() if k != "path"}
@@ -945,8 +1073,18 @@ class Edits:
                 window.sound_only(given["patch"])
             except No as e:
                 return f"That was refused: {e}", {"said": f"That was refused: {e.plain}"}
+        if name == CUT:
+            return self.cut_out(given)
         try:
-            self._session.tool(name, path=window.path, **given)
+            # A piece the model knows from before a cut is every piece it is now.
+            each = window.now_ids(given["clipId"]) if name in (UPDATE, SPEED) and "clipId" in given else [None]
+            if not each:
+                return PIECE_GONE, {"said": PIECE_GONE}
+            changed = False
+            for one in each:
+                self._session.tool(name, path=window.path, **(given if one is None else {**given, "clipId": one}))
+                changed = changed or not window.same
+            window.same = not changed
         except automation.EditorError as e:
             if window.stopped:
                 # Not known, or in but not readable: never "refused".
@@ -964,12 +1102,52 @@ class Edits:
         if name != UNDO:
             window.ran.add(name)
         said = " ".join(x for x in (SAID_UNDO if name == UNDO else SAID_BY.get(name, SAID), window.note) if x)
-        answer: dict = {"done": said}
-        if name in CUTS:
-            pieces = main_pieces(window.view)
-            answer["pieces"] = [{"id": c["id"], "start": round(c["start"], 3), "end": round(_end(c), 3)}
-                                for c in pieces[:IDS_LIMIT]]
-        return json.dumps(answer, separators=(",", ":"), ensure_ascii=False), {"said": said}
+        return json.dumps({"done": said}, separators=(",", ":"), ensure_ascii=False), {"said": said}
+
+    def cut_out(self, given: dict) -> tuple[str, dict]:
+        """The app's own cutting tool: a split at each end of the stretch
+        (none where a piece begins or ends already), then its pieces are
+        removed and the rest closes up. When a step fails, the ones before it
+        are taken back. The answer names no new time: the times of the next
+        cut are the old ones too."""
+        window = self.window
+        steps = len(window.trail)
+        try:
+            found = window.stretch(given.get("from"), given.get("to"))
+            if window.stopped:
+                raise Stop(window.stopped)
+        except Stop as e:
+            return str(e), {"said": str(e), "stop": True}
+        except No as e:
+            return f"That was refused: {e}", {"said": f"That was refused: {e.plain}"}
+        if found is None:
+            return CUT_ALREADY, {"said": CUT_ALREADY}
+        a, b = found
+        try:
+            for at in (a, b):
+                piece = window.over(at)
+                if piece is not None:
+                    self._session.tool(SPLIT, path=window.path, clipIds=[piece], time=at)
+            if window.over(a) or window.over(b):
+                raise automation.EditorError(NOT_TAKEN)
+            self._session.tool(REMOVE, path=window.path, clipIds=window.inside(a, b), ripple=True)
+        except automation.EditorError:
+            if not window.stopped and self._session.ended():
+                window.stopped = UNSURE
+            why = window.plain or NOT_TAKEN
+            if not window.stopped:
+                window.take_back(steps)
+            if window.stopped:
+                return window.stopped, {"said": window.stopped, "stop": True}
+            said = "That was refused: " + NOT_CUT_WHOLE.format(why=why)
+            return said, {"said": said}
+        if window.landed:
+            return window.landed, {"said": window.landed, "stop": True}
+        window.ran.add(CUT)
+        done = {"done": f"{_n(_seconds(given.get('from'), 0.0))} to "
+                        f"{_n(_seconds(given.get('to'), max(_end(c) for c in main_pieces(window.first))))} s is cut out.",
+                "times": "still those from before the cut"}
+        return json.dumps(done, separators=(",", ":"), ensure_ascii=False), {"said": SAID_BY[CUT]}
 
     def steps(self) -> int:
         """How many times Ctrl+Z takes this reply back; 0 when it doesn't

@@ -1957,9 +1957,10 @@ not be read: they are checked when the button is pressed. For such a plan the re
 app's own line, with `plan_line: {"before"}` (what else the reply did) so the window can say
 it in its language. A platform with one connected channel has nothing to tick.
 
-On the Editor page, with a project open there, the box also offers five of the editor's own tools
-(`clips_split`, `clips_remove`, `clip_update` for the volume and the mute, `clip_speed`, `title_add`), read
-live from the editor's MCP server (`kitty_editor/chat_tools.py`). "Undo that" is done by the app with that
+On the Editor page, with a project open there, the box also offers three of the editor's own tools
+(`clip_update` for the volume and the mute, `clip_speed`, `title_add`), read live from the editor's MCP server
+(`kitty_editor/chat_tools.py`), and `cut_out` (`from` and `to`, in seconds of the video as it was when the
+person asked): the engine makes that cut with the editor's `clips_split` and `clips_remove`, whole or not at all. "Undo that" is done by the app with that
 server's `edit_undo`: one or two short questions to the model first sort what the message asks for. They are not in Clips Kitty's own MCP
 server: outside agents use the editor's server through Settings, Connect AI apps. The engine fills
 in the project's `path`; the model never sees it. A reply that edited the project has
