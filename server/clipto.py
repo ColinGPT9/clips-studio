@@ -569,6 +569,13 @@ class Runner:
         row = d.site_campaign(SITE, one.uuid)
         return row is not None and (row["join_state"] == "joining" or row["id"] == item["clipto_campaign_id"])
 
+    @staticmethod
+    def _wanted(d: StateDB, item) -> bool:
+        """Whether the video is still to be given a campaign, as it is now."""
+        watch, item = d.get_watch(item["watch_id"]), d.get_watch_item(item["id"])
+        return (watch is not None and watch["clipto"] == "on" and bool(watch["enabled"]) and automation.is_enabled(d)
+                and item is not None and item["state"] == "waiting" and item["clipto_state"] == "looking")
+
     def _keep(self, d: StateDB, item, one, **fields):
         """The campaign's row, and the video beside it."""
         if not one.uuid:
@@ -586,7 +593,10 @@ class Runner:
 
     def _join(self, d: StateDB, item, watch, one, places) -> str:
         """Join a campaign and give it the video: '' when that is done, else
-        why it can't be, a key of rules.REASONS. Raises _Later."""
+        why it can't be, a key of rules.REASONS. Also '' when the video isn't
+        for a campaign any more: the next look settles it. Raises _Later."""
+        if not self._wanted(d, item):
+            return ""
         row = d.site_campaign(SITE, one.uuid)
         if row is not None and row["join_state"] == "refused":
             if 0 <= self.clock() - row["checked_at"] < REFUSED_S:
@@ -608,6 +618,9 @@ class Runner:
             tries = [t for t in facts.get("tries") or [] if 0 <= now - t < 86400]
             if len(tries) >= JOINS_A_DAY:
                 raise _Later(CHANGED)
+            # Reading took a while, and joining can't be taken back.
+            if not self._wanted(d, item):
+                return ""
             before = [_print(line) for line in page.get("lines") or []]
             facts.update(tries=[*tries, now], before=before)
             facts.pop("added", None)
