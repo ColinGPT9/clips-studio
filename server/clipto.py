@@ -16,10 +16,10 @@ Skip or Clip this always wins. What is about to happen is written down first:
 an engine that ended in the middle goes on from there, and joins, queues and
 posts once.
 
-The site judges, the app does the work. Nothing here looks at who the person
-is, how many views or followers they have, what it pays or what it is about.
-Nothing asks and nothing waits for a person: what can't be done is skipped
-with a plain reason, or tried again later.
+The site judges, the app does the work. A campaign's rules are the person's:
+nothing here checks or enforces them, on the clips, the channel or the pay.
+Nothing asks and nothing waits for a person: a campaign that can't be joined
+is skipped with a plain reason, or tried again later.
 """
 
 from __future__ import annotations
@@ -79,7 +79,6 @@ TWIN = "The same video already went to this campaign."
 TOO_LONG = "Content Rewards couldn't be asked in time."
 NOT_MADE = "The clips couldn't be made."
 TAKEN_OUT = "This video was taken out of the queue."
-WRONG_LENGTH = "No clip has the length this campaign asks for."
 TOO_LATE = "The campaign ends before these clips could go out."
 
 _BROWSER_SAYS = {"signed_out": SIGNED_OUT, "robot_check": ROBOT, "resting": ROBOT, "changed": CHANGED,
@@ -128,21 +127,6 @@ def _unsent(d: StateDB, item) -> bool:
 # ---- the job and the post (called by server/jobs.py and server/automation.py) ---------------
 
 
-def for_job(cfg: dict, asked: dict) -> None:
-    """A campaign's video: what its page asks of the clips, for this job only."""
-    clips = cfg["clips"]
-    clips["ad_label"] = True
-    if asked.get("no_logo"):
-        clips["watermark"] = None       # also instead of the creator's own branding
-        clips["no_logo"] = True
-        clips["outro"] = False          # a long video's too, which no clip's options reach
-    # A clip runs a beat past its last word.
-    low = max(float(clips.get("min_duration") or 0), float(asked.get("min_s") or 0))
-    high = min(float(clips.get("max_duration") or 600), float(asked.get("max_s") or 601) - 1)
-    if low < high:
-        clips["min_duration"], clips["max_duration"] = low, high
-
-
 def tick(watcher, d: StateDB) -> None:
     """The watcher's round, while a switch is on or something is left."""
     _keep_running(watcher)
@@ -172,12 +156,11 @@ def _queue(watcher, d: StateDB, item) -> None:
         if item["reason"] != NO_ROOM:
             d.move_clipto(item["id"], "campaign", "campaign", "waiting", reason=NO_ROOM)
         return
-    campaign = d.get_campaign(item["clipto_campaign_id"])
-    facts, title = _facts(campaign), item["title"] or f"{watch['name'] or watch['channel_key']} video"
-    asked = {"campaign_id": int(campaign["id"]), **{k: facts.get(k) or 0 for k in ("no_logo", "min_s", "max_s")}}
+    title = item["title"] or f"{watch['name'] or watch['channel_key']} video"
+    ours = {"campaign_id": int(item["clipto_campaign_id"])}
     job_id = d.clipto_job(item["video_id"])
     if not job_id:
-        payload = {**automation.job_payload(watch, item["url"]), "clipto": asked}
+        payload = {**automation.job_payload(watch, item["url"]), "clipto": ours}
         outcome, job_id = queue.enqueue_once(d, item["video_id"], payload, title=title, extra=1)
         if outcome == "done":
             why = "Already clipped in Clips Kitty."
@@ -192,7 +175,7 @@ def _queue(watcher, d: StateDB, item) -> None:
             if job is not None and job["status"] == "running":
                 without(d, item, STARTED)
                 return
-            if job is None or not d.change_waiting_job(job_id, job["payload"], {**json.loads(job["payload"]), "clipto": asked}):
+            if job is None or not d.change_waiting_job(job_id, job["payload"], {**json.loads(job["payload"]), "clipto": ours}):
                 return          # it started or went away just now: the next round sees which
     watcher._tag_creator(d, watch, item["video_id"], title)
     _go(d, job_id)
@@ -254,6 +237,10 @@ def publish(watcher, d: StateDB, item, watch) -> dict:
     try:
         if not item["chosen_clips"] or not _posts(d, item, *_POSTED):
             picked, why = pick(d, item, automation.publish_settings(watch), facts, now)
+            if not picked and why == TOO_LATE and normally(d, item, watch, why):
+                watcher._say(f"{automation._quoted(item['title'])}: {why} Its clips go out as normal clips.", "info")
+                watcher.wake()
+                return {}
             if not picked:
                 d.move_clipto(item["id"], "campaign", "ended", "queued", publish_state="off", publish_error=why, clipto_note=why)
                 watcher._say(f"Nothing to post from {automation._quoted(item['title'])}: {why}", "info")
@@ -265,19 +252,24 @@ def publish(watcher, d: StateDB, item, watch) -> dict:
             _sending.discard(item["id"])
 
 
+def normally(d: StateDB, item, watch, why: str) -> bool:
+    """With "Post normally", clips that are ready too late for the campaign are
+    like those of any other video of the channel: posted, asked about or left
+    alone, as it is set up. Nothing of the campaign is in those posts, and no
+    link goes in."""
+    return watch is not None and watch["clipto_without"] == "normal" and d.move_clipto(
+        item["id"], "campaign", "normal", "queued", match={"publish_state": ("", "publishing")}, publish_state="",
+        publish_retry_at=0, publish_attempts=0, publish_error="", chosen_clips="", clipto_note=why)
+
+
 def pick(d: StateDB, item, settings, facts: dict, now: float) -> tuple[list, str]:
-    """The clips that go to the campaign, the best first, or why none does:
-    the length it asks for, as many as the channel posts, and only what goes
-    out before it ends. The others stay in the Library."""
+    """The clips that go to the campaign, the best first, or why none does: as
+    many as the channel posts, and only what goes out before it ends. The
+    others stay in the Library."""
     clips = d.clips_for_video(item["video_id"])
     if not clips:
         return [], automation._no_clips_error(d.get_outcome(item["video_id"]))
-    low, high = facts.get("min_s") or 0, facts.get("max_s") or 0
-    fits = [c for c in clips if low <= (long := float(c["end_s"]) - float(c["start_s"])) and (not high or long <= high)]
-    if not fits:
-        return [], WRONG_LENGTH
-    if settings.max_posts:
-        fits = fits[:settings.max_posts]
+    fits = clips[:settings.max_posts] if settings.max_posts else clips
     if end := facts.get("ends_at"):
         from server import woopsocial_service as woop
 
@@ -637,26 +629,21 @@ class Runner:
             if not page["joined"]:
                 raise _Later(CHANGED)
             self.watcher._say(f"Joined the campaign {automation._quoted(one.name)}", "info")
-        # The same points once more: some rules show only to those who joined.
+        # Some of its words show only to those who joined.
         try:
             seen = sites.campaign_from(page.get("campaign") or {}, one.uuid)
         except ValueError:
             raise _Later(CHANGED) from None
         if seen.status not in (None, "active"):
             return self._refuse(d, cid, "none", join_state="joined")
-        llm = self._llm(d)
         one.campaign = dataclasses.replace(one.campaign, rules=list(dict.fromkeys([*one.campaign.rules, *seen.rules])),
                                            settings={**one.campaign.settings, **{k: v for k, v in seen.settings.items() if v}})
-        self.home.look.judge(one, watch["name"], llm)
+        one.rules = rules.read(one.campaign, one.reach, name=watch["name"])
         if before is not None:
             new = [line for line in page.get("lines") or [] if _print(line) not in before]
-            facts["added"] = dataclasses.asdict(rules.read(sites.Campaign(one.uuid), name=watch["name"], llm=llm, more=new))
-        added = rules.Rules(**facts.get("added") or {})
-        _add(one.rules, added)
+            facts["added"] = dataclasses.asdict(rules.read(sites.Campaign(one.uuid), name=watch["name"], more=new))
+        _add(one.rules, rules.Rules(**facts.get("added") or {}))
         facts.update(one.facts())
-        d.set_campaign(cid, facts=facts)
-        if reason := one.reason or added.cannot:
-            return self._refuse(d, cid, reason)
         facts.pop("before", None)
         d.set_campaign(cid, join_state="joined", facts=facts, checked_at=self.clock())
         if d.move_clipto(item["id"], "looking", "campaign", "waiting", clipto_campaign_id=cid, clipto_note="",
@@ -778,6 +765,12 @@ class Runner:
         if status in ("cancelled", None) or (status == "failed" and item["retries"] >= len(automation.PROCESS_RETRY_DELAYS)):
             self._end(d, item, why or (NOT_MADE if status == "failed" else TAKEN_OUT))
         elif over and (item["publish_state"] != "done" or _unsent(d, item)):
+            with _lock:     # not in the middle of a send
+                mine = item["id"] not in _sending and not _posts(d, item, *_POSTED) and normally(d, item, watch, why)
+            if mine:
+                self._tell()
+                self.watcher.wake()
+                return
             self._end(d, item, why, take_off=watch["clipto_without"] != "normal")
         elif off and item["publish_state"] in ("", "publishing"):
             self._end(d, item, why)
@@ -856,6 +849,4 @@ def _print(line: str) -> str:
 def _add(to: rules.Rules, more: rules.Rules) -> None:
     """What showed only after joining, on top of what everybody sees."""
     to.hashtags = list(dict.fromkeys([*to.hashtags, *more.hashtags]))[:5]
-    to.mention, to.no_logo = to.mention or more.mention, to.no_logo or more.no_logo
-    if more.min_s or more.max_s:
-        to.min_s, to.max_s = more.min_s or to.min_s, more.max_s or to.max_s
+    to.mention = to.mention or more.mention

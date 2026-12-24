@@ -203,15 +203,28 @@ _SHAPE = {"type": "object", "properties": {"same": {"type": "string", "enum": ["
 def _asked(who: Who, names: set[str], campaign: Campaign, reach: ReachPage | None, rest: str, llm) -> Match:
     """A name inside a longer title ("X x Brand"). The page has to say it in a
     sentence of its own, and the AI has to read it the same way."""
-    from campaigns.rules import answer, sentences
+    from campaigns.rules import sentences
 
     lines = [s for s in sentences([*campaign.rules, *(reach.rules if reach else ())])
              if _wants(names, s)][:20]
     if not lines or llm is None:
         return Match("unsure", "part", rest)
     numbered = "\n".join(f"{i}. {line[:400]}" for i, line in enumerate(lines, 1))
-    said = answer(llm, _ASK.format(lines=numbered, name=json.dumps(who.name or who.channel)[1:-1]), _SHAPE)
+    said = _answer(llm, _ASK.format(lines=numbered, name=json.dumps(who.name or who.channel)[1:-1]), _SHAPE)
     line = said.get("line")
     if said.get("same") == "yes" and isinstance(line, int) and 1 <= line <= len(lines):
         return Match("yes", "words", rest)
     return Match("unsure", "part", rest)
+
+
+def _answer(llm, prompt: str, schema: dict) -> dict:
+    """The AI's JSON answer, or {} for no answer, a broken one, or none at all."""
+    from llm.base import generate_json
+
+    try:
+        text = generate_json(llm, prompt, schema)
+        said = json.loads(text[text.index("{"):text.rindex("}") + 1])
+    except Exception as e:      # no AI is no reason to stop
+        print(f"  Clipto Mining: the AI didn't answer ({type(e).__name__}).")
+        return {}
+    return said if isinstance(said, dict) else {}

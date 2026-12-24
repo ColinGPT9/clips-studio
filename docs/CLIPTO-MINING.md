@@ -29,6 +29,8 @@ There are two ways in.
 
 1. Pick what happens to a video when there is no campaign. **Do nothing** makes
    no clips of it. **Post normally** clips and posts it like any other video.
+   That goes for clips that are ready when their campaign ends, too: they go out
+   without the campaign's words and links, only the small "Ad" text stays on them.
 2. Pick Chrome or Edge.
 3. Press **Sign in**. Sign in in the window that opens, let Clips Kitty connect
    with **Read and write**, and close the window.
@@ -43,10 +45,10 @@ After that it does everything by itself.
 
 ## What it does with a video
 
-1. It looks for an open campaign for the creator and reads its rules.
+1. It looks for an open campaign for the creator.
 2. It joins the campaign, which means agreeing to its rules.
-3. It makes the clips. They say "Ad" for the first seconds, and leave your
-   watermark out when the campaign doesn't allow one.
+3. It makes the clips the way the channel is set up. They say "Ad" for the first
+   seconds.
 4. It posts them publicly at the channel's posting times, with "#ad" and the
    hashtags the campaign asks for.
 5. As soon as a post is out, its link goes in. Many campaigns want that within
@@ -55,19 +57,23 @@ After that it does everything by itself.
 The list under the switch shows what happened: joined, link in, approved or
 refused, and why a video was skipped.
 
-## What it can't do
+## The campaign's rules are yours
 
-It skips a campaign, and says so in the list, when:
+Clips Kitty does the work. It doesn't check a campaign's rules and doesn't skip a
+campaign because of them: which videos count, a logo or a sound on the clips, how
+long they are, how many followers you need. Set the channel up the way you want
+your clips, and look at the campaign's page when one is refused. Whether a clip is
+accepted and paid is between you and the campaign.
+
+It passes over a campaign, and says so in the list, only when it can't join it or
+put a link in:
 
 - you have to apply, or it is by invitation only,
-- clips have to be approved before you post them,
-- clips need a brand's logo or watermark on them,
-- only certain videos count,
+- it wants a draft first, not a link,
 - it doesn't take the places you post to.
 
-Everything else, such as how many followers you need, is up to the campaign.
-Clips Kitty doesn't check it. Clips Kitty never gets around a "confirm you are
-human" page: it stops, and tries again later.
+Clips Kitty never gets around a "confirm you are human" page: it stops, and tries
+again later.
 
 ## Leaving it on
 
@@ -76,6 +82,8 @@ human" page: it stops, and tries again later.
   in **Settings**, **Advanced settings**, **Keep the PC awake while channels or
   folders are watched**. Closing a laptop's lid still puts it to sleep.
 - You can close the window. Clips Kitty stays next to the clock and goes on.
+- **Stop queue** ends what runs now. A campaign's next new video still runs by
+  itself. To stop that too, turn Clipto Mining off.
 - It doesn't start with Windows. After a restart, open Clips Kitty once.
 - If a sign-in ends, Clips Kitty tells you once. Press **Sign in again** on the
   channel. Links that were waiting go in after that.

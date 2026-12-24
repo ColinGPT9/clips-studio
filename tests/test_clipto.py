@@ -46,7 +46,7 @@ def test_a_new_video_goes_all_the_way_by_itself(desk):
     assert row["join_state"] == "joined" and len(desk.sites.joins) == 1
     (job,) = desk.jobs()
     asked = json.loads(job["payload"])["clipto"]
-    assert asked == {"campaign_id": row["id"], "no_logo": True, "min_s": 15, "max_s": 60}
+    assert asked == {"campaign_id": row["id"]}
     assert len(desk.woop.posts) == 2        # two clips, although this channel asks first
     for post in desk.woop.posts:
         first = post["text"].split()
@@ -356,8 +356,8 @@ def test_a_campaign_that_wants_an_application_is_not_asked_twice(desk):
 
 @pytest.mark.parametrize("how", ["a day later", "picked by hand"])
 def test_a_refused_campaign_is_looked_at_again(desk, how):
-    c = moonpetal(rules=("Clip the streams.",), hidden_rules=["The clip must show our logo at all times."])
-    desk.sites.add(c)
+    desk.sites.add(moonpetal())
+    desk.browser.fail = {"join": "apply"}
     desk.post()
     desk.round(16 * 60)
     assert desk.item()["clipto_state"] == "skipped" and desk.campaign()["join_state"] == "refused"
@@ -366,8 +366,8 @@ def test_a_refused_campaign_is_looked_at_again(desk, how):
         desk.run(lambda d: clipto.look_again(d, desk.campaign()))
     desk.post("v2")
     desk.round(16 * 60)
-    assert desk.item("v2")["clipto_state"] == "skipped"         # its page still says so
-    c["hidden_rules"].clear()                                   # now it doesn't
+    assert desk.item("v2")["clipto_state"] == "skipped"         # it still wants an application
+    desk.browser.fail = {}                                      # now it doesn't
     desk.now += HOUR if how == "picked by hand" else 25 * HOUR
     if how == "picked by hand":
         desk.run(lambda d: clipto.look_again(d, desk.campaign()))
@@ -426,7 +426,7 @@ def test_queued_by_hand_and_waiting_becomes_the_campaigns(desk):
     desk.round(16 * 60)
     (row,) = desk.jobs()
     payload = json.loads(row["payload"])
-    assert row["id"] == job and payload["clipto"]["no_logo"] is True and payload["min_score"] == 40
+    assert row["id"] == job and payload["clipto"] == {"campaign_id": desk.campaign()["id"]} and payload["min_score"] == 40
 
 
 @pytest.mark.parametrize("without", ["nothing", "normal"])
@@ -476,8 +476,41 @@ def _over(desk, one):
     desk.until(2 * HOUR, every=HOUR / 4)
 
 
-@pytest.mark.parametrize("without", ["nothing", "normal"])
-@pytest.mark.parametrize("why", ["ended", "off"])
+def _normal_posts(desk, mode: str) -> None:
+    """The clips went the channel's own way: by its own setting, nothing of the campaign in them."""
+    item = desk.item()
+    rows = desk.run(lambda d: [dict(r) for r in d.conn.execute("SELECT * FROM clip_publishes")])
+    assert item["clipto_state"] == "normal"
+    if mode == "auto":
+        assert item["publish_state"] == "done" and len(desk.woop.posts) == 2
+        assert all("#ad" not in p["text"].split() and "#moonpetal" not in p["text"].split() for p in desk.woop.posts)
+        assert rows and {r["campaign_id"] for r in rows} == {0}
+        [sent] = desk.sent
+        assert not sent.get("caption_lead") and "isBrandedContent" not in ((sent.get("overrides") or {}).get("tiktok") or {})
+    else:
+        assert item["publish_state"] == mode and desk.woop.posts == [] and rows == []
+    assert desk.run(lambda d: d.conn.execute("SELECT COUNT(*) FROM campaign_submissions").fetchone()[0]) == 0
+
+
+@pytest.mark.parametrize("mode", ["auto", "ask", "off"])
+@pytest.mark.parametrize("made", [False, True])
+def test_over_late_with_post_normally(desk, mode, made):
+    """With "Post normally" they go out as normal clips, also when the campaign ended after they were made."""
+    desk.set(clipto_without="normal")
+    desk.settings(mode=mode)
+    one = _clipping(desk)
+    if made:        # the clips are there, and the campaign's page can't be read, so nothing was sent yet
+        desk.run(lambda d: d.set_campaign(desk.campaign()["id"], checked_at=1))
+        desk.work()
+    _over(desk, one)
+    if not made:
+        desk.work()
+    desk.until(30 * HOUR, every=HOUR)
+    assert desk.item()["clipto_note"] == clipto.ENDED
+    _normal_posts(desk, mode)
+
+
+@pytest.mark.parametrize(("why", "without"), [("ended", "nothing"), ("off", "nothing"), ("off", "normal")])
 def test_over_while_clipping_is_never_posted(desk, why, without):
     desk.set(clipto_without=without)
     one = _clipping(desk)
@@ -721,23 +754,25 @@ def test_no_clip_goes_out_after_a_known_end(desk):
 # ---- the posts ------------------------------------------------------------------------------------------------------------
 
 
-def test_only_clips_of_the_length_it_asks_for_the_best_first(desk):
+def test_the_best_clips_go_out_whatever_its_rules_say(desk):
     desk.settings(mode="ask", max_posts=1)
-    desk.sites.add(moonpetal(hidden_rules=["Clips must be 15-60 seconds long."]))
+    desk.sites.add(moonpetal(rules=("The Copperline logo must be visible.", "Only the March 4 stream counts."),
+                             hidden_rules=["Clips must be 15-60 seconds long.", "Send us a draft first."]))
     desk.post()
     desk.round(16 * 60)
     desk.work(clips=((0, 90, 99), (100, 130, 80), (200, 230, 70)))
     desk.round(60)
     (post,) = desk.woop.posts
-    assert "Moment 100" in post["text"]
+    assert "Moment 0" in post["text"] and desk.item()["clipto_state"] == "campaign"
 
 
 def test_a_clip_posted_by_hand_first_changes_no_choice(desk):
-    desk.sites.add(moonpetal(rules=("Clips must be at least 30 seconds long.",)))
+    desk.settings(mode="ask", max_posts=1)
+    desk.sites.add(moonpetal())
     desk.post()
     desk.round(16 * 60)
     desk.round(60)
-    desk.work(clips=((0, 12, 95), (60, 95, 80)))
+    desk.work(clips=((0, 12, 80), (60, 95, 95)))
     first = desk.run(lambda d: next(c["id"] for c in d.clips_for_video("v1") if c["end_s"] == 12))
     desk.run(lambda d: woopsocial_service.publish_clips(d, desk.dir, once=True, clip_ids=[first], platforms=["youtube"]))
     desk.round(60)
@@ -745,16 +780,6 @@ def test_a_clip_posted_by_hand_first_changes_no_choice(desk):
     [sent] = desk.sent
     assert first not in sent["clip_ids"] and len(sent["clip_ids"]) == 1
     assert json.loads(desk.item()["chosen_clips"]) == [[60.0, 95.0]]
-
-
-def test_no_clip_of_the_length_it_asks_for(desk):
-    desk.sites.add(moonpetal(hidden_rules=["Clips must be 15-60 seconds long."]))
-    desk.post()
-    desk.round(16 * 60)
-    desk.work(clips=((0, 90, 99),))
-    desk.round(60)
-    assert desk.woop.posts == [] and desk.item()["clipto_state"] == "ended"
-    assert desk.item()["clipto_note"] == clipto.WRONG_LENGTH
 
 
 def test_a_refused_key_never_asks(desk):

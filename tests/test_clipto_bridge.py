@@ -153,6 +153,23 @@ def test_each_site_has_its_own_time_and_its_own_rests():
         assert why(site="vyro", uuid="a") == "" and why(uuid="robot 1") == "resting"
 
 
+def test_a_long_job_is_no_sign_that_the_app_is_gone():
+    """A slow page takes longer than SEEN_S, and the desktop app asks for nothing meanwhile."""
+    now, seen = [100.0], []
+    bridge = Bridge(clock=lambda: now[0])
+
+    def slow(job):
+        now[0] += clipto_bridge.SEEN_S + 30
+        seen.append(bridge.status())
+        return {"ok": True, "result": {}}
+
+    with Desktop(bridge, slow):
+        assert bridge.call("read", "chrome", uuid="u") == {}
+    assert seen[0]["here"] is True and seen[0]["installed"]["chrome"] is True
+    now[0] += clipto_bridge.SEEN_S + 1
+    assert bridge.status()["here"] is False
+
+
 def test_a_job_that_does_not_exist_is_a_mistake_here():
     for name, browser in (("pay", "chrome"), ("join", "firefox"), ("submit_page_vyro", "chrome")):
         with pytest.raises(ValueError):
