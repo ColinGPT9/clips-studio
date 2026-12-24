@@ -215,10 +215,11 @@ def apply_patch(document: dict, command: dict, mint, refs: dict | None = None) -
 
 
 def nested(record: dict) -> list[str]:
-    """The ids inside a record: its effects, masks and markers."""
+    """The ids inside a record: its effects, transition, masks and markers."""
     cut = record.get("cut_in") or {}
     rows = [*(record.get("effects") or ()), *(record.get("filters") or ()), *(record.get("masks") or ()),
-            *(record.get("markers") or ()), cut.get("effect") or {}]
+            *(record.get("markers") or ()), cut.get("effect") or {},
+            (record.get("content") or {}).get("transition") or {}]
     return [r["id"] for r in rows if r.get("id")]
 
 

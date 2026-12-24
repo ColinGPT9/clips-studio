@@ -587,8 +587,9 @@ def record_mask(mask: dict, base: dict | None, mint) -> dict:
 
 def own_ids(record: dict, mint) -> dict:
     """A copied record (a piece or a tab), in place, with new ids for what it
-    holds: its effects, masks and markers. The document holds each of those
-    once, and the editor refuses a change that gives one to two records."""
+    holds: its effects, transition, masks and markers. The document holds each
+    of those once, and the editor refuses a change that gives one to two
+    records."""
     def held(*lists):
         return [h for rows in lists for h in rows or () if isinstance(h, dict) and h.get("id")]
 
@@ -597,8 +598,11 @@ def own_ids(record: dict, mint) -> dict:
         masks[mask["id"]] = mask["id"] = mint("mk")
     for marker in held(record.get("markers")):
         marker["id"] = mint("mr")
-    cut = record.get("cut_in")
-    for effect in held(record.get("effects"), record.get("filters"), [cut.get("effect")] if isinstance(cut, dict) else ()):
+    cut, content = record.get("cut_in"), record.get("content")
+    # A transition from the Transitions page is a piece of its own.
+    own = [cut.get("effect") if isinstance(cut, dict) else None,
+           content.get("transition") if isinstance(content, dict) else None]
+    for effect in held(record.get("effects"), record.get("filters"), own):
         effect["id"] = mint("fx")
         if effect.get("mask") in masks:
             effect["mask"] = masks[effect["mask"]]

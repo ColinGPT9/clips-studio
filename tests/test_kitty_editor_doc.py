@@ -275,6 +275,29 @@ def test_a_copied_tab_has_ids_of_its_own_for_what_it_holds():
     assert new["sequences"][doc.tabs(new)[-1]]["markers"][0]["at"] == 0
 
 
+def test_a_copied_transition_piece_has_an_id_of_its_own():
+    """A transition added from the editor's Transitions page is a piece whose
+    content is the effect, with an id: every language tab was refused while
+    one was in the clip."""
+    from kitty_editor import languages
+
+    d = _heard_project()
+    effect = {"id": "fx7.6", "package": "concat.dissolve", "params": {}}
+    d["items"]["c9"] = {"lane": d["items"]["c3"]["lane"], "start": doc.ticks(4.5), "len": doc.ticks(0.5),
+                        "name": "Dissolve", "content": {"transition": effect}}
+    n = iter(range(1, 99))
+    for code in ("fr", "es"):
+        before = doc.view(d)
+        after = copy.deepcopy(before)
+        after["timelines"].append(languages._tab_for(after["timelines"][0], code, {}, lambda p: f"new:{p}{next(n)}",
+                                                     set(), False))
+        d, _command = _apply(d, before, after)          # refused when an id is there twice
+    made = [it["content"]["transition"] for it in d["items"].values() if "transition" in it["content"]]
+    assert d["items"]["c9"]["content"]["transition"] == effect
+    assert len(made) == len({m["id"] for m in made}) == 3
+    assert {m["package"] for m in made} == {"concat.dissolve"}
+
+
 def test_the_phone_hint_is_the_documents_own():
     d = converted("G1")
     before = doc.view(d)
