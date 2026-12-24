@@ -157,7 +157,7 @@ function plain(value: unknown, page: string): unknown {
 }
 
 function longText(id: string, page: string): string {
-  const at = new RegExp(`${id}:T([0-9a-f]+),`).exec(page)
+  const at = new RegExp(`(?<![0-9a-f])${id}:T([0-9a-f]+),`).exec(page) // not the end of a longer id
   if (!at) throw new Error('missing')
   // Its size is counted in bytes.
   const from = at.index + at[0].length

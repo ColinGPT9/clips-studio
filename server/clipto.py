@@ -254,6 +254,10 @@ def publish(watcher, d: StateDB, item, watch) -> dict:
     try:
         if not item["chosen_clips"] or not _posts(d, item, *_POSTED):
             picked, why = pick(d, item, automation.publish_settings(watch), facts, now)
+            if not picked and why in (WRONG_LENGTH, TOO_LATE) and normally(d, item, watch, why):
+                watcher._say(f"{automation._quoted(item['title'])}: {why} Its clips go out as normal clips.", "info")
+                watcher.wake()
+                return {}
             if not picked:
                 d.move_clipto(item["id"], "campaign", "ended", "queued", publish_state="off", publish_error=why, clipto_note=why)
                 watcher._say(f"Nothing to post from {automation._quoted(item['title'])}: {why}", "info")
@@ -263,6 +267,15 @@ def publish(watcher, d: StateDB, item, watch) -> dict:
     finally:
         with _lock:
             _sending.discard(item["id"])
+
+
+def normally(d: StateDB, item, watch, why: str) -> bool:
+    """With "Post normally", clips the campaign doesn't take are like those of
+    any other video of the channel: posted, asked about or left alone, as it is
+    set up. Nothing of the campaign is in those posts, and no link goes in."""
+    return watch is not None and watch["clipto_without"] == "normal" and d.move_clipto(
+        item["id"], "campaign", "normal", "queued", match={"publish_state": ("", "publishing")}, publish_state="",
+        publish_retry_at=0, publish_attempts=0, publish_error="", chosen_clips="", clipto_note=why)
 
 
 def pick(d: StateDB, item, settings, facts: dict, now: float) -> tuple[list, str]:
@@ -778,6 +791,12 @@ class Runner:
         if status in ("cancelled", None) or (status == "failed" and item["retries"] >= len(automation.PROCESS_RETRY_DELAYS)):
             self._end(d, item, why or (NOT_MADE if status == "failed" else TAKEN_OUT))
         elif over and (item["publish_state"] != "done" or _unsent(d, item)):
+            with _lock:     # not in the middle of a send
+                mine = item["id"] not in _sending and not _posts(d, item, *_POSTED) and normally(d, item, watch, why)
+            if mine:
+                self._tell()
+                self.watcher.wake()
+                return
             self._end(d, item, why, take_off=watch["clipto_without"] != "normal")
         elif off and item["publish_state"] in ("", "publishing"):
             self._end(d, item, why)

@@ -476,8 +476,41 @@ def _over(desk, one):
     desk.until(2 * HOUR, every=HOUR / 4)
 
 
-@pytest.mark.parametrize("without", ["nothing", "normal"])
-@pytest.mark.parametrize("why", ["ended", "off"])
+def _normal_posts(desk, mode: str) -> None:
+    """The clips went the channel's own way: by its own setting, nothing of the campaign in them."""
+    item = desk.item()
+    rows = desk.run(lambda d: [dict(r) for r in d.conn.execute("SELECT * FROM clip_publishes")])
+    assert item["clipto_state"] == "normal"
+    if mode == "auto":
+        assert item["publish_state"] == "done" and len(desk.woop.posts) == 2
+        assert all("#ad" not in p["text"].split() and "#moonpetal" not in p["text"].split() for p in desk.woop.posts)
+        assert rows and {r["campaign_id"] for r in rows} == {0}
+        [sent] = desk.sent
+        assert not sent.get("caption_lead") and "isBrandedContent" not in ((sent.get("overrides") or {}).get("tiktok") or {})
+    else:
+        assert item["publish_state"] == mode and desk.woop.posts == [] and rows == []
+    assert desk.run(lambda d: d.conn.execute("SELECT COUNT(*) FROM campaign_submissions").fetchone()[0]) == 0
+
+
+@pytest.mark.parametrize("mode", ["auto", "ask", "off"])
+@pytest.mark.parametrize("made", [False, True])
+def test_over_late_with_post_normally(desk, mode, made):
+    """With "Post normally" they go out as normal clips, also when the campaign ended after they were made."""
+    desk.set(clipto_without="normal")
+    desk.settings(mode=mode)
+    one = _clipping(desk)
+    if made:        # the clips are there, and the campaign's page can't be read, so nothing was sent yet
+        desk.run(lambda d: d.set_campaign(desk.campaign()["id"], checked_at=1))
+        desk.work()
+    _over(desk, one)
+    if not made:
+        desk.work()
+    desk.until(30 * HOUR, every=HOUR)
+    assert desk.item()["clipto_note"] == clipto.ENDED
+    _normal_posts(desk, mode)
+
+
+@pytest.mark.parametrize(("why", "without"), [("ended", "nothing"), ("off", "nothing"), ("off", "normal")])
 def test_over_while_clipping_is_never_posted(desk, why, without):
     desk.set(clipto_without=without)
     one = _clipping(desk)
@@ -755,6 +788,18 @@ def test_no_clip_of_the_length_it_asks_for(desk):
     desk.round(60)
     assert desk.woop.posts == [] and desk.item()["clipto_state"] == "ended"
     assert desk.item()["clipto_note"] == clipto.WRONG_LENGTH
+
+
+def test_no_clip_of_the_length_it_asks_for_with_post_normally(desk):
+    desk.set(clipto_without="normal")
+    desk.settings(mode="auto")
+    desk.sites.add(moonpetal(hidden_rules=["Clips must be 15-60 seconds long."]))
+    desk.post()
+    desk.round(16 * 60)
+    desk.work(clips=((0, 90, 99), (100, 190, 90)))
+    desk.until(HOUR, every=HOUR / 6)
+    assert desk.item()["clipto_note"] == clipto.WRONG_LENGTH
+    _normal_posts(desk, "auto")
 
 
 def test_a_refused_key_never_asks(desk):

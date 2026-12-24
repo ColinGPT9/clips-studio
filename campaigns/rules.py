@@ -114,6 +114,12 @@ _MUST_MARK = re.compile(
     rf"(?:(?!{_NOT})[^.;]){{0,90}}?\b{_MARK}"
     rf"|\b{_MARK}(?:(?!{_NOT})[^.;]){{0,60}}?\b(?:must|required|needs? to|ha(?:s|ve) to|on ?-?screen|visible|at all times)\b"
     r"(?!\s+(?:not|never|be (?:removed|cropped|blurred|hidden|covered)))", _I)
+#: What turns such a verb round, right before it: "do not add", "you may not use", "no need to show". Not "don't
+#: forget to add it", nor "clips that don't show it are rejected".
+_TURNED = re.compile(
+    r"(?:(?<!that )(?<!which )(?<!who )(?<!if you )(?<!if they )(?<!if it )(?<!when you )(?<!where you )"
+    r"\b(?:do(?:es)? not|don['’]?t|never|cannot|can['’]?t|no need)|(?<!do )(?<!does )\bnot|^\W*no)"
+    r"\b(?: (?!(?:forget|fail|and|but|then)\b)[\w'’]+){0,3} $", _I)
 _ONLY_MARK = re.compile(
     rf"\b{_MARK}[^.]*\bnot (?:be )?(?:allowed|permitted)\b[^.]*\b(?:except|exception|unless|other than)\b"
     rf"|\b{_MARK} (?:other than|except)\b|\bexcept[^.]*\b{_MARK}|\b{_MARK}[^.]*\bonly exception\b"
@@ -211,11 +217,25 @@ def read(campaign: Campaign, reach: ReachPage | None = None, *, name: str = "", 
     return rules
 
 
+def _must_mark(plain: str) -> bool:
+    """Whether a mark has to be there. "Do not add any logo" has the same verb and says the opposite."""
+    at = 0
+    while m := _MUST_MARK.search(plain, at):
+        before = " ".join(plain[max(0, m.start() - 80):m.start()].split()) + " "
+        # "Clips with no face must show the logo", "don't cover the logo, it must be visible": that no is about something else.
+        if re.match(r"must|should", m.group(), _I):
+            return True
+        if not (re.search(r"\bno $", before, _I) if re.match(_MARK, m.group(), _I) else _TURNED.search(before)):
+            return True
+        at = m.start() + 1
+    return False
+
+
 def _patterns(line: str, name: str, found: dict[str, str], rules: Rules) -> bool:
     """Put down what one sentence says. False when no pattern knows it."""
     plain = _WEB.sub(" ", line)
     kinds = []
-    needed = bool(_ONLY_MARK.search(plain) or _MUST_MARK.search(plain)) and not _SOFT.search(plain)
+    needed = bool(_ONLY_MARK.search(plain) or _must_mark(plain)) and not _SOFT.search(plain)
     if needed:
         kinds.append("logo_needed")
     if not needed and _NO_MARK.search(plain):

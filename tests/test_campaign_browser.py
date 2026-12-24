@@ -676,6 +676,9 @@ def test_the_data_is_put_together_from_the_pages_scripts():
     # The long text is not on the page: not a campaign to go by.
     cut = [s.replace("ad:T", "ae:T") for s in scripts]
     assert _node(f"return s.contentRewards({{}}).data({json.dumps(cut)}, {json.dumps(c['uuid'])})") is None
+    # Nor is the text of a longer id that ends like it.
+    longer = [s.replace("ad:T", "1ad:T") for s in scripts]
+    assert _node(f"return s.contentRewards({{}}).data({json.dumps(longer)}, {json.dumps(c['uuid'])})") is None
     names = [["$5 A", "$5  A "], ["A", "B"], ["", ""], [None, ""]]
     assert _node(f"return {json.dumps(names)}.map(([a, b]) => s.sameName(a, b))") == [True, False, False, False]
 

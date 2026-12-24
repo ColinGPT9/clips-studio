@@ -29,6 +29,8 @@ There are two ways in.
 
 1. Pick what happens to a video when there is no campaign. **Do nothing** makes
    no clips of it. **Post normally** clips and posts it like any other video.
+   That goes for clips that are ready when their campaign ends, too: they go out
+   without the campaign's words and links, only the small "Ad" text stays on them.
 2. Pick Chrome or Edge.
 3. Press **Sign in**. Sign in in the window that opens, let Clips Kitty connect
    with **Read and write**, and close the window.
@@ -62,6 +64,7 @@ It skips a campaign, and says so in the list, when:
 - you have to apply, or it is by invitation only,
 - clips have to be approved before you post them,
 - clips need a brand's logo or watermark on them,
+- clips need a certain song or sound,
 - only certain videos count,
 - it doesn't take the places you post to.
 
@@ -76,6 +79,8 @@ human" page: it stops, and tries again later.
   in **Settings**, **Advanced settings**, **Keep the PC awake while channels or
   folders are watched**. Closing a laptop's lid still puts it to sleep.
 - You can close the window. Clips Kitty stays next to the clock and goes on.
+- **Stop queue** ends what runs now. A campaign's next new video still runs by
+  itself. To stop that too, turn Clipto Mining off.
 - It doesn't start with Windows. After a restart, open Clips Kitty once.
 - If a sign-in ends, Clips Kitty tells you once. Press **Sign in again** on the
   channel. Links that were waiting go in after that.
