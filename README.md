@@ -228,9 +228,9 @@ air removed.
 fixable. A glossary protects channel names, sponsors, and in-jokes from being
 translated. Dubbing uses local TTS with auditionable voices.
 
-**Local GPU acceleration.** CUDA for detection and transcription, hardware video
-encoding via NVENC/AMF/QSV (auto-detected, with CPU fallback), and the LLM on GPU
-through Ollama.
+**Local GPU acceleration.** Detection and transcription through CUDA on NVIDIA cards and
+DirectML on AMD and Intel ones, hardware video encoding via NVENC/AMF/QSV (auto-detected,
+with CPU fallback), and the LLM on GPU through Ollama.
 
 ## Features
 
@@ -243,7 +243,8 @@ through Ollama.
   layer you can move, trim or delete, and gaming clips get a GG pop that reads over any game.
 - **Multimodal clip detection**: moments scored 0–100 by fusing what's said, audio
   excitement, visual activity, on-screen reactions, and hook/payoff strength. Every
-  clip clearing the quality bar is kept, with no arbitrary cap.
+  clip clearing the quality bar is kept, with no arbitrary cap. Want fewer? Set
+  **Max clips** on a video, and only the highest-scoring ones are made.
 - **Speaker-aware face tracking**: YOLOv8 pose detection keeps the subject centred,
   and in group footage the camera follows **whoever is actually speaking**, decided by
   TalkNet active-speaker detection from the face and the audio together rather than
@@ -253,6 +254,11 @@ through Ollama.
 - **Podcast mode**: for multi-camera footage, each shot gets its own steady crop on whoever
   TalkNet hears talking, changing on the very frame the camera cuts, with no panning. In a
   long shot it cuts to a new speaker who talks for a second or more; a quick laugh doesn't.
+- **Two people**: keeps both people on screen, one above the other, instead of moving to
+  whoever talks. Captions sit between the two faces. Tick it beside Podcast.
+- **Gaming / Reaction**: the streamer's webcam and the game, or the video they react to,
+  together in one of twelve layouts. You pick it on the video's own frames, and it can be
+  remembered for a creator. See [docs/GAMING.md](docs/GAMING.md).
 - **Vertical Live**: for a livestream that was already vertical when it was streamed (a
   YouTube vertical live, Twitch Dual Format, Streamlabs Dual Output, a downloaded
   Instagram or TikTok live). Keeps the stream's own 9:16 layout, skips face tracking, and
@@ -294,10 +300,17 @@ through Ollama.
   between moments on YouTube.
 - **Watermark and branding profiles**: per-creator defaults applied automatically.
 - **Model manager**: swap the AI brain from inside the app; download, remove, and
-  switch models with progress bars and no terminal.
+  switch models with progress bars and no terminal. Already run LM Studio, Jan or
+  llama-server? The app can use that instead (Settings, Advanced settings).
+- **Files on the drive you pick**: Settings moves your clips, source videos and AI models
+  to another drive, and checks every file before it switches.
 - **Publish to YouTube from the Publish window**: title, description, tags, thumbnail,
   playlist, audience and visibility, then Upload now or schedule it. Optional, off
   by default, and it uses your own Google API key.
+- **Watched channels and folders**: new videos on a YouTube, Twitch or Kick channel are
+  clipped by themselves, and so are the recordings OBS or Streamlabs save in a folder. They
+  can be posted by themselves too. Your recordings are never moved, changed or deleted.
+  See [docs/WATCHED-FOLDERS.md](docs/WATCHED-FOLDERS.md).
 - **In-app feedback**: bug reports with auto-collected diagnostics, no account needed.
 - **Accessible UI**: keyboard focus, reduced-motion support, adjustable font and size.
 
@@ -309,7 +322,7 @@ or less thinking than the feature list suggests, so nothing comes as a surprise:
 | Content | How it does |
 |---|---|
 | **IRL, just chatting, podcasts, vlogs, interviews** | What it's tuned for and what gets tested on real streams before release |
-| **Gaming and reactions** | With **Gaming / Reaction** switched on: the webcam in one half, the game or the reacted-to video in the other, checked on the video's own frames before processing ([docs/GAMING.md](docs/GAMING.md)). The streamer is whoever is talking, never the biggest face. Without the switch, framing can follow a character inside the game. People on camera only, no VTubers |
+| **Gaming and reactions** | With **Gaming / Reaction** switched on: the webcam and the game or the reacted-to video together, in the layout you pick, checked on the video's own frames before processing ([docs/GAMING.md](docs/GAMING.md)). The streamer is whoever is talking, never the biggest face. Without the switch, framing can follow a character inside the game. People on camera only, no VTubers |
 | **Sports matches** | With **Sports** switched on: made for broadcasts with a score box and commentary, where goals and baskets are certain. Club or phone footage usually has neither: its clips follow the ball, and its goals come from the match events you paste, such as a club app's goal tags ([docs/SPORTS.md](docs/SPORTS.md)) |
 | **What a reaction is reacting to** | Clips are still chosen from what's *said*, so a moment in the watched video that nobody comments on is invisible to it |
 
@@ -695,29 +708,36 @@ pip install torch==2.13.0 torchvision==0.28.0 --index-url https://download.pytor
 **Which cards use the GPU:** GTX 16-series, RTX 20-series, and everything newer
 including the RTX 50-series.
 
-**Intel GPUs** (Arc A-series, Arc B-series such as the B580, and Core Ultra
-integrated Arc graphics) use PyTorch's separate **XPU** build. The PyTorch
-models — detection, pose tracking, reactions and game-sound tagging — use the
-XPU device with it:
+**AMD and Intel cards** need no setup in the installed app. Tracking, telling who is
+talking and hearing game sounds run on the card through DirectML, the AI part of the
+DirectX that games use. The AI model runs on it through Ollama, and so does video
+encoding. Speech-to-text runs on the card once its model is downloaded (1.95 GB; the
+setup wizard offers it, and so does Settings, under Setup); until then it runs on the
+processor. If the card fails partway through, that video carries on on the processor.
+These cards are tested by the people who own them, so a report from the app saying how
+it went helps.
+
+Running from source on one of these cards, make the models' DirectML copies once, then
+swap in Microsoft's ONNX Runtime last:
+
+```bash
+pip install --no-deps --require-hashes -r requirements-export.txt
+python scripts/export_vision_onnx.py
+pip uninstall -y onnxruntime onnxruntime-directml
+pip install --no-deps --require-hashes -r requirements-directml.txt
+```
+
+An Intel Arc or Core Ultra card can use PyTorch's **XPU** build instead, from source only.
+Tracking, reactions and game sounds then run on it, and transcription stays on the processor:
 
 ```bash
 pip uninstall torch torchvision -y
 pip install torch==2.13.0 torchvision==0.28.0 --index-url https://download.pytorch.org/whl/xpu
 ```
 
-This works only when running from source. The installed app bundles CUDA
-PyTorch and the Microsoft Store app CPU PyTorch, so on Intel graphics both run
-on the CPU. Running from source on an Arc or Core Ultra GPU without the XPU
-build, preflight names the card and points here. Older integrated graphics
-(UHD, Iris Xe) are not supported by Intel's PyTorch. NVIDIA is preferred when
-both backends are usable.
+An NVIDIA card comes first when a PC has both.
 
-**Intel GPU transcription is not supported.** Whisper's engine (CTranslate2)
-has CUDA and CPU paths but no XPU path, so `whisper.model: auto` picks the
-small model and transcribes on the CPU on Intel hardware. Tracking and the
-other PyTorch models can still use the GPU. AMD shares Whisper's limitation.
-
-**Transcription on the GPU** also needs NVIDIA's cuBLAS 12: Whisper's engine
+**Transcription on an NVIDIA card** also needs NVIDIA's cuBLAS 12: Whisper's engine
 (CTranslate2) is a CUDA 12 build, and the CUDA 13 PyTorch above only has cuBLAS 13.
 `pip install -r requirements.txt` installs it (`nvidia-cublas-cu12`), and the
 installed app carries it, so no CUDA toolkit is needed. Without it, transcription
@@ -732,10 +752,6 @@ the detection stage.
 Use the `cu130` index above, not an older one. Older CUDA builds have no code
 for recent cards, and the app then falls back to the CPU on hardware that
 should be fast.
-
-AMD GPU owners: tracking and transcription run on CPU on Windows, still fully
-functional, just slower. Your GPU is still used for video encoding via AMF and for the
-LLM through Ollama, which supports AMD itself.
 
 **Video decoding** goes through FFmpeg with hardware acceleration rather than OpenCV,
 for both the tracking pass and rendering. Reading sample frames this way costs about a
@@ -892,6 +908,13 @@ it chose, export one.
 
 ```bash
 claude mcp add clips-kitty -- python main.py mcp
+```
+
+Google's Gemini CLI connects with one command (it needs Clips Kitty from the installer, not
+the Microsoft Store version):
+
+```bash
+gemini extensions install https://github.com/ColinGPT9/clips-studio
 ```
 
 In an installed build the engine's binary is `api.exe` (in the app's
