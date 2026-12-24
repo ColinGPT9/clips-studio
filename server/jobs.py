@@ -413,11 +413,8 @@ class Worker(threading.Thread):
                         if row:
                             cfg["clips"]["watermark"] = json.loads(row["config"])
                     if payload.get("clipto"):
-                        # A paid campaign's video (server/clipto.py): the "Ad"
-                        # text, no logo where it bans them, and its length.
-                        from server import clipto
-
-                        clipto.for_job(cfg, payload["clipto"])
+                        # A paid campaign's video (server/clipto.py).
+                        cfg["clips"]["ad_label"] = True
                     run_db = db if remake is None else remake.db
                     if remake is not None:
                         # A Cancel pressed while the checks above ran.

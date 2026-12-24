@@ -413,12 +413,14 @@ def test_one_the_app_cannot_do_says_why(world):
     tiktok = world.sites.add(campaign("Only TikTok", platforms=["tiktok"]))
     watch = world.watch(places=["youtube"])
     add = "/clipto/campaigns/add"
-    for one, why in ((apply, "You have to apply for this campaign."), (logo, "Clips need a brand's logo or watermark."),
-                     (over, "This campaign is over."), (tiktok, "It doesn't take the places you post to.")):
+    for one, why in ((apply, "You have to apply for this campaign."), (over, "This campaign is over."),
+                     (tiktok, "It doesn't take the places you post to.")):
         assert world.ask("POST", add, {"campaign": one["uuid"], "watch_id": watch}, 409)["detail"] == why
     for not_one in ("https://example.com/c/campaigns/" + apply["uuid"], "hello"):
         assert world.ask("POST", add, {"campaign": not_one}, 409)["detail"] == "That isn't a campaign on Content Rewards."
     assert world.db.get_watch(watch)["clipto_links"] == "[]"
+    # What its rules ask for is up to the person.
+    assert world.ask("POST", add, {"campaign": logo["uuid"], "watch_id": watch})["watch_id"] == watch
 
 
 def test_the_watcher_starts_at_once_and_does_not_wait_for_its_next_round(world):

@@ -482,7 +482,7 @@ def examples() -> list[dict]:
         campaign("Quillfeather Clips", brand="Quillfeather", application=True),
         campaign("Tamsin Oake Drafts", brand="Tamsin Oake", draft=True),
         campaign("Old Harbour Clipping", brand="Old Harbour", status="paused", reason="budget_exhausted"),
-        campaign("Copperline Logo Campaign", brand="Copperline",
+        campaign("Copperline Clips", brand="Copperline",
                  description="The Copperline watermark must be visible for the whole clip."),
         *(campaign(f"Page {kind}", brand=f"Page {kind}", page=kind) for kind in
           ("changed", "dialog", "form_changed", "robot", "robot_on_join", "gone", "unreachable", "slow", "redirect",

@@ -105,7 +105,7 @@ class Found:
         c, r = self.campaign, self.rules
         return {"why": self.match.why, "platforms": c.platforms or [], "pool": c.pool, "ends_at": rules.ends_at(c, self.reach),
                 "created": c.created, "reach": self.reach.address if self.reach else "", "hashtags": r.hashtags,
-                "mention": r.mention, "no_logo": r.no_logo, "min_s": r.min_s, "max_s": r.max_s}
+                "mention": r.mention}
 
 
 @dataclass
@@ -320,7 +320,7 @@ class Lookup:
             elif can == "later":
                 one.missing = "changed"
             else:
-                self.judge(one, who.name, llm)
+                one.rules = rules.read(one.campaign, one.reach, name=who.name)
         fits = [one for one in found if not one.reason and not one.missing]
         fits.sort(key=lambda one: _worth(one, who, places))
         skipped = [one for one in found if one.reason and one.reason != "none"]
@@ -343,12 +343,6 @@ class Lookup:
             if e.why != "gone":
                 raise
             one.reach = None
-
-    def judge(self, one: Found, name: str, llm=None, more: Iterable[str] = ()) -> None:
-        """Its rules, and the reason when the app can't do what they ask.
-        `more`: lines that showed only after joining."""
-        one.rules = rules.read(one.campaign, one.reach, name=name, llm=llm, more=more)
-        one.reason = one.rules.cannot
 
     def _page(self, address: str, understand: Callable[[str], object], fresh: bool):
         at, page = self._pages.get(address, (0.0, None))

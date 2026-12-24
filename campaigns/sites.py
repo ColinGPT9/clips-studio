@@ -268,9 +268,7 @@ def campaign_from(data: dict, uuid: str) -> Campaign:
         budget=int(data["budgetCents"]) if isinstance(data.get("budgetCents"), (int, float)) else 0,
         ends=_text(data.get("endDate")), created=_text(data.get("createdAt")),
         rules=[t for t in (about, _text(content.get("guidelines")), *items) if t.strip()],
-        settings={"min_s": _dict(rule.get("video")).get("minLengthSec"), "max_s": _dict(rule.get("video")).get("maxLengthSec"),
-                  "mentions": _list(_dict(rule.get("caption")).get("mentions")),
-                  "logo": _dict(rule.get("branding")).get("logoRequired") is True or need.get("brandLogo") is True},
+        settings={"mentions": _list(_dict(rule.get("caption")).get("mentions"))},
         reach=_reach_link(about) or _reach_link(_text(content.get("guidelines"))))
 
 

@@ -1595,13 +1595,9 @@ def _render_files(
     if config["clips"].get("whole") or opts.get("whole"):
         config = {**config, "clips": {**config["clips"], "whole": True, "outro": False}}
         opts["whole"] = True
-    # A campaign's clip (server/clipto.py): "Ad" on its first seconds, and no
-    # logo of anybody where the campaign takes none. Kept with the clip, so
-    # every later render of it does the same.
+    # A campaign's clip (server/clipto.py): "Ad" on its first seconds. Kept with
+    # the clip, so every later render of it does the same.
     ad = bool(config["clips"].get("ad_label") or opts.get("ad_label"))
-    if config["clips"].get("no_logo") or opts.get("no_logo"):
-        config = {**config, "clips": {**config["clips"], "outro": False}}
-        opts.update(no_logo=True, watermark=None)
     stem = candidate.file_stem
     final_path = clip_dir / f"{stem}.mp4"
     clip_dir.mkdir(parents=True, exist_ok=True)
