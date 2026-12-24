@@ -8,6 +8,7 @@ skips without FFmpeg.
 """
 
 import os
+import random
 import shutil
 import subprocess
 import sys
@@ -22,7 +23,7 @@ SDK = ROOT / "sdk" / "python"
 if str(SDK) not in sys.path:
     sys.path.insert(0, str(SDK))
 
-from clipskitty_sdk import _scoreboard, counters, host, media, read_job, testing  # noqa: E402
+from clipskitty_sdk import _digits, _scoreboard, counters, host, media, read_job, testing  # noqa: E402
 
 FFMPEG, FFPROBE = shutil.which("ffmpeg"), shutil.which("ffprobe")
 # One minute: a double kill, a death while the board is covered for a while, and an assist.
@@ -144,6 +145,15 @@ def test_the_example_at_the_top_of_the_module(tmp_path):
     assert [(m["start"], m["end"], m["reason"]) for m in job.ranges] == [(0.0, 12.0, "2 kills")]
 
 
+def test_the_example_that_compares_two_numbers():
+    lines = counters.__doc__.split("for you to compare:\n")[1].split("\nTheir times")[0]
+    clock = [600 + i // 2 for i in range(200)]
+    looks = {"kills": [(1 + (i >= 40) + (i >= 100), 1.0) for i in range(200)], "deaths": [(0 + (i >= 108), 1.0) for i in range(200)]}
+    names = {"board": counters._board(clock, looks, 2.0), "trades": []}
+    exec("if True:" + lines.replace("...  ", "trades.append(kill.t)  "), names)
+    assert names["trades"] == [50.0]
+
+
 # ---- videos that were cut, and clocks that count down -------------------------------------
 
 
@@ -169,6 +179,36 @@ def test_a_kill_on_each_side_of_a_cut_is_no_double(tmp_path):
     board = counters.read(_job(tmp_path, _cut(video, 60, 120)), testing.COUNTER_LAYOUT)
     assert [(c.t, c.hidden) for c in board.changes] == [(57, False), (63, False)]
     assert [r.count for r in board.runs("kills", gap=10)] == [1, 1]
+
+
+def test_a_kill_right_before_a_cut_does_not_take_the_next_ones_with_it(tmp_path):
+    """The fifth kill is on the screen for a quarter of a second, the sixth and seventh are cut out."""
+    script = [(1, "kills", 4), (40, "kills"), (60, "kills"), (70, "kills"), (100, "kills")]
+    video = _cut(testing.counter_video(tmp_path, script, seconds=150, fps=4), 40.25, 80)
+    board = counters.read(_job(tmp_path, video), testing.COUNTER_LAYOUT)
+    assert [run for run in board.runs("kills", gap=10) if run.count > 1 and run.start > 5 and not run.hidden] == []
+    assert board.value("kills", 39) == 4 and board.value("kills", 45) == 7
+
+
+def _pieces(tmp_path, *, length, every, count):
+    """A drawn game of which `length` seconds are kept every `every` seconds, from second 1 on."""
+    script = [(t, "kills") for t in range(5, every * count, 31)]
+    video = testing.counter_video(tmp_path, script, seconds=1 + every * count, fps=4)
+    _ffmpeg("-i", video, "-vf", f"select='gte(t,1)*lt(mod(t-1,{every}),{length})',setpts=N/4/TB", "-r", "4", "-c:v", "mpeg4",
+            "-q:v", "3", tmp_path / "pieces.mp4")
+    return counters.read(_job(tmp_path, tmp_path / "pieces.mp4"), testing.COUNTER_LAYOUT)
+
+
+def test_pieces_too_short_to_learn_from_teach_nothing_wrong(tmp_path):
+    """Nine and a half seconds from 1 to 0, again and again: the tens change
+    ten seconds apart, but what stands between them isn't 0 to 9."""
+    board = _pieces(tmp_path, length=9.5, every=40, count=10)
+    assert (board.found, board.why, board.changes) == (False, counters.UNCLEAR, [])
+
+
+def test_pieces_long_enough_are_read(tmp_path):
+    board = _pieces(tmp_path, length=20, every=43, count=7)
+    assert board.found and board.why == "" and [board.clock(t) for t in (0, 19, 20, 40)] == [61, 80, 104, 147]
 
 
 @pytest.mark.parametrize("time", [lambda s: 1500 - s, lambda s: 100 - s % 100], ids=["one-countdown", "rounds"])
@@ -340,6 +380,9 @@ def test_a_score_that_is_hard_to_read_says_so():
     assert counters._board([i // 2 for i in range(400)], looks, 2.0).why == ""
     board = counters._board([None if i % 5 == 0 else i // 2 for i in range(400)], looks, 2.0)
     assert board.found and board.why == counters.HARD
+    # The clock is clear, and one of the numbers is not.
+    looks["m"] = [None if i % 5 == 0 else (1, 1.0) for i in range(400)]
+    assert counters._board([i // 2 for i in range(400)], looks, 2.0).why == counters.HARD
 
 
 def test_a_clock_that_is_no_game_clock_counts_for_nothing():
@@ -373,6 +416,87 @@ def test_seconds_that_were_cut_out_count():
     assert _joined((600, 20), (610, 10), (618, 20), gap=7) == [(1, False), (1, False)]
     assert _joined((600, 20), (610, 10), (660, 20)) == [(1, False), (1, True)]
     assert _joined((900, 20), (910, 10), (840, 20)) == [(1, False), (1, True)]  # and a clock that falls back
+
+
+def _seen_as(clock, values, name="n"):
+    board = counters._board(clock, {name: [v if v is None else (v, 1.0) for v in values]}, 2.0)
+    return [(c.t, c.before, c.after, c.hidden) for c in board.changes], [(r.count, r.hidden) for r in board.runs(name, gap=10)]
+
+
+def test_a_change_seen_once_before_a_cut_is_not_joined_with_what_was_cut_out():
+    clock = [600 + i // 2 for i in range(21)] + [700 + i // 2 for i in range(20)]
+    # The five is there in one look; the six was made in the part that is missing, or while the score was covered.
+    assert _seen_as(clock, [4] * 20 + [5] + [6] * 20) == ([(10.5, 4, 6, True)], [(2, True)])
+    covered = [600 + i // 2 if i < 21 or i > 40 else None for i in range(60)]
+    assert _seen_as(covered, [4] * 20 + [5] + [None] * 20 + [6] * 19) == ([(20.5, 4, 6, True)], [(2, True)])
+    # The clock can't be read yet in the first looks after the cut, but the score can.
+    clock[21:23] = [None, None]
+    assert _seen_as(clock, [4] * 21 + [6] * 20) == ([(10.5, 4, 6, True)], [(2, True)])
+    assert _seen_as(clock, [4] * 15 + [5] * 6 + [6] * 20)[1] == [(1, False), (1, True)]
+
+
+def test_a_real_double_beside_a_cut_stays_one():
+    clock = [600 + i // 2 for i in range(30)] + [700 + i // 2 for i in range(30)]
+    assert _seen_as(clock, [4] * 10 + [5] * 8 + [6] * 42)[1] == [(2, False)]
+    assert _seen_as(clock, [4] * 35 + [5] * 8 + [6] * 17)[1] == [(2, False)]
+
+
+def test_games_cut_at_random_never_give_a_run_that_was_not_seen():
+    """Two hundred made-up games, cut anywhere. What is said to be in view was in view."""
+    runs = 0
+    for seed in range(200):
+        rng = random.Random(seed)
+        kills = sorted(rng.randrange(20, 1100) / 2 for _ in range(60))
+        kept, t = [], 0.0
+        while t < 560:
+            end = t + rng.randrange(8, 80) / 2
+            kept += [t + i / 2 for i in range(int((end - t) * 2))]
+            t = end + rng.randrange(14, 160) / 2
+        values = [sum(k <= t for k in kills) for t in kept]
+        clock = [None if rng.random() < 0.1 else 300 + int(t) for t in kept]
+        board = counters._board(clock, {"n": [(v, 1.0) for v in values]}, 2.0)
+        for run in board.runs("n", gap=10):
+            if run.count > 1 and not run.hidden:
+                first, last = max(1, round(run.start * 2) - 12), round(run.end * 2)
+                seen = sum(values[i] - values[i - 1] for i in range(first, last + 1) if kept[i] - kept[i - 1] < 1)
+                assert seen >= run.count, (seed, run)
+                runs += 1
+    assert runs > 500
+
+
+def test_a_part_shown_faster_counts_as_the_seconds_of_the_game():
+    """Three times as fast: six looks a second apart in the video's time are nine seconds of the game."""
+    clock = [600 + i // 2 for i in range(20)] + [610 + 3 * i // 2 for i in range(60)] + [700 + i // 2 for i in range(20)]
+    values = [1 + (i >= 30) + (i >= 48) for i in range(100)]  # 9 seconds apart in the video, 27 in the game
+    assert _seen_as(clock, values)[1] == [(1, False), (1, False)]
+    # A game that is paused, or shown slower, isn't cut.
+    paused = [600 + i // 2 for i in range(20)] + [610] * 40 + [610 + i // 2 for i in range(40)]
+    assert _seen_as(paused, [1 + (i >= 18) + (i >= 64) for i in range(100)])[0] == [(9.0, 1, 2, False), (32.0, 2, 3, False)]
+    assert counters._board(paused, {"n": [(1, 1.0)] * 100}, 2.0)._cuts == []
+
+
+def test_digits_learned_wrong_do_not_count_up():
+    clock = [600 + i // 2 for i in range(400)]
+    assert _digits._counts_up([clock])
+    assert _digits._counts_up([[600 + 47 * n + i // 2 for i in range(12)] for n in range(40)])  # pieces of six seconds
+    one_less = [int(str(now)[:-2] + "".join(str((int(d) - 1) % 10) for d in str(now)[-2:])) for now in clock]
+    assert not _digits._counts_up([one_less])
+    assert not _digits._counts_up([[now + 2 if now % 10 == 7 else now for now in clock]])  # a 7 taken for a 9
+    # Half of the video eight times as fast is no fault of the digits.
+    assert _digits._counts_up([clock[:200], [700 + 4 * i for i in range(200)]])
+
+
+def test_a_clock_whose_first_digit_is_unclear_is_not_read():
+    """"?2:34" is no 2:34."""
+    ten = {d: [float(n == d) for n in range(10)] + [0.6] for d in range(10)}
+    digits, unclear = _digits._Digits(ten), [0.3] * 10 + [0.6]
+
+    def read(*shapes):
+        marks = [_digits._Mark(n * 8, n * 8 + 6, None if s == ":" else ten.get(s, unclear), s == ":") for n, s in enumerate(shapes)]
+        return digits.clock(marks, 10)
+
+    assert read(1, 2, ":", 3, 4) == 754 and read(2, ":", 3, 4) == 154
+    assert read("?", 2, ":", 3, 4) is None and read(1, 2, ":", 3, "?") is None
 
 
 def test_a_digit_misread_for_a_while_is_not_a_new_game():

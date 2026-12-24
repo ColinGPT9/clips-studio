@@ -16,6 +16,7 @@ from functools import cache
 
 LESSONS = 3  # how often the clock must have shown 0 to 9 before its digits are trusted
 WIDE, HIGH = 7, 12  # the cells a digit is compared in
+MOVED = 0.12  # two looks at a digit that are further apart than this show two different ones
 
 
 @dataclass
@@ -239,17 +240,19 @@ class _Digits:
         return None
 
 
-_CLOCK = re.compile(r"(?<!\d)(?:(\d{1,2})[:?])?(\d{1,2})[:?]?(\d\d)$")
+_CLOCK = re.compile(r"(?<![\d?])(?:(\d{1,2})[:?])?(\d{1,2})[:?]?(\d\d)$")
 
 
-def _lessons(pieces: list[list[list[_Mark]]]) -> tuple[int, dict[int, list]]:
+def _lessons(pieces: list[list[list[_Mark]]]) -> tuple[int, dict[int, list], list[int]]:
     """How often the clock went from 0 to 9 in these pieces (two looks a
-    second), and the shapes it showed for each digit.
+    second), the shapes it showed for each digit, and how often in each piece
+    its last digit changed four times just a second apart, as a clock's does.
 
     The tens change just as the last digit becomes 0. Two such changes ten
-    seconds apart: what stood between them was 0, 1, 2 ... 9. A cut, a pause
-    or something that isn't a clock fails that test."""
-    count, shown = 0, {d: [] for d in range(10)}
+    seconds apart: what stood between them was 0, 1, 2 ... 9. A pause or
+    something that isn't a clock fails that test. A cut changes the tens
+    too, at any digit, so now and then a lesson is wrong: see _counts_up."""
+    count, shown, ticks = 0, {d: [] for d in range(10)}, []
     for piece in pieces:
         tens, last = [], []
         for marks in piece:
@@ -263,7 +266,26 @@ def _lessons(pieces: list[list[list[_Mark]]]) -> tuple[int, dict[int, list]]:
                 count += 1
                 for i in range(a, b):
                     shown[int((i - a + 0.5) / (b - a) * 10)].append(last[i])
-    return count, shown
+        moved = "".join("?" if not a or not b else "01"[_apart(a, b) > MOVED] for a, b in zip(last, last[1:]))
+        ticks.append(moved.count("1010101"))
+    return count, shown, ticks
+
+
+def _counts_up(clocks: list[list]) -> bool:
+    """Whether these readings, two a second, go up as a clock's do: whatever
+    digit one ends in, the next is one more. Digits that were learned wrong
+    fail that: some of them are never read, or the tens go up at another
+    digit than the 9. A step that is wrong between two others that are wrong
+    too is a part shown faster, and one of a minute or more is a cut."""
+    right, wrong = Counter(), Counter()
+    for clock in clocks:
+        steps = [(now % 10, then - now) for now, then in zip(clock, clock[1:]) if None not in (now, then) and now != then]
+        for n, (digit, step) in enumerate(steps):
+            if step == 1:
+                right[digit] += 1
+            elif abs(step) < 60 and any(near == 1 for _, near in steps[max(0, n - 1):n + 2]):
+                wrong[digit] += 1
+    return all(right[digit] >= max(LESSONS, 3 * wrong[digit]) for digit in range(10))
 
 
 def running(clock: list, fps: float, reach: float = 3.0) -> list[bool]:
@@ -276,6 +298,10 @@ def running(clock: list, fps: float, reach: float = 3.0) -> list[bool]:
     return out
 
 
+DOWN = "down"  # it counts down, so what it taught is wrong
+UNLEARNED = "unlearned"  # a clock runs, but not for long enough without a cut, or not clearly enough, to teach its digits
+
+
 @dataclass
 class Teacher:
     """A clock that taught its digits: where it is, and what it showed in the pieces it was learned from."""
@@ -285,37 +311,44 @@ class Teacher:
     right: int  # how many of its readings run on with the video
     clocks: list  # one list of readings per piece
     text: tuple = ()  # the middle and the width of "12:34" in the picture: (x, y, width)
-    down: bool = False  # it counts down, so what it taught is wrong
+    fault: str = ""  # why its digits can't be used: DOWN or UNLEARNED
 
     @property
     def high(self) -> float:
         return (self.box.rows[1] - self.box.rows[0]) * self.box.h / self.box.tall  # of a digit, in the video's pixels
 
 
-def learn(box: Box, pieces: list[list[bytes]]) -> list[Teacher]:
+def learn(box: Box, pieces: list[list[bytes]], idle: set[int] | None = None) -> list[Teacher]:
     """Learn the digits from one box in these pieces. Gives the ways of
     reading it that worked about equally well, the best first, for the
-    numbers to choose from, or one that is `down` when the clock in it counts
-    down; none when no clock is in it."""
+    numbers to choose from, or one with a `fault` when the clock in it can't
+    teach; none when no clock is in it. The pieces whose numbers are in
+    `idle` are left out, and those where nothing ticked are added to it."""
     found: list[Teacher] = []
+    if idle:
+        pieces = [[] if n in idle else piece for n, piece in enumerate(pieces)]
+    ticked: set[int] = set()
     for way in range(3):
         greys = [[_grey(rgb, way) for rgb in piece] for piece in pieces]
         for rows in _rows([g for piece in greys for g in piece[::6]], box.wide, box.tall):
-            found += [taught for taught in [_taught(replace(box, way=way, rows=rows), greys)] if taught]
-        if any(taught.lessons >= 2 * LESSONS for taught in found):
+            found += [taught for taught in [_taught(replace(box, way=way, rows=rows), greys, ticked)] if taught]
+        if any(taught.lessons >= 2 * LESSONS and taught.fault != UNLEARNED for taught in found):
             break
-    if found and all(taught.down for taught in found):
-        return found[:1]
-    found = [taught for taught in found if not taught.down]
+    if idle is not None:
+        idle.update(set(range(len(pieces))) - ticked)
+    if found and all(taught.fault for taught in found):
+        return sorted(found, key=lambda taught: taught.fault != DOWN)[:1]
+    found = [taught for taught in found if not taught.fault]
     found.sort(key=lambda taught: -taught.right)
     return [t for t in found if t.right >= max(10 * LESSONS, 0.95 * found[0].right)][:4]
 
 
-def _taught(box: Box, greys: list[list[bytes]]) -> Teacher | None:
-    """What a clock teaches when it is read this way."""
-    lessons, shown = _lessons([[_marks(g, box.wide, box.rows) for g in piece] for piece in greys])
+def _taught(box: Box, greys: list[list[bytes]], ticked: set[int]) -> Teacher | None:
+    """What a clock teaches when it is read this way. The numbers of the pieces where it ticks go into `ticked`."""
+    lessons, shown, ticks = _lessons([[_marks(g, box.wide, box.rows) for g in piece] for piece in greys])
+    ticked.update(n for n, count in enumerate(ticks) if count)
     if lessons < LESSONS or not all(shown.values()):
-        return None
+        return Teacher(box, 0, 0, [], fault=UNLEARNED) if sum(ticks) >= LESSONS else None
     digits = _Digits({d: _average(shapes) for d, shapes in shown.items()})
     high, clocks, spots, right_way, wrong_way = box.rows[1] - box.rows[0], [], [], 0, 0
     for piece in greys:
@@ -335,7 +368,8 @@ def _taught(box: Box, greys: list[list[bytes]]) -> Teacher | None:
     if spots:  # a 1 is narrower than the other digits: from the widest text, but for a few looks that went wrong
         left, end = sorted(spot[0] for spot in spots)[len(spots) // 10], sorted(spot[1] for spot in spots)[-1 - len(spots) // 10]
         text = (box.x + (left + end) / 2 * scale, box.y + sum(box.rows) / 2 * scale, (end - left) * scale)
-    return Teacher(replace(box, digits=digits), lessons, right, clocks, text, down=wrong_way > right_way)
+    fault = DOWN if wrong_way > right_way else "" if _counts_up(clocks) else UNLEARNED
+    return Teacher(replace(box, digits=digits), lessons, right, clocks, text, fault)
 
 
 # ---- reading a number -----------------------------------------------------------------------
