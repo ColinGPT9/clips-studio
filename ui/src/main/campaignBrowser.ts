@@ -20,8 +20,10 @@
 //   pressed, and the engine is told why.
 // - It presses "Join Campaign" and "Submit clip", and types only a post's
 //   link. The engine names a campaign by its id; the address is made here.
+// - A job names its site. Vyro's pages are ./vyro.ts's, with their own few
+//   buttons; there a form may also be given the clip's own file.
 import { execFile, spawn } from 'node:child_process'
-import { closeSync, existsSync, mkdirSync, openSync, readdirSync, rmSync, statSync } from 'node:fs'
+import { closeSync, existsSync, mkdirSync, openSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join, win32 } from 'node:path'
 import { app, ipcMain, type WebContents } from 'electron'
 import type { BrowserContext, ElementHandle, Page, Response } from 'playwright-core'
@@ -34,10 +36,10 @@ import {
   onSite,
   sameName,
   usingStandIn,
-  UUID,
   type Site,
   type Snapshot
 } from './sites'
+import { Vyro, vyro, type Hands } from './vyro'
 
 export type Browser = 'chrome' | 'msedge'
 export const BROWSERS: readonly Browser[] = ['chrome', 'msedge']
@@ -45,7 +47,7 @@ export const BROWSERS: readonly Browser[] = ['chrome', 'msedge']
 /** Why a job was not done. "changed" is every page that does not look the way
  *  ./sites.ts says. */
 export type Reason =
-  | 'signed_out' | 'robot_check' | 'changed' | 'gone' | 'ended' | 'apply' | 'invite' | 'offline' | 'timeout'
+  | 'signed_out' | 'robot_check' | 'changed' | 'gone' | 'ended' | 'region' | 'apply' | 'invite' | 'offline' | 'timeout'
   | 'no_browser' | 'blocked' | 'signin_open' | 'crashed' | 'not_allowed'
 
 export class Stop extends Error {
@@ -65,14 +67,17 @@ export interface Job {
 }
 export type Answer = { ok: true; result: Record<string, unknown> } | { ok: false; error: Reason }
 
-/** The longest each job may take, in seconds. */
+/** The longest each job may take, in seconds; `<job>_<site>` where one site
+ *  needs its own. */
 export const LIMITS: Readonly<Record<string, number>> = {
   try: 40,
   sign_in: 30,
   check_sign_in: 75,
   read: 75,
   join: 90,
-  submit_page: 90
+  submit_page: 90,
+  submit_page_vyro: 240,
+  links: 75
 }
 
 /** 'none': without a window. 'minimised' is the second choice, for a site that
@@ -92,6 +97,10 @@ const UNCLEAR_KEEP = 10
 const UNCLEAR_MS = 7 * 24 * 60 * 60_000
 const LINES_MAX = 600
 const LINE_CHARS = 600
+
+/** A clip on this PC: the only kind of file a page is ever given. */
+const isClip = (path: string): boolean =>
+  /^[A-Za-z]:[\\/][^:*?"<>|]+\.mp4$/i.test(path) && !/[\\/]\.\.?[\\/]/.test(path) && statSync(path, { throwIfNoEntry: false })?.isFile() === true
 
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
 
@@ -213,7 +222,11 @@ export interface CampaignBrowserDeps {
 export class CampaignBrowser {
   private readonly deps: CampaignBrowserDeps
   private readonly env: Record<string, string | undefined>
-  private readonly site: Site
+  private readonly sites: ReadonlyMap<unknown, Site>
+  /** The site of the job in hand: the browser stays on its addresses. */
+  private site: Site
+  /** The host a page tried to go to instead, for the kept words. */
+  private strayed = ''
   private readonly registry: Registry
   private context: BrowserContext | null = null
   private running: Browser | null = null
@@ -229,6 +242,7 @@ export class CampaignBrowser {
     this.deps = deps
     this.env = deps.env ?? process.env
     this.site = contentRewards(this.env)
+    this.sites = new Map([['content_rewards', this.site], ['vyro', vyro(this.env)]])
     this.registry = deps.registry ?? readRegistry
   }
 
@@ -282,9 +296,14 @@ export class CampaignBrowser {
   async run(job: Job): Promise<Answer> {
     if (this.quitting) return { ok: false, error: 'crashed' }
     if (this.idle) clearTimeout(this.idle)
-    const limit = Math.min(Number(job.limit_s) || Infinity, LIMITS[job.name] ?? 0) * 1000
+    const name = job.args?.site ?? 'content_rewards'
+    const site = this.sites.get(name)
+    if (!site) return { ok: false, error: 'not_allowed' }
+    this.site = site
+    const limit = Math.min(Number(job.limit_s) || Infinity, LIMITS[`${job.name}_${String(name)}`] ?? LIMITS[job.name] ?? 0) * 1000
     this.over = false
     this.wandered = false
+    this.strayed = ''
     const work = this.work(job)
     let timer: ReturnType<typeof setTimeout> | undefined
     const late = new Promise<never>((_resolve, reject) => {
@@ -314,17 +333,42 @@ export class CampaignBrowser {
     const browser = BROWSERS.find((b) => b === job.browser)
     if (!browser) throw new Stop('not_allowed')
     if (job.name === 'try') return this.tryOut(browser)
-    if (job.name === 'sign_in') return this.signIn(browser, String(args.address ?? ''))
+    if (job.name === 'sign_in') return this.signIn(browser, this.site.login ?? String(args.address ?? ''))
+    if (args.site === 'vyro') return this.vyro(browser, job.name, args)
     if (job.name === 'check_sign_in') {
       const seen = await this.open(browser, this.site.home)
       return { signed_in: !seen.signIn && !seen.password && !this.site.isSignIn(this.page!.url()) }
     }
     const uuid = String(args.uuid ?? '')
-    if (!UUID.test(uuid)) throw new Stop('not_allowed')
+    if (!this.site.id.test(uuid)) throw new Stop('not_allowed')
     if (job.name === 'read') return this.read(browser, uuid)
     if (job.name === 'join') return this.join(browser, uuid, String(args.name ?? ''))
     if (job.name === 'submit_page') return this.submit(browser, uuid, String(args.name ?? ''), String(args.url ?? ''))
     throw new Stop('not_allowed')
+  }
+
+  /** Vyro's jobs: ./vyro.ts does them on a page of this browser's. */
+  private async vyro(browser: Browser, job: string, args: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const said = (name: string): string => String(args[name] ?? '')
+    const hands: Hands = {
+      page: () => this.page!,
+      site: this.site,
+      open: (address) => this.open(browser, address),
+      again: async () => this.settle(await this.load()),
+      look: () => this.snapshot(),
+      keep: () => this.keepPicture(job),
+      stop: (why) => new Stop(why),
+      settleMs: this.deps.settleMs ?? SETTLE_MS
+    }
+    const site = new Vyro(hands)
+    if (job === 'check_sign_in') return site.signedIn()
+    const [id, name, file] = [said('uuid'), said('name'), said('file')]
+    if (!this.site.id.test(id) || !name.trim()) throw new Stop('not_allowed')
+    if (job === 'read') return site.read(id, name)
+    if (job === 'join') return site.join(id, name)
+    if (job === 'links') return site.links(id, name)
+    if (job !== 'submit_page' || (file && !isClip(file))) throw new Stop('not_allowed')
+    return site.submit(id, name, { url: said('url'), platform: said('platform'), account: said('account'), file })
   }
 
   private reasonOf(error: unknown): Reason {
@@ -339,8 +383,8 @@ export class CampaignBrowser {
   // ---- starting and closing ----------------------------------------------------------
 
   private testArgs(): string[] {
-    // Only together with a stand-in on this computer.
-    if (!usingStandIn(this.site)) return []
+    // Only together with stand-ins on this computer, for every site.
+    if (![...this.sites.values()].every(usingStandIn)) return []
     try {
       const args = JSON.parse(this.env.CLIPS_KITTY_TEST_BROWSER_ARGS || '[]') as unknown
       return Array.isArray(args) ? args.filter((a): a is string => typeof a === 'string' && a.startsWith('--')) : []
@@ -491,7 +535,10 @@ export class CampaignBrowser {
     const { frameTree } = await session.send('Page.getFrameTree')
     session.on('Fetch.requestPaused', ({ requestId, frameId, request }) => {
       const stay = frameId !== frameTree.frame.id || onSite(this.site, request.url)
-      if (!stay) this.wandered = true
+      if (!stay) {
+        this.wandered = true
+        this.strayed = URL.canParse(request.url) ? new URL(request.url).host : ''
+      }
       void (stay
         ? session.send('Fetch.continueRequest', { requestId })
         : session.send('Fetch.failRequest', { requestId, errorReason: 'BlockedByClient' })
@@ -758,14 +805,24 @@ export class CampaignBrowser {
   // ---- housekeeping ------------------------------------------------------------------------
 
   /** A picture of a page that did not look right, for the person who asks why.
-   *  Stays on this PC: the newest 10, a week at most. */
+   *  Of a Vyro page also its words: nobody has seen those pages yet. Never of
+   *  a sign-in. Stays on this PC: the newest 10, a week at most. */
   private async keepPicture(name: string): Promise<void> {
-    if (!this.page || this.page.isClosed() || !onSite(this.site, this.page.url())) return
-    const folder = join(this.deps.folder, 'unclear')
+    const words = this.site === this.sites.get('vyro')
+    const page = this.page
+    const there = !!page && !page.isClosed() && onSite(this.site, page.url())
+    if (!there && !(words && this.strayed)) return
+    const file = join(this.deps.folder, 'unclear', `${new Date().toISOString().replace(/[:.]/g, '-')}-${name}`)
     try {
-      mkdirSync(folder, { recursive: true })
-      const file = `${new Date().toISOString().replace(/[:.]/g, '-')}-${name}.png`
-      await this.page.screenshot({ path: join(folder, file), timeout: 5000 })
+      mkdirSync(join(this.deps.folder, 'unclear'), { recursive: true })
+      if (!there) writeFileSync(`${file}.txt`, `It wanted to go to ${this.strayed}\n`)
+      else if (!words) await page.screenshot({ path: `${file}.png`, timeout: 5000 })
+      else if (!this.site.isSignIn(page.url()) && !(await page.$('input[type="password"]'))) {
+        const { host, pathname, searchParams } = new URL(page.url())
+        const text = await page.ariaSnapshot({ timeout: 5000 }).catch(() => '')
+        writeFileSync(`${file}.txt`, `${host}${pathname} ${searchParams.get('c') ?? ''}\n\n${text.slice(0, 200_000)}\n`)
+        await page.screenshot({ path: `${file}.png`, timeout: 5000 })
+      }
     } catch {
       // No picture, then.
     }
@@ -790,7 +847,8 @@ export class CampaignBrowser {
     }
     for (const name of names(this.deps.folder)) if (name.startsWith('try-')) drop(join(this.deps.folder, name))
     const unclear = join(this.deps.folder, 'unclear')
-    names(unclear).sort().reverse().forEach((name, i) => {
+    const kept = new Set([...new Set(names(unclear).map((name) => name.replace(/\.\w+$/, '')))].sort().reverse().slice(0, UNCLEAR_KEEP))
+    names(unclear).forEach((name) => {
       const path = join(unclear, name)
       let old = true
       try {
@@ -798,7 +856,7 @@ export class CampaignBrowser {
       } catch {
         // Gone already.
       }
-      if (i >= UNCLEAR_KEEP || old) drop(path)
+      if (old || !kept.has(name.replace(/\.\w+$/, ''))) drop(path)
     })
   }
 }
