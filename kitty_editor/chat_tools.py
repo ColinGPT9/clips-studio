@@ -465,10 +465,7 @@ class Window:
         if not pieces:
             raise No(NO_PICTURE)
         whole = max(_end(c) for c in main_pieces(self.first))
-        a, b = _seconds(start, 0.0), _seconds(end, whole)
-        # The last 5 seconds as -5: gemma4:e4b wrote the sum itself ("21.9 - 5")
-        # into its call, which Ollama then could not read.
-        a, b = (whole + t if t < 0 else t for t in (a, b))
+        a, b = _between(start, end, whole)
         if a < 0 or b < 0:
             raise No(TOO_LONG.format(end=_n(whole)))
         if a >= whole - 0.001:
@@ -860,6 +857,16 @@ def _seconds(value, default: float) -> float:
     return at
 
 
+def _between(start, end, whole: float) -> tuple[float, float]:
+    """The two times of a cut, from the start of a video `whole` s long. The
+    last 5 seconds may come as -5 (gemma4:e4b wrote the sum itself, "21.9 -
+    5", into its call, which Ollama then could not read), to 0 or left out."""
+    a, b = _seconds(start, 0.0), _seconds(end, whole)
+    if a < 0 and b == 0:
+        b = whole
+    return (a + whole if a < 0 else a), (b + whole if b < 0 else b)
+
+
 def _within(value, low: float, high: float) -> bool:
     return isinstance(value, (int, float)) and not isinstance(value, bool) and low <= value <= high
 
@@ -1151,8 +1158,7 @@ class Edits:
         pieces = main_pieces(self.window.first)
         whole = max((_end(c) for c in pieces), default=0.0)
         try:
-            a, b = (t + whole if t < 0 else t for t in (_seconds((given or {}).get("from"), 0.0),
-                                                        _seconds((given or {}).get("to"), whole)))
+            a, b = _between((given or {}).get("from"), (given or {}).get("to"), whole)
         except No:
             return None
         return (a, min(b, whole), whole) if 0 <= a < min(b, whole) else None

@@ -372,7 +372,7 @@ def test_a_cut_keeps_the_linked_pieces_together_and_the_models_path_is_ignored(d
     ({"to": 3}, [(0, 17)], "0-3"), ({"from": 15}, [(0, 15)], "15-20"), ({"from": 0, "to": 3}, [(0, 17)], "0-3"),
     ({"from": 15, "to": 60}, [(0, 15)], "15-20"), ({"from": "4", "to": "9.5"}, [(0, 4), (4, 10.5)], "4-9.5"),
     ({"from": None, "to": 3}, [(0, 17)], "0-3"), ({"from": -5}, [(0, 15)], "15-20"),
-    ({"from": -5, "to": -2}, [(0, 15), (15, 2)], "15-18")])
+    ({"from": -5, "to": 0}, [(0, 15)], "15-20"), ({"from": -5, "to": -2}, [(0, 15), (15, 2)], "15-18")])
 def test_a_stretch_goes_and_the_rest_closes_up(desk, args, left, said):
     edits, screen = desk()
     edits.call("cut_out", args)
