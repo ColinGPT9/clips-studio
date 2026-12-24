@@ -320,7 +320,7 @@ def test_the_colours_are_the_standard_renders_which_are_the_sources_own(tmp_path
         f"scale=in_color_matrix=bt601:{colours.TO_VIDEO},format=yuv420p,{colours.MARKED}"
     assert fastbase.colour_steps(full) == f"{colours.mark(full)},format=bgr24,{colours.FROM_RGB}"
     assert "smpte170m" in colours.mark(full)
-    assert fastbase.colour_steps(deep) == f"format=bgr24,{colours.FROM_RGB}"
+    assert fastbase.colour_steps(deep) == f"{colours.mark(deep)},format=bgr24,{colours.FROM_RGB}"
     graph = fastbase.filter_graph(fastbase.layouts(1920, 1080)[0], "60/1", 10, "crop.cmd", "eq=saturation=1.3",
                                   fastbase.colour_steps(hd))
     assert graph.index("crop@base") < graph.index(colours.MARKED) < graph.index("scale=1080:1920")

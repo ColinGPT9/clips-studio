@@ -11,7 +11,7 @@
           "-select_streams",
           "v:0",
           "-show_entries",
-          "stream=pix_fmt,height,color_space,color_range",
+          "stream=pix_fmt,height,color_space,color_range,color_transfer,color_primaries",
           "-of",
           "json",
           "<SRC>"
@@ -179,7 +179,7 @@
           "-select_streams",
           "v:0",
           "-show_entries",
-          "stream=pix_fmt,height,color_space,color_range",
+          "stream=pix_fmt,height,color_space,color_range,color_transfer,color_primaries",
           "-of",
           "json",
           "<SRC>"

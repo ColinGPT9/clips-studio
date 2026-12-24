@@ -137,6 +137,7 @@ def combined_chain(preset: str | None, adjust: dict | None) -> str:
     Many looks work on red, green and blue pictures, and FFmpeg would turn
     those back into video with another recipe than the clip's: the last step
     does it with the clip's own (video/colours.py). Looks that work on video
-    pass through it untouched."""
+    pass through it untouched. A step that lays the look on a video's own
+    pictures passes it through colours.kept first, for HDR."""
     look = ",".join(p for p in (filter_chain(preset), adjust_chain(adjust)) if p)
     return f"{look},{FROM_RGB}" if look else ""

@@ -825,9 +825,9 @@ def make(row, opts: dict, config: dict, source: Path, clip_file: Path | None, wo
         work_dir.mkdir(parents=True, exist_ok=True)
         normalize = bool(opts.get("normalize_audio", True))
         if live:
-            from video.colours import mark
+            from video.colours import kept, mark
 
-            graph = live_graph(fps, src["width"], src["height"], vf_extra, mark(source))
+            graph = live_graph(fps, src["width"], src["height"], kept(source, vf_extra), mark(source))
             (work_dir / "framing.json").write_text(json.dumps({"layout": "live"}), encoding="utf-8")
         else:
             try:

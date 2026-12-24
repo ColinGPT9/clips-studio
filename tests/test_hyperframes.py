@@ -462,8 +462,8 @@ def test_ollama_gets_room_for_a_whole_composition(monkeypatch):
 def test_the_overlay_graph_shifts_each_and_passes_at_the_end():
     graph = hf.overlay_graph([1.5, 4])
     assert "[1:v]setpts=PTS-STARTPTS+1.500/TB[a1]" in graph
-    assert "[0:v][a1]overlay=0:0:eof_action=pass:format=auto[v1]" in graph
-    assert "[v1][a2]overlay=0:0:eof_action=pass:format=auto[vout]" in graph
+    assert "[0:v][a1]overlay=0:0:eof_action=pass:format=auto,format=yuv420p[v1]" in graph
+    assert "[v1][a2]overlay=0:0:eof_action=pass:format=auto,format=yuv420p[vout]" in graph
 
 
 def test_an_entry_without_the_editors_trim_gives_todays_graph():
@@ -478,7 +478,7 @@ def test_an_editor_exports_trim_and_speed_are_burned():
     duration times speed)."""
     graph = hf.overlay_graph([{"start": 2, "in": 0.5, "speed": 2, "duration": 1.5}])
     assert graph == ("[1:v]trim=start=0.500:duration=3.000,setpts=(PTS-STARTPTS)/2.0000+2.000/TB[a1];"
-                     "[0:v][a1]overlay=0:0:eof_action=pass:format=auto[vout]")
+                     "[0:v][a1]overlay=0:0:eof_action=pass:format=auto,format=yuv420p[vout]")
 
 
 def test_apply_overlays_hands_the_editors_timing_to_the_graph(tmp_path, monkeypatch):
