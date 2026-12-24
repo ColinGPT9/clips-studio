@@ -21,6 +21,7 @@ import {
   type JobStep
 } from '../../lib/steps'
 import { inheritedLayout, nextPicker, PRESETS } from '../../lib/gamingLayout'
+import { afterSending } from '../../lib/sentList'
 import {
   fitSport,
   lastSport,
@@ -436,19 +437,26 @@ function emptySlot(from?: JobOptions): Slot {
   return { key: newKey(), url: '', path: null, title: '', options: copyable(from ?? startingOptions()) }
 }
 
-function loadDraft(): Slot[] {
+function storedDraft(): Slot[] {
   try {
     const raw = JSON.parse(localStorage.getItem(DRAFT_KEY) ?? 'null')
-    if (Array.isArray(raw) && raw.length > 0) {
-      // A file that is not a video (saved by an older version) would be sent
-      // again on every Generate and refused every time: drop it.
-      const rows = raw.filter((s: Slot) => !s.path || isVideoPath(s.path))
-      if (rows.length > 0) return rows.map((s: Slot) => ({ ...s, key: newKey(), error: undefined }))
-    }
+    return Array.isArray(raw) ? raw.filter((s) => typeof s?.url === 'string') : []
   } catch {
-    /* a corrupt draft is not worth failing over — start clean */
+    return [] // a corrupt draft is not worth failing over: start clean
   }
-  return [emptySlot()]
+}
+
+function loadDraft(): Slot[] {
+  // A file that is not a video (saved by an older version) would be sent
+  // again on every Generate and refused every time: drop it.
+  const rows = storedDraft().filter((s) => !s.path || isVideoPath(s.path))
+  return rows.length > 0 ? rows.map((s) => ({ ...s, key: newKey(), error: undefined })) : [emptySlot()]
+}
+
+function saveDraft(slots: Slot[]): void {
+  const keep = slots.filter((s) => s.url.trim() || s.path)
+  if (keep.length > 0) localStorage.setItem(DRAFT_KEY, JSON.stringify(keep))
+  else localStorage.removeItem(DRAFT_KEY)
 }
 
 /** The generate bar: one video or ten, each with its own settings.
@@ -665,11 +673,7 @@ export default function AddVideos({ onAdded }: { onAdded?: () => void }): JSX.El
   }, [added])
 
   // Keep the draft. Several pasted links must not die to an accidental close.
-  useEffect(() => {
-    const keep = slots.filter((s) => s.url.trim() || s.path)
-    if (keep.length > 0) localStorage.setItem(DRAFT_KEY, JSON.stringify(keep))
-    else localStorage.removeItem(DRAFT_KEY)
-  }, [slots])
+  useEffect(() => saveDraft(slots), [slots])
 
   const ready = slots.filter((s) => s.url.trim() || s.path)
   const settingsBad = ready.some(
@@ -1053,15 +1057,13 @@ export default function AddVideos({ onAdded }: { onAdded?: () => void }): JSX.El
       setAdded(ok)
       setAlreadyDone(done)
       // Rejected videos stay in the list, with their reason, so they can be
-      // fixed rather than re-typed. Everything that went through is cleared.
-      const left = slots
-        .filter((s) => {
-          const id = s.path ?? s.url.trim()
-          return id !== '' && failures.has(id)
-        })
-        .map((s) => ({ ...s, error: failures.get(s.path ?? s.url.trim()) }))
-      setSlots(left.length > 0 ? left : [emptySlot()])
-      if (left.length === 0) localStorage.removeItem(DRAFT_KEY)
+      // fixed rather than re-typed. Everything that went through is cleared,
+      // from the list as it is by now: a video added meanwhile stays.
+      saveDraft(afterSending(storedDraft(), list, failures)) // for when the form is gone by now
+      setSlots((now) => {
+        const left = afterSending(now, list, failures)
+        return left.length > 0 ? left : [emptySlot()]
+      })
       if (ok > 0) onAdded?.()
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
