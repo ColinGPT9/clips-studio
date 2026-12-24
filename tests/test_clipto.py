@@ -592,6 +592,48 @@ def test_switched_off_the_posts_and_links_that_are_left_still_go(desk):
     assert desk.item("v2")["clipto_state"] == "" and len(desk.woop.posts) == 2      # nothing new is looked up
 
 
+@pytest.mark.parametrize("when", ["lists", "page"])
+@pytest.mark.parametrize("what", ["off", "paused", "skipped"])
+def test_nothing_is_joined_once_it_was_stopped_meanwhile(desk, when, what):
+    """Stopped after the lists were read, or while the campaign's page was."""
+    desk.sites.add(moonpetal())
+
+    def stop():
+        if what == "off":
+            desk.run(lambda d: clipto.switch_off(d, d.get_watch(desk.watch)))
+        elif what == "paused":
+            desk.set(enabled=0)
+        else:
+            desk.run(lambda d: d.set_watch_item(desk.item()["id"], state="skipped"))
+
+    find, call = desk.runner._find, desk.browser.call
+
+    def found(*a):
+        got = find(*a)
+        if when == "lists":
+            stop()
+        return got
+
+    def read(job, *a, **k):
+        got = call(job, *a, **k)
+        if job == "read" and when == "page":
+            stop()
+        return got
+
+    desk.runner._find, desk.browser.call = found, read
+    desk.post()
+    desk.round(16 * 60)
+    desk.round(60)
+    assert not desk.sites.joins and "join" not in desk.browser.asked
+    assert desk.browser.asked.count("read") == (when == "page")
+    assert desk.item()["clipto_state"] == ("skipped" if what == "off" else "looking")
+    if what == "paused":        # resumed: it goes on as if nothing had been
+        desk.runner._find, desk.browser.call = find, call
+        desk.set(enabled=1)
+        desk.round(60)
+        assert len(desk.sites.joins) == 1 and desk.item()["clipto_state"] == "campaign"
+
+
 @pytest.mark.parametrize("stuck", [0, 1])
 def test_stop_these_too(desk, monkeypatch, stuck):
     desk.sites.add(moonpetal())
