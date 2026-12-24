@@ -32,6 +32,8 @@ REASONS = {
     "sound_needed": "Clips need a certain song or sound.",
     "places": "It doesn't take the places you post to.",
     "not_there": "It isn't on Content Rewards.",
+    "region": "It isn't open where you live.",
+    "label": "Clips need the platform's own ad label.",
 }
 #: What the app can't do for a campaign, when its page clearly says so.
 CANNOT = ("apply", "draft_first", "logo_needed", "sound_needed", "one_only")
