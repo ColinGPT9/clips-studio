@@ -18,7 +18,7 @@ import re
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 
-from campaigns.sites import Campaign, ReachPage
+from campaigns.sites import LONGEST, Campaign, ReachPage
 
 #: Why a campaign is passed over, in the words the page shows (through t()).
 REASONS = {
@@ -36,15 +36,18 @@ REASONS = {
 #: What the app can't do for a campaign, when its page clearly says so.
 CANNOT = ("apply", "draft_first", "logo_needed", "sound_needed", "one_only")
 
+#: A longer sentence is cut here: some patterns take far longer on a long one.
+SENTENCE = 600
+
 _WEB = re.compile(r"(?:https?://|www\.)\S+", re.I)
 
 
 def sentences(texts: Iterable[str]) -> list[str]:
     out = []
     for text in texts:
-        for line in str(text or "").splitlines():
+        for line in str(text or "")[:LONGEST].splitlines():
             for part in re.split(r"(?<=[.!?;])\s+|\s{2,}|\s[-•*➡⬇]+\s", line):
-                part = part.strip(" -•*\t")
+                part = part.strip(" -•*\t")[:SENTENCE]
                 if re.search(r"\w", part):
                     out.append(part)
     return list(dict.fromkeys(out))

@@ -70,12 +70,14 @@ class Browser:
     """The background browser, on the stand-in's own data."""
 
     def __init__(self, sites):
-        self.sites, self.asked, self.fail, self.ends = sites, [], {}, ""
+        self.sites, self.asked, self.fail, self.ends, self.knows = sites, [], {}, "", True
 
     def call(self, job, browser, /, *, wait=0.0, uuid="", name=""):
         self.asked.append(job)
         if said := self.fail.get(job):
             raise BrowserError(said.pop(0) if isinstance(said, list) else said)
+        if job == "check_sign_in":
+            return {"signed_in": self.knows}
         one = self.sites.campaigns[uuid]
         if job == "join":
             if self.ends == "before":
