@@ -356,6 +356,33 @@ def sort_message(message: str, look, elsewhere: bool = False) -> str | None:
     return "other" if elsewhere else UNDO_KINDS.get(asked(UNDO_SYSTEM, "kind", UNDO_KINDS))
 
 
+# Asked before each cut: gemma4:e4b sometimes sends the part to keep ("keep
+# only 4 to 9", "chop off the last 5 seconds" as 0 to 20). Alone with the
+# message it knows which is meant.
+CUT_SYSTEM = (
+    "A person told the assistant of a video editor to change a video. The assistant is about to delete one stretch of it. "
+    "Do they want that stretch gone? They may want other changes too. Answer with one word. "
+    'gone: they want it deleted ("cut 4 to 9" or "cut out 4 to 9": 4 to 9 s; "keep only 4 to 9": 0 to 4 s, and 9 s to the '
+    'end; "chop off the last 5 seconds": the last 5 s; "cut everything after 12": 12 s to the end). '
+    'stays: it is the part they want to keep ("keep only 4 to 9": 4 to 9 s; "chop off the last 5 seconds": all before them), '
+    "or they did not ask for it to go. "
+    'Answer as JSON: {"stretch": "..."}')
+
+
+def cut_meant(message: str, asked_back: str, span, look) -> bool | None:
+    """Whether the person wants the stretch `span` (start, end, the video's
+    length) gone; None when the answer can't be read. `asked_back`: the
+    question their message answers, if it does."""
+    a, b, whole = (f"{round(t, 2):g}" for t in span)
+    before = f"The assistant had asked:\n{asked_back[:500]}\n" if asked_back else ""
+    text = look([{"role": "system", "content": CUT_SYSTEM},
+                 {"role": "user", "content": f"{before}The person wrote:\n{str(message or '')[:1500]}\nThe video runs from 0 to "
+                                             f"{whole} s. The stretch to delete: {a} to {b} s."}],
+                _one_of("stretch", ("gone", "stays")))
+    m = re.search(r'"stretch"\s*:\s*"(gone|stays)"', text or "")
+    return m.group(1) == "gone" if m else None
+
+
 def fold_edits(history: list[dict], names) -> tuple[list[dict], str]:
     """The chat without the exchanges that edited the open video (or changed
     nothing), and one line that tells them. As plain talk ("mute it", "The
@@ -658,12 +685,13 @@ def edits_refused(steps: list[dict]) -> list[str]:
     """What was refused in this reply and not done after all: no later call
     of the same tool worked. A stretch that was refused is always told: the
     cut after it may be the other one they asked for."""
-    from kitty_editor.chat_tools import NOTHING_LEFT_PLAIN
+    from kitty_editor.chat_tools import NOT_MEANT_PLAIN, NOTHING_LEFT_PLAIN
 
     out = []
     for i, s in enumerate(steps):
         worked = {t.get("tool") for t in steps[i + 1:] if _changed(t)}
-        a_stretch = s.get("tool") == "cut_out" and not str(s.get("result")).endswith(NOTHING_LEFT_PLAIN)
+        a_stretch = s.get("tool") == "cut_out" and not str(s.get("result")).endswith(
+            (NOTHING_LEFT_PLAIN, NOT_MEANT_PLAIN))
         if _refused(s) and (a_stretch or s.get("tool") not in worked):
             text = str(s.get("result") or "").strip()
             if worked and text.startswith("There is no tool called"):       # a wrong name, then the right one
@@ -1284,7 +1312,7 @@ def _only_asks(text: str) -> bool:
 
 
 def _exchange(messages: list[dict], specs: list[dict], call_tool, ask, model_name: str, log_dir=None,
-              act_nudge: str = "", judge=None, editing=None, sort=None) -> dict:
+              act_nudge: str = "", judge=None, editing=None, sort=None, meant=None) -> dict:
     """The loop both run() and run_cloud() share: ask the model; run its
     tool calls; answer. One NUDGE after an empty turn (N4), one CHECK after a
     reply that claims a change no tool made (N6), each at most once an
@@ -1302,7 +1330,9 @@ def _exchange(messages: list[dict], specs: list[dict], call_tool, ask, model_nam
     plain sentence, "stop": the reply ends here}. Once one of them ran, the
     app writes the reply (edit_reply), never the model. `sort(message)`
     says what the message asks of the video (SORTS); "undo" is done here,
-    without the model. Without `editing` nothing here changes."""
+    without the model. `meant(message, asked_back, span)` is asked before a
+    cut (cut_meant); one that isn't meant is not made. Without `editing`
+    nothing here changes."""
     import time as _time
 
     steps: list[dict] = []
@@ -1314,10 +1344,31 @@ def _exchange(messages: list[dict], specs: list[dict], call_tool, ask, model_nam
     wants = None
     refused: dict[str, str] = {}
     last_user = messages[-1] if messages and messages[-1].get("role") == "user" else {}
-    wants_change = asked_for_change(str(last_user.get("content") or ""), messages[:-1])
+    asked_before = messages[:-1]
+    wants_change = asked_for_change(str(last_user.get("content") or ""), asked_before)
 
     def ended(*more: str) -> dict:
         return {**edit_reply(steps, editing, *more), "steps": steps, "plan": plan, "model": model_name}
+
+    def not_meant(args: dict) -> tuple[str, dict] | None:
+        """The refusal of a cut the person didn't ask for; None to make it."""
+        from kitty_editor.chat_tools import NOT_MEANT, NOT_MEANT_PLAIN
+
+        span = editing.span(args) if meant is not None else None
+        if span is None:
+            return None
+        said = next((str(m.get("content") or "") for m in reversed(asked_before) if m.get("role") == "assistant"), "")
+        t0 = _time.monotonic()
+        try:
+            right = meant(str(last_user.get("content") or ""), said if "?" in said else "", span)
+        except Exception:
+            right = None
+        log_turn(log_dir, {"t": int(_time.time()), "model": model_name, "cut": [round(t, 2) for t in span], "meant": right,
+                           "seconds": round(_time.monotonic() - t0, 1)})
+        if right is not False:
+            return None
+        return ("That was refused: " + NOT_MEANT.format(a=f"{round(span[0], 2):g}", b=f"{round(span[1], 2):g}"),
+                {"said": f"That was refused: {NOT_MEANT_PLAIN}"})
 
     if edits and sort is not None:
         t0 = _time.monotonic()
@@ -1480,7 +1531,7 @@ def _exchange(messages: list[dict], specs: list[dict], call_tool, ask, model_nam
                 # render with the same answer (review:anim R2, A7).
                 result, structured = SAME_REFUSED + seen, None
             else:
-                result, structured = guarded_call(name, args, call_tool)
+                result, structured = (edits and name == "cut_out" and not_meant(args)) or guarded_call(name, args, call_tool)
                 if name not in READ_ONLY and _NOTHING_CHANGED.match(str(result or "").strip()):
                     refused[key] = str(result)[:600]
                     if gate and _GATE_REFUSAL.search(str(result)):
@@ -1601,7 +1652,11 @@ def run(
     def sort(message_text):
         return sort_message(message_text, lambda prompt, shape: look(prompt, shape, SORT_TIMEOUT), elsewhere)
 
-    return _exchange(messages, specs, call_tool, ask, model, log_dir, act_nudge, judge=judge, editing=editing, sort=sort)
+    def meant(message_text, asked_back, span):
+        return cut_meant(message_text, asked_back, span, lambda prompt, shape: look(prompt, shape, SORT_TIMEOUT))
+
+    return _exchange(messages, specs, call_tool, ask, model, log_dir, act_nudge, judge=judge, editing=editing, sort=sort,
+                     meant=meant)
 
 
 def run_cloud(message: str, history: list[dict], tools: list[dict], call_tool, backend,
@@ -1629,4 +1684,8 @@ def run_cloud(message: str, history: list[dict], tools: list[dict], call_tool, b
     def sort(message_text):
         return sort_message(message_text, lambda prompt, shape: backend.chat(prompt, []).text, elsewhere)
 
-    return _exchange(messages, specs, call_tool, ask, backend.name, log_dir, act_nudge, editing=editing, sort=sort)
+    def meant(message_text, asked_back, span):
+        return cut_meant(message_text, asked_back, span, lambda prompt, shape: backend.chat(prompt, []).text)
+
+    return _exchange(messages, specs, call_tool, ask, backend.name, log_dir, act_nudge, editing=editing, sort=sort,
+                     meant=meant)

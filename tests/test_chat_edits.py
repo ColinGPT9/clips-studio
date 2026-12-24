@@ -797,7 +797,7 @@ class Offered:
         return set()
 
 
-def chat(turns, call_tool, message="cut the first 3 seconds", editing="the tools'", judge=None, wants="edit"):
+def chat(turns, call_tool, message="cut the first 3 seconds", editing="the tools'", judge=None, wants="edit", meant=None):
     """One exchange with a scripted model; it says "Done." when its script is
     over. `editing` is by default the tools whose call this is."""
     asked, turns = [], list(turns)
@@ -813,7 +813,7 @@ def chat(turns, call_tool, message="cut the first 3 seconds", editing="the tools
 
     out = agent._exchange([{"role": "system", "content": getattr(editing, "facts", "")},
                            {"role": "user", "content": message}], [], call_tool, ask, "m", editing=editing,
-                          judge=judge, sort=lambda text: wants)
+                          judge=judge, sort=lambda text: wants, meant=meant)
     return out, asked
 
 
@@ -1064,6 +1064,39 @@ def test_cuts_that_leave_nothing_are_all_taken_back_and_asked_again(desk):
         edits.call(*call)
     screen.next = ["", "drag"]
     assert edits.call(*c)[1] == {"said": chat_tools.HALF_BACK, "stop": True}
+
+
+def test_a_stretch_they_want_to_keep_is_not_cut(desk):
+    """The model's own second look, before anything changes."""
+    looks = []
+
+    def meant(message, asked_back, span):
+        looks.append((message, asked_back, span))
+        return span[0] != 4
+
+    keep, a, b = (("cut_out", args) for args in ({"from": 4, "to": 9}, {"to": 4}, {"from": -11}))
+    edits, screen = desk()
+    out, asked = chat([say(keep), say(a, b)], edits.call, message="keep only 4 to 9", meant=meant)
+    assert out["reply"] == "Cut out 0-4, 9-20 s.\nThe video is now 5 s long. It was 20 s." and pieces(screen) == [(0, 5)]
+    assert looks == [("keep only 4 to 9", "", span) for span in ((4, 9, 20), (0, 4, 20), (9, 20, 20))]
+    assert "They did not ask for 4 to 9 s to go." in str(asked[1])
+    edits.close()
+    edits, screen = desk()
+    out, _ = chat([say(keep), say(text="I cut it.")], edits.call, message="keep only 4 to 9", meant=meant)
+    assert out["reply"] == chat_tools.NOT_MEANT_PLAIN and screen.rev == 0
+    # An answer that can't be read, and a failed look, hold nothing back.
+    for look in (lambda *a: None, lambda *a: 1 / 0):
+        edits.call("edit_undo", {})
+        edits.close()
+        edits, screen = desk()
+        assert chat([say(keep)], edits.call, meant=look)[0]["reply"].startswith("Cut out 4-9 s.")
+
+
+@pytest.mark.parametrize(("answer", "right"), [('{"stretch": "gone"}', True), ('{"stretch":"stays"}', False), ("hm", None)])
+def test_the_question_before_a_cut(answer, right):
+    got = []
+    assert agent.cut_meant("4 to 9", "Which part should go?", (4, 9.123, 20), lambda p, shape: got.append(p) or answer) is right
+    assert "Which part should go?" in got[0][1]["content"] and "runs from 0 to 20 s. The stretch to delete: 4 to 9.12 s." in got[0][1]["content"]
 
 
 def test_a_stretch_that_was_refused_is_told_beside_one_that_was_cut(desk):

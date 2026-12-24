@@ -103,6 +103,10 @@ NOTHING_LEFT = ("Together these cuts would leave nothing of the video, so all of
                 "cut what is before it and what is after it, never the part itself.")
 NOTHING_LEFT_PLAIN = "Together the cuts would have left nothing of the video, so none was made."
 HALF_BACK = "The cuts were taken back only in part. Press Ctrl+Z in the editor until the video is as it was."
+# The model's own second look said the stretch is not one they want gone.
+NOT_MEANT = ("They did not ask for {a} to {b} s to go. Read their message again and cut only what should be gone. To keep only "
+             "a part, cut what is before it and what is after it.")
+NOT_MEANT_PLAIN = 'It wasn\'t clear which part should go, so it wasn\'t cut. Say it with times, like "cut 4 to 9 seconds".'
 NOT_SECONDS = "from and to are seconds, as plain numbers."
 NOT_SECONDS_PLAIN = "The times to cut weren't clear, so nothing was cut."
 TOO_LONG = "The video is only {end} s long, so nothing was cut."
@@ -1141,6 +1145,18 @@ class Edits:
         said = " ".join(x for x in (SAID_UNDO if name == UNDO else SAID_BY.get(name, SAID), window.note) if x)
         return json.dumps({"done": said}, separators=(",", ":"), ensure_ascii=False), {"said": said}
 
+    def span(self, given: dict) -> tuple[float, float, float] | None:
+        """The stretch a cut_out call names, and the video's length, as the
+        person sees it; None for times that are refused anyway."""
+        pieces = main_pieces(self.window.first)
+        whole = max((_end(c) for c in pieces), default=0.0)
+        try:
+            a, b = (t + whole if t < 0 else t for t in (_seconds((given or {}).get("from"), 0.0),
+                                                        _seconds((given or {}).get("to"), whole)))
+        except No:
+            return None
+        return (a, min(b, whole), whole) if 0 <= a < min(b, whole) else None
+
     def cut_out(self, given: dict) -> tuple[str, dict]:
         """The app's own cutting tool: a split at each end of the stretch
         (none where a piece begins or ends already), then its pieces are
@@ -1183,9 +1199,8 @@ class Edits:
             return window.landed, {"said": window.landed, "stop": True}
         window.ran.add(CUT)
         window.uncut = window.uncut or uncut
-        whole = max(_end(c) for c in main_pieces(window.first))
-        asked = [t + whole if t < 0 else t for t in (_seconds(given.get("from"), 0.0), _seconds(given.get("to"), whole))]
-        done = {"done": f"{_n(asked[0])} to {_n(min(asked[1], whole))} s is cut out.", "times": CUT_TIMES}
+        asked = self.span(given)
+        done = {"done": f"{_n(asked[0])} to {_n(asked[1])} s is cut out.", "times": CUT_TIMES}
         return json.dumps(done, separators=(",", ":"), ensure_ascii=False), {"said": SAID_BY[CUT]}
 
     def steps(self) -> int:
