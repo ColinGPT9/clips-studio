@@ -130,8 +130,31 @@ def test_what_the_pc_has_is_forgotten_when_the_app_is_gone():
                                "blocked": {"chrome": False, "msedge": False}, "signin_open": False}
 
 
+def test_each_site_has_its_own_time_and_its_own_rests():
+    bridge = Bridge()
+    with Desktop(bridge, lambda job: {"ok": False, "error": "robot_check"} if "robot" in job["args"].get("uuid", "") else
+                 {"ok": True, "result": {}}) as desktop:
+        bridge.call("submit_page", "chrome", site="vyro", uuid="a")
+        bridge.call("submit_page", "chrome", uuid="a")
+        assert [job["limit_s"] for job in desktop.jobs] == [240, 90]
+
+        def why(**args) -> str:
+            try:
+                bridge.call("read", "chrome", **args)
+            except BrowserError as e:
+                return e.reason
+            return ""
+
+        # Two robot checks on one site: that site rests, the other goes on.
+        assert [why(site="vyro", uuid=u) for u in ("robot 1", "robot 1", "robot 2", "a")] == \
+            ["robot_check", "resting", "robot_check", "resting"]
+        assert why(uuid="a") == "" and why(uuid="robot 1") == "robot_check"
+        bridge.call("sign_in", "chrome", site="vyro")
+        assert why(site="vyro", uuid="a") == "" and why(uuid="robot 1") == "resting"
+
+
 def test_a_job_that_does_not_exist_is_a_mistake_here():
-    for name, browser in (("pay", "chrome"), ("join", "firefox")):
+    for name, browser in (("pay", "chrome"), ("join", "firefox"), ("submit_page_vyro", "chrome")):
         with pytest.raises(ValueError):
             Bridge().call(name, browser)
 

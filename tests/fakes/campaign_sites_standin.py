@@ -9,6 +9,8 @@ Two sites and a stranger, each on its own port:
 - `reach`: reachclipping.com. /llms.txt and each campaign's page of rules;
 - `other`: a site nobody may ever be sent to. Everything it is asked is kept.
 
+Beside them stands `vyro` (vyro_standin.py), so no test can reach the real one.
+
 A campaign is a dict from `campaign()`. Its `page` says how its page behaves:
 
     ""             an ordinary page
@@ -36,11 +38,16 @@ from __future__ import annotations
 import argparse
 import html
 import json
+import sys
 import threading
 import time
 import urllib.parse
 import uuid as uuids
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from fakes.vyro_standin import VyroStandIn
 
 ORGANIZATION = "11111111-2222-4333-8444-555555555555"
 NAMES = {"tiktok": "TikTok", "instagram": "Instagram", "youtube": "YouTube", "x": "X"}
@@ -96,7 +103,7 @@ class _Server(ThreadingHTTPServer):
 
 class CampaignSites:
     def __init__(self, port: int = 0):
-        """`port` 0 takes any free ports; else port, port + 1 and port + 2."""
+        """`port` 0 takes any free ports; else `port` and the four after it."""
         self.lock = threading.RLock()
         self.campaigns: dict[str, dict] = {}
         self.sessions: set[str] = set()
@@ -123,13 +130,16 @@ class CampaignSites:
             self._servers[name] = server
         self.cr_url, self.reach_url, self.other_url = (
             f"http://127.0.0.1:{s.server_address[1]}" for s in self._servers.values())
+        self.vyro = VyroStandIn(port + 3 if port else 0, self.other_url)
 
     def start(self) -> CampaignSites:
         for server in self._servers.values():
             threading.Thread(target=server.serve_forever, args=(0.05,), daemon=True).start()
+        self.vyro.start()
         return self
 
     def stop(self) -> None:
+        self.vyro.stop()
         for server in self._servers.values():
             server.shutdown()
             server.server_close()
@@ -143,7 +153,7 @@ class CampaignSites:
     def env(self) -> dict[str, str]:
         """The test switches that point Clips Kitty at these sites."""
         return {"CLIPS_KITTY_TEST_CR_URL": self.cr_url, "CLIPS_KITTY_TEST_CR_ID_URL": self.cr_url,
-                "CLIPS_KITTY_TEST_REACH_URL": self.reach_url}
+                "CLIPS_KITTY_TEST_REACH_URL": self.reach_url, **self.vyro.env()}
 
     def add(self, *campaigns: dict) -> dict:
         with self.lock:

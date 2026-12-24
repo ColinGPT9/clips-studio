@@ -32,6 +32,10 @@ export interface Snapshot {
 }
 
 export interface Site {
+  /** What a campaign's id looks like. */
+  id: RegExp
+  /** Where a person signs in, when the site has one address for it. */
+  login?: string
   /** The addresses the browser may be on. */
   origins: string[]
   /** A page every visitor may open, to see whether the person is signed in. */
@@ -60,6 +64,7 @@ export function contentRewards(env: Record<string, string | undefined>): Site {
   const site = loopback(env.CLIPS_KITTY_TEST_CR_URL) || 'https://contentrewards.com'
   const id = loopback(env.CLIPS_KITTY_TEST_CR_ID_URL) || 'https://id.contentrewards.com'
   return {
+    id: UUID,
     origins: [site, id],
     home: `${site}/c/discover`,
     campaign: (uuid) => `${site}/c/campaigns/${uuid}`,

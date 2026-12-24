@@ -24,11 +24,15 @@ SEEN_S = 45.0
 # How long over its limit a job's answer is waited for.
 GRACE_S = 25.0
 
-# The jobs and how long each may take, as campaignBrowser.ts LIMITS has them.
-LIMITS = {"try": 40, "sign_in": 30, "check_sign_in": 75, "read": 75, "join": 90, "submit_page": 90}
+# The jobs and how long each may take, as campaignBrowser.ts LIMITS has them;
+# `<job>_<site>` where one site needs its own.
+LIMITS = {"try": 40, "sign_in": 30, "check_sign_in": 75, "read": 75, "join": 90, "submit_page": 90,
+          "submit_page_vyro": 240, "links": 75}
+# The site of a job that names none.
+SITE = "content_rewards"
 BROWSERS = ("chrome", "msedge")
 # After a robot check a campaign is left alone for this long; when a second
-# one has one within the hour, the browser is.
+# one has one within the hour, its whole site is.
 REST_S = 6 * 3600.0
 NEAR_S = 3600.0
 
@@ -39,6 +43,7 @@ REASONS = frozenset({
     "changed",       # the page isn't what it should be; nothing more was pressed
     "gone",          # no such campaign
     "ended",         # paused or over
+    "region",        # not open where the person lives
     "apply",         # it wants an application
     "invite",        # by invitation only
     "offline",       # the site can't be reached
@@ -73,8 +78,9 @@ class Bridge:
         self._waiting: dict | None = None    # the job the desktop app has not fetched yet
         self._current = ""                   # the job whose answer is waited for
         self._answer: dict | None = None
-        self._checks: dict[str, float] = {}  # a campaign ('' = none), and when it had a robot check
-        self._rest_until = float("-inf")     # the whole browser
+        # For each site: a campaign ('' = none), and when it had a robot check.
+        self._checks: dict[str, dict[str, float]] = {}
+        self._rest_until: dict[str, float] = {}     # a whole site
 
     # ---- the desktop app's side ---------------------------------------------------------------
 
@@ -126,39 +132,42 @@ class Bridge:
 
     def call(self, name: str, browser: str, /, *, wait: float = 0.0, **args) -> dict:
         """One job, done by the desktop app, and its result. Raises
-        BrowserError. `wait`: how long another job may hold this one up."""
-        if name not in LIMITS or browser not in BROWSERS:
+        BrowserError. `wait`: how long another job may hold this one up.
+        `site` among the args says whose job it is; Content Rewards' without."""
+        if name not in LIMITS or name.endswith("_vyro") or browser not in BROWSERS:
             raise ValueError(f"no such job: {name} in {browser}")
         if not self._one.acquire(timeout=max(0.0, wait)):
             raise BrowserError("busy")
         started = self._clock()
-        outcome, about = "ok", args.get("uuid", "")
+        outcome, about, site = "ok", args.get("uuid", ""), args.get("site", SITE)
         try:
-            if name not in ("try", "sign_in") and self._rests(about):
+            if name not in ("try", "sign_in") and self._rests(site, about):
                 raise BrowserError("resting")
             done = self._run(name, browser, args)
             if name == "sign_in":           # a person is there: they can answer one
-                self._checks, self._rest_until = {}, float("-inf")
+                self._checks.pop(site, None)
+                self._rest_until.pop(site, None)
             return done
         except BrowserError as e:
             outcome = e.reason
             if e.reason == "robot_check":
-                self._checked(about)
+                self._checked(site, about)
             raise
         finally:
             self._one.release()
             print(f"  Clipto Mining: {name}: {outcome} ({self._clock() - started:.0f} s)")
 
-    def _rests(self, uuid: str) -> bool:
-        now = self._clock()
-        return now < self._rest_until or (uuid in self._checks and now - self._checks[uuid] < REST_S)
+    def _rests(self, site: str, uuid: str) -> bool:
+        now, checks = self._clock(), self._checks.get(site, {})
+        return now < self._rest_until.get(site, now) or (uuid in checks and now - checks[uuid] < REST_S)
 
-    def _checked(self, uuid: str) -> None:
-        """A robot check: never answered, never tried around."""
-        now = self._clock()
-        if any(other != uuid and now - at < NEAR_S for other, at in self._checks.items()):
-            self._rest_until = now + REST_S
-        self._checks[uuid] = now
+    def _checked(self, site: str, uuid: str) -> None:
+        """A robot check: never answered, never tried around. One site's say
+        nothing about another's."""
+        now, checks = self._clock(), self._checks.setdefault(site, {})
+        if any(other != uuid and now - at < NEAR_S for other, at in checks.items()):
+            self._rest_until[site] = now + REST_S
+        checks[uuid] = now
 
     def _run(self, name: str, browser: str, args: dict) -> dict:
         with self._cv:
@@ -167,10 +176,11 @@ class Bridge:
             # Not a number that starts over with the engine: an answer to the
             # last engine's job must never fit one of this engine's.
             job = secrets.token_hex(8)
+            limit = LIMITS.get(f"{name}_{args.get('site', SITE)}", LIMITS[name])
             self._current, self._answer = job, None
-            self._waiting = {"job": job, "name": name, "browser": browser, "args": args, "limit_s": LIMITS[name]}
+            self._waiting = {"job": job, "name": name, "browser": browser, "args": args, "limit_s": limit}
             self._cv.notify_all()
-            fetched = self._cv.wait_for(lambda: self._answer is not None, timeout=LIMITS[name] + GRACE_S)
+            fetched = self._cv.wait_for(lambda: self._answer is not None, timeout=limit + GRACE_S)
             answer, self._answer, self._current, self._waiting = self._answer, None, "", None
         if not fetched or answer is None:
             raise BrowserError("timeout")
