@@ -10,11 +10,13 @@ import { CampaignBrowser, startCampaignBridge, type Job } from '../../ui/src/mai
 const [folder, portFile] = process.argv.slice(2)
 let rules: Record<string, Record<string, string>> | null = null
 let made = 0
-const make = (more: { idleMs?: number; window?: 'none' | 'minimised' } = {}): CampaignBrowser => {
+/** How long each look at the registry takes, as on a busy PC. */
+let slow = 0
+const make = (more: { idleMs?: number; settleMs?: number; window?: 'none' | 'minimised' } = {}): CampaignBrowser => {
   made++
   return new CampaignBrowser({
     folder,
-    ...(rules ? { registry: async (key) => rules![key] ?? {} } : {}),
+    ...(rules ? { registry: async (key) => new Promise((done) => setTimeout(() => done(rules![key] ?? {}), slow)) } : {}),
     ...more
   })
 }
@@ -26,11 +28,12 @@ const answers: Record<string, (a: Record<string, unknown>) => unknown> = {
   view: () => browser.view(),
   close: () => browser.close(),
   quit: () => browser.quit(),
-  /** Starts over with these registry keys, idle time and window. */
+  /** Starts over with these registry keys, times and window. */
   again: async (a) => {
     await browser.close()
     rules = (a.rules as typeof rules) ?? null
-    browser = make({ idleMs: a.idle_ms as number | undefined, window: a.window as 'none' | 'minimised' | undefined })
+    slow = (a.registry_ms as number) ?? 0
+    browser = make({ idleMs: a.idle_ms as number | undefined, settleMs: a.settle_ms as number | undefined, window: a.window as 'none' | 'minimised' | undefined })
   },
   loaded: () => Object.keys(require.cache).some((name) => name.includes('playwright-core')),
   bridge: (a) => {

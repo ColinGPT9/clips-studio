@@ -9,6 +9,8 @@ export const BROWSER_NAME: Record<CliptoBrowser, string> = { chrome: 'Chrome', m
 
 /** The browser and the sign-in, the same for every channel. */
 export interface CliptoStatus {
+  /** The desktop app has said which browsers this PC has. */
+  here: boolean
   browser: CliptoBrowser | ''
   /** The ones on this PC. */
   browsers: CliptoBrowser[]
@@ -95,6 +97,22 @@ export const clipto = {
   pick: (campaign: string, watchId?: number) =>
     call<CliptoPicked>('/clipto/campaigns/add', 'POST', { campaign, watch_id: watchId ?? null })
 }
+
+let showing = 0
+
+/** The box or a fold is open: the desktop app then says which browsers there
+ *  are and can open the sign-in window, also while nothing is watched. Call
+ *  what it gives back once, when it closes. */
+export function needBrowser(): () => void {
+  if (++showing === 1) void window.studio?.campaignBox?.(true)
+  return () => {
+    if (--showing === 0) void window.studio?.campaignBox?.(false)
+  }
+}
+
+/** The desktop app hasn't said yet what this PC has, which takes a moment on
+ *  a busy one. Never outside the desktop app: there it won't. */
+export const looking = (status: CliptoStatus): boolean => !status.here && Boolean(window.studio?.campaignBox)
 
 /** The channel in a link somebody pasted, by the site it is on; null when it
  *  isn't one Clips Kitty watches. The engine reads the rest. */

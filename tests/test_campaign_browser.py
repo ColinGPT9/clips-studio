@@ -407,15 +407,50 @@ def test_signed_out_is_said_and_no_password_box_is_touched(world):
     kept = set(sites.sessions)
     sites.sessions.clear()
     before = _count(sites)
+    host.ask("again", settle_ms=2500)       # the fixture's first look has the whole time
     try:
         assert host.job("check_sign_in", browser)["result"] == {"signed_in": False}
         for name in ("read", "join", "submit_page"):
             assert host.job(name, browser, uuid=c["uuid"], name=c["name"], url=LINK.format("z"))["error"] == "signed_out"
     finally:
         sites.sessions.update(kept)
+        host.ask("again")
     _nothing_done(sites, before)
     assert not [t for t in sites.typed if t["box"] == "password"]
     assert host.job("check_sign_in", browser)["result"] == {"signed_in": True}
+
+
+def test_a_page_that_wakes_late_is_not_signed_out(world):
+    """The page as sent says "Sign in" to everybody. On a busy PC that can
+    stand there for a while."""
+    browser, host, sites = world
+    c = sites.add(campaign("Wakes late"))
+    sites.wakes_after = 7000
+    try:
+        assert host.job("check_sign_in", browser)["result"] == {"signed_in": True}
+        assert host.job("read", browser, uuid=c["uuid"])["result"]["joined"] is False
+    finally:
+        sites.wakes_after = 400
+
+
+def test_a_page_that_wakes_too_late_is_loaded_once_more(world):
+    browser, host, sites = world
+    c = sites.add(campaign("Wakes at the second load"))
+    host.ask("again", settle_ms=2500)
+    sites.wakes_after = 60_000
+    got = {}
+    thread = threading.Thread(target=lambda: got.update(host.job("read", browser, uuid=c["uuid"])))
+    try:
+        thread.start()
+        address = f"/c/campaigns/{c['uuid']}"
+        assert _until(lambda: address in sites.asked("cr"), 40)
+        sites.wakes_after = 400             # the PC has time again
+        thread.join(60)
+        assert got["ok"] and sites.asked("cr").count(address) == 2
+    finally:
+        sites.wakes_after = 400
+        thread.join(60)
+        host.ask("again")
 
 
 def test_it_closes_by_itself_and_the_app_can_end_in_the_middle(world, built, desktop, tmp_path):
@@ -481,6 +516,22 @@ def test_no_browser_at_all_is_said(built, desktop, tmp_path):
                 assert host.job(name, "chrome")["error"] == "no_browser"
         finally:
             host.end()
+
+
+def test_a_slow_registry_is_read_all_at_once(built, desktop, tmp_path):
+    """The engine hears of the desktop app only after it; ten reads in a row
+    took 10 to 40 s on a busy PC."""
+    host = Host(built, desktop, tmp_path, {})
+    try:
+        choice = r"HKCU\Software\Microsoft\Windows\Shell\Associations\UrlAssociations\https\UserChoice"
+        host.ask("again", registry_ms=1000, rules={choice: {"ProgId": "MSEdgeHTM"},
+                                                   r"HKCU\SOFTWARE\Policies\Google\Chrome": {"UserDataDir": "D:\\shared"}})
+        started = time.monotonic()
+        seen = host.ask("view")
+        assert time.monotonic() - started < 2.5
+        assert seen["normal"] == "msedge" and seen["blocked"] == {"chrome": True, "msedge": False}
+    finally:
+        host.end()
 
 
 # ---- off, and the way to the engine --------------------------------------------------------------------------
@@ -664,4 +715,6 @@ def test_the_app_starts_it_and_closes_it_on_every_way_out():
         (UI / "src" / "preload" / "index.ts").read_text(encoding="utf-8")
     package = json.loads((UI / "package.json").read_text(encoding="utf-8"))
     assert package["dependencies"]["playwright-core"] == "1.66.1"
+    # Its own windows stay out of the installer: never used, and full of others' work.
+    assert '"!node_modules/playwright-core/lib/vite/**"' in (UI / "electron-builder.yml").read_text(encoding="utf-8")
     assert "external: ['playwright-core']" in (UI / "electron.vite.config.ts").read_text(encoding="utf-8")

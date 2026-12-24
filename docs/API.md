@@ -1765,8 +1765,8 @@ Every route here except the callback and the two bridge ones needs the
 sentence to show. No answer holds an amount of money, or anything of a sign-in but whether
 it holds.
 
-- `GET /clipto/status?wait=5`: `{browser, browsers, problem, signin: {site, api}, signed_in,
-  signed_out, window_open}`. A sign-in half is `ok`, `ended` or empty; `signed_in` needs both.
+- `GET /clipto/status?wait=5`: `{here, browser, browsers, problem, signin: {site, api}, signed_in,
+  signed_out, window_open}`. `here`: the desktop app has said what the PC has. A sign-in half is `ok`, `ended` or empty; `signed_in` needs both.
   `wait` gives the desktop app up to 5 seconds to say what the PC has.
 - `PATCH /clipto/settings` `{"browser": "chrome" | "msedge"}`.
 - `POST /clipto/try`: starts that browser once without a window. `{problem}`, empty when it works.

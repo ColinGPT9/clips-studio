@@ -58,7 +58,7 @@ def test_a_job_goes_out_and_its_result_comes_back(capsys):
     [first, second] = desktop.jobs
     assert first == {"job": first["job"], "name": "join", "browser": "chrome", "limit_s": 90,
                      "args": {"uuid": "u-1", "name": "A secret page name"}}
-    assert first["job"] != second["job"] and second["limit_s"] == 45
+    assert first["job"] != second["job"] and second["limit_s"] == 75
     # The log says what and how, and nothing of the page.
     said = capsys.readouterr().out
     assert "Clipto Mining: join: ok" in said and "secret" not in said and "u-1" not in said

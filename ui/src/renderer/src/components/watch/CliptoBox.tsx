@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { errorText } from '../../lib/api'
-import { clipto, BROWSER_NAME, type CliptoBrowser, type CliptoStatus, type CliptoView } from '../../lib/clipto'
+import { clipto, looking, needBrowser, BROWSER_NAME, type CliptoBrowser, type CliptoStatus, type CliptoView } from '../../lib/clipto'
 import { t } from '../../lib/i18n'
 import type { Watch } from '../../lib/types'
 import { useDialogFocus } from '../../lib/useDialogFocus'
@@ -120,7 +120,7 @@ export function SignIn({
 
 /** "Turn on Clipto Mining": what it will do by itself, said once, and one OK.
  *  While it is open the desktop app looks for Chrome and Edge and can open
- *  the sign-in window (window.studio.campaignBox). */
+ *  the sign-in window (needBrowser). */
 export default function CliptoBox({
   watch,
   onClose,
@@ -146,14 +146,15 @@ export default function CliptoBox({
 
   useEffect(() => {
     live.current = true
+    const closed = needBrowser()
     void (async () => {
       try {
-        await window.studio?.campaignBox?.(true)
         const view = await clipto.view(watch.id)
         if (!live.current) return
         setCannot(view.cannot)
         setWithout(view.without)
-        const seen = await clipto.status(5)
+        let seen = await clipto.status(5)
+        while (live.current && looking(seen)) seen = await clipto.status(5)
         if (!live.current) return
         setStatus(seen)
         // Now, not at the first campaign: a PC that blocks this is noticed here.
@@ -164,7 +165,7 @@ export default function CliptoBox({
     })()
     return () => {
       live.current = false
-      void window.studio?.campaignBox?.(false)
+      closed()
     }
   }, [watch.id])
 

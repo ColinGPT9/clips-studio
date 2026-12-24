@@ -73,10 +73,10 @@ class Page:
     def browser(self, d: StateDB, seen: dict | None = None) -> str:
         """The one to use: the person's choice, else their normal browser when
         that is Chrome or Edge, else Chrome, else Edge. '' when neither works
-        here."""
-        if kept := d.clipto_browser():
+        here. A choice that was uninstalled since doesn't count."""
+        kept, seen = d.clipto_browser(), seen or self._bridge.status()
+        if kept and (seen["installed"][kept] or not any(seen["installed"].values())):
             return kept
-        seen = seen or self._bridge.status()
         usable = [b for b in BROWSERS if seen["installed"][b] and not seen["blocked"][b]]
         return seen["normal"] if seen["normal"] in usable else (usable or [""])[0]
 
@@ -100,7 +100,9 @@ class Page:
             self._bridge.wait_here(wait)
         seen = self._bridge.status()
         browser, signin = self.browser(d, seen), d.clipto_signin()
-        return {"browser": browser, "browsers": [b for b in BROWSERS if seen["installed"][b]],
+        if d.clipto_browser() not in ("", browser):
+            signin["site"] = ""         # it was the other browser's
+        return {"here": seen["here"], "browser": browser, "browsers": [b for b in BROWSERS if seen["installed"][b]],
                 "problem": self._browser_problem(browser, seen), "signin": signin,
                 "signed_in": signin == {"site": "ok", "api": "ok"},
                 "signed_out": "ended" in signin.values(),
@@ -108,13 +110,19 @@ class Page:
 
     def choose(self, d: StateDB, browser: str) -> None:
         """Another browser has a sign-in of its own; the connection stays."""
-        if browser == self.browser(d):
-            d.set_clipto_browser(browser)
+        if not self._use(d, browser):
             return
-        d.set_clipto_browser(browser)
-        d.set_clipto_signin("site", "")
         threading.Thread(target=self._check_site, daemon=True, name="clipto-check").start()
         self.tell()
+
+    def _use(self, d: StateDB, browser: str) -> bool:
+        """Keep this browser. True when it is another than before, which has
+        a sign-in of its own."""
+        moved = browser != (d.clipto_browser() or self.browser(d))
+        d.set_clipto_browser(browser)
+        if moved:
+            d.set_clipto_signin("site", "")
+        return moved
 
     def try_out(self, d: StateDB) -> str:
         """Start the browser once, without a window, on a page of the app's
@@ -152,6 +160,7 @@ class Page:
             raise Refused(problem)
         if self._waiting():
             raise Refused("Close the sign-in window to go on.")
+        self._use(d, browser)
         address = cr.site_url()
         if d.clipto_signin()["api"] != "ok":
             try:
@@ -209,14 +218,11 @@ class Page:
 
     def cannot(self, d: StateDB, watch) -> str:
         """Why this channel's switch can't go on, '' when it can."""
-        from server import folders
         from server import woopsocial_service as woop
         from server.automation import publish_settings
 
-        if folders.is_folder(watch):
-            return NO_FOLDER
-        if watch["platform"] not in WATCHABLE:
-            return NO_CLIPS
+        if never := _never(watch):
+            return never
         if not woop.is_enabled(d) or not woop.has_key(self._dir):
             return NO_WOOP
         return "" if publish_settings(watch).platforms else NO_PLACES
@@ -296,7 +302,7 @@ class Page:
         if on and watch["clipto"] != "on":
             if problem := self.cannot(d, watch) or self.try_out(d):
                 raise Refused(problem)
-            if d.clipto_signin() != {"site": "ok", "api": "ok"}:
+            if not self.status(d)["signed_in"]:
                 raise Refused(SIGN_IN_FIRST)
             d.set_clipto_browser(self.browser(d))
             d.set_watch(watch["id"], clipto="on", clipto_stopping=0)
@@ -338,15 +344,17 @@ class Page:
         {"watch_id"} when it is kept; {"channel": {platform, channel}} when the
         channel on its page isn't watched yet, {"channel": None} when the page
         names none: the page adds the channel and asks again with its id."""
-        uuid = sites.campaign_uuid(campaign) or sites.campaign_uuid(sites.campaign_address(campaign))
+        uuid = _uuid(campaign)
         if not uuid:
             raise Refused("That isn't a campaign on Content Rewards.")
+        watch = d.get_watch(watch_id) if watch_id else None
+        if watch and (never := _never(watch)):
+            raise Refused(never)
         one = lookup.Found(uuid)
         try:
             self._look.read(one, self._look.reach_address(d, uuid))
         except lookup.Unreachable as e:
             raise Refused(rules.REASONS["none"] if e.why == "gone" else CANT_REACH) from None
-        watch = d.get_watch(watch_id) if watch_id else None
         places = _places(watch) if watch else sites.PLATFORMS.values()
         can, why = rules.can_join(one.campaign, one.reach, places, self._clock())
         if can == "yes":
@@ -362,6 +370,11 @@ class Page:
             return {"channel": {"platform": platform, "channel": channel} if there else None, "name": one.name}
         kept = [a for a in json_field(watch["clipto_links"], []) if sites.campaign_uuid(a) != uuid]
         d.set_watch(watch["id"], clipto_links=json.dumps([sites.campaign_address(uuid), *kept]))
+        row = d.site_campaign(sites.CONTENT_REWARDS, uuid)
+        if row is not None and row["join_state"] == "refused":
+            from server import clipto
+
+            clipto.look_again(d, row)
         self.tell()
         return {"watch_id": watch["id"], "name": one.name}
 
@@ -380,7 +393,7 @@ class Page:
 
     def forget(self, d: StateDB, watch, campaign: str) -> None:
         """A campaign the person picked, taken back."""
-        uuid = sites.campaign_uuid(campaign)
+        uuid = _uuid(campaign)
         kept = [a for a in json_field(watch["clipto_links"], []) if sites.campaign_uuid(a) != uuid]
         d.set_watch(watch["id"], clipto_links=json.dumps(kept))
         self.tell()
@@ -393,6 +406,20 @@ def _at(stamp: str) -> float:
         return datetime.fromisoformat(str(stamp or "").replace("Z", "+00:00")).timestamp()
     except (ValueError, OSError):
         return 0.0
+
+
+def _uuid(campaign: str) -> str:
+    """A campaign's id from its address or the id alone, or ''."""
+    return sites.campaign_uuid(campaign) or sites.campaign_uuid(sites.campaign_address(campaign))
+
+
+def _never(watch) -> str:
+    """Why this kind of watch can't have Clipto Mining at all, or ''."""
+    from server import folders
+
+    if folders.is_folder(watch):
+        return NO_FOLDER
+    return "" if watch["platform"] in WATCHABLE else NO_CLIPS
 
 
 def _places(watch) -> list[str]:
