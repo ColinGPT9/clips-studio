@@ -27,6 +27,7 @@ from typing import ClassVar
 
 from core.binaries import ffmpeg, ffprobe
 from core.paths import discard
+from video.colours import still
 
 FRAME_WIDTH = 960
 _TTL = 1800.0                  # media URLs from YouTube expire in hours; keep ours short
@@ -224,7 +225,7 @@ def frame(cache_dir: Path, at: float, *, url: str | None = None, path: Path | No
         if headers:
             cmd += ["-headers", "".join(f"{k}: {v}\r\n" for k, v in headers.items())]
         cmd += ["-ss", f"{when:.2f}", "-i", media, "-frames:v", "1",
-                "-vf", f"scale={FRAME_WIDTH}:-2", "-q:v", "3", str(part)]
+                "-vf", still(path, f"scale={FRAME_WIDTH}:-2"), "-q:v", "3", str(part)]
         try:
             r = subprocess.run(cmd, capture_output=True, text=True, timeout=90)
         except subprocess.TimeoutExpired as e:

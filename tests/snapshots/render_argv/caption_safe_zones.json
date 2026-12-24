@@ -5,6 +5,22 @@
       {
         "step": "tiktok, bottom",
         "argv": [
+          "ffprobe",
+          "-v",
+          "error",
+          "-select_streams",
+          "v:0",
+          "-show_entries",
+          "stream=pix_fmt,height,color_space,color_range",
+          "-of",
+          "json",
+          "<SRC>"
+        ],
+        "via": "run"
+      },
+      {
+        "step": "tiktok, bottom",
+        "argv": [
           "ffmpeg",
           "-y",
           "-hwaccel",
@@ -44,6 +60,7 @@
             "PlayResX: 1080",
             "PlayResY: 1920",
             "WrapStyle: 0",
+            "YCbCr Matrix: None",
             "",
             "[V4+ Styles]",
             "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
@@ -108,6 +125,7 @@
             "PlayResX: 1080",
             "PlayResY: 1920",
             "WrapStyle: 0",
+            "YCbCr Matrix: None",
             "",
             "[V4+ Styles]",
             "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
@@ -172,6 +190,7 @@
             "PlayResX: 1080",
             "PlayResY: 1920",
             "WrapStyle: 0",
+            "YCbCr Matrix: None",
             "",
             "[V4+ Styles]",
             "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
@@ -236,6 +255,7 @@
             "PlayResX: 1080",
             "PlayResY: 1920",
             "WrapStyle: 0",
+            "YCbCr Matrix: None",
             "",
             "[V4+ Styles]",
             "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
@@ -300,6 +320,7 @@
             "PlayResX: 1080",
             "PlayResY: 1920",
             "WrapStyle: 0",
+            "YCbCr Matrix: None",
             "",
             "[V4+ Styles]",
             "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
@@ -364,6 +385,7 @@
             "PlayResX: 1080",
             "PlayResY: 1920",
             "WrapStyle: 0",
+            "YCbCr Matrix: None",
             "",
             "[V4+ Styles]",
             "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
@@ -406,6 +428,22 @@
   },
   "nvenc": {
     "commands": [
+      {
+        "step": "tiktok, bottom",
+        "argv": [
+          "ffprobe",
+          "-v",
+          "error",
+          "-select_streams",
+          "v:0",
+          "-show_entries",
+          "stream=pix_fmt,height,color_space,color_range",
+          "-of",
+          "json",
+          "<SRC>"
+        ],
+        "via": "run"
+      },
       {
         "step": "tiktok, bottom",
         "argv": [
@@ -452,6 +490,7 @@
             "PlayResX: 1080",
             "PlayResY: 1920",
             "WrapStyle: 0",
+            "YCbCr Matrix: None",
             "",
             "[V4+ Styles]",
             "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
@@ -520,6 +559,7 @@
             "PlayResX: 1080",
             "PlayResY: 1920",
             "WrapStyle: 0",
+            "YCbCr Matrix: None",
             "",
             "[V4+ Styles]",
             "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
@@ -588,6 +628,7 @@
             "PlayResX: 1080",
             "PlayResY: 1920",
             "WrapStyle: 0",
+            "YCbCr Matrix: None",
             "",
             "[V4+ Styles]",
             "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
@@ -656,6 +697,7 @@
             "PlayResX: 1080",
             "PlayResY: 1920",
             "WrapStyle: 0",
+            "YCbCr Matrix: None",
             "",
             "[V4+ Styles]",
             "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
@@ -724,6 +766,7 @@
             "PlayResX: 1080",
             "PlayResY: 1920",
             "WrapStyle: 0",
+            "YCbCr Matrix: None",
             "",
             "[V4+ Styles]",
             "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
@@ -792,6 +835,7 @@
             "PlayResX: 1080",
             "PlayResY: 1920",
             "WrapStyle: 0",
+            "YCbCr Matrix: None",
             "",
             "[V4+ Styles]",
             "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",

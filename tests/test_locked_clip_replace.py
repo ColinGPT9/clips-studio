@@ -40,6 +40,7 @@ def test_a_watermark_reaches_a_clip_the_player_holds_open(tmp_path, monkeypatch)
         return Done()
 
     monkeypatch.setattr(watermark.subprocess, "run", ffmpeg_run)
+    monkeypatch.setattr("video.colours._probe", lambda *a: {})   # no real video: its colours can't be looked up
     monkeypatch.setattr(watermark, "ffmpeg", lambda: "ffmpeg")
     monkeypatch.setattr(watermark, "video_encoder_args", lambda: [])
     _locked(clip, monkeypatch)

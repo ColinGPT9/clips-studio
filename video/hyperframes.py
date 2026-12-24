@@ -32,6 +32,9 @@ import time
 from html.parser import HTMLParser
 from pathlib import Path
 
+from video.colours import FROM_RGB
+from video.colours import mark as colour_mark
+
 log = logging.getLogger(__name__)
 
 
@@ -2796,15 +2799,21 @@ def _number(value, default: float) -> float:
         return default
 
 
-def overlay_graph(starts: list) -> str:
+def overlay_graph(starts: list, mark: str = "") -> str:
     """Each animation shifted to its start and laid over the clip with its
     alpha; when one ends the clip shows through again (eof_action=pass).
+
+    `mark` (video/colours.py mark) is for a clip that doesn't say which
+    colours it uses: a blend mode works on RGB pictures, so FFmpeg has to
+    know them to come back to the same ones.
 
     An item is a start in seconds, or a record entry (a dict). An entry an
     editor export wrote ("in" or "speed", step HF-L) is trimmed to what the
     editor showed: `duration` seconds of the program from `in` seconds into
     the file, at `speed`. A plain start gives today's graph exactly."""
     parts, prev = [], "[0:v]"
+    if mark:
+        parts, prev = [f"[0:v]{mark}[v0]"], "[v0]"
     for i, item in enumerate(starts, start=1):
         if isinstance(item, dict) and ("in" in item or "speed" in item):
             start = max(0.0, _number(item.get("start"), 0.0))
@@ -2827,7 +2836,7 @@ def overlay_graph(starts: list) -> str:
             parts.append(f"[r{i}]drawbox=c={ground}:t=fill[k{i}]")
             parts.append(f"[k{i}][a{i}]overlay=0:0:eof_action=pass:format=auto,format=gbrp[l{i}]")
             parts.append(f"[b{i}]format=gbrp[g{i}]")
-            parts.append(f"[g{i}][l{i}]blend=all_mode={mode},format=yuv420p{out}")
+            parts.append(f"[g{i}][l{i}]blend=all_mode={mode},{FROM_RGB}{out}")
         else:
             parts.append(f"{prev}[a{i}]overlay=0:0:eof_action=pass:format=auto{out}")
         prev = out
@@ -2876,7 +2885,7 @@ def apply_overlays(video_path: Path, overlays: list, folder: Path) -> int:
     for path, _ in found:
         cmd += ["-i", str(path.resolve())]
     cmd += [
-        "-filter_complex", overlay_graph([s for _, s in found]),
+        "-filter_complex", overlay_graph([s for _, s in found], colour_mark(video_path)),
         "-map", "[vout]", "-map", "0:a?",
         *video_encoder_args(),
         "-c:a", "copy",

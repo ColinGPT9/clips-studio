@@ -9,6 +9,7 @@ from pathlib import Path
 
 from core.binaries import ffmpeg
 from core.models import ClipCandidate
+from video import colours
 from video.encoding import (
     CPU_ARGS,
     audio_filter_args,
@@ -58,7 +59,9 @@ def cut_clip(
         "-c:a", "aac", "-b:a", "128k",
         *(final_movflags() if final else ["-movflags", "+faststart"]),
     ]
-    vf_parts = [p for p in (vf_extra,) if p]
+    # A video that doesn't say which colours it uses is marked with what players
+    # take it for, so every later step reads it the way a viewer sees it.
+    vf_parts = [p for p in (colours.mark(source), vf_extra) if p]
     if ass_path is not None:
         # Bare filename + cwd avoids Windows path escaping in filter args.
         vf_parts.append(subtitles_filter(ass_path))

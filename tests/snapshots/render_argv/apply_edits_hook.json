@@ -4,6 +4,21 @@
     "commands": [
       {
         "argv": [
+          "ffprobe",
+          "-v",
+          "error",
+          "-select_streams",
+          "v:0",
+          "-show_entries",
+          "stream=pix_fmt,height,color_space,color_range",
+          "-of",
+          "json",
+          "<TMP>/clip.plain.mp4"
+        ],
+        "via": "run"
+      },
+      {
+        "argv": [
           "ffmpeg",
           "-y",
           "-i",
@@ -39,6 +54,7 @@
             "PlayResX: 1920",
             "PlayResY: 1080",
             "WrapStyle: 0",
+            "YCbCr Matrix: None",
             "",
             "[V4+ Styles]",
             "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
@@ -59,6 +75,21 @@
   },
   "nvenc": {
     "commands": [
+      {
+        "argv": [
+          "ffprobe",
+          "-v",
+          "error",
+          "-select_streams",
+          "v:0",
+          "-show_entries",
+          "stream=pix_fmt,height,color_space,color_range",
+          "-of",
+          "json",
+          "<TMP>/clip.plain.mp4"
+        ],
+        "via": "run"
+      },
       {
         "argv": [
           "ffmpeg",
@@ -100,6 +131,7 @@
             "PlayResX: 1920",
             "PlayResY: 1080",
             "WrapStyle: 0",
+            "YCbCr Matrix: None",
             "",
             "[V4+ Styles]",
             "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",

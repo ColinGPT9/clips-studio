@@ -2580,11 +2580,12 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
         # for several frames at once, and one shared file was overwritten
         # while it was being served (a truncated image).
         from sources.preview_frames import made_once
+        from video.colours import still
 
         def make(part: Path) -> None:
             r = sp.run(
                 [ffmpeg(), "-y", "-v", "error", "-ss", f"{when:.2f}", "-i", str(source),
-                 "-frames:v", "1", "-q:v", "3", str(part)],
+                 "-frames:v", "1", "-vf", still(source), "-q:v", "3", str(part)],
                 capture_output=True, text=True,
             )
             if r.returncode != 0 or not part.exists():

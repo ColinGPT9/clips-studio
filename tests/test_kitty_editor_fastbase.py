@@ -151,13 +151,10 @@ def test_the_base_is_rendered_from_the_read_framing(source, tmp_path):
     assert seen == sorted(seen) and 0 < seen[-1] <= 1.0
     framing = json.loads((tmp_path / "work" / "framing.json").read_text(encoding="utf-8"))
     assert framing["layout"] == "full" and framing["frames"] >= 101
-    # Untagged, as the standard render's piped frames are written.
-    from core.binaries import ffprobe
+    # In HD video's colours, and it says so, as the standard render's file does (video/colours.py).
+    from video.colours import said
 
-    tags = subprocess.run([ffprobe(), "-v", "error", "-select_streams", "v",
-                           "-show_entries", "stream=color_space", "-of", "csv=p=0", str(out)],
-                          capture_output=True, text=True).stdout.strip()
-    assert tags in ("", "unknown")
+    assert said(out)["color_space"] == "bt709" and said(out)["color_range"] == "tv"
 
 
 def test_the_framing_alone_is_what_the_base_is_rendered_from(source, tmp_path):
@@ -300,30 +297,33 @@ def test_the_bases_key_changes_with_what_it_is_made_from(tmp_path):
     assert build.base_key(row, config, data) != key                   # the clip's file changed
 
 
-def test_the_colours_are_turned_as_the_standard_renders_bgr_frames_turn_them(tmp_path):
-    """BT.709 video: one matrix change to BT.601, untagged (the standard
-    render's frames go through BGR and come back with FFmpeg's default
-    matrix, untagged); untagged video: nothing but the tags; anything else
-    by way of BGR, exactly as there."""
+def test_the_colours_are_the_standard_renders_which_are_the_sources_own(tmp_path):
+    """HD video, and video that says nothing and is HD by its size: only the
+    label. A small one: from BT.601 to BT.709. Anything else by way of BGR,
+    as the standard render does it."""
+    from video import colours
 
-    def made(name, *tags) -> Path:
+    def made(name, *tags, size="320x180") -> Path:
         out = tmp_path / name
-        _run("-f", "lavfi", "-i", "testsrc2=s=320x180:rate=30", "-t", "0.2", *tags, "-c:v", "libx264",
+        _run("-f", "lavfi", "-i", f"testsrc2=s={size}:rate=30", "-t", "0.2", *tags, "-c:v", "libx264",
              "-preset", "ultrafast", str(out))
         return out
 
     hd = made("hd.mp4", "-pix_fmt", "yuv420p", "-colorspace", "bt709", "-color_primaries", "bt709",
               "-color_trc", "bt709")
+    big = made("big.mp4", "-pix_fmt", "yuv420p", size="1280x720")
     plain = made("plain.mp4", "-pix_fmt", "yuv420p")
     full = made("full.mp4", "-pix_fmt", "yuvj420p")
     deep = made("deep.mp4", "-pix_fmt", "yuv420p10le")
-    assert fastbase.colour_steps(hd) == f"colormatrix=bt709:bt601,{fastbase.UNTAGGED}"
-    assert fastbase.colour_steps(plain) == fastbase.UNTAGGED
-    assert fastbase.colour_steps(full) == f"format=bgr24,{fastbase.UNTAGGED}"
-    assert fastbase.colour_steps(deep) == f"format=bgr24,{fastbase.UNTAGGED}"
+    assert fastbase.colour_steps(hd) == fastbase.colour_steps(big) == colours.MARKED
+    assert fastbase.colour_steps(plain) == \
+        f"scale=in_color_matrix=bt601:{colours.TO_VIDEO},format=yuv420p,{colours.MARKED}"
+    assert fastbase.colour_steps(full) == f"{colours.mark(full)},format=bgr24,{colours.FROM_RGB}"
+    assert "smpte170m" in colours.mark(full)
+    assert fastbase.colour_steps(deep) == f"format=bgr24,{colours.FROM_RGB}"
     graph = fastbase.filter_graph(fastbase.layouts(1920, 1080)[0], "60/1", 10, "crop.cmd", "eq=saturation=1.3",
                                   fastbase.colour_steps(hd))
-    assert graph.index("crop@base") < graph.index("colormatrix") < graph.index("scale=1080:1920")
+    assert graph.index("crop@base") < graph.index(colours.MARKED) < graph.index("scale=1080:1920")
     assert graph.endswith("setsar=1,eq=saturation=1.3[v]")
 
 

@@ -4,6 +4,21 @@
     "commands": [
       {
         "argv": [
+          "ffprobe",
+          "-v",
+          "error",
+          "-select_streams",
+          "v:0",
+          "-show_entries",
+          "stream=pix_fmt,height,color_space,color_range",
+          "-of",
+          "json",
+          "<SRC>"
+        ],
+        "via": "run"
+      },
+      {
+        "argv": [
           "ffmpeg",
           "-y",
           "-hwaccel",
@@ -89,6 +104,7 @@
             "PlayResX: 1080",
             "PlayResY: 1920",
             "WrapStyle: 0",
+            "YCbCr Matrix: None",
             "",
             "[V4+ Styles]",
             "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
@@ -149,7 +165,7 @@
         "listing": {
           "<TMP>/clips/clip_00010-00020.pre-card.cardlist.txt": [
             "file '<TMP>/clips/clip_00010-00020.pre-card.mp4'",
-            "file '<TMP>/data/outro/outro2_1080x1920_30_yuv420p_48000_2.mp4'"
+            "file '<TMP>/data/outro/outro3_1080x1920_30_yuv420p_48000_2.mp4'"
           ]
         }
       },
@@ -260,7 +276,7 @@
     },
     "files": [
       "clips/clip_00010-00020.mp4",
-      "data/outro/outro2_1080x1920_30_yuv420p_48000_2.mp4",
+      "data/outro/outro3_1080x1920_30_yuv420p_48000_2.mp4",
       "source.mp4"
     ]
   },
@@ -268,6 +284,21 @@
     "commands": [
       {
         "argv": [
+          "ffprobe",
+          "-v",
+          "error",
+          "-select_streams",
+          "v:0",
+          "-show_entries",
+          "stream=pix_fmt,height,color_space,color_range",
+          "-of",
+          "json",
+          "<SRC>"
+        ],
+        "via": "run"
+      },
+      {
+        "argv": [
           "ffmpeg",
           "-y",
           "-hwaccel",
@@ -361,6 +392,7 @@
             "PlayResX: 1080",
             "PlayResY: 1920",
             "WrapStyle: 0",
+            "YCbCr Matrix: None",
             "",
             "[V4+ Styles]",
             "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
@@ -421,7 +453,7 @@
         "listing": {
           "<TMP>/clips/clip_00010-00020.pre-card.cardlist.txt": [
             "file '<TMP>/clips/clip_00010-00020.pre-card.mp4'",
-            "file '<TMP>/data/outro/outro2_1080x1920_30_yuv420p_48000_2.mp4'"
+            "file '<TMP>/data/outro/outro3_1080x1920_30_yuv420p_48000_2.mp4'"
           ]
         }
       },
@@ -532,7 +564,7 @@
     },
     "files": [
       "clips/clip_00010-00020.mp4",
-      "data/outro/outro2_1080x1920_30_yuv420p_48000_2.mp4",
+      "data/outro/outro3_1080x1920_30_yuv420p_48000_2.mp4",
       "source.mp4"
     ]
   }

@@ -337,7 +337,7 @@ KITTY_ASKS_INSIDE_A_FUNCTION = {
                  "video_editor.captions", "video_editor.timeline"},
     # The clip's framing read back from its file (K-D24): numpy and OpenCV, as the tracker uses them.
     "fastbase.py": {"core.binaries", "core.modes", "core.pipeline", "cv2", "numpy", "numpy.lib.stride_tricks",
-                    "video.encoding", "video.filters"},
+                    "video.colours", "video.encoding", "video.filters"},
     # core.remake: file_in_use, so an export never deletes a file another clip plays (K-D16).
     "intake.py": {"core.paths", "core.remake", "core.state", "multilingual.languages", "server.jobs"},
     # Language tabs (KF): language names and the caption font for a language's letters, and a

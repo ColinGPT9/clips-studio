@@ -4,6 +4,21 @@
     "commands": [
       {
         "argv": [
+          "ffprobe",
+          "-v",
+          "error",
+          "-select_streams",
+          "v:0",
+          "-show_entries",
+          "stream=pix_fmt,height,color_space,color_range",
+          "-of",
+          "json",
+          "<SRC>"
+        ],
+        "via": "run"
+      },
+      {
+        "argv": [
           "ffmpeg",
           "-y",
           "-hwaccel",
@@ -55,7 +70,7 @@
           "-map",
           "1:a:0?",
           "-vf",
-          "scale=1080:1920:flags=lanczos,setsar=1,eq=saturation=1.35:contrast=1.08,eq=brightness=0.060:saturation=1.200:contrast=1.100,colorbalance=rm=0.045:bm=-0.045:gm=0.024,unsharp=5:5:0.600,vignette=angle=0.600",
+          "scale=1080:1920:flags=lanczos:out_color_matrix=bt709:out_range=tv,format=yuv420p,setsar=1,setparams=range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709,eq=saturation=1.35:contrast=1.08,eq=brightness=0.060:saturation=1.200:contrast=1.100,colorbalance=rm=0.045:bm=-0.045:gm=0.024,unsharp=5:5:0.600,vignette=angle=0.600,scale=out_color_matrix=bt709:out_range=tv,format=yuv420p,setparams=range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709",
           "-c:v",
           "libx264",
           "-preset",
@@ -142,7 +157,7 @@
         "listing": {
           "<TMP>/clips/clip_00010-00020.pre-card.cardlist.txt": [
             "file '<TMP>/clips/clip_00010-00020.pre-card.mp4'",
-            "file '<TMP>/data/outro/outro2_1080x1920_30_yuv420p_48000_2.mp4'"
+            "file '<TMP>/data/outro/outro3_1080x1920_30_yuv420p_48000_2.mp4'"
           ]
         }
       },
@@ -213,7 +228,7 @@
     },
     "files": [
       "clips/clip_00010-00020.mp4",
-      "data/outro/outro2_1080x1920_30_yuv420p_48000_2.mp4",
+      "data/outro/outro3_1080x1920_30_yuv420p_48000_2.mp4",
       "source.mp4"
     ]
   },
@@ -221,6 +236,21 @@
     "commands": [
       {
         "argv": [
+          "ffprobe",
+          "-v",
+          "error",
+          "-select_streams",
+          "v:0",
+          "-show_entries",
+          "stream=pix_fmt,height,color_space,color_range",
+          "-of",
+          "json",
+          "<SRC>"
+        ],
+        "via": "run"
+      },
+      {
+        "argv": [
           "ffmpeg",
           "-y",
           "-hwaccel",
@@ -276,7 +306,7 @@
           "-map",
           "1:a:0?",
           "-vf",
-          "scale=1080:1920:flags=lanczos,setsar=1,eq=saturation=1.35:contrast=1.08,eq=brightness=0.060:saturation=1.200:contrast=1.100,colorbalance=rm=0.045:bm=-0.045:gm=0.024,unsharp=5:5:0.600,vignette=angle=0.600",
+          "scale=1080:1920:flags=lanczos:out_color_matrix=bt709:out_range=tv,format=yuv420p,setsar=1,setparams=range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709,eq=saturation=1.35:contrast=1.08,eq=brightness=0.060:saturation=1.200:contrast=1.100,colorbalance=rm=0.045:bm=-0.045:gm=0.024,unsharp=5:5:0.600,vignette=angle=0.600,scale=out_color_matrix=bt709:out_range=tv,format=yuv420p,setparams=range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709",
           "-c:v",
           "h264_nvenc",
           "-preset",
@@ -367,7 +397,7 @@
         "listing": {
           "<TMP>/clips/clip_00010-00020.pre-card.cardlist.txt": [
             "file '<TMP>/clips/clip_00010-00020.pre-card.mp4'",
-            "file '<TMP>/data/outro/outro2_1080x1920_30_yuv420p_48000_2.mp4'"
+            "file '<TMP>/data/outro/outro3_1080x1920_30_yuv420p_48000_2.mp4'"
           ]
         }
       },
@@ -438,7 +468,7 @@
     },
     "files": [
       "clips/clip_00010-00020.mp4",
-      "data/outro/outro2_1080x1920_30_yuv420p_48000_2.mp4",
+      "data/outro/outro3_1080x1920_30_yuv420p_48000_2.mp4",
       "source.mp4"
     ]
   }
