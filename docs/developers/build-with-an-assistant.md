@@ -1,6 +1,6 @@
 # Make a plugin for your game
 
-Clips Kitty finds good moments in any video, but it doesn't know your game. A plugin does: a small program that knows what a great moment looks like there. You don't have to write it yourself. An AI coding assistant can, such as Claude Code, Codex, GitHub Copilot, Cursor or Gemini CLI. You know the game, it knows the code.
+Clips Kitty finds good moments in any video, but it doesn't know your game. A plugin does: a small program that knows what a great moment looks like there. You don't have to write it yourself. An AI coding assistant can, such as Claude Code, Codex, GitHub Copilot, Cursor or Google's Antigravity. You know the game, it knows the code.
 
 It works for games and also for shows, such as a cooking stream.
 
@@ -24,14 +24,14 @@ A skill is a folder of instructions that an assistant reads before it starts. Ou
 gh skill install ColinGPT9/clips-studio clips-kitty-game-plugin --agent claude-code --scope user
 ```
 
-In place of `claude-code` write `codex`, `github-copilot`, `cursor` or `gemini-cli` for another assistant. Gemini CLI also gets it with the Clips Kitty extension: `gemini extensions install https://github.com/ColinGPT9/clips-studio`.
+In place of `claude-code` write `codex`, `github-copilot`, `cursor`, `antigravity` or `gemini-cli` for another assistant. Gemini CLI also gets it with the Clips Kitty extension: `gemini extensions install https://github.com/ColinGPT9/clips-studio`.
 
 **By hand:** copy the folder [skills/clips-kitty-game-plugin](https://github.com/ColinGPT9/clips-studio/tree/main/skills/clips-kitty-game-plugin) with everything in it into the folder you work in:
 
 | Assistant | Where the folder goes |
 |---|---|
 | Claude Code | `.claude/skills/clips-kitty-game-plugin` |
-| Codex, Gemini CLI | `.agents/skills/clips-kitty-game-plugin` |
+| Codex, Antigravity, Gemini CLI | `.agents/skills/clips-kitty-game-plugin` |
 | Cursor, GitHub Copilot | either of the two |
 
 ## Paste this
