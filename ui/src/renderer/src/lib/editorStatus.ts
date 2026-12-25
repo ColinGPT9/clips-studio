@@ -1,10 +1,12 @@
 /** Whether Clips Kitty Editor is there (editor suite K2, E1 and U2).
  *
- *  Read once when the app starts (GET /editor/status). While it is not found,
+ *  Read once when the app starts (GET /editor/status), as soon as the engine
+ *  answers. While it is not found,
  *  or the window has no editor bridge (the browser shim, an older preload),
  *  nothing of the editor is shown anywhere: the app looks exactly as before. */
 import { useEffect, useState } from 'react'
 import { editorApi } from './api'
+import { untilAnswered } from './engineAnswer'
 
 let found = false
 let asked = false
@@ -14,19 +16,13 @@ const listeners = new Set<(on: boolean) => void>()
 export function loadEditorStatus(): void {
   if (asked || !window.studio?.editor) return
   asked = true
-  const ask = (tries: number): void => {
-    editorApi
-      .status()
-      .then((s) => {
-        found = s.found === true
-        for (const fn of listeners) fn(found)
-      })
-      .catch(() => {
-        // The engine is still starting: ask again a little later.
-        if (tries > 0) setTimeout(() => ask(tries - 1), 3000)
-      })
-  }
-  ask(20)
+  untilAnswered(
+    () => editorApi.status(),
+    (s) => {
+      found = s.found === true
+      for (const fn of listeners) fn(found)
+    }
+  )
 }
 
 export function editorFound(): boolean {
