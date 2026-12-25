@@ -10,7 +10,7 @@ import json
 import os
 import time
 from collections import Counter
-from pathlib import PureWindowsPath
+from pathlib import Path, PureWindowsPath
 
 import pytest
 
@@ -338,6 +338,57 @@ def test_signed_out_of_vyro_and_nothing_else_there_is(tmp_path, monkeypatch, wor
     desk.post("v2")
     desk.until(50 * HOUR, every=HOUR / 2)
     assert (desk.item("v2")["clipto_state"], desk.item("v2")["clipto_note"]) == ("skipped", "Vyro couldn't be asked in time.")
+
+
+def test_an_older_video_that_waits_says_why_in_the_list(tmp_path, monkeypatch, world):
+    """Vyro takes 5 links a day. A newer video of the channel is done meanwhile."""
+    from server import automation
+
+    one = world.sites.vyro.add(night())
+    desk = Desk(tmp_path, monkeypatch, world, signed_in=("vyro",), max_posts=1)
+    desk.post()
+    desk.whole()
+    first = desk.now
+    cid = desk.campaign()["id"]
+    assert desk.item()["publish_state"] == "done" and one["id"] in world.sites.vyro.joined
+
+    def five(d):
+        for n in range(5):
+            row = d.insert_submission(campaign_id=cid, video_id="other", start_s=n, end_s=n + 1, platform="youtube", method="browser")
+            d.set_submission(row[0] if isinstance(row, tuple) else row, status="confirmed", post_url=link("youtube", 70 + n),
+                             sending_started_at=first - 60 * n, sent_by="app", next_attempt_at=first + 10 ** 6)
+
+    desk.run(five)
+    desk.post("v2")
+    desk.round(16 * 60)
+    desk.run(lambda d: d.insert_watch_item("v3", watch_id=desk.watch, title="Newer", state="skipped", clipto_state="skipped",
+                                           clipto_note="The campaign ended."))
+
+    def shown():
+        return desk.run(lambda d: automation.view_item(d, next(i for i in d.watch_items(watch_id=desk.watch) if i["video_id"] == "v2"), None))
+
+    assert desk.item("v2")["clipto_state"] == "looking"
+    assert (shown()["clipto"], shown()["reason"]) == ("looking", clipto_vyro.FULL_TODAY)
+    # The line above the list is about the one that waits, not about the newer one, and says when there is room.
+    doing = desk.view()["doing"]
+    assert doing["text"] == clipto_vyro.FULL_TODAY and first + 23 * HOUR < doing["at"] <= first + 24 * HOUR + 60
+    room = doing["at"]
+    desk.until(room - 60 - desk.now, every=600)
+    assert desk.item("v2")["clipto_state"] == "looking"
+    desk.round(65)
+    assert desk.item("v2")["clipto_state"] == "campaign" and shown()["reason"] == ""
+
+
+def test_a_video_that_is_just_looked_up_says_nothing_twice(tmp_path, monkeypatch, world):
+    from server import automation
+
+    world.sites.vyro.add(night())
+    desk = Desk(tmp_path, monkeypatch, world, max_posts=1)
+    desk.v.fail = {"read": "busy"}
+    desk.post()
+    desk.round(16 * 60)
+    row = desk.run(lambda d: automation.view_item(d, d.watch_items(watch_id=desk.watch)[0], None))
+    assert desk.item()["clipto_note"] == clipto.LOOKING and (row["clipto"], row["reason"]) == ("looking", "")
 
 
 # ---- is it still open ---------------------------------------------------------------------------------------

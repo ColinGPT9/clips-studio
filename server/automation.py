@@ -528,6 +528,11 @@ def view_item(d: StateDB, item, worker) -> dict:
     out["status"] = status
     if item["clipto_state"] in ("looking", "campaign"):
         out["clipto"] = item["clipto_state"]
+        if status == "waiting_for_queue" and item["clipto_state"] == "looking":
+            from server import clipto
+
+            # The line above the list is about one video: each says its own reason.
+            out["reason"] = item["clipto_note"] if item["clipto_note"] != clipto.LOOKING else ""
     if folders.is_folder(item):
         folders.view_recording(out, item, held=status == "queued" and item["job_id"] in worker.held_jobs(d))
     if status == "complete":
