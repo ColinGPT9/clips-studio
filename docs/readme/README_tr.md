@@ -101,6 +101,7 @@ size hiçbir şeye mal olmaz ve kaç klip yapacağınıza dair bir sınır yoktu
 ## İçindekiler
 
 - [Ne yapar](#what-it-does)
+- [Oyununuz için eklenti yapın](#make-a-plugin-for-your-game)
 - [Opus Clip, Klap, Vizard ve CapCut ile karşılaştırma](#how-it-compares-to-opus-clip-klap-vizard-and-capcut)
 - [Nasıl çalışır](#how-it-works)
 - [Özellikler](#features)
@@ -136,6 +137,25 @@ bir stüdyo verir.
 kameraya konuşma (talking-head) görüntüleri, podcast'ler ve spor salonu/fitness
 içerikleri**; yani iyi anların derinlere gömüldüğü ve tek başına bir transkriptin
 bulamayacağı uzun, gevşek yapılı videolar.
+
+<a id="make-a-plugin-for-your-game"></a>
+
+## Oyununuz için eklenti yapın
+
+Clips Kitty her videoda iyi anları bulur, ama bir oyunu iyi bilen biri onları daha iyi
+bulur. Bu yüzden herkes bir oyun, bir spor ya da bir program türü için eklenti yapabilir.
+Eklenti anları seçer; Clips Kitty de onları keser, kadrajlar ve altyazılarını ekler.
+Eklentinizi uygulamanın içindeki Marketplace'te ücretsiz paylaşabilirsiniz; Clips Kitty
+kullanan herkes oradan kurabilir.
+
+Kodu, Claude Code ya da Codex gibi bir yapay zekâ kodlama asistanı sizinle birlikte
+yazabilir. Yeni bir eklentinin klasöründe, asistana eklentilerin nasıl çalıştığını anlatan
+notlar bulunur. Siz de oyunda harika bir şey olduğunda ekranda ne göründüğünü anlatır ve
+denemesi için bir kayıt verirsiniz.
+
+Şimdilik yalnızca [GTA 6](https://github.com/ColinGPT9/Grand-Theft-Auto-6-Clips-Kitty-Plugin)
+için bir eklenti var. Kendi oyununuzunkine başlamak için gereken üç komut
+[Eklenti yazma](#write-a-plugin) bölümünde.
 
 <a id="how-it-compares-to-opus-clip-klap-vizard-and-capcut"></a>
 
@@ -227,8 +247,10 @@ ve kapatılabilir.
 **Video düzenleyici.** Açık kaynaklı Concat düzenleyicisi üzerine kurulan Clips Kitty
 Editor, her klibi bir zaman çizelgesinde açar: kesimler, sessize almalar, ses seviyesi,
 geçişler (fade), hız, altyazılar, müzik, renk görünümleri, başlıklar ve videonun üzerine
-resimler. Başka dillerde altyazı ve seslendirme de orada. Yapay zekâ ile düzenleme sohbeti
-sonraki bir güncellemede geri geliyor. Elle ya da AI Chat ile eklenen animasyonlar, aynı zaman çizelgesinde kendi katmanları olarak durur.
+resimler. Yazdığınız metinden seslendirme ile başka dillerde altyazı ve dublaj da orada.
+Açık projeyi AI Chat de düzenleyebilir: bir bölümü kesmesini, hızı ya da ses
+seviyesini değiştirmesini veya bir başlık eklemesini isteyin. Elle ya da AI Chat ile eklenen
+animasyonlar, aynı zaman çizelgesinde kendi katmanları olarak durur.
 
 **Uzun format işleme.** Aynı analizi kullanan, isteğe bağlı bir 16:9 yolu: yatay klipler,
 X/Twitter uzunluğunda kesitler, en iyi anlardan oluşan bir derleme ya da ölü anları
@@ -240,9 +262,9 @@ satır, hâlâ düzeltilebilirken düzeltilir. Bir sözlük; kanal adlarını, s
 şakaları çevrilmekten korur. Dublaj, önceden dinleyebileceğiniz seslerle yerel TTS
 kullanır.
 
-**Yerel GPU hızlandırma.** Tespit ve transkripsiyon için CUDA, NVENC/AMF/QSV ile
-donanımsal video kodlama (otomatik algılanır, CPU yedeğiyle) ve Ollama üzerinden GPU'da
-çalışan LLM.
+**Yerel GPU hızlandırma.** NVIDIA kartlarda CUDA, AMD ve Intel kartlarda DirectML ile
+tespit ve transkripsiyon, NVENC/AMF/QSV ile donanımsal video kodlama (otomatik algılanır,
+CPU yedeğiyle) ve Ollama üzerinden GPU'da çalışan LLM.
 
 <a id="features"></a>
 
@@ -252,7 +274,9 @@ donanımsal video kodlama (otomatik algılanır, CPU yedeğiyle) ve Ollama üzer
 - **Animasyonlar**: alt bantlar, abone ol düğmeleri, başlık kartları ve daha fazlası, HyperFrames ile yapılır. AI Chat'ten isteyin ya da düzenleyicinin Animasyonlar sekmesinden elle seçin. Her biri taşıyabileceğiniz, kırpabileceğiniz veya silebileceğiniz ayrı bir katman olarak eklenir; oyun kliplerinde her oyunun üstünde okunabilen bir GG patlaması da var.
 - **Çok kipli klip tespiti**: anlar; söylenenler, sesteki heyecan, görsel hareketlilik,
   ekrandaki tepkiler ve kanca/doruk gücü birleştirilerek 0–100 arasında puanlanır. Kalite
-  çıtasını geçen her klip tutulur; keyfi bir üst sınır yoktur.
+  çıtasını geçen her klip tutulur; keyfi bir üst sınır yoktur. Daha az mı istiyorsunuz?
+  Videoda **Max clips** (en fazla klip) değerini ayarlayın; yalnızca en yüksek puanlı
+  klipler hazırlanır.
 - **Konuşmacıyı tanıyan yüz takibi**: YOLOv8 poz tespiti kişiyi ortada tutar ve grup
   görüntülerinde kamera **gerçekte kim konuşuyorsa** onu izler; buna hareket değil, yüz
   ile sesi birlikte değerlendiren TalkNet aktif konuşmacı tespiti karar verir. Konuşmacı
@@ -261,6 +285,12 @@ donanımsal video kodlama (otomatik algılanır, CPU yedeğiyle) ve Ollama üzer
 - **Podcast modu**: çok kameralı görüntülerde her çekim, TalkNet'in konuştuğunu duyduğu kişi
   üzerinde kendi sabit kırpmasını alır; kırpma, kaydırma olmadan tam kameranın kestiği karede değişir.
   Uzun bir çekimde bir saniye ya da daha uzun konuşan yeni kişiye keser; kısa bir gülüşte kıpırdamaz.
+- **Two people** (iki kişi): konuşana geçmek yerine iki kişiyi de üst üste ekranda tutar.
+  Altyazılar iki yüzün arasında durur. Podcast'in yanındaki kutuyu işaretleyin.
+- **Gaming / Reaction** (oyun / tepki): yayıncının webcam'i ile oyun ya da tepki verdiği
+  video, on iki düzenden birinde bir arada. Düzeni videonun kendi kareleri üzerinde
+  seçersiniz; bir içerik üreticisi için hatırlanabilir de. Bkz.
+  [docs/GAMING.md](../../docs/GAMING.md).
 - **Vertical Live** (dikey canlı yayın): yayınlandığı sırada zaten dikey olan canlı
   yayınlar için (YouTube dikey canlı yayını, Twitch Dual Format, Streamlabs Dual Output,
   indirilmiş bir Instagram ya da TikTok canlı yayını). Yayının kendi 9:16 düzenini korur,
@@ -287,8 +317,9 @@ donanımsal video kodlama (otomatik algılanır, CPU yedeğiyle) ve Ollama üzer
   kapalı). Dışa aktarmadan önce transkripsiyon hatalarını satır satır düzeltin. İki kişi
   konuşurken ikinci konuşmacının altyazıları başka bir renk alabilir; yanlış atananlar elle
   değiştirilebilir.
-- **Yapay zekâ ile düzenleme sohbeti** (sonraki bir güncellemede geri geliyor): neyin yanlış olduğunu günlük dille anlatın, o
-  yeniden düzenlesin.
+- **Sohbetle düzenleme**: düzenleyicide bir klip açıkken AI Chat'e neyi değiştireceğini
+  söyleyin, örneğin *"ilk 3 saniyeyi kes"*, *"iki kat hızlandır"* ya da *"başlık ekle"*;
+  değişiklik zaman çizelgesinde hemen yapılır. Ctrl+Z geri alır.
 - **AI Chat** (eski adı Ask Clips Kitty): VS Code'daki bir sohbet eklentisi gibi her sayfanın yanında duran sohbet paneli (kapatırsanız sağ üstteki AI Chat düğmesi veya Ctrl+Alt+I onu geri getirir). Ne istediğinizi tek
   cümleyle söyleyin, örneğin *"bu yayından klip çıkar, boss'a öldüğüm anı mutlaka ekle,
   altyazılar büyük ve sarı olsun"*; videoyu sıraya alır, klip seçiciye neye bakması
@@ -302,6 +333,10 @@ donanımsal video kodlama (otomatik algılanır, CPU yedeğiyle) ve Ollama üzer
   inceleyebilir, düzeltebilir ya da silebilirsiniz.
 - **Çok dilli yayınlama**: 19 dil; videoya gömülmeden önce inceleme imkânıyla.
 - **Yapay zekâ dublajı**: her dil için sesleri önceden dinleyebileceğiniz yerel metin okuma.
+- **Seslendirme**: düzenleyicide bir metin yazın; metin klibinizde sesli okunur,
+  altyazıları da kelimelerle senkronize olur. Yerleşik ses ücretsizdir ve
+  bilgisayarınızda çalışır. Kendi Voicebox'ınız ya da VoiceStudio'nuz da olur; kendi
+  anahtarınızla ElevenLabs ve OpenRouter sesleri de.
 - **Uzun format dışa aktarma**: 16:9 klipler, derlemeler ya da tekrarları ayıklanmış bir
   yayın kurgusu. Bir derlemenin açıklaması **bölüm zaman damgaları** içerir; böylece
   izleyiciler YouTube'da anlar arasında atlayabilir.
@@ -309,10 +344,25 @@ donanımsal video kodlama (otomatik algılanır, CPU yedeğiyle) ve Ollama üzer
   uygulanır.
 - **Model yöneticisi**: yapay zekâ beynini uygulamanın içinden değiştirin; modelleri
   terminale gerek kalmadan, ilerleme çubuklarıyla indirin, kaldırın ve aralarında geçiş
-  yapın.
+  yapın. Zaten LM Studio, Jan ya da llama-server mı kullanıyorsunuz? Uygulama onunla da
+  çalışabilir (Settings → Advanced settings, gelişmiş ayarlar).
+- **Dosyalar seçtiğiniz diskte**: Settings'ten kliplerinizi, kaynak videoları ve yapay zekâ
+  modellerini başka bir diske taşıyabilirsiniz; uygulama yeni yere geçmeden önce her
+  dosyayı kontrol eder.
 - **Publish penceresinden YouTube'a yayınlama**: başlık, açıklama, etiketler, küçük resim,
   oynatma listesi, kitle ve görünürlük; ardından hemen yükleyin ya da zamanlayın. İsteğe
   bağlıdır, varsayılan olarak kapalıdır ve kendi Google API anahtarınızı kullanır.
+- **İzlenen kanallar ve klasörler**: bir YouTube, Twitch ya da Kick kanalındaki yeni
+  videolardan kendiliğinden klip çıkarılır; OBS ya da Streamlabs'in bir klasöre kaydettiği
+  kayıtlardan da. Klipler kendiliğinden paylaşılabilir de. Kayıtlarınız asla taşınmaz,
+  değiştirilmez ya da silinmez. Bkz.
+  [docs/WATCHED-FOLDERS.md](../../docs/WATCHED-FOLDERS.md).
+- **Clipto Mining**: birçok içerik üreticisi, yayınlarından yapılan klipler için para öder.
+  İzlediğiniz bir kanal için bunu açın; Clips Kitty her yeni videoda içerik üreticisinin
+  kampanyasını bulur, katılır, klipleri hazırlayıp paylaşır ve her paylaşımın bağlantısını
+  kampanyaya ekler, hepsini kendi başına. Content Rewards'taki kampanyalarla çalışır,
+  WoopSocial ile Chrome ya da Edge gerektirir ve siz açana kadar kapalıdır. Clips Kitty pay
+  almaz. Bkz. [docs/CLIPTO-MINING.md](../../docs/CLIPTO-MINING.md).
 - **Uygulama içi geri bildirim**: tanılama bilgilerini otomatik toplayan hata bildirimleri,
   hesap gerekmez.
 - **Erişilebilir arayüz**: klavye odağı, azaltılmış hareket desteği, ayarlanabilir yazı
@@ -329,7 +379,7 @@ olmasın diye:
 | İçerik | Nasıl sonuç verir |
 |---|---|
 | **IRL, just chatting, podcast'ler, vlog'lar, röportajlar** | Asıl ayarlandığı içerik budur; sürümden önce gerçek yayınlarda test edilen de budur |
-| **Oyun ve tepki videoları** | **Gaming / Reaction** açıkken: bir yarıda webcam, diğer yarıda oyun ya da tepki verilen video; işlemeden önce videonun kendi kareleri üzerinde kontrol edilir ([docs/GAMING.md](../../docs/GAMING.md)). Yayıncı en büyük yüz değil, konuşan kişidir. Bu anahtar kapalıyken çerçeveleme oyunun içindeki bir karakteri izleyebilir. Yalnızca kamerada görünen gerçek kişiler; VTuber desteklenmez |
+| **Oyun ve tepki videoları** | **Gaming / Reaction** açıkken: webcam ile oyun ya da tepki verilen video, seçtiğiniz düzende bir arada; işlemeden önce videonun kendi kareleri üzerinde kontrol edilir ([docs/GAMING.md](../../docs/GAMING.md)). Yayıncı en büyük yüz değil, konuşan kişidir. Bu anahtar kapalıyken çerçeveleme oyunun içindeki bir karakteri izleyebilir. Yalnızca kamerada görünen gerçek kişiler; VTuber desteklenmez |
 | **Spor maçları** | **Sports** açıkken: skor kutusu ve spiker anlatımı olan, gollerin ve basketlerin kesin olduğu yayınlar için yapıldı. Kulüp ya da telefon görüntülerinde genellikle ikisi de yoktur: bu görüntülerin klipleri topu izler, golleri ise yapıştırdığınız maç olaylarından gelir; örneğin bir kulüp uygulamasının gol etiketleri ([docs/SPORTS.md](../../docs/SPORTS.md)) |
 | **Tepki videosunun neye tepki verdiği** | Klipler yine *söylenenlere* göre seçilir; bu yüzden izlenen videoda kimsenin yorum yapmadığı bir an uygulama için görünmezdir |
 
@@ -513,8 +563,8 @@ kapatmak [#38](https://github.com/ColinGPT9/clips-studio/issues/38) numaralı ko
 Ollama'nın sunduğu her model çalışır ve geçiş yapmak tek tık. Çeviri, klip çıkarmadan
 *farklı* bir model kullanabilir. `llm.translation_model` ayarını yapın.
 
-<a id="ai-chat-needs-a-model-that-can-use-tools"></a>
 <a id="the-text-box-at-the-bottom-needs-gemma-4"></a>
+<a id="ai-chat-needs-a-model-that-can-use-tools"></a>
 
 ### AI Chat, araç kullanabilen bir model gerektirir
 
@@ -747,8 +797,8 @@ Tam rehber, platform bazında destek ve sınırlar:
 kodlar ve gerçekten çalışan ilkini kullanır; hiçbiri çalışmazsa CPU'ya geçer. Seçimi
 `config/settings.yaml` içindeki `video.encoder` ile zorlayabilirsiniz.
 
-**Tespit ve transkripsiyon** CUDA ile en hızlı çalışır. Varsayılan `pip install torch`
-size **yalnızca CPU** sürümünü verir. NVIDIA için:
+**Tespit ve transkripsiyon** CUDA ile en hızlı çalışır. Varsayılan `pip install
+torch` size **yalnızca CPU** sürümünü verir. NVIDIA için:
 
 ```bash
 pip uninstall torch torchvision -y
@@ -758,7 +808,37 @@ pip install torch==2.13.0 torchvision==0.28.0 --index-url https://download.pytor
 **Hangi kartlar GPU'yu kullanır:** GTX 16 serisi, RTX 20 serisi ve RTX 50 serisi dahil
 daha yeni olan her şey.
 
-**GPU'da transkripsiyon** için NVIDIA'nın cuBLAS 12'si de gerekir: Whisper'ın motoru
+**AMD ve Intel kartlar** kurulu uygulamada hiçbir ayar istemez. Takip, kimin konuştuğunu
+anlama ve oyun seslerini tanıma, DirectML üzerinden kartta çalışır; DirectML, oyunların
+kullandığı DirectX'in yapay zekâ bölümüdür. Yapay zekâ modeli de Ollama üzerinden kartta
+çalışır, video kodlama da. Konuşmayı yazıya dökme, modeli indirildikten sonra kartta çalışır
+(1,95 GB; kurulum sihirbazı önerir, Settings'te Setup bölümünde de bulunur); o zamana kadar
+işlemcide çalışır. Kart yarı yolda hata verirse o video işlemcide devam eder. Bu kartları,
+onlara sahip olan kullanıcılar test ediyor; bu yüzden nasıl gittiğini uygulamadan bildirmeniz
+işe yarar.
+
+Bu kartlardan birinde kaynak koddan çalıştırıyorsanız, modellerin DirectML kopyalarını bir
+kez oluşturun, en son da Microsoft'un ONNX Runtime'ına geçin:
+
+```bash
+pip install --no-deps --require-hashes -r requirements-export.txt
+python scripts/export_vision_onnx.py
+pip uninstall -y onnxruntime onnxruntime-directml
+pip install --no-deps --require-hashes -r requirements-directml.txt
+```
+
+Intel Arc ya da Core Ultra kartlarda bunun yerine PyTorch'un **XPU** derlemesi de
+kullanılabilir, ama yalnızca kaynak koddan çalıştırırken. O zaman takip, tepkiler ve oyun
+sesleri kartta çalışır, transkripsiyon işlemcide kalır:
+
+```bash
+pip uninstall torch torchvision -y
+pip install torch==2.13.0 torchvision==0.28.0 --index-url https://download.pytorch.org/whl/xpu
+```
+
+Bilgisayarda hem NVIDIA hem de başka bir kart varsa öncelik NVIDIA kartındadır.
+
+**NVIDIA kartında transkripsiyon** için NVIDIA'nın cuBLAS 12'si de gerekir: Whisper'ın motoru
 (CTranslate2) bir CUDA 12 derlemesidir, yukarıdaki CUDA 13 PyTorch'ta ise yalnızca cuBLAS
 13 vardır. `pip install -r requirements.txt` bunu kurar (`nvidia-cublas-cu12`) ve kurulu
 uygulamada da bulunur, yani CUDA araç seti gerekmez. Bu olmadan transkripsiyon CPU'da
@@ -771,10 +851,6 @@ aşamasını değil bütün işi yavaşlatan bir CPU bulunur.
 
 Daha eski bir dizini değil, yukarıdaki `cu130` dizinini kullanın. Eski CUDA derlemelerinde
 yeni kartlar için kod yoktur ve uygulama, hızlı olması gereken donanımda CPU'ya düşer.
-
-AMD GPU sahipleri: Windows'ta takip ve transkripsiyon CPU'da çalışır; tamamen işlevsel,
-yalnızca daha yavaş. GPU'nuz yine AMF ile video kodlama ve AMD'yi kendisi destekleyen
-Ollama üzerinden LLM için kullanılır.
 
 **Video çözme**, hem takip geçişi hem de render için OpenCV yerine donanım hızlandırmalı
 FFmpeg üzerinden yapılır. Örnek kareleri bu şekilde okumak, Python'da çözmenin harcadığı
@@ -861,6 +937,11 @@ python -m clipskitty_sdk run quarkbloom-bursts --sample
 
 Clips Kitty 2.1.0, eklenti çalıştıran ilk sürümdür ve SDK 1.3.0 ile birlikte gelir.
 
+Eklentiyi yapay zekâyla birlikte yazmak için yeni klasörü Claude Code, Codex ya da başka
+bir yapay zekâ kodlama asistanında açın ve oyununuzun ekranda ne gösterdiğini anlatın.
+Klasördeki `AGENTS.md`, asistana eklentilerin nasıl çalıştığını, kaydınız üzerinde nasıl
+ölçüm yapacağını ve kuralların neler olduğunu anlatır.
+
 **[İlk oyun işlem hattınız](../../docs/developers/first-game-pipeline.md)** buradan
 devam eder ve sizi adım adım Clips Kitty'ye kurulmuş, Marketplace'te listelenmiş bir
 eklentiye kadar götürür. [Sinyaller tarif kitabı](../../docs/developers/signals-cookbook.md)
@@ -942,6 +1023,13 @@ etmek, seçtiği klipleri okumak, birini dışa aktarmak.
 
 ```bash
 claude mcp add clips-kitty -- python main.py mcp
+```
+
+Google'ın Gemini CLI'ı tek komutla bağlanır (Microsoft Store sürümü değil, kurulum
+programıyla kurulan Clips Kitty gerekir):
+
+```bash
+gemini extensions install https://github.com/ColinGPT9/clips-studio
 ```
 
 Kurulu bir derlemede motorun çalıştırılabilir dosyası `api.exe`'dir (uygulamanın
@@ -1093,3 +1181,5 @@ Clips Kitty'ye yıldız veren, paylaşan, hata bildiren ve çeviri yapan herkese
     <img alt="Clips Kitty GitHub yıldız geçmişi" src="https://api.star-history.com/chart?repos=ColinGPT9/clips-studio&amp;type=date" />
   </picture>
 </a>
+
+Video yapımı için isteğe bağlı, CPU'da çalışan seslendirme: [yerel Kokoro kurulumu](../../docs/LOCAL_NARRATION.md). Bu ayrı araç için abonelik ya da sağlayıcı anahtarı gerekmez.

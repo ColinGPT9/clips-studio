@@ -71,6 +71,7 @@
 ## 目录
 
 - [它能做什么](#what-it-does)
+- [为你的游戏做一个插件](#make-a-plugin-for-your-game)
 - [与 Opus Clip、Klap、Vizard 和 CapCut 的对比](#how-it-compares-to-opus-clip-klap-vizard-and-capcut)
 - [工作原理](#how-it-works)
 - [功能](#features)
@@ -101,6 +102,16 @@
 你给 Clips Kitty 一段长视频，它还你一个文件夹，里面装满可以直接发布的竖屏成品片段；另外还有一个工作室，让你在发布前审阅和修改。
 
 它专为大多数剪辑工具处理得最差的内容而打造：**直播、IRL 和对着镜头说话的素材、播客，以及健身/运动内容**：这些视频又长、结构又松散，精彩时刻埋在里面，光靠文字稿是找不到的。
+
+<a id="make-a-plugin-for-your-game"></a>
+
+## 为你的游戏做一个插件
+
+Clips Kitty 在任何视频里都能找到精彩时刻，但真正懂一款游戏的人会找得更准。所以，任何人都可以为一款游戏、一项运动或一类节目做插件。插件负责挑出时刻，Clips Kitty 负责剪切、构图和加字幕。你可以把它免费发布到应用的 Marketplace（插件市场），所有使用 Clips Kitty 的人都能在那里安装它。
+
+Claude Code 或 Codex 这样的 AI 编程助手可以和你一起写代码。新插件的文件夹里有一份说明，会告诉助手插件是怎么工作的。你只要说清楚，出现精彩时刻时你的游戏画面上会显示什么，再给它一段录像试一试。
+
+到目前为止，只有 [GTA 6](https://github.com/ColinGPT9/Grand-Theft-Auto-6-Clips-Kitty-Plugin) 有自己的插件。想为你的游戏做一个，[编写插件](#write-a-plugin)里有开始要用的三条命令。
 
 <a id="how-it-compares-to-opus-clip-klap-vizard-and-capcut"></a>
 
@@ -159,13 +170,13 @@ flowchart TD
 
 **Creator Profiles（创作者档案）。** 应用会跨视频为每位创作者建立知识库：反复出现的话题、系列、合作者、常用梗，以及持续进行的故事线。这些上下文帮助它写出准确的标题，发现前后呼应的梗。它刻意保持保守：口头禅必须真的重复出现才算数，不再被提及的知识会进入休眠，而且它带来的每一点加分都是附加的、有上限的，并且可以关闭。
 
-**视频编辑器。** Clips Kitty Editor 基于开源的 Concat 编辑器，在时间线上打开每个片段：剪切、静音、音量、淡入淡出、速度、字幕、音乐、调色风格、标题以及叠加在视频上的图片。其他语言的字幕和配音也在这里。AI 编辑聊天会在之后的更新中回来。动画无论是手动添加还是通过 AI Chat 添加，都会作为独立图层放在同一条时间线上。
+**视频编辑器。** Clips Kitty Editor 基于开源的 Concat 编辑器，在时间线上打开每个片段：剪切、静音、音量、淡入淡出、速度、字幕、音乐、调色风格、标题以及叠加在视频上的图片。根据脚本生成的旁白，以及其他语言的字幕和配音，也都在这里。AI Chat 也能编辑当前打开的项目：可以让它剪掉一段、调整速度或音量，或者加个标题。动画无论是手动添加还是通过 AI Chat 添加，都会作为独立图层放在同一条时间线上。
 
 **长视频处理。** 一条可选的 16:9 路径，使用同样的分析：横屏片段、适合 X/Twitter 时长的剪辑、精选集锦，或去掉冷场的完整直播。
 
 **多语言流程与 AI 配音。** 字幕翻译后，会在写入或烧录*之前*先给你审阅，所以有问题的句子能在还来得及的时候改掉。术语表可以保护频道名、赞助商和圈内梗不被翻译。配音使用本地 TTS，声音可以先试听。
 
-**本地 GPU 加速。** 检测和转写使用 CUDA，视频硬件编码通过 NVENC/AMF/QSV（自动检测，可回退到 CPU），LLM 则通过 Ollama 在 GPU 上运行。
+**本地 GPU 加速。** 检测和转写在 NVIDIA 显卡上使用 CUDA，在 AMD 和 Intel 显卡上使用 DirectML；视频硬件编码通过 NVENC/AMF/QSV（自动检测，可回退到 CPU），LLM 则通过 Ollama 在 GPU 上运行。
 
 <a id="features"></a>
 
@@ -173,9 +184,11 @@ flowchart TD
 
 - **Clips Kitty Editor**：应用内的完整视频编辑器，基于开源编辑器 Concat。对任意片段点“编辑”，它就会带着 AI 的取景、剪辑点和字幕打开，随时可改；整段视频或你自己的文件也能这样打开。它随安装程序一起提供，无需另外下载。
 - **动画**：姓名条、订阅按钮、标题卡等，由 HyperFrames 制作。让 AI Chat 帮你加一个，或在编辑器的“动画”标签页里手动挑选。每个动画都是独立的图层，可以移动、裁剪或删除；游戏片段还有一个在任何游戏画面上都清晰可读的 GG 弹出动画。
-- **多模态片段检测**：融合说话内容、音频兴奋度、画面活跃度、画面中的反应，以及开头钩子/高潮的强度，为每个时刻打 0–100 分。每个达到质量线的片段都会保留，没有随意设定的数量上限。
+- **多模态片段检测**：融合说话内容、音频兴奋度、画面活跃度、画面中的反应，以及开头钩子/高潮的强度，为每个时刻打 0–100 分。每个达到质量线的片段都会保留，没有随意设定的数量上限。想少要几个？给视频设置 **Max clips**（片段数量上限），就只会生成得分最高的那几个。
 - **识别说话人的人脸追踪**：YOLOv8 姿态检测让主体保持居中；在多人画面中，镜头会跟随**真正在说话的人**，由 TalkNet 主动说话人检测根据人脸和音频共同判断，而不是根据动作。说话人换了，画面会像剪辑师那样直接**切**过去，而不是平移扫过去。只裁切构图：从不拉伸，从不变形。
 - **Podcast mode（播客模式）**：对于多机位素材，每个镜头都对准 TalkNet 听到正在说话的那个人，得到稳定的裁切；裁切在机位切换的那一帧准确换过去，没有平移。在较长的镜头里，会切到说话一秒或更久的新说话人，一声短笑不会让它移动。
+- **Two people（双人）**：让两个人一上一下，始终都在画面里，而不是谁说话就切到谁。字幕放在两张脸之间。在 Podcast 旁边勾选即可。
+- **Gaming / Reaction（游戏 / 反应）**：把主播的摄像头画面和游戏（或者主播正在反应的视频）放在一起，有十二种布局可选。你直接在这个视频自己的画面上挑选布局，还可以让应用为某位创作者记住它。参见 [docs/GAMING.md](../../docs/GAMING.md)。
 - **Vertical Live（竖屏直播）**：适用于直播时本来就是竖屏的直播（YouTube 竖屏直播、Twitch Dual Format、Streamlabs Dual Output、下载下来的 Instagram 或 TikTok 直播）。保留直播自身的 9:16 布局，跳过人脸追踪，仍按常规方式挑选时刻。参见 [docs/VERTICAL-LIVE.md](../../docs/VERTICAL-LIVE.md)。
 - **Sports（体育）：足球和篮球**：一场比赛中的每个精彩时刻都各成一个片段，包含前面的铺垫和之后的反应。
   - **足球**：进球、扑救、红黄牌和绝佳机会。进球从比分框读取，再借助观众的反应确定时间点，9:16 裁切会跟随球。可以选择 All goals（全部进球）、Best saves（最佳扑救）、Cards（红黄牌）等，还能把这些时刻拼成比赛回顾，以及球队或球员集锦。
@@ -183,16 +196,20 @@ flowchart TD
 
   参见 [docs/SPORTS.md](../../docs/SPORTS.md)。
 - **可编辑的烧录字幕**：逐词同步，样式随你设置（颜色、大小、位置、每行字数、大小写，或者关闭）。导出前可以逐行修正转写错误。有两个人说话时，第二位说话人的字幕可以换一种颜色，认错了的也可以手动改过来。
-- **AI 编辑聊天**（之后的更新中回归）：用大白话说出哪里不对，它就会重新剪。
+- **说一句就能改**：在编辑器里打开一个片段，告诉 AI Chat 要改什么，比如：*"剪掉前 3 秒"*、*"调成两倍速"*、*"加个标题"*，时间线上马上就会改好。按 Ctrl+Z 可以撤销。
 - **AI Chat**（原名 Ask Clips Kitty）：停靠在每个页面旁边的聊天面板，就像 VS Code 里的聊天扩展（关掉后，点右上角的 AI Chat 按钮或按 Ctrl+Alt+I 就能找回）。用一句话说出你想要什么，比如*"剪一下这场直播，一定要包括我被 boss 打死的那段，用大号黄色字幕"*，它就会把视频加入队列，告诉片段挑选器要找什么，并设置你提到的选项。用回形针按钮附上一个视频，它就会帮你剪成片段；也可以让它给某个片段加动画。**它需要 Gemma 4 模型**：参见[AI Chat 需要能使用工具的模型](#ai-chat-needs-a-model-that-can-use-tools)。
 - **AI 生成标题、简介和话题标签**，导出前都可以编辑。
 - **Creator Profiles（创作者档案）**：应用会随着时间了解每位创作者，从而更好地挑选片段、起标题。所有内容都留在你的电脑上，你可以查看、更正或清除。
 - **多语言发布**：19 种语言，烧录之前可以先审阅。
 - **AI 配音**：本地文字转语音，每种语言都能试听声音。
+- **旁白**：在编辑器里输入脚本，应用就会把它念出来，配在你的片段里，字幕也会和念出的每个词对上。内置的声音免费，在你的电脑上运行。你自己的 Voicebox 或 VoiceStudio 也能用；用你自己的密钥，还可以使用 ElevenLabs 和 OpenRouter 的声音。
 - **长视频导出**：16:9 片段、集锦，或去除重复内容的直播剪辑版。集锦的简介带有**章节时间戳**，观众可以在 YouTube 上在各个时刻之间跳转。
 - **水印和品牌配置**：按创作者设置的默认值会自动应用。
-- **模型管理器**：在应用内更换 AI 大脑；下载、删除和切换模型都有进度条，不需要终端。
+- **模型管理器**：在应用内更换 AI 大脑；下载、删除和切换模型都有进度条，不需要终端。已经在用 LM Studio、Jan 或 llama-server？应用可以改用它们（Settings → Advanced settings，即设置 → 高级设置）。
+- **文件放在你选的硬盘上**：在 Settings（设置）里可以把片段、源视频和 AI 模型移到另一个硬盘，应用会先检查每一个文件，然后才切换过去。
 - **在 Publish 窗口中发布到 YouTube**：标题、简介、标签、缩略图、播放列表、受众和可见性，然后立即上传或定时发布。可选功能，默认关闭，使用的是你自己的 Google API 密钥。
+- **监视的频道和文件夹**：YouTube、Twitch 或 Kick 频道一有新视频，就会自动剪成片段；OBS 或 Streamlabs 保存到文件夹里的录像也一样。片段还可以自动发布。你的录像绝不会被移动、修改或删除。参见 [docs/WATCHED-FOLDERS.md](../../docs/WATCHED-FOLDERS.md)。
+- **Clipto Mining**：很多创作者会付钱，请别人把自己的直播剪成片段。为你监视的频道打开它，之后每有一个新视频，Clips Kitty 就会找到这位创作者的剪辑征集活动并加入，制作并发布片段，再把每条帖子的链接填进去，全部自动完成。它支持 Content Rewards 上的活动，需要 WoopSocial 以及 Chrome 或 Edge，默认关闭，要由你来打开。Clips Kitty 不抽成。参见 [docs/CLIPTO-MINING.md](../../docs/CLIPTO-MINING.md)。
 - **应用内反馈**：自动收集诊断信息的错误报告，不需要账户。
 - **无障碍界面**：键盘焦点、减少动态效果、可调整的字体和字号。
 
@@ -205,7 +222,7 @@ flowchart TD
 | 内容 | 表现如何 |
 |---|---|
 | **IRL、闲聊、播客、vlog、访谈** | 这是它的调优重点，也是每次发布前都会在真实直播上测试的内容 |
-| **游戏和反应视频** | 开启 **Gaming / Reaction**（游戏 / 反应）后：一半画面是摄像头，另一半是游戏或被反应的视频，处理前会在视频自身的画面帧上检查（[docs/GAMING.md](../../docs/GAMING.md)）。主播是正在说话的那个人，而不是脸最大的那个。不开启时，构图可能会去跟随游戏里的角色。只支持真人出镜，不支持 VTuber |
+| **游戏和反应视频** | 开启 **Gaming / Reaction**（游戏 / 反应）后：摄像头画面和游戏（或被反应的视频）会按你选的布局放在一起，处理前会在视频自身的画面帧上检查（[docs/GAMING.md](../../docs/GAMING.md)）。主播是正在说话的那个人，而不是脸最大的那个。不开启时，构图可能会去跟随游戏里的角色。只支持真人出镜，不支持 VTuber |
 | **体育比赛** | 开启 **Sports**（体育）后：适用于带比分框和解说的转播，这种情况下能确定进球和篮球得分。俱乐部或手机拍摄的素材通常两者都没有：它的片段会跟随球，进球则来自你粘贴的比赛事件，比如俱乐部 App 里的进球标记（[docs/SPORTS.md](../../docs/SPORTS.md)） |
 | **反应视频所反应的内容** | 片段仍然是根据*说出来的话*挑选的，所以被观看视频里没人评论的时刻，它是看不到的 |
 
@@ -347,8 +364,8 @@ docker compose run --rm ui npm run typecheck
 
 Ollama 能提供的任何模型都能用，切换只要点一下。翻译可以使用和剪辑*不同*的模型，设置 `llm.translation_model` 即可。
 
-<a id="ai-chat-needs-a-model-that-can-use-tools"></a>
 <a id="the-text-box-at-the-bottom-needs-gemma-4"></a>
+<a id="ai-chat-needs-a-model-that-can-use-tools"></a>
 
 ### AI Chat 需要能使用工具的模型
 
@@ -492,13 +509,31 @@ pip install torch==2.13.0 torchvision==0.28.0 --index-url https://download.pytor
 
 **哪些显卡会使用 GPU：** GTX 16 系列、RTX 20 系列，以及包括 RTX 50 系列在内的所有更新的显卡。
 
-**在 GPU 上转写**还需要 NVIDIA 的 cuBLAS 12：Whisper 的引擎（CTranslate2）是 CUDA 12 构建，而上面那个 CUDA 13 版的 PyTorch 只带 cuBLAS 13。`pip install -r requirements.txt` 会安装它（`nvidia-cublas-cu12`），安装版的应用也自带它，所以不需要 CUDA 工具包。没有它的话，转写会在 CPU 上运行，日志里会说明原因。
+**AMD 和 Intel 显卡**在安装版的应用里不需要任何设置。追踪、判断谁在说话、识别游戏声音，都通过 DirectML 在显卡上运行。DirectML 是游戏所用的 DirectX 中负责 AI 的部分。AI 模型通过 Ollama 在显卡上运行，视频编码也用显卡。语音转文字要先下载它的模型，之后才会在显卡上运行（1.95 GB；安装向导会提供下载，Settings 的 Setup 部分里也有）；在那之前，它在 CPU 上运行。如果显卡中途出错，那个视频会改用 CPU 继续处理。这些显卡是由拥有它们的用户来测试的，所以，从应用里发一份报告，说说运行得怎么样，会很有帮助。
+
+如果你用这类显卡从源码运行，先为模型生成一次 DirectML 版本，最后再换成 Microsoft 的 ONNX Runtime：
+
+```bash
+pip install --no-deps --require-hashes -r requirements-export.txt
+python scripts/export_vision_onnx.py
+pip uninstall -y onnxruntime onnxruntime-directml
+pip install --no-deps --require-hashes -r requirements-directml.txt
+```
+
+Intel Arc 或 Core Ultra 显卡也可以改用 PyTorch 的 **XPU** 版本，但只限从源码运行。这时追踪、反应和游戏声音识别在显卡上运行，转写仍然在 CPU 上运行：
+
+```bash
+pip uninstall torch torchvision -y
+pip install torch==2.13.0 torchvision==0.28.0 --index-url https://download.pytorch.org/whl/xpu
+```
+
+如果电脑里除了 NVIDIA 显卡还有别的显卡，会优先使用 NVIDIA 显卡。
+
+**在 NVIDIA 显卡上转写**还需要 NVIDIA 的 cuBLAS 12：Whisper 的引擎（CTranslate2）是 CUDA 12 构建，而上面那个 CUDA 13 版的 PyTorch 只带 cuBLAS 13。`pip install -r requirements.txt` 会安装它（`nvidia-cublas-cu12`），安装版的应用也自带它，所以不需要 CUDA 工具包。没有它的话，转写会在 CPU 上运行，日志里会说明原因。
 
 **GTX 10 系列及更老的显卡低于最低配置。** 它们不是受支持的配置。应用不会拒绝在这些显卡上启动：检测会回退到 CPU，一切照样能用，但会很慢；而且这么老的机器，通常搭配的 CPU 会让整个任务都变慢，而不只是检测这一步。
 
 请使用上面的 `cu130` 索引，不要用更旧的。更旧的 CUDA 构建没有针对新显卡的代码，这时应用会在本该很快的硬件上回退到 CPU。
-
-AMD GPU 用户：在 Windows 上，追踪和转写在 CPU 上运行，功能依然完整，只是慢一些。你的 GPU 仍然会用于通过 AMF 进行视频编码，以及通过 Ollama 运行 LLM（Ollama 本身就支持 AMD）。
 
 **视频解码**无论是在追踪阶段还是渲染时，都通过带硬件加速的 FFmpeg 完成，而不是 OpenCV。用这种方式读取采样帧，消耗的 CPU 大约只有以前在 Python 中解码的十分之一，这一点很重要，因为追踪阶段要过一遍每个片段。
 
@@ -570,6 +605,8 @@ python -m clipskitty_sdk run quarkbloom-bursts --sample
 
 Clips Kitty 2.1.0 是第一个能运行插件的正式版本，并附带 SDK 1.3.0。
 
+想让 AI 和你一起写，就用 Claude Code、Codex 或其他 AI 编程助手打开这个新文件夹，说说你的游戏画面上会显示什么。文件夹里的 `AGENTS.md` 会告诉助手插件怎么工作、怎么用你的录像做测量，以及有哪些规则。
+
 **[你的第一条游戏管线](../../docs/developers/first-game-pipeline.md)** 从这里继续，一步步带你做出一个安装在 Clips Kitty 中、并在其 Marketplace 上架的插件。[信号食谱](../../docs/developers/signals-cookbook.md)提供读取游戏视频的各种做法，[SDK 参考](../../docs/developers/sdk.md)列出了每条命令和调用，[开发者文档](../../docs/developers/README.md)涵盖其余的一切。网站上的 [Clips Kitty SDK](https://colingpt9.github.io/clips-studio/developers.html) 页面是简短版本。
 
 <a id="build-on-it"></a>
@@ -616,6 +653,12 @@ Clips Kitty 附带一个 **MCP 服务器**，因此 Claude、Cursor 或任何 MC
 
 ```bash
 claude mcp add clips-kitty -- python main.py mcp
+```
+
+Google 的 Gemini CLI 只要一条命令就能连接（需要用安装程序安装的 Clips Kitty，Microsoft Store 版不行）：
+
+```bash
+gemini extensions install https://github.com/ColinGPT9/clips-studio
 ```
 
 在安装版中，引擎的可执行文件是 `api.exe`（位于应用的 `resources\backend` 文件夹中），所以在那里命令是 `api.exe mcp`。
@@ -709,3 +752,5 @@ claude mcp add clips-kitty -- python main.py mcp
     <img alt="Clips Kitty 的 GitHub Star 历史" src="https://api.star-history.com/chart?repos=ColinGPT9/clips-studio&amp;type=date" />
   </picture>
 </a>
+
+可选：制作视频时，可以只用 CPU 在本地生成旁白，参见[本地 Kokoro 设置](../../docs/LOCAL_NARRATION.md)。这个工具直接在你的电脑上运行，不需要订阅，也不需要任何服务商的密钥。

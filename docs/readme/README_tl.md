@@ -104,6 +104,7 @@ gamitin ito at walang limit kung ilang clip ang gagawin mo.
 ## Nilalaman
 
 - [Ano ang ginagawa nito](#what-it-does)
+- [Gumawa ng plugin para sa laro mo](#make-a-plugin-for-your-game)
 - [Paano ito ikinukumpara sa Opus Clip, Klap, Vizard at CapCut](#how-it-compares-to-opus-clip-klap-vizard-and-capcut)
 - [Paano ito gumagana](#how-it-works)
 - [Mga feature](#features)
@@ -139,6 +140,25 @@ Ginawa ito para sa content na pinakahirap para sa karamihan ng clipping tool: **
 stream, IRL at talking-head na footage, podcast, at gym/fitness na content**: mahahaba at
 maluwag ang pagkakaayos na video kung saan nakabaon ang magagandang moment at hindi ito
 mahahanap ng transcript lang.
+
+<a id="make-a-plugin-for-your-game"></a>
+
+## Gumawa ng plugin para sa laro mo
+
+Nakakahanap ang Clips Kitty ng magagandang moment sa kahit anong video, pero mas magaling
+maghanap ang taong kabisado ang laro. Kaya puwedeng gumawa ang kahit sino ng plugin para sa
+isang laro, sport o klase ng palabas. Ang plugin ang pumipili ng mga moment, at ang Clips Kitty
+ang nagka-cut, nagfe-frame at naglalagay ng captions. Puwede mo itong i-post nang libre sa
+Marketplace ng app, kung saan mai-install ito ng lahat ng gumagamit ng Clips Kitty.
+
+Puwede mong gawing katulong sa pagsulat ng code ang isang AI coding assistant gaya ng Claude Code o Codex. May
+mga note sa folder ng bagong plugin na nagpapaliwanag dito kung paano gumagana ang mga plugin,
+kaya sabihin mo lang kung ano ang lumalabas sa laro mo kapag may astig na nangyari, at bigyan mo
+ito ng recording na masusubukan.
+
+Sa ngayon, [GTA 6](https://github.com/ColinGPT9/Grand-Theft-Auto-6-Clips-Kitty-Plugin) pa lang
+ang may sariling plugin. Nasa [Gumawa ng plugin](#write-a-plugin) ang tatlong command para
+makapagsimula ng plugin para sa laro mo.
 
 <a id="how-it-compares-to-opus-clip-klap-vizard-and-capcut"></a>
 
@@ -230,8 +250,9 @@ score ay dagdag lang, may limit, at puwedeng i-off.
 
 **Video editor.** Binubuksan ng Clips Kitty Editor, na gawa sa open-source na Concat editor,
 ang bawat clip sa isang timeline: mga cut, mute, volume, fade, bilis, caption, musika, mga
-color look, title at mga larawan sa ibabaw ng video. Nandoon din ang subtitles at dubbing sa
-ibang wika. Babalik ang AI edit chat sa isang susunod na update. Ang mga animation, idinagdag man nang mano-mano o sa AI Chat, ay nasa parehong timeline bilang sarili nilang mga layer.
+color look, title at mga larawan sa ibabaw ng video. Nandoon din ang voice-over mula sa script,
+at ang subtitles at dubbing sa ibang wika. Kaya ring i-edit ng AI Chat ang nakabukas na project:
+sabihin mong i-cut ang isang bahagi, baguhin ang bilis o ang volume, o maglagay ng title. Ang mga animation, idinagdag man nang mano-mano o sa AI Chat, ay nasa parehong timeline bilang sarili nilang mga layer.
 
 **Long-form na pagproseso.** Isang opsyonal na 16:9 na daan na gumagamit ng parehong
 pagsusuri: horizontal na clip, cut na kasinghaba ng pang-X/Twitter, isang best-of
@@ -243,9 +264,9 @@ naaayos pa ito. Pinoprotektahan ng isang glossary ang mga pangalan ng channel, s
 inside joke para hindi maisalin. Gumagamit ang dubbing ng local na TTS na may mga boses na
 puwede mong pakinggan muna.
 
-**Local na GPU acceleration.** CUDA para sa detection at transcription, hardware video
-encoding gamit ang NVENC/AMF/QSV (kusang nade-detect, at may CPU fallback), at ang LLM sa
-GPU sa pamamagitan ng Ollama.
+**Local na GPU acceleration.** Detection at transcription gamit ang CUDA sa mga NVIDIA card at
+DirectML sa mga AMD at Intel, hardware video encoding gamit ang NVENC/AMF/QSV (kusang
+nade-detect, at may CPU fallback), at ang LLM sa GPU sa pamamagitan ng Ollama.
 
 <a id="features"></a>
 
@@ -256,7 +277,8 @@ GPU sa pamamagitan ng Ollama.
 - **Multimodal na paghahanap ng clip**: binibigyan ng score na 0–100 ang mga moment sa
   pagsasama ng sinasabi, sigla ng audio, galaw sa video, mga reaksyon sa screen, at lakas
   ng hook/payoff. Itinatago ang bawat clip na pumasa sa quality bar, nang walang basta-basta
-  na limit.
+  na limit. Gusto mo ng mas kaunti? Itakda ang **Max clips** sa isang video, at ang mga clip
+  lang na may pinakamataas na score ang gagawin.
 - **Face tracking na alam kung sino ang nagsasalita**: pinapanatili ng YOLOv8 pose detection
   na nasa gitna ang subject, at sa footage na maraming tao, sinusundan ng camera **kung
   sino talaga ang nagsasalita**, na pinagpapasyahan ng TalkNet active-speaker detection
@@ -268,6 +290,13 @@ GPU sa pamamagitan ng Ollama.
   bawat shot sa taong naririnig ng TalkNet na nagsasalita, at nagbabago ito sa mismong frame
   ng cut ng camera, nang walang pan. Sa mahabang shot, lilipat ito sa bagong taong
   nagsasalita nang isang segundo o higit pa; hindi ito gagalaw sa maikling tawa.
+- **Two people** (dalawang tao): parehong nananatili sa screen ang dalawang tao, isa sa itaas at
+  isa sa ibaba, sa halip na lumipat sa kung sino ang nagsasalita. Nasa pagitan ng dalawang mukha
+  ang captions. Nasa tabi ng Podcast ang checkbox nito.
+- **Gaming / Reaction**: magkasama ang webcam ng streamer at ang laro, o ang video na
+  nire-react-an niya, sa isa sa labindalawang layout. Pinipili mo ito sa mismong frames ng video,
+  at puwede itong tandaan ng app para sa isang creator. Tingnan ang
+  [docs/GAMING.md](../../docs/GAMING.md).
 - **Vertical Live**: para sa livestream na vertical na noong ini-stream (YouTube vertical
   live, Twitch Dual Format, Streamlabs Dual Output, o na-download na live sa Instagram o
   TikTok). Pinapanatili ang sariling 9:16 na layout ng stream, nilalaktawan ang face
@@ -294,7 +323,9 @@ GPU sa pamamagitan ng Ollama.
   Ayusin ang mali sa transcription linya kada linya bago mag-export. Kapag dalawang tao ang
   nag-uusap, puwedeng ibang kulay ang captions ng pangalawang nagsasalita, at ang maling
   natukoy nito ay puwedeng palitan nang mano-mano.
-- **AI edit chat** (babalik sa isang susunod na update): ilarawan ang mali sa simpleng salita at ie-edit nito ulit.
+- **Sabihin lang para ma-edit**: habang nakabukas ang isang clip sa editor, sabihin sa AI Chat kung
+  ano ang babaguhin, gaya ng *"i-cut mo ang unang 3 segundo"*, *"bilisan mo nang doble"* o
+  *"lagyan mo ng title"*, at mangyayari agad ito sa timeline. Ctrl+Z para ibalik sa dati.
 - **AI Chat** (dating Ask Clips Kitty): ang chat panel sa tabi ng bawat page, gaya ng chat extension sa VS Code (kapag isinara mo, ibabalik ito ng AI Chat button sa kanang itaas o ng Ctrl+Alt+I). Sabihin sa isang pangungusap
   ang gusto mo, gaya ng *"i-clip mo itong stream, siguraduhin mong kasama yung namatay ako
   sa boss, na may malaking dilaw na captions"*, at ipipila nito ang video, sasabihin sa
@@ -307,15 +338,33 @@ GPU sa pamamagitan ng Ollama.
   computer mo, at puwede mo itong tingnan, itama o burahin.
 - **Pag-publish sa maraming wika**: 19 na wika, may review bago may ma-burn.
 - **AI dubbing**: local na text-to-speech na may pagsubok ng boses kada wika.
+- **Voice-over**: mag-type ng script sa editor at bibigkasin ito sa clip mo, na may captions na
+  sabay sa mga salita. Libre ang boses na kasama na sa app at sa PC mo ito tumatakbo. Puwede rin
+  ang sarili mong Voicebox o VoiceStudio, pati ang mga boses ng ElevenLabs at OpenRouter gamit
+  ang sarili mong key.
 - **Long-form na export**: 16:9 na clip, highlight reel, o edit ng stream na tinanggal ang
   mga ulit. May **chapter timestamps** ang description ng highlight reel, kaya nakakalipat
   ang mga manonood sa pagitan ng mga moment sa YouTube.
 - **Watermark at branding profiles**: mga default kada creator na kusang inilalapat.
 - **Model manager**: palitan ang utak ng AI mula sa loob ng app; mag-download, magtanggal at
-  magpalit ng model na may progress bar at walang terminal.
+  magpalit ng model na may progress bar at walang terminal. Gumagamit ka na ba ng LM Studio, Jan
+  o llama-server? Puwedeng iyon na lang ang gamitin ng app (Settings, Advanced settings).
+- **Mga file sa drive na pipiliin mo**: sa Settings, maililipat mo ang clips, mga source video at
+  mga AI model mo sa ibang drive, at sinusuri ang bawat file bago gamitin ang bagong drive.
 - **Mag-publish sa YouTube mula sa Publish window**: title, description, tags, thumbnail, playlist,
   audience at visibility, tapos Upload now o i-schedule. Opsyonal, naka-off bilang default,
   at gumagamit ng sarili mong Google API key.
+- **Mga binabantayang channel at folder**: kusang ginagawan ng clips ang mga bagong video sa isang
+  YouTube, Twitch o Kick channel, pati ang mga recording na sine-save ng OBS o Streamlabs sa
+  isang folder. Puwede ring kusang i-post ang mga ito. Hindi kailanman inililipat, binabago o
+  binubura ang mga recording mo. Tingnan ang
+  [docs/WATCHED-FOLDERS.md](../../docs/WATCHED-FOLDERS.md).
+- **Clipto Mining**: maraming creator ang nagbabayad para sa clips ng mga stream nila. I-on ito para
+  sa isang channel na binabantayan mo, at sa bawat bagong video, hahanapin ng Clips Kitty ang
+  campaign ng creator, sasali rito, gagawa at magpo-post ng clips, at isusumite ang link ng bawat
+  post, lahat nang kusa. Gumagana ito sa mga campaign sa Content Rewards, kailangan nito ng
+  WoopSocial at ng Chrome o Edge, at naka-off ito hangga't hindi mo ino-on. Walang kinukuhang
+  parte ang Clips Kitty. Tingnan ang [docs/CLIPTO-MINING.md](../../docs/CLIPTO-MINING.md).
 - **Feedback sa loob ng app**: bug report na may kusang nakolektang diagnostics, hindi
   kailangan ng account.
 - **Accessible na UI**: keyboard focus, suporta sa reduced motion, naaayos na font at laki.
@@ -331,7 +380,7 @@ sorpresa:
 | Content | Paano ito gumagana |
 |---|---|
 | **IRL, just chatting, podcast, vlog, interview** | Ito ang pinag-tune-an nito at ang tine-test sa totoong stream bago ang bawat release |
-| **Gaming at reaction** | Kapag naka-on ang **Gaming / Reaction**: ang webcam sa isang kalahati, ang game o ang video na nire-react-an sa kabila, sinusuri sa sariling frames ng video bago iproseso ([docs/GAMING.md](../../docs/GAMING.md)). Ang streamer ay kung sino ang nagsasalita, hindi kailanman ang pinakamalaking mukha. Kapag naka-off, puwedeng sundan ng framing ang isang character sa loob ng game. Para lang sa mga taong nasa camera, walang VTuber |
+| **Gaming at reaction** | Kapag naka-on ang **Gaming / Reaction**: magkasama ang webcam at ang game o ang video na nire-react-an, sa layout na pinili mo, sinusuri sa sariling frames ng video bago iproseso ([docs/GAMING.md](../../docs/GAMING.md)). Ang streamer ay kung sino ang nagsasalita, hindi kailanman ang pinakamalaking mukha. Kapag naka-off, puwedeng sundan ng framing ang isang character sa loob ng game. Para lang sa mga taong nasa camera, walang VTuber |
 | **Mga laban sa sports** | Kapag naka-on ang **Sports**: ginawa para sa broadcast na may score box at commentary, kung saan sigurado ang mga goal at basket. Kadalasan walang ganoon ang footage mula sa club o phone: sinusundan ng clips nito ang bola, at ang mga goal nito ay mula sa mga match event na ipe-paste mo, gaya ng goal tags mula sa app ng club ([docs/SPORTS.md](../../docs/SPORTS.md)) |
 | **Ang nire-react-an ng isang reaction** | Pinipili pa rin ang clips mula sa *sinasabi*, kaya hindi nito nakikita ang moment sa pinapanood na video na walang nagkomento |
 
@@ -516,8 +565,8 @@ kakulangang iyon ay [#38](https://github.com/ColinGPT9/clips-studio/issues/38).
 Gumagana ang kahit anong sine-serve ng Ollama, at isang click lang ang pagpapalit. Puwedeng
 gumamit ng *ibang* model ang pagsasalin kaysa sa pag-clip. I-set ang `llm.translation_model`.
 
-<a id="ai-chat-needs-a-model-that-can-use-tools"></a>
 <a id="the-text-box-at-the-bottom-needs-gemma-4"></a>
+<a id="ai-chat-needs-a-model-that-can-use-tools"></a>
 
 ### Kailangan ng AI Chat ang model na kayang gumamit ng tools
 
@@ -759,7 +808,37 @@ pip install torch==2.13.0 torchvision==0.28.0 --index-url https://download.pytor
 **Aling mga card ang gumagamit ng GPU:** GTX 16-series, RTX 20-series, at lahat ng mas bago
 kasama ang RTX 50-series.
 
-Kailangan din ng **transcription sa GPU** ang cuBLAS 12 ng NVIDIA: CUDA 12 build ang engine
+Para sa mga **AMD at Intel card**, walang kailangang i-setup sa naka-install na app. Sa card tumatakbo
+ang tracking, ang pagtukoy kung sino ang nagsasalita at ang pakikinig sa mga tunog ng laro, sa
+pamamagitan ng DirectML, ang AI na bahagi ng DirectX na ginagamit ng mga laro. Doon din tumatakbo
+ang AI model sa pamamagitan ng Ollama, pati ang video encoding. Tatakbo sa card ang transcription
+kapag na-download na ang model nito (1.95 GB; iniaalok ito ng setup wizard, at nasa Settings din,
+sa ilalim ng Setup); hangga't wala pa ito, sa CPU ito tatakbo. Kapag pumalya ang card sa
+kalagitnaan, itutuloy sa CPU ang video na iyon. Ang mga may-ari ng mga card na ito ang nagte-test
+sa mga ito, kaya malaking tulong ang report mula sa app na nagsasabi kung kumusta ang takbo.
+
+Kung mula sa source mo pinapatakbo ang app sa isa sa mga card na ito, gawin nang isang beses ang
+mga DirectML na kopya ng mga model, saka ipalit sa huli ang ONNX Runtime ng Microsoft:
+
+```bash
+pip install --no-deps --require-hashes -r requirements-export.txt
+python scripts/export_vision_onnx.py
+pip uninstall -y onnxruntime onnxruntime-directml
+pip install --no-deps --require-hashes -r requirements-directml.txt
+```
+
+Puwede ring ang **XPU** build ng PyTorch ang gamitin ng Intel Arc o Core Ultra na card sa halip na
+DirectML, pero kapag mula sa source lang. Sa card na tatakbo ang tracking, mga reaksyon at mga tunog ng laro, at mananatili
+sa CPU ang transcription:
+
+```bash
+pip uninstall torch torchvision -y
+pip install torch==2.13.0 torchvision==0.28.0 --index-url https://download.pytorch.org/whl/xpu
+```
+
+Kung may NVIDIA card at iba pang card ang PC, ang NVIDIA ang unang gagamitin.
+
+Kailangan din ng **transcription sa NVIDIA card** ang cuBLAS 12 ng NVIDIA: CUDA 12 build ang engine
 ni Whisper (CTranslate2), at cuBLAS 13 lang ang meron sa CUDA 13 na PyTorch sa itaas.
 Ini-install ito ng `pip install -r requirements.txt` (`nvidia-cublas-cu12`), at dala ito ng
 naka-install na app, kaya hindi kailangan ng CUDA toolkit. Kung wala ito, sa CPU tatakbo ang
@@ -772,10 +851,6 @@ CPU na nagpapabagal sa buong trabaho at hindi lang sa detection.
 
 Gamitin ang `cu130` na index sa itaas, hindi ang mas luma. Walang code ang mas lumang CUDA
 build para sa mga bagong card, at babalik ang app sa CPU sa hardware na dapat sana ay mabilis.
-
-Sa mga may AMD GPU: sa CPU tumatakbo ang tracking at transcription sa Windows, gumagana pa
-rin nang buo, mas mabagal lang. Ginagamit pa rin ang GPU mo para sa video encoding sa
-pamamagitan ng AMF at para sa LLM sa pamamagitan ng Ollama, na sumusuporta mismo sa AMD.
 
 Dumadaan ang **video decoding** sa FFmpeg na may hardware acceleration sa halip na sa OpenCV,
 para sa tracking pass at sa rendering. Ang pagbasa ng sample frames sa ganitong paraan ay
@@ -865,6 +940,11 @@ python -m clipskitty_sdk run quarkbloom-bursts --sample
 
 Ang Clips Kitty 2.1.0 ang unang release na nagpapatakbo ng plugins, at kasama nito ang SDK 1.3.0.
 
+Kung gusto mong may katulong sa pagsulat, buksan ang bagong folder sa Claude Code, Codex o iba pang
+AI coding assistant at sabihin kung ano ang lumalabas sa laro mo: sinasabi ng `AGENTS.md` na nasa
+folder kung paano gumagana ang mga plugin, kung paano magsukat sa recording mo at kung ano ang
+mga patakaran.
+
 Ang **[Ang una mong game pipeline](../../docs/developers/first-game-pipeline.md)** ay
 nagpapatuloy mula roon, hakbang-hakbang, hanggang sa plugin na naka-install sa Clips Kitty at
 nakalista sa Marketplace nito. May mga recipe ang [Signals cookbook](../../docs/developers/signals-cookbook.md)
@@ -943,6 +1023,13 @@ job, basahin ang clips na pinili nito, mag-export ng isa.
 
 ```bash
 claude mcp add clips-kitty -- python main.py mcp
+```
+
+Isang command lang para ikonekta ang Gemini CLI ng Google (kailangan nito ang Clips Kitty mula sa
+installer, hindi ang bersyon sa Microsoft Store):
+
+```bash
+gemini extensions install https://github.com/ColinGPT9/clips-studio
 ```
 
 Sa naka-install na build, `api.exe` ang binary ng engine (sa folder na `resources\backend` ng
@@ -1090,3 +1177,5 @@ Salamat sa lahat ng nag-star, nag-share, nag-report ng bug at tumulong mag-trans
     <img alt="Kasaysayan ng GitHub star ng Clips Kitty" src="https://api.star-history.com/chart?repos=ColinGPT9/clips-studio&amp;type=date" />
   </picture>
 </a>
+
+Opsyonal na narration sa CPU para sa paggawa ng video: [local na setup ng Kokoro](../../docs/LOCAL_NARRATION.md). Tumatakbo ang tool na ito sa sarili mong computer at hindi nangangailangan ng subscription o ng key mula sa provider.

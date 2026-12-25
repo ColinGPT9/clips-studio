@@ -101,6 +101,7 @@ que você já tem, então não custa nada para usar e não há limite de quantos
 ## Conteúdo
 
 - [O que ele faz](#what-it-does)
+- [Faça um plugin para o seu jogo](#make-a-plugin-for-your-game)
 - [Comparação com Opus Clip, Klap, Vizard e CapCut](#how-it-compares-to-opus-clip-klap-vizard-and-capcut)
 - [Como funciona](#how-it-works)
 - [Recursos](#features)
@@ -135,6 +136,25 @@ Ele foi feito para o conteúdo que a maioria das ferramentas de clipes trata pio
 IRL e vídeos de pessoas falando para a câmera, podcasts e conteúdo de academia/fitness**:
 vídeos longos e pouco estruturados, em que os bons momentos ficam enterrados e só a
 transcrição não basta para encontrá-los.
+
+<a id="make-a-plugin-for-your-game"></a>
+
+## Faça um plugin para o seu jogo
+
+O Clips Kitty encontra bons momentos em qualquer vídeo, mas quem conhece um jogo encontra
+ainda melhor. Por isso, qualquer pessoa pode fazer um plugin para um jogo, um esporte ou um tipo
+de programa. O plugin escolhe os momentos, e o Clips Kitty corta, enquadra e coloca as legendas.
+Você pode publicá-lo de graça no Marketplace do app, onde todo mundo que usa o Clips Kitty pode
+instalar.
+
+Um assistente de programação com IA, como o Claude Code ou o Codex, pode escrever o código com
+você. A pasta de um plugin novo já vem com anotações que explicam a ele como os plugins
+funcionam. Você só diz o que aparece no seu jogo quando acontece algo incrível e entrega uma
+gravação para testar.
+
+Por enquanto, só o [GTA 6](https://github.com/ColinGPT9/Grand-Theft-Auto-6-Clips-Kitty-Plugin)
+tem um plugin próprio. Em [Escreva um plugin](#write-a-plugin) estão os três comandos para
+começar um para o seu jogo.
 
 <a id="how-it-compares-to-opus-clip-klap-vizard-and-capcut"></a>
 
@@ -224,8 +244,10 @@ para a pontuação é somada, tem limite e pode ser desligada.
 
 **Editor de vídeo.** O Clips Kitty Editor, baseado no editor de código aberto Concat, abre
 cada clipe numa linha do tempo: cortes, silenciamentos, volume, fades, velocidade, legendas,
-música, looks de cor, títulos e imagens sobre o vídeo. As legendas e a dublagem em outros
-idiomas também estão lá. O chat de edição com IA volta numa atualização futura. As animações, colocadas à mão ou pelo AI Chat, ficam na mesma linha do tempo como camadas próprias.
+música, looks de cor, títulos e imagens sobre o vídeo. A narração a partir de um roteiro e as
+legendas e a dublagem em outros idiomas também estão lá. O AI Chat também pode editar o projeto
+aberto: peça para ele cortar um trecho, mudar a velocidade ou o volume, ou colocar um título. As
+animações, colocadas à mão ou pelo AI Chat, ficam na mesma linha do tempo como camadas próprias.
 
 **Processamento de formato longo.** Um caminho 16:9 opcional que usa a mesma análise: clipes
 horizontais, cortes no tamanho do X/Twitter, um compilado com os melhores momentos ou a live
@@ -236,9 +258,9 @@ inteira sem os trechos mortos.
 enquanto ainda dá para corrigir. Um glossário impede que nomes de canais, patrocinadores e
 piadas internas sejam traduzidos. A dublagem usa TTS local com vozes que você pode ouvir antes.
 
-**Aceleração local por GPU.** CUDA para detecção e transcrição, codificação de vídeo por
-hardware via NVENC/AMF/QSV (detectada automaticamente, com CPU como alternativa) e o LLM na
-GPU através do Ollama.
+**Aceleração local por GPU.** Detecção e transcrição via CUDA nas placas NVIDIA e via DirectML
+nas AMD e Intel, codificação de vídeo por hardware via NVENC/AMF/QSV (detectada
+automaticamente, com CPU como alternativa) e o LLM na GPU através do Ollama.
 
 <a id="features"></a>
 
@@ -249,6 +271,7 @@ GPU através do Ollama.
 - **Detecção multimodal de clipes**: momentos pontuados de 0 a 100 combinando o que é dito, a
   empolgação no áudio, a atividade visual, as reações na tela e a força do gancho/desfecho.
   Todo clipe que passa da barra de qualidade é mantido, sem limite arbitrário.
+  Quer menos? Ajuste **Max clips** (máximo de clipes) num vídeo, e só os de maior pontuação são feitos.
 - **Rastreamento de rosto que sabe quem fala**: a detecção de pose do YOLOv8 mantém a pessoa
   centralizada e, em gravações com várias pessoas, a câmera segue **quem está de fato
   falando**, decidido pela detecção de falante ativo do TalkNet a partir do rosto e do áudio
@@ -258,6 +281,11 @@ GPU através do Ollama.
 - **Modo podcast**: em gravações com várias câmeras, cada plano ganha seu próprio recorte
   estável em quem o TalkNet ouve falando, e o recorte muda no quadro exato do corte da câmera, sem panorâmica.
   Num plano longo, ele corta para outra pessoa que fale por um segundo ou mais; uma risada rápida não o move.
+- **Two people** (duas pessoas): mantém as duas pessoas na tela, uma em cima da outra, em vez de ir
+  para quem está falando. As legendas ficam entre os dois rostos. A opção fica ao lado de Podcast.
+- **Gaming / Reaction**: a webcam do streamer junto com o jogo, ou com o vídeo a que ele reage, em
+  um de doze layouts. Você escolhe nos próprios quadros do vídeo, e o app pode lembrar a
+  escolha para aquele criador. Veja [docs/GAMING.md](../../docs/GAMING.md).
 - **Vertical Live**: para uma live que já era vertical quando foi transmitida (uma live
   vertical do YouTube, Twitch Dual Format, Streamlabs Dual Output, uma live do Instagram ou do
   TikTok baixada). Mantém o próprio layout 9:16 da transmissão, pula o rastreamento de rosto e
@@ -282,7 +310,9 @@ GPU através do Ollama.
   Corrija um erro de transcrição linha por linha antes de exportar. Com duas pessoas falando, as
   legendas do segundo falante podem ter outra cor, e uma que ele atribuir errado pode ser trocada
   à mão.
-- **Chat de edição com IA** (volta numa atualização futura): descreva o que está errado em linguagem simples e ele edita de novo.
+- **Edite pedindo**: com um clipe aberto no editor, diga ao AI Chat o que mudar, como *"corta os
+  primeiros 3 segundos"*, *"deixa duas vezes mais rápido"* ou *"coloca um título"*, e a mudança
+  aparece na hora na linha do tempo. Ctrl+Z desfaz.
 - **AI Chat** (antes Ask Clips Kitty): o painel de chat ao lado de todas as páginas, como uma extensão de chat no VS Code (feche e o botão AI Chat no canto superior direito ou Ctrl+Alt+I traz ele de volta). Diga o que você quer numa
   frase, como *"clipa esta live, não deixa de incluir quando eu morri pro chefão, com legendas
   grandes e amarelas"*, e ele coloca o vídeo na fila, diz ao seletor de clipes o que procurar e
@@ -293,15 +323,30 @@ GPU através do Ollama.
   melhores aos clipes. Tudo fica no seu computador, e você pode inspecionar, corrigir ou apagar.
 - **Publicação multilíngue**: 19 idiomas, com revisão antes de qualquer coisa ser gravada no vídeo.
 - **Dublagem com IA**: conversão de texto em fala local, com teste de vozes por idioma.
+- **Narração**: digite um roteiro no editor e ele é narrado por cima do seu clipe, com legendas
+  sincronizadas com as palavras. A voz que já vem no app é gratuita e roda no seu PC. O seu próprio Voicebox ou
+  VoiceStudio também funciona, assim como as vozes do ElevenLabs e do OpenRouter com a sua própria chave.
 - **Exportação em formato longo**: clipes 16:9, compilados de melhores momentos ou uma edição da
   live sem repetições. A descrição de um compilado traz **marcações de capítulos**, para que os
   espectadores pulem entre os momentos no YouTube.
 - **Perfis de marca d'água e identidade visual**: padrões por criador aplicados automaticamente.
 - **Gerenciador de modelos**: troque o cérebro da IA de dentro do app; baixe, remova e alterne
-  modelos com barras de progresso e sem terminal.
+  modelos com barras de progresso e sem terminal. Já usa o LM Studio, o Jan ou o llama-server? O app
+  pode usar esse programa no lugar (Settings, Advanced settings).
+- **Arquivos no disco que você escolher**: em Settings você passa os clipes, os vídeos de origem e os
+  modelos de IA para outro disco, e o app confere cada arquivo antes de fazer a troca.
 - **Publique no YouTube pela janela Publish**: título, descrição, tags, miniatura, playlist,
   público e visibilidade, e depois Upload now (enviar agora) ou agende. Opcional, desligado
   por padrão, e usa a sua própria chave de API do Google.
+- **Canais e pastas monitorados**: vídeos novos de um canal do YouTube, da Twitch ou do Kick viram
+  clipes sozinhos, e as gravações que o OBS ou o Streamlabs salvam numa pasta também. Os clipes também
+  podem ser postados sozinhos. Suas gravações nunca são movidas, alteradas nem apagadas.
+  Veja [docs/WATCHED-FOLDERS.md](../../docs/WATCHED-FOLDERS.md).
+- **Clipto Mining**: muitos criadores pagam por clipes das lives deles. Ligue num canal que você
+  monitora e, a cada vídeo novo, o Clips Kitty encontra a campanha do criador, entra nela, faz e
+  posta os clipes e coloca lá o link de cada post, tudo sozinho. Funciona com campanhas do Content
+  Rewards, precisa do WoopSocial e do Chrome ou do Edge, e fica desligado até você ligar. O Clips
+  Kitty não fica com nenhuma parte do dinheiro. Veja [docs/CLIPTO-MINING.md](../../docs/CLIPTO-MINING.md).
 - **Feedback dentro do app**: relatórios de bug com diagnóstico coletado automaticamente, sem
   precisar de conta.
 - **Interface acessível**: foco pelo teclado, suporte a movimento reduzido, fonte e tamanho ajustáveis.
@@ -316,7 +361,7 @@ menos do que a lista de recursos sugere, para que nada seja uma surpresa:
 | Conteúdo | Como ele se sai |
 |---|---|
 | **IRL, just chatting, podcasts, vlogs, entrevistas** | É para isso que ele está ajustado e é isso que é testado em lives reais antes de cada lançamento |
-| **Games e reacts** | Com **Gaming / Reaction** ligado: a webcam numa metade, o jogo ou o vídeo reagido na outra, conferido nos próprios quadros do vídeo antes do processamento ([docs/GAMING.md](../../docs/GAMING.md)). O streamer é quem está falando, nunca o maior rosto. Sem essa opção, o enquadramento pode seguir um personagem dentro do jogo. Só pessoas na câmera, sem VTubers |
+| **Games e reacts** | Com **Gaming / Reaction** ligado: a webcam junto com o jogo ou o vídeo reagido, no layout que você escolher, conferido nos próprios quadros do vídeo antes do processamento ([docs/GAMING.md](../../docs/GAMING.md)). O streamer é quem está falando, nunca o maior rosto. Sem essa opção, o enquadramento pode seguir um personagem dentro do jogo. Só pessoas na câmera, sem VTubers |
 | **Partidas esportivas** | Com **Sports** ligado: feito para transmissões com placar na tela e narração, em que os gols e as cestas são certos. Gravações de clube ou de celular normalmente não têm nenhum dos dois: os clipes delas seguem a bola, e os gols vêm dos eventos da partida que você colar, como as marcações de gol do app de um clube ([docs/SPORTS.md](../../docs/SPORTS.md)) |
 | **Aquilo a que um react está reagindo** | Os clipes continuam sendo escolhidos pelo que é *dito*, então um momento do vídeo assistido que ninguém comenta fica invisível para ele |
 
@@ -494,8 +539,8 @@ lacuna é a [#38](https://github.com/ColinGPT9/clips-studio/issues/38).
 Qualquer coisa que o Ollama sirva funciona, e trocar é um clique. A tradução pode usar um modelo
 *diferente* do usado para os clipes. Defina `llm.translation_model`.
 
-<a id="ai-chat-needs-a-model-that-can-use-tools"></a>
 <a id="the-text-box-at-the-bottom-needs-gemma-4"></a>
+<a id="ai-chat-needs-a-model-that-can-use-tools"></a>
 
 ### O AI Chat precisa de um modelo que use ferramentas
 
@@ -730,7 +775,37 @@ pip install torch==2.13.0 torchvision==0.28.0 --index-url https://download.pytor
 **Quais placas usam a GPU:** série GTX 16, série RTX 20 e tudo o que é mais novo, incluindo a
 série RTX 50.
 
-A **transcrição na GPU** também precisa do cuBLAS 12 da NVIDIA: o motor do Whisper (CTranslate2) é
+**Placas AMD e Intel** não precisam de nenhuma configuração no app instalado. O rastreamento, a
+identificação de quem está falando e a detecção dos sons do jogo rodam na placa pelo DirectML, a
+parte de IA do DirectX que os jogos usam. O modelo de IA também roda nela, pelo Ollama, e a
+codificação de vídeo também. A transcrição roda na placa depois que o modelo dela é baixado
+(1,95 GB; o assistente de instalação oferece, e Settings também, em Setup); até lá, ela roda no
+processador. Se a placa falhar no meio do caminho, aquele vídeo continua no processador. Quem testa
+essas placas são as pessoas que têm uma, então um relatório enviado pelo app contando como foi
+ajuda.
+
+Se você roda a partir do código-fonte numa dessas placas, crie uma única vez as cópias DirectML dos
+modelos e, por último, troque o ONNX Runtime pelo da Microsoft:
+
+```bash
+pip install --no-deps --require-hashes -r requirements-export.txt
+python scripts/export_vision_onnx.py
+pip uninstall -y onnxruntime onnxruntime-directml
+pip install --no-deps --require-hashes -r requirements-directml.txt
+```
+
+Uma placa Intel Arc ou Core Ultra pode usar a build **XPU** do PyTorch no lugar disso, só a partir do
+código-fonte. Aí o rastreamento, as reações e os sons do jogo rodam nela, e a transcrição continua no
+processador:
+
+```bash
+pip uninstall torch torchvision -y
+pip install torch==2.13.0 torchvision==0.28.0 --index-url https://download.pytorch.org/whl/xpu
+```
+
+Quando um PC tem as duas, a placa NVIDIA vem primeiro.
+
+A **transcrição numa placa NVIDIA** também precisa do cuBLAS 12 da NVIDIA: o motor do Whisper (CTranslate2) é
 uma build para CUDA 12, e o PyTorch para CUDA 13 acima só tem o cuBLAS 13.
 `pip install -r requirements.txt` o instala (`nvidia-cublas-cu12`), e o app instalado já o traz,
 então nenhum CUDA toolkit é necessário. Sem ele, a transcrição roda na CPU e o log diz por quê.
@@ -742,10 +817,6 @@ e não só a etapa de detecção.
 
 Use o índice `cu130` acima, não um mais antigo. As builds de CUDA mais antigas não têm código para
 as placas recentes, e o app então recorre à CPU num hardware que deveria ser rápido.
-
-Quem tem GPU AMD: o rastreamento e a transcrição rodam na CPU no Windows, continuam totalmente
-funcionais, só mais lentos. A sua GPU ainda é usada para codificar vídeo via AMF e para o LLM
-através do Ollama, que tem suporte próprio para AMD.
 
 A **decodificação de vídeo** passa pelo FFmpeg com aceleração por hardware em vez do OpenCV, tanto
 na passada de rastreamento quanto na renderização. Ler os quadros de amostra assim custa cerca de
@@ -831,6 +902,10 @@ python -m clipskitty_sdk run quarkbloom-bursts --sample
 
 O Clips Kitty 2.1.0 é a primeira versão lançada que roda plugins, e já vem com o SDK 1.3.0.
 
+Para escrever com a ajuda de uma IA, abra a pasta nova no Claude Code, no Codex ou em outro
+assistente de programação com IA e diga o que aparece no seu jogo: o arquivo `AGENTS.md` que está lá
+explica ao assistente como os plugins funcionam, como medir na sua gravação e quais são as regras.
+
 **[Seu primeiro pipeline de jogo](../../docs/developers/first-game-pipeline.md)** segue a partir
 daí, passo a passo, até um plugin instalado no Clips Kitty e listado no Marketplace dele. O
 [Signals cookbook](../../docs/developers/signals-cookbook.md) (livro de receitas de sinais) tem
@@ -906,6 +981,13 @@ clipes que ele escolheu, exportar um.
 
 ```bash
 claude mcp add clips-kitty -- python main.py mcp
+```
+
+O Gemini CLI, do Google, se conecta com um comando (ele precisa do Clips Kitty instalado pelo
+instalador, não da versão da Microsoft Store):
+
+```bash
+gemini extensions install https://github.com/ColinGPT9/clips-studio
 ```
 
 Numa versão instalada, o binário do motor é o `api.exe` (na pasta `resources\backend` do app),
@@ -1047,3 +1129,7 @@ Obrigado a todos que dão estrela, compartilham, reportam bugs e traduzem o Clip
     <img alt="Histórico de estrelas do Clips Kitty no GitHub" src="https://api.star-history.com/chart?repos=ColinGPT9/clips-studio&amp;type=date" />
   </picture>
 </a>
+
+Opcional, para quem produz vídeos: narração gerada na CPU com o
+[Kokoro no seu próprio PC](../../docs/LOCAL_NARRATION.md). Essa ferramenta não precisa de assinatura
+nem de chave de nenhum provedor.
