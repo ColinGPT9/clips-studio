@@ -36,6 +36,10 @@ def _says(monkeypatch, **stream) -> None:
     ({"color_space": "unknown", "height": 719}, "bt601"),
     ({"color_transfer": "smpte2084", "height": 1080}, "bt2020nc"),        # HDR that only leaves out the recipe
     ({}, "bt709"),                                    # can't be read: a clip, most likely
+    ({"color_space": "bt2020c", "height": 2160}, "bt2020nc"),             # what FFmpeg can't write: the nearest it can
+    ({"color_space": "ictcp", "color_transfer": "smpte2084", "height": 2160}, "bt2020nc"),
+    ({"color_space": "gbr", "height": 1080}, "bt709"),
+    ({"color_space": "ycgco", "height": 480}, "bt601"),
 ])
 def test_which_colours_a_player_takes_a_video_for(monkeypatch, stream, matrix):
     _says(monkeypatch, **stream)

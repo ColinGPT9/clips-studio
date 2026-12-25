@@ -48,14 +48,16 @@ _JPEG = "scale=out_color_matrix=bt601:out_range=pc,format=yuvj420p"
 
 def matrix(path) -> str:
     """How this video's numbers become colours in a player: "bt709" or
-    "bt601", or what the file says when that is something else ("bt2020nc")."""
+    "bt601", or what the file says when that is something else ("bt2020nc").
+    One that names what FFmpeg's scale filter can't write (ICtCp, YCgCo, RGB on
+    a video that isn't) goes the way of one that says nothing."""
     looked = said(path)
     space = looked.get("color_space") or "unknown"
     if space in ("smpte170m", "bt470bg"):
         return "bt601"
-    if space not in ("unknown", "unspecified", "reserved"):
+    if space in ("bt709", "bt2020nc", "fcc", "smpte240m"):
         return space
-    if looked.get("color_transfer") in HDR_LIGHT or looked.get("color_primaries") == "bt2020":
+    if space == "bt2020c" or looked.get("color_transfer") in HDR_LIGHT or looked.get("color_primaries") == "bt2020":
         return "bt2020nc"
     return "bt709" if int(looked.get("height") or HD_LINES) >= HD_LINES else "bt601"
 
