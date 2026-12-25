@@ -72,6 +72,10 @@ class Session:
         # Clips Kitty's own process: the fork takes its kittyPatch only from
         # an editor started so (never from AI apps on this PC).
         env[HOST_ENV] = "1"
+        # Its models, voices and sounds, when they moved with the data folder.
+        from core import paths
+
+        paths.editor_env(env)
         Path(log_path).parent.mkdir(parents=True, exist_ok=True)
         self._log = open(log_path, "a", encoding="utf-8", errors="replace")
         try:

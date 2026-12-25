@@ -32,6 +32,15 @@ export function durationText(seconds: [number, number] | null | undefined): stri
   return fill(t('{low} to {high} minutes'), { low: String(low), high: String(high) })
 }
 
+/** A folder of the library itself that can't be read: moved without it, its
+ *  files would be missing. */
+function unreadableText(name: string | undefined): string {
+  return fill(
+    t('Clips Kitty can\'t read "{name}" in its own folder, so nothing was moved. Check that you can open it in File Explorer, or restart the PC, then try again.'),
+    { name: name || '' }
+  )
+}
+
 /** One plain sentence for a folder the engine refused. */
 export function refusalText(answer: StorageCheck): string {
   const drive = answer.drive || t('That drive')
@@ -68,6 +77,8 @@ export function refusalText(answer: StorageCheck): string {
       return t('Windows can clean up old files in Downloads by itself. Pick another folder.')
     case 'partial_left':
       return t('An earlier move stopped part way. Carry on with it or remove the partial copy first.')
+    case 'unreadable':
+      return unreadableText(answer.detail)
     default:
       return t("Clips Kitty can't use that folder. Pick another one.")
   }
@@ -80,6 +91,12 @@ export function busyText(busy: StorageBusy[]): string {
     switch (b.what) {
       case 'jobs':
         return fill(t('{n} video(s) in the queue'), { n })
+      case 'voiceover':
+        return t('a voice-over being made')
+      case 'thumbnail':
+        return t('a thumbnail being made')
+      case 'animation':
+        return t('an animation being made')
       case 'uploads':
         return fill(t('{n} post(s) uploading'), { n })
       case 'model_download':
@@ -126,6 +143,10 @@ export function stopText(reason: string | undefined, detail: string | undefined,
       )
     case 'unplugged':
       return fill(t('{drive} was unplugged.'), { drive })
+    case 'source_unplugged': // the drive the files are on now: `detail` is its folder
+      return fill(t('{drive} was unplugged.'), {
+        drive: /^[A-Za-z]:/.test(detail || '') ? (detail || '').slice(0, 2) : t('The drive')
+      })
     case 'in_use':
       return fill(t('A file was in use: {name}. Close other programs and press Carry on.'), {
         name: (detail || '').split('/').pop() || ''
@@ -134,13 +155,22 @@ export function stopText(reason: string | undefined, detail: string | undefined,
       return t('Clips Kitty is still running somewhere else with these files. Close it first.')
     case 'exporting':
       return t('Clips Kitty Editor is exporting. Wait for it to finish, then try again.')
+    case 'editor_open':
+      return t('Clips Kitty Editor is still open, so nothing was moved. Close the editor, then try again.')
     case 'refused':
       return t("Clips Kitty can't use that folder. Pick another one.")
+    case 'unreadable':
+      return unreadableText(detail)
     case 'verify_failed':
       return t('A copied file did not match the original, so nothing was switched. Your files are where they were.')
     default:
       return t('The move stopped. Your files are where they were.')
   }
+}
+
+/** After Carry on: where copied files went whose originals were gone. */
+export function keptText(folder: string): string {
+  return fill(t('Files that were no longer in your library are kept in {folder}.'), { folder })
 }
 
 /** `value` moved from `oldRoot` to `newRoot` when it is inside it (the

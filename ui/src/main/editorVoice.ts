@@ -125,3 +125,18 @@ export function isVoiceStatus(message: Record<string, unknown>): boolean {
 export function hasVoicePane(hostApi: number, features: unknown): boolean {
   return hostApi >= 3 && Array.isArray(features) && features.includes('voice')
 }
+
+/** Whether this editor's Try again beside a failed make or redo makes it
+ *  again (one press, one ask). An older editor's only reads the voices. */
+export function hasVoiceRetry(features: unknown): boolean {
+  return Array.isArray(features) && features.includes('voice-retry')
+}
+
+/** A message as this editor takes it. The page says `after` ('make' or
+ *  'redo') on why one failed; Try again is offered beside it only when the
+ *  editor's button really tries again. */
+export function forVoicePane(message: Record<string, unknown>, retry: boolean): Record<string, unknown> {
+  const { after, ...rest } = message
+  if (rest.kind === 'failed' && (after === 'make' || after === 'redo') && !retry) rest.retry = false
+  return rest
+}

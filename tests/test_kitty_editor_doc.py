@@ -249,6 +249,55 @@ def test_a_new_tab_copies_its_source_records():
     assert new["sequences"][doc.showing(new)]["frame"] == d["sequences"][source_id]["frame"]
 
 
+def test_a_copied_tab_has_ids_of_its_own_for_what_it_holds():
+    """The editor holds the id of an effect, a mask or a marker once: a copy
+    with its source's was refused, so no clip with the sound levelling on
+    its pieces got a language tab."""
+    from kitty_editor import languages
+
+    d = _heard_project()
+    d["sequences"][doc.tabs(d)[0]]["markers"] = [{"id": "mr7.2", "at": 0}]
+    d["items"]["c2"].update(
+        filters=[{"id": "fx7.1", "package": "concat.clip-loudness", "params": {"gain": 4.5}}],
+        effects=[{"id": "fx7.4", "package": "blur", "mask": "mk7.3"}],
+        masks=[{"id": "mk7.3", "source": {"shape": {"shape": "circle"}}}], markers=[{"id": "mr7.9", "at": 5}],
+        cut_in={"effect": {"id": "fx3", "package": "concat.fade"}, "len": 10})
+    before = doc.view(d)
+    after = copy.deepcopy(before)
+    n = iter(range(1, 99))
+    after["timelines"].append(languages._tab_for(after["timelines"][0], "es", {}, lambda p: f"new:{p}{next(n)}",
+                                                 set(), False))
+    new, _command = _apply(d, before, after)            # refused when an id is there twice
+    copied = next(it for it in new["items"].values() if it.get("cut_in") and it is not new["items"]["c2"])
+    assert new["items"]["c2"] == d["items"]["c2"]
+    assert copied["effects"][0]["mask"] == copied["masks"][0]["id"] != "mk7.3"
+    assert copied["filters"][0]["params"] == {"gain": 4.5} and copied["cut_in"]["len"] == 10
+    assert new["sequences"][doc.tabs(new)[-1]]["markers"][0]["at"] == 0
+
+
+def test_a_copied_transition_piece_has_an_id_of_its_own():
+    """A transition added from the editor's Transitions page is a piece whose
+    content is the effect, with an id: every language tab was refused while
+    one was in the clip."""
+    from kitty_editor import languages
+
+    d = _heard_project()
+    effect = {"id": "fx7.6", "package": "concat.dissolve", "params": {}}
+    d["items"]["c9"] = {"lane": d["items"]["c3"]["lane"], "start": doc.ticks(4.5), "len": doc.ticks(0.5),
+                        "name": "Dissolve", "content": {"transition": effect}}
+    n = iter(range(1, 99))
+    for code in ("fr", "es"):
+        before = doc.view(d)
+        after = copy.deepcopy(before)
+        after["timelines"].append(languages._tab_for(after["timelines"][0], code, {}, lambda p: f"new:{p}{next(n)}",
+                                                     set(), False))
+        d, _command = _apply(d, before, after)          # refused when an id is there twice
+    made = [it["content"]["transition"] for it in d["items"].values() if "transition" in it["content"]]
+    assert d["items"]["c9"]["content"]["transition"] == effect
+    assert len(made) == len({m["id"] for m in made}) == 3
+    assert {m["package"] for m in made} == {"concat.dissolve"}
+
+
 def test_the_phone_hint_is_the_documents_own():
     d = converted("G1")
     before = doc.view(d)

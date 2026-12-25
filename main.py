@@ -132,6 +132,7 @@ def load_config(path: Path) -> dict:
     core_paths.ACTIVE_SOURCE = core_paths.data_dir_source(
         (config.get("paths") or {}).get("data_dir") if not data_dir else None)
     config.setdefault("paths", {})["data_dir"] = str(resolve_data_dir(config))
+    core_paths.ACTIVE_DATA_DIR = config["paths"]["data_dir"]
     # Where a cloud backend finds the user's own API key (llm/providers/keys).
     # The path only; the key itself never enters the config.
     config.setdefault("llm", {})["data_dir"] = config["paths"]["data_dir"]

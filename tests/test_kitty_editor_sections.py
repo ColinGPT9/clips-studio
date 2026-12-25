@@ -78,6 +78,44 @@ def test_every_lane_lands_where_the_auto_render_puts_it(preset, fit, size):
     assert (lanes[0]["background"] == {"kind": "blur", "amount": 1.0}) == whole
 
 
+def _drawn(spec, w, h):
+    """The box as the editor draws it, in pixels of its decoder's picture and
+    of the canvas (concat-export fitted_size, concat-render Geometry::of)."""
+    crop = spec["crop"] or {"left": 0, "top": 0, "right": 0, "bottom": 0}
+    fit = min(1080 / round(w * (1 - crop["left"] - crop["right"])), 1920 / round(h * (1 - crop["top"] - crop["bottom"])))
+    made = [int(side * fit + 0.5) // 2 * 2 for side in (w, h)]
+    out = []
+    for side, a, b, offset, edge, stretch in ((made[0], "left", "right", "offsetX", 1080, 1.0),
+                                              (made[1], "top", "bottom", "offsetY", 1920, spec["stretchY"])):
+        size = side * (1 - crop[a] - crop[b])
+        fitted = round(size)
+        long = fitted * spec["scale"] * stretch
+        out.append((side * crop[a], size, (edge - fitted) // 2 + fitted / 2 + spec[offset] * edge - long / 2, long))
+    return out
+
+
+@pytest.mark.parametrize("size", [(1920, 1080), (2560, 1440), (1280, 720)])
+def test_a_section_sits_on_whole_pixels_at_the_size_the_editor_decodes(size):
+    """Placed at a fraction of a pixel the picture comes out softer than the source."""
+    w, h = size
+    for src, rect in (((0.279167, 0, 0.509375, 1), (0, 728, 1080, 1192)),       # split's game
+                      ((0.279167, 0, 0.632292, 1), (0, 960, 1080, 960))):       # half's
+        src = (src[0] * w, src[1] * h, src[2] * w, src[3] * h)
+        for start, long, at, shown in _drawn(sections.place_box(src, rect, w, h), w, h):
+            assert start == pytest.approx(round(start), abs=0.01) and at == pytest.approx(round(at), abs=0.01)
+            assert long == pytest.approx(shown, abs=0.01) and long == pytest.approx(round(long), abs=0.01)
+
+
+def test_a_side_too_far_off_keeps_its_stretch_and_the_other_side_still_sits_whole():
+    x, y = _drawn(sections.place_box((38, 648, 480, 304.3), (0, 40, 1080, 688), 1920, 1080), 1920, 1080)
+    assert x == pytest.approx((86, 1080, 0, 1080), abs=0.01)
+    assert y[2:] == pytest.approx((40, 688), abs=0.01)
+    # A box that does not fill the canvas keeps the numbers it always had.
+    small = sections.place_box((38, 650, 480, 298), (314, 218, 452, 282), 1920, 1080)
+    assert small["scale"] == pytest.approx(452 / 1080, abs=1e-6)
+    assert small["crop"]["left"] == round(38 / 1920, 6)
+
+
 def test_circle_facecams_are_circle_masks_and_square_boxes():
     for preset, roles in (("circle_cam", ["cam"]), ("dual_cam", ["cam", "cam2"])):
         lanes = {s["role"]: s for s in sections.gaming_specs(_settings(preset), 1920, 1080, _heads(1920, 1080))}

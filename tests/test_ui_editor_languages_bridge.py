@@ -150,7 +150,7 @@ def test_main_passes_answers_on_with_its_own_folder_and_checks_them():
     assert "rpc(target, method, params, 4000)" in answer
     assert "typeof message.re !== 'number'" in answer and "if (ed !== target || target.closing) return first" in answer
     assert "const LOST_CALL = new Set(['timeout', 'connection', 'closed'])" in source
-    assert "answerRpc(target, 'host.voice', message)" in _block(source, "async function tellVoice(")
+    assert "answerRpc(target, 'host.voice', forVoicePane(message, target.voiceRetry))" in _block(source, "async function tellVoice(")
     # The version gate: hostApi 3 and the "languages" feature; starting still needs 2.
     assert "target.languagesPage = hasLanguagesPage(state.hostApi, state.features)" in source
     assert "if (!state || !(state.hostApi >= 2))" in source

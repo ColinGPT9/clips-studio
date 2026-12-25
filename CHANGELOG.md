@@ -67,14 +67,27 @@ fixed were often broken in a way that only showed up on somebody else's machine.
   checks every file, and only then switches; your files stay where they were until the copy has
   been checked, and stopping, a full drive or an unplugged drive leaves everything as it was, with
   Carry on and Remove the partial copy in Settings. Afterwards it asks whether to remove the old
-  copy; only files that were copied and checked are removed, and anything changed since the move is
-  kept. Folders it can't safely use (Windows' own folders, OneDrive, network drives, FAT32 drives,
+  copy; only files that were copied and checked are removed, and anything changed since the move,
+  or still used through a folder link you made, is kept. A move waits for Clips Kitty Editor to save
+  and close, and a voice-over, thumbnail or animation being made or a post on its way is named before anything stops. Folders it can't safely use (Windows' own folders, OneDrive, network drives, FAT32 drives,
   too little space) are refused with a sentence saying why. If the drive is missing when Clips
   Kitty starts, it says where your files are and offers Try again and Find my files... instead of
   starting an empty library. A folder you pick stays on the PC if you uninstall Clips Kitty: Setup's
   "I already have a Clips Kitty folder..." and Settings' "Use the files in this folder" pick it up
   again without copying. Exported clips keep going to your export folder. Clips Kitty Editor's own
-  downloads (its speech, voice and cut-out models) stay where they are for now. (#313)
+  downloads (its speech, voice and cut-out models, its sounds and your saved voices) move along and
+  come back when you use the default folder again, so nothing is downloaded twice. If Clips Kitty
+  itself ends during a move, the move stops before it switches; a folder that can't be read stops
+  the move and is named; and clips made while you used an older copy are never left out of reach:
+  both libraries can be picked in Settings, also when the drive went away while the files were
+  moving back. If it never comes back, what had already been copied from it is kept in a folder
+  named "Saved from a stopped move", and Clips Kitty says where. A copied file whose original was
+  deleted after a move stopped goes into that folder too, with Carry on and with Remove the partial
+  copy. (#313)
+- **Try again in the voice-over pane makes the voice-over again.** When a voice-over or a redone
+  line fails (out of credits, a voice app that closed), Try again beside the message asks for it
+  once more with what the pane says now. One press, one request; its tooltip says when that uses
+  your credits. It needs the editor that comes with this update.
 
 - **AMD and Intel graphics cards can download a speech-to-text model for the card.** On a PC
   with an AMD or Intel card, the setup wizard offers it (1.95 GB, ticked; it downloads when you
@@ -218,6 +231,12 @@ fixed were often broken in a way that only showed up on somebody else's machine.
   as left out in a layout that shows it all. A layout ticked **Remember for this creator's next
   videos** is remembered as soon as the file is added, not when its turn comes, and a file that
   waits keeps the layout the list showed for it.
+
+- **A clip saved from the editor looks like the video it came from.** Saved clips came out a little
+  darker than the original, and a gaming clip's gameplay and webcam a little softer. Both are gone:
+  the picture is kept as it is in the original, and nothing is sharpened. The brightness is right for
+  every clip; the last bit of the gameplay's detail is for clips you open in the editor, or give a
+  new **Layout…**, from now on.
 
 - **A clip saved from the editor is as loud as the clip Clips Kitty made.** After **Layout…**
   (Letterbox, Center, Two boxes, a gaming layout, or Auto from the original video), or for a clip

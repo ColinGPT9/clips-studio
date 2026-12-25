@@ -82,7 +82,7 @@ def test_every_kind_and_every_ending_has_words(tmp_path):
     from server import unfinished
 
     source = (ROOT / "server" / "unfinished.py").read_text(encoding="utf-8")
-    kinds = set(unfinished._JOBS.values()) | {"upload", "thumbnail", "animation", "export", "model", "speech_model", "editor_export", "editor_save"}
+    kinds = set(unfinished._JOBS.values()) | {"upload", "thumbnail", "animation", "voiceover", "export", "model", "speech_model", "editor_export", "editor_save"}
     assert set(re.findall(r'"what": "(\w+)"', source)) <= kinds
     ends = ["carries_on", "press_start", "press_retry", "sends_rest", "check_account", "make_again",
             "models_page", "settings"]
@@ -197,8 +197,8 @@ globalThis.fakes = {
   './editor': { closeEditor: async () => { log.push('editor closed') }, editorExporting: async () => !!s.exporting,
     editorExportNow: async () => s.exporting ? { title: '', save: false, ...s.exporting } : null,
     editorRunning: () => s.exporting !== undefined, setupEditor: none, watchEditorWindow: none },
-  './storageMove': { clearStaleCancel: none, currentFolder: none, isMoving: () => s.moving === true, localAppData: () => DIR,
-    setupStorageMove: none, storageProblem: () => null, testPendingSwitch: async () => undefined },
+  './storageMove': { currentFolder: none, editorData: none, isMoving: () => s.moving === true, localAppData: () => DIR,
+    setupStorageMove: none, startAtLaunch: none, storageProblem: () => null },
   './mediaPermissions': { setupMediaPermissions: none },
   './engineLog': { noteEngineLog: none, noteOllamaLog: none, openEngineLog: () => null, shouldRestartEngine: () => false },
   './stalePartials': { dropStalePartials: none },
