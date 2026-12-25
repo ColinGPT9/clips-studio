@@ -315,6 +315,11 @@ with CPU fallback), and the LLM on GPU through Ollama.
   clipped by themselves, and so are the recordings OBS or Streamlabs save in a folder. They
   can be posted by themselves too. Your recordings are never moved, changed or deleted.
   See [docs/WATCHED-FOLDERS.md](docs/WATCHED-FOLDERS.md).
+- **Clipto Mining**: many creators pay for clips of their streams. Switch it on for a channel
+  you watch, and for every new video Clips Kitty finds the creator's campaign, joins it, makes
+  and posts the clips and puts each post's link in, all by itself. It works with campaigns on
+  Content Rewards, needs WoopSocial and Chrome or Edge, and is off until you turn it on. Clips
+  Kitty takes no share. See [docs/CLIPTO-MINING.md](docs/CLIPTO-MINING.md).
 - **In-app feedback**: bug reports with auto-collected diagnostics, no account needed.
 - **Accessible UI**: keyboard focus, reduced-motion support, adjustable font and size.
 
