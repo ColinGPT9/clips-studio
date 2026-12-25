@@ -161,3 +161,10 @@ def test_the_card_offers_edit_on_each_destination():
     assert "discord.updateDestination(d.id, patch)" in card
     assert "const patch = destinationPatch(d, draft)" in card
     assert "onClick={() => startEdit(d)}" in card
+
+
+def test_the_publishing_fold_says_that_a_campaigns_clips_go_out_anyway():
+    """With Clipto Mining on, "Ask first" and "Off" are only for other videos."""
+    fold = (LIB.parent / "components" / "watch" / "WatchPublishSettings.tsx").read_text(encoding="utf-8")
+    said = fold.index("Clipto Mining is on, so the clips of a campaign go out by themselves whatever is picked here.")
+    assert "{watch.clipto && mode !== 'auto' && (" in fold[said - 200:said]

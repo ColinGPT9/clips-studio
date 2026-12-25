@@ -145,7 +145,7 @@ export default function ConnectAppsCard(): JSX.Element {
         )}
       </p>
 
-      <div className="flex items-center gap-3">
+      <label className="flex items-center gap-3 w-fit">
         <button
           type="button"
           role="switch"
@@ -165,7 +165,7 @@ export default function ConnectAppsCard(): JSX.Element {
           />
         </button>
         <span className="text-sm">{t('Let AI apps edit the open project')}</span>
-      </div>
+      </label>
       <p className="text-xs text-muted" aria-live="polite">
         {state ? statusLine(state) : ''}
         {error ? <span className="text-error">{error}</span> : null}

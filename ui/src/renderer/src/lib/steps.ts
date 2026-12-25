@@ -50,6 +50,27 @@ export function offers(m: { inputs?: unknown; outputs?: unknown } | null | undef
   return STEPS.filter((step) => outputs.includes(STEP_OUTPUTS[step]) && (step === 'find' || given))
 }
 
+/** What the install window says once a plugin is ready, before its name: the
+ *  switch in the Generate bar that offers it. One of `category: gaming` is
+ *  offered only while Gaming / Reaction is on, a finder as a Gaming detector. */
+export function readyText(p: { inputs?: unknown; outputs?: unknown; category?: string }): string {
+  const can = offers(p)
+  const gaming = p.category === 'gaming'
+  if (can.includes('find') || can.length === 0) {
+    return gaming
+      ? 'Ready. Add a video in the Generate bar, tick Gaming / Reaction and, under Gaming detector, choose'
+      : 'Ready. Add a video in the Generate bar, tick Pipeline and choose'
+  }
+  if (can.includes('rate') || can.includes('understand')) {
+    return gaming
+      ? 'Ready. Add a video in the Generate bar, tick Gaming / Reaction, then Rate & understand, and choose'
+      : 'Ready. Add a video in the Generate bar, tick Rate & understand and choose'
+  }
+  return gaming
+    ? 'Ready. Add a video in the Generate bar, tick Gaming / Reaction, then Suggest edits, and choose'
+    : 'Ready. Add a video in the Generate bar, tick Suggest edits and choose'
+}
+
 /** The installed plugins a job can name for this step: turned on, able to
  *  run here, not blocked, and able to do it. */
 export function usableFor(plugins: InstalledPlugin[], step: JobStep): InstalledPlugin[] {

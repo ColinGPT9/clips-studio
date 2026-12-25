@@ -173,8 +173,48 @@ def test_the_marketplace_never_says_every_pipeline_finds_moments():
     assert ("'Pipelines made by other developers: some find a video’s moments their own way, and others rate the "
             "moments found or say what happens in them. Clips Kitty cuts, frames and captions the clips as usual.")\
         in page
-    assert "{(done.outputs ?? ['ranges']).includes('ranges')" in page
-    assert "t('Ready. Add a video in the Generate bar, tick Rate & understand and choose')" in page
+    assert "{t(readyText(done))} {done.name}." in page
+
+
+def test_a_ready_plugin_says_the_switch_that_offers_it(tmp_path):
+    """One of `category: gaming` is offered only while Gaming / Reaction is on:
+    a finder under Gaming detector, never under Pipeline."""
+    kinds = [_plugin("a/finder", ["video"], ["ranges"]), _plugin("a/rater", ["moments"], ["ratings"]),
+             _plugin("a/notes", ["moments"], ["context"]), _plugin("a/trimmer", ["moments"], ["edits"]),
+             _plugin("a/all", ["video", "moments"], ["ranges", "ratings", "edits"]), {"id": "a/old", "name": "Old"}]
+    start = "Ready. Add a video in the Generate bar, tick "
+    plain = _run(tmp_path, "return data.map((p) => m.readyText(p))", kinds)
+    assert plain == [start + "Pipeline and choose", start + "Rate & understand and choose", start + "Rate & understand and choose",
+                     start + "Suggest edits and choose", start + "Pipeline and choose", start + "Pipeline and choose"]
+    gaming = _run(tmp_path, "return data.map((p) => m.readyText({ ...p, category: 'gaming' }))", kinds)
+    assert gaming == [start + end for end in (
+        "Gaming / Reaction and, under Gaming detector, choose", "Gaming / Reaction, then Rate & understand, and choose",
+        "Gaming / Reaction, then Rate & understand, and choose", "Gaming / Reaction, then Suggest edits, and choose",
+        "Gaming / Reaction and, under Gaming detector, choose", "Gaming / Reaction and, under Gaming detector, choose")]
+
+
+def test_a_gaming_detectors_settings_can_be_opened():
+    """They were hidden, so a game's plugin could only run with its defaults."""
+    fields = (UI / "components" / "PipelineFields.tsx").read_text(encoding="utf-8")
+    assert "const shown = !foldSettings || open || bad" in fields
+    assert "aria-expanded={shown}" in fields and "{shown && fields.length > 0 && (" in fields
+    for name in ("components/queue/AddVideos.tsx", "pages/Watch.tsx"):
+        source = (UI / name).read_text(encoding="utf-8")
+        row = source[source.index("label={t('Gaming detector')}"):]
+        assert "foldSettings\n" in row[:300] and "showSettings" not in source
+        assert "onProblem={" in row[:900]                    # what is red holds Generate, and Add
+    assert "const bad = fields.some(([n]) => problems[n])" in fields
+    assert "}, [asks, value.id])" in fields                  # each one that has no default opens by itself
+
+
+def test_a_watched_channel_drops_the_games_plugin_when_gaming_goes_off():
+    """Its row is gone then, and the channel was still searched by it."""
+    page = (UI / "pages" / "Watch.tsx").read_text(encoding="utf-8")
+    drop = page[page.index("const setModes = "):]
+    assert "if (!next.gaming && detector?.category === 'gaming') delete next.pipeline" in drop[:400]
+    modes = page[page.index("const next = { ...addClip }\n                    if (key === 'captions')"):page.index("{t(label)}")]
+    assert modes.count("setModes(next)") == 2 and "setAddClip(" not in modes
+    assert "if (!channel.trim() || held) return" in page and "disabled={adding || !channel.trim() || held}" in page
 
 
 # ---- the Generate guard -----------------------------------------------------------------------

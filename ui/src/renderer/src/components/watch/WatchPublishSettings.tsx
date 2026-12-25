@@ -183,6 +183,11 @@ export default function WatchPublishSettings({
           ))}
         </div>
         <p className="text-xs text-muted">{t(MODES.find((m) => m.id === mode)?.hint ?? '')}</p>
+        {watch.clipto && mode !== 'auto' && (
+          <p className="text-xs text-muted">
+            {t('Clipto Mining is on, so the clips of a campaign go out by themselves whatever is picked here.')}
+          </p>
+        )}
         {folder && (
           // Always there, not only once Automatic is on: a click here is saved at once.
           <p className={`text-xs ${mode === 'auto' ? 'text-warn' : 'text-muted'}`}>
