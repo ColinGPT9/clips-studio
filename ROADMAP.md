@@ -27,10 +27,7 @@ outstanding.
 
 **Outstanding**
 
-- Code signing, so Windows stops warning that the installer is unsigned
 - Screenshots and a demo video on the website
-- Progress reporting for the scoring stage and for update downloads, so working
-  cannot be mistaken for hung
 - Automated Windows builds, so a dependency bump is provably safe rather than
   hoped-for
 
