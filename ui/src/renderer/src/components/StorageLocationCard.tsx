@@ -10,6 +10,7 @@ import {
   durationText,
   gb,
   isNoSpace,
+  keptText,
   localDay,
   refusalText,
   startMove,
@@ -20,7 +21,7 @@ import {
 import { Folder } from './icons'
 
 const TOOLTIP =
-  'Everything Clips Kitty makes and downloads is kept here: your clips, source videos, editor projects, AI models and your library. Pick another drive if C: is running out of space. Exported clips keep going to your export folder below. Files in a folder you pick stay on this PC even if you uninstall Clips Kitty.'
+  "Everything Clips Kitty makes and downloads is kept here: your clips, source videos, editor projects, AI models and your library. Clips Kitty Editor's own downloads (its speech, voice and cut-out models and its sounds) move with it. Pick another drive if C: is running out of space. Exported clips keep going to your export folder below. Files in a folder you pick stay on this PC even if you uninstall Clips Kitty."
 
 // The free space shown is read again this often while Settings is open.
 const FREE_EVERY_MS = 15000
@@ -187,7 +188,7 @@ export default function StorageLocationCard(): JSX.Element | null {
       const r = await api.storageRemoveOld()
       setNote(
         r.kept.length
-          ? fill(t('Freed {size}. Kept {n} file(s) that changed after the move: {names}'), {
+          ? fill(t('Freed {size}. Kept {n} file(s) that changed after the move or are still in use: {names}'), {
               size: gb(r.freed_bytes),
               n: String(r.kept.length),
               names: r.kept.slice(0, 5).join(', ')
@@ -208,8 +209,12 @@ export default function StorageLocationCard(): JSX.Element | null {
     setDoing(t('Removing…'))
     setNote('')
     try {
-      await api.storageForgetPartial()
-      setNote(t('Removed the partial copy. Your files are where they were.'))
+      const r = await api.storageForgetPartial()
+      setNote(
+        r.kept
+          ? fill(t('Removed the partial copy. Files that may be your only copy are kept in {folder}.'), { folder: r.kept })
+          : t('Removed the partial copy. Your files are where they were.')
+      )
       load()
     } catch (e) {
       setNote(errorText(e))
@@ -367,6 +372,9 @@ export default function StorageLocationCard(): JSX.Element | null {
           </button>
         </div>
       )}
+      {move?.state === 'done' && move.kept && !answer && (
+        <p className="text-xs text-muted break-words">{keptText(move.kept)}</p>
+      )}
 
       <div aria-live="polite" className="space-y-2">
       {answer && (
@@ -388,7 +396,7 @@ export default function StorageLocationCard(): JSX.Element | null {
                 {fill(t('Move {size} to {target}?'), { size: gb(answer.bytes), target: answer.final })}
               </p>
               <p className="text-xs text-muted">
-                {t('This moves your clips, source videos, editor projects and AI models. The queue, scheduled posts and watched channels wait until it is done.')}
+                {t('This moves your clips, source videos, editor projects, AI models and what the editor downloaded. The queue, scheduled posts and watched channels wait until it is done.')}
               </p>
               {answer.copy_bytes !== undefined &&
                 answer.bytes !== undefined &&
@@ -443,6 +451,14 @@ export default function StorageLocationCard(): JSX.Element | null {
               <p className="text-xs text-muted">
                 {t('Using it copies nothing. The folder Clips Kitty uses now is left as it is.')}
               </p>
+              {(answer.only_here ?? 0) > 0 && (
+                <p className="text-xs">
+                  {fill(
+                    t('{n} clip(s) are only in the folder used now and will not be in the list there. They are not deleted: to see them again, pick {path} here.'),
+                    { n: String(answer.only_here), path: info.path }
+                  )}
+                </p>
+              )}
               <div className="flex gap-2">
                 <button className="btn-accent !py-1" disabled={busy} onClick={() => useExisting(answer.final)}>
                   {t('Use the files in this folder')}

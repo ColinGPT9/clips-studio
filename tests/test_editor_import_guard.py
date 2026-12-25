@@ -328,6 +328,8 @@ KITTY_FILES = ("__init__.py", "animations.py", "automation.py", "build.py", "doc
                "languages.py", "live.py", "ops.py", "peaks.py", "phone.py", "registry.py", "relayout.py", "saved.py",
                "sections.py", "reframe.py", "voiceover.py")
 KITTY_ASKS_INSIDE_A_FUNCTION = {
+    # Where the editor's own large files are, when they moved with the data folder.
+    "automation.py": {"core.paths"},
     "registry.py": {"core.binaries"},
     # core.modes, video.encoding: the base's layout and its encoder settings; video.asd and
     # video.tracker: the full render's models loaded while it cuts (K-D24); video.fonts: the

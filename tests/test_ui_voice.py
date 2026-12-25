@@ -403,13 +403,15 @@ def _run_ts(script: str):
         pytest.skip("needs node and the app's own packages")
     bundle = (
         "const b = require('esbuild').buildSync({ stdin: { contents: "
-        "\"export * as o from './lib/openRouterVoice'; export * as e from './lib/editorVoice'\", "
+        "\"export * as o from './lib/openRouterVoice'; export * as e from './lib/editorVoice'; "
+        "export * as main from '../../main/editorVoice'\", "
         "resolveDir: 'src/renderer/src', loader: 'ts' }, bundle: true, write: false, format: 'cjs', "
         "platform: 'node', logLevel: 'silent', define: { 'import.meta.env': '{}' } });"
         "globalThis.window = new EventTarget(); globalThis.localStorage = { getItem: () => null, setItem() {} };"
         "globalThis.document = { documentElement: {}, addEventListener() {} };"
         "const module_ = { exports: {} }; new Function('module', 'exports', 'require', b.outputFiles[0].text)"
-        "(module_, module_.exports, require); const { o, e } = module_.exports;")
+        "(module_, module_.exports, require); const { o, e } = module_.exports; "
+        "globalThis.main = module_.exports.main;")
     r = subprocess.run([node, "-e", bundle + f"Promise.resolve((() => {{ {script} }})()).then((x) => console.log(JSON.stringify(x)))"],
                        cwd=ROOT / "ui", capture_output=True, text=True, encoding="utf-8", timeout=120)
     assert r.returncode == 0, r.stderr[-2000:]
@@ -485,10 +487,10 @@ def test_a_redo_finds_the_lines_own_voice_after_another_maker_was_chosen():
                    {"id": "openrouter:b|y", "label": "Y", "detail": "B · not for monetised videos", "ready": True}]
 
 
-def test_a_make_or_redo_that_failed_offers_no_try_again_that_makes_nothing():
-    """ux:orvoice-2: the editor's Try again only reads the voices again. The
-    message stays and Make voice-over is the way; Try again stays where the
-    options themselves could not be read."""
+def test_a_make_or_redo_that_failed_can_be_tried_again():
+    """The page asks for Try again beside every failed make or redo and says
+    which it was; the main process takes it away for an editor whose button
+    only reads the voices again (forVoicePane, below)."""
     got = _run_ts("""const told = []; const turns = [];
         const body = {detail: {message: 'No credits.', code: 'no_credits'}};
         window.studio = {editor: {voice: async (_id, m) => { told.push(m); return {delivered: true}; }}};
@@ -500,10 +502,23 @@ def test_a_make_or_redo_that_failed_offers_no_try_again_that_makes_nothing():
                     await ask(kind, {engine, voice: engine + ':x', language: 'en', ...more});
             const made = told.filter((m) => m.kind === 'failed'); told.length = 0;
             await ask('voice.options', {});
-            return [made.map((m) => [m.retry, m.text, m.code]), told.map((m) => [m.kind, m.retry])];
+            return [made.map((m) => [m.retry, m.after, m.text, m.code]), told.map((m) => [m.kind, m.retry])];
         })()""")
-    assert got[0] == [[False, "No credits.", "no_credits"]] * 12
+    assert got[0] == [[True, after, "No credits.", "no_credits"] for after in ("make", "redo")] * 6
     assert got[1] == [["failed", True]]
+
+
+def test_try_again_is_offered_only_by_an_editor_that_makes_it_again():
+    got = _run_ts("""const m = globalThis.main; const failed = (more) => ({kind: 'failed', re: 3, text: 'No.', retry: true, ...more});
+        return [m.hasVoiceRetry(['voice', 'voice-retry']), m.hasVoiceRetry(['voice']), m.hasVoiceRetry(undefined),
+            m.forVoicePane(failed({after: 'make'}), true), m.forVoicePane(failed({after: 'redo'}), false),
+            m.forVoicePane(failed({}), false), m.forVoicePane({kind: 'done', re: 3}, false),
+            m.validVoiceMessage(failed({after: 'make'})) !== null]""")
+    said = {"kind": "failed", "re": 3, "text": "No."}
+    assert got == [True, False, False, {**said, "retry": True}, {**said, "retry": False}, {**said, "retry": True},
+                   {"kind": "done", "re": 3}, True]
+    main = (ROOT / "ui" / "src" / "main" / "editor.ts").read_text(encoding="utf-8")
+    assert "forVoicePane(message, target.voiceRetry)" in main and "hasVoiceRetry(state.features)" in main
 
 
 def test_the_pane_says_before_making_that_a_voice_may_not_earn_money():

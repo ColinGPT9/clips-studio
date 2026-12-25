@@ -362,3 +362,225 @@ def test_a_full_drive_is_named_whatever_the_stop_was_called():
     lib = _src("lib/storageLocation.ts")
     assert "reason === 'copy_error' && isNoSpace(detail)" in lib
     assert "errno 28" in lib.lower()
+
+
+# --- the editor's files, a mover still running, and the older copy (next to core/storage_move.py) --
+
+def test_the_editors_folder_is_the_same_as_the_engines(tmp_path, home):
+    away = tmp_path / "E"
+    (home / "data" / "editor-data").mkdir(parents=True)
+    (away / "editor-data").mkdir(parents=True)
+    bare = tmp_path / "F"
+    bare.mkdir()
+    cases = [{"path": str(home / "data"), "source": "default"}, {"path": str(home / "data"), "source": "pointer"},
+             {"path": str(away), "source": "pointer"}, {"path": str(away), "source": "env"},
+             {"path": str(bare), "source": "pointer"}, {"path": None, "source": "default"}]
+    got = _run(tmp_path, "return data.cases.map((c) => m.editorDataFolder({...c, pointer: null}, data.home))",
+               {"cases": cases, "home": str(home)})
+    assert got == [str(p) if p else None for p in (paths.moved_editor_data(c["path"]) for c in cases)]
+    assert got == [None, None, str(away / "editor-data"), str(away / "editor-data"), None, None]
+    editor = (MAIN / "editor.ts").read_text(encoding="utf-8")
+    assert "if (editorData) env[EDITOR_DATA_ENV] = editorData" in editor
+    assert _run(tmp_path, "return m.EDITOR_DATA_ENV") == paths.EDITOR_DATA_ENV
+
+
+@pytest.mark.skipif(os.name != "nt", reason="the lock is Windows' own")
+def test_a_running_mover_is_seen_at_the_start(tmp_path, home):
+    from core import storage_move
+
+    ask = "return m.moverRunning(data)"
+    assert _run(tmp_path, ask, str(home)) is False
+    with storage_move._MoverLock(home):
+        assert _run(tmp_path, ask, str(home)) is True
+    assert _run(tmp_path, ask, str(home)) is False
+    move = (MAIN / "storageMove.ts").read_text(encoding="utf-8")
+    launch = move[move.index("export function startAtLaunch"):move.index("/** Why a move can't start now, before")]
+    # The cancel file is what stops that mover: cleared only once it is gone.
+    assert launch.index("moverRunning(h)") < launch.index("return\n") < launch.index("clearStaleCancel()") < \
+        launch.index("startChildren()")
+
+
+def test_a_switch_the_journal_missed_is_still_tested(tmp_path):
+    pointer = {"path": "E:\\Lib", "data_id": "a", "generation": 2, "previous": []}
+    journal = {"state": "copying", "target": "e:\\lib\\", "data_id": "a", "generation": 2}
+    cases = [[journal, pointer], [{**journal, "state": "stopped"}, pointer], [{**journal, "generation": 3}, pointer],
+             [journal, {**pointer, "path": "C:\\data"}], [journal, None], [{**journal, "state": "switched"}, None],
+             [{**journal, "state": "done"}, pointer], [{**journal, "state": "start_failed"}, pointer], [None, pointer]]
+    got = _run(tmp_path, "return data.map(([j, p]) => m.movePending(j, p))", cases)
+    assert got == [True, True, False, False, False, True, False, False, False]
+
+
+def test_using_the_older_copy_makes_it_a_library_of_its_own(tmp_path):
+    from core import storage_move
+
+    older, home = tmp_path / "C", tmp_path / "home"
+    older.mkdir()
+    home.mkdir()
+    marker = {"data_id": "lib-1", "generation": 0, "created": "2026-12-01"}
+    paths.write_json_atomic(older / paths.MARKER_NAME, marker)
+    pointer = {"path": "X:\\E", "data_id": "lib-1", "generation": 1, "previous": [str(older)]}
+    got = _run(tmp_path, "m.fork(data.older); return m.repoint(data.home, data.pointer, data.older)",
+               {"older": str(older), "home": str(home), "pointer": pointer})
+    now = paths.read_marker(older)
+    assert now["data_id"] not in (None, "lib-1") and now["created"] == "2026-12-01"
+    assert got["data_id"] == now["data_id"] and paths.storage_status(older, paths.read_pointer(home)) == "ok"
+    assert storage_move.related(now, marker) and "X:\\E" in got["previous"]
+    use = (MAIN / "storageMove.ts").read_text(encoding="utf-8")
+    use = use[use.index("ipcMain.handle('storage:use-older'"):]
+    assert use.index("fork(older)") < use.index("repoint(h, pointer, older)")
+
+
+def test_the_older_copy_is_offered_again_after_it_was_used_once(tmp_path):
+    older = tmp_path / "C"
+    older.mkdir()
+    (older / "state.db").write_bytes(b"")
+    paths.write_json_atomic(older / paths.MARKER_NAME, {"data_id": "lib-1", "generation": 0, "created": "2026-12-03"})
+    body = """
+      m.fork(data.older)
+      const pointer = { path: 'X:\\\\Clips Kitty', data_id: 'lib-1', generation: 1, previous: [data.older] }
+      const other = { ...pointer, data_id: 'lib-9' }
+      return [m.findAmong(pointer, []), m.findAmong(other, []), m.judgeFolder(data.older, pointer),
+              m.forkedFrom(m.readMarker(data.older), pointer)]
+    """
+    offered, unrelated, verdict, forked = _run(tmp_path, body, {"older": str(older)})
+    assert offered == {"found": None, "older": {"path": str(older), "created": "2026-12-03"}}
+    assert unrelated == {"found": None, "older": None}
+    assert (verdict, forked) == ("other", True)
+
+
+def test_a_stopped_moves_partial_copy_is_known_before_starting_from_it(tmp_path):
+    target = tmp_path / "home" / "data"
+    target.mkdir(parents=True)
+    (target / "state.db").write_bytes(b"")
+    pointer = {"path": "X:\\Clips Kitty", "data_id": "lib-1", "generation": 1, "previous": []}
+    journal = {"target": str(target), "data_id": "lib-1", "generation": 2, "state": "stopped"}
+    body = ("return [m.partialCopyIn(data.journal, data.pointer, data.folder),"
+            " m.olderUnderPartial(data.journal, data.pointer)]")
+
+    def ask(folder=target, live=pointer, **changed):
+        return _run(tmp_path, body, {"journal": {**journal, **changed}, "pointer": live, "folder": str(folder)})
+
+    from core import storage_move
+
+    for state in storage_move.PARTIAL_STATES:
+        assert ask(state=state) == [True, None]
+    assert ask(state="done")[0] is False and ask(folder=tmp_path)[0] is False
+    # It had switched already: a finished move, never taken back here.
+    assert ask(live={**pointer, "path": str(target), "generation": 2})[0] is False
+    # Cut off at the very end: the older copy's marker is only in the journal.
+    before = {"data_id": "lib-1", "generation": 0, "created": "2026-12-03"}
+    assert ask(target_marker_before=before)[1] == {"path": str(target), "created": "2026-12-03"}
+    assert ask(target_marker_before={**before, "data_id": "lib-9"})[1] is None
+
+
+# --- the editor leaves before a move starts --------------------------------------------------------
+
+def _node_module(tmp_path, body: str, env=None):
+    script = f"console.log(JSON.stringify(await (async () => {{ {body} }})()));process.exit(0)"
+    r = subprocess.run([_node(), "--experimental-strip-types", "--no-warnings", "--input-type=module", "-e", script],
+                       capture_output=True, text=True, encoding="utf-8", timeout=120, env=env)
+    if r.returncode != 0 and "strip-types" in r.stderr:
+        pytest.skip("this Node can't run TypeScript directly")
+    assert r.returncode == 0, r.stderr
+    return json.loads(r.stdout)
+
+
+def _storage_move_module(tmp_path, spawn: str) -> str:
+    """storageMove.ts itself, with stand-ins for Electron and the mover: its
+    address for an import."""
+    stubs = {
+        "electron": "export const app = { isPackaged: false, getAppPath: () => 'x', getPath: () => 'x' };"
+                    "export const BrowserWindow = {}, dialog = {}, shell = {};"
+                    "export const powerSaveBlocker = { start: () => 1, stop() {} };"
+                    "export const ipcMain = { handle: (n, f) => { globalThis.handlers[n] = f } };",
+        "./editor": "export const editorConfigFolders = () => [];",
+        "./pickerFolders": "export const moveRememberedFolders = async () => {};",
+        "node:child_process": spawn,
+    }
+    source = (MAIN / "storageMove.ts").read_text(encoding="utf-8")
+    for n, (name, text) in enumerate(stubs.items()):
+        assert source.count(f"from '{name}'") == 1, name
+        source = source.replace(f"from '{name}'", f"from './stub{n}.mjs'")
+        (tmp_path / f"stub{n}.mjs").write_text(text, encoding="utf-8")
+    source = source.replace("from './storageLocation'", "from './storageLocation.ts'")
+    (tmp_path / "storageMove.ts").write_text(source, encoding="utf-8")
+    shutil.copyfile(MODULE, tmp_path / MODULE.name)
+    return json.dumps((tmp_path / "storageMove.ts").as_uri())
+
+
+@pytest.mark.parametrize("case", ["open", "failed", "stop", "gone"])
+def test_a_move_starts_only_once_the_editor_has_left(tmp_path, home, case):
+    """An editor still there could save after its files were copied."""
+    module = _storage_move_module(tmp_path, "export const spawn = () => { globalThis.log.push('mover');"
+                                  " return { on: (e, f) => { if (e === 'exit') setTimeout(() => f(1), 0) } } };")
+    cancel = home / "storage-move.cancel"
+    cancel.write_text("left by an earlier move", encoding="utf-8")
+    close = {"open": "return false", "failed": "throw new Error('no answer')", "gone": "return true",
+             "stop": "await handlers['storage:stop'](); return true"}[case]
+    got = _node_module(tmp_path, f"""
+      globalThis.handlers = {{}}; globalThis.log = []; const log = globalThis.log;
+      globalThis.fetch = async (url) => {{ log.push(url.split('/').pop()); return {{ ok: true, json: async () => ({{}}) }} }};
+      const m = await import({module});
+      m.setupStorageMove({{ window: () => null, apiPort: 1, secret: 's', editorExporting: async () => false,
+        startChildren: () => log.push('start'), stopChildren: () => log.push('stop'),
+        closeEditor: async (...waits) => {{ log.push(waits); {close} }} }});
+      const result = await handlers['storage:move'](null, 'E:/x');
+      return {{ result, log, moving: m.isMoving() }}""", {**os.environ, paths.STORAGE_HOME_ENV: str(home)})
+    assert got["log"][0] == [10000, 60000] and got["moving"] is False
+    if case == "gone":
+        assert got["log"][1:] == ["stop", "mover", "start"]
+    else:  # nothing was stopped or moved, and the engine takes new work again
+        assert got["log"][1:] == ["resume"]
+        assert got["result"] == {"result": "stopped", "reason": "cancelled" if case == "stop" else "editor_open"}
+        assert not cancel.exists()
+    assert "case 'editor_open':" in _src("lib/storageLocation.ts")
+
+
+@pytest.mark.parametrize("kept", ["", "E:/x/Saved from a stopped move"])
+def test_the_finished_screen_is_told_where_files_were_kept(tmp_path, home, kept):
+    said = json.dumps({"result": "switched", "clips": 2, "not_moved": [], "kept": kept}) + "\n"
+    module = _storage_move_module(tmp_path, f"""
+      export const spawn = () => ({{ stdout: {{ setEncoding() {{}}, on: (e, f) => f({json.dumps(said)}) }},
+        on: (e, f) => {{ if (e === 'exit') setTimeout(() => f(0), 0) }} }});""")
+    got = _node_module(tmp_path, f"""
+      globalThis.handlers = {{}};
+      globalThis.fetch = async () => ({{ ok: true, json: async () => ({{ path: 'E:/x', status: 'ok', clips: 2 }}) }});
+      const m = await import({module});
+      m.setupStorageMove({{ window: () => null, apiPort: 1, secret: 's', editorExporting: async () => false,
+        startChildren() {{}}, stopChildren() {{}}, closeEditor: async () => true }});
+      return await handlers['storage:move'](null, 'E:/x')""", {**os.environ, paths.STORAGE_HOME_ENV: str(home)})
+    assert got["result"] == "done" and got["kept"] == kept
+    # One plain sentence, and only when something was put there.
+    assert "{move.result?.kept && " in _src("components/StorageGate.tsx")
+    assert "move.kept && " in _src("components/StorageLocationCard.tsx")
+    assert "'Files that were no longer in your library are kept in {folder}.'" in _src("lib/storageLocation.ts")
+
+
+def test_closing_the_editor_says_whether_it_has_left(tmp_path):
+    """editor.ts's own closeEditor: one that leaves late is waited for, also
+    when it was asked to leave before; one that stays is said to be there."""
+    main = (MAIN / "editor.ts").read_text(encoding="utf-8")
+
+    def cut(head):
+        return main[main.index(head):main.index("\n}\n", main.index(head)) + 3]
+
+    module = tmp_path / "close.ts"
+    module.write_text(
+        "let ed: any = null, lingering = 0, leaves = 0, chain: Promise<unknown> = Promise.resolve()\n"
+        "const alive = (_pid: number): boolean => Date.now() < leaves\n"
+        "const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))\n"
+        "async function closeNow(t: any, ms: number): Promise<void> {"
+        " await sleep(ms); ed = null; if (alive(t.pid)) lingering = t.pid }\n"
+        + cut("function serial<T>") + cut("export function closeEditor(")
+        + "export const set = (e: any, l: number, ms: number): void => { ed = e; lingering = l; leaves = Date.now() + ms }\n",
+        encoding="utf-8")
+    got = _node_module(tmp_path, f"""
+      const m = await import({json.dumps(module.as_uri())}); const out = [];
+      for (const [e, l, ms, longer] of [[null, 0, 0, 0], [{{ pid: 5 }}, 0, 400, 5000], [{{ pid: 5 }}, 0, 9000, 300],
+                                        [null, 5, 400, 5000], [null, 5, 9000, 300], [{{ pid: 5 }}, 0, 9000, 0]]) {{
+        m.set(e, l, ms); out.push(await m.closeEditor(20, longer)) }}
+      return out""")
+    assert got == [True, True, False, True, False, False]
+    # A number Windows may give to another program is forgotten once its editor is gone.
+    gone = cut("function onExit(")
+    assert gone.index("if (lingering === target.pid) lingering = 0") < gone.index("if (ed !== target) return")

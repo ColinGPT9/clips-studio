@@ -274,7 +274,7 @@ Experimental. Where this engine keeps its files, and what decided that.
 `paths.data_dir`), `pointer` (moved in Settings) or `default`; `pinned` is true
 for the first two, and Settings can't move a pinned folder. `available` is false
 in a source checkout, where the folder can't be moved from Settings. `?measure=1`
-adds `bytes`, the folder's size (it walks the whole folder, so it can take a few
+adds `bytes`, the folder's size with the editor's own downloads (it walks the whole folder, so it can take a few
 seconds). `move` describes a move that stopped or a kept old copy, for the
 Settings card. Moving itself (`/storage/location/check`, `prepare`, `resume`,
 `use`, `remove-old`, `forget-partial`) is internal: it needs the desktop app's
