@@ -304,6 +304,7 @@ def test_longform_joins_at_0_when_the_end_card_cannot_be_loaded(monkeypatch, tmp
         return _Ran(stdout="0.000000\n")
 
     monkeypatch.setattr(subprocess, "run", run)
+    monkeypatch.setattr("video.colours._probe", lambda *a: {})   # no real video: its colours can't be looked up
     source, out = tmp_path / "stream.mp4", tmp_path / "Longform" / "highlights.mp4"
     source.write_bytes(b"stream")
 

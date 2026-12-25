@@ -33,6 +33,7 @@ import numpy as np
 
 from core import cancel
 from core.binaries import ffmpeg
+from video import colours
 from video.capture import video_capture
 from video.encoding import audio_filter_args, final_movflags, video_encoder_args
 from video.fonts import subtitles_filter
@@ -123,9 +124,10 @@ def _render_fit_blur(
     # (capped at the screen so an unusually tall region can never overflow).
     fg = (
         f"{crop_region},scale=1080:-2:flags=lanczos,crop=w=1080:h=min(ih\\,1920)"
-        + (f",{vf_extra}" if vf_extra else "")
+        + (f",{colours.kept(clip_path, vf_extra)}" if vf_extra else "")
     )
-    filters = f"[0:v]split=2[a][b];[a]{bg}[bg];[b]{fg}[fg];[bg][fg]overlay=0:(H-h)/2,setsar=1[v]"
+    # yuv420p: from a video with more than 8 bits (HDR) FFmpeg would hand NVIDIA's encoder RGB pictures.
+    filters = f"[0:v]split=2[a][b];[a]{bg}[bg];[b]{fg}[fg];[bg][fg]overlay=0:(H-h)/2,setsar=1,format=yuv420p[v]"
     if ass_path is not None:
         filters += f";[v]{subtitles_filter(ass_path)}[v2]"
         vout = "[v2]"
@@ -273,11 +275,12 @@ def _render_tracked(
                 write(np.ascontiguousarray(frame[y0:y1, x0 : x0 + crop_w]).tobytes())
 
             def emit_rest_on_cpu(frame_idx: int) -> None:
+                as_shown = _opencv_colours(clip_path)
                 while True:
                     ok, frame = cap.read()
                     if not ok:
                         break
-                    emit(frame, frame_idx)
+                    emit(as_shown(frame), frame_idx)
                     frame_idx += 1
 
             try:
@@ -319,7 +322,8 @@ def _render_tracked(
             top = int(0.115 * 1920)            # content starts under the FYP tabs
             fg = "scale=1080:-2:flags=lanczos" + (f",{vf_extra}" if vf_extra else "")
             filters = (
-                f"[0:v]split=2[a][b];"
+                # Video first, in the clip's own colours and as sharp in colour as in brightness (4:4:4).
+                f"[0:v]scale={colours.TO_VIDEO},format=yuv444p,{colours.MARKED},split=2[a][b];"
                 # Downscale hard + blur + upscale: an unrecognizable color wash.
                 f"[a]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,"
                 f"scale=135:240,gblur=sigma=12,scale=1080:1920:flags=bilinear[bg];"
@@ -350,12 +354,12 @@ def _render_tracked(
             return output_path
 
         # Uniform scale to 1080x1920 + color filter + captions + mux audio.
-        vf = "scale=1080:1920:flags=lanczos,setsar=1"
-        if composer is not None:
-            vf = "setsar=1"   # the composed frames are 1080x1920 already
-            if two_people:
-                # Drawn on RGB frames, white captions came out grey (233 of 255).
-                vf = f"format=yuv420p,{vf}"
+        # The pipe brings RGB pictures: this is where they become video, before
+        # the look and the captions. Drawn on RGB frames, white captions came
+        # out grey (233 of 255).
+        vf = f"scale=1080:1920:flags=lanczos:{colours.TO_VIDEO},format=yuv420p,setsar=1,{colours.MARKED}"
+        if composer is not None:   # the composed frames are 1080x1920 already
+            vf = f"{colours.FROM_RGB},setsar=1"
         if vf_extra:
             vf += f",{vf_extra}"
         if ass_path is not None:
@@ -378,6 +382,18 @@ def _render_tracked(
         ]
         _run_ffmpeg_piped(cmd, ass_path, produce)
         return output_path
+
+
+def _opencv_colours(clip_path: Path):
+    """What puts a frame read by OpenCV right. Its decoder reads every video
+    as BT.601, so an HD clip's frames come out in other colours than FFmpeg's."""
+    if colours.matrix(clip_path) != "bt709":
+        return lambda frame: frame
+    return lambda frame: cv2.transform(frame, _HD_FROM_601)
+
+
+# BGR read as BT.601 -> the BGR the same BT.709 video shows (rows and columns: blue, green, red).
+_HD_FROM_601 = np.array([[1.0418, -0.02769, -0.01411], [0.0584, 0.84505, 0.09655], [-0.01405, -0.07235, 1.0864]])
 
 
 def _interpolate(path: list[tuple[float, float]], t: float) -> float:
@@ -593,10 +609,10 @@ def _render_split(
         f"crop=1080:{CAM_H},setsar=1[cam];"
         f"[0:v]crop={game_w}:{src_h}:{game_x}:0,"
         f"scale=1080:{GAME_H}:flags=lanczos,setsar=1[game];"
-        f"{stack}vstack=inputs=2[v]"
+        f"{stack}vstack=inputs=2,format=yuv420p[v]"   # more than 8 bits: NVIDIA's encoder refuses them
     )
     if vf_extra:
-        filters += f";[v]{vf_extra}[v]"
+        filters += f";[v]{colours.kept(clip_path, vf_extra)}[v]"
     if ass_path is not None:
         filters += f";[v]{subtitles_filter(ass_path)}[v]"
 

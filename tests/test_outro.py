@@ -208,9 +208,10 @@ def test_fps_key_is_not_stringified_float():
     """
     fmt = {"w": 1080, "h": 1920, "fps": 30.0, "rate": "30/1", "pix_fmt": "yuv420p",
            "sample_rate": 48000, "channels": 2}
-    # "outro2" since the cards were rebuilt without B-frames: the old ones
-    # freeze when appended and are cached on every machine that made one.
-    assert outro._key(fmt) == "outro2_1080x1920_30_yuv420p_48000_2.mp4"
+    # "outro3" since the cards have the clip's own colours, "outro2" since they
+    # were rebuilt without B-frames: the older ones are cached on every machine
+    # that made one, and the first ones freeze when appended.
+    assert outro._key(fmt) == "outro3_1080x1920_30_yuv420p_48000_2.mp4"
     assert outro._fps_tag(29.97) == "29.97"      # fractional rates keep theirs
 
 

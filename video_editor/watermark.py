@@ -36,6 +36,7 @@ from pathlib import Path
 from core.binaries import ffmpeg
 from core.paths import discard, safe_name
 from video import fonts
+from video.colours import ASS_COLOURS, matrix
 from video.encoding import final_movflags, video_encoder_args
 
 # ASS numpad alignment per named position (7 8 9 / 4 5 6 / 1 2 3).
@@ -126,7 +127,7 @@ def _text_style(cfg: dict, canvas: tuple[int, int]) -> str:
 def _minimal_ass(style: str, event: str, canvas: tuple[int, int]) -> str:
     return (
         "[Script Info]\nScriptType: v4.00+\n"
-        f"PlayResX: {canvas[0]}\nPlayResY: {canvas[1]}\nWrapStyle: 0\n\n"
+        f"PlayResX: {canvas[0]}\nPlayResY: {canvas[1]}\nWrapStyle: 0\n{ASS_COLOURS}\n\n"
         "[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, "
         "SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, "
         "StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, "
@@ -272,6 +273,9 @@ def apply_image(video_path: Path, cfg: dict, canvas: tuple[int, int], asset_dir:
     # Commas inside the overlay x/y EXPRESSION (mod/if/…) must be escaped so
     # the filtergraph parser doesn't read them as filter separators.
     xe, ye = xexpr.replace(",", "\\,"), yexpr.replace(",", "\\,")
+    # The logo in the clip's own colours: FFmpeg would turn its red, green and
+    # blue into video with another recipe than the clip's (video/colours.py).
+    logo_chain += f",scale=out_color_matrix={matrix(video_path)}:out_range=tv,format=yuva420p"
     graph = f"{logo_chain}[wm];[0:v][wm]overlay={xe}:{ye}"
 
     tmp = video_path.with_suffix(".wm.mp4")

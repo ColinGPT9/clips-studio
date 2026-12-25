@@ -4,6 +4,23 @@
     "commands": [
       {
         "argv": [
+          "ffprobe",
+          "-v",
+          "error",
+          "-select_streams",
+          "v:0",
+          "-read_intervals",
+          "%+#1",
+          "-show_entries",
+          "stream=pix_fmt,height,color_space,color_range,color_transfer,color_primaries:frame=color_space",
+          "-of",
+          "json",
+          "<SRC>"
+        ],
+        "via": "run"
+      },
+      {
+        "argv": [
           "ffmpeg",
           "-y",
           "-hwaccel",
@@ -41,7 +58,7 @@
           "-i",
           "<TMP>/clips/clip_00010-00020.source.mp4",
           "-filter_complex",
-          "[0:v]split=2[a][b];[a]crop=iw*1.0000:ih*1.0000:iw*0.0000:ih*0.0000,scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,scale=135:240,gblur=sigma=12,scale=1080:1920:flags=bilinear[bg];[b]crop=iw*1.0000:ih*1.0000:iw*0.0000:ih*0.0000,scale=1080:-2:flags=lanczos,crop=w=1080:h=min(ih\\,1920)[fg];[bg][fg]overlay=0:(H-h)/2,setsar=1[v]",
+          "[0:v]split=2[a][b];[a]crop=iw*1.0000:ih*1.0000:iw*0.0000:ih*0.0000,scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,scale=135:240,gblur=sigma=12,scale=1080:1920:flags=bilinear[bg];[b]crop=iw*1.0000:ih*1.0000:iw*0.0000:ih*0.0000,scale=1080:-2:flags=lanczos,crop=w=1080:h=min(ih\\,1920)[fg];[bg][fg]overlay=0:(H-h)/2,setsar=1,format=yuv420p[v]",
           "-map",
           "[v]",
           "-map",
@@ -102,7 +119,7 @@
         "listing": {
           "<TMP>/clips/clip_00010-00020.pre-card.cardlist.txt": [
             "file '<TMP>/clips/clip_00010-00020.pre-card.mp4'",
-            "file '<TMP>/data/outro/outro2_1080x1920_30_yuv420p_48000_2.mp4'"
+            "file '<TMP>/data/outro/outro3_1080x1920_30_yuv420p_48000_2.mp4'"
           ]
         }
       },
@@ -164,7 +181,7 @@
     },
     "files": [
       "clips/clip_00010-00020.mp4",
-      "data/outro/outro2_1080x1920_30_yuv420p_48000_2.mp4",
+      "data/outro/outro3_1080x1920_30_yuv420p_48000_2.mp4",
       "source.mp4"
     ]
   },
@@ -172,6 +189,23 @@
     "commands": [
       {
         "argv": [
+          "ffprobe",
+          "-v",
+          "error",
+          "-select_streams",
+          "v:0",
+          "-read_intervals",
+          "%+#1",
+          "-show_entries",
+          "stream=pix_fmt,height,color_space,color_range,color_transfer,color_primaries:frame=color_space",
+          "-of",
+          "json",
+          "<SRC>"
+        ],
+        "via": "run"
+      },
+      {
+        "argv": [
           "ffmpeg",
           "-y",
           "-hwaccel",
@@ -213,7 +247,7 @@
           "-i",
           "<TMP>/clips/clip_00010-00020.source.mp4",
           "-filter_complex",
-          "[0:v]split=2[a][b];[a]crop=iw*1.0000:ih*1.0000:iw*0.0000:ih*0.0000,scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,scale=135:240,gblur=sigma=12,scale=1080:1920:flags=bilinear[bg];[b]crop=iw*1.0000:ih*1.0000:iw*0.0000:ih*0.0000,scale=1080:-2:flags=lanczos,crop=w=1080:h=min(ih\\,1920)[fg];[bg][fg]overlay=0:(H-h)/2,setsar=1[v]",
+          "[0:v]split=2[a][b];[a]crop=iw*1.0000:ih*1.0000:iw*0.0000:ih*0.0000,scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,scale=135:240,gblur=sigma=12,scale=1080:1920:flags=bilinear[bg];[b]crop=iw*1.0000:ih*1.0000:iw*0.0000:ih*0.0000,scale=1080:-2:flags=lanczos,crop=w=1080:h=min(ih\\,1920)[fg];[bg][fg]overlay=0:(H-h)/2,setsar=1,format=yuv420p[v]",
           "-map",
           "[v]",
           "-map",
@@ -278,7 +312,7 @@
         "listing": {
           "<TMP>/clips/clip_00010-00020.pre-card.cardlist.txt": [
             "file '<TMP>/clips/clip_00010-00020.pre-card.mp4'",
-            "file '<TMP>/data/outro/outro2_1080x1920_30_yuv420p_48000_2.mp4'"
+            "file '<TMP>/data/outro/outro3_1080x1920_30_yuv420p_48000_2.mp4'"
           ]
         }
       },
@@ -340,7 +374,7 @@
     },
     "files": [
       "clips/clip_00010-00020.mp4",
-      "data/outro/outro2_1080x1920_30_yuv420p_48000_2.mp4",
+      "data/outro/outro3_1080x1920_30_yuv420p_48000_2.mp4",
       "source.mp4"
     ]
   }

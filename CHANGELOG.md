@@ -212,6 +212,14 @@ fixed were often broken in a way that only showed up on somebody else's machine.
 
 ### Fixed
 
+- **Clips keep the exact colours of the video they come from.** In regular vertical clips, reds and
+  skin came out a little too bright and orange and strong greens too dark, and coloured captions
+  were slightly off in every kind of clip. Nothing is added to the picture: it now matches the
+  stream in players, in browsers and on YouTube. The frames offered as a thumbnail match it too.
+  Clips you already have stay as they are; **Process again** makes them with the right colours.
+- **Clips with a look such as Warm or Golden Hour play on every phone.** In gaming and landscape clips,
+  looks that shift the colours were saved in a picture format that many phones and apps can't play
+  (4:4:4). They are saved like every other clip now.
 - **A video processed again opens in the editor as its new clips look.** A clip made again with another
   layout (Gaming / Reaction, Podcast or Two people switched on or off) opened in the old one.
   A clip you had only looked at in the editor now opens as it is now, without a question. One you
