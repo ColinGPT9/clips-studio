@@ -25,6 +25,8 @@ A campaign is a dict from `campaign()`. Its `page` says how its page behaves:
     redirect       the site's own server sends the visitor to `other`
     wander         the page's script goes to `other` by itself
     popup          Join also opens `other` beside the page
+    joining        the button says something else until the join counts, 3 seconds later
+    reloads        the page loads itself again after a join
 
 What the visitor did is counted on the server: `joins`, `submissions`,
 `presses` (every click on any page), `typed` (every box typed into) and
@@ -253,8 +255,8 @@ function join() {{
   if (kind === 'dialog') return document.getElementById('ask').hidden = false;
   if (kind === 'robot_on_join') return document.getElementById('extra').innerHTML = {json.dumps(ROBOT)};
   if (kind === 'popup') window.open(other + '/popup');
-  $('.join').forEach(b => b.disabled = true);
-  post('/api/join').then(a => wake(a.ok));
+  $('.join').forEach(b => {{ b.disabled = true; if (kind === 'joining') b.textContent = 'Joining…' }});
+  post('/api/join').then(a => kind === 'reloads' ? location.reload() : wake(a.ok));
 }}
 function submitClip() {{
   if (!document.getElementById('tick').checked) return document.getElementById('why').textContent = 'Read the requirements first.';
@@ -409,6 +411,8 @@ class _Cr(_Site):
         if path == "/api/submit":
             why = sites.submit(uuid, str(given.get("url") or ""))
             return self.answer(json.dumps({"ok": not why, "why": why}), "application/json")
+        if sites.campaigns[uuid]["page"] == "joining":
+            time.sleep(3)
         with sites.lock:
             sites.joins.append(uuid)
             sites.joined.add(uuid)

@@ -283,6 +283,14 @@ def test_a_join_that_asks_more_is_not_answered(world):
     assert list((host.folder / "unclear").glob("*-join.png"))
 
 
+@pytest.mark.parametrize("page", ["joining", "reloads"])
+def test_a_join_that_takes_a_moment_is_not_cut_off(world, page):
+    browser, host, sites = world
+    c = sites.add(campaign(f"Join with {page}", page=page))
+    assert host.job("join", browser, uuid=c["uuid"], name=c["name"]) == {"ok": True, "result": {"joined": True, "already": False}}
+    assert sites.joins.count(c["uuid"]) == 1
+
+
 def test_a_page_that_opens_another_is_kept_from_it(world):
     browser, host, sites = world
     c = sites.add(campaign("Opens another", page="popup"))
