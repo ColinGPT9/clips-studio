@@ -256,6 +256,9 @@ fixed were often broken in a way that only showed up on somebody else's machine.
   played the newer one's video. And the question before **Process again** says what happens: a
   new clip with the same start and end as one you have replaces it, and clips the run does not pick
   again stay as they are.
+- **AI Chat finds its models after every start.** When it was open as you closed Clips Kitty, it could come back
+  with "No model available." and stay like that. It now waits for the app to be ready, and so does the
+  Dashboard, whose list of videos could stay empty until the next video was done.
 - **The progress bar no longer stays at "55%" for a video that has finished.** That happened when it
   ended while you were on a page without the bar, such as the Editor.
 - **A video you add while the others are still being sent stays in the list.** The seconds after

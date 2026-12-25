@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { cloudModelLabel } from '../lib/activeModel'
 import { api } from '../lib/api'
+import { untilAnswered } from '../lib/engineAnswer'
 import { t } from '../lib/i18n'
 import { AI_CHANGED, openAISetup, tellAIChanged } from '../lib/aiSetup'
 import { speedNote } from '../lib/modelSpeed'
@@ -59,12 +60,14 @@ export default function ModelSwitcher(): JSX.Element {
   // Read the card once, so the note can warn when a model will not fit it —
   // by far the biggest speed cliff there is. Best-effort: without a reading
   // the note still describes relative speed.
-  useEffect(() => {
-    api
-      .systemStats()
-      .then((s) => setVram(s.gpu?.vram_total ?? null))
-      .catch(() => setVram(null))
-  }, [])
+  useEffect(
+    () =>
+      untilAnswered(
+        () => api.systemStats(),
+        (s) => setVram(s.gpu?.vram_total ?? null)
+      ),
+    []
+  )
 
   const onChange = async (tag: string): Promise<void> => {
     setSwitching(true)

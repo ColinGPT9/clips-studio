@@ -21,6 +21,7 @@ import {
   usableFor,
   type JobStep
 } from '../../lib/steps'
+import { untilAnswered } from '../../lib/engineAnswer'
 import { inheritedLayout, nextPicker, PRESETS } from '../../lib/gamingLayout'
 import { afterSending } from '../../lib/sentList'
 import {
@@ -497,18 +498,21 @@ export default function AddVideos({ onAdded }: { onAdded?: () => void }): JSX.El
     const answer = (layout?: GamingSettings): void => {
       if (live) setRemembered({ name: creator, layout })
     }
+    let stop = (): void => undefined
     const wait = setTimeout(
       () => {
-        api
-          .creatorGamingLayoutByName(creator)
-          .then((r) => answer(r.layout ?? undefined))
-          .catch(() => answer()) // the form says to pick one, as without a remembered layout
+        stop = untilAnswered(
+          () => api.creatorGamingLayoutByName(creator),
+          (r) => answer(r.layout ?? undefined),
+          () => answer() // the form says to pick one, as without a remembered layout
+        )
       },
       typing ? 300 : 0
     )
     return () => {
       live = false
       clearTimeout(wait)
+      stop()
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [channel, asksLayout, sent])
@@ -661,16 +665,19 @@ export default function AddVideos({ onAdded }: { onAdded?: () => void }): JSX.El
     })
   }, [slots])
 
-  useEffect(() => {
-    void api
-      .queue()
-      .then((q) => {
-        setQueueRunning(!q.paused && q.processing.length + q.queued.length > 0)
-        setCapacity(q.capacity)
-        setMaxActive(q.max_active)
-      })
-      .catch(() => undefined) // backend not up yet; Generate still works
-  }, [added])
+  useEffect(
+    () =>
+      // Until the engine is there; Generate works without it.
+      untilAnswered(
+        () => api.queue(),
+        (q) => {
+          setQueueRunning(!q.paused && q.processing.length + q.queued.length > 0)
+          setCapacity(q.capacity)
+          setMaxActive(q.max_active)
+        }
+      ),
+    [added]
+  )
 
   // Keep the draft. Several pasted links must not die to an accidental close.
   useEffect(() => saveDraft(slots), [slots])
