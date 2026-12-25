@@ -418,12 +418,14 @@ class Page:
         return {"campaigns": found, "problem": sites.about(site, CANT_REACH) if trouble != "complete" and not found else ""}
 
     def _fresh(self, d: StateDB, only: tuple) -> str:
-        """Bring these lists up to now. A site that can't be reached isn't
-        asked again at every letter: until then the lists there are answer."""
+        """Bring these lists up to now. After trouble with a site only what is
+        over an hour old is asked for, not every list again at every letter:
+        the lists there are answer."""
         with self._reading:
             at, trouble = self._trouble.get(only, (0.0, ""))
             if 0 <= self._clock() - at < NOW_S:
-                return trouble
+                said = self._look.refresh(d, only=only)
+                return trouble if said == "complete" else said
             said = self._look.refresh(d, only=only, older=NOW_S)
             if said != "complete":
                 self._trouble[only] = self._clock(), said
