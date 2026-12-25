@@ -66,6 +66,8 @@ class Page:
         self._pending = PendingSignIns()
         self._lock = threading.Lock()
         self._works: dict[str, bool] = {}       # browser: whether it started here
+        self._starting = threading.Lock()       # one first start of a browser is enough: the other waits for it
+        self._said = ""          # why the last sign-in didn't take
         self._window: threading.Thread | None = None
         self._unsure = False    # Vyro's page said neither yes nor no after the window
 
@@ -116,7 +118,7 @@ class Page:
         return {"here": seen["here"], "browser": browser, "browsers": [b for b in BROWSERS if seen["installed"][b]],
                 "problem": self._browser_problem(browser, seen), "signin": signin,
                 "sites": rows, "signed_in": bool(there),
-                "signed_out": "ended" in signin.values(),
+                "signed_out": "ended" in signin.values(), "said": self._said if signin["api"] != "ok" else "",
                 "window_open": seen["signin_open"] or self._waiting()}
 
     def choose(self, d: StateDB, browser: str) -> None:
@@ -142,22 +144,25 @@ class Page:
         own: '' or why it can't be used. Once per browser while the app runs."""
         browser = self.browser(d)
         problem = self._browser_problem(browser, self._bridge.status())
-        if problem or self._works.get(browser):
+        if problem:
             return problem
-        try:
-            self._bridge.call("try", browser, wait=60)
-        except BrowserError as e:
-            if e.reason == "no_app":
-                return NEEDS_APP
-            if e.reason == "no_browser":
-                return NO_BROWSER
-            if e.reason == "blocked":
-                self._works[browser] = False
-                return self._browser_problem(browser, self._bridge.status())
-            # The sign-in window is open: this browser runs, then.
-            return "" if e.reason == "signin_open" else NOT_STARTED
-        self._works[browser] = True
-        return ""
+        with self._starting:
+            if self._works.get(browser):
+                return ""
+            try:
+                self._bridge.call("try", browser, wait=60)
+            except BrowserError as e:
+                if e.reason == "no_app":
+                    return NEEDS_APP
+                if e.reason == "no_browser":
+                    return NO_BROWSER
+                if e.reason == "blocked":
+                    self._works[browser] = False
+                    return self._browser_problem(browser, self._bridge.status())
+                # The sign-in window is open: this browser runs, then.
+                return "" if e.reason == "signin_open" else NOT_STARTED
+            self._works[browser] = True
+            return ""
 
     # ---- signing in -------------------------------------------------------------------
 
@@ -176,6 +181,8 @@ class Page:
             raise Refused("Close the sign-in window to go on.")
         self._use(d, browser)
         where = {"address": cr.site_url()} if site == sites.CONTENT_REWARDS else {"site": site}
+        if site == sites.CONTENT_REWARDS:
+            self._said = ""
         if site == sites.CONTENT_REWARDS and d.clipto_signin()["api"] != "ok":
             try:
                 where["address"] = cr.start_sign_in(self._dir, self._http, self._pending, port=self._port, now=self._clock())
@@ -183,7 +190,8 @@ class Page:
                 print(f"  Clipto Mining: signing in couldn't start: {e.code}")
                 raise Refused(CANT_REACH) from None
         try:
-            self._bridge.call("sign_in", browser, wait=60, **where)
+            # A first start may be running, which takes a while on a busy PC. The press isn't lost to it.
+            self._bridge.call("sign_in", browser, wait=180, **where)
         except BrowserError as e:
             raise Refused({"no_app": NEEDS_APP, "no_browser": NO_BROWSER, "blocked": BLOCKED_ALL,
                            "signin_open": "Close the sign-in window to go on."}.get(e.reason, NOT_STARTED)) from None
@@ -218,8 +226,11 @@ class Page:
         d, vyro = self._db(), site == sites.VYRO
         try:
             for _ in range(3):
+                browser = self.browser(d)
                 try:
-                    here = self._bridge.call("check_sign_in", self.browser(d), wait=120, **({"site": site} if vyro else {}))["signed_in"]
+                    with self._starting:
+                        here = self._bridge.call("check_sign_in", browser, wait=120, **({"site": site} if vyro else {}))["signed_in"]
+                        self._works[browser] = True
                 except BrowserError as e:
                     if e.reason not in ("offline", "timeout", "crashed", "busy"):
                         self._unsure = vyro and e.reason == "changed"
@@ -241,6 +252,8 @@ class Page:
         done = cr.finish_sign_in(d, self._dir, self._http, self._pending, state=query.get("state") or "",
                                  code=query.get("code") or "", error=query.get("error") or "",
                                  iss=query.get("iss") or "", now=self._clock())
+        if self._waiting():         # not one that somebody made up
+            self._said = "" if done.ok else done.message
         self.tell()
         return done
 
@@ -307,11 +320,14 @@ class Page:
         for s in d.conn.execute("SELECT s.*, c.name, c.site_id, c.facts FROM campaign_submissions s "
                                 "JOIN campaigns c ON c.id = s.campaign_id AND c.site != '' JOIN watch_items i "
                                 "ON i.video_id = s.video_id AND i.clipto_campaign_id = s.campaign_id "
-                                "WHERE i.watch_id = ? AND s.status IN (?, ?, ?, 'failed')", (watch_id, *_IN)):
+                                "WHERE i.watch_id = ? AND (s.status IN (?, ?, ?, 'failed') "
+                                "OR (s.status = 'ready' AND s.status_reason != ''))", (watch_id, *_IN)):
             address = sites.campaign_address(s["site_id"])
             post = {"platform": s["platform"], "url": s["post_url"]}
-            if s["status"] == "failed":
-                add(_at(s["updated_at"]), "failed", s["name"], address, s["status_reason"], **post)
+            if s["status"] in ("failed", "ready"):
+                # "ready": it is tried again, and the person may be able to help in time.
+                add(_at(s["updated_at"]), "failed" if s["status"] == "failed" else "waits", s["name"], address,
+                    s["status_reason"], **post)
                 continue
             add(_at(s["sent_at"]) or _at(s["updated_at"]), "in", s["name"], address,
                 s["status_reason"] if s["status"] == "awaiting_confirmation" else "", **post)
@@ -319,12 +335,6 @@ class Page:
                 add(_at(s["confirmed_at"]) or _at(s["updated_at"]), "approved", s["name"], address, **post)
             elif s["status"] == "rejected":
                 add(_at(s["updated_at"]), "refused", s["name"], address, s["confirmation_note"], **post)
-        # Vyro's links can wait for days, for an account or an approval: said why.
-        for s in d.conn.execute("SELECT s.*, c.name, c.site_id FROM campaign_submissions s JOIN campaigns c ON c.id = s.campaign_id "
-                                "AND c.site = 'vyro' JOIN watch_items i ON i.video_id = s.video_id AND i.clipto_campaign_id = s.campaign_id "
-                                "WHERE i.watch_id = ? AND s.status = 'ready' AND s.status_reason != ''", (watch_id,)):
-            add(_at(s["updated_at"]), "waiting", s["name"], sites.campaign_address(s["site_id"]), s["status_reason"],
-                platform=s["platform"], url=s["post_url"])
         return sorted(out, key=lambda e: e["at"], reverse=True)[:NEWEST]
 
     # ---- the switch -------------------------------------------------------------------
@@ -397,7 +407,8 @@ class Page:
                 self._look.read(one, self._look.reach_address(d, uuid))
         except lookup.Unreachable as e:
             raise Refused(rules.REASONS["none"] if e.why == "gone" else sites.about(sites.site_of(uuid), CANT_REACH)) from None
-        places = _places(watch) if watch else sites.PLATFORMS.values()
+        # Nowhere to post yet is said when the switch goes on, not held against the campaign.
+        places = (_places(watch) if watch else None) or sites.PLATFORMS.values()
         can, why = rules.can_join(one.campaign, one.reach, places, self._clock())
         if can != "yes":
             raise Refused("This campaign is over." if why == "none" else rules.REASONS.get(why, CANT_REACH))

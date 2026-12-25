@@ -59,7 +59,11 @@ export default function AddCampaign({
 
   const addAndKeep = async (campaign: CliptoCampaign, channel: NonNullable<CliptoPicked['channel']>): Promise<void> => {
     const id = await addChannel!(channel.platform, channel.channel)
-    await clipto.pick(campaign.address, id)
+    try {
+      await clipto.pick(campaign.address, id)
+    } catch (e) {
+      throw new Error(`${t(errorText(e))} ${t("The creator's channel is on your list now.")}`)
+    }
     onKept(id)
   }
 

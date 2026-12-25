@@ -32,6 +32,8 @@ There are two ways in.
    no clips of it. **Post normally** clips and posts it like any other video.
    That goes for clips that are ready when their campaign ends, too: they go out
    without the campaign's words and links, only the small "Ad" text stays on them.
+   Posts that were already planned by then go out as they are, "#ad" and hashtags
+   included, but their links don't go in any more.
 2. Pick Chrome or Edge.
 3. Press **Sign in** beside a site. Sign in in the window that opens and close it.
    Content Rewards also asks whether Clips Kitty may connect: choose **Read and
@@ -57,7 +59,9 @@ After that it does everything by itself.
    30 minutes.
 
 The list under the switch shows what happened: joined, link in, approved or
-refused, and why a video was skipped.
+refused, and why a video was skipped. **Not in yet** means the link is tried again
+by itself. When it says what is missing, like a TikTok account you haven't linked
+on Content Rewards, fix that within half an hour of the post, or the link is lost.
 
 ## The campaign's rules are yours
 
@@ -76,7 +80,8 @@ put a link in:
 - it doesn't take the places you post to.
 
 Clips Kitty never gets around a "confirm you are human" page: it stops, and tries
-again later.
+again later. The line under the switch names the campaign and opens its page, so
+you can join it yourself. Clips Kitty goes on from there.
 
 ## How many clips Vyro takes
 

@@ -34,12 +34,14 @@ export interface CliptoStatus {
   signed_in: boolean
   /** A sign-in there was has run out. */
   signed_out: boolean
+  /** Why the last sign-in didn't take, '' when there is nothing to say. */
+  said: string
   window_open: boolean
 }
 
 export interface CliptoEvent {
   at: number
-  what: 'joined' | 'in' | 'waiting' | 'approved' | 'refused' | 'failed' | 'skipped' | 'normal' | 'ended'
+  what: 'joined' | 'in' | 'approved' | 'refused' | 'waits' | 'failed' | 'skipped' | 'normal' | 'ended'
   campaign: string
   /** The campaign's own page, '' when the line is about none. */
   address: string
@@ -60,8 +62,8 @@ export interface CliptoView {
   in: number
   /** Why this channel's switch can't go on, '' when it can. */
   cannot: string
-  /** What it is doing, and when it tries again (0: no time). */
-  doing: { text: string; at: number }
+  /** What it is doing, when it tries again (0: no time), and the campaign it is about. */
+  doing: { text: string; at: number; campaign?: string; address?: string }
   happened: CliptoEvent[]
 }
 

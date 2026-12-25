@@ -71,7 +71,7 @@ export type Answer = { ok: true; result: Record<string, unknown> } | { ok: false
  *  needs its own. */
 export const LIMITS: Readonly<Record<string, number>> = {
   try: 40,
-  sign_in: 30,
+  sign_in: 60,
   check_sign_in: 75,
   read: 75,
   join: 90,
@@ -764,7 +764,9 @@ export class CampaignBrowser {
         if (still === '') return { state: 'in', text: '' }
         const ready = (await form.dialog.evaluateHandle(firstButton, this.site.words.submit)).asElement() !== null
         const fresh = (await wordsOf()).filter((line) => !before.has(line))
-        if (ready && fresh.length) return { state: 'refused', text: fresh.join(' ').slice(0, 300) }
+        // A form that closed while its words were read gives them in other lines: that is no reason, it went in.
+        const open = (await form.dialog.isVisible()) && (await form.box.inputValue({ timeout: 1000 })) !== ''
+        if (open && ready && fresh.length) return { state: 'refused', text: fresh.join(' ').slice(0, 300) }
       }
     } catch {
       // It was pressed: whatever went wrong after that is not a "no".

@@ -855,4 +855,4 @@ def test_a_link_that_waits_says_why_in_the_list(rig, tmp_path):
     from server.clipto_page import Page
 
     shown = Page(None, tmp_path, bridge=None, look=None, broadcaster=None, port=8765).happened(StateDB(tmp_path / "state.db"), 1)
-    assert [(e["what"], e["detail"], e["url"]) for e in shown if e["what"] == "waiting"] == [("waiting", "Link your YouTube account on Vyro", url)]
+    assert [(e["what"], e["detail"], e["url"]) for e in shown if e["what"] == "waits"] == [("waits", "Link your YouTube account on Vyro", url)]
