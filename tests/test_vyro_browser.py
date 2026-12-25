@@ -370,7 +370,7 @@ def test_what_the_form_says_is_only_taken_when_it_is_plain(tmp_path):
         return json.loads(subprocess.run(["node", "-e", script], check=True, capture_output=True, text=True, encoding="utf-8").stdout)
 
     said = {**dict.fromkeys([*YESES, "Your post was submitted.", "Your link was added.", "Submitted"], "in"),
-            **dict.fromkeys(UNSURE[:3], "unknown"),
+            **dict.fromkeys([*UNSURE[:3], "Your post was added to drafts."], "unknown"),
             **{PROBLEMS[k]: v for k, v in (("already", "already"), ("platform", "refused"), ("not_allowed", "refused"), ("profile", "refused"),
                ("blocker", "refused"), ("wrong_account", "account"), ("limit", "limit"), ("limit_new", "limit"), ("process", "again"),
                ("locked", "closed"))},

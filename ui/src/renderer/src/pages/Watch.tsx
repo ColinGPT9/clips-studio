@@ -739,6 +739,7 @@ export default function Watch({
       {cliptoWatch && !cliptoWatch.clipto && (
         <CliptoBox
           watch={cliptoWatch}
+          watching={status?.enabled !== false}
           onClose={() => setCliptoFor(null)}
           onOn={() => {
             setCliptoFor(null)

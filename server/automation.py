@@ -1150,8 +1150,10 @@ class ChannelWatcher(threading.Thread):
                 break  # nothing else fits either
             self._tag_creator(d, watch, item["video_id"], title)
             # The watch is the user's go-ahead for its own videos, not for
-            # anything else they staged and have not started.
-            queue.start_if_alone(d, job_id)
+            # anything else they staged and have not started. Nor does it undo
+            # a Stop that is still under way.
+            if item["requested"] or not queue.stopping(d):
+                queue.start_if_alone(d, job_id)
             d.set_watch_item(item["id"], state="queued", job_id=job_id, reason="")
             self._say(f"Queued {_quoted(title)} for clipping", "queued", item["url"])
             queued_any = True
@@ -1449,7 +1451,8 @@ class ChannelWatcher(threading.Thread):
                 continue
             if queue.retry(d, item["job_id"]) is None:
                 continue
-            queue.start_if_alone(d, item["job_id"])
+            if item["requested"] or not queue.stopping(d):
+                queue.start_if_alone(d, item["job_id"])
             if item["clipto_state"] == "campaign":
                 from server import clipto
 

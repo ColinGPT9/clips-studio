@@ -286,6 +286,32 @@ def test_one_the_person_joined_themselves_goes_on(desk):
     assert desk.item()["clipto_state"] == "campaign" and desk.sites.joins == []
 
 
+def test_a_robot_check_before_the_page_is_named(desk):
+    """The site shows a robot check instead of the campaign's own page."""
+    one = desk.sites.add(moonpetal(page="robot"))
+    desk.post()
+    desk.round(16 * 60)
+    line = desk.run(lambda d: clipto.doing(d, d.get_watch(desk.watch), desk.now))
+    assert line["text"] == clipto.ROBOT_PAGE and line["at"] > desk.now
+    assert line["campaign"] == "Moonpetal Clipping Campaign" and line["address"].endswith(one["uuid"])
+    one["page"] = ""
+    desk.round(HOUR)
+    assert desk.item()["clipto_state"] == "campaign" and desk.sites.joins == [one["uuid"]]
+
+
+def test_joining_that_asks_for_more_says_that_the_person_can(desk):
+    one = desk.sites.add(moonpetal())
+    desk.browser.fail = {"join": "changed"}
+    desk.post()
+    desk.until(5 * HOUR, every=600)
+    line = desk.run(lambda d: clipto.doing(d, d.get_watch(desk.watch), desk.now))
+    assert line["text"] == clipto.NOT_JOINED and line["campaign"] == "Moonpetal Clipping Campaign"
+    assert desk.browser.asked.count("join") == clipto.JOINS_A_DAY       # and the line stays when no more tries are left
+    desk.sites.joined.add(one["uuid"])
+    desk.round(HOUR)
+    assert desk.item()["clipto_state"] == "campaign" and desk.sites.joins == []
+
+
 def test_a_page_read_wrong_once_does_not_end_it(desk):
     """One "signed out" that wasn't true: found out without a person."""
     desk.sites.add(moonpetal())

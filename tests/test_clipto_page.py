@@ -198,6 +198,15 @@ def test_another_browser_is_started_once_and_sign_in_does_not_wait_for_the_box(w
     assert "await check()" not in pick[:pick.index("/>")] and "void check()" in pick[:pick.index("/>")]
 
 
+def test_the_box_asks_until_the_picked_browser_was_looked_at():
+    """Going back while the other browser still starts: the check of this one
+    comes after that, later than the box's own try."""
+    box = FILES[1].read_text(encoding="utf-8")
+    # One site is enough to be signed in, and Vyro's window can still be open.
+    assert "const waiting = status !== null && (status.window_open || !status.signed_in)" in box
+    assert "seen?.browser === fresh.browser ? fresh : seen" in box
+
+
 def test_the_press_waits_for_a_first_start_that_is_running(world):
     waits = []
     call = world.desktop.call
@@ -224,7 +233,7 @@ def test_a_chosen_browser_that_was_uninstalled(world):
     assert world.db.clipto_browser() == "chrome" and world.db.clipto_signin()["site"] == "ok"  # only looked at
     world.desktop.knows["msedge"] = True
     world.ask("POST", "/clipto/sign-in")
-    assert world.desktop.done("sign_in")[0][0] == "msedge" and world.db.clipto_browser() == "msedge"
+    assert world.desktop.done("sign_in")[-1][0] == "msedge" and world.db.clipto_browser() == "msedge"
     world.desktop.pc["signin_open"] = False
     assert _until(lambda: world.ask("GET", "/clipto/status")["signed_in"])
     world.desktop.pc.update(here=False, installed={"chrome": False, "msedge": False})
@@ -261,6 +270,19 @@ def _person_agrees(world, address, choose="write"):
     return world.http.get(back.split("8765", 1)[1])
 
 
+def _closed(world):
+    looks = len(world.desktop.done("check_sign_in"))
+    world.desktop.pc["signin_open"] = False
+    assert _until(lambda: len(world.desktop.done("check_sign_in")) > looks and not world.ask("GET", "/clipto/status")["window_open"])
+
+
+def _connected(world):
+    """The person let Clips Kitty connect, and closed the window."""
+    world.ask("POST", "/clipto/sign-in")
+    assert _person_agrees(world, world.desktop.done("sign_in")[0][1]["address"]).status_code == 200
+    _closed(world)
+
+
 def test_one_window_two_stops(world):
     world.desktop.knows["msedge"] = True
     said = world.ask("POST", "/clipto/sign-in")
@@ -279,42 +301,41 @@ def test_one_window_two_stops(world):
     assert not any(token in text for token in [*world.cr.access, *world.cr.refresh])
 
 
-def _connected(world):
-    """The connection alone is there, and the site has signed the person out."""
-    world.ask("POST", "/clipto/sign-in")
-    _person_agrees(world, world.desktop.done("sign_in")[0][1]["address"])
-    world.desktop.pc["signin_open"] = False
-    assert _until(lambda: not world.ask("GET", "/clipto/status")["window_open"])
-    world.desktop.jobs.clear()
-    assert world.db.clipto_signin()["api"] == "ok"
-
-
-def test_both_halves_that_ran_out_are_renewed_in_one_go(world):
-    """The connection's end shows only when it is used, so it is before the window opens."""
-    _connected(world)
-    world.db.set_clipto_signin("site", "ended")
-    world.cr.end_connections()
-    world.ask("POST", "/clipto/sign-in")
-    [(_browser, args)] = world.desktop.done("sign_in")
-    assert "/oauth2/authorize?" in args["address"]
-    world.desktop.knows["msedge"] = True
-    _person_agrees(world, args["address"])
-    world.desktop.pc["signin_open"] = False
-    assert _until(lambda: world.ask("GET", "/clipto/status")["signed_in"])
-
-
 def test_the_missing_half_is_asked_alone(world):
     _connected(world)
-    world.ask("POST", "/clipto/sign-in")
-    assert world.desktop.done("sign_in")[0][1]["address"] == world.sites.cr_url
-    world.desktop.pc["signin_open"] = False
-    assert _until(lambda: world.desktop.done("check_sign_in") and not world.ask("GET", "/clipto/status")["window_open"])
     assert not world.ask("GET", "/clipto/status")["signed_in"]     # closed without signing in
+    world.ask("POST", "/clipto/sign-in")
+    assert world.desktop.done("sign_in")[1][1]["address"] == world.sites.cr_url
+    _closed(world)
     world.db.set_clipto_signin("site", "ok")
     world.db.set_clipto_signin("api", "ended")
     assert world.ask("GET", "/clipto/status")["signed_out"]
     world.ask("POST", "/clipto/sign-in")
-    assert "/oauth2/authorize?" in world.desktop.done("sign_in")[1][1]["address"]
+    assert "/oauth2/authorize?" in world.desktop.done("sign_in")[2][1]["address"]
+
+
+def test_both_halves_that_ran_out_take_one_window(world):
+    """Only the site's half was known to be over. The other one came out at the
+    next link, with nobody there."""
+    _connected(world)
+    world.cr.end_connections()
+    world.cr.expire_tokens()
+    world.db.set_clipto_signin("site", "ended")
+    assert world.ask("GET", "/clipto/status")["signin"] == {"site": "ended", "api": "ok"}
+    world.desktop.knows["msedge"] = True
+    world.ask("POST", "/clipto/sign-in")
+    address = world.desktop.done("sign_in")[1][1]["address"]
+    assert "/oauth2/authorize?" in address
+    assert f"url={world.sites.cr_url}" in _person_agrees(world, address).text       # and on to the site
+    _closed(world)
+    assert world.ask("GET", "/clipto/status")["signed_in"]
+
+
+def test_the_site_that_cant_be_asked_does_not_end_the_connection(world, monkeypatch):
+    _connected(world)
+    monkeypatch.setenv("CLIPS_KITTY_TEST_CR_MCP_URL", "http://127.0.0.1:9")
+    world.ask("POST", "/clipto/sign-in")
+    assert world.db.clipto_signin()["api"] == "ok" and world.desktop.done("sign_in")[1][1]["address"] == world.sites.cr_url
 
 
 @pytest.mark.parametrize("choose, words", [("read", "choose Read and write"), ("deny", "nothing changed")])
@@ -368,20 +389,26 @@ def test_what_has_to_be_there_first(world):
     assert world.ask("PUT", "/watches/99/clipto", on, 404)
 
 
-def test_the_one_ok_starts_watching_but_no_other_channel(world):
+def test_the_one_ok_starts_watching_also_beside_other_channels(world):
+    """A new install: nothing is watched yet, and an ordinary channel was
+    added first. It used to stay "paused" then, and nothing was ever clipped."""
     from server import automation
 
     world.woop()
     world.signed_in()
-    mine = world.watch()
+    world.watch("Other")
+    mine = world.watch(enabled=0)
     on = {"on": True, "agreed": True}
-    other = world.watch("Other")
+    assert not automation.is_enabled(world.db)
+    world.ask("PUT", f"/watches/{mine}/clipto", {"without": "normal"})
+    assert not automation.is_enabled(world.db)          # only the one OK does it
     world.ask("PUT", f"/watches/{mine}/clipto", on)
-    assert not automation.is_enabled(world.db)          # "Other" stands still, and stays so
-    world.db.set_watch(other, enabled=0)
-    world.ask("PUT", f"/watches/{mine}/clipto", {"on": False})
-    world.ask("PUT", f"/watches/{mine}/clipto", on)
-    assert automation.is_enabled(world.db)
+    assert automation.is_enabled(world.db) and world.db.get_watch(mine)["enabled"] and world.watcher.woken
+    # The box says so before the OK, in both places that open it.
+    box = FILES[1].read_text(encoding="utf-8")
+    assert "{!watching && (" in box and "switch on 'Watch channels'. Other channels on this page" in box
+    assert "watching={automation.enabled}" in FILES[0].read_text(encoding="utf-8")
+    assert "watching={status?.enabled !== false}" in (UI / "pages" / "Watch.tsx").read_text(encoding="utf-8")
 
 
 def test_every_route_needs_the_desktop_app(world):

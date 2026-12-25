@@ -328,6 +328,15 @@ def _revoke(http, client_id: str, token: str) -> None:
         print("  Content Rewards couldn't be told that Clips Kitty signed out.")
 
 
+def look(db, data_dir, http, *, now: float) -> None:
+    """Whether the connection still holds, asked while the person is there to
+    sign in again. When it is over, set_clipto_signin has it afterwards."""
+    try:
+        call(db, data_dir, http, "get_me", {}, now=now)
+    except ApiError:
+        pass        # over and written down, or it can't be told now
+
+
 def sign_out(db, data_dir, http) -> None:
     """Forget the connection here, whatever their server says to it."""
     with _TOKENS_LOCK:

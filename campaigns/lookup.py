@@ -118,7 +118,7 @@ class Answer:
     state: str
     reason: str = ""
     site: str = CONTENT_REWARDS     # whose page is in the way
-    late: Found | None = None       # and the campaign it is, when that is one of Vyro's
+    late: Found | None = None       # and the campaign it is, when it is about one
     fits: list[Found] = field(default_factory=list)
     skipped: list[Found] = field(default_factory=list)
 
@@ -329,6 +329,8 @@ class Lookup:
                     one.reason = e.why
                 else:
                     one.missing = e.why
+                    one.name = one.name or next((r["name"] for r in d.clipto_pages(CONTENT_REWARDS)
+                                                 if r["address"] == sites.campaign_address(uuid)), "")
                 continue
             one.match = match.decide(who, one.campaign, one.reach, row["brand"] if row else "", llm)
         found = [one for one in found if one.match.sure != "no" or one.reason or one.missing]
@@ -356,8 +358,7 @@ class Lookup:
         if fits:
             return Answer("campaign", fits=fits, skipped=skipped)
         if late := next((one for one in found if one.missing), None):
-            site = sites.site_of(late.uuid)
-            return Answer("later", late.missing, site, late if site == VYRO else None, skipped=skipped)
+            return Answer("later", late.missing, sites.site_of(late.uuid), late, skipped=skipped)
         if waits := self._behind(d):
             return Answer("later", waits, CONTENT_REWARDS if CONTENT_REWARDS in sites.used(d.clipto_signin()) else VYRO, skipped=skipped)
         return Answer("none", skipped[0].reason if skipped else "none", skipped=skipped)
