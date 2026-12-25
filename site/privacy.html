@@ -6,7 +6,7 @@
     <title>Privacy policy | Clips Kitty</title>
     <meta
       name="description"
-      content="Clips Kitty processes your video entirely on your own PC. There is no telemetry, no account, and nothing is uploaded unless you press a button that says so. Full privacy policy."
+      content="Clips Kitty processes your video on your own PC. There is no telemetry and no account with us, and nothing is uploaded unless you publish it or switch on something that does. Full privacy policy."
     />
     <link rel="canonical" href="https://colingpt9.github.io/clips-studio/privacy.html" />
     <link rel="icon" href="assets/mascot.png" />
@@ -58,14 +58,15 @@
           <span class="eyebrow">Privacy policy</span>
           <h1>Clips Kitty does not collect anything about you</h1>
           <p class="lead">
-            No telemetry, no analytics, and nothing about you sent anywhere. The app does check
-            two plain files on its own, for an app update and for new pipelines, and you can
-            switch either off. Your video is processed on your own computer, and the only way any of it leaves is if you
-            press publish, either to your own YouTube channel or through a publishing
-            service you have connected. This page explains exactly what is stored, what can
-            leave your machine, and what triggers it.
+            No telemetry, no analytics, and nothing about you sent anywhere. The app looks at
+            two plain files on its own: one for an app update and one for new pipelines. Your
+            video is processed on your own computer, and it only leaves if you publish it, or if
+            you switch on something that sends it: a watched channel or folder that posts by
+            itself, Clipto Mining, online transcription, or rendering on a second PC of yours.
+            This page explains exactly what is stored, what can leave your machine, and what
+            triggers it.
           </p>
-          <p><strong>Last updated:</strong> 8 October 2026</p>
+          <p><strong>Last updated:</strong> 25 December 2026</p>
         </div>
       </div>
 
@@ -74,11 +75,11 @@
           <h2>The short version</h2>
           <ul>
             <li><strong>No telemetry.</strong> The app reports nothing back. There is no usage tracking, no crash reporting, and no analytics of any kind inside Clips Kitty.</li>
-            <li><strong>No account with us.</strong> There is nothing to sign up for, and no Clips Kitty server to sign in to. The optional sign-ins are to <em>your own</em> accounts: YouTube, which goes straight to Google, a publishing service if you choose to use one, a clipping campaign site if you turn on Clipto Mining, and your ChatGPT plan, which goes straight to OpenAI.</li>
-            <li><strong>Your video never leaves your PC unless you publish it.</strong> Transcription, scoring, face tracking, subtitles and rendering all run locally, on your own hardware, by default. Both ways of publishing are off by default and described below.</li>
+            <li><strong>No account with us.</strong> There is nothing to sign up for, and no Clips Kitty server to sign in to. The optional sign-ins are to <em>your own</em> accounts: YouTube, which goes straight to Google, a publishing service if you choose to use one, Twitch or Discord if you connect them, a clipping campaign site if you turn on Clipto Mining, OpenRouter for online AI, and your ChatGPT plan, which goes straight to OpenAI.</li>
+            <li><strong>Your video stays on your PC unless you send it out.</strong> Transcription, scoring, face tracking, subtitles and rendering all run locally, on your own hardware, by default. A clip leaves when you publish it, or when a channel or folder you set to post by itself, or Clipto Mining, does it for you. Online transcription sends the video's sound, and remote rendering sends parts of the video to a second PC of yours. All of these are off by default and described below.</li>
             <li><strong>The AI runs locally too, by default.</strong> The language model runs on your machine through Ollama. Your transcript is not sent to OpenAI, Google, Anthropic or anyone else, unless you choose one of them yourself, with your own API key, for a PC that cannot run the AI (described below).</li>
-            <li><strong>Seven things reach the internet because you asked for them:</strong> downloading a video, downloading an AI model, publishing a clip to your own YouTube channel, publishing a clip through a social publishing service, joining clipping campaigns with Clipto Mining, using a cloud AI provider with your own key or your own ChatGPT plan, and using ElevenLabs or OpenRouter voices with your own key. The last five only happen if you switch them on.</li>
-            <li><strong>Two plain file checks run on their own:</strong> one for a newer version of the app, and one for new pipelines in the Marketplace. Neither sends anything about you, and each can be switched off (described below).</li>
+            <li><strong>Some things reach the internet because you asked for them:</strong> downloading a video, watching a channel for new ones, downloading an AI model, a voice, a pipeline or an animation, publishing a clip to your own YouTube channel or through a social publishing service, joining clipping campaigns with Clipto Mining, Twitch and Discord, a cloud AI provider with your own key or your own ChatGPT plan, and ElevenLabs or OpenRouter voices with your own key. Publishing, and everything after it in this list, is off until you switch it on.</li>
+            <li><strong>Two plain file checks run on their own:</strong> one for a newer version of the app, and one for new pipelines in the Marketplace. Neither sends anything about you, and the check for new pipelines can be switched off (described below).</li>
           </ul>
         </div>
       </section>
@@ -87,7 +88,8 @@
         <div class="wrap">
           <h2>What is stored, and where</h2>
           <p>
-            Everything Clips Kitty creates stays in one folder on your own computer:
+            Clips Kitty keeps its files in one folder on your own computer, unless you pick
+            another one in Settings:
           </p>
           <p><code>%LOCALAPPDATA%\Clips Studio</code></p>
           <ul>
@@ -97,9 +99,16 @@
             <li>The AI models you downloaded</li>
           </ul>
           <p>
-            None of this is synced, backed up or transmitted. Uninstalling the app deliberately
-            leaves the folder in place, because it holds your footage; delete it yourself if you
-            want it gone.
+            Clips you export go to your export folder. The window's own settings, the editor's
+            settings and the browser sign-in for Clipto Mining are kept outside this folder, in
+            your Windows user folder. None of this is synced, backed up or transmitted.
+          </p>
+          <p>
+            If you installed Clips Kitty with its setup program, uninstalling it leaves the
+            folder in place, because it holds your footage; delete it yourself if you want it
+            gone. <strong>The Microsoft Store version is different:</strong> Windows deletes the
+            folder together with the app. Copy out what you want to keep first, or move your
+            files to a folder of your own in Settings.
           </p>
         </div>
       </section>
@@ -109,13 +118,17 @@
           <h2>When Clips Kitty uses the network</h2>
           <h3>Because you asked it to</h3>
           <ul>
-            <li><strong>Downloading a video.</strong> Pasting a YouTube, Twitch or Kick link fetches that video from that platform. Your request goes to them, subject to their own privacy policies, exactly as if you had opened the page in a browser.</li>
-            <li><strong>Downloading an AI model.</strong> Choosing a model fetches it from the Ollama library. That is a file download; nothing about you is sent with it.</li>
+            <li><strong>Downloading a video.</strong> Pasting a YouTube, Twitch or Kick link fetches that video from that platform, with what the platform shows everyone about it, such as its title, the chat of a Twitch stream, or the parts of a YouTube video people replay most. Your request goes to them, subject to their own privacy policies, exactly as if you had opened the page in a browser.</li>
+            <li><strong>Watching channels.</strong> While Watched channels is on, YouTube, Twitch or Kick is asked every 15 minutes whether the channels you added have something new, and new videos are downloaded in the same way.</li>
+            <li><strong>Your YouTube cookies, if you add them.</strong> Settings &rarr; Advanced settings can use your YouTube sign-in for videos YouTube otherwise refuses to give out. This is off by default. YouTube then sees the download as yours; the sign-in goes to nobody else.</li>
+            <li><strong>Downloading an AI model or a voice.</strong> Setup downloads the language model, and choosing another one fetches it, from the Ollama library. The speech model for AMD and Intel cards, voices for other languages, and models the editor asks for come from Hugging Face or GitHub. These are file downloads; nothing about you is sent with them.</li>
+            <li><strong>Installing a pipeline.</strong> It is downloaded from GitHub, and the models it uses from the place its page names. A pipeline is a program of its own and can use the internet itself. The install screen shows what its developer says it connects to and sends.</li>
+            <li><strong>Animations and sounds from the web.</strong> The built-in animations need no download. HyperFrames' online list, its previews and the animations you pick from it come from GitHub, from HeyGen, who make HyperFrames, and for some fonts from Google Fonts. The editor's list of free sounds comes from GitHub when you ask for it. Nothing about you or your video is sent.</li>
           </ul>
 
-          <h3>On its own, and you can switch it off</h3>
+          <h3>On its own</h3>
           <ul>
-            <li><strong>Checking for updates.</strong> The desktop app asks a static file on Hugging Face whether a newer version exists. This is a plain file fetch with no identifier attached, and it can be turned off in Settings. Copies installed from the Microsoft Store ask Microsoft's Store catalog instead which version the Store offers, when the app starts and when you press Check for updates: one plain request that carries the app's Store ID and nothing about you or your computer. The Store itself downloads and installs the update.</li>
+            <li><strong>Checking for updates.</strong> The desktop app asks a static file on Hugging Face whether a newer version exists. This is a plain file fetch with no identifier attached. It happens each time the app starts, and nothing is downloaded or installed unless you ask for it. Copies installed from the Microsoft Store ask Microsoft's Store catalog instead which version the Store offers, when the app starts and when you press Check for updates: one plain request that carries the app's Store ID and nothing about you or your computer. The Store itself downloads and installs the update.</li>
             <li><strong>Checking for new pipelines.</strong> When you open the Marketplace, or start Clips Kitty with a pipeline installed, and the app's copy of the list of pipelines is more than a day old, the app downloads Clips Kitty's current list: one file from raw.githubusercontent.com, where GitHub serves the files of Clips Kitty's public code. It brings new pipelines and warnings about pipelines found to be harmful. This is a plain file fetch with no identifier attached; nothing about what you browse, search or have installed is sent. It can be switched off at the bottom of the Marketplace's Browse tab, and the Check for new pipelines button there fetches the list when you press it.</li>
           </ul>
 
@@ -171,7 +184,8 @@
               the YouTube token, and it is write-only in the app: once saved, it is never
               displayed back.</li>
             <li><strong>Nothing is sent until you press Publish</strong>, or until a watched
-              channel that publishes automatically, or has Clipto Mining on, has new clips, and
+              channel or folder that publishes automatically, or a channel with Clipto Mining on,
+              has new clips, and
               the feature makes no network calls at all while it is switched off.</li>
             <li><strong>Their policy applies to what you send.</strong> Once a clip is with
               the service it is subject to that company's privacy policy and terms, and
@@ -196,16 +210,55 @@
               WoopSocial account as described above, also when the channel is set to ask before
               it posts.</li>
             <li><strong>What the campaign site gets</strong>, from your own account there: that you
-              join a campaign, and the public link of each clip posted for it. The site is Content Rewards, and it is only used once you sign in to it.
-              The site's own policy applies to that.</li>
+              join a campaign, and the public link of each clip posted for it. The site is Content Rewards, and both only happen
+              once you have signed in to it. The site's own policy applies to that.</li>
             <li><strong>You sign in yourself</strong>, in a Chrome or Edge window with a profile of
               its own, apart from your normal browser. Clips Kitty never sees your password. The
               sign-in stays on your PC, and the connection to Content Rewards is stored the same
               way as your keys.</li>
-            <li><strong>No site is told which channels you watch.</strong> The sites' public lists
-              of campaigns are searched on your PC. When a creator's name is written differently
+            <li><strong>No site is told which channels you watch.</strong> The public lists of
+              campaigns, on Content Rewards and on Reach's site (reachclipping.com), are read
+              when you look for a campaign or a new video is checked, also without a sign-in.
+              They are searched on your PC. When a creator's name is written differently
               there, the AI you use for your clips compares the names.</li>
           </ul>
+
+          <h3>Only if you connect Twitch</h3>
+          <p>
+            Settings &rarr; Connected accounts can sign in to your own Twitch account, for your
+            channel's streams and for pipelines you allow to use it. This is <strong>off by
+            default</strong>.
+          </p>
+          <ul>
+            <li><strong>You sign in on Twitch's own page</strong>, and tick yourself what Clips
+              Kitty may do there, such as reading chat or making clips. Nothing is ticked to
+              start with.</li>
+            <li><strong>It goes straight to Twitch</strong>, from your PC. The sign-in is stored
+              the same way as your keys, and no pipeline ever gets it.</li>
+          </ul>
+
+          <h3>Only if you connect Discord</h3>
+          <p>
+            Settings &rarr; Discord can post the link of a clip once it is out, and Clip updates
+            can ask you on Discord whether a clip may go out. Both are <strong>off by
+            default</strong>.
+          </p>
+          <ul>
+            <li><strong>What is sent:</strong> the clip's title and its public link, to the channel
+              you picked, and for Clip updates a short message about your clips through a Discord
+              bot of your own. No video or picture is sent.</li>
+            <li><strong>What Clips Kitty reads there:</strong> your Discord name, the servers you
+              are in, and, with Clip updates on, the messages in the channel you picked, to see your
+              answers.</li>
+          </ul>
+
+          <h3>Only if you connect an AI app</h3>
+          <p>
+            Settings &rarr; AI &rarr; Connect AI apps lets an AI app on your PC, such as Claude or
+            Gemini, work with Clips Kitty. The app talks to Clips Kitty on your PC only. What it
+            reads there, such as titles, transcripts and captions, goes on to the company behind
+            that AI app, under its own policy.
+          </p>
 
           <h3>Only if you choose cloud AI on your own account</h3>
           <p>
@@ -219,7 +272,8 @@
               transcript text of the video and the app's instructions for picking clips,
               writing titles, translating or answering the assistant. For online
               transcription, the video's audio, in short parts. The video picture is never
-              sent.</li>
+              sent, and neither is what you say into AI Chat's microphone: your PC turns that
+              into text itself.</li>
             <li><strong>It goes straight to the provider you chose.</strong> From your PC to
               them, with your key. There is no Clips Kitty server in between, no Clips Kitty
               key, and no Clips Kitty account; the provider bills you directly for what you
@@ -306,8 +360,8 @@
           <h3>Only if you submit a report</h3>
           <p>
             The in-app Feedback Hub can file a bug report for you, so you do not need a GitHub
-            account. Nothing is sent until you press Submit, and the exact contents are shown to
-            you first.
+            account. Nothing is sent until you press Submit, and "See exactly what will be shared"
+            shows you the technical details first.
           </p>
           <p>A report contains what someone needs to reproduce the problem:</p>
           <ul>
@@ -350,7 +404,9 @@
             your own YouTube channel. It is switched off, it is not part of the desktop app, and
             it does nothing unless you create your own Google Cloud credentials and place them in
             the config folder. If you do, the resulting authorisation token is stored on your
-            machine and used only to upload to your channel. It is never sent to us. There is no
+            machine and used only to upload to your channel and, for videos of your own, to read
+            from YouTube Analytics where viewers kept watching, which helps pick the clips. It is
+            never sent to us. There is no
             "us" to send it to, since Clips Kitty has no server.
           </p>
         </div>
