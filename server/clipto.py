@@ -419,8 +419,9 @@ class _Later(Exception):
     """It can't be told or done now. `site`: whose page it is about. `every`:
     no other campaign fares better; `all_there`: no other of that site."""
 
-    def __init__(self, why: str, site: str = sites.CONTENT_REWARDS, *, every: bool = False, all_there: bool = False):
+    def __init__(self, why: str, site: str = sites.CONTENT_REWARDS, *, every: bool = False, all_there: bool = False, pressed: bool = False):
         super().__init__(why)
+        self.pressed = pressed      # Join may have been, and nobody saw what came of it
         self.why, self.site, self.every, self.all_there = sites.about(site, why), site, every, all_there
 
 
@@ -731,7 +732,8 @@ class Runner:
             if row["join_state"] == "joining":      # ended after the press: what showed before it was kept
                 before = facts.get("before")
         else:
-            facts.pop("pressed", None)      # it didn't take
+            if facts.pop("pressed", None):      # it didn't take
+                d.set_campaign(cid, facts=facts)
             now = self.clock()
             tries = [t for t in facts.get("tries") or [] if 0 <= now - t < 86400]
             if len(tries) >= JOINS_A_DAY:
@@ -746,6 +748,11 @@ class Runner:
                 d.set_campaign(cid, join_state="joining", facts=facts)
                 try:
                     self._browser(d, "join", one)
+                except _Later as e:
+                    if not e.pressed:
+                        facts.pop("pressed")
+                        d.set_campaign(cid, facts=facts)
+                    raise
                 except _Shut as e:
                     return self._refuse(d, cid, e.why, join_state="" if e.why == "none" else "refused")
                 try:
@@ -816,7 +823,7 @@ class Runner:
             # Join may have been pressed: this one is read again before another is tried.
             pressed = job == "join" and e.reason in ("timeout", "crashed")
             raise _Later(LOOKING if e.reason == "busy" else _BROWSER_SAYS.get(e.reason, UNREACHABLE), site,
-                         every=pressed or e.reason in _EVERY_CAMPAIGN, all_there=e.reason in _EVERY_OF_SITE) from None
+                         every=pressed or e.reason in _EVERY_CAMPAIGN, all_there=e.reason in _EVERY_OF_SITE, pressed=pressed) from None
 
     # ---- not now, or not at all ------------------------------------------------------------------------
 
