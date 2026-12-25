@@ -95,6 +95,9 @@ _EVERY_CAMPAIGN = frozenset({"signin_open", "no_browser", "blocked", "no_app", "
 _EVERY_OF_SITE = frozenset({"signed_out", "offline"})
 _SOON = frozenset({WINDOW_OPEN, NO_BROWSER, SIGNED_OUT, sites.about(VYRO, SIGNED_OUT), LOOKING})
 
+_CHECKED = frozenset(sites.about(site, text) for site in sites.NAMES for text in (ROBOT, ROBOT_PAGE))
+_NOT_JOINED = frozenset(sites.about(site, NOT_JOINED) for site in sites.NAMES)
+
 #: Said of one campaign's page, which the fold then names and opens.
 _ITS_PAGE = frozenset(sites.about(site, text) for site in sites.NAMES for text in (ROBOT, ROBOT_PAGE, CHANGED, NOT_JOINED))
 
@@ -359,12 +362,32 @@ def stop_these(d: StateDB, watch) -> None:
     d.set_watch(watch["id"], clipto_stopping=2)
 
 
-def doing(d: StateDB, watch, now: float) -> dict:
+def _rest(d: StateDB, item, watch, why: str, now: float, bridge) -> float:
+    """For how many seconds the campaign a video waits for isn't tried,
+    whatever is looked at before: after a robot check, after three joins, and
+    while Vyro's day is full. 0 when the next look tries it."""
+    row = d.get_campaign(item["clipto_campaign_id"]) if item["clipto_campaign_id"] else None
+    if row is None:
+        return 0.0
+    if why in _CHECKED and bridge is not None:
+        return bridge.rest_left(row["site"], row["site_id"])
+    if why in _NOT_JOINED:
+        tries = [t for t in _facts(row).get("tries") or [] if 0 <= now - t < 86400]
+        return min(tries[-JOINS_A_DAY:]) + 86400 - now if len(tries) >= JOINS_A_DAY else 0.0
+    if why == clipto_vyro.FULL_TODAY:
+        return clipto_vyro.room_in(d, row, now, automation.publish_settings(watch).platforms, item["id"])
+    return 0.0
+
+
+def doing(d: StateDB, watch, now: float, bridge=None) -> dict:
     """The fold's one line: {"text", "at"}: `at` is when it tries again, 0 for
     no time. {"campaign", "address"} too when it is about one campaign's page."""
     for item in d.watch_items(watch_id=watch["id"], limit=50):
         if item["state"] == "waiting" and item["clipto_state"] == "looking":
             at = item["clipto_next_at"] if _not_yet(item["clipto_next_at"], now, AGAIN_S[-1]) else 0
+            if (left := _rest(d, item, watch, item["clipto_note"], now, bridge)) > max(0.0, at - now):
+                # A look before then doesn't try it. With "Post normally" the video may not wait that long.
+                at = 0 if watch["clipto_without"] == "normal" and left > WAITS_S["normal"] else now + left
             row = d.get_campaign(item["clipto_campaign_id"]) if item["clipto_note"] in _ITS_PAGE else None
             page = {"campaign": row["name"], "address": sites.campaign_address(row["site_id"])} if row is not None else {}
             return {"text": item["clipto_note"] or LOOKING, "at": at, **page}
@@ -803,6 +826,8 @@ class Runner:
             self._no_campaign(d, item, why if why in (clipto_vyro.FULL, clipto_vyro.FULL_TODAY) else sites.about(late.site, TOO_LONG))
             return
         after = SOON_S if why in _SOON else AGAIN_S[min(w.tries, len(AGAIN_S) - 1)]
+        if left := _rest(d, d.get_watch_item(item["id"]), watch, why, now, self.home.bridge):
+            after = min(after, left + 1)        # when the rest is over, not up to an hour later
         w.tries, w.last = w.tries + (why not in _SOON or not w.tries), now
         self._note(d, item, why, now + after)
 

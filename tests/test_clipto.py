@@ -20,6 +20,7 @@ from fakes.campaign_sites_standin import CampaignSites, campaign
 
 from core import queue
 from server import automation, clipto, woopsocial_service
+from server.clipto_bridge import Bridge, BrowserError
 from sources.channel_feed import NewSourceVideo, Readiness
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -310,6 +311,78 @@ def test_joining_that_asks_for_more_says_that_the_person_can(desk):
     desk.sites.joined.add(one["uuid"])
     desk.round(HOUR)
     assert desk.item()["clipto_state"] == "campaign" and desk.sites.joins == []
+
+
+def _line(desk) -> dict:
+    return desk.run(lambda d: clipto.doing(d, d.get_watch(desk.watch), desk.now, desk.browser))
+
+
+def _rests(desk):
+    """After a robot check the browser rests, by the real rule and the test's clock."""
+    rests, call = Bridge(clock=lambda: desk.now), desk.browser.call
+
+    def asked(job, browser, /, *, wait=0.0, uuid="", **more):
+        if rests._rests("content_rewards", uuid):
+            raise BrowserError("resting")
+        try:
+            return call(job, browser, wait=wait, uuid=uuid, **more)
+        except BrowserError as e:
+            if e.reason == "robot_check":
+                rests._checked("content_rewards", uuid)
+            raise
+
+    desk.browser.call, desk.browser.rest_left = asked, rests.rest_left
+
+
+@pytest.mark.parametrize("job", ["read", "join"])
+def test_the_time_shown_after_a_robot_check_is_when_it_is_really_tried(desk, job):
+    desk.sites.add(moonpetal())
+    _rests(desk)
+    desk.browser.fail = {job: "robot_check"}
+    desk.post()
+    desk.round(16 * 60)
+    checked, asked = desk.now, len(desk.browser.asked)
+    assert _line(desk)["text"] == clipto.ROBOT and abs(_line(desk)["at"] - (checked + HOUR)) < 5
+    desk.browser.fail = {}
+    while desk.now < checked + HOUR - 60:
+        desk.round(60)
+        assert len(desk.browser.asked) == asked and abs(_line(desk)["at"] - (checked + HOUR)) < 5      # not before, and it says so
+    desk.round(65)      # and not up to an hour after it
+    assert desk.item()["clipto_state"] == "campaign" and len(desk.sites.joins) == 1
+
+
+def test_a_whole_site_that_rests_says_its_own_time(desk):
+    """Two campaigns with a robot check within the hour: six hours."""
+    one = desk.sites.add(moonpetal())
+    desk.browser.rest_left = lambda site, uuid: until - desk.now if uuid == one["uuid"] else 0.0
+    desk.browser.fail = {"read": "resting"}
+    desk.post()
+    desk.now += 16 * 60
+    until = desk.now + 6 * HOUR
+    desk.round()
+    assert abs(_line(desk)["at"] - until) < 5
+    # The video doesn't wait that long on a channel that posts normally: no time is better than a wrong one.
+    desk.set(clipto_without="normal")
+    assert (_line(desk)["text"], _line(desk)["at"]) == (clipto.ROBOT, 0)
+    desk.set(clipto_without="nothing")
+    desk.until(4 * HOUR, every=600)
+    assert abs(_line(desk)["at"] - until) < 5
+
+
+def test_after_three_tries_the_time_is_when_join_is_pressed_again(desk):
+    desk.sites.add(moonpetal())
+    desk.browser.fail = {"join": "changed"}
+    desk.post()
+    desk.round(16 * 60)
+    first = desk.now
+    desk.until(5 * HOUR, every=60)
+    assert desk.browser.asked.count("join") == clipto.JOINS_A_DAY
+    assert _line(desk)["text"] == clipto.NOT_JOINED and abs(_line(desk)["at"] - (first + 24 * HOUR)) < 5
+    desk.browser.fail = {}
+    desk.until(first + 24 * HOUR - 60 - desk.now, every=300)
+    assert desk.sites.joins == []
+    desk.round(65)
+    assert len(desk.sites.joins) == 1
 
 
 def test_a_page_read_wrong_once_does_not_end_it(desk):

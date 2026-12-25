@@ -310,7 +310,7 @@ class Page:
     def doing(self, d: StateDB, watch) -> dict:
         from server import clipto
 
-        return clipto.doing(d, watch, self._clock())
+        return clipto.doing(d, watch, self._clock(), self._bridge)
 
     def happened(self, d: StateDB, watch_id: int) -> list[dict]:
         """The newest things that became of this channel's videos."""
