@@ -51,8 +51,8 @@ and video editor for creators: paste a YouTube, Twitch, or Kick link and it find
 best moments, crops them to 9:16 with the speaker kept centred, burns in word-synced
 captions, and writes titles, descriptions, and hashtags.
 
-No cloud AI by default. No subscription. No per-clip fees. Your footage never leaves
-your computer, unless you publish a clip or set a channel to publish by itself.
+No cloud AI by default. No subscription. No per-clip fees. Your footage stays on your
+computer until you publish a clip or switch on something that sends it.
 
 Local first, cloud when you need it: if your PC is too old to run the AI, a cloud
 provider runs it instead, billed to your own account.
@@ -419,8 +419,9 @@ py scripts/fetch_asd_model.py         # follows whoever is talking, 63 MB
 py scripts/fetch_kokoro.py            # the built-in voice for dubs and voice-overs, 354 MB
 py scripts/fetch_hyperframes.py       # animations; needs Node 22.19 or newer
 py scripts/fetch_voice_model.py       # a second speaker's captions in their own colour
-py scripts/fetch_panns.py             # game sounds
-py scripts/fetch_basketball_model.py  # the ball in basketball
+py scripts/fetch_panns.py             # hears game sounds, such as gunfire
+py scripts/fetch_basketball_model.py  # finds the ball in basketball
+py scripts/fetch_quickjs.py           # only for the YouTube cookies setting, 2 MB
 
 cd ui
 npm install
