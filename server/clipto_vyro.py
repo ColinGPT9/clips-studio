@@ -211,7 +211,10 @@ class _Turn:
             if row["status_reason"] != cl.SIGN_IN:
                 links._say(d, row, cl.SIGN_IN, next_attempt_at=now + cl.SIGNED_OUT_S)
             elif float(row["next_attempt_at"] or 0) <= now:
-                links._apply(d, row, "give_up", status_reason=MAYBE if row["error"] in ASK_FIRST else NO_SIGN_IN)
+                if row["error"] in ASK_FIRST:
+                    self._maybe(row)
+                else:
+                    links._apply(d, row, "give_up", status_reason=NO_SIGN_IN)
             return
         if row["status_reason"] == cl.SIGN_IN:
             links._say(d, row, "", next_attempt_at=now)
@@ -236,7 +239,7 @@ class _Turn:
             return
         if row["error"] in ASK_FIRST:
             if self._since(row) > ROOM_S:       # its list can't be read, and it may be in it
-                links._apply(d, row, "give_up", status_reason=MAYBE)
+                self._maybe(row)
             else:
                 self._list(row)
             return
@@ -436,4 +439,6 @@ class _Turn:
 
     def _maybe(self, row) -> None:
         """Nobody can say, and nothing is pressed again. Later lists may."""
+        if row["status"] == "ready":        # it waited for its next try
+            row = self.links._apply(self.d, self.links._keyed(self.d, row), "send_start")
         self.links._apply(self.d, row, "send_ambiguous", status_reason=MAYBE, next_attempt_at=self.links.clock() + 3600)
