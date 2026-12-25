@@ -107,8 +107,11 @@ HALF_BACK = "The cuts were taken back only in part. Press Ctrl+Z in the editor u
 NOT_MEANT = "They asked for {parts} to go, and this cut is another part. Cut {parts}."
 KEEP_IT = "They want to keep {parts}. Cut only the rest: {rest}."
 NOT_MEANT_PLAIN = 'It wasn\'t clear which part should go, so it wasn\'t cut. Say it with times, like "cut 4 to 9 seconds".'
-# Two looks at the message don't agree on that part: the person says it.
-WHICH_PART = "That cut wasn't made yet. Should {part} go, or everything else?"
+# Two looks at the message don't agree on that part: the person says it, in
+# words that are read right without this line. Asked "should it go, or
+# everything else?", they answered "everything else", and gemma4:e4b took that
+# for the part to go as often as not.
+WHICH_PART = 'That cut wasn\'t made yet. Say "cut {part}" or "keep only {part}".'
 # For the model, when the message only asks or tells something.
 NOT_ASKED = "Not done: they did not ask to change the video. Answer them in plain words and call no editing tool."
 NOT_SECONDS = "from and to are seconds, as plain numbers."
@@ -1166,6 +1169,11 @@ class Edits:
         except No:
             return None
         return (a, min(b, whole), whole) if 0 <= a < min(b, whole) else None
+
+    def moved(self) -> bool:
+        """Whether this reply has cut the video or changed its speed: the times
+        the person sees are other ones now."""
+        return bool(self.window.bends)
 
     def cut_out(self, given: dict) -> tuple[str, dict]:
         """The app's own cutting tool: a split at each end of the stretch

@@ -814,7 +814,8 @@ def chat(turns, call_tool, message="cut the first 3 seconds", editing="the tools
 
     out = agent._exchange([{"role": "system", "content": getattr(editing, "facts", "")}, *history,
                            {"role": "user", "content": message}], [], call_tool, ask, "m", editing=editing,
-                          judge=judge, sort=wants if callable(wants) else lambda text: wants, meant=meant, gone=gone)
+                          judge=judge, sort=wants if callable(wants) else lambda text, before="": wants, meant=meant, gone=gone,
+                          question=agent.last_question(list(history)))
     return out, asked
 
 
@@ -1118,7 +1119,7 @@ def test_a_part_read_the_wrong_way_round_is_asked_about(desk):
     """"Cut everything but the last 5 seconds" was read as the last 5 to cut:
     the model's right cut was refused, and it was told to cut those 5."""
     message, right = "cut everything but the last 5 seconds", ("cut_out", {"to": 15})
-    question = "That cut wasn't made yet. Should the last 5 seconds go, or everything else?"
+    question = 'That cut wasn\'t made yet. Say "cut the last 5 seconds" or "keep only the last 5 seconds".'
     looks = []
 
     def gone(*asked):
@@ -1129,19 +1130,79 @@ def test_a_part_read_the_wrong_way_round_is_asked_about(desk):
     out, asked = chat([say(MUTE), say(right)], edits.call, message=message, meant=lambda *a: (False, [(15, 20)]), gone=gone)
     assert out["reply"] == f"The video's sound is now off.\n{question}" and len(asked) == 2 and pieces(screen) == [(0, 20)]
     assert looks == [(message, "", "the last 5 seconds")] and [agent._refused(s) for s in out["steps"]] == [False, True]
-    # The answer is read with the question, which stays in the chat, and is taken as it is.
+    # The line stays in the chat while it is the last thing said there.
     history = [{"role": "user", "content": message}, {"role": "assistant", "content": f"{out['reply']}\n\nCtrl+Z takes it back.",
                                                       "steps": [{"tool": s["tool"], "ok": not agent._refused(s)} for s in out["steps"]]}]
-    assert agent.fold_edits(history, E) == (history, "") and agent.fold_edits([*history, *history[:1]], E)[1]
+    assert agent.fold_edits(history, E) == (history, "") and question in agent.last_question(history)
+    kept, told = agent.fold_edits([*history, *history[:1]], E)
+    assert kept == history[:1] and "sound is now off" in told and "wasn't made yet" not in told
+    # What it says to write is read without it.
     read = []
-    out, _ = chat([say(right)], edits.call, message="everything else", history=history, gone=gone,
+    out, _ = chat([say(right)], edits.call, message="keep only the last 5 seconds", history=history, gone=gone,
                   meant=lambda *a: read.append(a) or (True, [(15, 20)]))
-    assert out["reply"].startswith("Cut out 0-15 s.") and question in read[0][1] and len(looks) == 1
+    assert out["reply"].startswith("Cut out 0-15 s.") and read == [("keep only the last 5 seconds", "", 20)] and len(looks) == 1
     edits.close()
     edits, screen = desk()
-    out, asked = chat([say(right), say(("cut_out", {"from": 15}))], edits.call, message="the last 5", history=history, gone=gone,
-                      meant=lambda *a: (False, [(15, 20)]))
+    out, _ = chat([say(("cut_out", {"from": 15}))], edits.call, message="cut the last 5 seconds", history=history, gone=gone,
+                  meant=lambda *a: (False, [(15, 20)]))
     assert out["reply"].startswith("Cut out 15-20 s.") and len(looks) == 1
+
+
+ASKED_ABOUT = [{"role": "user", "content": "cut everything but the last 5 seconds"},
+               {"role": "assistant", "content": chat_tools.WHICH_PART.format(part="the last 5 seconds"),
+                "steps": [{"tool": "cut_out", "ok": False}]}]
+LAST5 = {"meant": lambda *a: (False, [(15, 20)]), "gone": lambda *a: False}        # read the wrong way round
+
+
+def test_the_same_words_again_never_make_the_other_cut(desk):
+    """Instead of an answer: the looks still differ, and it isn't said twice."""
+    edits, screen = desk()
+    out, asked = chat([say(("cut_out", {"to": 15})), say(("cut_out", {"from": 15}))], edits.call, history=ASKED_ABOUT,
+                      message="cut everything but the last 5 seconds", **LAST5)
+    assert out["reply"] == chat_tools.NOT_MEANT_PLAIN and len(asked) == 1 and screen.rev == 0
+
+
+@pytest.mark.parametrize("words", ["everything else", "never mind"])
+def test_an_answer_that_names_no_part_gets_the_line_once_more(desk, words):
+    """gemma4:e4b took "everything else" for the part to go as often as not."""
+    edits, screen = desk()
+    out, asked = chat([say(("cut_out", {"from": 15}), MUTE)], edits.call, message=words, wants="other", history=ASKED_ABOUT,
+                      meant=lambda *a: (False, [(15, 20)]))
+    assert out["reply"] == ASKED_ABOUT[1]["content"] and len(asked) == 1 and screen.rev == 0 and not out["steps"]
+    out, _ = chat([say(text="Okay, it stays.")], edits.call, message=words, wants="other", history=ASKED_ABOUT)
+    assert out["reply"] == "Okay, it stays." and screen.rev == 0
+
+
+def test_an_answered_question_is_over(desk):
+    """Once its answer had changed the video, that exchange left the chat, and
+    the question above it was the last one again: a question about the video
+    cut it, and the second look was off for good."""
+    answered = [*ASKED_ABOUT, {"role": "user", "content": "keep only the last 5 seconds"},
+                {"role": "assistant", "content": "Cut out 0-15 s.", "steps": [{"tool": "cut_out", "ok": True}]}]
+    assert agent.last_question(answered) == "" and agent.fold_edits(answered, E)[0] == []
+    edits, screen = desk()
+    out, _ = chat([say(("cut_out", {"from": 5, "to": 8})), say(text="A dog runs past.")], edits.call, wants="other",
+                  message="what happens between 5 and 8 seconds?", history=answered)
+    assert out["reply"] == "A dog runs past." and screen.rev == 0
+    out, _ = chat([say(("cut_out", {"to": 15})), say(("cut_out", {"from": 15}))], edits.call, history=answered,
+                  message="everything but the last 5 seconds can go", **LAST5)
+    assert out["reply"] == ASKED_ABOUT[1]["content"] and screen.rev == 0
+
+
+def test_a_cut_that_is_partly_right_is_asked_about(desk):
+    """One of the two has an edge wrong, and the second look can't tell which."""
+    looks = []
+    edits, screen = desk()
+    out, _ = chat([say(("cut_out", {"from": 12}))], edits.call, message="chop off the last 5 seconds",
+                  meant=lambda *a: (False, [(15, 20)]), gone=lambda *a: looks.append(a) or True)
+    assert out["reply"] == ASKED_ABOUT[1]["content"] and looks == [] and screen.rev == 0
+
+
+def test_the_line_never_names_times_from_before_a_change(desk):
+    edits, screen = desk()
+    out, _ = chat([say(CUT3), say(("cut_out", {"from": 3, "to": 10}))], edits.call, message="cut the first 3 and the last 5 seconds",
+                  meant=lambda *a: (False, [(0, 3), (15, 20)]), gone=lambda *a: False)
+    assert out["reply"] == f"{WAS_CUT}\n{chat_tools.NOT_MEANT_PLAIN}" and pieces(screen) == [(0, 17)]
 
 
 @pytest.mark.parametrize("second", [lambda *a: True, lambda *a: None, lambda *a: 1 / 0])
@@ -1160,7 +1221,7 @@ def test_two_ends_read_as_what_lies_between_them_are_asked_about(desk):
     ends = say(("cut_out", {"to": 2}), ("cut_out", {"from": 18}))
     out, _ = chat([ends, say(("cut_out", {"from": 2, "to": 18}))], edits.call,
                   message="remove the first and the last 2 seconds", meant=lambda *a: (False, [(2, 18)]), gone=lambda *a: False)
-    assert out["reply"] == "That cut wasn't made yet. Should the part from 2 to 18 seconds go, or everything else?"
+    assert out["reply"] == chat_tools.WHICH_PART.format(part="the part from 2 to 18 seconds")
     assert screen.rev == 0
 
 
@@ -1179,18 +1240,21 @@ def test_several_parts_are_cut_and_nothing_else(desk):
     out, _ = chat([say(middle)], edits.call, message="keep the first and the last 2 seconds",
                   meant=lambda *a: (False, [(0, 2), (18, 20)]), gone=lambda *a: seen.append(a[2]) or False)
     assert seen == ["the first 2 seconds and the last 2 seconds"] and screen.rev == 0
-    assert out["reply"] == "That cut wasn't made yet. Should the first 2 seconds and the last 2 seconds go, or everything else?"
+    assert out["reply"] == chat_tools.WHICH_PART.format(part="the first 2 seconds and the last 2 seconds")
 
 
 def with_question(together):
     return lambda text, asked_back="": together if asked_back else "other"
 
 
+def fails_with_question(text, asked_back=""):
+    return 1 / 0 if asked_back else "other"
+
+
 @pytest.mark.parametrize(("wants", "before", "runs"), [
     ("other", "The video is 20 s long.", False), ("other", "", False), ("edit", "", True), (None, "", True),
     (with_question("edit"), "Which part should I cut?", True), (with_question("other"), "Anything else?", False),
-    (with_question(None), "Anything else?", True), ("other", "Anything else?", True),      # the last one fails: as before
-    (with_question("other"), "Should the last 5 seconds go, or everything else?", True)])
+    (with_question(None), "Anything else?", True), (fails_with_question, "Anything else?", True)])       # as before
 def test_a_message_that_asks_for_no_change_changes_nothing(desk, wants, before, runs):
     """"What happens between 5 and 8 seconds?" cut all the rest away."""
     edits, screen = desk()
@@ -1222,21 +1286,24 @@ def test_the_second_question_about_a_part(answer, is_gone):
 
 
 @pytest.mark.parametrize(("named", "cut", "wrong"), [
-    ((True, (4, 9)), (4, 9), True), ((True, (4, 9)), (0, 9), True), ((True, (4, 9)), (6, 7), True), ((True, (4, 9)), (0, 4.1), False),
-    ((True, (4, 9)), (9, 20), False), ((True, (0, 2), (18, 20)), (2, 18), False), ((True, (0, 2), (18, 20)), (2, 20), True),
-    ((False, (15, 20)), (0, 15), True), ((False, (0, 3)), (3, 20), True), ((False, (4, 9)), (4, 9), False),
-    ((False, (5, 8)), (12, 14), True), ((False, (5, 14)), (5, 8), False), ((False, (5, 5.2)), (5, 5.2), False),
-    ((False, (0, 2), (18, 20)), (0, 2.2), False), ((False, (0, 2), (18, 20)), (18, 20), False),
-    ((False, (0, 2), (18, 20)), (2, 18), True), ((False, (0, 2), (18, 20)), (0, 20), True), ((False, (3, 5), (5, 8)), (3, 8), False)])
+    ((True, (4, 9)), (4, 9), "all"), ((True, (4, 9)), (0, 9), "some"), ((True, (4, 9)), (6, 7), "all"), ((True, (4, 9)), (0, 4.1), ""),
+    ((True, (4, 9)), (9, 20), ""), ((True, (0, 2), (18, 20)), (2, 18), ""), ((True, (0, 2), (18, 20)), (2, 20), "some"),
+    ((False, (15, 20)), (0, 15), "all"), ((False, (0, 3)), (3, 20), "all"), ((False, (4, 9)), (4, 9), ""),
+    ((False, (5, 8)), (12, 14), "all"), ((False, (5, 14)), (5, 8), ""), ((False, (5, 5.2)), (5, 5.2), ""),
+    ((False, (0, 2), (18, 20)), (0, 2.2), ""), ((False, (0, 2), (18, 20)), (18, 20), ""),
+    ((False, (0, 2), (18, 20)), (2, 18), "all"), ((False, (0, 2), (18, 20)), (0, 20), "some"), ((False, (3, 8)), (3, 8), ""),
+    # A second more, of a part of 4 seconds or longer: "les 6 dernieres secondes" was read as 5.
+    ((False, (15, 20)), (14, 20), ""), ((False, (15, 20)), (13.5, 20), "some"), ((False, (0, 1)), (0, 2), "some")])
 def test_which_cut_is_on_the_wrong_side(named, cut, wrong):
-    assert agent.wrong_side((named[0], list(named[1:])), *cut) is wrong
+    assert agent.wrong_side((named[0], list(named[1:])), *cut) == wrong
 
 
 @pytest.mark.parametrize(("answer", "named"), [
     ((True, (4, 9)), [(4, 9)]), ((False, (15, 99)), [(15, 20)]), ((False, (-5, 0)), [(15, 20)]), ((True, (-8, -2)), [(12, 18)]),
     ((False, (12, 0)), [(12, 20)]), ((False, (-30, 0)), None), ((False, (0, 20)), None), ((True, (0, 0)), None),
-    ((False, (-2, 0), (0, 2)), [(0, 2), (18, 20)]), ((True, (2, 4), (4, 6)), [(2, 4), (4, 6)]),
-    ((False, (0, 2), (9, 9)), None), ((False, (0, 5), (3, 8)), None), ((False, (0, 10), (10, 0)), None), ((False,), None),
+    ((False, (-2, 0), (0, 2)), [(0, 2), (18, 20)]), ((True, (2, 4), (4, 6)), [(2, 6)]), ((False, (0, 5), (3, 8)), [(0, 8)]),
+    ((False, (4, 9), (25, 30)), [(4, 9)]), ((False, (25, 30)), None),               # past the end of the video
+    ((False, (0, 2), (9, 9)), None), ((False, (0, 10), (10, 0)), None), ((False,), None),
     ('{"says": "keep", "from": 4, "to": 9}', None), ('{"says": "keep", "parts": [{"from": 9}]}', None),
     ('{"says": "keep", "parts": 4}', None), ('{"says": 4', None), ("hm", None), (None, None)])
 def test_the_question_before_a_cut(answer, named):
@@ -1246,7 +1313,23 @@ def test_the_question_before_a_cut(answer, named):
         answer = json.dumps({"says": "keep" if answer[0] else "cut", "parts": [{"from": a, "to": b} for a, b in answer[1:]]})
     assert agent.cut_named("4 to 9", "Which part should go?", 20, lambda p, shape: got.append(p) or answer) == named
     asked = got[0][1]["content"]
-    assert "Which part should go?" in asked and asked.endswith("4 to 9") and "20" not in asked
+    assert "Which part should go?" in asked and asked.endswith("4 to 9") and "20" not in asked and len(got) == 1
+
+
+@pytest.mark.parametrize(("message", "asked_back", "timed", "looks"), [
+    ("cut the outro", "", '{"time": "no"}', 1), ("cut the last five seconds", "", '{"time": "yes"}', 2),
+    ("cut the last five seconds", "", "hm", 2), ("cut the last five seconds", "", None, 2),
+    ("yes", "Should I cut the last 5 seconds?", None, 1), ("\u0627\u062d\u0630\u0641 \u0622\u062e\u0631 \u0665", "", None, 1)])
+def test_a_message_without_a_time_names_no_part(message, asked_back, timed, looks):
+    """"Cut the outro" was read as the last 5 seconds, the example's."""
+    got = []
+
+    def look(prompt, shape):
+        got.append(prompt[0]["content"])
+        return timed if "time" in shape["properties"] else '{"says": "cut", "parts": [{"from": -5, "to": 0}]}'
+
+    assert agent.cut_named(message, asked_back, 20, look) == (None if "no" in str(timed) else (False, [(15, 20)]))
+    assert len(got) == looks and (agent.CUT_SYSTEM in got) is ("no" not in str(timed))
 
 
 def test_a_stretch_that_was_refused_is_told_beside_one_that_was_cut(desk):

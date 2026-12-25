@@ -408,7 +408,7 @@ With a project open on the Editor page, you can ask **AI Chat** for simple edits
 
 The reply lists what really changed in the project ("Cut out 0-3 s. The video is now 18.9 s long."), so when you asked for two things and only one is listed, ask for the other again. Every reply that edited the project ends with how to take it back: **Ctrl+Z**, once or several times. Captions and the game, webcam and overlay pieces of a gaming clip stay in step with a cut or a new speed.
 
-- Say exactly what you want, with times. "Make it better" gets a question back, and so does a cut when it isn't clear which part should go and which should stay. A small AI model still gets an ask wrong now and then, so look at the result.
+- Say exactly what you want, with times. "Make it better" gets a question back. When it isn't clear which part should go and which should stay, nothing is cut and the reply gives you both ways to say it. A small AI model still gets an ask wrong now and then, so look at the result.
 - To split the video without cutting anything out, put the playhead there in the editor and press **Ctrl+B**: AI Chat doesn't do that one.
 - Other settings, like effects, zoom or the look of the captions, are changed in the editor's own panels.
 - It edits only the video open in the editor, on the language tab that shows. Name another clip by its number and it tells you to open that one first.

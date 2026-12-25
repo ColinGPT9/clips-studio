@@ -370,40 +370,58 @@ def sort_message(message: str, look, elsewhere: bool = False, asked_back: str = 
 # It is not told how long the video is: with that it worked out "the last 5
 # seconds" itself, of 21.92 as from 17.92 every time, and the cut of all that
 # is before 16.92 went through. It is asked for every part: with room for one,
-# "the first and the last 2 seconds" came back as what lies between them.
+# "the first and the last 2 seconds" came back as what lies between them. The
+# example with two parts stands by itself: among those of "cut", nine asks of
+# 77 with one part were read wrong instead of six, more of them "keep".
 CUT_SYSTEM = (
     "A person told the assistant of a video editor to change a video. Do they name what to cut away, or what to keep? "
     "Answer with says and parts: every part they name, with its from and to in seconds. How long the video is isn't known, "
     "so count back from its end below zero, and to 0 is its end: the last 5 seconds are from -5 to 0, everything after 12 "
     "is from 12 to 0. "
     'says "cut": what they name should be gone ("cut 4 to 9", "cut out 4 to 9", "chop off the last 5 seconds", '
-    '"cut everything after 12", "cut the first 3 and the last 5 seconds": two parts, 0 to 3 and -5 to 0). '
+    '"cut everything after 12"). '
     'says "keep": what they name is all that should be left ("keep only 4 to 9", "cut everything except 4 to 9", '
     '"cut everything but the last 8 seconds"). '
+    'Often it is one part. "The first 3 and the last 5 seconds" are two: 0 to 3, and -5 to 0. '
     'Answer as JSON: {"says": "...", "parts": [{"from": 0, "to": 0}]}')
 CUT_SHAPE = {"type": "object", "required": ["says", "parts"], "properties": {
     "says": {"type": "string", "enum": ["cut", "keep"]},
     "parts": {"type": "array", "minItems": 1, "maxItems": 6, "items": {
         "type": "object", "required": ["from", "to"], "properties": {"from": {"type": "number"}, "to": {"type": "number"}}}}}}
 CUT_SLACK = 0.25    # seconds two edges may differ by and still be the same one
+# Asked first of a message without a digit: "cut the outro" names no time, and
+# asked for its parts gemma4:e4b gave the last 5 seconds, its example.
+TIME_SYSTEM = (
+    "A person told the assistant of a video editor to change a video. Do they say a time or a number of seconds, in digits "
+    'or in words ("the last ten seconds", "the first second")? Answer as JSON: {"time": "yes"} or {"time": "no"}')
 
 
 def cut_named(message: str, asked_back: str, whole: float, look) -> tuple[bool, list[tuple[float, float]]] | None:
     """The parts the message names: (to keep?, [(from, to), ...]); None when
-    the answer names none, or can't be meant like that. `asked_back`: the
-    question it answers, if it does; `whole`: the video's length, to count
-    from its end."""
-    text = look([{"role": "system", "content": CUT_SYSTEM},
-                 {"role": "user", "content": _asked(message, asked_back)}], CUT_SHAPE)
+    it names no time, or the answer can't be meant like that. `asked_back`:
+    the question it answers, if it does; `whole`: the video's length, to
+    count from its end."""
+    said = _asked(message, asked_back)
+    if not re.search(r"\d", said):              # a digit of any script
+        timed = look([{"role": "system", "content": TIME_SYSTEM}, {"role": "user", "content": said}], _one_of("time", ("yes", "no")))
+        if re.search(r'"time"\s*:\s*"no"', timed or ""):
+            return None
+    text = look([{"role": "system", "content": CUT_SYSTEM}, {"role": "user", "content": said}], CUT_SHAPE)
     try:
         got = json.loads(re.search(r"\{.*\}", text or "", re.S).group(0))
         keep, named = {"keep": True, "cut": False}[got["says"]], [(float(p["from"]), float(p["to"])) for p in got["parts"]]
     except (AttributeError, KeyError, TypeError, ValueError):
         return None
-    parts = sorted((a + whole if a < 0 else a, b + whole if b < 0 or b == 0 != a else min(b, whole)) for a, b in named)
-    edges = [x for part in parts for x in part]
-    clear = parts and edges[0] >= 0 and edges == sorted(edges) and all(a < b for a, b in parts)
-    return (keep, parts) if clear and rest_of(parts, whole) else None
+    named = sorted((a + whole if a < 0 else a, b + whole if b < 0 or b == 0 != a else min(b, whole)) for a, b in named if a < whole)
+    if not named or not all(0 <= a < b for a, b in named):
+        return None
+    parts = named[:1]
+    for a, b in named[1:]:
+        if a <= parts[-1][1]:                   # they touch or overlap: one part
+            parts[-1] = (parts[-1][0], max(b, parts[-1][1]))
+        else:
+            parts.append((a, b))
+    return (keep, parts) if rest_of(parts, whole) else None
 
 
 def rest_of(parts: list[tuple[float, float]], whole: float) -> list[tuple[float, float]]:
@@ -412,12 +430,17 @@ def rest_of(parts: list[tuple[float, float]], whole: float) -> list[tuple[float,
     return [(a, b) for a, b in zip(edges[::2], edges[1::2]) if b - a > CUT_SLACK]
 
 
-def wrong_side(named: tuple[bool, list[tuple[float, float]]], a: float, b: float) -> bool:
-    """Whether the cut from a to b takes what the named parts say must stay:
-    any of a part to keep, or more than the parts to cut."""
+def wrong_side(named: tuple[bool, list[tuple[float, float]]], a: float, b: float) -> str:
+    """Whether the cut from a to b takes what the named parts say must stay
+    (a part to keep, or more than the parts to cut): "" for no, "some" when
+    the rest of the cut is meant to go, "all" when none of it is."""
     keep, parts = named
-    inside = [min(b, end) - max(a, start) for start, end in parts]
-    return max(inside) > CUT_SLACK if keep else b - a - sum(max(0.0, n) for n in inside) > CUT_SLACK
+    inside = sum(max(0.0, min(b, end) - max(a, start)) for start, end in parts)
+    stays = inside if keep else b - a - inside
+    # A second more than the part to cut goes through: the numbers of the cut
+    # are the message's, while "les 6 dernieres secondes" was read as 5 here.
+    room = CUT_SLACK if keep else max(CUT_SLACK, min(1.0, inside / 4))
+    return "" if stays <= room else "some" if b - a - stays > CUT_SLACK else "all"
 
 
 def _same(a: float, b: float) -> bool:
@@ -429,7 +452,8 @@ def _same(a: float, b: float) -> bool:
 # was read as the last 12 to cut, and the model's right cut was answered with
 # "cut 19.9 to 31.9", which it then did). Asked in other words, about what is
 # left, gemma4:e4b's mistakes are other ones. When both looks agree, the cut
-# is wrong; when they don't, the person is asked.
+# is wrong; when they don't, the person is asked, and also when only some of
+# the cut is: then the edges differ, and this question says nothing about them.
 GONE_SYSTEM = (
     "A person told the assistant of a video editor to change a video. It is about one part of the video: {part}. When the "
     "change is made, is that part gone, or is it the only part that is left? "
@@ -453,11 +477,13 @@ def _and(words: list[str]) -> str:
     return " and ".join(filter(None, (", ".join(words[:-1]), words[-1])))
 
 
-def _which_part(text: str) -> bool:
-    """Whether a reply holds the app's own question about a cut."""
+def _which_part(text: str) -> str:
+    """The app's own line about a cut that wasn't made (WHICH_PART), as it
+    stands in a reply; "" without one."""
     from kitty_editor.chat_tools import WHICH_PART
 
-    return WHICH_PART.partition("{part}")[2] in str(text or "")
+    start = WHICH_PART.partition("{part}")[0]
+    return next((line for line in str(text or "").splitlines() if line.startswith(start)), "")
 
 
 def part_gone(message: str, asked_back: str, part: str, look) -> bool | None:
@@ -479,14 +505,15 @@ def fold_edits(history: list[dict], names) -> tuple[list[dict], str]:
     history = list(history or ())
     for m in history:
         text = str(m.get("content") or "").strip()
-        waits = m is history[-1] and _which_part(text)      # the new message answers it
+        open_cut = _which_part(text)
+        waits = m is history[-1] and open_cut       # the new message may answer it
         if m.get("role") == "assistant" and kept and kept[-1].get("role") == "user" and not waits:
             tools = {s.get("tool") for s in m.get("steps") or () if isinstance(s, dict) and s.get("ok", True)}
             if tools & set(names):
                 asked = " ".join(str(kept.pop().get("content") or "").split())
-                told.append(f'"{asked[:200]}" ({" ".join(text.split())[:300]})')
+                told.append(f'"{asked[:200]}" ({" ".join(text.replace(open_cut, "").split())[:300]})')
                 continue
-            if text.startswith(NOTHING_CHANGED_LINE) and "?" not in text:
+            if open_cut or (text.startswith(NOTHING_CHANGED_LINE) and "?" not in text):
                 kept.pop()
                 continue
         kept.append(m)
@@ -494,6 +521,16 @@ def fold_edits(history: list[dict], names) -> tuple[list[dict], str]:
         return kept, ""
     return kept, ("Earlier asks about the open video, already done, never to be done again (the timeline above is how "
                   "it is now): " + "; ".join(told[-6:]) + ".")
+
+
+def last_question(history: list[dict]) -> str:
+    """What the new message may answer: the last thing said in the chat, when
+    it asks something (WHICH_PART does too). One further up is over: its
+    answer changed the video, left the chat with fold_edits, and it stood
+    there as the last one again."""
+    last = (history or [{}])[-1]
+    text = str(last.get("content") or "")
+    return text if last.get("role") == "assistant" and ("?" in text or _which_part(text)) else ""
 
 
 def undo_elsewhere(history: list[dict], editing) -> bool:
@@ -1400,7 +1437,7 @@ def _only_asks(text: str) -> bool:
 
 
 def _exchange(messages: list[dict], specs: list[dict], call_tool, ask, model_name: str, log_dir=None,
-              act_nudge: str = "", judge=None, editing=None, sort=None, meant=None, gone=None) -> dict:
+              act_nudge: str = "", judge=None, editing=None, sort=None, meant=None, gone=None, question: str = "") -> dict:
     """The loop both run() and run_cloud() share: ask the model; run its
     tool calls; answer. One NUDGE after an empty turn (N4), one CHECK after a
     reply that claims a change no tool made (N6), each at most once an
@@ -1422,7 +1459,8 @@ def _exchange(messages: list[dict], specs: list[dict], call_tool, ask, model_nam
     `meant(message, asked_back, length)` is asked before the first cut
     (cut_named); a cut on the wrong side of the parts it names is not made.
     `gone(message, asked_back, part)` is asked before such a cut is sent
-    back (part_gone); when the two answers differ, the person is asked.
+    back (part_gone); when the two answers differ, the person is asked, once.
+    `question`: what the message may answer (last_question).
     Without `editing` nothing here changes."""
     import time as _time
 
@@ -1439,8 +1477,6 @@ def _exchange(messages: list[dict], specs: list[dict], call_tool, ask, model_nam
     talk: list = []          # and only_talk, when it had to ask
     last_user = messages[-1] if messages and messages[-1].get("role") == "user" else {}
     asked_before = messages[:-1]
-    question = next((str(m.get("content") or "") for m in reversed(asked_before) if m.get("role") == "assistant"), "")
-    question = question if "?" in question else ""      # the one this message may answer
     wants_change = asked_for_change(str(last_user.get("content") or ""), asked_before)
 
     def ended(*more: str) -> dict:
@@ -1448,13 +1484,12 @@ def _exchange(messages: list[dict], specs: list[dict], call_tool, ask, model_nam
 
     def only_talk() -> bool:
         """Whether the message asks for no change: as `sort` said, and when
-        it may answer a question, as it says of the two together. What
-        answers the app's own question about a cut asks for one."""
+        it may answer a question, as it says of the two together."""
         if wants != "other" or not question:
             return wants == "other"
         if not talk:
             try:
-                talk.append(not _which_part(question) and sort(str(last_user.get("content") or ""), question) == "other")
+                talk.append(sort(str(last_user.get("content") or ""), question) == "other")
             except Exception:
                 talk.append(False)
         return talk[0]
@@ -1472,7 +1507,8 @@ def _exchange(messages: list[dict], specs: list[dict], call_tool, ask, model_nam
             if not answers:
                 t0 = _time.monotonic()
                 try:
-                    answers.append(look(str(last_user.get("content") or ""), question, last))
+                    # The app's own line gives words that need no question.
+                    answers.append(look(str(last_user.get("content") or ""), "" if _which_part(question) else question, last))
                 except Exception:
                     answers.append(None)
                 log_turn(log_dir, {"t": int(_time.time()), "model": model_name, what: answers[0],
@@ -1481,15 +1517,17 @@ def _exchange(messages: list[dict], specs: list[dict], call_tool, ask, model_nam
 
         found = once(named, "named", meant, round(whole, 2))
         # The whole video is refused anyway: with a part named, the times help.
-        if found is None or not (wrong_side(found, a, b) or b - a > whole - CUT_SLACK):
+        wrong = found and ("all" if b - a > whole - CUT_SLACK else wrong_side(found, a, b))
+        if not wrong:
             return None
         keep, parts = found
-        # Asked once: what they answer to that is taken as it is read.
-        if gone is not None and not _which_part(question):
-            words = _and([in_words(start, end, whole) for start, end in parts])
-            if once(second, "gone", gone, words) is keep:
-                ask_them = "That was refused: " + WHICH_PART.format(part=words)
-                return ask_them, {"said": ask_them, "stop": True}
+        words = _and([in_words(start, end, whole) for start, end in parts])
+        if gone is not None and (wrong == "some" or once(second, "gone", gone, words) is keep):
+            # Said once, and never after a change of this reply: the times in
+            # it would be those from before.
+            again = _which_part(question) or editing.moved()
+            ask_them = "That was refused: " + (NOT_MEANT_PLAIN if again else WHICH_PART.format(part=words))
+            return ask_them, {"said": ask_them, "stop": True}
         theirs, rest = (_and([f"{start:g} to {end:g} s" for start, end in some]) for some in (parts, rest_of(parts, whole)))
         return ("That was refused: " + (KEEP_IT if keep else NOT_MEANT).format(parts=theirs, rest=rest),
                 {"said": f"That was refused: {NOT_MEANT_PLAIN}"})
@@ -1662,6 +1700,8 @@ def _exchange(messages: list[dict], specs: list[dict], call_tool, ask, model_nam
                 # and 8 seconds?"). No step: the model's answer is the reply.
                 from kitty_editor.chat_tools import NOT_ASKED
 
+                if name == "cut_out" and _which_part(question):
+                    return ended(_which_part(question))         # "everything else" or "never mind": the line once more
                 messages.append(turn["tool_message"](name, call_id, NOT_ASKED))
                 continue
             if seen:
@@ -1799,7 +1839,7 @@ def run(
         return part_gone(message_text, asked_back, part, look)
 
     return _exchange(messages, specs, call_tool, ask, model, log_dir, act_nudge, judge=judge, editing=editing, sort=sort,
-                     meant=meant, gone=gone)
+                     meant=meant, gone=gone, question=last_question(history))
 
 
 def run_cloud(message: str, history: list[dict], tools: list[dict], call_tool, backend,
@@ -1834,4 +1874,4 @@ def run_cloud(message: str, history: list[dict], tools: list[dict], call_tool, b
         return part_gone(message_text, asked_back, part, lambda prompt, shape: backend.chat(prompt, []).text)
 
     return _exchange(messages, specs, call_tool, ask, backend.name, log_dir, act_nudge, editing=editing, sort=sort,
-                     meant=meant, gone=gone)
+                     meant=meant, gone=gone, question=last_question(history))
