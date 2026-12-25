@@ -180,6 +180,7 @@ def counter_video(folder, script=(), *, seconds: float = 120, clock: int | None 
     Like sample_video, it needs FFmpeg on PATH (4.4 or later), skips a pytest
     test without it, and refuses a folder inside a plugin's folder."""
     out, ffmpeg = _drawing(folder, name)
+    out.parent.mkdir(parents=True, exist_ok=True)
     return _scoreboard.draw(out, ffmpeg, list(script), seconds=seconds, clock=clock, size=size, fps=fps,
                             place=place, scale=scale, bright=bright, decoys=decoys)
 

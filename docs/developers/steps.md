@@ -236,7 +236,7 @@ def main(job):
 - **The minimum score applies to rated moments.** Once every plugin has run, a moment a rater scored under the creator's minimum score is set aside: `2 moment(s) rated under the minimum score (55) set aside`. A must-have never is: a moment the creator asked for in `focus` ("make sure…"), or one Sports must keep.
 - **Then the order and the limit.** When any rating was applied, the moments are sorted by score, must-haves first. The creator's clip limit is applied after that. With a rater and a limit, the moments are found from a shortlist of three times the limit (at most 200), so the raters choose from more than would be kept. With no rating applied, including when every rater failed, the order is left as it was.
 - **Understanders never change the clips.** They don't add, drop or reorder a moment.
-- **A pipeline's own scores** are still not held to the minimum score ([Pipeline development](pipeline-development.md#how-your-answer-becomes-clips)). Only scores a rater gives are.
+- **A pipeline's own scores** are held to the minimum score only when it is a game's pipeline (`category: gaming`) and Gaming / Reaction is on ([Pipeline development](pipeline-development.md#how-your-answer-becomes-clips)). That check comes before any rater.
 - **What is kept with each clip** (its saved scores, `GET /videos/{id}/clips`): `found_score`, `plugin_ratings` (`{plugin, version, name, score, reason}`, in the order applied) and `plugin_notes` (`{plugin, version, name, text}`). The clip editor shows each rating, the score when found and each plugin's notes.
 
 ## Notes in the titles
