@@ -140,7 +140,7 @@ def test_a_restart_adds_to_the_log_and_keeps_the_run_before(tmp_path):
          "fs.writeSync(fd, 'second try\\n'); fs.closeSync(fd); console.log('null');")
     text = (logs / "engine.log").read_text(encoding="utf-8")
     assert "crashed on start" in text
-    assert "restarted the engine once" in text
+    assert "Clips Kitty restarted the engine ---" in text
     assert text.endswith("second try\n")
     assert (logs / "engine.prev.log").read_text(encoding="utf-8").endswith("run before\n")
 

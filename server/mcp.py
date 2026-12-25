@@ -1636,8 +1636,8 @@ TOOLS: list[dict] = [
         "name": "schedule_clips_execute",
         "title": "Carry out a posting schedule",
         "description": (
-            "Actually schedule the posts worked out by schedule_clips_plan. This posts "
-            "publicly and cannot be undone."
+            "Actually schedule the posts worked out by schedule_clips_plan. Only call this "
+            "after the person has agreed to the plan. This posts publicly and cannot be undone."
         ),
         "inputSchema": {
             "type": "object",

@@ -1214,7 +1214,7 @@ def _gaming_prepare(source: Path, candidates: list, clip_dir: Path, config: dict
 
 def _try_gaming_render(intermediate: Path, render_path: Path, opts: dict, config: dict,
                        ass_path: Path | None, vf_extra: str, normalize: bool,
-                       place_captions=None) -> dict | None:
+                       place_captions=None, **ad) -> dict | None:
     """One clip in the gaming layout (gaming/run.py). None means the standard
     renderer takes it: a camera filling the frame, or any error at all."""
     try:
@@ -1223,7 +1223,7 @@ def _try_gaming_render(intermediate: Path, render_path: Path, opts: dict, config
         g = opts.get("gaming")
         return gaming_run.render(intermediate, render_path, g if isinstance(g, dict) else {}, config,
                                  ass_path=ass_path, vf_extra=vf_extra, normalize=normalize,
-                                 place_captions=place_captions)
+                                 place_captions=place_captions, **ad)
     except Exception as e:
         if config.get("clips", {}).get("whole"):
             # Detection can fail; preserve the entire frame using the existing
@@ -1599,6 +1599,9 @@ def _render_files(
     if config["clips"].get("whole") or opts.get("whole"):
         config = {**config, "clips": {**config["clips"], "whole": True, "outro": False}}
         opts["whole"] = True
+    # A campaign's clip (server/clipto.py): "Ad" on its first seconds. Kept with
+    # the clip, so every later render of it does the same.
+    ad = bool(config["clips"].get("ad_label") or opts.get("ad_label"))
     stem = candidate.file_stem
     final_path = clip_dir / f"{stem}.mp4"
     clip_dir.mkdir(parents=True, exist_ok=True)
@@ -1758,7 +1761,8 @@ def _render_files(
 
     def text_file(style: dict | None, usual: list | None = None) -> Path | None:
         """The words burned into the clip, as one ASS file: its captions in
-        `style`, the hook title, the watermark's text. None without any."""
+        `style`, the hook title, the watermark's text, a campaign's "Ad".
+        None without any."""
         path = None
         if captions_on(config, opts):
             path = build_captions(
@@ -1782,6 +1786,13 @@ def _render_files(
         if wm_cfg and _wm.has_text(wm_cfg):
             path = _wm.ensure_text(
                 path, clip_dir / f"{stem}.ass", wm_cfg, canvas, duration=candidate.duration
+            )
+        if ad:
+            from video_editor import ad_label
+
+            path = ad_label.ensure_ad(
+                path, clip_dir / f"{stem}.ass", canvas,
+                ad_label.busy_rows(style, canvas, language=content_language),
             )
         return path
 
@@ -1847,7 +1858,8 @@ def _render_files(
 
             if gaming:
                 gaming_kept = _try_gaming_render(intermediate, render_path, opts, config,
-                                                 ass_path, vf_extra, normalize, place_captions)
+                                                 ass_path, vf_extra, normalize, place_captions,
+                                                 **({"ad_label": True} if ad else {}))
             if gaming_kept is not None:
                 pass  # rendered in the gaming layout (split or game only)
             elif podcast:
@@ -1971,6 +1983,10 @@ def _render_files(
             discard(p)
 
     if ass_path is not None:
+        if ad:
+            from video_editor import ad_label
+
+            opts["ad_label"] = ad_label.placed(ass_path, canvas)   # where it stands, for the editor
         discard(ass_path)
         # A bundled caption font's files were copied beside it for the burn:
         # gone once no clip in this folder still has captions to burn.

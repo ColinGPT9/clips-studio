@@ -141,6 +141,15 @@ LOUDNESS_LUFS = -14.0
 LOUDNESS_PEAK = -1.5   # dBTP of headroom, so lossy encoders don't clip
 LOUDNORM = f"loudnorm=I={LOUDNESS_LUFS:g}:TP={LOUDNESS_PEAK:g}:LRA=11"
 _SYNC = "aresample=async=1"  # keep audio aligned to a rewritten timeline
+# The levelling of a finished clip. loudnorm holds about 3 seconds back, and
+# what is left when the clip ends comes with the wrong time: up to 0.1 s late,
+# by the clip's length, so every clip had a short hole there and its last
+# words behind the picture. So the times are counted from the samples again:
+# _SYNC has filled every gap of 0.1 s or more, and a sound that starts late still
+# does. loudnorm also hands over 192 kHz, which the AAC encoder takes as 96:
+# at the same bitrate that is 3-6 dB further from the source where voices are
+# than the 48 kHz every platform plays.
+LEVELLED = f"{_SYNC},{LOUDNORM},asetpts=STARTPTS+N/SR/TB,aresample=48000"
 
 
 def audio_filter_args(normalize: bool = True) -> list[str]:
@@ -156,7 +165,7 @@ def audio_filter_args(normalize: bool = True) -> list[str]:
     """
     if not normalize:
         return ["-af", _SYNC]
-    return ["-af", f"{_SYNC},{LOUDNORM}"]
+    return ["-af", LEVELLED]
 
 
 def hwaccel_input_args() -> list[str]:

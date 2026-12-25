@@ -5,6 +5,8 @@ import type { AutomationStatus, StudioEvent, Watch as WatchRow, WatchPlatform } 
 import { useEvents } from '../lib/useEvents'
 import WatchCard from '../components/watch/WatchCard'
 import WatchLive from '../components/watch/WatchLive'
+import AddCampaign from '../components/watch/AddCampaign'
+import CliptoBox from '../components/watch/CliptoBox'
 import WatchedFolders from '../components/watch/WatchedFolders'
 import ConnectedAccountsCard, { type WatchChoices } from '../components/ConnectedAccountsCard'
 import { useWoopAccounts } from '../components/watch/WatchPublishSettings'
@@ -70,6 +72,9 @@ export default function Watch({
   const [addPlatforms, setAddPlatforms] = useState<string[] | null>(null)
   // The channel just added opens its whole setup.
   const [justAdded, setJustAdded] = useState<number | null>(null)
+  // "Add a campaign", and the channel whose Clipto Mining box it opens then.
+  const [addingCampaign, setAddingCampaign] = useState(false)
+  const [cliptoFor, setCliptoFor] = useState<number | null>(null)
   // How its clips go out, chosen before Add like in the Publish dialog.
   const [addSchedule, setAddSchedule] = useState<ScheduleValue>({
     max_posts: 0,
@@ -95,6 +100,15 @@ export default function Watch({
       return next
     })
   }, [gamingPipelines])
+  // A setting of the detector marked in red holds Add, as it holds Generate.
+  const [detectorBad, setDetectorBad] = useState(false)
+  const held = detectorBad && !clipWatch && Boolean(addClip.gaming && addClip.pipeline)
+  // A game's plugin is offered only while Gaming / Reaction is on, and goes with it.
+  const setModes = (next: JobOptions): void => {
+    const detector = gamingPipelines?.find((p) => p.id === next.pipeline?.id)
+    if (!next.gaming && detector?.category === 'gaming') delete next.pipeline
+    setAddClip(next)
+  }
   // The sports the engine offers; the Sports switch shows only when it has one.
   const sports = useSports()
   const offeredSports = sports ?? []
@@ -142,7 +156,7 @@ export default function Watch({
   }, [refresh])
 
   useEvents((e: StudioEvent) => {
-    if (e.type === 'automation' || e.type === 'queue' || e.type === 'job') void refresh()
+    if (e.type === 'automation' || e.type === 'queue' || e.type === 'job' || e.type === 'clipto') void refresh()
   })
 
   // Belt and braces against a dropped WebSocket, like the Queue page: a
@@ -154,6 +168,7 @@ export default function Watch({
 
   // The tray option lives in the main process, which decides what closing
   // the window does. An older preload has no tray at all, so ask carefully.
+  // Turning Clipto Mining on turns it on too, so it is asked again then.
   useEffect(() => {
     const bridge = window.studio?.tray
     if (!bridge) return
@@ -161,7 +176,7 @@ export default function Watch({
       .get()
       .then((got) => setTray(got.keepInTray))
       .catch(() => setTray(null))
-  }, [])
+  }, [status?.clipto])
 
   const setKeepInTray = async (on: boolean): Promise<void> => {
     const bridge = window.studio?.tray
@@ -200,7 +215,7 @@ export default function Watch({
   })
 
   const add = async (): Promise<void> => {
-    if (!channel.trim()) return
+    if (!channel.trim() || held) return
     setAdding(true)
     setError(null)
     try {
@@ -219,6 +234,15 @@ export default function Watch({
       setAdding(false)
     }
   }
+
+  // A campaign's creator who isn't watched yet: added with this form's choices.
+  const addCampaignChannel = async (place: WatchPlatform, name: string): Promise<number> => {
+    const choices = addChoices()
+    const added = await api.addWatch(place, name, choices.publish, choices.options)
+    setJustAdded(added.id)
+    return added.id
+  }
+  const cliptoWatch = watches?.find((w) => w.id === cliptoFor)
 
   return (
     <div className="p-6 space-y-5 w-full max-w-5xl">
@@ -343,7 +367,7 @@ export default function Watch({
               {t('Keep watching when the window is closed')}
               <span className="block text-xs text-muted">
                 {t(
-                  'Closing the window leaves Clips Kitty running in the system tray. Quit it from the tray icon. Windows going to sleep still stops it.'
+                  "Closing the window leaves Clips Kitty running in the system tray. Quit it from the tray icon. Closing a laptop's lid or choosing Sleep still stops it."
                 )}
               </span>
             </span>
@@ -352,7 +376,16 @@ export default function Watch({
       </section>
 
       <section className="card space-y-2" aria-label={t('Add a channel')}>
-        <h2 className="font-semibold">{t('Add a channel')}</h2>
+        <div className="flex items-center justify-between gap-3">
+          <h2 className="font-semibold">{t('Add a channel')}</h2>
+          <button
+            className="btn-ghost !px-2 !py-1 text-xs"
+            title={t('Sign up for a paid campaign you like. Its creator is watched for it.')}
+            onClick={() => setAddingCampaign(true)}
+          >
+            {t('Add a campaign')}
+          </button>
+        </div>
         <div className="flex gap-2 flex-wrap">
           <select
             className="input !w-72"
@@ -375,7 +408,7 @@ export default function Watch({
             }}
             aria-label={t('Channel')}
           />
-          <button className="btn-accent" onClick={() => void add()} disabled={adding || !channel.trim()}>
+          <button className="btn-accent" onClick={() => void add()} disabled={adding || !channel.trim() || held}>
             {adding ? t('Finding the channel…') : t('Add')}
           </button>
         </div>
@@ -509,7 +542,7 @@ export default function Watch({
                         delete next.gaming
                         delete next.gaming_scoring
                       } else delete next.sport
-                      setAddClip(next)
+                      setModes(next)
                       return
                     } else next[key] = e.target.checked
                     // Vertical Live keeps the live's own layout and Gaming splits
@@ -536,7 +569,7 @@ export default function Watch({
                       (key === 'vertical_live' || key === 'gaming' || key === 'longform')
                     )
                       delete next.two_people
-                    setAddClip(next)
+                    setModes(next)
                   }}
                 />
                 {t(label)}
@@ -579,7 +612,7 @@ export default function Watch({
                 pipelines={gamingPipelines?.filter((p) => p.category === 'gaming' || p.id === addClip.pipeline?.id) ?? null}
                 label={t('Gaming detector')}
                 defaultChoiceLabel={t('All games (Clips Kitty)')}
-                showSettings={false}
+                foldSettings
                 name={t('Watched channel')}
                 onChange={(choice) => {
                   const next = { ...addClip }
@@ -589,6 +622,7 @@ export default function Watch({
                   } else delete next.pipeline
                   setAddClip(withoutPipelineInSteps(next))
                 }}
+                onProblem={setDetectorBad}
               />
             </div>
           )}
@@ -693,7 +727,6 @@ export default function Watch({
           />
         ))}
       {!watches && !error && <p className="text-sm text-muted">{t('Loading…')}</p>}
-
       <WatchedFolders
         automation={status}
         version={version}
@@ -702,6 +735,29 @@ export default function Watch({
         onOpenInStudio={onOpenInStudio}
         onOpenCreator={onOpenCreator}
       />
+      {addingCampaign && (
+        <AddCampaign
+          addChannel={addCampaignChannel}
+          onClose={() => setAddingCampaign(false)}
+          onKept={(id) => {
+            setAddingCampaign(false)
+            setCliptoFor(id)
+            void refresh()
+          }}
+        />
+      )}
+      {cliptoWatch && !cliptoWatch.clipto && (
+        <CliptoBox
+          watch={cliptoWatch}
+          watching={status?.enabled !== false}
+          onClose={() => setCliptoFor(null)}
+          onOn={() => {
+            setCliptoFor(null)
+            setTray(true)
+            void refresh()
+          }}
+        />
+      )}
     </div>
   )
 }

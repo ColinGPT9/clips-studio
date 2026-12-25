@@ -10,8 +10,8 @@ standard way follows the biggest face, and on a game stream that can be a game
 character, a portrait, or the person in a video the streamer is reacting to.
 
 It is a switch of its own, off unless you turn it on, and it can't be combined
-with Vertical Live, Podcast or Longform. With it off, nothing about processing
-changes. If anything in it fails, that clip is made the standard way.
+with Vertical Live, Podcast, Longform, Two people or Sports. With it off, nothing
+about processing changes. If anything in it fails, that clip is made the standard way.
 
 **It is for streamers on a real camera.** The detection is built to find
 people. VTubers aren't supported: an avatar is never taken for the streamer,
@@ -87,8 +87,8 @@ So the webcam is placed from the streamer's head, not the middle of the box:
   game and the streamer's head and pushed the chin toward the captions;
 - small and round webcams go inside the platform's safe area.
 
-The same stream re-rendered: the head top at 135–158 px with the webcam on top
-(TikTok's top bar ends at 140), about 200 px in Small and Circle facecam.
+The same stream re-rendered: the head top at 135–158 px with the webcam on top,
+about 200 px in Small and Circle facecam.
 
 Safe areas, on a 1080×1920 Short. None of the apps publishes these for
 ordinary posts, and the guides that do disagree by tens of pixels, so they
@@ -501,8 +501,9 @@ finder is not also run. Its windows still go through Gaming's shared visual
 review, using the existing OpenCV activity signals, available screen-text OCR,
 chat/game sound evidence and configured local image model. The usual model
 availability and image-capability checks apply. YOLO webcam detection/tracking
-and rendering use the same Gaming path and settings. Detector defaults are used
-in this flow; selecting a detector installs no additional vision model or FFmpeg.
+and rendering use the same Gaming path and settings. A detector's own settings
+are under **Settings** beside it; its defaults are used until one is changed.
+Selecting a detector installs no additional vision model or FFmpeg.
 
 Other plugin pipelines retain their standalone finder behavior, including when
 a Gaming layout is applied to them. Gaming detectors are not offered in Sports;
