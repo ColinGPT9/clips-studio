@@ -109,6 +109,26 @@ def test_the_page_tells_the_editor_when_the_offer_changes():
     assert "return publishState(project) !== 'none'" in module
 
 
+def test_the_offer_and_the_options_name_the_language_tabs():
+    """A language tab's Export is a video of its own. The editor asks for
+    nothing until its Translate page is looked at, so a project closed and
+    opened again said Save and "Replaces this clip in the Library" there."""
+    module = _flat(_read(MODULE))
+    offer = module[module.index("async function tellOffer("):module.index("// ---- a make under way")]
+    assert "available ? await editorApi.languages(projectId).catch(() => null) : null" in offer
+    assert "{ kind: 'offer', available, tabs: tabMap(found.tabs) } : { kind: 'offer', available }" in offer
+    assert offer.index("if (turn !== offers) return") < offer.index("await tell(")
+    assert "void tellOffer(id, offerFor(project))" in module
+    options = module[module.index("async function answerOptions("):module.index("async function answerVoices(")]
+    assert "tabs: tabMap(tabs.tabs)" in options
+    # A make that ended: the new tabs before "Added".
+    make = module[module.index("async function answerMake("):module.index("export async function onLanguagesAsk(")]
+    assert make.index("await tellOffer(projectId, true)") < make.index("kind: 'done'")
+    # The main process hands the tabs on as they are, and keeps them for an
+    # editor started later.
+    assert "tabs?: Record<string, string>" in _read(TYPES_MAIN)
+
+
 # ---- the main process ------------------------------------------------------------------------------
 
 
