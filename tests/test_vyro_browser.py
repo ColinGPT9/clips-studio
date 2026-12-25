@@ -366,15 +366,13 @@ def test_what_the_form_says_is_only_taken_when_it_is_plain(tmp_path):
         script = f"const x = require({json.dumps(str(out))}); console.log(JSON.stringify({json.dumps(calls)}.map(([f, ...a]) => x[f](...a))))"
         return json.loads(subprocess.run(["node", "-e", script], check=True, capture_output=True, text=True, encoding="utf-8").stdout)
 
-    said = {**{line: "in" for line in [*YESES, "Your post was submitted.", "Your link was added.", "Submitted"]},
-            **{line: "unknown" for line in UNSURE[:3]},
+    said = {**dict.fromkeys([*YESES, "Your post was submitted.", "Your link was added.", "Submitted"], "in"),
+            **dict.fromkeys(UNSURE[:3], "unknown"),
             **{PROBLEMS[k]: v for k, v in (("already", "already"), ("platform", "refused"), ("not_allowed", "refused"), ("profile", "refused"),
                ("blocker", "refused"), ("wrong_account", "account"), ("limit", "limit"), ("limit_new", "limit"), ("process", "again"),
                ("locked", "closed"))},
             "This post was rejected: it is too short.": "refused", "You have reached today's limit.": "limit",
-            **{line: "" for line in ("Up to 24 hours", "Approved clips earn.", "Rejected posts can't be submitted again.", UNSURE[3],
-               "If your post was rejected, publish a new one.", "Paste the link of the post, not a profile link.",
-               "Your post was not submitted.", "Post link added. One more step.", "Something went wrong.")}}
+            **dict.fromkeys(("Up to 24 hours", "Approved clips earn.", "Rejected posts can't be submitted again.", UNSURE[3], "If your post was rejected, publish a new one.", "Paste the link of the post, not a profile link.", "Your post was not submitted.", "Post link added. One more step.", "Something went wrong."), "")}
     assert dict(zip(said, ask([["verdict", [line], True] for line in said]))) == said
     # Said by a form that is gone, a no isn't one.
     assert ask([["verdict", [PROBLEMS[k]], False] for k in ("platform", "limit", "wrong_account")]) == ["unknown"] * 3

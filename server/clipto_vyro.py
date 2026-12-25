@@ -8,7 +8,9 @@ for what became of it.
 A link never goes in twice. The row says `sending` before the form is opened.
 When nobody saw how that ended, the person's list decides: there = in; not
 there in two whole lists, ten minutes apart = one more try, once; anything
-else = never again, and the row says so.
+else = never again, and the row says so. What the form answers is only a hint,
+so also after a limit or a missing account the same link goes in once more only
+when a list read since then doesn't show it.
 
 One look uses the browser at most once, and not while a link for Content
 Rewards is about to be due: those have half an hour, Vyro's have no hurry.
@@ -32,12 +34,16 @@ APPROVAL_S = 6 * 3600.0         # how often a link that waits for an approval is
 ROOM_S = 7 * DAY_S              # and how long it waits
 APART_S = 600.0                 # how long after the press, and between two lists, "not there" counts
 UNSEEN_S = DAY_S                # a list that can't be read is asked for this long
-ACCOUNT_S = 48 * 3600.0
 CANT_OPEN = (600, 1800, 3600)   # a link Vyro can't open yet
+ACCOUNT = (1800, *(APPROVAL_S,) * 8)        # an account to link: two days, from when it was first missing
 LATER = (60, 300, 1800, *(3600,) * 24)      # a page that couldn't be used: nothing was pressed
 
 #: `error` of a row, while its list is asked.
 ONCE, SECOND, ALREADY = "not_there_once", "second_try", "already"
+#: And of one whose form was sent and that waits to be sent again: the list is
+#: read first. What is left of it after that.
+ASK, ASK_SECOND = "ask_first", "second_try_ask_first"
+ASK_FIRST = {ASK: "", ASK_SECOND: SECOND}
 
 FULL = "Vyro takes no more of your clips until one is approved."
 FULL_TODAY = "Vyro takes 5 links a day from each account."
@@ -55,6 +61,7 @@ NO_SIGN_IN = "Nobody signed in to Vyro again in time"
 _ON_ITS_WAY = (*cl.WAITING, "ready")
 _WENT = ("sending", "awaiting_confirmation", "confirmed", "rejected")
 _STATES = {"approved": "approved", "refused": "rejected", "waiting": "pending"}
+_BEST = ("approved", "waiting", "refused")      # of two entries for one link
 
 
 def campaigns_of(d) -> set[int]:
@@ -197,17 +204,21 @@ class _Turn:
         if cl.LONGEST_WAIT_S < float(row["next_attempt_at"] or 0) - now > ROOM_S:       # the PC's clock was ahead then
             d.set_submission(int(row["id"]), expect=("ready",), next_attempt_at=now)
             return
+        if not self.signed_in:
+            # It waits two days from when that began: until `next_attempt_at`.
+            if row["status_reason"] != cl.SIGN_IN:
+                links._say(d, row, cl.SIGN_IN, next_attempt_at=now + cl.SIGNED_OUT_S)
+            elif float(row["next_attempt_at"] or 0) <= now:
+                links._apply(d, row, "give_up", status_reason=NO_SIGN_IN)
+            return
+        if row["status_reason"] == cl.SIGN_IN:
+            links._say(d, row, "", next_attempt_at=now)
+            row = d.get_submission(int(row["id"]))
         if float(row["next_attempt_at"] or 0) > now:
             return
         age = now - links._live_since(row)
         if row["platform"] in json_field(campaign["facts"], {}).get("not_on", ()):
             links._apply(d, row, "give_up", status_reason=f"{REFUSED}: Platform not in this campaign")
-            return
-        if not self.signed_in:
-            if age > cl.SIGNED_OUT_S:
-                links._apply(d, row, "give_up", status_reason=NO_SIGN_IN)
-            else:
-                links._say(d, row, cl.SIGN_IN)
             return
         account = self._account(row)
         first, day, again = _room(d, campaign, now, [row["platform"]], account=account, going=False)
@@ -221,6 +232,12 @@ class _Turn:
             return
         if not self.free:
             return
+        if row["error"] in ASK_FIRST:
+            if self._since(row) > ROOM_S:       # its list can't be read, and it may be in it
+                links._apply(d, row, "give_up", status_reason=MAYBE)
+            else:
+                self._list(row)
+            return
         before = links._keyed(d, row)
         links._apply(d, before, "send_start")
         try:
@@ -229,7 +246,7 @@ class _Turn:
         except BrowserError as e:
             self._not_pressed(before, e.reason)
             return
-        self._answered(before, campaign, said.get("state"), cr.plain(said.get("text")), age)
+        self._answered(before, campaign, said.get("state"), cr.plain(said.get("text")), age, said.get("pressed") is not False)
 
     def _account(self, row) -> str:
         """The account a clip went out from, when only one did."""
@@ -239,16 +256,18 @@ class _Turn:
 
     def _file(self, row) -> str:
         """The clip's own file, or '' when it isn't the one that was posted
-        any more: Vyro compares the two."""
+        any more: Vyro compares the two. '' too for one on a network drive:
+        the browser is only given files of this PC."""
         clip, post = self.d.get_clip(int(row["clip_id"] or 0)), urls.provider_row(self.d, dict(row))
         path = Path(clip["path"]) if clip is not None and clip["path"] else None
         made = queue._local(post["created_at"]) if post is not None else None
         try:
             same = path is not None and path.suffix.lower() == ".mp4" and made is not None \
                 and path.stat().st_mtime <= made.timestamp() + 1
+            full = str(path.resolve()) if same else ""
         except OSError:
-            same = False
-        return str(path.resolve()) if same else ""
+            return ""
+        return "" if full.startswith("\\\\") else full
 
     def _back(self, before, reason: str, after: float, **fields) -> None:
         """Nothing went in: the same link again later."""
@@ -258,12 +277,12 @@ class _Turn:
     def _no(self, before, reason: str) -> None:
         self.links._apply(self.d, before, "send_refused", status_reason=reason, submit_key="")
 
-    def _again(self, before, reason: str, waits, last: str) -> None:
+    def _again(self, before, reason: str, waits, last: str, **fields) -> None:
         tries = int(before["attempts"] or 0) if before["status_reason"] == reason else 0
         if tries >= len(waits):
             self._no(before, last)
         else:
-            self._back(before, reason, waits[tries], attempts=tries + 1)
+            self._back(before, reason, waits[tries], attempts=tries + 1, **fields)
 
     def _not_pressed(self, before, why: str) -> None:
         if why in ("timeout", "crashed"):
@@ -273,12 +292,13 @@ class _Turn:
         elif why == "busy":
             self._back(before, before["status_reason"], 60)
         elif why == "signed_out":
-            self._back(before, cl.SIGN_IN, 0)
+            self._back(before, cl.SIGN_IN, cl.SIGNED_OUT_S)
         else:
             self._again(before, NO_ANSWER, LATER, GAVE_UP)
 
-    def _answered(self, before, campaign, state: str, text: str, age: float) -> None:
+    def _answered(self, before, campaign, state: str, text: str, age: float, pressed: bool) -> None:
         d, links, words = self.d, self.links, f": {text}" if text else ""
+        asks = {"error": ASK_SECOND if before["error"] == SECOND else ASK} if pressed else {}
         if state == "in":
             links._apply(d, before, "send_ok", status_reason="", next_attempt_at=links.clock() + 3600)
         elif state == "already":
@@ -292,18 +312,15 @@ class _Turn:
             self._no(before, REFUSED + words)
         elif state == "account":
             why = f"Link your {platform_label(before['platform'])} account on Vyro"
-            if age > ACCOUNT_S:
-                self._no(before, why)
-            else:
-                self._back(before, why, 1800 if before["status_reason"] != why else APPROVAL_S)
+            self._again(before, why, ACCOUNT, why, **asks)
         elif state == "limit":
             # Their own count: a campaign can have a limit of its own.
             if age > ROOM_S or (not d.clipto_on() and (age > DAY_S or "approved" in text.lower())):
                 self._no(before, FULL_OTHER + words)
             else:
-                self._back(before, FULL_OTHER + words, APPROVAL_S)
+                self._back(before, FULL_OTHER + words, APPROVAL_S, **asks)
         elif state == "again":
-            self._again(before, CANT_READ, CANT_OPEN, CANT_READ + words)
+            self._again(before, CANT_READ, CANT_OPEN, CANT_READ + words, **asks)
         elif state == "closed":
             self._no(before, CLOSED)
         elif state == "needs_file":
@@ -334,17 +351,19 @@ class _Turn:
     def _list(self, row) -> None:
         """One reading, for every link of that campaign."""
         d, campaign = self.d, self.d.get_campaign(int(row["campaign_id"]))
-        rows = [r for r in d.site_submissions(*_WENT) if r["campaign_id"] == campaign["id"] and r["sent_by"] != "user"
-                and r["post_url"]]
+        rows = [r for r in d.site_submissions(*_WENT, "ready") if r["campaign_id"] == campaign["id"] and r["sent_by"] != "user"
+                and r["post_url"] and (r["status"] != "ready" or r["error"] in ASK_FIRST)]
         try:
             said = self._call("links", campaign)
         except BrowserError as e:
             for one in rows:
-                wait = 60 if e.reason == "busy" else APART_S if one["status"] == "sending" else 3600
-                if one["status"] == "sending" or _reviewed(one, self.now):
+                due = one["status"] == "sending" or (one["status"] == "ready" and float(one["next_attempt_at"] or 0) <= self.now)
+                wait = 60 if e.reason == "busy" else APART_S if due else 3600
+                if due or _reviewed(one, self.now):
                     self._set(one, next_attempt_at=self.links.clock() + wait)
             return
-        there = {cr.post_key(p.get("url")): p for p in said.get("posts") or ()}
+        entries = sorted(said.get("posts") or (), key=lambda p: _BEST.index(p.get("state")) if p.get("state") in _BEST else len(_BEST))
+        there = {cr.post_key(p.get("url")): p for p in reversed(entries)}
         # "Not there" may lead to a second press, so the list has to be whole:
         # with every link in it that it showed before, and not empty when one
         # of ours is in.
@@ -363,6 +382,9 @@ class _Turn:
 
     def _there(self, row, key: str, post: dict) -> None:
         d, links = self.d, self.links
+        if row["status"] == "ready":        # it was in all along; nothing is pressed
+            self._set(row, next_attempt_at=0)
+            row = links._apply(d, links._keyed(d, row), "send_start")
         if row["status"] == "sending":
             row = links._apply(d, row, "send_ok", status_reason="", remote_id=key, next_attempt_at=links.clock() + 3600)
         else:
@@ -384,7 +406,12 @@ class _Turn:
 
     def _not_there(self, row, whole: bool) -> None:
         links, now = self.links, self.links.clock()
-        if row["status"] != "sending":
+        if row["status"] == "ready":
+            if whole and self._since(row) >= APART_S:
+                self._set(row, error=ASK_FIRST[row["error"]])       # it may go in again
+            elif float(row["next_attempt_at"] or 0) <= now:
+                self._set(row, next_attempt_at=now + (3600 if self._since(row) >= APART_S else APART_S))
+        elif row["status"] != "sending":
             fields = {"next_attempt_at": self._next(row)}
             if whole and row["sent_by"] == "app" and not row["remote_id"] and self._since(row) >= APART_S:
                 if row["error"] == ONCE and row["status_reason"] != NOT_LISTED:
