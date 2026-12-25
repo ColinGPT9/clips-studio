@@ -107,6 +107,10 @@ HALF_BACK = "The cuts were taken back only in part. Press Ctrl+Z in the editor u
 NOT_MEANT = "They asked for {a} to {b} s to go, and this cut is another part. Cut {a} to {b} s."
 KEEP_IT = "They want to keep {a} to {b} s. Cut only what is before {a} s and what is after {b} s."
 NOT_MEANT_PLAIN = 'It wasn\'t clear which part should go, so it wasn\'t cut. Say it with times, like "cut 4 to 9 seconds".'
+# Two looks at the message don't agree on that part: the person says it.
+WHICH_PART = "That cut wasn't made yet. Should {part} go, or everything else?"
+# For the model, when the message only asks or tells something.
+NOT_ASKED = "Not done: they did not ask to change the video. Answer them in plain words and call no editing tool."
 NOT_SECONDS = "from and to are seconds, as plain numbers."
 NOT_SECONDS_PLAIN = "The times to cut weren't clear, so nothing was cut."
 TOO_LONG = "The video is only {end} s long, so nothing was cut."

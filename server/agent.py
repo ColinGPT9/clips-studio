@@ -340,13 +340,20 @@ def _one_of(key: str, words) -> dict:
 SORT_TIMEOUT = 180
 
 
-def sort_message(message: str, look, elsewhere: bool = False) -> str | None:
+def _asked(message: str, asked_back: str = "") -> str:
+    """The message for a short question; `asked_back`: the question it
+    answers, if it does."""
+    before = f"The assistant had asked:\n{asked_back[:500]}\n" if asked_back else ""
+    return f"{before}The person wrote:\n{str(message or '')[:1500]}"
+
+
+def sort_message(message: str, look, elsewhere: bool = False, asked_back: str = "") -> str | None:
     """One of SORTS or "undo_more" (undo, then something else); None when the
     answer can't be read. `look(prompt, shape)` asks the model; `elsewhere`:
     the last change was not on the video."""
     def asked(system: str, key: str, words) -> str | None:
         text = look([{"role": "system", "content": system},
-                     {"role": "user", "content": f"The person wrote:\n{str(message or '')[:1500]}"}], _one_of(key, words))
+                     {"role": "user", "content": _asked(message, asked_back)}], _one_of(key, words))
         m = re.search(rf'"{key}"\s*:\s*"(' + "|".join(words) + r')"', text or "")
         return m.group(1) if m else None
 
@@ -370,7 +377,8 @@ CUT_SYSTEM = (
     "to 0. "
     'says "cut": the part they name should be gone ("cut 4 to 9", "cut out 4 to 9", "chop off the last 5 seconds", '
     '"cut everything after 12"). '
-    'says "keep": the part they name is all that should be left ("keep only 4 to 9", "cut everything except 4 to 9"). '
+    'says "keep": the part they name is all that should be left ("keep only 4 to 9", "cut everything except 4 to 9", '
+    '"cut everything but the last 8 seconds"). '
     'Answer as JSON: {"says": "...", "from": 0, "to": 0}')
 CUT_SHAPE = {"type": "object", "required": ["says", "from", "to"], "properties": {
     "says": {"type": "string", "enum": ["cut", "keep"]}, "from": {"type": "number"}, "to": {"type": "number"}}}
@@ -381,9 +389,8 @@ def cut_named(message: str, asked_back: str, whole: float, look) -> tuple[bool, 
     """The part the message names: (to keep?, from, to); None when the
     answer names none. `asked_back`: the question it answers, if it does;
     `whole`: the video's length, to count from its end."""
-    before = f"The assistant had asked:\n{asked_back[:500]}\n" if asked_back else ""
     text = look([{"role": "system", "content": CUT_SYSTEM},
-                 {"role": "user", "content": f"{before}The person wrote:\n{str(message or '')[:1500]}"}], CUT_SHAPE)
+                 {"role": "user", "content": _asked(message, asked_back)}], CUT_SHAPE)
     try:
         got = json.loads(re.search(r"\{.*\}", text or "", re.S).group(0))
         keep, a, b = {"keep": True, "cut": False}[got["says"]], float(got["from"]), float(got["to"])
@@ -401,7 +408,54 @@ def wrong_side(named: tuple[bool, float, float], a: float, b: float) -> bool:
     keep, start, end = named
     if keep:
         return min(b, end) - max(a, start) > CUT_SLACK
-    return abs(b - start) <= CUT_SLACK or abs(a - end) <= CUT_SLACK
+    if _same(a, start) and _same(b, end):       # a part shorter than the slack is beside itself too
+        return False
+    return _same(b, start) or _same(a, end)
+
+
+def _same(a: float, b: float) -> bool:
+    return abs(a - b) <= CUT_SLACK
+
+
+# Asked before a cut is sent back for the part above: one of the two is wrong,
+# and which can't be told from them ("cut everything but the last 12 seconds"
+# was read as the last 12 to cut, and the model's right cut was answered with
+# "cut 19.9 to 31.9", which it then did). Asked in other words, about what is
+# left, gemma4:e4b's mistakes are other ones. When both looks agree, the cut
+# is wrong; when they don't, the person is asked.
+GONE_SYSTEM = (
+    "A person told the assistant of a video editor to change a video. It is about one part of the video: {part}. When the "
+    "change is made, is that part gone, or is it the only part that is left? "
+    'Answer as JSON: {{"part": "gone"}} or {{"part": "left"}}')
+
+
+def in_words(start: float, end: float, whole: float) -> str:
+    """A part of the video as a person says it: "the last 5 seconds"."""
+    def seconds(which: str, n: float) -> str:
+        return f"the {which} second" if f"{n:g}" == "1" else f"the {which} {n:g} seconds"
+
+    start, end, last = round(start, 2), round(end, 2), round(whole - start, 2)
+    if _same(end, whole):       # "after 12", not "the last 19.92": the shorter one is likely theirs
+        return seconds("last", last) if len(f"{last:g}") <= len(f"{start:g}") else f"the part after {start:g} seconds"
+    if _same(start, 0):
+        return seconds("first", end)
+    return f"the part from {start:g} to {end:g} seconds"
+
+
+def _which_part(text: str) -> bool:
+    """Whether a reply holds the app's own question about a cut."""
+    from kitty_editor.chat_tools import WHICH_PART
+
+    return WHICH_PART.partition("{part}")[2] in str(text or "")
+
+
+def part_gone(message: str, asked_back: str, part: str, look) -> bool | None:
+    """Whether `part` (in_words) is what the message wants gone; False when
+    it is all that should be left, None when the answer can't be read."""
+    text = look([{"role": "system", "content": GONE_SYSTEM.format(part=part)},
+                 {"role": "user", "content": _asked(message, asked_back)}], _one_of("part", ("gone", "left")))
+    m = re.search(r'"part"\s*:\s*"(gone|left)"', text or "")
+    return m.group(1) == "gone" if m else None
 
 
 def fold_edits(history: list[dict], names) -> tuple[list[dict], str]:
@@ -411,9 +465,11 @@ def fold_edits(history: list[dict], names) -> tuple[list[dict], str]:
     more with every edit; the timeline it gets shows the video as it is."""
     kept: list[dict] = []
     told: list[str] = []
-    for m in history or ():
+    history = list(history or ())
+    for m in history:
         text = str(m.get("content") or "").strip()
-        if m.get("role") == "assistant" and kept and kept[-1].get("role") == "user":
+        waits = m is history[-1] and _which_part(text)      # the new message answers it
+        if m.get("role") == "assistant" and kept and kept[-1].get("role") == "user" and not waits:
             tools = {s.get("tool") for s in m.get("steps") or () if isinstance(s, dict) and s.get("ok", True)}
             if tools & set(names):
                 asked = " ".join(str(kept.pop().get("content") or "").split())
@@ -1333,7 +1389,7 @@ def _only_asks(text: str) -> bool:
 
 
 def _exchange(messages: list[dict], specs: list[dict], call_tool, ask, model_name: str, log_dir=None,
-              act_nudge: str = "", judge=None, editing=None, sort=None, meant=None) -> dict:
+              act_nudge: str = "", judge=None, editing=None, sort=None, meant=None, gone=None) -> dict:
     """The loop both run() and run_cloud() share: ask the model; run its
     tool calls; answer. One NUDGE after an empty turn (N4), one CHECK after a
     reply that claims a change no tool made (N6), each at most once an
@@ -1351,9 +1407,12 @@ def _exchange(messages: list[dict], specs: list[dict], call_tool, ask, model_nam
     plain sentence, "stop": the reply ends here}. Once one of them ran, the
     app writes the reply (edit_reply), never the model. `sort(message)`
     says what the message asks of the video (SORTS); "undo" is done here,
-    without the model. `meant(message, asked_back, length)` is asked before
-    the first cut (cut_named); a cut on the wrong side of the part it names
-    is not made. Without `editing` nothing here changes."""
+    without the model, and after "other" no editing tool runs (only_talk).
+    `meant(message, asked_back, length)` is asked before the first cut
+    (cut_named); a cut on the wrong side of the part it names is not made.
+    `gone(message, asked_back, part)` is asked before such a cut is sent
+    back (part_gone); when the two answers differ, the person is asked.
+    Without `editing` nothing here changes."""
     import time as _time
 
     steps: list[dict] = []
@@ -1365,34 +1424,61 @@ def _exchange(messages: list[dict], specs: list[dict], call_tool, ask, model_nam
     wants = None
     refused: dict[str, str] = {}
     named: list = []         # what cut_named answered, once asked
+    second: list = []        # and part_gone
+    talk: list = []          # and only_talk, when it had to ask
     last_user = messages[-1] if messages and messages[-1].get("role") == "user" else {}
     asked_before = messages[:-1]
+    question = next((str(m.get("content") or "") for m in reversed(asked_before) if m.get("role") == "assistant"), "")
+    question = question if "?" in question else ""      # the one this message may answer
     wants_change = asked_for_change(str(last_user.get("content") or ""), asked_before)
 
     def ended(*more: str) -> dict:
         return {**edit_reply(steps, editing, *more), "steps": steps, "plan": plan, "model": model_name}
 
+    def only_talk() -> bool:
+        """Whether the message asks for no change: as `sort` said, and when
+        it may answer a question, as it says of the two together. What
+        answers the app's own question about a cut asks for one."""
+        if wants != "other" or not question:
+            return wants == "other"
+        if not talk:
+            try:
+                talk.append(not _which_part(question) and sort(str(last_user.get("content") or ""), question) == "other")
+            except Exception:
+                talk.append(False)
+        return talk[0]
+
     def not_meant(args: dict) -> tuple[str, dict] | None:
         """The refusal of a cut the person didn't ask for; None to make it."""
-        from kitty_editor.chat_tools import KEEP_IT, NOT_MEANT, NOT_MEANT_PLAIN
+        from kitty_editor.chat_tools import KEEP_IT, NOT_MEANT, NOT_MEANT_PLAIN, WHICH_PART
 
         span = editing.span(args) if meant is not None else None
         if span is None:
             return None
         a, b, whole = span
-        if not named:
-            said = next((str(m.get("content") or "") for m in reversed(asked_before) if m.get("role") == "assistant"), "")
-            t0 = _time.monotonic()
-            try:
-                named.append(meant(str(last_user.get("content") or ""), said if "?" in said else "", round(whole, 2)))
-            except Exception:
-                named.append(None)
-            log_turn(log_dir, {"t": int(_time.time()), "model": model_name, "named": named[0],
-                               "seconds": round(_time.monotonic() - t0, 1)})
+
+        def once(answers: list, what: str, look, last) -> object:
+            if not answers:
+                t0 = _time.monotonic()
+                try:
+                    answers.append(look(str(last_user.get("content") or ""), question, last))
+                except Exception:
+                    answers.append(None)
+                log_turn(log_dir, {"t": int(_time.time()), "model": model_name, what: answers[0],
+                                   "seconds": round(_time.monotonic() - t0, 1)})
+            return answers[0]
+
+        part = once(named, "named", meant, round(whole, 2))
         # The whole video is refused anyway: with a part named, the times help.
-        if named[0] is None or not (wrong_side(named[0], a, b) or b - a > whole - CUT_SLACK):
+        if part is None or not (wrong_side(part, a, b) or b - a > whole - CUT_SLACK):
             return None
-        keep, start, end = named[0]
+        keep, start, end = part
+        # Asked once: what they answer to that is taken as it is read.
+        if gone is not None and not _which_part(question):
+            words = in_words(start, end, whole)
+            if once(second, "gone", gone, words) is keep:
+                ask_them = "That was refused: " + WHICH_PART.format(part=words)
+                return ask_them, {"said": ask_them, "stop": True}
         return ("That was refused: " + (KEEP_IT if keep else NOT_MEANT).format(a=f"{start:g}", b=f"{end:g}"),
                 {"said": f"That was refused: {NOT_MEANT_PLAIN}"})
 
@@ -1552,6 +1638,13 @@ def _exchange(messages: list[dict], specs: list[dict], call_tool, ask, model_nam
         for name, args, call_id in calls:
             key, gate = _call_key(name, args), _gate_key(name, args)
             seen = refused.get(key) or (refused.get(gate) if gate else None)
+            if edits and name in editing.names and only_talk():
+                # A question about the video cut it ("what happens between 5
+                # and 8 seconds?"). No step: the model's answer is the reply.
+                from kitty_editor.chat_tools import NOT_ASKED
+
+                messages.append(turn["tool_message"](name, call_id, NOT_ASKED))
+                continue
             if seen:
                 # The same call, refused earlier in this reply: never a second
                 # render with the same answer (review:anim R2, A7).
@@ -1572,8 +1665,9 @@ def _exchange(messages: list[dict], specs: list[dict], call_tool, ask, model_nam
             steps.append({"tool": name, "arguments": args, "result": (said.get("said") or result)[:400]})
             messages.append(turn["tool_message"](name, call_id, result[:TOOL_OUTPUT_LIMIT]))
             if said.get("stop"):
-                # What happened isn't known: said by the app, not the model.
-                return ended(said["said"])
+                # What happened isn't known, or the person has to say more:
+                # said by the app, not the model.
+                return ended(said["said"].removeprefix("That was refused: "))
             if edits and name in editing.names and _changed(steps[-1]):
                 # The project is not what it was: the same call may work now
                 # (the first part of a split keeps its id).
@@ -1675,14 +1769,17 @@ def run(
     def judge(message_text, reply_text):
         return judge_answer(look(judge_prompt(message_text, reply_text), JUDGE_FORMAT, JUDGE_TIMEOUT))
 
-    def sort(message_text):
-        return sort_message(message_text, lambda prompt, shape: look(prompt, shape, SORT_TIMEOUT), elsewhere)
+    def sort(message_text, asked_back=""):
+        return sort_message(message_text, lambda prompt, shape: look(prompt, shape, SORT_TIMEOUT), elsewhere, asked_back)
 
     def meant(message_text, asked_back, whole):
         return cut_named(message_text, asked_back, whole, lambda prompt, shape: look(prompt, shape, SORT_TIMEOUT))
 
+    def gone(message_text, asked_back, part):
+        return part_gone(message_text, asked_back, part, lambda prompt, shape: look(prompt, shape, SORT_TIMEOUT))
+
     return _exchange(messages, specs, call_tool, ask, model, log_dir, act_nudge, judge=judge, editing=editing, sort=sort,
-                     meant=meant)
+                     meant=meant, gone=gone)
 
 
 def run_cloud(message: str, history: list[dict], tools: list[dict], call_tool, backend,
@@ -1707,11 +1804,14 @@ def run_cloud(message: str, history: list[dict], tools: list[dict], call_tool, b
                                                          "content": text},
         }
 
-    def sort(message_text):
-        return sort_message(message_text, lambda prompt, shape: backend.chat(prompt, []).text, elsewhere)
+    def sort(message_text, asked_back=""):
+        return sort_message(message_text, lambda prompt, shape: backend.chat(prompt, []).text, elsewhere, asked_back)
 
     def meant(message_text, asked_back, whole):
         return cut_named(message_text, asked_back, whole, lambda prompt, shape: backend.chat(prompt, []).text)
 
+    def gone(message_text, asked_back, part):
+        return part_gone(message_text, asked_back, part, lambda prompt, shape: backend.chat(prompt, []).text)
+
     return _exchange(messages, specs, call_tool, ask, backend.name, log_dir, act_nudge, editing=editing, sort=sort,
-                     meant=meant)
+                     meant=meant, gone=gone)
