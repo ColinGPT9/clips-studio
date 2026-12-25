@@ -84,7 +84,10 @@ PLAN_TIMEOUT = 300.0
 _PROBE = {"plan_id": "0" * 16}
 
 QUESTION = "Install it? [y/N] "
-INSTALLED = "Installed {id} {version}. Choose it in Clips Kitty: Pipeline (to find moments) or Rate & understand."
+INSTALLED = "Installed {id} {version}. Choose it in Clips Kitty: {where}."
+WHERE = "Pipeline (to find moments) or Rate & understand"
+# `category: gaming` is offered only while Gaming / Reaction is on.
+WHERE_GAMING = "tick Gaming / Reaction, then Gaming detector (to find moments) or Rate & understand"
 REINSTALLED = "Reinstalled {id} {version} at {time}"
 NOT_INSTALLED = "Not installed."
 STOPPED = "Stopped watching."
@@ -495,7 +498,8 @@ def _first_install(api: str, folder: Path, secret: Path, *, yes: bool, ask, out,
             _say(out, NOT_INSTALLED)
             return 1
     view = install_plan(api, planned, secret)
-    _say(out, INSTALLED.format(id=view.get("id"), version=view.get("version")))
+    where = WHERE_GAMING if view.get("category") == "gaming" else WHERE
+    _say(out, INSTALLED.format(id=view.get("id"), version=view.get("version"), where=where))
     return 0
 
 

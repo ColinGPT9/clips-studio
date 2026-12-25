@@ -612,7 +612,7 @@ def main(argv: list[str] | None = None) -> int:
     frame.add_argument("video", help="the video")
     frame.add_argument("--at", type=float, required=True, metavar="SECONDS", help="the frame's time")
     frame.add_argument("--region", nargs="+", metavar="LEFT,TOP,WIDTH,HEIGHT",
-                       help='a box to draw, as fractions of the frame from 0 to 1, such as "0.30,0.10,0.40,0.10" '
+                       help='one box to draw, as fractions of the frame from 0 to 1, such as "0.30,0.10,0.40,0.10" '
                             "(quote it); prints it in pixels")
     frame.add_argument("--out", metavar="FILE.png", help="where to write it (default: frame-SECONDSs.png here)")
     frame.add_argument("--ffmpeg")
