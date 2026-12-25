@@ -1,47 +1,38 @@
 import { t } from '../lib/i18n'
 import { useEffect, useState } from 'react'
 import { api } from '../lib/api'
+import { pickBranding, setWatermarkProfile, watermarkSelection } from '../lib/branding'
 import type { BrandingProfile, WatermarkConfig } from '../lib/types'
 import WatermarkControls, { DEFAULT_WATERMARK } from './WatermarkControls'
-
-const ENABLED_KEY = 'watermark-enabled'
-const PROFILE_KEY = 'watermark-profile-id'
-
-/** Whether branding is on + which profile is active (read by the Generate
- *  bar to attach watermark_profile_id to new jobs). */
-export function watermarkSelection(): { enabled: boolean; profileId: number | null } {
-  const id = Number(localStorage.getItem(PROFILE_KEY))
-  return {
-    enabled: localStorage.getItem(ENABLED_KEY) === 'true',
-    profileId: id > 0 ? id : null
-  }
-}
-
-export function setWatermarkEnabled(on: boolean): void {
-  localStorage.setItem(ENABLED_KEY, String(on))
-}
 
 /** Branding-profile management: create/switch/edit/save/delete the saved
  *  profiles. Shown in the Generate bar (below the Watermark toggle), so it
  *  matches the Caption-style and Longform expandable rows. The enable toggle
- *  itself lives in the Generate bar. */
-export default function BrandingEditor(): JSX.Element {
+ *  itself lives in the Generate bar, and hears from here which profile is
+ *  active (null: there is none). */
+export default function BrandingEditor({ onActive }: { onActive: (id: number | null) => void }): JSX.Element {
   const [profiles, setProfiles] = useState<BrandingProfile[]>([])
   const [activeId, setActiveId] = useState<number | null>(watermarkSelection().profileId)
   const [name, setName] = useState('')
   const [config, setConfig] = useState<WatermarkConfig>(DEFAULT_WATERMARK)
   const [notice, setNotice] = useState('')
 
+  const activate = (p: BrandingProfile): void => {
+    setActiveId(p.id)
+    setWatermarkProfile(p.id)
+    setName(p.name)
+    setConfig(p.config)
+    onActive(p.id)
+  }
+
   const load = async (selectId?: number): Promise<void> => {
-    const list = await api.branding().catch(() => [])
+    const list = await api.branding().catch(() => null)
+    if (!list) return // no answer says nothing about the profiles
     setProfiles(list)
-    const pick = list.find((p) => p.id === (selectId ?? activeId)) ?? list[0]
-    if (pick) {
-      setActiveId(pick.id)
-      localStorage.setItem(PROFILE_KEY, String(pick.id))
-      setName(pick.name)
-      setConfig(pick.config)
-    }
+    const pick = pickBranding(list, selectId ?? activeId)
+    if (pick) return activate(pick)
+    setWatermarkProfile(null)
+    onActive(null)
   }
 
   useEffect(() => {
@@ -55,11 +46,7 @@ export default function BrandingEditor(): JSX.Element {
 
   const selectProfile = (id: number): void => {
     const p = profiles.find((x) => x.id === id)
-    if (!p) return
-    setActiveId(id)
-    localStorage.setItem(PROFILE_KEY, String(id))
-    setName(p.name)
-    setConfig(p.config)
+    if (p) activate(p)
   }
 
   const save = async (): Promise<void> => {

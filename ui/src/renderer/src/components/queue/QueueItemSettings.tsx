@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import { api } from '../../lib/api'
-import type { CaptionStyle, JobOptions, PipelineChoice, SportOption } from '../../lib/types'
+import type { BrandingProfile, CaptionStyle, JobOptions, PipelineChoice, SportOption } from '../../lib/types'
 import CaptionStyleControls, { DEFAULT_CAPTION_STYLE } from '../CaptionStyleControls'
 import SportFields from '../SportFields'
 import { sportForVertical, startingSport, useSports, verticalSports, verticalValue } from '../../lib/sports'
-import { watermarkSelection } from '../WatermarkCard'
+import { pickBranding, watermarkSelection } from '../../lib/branding'
 import { useEditPlugins, usePipelines, useStepPlugins } from '../../lib/plugins'
 import {
   MOMENT_STEPS,
@@ -122,6 +122,24 @@ export default function QueueItemSettings({
       : null
   const maxClipsShown = maxClipsApplies({ whole: wholeShown && whole, longform: longformInUse })
   const [watermark, setWatermark] = useState(Boolean(s.watermark_profile_id))
+  // The branding profile it was saved with; ticked anew, the one picked last on
+  // the Dashboard. null: none was made yet, so there is nothing to burn in.
+  const [brandings, setBrandings] = useState<BrandingProfile[] | null>(null) // null: no answer yet
+  const [ownBranding, setOwnBranding] = useState(s.watermark_profile_id)
+  const branding = brandings
+    ? (pickBranding(brandings, ownBranding, watermarkSelection().profileId)?.id ?? null)
+    : (ownBranding ?? watermarkSelection().profileId)
+  useEffect(() => {
+    api
+      .branding()
+      .then((list) => {
+        setBrandings(list)
+        // Its profile was deleted since: nothing is burned in any more.
+        if (s.watermark_profile_id && !list.some((p) => p.id === s.watermark_profile_id)) setWatermark(false)
+      })
+      .catch(() => undefined)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
   // A Marketplace pipeline is chosen when the video is added; here it can only
   // be kept or turned off, which the modes that pick moments their own way need.
   const [pipeline, setPipeline] = useState<PipelineChoice | null>(s.pipeline ?? null)
@@ -191,13 +209,8 @@ export default function QueueItemSettings({
       const edits = editPatch(s, editKept, Boolean(channel))
       Object.assign(patch, edits.patch)
       clear.push(...edits.clear)
-      if (watermark) {
-        // Which branding profile is a single app-wide choice (Generate bar /
-        // Creators tab); this toggle only decides whether THIS video uses it.
-        const { profileId } = watermarkSelection()
-        if (profileId) patch.watermark_profile_id = profileId
-        else clear.push('watermark_profile_id')
-      } else clear.push('watermark_profile_id')
+      if (watermark && branding) patch.watermark_profile_id = branding
+      else clear.push('watermark_profile_id')
       patch.caption_style = style
       patch.clear = clear
       await (saveTo ? saveTo(patch) : api.patchJob(job.id, patch))
@@ -273,13 +286,18 @@ export default function QueueItemSettings({
     checked: boolean,
     onChange: (v: boolean) => void,
     title: string,
-    hidden = false
+    hidden = false,
+    disabled = false
   ): JSX.Element | null =>
     hidden ? null : (
-      <label className="flex items-center gap-2 cursor-pointer text-sm" title={title}>
+      <label
+        className={`flex items-center gap-2 text-sm ${disabled ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'}`}
+        title={title}
+      >
         <input
           type="checkbox"
           className="size-4 accent-[#38BDF8]"
+          disabled={disabled}
           checked={checked}
           onChange={(e) => onChange(e.target.checked)}
         />
@@ -492,9 +510,16 @@ export default function QueueItemSettings({
         {toggle(
           'Watermark',
           '(branding)',
-          watermark,
-          setWatermark,
-          'Burn your logo / channel handle into every clip of this video.'
+          watermark && branding !== null,
+          (on) => {
+            setWatermark(on)
+            setOwnBranding(null)
+          },
+          branding === null
+            ? t('Create a branding profile first: tick Watermark on the Dashboard.')
+            : 'Burn your logo / channel handle into every clip of this video.',
+          false,
+          branding === null
         )}
       </div>
 
