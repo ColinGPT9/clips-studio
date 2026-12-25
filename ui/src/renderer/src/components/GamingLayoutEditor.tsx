@@ -58,10 +58,21 @@ const HANDLES: [Handle, number, number, string][] = [
 ]
 const ON_CIRCLE = (f: number): number => (f === 0.5 ? 0.5 : 0.5 + (f - 0.5) * Math.SQRT1_2)
 
-/** A card's tooltip where its name alone doesn't say enough. */
+/** A card's tooltip after its name, which is cut short on a narrow card. */
 const CARD_HINT: Record<string, string> = {
+  split: 'Webcam on top, the game below it. Drag the line between them to give one more room.',
   dual_blur:
-    'Webcam on top and the whole video below it, webcam corner included, with blur above and below. Captions go in the blur.'
+    'Webcam on top and the whole video below it, webcam corner included, with blur above and below. Captions go in the blur.',
+  basecam: 'The game on top, the webcam below it.',
+  half: 'The webcam and the game share the Short half and half.',
+  fullscreen: 'The game cropped to fill the Short, no webcam.',
+  blurred: 'The whole game in the middle, on a blurred copy of itself. No webcam.',
+  small_cam: 'The game fills the Short, with a small webcam near the top. Move and resize it on the preview.',
+  circle_cam: 'The game fills the Short, with a small round webcam. Move and resize it on the preview.',
+  game_ui: 'Webcam on top, the game below it, and a piece of the game’s own display (a scoreboard, a map, a timer) over the game.',
+  mosaic: 'The webcam and a piece of the game’s own display side by side, the game below them.',
+  dual_cam: 'The game fills the Short, with two small round webcams.',
+  duo_split: 'Two webcams side by side, the game below them.'
 }
 
 const CARD_ORDER = [
@@ -826,7 +837,7 @@ export default function GamingLayoutEditor({
                     className={`rounded-lg p-1 text-[10px] flex flex-col items-center gap-1 border ${
                       selected ? 'border-accent bg-accent/10 text-accent' : 'border-raised hover:border-muted text-muted'
                     }`}
-                    title={t(CARD_HINT[id] ?? PRESETS[id].label)}
+                    title={`${t(PRESETS[id].label)}: ${t(CARD_HINT[id])}`}
                   >
                     <span className="truncate w-full text-center">{t(PRESETS[id].label)}</span>
                     {loaded ? (

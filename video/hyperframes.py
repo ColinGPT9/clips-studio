@@ -32,6 +32,10 @@ import time
 from html.parser import HTMLParser
 from pathlib import Path
 
+from video.colours import FROM_RGB
+from video.colours import back as colour_back
+from video.colours import mark as colour_mark
+
 log = logging.getLogger(__name__)
 
 
@@ -2796,15 +2800,26 @@ def _number(value, default: float) -> float:
         return default
 
 
-def overlay_graph(starts: list) -> str:
+def overlay_graph(starts: list, mark: str = "", back: str = FROM_RGB) -> str:
     """Each animation shifted to its start and laid over the clip with its
     alpha; when one ends the clip shows through again (eof_action=pass).
+
+    `mark` (video/colours.py mark) is for a clip that doesn't say which
+    colours it uses: a blend mode works on RGB pictures, so FFmpeg has to
+    know them to come back to the same ones. `back` (video/colours.py back)
+    is the step that does.
+
+    A plain animation ends in yuv420p: left to choose, FFmpeg lays it on RGB
+    pictures for an encoder that takes those (NVIDIA's, AMD's), and the clip
+    then says it is RGB and holds the numbers of BT.601.
 
     An item is a start in seconds, or a record entry (a dict). An entry an
     editor export wrote ("in" or "speed", step HF-L) is trimmed to what the
     editor showed: `duration` seconds of the program from `in` seconds into
     the file, at `speed`. A plain start gives today's graph exactly."""
     parts, prev = [], "[0:v]"
+    if mark:
+        parts, prev = [f"[0:v]{mark}[v0]"], "[v0]"
     for i, item in enumerate(starts, start=1):
         if isinstance(item, dict) and ("in" in item or "speed" in item):
             start = max(0.0, _number(item.get("start"), 0.0))
@@ -2827,9 +2842,9 @@ def overlay_graph(starts: list) -> str:
             parts.append(f"[r{i}]drawbox=c={ground}:t=fill[k{i}]")
             parts.append(f"[k{i}][a{i}]overlay=0:0:eof_action=pass:format=auto,format=gbrp[l{i}]")
             parts.append(f"[b{i}]format=gbrp[g{i}]")
-            parts.append(f"[g{i}][l{i}]blend=all_mode={mode},format=yuv420p{out}")
+            parts.append(f"[g{i}][l{i}]blend=all_mode={mode},{back}{out}")
         else:
-            parts.append(f"{prev}[a{i}]overlay=0:0:eof_action=pass:format=auto{out}")
+            parts.append(f"{prev}[a{i}]overlay=0:0:eof_action=pass:format=auto,format=yuv420p{out}")
         prev = out
     return ";".join(parts)
 
@@ -2876,7 +2891,7 @@ def apply_overlays(video_path: Path, overlays: list, folder: Path) -> int:
     for path, _ in found:
         cmd += ["-i", str(path.resolve())]
     cmd += [
-        "-filter_complex", overlay_graph([s for _, s in found]),
+        "-filter_complex", overlay_graph([s for _, s in found], colour_mark(video_path), colour_back(video_path)),
         "-map", "[vout]", "-map", "0:a?",
         *video_encoder_args(),
         "-c:a", "copy",

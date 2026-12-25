@@ -121,11 +121,16 @@ def merge(ranges, gap: float = 2.0) -> list[tuple[float, float]]:
     return [(start, end) for start, end in out]
 
 
-def around(job, start: float, end: float, lead: float = 6.0, tail: float = 3.0) -> tuple[float, float]:
+def around(job, start: float, end: float, lead: float = 6.0, tail: float = 3.0,
+           keep: str = "start") -> tuple[float, float]:
     """A moment around `start` to `end`: from `lead` seconds before it to
     `tail` seconds after, inside the video (its length, when the job knows
-    it), then fitted to the job's limits: cut to its longest clip, keeping
-    the start, or made as long as its shortest. Seconds, rounded to 0.01."""
+    it), then fitted to the job's limits: cut to its longest clip, or made as
+    long as its shortest. `keep` says what stays when it is too long: the
+    "start", or the "end", for a moment whose best part comes last, such as
+    a run of kills. Seconds, rounded to 0.01."""
+    if keep not in ("start", "end"):
+        raise ValueError(f'keep is "start" or "end", not {keep!r}')
     duration = getattr(job.video, "duration", None) if job.video is not None else None
     duration = float(duration) if isinstance(duration, (int, float)) and duration > 0 else None
     first = max(0.0, float(start) - float(lead))
@@ -134,7 +139,10 @@ def around(job, start: float, end: float, lead: float = 6.0, tail: float = 3.0) 
         last = min(duration, last)
     longest, shortest = job.limits.max_duration, job.limits.min_duration
     if longest and last - first > longest:
-        last = first + float(longest)
+        if keep == "end":
+            first = last - float(longest)
+        else:
+            last = first + float(longest)
     if shortest and last - first < shortest:
         last = first + float(shortest)
         if duration is not None and last > duration:

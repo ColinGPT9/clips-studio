@@ -82,14 +82,27 @@ fixed were often broken in a way that only showed up on somebody else's machine.
   checks every file, and only then switches; your files stay where they were until the copy has
   been checked, and stopping, a full drive or an unplugged drive leaves everything as it was, with
   Carry on and Remove the partial copy in Settings. Afterwards it asks whether to remove the old
-  copy; only files that were copied and checked are removed, and anything changed since the move is
-  kept. Folders it can't safely use (Windows' own folders, OneDrive, network drives, FAT32 drives,
+  copy; only files that were copied and checked are removed, and anything changed since the move,
+  or still used through a folder link you made, is kept. A move waits for Clips Kitty Editor to save
+  and close, and a voice-over, thumbnail or animation being made or a post on its way is named before anything stops. Folders it can't safely use (Windows' own folders, OneDrive, network drives, FAT32 drives,
   too little space) are refused with a sentence saying why. If the drive is missing when Clips
   Kitty starts, it says where your files are and offers Try again and Find my files... instead of
   starting an empty library. A folder you pick stays on the PC if you uninstall Clips Kitty: Setup's
   "I already have a Clips Kitty folder..." and Settings' "Use the files in this folder" pick it up
   again without copying. Exported clips keep going to your export folder. Clips Kitty Editor's own
-  downloads (its speech, voice and cut-out models) stay where they are for now. (#313)
+  downloads (its speech, voice and cut-out models, its sounds and your saved voices) move along and
+  come back when you use the default folder again, so nothing is downloaded twice. If Clips Kitty
+  itself ends during a move, the move stops before it switches; a folder that can't be read stops
+  the move and is named; and clips made while you used an older copy are never left out of reach:
+  both libraries can be picked in Settings, also when the drive went away while the files were
+  moving back. If it never comes back, what had already been copied from it is kept in a folder
+  named "Saved from a stopped move", and Clips Kitty says where. A copied file whose original was
+  deleted after a move stopped goes into that folder too, with Carry on and with Remove the partial
+  copy. (#313)
+- **Try again in the voice-over pane makes the voice-over again.** When a voice-over or a redone
+  line fails (out of credits, a voice app that closed), Try again beside the message asks for it
+  once more with what the pane says now. One press, one request; its tooltip says when that uses
+  your credits. It needs the editor that comes with this update.
 
 - **AMD and Intel graphics cards can download a speech-to-text model for the card.** On a PC
   with an AMD or Intel card, the setup wizard offers it (1.95 GB, ticked; it downloads when you
@@ -206,11 +219,26 @@ fixed were often broken in a way that only showed up on somebody else's machine.
   Open the folder in one, say what your game shows when something great happens, and it can write the
   plugin with you. The Marketplace says under its list how to make one for a game that is missing.
 
+- **Plugins can read a game's score.** The plugin kit (SDK 1.4.0) reads the numbers a game shows beside
+  its clock, such as kills, goals or laps, so a plugin can find "three kills in 14 seconds" without
+  anybody saying it. It runs on your PC and needs no AI model. It works best when the game fills the
+  picture at 1080p, and it says so when it can't read a video. For developers: `clipskitty_sdk.counters`,
+  with a recipe in [the Signals cookbook](docs/developers/signals-cookbook.md).
+
 ### Fixed
 
 - **A clip you opened in the editor keeps its video.** With "Delete each watched video's download once its
   clips are published" ticked, Clips Kitty also deleted a download that an editor project still played,
   and the project opened without its video. It now stays until no project uses it any more.
+
+- **Clips keep the exact colours of the video they come from.** In regular vertical clips, reds and
+  skin came out a little too bright and orange and strong greens too dark, and coloured captions
+  were slightly off in every kind of clip. Nothing is added to the picture: it now matches the
+  stream in players, in browsers and on YouTube. The frames offered as a thumbnail match it too.
+  Clips you already have stay as they are; **Process again** makes them with the right colours.
+- **Clips with a look such as Warm or Golden Hour play on every phone.** In gaming and landscape clips,
+  looks that shift the colours were saved in a picture format that many phones and apps can't play
+  (4:4:4). They are saved like every other clip now.
 - **A video processed again opens in the editor as its new clips look.** A clip made again with another
   layout (Gaming / Reaction, Podcast or Two people switched on or off) opened in the old one.
   A clip you had only looked at in the editor now opens as it is now, without a question. One you
@@ -221,6 +249,19 @@ fixed were often broken in a way that only showed up on somebody else's machine.
   again stay as they are.
 - **The progress bar no longer stays at "55%" for a video that has finished.** That happened when it
   ended while you were on a page without the bar, such as the Editor.
+- **A video you add while the others are still being sent stays in the list.** The seconds after
+  **Add to queue** used to clear the whole list, a video added meanwhile with it, and so did
+  **Process again** with a link typed before it.
+- **Watermark can be ticked on a new install.** The box on the Dashboard asked for a branding profile
+  "below", and there was no place to make one. Ticking it now opens that place, and a profile made
+  on the Creators page is used as well. Picking another profile there changes the videos in the
+  form, and a watched channel or a waiting video keeps its Watermark tick.
+- **A gaming plugin's own settings can be opened.** A plugin picked under Gaming detector could only run
+  with its defaults: its settings were shown nowhere. Press **Settings** beside it, on the Dashboard or on
+  Watched channels. After installing one, the Marketplace now says where to find it: under Gaming / Reaction,
+  not under Pipeline.
+- **A watched channel or folder with Gaming / Reaction ticked says which layout it uses:** the one
+  remembered for that creator, when there is one.
 - **A clip from the very end of a video opens in the editor as quickly as the others,** with its
   framing editable, instead of as one finished picture after a minute.
 - **The gaming layout picker no longer says "Head under TikTok's top bar" for a webcam at the
@@ -231,6 +272,12 @@ fixed were often broken in a way that only showed up on somebody else's machine.
   as left out in a layout that shows it all. A layout ticked **Remember for this creator's next
   videos** is remembered as soon as the file is added, not when its turn comes, and a file that
   waits keeps the layout the list showed for it.
+
+- **A clip saved from the editor looks like the video it came from.** Saved clips came out a little
+  darker than the original, and a gaming clip's gameplay and webcam a little softer. Both are gone:
+  the picture is kept as it is in the original, and nothing is sharpened. The brightness is right for
+  every clip; the last bit of the gameplay's detail is for clips you open in the editor, or give a
+  new **Layout…**, from now on.
 
 - **A clip saved from the editor is as loud as the clip Clips Kitty made.** After **Layout…**
   (Letterbox, Center, Two boxes, a gaming layout, or Auto from the original video), or for a clip
@@ -377,6 +424,8 @@ fixed were often broken in a way that only showed up on somebody else's machine.
   a new version of one, now shows up in the Marketplace as soon as it is on the
   [Awesome Clips Kitty](https://github.com/ColinGPT9/awesome-clips-kitty) list, marked ✓ Official.
   Everybody else's plugins already worked that way, and still do.
+- **Point at a gaming layout card and it says what the layout does.** The tips beside
+  **Gaming / Reaction** no longer describe only a half and half split.
 
 ## 3.0.0 (2026-12-06): the Clips Kitty Editor, animations and AI Chat
 

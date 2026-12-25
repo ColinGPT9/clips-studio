@@ -585,6 +585,30 @@ def record_mask(mask: dict, base: dict | None, mint) -> dict:
     return out
 
 
+def own_ids(record: dict, mint) -> dict:
+    """A copied record (a piece or a tab), in place, with new ids for what it
+    holds: its effects, transition, masks and markers. The document holds each
+    of those once, and the editor refuses a change that gives one to two
+    records."""
+    def held(*lists):
+        return [h for rows in lists for h in rows or () if isinstance(h, dict) and h.get("id")]
+
+    masks = {}
+    for mask in held(record.get("masks")):
+        masks[mask["id"]] = mask["id"] = mint("mk")
+    for marker in held(record.get("markers")):
+        marker["id"] = mint("mr")
+    cut, content = record.get("cut_in"), record.get("content")
+    # A transition from the Transitions page is a piece of its own.
+    own = [cut.get("effect") if isinstance(cut, dict) else None,
+           content.get("transition") if isinstance(content, dict) else None]
+    for effect in held(record.get("effects"), record.get("filters"), own):
+        effect["id"] = mint("fx")
+        if effect.get("mask") in masks:
+            effect["mask"] = masks[effect["mask"]]
+    return record
+
+
 def record_item(clip: dict, base: dict | None, old_view: dict | None, media_kinds: dict, mint) -> dict:
     """The document's record for 3.0 clip `clip`: `base` (the record it
     came from, or None for a new one) with every field that differs from
@@ -819,17 +843,17 @@ def _put_kitty(record: dict, new: dict, old: dict) -> None:
 
 class _Mint:
     """`new:` refs for the records a patch adds (the editor mints them), and
-    Clips Kitty's own ids (WRITER) for an effect or a mask inside a record,
-    above every one of that writer the document already has."""
+    Clips Kitty's own ids (WRITER) for an effect, a mask or a marker inside a
+    record, above every one of that writer the document already has."""
 
     def __init__(self, document: dict | None = None):
         self.n = 0
         text = json.dumps(document or {})
-        found = [int(n) for n in re.findall(rf'"(?:fx|mk){WRITER}\.(\d+)"', text)]
+        found = [int(n) for n in re.findall(rf'"(?:fx|mk|mr){WRITER}\.(\d+)"', text)]
         self.own = max(found, default=0)
 
     def __call__(self, prefix: str) -> str:
-        if prefix in ("fx", "mk"):
+        if prefix in ("fx", "mk", "mr"):
             self.own += 1
             return f"{prefix}{WRITER}.{self.own}"
         self.n += 1
@@ -907,7 +931,7 @@ def patch(document: dict, before: dict, after: dict) -> dict:
             continue
         source = tl.get(SOURCE) if isinstance(tl.get(SOURCE), str) else None
         base = seq_table.get(source) or next(iter(seq_table.values()), {})
-        rec = {k: copy.deepcopy(v) for k, v in base.items() if k not in (IMPORTED, WAS)}
+        rec = own_ids({k: copy.deepcopy(v) for k, v in base.items() if k not in (IMPORTED, WAS)}, mint)
         rec["name"] = tl.get("name", "")
         _put_kitty(rec, {k: v for k, v in tl.items() if k.startswith(KITTY_PREFIX) and k != WAS}, {})
         out["sequences"]["put"][ref(seq_table, sid, "tl")] = rec
@@ -995,7 +1019,8 @@ def patch(document: dict, before: dict, after: dict) -> dict:
                 if base[IMPORTED] is None:
                     base.pop(IMPORTED)
             base_view = {k: v for k, v in (base_view or {}).items() if not k.startswith(KITTY_PREFIX)}
-        out["items"]["put"][ref(items_table, cid, "c")] = record_item(clip, base, base_view, media_kinds, mint)
+        record = record_item(clip, base, base_view, media_kinds, mint)
+        out["items"]["put"][ref(items_table, cid, "c")] = record if base is None else own_ids(record, mint)
 
     # The heard rule: a caption heard in a clip taken away keeps its place.
     gone = set(removed)

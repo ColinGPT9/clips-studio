@@ -156,6 +156,50 @@ def _grown(lo: float, size: float, full: float) -> tuple[float, float]:
     return min(max(0.0, start), full - want), want
 
 
+def _decoded(crop: dict, width: int, height: int, canvas: tuple) -> tuple:
+    """The size the editor's decoder makes the whole picture at when `crop`
+    of it is shown (concat-export resolve.rs fitted_size)."""
+    fit = min(canvas[0] / int(width * (1 - crop["left"] - crop["right"]) + 0.5),
+              canvas[1] / int(height * (1 - crop["top"] - crop["bottom"]) + 0.5))
+    return int(width * fit + 0.5) & ~1, int(height * fit + 0.5) & ~1
+
+
+def _whole_pixels(crop: dict, rect: tuple, width: int, height: int, canvas: tuple) -> dict | None:
+    """place_box's numbers with the box on whole pixels at exactly the size
+    the decoder makes it, or None when it can't sit there. At a fraction of
+    a pixel the graphics card blends neighbouring pixels, which makes the
+    picture softer than the source. Only for a box as wide (or as high) as
+    the canvas; the crop moves by a source pixel or two at most. A side that
+    is two pixels or more off keeps its crop and its stretch."""
+    box, now = crop, dict(crop)
+    for _ in range(4):
+        made = _decoded(now, width, height, canvas)
+        found, sides = dict(box), []
+        for full, out, at, size, (a, b) in ((made[0], canvas[0], rect[0], rect[2], ("left", "right")),
+                                            (made[1], canvas[1], rect[1], rect[3], ("top", "bottom"))):
+            first, n = int(at + 0.5), int(at + size + 0.5) - int(at + 0.5)
+            shown = (1 - box[a] - box[b]) * full
+            whole = at >= 0 and first + n <= out and n <= full and abs(shown - n) < 2
+            if whole:
+                start = min(max(0, int(box[a] * full + 0.5)), full - n)
+                found[a], found[b] = round(start / full, 6), round((full - start - n) / full, 6)
+            sides.append((whole, first, n, max(1, int(shown + 0.5)), out, at, size))
+        if _decoded(found, width, height, canvas) == made:
+            break
+        now = found
+    else:
+        return None
+    (whole_x, x, n, _fx, cw, _ax, _sx), (whole_y, y, m, fitted, ch, top, tall) = sides
+    if not whole_x or not (n == cw or (whole_y and m == ch)):
+        return None
+    # The editor centres the fitted picture by whole pixels first (concat-render plan.rs Geometry::of).
+    out = {"crop": found, "scale": 1.0, "offsetX": round((x - (cw - n) // 2) / cw, 6)}
+    if whole_y:
+        return {**out, "offsetY": round((y - (ch - m) // 2) / ch, 6), "stretchY": 1.0}
+    middle = top + tall / 2 - (ch - fitted) // 2 - fitted / 2
+    return {**out, "offsetY": round(middle / ch, 6), "stretchY": round(tall / fitted, 6)}
+
+
 def place_box(src: tuple, rect: tuple, width: int, height: int, *, circle: bool = False,
               canvas: tuple = (W_OUT, H_OUT)) -> dict:
     """The editor's numbers that show source box `src` (x, y, w, h px of a
@@ -163,7 +207,8 @@ def place_box(src: tuple, rect: tuple, width: int, height: int, *, circle: bool 
     {"crop", "scale", "offsetX", "offsetY", "stretchY", "masks"}.
 
     A box under the editor's crop floor gets a crop grown round it and a
-    rectangle mask down to the box; a circle gets a circle mask."""
+    rectangle mask down to the box; a circle gets a circle mask. A box that
+    can sit on whole pixels does (_whole_pixels)."""
     cw_out, ch_out = canvas
     sx, sy, sw, sh = (float(v) for v in src)
     rx, ry, rw, rh = (float(v) for v in rect)
@@ -187,6 +232,10 @@ def place_box(src: tuple, rect: tuple, width: int, height: int, *, circle: bool 
                       "x": round(((sx + sw / 2) - (cx + cwid / 2)) / cwid, 6),
                       "y": round(((sy + sh / 2) - (cy + chei / 2)) / chei, 6),
                       "rotation": 0.0, "scale": 1.0, "feather": 0.0, "expand": 0.0, "opacity": 1.0})
+    whole = _whole_pixels(crop, (rx, ry, rw, rh), width, height, canvas) if not masks else None
+    if whole and all(abs(a - b) <= 1 for a, b in zip(footprint(whole, width, height, canvas), (rx, ry, rw, rh))):
+        crop = whole["crop"]
+        return {**whole, "crop": None if all(v <= 0 for v in crop.values()) else crop, "masks": masks}
     return {"crop": None if all(v <= 0 for v in crop.values()) else crop,
             "scale": round(scale, 6), "offsetX": round((centre_x - cw_out / 2) / cw_out, 6),
             "offsetY": round((centre_y - ch_out / 2) / ch_out, 6),

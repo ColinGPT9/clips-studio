@@ -201,7 +201,15 @@ which Clips Kitty's Apache-2.0 licence does not change:
   websockets                BSD-3-Clause desktop Twitch EventSub connections
   Ollama                    MIT          the local AI runtime, bundled
                                          unmodified and fetched at build time
-                                         by scripts/fetch_ollama.py
+                                         by scripts/fetch_ollama.py. It carries
+                                         llama.cpp and ggml (MIT), which run the
+                                         models, LLVM's runtime libraries
+                                         (Apache-2.0 with the LLVM Exceptions),
+                                         winpthreads (MIT, BSD-3-Clause),
+                                         NVIDIA's CUDA libraries (NVIDIA's CUDA
+                                         terms) and Microsoft's Visual C++
+                                         runtime: list and texts in
+                                         licences/Ollama-parts.txt
   PyTorch                   BSD-3-Clause tensor runtime, CUDA libraries
   OpenCV (opencv-python)    Apache-2.0   frame decoding and analysis. Its
                                          video plugin (cv2/opencv_videoio_
@@ -306,7 +314,8 @@ binary in the installer as README-FFMPEG.txt.
 
 Ollama is fetched at build time by scripts/fetch_ollama.py rather than kept in
 this repository, and ships unmodified. Its MIT licence travels with it in the
-installer as README-OLLAMA.txt.
+installer as README-OLLAMA.txt, and the licences of the parts inside it are in
+licences/Ollama-parts.txt.
 
 The language models Ollama runs are NOT bundled. The app downloads the one it
 needs on first launch, and each carries its own licence — Gemma, for example,

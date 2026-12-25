@@ -36,9 +36,9 @@ for path in (str(ROOT), str(SDK)):
     if path not in sys.path:
         sys.path.insert(0, path)
 
-from clipskitty_sdk import read_job, scaffold, testing  # noqa: E402
+from clipskitty_sdk import counters, read_job, scaffold, testing  # noqa: E402
 from clipskitty_sdk.lint import lint_folder  # noqa: E402
-from clipskitty_sdk.manifest import load, offers, validate, validate_folder  # noqa: E402
+from clipskitty_sdk.manifest import load, offers, validate, validate_folder, version_satisfies  # noqa: E402
 
 from plugins import registry  # noqa: E402
 
@@ -259,6 +259,9 @@ RECIPES = {
                                        (14.0, 24.0, "flash", "the screen's brightness jumps from 208 to 90"),
                                        (24.0, 34.0, "flash", "the screen's brightness jumps from 90 to 220")]},
     "An icon by colour at a fixed spot": {"ranges": [(16.0, 29.5, "icon", "the white icon shows from 22 to 26.5 s")]},
+    # On the scoreboard its own first block draws, and not on the sample, which has none.
+    "Read a score or another number on the screen": {"ranges": [(12.0, 39.0, "multikill", "3 kills from 20 to 34 s")],
+                                                     "sdk": "1.4.0"},
     "A loudness spike": {"ranges": [(16.0, 30.0, "loud", "loud from 22 to 27 s")]},
     "Scene cuts": {"ranges": [(20.0, 30.0, "loud", "loud from 22 s; the scene starts at 20 s")]},
     "Words said": {"ranges": [(19.5, 32.0, "words_said", 'the commentary says "quark burst"')]},
@@ -272,7 +275,7 @@ def recipes() -> dict[str, tuple[str, str, str]]:
     for part in re.split(r"(?m)^## ", COOKBOOK.read_text(encoding="utf-8"))[1:]:
         title, text = part.split("\n", 1)
         roles = re.findall(r"```yaml\n(.*?)```", text, re.S)
-        code = re.findall(r"```python\n(.*?)```", text, re.S)
+        code = [block for block in re.findall(r"```python\n(.*?)```", text, re.S) if "def main(" in block]
         assert len(roles) == 1 and len(code) == 1, title
         out[title] = (roles[0], code[0], text)
     return out
@@ -302,7 +305,7 @@ def test_the_cookbook_has_every_recipe_with_what_it_needs():
     found = recipes()
     assert list(found) == list(RECIPES)
     for title, (_roles, code, text) in found.items():
-        for part in ("**Needs:** SDK 1.2.0", "**On the sample", "**Cost:**", "**How it fails:**"):
+        for part in (f"**Needs:** SDK {RECIPES[title].get('sdk', '1.2.0')}", "**On the sample", "**Cost:**", "**How it fails:**"):
             assert part in text, (title, part)
         tree = ast.parse(code)
         for node in ast.walk(tree):
@@ -318,19 +321,27 @@ def test_the_cookbook_has_every_recipe_with_what_it_needs():
 
 @pytest.mark.parametrize("title", list(RECIPES))
 def test_the_cookbook_recipes_run(tmp_path, title):
-    roles, code, _text = recipes()[title]
+    roles, code, text = recipes()[title]
     plugin = tmp_path / "recipe"
     (plugin / "src").mkdir(parents=True)
     (plugin / "clipskitty.yaml").write_text(MANIFEST.format(name="recipe", roles=roles), encoding="utf-8")
     (plugin / "src" / "main.py").write_text(code, encoding="utf-8")
     manifest, report = validate_folder(plugin)
     assert report.ok and not report.warnings, (report.errors, report.warnings)
+    # A recipe that needs a later Clips Kitty than the first with plugins says what to ask for.
+    asks = re.search(r'clips_kitty: "([^"]+)"', text)
+    if asks:
+        assert lint_folder(plugin, manifest) != []
+        manifest["requires"]["clips_kitty"] = asks.group(1)
     assert lint_folder(plugin, manifest) == []
 
     reads_video = "video.read" in manifest["permissions"]
     if reads_video and not FFMPEG:
         pytest.skip("needs FFmpeg and FFprobe")
-    video = testing.sample_video(tmp_path / "media") if reads_video else None
+    if "counters" in code:
+        video = _the_recipes_scoreboard(tmp_path)
+    else:
+        video = testing.sample_video(tmp_path / "media") if reads_video else None
     server, model = None, {}
     if "ollama" in manifest["permissions"]:
         _FakeModel.asked = []
@@ -363,6 +374,68 @@ def test_the_cookbook_recipes_run(tmp_path, title):
         generate = [body for path, body in _FakeModel.asked if path == "/api/generate"]
         assert len(generate) == len(handed) and all(body["model"] == "test-model" for body in generate)
         assert all(len(body["images"]) == 1 for body in generate)
+
+
+SCORE = "Read a score or another number on the screen"
+
+
+def _the_recipes_scoreboard(tmp_path) -> Path:
+    """The video the score recipe has the reader draw, drawn by its own script."""
+    script = next(block for block in re.findall(r"```python\n(.*?)```", recipes()[SCORE][2], re.S) if "counter_video" in block)
+    (tmp_path / "board.py").write_text(script, encoding="utf-8")
+    subprocess.run([sys.executable, "board.py"], cwd=tmp_path, env={**os.environ, "PYTHONPATH": str(SDK)}, check=True, timeout=300)
+    return tmp_path / "scoreboard.mp4"
+
+
+@needs_ffmpeg
+def test_the_score_recipe_says_what_the_sample_video_gives(tmp_path):
+    plugin = tmp_path / "plugin"
+    scaffold.make(plugin, "blank")
+    job = testing.make_job(tmp_path / "job", plugin, video=testing.sample_video(tmp_path / "media"), duration=testing.SAMPLE_VIDEO_SECONDS)
+    why = counters.read(read_job(job, out=io.StringIO()), testing.COUNTER_LAYOUT).why
+    assert why and f'says "{why}"' in flat(recipes()[SCORE][2])
+
+
+@needs_ffmpeg
+def test_two_single_numbers_are_read_as_the_score_recipe_says(tmp_path):
+    """The recipe's row for a football game: a region for each team, and every change a moment."""
+    assert '`{"home": "...", "away": "..."}`' in recipes()[SCORE][2]
+    drawn = testing.COUNTER_LAYOUT
+    layout = counters.Layout("a broadcast", clock=drawn.clock, numbers={"home": drawn.numbers["left"], "away": drawn.numbers["right"]})
+    video = testing.counter_video(tmp_path, [(20, "left"), (45, "right")], seconds=60, fps=4)
+    plugin = tmp_path / "plugin"
+    scaffold.make(plugin, "blank")
+    job = read_job(testing.make_job(tmp_path / "job", plugin, video=video, duration=60), out=io.StringIO())
+    board = counters.read(job, [layout])
+    assert (board.layout, board.why) == ("a broadcast", "")
+    assert [(c.t, c.name, c.before, c.after, c.hidden) for c in board.changes] == [(20.0, "home", 0, 1, False), (45.0, "away", 0, 1, False)]
+
+
+def test_troubleshooting_has_every_sentence_a_score_reader_says():
+    text = (DEV_DOCS / "troubleshooting.md").read_text(encoding="utf-8").split("## Reading a score\n", 1)[1].split("\n## ", 1)[0]
+    for sentence in (counters.NO_CLOCK, counters.UNCLEAR, counters.COUNTS_DOWN, counters.HARD, counters.FAST,
+                     counters.NO_NUMBERS, counters._Watch.LATE):
+        assert f'"{sentence}"' in text, sentence
+    # The sentences with a number or a name in them, by the words around it.
+    source = (SDK / "clipskitty_sdk" / "counters.py").read_text(encoding="utf-8")
+    for start, end in (("The video is too small to read (", "p; 720p or more works)"),
+                       ("The video is too short: reading its score needs about a minute", ""),
+                       ("These numbers couldn't be read: ", ""),
+                       ("The score was not at this place any more after ", ", so nothing was read from there on"),
+                       ("There was only time to read the first ", " of the video"),
+                       ('there is no number "', '" in your layouts, only ')):
+        for page in (source, text):
+            assert re.search(re.escape(start) + '[^"|]*' + re.escape(end), page), start
+
+
+def test_the_pages_say_which_release_reads_a_score():
+    """Until the next release is out, a plugin asks for any release after the newest one, which hasn't got counters."""
+    asks = 'clips_kitty: ">3.0.0"'
+    for page in (COOKBOOK, VERSIONING, scaffold.TEMPLATES_DIR / scaffold.SHARED / "AGENTS.md"):
+        assert asks in page.read_text(encoding="utf-8"), page.name
+    newest = re.search(r"^## (\d+\.\d+\.\d+)\b", (ROOT / "CHANGELOG.md").read_text(encoding="utf-8"), re.M).group(1)
+    assert not version_satisfies(newest, ">3.0.0"), (
+        "A Clips Kitty release with counters was added to CHANGELOG.md: the pages that say \"the next release\" can name it")
 
 
 def test_the_cookbook_says_what_each_recipe_found():

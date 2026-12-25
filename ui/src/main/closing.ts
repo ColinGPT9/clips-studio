@@ -41,6 +41,7 @@ export const CLOSING_WORDS = {
   thumbnail: 'The thumbnail for “{title}” is not finished.',
   thumbnail_: 'A thumbnail is not finished.',
   animation_: 'An animation is not finished.',
+  voiceover_: 'A voice-over is not finished.',
   export: 'The export of “{title}” is not finished.',
   export_: 'An export is not finished.',
   editor_export: 'The export of “{title}” in the editor is not finished.',

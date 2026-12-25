@@ -22,6 +22,7 @@ from core.models import ClipCandidate, Segment
 from video import alphabets, caption_fit
 from video import caption_presets as presets
 from video import fonts as bundled
+from video.colours import ASS_COLOURS
 
 # preset, size, position, words_per_caption, second_speaker(+colour), safe_zone
 DEFAULT_STYLE = presets.DEFAULT
@@ -739,6 +740,7 @@ ScriptType: v4.00+
 PlayResX: {canvas[0]}
 PlayResY: {canvas[1]}
 WrapStyle: 0
+{ASS_COLOURS}
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding

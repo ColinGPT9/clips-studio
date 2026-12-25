@@ -343,12 +343,12 @@ function pollProgress(id: string, re: number, run: string, lines: number): () =>
   }
 }
 
-/** Why a make or a redo failed. No Try again beside it (`retry`): in the
- *  editor that button only reads the voices again, so it would take the
- *  message away and make nothing. The voices stay as they are, and Make
- *  voice-over (or Redo this line) is the way to try again. */
-function tellNotMade(id: string, re: number, err: RouteError): Promise<boolean> {
-  return tell(id, { kind: 'failed', re, text: err.message, code: err.code ?? 'failed', retry: false })
+/** Why a make or a redo failed. Try again beside it asks for the same once
+ *  more, from the form as it is then; the main process takes the button away
+ *  for an editor whose Try again would only read the voices
+ *  (ui/src/main/editorVoice.ts forVoicePane, which reads `after`). */
+function tellNotMade(id: string, re: number, after: 'make' | 'redo', err: RouteError): Promise<boolean> {
+  return tell(id, { kind: 'failed', re, text: err.message, code: err.code ?? 'failed', retry: true, after })
 }
 
 interface MadeAnswer {
@@ -394,7 +394,7 @@ async function answerMake(id: string, re: number, params: Record<string, unknown
     })
   } catch (e) {
     stop()
-    await tellNotMade(id, re, e as RouteError)
+    await tellNotMade(id, re, 'make', e as RouteError)
   }
 }
 
@@ -421,7 +421,7 @@ async function answerRedo(id: string, re: number, params: Record<string, unknown
     await tell(id, { kind: 'done', re, action: 'redo', lines: 1, text: t('Line redone.'), note: noteOf(got) })
   } catch (e) {
     stop()
-    await tellNotMade(id, re, e as RouteError)
+    await tellNotMade(id, re, 'redo', e as RouteError)
   }
 }
 

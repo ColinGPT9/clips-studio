@@ -14,6 +14,7 @@ from pathlib import Path
 from core import cancel
 from core.binaries import ffmpeg
 from core.paths import discard
+from video.colours import marked
 from video.encoding import concat, concat_entry, video_encoder_args
 
 _FIT = (
@@ -56,7 +57,7 @@ def assemble(
                 ffmpeg(), "-y",
                 "-ss", f"{a:.2f}", "-i", str(source.resolve()),
                 "-t", f"{b - a:.2f}",
-                "-vf", _FIT + (ad if i == 0 else ""),
+                "-vf", marked(source, _FIT) + (ad if i == 0 else ""),
                 *video_encoder_args(),
                 "-c:a", "aac", "-b:a", "160k", "-ar", "48000", "-ac", "2",
                 "-af", "aresample=async=1",

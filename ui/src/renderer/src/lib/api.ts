@@ -217,12 +217,23 @@ export interface StorageLocation {
     bytes?: number
     clips?: number
     not_moved?: string[]
+    kept?: string
     old_bytes?: number
   } | null
 }
 
 export interface StorageBusy {
-  what: 'jobs' | 'uploads' | 'campaigns' | 'model_download' | 'speech_download' | 'exports' | 'elsewhere'
+  what:
+    | 'jobs'
+    | 'voiceover'
+    | 'thumbnail'
+    | 'animation'
+    | 'uploads'
+    | 'campaigns'
+    | 'model_download'
+    | 'speech_download'
+    | 'exports'
+    | 'elsewhere'
   count: number
 }
 
@@ -245,6 +256,11 @@ export interface StorageCheck {
   copy_bytes?: number
   copy_files?: number
   library?: { data_id: string; created?: string; generation: number; clips: number | null }
+  /** 'library' that belongs with the one in use (an older copy was used while
+   *  the newer folder was away): clips the folder in use has and it lacks. */
+  only_here?: number | null
+  /** 'unreadable': the folder of the library that can't be read. */
+  detail?: string
   busy: StorageBusy[]
 }
 
@@ -875,7 +891,7 @@ export const api = {
       method: 'POST'
     }),
   storageForgetPartial: () =>
-    voiceRequest<{ removed: number }>('/storage/location/forget-partial', { method: 'POST' }),
+    voiceRequest<{ removed: number; kept: string }>('/storage/location/forget-partial', { method: 'POST' }),
   voice: () => voiceRequest<VoiceStatus>('/voice'),
   /** Settings → AI → Connect AI apps (step K6): the switch that lets the
    *  person's own AI apps edit the project open on the Editor page, and the

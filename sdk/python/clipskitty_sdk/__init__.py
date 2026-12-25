@@ -16,7 +16,7 @@ from .accounts import AccountOperationError, ConnectedAccounts
 from .contract import PLUGIN_API_VERSION, SUPPORTED_PLUGIN_APIS, ContractError, check_job, check_result
 from .job import EditSuggestion, Job, Moment, Suggested, read_job, run
 
-__version__ = "1.3.0"
+__version__ = "1.4.0"
 
 __all__ = [
     "PLUGIN_API_VERSION",

@@ -129,6 +129,31 @@ def test_fusion_skips_a_model_that_cannot_see_and_drops_what_looking_sinks(monke
     assert "1 lowered" in capsys.readouterr().out and clips[0].score == 60
 
 
+def test_an_old_gemma_4_that_sees_black_says_what_helps(capsys):
+    """Its log lines name the cure; another model's say nothing about it."""
+    pytest.importorskip("numpy")
+    pytest.importorskip("cv2")
+    from types import SimpleNamespace
+
+    from analysis import fusion
+    from sports.basketball import look
+
+    profile = gaming.profile_for({"clips": {"gaming_scoring": True}}, [{"name": "Apex Legends"}], "")
+    sport = SimpleNamespace(reaction_types=["dunk"], label="Basketball")
+    shots = _clips([80])
+    shots[0].subscores = {"sport_event": "dunk"}
+    helps = "download gemma4:e4b again on the Models page"
+    for name, said in (("ollama/gemma4:e4b", True), ("ollama/blind:7b", False)):
+        game_vision._can_see.clear()
+        blind = _Seer([], colour="black")
+        blind.name = name
+        fusion._look_at_game(_clips([70]), "v.mp4", blind, profile, [], [])
+        assert (helps in (out := capsys.readouterr().out)) is said and "couldn't tell the colour" in out
+        assert look.look(sport, shots, "v.mp4", blind) == 0
+        assert (helps in (out := capsys.readouterr().out)) is said
+        assert ("(Gemma 3 and Gemma 4 can)" in out) is not said
+
+
 def test_a_clip_looking_sinks_under_the_bar_is_rejected(monkeypatch):
     np = pytest.importorskip("numpy")
     pytest.importorskip("cv2")

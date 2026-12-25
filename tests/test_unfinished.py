@@ -104,8 +104,8 @@ def test_work_inside_a_request_is_noted_while_it_runs(db, tmp_path):
 def test_work_with_a_name_of_its_own_is_called_by_it(db, tmp_path):
     with unfinished.during("campaign_join", title="Example Clipping", after="joins_next"):
         assert _items(db, tmp_path) == [{"what": "campaign_join", "title": "Example Clipping", "next": "joins_next"}]
-        assert unfinished.running("campaign_join", "campaign_link") == 1 and unfinished.running("upload") == 0
-    assert unfinished.running("campaign_join") == 0
+        assert unfinished.count("campaign_join", "campaign_link") == 1 and unfinished.count("upload") == 0
+    assert unfinished.count("campaign_join") == 0
 
 
 def test_an_export_is_called_by_its_clip(db, tmp_path):

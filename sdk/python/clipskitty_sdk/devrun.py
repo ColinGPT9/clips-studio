@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import subprocess
+import time
 from pathlib import Path, PurePosixPath
 
 from . import host, samples
@@ -406,6 +407,8 @@ def start(folder: Path, manifest: dict, job_folder: Path, job: dict, transcript:
     """Write the job folder and run the plugin in it, as Clips Kitty does."""
     host.write_job(job_folder, job, transcript)
     env = host.plugin_env(base_env, job_folder=job_folder, secrets=secrets)
+    if timeout is not None:
+        env["CLIPS_KITTY_PLUGIN_DEADLINE_MONOTONIC"] = str(time.monotonic() + timeout)
     return host.run_plugin(host.resolve_command(manifest["run"]["command"], python, folder), cwd=folder,
                            job_folder=job_folder, env=env, timeout=timeout, on_event=on_event)
 

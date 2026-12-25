@@ -47,12 +47,12 @@ def _config(**clips):
             "llm": {"backend": "ollama/gemma:7b", "ollama_host": "http://localhost:11434"}}
 
 
-def _run(data_dir, video, settings=None, config=None, plugin="fixture-dev/echo"):
+def _run(data_dir, video, settings=None, config=None, plugin="fixture-dev/echo", **more):
     from plugins import runner
 
     choice = {"id": plugin, **({"settings": settings} if settings is not None else {})}
     return runner.find_clips(choice, video=video, segments=SEGMENTS, language="en",
-                             config=config or _config(), data_dir=data_dir)
+                             config=config or _config(), data_dir=data_dir, **more)
 
 
 def _seen(data_dir) -> dict:
@@ -68,6 +68,27 @@ def echo(tmp_path, install_plugin):
 
 
 # ---- the answer -----------------------------------------------------------------
+
+
+def test_a_run_that_found_nothing_hands_on_what_the_plugin_says(echo, video, capsys):
+    said: list = []
+    assert _run(echo, video, {"mode": "nothing"}, said=said) == []
+    assert said == [{"plugin": "Echo", "text": "The score is too small to read."}]
+    assert "too small to read." in capsys.readouterr().out
+    assert _run(echo, video, {"ranges": "10-40:70"}, said=said) and len(said) == 1
+
+
+@pytest.mark.parametrize(("text", "shown"), [
+    ("The score\nis too\tsmall.", "The score is too small."), (" \n ", ""), ("\u200b \u202e", ""), ("cut \ud83d", "cut"),
+    ("a\x00\x1bred", "ared"), ("done \U0001f600", "done \U0001f600"), ("x" * 600, "x" * 600), ("x" * 601, "x" * 599 + "…")])
+def test_what_a_plugin_says_can_be_shown(echo, video, monkeypatch, text, shown):
+    """Half an emoji in it, and the engine couldn't send the list of videos."""
+    from plugins import runner
+
+    read, said = runner.host.read_result, []
+    monkeypatch.setattr(runner.host, "read_result", lambda *a, **k: {**read(*a, **k), "notes": text})
+    assert _run(echo, video, {"mode": "nothing"}, said=said) == []
+    assert said == ([{"plugin": "Echo", "text": shown}] if shown else [])
 
 
 def test_ranges_become_candidates_best_first(echo, video):

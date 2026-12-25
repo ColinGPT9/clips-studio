@@ -45,6 +45,8 @@ class MediaError(RuntimeError):
     """The video couldn't be read: a permission is missing, or FFmpeg failed.
     The message says which, in words a creator can read."""
 
+    said = ""  # all of what FFmpeg printed, when it failed
+
 
 @dataclass(frozen=True)
 class Region:
@@ -148,7 +150,9 @@ def _run(job, args: list[str]) -> str:
     except OSError as e:
         raise MediaError(f"FFmpeg couldn't start ({e})") from e
     if done.returncode != 0:
-        raise MediaError(f"FFmpeg couldn't read the video: {_last_line(done.stderr)}")
+        error = MediaError(f"FFmpeg couldn't read the video: {_last_line(done.stderr)}")
+        error.said = done.stderr
+        raise error
     return done.stderr
 
 
@@ -229,8 +233,9 @@ def _region(value) -> Region | None:
 
 
 def frames(job, fps: float = 4, region=None, size: tuple[int, int] | None = (32, 8)) -> Iterator[Frame]:
-    """The video's frames, `fps` a second from the start (frame n is at n /
-    fps seconds), one Frame at a time.
+    """The video's frames, `fps` a second from the start, one Frame at a
+    time. Frame n is at n / fps seconds, and shows the picture that is on
+    screen then: the last one at or before that time.
 
     `region` (a Region, or text such as "0.30,0.10,0.40,0.10") keeps only
     that part of each frame. `size` shrinks what is kept to that many pixels
@@ -245,7 +250,8 @@ def frames(job, fps: float = 4, region=None, size: tuple[int, int] | None = (32,
     if not rate > 0:
         raise ValueError("fps must be above 0")
     area = _region(region)
-    filters = [f"fps={rate:g}", "format=rgb24"]
+    # round=up: without it FFmpeg hands over a picture from up to half a step later than frame n's time.
+    filters = [f"fps={rate:g}:round=up", "format=rgb24"]
     info = probe(job)
     width, height = info.width, info.height
     if area is not None:
@@ -319,6 +325,7 @@ def jpeg(job, t: float, max_side: int = 896) -> bytes:
 
 _PTS = re.compile(r"pts_time:\s*([0-9.]+)")
 _MOMENTARY = re.compile(r"lavfi\.r128\.M=(-?[0-9.]+|-inf)")
+_TRACK = re.compile(r"^\s*Stream #0:\d.*?: (Video|Audio|Subtitle|Data|Attachment):", re.MULTILINE)
 SILENCE = -70.0  # what loudness() gives a silent second, in LUFS
 
 
@@ -326,7 +333,15 @@ def loudness(job) -> list[float]:
     """How loud the video is in each second: its momentary loudness (LUFS,
     from FFmpeg's ebur128 filter) averaged per second, so item n is second
     n. A silent second is SILENCE (-70). Empty for a video with no sound."""
-    out = _run(job, ["-vn", "-af", "ebur128=metadata=1,ametadata=mode=print:key=lavfi.r128.M"])
+    try:
+        out = _run(job, ["-vn", "-af", "ebur128=metadata=1,ametadata=mode=print:key=lavfi.r128.M"])
+    except MediaError as e:
+        # FFmpeg fails when there is nothing to write, and it lists the
+        # tracks first: a file it can read, with none of them sound.
+        tracks = _TRACK.findall(e.said)
+        if tracks and "Audio" not in tracks:
+            return []
+        raise
     buckets: dict[int, list[float]] = {}
     time = None
     for line in out.splitlines():

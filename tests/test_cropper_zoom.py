@@ -22,6 +22,8 @@ from pathlib import Path
 
 import pytest
 
+from video import colours
+
 CROPPER = Path(__file__).resolve().parent.parent / "video" / "cropper.py"
 
 
@@ -164,9 +166,11 @@ def test_no_zoom_and_a_zoom_that_stays_9x16_render_exactly_as_before(piped, tmp_
         cmd, frames = _render(cropper, seen, clip, plain, out, **kw)
         crop_h = 360 if rows is None else 270
         crop_w = int(crop_h * 9 / 16) // 2 * 2
-        # Today's command, as it always was: the crop on the pipe, FFmpeg scales.
+        # The crop on the pipe; FFmpeg scales it and makes it video in the clip's own colours.
         assert cmd[cmd.index("-s") + 1] == f"{crop_w}x{crop_h}"
-        assert cmd[cmd.index("-vf") + 1] == "scale=1080:1920:flags=lanczos,setsar=1,eq=saturation=1.1,subtitles=subs.ass"
+        assert cmd[cmd.index("-vf") + 1] == (
+            f"scale=1080:1920:flags=lanczos:{colours.TO_VIDEO},format=yuv420p,setsar=1,{colours.MARKED},"
+            "eq=saturation=1.1,subtitles=subs.ass")
         assert len(frames) == 12 and len(frames[0]) == crop_w * crop_h * 3
         for slack in (0.0, 1.5):   # at 9:16, and within rounding of it
             width = (crop_w + slack) / 640
@@ -189,7 +193,8 @@ def test_a_wider_crop_is_composed_and_ffmpeg_only_filters_it(piped, tmp_path):
     zoom = [(0.0, 0.316), (0.5, 1.0), (1.2, 1.0)]
     cmd, frames = _render(cropper, seen, clip, {"mode": "track", "path": path, "zoom": zoom}, out, **kw)
     assert cmd[cmd.index("-s") + 1] == "1080x1920"
-    assert cmd[cmd.index("-vf") + 1] == "setsar=1,eq=saturation=1.1,subtitles=subs.ass"   # no scale step
+    # Into video in the clip's own colours, and no resize.
+    assert cmd[cmd.index("-vf") + 1] == f"{colours.FROM_RGB},setsar=1,eq=saturation=1.1,subtitles=subs.ass"
     # Everything else is today's command: input order, maps, yuv420p, cfr, audio from input 1.
     same = [i for i, (a, b) in enumerate(zip(before, cmd)) if a != b]
     assert len(before) == len(cmd) and same == [before.index("-s") + 1, before.index("-vf") + 1]
@@ -291,7 +296,7 @@ def test_a_top_band_keeps_the_picture_under_the_apps_bar(piped, tmp_path):
     out = tmp_path / "out.mp4"
     tracking = {"mode": "track", "path": [(0.0, 0.5)], "band_top": 250 / 1920}
     cmd, frames = _render(cropper, seen, clip, tracking, out)
-    assert cmd[cmd.index("-s") + 1] == "1080x1920" and cmd[cmd.index("-vf") + 1] == "setsar=1"
+    assert cmd[cmd.index("-s") + 1] == "1080x1920" and cmd[cmd.index("-vf") + 1] == f"{colours.FROM_RGB},setsar=1"
     assert len(frames) == 12 and all(len(f) == 1080 * 1920 * 3 for f in frames)
     rows, img = _picture_rows(np, frames[0])
     assert abs(rows[0] - 250) <= 2 and rows[-1] >= 1915        # the picture: from 250 px to the bottom

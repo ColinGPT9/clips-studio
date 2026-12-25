@@ -329,6 +329,26 @@ def test_a_wrong_ollama_download_is_never_extracted(tmp_path, monkeypatch, fetch
     assert (tmp_path / "ollama" / "ollama.exe").is_file()
 
 
+def test_the_parts_inside_ollama_are_named_with_their_licences(tmp_path, monkeypatch, fetch_ollama):
+    """Ollama's download carries llama.cpp, LLVM's and mingw-w64's libraries, NVIDIA's and Microsoft's: a new
+    version means a look at that list again."""
+    parts = (ROOT / "licences" / "Ollama-parts.txt").read_text(encoding="utf-8")
+    assert f"Ollama {fetch_ollama.OLLAMA_VERSION} for Windows" in parts
+    for words in ("The ggml authors", "Niels Lohmann", "yhirose", "LLVM Exceptions to the Apache 2.0 License", "mingw-w64 project",
+                  "Lockless Inc.", "The Go Authors", "NVIDIA CUDA Toolkit End User License", "Microsoft Visual C++"):
+        assert words in parts, words
+    assert "legal/licences/Ollama-parts.txt" in release_legal.expected_files()
+    assert "licences/Ollama-parts.txt" in (ROOT / "NOTICE").read_text(encoding="utf-8")
+
+    # The note beside the runtime points there, also when the runtime was fetched by an older version of the script.
+    monkeypatch.setattr(fetch_ollama, "DEST", tmp_path)
+    (tmp_path / "ollama.exe").write_bytes(b"")
+    (tmp_path / fetch_ollama.STAMP).write_text(fetch_ollama.OLLAMA_VERSION, encoding="utf-8")
+    (tmp_path / "README-OLLAMA.txt").write_text("old", encoding="utf-8")
+    assert fetch_ollama.fetch() == 0
+    assert "licences/Ollama-parts.txt" in (tmp_path / "README-OLLAMA.txt").read_text(encoding="utf-8")
+
+
 # ---- the LGPL-3.0 libraries and the MIT npm packages without a licence file ------
 
 def test_the_gnu_texts_and_the_npm_mit_texts_ship_in_every_copy():

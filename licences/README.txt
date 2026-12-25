@@ -32,6 +32,11 @@ file, copied unchanged from its repository.
                            (piper/tashkeel, the same model file)
   Apache-2.0-Kokoro.txt    Kokoro, github.com/hexgrad/kokoro (LICENSE): the
                            Kokoro-82M model and voice pack of the built-in voice
+  Ollama-parts.txt         the parts inside the bundled Ollama runtime: llama.cpp
+                           and ggml, LLVM's runtime libraries, winpthreads, Go,
+                           NVIDIA's CUDA libraries and Microsoft's Visual C++
+                           runtime. The list is Clips Kitty's own; the texts are
+                           the projects' licence files, unchanged
   Icons-NOTICE.md          Material Icons (Apache-2.0) and Lucide (ISC), copied
                            from third_party/icons/NOTICE.md
   Microsoft-DirectML-LICENSE.txt

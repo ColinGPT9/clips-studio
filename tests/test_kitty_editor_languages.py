@@ -230,6 +230,12 @@ def test_failure_puts_the_project_back(made, monkeypatch):
     assert (Path(manifest["project_dir"]) / "project.concat").read_bytes() == before
     assert languages.has_pending(data, manifest["id"])
     assert "languages" not in registry.load(data, manifest["id"])
+    # It isn't shown as being added any more, so it can be made again; the
+    # next open still tries what was made.
+    assert languages.tabs(data, manifest["id"])["pending"] == []
+    languages.prepare(data, manifest["id"], ["es"], translate=_fake_translate, speak=speak)
+    assert languages.tabs(data, manifest["id"])["pending"] == ["es"]
+    assert [a["language"] for a in languages.apply(data, manifest["id"], exe="x", open_session=FakeSession)["added"]] == ["es"]
 
 
 def test_no_captions_says_so(made):

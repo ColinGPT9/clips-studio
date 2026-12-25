@@ -348,13 +348,17 @@ def _execute(plugin: store.Installed, command: list, python: str | None, folder:
         raise PluginError(_failure(plugin, outcome, reported))
 
 
-def find_clips(choice: dict, *, video, segments, language: str, config: dict, data_dir) -> list:
+def find_clips(choice: dict, *, video, segments, language: str, config: dict, data_dir,
+               said: list | None = None) -> list:
     """Ask the job's plugin for the video's moments, as ClipCandidates.
 
     A plugin that also says what happens in the moments it finds (outputs
     `ranges` and `context`) is asked to find and understand: its notes are
     checked and cleaned as they are read, and each clip keeps them as
     `plugin_notes`.
+
+    What it says about the run itself (`notes` of its answer) goes to the job
+    log, and into `said` when that is a list: [{"plugin", "text"}].
 
     Raises PluginError with a message for the user when the plugin can't run
     or gives no valid answer, and core.cancel.CancelledError when the job is
@@ -381,7 +385,10 @@ def find_clips(choice: dict, *, video, segments, language: str, config: dict, da
     except contract.ContractError as e:
         raise PluginError(f"{plugin.name} gave an answer Clips Kitty can't use: {e}") from e
     if result.get("notes"):
-        print(f"      [{plugin.id}] {result['notes']}")
+        words = _on_page(result["notes"], MAX_NOTES)
+        print(f"      [{plugin.id}] {words}")
+        if said is not None and words:
+            said.append({"plugin": plugin.name, "text": words})
     progress.emit(stage="analyze", video_id=video.video_id, fraction=1.0,
                   message=f"{plugin.name} found {len(result['ranges'])} moment(s)")
     return to_candidates(plugin, result["ranges"], notes="understand" in (steps or ()))
@@ -402,6 +409,14 @@ _NOT_READY = {
 }
 # The plugin's own error line, cut to this many characters in the creator's sentence.
 MAX_SAID = 300
+MAX_NOTES = 600
+
+
+def _on_page(text: str, limit: int) -> str:
+    """A plugin's own words as a page can show them: on one line, without
+    control or invisible characters, "…" where they are cut."""
+    line = host.clean_line(text)
+    return line if len(line) <= limit else line[:limit - 1].rstrip() + "…"
 
 
 def _sentence(text: str) -> str:
@@ -433,9 +448,9 @@ def _moment_failure(plugin: store.Installed, outcome, reported: list[str], timeo
         return PluginError(f"{plugin.name} {stopped}", why=f"It {stopped}")
     # The last error line it reported with words in it: a blank one (" ")
     # says nothing, and would read "It said: ." on the video page.
-    said = next((line for line in (" ".join(r.split()) for r in reversed(reported)) if line), "")
+    said = next(filter(None, map(host.clean_line, reversed(reported))), "")
     if said:
-        return PluginError(f"{plugin.name} failed: {said}", why="It said: " + _sentence(said[:MAX_SAID]))
+        return PluginError(f"{plugin.name} failed: {said}", why="It said: " + _sentence(_on_page(said, MAX_SAID)))
     if outcome.exit_code is None:
         return PluginError(f"Clips Kitty couldn't start {plugin.name}: {outcome.error}",
                            why="Clips Kitty couldn't start it.")

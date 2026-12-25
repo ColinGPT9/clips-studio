@@ -414,6 +414,7 @@ def parse_line(line: str) -> dict:
     if event["type"] == "progress":
         f = event.get("fraction")
         event["fraction"] = min(1.0, max(0.0, float(f))) if _number(f) else None
-    event["message"] = str(event.get("message", ""))
+    # Half an emoji, which a string cut in JavaScript can end in, can't be saved or sent on.
+    event["message"] = str(event.get("message", "")).encode("utf-8", "ignore").decode()
     return event
 

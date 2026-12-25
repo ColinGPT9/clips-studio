@@ -420,7 +420,7 @@ def test_stop_then_carry_on(home, tmp_path, monkeypatch):
     assert first >= 2 and len(copied) < len([f for f in old_tree if not f.startswith(("tmp/", "cache/"))])
 
 
-def test_carry_on_drops_the_movers_copy_of_a_deleted_file(home, tmp_path, monkeypatch):
+def test_carry_on_sets_the_movers_copy_of_a_deleted_file_aside(home, tmp_path, monkeypatch):
     data = home / "data"
     make_library(data)
     target = tmp_path / "E"
@@ -437,10 +437,14 @@ def test_carry_on_drops_the_movers_copy_of_a_deleted_file(home, tmp_path, monkey
         _move(home, data, target)
     if not (target / "clips" / "clip_1.mp4").exists():
         pytest.skip("the walk order copied it after the stop")
+    copied = (data / "clips" / "clip_1.mp4").read_bytes()
     (data / "clips" / "clip_1.mp4").unlink()
     monkeypatch.setattr(storage_move, "_copy_file", real)
-    _move(home, data, target)
-    assert not (target / "clips" / "clip_1.mp4").exists()
+    result, events = _move(home, data, target)
+    assert not (target / "clips" / "clip_1.mp4").exists()  # no ghost in the library
+    kept = target / storage_move.KEPT_NAME
+    assert _tree(kept) == {"clips/clip_1.mp4": copied}
+    assert result["kept"] == events[-1]["kept"] == str(kept)
 
 
 @pytest.mark.parametrize("error,reason", [
@@ -1036,7 +1040,7 @@ def test_a_failed_database_copy_leaves_no_temp_file(home, tmp_path, monkeypatch)
     target = tmp_path / "E"
 
     class Failing:
-        def backup(self, other):
+        def backup(self, other, **_kw):
             other.execute("CREATE TABLE half (x)")  # something written, then the failure
             other.commit()
             raise sqlite3.DatabaseError("disk I/O error")

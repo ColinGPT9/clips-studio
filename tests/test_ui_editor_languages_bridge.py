@@ -95,7 +95,7 @@ def test_the_strip_has_layout_and_publish_and_no_other_languages():
 def test_the_edit_tooltip_names_the_new_place():
     clip_editor = _read(UI / "components" / "ClipEditor.tsx")
     assert ("t('Open this clip in Clips Kitty Editor: cut, captions, text, music, colour and more. "
-            "Subtitles and dubbing are in the editor’s Text & Captions, under Other languages.')") in clip_editor
+            "Subtitles and dubbing are in the editor’s Captions, under Translate.')") in clip_editor
     assert "under Other languages there" not in clip_editor
 
 
@@ -150,7 +150,7 @@ def test_main_passes_answers_on_with_its_own_folder_and_checks_them():
     assert "rpc(target, method, params, 4000)" in answer
     assert "typeof message.re !== 'number'" in answer and "if (ed !== target || target.closing) return first" in answer
     assert "const LOST_CALL = new Set(['timeout', 'connection', 'closed'])" in source
-    assert "answerRpc(target, 'host.voice', message)" in _block(source, "async function tellVoice(")
+    assert "answerRpc(target, 'host.voice', forVoicePane(message, target.voiceRetry))" in _block(source, "async function tellVoice(")
     # The version gate: hostApi 3 and the "languages" feature; starting still needs 2.
     assert "target.languagesPage = hasLanguagesPage(state.hostApi, state.features)" in source
     assert "if (!state || !(state.hostApi >= 2))" in source

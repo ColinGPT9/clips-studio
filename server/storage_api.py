@@ -25,6 +25,7 @@ from fastapi import Depends, HTTPException, Query
 from pydantic import BaseModel
 
 from core import paths, storage_hold, storage_move
+from server import unfinished
 
 
 class FolderIn(BaseModel):
@@ -33,8 +34,10 @@ class FolderIn(BaseModel):
 
 def busy_list(db, *, data_dir, editor_lane=None) -> list[dict]:
     """What stopping the engine now would cut short, as [{"what", "count"}]:
-    jobs (running, or queued while the queue runs), uploads, model_download,
-    campaigns (one being joined, or a link on its way into one),
+    jobs (running, or queued while the queue runs), voiceover (one being
+    made, maybe with a paid voice), thumbnail, animation, uploads (also a
+    post sent straight away, which is no row in a queue), campaigns (one
+    being joined, or a link on its way into one), model_download,
     speech_download, exports, elsewhere (another engine on this folder).
     Empty when it is safe to stop. Posts scheduled for later are not here:
     the engine picks them up again when it starts."""
@@ -52,21 +55,27 @@ def busy_list(db, *, data_dir, editor_lane=None) -> list[dict]:
         # uploading and won't start before the queue does: it carries on
         # from the new folder like a post scheduled for later.
         uploads = con.execute(
-            "SELECT COUNT(*) FROM publish_jobs p WHERE p.status = 'running' OR (p.status = 'queued' AND NOT ("
+            "SELECT COUNT(*) FROM publish_jobs p WHERE p.status = 'queued' AND NOT ("
             "  ? AND p.after_job_id != 0 AND EXISTS ("
-            "    SELECT 1 FROM jobs j WHERE j.id = p.after_job_id AND j.status = 'queued')))",
+            "    SELECT 1 FROM jobs j WHERE j.id = p.after_job_id AND j.status = 'queued'))",
             (1 if queue.is_paused(d) else 0,)).fetchone()[0]
+        sending = con.execute("SELECT COUNT(*) FROM publish_jobs WHERE status = 'running'").fetchone()[0]
     finally:
         d.close()
-    from server import folders, unfinished
+    from server import folders
 
     if folders.copying.is_set():
         running += 1  # a watched folder's recording is being brought in
     if running + waiting:
         out.append({"what": "jobs", "count": int(running + waiting)})
+    for what in ("voiceover", "thumbnail", "animation"):
+        if unfinished.count(what):
+            out.append({"what": what, "count": unfinished.count(what)})
+    # The queue notes its running posts as uploads too: each counts once.
+    uploads += max(sending, unfinished.count("upload"))
     if uploads:
         out.append({"what": "uploads", "count": int(uploads)})
-    if n := unfinished.running("campaign_join", "campaign_link"):
+    if n := unfinished.count("campaign_join", "campaign_link"):
         out.append({"what": "campaigns", "count": n})
     try:
         from llm import pulls
@@ -165,13 +174,17 @@ def install(app, *, db, data_dir, require_session, editor_lane=None, app_version
             "move": None,
         }
         if measure:
-            out["bytes"] = storage_move.folder_bytes(data_path)
+            # With what moves along from outside it (the editor's own files).
+            try:
+                out["bytes"] = storage_move.move_stats(data_path, home, compare=False)["bytes"]
+            except storage_move.MoveStopped:  # a folder it can't read: what can be counted
+                out["bytes"] = storage_move.folder_bytes(data_path)
         journal = storage_move.read_journal(home) if home is not None else None
         if journal:
             move = {k: journal.get(k) for k in ("state", "source", "target", "percent", "reason", "detail",
-                                                 "bytes", "clips", "not_moved")}
+                                                 "bytes", "clips", "not_moved", "kept")}
             if journal.get("state") == "done" and measure:
-                move["old_bytes"] = _old_copy_bytes(journal)
+                move["old_bytes"] = _old_copy_bytes(journal, home)
             out["move"] = move
         return out
 
@@ -182,6 +195,15 @@ def install(app, *, db, data_dir, require_session, editor_lane=None, app_version
         answer = storage_move.check_target(raw, data_dir=data_path, home=home, install_dirs=storage_move.install_dirs())
         answer["busy"] = busy_list(db, data_dir=data_path, editor_lane=editor_lane) \
             if answer["kind"] == "fine" else []
+        if answer["kind"] == "library" and storage_move.related(paths.read_marker(data_path),
+                                                                paths.read_marker(answer["final"])):
+            # An older copy that was used while the newer folder was away:
+            # say how many clips stay behind before switching.
+            d = db()
+            try:
+                answer["only_here"] = storage_move.clips_only_in(d.conn, data_path, answer["final"])
+            finally:
+                d.close()
         return answer
 
     @app.post("/storage/location/prepare", dependencies=[Depends(require_session)])
@@ -232,18 +254,24 @@ def install(app, *, db, data_dir, require_session, editor_lane=None, app_version
             raise HTTPException(409, e.reason) from None
 
 
-def _old_copy_bytes(journal: dict) -> int:
+def _old_copy_bytes(journal: dict, home=None) -> int:
     """What removing the old copy (and any kept from earlier moves) would
     free at most: the verified files that are still there."""
+    home = paths.storage_home() if home is None else home
     total = 0
     live = journal.get("target") or ""
-    for copy in [journal, *(journal.get("earlier") or [])]:
-        if not copy.get("target"):
-            continue
+    copies = [c for c in [journal, *(journal.get("earlier") or [])]
+              if c.get("target") and not storage_move.own_library(c)]
+    stays = storage_move.shared_editor_folder(home, copies)
+    linked = storage_move.links_from(live, home) + storage_move.links_not_moved(journal) if live else ()
+    for copy in copies:
         manifest = paths.read_json(Path(copy["target"]) / storage_move.MANIFEST_NAME) or {}
         for entry in manifest.get("files") or []:
-            if live and storage_move.is_inside(str(entry.get("src") or ""), live):
-                continue  # in the folder used now (a move back): never removed
+            src = str(entry.get("src") or "")
+            if live and storage_move.in_use(src, live, home, linked):
+                continue  # in a folder used now (a move back, a link): never removed
+            if stays is not None and storage_move.is_inside(src, stays):
+                continue  # another library's too: never removed
             try:
                 total += os.stat(entry["src"]).st_size
             except (OSError, KeyError, TypeError):

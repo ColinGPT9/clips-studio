@@ -41,13 +41,12 @@ import {
 } from './editor'
 import { modelsFolder, STORAGE_EXIT_CODE } from './storageLocation'
 import {
-  clearStaleCancel,
   currentFolder,
+  editorData,
   isMoving,
   localAppData,
   setupStorageMove,
-  storageProblem,
-  testPendingSwitch
+  startAtLaunch
 } from './storageMove'
 import { GOOD_RUN_MS, noteEngineLog, noteOllamaLog, openEngineLog, restartWait, shouldRestartEngine } from './engineLog'
 import { isNeeded, setupAllDay, type AllDay } from './allDay'
@@ -1074,15 +1073,14 @@ if (!app.requestSingleInstanceLock()) {
     keepInTray = loadKeepInTray()
     // Ollama first: it takes a moment to bind its port, and starting it before
     // the engine means the first preflight is more likely to find it up.
-    // Not at all while the folder the person moved to is missing (a USB drive
-    // unplugged): the page shows "can't find its files" and starts them once
-    // the files are found (./storageMove.ts).
-    clearStaleCancel()
+    // Not at all while the folder the person moved to is missing, or while a
+    // move is still stopping (startAtLaunch, ./storageMove.ts).
     setupStorageMove({
       window: () => mainWindow,
       apiPort: API_PORT,
       secret: SESSION_SECRET,
       startChildren: () => {
+        if (quitting) return // a wait for a stopping move that ended too late
         startOllama()
         startBackend()
       },
@@ -1090,15 +1088,17 @@ if (!app.requestSingleInstanceLock()) {
       closeEditor,
       editorExporting
     })
-    if (!storageProblem()) {
-      startOllama()
-      startBackend()
-      void testPendingSwitch()
-    }
+    startAtLaunch()
     // Only the app's own page may use the microphone (AI Chat), sound only;
     // every other permission a page asks for is refused (./mediaPermissions).
     setupMediaPermissions(session.defaultSession, process.env.ELECTRON_RENDERER_URL)
-    setupEditor({ window: () => mainWindow, apiPort: API_PORT, secret: SESSION_SECRET, bridgeSecret: BRIDGE_SECRET })
+    setupEditor({
+      window: () => mainWindow,
+      apiPort: API_PORT,
+      secret: SESSION_SECRET,
+      bridgeSecret: BRIDGE_SECRET,
+      editorData
+    })
     allDay = setupAllDay({ folder: app.getPath('userData'), blocker: powerSaveBlocker })
     setupCampaignBrowser({ apiPort: API_PORT, bridgeSecret: BRIDGE_SECRET, heard: allDay.heard })
     createWindow()

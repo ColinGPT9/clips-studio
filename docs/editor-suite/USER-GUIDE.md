@@ -162,7 +162,7 @@ Clips Kitty doesn't come with music. To put music under a clip, import your own 
 
 ### Sound effects
 
-56 short sound effects (clicks, dings, hits, risers, zaps, an error sound and a scratch), also free to use anywhere, now come with Clips Kitty. You'll be able to drop them onto a clip in the new editor, which arrives in a later update. There's nowhere to place them yet.
+56 short sound effects (clicks, dings, hits, risers, zaps, an error sound and a scratch) come with Clips Kitty, free to use anywhere. The app has no place to pick them yet. A sound file of your own goes under a clip the way music does: import it in the editor and place it there.
 
 ### Good to know
 
@@ -230,7 +230,7 @@ Good to know:
 - **Languages:** ElevenLabs v3 speaks all 19 languages Clips Kitty offers, the others a few less. If a voice maker doesn't speak a language, the card says so, and a dub into it is not made.
 - **Speed:** Gemini and HeyGen have no speed setting, so they speak at 1x. The others each have a range, and a speed outside it uses the nearest one.
 - **If OpenRouter stops offering a voice maker,** it leaves the list. If it was yours, Clips Kitty says so and speaks with nothing else until you pick another.
-- The built-in voice never speaks in OpenRouter's place. If the key is refused, your credits run out or you're offline, Clips Kitty says so and adds nothing. Press **Make voice-over** to try again.
+- The built-in voice never speaks in OpenRouter's place. If the key is refused, your credits run out or you're offline, Clips Kitty says so and adds nothing. Press **Try again** beside the message (or **Make voice-over**) to make it once more, with the words and the voice as they are in the pane then. With a paid voice that uses credits again.
 - **If OpenRouter refuses the key,** the card says so and **Ready** goes away. Click **Remove** and paste the key again, or sign in again.
 - If OpenRouter takes too long to answer, Clips Kitty does not ask again by itself, because the first try may have been charged. Look at your activity on OpenRouter before you try again.
 - After a voice-over, the pane says about how many cents it used, or **Free** and how many of the day's free requests it took.
@@ -546,6 +546,9 @@ If you close Clips Kitty while it is making something, it asks first: **"Your vi
 
 Everything Clips Kitty makes and downloads is in one folder: your clips, source videos, editor
 projects, AI models and your library. If C: is running out of space, move it to another drive.
+Clips Kitty Editor's own downloads (its speech, voice and cut-out models, up to about 3 GB, and its
+sounds and saved voices) move with it, into an "editor-data" folder there, so nothing is
+downloaded again. The size on the card counts them too.
 
 ### Move it to another drive
 
@@ -577,6 +580,11 @@ from before are reused, not copied again.
   up space on it before **Carry on**.
 - Removing the old copy deletes only files that were copied and checked. A file that changed after
   the move stays, and Clips Kitty lists it.
+- If Clips Kitty can't read a folder of its own files, it says which one and moves nothing, instead
+  of leaving that folder out.
+- If Clips Kitty itself ends while it moves (a crash, a restart of the PC), the move stops too and
+  your files are used from the old folder. If it had just switched, Clips Kitty checks the new
+  folder first the next time it starts, and goes back if it doesn't work.
 - Clips Kitty can't be closed while it moves; press **Stop** first. Clips Kitty Editor's recent
   projects and the app's file pickers follow the files to the new folder.
 - A folder linked into Clips Kitty's folder (a junction to your own videos) is never copied or
@@ -600,7 +608,11 @@ files...** lets you point at the folder yourself, also when you renamed it; your
 projects then open from there. If you kept the old copy, **Use the older copy
 from (date)** starts from it; clips made after that date stay on the missing drive, untouched, and
 **Change folder...** then **Use the files in this folder** switches back to them once the drive is
-plugged in.
+plugged in. From then on they are two libraries: before you switch, Clips Kitty says how many clips
+are only in the one you leave. They are never deleted, also not by **Remove old copy**, and you can
+switch between the two the same way, also when the drive goes missing again. If the drive went away
+while your files were moving back, Clips Kitty first takes out what that move had already copied, so
+the older copy is as it was.
 
 ### After reinstalling
 
@@ -612,8 +624,7 @@ copied. Your AI keys are not in that folder, so you enter them again.
 ### Good to know
 
 - Exported clips keep going to your export folder (**Export location**, just below).
-- Clips Kitty Editor's own downloads (its speech, voice and cut-out models) stay where they are for
-  now.
+- Clips Kitty Editor's settings and recent projects stay in your Windows profile; they are tiny.
 - If `paths.data_dir` is set in settings.yaml, or the `CLIPS_STUDIO_DATA_DIR` setting is used, the
   card shows that folder and can't move it.
 

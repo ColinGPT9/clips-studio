@@ -43,14 +43,21 @@ themselves.
   bursts, scene cuts, motion, on-screen reactions.
 - **Reframes** to 9:16 with YOLO pose tracking and active-speaker detection, so
   the person talking stays in shot and it cuts between speakers rather than
-  zooming out to hold both.
+  zooming out to hold both. "Two people" keeps both on screen, one above the
+  other.
 - **Frames matches and game streams**: a soccer match or a basketball game
   follows the ball, a basketball shot with the rim in the picture (the Sports
   toggle); Gaming / Reaction puts the webcam and the game together in one
-  of eleven layouts; a stream that was 9:16 all along keeps its own layout
+  of twelve layouts; a stream that was 9:16 all along keeps its own layout
   (Vertical Live).
 - **Watches channels**: new videos on a YouTube, Twitch or Kick channel are
-  spotted (YouTube's through its RSS feed) and clipped by themselves.
+  spotted (YouTube's through its RSS feed) and clipped by themselves. So are
+  the recordings OBS or Streamlabs save in a watched folder.
+- **Clipto Mining**: a switch on a watched channel, off until the user turns it
+  on. For every new video it finds the creator's paid clipping campaign on
+  Content Rewards, joins it, posts the clips through WoopSocial with an ad label
+  and puts each post's public link in. Clips Kitty takes no share; a campaign's
+  rules and payments stay between the user and the campaign.
 - **Takes requests in a sentence**: AI Chat, the panel beside every page, queues a
   video, takes what the clips should be about and how they should look, or clips a
   video the user attaches. On the PC it needs a Gemma 4 model (`gemma4:e4b`, or
@@ -63,12 +70,15 @@ themselves.
   open-source Concat editor): layers, gaming layouts as layers, captions in 45
   styles, phone previews for TikTok, Reels and Shorts, subtitles and dubbing in 19
   languages with a built-in voice, export presets, and Save back into the clip.
+  Voice-overs from a script: each line spoken on its own voice track with captions
+  timed to the words, by the free voice on the PC, the user's own Voicebox or
+  VoiceStudio, or ElevenLabs or OpenRouter on the user's own key.
 - **Animations**: HyperFrames animations made on the PC (a GG pop, lower thirds,
   subscribe buttons, title cards), by hand on the editor's Animations page or from
   AI Chat, each its own layer.
-- **Connects to AI apps**: an MCP server (27 tools) lets Claude Desktop, Claude Code,
+- **Connects to AI apps**: an MCP server (28 tools) lets Claude Desktop, Claude Code,
   Codex and other MCP apps on the PC queue videos, read clips, add animations and
-  plan posts. No API key.
+  voice-overs, and plan posts. No API key.
 
 ## What it is good and bad at
 

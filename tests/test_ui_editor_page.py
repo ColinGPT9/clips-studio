@@ -491,7 +491,7 @@ def test_other_languages_is_in_the_editor_not_the_strip():
     assert "OtherLanguages" not in _read(UI / "pages" / "ClipStudio.tsx")
     clip_editor = _read(UI / "components" / "ClipEditor.tsx")
     assert "{t('Other languages…')}" not in clip_editor
-    assert ("Subtitles and dubbing are in the editor’s Text & Captions, under Other languages.')"
+    assert ("Subtitles and dubbing are in the editor’s Captions, under Translate.')"
             in clip_editor)
 
 

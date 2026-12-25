@@ -31,6 +31,9 @@ def main(job):
     if mode == "silent":
         job._finished = True
         return
+    if mode == "nothing":
+        job.finish(notes="The score is\n  too small to read.")
+        return
     if mode == "sleep":
         time.sleep(120)
     if mode == "noisy":

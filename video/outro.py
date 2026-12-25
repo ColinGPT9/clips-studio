@@ -49,6 +49,7 @@ from PIL import Image, ImageChops, ImageDraw, ImageFont
 
 from core.paths import discard, resolve_data_dir
 from video import mascot_art as art
+from video.colours import MARKED, TO_VIDEO
 from video.encoding import concat, concat_entry, final_movflags
 
 # --------------------------------------------------------------------------
@@ -941,7 +942,8 @@ def _key(fmt: dict) -> str:
     # "outro2": the name changed when B-frames were removed. A card built
     # before that freezes when appended, and it is cached on every machine
     # that has ever rendered one, so the old name has to stop being used.
-    return ("outro2_{w}x{h}_{fps}_{pix_fmt}_{sample_rate}_{channels}.mp4"
+    # "outro3": the card is in the clip's own colours (video/colours.py).
+    return ("outro3_{w}x{h}_{fps}_{pix_fmt}_{sample_rate}_{channels}.mp4"
             .format(**{**fmt, "fps": _fps_tag(fmt["fps"], fmt.get("rate", ""))}))
 
 
@@ -1047,6 +1049,7 @@ def _render(fmt: dict, dst: Path) -> None:
             # short. Without them, zero warnings and 0.067s short, which is
             # two frames of rounding. The concat stays `-c copy` and still
             # takes a tenth of a second.
+            "-vf", f"scale={TO_VIDEO},format={fmt['pix_fmt']},{MARKED}",
             "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-bf", "0",
             "-pix_fmt", fmt["pix_fmt"],
             "-c:a", "aac", "-b:a", "128k",

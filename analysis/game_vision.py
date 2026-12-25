@@ -50,7 +50,7 @@ _can_see: dict[str, bool] = {}
 def can_see(llm) -> bool:
     """Whether the model really gets the images, asked once per model with a
     plain red square. A model can say it takes images and not receive them:
-    gemma4:e4b on one Ollama release described "a dark, abstract background"
+    an older download of gemma4:e4b described "a dark, abstract background"
     for a settings page, and its verdicts were noise."""
     name = getattr(llm, "name", "")
     if name not in _can_see:
@@ -67,6 +67,17 @@ def can_see(llm) -> bool:
             answer = ""
         _can_see[name] = "red" in str(answer).lower()
     return _can_see[name]
+
+
+def what_helps(name: str) -> str:
+    """Said after a model that takes images but can't see; "" when nothing is
+    known to help. Gemma 4 downloaded before autumn 2026 is one file with the
+    picture part inside, and Ollama since 0.30 reads its pictures as black
+    (ollama/ollama#16532, #18560). Downloading the same model again replaces it."""
+    if "gemma4" not in name:
+        return ""
+    return (". An older download of Gemma 4 can't see pictures in today's Ollama: "
+            f"download {name.rsplit('/', 1)[-1]} again on the Models page")
 
 
 def frame_times(start: float, end: float, count: int = FRAMES) -> list[float]:

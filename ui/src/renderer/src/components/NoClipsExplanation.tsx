@@ -24,12 +24,18 @@ export default function NoClipsExplanation({ outcome, compact }: Props): JSX.Ele
   const size = compact ? 'text-xs' : 'text-sm'
 
   // Nothing recorded: an older video processed before runs were summarised.
-  // Say the plain thing rather than invent a reason.
+  // Say the plain thing rather than invent a reason. A plugin that looked for
+  // the moments and found none may have said why itself.
   if (!outcome || !outcome.candidates) {
     return (
-      <p className={`text-muted ${size}`}>
-        {t('No clips for this video - or pick another video above.')}
-      </p>
+      <div className={`text-muted space-y-2 ${size}`}>
+        <p>{t('No clips for this video - or pick another video above.')}</p>
+        {outcome?.said?.map(({ plugin, text }) => (
+          <p key={plugin} className="break-words">
+            <span className="text-ink">{plugin}:</span> {text}
+          </p>
+        ))}
+      </div>
     )
   }
 

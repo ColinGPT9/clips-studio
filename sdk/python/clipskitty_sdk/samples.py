@@ -52,8 +52,8 @@ MANIFEST_FILE = "clipskitty.yaml"
 _SCENES = ("0x1e3a5f", "0xd0d0d0", "0x2f7f1a", "0xf0e0a0")
 _FILTERS = (
     "[0][1][2][3]concat=n=4:v=1:a=0,"
-    "drawbox=x=192:y=36:w=256:h=36:color=0xe0303a@1:t=fill:enable='between(t,22,27)',"
-    "drawbox=x=588:y=18:w=32:h=32:color=white@1:t=fill:enable='between(t,22,27)'[v];"
+    "drawbox=x=192:y=36:w=256:h=36:color=0xe0303a@1:t=fill:enable='gte(t,22)*lt(t,27)',"
+    "drawbox=x=588:y=18:w=32:h=32:color=white@1:t=fill:enable='gte(t,22)*lt(t,27)'[v];"
     "[4]volume=0.05[q];"
     "[5]volume='if(between(t,22,27),0.8,0)':eval=frame[l];"
     "[q][l]amix=inputs=2:normalize=0[a]"

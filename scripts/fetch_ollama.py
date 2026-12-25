@@ -65,6 +65,10 @@ Source code and releases:
     https://github.com/ollama/ollama
     {BUILD_URL}
 
+The parts inside it (llama.cpp and ggml, LLVM's runtime libraries, winpthreads,
+Go, NVIDIA's CUDA libraries, Microsoft's Visual C++ runtime) and their licences
+are listed in Clips Kitty's licences/Ollama-parts.txt.
+
 ---
 
 MIT License
@@ -156,6 +160,8 @@ def _installed_version() -> str | None:
 def fetch(force: bool = False) -> int:
     exe = DEST / "ollama.exe"
     if exe.exists() and _installed_version() == OLLAMA_VERSION and not force:
+        # The note may have changed since this runtime was fetched.
+        (DEST / "README-OLLAMA.txt").write_text(NOTICE, encoding="utf-8")
         total = sum(p.stat().st_size for p in DEST.rglob("*") if p.is_file())
         print(f"  present: {exe} ({OLLAMA_VERSION}, {total / 1e6:.0f} MB total)")
         print("Already vendored — use --force to re-download.")

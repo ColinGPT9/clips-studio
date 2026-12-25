@@ -328,6 +328,8 @@ KITTY_FILES = ("__init__.py", "animations.py", "automation.py", "build.py", "doc
                "languages.py", "live.py", "ops.py", "peaks.py", "phone.py", "registry.py", "relayout.py", "saved.py",
                "sections.py", "reframe.py", "voiceover.py")
 KITTY_ASKS_INSIDE_A_FUNCTION = {
+    # Where the editor's own large files are, when they moved with the data folder.
+    "automation.py": {"core.paths"},
     "registry.py": {"core.binaries"},
     # core.modes, video.encoding: the base's layout and its encoder settings; video.asd and
     # video.tracker: the full render's models loaded while it cuts (K-D24); video.fonts: the
@@ -338,7 +340,7 @@ KITTY_ASKS_INSIDE_A_FUNCTION = {
                  "video_editor.ad_label", "video_editor.captions", "video_editor.timeline"},
     # The clip's framing read back from its file (K-D24): numpy and OpenCV, as the tracker uses them.
     "fastbase.py": {"core.binaries", "core.modes", "core.pipeline", "cv2", "numpy", "numpy.lib.stride_tricks",
-                    "video.encoding", "video.filters"},
+                    "video.colours", "video.encoding", "video.filters"},
     # core.remake: file_in_use, so an export never deletes a file another clip plays (K-D16).
     "intake.py": {"core.paths", "core.remake", "core.state", "multilingual.languages", "server.jobs"},
     # Language tabs (KF): language names and the caption font for a language's letters, and a
