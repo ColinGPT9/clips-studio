@@ -2,7 +2,7 @@
 
 Platform tier: these need FFmpeg (with libx264), which CI's Plugin platform
 job installs; elsewhere they skip. The sources are generated here (FFmpeg's
-test pattern, 9:16 at 60 fps, with 96 kHz sound as the app's clips carry), so
+test pattern, 9:16 at 60 fps, with 96 kHz sound as the app's clips had up to 3.0), so
 nothing is downloaded.
 
 - each preset comes out at its size, codec and frame rate, with 48 kHz AAC

@@ -109,7 +109,7 @@
       "using_hardware_encoder()": false,
       "audio_filter_args(True)": [
         "-af",
-        "aresample=async=1,loudnorm=I=-14:TP=-1.5:LRA=11"
+        "aresample=async=1,loudnorm=I=-14:TP=-1.5:LRA=11,asetpts=STARTPTS+N/SR/TB,aresample=48000"
       ],
       "audio_filter_args(False)": [
         "-af",
@@ -187,7 +187,7 @@
       "using_hardware_encoder()": true,
       "audio_filter_args(True)": [
         "-af",
-        "aresample=async=1,loudnorm=I=-14:TP=-1.5:LRA=11"
+        "aresample=async=1,loudnorm=I=-14:TP=-1.5:LRA=11,asetpts=STARTPTS+N/SR/TB,aresample=48000"
       ],
       "audio_filter_args(False)": [
         "-af",
