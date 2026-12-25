@@ -19,6 +19,7 @@ from kitty_editor import doc as docs
 
 SECOND = docs.ticks(1)
 NEAR = SECOND // 2000   # two times this close are one
+ROOM = 4                # ticks, nobody can see them
 
 
 def exact(clips: list[dict], raw: dict) -> list[dict]:
@@ -101,7 +102,12 @@ def bent(clips: list[dict], piece: dict) -> bool:
 def sped(command: dict, clips: list[dict], linkage: bool) -> dict:
     """`command` (setClipSpeed of one of the video's pieces, closing up) with
     the captions beside it. `clips`: the tab's, exact(); `linkage`: the later
-    pieces of every lane follow a change of this one's."""
+    pieces of every lane follow a change of this one's.
+
+    The editor puts a caption its piece holds where it works out the time of the
+    words itself, up to a tick beside ours, and of two captions that overlap by
+    a tick it keeps one. So a caption nothing holds gets a little room on both
+    sides."""
     piece = next(c for c in clips if c["id"] == command["clipId"])
     p0, p1 = piece["t0"], piece["t1"]
     captions = [c for c in _captions(clips) if c["t1"] > p0 + NEAR]
@@ -112,7 +118,7 @@ def sped(command: dict, clips: list[dict], linkage: bool) -> dict:
     def then(at: int) -> int:
         return at if at <= p0 else at + round((p1 - p0) * (factor - 1)) if at >= p1 else p0 + round((at - p0) * factor)
 
-    trims, moves = [], []
+    room, trims, moves = [], [], []
     for c in captions:
         start, end, heard = c["t0"], c["t1"], c.get(docs.HEARD)
         if heard and start < p1 - NEAR and not (heard["clip"] == piece["id"] and start >= p0 - NEAR and end <= p1 + NEAR):
@@ -120,10 +126,12 @@ def sped(command: dict, clips: list[dict], linkage: bool) -> dict:
         by = then(end) - then(start) - (end - start)
         if by:
             trims.append(_trim(c, "end", by))
-        moves.append(_move(c, then(start)))
+        if not heard:
+            room.append(_trim(c, "end", -2 * ROOM))      # before it moves: it has to fit where it goes
+        moves.append(_move(c, then(start) + (0 if heard else ROOM)))
     # In a batch a lane that follows the main one would move by its own piece too.
     others = [{**command, "clipId": i, "ripple": not linkage} for i in _column(clips, [piece["id"]])[1:]]
     placed = [{"op": "moveClips", "moves": moves}] if moves else []
     if factor > 1:
-        return _batch([command, *others, *placed, *trims])
-    return _batch([*trims, *others, command, *placed])
+        return _batch([*room, command, *others, *placed, *trims])
+    return _batch([*room, *trims, *others, command, *placed])

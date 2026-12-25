@@ -1414,6 +1414,22 @@ def test_a_project_whose_captions_are_all_held_gets_the_plain_commands():
     assert chat_captions.removed(cut, every_clip)["op"] == chat_captions.sped(speed, every_clip, True)["op"] == "batch"
 
 
+def test_a_caption_across_a_join_keeps_clear_of_its_neighbours_at_a_new_speed():
+    from kitty_editor import chat_captions
+
+    raw = captioned()
+    clips = chat_captions.exact(docs.view(raw)["timelines"][0]["clips"], raw)
+    sent = chat_captions.sped({"op": "setClipSpeed", "clipId": "c2", "speed": 1.3}, clips, True)["commands"]
+    starts = {m["clipId"]: m["start"] for c in sent if c["op"] == "moveClips" for m in c["moves"]}
+    longer = {i: sum(c["delta"] for c in sent if c["op"] == "trimClip" and c["clipId"] == i) for i in starts}
+    spans = sorted((starts[c["id"]], starts[c["id"]] + c["duration"] + longer[c["id"]], c["id"]) for c in clips
+                   if c["kind"] == "text" and c["id"] in starts)
+    tick = 1 / chat_captions.SECOND
+    for (_, end, one), (start, _, two) in zip(spans, spans[1:]):
+        if {one, two} & {"c23", "c26"}:             # two ticks or more, so that one is never enough to overlap
+            assert 2 * tick < start - end < 0.001, (one, two)
+
+
 def test_a_caption_on_a_piece_of_changing_speed_holds_a_new_speed_back(desk, monkeypatch):
     edits, screen = desk(captioned())
     monkeypatch.setattr(chat_tools.chat_captions, "bent", lambda clips, piece: True)
@@ -1654,3 +1670,22 @@ def test_the_real_editor_keeps_captions_across_a_join_in_step_with_a_speed(tmp_p
         edits.call("edit_undo", {})
         edits.close()
         assert chat_tools.mark(window.read(PID, "").raw) == begin
+
+
+@pytest.mark.parametrize("speeds", [(1.1,), (1.3,), (0.9,), (1.1, 1.5), (1.3, 0.9, 1.0)])
+def test_the_real_editor_loses_no_caption_at_an_uneven_speed(tmp_path, monkeypatch, speeds):
+    with _real_window(tmp_path, monkeypatch, captioned()) as (window, start):
+        def captions():
+            return {c["id"]: c for c in window.read(PID, "").document["timelines"][0]["clips"] if c["kind"] == "text"}
+
+        before = captions()
+        edits = start()
+        for speed in speeds:
+            for one in [c["id"] for c in chat_tools.main_pieces(window.read(PID, "").document)]:
+                edits.call("clip_speed", {"clipId": one, "speed": speed})
+        edits.close()
+        after = captions()
+        assert set(after) == set(before) and {c["trackId"] for c in after.values()} == {LANE["caps"]}
+        for one, c in after.items():
+            for key in ("start", "duration"):
+                assert c[key] == pytest.approx(before[one][key] / speeds[-1], abs=0.001), one
