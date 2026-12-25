@@ -360,9 +360,14 @@ def sort_message(message: str, look, elsewhere: bool = False) -> str | None:
 # to keep ("keep only 4 to 9"), or the other side of the cut ("chop off the
 # last 5 seconds" as 0 to 20). Asked for the times alone, it knows them.
 # Shown its own cut and asked "is this right?", it said yes to everything.
+# It is not told how long the video is: with that it worked out "the last 5
+# seconds" itself, of 21.92 as from 17.92 every time, and the cut of all that
+# is before 16.92 went through.
 CUT_SYSTEM = (
     "A person told the assistant of a video editor to change a video. Do they name the part to cut away, or the part to "
-    "keep? Answer with says and that part's from and to in seconds. "
+    "keep? Answer with says and that part's from and to in seconds. How long the video is isn't known, so count "
+    "back from its end below zero, and to 0 is its end: the last 5 seconds are from -5 to 0, everything after 12 is from 12 "
+    "to 0. "
     'says "cut": the part they name should be gone ("cut 4 to 9", "cut out 4 to 9", "chop off the last 5 seconds", '
     '"cut everything after 12"). '
     'says "keep": the part they name is all that should be left ("keep only 4 to 9", "cut everything except 4 to 9"). '
@@ -374,16 +379,17 @@ CUT_SLACK = 0.25    # seconds two edges may differ by and still be the same one
 
 def cut_named(message: str, asked_back: str, whole: float, look) -> tuple[bool, float, float] | None:
     """The part the message names: (to keep?, from, to); None when the
-    answer names none. `asked_back`: the question it answers, if it does."""
+    answer names none. `asked_back`: the question it answers, if it does;
+    `whole`: the video's length, to count from its end."""
     before = f"The assistant had asked:\n{asked_back[:500]}\n" if asked_back else ""
     text = look([{"role": "system", "content": CUT_SYSTEM},
-                 {"role": "user", "content": f"{before}The person wrote:\n{str(message or '')[:1500]}\nThe video runs from 0 to "
-                                             f"{whole:g} s."}], CUT_SHAPE)
+                 {"role": "user", "content": f"{before}The person wrote:\n{str(message or '')[:1500]}"}], CUT_SHAPE)
     try:
         got = json.loads(re.search(r"\{.*\}", text or "", re.S).group(0))
-        keep, a, b = {"keep": True, "cut": False}[got["says"]], float(got["from"]), min(float(got["to"]), whole)
+        keep, a, b = {"keep": True, "cut": False}[got["says"]], float(got["from"]), float(got["to"])
     except (AttributeError, KeyError, TypeError, ValueError):
         return None
+    a, b = a + whole if a < 0 else a, b + whole if b < 0 or b == 0 != a else min(b, whole)
     all_of_it = a <= CUT_SLACK and b >= whole - CUT_SLACK
     return (keep, a, b) if 0 <= a < b and not all_of_it else None
 
@@ -1383,7 +1389,8 @@ def _exchange(messages: list[dict], specs: list[dict], call_tool, ask, model_nam
                 named.append(None)
             log_turn(log_dir, {"t": int(_time.time()), "model": model_name, "named": named[0],
                                "seconds": round(_time.monotonic() - t0, 1)})
-        if named[0] is None or not wrong_side(named[0], a, b):
+        # The whole video is refused anyway: with a part named, the times help.
+        if named[0] is None or not (wrong_side(named[0], a, b) or b - a > whole - CUT_SLACK):
             return None
         keep, start, end = named[0]
         return ("That was refused: " + (KEEP_IT if keep else NOT_MEANT).format(a=f"{start:g}", b=f"{end:g}"),

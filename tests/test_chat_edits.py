@@ -1092,11 +1092,13 @@ def test_a_stretch_they_want_to_keep_is_not_cut(desk):
 
 def test_the_other_side_of_the_cut_is_not_cut(desk):
     """"Chop off the last 5 seconds" came as 0 to 15 of 20."""
-    edits, screen = desk()
-    out, asked = chat([say(("cut_out", {"to": 15})), say(("cut_out", {"from": 15}))], edits.call,
-                      message="chop off the last 5 seconds", meant=lambda *a: (False, 15, 20))
-    assert out["reply"] == "Cut out 15-20 s.\nThe video is now 15 s long. It was 20 s." and pieces(screen) == [(0, 15)]
-    assert chat_tools.NOT_MEANT.format(a=15, b=20) in str(asked[1])
+    for first in ({"to": 15}, {"to": 20}):              # or as the whole video
+        edits, screen = desk()
+        out, asked = chat([say(("cut_out", first)), say(("cut_out", {"from": 15}))], edits.call,
+                          message="chop off the last 5 seconds", meant=lambda *a: (False, 15, 20))
+        assert out["reply"] == "Cut out 15-20 s.\nThe video is now 15 s long. It was 20 s." and pieces(screen) == [(0, 15)]
+        assert chat_tools.NOT_MEANT.format(a=15, b=20) in str(asked[1])
+        edits.close()
 
 
 @pytest.mark.parametrize(("named", "cut", "wrong"), [
@@ -1109,13 +1111,15 @@ def test_which_cut_is_on_the_wrong_side(named, cut, wrong):
 
 @pytest.mark.parametrize(("answer", "named"), [
     ('{"says": "keep", "from": 4, "to": 9}', (True, 4, 9)), ('{"says": "cut", "from": 15, "to": 99}', (False, 15, 20)),
+    ('{"says": "cut", "from": -5, "to": 0}', (False, 15, 20)), ('{"says": "keep", "from": -8, "to": -2}', (True, 12, 18)),
+    ('{"says": "cut", "from": 12, "to": 0}', (False, 12, 20)), ('{"says": "cut", "from": -30, "to": 0}', None),
     ('{"says": "cut", "from": 0, "to": 20}', None), ('{"says": "keep", "from": 0, "to": 0}', None),
     ('{"says": "keep", "from": 9}', None), ('{"says": 4', None), ("hm", None), (None, None)])
 def test_the_question_before_a_cut(answer, named):
     got = []
     assert agent.cut_named("4 to 9", "Which part should go?", 20, lambda p, shape: got.append(p) or answer) == named
     asked = got[0][1]["content"]
-    assert "Which part should go?" in asked and asked.endswith("4 to 9\nThe video runs from 0 to 20 s.")
+    assert "Which part should go?" in asked and asked.endswith("4 to 9") and "20" not in asked
 
 
 def test_a_stretch_that_was_refused_is_told_beside_one_that_was_cut(desk):

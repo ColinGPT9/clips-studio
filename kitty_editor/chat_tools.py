@@ -104,7 +104,7 @@ NOTHING_LEFT = ("Together these cuts would leave nothing of the video, so all of
 NOTHING_LEFT_PLAIN = "Together the cuts would have left nothing of the video, so none was made."
 HALF_BACK = "The cuts were taken back only in part. Press Ctrl+Z in the editor until the video is as it was."
 # The part the message names, read by itself, says the cut is the wrong one.
-NOT_MEANT = "They asked for {a} to {b} s to go, and this cut is beside it. Cut {a} to {b} s."
+NOT_MEANT = "They asked for {a} to {b} s to go, and this cut is another part. Cut {a} to {b} s."
 KEEP_IT = "They want to keep {a} to {b} s. Cut only what is before {a} s and what is after {b} s."
 NOT_MEANT_PLAIN = 'It wasn\'t clear which part should go, so it wasn\'t cut. Say it with times, like "cut 4 to 9 seconds".'
 NOT_SECONDS = "from and to are seconds, as plain numbers."
