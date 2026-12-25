@@ -56,7 +56,7 @@ def matrix(path) -> str:
     One that names what FFmpeg's scale filter can't write (ICtCp, YCgCo, RGB on
     a video that isn't) goes the way of one that says nothing."""
     looked = said(path)
-    space = looked.get("color_space") or "unknown"
+    space = looked.get("pictures") or looked.get("color_space") or "unknown"       # FFmpeg goes by the pictures
     if space in ("smpte170m", "bt470bg"):
         return "bt601"
     if space in ("bt709", "bt2020nc", "fcc", "smpte240m"):
@@ -73,7 +73,8 @@ def mark(path) -> str:
 
     Some files name the recipe in their index only, where players find it, and
     the pictures FFmpeg gets out of them say nothing. The file's own words are
-    written on those.
+    written on those, and when no first picture could be read: a cut without
+    encoding can begin with ones that are only there for the next.
 
     Its own format is named too. With a look on red, green and blue right after
     the label, FFmpeg turned the pictures into those before it, by BT.601."""
@@ -84,7 +85,7 @@ def mark(path) -> str:
         own = {"color_primaries": looked.get("color_primaries"), "color_trc": looked.get("color_transfer"),
                "colorspace": looked["color_space"]}
         name = {k: v for k, v in own.items() if v in _NAMES[k]}
-        if looked.get("pictures") != "" or "colorspace" not in name:
+        if looked.get("pictures") or "colorspace" not in name:
             return ""
     elif matrix(path) == "bt2020nc":
         name = {"colorspace": "bt2020nc"}

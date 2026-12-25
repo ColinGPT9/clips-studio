@@ -40,6 +40,8 @@ def _says(monkeypatch, **stream) -> None:
     ({"color_space": "ictcp", "color_transfer": "smpte2084", "height": 2160}, "bt2020nc"),
     ({"color_space": "gbr", "height": 1080}, "bt709"),
     ({"color_space": "ycgco", "height": 480}, "bt601"),
+    ({"color_space": "bt709", "pictures": "smpte170m", "height": 1080}, "bt601"),       # its index and its pictures differ
+    ({"color_space": "smpte170m", "pictures": "", "height": 1080}, "bt601"),
 ])
 def test_which_colours_a_player_takes_a_video_for(monkeypatch, stream, matrix):
     _says(monkeypatch, **stream)
@@ -47,8 +49,8 @@ def test_which_colours_a_player_takes_a_video_for(monkeypatch, stream, matrix):
 
 
 def test_only_a_video_that_says_nothing_is_marked(monkeypatch):
-    for said in ({"pix_fmt": "yuv420p", "height": 1080, "color_space": "bt709"},
-                 {"pix_fmt": "yuv420p", "height": 480, "color_space": "smpte170m"},
+    for said in ({"pix_fmt": "yuv420p", "height": 1080, "color_space": "bt709", "pictures": "bt709"},
+                 {"pix_fmt": "yuv420p", "height": 480, "color_space": "smpte170m", "pictures": "smpte170m"},
                  {"pix_fmt": "gbrp", "height": 1080},             # red, green and blue: no recipe
                  {}):
         _says(monkeypatch, **said)
@@ -70,8 +72,9 @@ def test_what_only_the_index_says_is_written_on_the_pictures(monkeypatch):
             "color_transfer": "bt709"}
     _says(monkeypatch, **says, pictures="bt709")
     assert colours.mark("a.mp4") == ""
-    _says(monkeypatch, **says, pictures="")
-    assert colours.mark("a.mp4") == "format=yuv420p,setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709"
+    for nothing in ({"pictures": ""}, {}):          # it says nothing, or no first picture could be read
+        _says(monkeypatch, **says, **nothing)
+        assert colours.mark("a.mp4") == "format=yuv420p,setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709"
     _says(monkeypatch, pix_fmt="yuv420p10le", height=2160, color_space="bt2020nc", color_primaries="bt2020",
           color_transfer="smpte2084", pictures="")
     assert colours.mark("a.mp4") == ("format=yuv420p10le,"
