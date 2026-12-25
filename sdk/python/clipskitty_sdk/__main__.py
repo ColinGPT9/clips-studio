@@ -492,11 +492,16 @@ def cmd_sheet(args) -> int:
     if not (_number(args.start) and args.start >= 0) or (args.end is not None and not _number(args.end)):
         print("error: --from and --to must be numbers of seconds, 0 or more", file=sys.stderr)
         return 2
+    if args.end is not None and args.end < args.start:
+        print("error: --to has to be after --from", file=sys.stderr)
+        return 2
     if not 40 <= args.wide <= sheet.PAGE_WIDE - sheet.GAP:
         print(f"error: --wide must be from 40 to {sheet.PAGE_WIDE - sheet.GAP}", file=sys.stderr)
         return 2
     out = Path(args.out)
-    if out.suffix.lower() in (".jpg", ".jpeg"):
+    if args.out.endswith(("/", "\\")) or out.is_dir():
+        out = out / "sheet"  # a folder: the pages go into it
+    elif out.suffix.lower() in (".jpg", ".jpeg"):
         out = out.with_suffix("")
     plugin = samples.plugin_folder_holding(out)
     if plugin is not None:
@@ -511,13 +516,20 @@ def cmd_sheet(args) -> int:
         print("error: sheet needs FFmpeg and FFprobe to read the video. Install FFmpeg, or pass --ffmpeg and "
               f"--ffprobe. An installed Clips Kitty has both, in {samples.INSTALLED_FFMPEG}.", file=sys.stderr)
         return 2
+    written = 0
     try:
-        for page, first, last in sheet.write_pages(ffmpeg, ffprobe, video, out, every=args.every, start=args.start,
-                                                   end=args.end, region=region, wide=args.wide):
-            print(f"wrote {page}: {sheet.clock(first)} to {sheet.clock(last)}", flush=True)
+        for page in sheet.write_pages(ffmpeg, ffprobe, video, out, every=args.every, start=args.start, end=args.end,
+                                      region=region, wide=args.wide):
+            written += 1
+            grey = f" ({page.grey} of them grey: the video has no picture there)" if page.grey else ""
+            print(f"wrote {page.path}: {sheet.clock(page.first)} to {sheet.clock(page.last)}{grey}", flush=True)
     except samples.SampleError as e:
         print(f"error: {e}", file=sys.stderr)
         return 1
+    old = sheet.older_pages(out, written)
+    if old:
+        print(f"{old[0].name}{f' to {old[-1].name}' if len(old) > 1 else ''} "
+              f"{'are' if len(old) > 1 else 'is'} from an earlier run, not from this one")
     return 0
 
 
@@ -583,6 +595,8 @@ def version_line() -> str:
 
 
 def main(argv: list[str] | None = None) -> int:
+    if hasattr(sys.stdout, "reconfigure"):  # a file's name can have letters that a pipe on Windows can't take
+        sys.stdout.reconfigure(errors="backslashreplace")
     parser = argparse.ArgumentParser(prog="python -m clipskitty_sdk", description=__doc__.split("\n\n")[0])
     parser.add_argument("--version", action="version", version=version_line(),
                         help="print the SDK's version and the plugin contract it follows")
