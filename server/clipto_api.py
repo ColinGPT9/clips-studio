@@ -18,6 +18,7 @@ from __future__ import annotations
 import html
 import os
 import threading
+import time
 from typing import Literal
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
@@ -80,6 +81,7 @@ class Clipto:
         self._db, self._dir, self._broadcaster, self._version = db, data_dir, broadcaster, app_version
         self._llm, self._watcher = llm, watcher
         self._bridge = self._look = self._page = None
+        self._started = time.time()
         self.runner = None      # the deciding thread (server/clipto.py), while there is work
 
     def stop(self) -> None:
@@ -113,7 +115,8 @@ class Clipto:
 
                 self._page = Page(self._db, self._dir, bridge=self.bridge, look=self.look,
                                   broadcaster=self._broadcaster, port=port,
-                                  wake=self._watcher.wake if self._watcher is not None else None)
+                                  wake=self._watcher.wake if self._watcher is not None else None,
+                                  started=self._started)
             return self._page
 
 
