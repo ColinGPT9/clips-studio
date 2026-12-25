@@ -10,6 +10,7 @@ import json
 import os
 import time
 from collections import Counter
+from pathlib import PureWindowsPath
 
 import pytest
 
@@ -48,6 +49,7 @@ class Vyro:
         self.vyro, self.clock = vyro, clock
         self.asked, self.pressed, self.fail, self.knows, self.ends = [], [], {}, True, ""
         self.lists: list = []       # answers of `links`, before the real ones
+        self.said: dict | None = None       # what the form answers, whatever became of the link
 
     def __call__(self, job, browser="chrome", /, *, wait=0.0, site="vyro", uuid="", name="", **given):
         assert site == "vyro"
@@ -88,6 +90,8 @@ class Vyro:
             return {"state": "needs_file", "text": ""}
         v.submit({"id": uuid, "url": given["url"], "account": given["account"]})
         self._end("after")
+        if self.said:
+            return self.said
         return {"state": SAYS.get(kind, "in" if not kind else "unknown"), "text": PROBLEMS.get(kind, "")}
 
     def _end(self, when):
@@ -298,6 +302,23 @@ def test_content_rewards_in_trouble_and_vyro_goes_on(tmp_path, monkeypatch, worl
     desk.once_on_vyro(clips=(0,))
 
 
+@pytest.mark.parametrize("job", ["read", "join"])
+def test_the_line_names_the_campaign_a_robot_check_is_about(tmp_path, monkeypatch, world, job):
+    one = world.sites.vyro.add(night())
+    desk = Desk(tmp_path, monkeypatch, world, max_posts=1)
+    desk.v.fail = {job: "robot_check"}
+    desk.post()
+    desk.round(16 * 60)
+    doing = desk.view()["doing"]
+    assert doing["text"].startswith("Vyro wants to see that a person is there.")
+    assert (doing["campaign"], doing["address"]) == (one["title"], world.sites.vyro.url + "/campaigns/" + one["id"])
+    desk.v.fail = {}
+    if job == "join":
+        world.sites.vyro.joined.add(one["id"])      # the person did it
+    desk.round(HOUR)
+    assert desk.item()["clipto_state"] == "campaign" and len(world.sites.vyro.joins) == (job == "read")
+
+
 def test_signed_out_of_vyro_and_nothing_else_there_is(tmp_path, monkeypatch, world):
     world.sites.vyro.add(night())
     desk = Desk(tmp_path, monkeypatch, world, max_posts=1)
@@ -409,6 +430,9 @@ class VRig(Rig):
         self.db.set_submission(sub, status=status, sending_started_at=self.now - ago, sent_by="app", next_attempt_at=self.now + 10 ** 6,
                                post_url=link(platform, 60 + sub))
         return sub
+
+    def links_in(self, url) -> int:
+        return len([s for s in self.vyro.submissions if s["url"] == url])
 
     def clips(self, campaign, places=("youtube", "tiktok")):
         return clipto_vyro.clips(self.db, self.db.get_campaign(campaign), self.now, list(places))[0]
@@ -581,6 +605,124 @@ def test_the_clips_own_file_and_only_that(rig, tmp_path):
     ahead = time.time() + 3600
     assert given(lambda: os.utime(path, (ahead, ahead))) == ""       # changed since it was posted
     assert given(path.unlink) == ""
+
+
+def test_a_clip_on_a_network_drive_goes_in_without_its_file(rig, tmp_path, monkeypatch):
+    path = tmp_path / "clip.mp4"
+    path.write_bytes(b"clip")
+    url = rig.post(rig.on_vyro())
+    rig.db.conn.execute("UPDATE clips SET path = ?", (str(path),))
+    rig.db.conn.commit()
+    monkeypatch.setattr(clipto_vyro.Path, "resolve", lambda self: PureWindowsPath(r"\\server\share\clip.mp4"))
+    rig.look()
+    assert rig.v.pressed[0]["file"] == "" and rig.row(url)["status"] == "awaiting_confirmation"
+
+
+# ---- the form's word is a hint, the list is the truth ------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("state", ["limit", "again", "account"])
+def test_a_link_that_is_in_all_the_same_is_never_sent_again(rig, state):
+    url = rig.post(rig.on_vyro())
+    rig.v.said = {"state": state, "text": "Up to 5 posts every 24 hours."}
+    rig.look()
+    assert rig.row(url)["status"] == "ready" and rig.links_in(url) == 1
+    rig.until(2 * 86400, every=600)
+    assert rig.links_in(url) == len(rig.v.pressed) == 1
+    row = rig.row(url)
+    assert (row["status"], row["status_reason"], bool(row["remote_id"])) == ("awaiting_confirmation", "", True)
+
+
+@pytest.mark.parametrize("answer", ["limit", "process", "wrong_account"])
+@pytest.mark.parametrize("how", ["offline", "not whole"])
+def test_nothing_is_sent_again_while_the_list_cannot_be_read(rig, answer, how):
+    url = rig.post(rig.on_vyro(answer=answer))
+    if how == "offline":
+        rig.v.fail = {"links": "offline"}
+    else:
+        rig.v.lists = [{"complete": False, "posts": []}] * 500
+    rig.look()
+    rig.until(3 * 86400, every=600)
+    assert len(rig.v.pressed) == 1 and rig.row(url)["status"] == "ready" and rig.v.asked.count("links") > 10
+    rig.v.fail, rig.v.lists = {}, []
+    next(iter(rig.vyro.campaigns.values()))["answer"] = ""
+    rig.until(2 * 3600, every=600)
+    assert len(rig.v.pressed) == 2 and rig.row(url)["status"] == "awaiting_confirmation"
+
+
+def test_a_list_nobody_can_read_for_a_week(rig):
+    url = rig.post(rig.on_vyro(answer="wrong_account"))
+    rig.v.fail = {"links": "offline"}
+    rig.until(7.5 * 86400, every=1800)
+    assert (rig.row(url)["status"], rig.row(url)["status_reason"]) == ("failed", clipto_vyro.MAYBE) and len(rig.v.pressed) == 1
+
+
+def test_a_limit_at_the_second_try_is_still_the_second_try(rig):
+    url = rig.post(rig.on_vyro(answer="silent_out"))
+    rig.look()
+    next(iter(rig.vyro.campaigns.values()))["answer"] = "limit"
+    rig.until(30 * 60, every=30)
+    assert len(rig.v.pressed) == 2 and rig.row(url)["error"] == clipto_vyro.ASK_SECOND
+    next(iter(rig.vyro.campaigns.values()))["answer"] = "silent_out"
+    rig.until(3 * 86400, every=600)
+    assert len(rig.v.pressed) == 3 and rig.row(url)["status_reason"] == clipto_vyro.MAYBE
+
+
+def test_nothing_was_pressed_so_no_list_is_needed(rig):
+    rig.post(rig.on_vyro())
+    rig.v.said, rig.v.fail = {"state": "account", "text": "", "pressed": False}, {"links": "offline"}
+    rig.until(3600, every=60)
+    assert len(rig.v.pressed) == 2
+
+
+def test_two_entries_for_one_link(rig):
+    one = rig.on_vyro()
+    urls = [rig.post(one) for _ in range(3)]
+    rig.look(3)
+    states = [("approved", "refused"), ("refused", "waiting"), ("refused", "approved")]
+    rig.v.lists = [{"complete": True, "posts": [{"url": u, "state": s, "note": ""} for u, two in zip(urls, states) for s in two]}]
+    rig.until(3700, every=600)
+    assert [rig.row(u)["status"] for u in urls] == ["confirmed", "awaiting_confirmation", "confirmed"]
+
+
+# ---- the two days count from when the trouble began ----------------------------------------------------------------------------
+
+
+def waited(rig, days=3):
+    one = rig.on_vyro()
+    subs = [rig.sent(one) for _ in range(3)]
+    url = rig.post(one, "tiktok")
+    rig.until(days * 86400, every=3600)
+    assert rig.row(url)["status_reason"] == clipto_vyro.FULL
+    return url, subs
+
+
+def test_a_sign_in_that_ends_after_a_long_wait(rig):
+    url, subs = waited(rig)
+    rig.db.set_clipto_signin("vyro", "ended")
+    rig.until(47 * 3600, every=1800)
+    assert (rig.row(url)["status"], rig.row(url)["status_reason"]) == ("ready", cl.SIGN_IN)
+    rig.db.set_clipto_signin("vyro", "ok")
+    rig.look()
+    assert rig.row(url)["status_reason"] == clipto_vyro.FULL        # what it waited for before
+    rig.db.set_clipto_signin("vyro", "ended")
+    rig.until(47 * 3600, every=1800)
+    assert rig.row(url)["status"] == "ready"
+    rig.until(2 * 3600, every=1800)
+    assert (rig.row(url)["status"], rig.row(url)["status_reason"]) == ("failed", clipto_vyro.NO_SIGN_IN) and not rig.v.pressed
+
+
+def test_an_account_that_is_missing_after_a_long_wait(rig):
+    url, subs = waited(rig)
+    one = next(iter(rig.vyro.campaigns.values()))
+    one["answer"] = "wrong_account"
+    for sub in subs:        # a list without any of them would not be believed
+        rig.vyro.show(one, rig.db.get_submission(sub)["post_url"], "Earning" if sub == subs[0] else "Pending")
+    rig.db.set_submission(subs[0], status="confirmed")
+    rig.until(40 * 3600, every=600)
+    assert rig.row(url)["status"] == "ready" and "Link your TikTok account" in rig.row(url)["status_reason"]
+    rig.until(16 * 3600, every=600)
+    assert rig.row(url)["status"] == "failed"
 
 
 # ---- nobody saw how it ended ------------------------------------------------------------------------------------------------
