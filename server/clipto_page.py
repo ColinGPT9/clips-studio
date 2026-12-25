@@ -374,7 +374,7 @@ class Page:
         try:
             self._look.read(one, self._look.reach_address(d, uuid))
         except lookup.Unreachable as e:
-            raise Refused(rules.REASONS["none"] if e.why == "gone" else CANT_REACH) from None
+            raise Refused("This campaign isn't open." if e.why == "gone" else CANT_REACH) from None
         # Nowhere to post yet is said when the switch goes on, not held against the campaign.
         places = (_places(watch) if watch else None) or sites.PLATFORMS.values()
         can, why = rules.can_join(one.campaign, one.reach, places, self._clock())
