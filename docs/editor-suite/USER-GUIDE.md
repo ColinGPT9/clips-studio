@@ -162,7 +162,7 @@ Clips Kitty doesn't come with music. To put music under a clip, import your own 
 
 ### Sound effects
 
-56 short sound effects (clicks, dings, hits, risers, zaps, an error sound and a scratch), also free to use anywhere, now come with Clips Kitty. You'll be able to drop them onto a clip in the new editor, which arrives in a later update. There's nowhere to place them yet.
+56 short sound effects (clicks, dings, hits, risers, zaps, an error sound and a scratch) come with Clips Kitty, free to use anywhere. The app has no place to pick them yet. A sound file of your own goes under a clip the way music does: import it in the editor and place it there.
 
 ### Good to know
 
