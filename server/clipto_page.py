@@ -325,7 +325,7 @@ class Page:
                                 "WHERE i.watch_id = ? AND i.clipto_campaign_id = c.id)", (watch_id,)):
             address = sites.campaign_address(c["site_id"])
             if c["join_state"] == "joined":
-                add(_at(c["created_at"]), "joined", c["name"], address)
+                add(json_field(c["facts"], {}).get("joined_at") or _at(c["created_at"]), "joined", c["name"], address)
             if c["ended_at"]:
                 add(_at(c["ended_at"]), "ended", c["name"], address)
         for i in d.conn.execute("SELECT i.*, c.name, c.site_id FROM watch_items i LEFT JOIN campaigns c "

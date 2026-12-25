@@ -21,6 +21,7 @@ from fakes.campaign_sites_standin import CampaignSites, campaign
 from core import queue
 from server import automation, clipto, woopsocial_service
 from server.clipto_bridge import Bridge, BrowserError
+from server.clipto_page import Page
 from sources.channel_feed import NewSourceVideo, Readiness
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -383,6 +384,47 @@ def test_after_three_tries_the_time_is_when_join_is_pressed_again(desk):
     assert desk.sites.joins == []
     desk.round(65)
     assert len(desk.sites.joins) == 1
+
+
+def test_the_list_says_when_the_join_really_happened(desk):
+    """The campaign is kept at the first try, and joined an hour later."""
+    desk.sites.add(moonpetal())
+    desk.browser.fail = {"join": "robot_check"}
+    desk.post()
+    desk.round(16 * 60)
+    desk.browser.fail = {}
+    desk.round(HOUR)
+    joined = desk.now
+    page = Page(None, desk.dir, bridge=desk.browser, look=None, broadcaster=None, port=8765, clock=lambda: desk.now)
+
+    def said() -> list:
+        return [e["at"] for e in desk.run(lambda d: page.happened(d, desk.watch)) if e["what"] == "joined"]
+
+    assert desk.sites.joins and said() == [joined]
+    desk.work()
+    desk.post("v2")
+    desk.until(3 * HOUR, every=600)
+    assert desk.item("v2")["clipto_state"] == "campaign" and said() == [joined]       # the next video changes nothing
+
+
+@pytest.mark.parametrize("how", ["cut off", "by hand"])
+def test_a_join_nobody_saw_the_end_of_has_its_own_time(desk, how):
+    one = desk.sites.add(moonpetal())
+    desk.post()
+    if how == "cut off":
+        desk.browser.ends = "after"
+        with pytest.raises(Ended):
+            desk.round(16 * 60)
+        pressed = desk.now
+        desk.restart()
+    else:
+        desk.browser.fail = {"join": "robot_check"}
+        desk.round(16 * 60)
+        desk.browser.fail = {}
+        desk.sites.joined.add(one["uuid"])
+    desk.round(HOUR)
+    assert desk.item()["clipto_state"] == "campaign"
+    assert clipto._facts(desk.campaign())["joined_at"] == (pressed if how == "cut off" else desk.now)
 
 
 def test_a_page_read_wrong_once_does_not_end_it(desk):
