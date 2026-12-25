@@ -158,12 +158,33 @@ def test_a_pc_that_blocks_it_is_noticed_before_the_switch(world):
     assert world.db.get_watch(watch)["clipto"] == ""
 
 
-def test_a_browser_picked_and_left_without_signing_in_is_put_back():
-    """It is the same for every channel, so the ones that run would stop. The
-    box has no React test harness: read in its source, as test_ui_steps.py does."""
-    source = (UI / "components" / "watch" / "CliptoBox.tsx").read_text(encoding="utf-8")
-    left = source[source.index("live.current = false"):source.index("}, [watch.id])")]
-    assert "left.browser !== before.current && !left.signed_in" in left and "clipto.chooseBrowser(before.current)" in left
+@pytest.mark.parametrize("site", ["content_rewards", "vyro"])
+def test_a_browser_picked_in_the_box_is_the_apps_only_once_signed_in(world, site):
+    """It is the same for every channel, and those that run have to go on."""
+    _connected(world)
+    world.signed_in()
+    world.db.set_clipto_signin("vyro", "ok")
+    world.db.set_clipto_browser("chrome")
+    edge, before = {"site": site, "browser": "msedge"}, {"site": "ok", "api": "ok", "vyro": "ok"}
+
+    def closed():
+        world.desktop.pc["signin_open"] = False
+        assert _until(lambda: not world.ask("GET", "/clipto/status")["window_open"])
+        return world.db.clipto_browser(), world.db.clipto_signin()
+
+    world.clipto.page(8765)._works.clear()
+    said = world.ask("GET", "/clipto/status?browser=msedge")
+    assert (said["browser"], said["signed_in"], [s["state"] for s in said["sites"]]) == ("msedge", False, ["", ""])
+    assert world.ask("POST", "/clipto/try", {"browser": "msedge"}) == {"problem": ""} and world.desktop.done("try") == [("msedge", {})]
+    said = world.ask("POST", "/clipto/sign-in", edge)
+    assert said["browser"] == "msedge" and world.desktop.done("sign_in")[-1][0] == "msedge"
+    assert closed() == ("chrome", before)       # closed without signing in
+    assert world.ask("GET", "/clipto/status")["browser"] == "chrome"
+    world.desktop.knows["msedge"] = True
+    world.ask("POST", "/clipto/sign-in", edge)
+    assert closed() == ("msedge", {"site": "ok", "api": "ok", "vyro": "ended"} if site == "content_rewards" else {"site": "", "api": "ok", "vyro": "ok"})
+    # The box has no React test harness: read in its source, as test_ui_steps.py does.
+    assert "clipto.chooseBrowser" not in FILES[1].read_text(encoding="utf-8")
 
 
 def test_another_browser_is_started_once_and_sign_in_does_not_wait_for_the_box(world):
@@ -173,7 +194,7 @@ def test_another_browser_is_started_once_and_sign_in_does_not_wait_for_the_box(w
     assert _until(lambda: world.desktop.done("check_sign_in") and world.ask("POST", "/clipto/try")["problem"] == "")
     # The button stays: a press while the browser starts for the first time was lost.
     box = FILES[1].read_text(encoding="utf-8")
-    pick = box[box.index("setStatus(await clipto.chooseBrowser(b))"):]
+    pick = box[box.index("setStatus(await clipto.status(0, b))"):]
     assert "await check()" not in pick[:pick.index("/>")] and "void check()" in pick[:pick.index("/>")]
 
 
@@ -192,6 +213,7 @@ def test_stop_on_the_queue_says_that_a_campaigns_next_video_still_runs():
 
 def test_a_chosen_browser_that_was_uninstalled(world):
     world.woop()
+    _connected(world)
     world.signed_in()
     watch = world.watch()
     world.db.set_clipto_browser("chrome")
@@ -257,8 +279,32 @@ def test_one_window_two_stops(world):
     assert not any(token in text for token in [*world.cr.access, *world.cr.refresh])
 
 
+def _connected(world):
+    """The connection alone is there, and the site has signed the person out."""
+    world.ask("POST", "/clipto/sign-in")
+    _person_agrees(world, world.desktop.done("sign_in")[0][1]["address"])
+    world.desktop.pc["signin_open"] = False
+    assert _until(lambda: not world.ask("GET", "/clipto/status")["window_open"])
+    world.desktop.jobs.clear()
+    assert world.db.clipto_signin()["api"] == "ok"
+
+
+def test_both_halves_that_ran_out_are_renewed_in_one_go(world):
+    """The connection's end shows only when it is used, so it is before the window opens."""
+    _connected(world)
+    world.db.set_clipto_signin("site", "ended")
+    world.cr.end_connections()
+    world.ask("POST", "/clipto/sign-in")
+    [(_browser, args)] = world.desktop.done("sign_in")
+    assert "/oauth2/authorize?" in args["address"]
+    world.desktop.knows["msedge"] = True
+    _person_agrees(world, args["address"])
+    world.desktop.pc["signin_open"] = False
+    assert _until(lambda: world.ask("GET", "/clipto/status")["signed_in"])
+
+
 def test_the_missing_half_is_asked_alone(world):
-    world.db.set_clipto_signin("api", "ok")
+    _connected(world)
     world.ask("POST", "/clipto/sign-in")
     assert world.desktop.done("sign_in")[0][1]["address"] == world.sites.cr_url
     world.desktop.pc["signin_open"] = False

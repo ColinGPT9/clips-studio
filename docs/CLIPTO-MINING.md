@@ -32,6 +32,8 @@ There are two ways in.
    no clips of it. **Post normally** clips and posts it like any other video.
    That goes for clips that are ready when their campaign ends, too: they go out
    without the campaign's words and links, only the small "Ad" text stays on them.
+   When some clips of a video went out for the campaign already, the rest of that
+   video's clips stay in your Library.
    Posts that were already planned by then go out as they are, "#ad" and hashtags
    included, but their links don't go in any more.
 2. Pick Chrome or Edge.
@@ -62,6 +64,7 @@ The list under the switch shows what happened: joined, link in, approved or
 refused, and why a video was skipped. **Not in yet** means the link is tried again
 by itself. When it says what is missing, like a TikTok account you haven't linked
 on Content Rewards, fix that within half an hour of the post, or the link is lost.
+On Vyro you have two days.
 
 ## The campaign's rules are yours
 

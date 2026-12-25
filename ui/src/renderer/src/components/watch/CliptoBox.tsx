@@ -166,19 +166,17 @@ export default function CliptoBox({
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const live = useRef(true)
-  // The browser is the same for every channel. Another one picked here and not
-  // signed in there would stop the channels that run, so it is put back.
-  const before = useRef<CliptoStatus['browser']>('')
-  const now = useRef<CliptoStatus | null>(null)
-  now.current = status
+  // The browser is the same for every channel. One picked here stays in this
+  // box until the person is signed in in it, or the channels that run would stop.
+  const picked = useRef<CliptoStatus['browser']>('')
   useDialogFocus(box, onClose)
 
   // Beside everything else: Sign in can be pressed meanwhile, and the engine
   // opens its window right after this. A start that only took too long is no
   // problem of the PC's, and is tried again by "Sign in" and "Turn on".
   const check = async (): Promise<void> => {
-    await clipto.tryBrowser()
-    const { browser, problem } = await clipto.status()
+    await clipto.tryBrowser(picked.current)
+    const { browser, problem } = await clipto.status(0, picked.current)
     if (live.current) setStatus((seen) => (seen && seen.browser === browser ? { ...seen, problem } : seen))
   }
 
@@ -194,7 +192,6 @@ export default function CliptoBox({
         let seen = await clipto.status(5)
         while (live.current && looking(seen)) seen = await clipto.status(5)
         if (!live.current) return
-        before.current = seen.browser
         setStatus(seen)
         // Now, not at the first campaign: a PC that blocks this is noticed here.
         if (!seen.problem && !seen.window_open) await check()
@@ -205,10 +202,6 @@ export default function CliptoBox({
     return () => {
       live.current = false
       closed()
-      const left = now.current
-      if (before.current && left && left.browser !== before.current && !left.signed_in) {
-        void clipto.chooseBrowser(before.current).catch(() => undefined)
-      }
     }
   }, [watch.id])
 
@@ -218,7 +211,7 @@ export default function CliptoBox({
     if (!waiting) return
     const id = setInterval(() => {
       clipto
-        .status()
+        .status(0, picked.current)
         .then((now) => live.current && setStatus(now))
         .catch(() => undefined)
     }, 1500)
@@ -267,7 +260,8 @@ export default function CliptoBox({
                 disabled={busy || status.window_open}
                 onChange={(b) =>
                   void act(async () => {
-                    setStatus(await clipto.chooseBrowser(b))
+                    picked.current = b
+                    setStatus(await clipto.status(0, b))
                     void check().catch(() => undefined)
                   })
                 }
@@ -275,7 +269,7 @@ export default function CliptoBox({
               <SignIn
                 status={status}
                 disabled={busy || Boolean(status.problem)}
-                onSignIn={(site) => act(async () => setStatus(await clipto.signIn(site)))}
+                onSignIn={(site) => act(async () => setStatus(await clipto.signIn(site, picked.current)))}
               />
             </>
           )

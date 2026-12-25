@@ -96,11 +96,16 @@ async function call<T>(path: string, method = 'GET', body?: unknown): Promise<T>
 
 export const clipto = {
   /** `wait`: seconds the desktop app may take to say which browsers there are,
-   *  right after the box opened. */
-  status: (wait = 0) => call<CliptoStatus>(`/clipto/status?wait=${wait}`),
+   *  right after the box opened. `browser`: as it would be with that one,
+   *  which is only picked so far. */
+  status: (wait = 0, browser: CliptoStatus['browser'] = '') =>
+    call<CliptoStatus>(`/clipto/status?wait=${wait}&browser=${browser}`),
   chooseBrowser: (browser: CliptoBrowser) => call<CliptoStatus>('/clipto/settings', 'PATCH', { browser }),
-  tryBrowser: () => call<{ problem: string }>('/clipto/try', 'POST'),
-  signIn: (site: CliptoSiteId) => call<CliptoStatus>('/clipto/sign-in', 'POST', { site }),
+  tryBrowser: (browser: CliptoStatus['browser'] = '') =>
+    call<{ problem: string }>('/clipto/try', 'POST', { browser: browser || null }),
+  /** Another browser than the app's becomes the app's once the person is signed in in it. */
+  signIn: (site: CliptoSiteId, browser: CliptoStatus['browser'] = '') =>
+    call<CliptoStatus>('/clipto/sign-in', 'POST', { site, browser: browser || null }),
   view: (watchId: number) => call<CliptoView>(`/watches/${watchId}/clipto`),
   /** `agreed` only from the box that says what it does by itself. */
   set: (watchId: number, change: { on?: boolean; without?: CliptoView['without']; agreed?: boolean }) =>
