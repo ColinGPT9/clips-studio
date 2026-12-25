@@ -33,6 +33,7 @@ if str(SDK) not in sys.path:
 
 from clipskitty_sdk import (  # noqa: E402
     Job,
+    counters,
     devrun,
     local_model,
     media,
@@ -289,17 +290,19 @@ def test_the_calls_in_the_notes_are_the_sdks(tmp_path, made):
     """Each call has the names and the defaults the SDK's own function has."""
     job = read_job(testing.make_job(tmp_path / "job", made["transcript"], transcript=testing.sample_transcript(),
                                     duration=testing.SAMPLE_VIDEO_SECONDS))
-    where = {"media": media, "signals": signals, "text": sdk_text, "local_model": local_model, "job": Job}
+    where = {"media": media, "signals": signals, "counters": counters, "text": sdk_text, "local_model": local_model,
+             "job": Job, "board": counters.Board}
+    objects = {"job": job, "board": counters.Board()}
     named = set()
     for line in ast.parse(_code_under("What the SDK gives you")).body:
-        if isinstance(line.value, ast.Tuple):  # job.settings, job.video...
+        if isinstance(line.value, ast.Tuple):  # job.settings, job.video..., and board.found...
             for attribute in line.value.elts:
-                assert attribute.value.id == "job" and hasattr(job, attribute.attr), attribute.attr
+                assert hasattr(objects[attribute.value.id], attribute.attr), attribute.attr
             continue
         call = line.value
         module, name = call.func.value.id, call.func.attr
         real = list(inspect.signature(getattr(where[module], name)).parameters.values())
-        if module == "job":
+        if module in objects:
             real = real[1:]  # self
         shown = [(a.id, inspect.Parameter.empty) for a in call.args]
         shown += [(k.arg, ast.literal_eval(k.value)) for k in call.keywords]
@@ -321,6 +324,25 @@ def test_the_example_in_the_notes_finds_the_samples_banner(tmp_path):
     assert [(m.start, m.end, m.label, m.reason) for m in run.moments] == [
         (16.0, 29.75, "quark_burst", "the banner shows at 22 s")]
     assert run.notes == "The banner shows 1 time(s)."
+
+
+@pytest.mark.skipif(not FFMPEG, reason="needs FFmpeg")
+def test_the_score_example_in_the_notes_finds_the_drawn_kills(tmp_path):
+    pytest.importorskip("yaml")
+    folder = _new(tmp_path, "blank", "from-the-notes")
+    (folder / "src" / "main.py").write_text(_code_under("When the game shows a score and a clock"), encoding="utf-8")
+    data, report = validate_folder(folder)
+    assert report.ok and lint_folder(folder, data) == []
+    # Two kills close together, one that stands alone, and two of which one was made while the board was covered.
+    video = testing.counter_video(tmp_path / "board", [(20, "kills"), (27, "kills"), (50, "kills"), (75, "kills"), (78, "hide"),
+                                                       (80, "kills"), (86, "show")], fps=4)
+    run = testing.run_plugin(folder, video=video, tmp_path=tmp_path)
+    assert run.ok, run.error
+    assert [(m.start, m.end, m.score, m.label, m.reason) for m in run.moments] == [
+        (12.0, 32.0, 80, "multikill", "2 kills from 20 to 27 s")]
+    # What the notes say to ask for: the first release after 3.0.0, which is the first with counters.
+    assert 'requires` in `clipskitty.yaml` to `{clips_kitty: ">3.0.0", plugin_api: 1}`' in NOTES
+    assert not version_satisfies("3.0.0", ">3.0.0") and version_satisfies("3.0.1", ">3.0.0")
 
 
 def test_the_commands_in_the_notes_are_the_sdks(monkeypatch):
