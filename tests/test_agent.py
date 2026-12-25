@@ -79,6 +79,16 @@ def test_the_posting_tools_are_the_human_only_ones():
     assert agent.HUMAN_ONLY == {"publish_plan_execute", "schedule_clips_execute", "uploadpost_publish"}
 
 
+def test_every_posting_tool_tells_an_ai_app_to_get_a_yes_first():
+    # Another AI app is offered these too, and the privacy page says so.
+    from server import mcp
+
+    said = {tool["name"]: tool["description"] for tool in mcp.TOOLS if tool["name"] in agent.HUMAN_ONLY}
+    assert set(said) == agent.HUMAN_ONLY
+    for name, text in said.items():
+        assert "after the person has agreed" in text or "get a clear yes first" in text, name
+
+
 def test_a_plain_answer_ends_the_loop(monkeypatch):
     out, calls, _ = _run(monkeypatch, [{"role": "assistant", "content": "Here you go"}])
     assert out["reply"] == "Here you go"

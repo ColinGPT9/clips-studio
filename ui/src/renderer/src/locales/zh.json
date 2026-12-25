@@ -170,7 +170,7 @@
   "Add video": "添加视频",
   "Caption style for": "字幕样式：",
   "Creator profile": "创作者主页",
-  "Make clips again with the settings you chose? New moments are added. A moment that already has a clip is made again and replaces it.": "要用你选的设置再生成一次片段吗？新的片段会加进来。已有片段的时刻会重新生成，并替换原来的片段。",
+  "Make clips again with the settings you chose? New clips are added. One with the same start and end as a clip you have replaces it.": "要用你选的设置再生成一次片段吗？新的片段会加进来。开始和结束时间与已有片段相同的，会替换原来的片段。",
   "of those were already processed.": "条此前已经处理过。",
   "Remove this video": "移除这条视频",
   "Started - watch the progress below.": "已开始 - 进度看下面。",

@@ -32,10 +32,14 @@ It is its own switch, never turned on for you:
   the horizontal copy of each live isn't clipped twice. **Clip this** on a
   skipped one clips it the standard way.
 - **A [watched folder](WATCHED-FOLDERS.md)**: the same, in the folder's clip settings.
-- **The assistant and MCP** take `vertical_live` too.
+- **AI Chat and MCP** take `vertical_live` too.
 
-It can't be combined with Podcast (which reframes a multi-camera set) or
-Longform (which makes 16:9 video).
+Then pick what the live is under **Vertical Live content**: Talking / IRL, Gaming /
+reaction, or a sport. That is how it knows which moments to look for.
+
+It can't be combined with Podcast (which reframes a multi-camera set), Longform
+(which makes 16:9 video), or Gaming / Reaction and Two people (which build a
+layout out of a 16:9 picture).
 
 If the video isn't actually 9:16, it is refused before any work, with
 "This video is not a vertical 9:16 source. Vertical Live is only for videos that

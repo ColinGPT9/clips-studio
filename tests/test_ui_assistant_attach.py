@@ -380,7 +380,7 @@ def test_the_input_row_has_fire_kittys_labels():
         "title={t('Attach a video')}",
         "aria-label={t('Attached video')}",
         "aria-label={t('Remove the attached video')}",
-        "t('Say what to do with it, or press Send to clip it')",
+        "t('Say what to do with it, or press Ask to clip it')",
         'data-testid="chat-run-status" role="status"',
         "t('Clip this video')",
         "t('It stays on your PC. Nothing is uploaded.')",

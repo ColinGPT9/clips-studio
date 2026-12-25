@@ -1531,7 +1531,7 @@ export default function AddVideos({ onAdded }: { onAdded?: () => void }): JSX.El
             {alreadyDone.length === 1
               ? t('That video was already processed.')
               : `${alreadyDone.length} ${t('of those were already processed.')}`}{' '}
-            {t('Make clips again with the settings you chose? New moments are added. A moment that already has a clip is made again and replaces it.')}{' '}
+            {t('Make clips again with the settings you chose? New clips are added. One with the same start and end as a clip you have replaces it.')}{' '}
             {t('Clips this run does not pick again stay as they are.')}
           </p>
           <button

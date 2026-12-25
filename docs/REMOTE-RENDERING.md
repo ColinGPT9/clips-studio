@@ -66,6 +66,7 @@ Back on the main PC, **Render clips on**:
   whichever you choose: the music is a file here, and a render PC can't
   fetch it. Clips Kitty doesn't come with music of its own: import your own
   music file in the editor.
+- A clip for a Clipto Mining campaign renders on this computer too.
 
 The progress bar says where each clip is: "Rendering clip 3/10 · on Gaming PC ·
 uploading 62%".
