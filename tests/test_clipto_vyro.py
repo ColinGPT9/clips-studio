@@ -465,6 +465,32 @@ def test_three_until_one_is_approved(rig):
     assert rig.clips(rig.on_vyro("Moonpetal Third Clips"), ["youtube"]) == 5     # approved in two: only the 5 is left
 
 
+@pytest.mark.parametrize("others", [["tiktok"], ["tiktok", "instagram"]])
+def test_a_post_to_a_place_the_campaign_doesnt_take_never_counts(rig, others):
+    one, places = rig.on_vyro(), ["youtube", *others]
+    rig.db.conn.execute("UPDATE campaigns SET platforms = '[\"youtube\"]'")
+    rig.db.conn.commit()
+    for left in (2, 1, 0):
+        rig.sent(one)
+        for place in others:
+            rig.post(one, place)
+        rig.links._attach(rig.db)
+        assert [r["platform"] for r in rig.rows()] == ["youtube"] * (3 - left)
+        assert rig.clips(one, places) == left
+
+
+def test_nor_when_it_goes_one_at_a_time(rig):
+    one, other = rig.on_vyro(), rig.on_vyro("Moonpetal Day Clips")
+    rig.db.conn.execute("UPDATE campaigns SET platforms = '[\"youtube\"]'")
+    rig.db.conn.commit()
+    for _ in range(3):
+        rig.sent(one, status="rejected", ago=3 * 86400)
+    rig.post(other, "tiktok")
+    assert rig.clips(other) == 1
+    rig.post(other)     # one it does take counts from the start
+    assert rig.clips(other) == 0
+
+
 def test_three_refused_and_none_approved_is_one_at_a_time(rig):
     one, other = rig.on_vyro(), rig.on_vyro("Moonpetal Day Clips")
     for _ in range(3):

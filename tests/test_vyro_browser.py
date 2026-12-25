@@ -63,6 +63,9 @@ def world(request, built, desktop, tmp_path_factory):  # noqa: F811
             seen["session"] = _until(lambda: vyro.sessions, 30)
             time.sleep(1)       # nobody closes a window faster than that
             seen["closed"] = _until(lambda: not desktop.windows(close=True) and not host.ask("view")["signin_open"])
+            # The privacy box is answered here, once, so no test counts that press.
+            seen["after"] = host.job("check_sign_in", browser, site="vyro")
+            assert _until(lambda: "Reject All" in [p["text"] for p in vyro.presses]), "the privacy box wasn't answered"
             yield browser, host, vyro
             assert sites.asked("other") == [], "another site was opened"
         finally:
@@ -115,7 +118,7 @@ def test_signed_in_once_and_taken_over(world):
     seen = host.signed
     assert seen["before"] == {"ok": True, "result": {"signed_in": False}}
     assert seen["answer"] == {"ok": True, "result": {"started": True}} and seen["session"] and seen["closed"]
-    assert _job(world, "check_sign_in") == {"ok": True, "result": {"signed_in": True}}
+    assert seen["after"] == {"ok": True, "result": {"signed_in": True}}
     host.ask("close")
     assert _job(world, "check_sign_in") == {"ok": True, "result": {"signed_in": True}}
     assert not [t for t in vyro.typed if t["box"] == "password"]
