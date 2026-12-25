@@ -151,9 +151,9 @@ Clips Kitty has a voice of its own. It speaks when you dub a clip into another l
 
 ### The built-in voice
 
-The built-in voice speaks English, Spanish, French, Hindi, Italian and Portuguese, with several voices for most of them. For the other dubbing languages (Arabic, Bengali, Chinese, German, Indonesian, Russian, Turkish, Urdu and Vietnamese), Clips Kitty uses the dubbing voices it has always had. Each of those is downloaded the first time it speaks (about 60 MB); after that, no built-in voice needs the internet.
+The built-in voice speaks English, Spanish, French, Hindi, Italian and Portuguese, with several voices for most of them. For the other dubbing languages (Arabic, Bengali, Chinese, German, Indonesian, Russian, Turkish, Urdu and Vietnamese), Clips Kitty uses the dubbing voices it has always had. The first six languages list these older voices too, below the new ones: they have **low**, **medium** or **high** after their name. An older voice is downloaded the first time it speaks (about 60 MB); after that it needs no internet either.
 
-The voices for the first six languages may be used in videos that earn money. For the dubbing voices of the other languages, Clips Kitty can't tell.
+The new voices may be used in videos that earn money. For the older ones, Clips Kitty can't tell.
 
 ### Choosing a voice
 
