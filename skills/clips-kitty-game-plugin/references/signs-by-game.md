@@ -142,6 +142,13 @@ Cooking, podcasts, talk, music, sport filmed with a camera.
 ## Words need a transcript
 
 Clips Kitty hands a plugin what was said when `clipskitty.yaml` has `transcript` in `inputs` and
-`transcript.read` in `permissions`. A recording on the PC has none: `run` takes one with `--transcript`,
-and the [SDK page](https://github.com/ColinGPT9/clips-studio/blob/main/docs/developers/sdk.md) shows
-its form. Without one you can't measure words, so say that they are untested.
+`transcript.read` in `permissions`. To try words on a recording you need the same file:
+
+1. The person adds the recording to Clips Kitty once and lets it make clips, if they haven't already.
+2. Its transcript is then the newest `.json` in the folder `transcripts` of Clips Kitty's data folder:
+   `%LOCALAPPDATA%\Clips Studio\data\transcripts`, or below the folder that Settings > **Where Clips
+   Kitty keeps its files** shows. Its last `end` has to be close to the recording's length.
+3. `run` takes it as it is, beside `--video`: `--transcript "C:/.../transcripts/local_1a2b3c.json"`.
+
+Don't install a speech program instead. It writes some words differently from Clips Kitty, and your
+plugin gets Clips Kitty's. Without the file you can't measure words, so say that they are untested.

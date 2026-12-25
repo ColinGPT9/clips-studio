@@ -116,7 +116,8 @@ what the normal game shows too. Two kinds of moment, such as a goal and a save, 
 2. A banner, an icon or a bar at a fixed place, by its colour.
 3. A change of the whole picture: dark, bright, a cut.
 4. Loudness. Good for lifting a moment the picture has shown, rarely enough alone.
-5. Words that are said. They need a transcript.
+5. Words that are said. Clips Kitty writes them down once the person has added the recording there:
+   "Words need a transcript" in the reference below says where the file is. Install no speech program.
 6. The person's own AI model looking at a picture. Slow: only to check a few moments.
 
 [references/signs-by-game.md](references/signs-by-game.md) says where to start for each kind of game,
