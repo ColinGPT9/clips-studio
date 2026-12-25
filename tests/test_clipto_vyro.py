@@ -391,6 +391,20 @@ def test_a_video_that_is_just_looked_up_says_nothing_twice(tmp_path, monkeypatch
     assert desk.item()["clipto_note"] == clipto.LOOKING and (row["clipto"], row["reason"]) == ("looking", "")
 
 
+def test_a_campaign_that_opened_on_vyro_just_before_the_video(tmp_path, monkeypatch, world):
+    desk = Desk(tmp_path, monkeypatch, world, signed_in=("vyro",), max_posts=1)
+    desk.post("v0")
+    desk.round(16 * 60)
+    read = desk.now
+    one = world.sites.vyro.add(night())
+    desk.now += 10 * 60
+    desk.post()
+    desk.round(16 * 60)
+    assert desk.item()["reason"] == "No open campaign for this creator."
+    desk.until(read + HOUR + 180 - desk.now, every=60)
+    assert desk.item()["clipto_state"] == "campaign" and world.sites.vyro.joins == [one["id"]] and desk.item("v0")["state"] == "skipped"
+
+
 # ---- is it still open ---------------------------------------------------------------------------------------
 
 

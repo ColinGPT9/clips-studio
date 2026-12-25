@@ -132,6 +132,102 @@ def test_a_channel_without_it_beside_one_that_has_it(desk):
     assert "clipto" not in json.loads(desk.jobs()[0]["payload"]) and len(desk.sites.log) == asked
 
 
+# ---- a campaign that opened just now ----------------------------------------------------------------
+
+
+def _just_missed(desk, one=None) -> float:
+    """The lists are read, a campaign opens, and then a video comes out and is
+    decided on those lists. When they were read."""
+    desk.post("v0")
+    desk.round(16 * 60)
+    read = desk.now
+    desk.sites.add(one or moonpetal())
+    desk.now += 10 * 60
+    desk.post()
+    desk.round(16 * 60)
+    item = desk.item()
+    assert (item["state"], item["clipto_state"], item["reason"]) == ("skipped", "skipped", "No open campaign for this creator.")
+    return read
+
+
+@pytest.mark.parametrize("where", ["reach", "content_rewards"])
+def test_a_video_that_came_out_after_the_list_was_read_is_decided_once_more(desk, where):
+    one = moonpetal() if where == "reach" else campaign("Moonpetal Clips", description="Clips from https://www.twitch.tv/moonpetal")
+    read = _just_missed(desk, one)
+    while desk.now < read + HOUR - 60:
+        desk.round(60)
+        assert desk.item()["state"] == "skipped" and desk.sites.joins == []
+    desk.until(180, every=60)
+    assert desk.item()["clipto_state"] == "campaign" and desk.sites.joins == [one["uuid"]]
+    assert desk.item("v0")["state"] == "skipped"        # that one was decided on a list from after it
+    desk.work()
+    desk.until(HOUR, every=600)
+    assert desk.item()["publish_state"] == "done"
+
+
+def test_it_is_decided_once_more_and_not_again(desk):
+    _just_missed(desk, campaign("Brindle Fox Pool", brand="Brindle Fox", kind="pool"))
+    said, tell = [], desk.env.watcher._say
+    desk.env.watcher._say = lambda text, *a: (said.append(text), tell(text, *a))
+    desk.until(3 * HOUR, every=300)
+    assert desk.item()["state"] == "skipped" and desk.item()["clipto_next_at"] == 0
+    assert sum("No open campaign" in s for s in said) == 1
+    desk.sites.add(moonpetal())
+    desk.until(3 * HOUR, every=300)
+    assert desk.item()["state"] == "skipped" and desk.sites.joins == []
+
+
+@pytest.mark.parametrize("what", ["skip", "clip it", "added by hand", "normally", "off", "off and on", "a day later"])
+def test_what_the_person_decided_stays(desk, what):
+    if what == "normally":
+        desk.set(clipto_without="normal")
+        desk.post("v0")
+        desk.round(16 * 60)
+        desk.sites.add(moonpetal())
+        desk.now += 10 * 60
+        desk.post()
+        desk.round(16 * 60)
+        assert desk.item()["clipto_state"] == "normal"
+    elif what == "skip":
+        desk.post("v0")
+        desk.round(16 * 60)
+        desk.sites.add(moonpetal())
+        desk.now += 10 * 60
+        desk.post()
+        desk.now += 16 * 60
+        desk.tick()
+        item = desk.item()
+        assert desk.env.client.post(f"/automation/items/{item['id']}/skip").status_code == 200
+    else:
+        _just_missed(desk)
+    if what == "clip it":
+        assert desk.env.client.post(f"/automation/items/{desk.item()['id']}/queue").status_code == 200
+    elif what == "added by hand":
+        desk.run(lambda d: queue.enqueue_once(d, "v1", {"source": desk.item()["url"]}, title="Stream v1"))
+    elif what.startswith("off"):
+        desk.run(lambda d: clipto.switch_off(d, d.get_watch(desk.watch)))
+        if what == "off and on":
+            desk.round(60)
+            desk.set(clipto="on", clipto_stopping=0)
+    elif what == "a day later":         # the PC was off
+        desk.now += 25 * HOUR
+    desk.until(2 * HOUR, every=300)
+    assert desk.item()["clipto_state"] != "campaign" and desk.sites.joins == []
+    if what != "normally" and what != "clip it":
+        assert desk.item()["state"] == "skipped"
+
+
+def test_a_list_that_cant_be_read_then_is_waited_for(desk):
+    read = _just_missed(desk)
+    paths = ("/llms.txt", "/c/discover/clipping.md", "/reach", "/sitemap-campaigns.xml")
+    desk.sites.down.update(dict.fromkeys(paths, 0))
+    desk.until(read + 90 * 60 - desk.now, every=300)
+    assert desk.item()["state"] == "skipped" and desk.item()["reason"] == "No open campaign for this creator."
+    desk.sites.down.clear()
+    desk.until(75 * 60, every=300)
+    assert desk.item()["clipto_state"] == "campaign" and len(desk.sites.joins) == 1
+
+
 # ---- the engine ends anywhere --------------------------------------------------------------------
 
 
