@@ -21,6 +21,11 @@ which differs per kind:
                   have arrived (StateDB.recover_running_publish_jobs)
     models_page, settings   a download that carries on once started again
     make_again    lived only in this process: it has to be made again
+    joins_next    a campaign being joined: its page is read again, and Join is
+                  pressed only if it still shows not joined (server/clipto.py)
+    looks_next    a link in a campaign site's form: the person's list there says
+                  whether it went in, and the row says so when it can't tell
+                  (server/clipto_links.py, server/clipto_vyro.py)
 
 Work that is not a row anywhere (a thumbnail, an animation, an upload inside
 a request) is noted here with during() while it runs, in memory only: it is
@@ -37,7 +42,7 @@ from contextlib import contextmanager
 
 _lock = threading.Lock()
 _ids = itertools.count(1)
-_now: dict[int, tuple[str, str, list[int]]] = {}
+_now: dict[int, tuple[str, str, list[int], str]] = {}
 
 # jobs.type -> what the question calls it.
 _JOBS = {"process": "video", "render": "clip", "translate": "translation",
@@ -45,18 +50,25 @@ _JOBS = {"process": "video", "render": "clip", "translate": "translation",
 
 
 @contextmanager
-def during(what: str, clip_ids: Iterable = (), *, after: str = "make_again") -> Iterator[None]:
+def during(what: str, clip_ids: Iterable = (), *, after: str = "make_again", title: str = "") -> Iterator[None]:
     """Note `what` ("upload", "thumbnail", "animation") as running until the
-    block ends, however it ends. `after` is the item's `next`."""
+    block ends, however it ends. `after` is the item's `next`, `title` its
+    name when that isn't its clip's."""
     ids = [int(c) for c in clip_ids if str(c).isdigit()]
     with _lock:
         key = next(_ids)
-        _now[key] = (what, after, ids)
+        _now[key] = (what, after, ids, title)
     try:
         yield
     finally:
         with _lock:
             _now.pop(key, None)
+
+
+def running(*whats: str) -> int:
+    """How many of these are noted as running now."""
+    with _lock:
+        return sum(what in whats for what, *_ in _now.values())
 
 
 def _clip_title(con, clip_id) -> str:
@@ -115,7 +127,8 @@ def items(db, *, data_dir, editor_lane=None) -> list[dict]:
                         "next": "check_account"})
         with _lock:
             noted = list(_now.values())
-        out += [{"what": what, "title": _one_title(con, ids), "next": after} for what, after, ids in noted]
+        out += [{"what": what, "title": title or _one_title(con, ids), "next": after}
+                for what, after, ids, title in noted]
         if editor_lane is not None:
             # One waiting for the lane is lost with it too: its jobs live in memory.
             out += [{"what": "export", "title": _clip_title(con, j.get("clip_id")) or str(j.get("name") or ""),

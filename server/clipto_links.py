@@ -39,7 +39,7 @@ from campaigns import queue, statemachine, urls
 from campaigns.model import PRE_SEND, json_field, parse_utc, platform_label
 from core import storage_hold
 from core.state import StateDB
-from server import posts
+from server import posts, unfinished
 
 EVERY_S = 5.0
 CONNECTION, FORM = "content_rewards", "browser"
@@ -105,6 +105,12 @@ def next_look(due: float, now: float) -> float:
     return now + (60 if age < 10 * 60 else 120 if age < 28 * 60 else LONGEST_WAIT_S)
 
 
+def on_its_way(row, after: str):
+    """A link that is going in, or a look that says whether it did: closing
+    the app names it, and a move of the library waits for it."""
+    return unfinished.during("campaign_link", [row["clip_id"]], after=after)
+
+
 def _without(campaigns, rows: list) -> list:
     return [r for r in rows if r["campaign_id"] not in campaigns]
 
@@ -142,7 +148,7 @@ class Links:
 
     def _each(self, what: str, do, rows, d: StateDB | None = None) -> None:
         for row in rows:
-            if self._stop.is_set():
+            if self._stop.is_set() or storage_hold.held():
                 return
             try:
                 do(row)
@@ -274,7 +280,8 @@ class Links:
         if row["method"] == CONNECTION:
             self._apply(d, row, "send_resume")
         else:
-            self._was_it_pressed(d, row)
+            with on_its_way(row, "looks_next"):
+                self._was_it_pressed(d, row)
 
     def _send(self, d: StateDB, row) -> None:
         now = self.clock()
@@ -298,7 +305,8 @@ class Links:
         if row["method"] == CONNECTION:
             ref = self._ref(d, campaign)
             if ref:
-                self._by_connection(d, self._keyed(d, row), campaign, ref)
+                with on_its_way(row, "carries_on"):     # with the same key (_settle), so it goes in once
+                    self._by_connection(d, self._keyed(d, row), campaign, ref)
                 return
             if ref is None:
                 self._later(d, row, now)
@@ -307,7 +315,8 @@ class Links:
             if not d.set_submission(int(row["id"]), expect=("ready",), match={"method": CONNECTION}, method=FORM):
                 return
             row = d.get_submission(int(row["id"]))
-        self._by_form(d, self._keyed(d, row), campaign)
+        with on_its_way(row, "looks_next"):
+            self._by_form(d, self._keyed(d, row), campaign)
 
     @staticmethod
     def _live_since(row) -> float:

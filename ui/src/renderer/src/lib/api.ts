@@ -222,7 +222,7 @@ export interface StorageLocation {
 }
 
 export interface StorageBusy {
-  what: 'jobs' | 'uploads' | 'model_download' | 'speech_download' | 'exports' | 'elsewhere'
+  what: 'jobs' | 'uploads' | 'campaigns' | 'model_download' | 'speech_download' | 'exports' | 'elsewhere'
   count: number
 }
 
