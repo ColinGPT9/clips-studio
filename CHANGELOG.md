@@ -204,6 +204,12 @@ fixed were often broken in a way that only showed up on somebody else's machine.
   Open the folder in one, say what your game shows when something great happens, and it can write the
   plugin with you. The Marketplace says under its list how to make one for a game that is missing.
 
+- **Plugins can read a game's score.** The plugin kit (SDK 1.4.0) reads the numbers a game shows beside
+  its clock, such as kills, goals or laps, so a plugin can find "three kills in 14 seconds" without
+  anybody saying it. It runs on your PC and needs no AI model. It works best when the game fills the
+  picture at 1080p, and it says so when it can't read a video. For developers: `clipskitty_sdk.counters`,
+  with a recipe in [the Signals cookbook](docs/developers/signals-cookbook.md).
+
 ### Fixed
 
 - **A video processed again opens in the editor as its new clips look.** A clip made again with another

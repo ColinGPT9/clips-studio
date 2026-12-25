@@ -51,7 +51,7 @@ python -m pytest -q
 
 ## Use it in Clips Kitty
 
-In a Clips Kitty that runs plugins ([which release does](https://github.com/ColinGPT9/clips-studio/blob/main/docs/developers/versioning.md#which-release-runs-plugins)), open **Marketplace › Browse**, choose **For developers: install a pipeline you're writing** at the bottom, and pick this folder. Then choose it as the **Pipeline** when you add a video.
+In a Clips Kitty that runs plugins ([which release does](https://github.com/ColinGPT9/clips-studio/blob/main/docs/developers/versioning.md#which-release-runs-plugins)), open **Marketplace › Browse**, choose **For developers: install a pipeline you're writing** at the bottom, and pick this folder. Then add a video, turn on **Gaming / Reaction** and choose it under **Gaming detector**. (With another `category` than `gaming` in `clipskitty.yaml`, choose it under **Pipeline**.)
 
 ## Share it
 
