@@ -15,6 +15,9 @@ three places, chosen in **Settings → AI**:
    Experimental: a paid ChatGPT plan instead of an OpenAI key (see
    [Use a plan you already pay for](#use-a-plan-you-already-pay-for-experimental)).
 
+Already running an AI app like LM Studio? Set it under **Settings → Advanced settings →
+Local server**. It picks the clips and runs AI Chat; it doesn't transcribe.
+
 Every mode uses the AI chosen here, the same way: standard clips, Longform, Podcast and
 [Vertical Live](VERTICAL-LIVE.md) all pick their moments with it.
 
@@ -275,7 +278,7 @@ ChatGPT plan**:
 - **Watched channels only use it if you allow it** ("Let Watched channels use
   this plan", off by default). OpenAI calls an API key the right way to
   authenticate automation. Videos you clip yourself, including **Clip this** on
-  the Watch page, don't need the switch.
+  the Watched channels page, don't need the switch.
 - **Not for the assistant or transcription.** The assistant needs tool calling,
   which Codex only offers other apps experimentally; Codex doesn't transcribe.
   Both stay on Ollama and Whisper, or an API key.
@@ -312,6 +315,7 @@ it.
   video itself is never sent.
 - **For online transcription:** the video's audio, as short speech-quality MP3
   parts. Not the picture.
+- **For online voices** (OpenRouter or ElevenLabs): the words to be spoken.
 - **To OpenRouter, additionally:** the app's name, website and category (above).
 
 Each provider handles what it receives under its own privacy policy, which can

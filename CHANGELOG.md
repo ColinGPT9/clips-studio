@@ -33,8 +33,8 @@ fixed were often broken in a way that only showed up on somebody else's machine.
   the clips, posts them on your accounts and puts each post's link in. Or start from a campaign:
   **Add a campaign** finds one by its name or link and adds the creator's channel for you. You choose
   Chrome or Edge, and what happens to a video without a campaign: do nothing, or post normally. It
-  works with both sites: one sign-in is enough, and when one is out, the other goes on. It
-  is off until you turn it on, it needs WoopSocial, and Clips Kitty takes no share. A campaign's
+  works with both sites: one sign-in is enough, and when one is out, the other goes on.
+  Campaign clips say "Ad" on their first seconds. It is off until you turn it on, it needs WoopSocial, and Clips Kitty takes no share. A campaign's
   rules and its payments are between you and the campaign. The new guide,
   [Clipto Mining](docs/CLIPTO-MINING.md), says how it works.
 
@@ -51,9 +51,9 @@ fixed were often broken in a way that only showed up on somebody else's machine.
   deleted. More in [docs/WATCHED-FOLDERS.md](docs/WATCHED-FOLDERS.md).
 
 - **Ask Google's Gemini CLI to make your Shorts.** One command connects it:
-  `gemini extensions install https://github.com/ColinGPT9/clips-studio`. Then Gemini can queue videos,
-  read back the clips, fix titles, add animations and post them, through the MCP server the app already
-  has. It needs Clips Kitty installed with the setup program; Windows does not let other programs start
+  `gemini extensions install https://github.com/ColinGPT9/clips-studio`. Then open Clips Kitty and start
+  Gemini again, in a folder you told it to trust: it can queue videos, read back the clips, fix titles,
+  add animations and post them, through the MCP server the app already has. It needs Clips Kitty installed with the setup program; Windows does not let other programs start
   the Microsoft Store version. (#381)
 
 - **Use an AI app you already run.** Settings, Advanced settings has a new section, "Local server
@@ -99,11 +99,13 @@ fixed were often broken in a way that only showed up on somebody else's machine.
   named "Saved from a stopped move", and Clips Kitty says where. A copied file whose original was
   deleted after a move stopped goes into that folder too, with Carry on and with Remove the partial
   copy. (#313)
-- **Try again in the voice-over pane makes the voice-over again.** When a voice-over or a redone
-  line fails (out of credits, a voice app that closed), Try again beside the message asks for it
-  once more with what the pane says now. One press, one request; its tooltip says when that uses
-  your credits. It needs the editor that comes with this update.
+- **Talk to AI Chat.** Press the microphone beside the message box and speak; press it again, or
+  Esc, to stop. Your words are put in the box for you to check, and nothing is sent by itself. Your PC
+  turns the speech into text, and the recording isn't kept. Up to two minutes at a time.
 
+- **The Dashboard shows AMD and Intel graphics cards** with their memory, instead of "CPU-only mode".
+  On a new install, setup downloads a small AI model for them first and says which bigger one to try
+  on the Models page. (#227, #296)
 - **AMD and Intel graphics cards can download a speech-to-text model for the card.** On a PC
   with an AMD or Intel card, the setup wizard offers it (1.95 GB, ticked; it downloads when you
   press Continue), and Settings, under Setup, has a Download button with a progress bar and Cancel.
@@ -144,7 +146,8 @@ fixed were often broken in a way that only showed up on somebody else's machine.
   is about as loud as the clip's own speech (in our test with the built-in voice, within 1 LU).
   The clip's own sound is not turned down, so where the two play together the saved video is
   louder: lower the clip's volume on the timeline under the voice if you want the voice to stand
-  out. When the Save replaces the clip, its peaks are held just under the top (see below). Tab goes through every field of the pane in order, Script to Make voice-over.
+  out. If a voice-over fails (out of credits, a voice app that closed), **Try again** beside the
+  message asks for it once more; its tooltip says when that uses your credits. When the Save replaces the clip, its peaks are held just under the top (see below). Tab goes through every field of the pane in order, Script to Make voice-over.
 - **Pick who speaks a voice-over:** the built-in voice (Kokoro, with the older dubbing voices for
   other languages), your own Voicebox or VoiceStudio while it is open, or **ElevenLabs on your own
   key**. ElevenLabs is a paid service: it uses your own ElevenLabs account and credits. Paste your
@@ -178,8 +181,9 @@ fixed were often broken in a way that only showed up on somebody else's machine.
 - **A dub in a paid voice never starts again by itself.** If Clips Kitty is closed while it makes a dub
   with ElevenLabs or OpenRouter, the dub waits on the Queue page for your **Retry** instead of being paid
   for again at the next start. Only the app itself can retry such a dub.
-- **The Other languages page says what it will make.** Above **Make language tabs** it names every
-  ticked language, also one you ticked last time that is scrolled out of sight, and with an
+- **Languages and dubs are under Translate now, and the page says what it will make.** In the
+  editor, open **Captions**, then **Translate** (it was **Other languages** under **Text &
+  Captions**). Above **Make language tabs** it names every ticked language, also one you ticked last time that is scrolled out of sight, and with an
   ElevenLabs dub about how many characters it will send. A language's **Voice** list follows a
   change in Settings → Voice without reopening the clip, and the Captions panel lists a language
   tab's translated captions (for a language written in another font, such as Japanese, the panel
@@ -235,7 +239,8 @@ fixed were often broken in a way that only showed up on somebody else's machine.
   skin came out a little too bright and orange and strong greens too dark, and coloured captions
   were slightly off in every kind of clip. Nothing is added to the picture: it now matches the
   stream in players, in browsers and on YouTube. The frames offered as a thumbnail match it too.
-  Clips you already have stay as they are; **Process again** makes them with the right colours.
+  Clips you already have stay as they are. To make them again with the right colours, add the video
+  again on the Dashboard and press **Process again**.
 - **Clips with a look such as Warm or Golden Hour play on every phone.** In gaming and landscape clips,
   looks that shift the colours were saved in a picture format that many phones and apps can't play
   (4:4:4). They are saved like every other clip now.
@@ -249,7 +254,7 @@ fixed were often broken in a way that only showed up on somebody else's machine.
   changed there still asks which to open, and says what each choice shows.
   Two clips that start and end in the same seconds now have a file each; before, the older one
   played the newer one's video. And the question before **Process again** says what happens: a
-  moment that already has a clip is made again and replaces it, and clips the run does not pick
+  new clip with the same start and end as one you have replaces it, and clips the run does not pick
   again stay as they are.
 - **The progress bar no longer stays at "55%" for a video that has finished.** That happened when it
   ended while you were on a page without the bar, such as the Editor.
@@ -281,8 +286,8 @@ fixed were often broken in a way that only showed up on somebody else's machine.
 
 - **A clip saved from the editor looks like the video it came from.** Saved clips came out a little
   darker than the original, and a gaming clip's gameplay and webcam a little softer. Both are gone:
-  the picture is kept as it is in the original, and nothing is sharpened. The brightness is right for
-  every clip; the last bit of the gameplay's detail is for clips you open in the editor, or give a
+  the picture is kept as it is in the original, and nothing is sharpened. The brightness is also right
+  when you save a clip you made before this update; the last bit of the gameplay's detail is for clips you open in the editor, or give a
   new **Layout…**, from now on.
 
 - **A clip saved from the editor is as loud as the clip Clips Kitty made.** After **Layout…**
@@ -359,13 +364,26 @@ fixed were often broken in a way that only showed up on somebody else's machine.
 - **Closing the app in the middle of a render no longer leaves its files in the clip's folder.**
   The half-made clip's captions file and in-between video stayed next to your clips. They are
   now removed when that video renders again, as it does when the job carries on at the next start.
-- **Microsoft Store builds no longer stop on a package that is fine.** The check that the Store
-  package carries the editor and animations intact now reads every file name the way the packager
-  writes it, so folders whose names start with @ no longer fail the check.
 - **The ChatGPT plan sign-in is only offered when it can start.** Some builds carried part of
   OpenAI's Codex but not the Codex program itself, so Settings → AI offered a ChatGPT sign-in that
   could never begin. It is now left out there, and anything that asks for it is told plainly that the
   Codex program isn't included.
+- **Arabic titles on thumbnails are joined and read from right to left.** Thanks to @DrEssam97. (#369)
+- **Translated captions burn in when a clip's title has a comma, a quote or a bracket.** Thanks to
+  @Andretuta. (#236)
+- **The first clip of a spaced Upload-Post batch goes out right away** instead of being refused.
+  Thanks to @Mob1OO. (#358)
+- **Cancel stops a video at once while its clips are made, on every PC.** (#370)
+- **Stop queue stays stopped.** A watched channel's new video no longer starts the queue again while the
+  last one finishes. It waits, and the channel says so.
+- **Converting a video to H.264 shows how far it is** and how long it still takes. (#373)
+- **Setup says when Clips Kitty's engine isn't running,** what to do about it, and opens the logs folder
+  for a bug report. An engine that stops while it starts is started once more. (#372)
+- **An update that fails says so,** with the reason and a Retry button, and keeps a log. Thanks to
+  @Aaqibhafeezkhan. (#245)
+- **Gaming and sports say when Gemma 4 can't see pictures.** Gemma 4 downloaded before autumn 2026 sees
+  every picture as black in today's Ollama. The video's log says so now: download the same model again
+  on the Models page.
 
 ### Changed
 
@@ -410,7 +428,7 @@ fixed were often broken in a way that only showed up on somebody else's machine.
   Desktop or Codex on your PC can change the project open on the Editor page through the editor's
   own MCP server, `clips-kitty-editor.exe --mcp window`. Each change is on screen at once and one
   Ctrl+Z takes it back. With the switch off, no app on your PC can reach the editor. Clips Kitty's
-  own MCP server (animations, clips, posts, AI Chat) is the same as before.
+  own MCP server (animations, clips, posts, AI Chat) works beside it, as before.
 - **See and move what the crop cut off, in the new editor too.** A tall clip from a wide video
   still opens as the wide video with the cut-off sides shown faded around the frame; you slide
   each camera shot left or right and it stays where you put it, the shots you don't touch keep
@@ -427,9 +445,12 @@ fixed were often broken in a way that only showed up on somebody else's machine.
   to set.
 
 - **New Clips Kitty plugins no longer wait for an app update.** A plugin made by Clips Kitty itself, or
-  a new version of one, now shows up in the Marketplace as soon as it is on the
-  [Awesome Clips Kitty](https://github.com/ColinGPT9/awesome-clips-kitty) list, marked ✓ Official.
+  a new version of one, now shows up in the Marketplace within a day of being on the
+  [Awesome Clips Kitty](https://github.com/ColinGPT9/awesome-clips-kitty) list, or when you press
+  **Check for new pipelines**, marked ✓ Official.
   Everybody else's plugins already worked that way, and still do.
+- **A text watermark can use the editor's fonts.** A new one starts in Montserrat; one you saved keeps
+  its font. (#368)
 - **Point at a gaming layout card and it says what the layout does.** The tips beside
   **Gaming / Reaction** no longer describe only a half and half split.
 

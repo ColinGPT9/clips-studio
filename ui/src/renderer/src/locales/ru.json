@@ -275,7 +275,7 @@
   "videos at a time - start these, then add more when one finishes.": "видео одновременно — запустите их, а когда одно завершится, добавьте ещё.",
   "Started - watch the progress below.": "Запущено — ход обработки показан ниже.",
   "videos queued - working through them one at a time.": "видео добавлено в очередь — они будут обработаны по одному.",
-  "Make clips again with the settings you chose? New moments are added. A moment that already has a clip is made again and replaces it.": "Создать клипы ещё раз с выбранными настройками? Новые моменты будут добавлены. Если у момента уже есть клип, он будет создан заново и заменит старый.",
+  "Make clips again with the settings you chose? New clips are added. One with the same start and end as a clip you have replaces it.": "Создать клипы ещё раз с выбранными настройками? Новые клипы будут добавлены. Клип с тем же началом и концом, что и у уже имеющегося, заменит его.",
   "Restarted after an interruption - resumes from its last finished stage": "Перезапущено после прерывания — обработка продолжится с последнего завершённого этапа",
   "Nothing yet - paste a link above to make your first clips.": "Здесь пока пусто — вставьте ссылку выше, чтобы создать первые клипы.",
   "Queue up a batch, then leave Clips Kitty running - it works through them on its own.": "Добавьте несколько видео и оставьте Clips Kitty запущенным — приложение обработает их самостоятельно.",
