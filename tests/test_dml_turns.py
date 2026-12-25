@@ -330,7 +330,23 @@ def _model_does_not_load(card):
     return lambda: dml.session("other.onnx", 0)
 
 
-@pytest.mark.parametrize("failing", [_whisper_step_fails, _model_does_not_load])
+def _model_loads_nowhere(card):
+    """ONNX Runtime then tries the processor, and raises the second error from the first."""
+    ort = sys.modules["onnxruntime"]
+    first_try = ort.InferenceSession
+
+    def session(*args, **kwargs):
+        try:
+            return first_try(*args, **kwargs)
+        except RuntimeError as first:
+            raise RuntimeError("887A0005, and not on the processor either") from first
+
+    ort.InferenceSession = session
+    card.fail = True
+    return lambda: dml.session("other.onnx", 0)
+
+
+@pytest.mark.parametrize("failing", [_whisper_step_fails, _model_does_not_load, _model_loads_nowhere])
 def test_what_a_failed_step_held_is_freed_in_its_turn(card, failing):
     """The error keeps the step's own tensors until the stage has dealt with
     it, for Whisper after a whole transcription on the processor."""
