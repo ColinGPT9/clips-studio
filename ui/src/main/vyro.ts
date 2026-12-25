@@ -5,7 +5,7 @@
 // its own help pages, and a page is only used when it clearly is what this
 // file says. Anything else is "changed": nothing is pressed, and what the
 // page said is kept on this PC. When a word turns out to be another one,
-// WORDS and ANSWERS below are the only things to change.
+// WORDS and what follows it are the only things to change.
 //
 // `eye` runs inside the page. It looks and never touches: every press goes
 // through press(), after one more look at the address and for robot checks.
@@ -28,22 +28,32 @@ const WORDS = {
   /** What stands before a part of a brief that isn't a heading. */
   labels: ['platforms', 'video length', 'hashtags', 'caption', 'audio', 'disclosure', 'content to use']
 }
+/** A platform's name beside an account. An X is only one on its own. */
 const PLATFORM: Readonly<Record<string, RegExp>> = {
-  youtube: /youtube/i, tiktok: /tiktok/i, instagram: /instagram/i, x: /\b(x|twitter)\b/i
+  youtube: /\byoutube\b/i, tiktok: /\btiktok\b/i, instagram: /\binstagram\b/i, x: /(?<![^\s(|,·:-])X(?![^\s)|,·:-])|\btwitter\b/
 }
 const RULES = /\b(rules?|requirements?|guidelines?|terms)\b/i
 
-/** What an answer of the form means. Looked for in this order in words that
- *  weren't there before; "in" is last, because problems say "submitted" too. */
-const ANSWERS: readonly (readonly [string, RegExp])[] = [
-  ['already', /\balready (been )?submitted\b/i],
-  ['refused', /platform not in this campaign|not allowed in this campaign|\bprofile link\b|\bblocker\b|^rejected\b|\b(was|is|been) rejected\b/i],
-  ['account', /\bwrong account\b/i],
-  ['limit', /every 24 hours|\b24[- ]hour|\buntil\b.{0,60}\bapproved\b|\b(reached|hit)\b.{0,40}\b(limit|maximum)\b/i],
+/** What the form's words mean after "Submit", sentence by sentence. They are
+ *  a hint: whatever isn't a plain yes or a plain no is "unknown", and the
+ *  person's own list decides. "24 hours", "approved" or "rejected" alone say
+ *  nothing about this link. */
+const PROBLEMS: readonly (readonly [string, RegExp])[] = [
+  ['already', /^already (been )?submitted\b|\b(post|clip|link|video|this|it) (was|has|is|has been) already (been )?submitted\b|\balready submitted (this|the|your) (post|clip|link|video)\b/i],
+  ['refused', /^(\w+: )?(platform not in this campaign|not allowed in this campaign|profile link\b|(\d+ )?blockers?\b)|\b(it|(this|that|your|the) (post|clip|link|video)) (is|was|has been|got) (rejected|refused|declined|not (allowed|accepted))\b/i],
+  ['account', /^(\w+: )?wrong account\b/i],
+  ['limit', /\bup to \d+\b.{0,60}\b(every|per|a|in) (24 hours|day)\b|\b(reached|hit|exceeded)\b.{0,40}\b(limit|maximum)\b|\bwait until\b.{0,60}\bapproved\b|\b(can['’]?t|cannot|no more)\b.{0,60}\b(until|24 hours|today)\b/i],
   ['again', /(can['’]?t|cannot|could(n['’]t| not)|unable to) (be )?process/i],
-  ['closed', /locked for new posts|not available in your region/i],
-  ['in', /^(?=.*\b(post|clip|link)\b)(?:(?!\b(?:not|never|being|will|once|when|until|before|after|if|be|try|already)\b|n['’]t\b).)*?\b(submitted|added)\b/i]
+  ['closed', /locked for new posts|not available in your region/i]
 ]
+const YES = new RegExp("^(thanks?( you)?[,!.]? |success[,!:.]? )?((your|this|the) )?(new )?(post|clip|link|video|submission) ((was|is|has been) )?(now )?(successfully )?(submitted|added|received|accepted)\\b" +
+  "|^(successfully )?submitted( successfully)?\\W*$|\\b(you|we)(['’]ve| have)? (successfully )?(submitted|added|received|got) (your|this|the) (post|clip|link|video|submission)\\b", 'i')
+/** Said of some other time or post. */
+const PERHAPS = /\b(if|when|whether|unless|until|once|before|after|may|might|will|already)\b/i
+/** Beside a yes: it may not be the whole truth. */
+const DOUBT = /\b(not|never|but|however|error|failed|wrong|unable|cannot|can['’]?t|almost|draft|one more|steps?)\b|n['’]t\b/i
+/** Beside a no: this one may be in all the same. */
+const PERHAPS_IN = /(?<!(\bnot|\bnever|\bbe|\bto|n['’]t) )\b(submitted(?! \d)|received|accepted|success\w*|thank\w*)\b/i
 
 const ID = /^[a-z0-9][a-z0-9-]*-[A-Za-z0-9_-]{8}$/
 
@@ -107,7 +117,7 @@ interface Said {
   /** Something to fill in that isn't one of the above. */
   odd: number
   choices: Choice[]
-  buttons: { what: 'useLink' | 'next' | 'send' | 'connect'; on: boolean }[]
+  buttons: { what: 'useLink' | 'next' | 'send' | 'connect'; name: string; on: boolean }[]
   /** Whether the title stands in the form, and another campaign's address does. */
   titled: boolean
   other: boolean
@@ -325,7 +335,7 @@ function eye(ask: Omit<Ask, 'old' | 'form'> & { old?: Element[]; form?: Element 
     for (const [what, found] of [['useLink', pressables(form, words.useLink)], ['next', pressables(form, words.next)],
       ['send', pressables(form, words.send)], ['connect', connect]] as const) {
       for (const el of found) {
-        said.buttons.push({ what, on: can(el) })
+        said.buttons.push({ what, name: even(el.innerText) || even(el.getAttribute('aria-label')), on: can(el) })
         put('buttons', el)
       }
     }
@@ -468,8 +478,9 @@ export class Vyro {
 
   // ---- the form -----------------------------------------------------------------------
 
-  /** Puts one link in, once. `state` is one of ANSWERS, "needs_file", or
-   *  "unknown": something was pressed and the page didn't say what came of it. */
+  /** Puts one link in, once. `state` is "in", one of PROBLEMS, "needs_file",
+   *  or "unknown": something was pressed and the page didn't say for sure what
+   *  came of it. `pressed` is false when nothing was sent at all. */
   async submit(id: string, title: string, given: { url: string; platform: string; account: string; file: string }): Promise<Record<string, unknown>> {
     const { url, platform, account, file } = given
     if (!isPostLink(url)) throw this.hands.stop('not_allowed')
@@ -482,48 +493,44 @@ export class Vyro {
     let now = await this.wait(ask, ({ said }) => !said.gone)
     if (now.said.gone) throw this.hands.stop('changed')
     ask.form = await this.el(now, 'form', 0)
-    const first = new Set([...now.said.lines, ...now.said.loud])
-    if (!now.said.boxes.length && !now.said.choices.length && !now.said.files.length && !now.said.buttons.some((b) => b.what === 'useLink')) {
-      // No way in at all: it may say why.
-      const why = answered([...now.said.lines, ...now.said.loud])
-      if (why && why.state !== 'in') return why
-    }
     /** What was done, each at most once. */
     const done = new Set<string>()
     let sent = false        // "Continue" or "Submit" was pressed
     let last = false        // it was "Submit"
-    let before = first
+    let before = new Set<string>()      // the words there at that press
+    /** What the words since then say, '' when nothing. */
+    const told = ({ said }: Seen): { state: string; text: string } => {
+      const open = !said.gone && (said.boxes.length > 0 || said.buttons.length > 0)
+      // A page that went on to something else: only what is about the link.
+      const lines = [...new Set([...said.lines, ...said.loud])].filter((l) => !before.has(l) && (open || said.loud.includes(l) || verdict([l], true)))
+      const state = verdict(lines, open)
+      return { state, text: state === 'in' ? '' : lines.join(' ').slice(0, 300) }
+    }
+    const answer = (state: string, text = ''): Record<string, unknown> => ({ state, text, ...(sent ? {} : { pressed: false }) })
     try {
       // Half a minute for each step: Vyro reads the link, or the file goes up.
       const patience = 2.5 * this.hands.settleMs
-      for (let until = Date.now() + patience, steps = 0; steps < 10 && Date.now() < until; ) {
+      for (let until = Date.now() + patience, steps = 0; steps < 10 && Date.now() < until; await sleep(250)) {
         now = await this.wait(ask, () => true, 3000)
         const { said } = now
-        const fresh = (said.gone ? said.loud : [...said.lines, ...said.loud]).filter((l) => !before.has(l))
-        const go = said.buttons.map((b, i) => ({ ...b, i })).filter((b) => b.what === 'send' || (b.what === 'next' && !sent))
-        // A page that went on to something else after the press only counts with a yes.
-        const still = !said.gone && (said.boxes.length > 0 || said.buttons.length > 0)
-        const why = answered(still ? fresh : fresh.filter((l) => said.loud.includes(l) || answered([l])?.state === 'in'))
-        const goes = !last && go.some((b) => b.on)
-        // A form may say what the limit is and still take this one.
-        if (why && (why.state === 'in' ? sent && !goes : why.state !== 'limit' || !goes)) {
-          if (why.state !== 'in') return why
-          // A problem may stand below the yes a moment later.
+        if (last) {
+          const first = told(now)
+          if (!first.state) continue
+          // More may stand there a moment later: a problem below the yes, or a form that closes.
           await sleep(500)
-          const after = (await this.look(ask)).said
-          return answered([...after.lines, ...after.loud].filter((l) => !before.has(l) && (still || after.loud.includes(l)))) ?? why
+          const { state } = told(await this.look(ask))
+          if (first.state === 'unknown' || (state !== first.state && (state || first.state !== 'in'))) break
+          return answer(first.state, first.text)
         }
-        if (last || said.gone) {
+        if (said.gone) {
           if (!sent) throw this.hands.stop('changed')
-          await sleep(250)
           continue
         }
+        // What the form still offers is done first: until then its words are a part of it.
+        const go = said.buttons.map((b, i) => ({ ...b, i })).filter((b) => b.what === 'send' || (b.what === 'next' && !sent))
         const next = await this.step(now, { done, sent, id, title, url, platform, account, file, go })
-        if (next === 'wait') {
-          await sleep(250)
-          continue
-        }
-        if (next === 'needs_file' || next === 'account') return { state: next, text: '' }
+        if (next === 'wait') continue
+        if (next === 'needs_file' || next === 'account') return answer(next)
         steps++
         if (next === 'next' || next === 'send') {
           before = new Set([...said.lines, ...said.loud])
@@ -532,13 +539,20 @@ export class Vyro {
         }
         until = Date.now() + patience
       }
+      if (!last && !now.said.gone) {
+        // Nothing is left to do, and it can't be sent: it may say why. Before
+        // any press that is never the last word about a link.
+        if (offers(now.said, platform)) return answer('account')
+        const { state, text } = told(now)
+        if (sent ? !['', 'in', 'unknown'].includes(state) : ['limit', 'account'].includes(state)) return answer(state, text)
+      }
     } catch (error) {
       // It was pressed: whatever went wrong after that is not a "no".
       if (!sent) throw error
     }
     if (!sent) throw this.hands.stop('changed')
     await this.hands.keep()
-    return { state: 'unknown', text: '' }
+    return answer('unknown')
   }
 
   /** The next thing the form wants, done; "wait" when it wants nothing yet. */
@@ -569,7 +583,7 @@ export class Vyro {
     if (campaign && (!same(campaign.value, job.title) || campaign.options.filter((o) => same(o, job.title)).length > 1)) {
       if (job.sent) throw changed()
       once('campaign')
-      await this.choose(now, campaign, (options) => only(options, (o) => same(o, job.title)))
+      if (!(await this.choose(now, campaign, (options) => only(options, (o) => same(o, job.title))))) throw changed()
       return 'campaign'
     }
     /** Whether the form is this campaign's: looked at before anything goes into it. */
@@ -586,11 +600,12 @@ export class Vyro {
     const chooser = said.choices[kinds.indexOf('account')]
     if (chooser && (linked || !said.boxes.length) && !done.has('account')) {
       const options = chooser.options.filter(Boolean)
-      if (chooser.kind !== 'list' && !options.length) return said.buttons.some((b) => b.what === 'connect') ? 'account' : 'wait'
+      if (chooser.kind !== 'list' && !options.length) return 'wait'
       if (job.sent) throw changed()
       once('account')
-      await this.choose(now, chooser, (all) => account(all, job.account, job.platform), true)
-      return 'account chosen'
+      if (await this.choose(now, chooser, (all) => account(all, job.account, job.platform), true)) return 'account chosen'
+      if (offers(said, job.platform, true)) return 'account'
+      throw changed()
     }
     if (!linked) return 'wait'
     if (said.files.length && !done.has('file')) {
@@ -610,32 +625,33 @@ export class Vyro {
     }
     const [button, more] = job.go
     if (more) throw changed()
-    if (!button?.on) {
-      // An account button beside a form that goes on is an offer, not a need.
-      return said.buttons.some((b) => b.what === 'connect') && !chooser ? 'account' : 'wait'
-    }
+    if (!button?.on) return 'wait'
     if (!mine() || (said.boxes.length && said.boxes[0].value !== job.url)) throw changed()
     await this.press(now, 'buttons', button.i)
     return button.what
   }
 
-  /** Takes one option of a choice. `pick` gives its number, or -1. */
-  private async choose(now: Seen, choice: Choice, pick: (options: string[]) => number, keep = false): Promise<void> {
+  /** Takes one option of a choice. `pick` gives its number, or -1: then
+   *  nothing is taken, and the answer is false. */
+  private async choose(now: Seen, choice: Choice, pick: (options: string[]) => number, keep = false): Promise<boolean> {
     if (choice.kind === 'list') {
       await this.press(now, 'choices', choice.at)
       const open = await this.wait({ look: 'options' }, ({ said }) => said.options.length > 0, 5000)
       const at = pick(open.said.options)
-      if (at < 0) throw this.hands.stop('changed')
-      await this.press(open, 'options', at)
-      return
+      if (at >= 0) await this.press(open, 'options', at)
+      return at >= 0
     }
     const at = pick(choice.options)
-    if (at < 0) throw this.hands.stop('changed')
-    if (keep && same(choice.options[at], choice.value)) return
-    if (choice.kind === 'radio') return this.press(now, 'choices', choice.at + at)
+    if (at < 0) return false
+    if (keep && same(choice.options[at], choice.value)) return true
+    if (choice.kind === 'radio') {
+      await this.press(now, 'choices', choice.at + at)
+      return true
+    }
     const box = await this.el(now, 'choices', choice.at)
     await this.hands.look()
     await (box as ElementHandle<HTMLSelectElement>).selectOption({ index: at }, { timeout: 5000 })
+    return true
   }
 
   // ---- the person's own list -----------------------------------------------------------------
@@ -743,11 +759,28 @@ export class Vyro {
   }
 }
 
-function answered(lines: string[]): { state: string; text: string } | null {
-  for (const [state, words] of ANSWERS) {
-    if (lines.some((line) => words.test(line))) return { state, text: state === 'in' ? '' : [...new Set(lines)].join(' ').slice(0, 300) }
-  }
-  return null
+/** What the form's new words say: "in", one of PROBLEMS, "unknown" when they
+ *  can be read both ways, '' when they say nothing. `open`: the form is still
+ *  there. A no is only one then, with nothing beside it that may be a yes. */
+export function verdict(lines: string[], open: boolean): string {
+  const said = lines.flatMap((l) => l.split(/(?<=[.!?])\s+/)).map((s) => s.replace(/^[^\p{L}\p{N}]+/u, ''))
+  const no = PROBLEMS.find(([state, words]) => said.some((s) =>
+    words.test(s) && (['already', 'limit', 'closed'].includes(state) || !PERHAPS.test(s))))?.[0] ?? ''
+  if (no === 'already') return no       // the list is asked at once
+  if (said.some((s) => YES.test(s) && !PERHAPS.test(s))) return no || said.some((s) => DOUBT.test(s)) ? 'unknown' : 'in'
+  return no && (!open || said.some((s) => PERHAPS_IN.test(s))) ? 'unknown' : no
+}
+
+/** Whether the form offers to connect an account of this platform. `named`:
+ *  only when it says so, else also one that names no platform at all. */
+function offers(said: Said, platform: string, named = false): boolean {
+  return said.buttons.some((b) => b.what === 'connect' && (names(b.name, platform) || (!named && !names(b.name))))
+}
+
+/** Whether a text names this platform, or any. An @name is no platform's. */
+function names(text: string, platform?: string): boolean {
+  const plain = text.replace(/@\S+/g, ' ')
+  return Object.entries(PLATFORM).some(([p, word]) => (!platform || p === platform) && word.test(plain))
 }
 
 /** The number of the one that fits, or -1 for none or several. */
@@ -756,12 +789,11 @@ function only(options: string[], fits: (option: string) => boolean): number {
   return found.length === 1 ? found[0] : -1
 }
 
-/** Which account a clip was posted from: the one with that name, else the
- *  only one there is on that platform. */
-function account(options: string[], name: string, platform: string): number {
-  const plain = (text: string): string => text.toLowerCase().replace(/^@/, '')
-  const named = name.trim() ? only(options, (o) => same(o.replace(/^@/, ''), name.replace(/^@/, '')) || o.split(/[\s·|,()]+/).some((w) => plain(w) === plain(name.trim()))) : -1
-  if (named >= 0) return named
-  const alone = only(options, () => true)
-  return alone >= 0 || !PLATFORM[platform] || name.trim() ? alone : only(options, (o) => PLATFORM[platform].test(o))
+/** Which account a clip was posted from: only this platform's where they say
+ *  whose they are, then the one with that name, then the only one left. */
+export function account(options: string[], name: string, platform: string): number {
+  const ours = options.some((o) => names(o, platform)) ? (o: string) => names(o, platform) : (o: string) => !names(o)
+  const plain = (text: string): string => text.trim().toLowerCase().replace(/^@/, '')
+  const named = (o: string): boolean => name.trim() !== '' && ours(o) && (plain(o) === plain(name) || o.split(/[\s·|,()]+/).some((w) => plain(w) === plain(name)))
+  return options.some((o) => o && named(o)) ? only(options, named) : only(options, ours)
 }
