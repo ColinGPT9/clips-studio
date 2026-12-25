@@ -716,7 +716,7 @@ function ProjectView({
                   ? t('The layout is being changed.')
                   : layout.kind === 'gaming'
                     ? t('Change how the webcam and the game are laid out. Your cuts and captions stay.')
-                    : t('Change how the video fills the Short: Auto, Letterbox or Center. Your cuts and captions stay.')
+                    : t('Change how the video fills the Short: Auto (AI), Letterbox, Center or Two boxes. Your cuts and captions stay.')
               }
             >
               {t('Layout…')}
