@@ -94,7 +94,7 @@ themselves.
 
 ## Requirements
 
-Windows 10 or 11, 64-bit. 16 GB RAM recommended, ~20 GB free disk. An NVIDIA
+Windows 10 or 11, 64-bit. 16 GB RAM, ~20 GB free disk. An NVIDIA
 GPU is strongly recommended. It runs on CPU, just far slower. One installer
 carries the app, the engine, FFmpeg, the Ollama runtime and the tracking and
 transcription models; the language model downloads on first launch, sized to
