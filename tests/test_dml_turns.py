@@ -45,7 +45,7 @@ class Card:
         time.sleep(seconds)
         with self.mutex:
             self.on_it.remove((me, what))
-        if self.fail:
+        if self.fail and not what.startswith("free "):
             raise RuntimeError("887A0005 the GPU device instance has been suspended")
 
 
@@ -110,9 +110,9 @@ def card(monkeypatch):
         def run_with_iobinding(self, binding):
             import numpy as np
 
-            card.use(f"run {self.name}")
             binding.values = [Value(np.zeros((1, 1, 8), np.float32), device != "cpu")
                               for _name, device in binding.outputs]
+            card.use(f"run {self.name}")    # a run that fails has made some already
 
         def __del__(self):
             card.use(f"free {self.name}")
@@ -306,6 +306,42 @@ def test_a_failed_run_gives_the_turn_back(card):
         session.run(None, {})
     card.fail = False
     together(lambda: session.run(None, {}))
+
+
+def _whisper_step_fails(card):
+    np = pytest.importorskip("numpy")
+    pytest.importorskip("faster_whisper")
+    from transcription.dml_whisper import DmlWhisper, Encoded, OrtRunner, _guard
+
+    engine = DmlWhisper.__new__(DmlWhisper)
+    engine.runner = OrtRunner(Path("whisper"), "dml", 0)
+
+    def transcribe():
+        encoded = Encoded([np.zeros((1500, 8), np.float16)])
+        _logits, cache, _cross = engine._first(np.array([[1]]), engine._hidden(encoded, 0))
+        card.fail = True
+        engine._step(np.array([[1]]), cache)
+
+    return _guard(transcribe)
+
+
+def _model_does_not_load(card):
+    card.fail = True
+    return lambda: dml.session("other.onnx", 0)
+
+
+@pytest.mark.parametrize("failing", [_whisper_step_fails, _model_does_not_load])
+def test_what_a_failed_step_held_is_freed_in_its_turn(card, failing):
+    """The error keeps the step's own tensors until the stage has dealt with
+    it, for Whisper after a whole transcription on the processor."""
+    run = failing(card)
+    with pytest.raises(RuntimeError, match="887A0005"):
+        run()
+    card.fail = False
+    gc.collect()
+    assert any(use.startswith("free ") for use in card.uses)
+    assert card.outside == []
+    assert not dml._DROPPED and dml._TURN._owner is None
 
 
 def test_a_run_inside_a_run_does_not_wait_for_itself(card):

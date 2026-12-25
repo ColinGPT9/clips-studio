@@ -145,7 +145,7 @@ _SYNC = "aresample=async=1"  # keep audio aligned to a rewritten timeline
 # what is left when the clip ends comes with the wrong time: up to 0.1 s late,
 # by the clip's length, so every clip had a short hole there and its last
 # words behind the picture. So the times are counted from the samples again:
-# _SYNC has filled every gap before it, and a sound that starts late still
+# _SYNC has filled every gap of 0.1 s or more, and a sound that starts late still
 # does. loudnorm also hands over 192 kHz, which the AAC encoder takes as 96:
 # at the same bitrate that is 3-6 dB further from the source where voices are
 # than the 48 kHz every platform plays.
