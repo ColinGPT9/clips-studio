@@ -278,6 +278,7 @@ export default function CliptoMining({
       {box && (
         <CliptoBox
           watch={watch}
+          watching={automation.enabled}
           onClose={() => setBox(false)}
           onOn={() => {
             setBox(false)

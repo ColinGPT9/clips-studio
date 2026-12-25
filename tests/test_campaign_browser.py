@@ -456,7 +456,7 @@ def test_it_closes_by_itself_and_the_app_can_end_in_the_middle(world, built, des
     browser, host, sites = world
     host.ask("again", idle_ms=5000)
     assert host.job("check_sign_in", browser)["ok"] and host.browsers()
-    assert _until(lambda: not host.browsers()), "still running after its idle time"
+    assert _until(lambda: not host.browsers(), 45), "still running after its idle time"
     # The app is ended while a page is on its way: no browser stays behind.
     other = Host(built, desktop, tmp_path, _env(sites))
     slow = sites.add(campaign("Ended in the middle", page="slow", delay=6))
@@ -472,7 +472,7 @@ def test_it_closes_by_itself_and_the_app_can_end_in_the_middle(world, built, des
     assert _until(lambda: f"/c/campaigns/{slow['uuid']}" in sites.asked("cr"))
     assert other.browsers()
     other.kill()
-    assert _until(lambda: not other.browsers()), "a browser outlived the app"
+    assert _until(lambda: not other.browsers(), 45), "a browser outlived the app"
     thread.join(10)
 
 

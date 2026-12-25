@@ -152,10 +152,13 @@ export function SignIn({
  *  the sign-in window (needBrowser). */
 export default function CliptoBox({
   watch,
+  watching,
   onClose,
   onOn
 }: {
   watch: Watch
+  /** "Watch channels" is on already. */
+  watching: boolean
   onClose: () => void
   onOn: (view: CliptoView) => void
 }): JSX.Element {
@@ -211,14 +214,19 @@ export default function CliptoBox({
     }
   }, [watch.id])
 
-  // The person is in the other window now: see when it is closed.
-  const waiting = status?.window_open === true
+  // The person is in the sign-in window, or a browser that was picked is still
+  // looked at, which takes as long as the one before it needs to start: asked
+  // until the sign-in is there.
+  const waiting = status !== null && (status.window_open || !status.signed_in)
   useEffect(() => {
     if (!waiting) return
     const id = setInterval(() => {
       clipto
         .status(0, picked.current)
-        .then((now) => live.current && setStatus(now))
+        .then((fresh) => {
+          // Not an answer from before another browser was picked.
+          if (live.current) setStatus((seen) => (seen?.browser === fresh.browser ? fresh : seen))
+        })
         .catch(() => undefined)
     }, 1500)
     return () => clearInterval(id)
@@ -285,6 +293,9 @@ export default function CliptoBox({
         <div className="text-sm space-y-1">
           <p>{t('From now on Clips Kitty will, by itself:')}</p>
           <ul className="list-disc pl-5 space-y-0.5 text-muted">
+            {!watching && (
+              <li>{t("switch on 'Watch channels'. Other channels on this page that are set to On start too.")}</li>
+            )}
             <li>{t('join campaigns and agree to their rules. Following them is up to you.')}</li>
             <li>{t('post campaign clips publicly')}</li>
             <li>{t('keep running when you close the window')}</li>

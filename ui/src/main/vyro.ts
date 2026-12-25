@@ -51,7 +51,7 @@ const YES = new RegExp("^(thanks?( you)?[,!.]? |success[,!:.]? )?((your|this|the
 /** Said of some other time or post. */
 const PERHAPS = /\b(if|when|whether|unless|until|once|before|after|may|might|will|already)\b/i
 /** Beside a yes: it may not be the whole truth. */
-const DOUBT = /\b(not|never|but|however|error|failed|wrong|unable|cannot|can['’]?t|almost|draft|one more|steps?)\b|n['’]t\b/i
+const DOUBT = /\b(not|never|but|however|error|failed|wrong|unable|cannot|can['’]?t|almost|drafts?|one more|steps?)\b|n['’]t\b/i
 /** Beside a no: this one may be in all the same. */
 const PERHAPS_IN = /(?<!(\bnot|\bnever|\bbe|\bto|n['’]t) )\b(submitted(?! \d)|received|accepted|success\w*|thank\w*)\b/i
 

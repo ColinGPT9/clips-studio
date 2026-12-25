@@ -40,7 +40,9 @@ There are two ways in.
 3. Press **Sign in** beside a site. Sign in in the window that opens and close it.
    Content Rewards also asks whether Clips Kitty may connect: choose **Read and
    write**.
-4. Press **Turn on**.
+4. Press **Turn on**. When **Watch channels** at the top of the page is off, that
+   switches it on, and your other channels that are set to On start too. The
+   window says so.
 
 **By campaign.** Press **Add a campaign** at the top of **Watched channels** (or on a
 channel), type a creator or a campaign, or paste a campaign's link, and press
@@ -82,6 +84,10 @@ put a link in:
 - it isn't open where you live,
 - it doesn't take the places you post to.
 
+When joining asks for something Clips Kitty doesn't know, the line under the
+switch says that joining didn't go through and opens the campaign's page. Join it
+yourself there, and Clips Kitty goes on from there.
+
 Clips Kitty never gets around a "confirm you are human" page: it stops, and looks
 again an hour later. The line under the switch names the campaign and opens its
 page, so you can join it yourself, and Clips Kitty goes on from there.
@@ -102,7 +108,7 @@ wait and puts it in as soon as there is room. The list says when one waits.
   in **Settings**, **Advanced settings**, **Keep the PC awake while channels or
   folders are watched**. Closing a laptop's lid still puts it to sleep.
 - You can close the window. Clips Kitty stays next to the clock and goes on.
-- **Stop queue** ends what runs now. A campaign's next new video still runs by
+- **Stop queue** lets the video that runs now finish. A campaign's next new video still runs by
   itself. To stop that too, turn Clipto Mining off.
 - It doesn't start with Windows. After a restart, open Clips Kitty once.
 - If a sign-in ends, Clips Kitty tells you once. Press **Sign in again** on the

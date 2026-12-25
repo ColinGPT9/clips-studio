@@ -66,7 +66,9 @@ READING = "Reading the list of campaigns. The first time takes about 15 minutes.
 UNREACHABLE = "Can't reach Content Rewards."
 SIGNED_OUT = "Content Rewards signed you out."
 ROBOT = "Content Rewards wants to see that a person is there. You can join the campaign yourself on its page."
+ROBOT_PAGE = "Content Rewards wants to see that a person is there."     # before the page is even shown: joining by hand changes nothing
 CHANGED = "The campaign's page looks different."
+NOT_JOINED = "Joining didn't go through. You can join the campaign yourself on its page."
 NO_BROWSER = "The background browser can't start."
 WINDOW_OPEN = "Close the sign-in window to go on."
 NO_PLACES = "Choose where this channel's clips go first, under Publishing."
@@ -84,7 +86,7 @@ TOO_LATE = "The campaign ends before these clips could go out."
 
 _BROWSER_SAYS = {"signed_out": SIGNED_OUT, "robot_check": ROBOT, "resting": ROBOT, "changed": CHANGED,
                  "signin_open": WINDOW_OPEN, "no_browser": NO_BROWSER, "blocked": NO_BROWSER, "no_app": NO_BROWSER,
-                 "not_allowed": NO_BROWSER}
+                 "not_allowed": NO_BROWSER, "refused": ROBOT_PAGE}       # the last one is a page the lists couldn't read
 #: What the browser says about itself: no other campaign fares better now.
 _EVERY_CAMPAIGN = frozenset({"signin_open", "no_browser", "blocked", "no_app", "not_allowed", "busy"})
 #: And about a whole site: no other campaign of that site does.
@@ -92,7 +94,7 @@ _EVERY_OF_SITE = frozenset({"signed_out", "offline"})
 _SOON = frozenset({WINDOW_OPEN, NO_BROWSER, SIGNED_OUT, sites.about(VYRO, SIGNED_OUT), LOOKING})
 
 #: Said of one campaign's page, which the fold then names and opens.
-_A_PAGE = (ROBOT, sites.about(VYRO, ROBOT), CHANGED)
+_ITS_PAGE = frozenset(sites.about(site, text) for site in sites.NAMES for text in (ROBOT, ROBOT_PAGE, CHANGED, NOT_JOINED))
 
 _IN_TIME = ("queued", "processing", "sending", "waiting_space")
 _POSTED = ("queued", "processing", "published", "sending", "removed", "waiting_space")
@@ -193,8 +195,9 @@ def _queue(watcher, d: StateDB, item) -> None:
 
 
 def _go(d: StateDB, job_id: int) -> None:
-    """Run this job, also when other videos wait in a stopped queue."""
-    if not queue.start_if_alone(d, job_id):
+    """Run this job, also when other videos wait in a stopped queue, which
+    stays stopped then."""
+    if queue.stopping(d) or not queue.start_if_alone(d, job_id):
         queue.allow_solo(d, job_id)
 
 
@@ -337,7 +340,7 @@ def doing(d: StateDB, watch, now: float) -> dict:
     for item in d.watch_items(watch_id=watch["id"], limit=50):
         if item["state"] == "waiting" and item["clipto_state"] == "looking":
             at = item["clipto_next_at"] if _not_yet(item["clipto_next_at"], now, AGAIN_S[-1]) else 0
-            row = d.get_campaign(item["clipto_campaign_id"]) if item["clipto_note"] in _A_PAGE else None
+            row = d.get_campaign(item["clipto_campaign_id"]) if item["clipto_note"] in _ITS_PAGE else None
             page = {"campaign": row["name"], "address": sites.campaign_address(row["site_id"])} if row is not None else {}
             return {"text": item["clipto_note"] or LOOKING, "at": at, **page}
         if item["state"] == "waiting" and item["clipto_state"] == "campaign":
@@ -504,10 +507,10 @@ class Runner:
         if found is None:
             return
         if found.state == "later":
-            if found.late is not None and found.reason in ("robot_check", "resting", "changed"):
-                # The one it waits for is the one it names.
-                if (row := d.site_campaign(VYRO, found.late.uuid)) is None:
-                    self._keep(d, item, found.late)
+            if (one := found.late) is not None and found.reason in ("robot_check", "resting", "changed", "refused"):
+                # The one it waits for is the one it names, with a link to its page.
+                if (row := d.site_campaign(found.site, one.uuid)) is None:
+                    self._keep(d, item, one)
                 else:
                     d.move_clipto(item["id"], "looking", "looking", "waiting", clipto_campaign_id=row["id"])
             raise _Later(LOOKING if found.reason == "busy" else _BROWSER_SAYS.get(found.reason, UNREACHABLE), found.site)
@@ -677,7 +680,7 @@ class Runner:
             now = self.clock()
             tries = [t for t in facts.get("tries") or [] if 0 <= now - t < 86400]
             if len(tries) >= JOINS_A_DAY:
-                raise _Later(CHANGED, site)
+                raise _Later(NOT_JOINED, site)
             # Reading took a while, and joining can't be taken back.
             if not self._wanted(d, item):
                 return ""
@@ -694,7 +697,7 @@ class Runner:
             except _Shut as e:      # it closed in between
                 return self._refuse(d, cid, e.why, join_state="")
             if not page["joined"]:
-                raise _Later(CHANGED, site)
+                raise _Later(NOT_JOINED, site)
             self.watcher._say(f"Joined the campaign {automation._quoted(one.name)}", "info")
         # Some of its words show only to those who joined.
         try:
@@ -746,6 +749,8 @@ class Runner:
         except BrowserError as e:
             if e.reason in ("ended", "gone", "apply", "invite", "region") and (job == "join" or site == VYRO):
                 raise _Shut("none" if e.reason in ("ended", "gone") else e.reason) from None
+            if e.reason == "changed" and job == "join":     # it asks for more, say
+                raise _Later(NOT_JOINED, site) from None
             # Join may have been pressed: this one is read again before another is tried.
             pressed = job == "join" and e.reason in ("timeout", "crashed")
             raise _Later(LOOKING if e.reason == "busy" else _BROWSER_SAYS.get(e.reason, UNREACHABLE), site,

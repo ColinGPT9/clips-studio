@@ -150,6 +150,16 @@ def waiting_ahead(db, job_id: int) -> int:
     return ahead
 
 
+def stopping(db) -> bool:
+    """Stop was pressed while a video runs, and that one isn't done yet. One
+    that runs on its own in a stopped queue (allow_solo) doesn't count."""
+    if not is_paused(db):
+        return False
+    alone = json.loads(db.get_flag(SOLO_KEY) or "[]")
+    running = db.conn.execute("SELECT id FROM jobs WHERE status = 'running' AND type = 'process'").fetchall()
+    return any(r["id"] not in alone for r in running)
+
+
 def start_if_alone(db, job_id: int) -> bool:
     """Start the queue for this one job, but never for anyone else's.
 

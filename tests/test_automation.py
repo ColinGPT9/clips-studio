@@ -482,6 +482,25 @@ def test_staged_videos_are_not_started_by_a_watch(env):
     assert env.run(queue.is_paused) is True  # the user has not pressed Start
 
 
+def test_a_new_video_does_not_undo_a_stop_that_is_under_way(env):
+    """The page says "the current video finishes, then the queue stops"."""
+    watched(env)
+    env.run(lambda d: queue.enqueue(d, "process", {"url": "u"}, video_id="running01"))
+    env.run(lambda d: (d.claim_next_job(), queue.set_paused(d, True)))
+    env.feed.listings[UC] = [yt("newnewnew01")]
+    env.later()
+    item = env.item("newnewnew01")
+    assert (item["status"], item["queue_paused"]) == ("queued", True) and env.run(queue.is_paused)
+    env.finish("running01", "done")
+    env.later()
+    assert env.run(queue.is_paused)
+    # One the person asks for is a go of its own.
+    env.run(lambda d: d.drop_waiting_job(item["job_id"]))
+    env.run(lambda d: d.set_watch_item(item["id"], state="waiting", job_id=0, requested=1))
+    env.watcher.tick()
+    assert not env.run(queue.is_paused)
+
+
 def test_a_live_video_waits_until_it_has_finished(env):
     watched(env)
     url = "https://www.youtube.com/watch?v=livelive001"

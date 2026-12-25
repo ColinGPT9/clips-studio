@@ -60,6 +60,21 @@ def test_a_sixth_video_only_with_a_place_of_its_own(tmp_path):
     assert queue.enqueue_once(d, "seven", {"url": "u"}, extra=1) == ("full", 0)
 
 
+def test_stop_is_under_way_only_while_an_ordinary_video_runs(tmp_path):
+    d = _db(tmp_path)
+    queue.enqueue(d, "process", {"url": "u"}, video_id="v")
+    queue.set_paused(d, False)
+    running = _claim(d)["id"]
+    assert not queue.stopping(d)
+    queue.set_paused(d, True)
+    assert queue.stopping(d)
+    d.finish_job(running, "done")
+    assert not queue.stopping(d)
+    mine = queue.enqueue(d, "process", {"url": "mine"}, video_id="mine")
+    queue.allow_solo(d, mine)
+    assert _claim(d)["id"] == mine and not queue.stopping(d)       # nobody pressed Stop: the next video goes on
+
+
 def test_the_worker_asks_for_it():
     from pathlib import Path
 

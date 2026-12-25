@@ -191,11 +191,10 @@ class Page:
         where = {"address": cr.site_url()} if site == sites.CONTENT_REWARDS else {"site": site}
         if site == sites.CONTENT_REWARDS:
             self._said = ""
-            if d.clipto_signin()["api"] == "ok":        # does it still hold? Both are renewed in one go
-                try:
-                    cr.call(d, self._dir, self._http, "get_me", {}, now=self._clock())
-                except cr.ApiError:
-                    pass
+            if d.clipto_signin()["api"] == "ok":
+                # Both can have run out, and only the site's half shows before the
+                # next link is due, when nobody may be there.
+                cr.look(d, self._dir, self._http, now=self._clock())
         if site == sites.CONTENT_REWARDS and d.clipto_signin()["api"] != "ok":
             try:
                 where["address"] = cr.start_sign_in(self._dir, self._http, self._pending, port=self._port, now=self._clock())
@@ -244,22 +243,23 @@ class Page:
                     with self._starting:
                         here = self._bridge.call("check_sign_in", browser, wait=120, **({"site": site} if vyro else {}))["signed_in"]
                         self._works[browser] = True
+                        # Before the box's own try goes on, which reads it right after.
+                        if vyro:
+                            self._unsure = False
+                        if browser != self.browser(d):      # picked in the box: the app's only when it is signed in there
+                            if not here or not (vyro or d.clipto_signin()["api"] == "ok"):
+                                return
+                            self._use(d, browser)
+                        if vyro:        # one that was there before has ended, and its links wait
+                            d.set_clipto_signin("vyro", "ok" if here else "ended" if "vyro" in d.clipto_signin() else "")
+                        else:
+                            d.set_clipto_signin("site", "ok" if here else "")
                 except BrowserError as e:
                     if e.reason not in ("offline", "timeout", "crashed", "busy"):
                         self._unsure = vyro and e.reason == "changed"
                         return
                     self._sleep(5)
                     continue
-                if vyro:
-                    self._unsure = False
-                if browser != self.browser(d):      # picked in the box: the app's only when it is signed in there
-                    if not here or not (vyro or d.clipto_signin()["api"] == "ok"):
-                        return
-                    self._use(d, browser)
-                if vyro:        # one that was there before has ended, and its links wait
-                    d.set_clipto_signin("vyro", "ok" if here else "ended" if "vyro" in d.clipto_signin() else "")
-                else:
-                    d.set_clipto_signin("site", "ok" if here else "")
                 return
         finally:
             d.close()
@@ -369,10 +369,10 @@ class Page:
             if not self.status(d)["signed_in"]:
                 raise Refused(SIGN_IN_FIRST)
             d.set_clipto_browser(self.browser(d))
-            d.set_watch(watch["id"], clipto="on", clipto_stopping=0)
-            # The one OK is all it takes. Not when it would start other
-            # channels the person has standing still: the fold says "paused".
-            if not automation.is_enabled(d) and not any(w["enabled"] for w in d.list_watches() if w["id"] != watch["id"]):
+            # The one OK is all it takes, also on a new install, where nothing
+            # is watched yet. The box says that other channels start with it.
+            d.set_watch(watch["id"], clipto="on", clipto_stopping=0, enabled=1)
+            if not automation.is_enabled(d):
                 d.set_flag(automation.ENABLED_KEY, "1")
         elif on is False:
             from server import clipto
