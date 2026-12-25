@@ -406,7 +406,8 @@ def test_what_the_form_says_is_only_taken_when_it_is_plain(tmp_path):
             **dict.fromkeys([*UNSURE[:3], "Your post was added to drafts.", "Your link is added below. Press Submit to finish."], "unknown"),
             # Not about this link: somebody else's, an older one, a hint.
             **dict.fromkeys(("New clip submitted by @starling", "Clip submitted 2 hours ago", "Video accepted formats: mp4.",
-                             "Your clip received 1,000 views!"), ""),
+                             "Your clip received 1,000 views!", "Your post was submitted 2 hours ago.", "This post was submitted by @starling.",
+                             "This clip was submitted by another creator.", "Your post was submitted to another campaign."), ""),
             **{PROBLEMS[k]: v for k, v in (("already", "already"), ("platform", "refused"), ("not_allowed", "refused"), ("profile", "refused"),
                ("blocker", "refused"), ("wrong_account", "account"), ("limit", "limit"), ("limit_new", "limit"), ("process", "again"),
                ("locked", "closed"))},
@@ -433,6 +434,13 @@ def test_a_yes_with_something_beside_it_is_never_a_no(world, quick, says):
     assert _job(world, "submit_page", c, url=link)["result"] == {"state": state, "text": ""}
     assert _pressed(vyro, before).count("Submit") == 1
     assert [p["url"] for p in _job(world, "links", c)["result"]["posts"]] == [link]
+
+
+def test_news_about_an_older_clip_is_not_the_answer(world):
+    """It comes up beside the form while Vyro still looks at the link."""
+    _browser, _host, vyro = world
+    c = _joined(vyro, answer="late", says={"news": "Your clip was rejected: low views."})
+    assert _job(world, "submit_page", c, url=_link())["result"] == {"state": "in", "text": ""}
 
 
 def test_a_no_from_a_form_that_closed_is_not_sure(world, quick):
@@ -578,7 +586,15 @@ def test_an_empty_list_says_so_itself(world):
     assert _job(world, "links", _joined(vyro))["result"] == {"complete": True, "posts": [], "why": ""}
 
 
-@pytest.mark.parametrize("how", ["more", "show_all", "pages", "filter", "counts", "no_links"])
+def test_a_list_that_says_it_is_empty_until_it_has_loaded(world):
+    """"Not there" may lead to a second press."""
+    _browser, _host, vyro = world
+    c, link = _joined(vyro, posts=["loading"]), _link()
+    vyro.show(c, link, "Pending")
+    assert _job(world, "links", c)["result"] == {"complete": True, "posts": [{"url": link, "state": "waiting", "note": ""}], "why": ""}
+
+
+@pytest.mark.parametrize("how", ["more", "show_all", "pages", "filter", "counts", "no_links", "leaderboard"])
 def test_a_list_that_may_not_be_whole_is_not_called_complete(world, quick, how):
     _browser, host, vyro = world
     c = _joined(vyro, posts=[how])
@@ -587,7 +603,7 @@ def test_a_list_that_may_not_be_whole_is_not_called_complete(world, quick, how):
         vyro.show(c, link)
     seen = _job(world, "links", c)["result"]
     assert seen["complete"] is False and seen["why" if how != "no_links" else "posts"] != ""
-    assert {p["url"] for p in seen["posts"]} == set({"filter": links, "counts": links, "no_links": []}.get(how, links[:1]))
+    assert {p["url"] for p in seen["posts"]} == set({"filter": links, "counts": links, "no_links": [], "leaderboard": []}.get(how, links[:1]))
     assert c["id"] in max((host.folder / "unclear").glob("*-links.txt")).read_text(encoding="utf-8")
 
 

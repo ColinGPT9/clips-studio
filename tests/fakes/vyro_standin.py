@@ -22,11 +22,14 @@ fields of `campaign()`:
     answer  "" (taken, and it says so) | toast | silent | silent_out | error |
             error_out | late | hang | one of PROBLEMS
     posts   a set of: no_links, more, show_all, pages, filter, counts, late,
-            plain, elsewhere (the tab is only under "My campaigns")
+            plain, elsewhere (the tab is only under "My campaigns"), loading
+            (it says that it is empty until they are there), leaderboard
+            (another part opens, and that one is empty)
     says    other words: answer (what it says to a link it took), no (to one it
             didn't take), where (form, toast), hint (beside the link's box,
             when that comes later), step (after "Continue"), names (the
-            accounts), connect (a button beside them), slow (seconds)
+            accounts), connect (a button beside them), slow (seconds),
+            news (a message right after "Submit" that isn't about the link)
 
 What a visitor did is counted on the server: `joins`, `submissions` (id, link,
 account, the file's size and hash), `presses`, `typed` and `log`. Creators,
@@ -372,10 +375,13 @@ function tabsOf(c) {
   const has = x => c.list.includes(x), out = el('div', {});
   const names = ["What's happening", 'My submissions', 'Leaderboard', 'Chat'];
   const panel = el('div', {role: 'tabpanel', hidden: true});
-  const tabs = names.map(n => button(n, e => {
-    tabs.forEach(t => t.setAttribute('aria-selected', String(t === e.target)));
+  // "loading": it says that it is empty at first. "leaderboard": another part opens than the one that was pressed.
+  const tabs = names.map(n => button(n, () => {
+    tabs.forEach(t => t.setAttribute('aria-selected', String(t.textContent === (has('leaderboard') ? 'Leaderboard' : n))));
     panel.hidden = n !== 'My submissions';
-    if (n === 'My submissions') setTimeout(() => panel.replaceChildren(...posts(c)), 300);
+    if (n !== 'My submissions') return;
+    if (has('loading') || has('leaderboard')) panel.replaceChildren(el('p', {}, 'No posts yet'));
+    if (!has('leaderboard')) setTimeout(() => panel.replaceChildren(...posts(c)), has('loading') ? 2500 : 300);
   }, {role: 'tab', 'aria-selected': 'false'}));
   out.append(el('div', {role: 'tablist'}, tabs), panel);
   return out;
@@ -436,6 +442,7 @@ function openForm(c, part) {
   const press = last => {
     if (!last) { second = true; if (has('continue_file')) zone.hidden = false; form.append(el('p', {}, c.says.step ?? 'Warning: hashtags are missing. Posts are reviewed after they are submitted.')); return show() }
     if (c.answer !== 'hang') send.disabled = true;
+    if (c.says.news) setTimeout(() => { toast.textContent = c.says.news }, 300);
     post('/api/submit', {id: chosen, url: box.value, account, file: state.file}).then(a => {
       if (a.where === 'toast') toast.textContent = a.say;
       if (a.where !== 'form') { form.remove(); if (page) go('/campaigns?c=' + c.id); return }

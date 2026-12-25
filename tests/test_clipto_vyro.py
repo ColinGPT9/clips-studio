@@ -680,7 +680,7 @@ def test_a_list_nobody_can_read_for_a_week(rig):
     url = rig.post(rig.on_vyro(answer="wrong_account"))
     rig.v.fail = {"links": "offline"}
     rig.until(7.5 * 86400, every=1800)
-    assert (rig.row(url)["status"], rig.row(url)["status_reason"]) == ("failed", clipto_vyro.MAYBE) and len(rig.v.pressed) == 1
+    assert (rig.row(url)["status"], rig.row(url)["status_reason"]) == ("awaiting_confirmation", clipto_vyro.MAYBE) and len(rig.v.pressed) == 1
 
 
 def test_a_limit_at_the_second_try_is_still_the_second_try(rig):
@@ -745,7 +745,13 @@ def test_one_that_may_be_in_isnt_called_not_in_when_nobody_signs_in(rig):
     rig.look()
     rig.db.set_clipto_signin("vyro", "ended")
     rig.until(50 * 3600, every=1800)
-    assert (rig.row(url)["status"], rig.row(url)["status_reason"]) == ("failed", clipto_vyro.MAYBE)
+    assert (rig.row(url)["status"], rig.row(url)["status_reason"]) == ("awaiting_confirmation", clipto_vyro.MAYBE)
+    assert rig.links_in(url) == len(rig.v.pressed) == 1
+    # Somebody signs in later: the list settles it, and nothing is pressed.
+    rig.v.fail = {}
+    rig.db.set_clipto_signin("vyro", "ok")
+    rig.until(3 * 3600, every=600)
+    assert (rig.row(url)["status"], rig.row(url)["status_reason"]) == ("awaiting_confirmation", "") and rig.row(url)["remote_id"]
     assert rig.links_in(url) == len(rig.v.pressed) == 1
 
 

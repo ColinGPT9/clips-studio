@@ -51,9 +51,13 @@ const WHAT = '(post|clip|link|video|submission)'
 const TAKEN = '(now )?(successfully )?(submitted|added|received|accepted)'
 /** After it only words about the review: "New clip submitted by ..." is about somebody else's. */
 const NO_MORE = '(\\W+(successfully|and|for|in|is|it|now|our|the|this|to|under|your|pending|awaiting|review|approval|queue|campaign))*\\W*$'
-const YES = new RegExp(`${THANKS}(your|this|the) (new )?${WHAT} (was|is|has been) ${TAKEN}\\b` +
+/** Somebody else's, another campaign's or an older one. */
+const NOT_THIS = '(?!( by(?! (our|us|you|vyro|the team)\\b)| to (another|a different))\\b|.*\\b(minutes|hours?|days?|weeks?|months?|years?) ago\\b)'
+const YES = new RegExp(`${THANKS}(your|this|the) (new )?${WHAT} (was|is|has been) ${TAKEN}\\b${NOT_THIS}` +
   `|${THANKS}((your|this|the) )?(new )?${WHAT} ((was|is|has been) )?${TAKEN}${NO_MORE}|^(successfully )?submitted${NO_MORE}` +
-  `|\\b(you|we)(['’]ve| have)? (successfully )?(submitted|added|received|got) (your|this|the) ${WHAT}\\b`, 'i')
+  `|\\b(you|we)(['’]ve| have)? (successfully )?(submitted|added|received|got) (your|this|the) ${WHAT}\\b${NOT_THIS}`, 'i')
+/** In a message beside the form that is about an older clip. */
+const NEWS = /\byour (post|clip|link|video) (is|was|has been|got) (rejected|refused|declined)\b/i
 /** Said of some other time or post. */
 const PERHAPS = /\b(if|when|whether|unless|until|once|before|after|may|might|will|already)\b/i
 /** Beside a yes: it may not be the whole truth. */
@@ -354,7 +358,8 @@ function eye(ask: Omit<Ask, 'old' | 'form'> & { old?: Element[]; form?: Element 
   const tabs = pressables(document.body, words.posts, true)
   els.press = tabs
   said.titled = titles(document.body).length > 0
-  const open = tabs.length === 1 && (tabs[0].getAttribute('aria-selected') === 'true' || tabs[0].getAttribute('aria-current') !== null || tabs[0].getAttribute('aria-pressed') === 'true')
+  const marked = (el: Element): boolean => ['aria-selected', 'aria-current', 'aria-pressed'].some((n) => !['', 'false'].includes(el.getAttribute(n) ?? ''))
+  const open = tabs.length === 1 && marked(tabs[0])
   said.kind = open ? 'joined' : ''
   // Without a part of its own for the list, the page around it: the brief may
   // stand there too, so only links to a post count, never one to a channel.
@@ -398,6 +403,8 @@ function eye(ask: Omit<Ask, 'old' | 'form'> & { old?: Element[]; form?: Element 
   const partly = (why: string, is: boolean): void => {
     if (is && !said.partly) said.partly = why
   }
+  // Another part of the page is open than their own list.
+  partly('tab', tabs.length === 1 && !open && all(tabs[0].closest('[role="tablist"], nav, ul') ?? tabs[0].parentElement ?? tabs[0], PRESS).some(marked))
   partly('more', all(panel, PRESS).some((b) => shown(b) && !inRow(b) &&
     /^((load|show|see|view) (more|all)\b.*|next( page)?|older|[›»>]|(page )?\d+)$/.test(low(b.getAttribute('aria-label')) || wordsOf(b))))
   partly('filter', all(panel, `${PRESS}, [role="radio"], [role="option"], option`).some((b) => (shown(b) || b.tagName === 'OPTION') && !inRow(b) &&
@@ -514,7 +521,8 @@ export class Vyro {
     const told = ({ said }: Seen): { state: string; text: string } => {
       const open = !said.gone && (said.boxes.length > 0 || said.buttons.length > 0)
       // A page that went on to something else: only what is about the link.
-      const lines = [...new Set([...said.lines, ...said.loud])].filter((l) => !before.has(l) && (open || said.loud.includes(l) || verdict([l], true)))
+      const lines = [...new Set([...said.lines, ...said.loud])].filter((l) => !before.has(l) && (said.lines.includes(l) || !NEWS.test(l)) &&
+        (open || said.loud.includes(l) || verdict([l], true)))
       const state = verdict(lines, open)
       return { state, text: state === 'in' ? '' : lines.join(' ').slice(0, 300) }
     }
@@ -689,7 +697,10 @@ export class Vyro {
     }
     if (now.said.kind !== 'joined') await this.press(now, 'press', 0)
     await sleep(500)
-    now = await this.wait(ask, ({ said }) => said.rows.length > 0 || said.empty)
+    const some = ({ said }: Seen): boolean => said.rows.length > 0 || said.empty
+    now = await this.wait(ask, some)
+    // A list may say that it is empty until it has loaded.
+    for (const until = Date.now() + 5000; now.said.empty && Date.now() < until; await sleep(250)) now = await this.wait(ask, some, 3000)
     // A long list may bring its rest while it is looked through. One link can
     // stand there twice, with two answers: both are told.
     const rows = new Map<string, Said['rows'][number]>()
