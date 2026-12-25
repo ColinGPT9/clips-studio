@@ -82,9 +82,9 @@ put a link in:
 - it isn't open where you live,
 - it doesn't take the places you post to.
 
-Clips Kitty never gets around a "confirm you are human" page: it stops, and tries
-again later. The line under the switch names the campaign and opens its page, so
-you can join it yourself. Clips Kitty goes on from there.
+Clips Kitty never gets around a "confirm you are human" page: it stops, and looks
+again an hour later. The line under the switch names the campaign and opens its
+page, so you can join it yourself, and Clips Kitty goes on from there.
 
 ## How many clips Vyro takes
 
