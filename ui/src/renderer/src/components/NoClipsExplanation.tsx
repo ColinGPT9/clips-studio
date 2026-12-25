@@ -31,7 +31,7 @@ export default function NoClipsExplanation({ outcome, compact }: Props): JSX.Ele
       <div className={`text-muted space-y-2 ${size}`}>
         <p>{t('No clips for this video - or pick another video above.')}</p>
         {outcome?.said?.map(({ plugin, text }) => (
-          <p key={plugin}>
+          <p key={plugin} className="break-words">
             <span className="text-ink">{plugin}:</span> {text}
           </p>
         ))}

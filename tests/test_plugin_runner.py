@@ -78,6 +78,19 @@ def test_a_run_that_found_nothing_hands_on_what_the_plugin_says(echo, video, cap
     assert _run(echo, video, {"ranges": "10-40:70"}, said=said) and len(said) == 1
 
 
+@pytest.mark.parametrize(("text", "shown"), [
+    ("The score\nis too\tsmall.", "The score is too small."), (" \n ", ""), ("\u200b \u202e", ""), ("cut \ud83d", "cut"),
+    ("a\x00\x1bred", "ared"), ("done \U0001f600", "done \U0001f600"), ("x" * 600, "x" * 600), ("x" * 601, "x" * 599 + "…")])
+def test_what_a_plugin_says_can_be_shown(echo, video, monkeypatch, text, shown):
+    """Half an emoji in it, and the engine couldn't send the list of videos."""
+    from plugins import runner
+
+    read, said = runner.host.read_result, []
+    monkeypatch.setattr(runner.host, "read_result", lambda *a, **k: {**read(*a, **k), "notes": text})
+    assert _run(echo, video, {"mode": "nothing"}, said=said) == []
+    assert said == ([{"plugin": "Echo", "text": shown}] if shown else [])
+
+
 def test_ranges_become_candidates_best_first(echo, video):
     found = _run(echo, video, {"ranges": "10-40:70,100-130:95,200-230:80"})
     assert [(c.start, c.end, c.score) for c in found] == [(100, 130, 95), (200, 230, 80), (10, 40, 70)]

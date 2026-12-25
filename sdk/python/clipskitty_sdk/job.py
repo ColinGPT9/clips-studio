@@ -228,10 +228,11 @@ def _number(value) -> float | None:
 
 
 def one_line(text) -> str:
-    """`text` on one line: control characters removed, whitespace and newlines
+    """`text` on one line: control characters and halves of an emoji (a string
+    cut in JavaScript can end in one) removed, whitespace and newlines
     collapsed to single spaces, nothing at either end."""
     text = "" if text is None else str(text)
-    kept = "".join(ch for ch in text if ch.isspace() or unicodedata.category(ch) != "Cc")
+    kept = "".join(ch for ch in text if ch.isspace() or unicodedata.category(ch) not in ("Cc", "Cs"))
     return " ".join(kept.split())
 
 

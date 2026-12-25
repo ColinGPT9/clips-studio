@@ -343,6 +343,20 @@ def test_redaction_still_removes_what_it_should():
     assert "<user>" in redact("C:\\Users\\colin\\Videos\\clip.mp4")
 
 
+def test_a_plugins_own_words_are_cleaned_for_a_public_report(monkeypatch, db):
+    from server import feedback
+
+    for name in ("_gpu", "_adapters", "_cuda", "_xpu", "_tracking", "_ram_gb", "_model_info", "_ollama_gpu", "_versions"):
+        monkeypatch.setattr(feedback, name, lambda *a: {})
+    db.conn.execute("INSERT INTO videos (video_id, title, channel_name, status, created_at, updated_at) "
+                    "VALUES ('v1', 'x', 'c', 'done', '', '')")
+    words = "C:\\Users\\ada\\m.bin is missing, ask ada@example.com"
+    db.set_outcome("v1", {"candidates": 0, "said": [{"plugin": "Echo", "text": words}]})
+    said = feedback.collect_diagnostics({}, db, "v1")["video"]["outcome"]["said"]
+    assert said == [{"plugin": "Echo", "text": "C:\\Users\\<user>\\m.bin is missing, ask [email]"}]
+    assert db.get_outcome("v1")["said"][0]["text"] == words         # the video's page shows it as it is
+
+
 def test_unlink_stays_inside_the_data_folder(tmp_path):
     """The one line in the app that actually removes a file checks, itself,
     that the file is inside the data folder. Every caller checks too; this is

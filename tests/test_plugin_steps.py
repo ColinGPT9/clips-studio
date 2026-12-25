@@ -403,7 +403,7 @@ def test_failure_reasons_read_in_creator_words(tmp_path, data_dir, video, add_st
          "It said: The arena feed is down."),
         (lambda m: None, {"rate": [_choice(mode="fail", message="Out of quark tokens!")]},
          "It said: Out of quark tokens!"),
-        (lambda m: None, {"rate": [_choice(mode="fail", message="x" * 400)]}, "It said: " + "x" * 300 + "."),
+        (lambda m: None, {"rate": [_choice(mode="fail", message="x" * 400)]}, "It said: " + "x" * 299 + "…"),
         # A blank error line says nothing: never "It said: .".
         (lambda m: None, {"rate": [_choice(mode="fail", message=" ")]}, "It stopped before it finished."),
         (lambda m: _fake_outcome(m, exit_code=3, error="half way"), {"rate": [_choice()]},
@@ -421,7 +421,7 @@ def test_failure_reasons_read_in_creator_words(tmp_path, data_dir, video, add_st
         # full stops, never a bug report about someone else's plugin.
         for word in ("Stepper", "Echo", "Turned Off", "fixture-dev/"):
             assert word not in got
-        assert ".." not in got and got.endswith((".", "!"))
+        assert ".." not in got and got.endswith((".", "!", "…"))
         assert "bug report" not in got and "Feedback" not in got and "Try again" not in got
     out = capsys.readouterr().out
     assert "      Going on without fixture-dev/gone: It isn't installed any more.\n" in out

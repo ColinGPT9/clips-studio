@@ -674,6 +674,9 @@ def test_progress_lines_are_clamped_and_anything_else_is_a_log_line():
     assert contract.parse_line('{"type": "shout", "message": "hi"}')["type"] == "log"
     assert contract.parse_line('[1, 2]')["type"] == "log"
     assert contract.parse_line(contract.error_line("broke")) == {"type": "error", "message": "broke"}
+    # A string cut in JavaScript can end in half an emoji, which can't be saved or sent on.
+    assert contract.parse_line(r'{"type": "error", "message": "no \ud83d"}')["message"] == "no "
+    assert contract.parse_line(r'{"type": "error", "message": "no \ud83d\ude00"}')["message"] == "no \U0001f600"
 
 
 # ---- the Job --------------------------------------------------------------------

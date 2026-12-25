@@ -376,6 +376,11 @@ def _visible(text: str) -> str:
     return "".join(kept)
 
 
+def clean_line(text) -> str:
+    """`text` on one line, without control or invisible characters."""
+    return one_line(_visible(one_line(text)))
+
+
 def _cleaned(text, limit: int) -> str:
     return " ".join(_LINK.sub(" ", _visible(one_line(text))).split())[:limit].rstrip()
 
