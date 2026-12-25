@@ -806,7 +806,7 @@ All JSON on the bridge is camelCase. Strings the person reads that come from the
 Messages:
 
 ```json
-{ "kind": "offer", "available": true }
+{ "kind": "offer", "available": true, "tabs": { "<timeline id>": "es" } }
 
 { "kind": "options", "re": 7,
   "languages": [ { "code": "es", "name": "Spanish", "native": "Español", "shown": "Spanish", "canDub": true } ],
