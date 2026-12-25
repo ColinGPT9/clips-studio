@@ -126,3 +126,9 @@ def test_what_is_on_the_screen_at_the_start_asks_until_the_engine_answers(where,
     source = _src(where)
     for ask in asks:
         assert re.search(r"untilAnswered\(\s*(?:\(\) => )?" + re.escape(ask), source), (where, ask)
+
+
+def test_the_start_page_doesnt_say_there_are_no_videos_before_the_engine_answers():
+    source = _src("pages/Dashboard.tsx")
+    assert re.search(r"videosKnown \? t\('Nothing yet - [^']+'\) : t\('Loading…'\)", source)
+    assert "setVideosKnown(true)" in source.split("setVideos(list)")[1][:60]
