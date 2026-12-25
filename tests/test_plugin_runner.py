@@ -47,12 +47,12 @@ def _config(**clips):
             "llm": {"backend": "ollama/gemma:7b", "ollama_host": "http://localhost:11434"}}
 
 
-def _run(data_dir, video, settings=None, config=None, plugin="fixture-dev/echo"):
+def _run(data_dir, video, settings=None, config=None, plugin="fixture-dev/echo", **more):
     from plugins import runner
 
     choice = {"id": plugin, **({"settings": settings} if settings is not None else {})}
     return runner.find_clips(choice, video=video, segments=SEGMENTS, language="en",
-                             config=config or _config(), data_dir=data_dir)
+                             config=config or _config(), data_dir=data_dir, **more)
 
 
 def _seen(data_dir) -> dict:
@@ -68,6 +68,14 @@ def echo(tmp_path, install_plugin):
 
 
 # ---- the answer -----------------------------------------------------------------
+
+
+def test_a_run_that_found_nothing_hands_on_what_the_plugin_says(echo, video, capsys):
+    said: list = []
+    assert _run(echo, video, {"mode": "nothing"}, said=said) == []
+    assert said == [{"plugin": "Echo", "text": "The score is too small to read."}]
+    assert "too small to read." in capsys.readouterr().out
+    assert _run(echo, video, {"ranges": "10-40:70"}, said=said) and len(said) == 1
 
 
 def test_ranges_become_candidates_best_first(echo, video):

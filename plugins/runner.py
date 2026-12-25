@@ -348,13 +348,17 @@ def _execute(plugin: store.Installed, command: list, python: str | None, folder:
         raise PluginError(_failure(plugin, outcome, reported))
 
 
-def find_clips(choice: dict, *, video, segments, language: str, config: dict, data_dir) -> list:
+def find_clips(choice: dict, *, video, segments, language: str, config: dict, data_dir,
+               said: list | None = None) -> list:
     """Ask the job's plugin for the video's moments, as ClipCandidates.
 
     A plugin that also says what happens in the moments it finds (outputs
     `ranges` and `context`) is asked to find and understand: its notes are
     checked and cleaned as they are read, and each clip keeps them as
     `plugin_notes`.
+
+    What it says about the run itself (`notes` of its answer) goes to the job
+    log, and into `said` when that is a list: [{"plugin", "text"}].
 
     Raises PluginError with a message for the user when the plugin can't run
     or gives no valid answer, and core.cancel.CancelledError when the job is
@@ -382,6 +386,8 @@ def find_clips(choice: dict, *, video, segments, language: str, config: dict, da
         raise PluginError(f"{plugin.name} gave an answer Clips Kitty can't use: {e}") from e
     if result.get("notes"):
         print(f"      [{plugin.id}] {result['notes']}")
+        if said is not None:
+            said.append({"plugin": plugin.name, "text": " ".join(result["notes"].split())[:600]})
     progress.emit(stage="analyze", video_id=video.video_id, fraction=1.0,
                   message=f"{plugin.name} found {len(result['ranges'])} moment(s)")
     return to_candidates(plugin, result["ranges"], notes="understand" in (steps or ()))

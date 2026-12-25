@@ -547,6 +547,7 @@ def process_video(url: str, config: dict, db: StateDB, force: bool = False) -> l
         from plugins import steps as plugin_steps
 
         find_config = plugin_steps.shortlist_config(config)
+    said: list = []         # what a plugin that finds the moments says about its run
     if whole:
         intent, rejections = None, []
         candidates = [ClipCandidate(0.0, video.duration, 100, hook=video.title,
@@ -559,7 +560,7 @@ def process_video(url: str, config: dict, db: StateDB, force: bool = False) -> l
         intent, rejections = None, []
         candidates = plugin_runner.find_clips(
             config["clips"]["pipeline"], video=video, segments=segments, language=content_lang,
-            config=find_config, data_dir=data_dir,
+            config=find_config, data_dir=data_dir, said=said,
         )
         if gaming_detector:
             candidates, rejections = gaming_plugins.review(
@@ -621,6 +622,9 @@ def process_video(url: str, config: dict, db: StateDB, force: bool = False) -> l
     if step_report:
         # Each Understand, Rate and Suggest edits plugin's run: what it did, or why it was skipped.
         outcome["steps"] = step_report
+    if said and not outcome["candidates"]:
+        # Why the plugin found nothing ("the score is too small to read"), for the video's page.
+        outcome["said"] = said
     db.set_outcome(video.video_id, outcome)
 
     if not candidates:

@@ -496,6 +496,7 @@ def test_the_rate_and_understand_switch_reads_as_designed():
     assert "t('Marketplace plugins on this video')" in note
     explained = (UI / "components" / "NoClipsExplanation.tsx").read_text(encoding="utf-8")
     assert "t('Lower the minimum score, or turn off Rate & understand for this video.')" in explained
+    assert "{outcome?.said?.map(({ plugin, text }) => (" in explained       # why a plugin found nothing, in its words
 
 
 def test_gaming_step_choices_are_only_offered_in_gaming(tmp_path):

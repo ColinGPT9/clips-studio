@@ -126,7 +126,7 @@ A plugin does not have to be Python: `run.command` can start a program shipped i
 ```json
 {"plugin_api": 1,
  "ranges": [{"start": 12.0, "end": 41.5, "score": 87, "label": "goal", "title": "...", "reason": "..."}],
- "notes": "optional, shown in the job log"}
+ "notes": "optional, shown in the job log, and on the video's page when there are no ranges"}
 ```
 
 At most 200 ranges; `0 <= start < end`; `score` 0-100 or left out; `label` up to 64 characters, `title` 200, `reason` 500, `notes` 4000.
@@ -150,7 +150,7 @@ A plugin whose manifest uses the words `moments`, `ratings` or `context` also fi
 
 **Secrets.** A setting of `type: secret` is stored in Clips Kitty's secrets store (`core/secrets.py`: encrypted with Windows DPAPI under the user's account; on other systems a file only the user can read) and reaches only your process, only in its environment, never in a file. Secrets are not isolated between plugins: any program running as the user, including another plugin, can read the same store.
 
-**Optional run capabilities.** After filtering inherited variables, the engine supplies `CLIPS_KITTY_PLUGIN_DEADLINE_MONOTONIC`: its actual deadline in seconds on this PC's monotonic clock. Compare it with `time.monotonic()` and leave time to write results. It also supplies `CLIPS_KITTY_PLUGIN_CACHE_DIR` when writable, under this app's `plugins/cache/<publisher>/<name>` data directory. Cache only validated results with source, model, settings and schema/version keys; do not write persistent state into installed plugin files. Cache directories are shared by versions of the same plugin, not different app data directories. Older hosts, standalone SDK runs, or unavailable storage may omit these capabilities; use bounded fallback work without persistent caching. The host still enforces the process timeout.
+**Optional run capabilities.** After filtering inherited variables, the engine supplies `CLIPS_KITTY_PLUGIN_DEADLINE_MONOTONIC`: its actual deadline in seconds on this PC's monotonic clock. Compare it with `time.monotonic()` and leave time to write results. It also supplies `CLIPS_KITTY_PLUGIN_CACHE_DIR` when writable, under this app's `plugins/cache/<publisher>/<name>` data directory. Cache only validated results with source, model, settings and schema/version keys; do not write persistent state into installed plugin files. Cache directories are shared by versions of the same plugin, not different app data directories. The SDK's `run` and `testing.run_plugin` supply the deadline too since SDK 1.4.0, but no cache directory. Older hosts, or unavailable storage, may omit both; use bounded fallback work without persistent caching. The host still enforces the process timeout.
 
 ## How your answer becomes clips
 

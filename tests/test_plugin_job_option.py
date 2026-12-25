@@ -743,6 +743,22 @@ def test_a_job_with_a_pipeline_asks_the_plugin_instead(pipeline_run, tmp_path):
     assert Path(kwargs["data_dir"]) == tmp_path / "data"
 
 
+def test_a_plugin_that_found_nothing_says_why_on_the_videos_page(pipeline_run, monkeypatch, db):
+    why, found = {"plugin": "Echo", "text": "The score is too small to read."}, []
+
+    def says(choice, *, said, **_kwargs):
+        said.append(why)
+        return list(found)
+
+    monkeypatch.setattr("plugins.runner.find_clips", says)
+    out, _ = pipeline_run(pipeline={"id": "fixture-dev/echo"})
+    assert out == [] and db.get_outcome("vid001")["said"] == [why]
+    found += _moments()         # with clips there is nothing to explain
+    pipeline_run(pipeline={"id": "fixture-dev/echo"})
+    outcome = db.get_outcome("vid001")
+    assert outcome["candidates"] == 2 and "said" not in outcome
+
+
 def test_a_gaming_layout_beside_a_pipeline_skips_gaming_scoring(pipeline_run):
     _out, calls = pipeline_run(gaming=True, pipeline={"id": "fixture-dev/echo"})
     assert "plugin" in calls and "gaming_inputs" not in calls and "find_clips" not in calls

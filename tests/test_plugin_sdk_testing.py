@@ -118,6 +118,7 @@ run(main)
 
 # Fails in the way its `how` setting says.
 FAILING_MAIN = '''\
+import os
 import time
 
 from clipskitty_sdk import run
@@ -136,6 +137,8 @@ def main(job):
         time.sleep(60)
     if how == "crash":
         raise SystemExit(3)
+    if how == "left":
+        job.fail(str(float(os.environ["CLIPS_KITTY_PLUGIN_DEADLINE_MONOTONIC"]) - time.monotonic()))
 
 
 run(main)
@@ -143,7 +146,7 @@ run(main)
 
 FAILING_SETTINGS = """\
 settings:
-  how: {type: choice, options: [fail, slip, quiet, slow, crash], default: fail, title: How it fails}
+  how: {type: choice, options: [fail, slip, quiet, slow, crash, left], default: fail, title: How it fails}
 """
 
 BANNER_SETTINGS = """\
@@ -426,6 +429,8 @@ def test_run_plugin_reports_the_plugins_error_in_words(tmp_path):
 
     slow = run("slow", timeout=1)
     assert (slow.ok, slow.error) == (False, "it ran past the 1 second timeout")
+    # It can tell how long it has, as in Clips Kitty.
+    assert 30 < float(run("left", timeout=90).error) <= 90
 
 
 def test_run_plugin_refuses_a_manifest_the_app_would(tmp_path):
