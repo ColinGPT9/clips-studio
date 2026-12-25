@@ -34,6 +34,7 @@ so transcription can name DirectMLError without touching ONNX Runtime.
 from __future__ import annotations
 
 import threading
+import traceback
 from collections import deque
 
 PROVIDER = "DmlExecutionProvider"
@@ -82,10 +83,14 @@ class _Turns:
             raise
         return self
 
-    def __exit__(self, *_exc):
+    def __exit__(self, *exc):
         if self._depth > 1:
             self._leave()
             return False
+        if exc and exc[2] is not None:
+            # A step that failed: the error keeps the step's own tensors until
+            # somebody has dealt with it, long after this turn.
+            traceback.clear_frames(exc[2])
         while True:
             _free_dropped()
             self._leave()
