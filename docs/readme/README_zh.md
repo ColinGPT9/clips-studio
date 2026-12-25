@@ -49,7 +49,7 @@
 
 **把长直播和长视频变成可以直接发布的 Shorts、Reels 和 TikTok，全程在你自己的电脑上完成。** Clips Kitty 是一款面向创作者的免费开源 AI 片段生成器和视频编辑器：粘贴一个 YouTube、Twitch 或 Kick 链接，它就会找出最精彩的时刻，裁成 9:16 并让说话的人保持居中，烧录逐词同步的字幕，还会写好标题、简介和话题标签。
 
-默认不使用云端 AI。没有订阅。没有按片段收费。你的素材永远不会离开你的电脑，除非你让它把片段发布到你自己的 YouTube 频道。
+默认不使用云端 AI。没有订阅。没有按片段收费。你的素材会一直留在你的电脑上，除非你发布片段，或者开启了会把素材发送出去的功能。
 
 本地优先，需要时再用云端：如果你的电脑太旧，跑不动 AI，可以改由云服务商来运行，费用记在你自己的账户上。**推荐的云端方案是 OpenRouter**：用你的 OpenRouter 账户登录（OAuth，不用复制密钥），即可使用众多模型（Claude、GPT、Gemini、Muse Spark 等）。在我的测试中，一段 2 小时的视频在 OpenRouter 上花了大约 11 美分，由 Gemma（Gemma 4 26B-A4B）挑选片段、Whisper（large-v3-turbo）负责转写；你实际要付多少，取决于你选的模型和视频的长度。OpenAI、Claude、Gemini、xAI、Meta、DeepSeek 和 Qwen 也可以直接使用，用的是你自己的 API 密钥。参见 [docs/AI-BACKENDS.md](../../docs/AI-BACKENDS.md)。
 
@@ -156,7 +156,7 @@ flowchart TD
     P["发布<br/>YouTube、TikTok、Instagram：立即、定时，<br/>或对监视的频道全自动发布"]
 ```
 
-**除非你另作选择，每个阶段都在你的电脑上运行。** 例外是：用你的账户登录的 OpenRouter（用于 AI 或转写），以及发布（只上传你发送的片段）。除此之外，正常运行中唯一会访问网络的，就是下载源视频。
+**除非你另作选择，每个阶段都在你的电脑上运行。** 例外是：通过你自己的账户使用 OpenRouter 或其他 AI 服务商（用于 AI、转写或语音），以及发布（只上传你发送的片段）。除此之外，正常运行中会访问网络的，只有下载源视频和它的聊天记录（如果有的话）。
 
 <a id="the-stages-in-detail"></a>
 
@@ -201,7 +201,7 @@ flowchart TD
 - **AI 生成标题、简介和话题标签**，导出前都可以编辑。
 - **Creator Profiles（创作者档案）**：应用会随着时间了解每位创作者，从而更好地挑选片段、起标题。所有内容都留在你的电脑上，你可以查看、更正或清除。
 - **多语言发布**：19 种语言，烧录之前可以先审阅。
-- **AI 配音**：本地文字转语音，每种语言都能试听声音。
+- **AI 配音**：本地文字转语音，声音可以先试听。日语、韩语、泰语和菲律宾语需要用你自己的语音应用，或者在线声音。
 - **旁白**：在编辑器里输入脚本，应用就会把它念出来，配在你的片段里，字幕也会和念出的每个词对上。内置的声音免费，在你的电脑上运行。你自己的 Voicebox 或 VoiceStudio 也能用；用你自己的密钥，还可以使用 ElevenLabs 和 OpenRouter 的声音。
 - **长视频导出**：16:9 片段、集锦，或去除重复内容的直播剪辑版。集锦的简介带有**章节时间戳**，观众可以在 YouTube 上在各个时刻之间跳转。
 - **水印和品牌配置**：按创作者设置的默认值会自动应用。
@@ -269,7 +269,7 @@ flowchart TD
 
 它唯一不包含的是语言模型本身，因为这些模型附带的许可证必须由下载者本人接受，不能由别人代为接受。安装向导会自动开始下载，按你的显卡选择合适的大小，并显示进度条。所以就是：一次下载，一次双击，一个进度条。之后它就可以离线运行。
 
-> 第一次运行时，Windows 会警告该应用未签名。点击*更多信息 → 仍要运行*即可。签名证书已经在计划之中。
+> 第一次运行时，Windows 会警告该应用未签名。点击*更多信息 → 仍要运行*即可。Microsoft Store 版本已签名，不会出现这个警告。
 
 <a id="from-source"></a>
 
@@ -288,6 +288,14 @@ py -m pip install torch==2.13.0 torchvision==0.28.0 --index-url https://download
 py -m pip install -r requirements.txt
 py scripts/fetch_ffmpeg.py        # FFmpeg 8.1.2，如果你的是 5.1 或更新版本就不需要
 py scripts/fetch_editor.py        # Clips Kitty 里的编辑器，约 165 MB
+# 安装程序里也带有这些。少了哪一个，应用照样能运行，只是没有对应的功能：
+py scripts/fetch_asd_model.py         # 让画面跟着正在说话的人，63 MB
+py scripts/fetch_kokoro.py            # 配音和旁白用的内置声音，354 MB
+py scripts/fetch_hyperframes.py       # 动画；需要 Node 22.19 或更新版本
+py scripts/fetch_voice_model.py       # 让第二位说话人的字幕有自己的颜色
+py scripts/fetch_panns.py             # 听出游戏里的声音，比如枪声
+py scripts/fetch_basketball_model.py  # 在篮球视频里找到球
+py scripts/fetch_quickjs.py           # 只有 YouTube cookies 设置才用得到，2 MB
 
 cd ui
 npm install
@@ -412,6 +420,8 @@ Clips Kitty 每天都在这台机器上开发和测试，所以如果你想对�
 
 英语 · 西班牙语 · 葡萄牙语（巴西） · 法语 · 德语 · 印地语 · 印度尼西亚语 · 日语 · 俄语 · 阿拉伯语 · 中文（简体） · 越南语 · 菲律宾语 · 土耳其语 · 乌尔都语 · 孟加拉语 · 泰语 · 韩语 · 意大利语
 
+日语、韩语、泰语和菲律宾语的配音，需要用你自己的语音应用或在线声音：内置的声音不会说这几种语言。
+
 添加一种语言，只需在 `multilingual/languages.py` 中加一行，再在 `ui/src/renderer/src/locales/` 中加一个语言文件。翻译器和字幕写入器与具体语言无关。
 
 <a id="help-wanted-the-maintainer-only-speaks-english"></a>
@@ -482,7 +492,7 @@ Shorts 不需要任何特殊处理：没有单独的模式，也不需要 `#Shor
 
 ## 一次发布到所有平台
 
-同样默认关闭。在 **Settings → Publish through WoopSocial**（设置 → 通过 WoopSocial 发布）中开启后，在片段的 **Publish**（发布）窗口（在 Clips 页面或编辑器中）选择你的平台——或者点击 **Everywhere**（全部平台）——一次上传就会同时发到 YouTube、TikTok、Instagram、Facebook、X、Threads、LinkedIn、Pinterest 和 Bluesky。Clips 页面中的 **Publish all**（全部发布）可以处理一整批，并且会错开时间，免得十几个片段在同一秒发出去。
+同样默认关闭。在 **Settings → Publish through WoopSocial**（设置 → 通过 WoopSocial 发布）中开启后，在片段的 **Publish**（发布）窗口（在 Clips 页面或编辑器中）选择你的平台，一次上传就会同时发到 YouTube、TikTok、Instagram、Facebook、X、Threads、LinkedIn 和 Pinterest。要发到 Bluesky，需要用下面介绍的 Upload-Post。Clips 页面中的 **Publish all**（全部发布）可以处理一整批，并且会错开时间，免得十几个片段在同一秒发出去。
 
 这项功能**不是本地的**。片段及其信息会发送到一个发布服务，由它负责投递，并保管与你社交账户的连接，所以 Clips Kitty 从不索要任何社交平台的密码。应用的其他部分仍然在你的电脑上运行。
 
@@ -691,7 +701,7 @@ gemini extensions install https://github.com/ColinGPT9/clips-studio
 - **[docs/MSSTORE.md](../../docs/MSSTORE.md)**：Microsoft Store 安装包，从创建开发者账户一直到认证
 - **[packaging/winget/](../../packaging/winget/)**：winget 清单，指向上面的安装程序
 - **[docs/DOCKER.md](../../docs/DOCKER.md)**：不用自己安装 Python、FFmpeg 和 PyTorch 就能运行引擎
-- **[隐私](https://colingpt9.github.io/clips-studio/privacy.html)**：应用存储什么，以及什么可能离开你的机器（简短回答：什么都不会，除非你提交错误报告）
+- **[隐私](https://colingpt9.github.io/clips-studio/privacy.html)**：应用存储什么，以及什么可能离开你的机器（简短回答：关于你的信息都不会；你的片段只有在你发布它们，或者开启了会发送它们的功能时才会离开）
 
 <a id="changelog-known-issues-roadmap"></a>
 

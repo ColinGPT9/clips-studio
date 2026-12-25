@@ -60,8 +60,8 @@ und Videoeditor für Creator: Füge einen Link von YouTube, Twitch oder Kick ein
 die besten Momente, schneidet sie auf 9:16 zu und hält dabei die sprechende Person in der Mitte,
 brennt wortgenaue Untertitel ein und schreibt Titel, Beschreibungen und Hashtags.
 
-Standardmäßig keine Cloud-KI. Kein Abo. Keine Gebühren pro Clip. Dein Material verlässt
-deinen Computer nie, außer du lässt einen Clip auf deinem eigenen YouTube-Kanal veröffentlichen.
+Standardmäßig keine Cloud-KI. Kein Abo. Keine Gebühren pro Clip. Dein Material bleibt auf
+deinem Computer, bis du einen Clip veröffentlichst oder etwas einschaltest, das es verschickt.
 
 Lokal zuerst, Cloud, wenn du sie brauchst: Ist dein PC zu alt für die KI, übernimmt
 ein Cloud-Anbieter, abgerechnet über dein eigenes Konto.
@@ -204,10 +204,11 @@ flowchart TD
     P["Veröffentlichen<br/>YouTube, TikTok, Instagram: sofort, nach Zeitplan<br/>oder automatisch für einen beobachteten Kanal"]
 ```
 
-**Jede Stufe läuft auf deinem Computer, außer du entscheidest dich anders:** für OpenRouter,
-angemeldet mit deinem Konto, für die KI oder die Transkription, und fürs Veröffentlichen, bei dem nur
-die Clips hochgeladen werden, die du abschickst. Ansonsten ist das Einzige, was bei einem normalen
-Durchlauf das Netzwerk nutzt, der Download des Quellvideos.
+**Jede Stufe läuft auf deinem Computer, außer du entscheidest dich anders:** für OpenRouter oder
+einen anderen KI-Anbieter, über dein eigenes Konto, für die KI, die Transkription oder die Stimmen,
+und fürs Veröffentlichen, bei dem nur die Clips hochgeladen werden, die du abschickst. Ansonsten
+nutzt ein normaler Durchlauf das Netzwerk nur, um das Quellvideo herunterzuladen und, falls es
+einen gibt, den Chat dazu.
 
 <a id="the-stages-in-detail"></a>
 
@@ -316,7 +317,8 @@ erkannt, mit CPU als Rückfall) und das LLM auf der GPU über Ollama.
 - **Creator-Profile**: Die App lernt jeden Creator mit der Zeit kennen, um Clips besser auszuwählen
   und zu betiteln. Alles bleibt auf deinem Computer, und du kannst es einsehen, korrigieren oder löschen.
 - **Mehrsprachiges Veröffentlichen**: 19 Sprachen, mit Prüfung, bevor irgendetwas eingebrannt wird.
-- **KI-Synchronisation**: lokale Sprachsynthese, bei der du die Stimmen pro Sprache vorab anhören kannst.
+- **KI-Synchronisation**: lokale Sprachsynthese mit Stimmen, die du vorher anhören kannst. Für
+  Japanisch, Koreanisch, Thai und Filipino brauchst du eine eigene Stimmen-App oder eine Online-Stimme.
 - **Voice-over**: Tipp im Editor ein Skript ein, und es wird zu deinem Clip gesprochen, mit
   Untertiteln, die genau auf die Wörter getimt sind. Die eingebaute Stimme ist kostenlos und läuft auf
   deinem PC. Dein eigenes Voicebox oder VoiceStudio funktioniert auch, ebenso Stimmen von ElevenLabs
@@ -426,7 +428,8 @@ wählt die Größe, die zu deiner Grafikkarte passt, und zeigt einen Fortschritt
 ein Doppelklick, ein Fortschrittsbalken. Danach läuft es offline.
 
 > Windows warnt beim ersten Start, dass die App nicht signiert ist. Klick auf
-> *Weitere Informationen → Trotzdem ausführen*. Ein Signaturzertifikat steht auf der Liste.
+> *Weitere Informationen → Trotzdem ausführen*. Die Version aus dem Microsoft Store ist signiert und
+> zeigt keine Warnung.
 
 <a id="from-source"></a>
 
@@ -445,6 +448,14 @@ py -m pip install torch==2.13.0 torchvision==0.28.0 --index-url https://download
 py -m pip install -r requirements.txt
 py scripts/fetch_ffmpeg.py        # FFmpeg 8.1.2, außer deins ist 5.1 oder neuer
 py scripts/fetch_editor.py        # der Editor in Clips Kitty, etwa 165 MB
+# Der Installer bringt auch das hier mit. Fehlt etwas davon, läuft die App, nur ohne diese Funktion:
+py scripts/fetch_asd_model.py         # folgt der Person, die gerade spricht, 63 MB
+py scripts/fetch_kokoro.py            # die eingebaute Stimme für Synchronisation und Voice-over, 354 MB
+py scripts/fetch_hyperframes.py       # Animationen; braucht Node 22.19 oder neuer
+py scripts/fetch_voice_model.py       # Untertitel einer zweiten Person in eigener Farbe
+py scripts/fetch_panns.py             # hört Spielgeräusche, zum Beispiel Schüsse
+py scripts/fetch_basketball_model.py  # findet beim Basketball den Ball
+py scripts/fetch_quickjs.py           # nur für die Einstellung mit den YouTube-Cookies, 2 MB
 
 cd ui
 npm install
@@ -602,6 +613,9 @@ Englisch · Spanisch · Portugiesisch (brasilianisch) · Französisch · Deutsch
 Japanisch · Russisch · Arabisch · Chinesisch (vereinfacht) · Vietnamesisch · Filipino · Türkisch ·
 Urdu · Bengalisch · Thai · Koreanisch · Italienisch
 
+Um auf Japanisch, Koreanisch, Thai oder Filipino zu synchronisieren, brauchst du eine eigene
+Stimmen-App oder eine Online-Stimme: Die eingebauten Stimmen sprechen diese Sprachen nicht.
+
 Eine Sprache hinzuzufügen heißt: eine Zeile in `multilingual/languages.py` plus eine Locale-Datei in
 `ui/src/renderer/src/locales/`. Übersetzer und Untertitel-Writer sind
 sprachunabhängig.
@@ -730,9 +744,9 @@ stuft ein Video anhand seines Formats und seiner Länge von selbst als Short ein
 Ebenfalls standardmäßig aus. Schalte es unter **Settings → Publish through WoopSocial**
 (Einstellungen → Über WoopSocial veröffentlichen) ein, und im **Publish**-Fenster
 (Veröffentlichen) eines Clips (auf der Seite Clips oder im Editor) wählst du deine
-Plattformen aus – oder drückst auf **Everywhere** (Überall) –, und ein einziger Upload geht
-gleichzeitig an YouTube, TikTok, Instagram, Facebook, X, Threads, LinkedIn, Pinterest und
-Bluesky. **Publish all** (Alle veröffentlichen) auf der Seite Clips erledigt einen ganzen
+Plattformen aus, und ein einziger Upload geht gleichzeitig an YouTube, TikTok, Instagram,
+Facebook, X, Threads, LinkedIn und Pinterest. Für Bluesky brauchst du Upload-Post, siehe unten.
+**Publish all** (Alle veröffentlichen) auf der Seite Clips erledigt einen ganzen
 Stapel, zeitlich verteilt, damit nicht ein Dutzend Clips in derselben Sekunde landen.
 
 Das hier ist **nicht lokal**. Der Clip und seine Angaben werden an einen Veröffentlichungsdienst
@@ -1052,8 +1066,8 @@ Dokumentation zu Paketierung und Release:
 - **[docs/DOCKER.md](../../docs/DOCKER.md)**: die Engine betreiben, ohne Python,
   FFmpeg und PyTorch selbst zu installieren
 - **[PRIVACY](https://colingpt9.github.io/clips-studio/privacy.html)**: was die
-  App speichert und was deinen Rechner verlassen kann (kurze Antwort: nichts, außer du
-  schickst einen Fehlerbericht)
+  App speichert und was deinen Rechner verlassen kann (kurze Antwort: nichts über dich, und
+  deine Clips nur, wenn du sie veröffentlichst oder etwas einschaltest, das sie verschickt)
 
 <a id="changelog-known-issues-roadmap"></a>
 

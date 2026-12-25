@@ -62,8 +62,8 @@ o Kick y encuentra los mejores momentos, los recorta a 9:16 con la persona que h
 siempre centrada, les incrusta subtítulos sincronizados palabra por palabra y escribe
 títulos, descripciones y hashtags.
 
-Sin IA en la nube por defecto. Sin suscripción. Sin pagar por clip. Tu material nunca
-sale de tu computadora, a menos que le pidas publicar un clip en tu propio canal de YouTube.
+Sin IA en la nube por defecto. Sin suscripción. Sin pagar por clip. Tu material se queda en tu
+computadora hasta que publiques un clip o actives algo que lo envíe.
 
 Primero lo local, la nube cuando la necesites: si tu PC es demasiado vieja para ejecutar
 la IA, un proveedor en la nube la ejecuta por ti, con cargo a tu propia cuenta.
@@ -209,10 +209,10 @@ flowchart TD
     P["Publicación<br/>YouTube, TikTok, Instagram: ahora, programada<br/>o automática para un canal vigilado"]
 ```
 
-**Cada etapa se ejecuta en tu computadora, a menos que elijas otra cosa:** OpenRouter, con
-tu cuenta, para la IA o la transcripción, y la publicación, que solo sube los clips que tú
-envías. Fuera de eso, lo único que toca la red en una ejecución normal es la descarga del
-video original.
+**Cada etapa se ejecuta en tu computadora, a menos que elijas otra cosa:** OpenRouter u otro
+proveedor de IA, con tu propia cuenta, para la IA, la transcripción o las voces, y la
+publicación, que solo sube los clips que tú envías. Fuera de eso, lo único que toca la red en
+una ejecución normal es la descarga del video original y, si lo tiene, de su chat.
 
 <a id="the-stages-in-detail"></a>
 
@@ -330,7 +330,8 @@ DirectML en las de AMD e Intel, codificación de video por hardware mediante NVE
   titular mejor los clips. Todo se queda en tu computadora, y puedes revisarlo, corregirlo o
   borrarlo.
 - **Publicación multilingüe**: 19 idiomas, con revisión antes de incrustar nada.
-- **Doblaje con IA**: texto a voz local, con voces que puedes escuchar en cada idioma.
+- **Doblaje con IA**: texto a voz local, con voces que puedes escuchar antes. Para japonés,
+  coreano, tailandés y filipino necesitas tu propia app de voces o una voz en línea.
 - **Voz en off**: escribe un guion en el editor y se lee en voz alta sobre tu clip, con
   subtítulos sincronizados con las palabras. La voz integrada es gratis y funciona en tu PC. También
   puedes usar tu propio Voicebox o VoiceStudio, y las voces de ElevenLabs y OpenRouter con tu
@@ -444,8 +445,8 @@ solo, elige el tamaño adecuado para tu tarjeta gráfica y muestra una barra de 
 Es decir: una descarga, un doble clic, una barra de progreso. Después funciona sin conexión.
 
 > Windows te advertirá que la app no está firmada la primera vez que la ejecutes. Haz clic
-> en *Más información → Ejecutar de todas formas*. Un certificado de firma está en la lista
-> de pendientes.
+> en *Más información → Ejecutar de todas formas*. La versión de Microsoft Store está firmada y
+> no muestra ninguna advertencia.
 
 <a id="from-source"></a>
 
@@ -464,6 +465,14 @@ py -m pip install torch==2.13.0 torchvision==0.28.0 --index-url https://download
 py -m pip install -r requirements.txt
 py scripts/fetch_ffmpeg.py        # FFmpeg 8.1.2, salvo que el tuyo sea 5.1 o más nuevo
 py scripts/fetch_editor.py        # el editor de Clips Kitty, unos 165 MB
+# El instalador también trae todo esto. Si falta algo, la app funciona, pero sin lo que hace esa parte:
+py scripts/fetch_asd_model.py         # sigue a la persona que está hablando, 63 MB
+py scripts/fetch_kokoro.py            # la voz integrada para doblajes y voz en off, 354 MB
+py scripts/fetch_hyperframes.py       # animaciones; necesita Node 22.19 o más nuevo
+py scripts/fetch_voice_model.py       # los subtítulos de una segunda persona en su propio color
+py scripts/fetch_panns.py             # oye los sonidos del juego, como los disparos
+py scripts/fetch_basketball_model.py  # encuentra el balón en el básquetbol
+py scripts/fetch_quickjs.py           # solo para la opción de cookies de YouTube, 2 MB
 
 cd ui
 npm install
@@ -622,6 +631,9 @@ Inglés · Español · Portugués (Brasil) · Francés · Alemán · Hindi · In
 Japonés · Ruso · Árabe · Chino (simplificado) · Vietnamita · Filipino · Turco ·
 Urdu · Bengalí · Tailandés · Coreano · Italiano
 
+Para doblar al japonés, coreano, tailandés o filipino necesitas tu propia app de voces o una voz
+en línea: las voces integradas no hablan esos idiomas.
+
 Agregar un idioma es una fila en `multilingual/languages.py` más un archivo de idioma en
 `ui/src/renderer/src/locales/`. El traductor y el generador de subtítulos son
 independientes del idioma.
@@ -752,9 +764,9 @@ clasifica un video como Short por sí solo, según su forma y su duración.
 
 También desactivado por defecto. Actívalo en **Settings → Publish through WoopSocial**
 (Configuración → Publicar a través de WoopSocial) y, en la ventana **Publish** (Publicar) de
-cada clip (en la página Clips o en el editor), elige tus plataformas —o pulsa **Everywhere**
-(En todas)— y una sola subida llega a YouTube, TikTok, Instagram, Facebook, X, Threads,
-LinkedIn, Pinterest y Bluesky a la vez. **Publish all** (Publicar todo) en la página Clips
+cada clip (en la página Clips o en el editor), elige tus plataformas y una sola subida llega a
+YouTube, TikTok, Instagram, Facebook, X, Threads, LinkedIn y Pinterest a la vez. Para Bluesky
+necesitas Upload-Post, que se explica más abajo. **Publish all** (Publicar todo) en la página Clips
 publica un lote completo, espaciado para que una docena de clips no caigan en el mismo
 segundo.
 
@@ -1078,8 +1090,8 @@ Documentación de empaquetado y publicación de versiones:
 - **[docs/DOCKER.md](../../docs/DOCKER.md)**: ejecutar el motor sin instalar tú mismo
   Python, FFmpeg y PyTorch
 - **[PRIVACY](https://colingpt9.github.io/clips-studio/privacy.html)**: qué guarda la app y
-  qué puede salir de tu máquina (respuesta corta: nada, a menos que envíes un reporte de
-  errores)
+  qué puede salir de tu máquina (respuesta corta: nada sobre ti, y tus clips solo cuando los
+  publicas o activas algo que los envía)
 
 <a id="changelog-known-issues-roadmap"></a>
 

@@ -60,8 +60,8 @@ gratis dan open source untuk kreator: tempel tautan YouTube, Twitch, atau Kick, 
 menemukan momen terbaik, memotongnya ke 9:16 dengan pembicara tetap di tengah, menanamkan
 caption yang sinkron per kata, serta menulis judul, deskripsi, dan tagar.
 
-Tanpa AI cloud secara bawaan. Tanpa langganan. Tanpa biaya per klip. Rekamanmu tidak pernah
-meninggalkan komputermu, kecuali kamu memintanya memublikasikan klip ke channel YouTube milikmu sendiri.
+Tanpa AI cloud secara bawaan. Tanpa langganan. Tanpa biaya per klip. Rekamanmu tetap di
+komputermu sampai kamu memublikasikan klip atau menyalakan sesuatu yang mengirimkannya.
 
 Lokal dulu, cloud saat kamu membutuhkannya: kalau PC kamu terlalu lama untuk menjalankan AI, penyedia
 cloud yang menjalankannya, dan tagihannya masuk ke akunmu sendiri.
@@ -203,10 +203,10 @@ flowchart TD
     P["Publikasi<br/>YouTube, TikTok, Instagram: sekarang, terjadwal,<br/>atau otomatis untuk channel yang dipantau"]
 ```
 
-**Setiap tahap berjalan di komputermu kecuali kamu memilih sebaliknya:** OpenRouter, dengan masuk
-memakai akunmu, untuk AI atau transkripsi, serta publikasi, yang hanya mengunggah
-klip yang kamu kirim. Selain itu, satu-satunya hal yang menyentuh jaringan dalam proses normal adalah
-mengunduh video sumber.
+**Setiap tahap berjalan di komputermu kecuali kamu memilih sebaliknya:** OpenRouter atau penyedia
+AI lain, dengan akunmu sendiri, untuk AI, transkripsi, atau suara, serta publikasi, yang hanya
+mengunggah klip yang kamu kirim. Selain itu, satu-satunya hal yang menyentuh jaringan dalam proses
+normal adalah mengunduh video sumber dan chat-nya, kalau ada.
 
 <a id="the-stages-in-detail"></a>
 
@@ -313,7 +313,8 @@ otomatis, dengan CPU sebagai cadangan), dan LLM di GPU melalui Ollama.
 - **Profil Kreator**: aplikasi ini mempelajari setiap kreator dari waktu ke waktu agar makin pandai memilih dan memberi judul
   klip. Semuanya tetap di komputermu, dan kamu bisa memeriksa, mengoreksi, atau menghapusnya.
 - **Publikasi multibahasa**: 19 bahasa, dengan peninjauan sebelum apa pun ditanamkan.
-- **Dubbing AI**: text-to-speech lokal dengan audisi suara per bahasa.
+- **Dubbing AI**: text-to-speech lokal, dengan suara yang bisa kamu dengarkan dulu. Untuk bahasa
+  Jepang, Korea, Thai, dan Filipino, kamu perlu aplikasi suara milikmu sendiri atau suara online.
 - **Voice-over**: ketik naskah di editor, lalu naskah itu dibacakan di klipmu, dengan caption yang pas
   dengan kata-katanya. Suara bawaannya gratis dan berjalan di PC kamu. Voicebox atau VoiceStudio
   milikmu juga bisa dipakai, begitu pula suara ElevenLabs dan OpenRouter dengan kunci milikmu sendiri.
@@ -420,7 +421,7 @@ ukuran yang cocok untuk kartu grafismu, dan menampilkan bilah progres. Jadi: sat
 klik ganda, satu bilah progres. Setelah itu aplikasi berjalan secara offline.
 
 > Windows akan memperingatkan bahwa aplikasi ini belum ditandatangani saat pertama kali kamu menjalankannya. Klik
-> *More info → Run anyway* (Info selengkapnya → Tetap jalankan). Sertifikat penandatanganan sudah ada di daftar rencana.
+> *More info → Run anyway* (Info selengkapnya → Tetap jalankan). Versi Microsoft Store sudah ditandatangani dan tidak menampilkan peringatan.
 
 <a id="from-source"></a>
 
@@ -439,6 +440,14 @@ py -m pip install torch==2.13.0 torchvision==0.28.0 --index-url https://download
 py -m pip install -r requirements.txt
 py scripts/fetch_ffmpeg.py        # FFmpeg 8.1.2, kecuali punyamu sudah 5.1 atau lebih baru
 py scripts/fetch_editor.py        # editor di dalam Clips Kitty, sekitar 165 MB
+# Installer juga sudah membawa semua ini. Kalau ada yang kurang, aplikasi tetap jalan, tapi tanpa fungsinya:
+py scripts/fetch_asd_model.py         # mengikuti siapa pun yang sedang bicara, 63 MB
+py scripts/fetch_kokoro.py            # suara bawaan untuk dubbing dan voice-over, 354 MB
+py scripts/fetch_hyperframes.py       # animasi; perlu Node 22.19 atau lebih baru
+py scripts/fetch_voice_model.py       # caption pembicara kedua dengan warnanya sendiri
+py scripts/fetch_panns.py             # mendengar suara game, misalnya tembakan
+py scripts/fetch_basketball_model.py  # menemukan bola di basket
+py scripts/fetch_quickjs.py           # hanya untuk pengaturan cookie YouTube, 2 MB
 
 cd ui
 npm install
@@ -596,6 +605,9 @@ Inggris · Spanyol · Portugis (Brasil) · Prancis · Jerman · Hindi · Indones
 Jepang · Rusia · Arab · Mandarin (Sederhana) · Vietnam · Filipino · Turki ·
 Urdu · Bengali · Thai · Korea · Italia
 
+Dubbing ke bahasa Jepang, Korea, Thai, dan Filipino perlu aplikasi suara milikmu sendiri atau suara
+online: suara bawaannya tidak bisa berbicara dalam bahasa-bahasa itu.
+
 Menambahkan bahasa cukup dengan satu baris di `multilingual/languages.py` ditambah file locale di
 `ui/src/renderer/src/locales/`. Penerjemah dan penulis subtitle-nya
 tidak bergantung pada bahasa tertentu.
@@ -720,9 +732,9 @@ sendiri yang mengklasifikasikan video sebagai Short dari bentuk dan durasinya.
 ## Publikasikan ke semua platform sekaligus
 
 Juga nonaktif secara bawaan. Nyalakan di **Settings → Publish through WoopSocial** dan di
-jendela **Publish** sebuah klip (di halaman Clips atau di editor) pilih platformmu — atau
-tekan **Everywhere** (Di mana-mana) — dan satu unggahan dikirim ke YouTube, TikTok,
-Instagram, Facebook, X, Threads, LinkedIn, Pinterest, dan Bluesky sekaligus. **Publish all**
+jendela **Publish** sebuah klip (di halaman Clips atau di editor) pilih platformmu, lalu satu
+unggahan dikirim ke YouTube, TikTok, Instagram, Facebook, X, Threads, LinkedIn, dan Pinterest
+sekaligus. Untuk Bluesky, kamu perlu Upload-Post, yang dijelaskan di bawah. **Publish all**
 di halaman Clips memproses satu batch penuh, dengan jeda supaya selusin klip tidak terunggah
 pada detik yang sama.
 
@@ -1041,8 +1053,8 @@ Dokumentasi pengemasan dan rilis:
 - **[docs/DOCKER.md](../../docs/DOCKER.md)**: menjalankan engine tanpa perlu memasang sendiri
   Python, FFmpeg, dan PyTorch
 - **[PRIVASI](https://colingpt9.github.io/clips-studio/privacy.html)**: apa yang
-  disimpan aplikasi dan apa yang bisa keluar dari mesinmu (jawaban singkatnya: tidak ada, kecuali kamu
-  mengirim laporan bug)
+  disimpan aplikasi dan apa yang bisa keluar dari mesinmu (jawaban singkatnya: tidak ada apa pun tentang
+  dirimu, dan klipmu hanya kalau kamu memublikasikannya atau menyalakan sesuatu yang mengirimkannya)
 
 <a id="changelog-known-issues-roadmap"></a>
 

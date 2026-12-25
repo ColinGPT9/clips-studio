@@ -60,8 +60,8 @@ gratuito e open source per creator: incolla un link di YouTube, Twitch o Kick e 
 momenti migliori, li ritaglia in 9:16 tenendo al centro chi parla, imprime sottotitoli
 sincronizzati parola per parola e scrive titoli, descrizioni e hashtag.
 
-Nessuna IA cloud per impostazione predefinita. Nessun abbonamento. Nessuna tariffa per clip. Il tuo girato non lascia mai
-il tuo computer, a meno che tu non gli chieda di pubblicare una clip sul tuo canale YouTube.
+Nessuna IA cloud per impostazione predefinita. Nessun abbonamento. Nessuna tariffa per clip. Il tuo girato resta
+sul tuo computer finché non pubblichi una clip o non attivi qualcosa che lo invia.
 
 Prima in locale, cloud quando serve: se il tuo PC è troppo vecchio per far girare l'IA, la esegue
 un provider cloud, con l'addebito sul tuo account.
@@ -203,10 +203,10 @@ flowchart TD
     P["Pubblicazione<br/>YouTube, TikTok, Instagram: subito, in programmazione,<br/>o in automatico per un canale monitorato"]
 ```
 
-**Ogni fase gira sul tuo computer a meno che tu non scelga diversamente:** OpenRouter, con accesso
-tramite il tuo account, per l'IA o la trascrizione, e la pubblicazione, che carica solo le
-clip che invii. Per il resto, l'unica cosa che tocca la rete in un'esecuzione normale è
-il download del video di origine.
+**Ogni fase gira sul tuo computer a meno che tu non scelga diversamente:** OpenRouter o un altro
+provider di IA, con il tuo account, per l'IA, la trascrizione o le voci, e la pubblicazione, che
+carica solo le clip che invii. Per il resto, l'unica cosa che tocca la rete in un'esecuzione
+normale è il download del video di origine e, se c'è, della sua chat.
 
 <a id="the-stages-in-detail"></a>
 
@@ -313,7 +313,8 @@ automaticamente, con ripiego sulla CPU), e l'LLM su GPU tramite Ollama.
 - **Profili creator**: l'app impara a conoscere ogni creator nel tempo per scegliere e intitolare meglio
   le clip. Tutto resta sul tuo computer, e puoi esaminarlo, correggerlo o cancellarlo.
 - **Pubblicazione multilingue**: 19 lingue, con revisione prima che venga impresso qualsiasi cosa.
-- **Doppiaggio con IA**: sintesi vocale locale con ascolto delle voci in anteprima per ogni lingua.
+- **Doppiaggio con IA**: sintesi vocale locale, con voci che puoi ascoltare prima. Per giapponese,
+  coreano, thailandese e filippino ti serve una tua app di sintesi vocale o una voce online.
 - **Voce fuori campo**: scrivi un testo nell'editor e viene letto ad alta voce sulla tua clip, con i
   sottotitoli a tempo con le parole. La voce integrata è gratuita e gira sul tuo PC. Funzionano anche
   il tuo Voicebox o VoiceStudio, e le voci di ElevenLabs e OpenRouter con la tua chiave.
@@ -420,7 +421,7 @@ dimensione adatta alla tua scheda grafica e mostra una barra di avanzamento. Qui
 doppio clic, una barra di avanzamento. Dopodiché funziona offline.
 
 > La prima volta che lo avvii, Windows avviserà che l'app non è firmata. Fai clic su
-> *More info → Run anyway* (Ulteriori informazioni → Esegui comunque). Un certificato di firma è nella lista delle cose da fare.
+> *More info → Run anyway* (Ulteriori informazioni → Esegui comunque). La versione del Microsoft Store è firmata e non mostra alcun avviso.
 
 <a id="from-source"></a>
 
@@ -439,6 +440,14 @@ py -m pip install torch==2.13.0 torchvision==0.28.0 --index-url https://download
 py -m pip install -r requirements.txt
 py scripts/fetch_ffmpeg.py        # FFmpeg 8.1.2, a meno che il tuo sia 5.1 o più recente
 py scripts/fetch_editor.py        # l'editor dentro Clips Kitty, circa 165 MB
+# L'installer include anche questi. Se ne manca uno, l'app funziona, ma senza quello che fa:
+py scripts/fetch_asd_model.py         # segue chi sta parlando, 63 MB
+py scripts/fetch_kokoro.py            # la voce integrata per doppiaggi e voce fuori campo, 354 MB
+py scripts/fetch_hyperframes.py       # animazioni; serve Node 22.19 o più recente
+py scripts/fetch_voice_model.py       # i sottotitoli di una seconda persona in un colore tutto loro
+py scripts/fetch_panns.py             # sente i suoni del gioco, come gli spari
+py scripts/fetch_basketball_model.py  # trova il pallone nel basket
+py scripts/fetch_quickjs.py           # solo per l'impostazione dei cookie di YouTube, 2 MB
 
 cd ui
 npm install
@@ -596,6 +605,9 @@ Inglese · Spagnolo · Portoghese (brasiliano) · Francese · Tedesco · Hindi �
 Giapponese · Russo · Arabo · Cinese (semplificato) · Vietnamita · Filippino · Turco ·
 Urdu · Bengalese · Thailandese · Coreano · Italiano
 
+Per doppiare in giapponese, coreano, thailandese o filippino ti serve una tua app di sintesi
+vocale o una voce online: le voci integrate non parlano queste lingue.
+
 Aggiungere una lingua richiede una riga in `multilingual/languages.py` più un file di localizzazione in
 `ui/src/renderer/src/locales/`. Il traduttore e il generatore di sottotitoli sono
 indipendenti dalla lingua.
@@ -722,9 +734,9 @@ classifica da solo un video come Short in base al formato e alla durata.
 
 Anche questo è disattivato per impostazione predefinita. Attivalo in **Settings → Publish
 through WoopSocial** e nella finestra **Publish** di una clip (nella pagina Clips o
-nell'editor) scegli le tue piattaforme — oppure premi **Everywhere** (Ovunque) — e un unico
-caricamento arriva a YouTube, TikTok, Instagram, Facebook, X, Threads, LinkedIn, Pinterest e
-Bluesky insieme. **Publish all** nella pagina Clips gestisce un intero lotto, distanziando i
+nell'editor) scegli le tue piattaforme: un unico caricamento arriva a YouTube, TikTok, Instagram,
+Facebook, X, Threads, LinkedIn e Pinterest insieme. Per Bluesky serve Upload-Post, descritto più
+sotto. **Publish all** nella pagina Clips gestisce un intero lotto, distanziando i
 post così che una dozzina di clip non arrivi nello stesso secondo.
 
 Questa funzione **non è locale**. La clip e i suoi dettagli vengono inviati a un servizio
@@ -1044,8 +1056,8 @@ Documentazione su pacchetti e release:
 - **[docs/DOCKER.md](../../docs/DOCKER.md)**: eseguire il motore senza installare tu stesso
   Python, FFmpeg e PyTorch
 - **[PRIVACY](https://colingpt9.github.io/clips-studio/privacy.html)**: cosa
-  memorizza l'app e cosa può uscire dalla tua macchina (in breve: niente, a meno che tu
-  non invii una segnalazione di bug)
+  memorizza l'app e cosa può uscire dalla tua macchina (in breve: niente che riguardi te, e le
+  tue clip solo quando le pubblichi o attivi qualcosa che le invia)
 
 <a id="changelog-known-issues-roadmap"></a>
 

@@ -61,9 +61,9 @@ ya da Kick bağlantısı yapıştırın; en iyi anları bulur, konuşan kişiyi 
 olarak kırpar, kelimelerle senkronize altyazıları videoya gömer ve başlıkları,
 açıklamaları ve hashtag'leri yazar.
 
-Varsayılan olarak bulut yapay zekâsı yok. Abonelik yok. Klip başına ücret yok. Kendi
-YouTube kanalınıza bir klip yayınlamasını istemediğiniz sürece görüntüleriniz
-bilgisayarınızdan hiç çıkmaz.
+Varsayılan olarak bulut yapay zekâsı yok. Abonelik yok. Klip başına ücret yok. Siz bir klip
+yayınlayana ya da görüntülerinizi gönderen bir özelliği açana kadar görüntüleriniz
+bilgisayarınızda kalır.
 
 Önce yerel, gerektiğinde bulut: bilgisayarınız yapay zekâyı çalıştıramayacak kadar
 eskiyse, işi bir bulut sağlayıcısı üstlenir ve ücreti kendi hesabınıza yansır.
@@ -209,9 +209,10 @@ flowchart TD
 ```
 
 **Siz başka türlü seçmedikçe her aşama bilgisayarınızda çalışır:** istisnalar, yapay
-zekâ ya da transkripsiyon için hesabınızla giriş yaptığınız OpenRouter ve yalnızca
-gönderdiğiniz klipleri yükleyen yayınlama özelliğidir. Bunların dışında, normal bir
-çalıştırmada ağa dokunan tek şey kaynak videonun indirilmesidir.
+zekâ, transkripsiyon ya da sesler için kendi hesabınızla kullandığınız OpenRouter veya başka
+bir yapay zekâ sağlayıcısı ve yalnızca gönderdiğiniz klipleri yükleyen yayınlama
+özelliğidir. Bunların dışında, normal bir çalıştırmada ağa dokunan tek şey kaynak videonun
+ve varsa sohbetinin indirilmesidir.
 
 <a id="the-stages-in-detail"></a>
 
@@ -332,7 +333,8 @@ CPU yedeğiyle) ve Ollama üzerinden GPU'da çalışan LLM.
   klipleri daha iyi seçip daha iyi başlıklandırır. Her şey bilgisayarınızda kalır;
   inceleyebilir, düzeltebilir ya da silebilirsiniz.
 - **Çok dilli yayınlama**: 19 dil; videoya gömülmeden önce inceleme imkânıyla.
-- **Yapay zekâ dublajı**: her dil için sesleri önceden dinleyebileceğiniz yerel metin okuma.
+- **Yapay zekâ dublajı**: sesleri önceden dinleyebileceğiniz yerel metin okuma. Japonca,
+  Korece, Tayca ve Filipince için kendi ses uygulamanız ya da çevrimiçi bir ses gerekir.
 - **Seslendirme**: düzenleyicide bir metin yazın; metin klibinizde sesli okunur,
   altyazıları da kelimelerle senkronize olur. Yerleşik ses ücretsizdir ve
   bilgisayarınızda çalışır. Kendi Voicebox'ınız ya da VoiceStudio'nuz da olur; kendi
@@ -450,8 +452,8 @@ boyutu seçer ve bir ilerleme çubuğu gösterir. Yani: tek indirme, tek çift t
 ilerleme çubuğu. Sonrasında çevrimdışı çalışır.
 
 > Windows, uygulamayı ilk çalıştırdığınızda imzasız olduğu konusunda uyarır.
-> *Ek bilgi → Yine de çalıştır* (*More info → Run anyway*) seçeneğine tıklayın. İmzalama
-> sertifikası yapılacaklar listesinde.
+> *Ek bilgi → Yine de çalıştır* (*More info → Run anyway*) seçeneğine tıklayın. Microsoft
+> Store sürümü imzalıdır ve uyarı göstermez.
 
 <a id="from-source"></a>
 
@@ -470,6 +472,14 @@ py -m pip install torch==2.13.0 torchvision==0.28.0 --index-url https://download
 py -m pip install -r requirements.txt
 py scripts/fetch_ffmpeg.py        # FFmpeg 8.1.2, sizinki 5.1 veya daha yeni değilse
 py scripts/fetch_editor.py        # Clips Kitty'nin içindeki editör, yaklaşık 165 MB
+# Kurulum programında bunlar da var. Biri eksikse uygulama çalışır, yalnızca o parçanın yaptığı iş olmaz:
+py scripts/fetch_asd_model.py         # konuşan kişiyi takip eder, 63 MB
+py scripts/fetch_kokoro.py            # dublaj ve seslendirme için yerleşik ses, 354 MB
+py scripts/fetch_hyperframes.py       # animasyonlar; Node 22.19 veya daha yenisi gerekir
+py scripts/fetch_voice_model.py       # ikinci konuşmacının altyazıları kendi renginde
+py scripts/fetch_panns.py             # silah sesi gibi oyun seslerini duyar
+py scripts/fetch_basketball_model.py  # basketbolda topu bulur
+py scripts/fetch_quickjs.py           # yalnızca YouTube çerezleri ayarı için, 2 MB
 
 cd ui
 npm install
@@ -631,6 +641,9 @@ kullanabilirsiniz:
 Japonca · Rusça · Arapça · Çince (Basitleştirilmiş) · Vietnamca · Filipince · Türkçe ·
 Urduca · Bengalce · Tayca · Korece · İtalyanca
 
+Japonca, Korece, Tayca ve Filipince dublaj için kendi ses uygulamanız ya da çevrimiçi bir ses
+gerekir: yerleşik sesler bu dilleri konuşmaz.
+
 Dil eklemek, `multilingual/languages.py` içinde bir satır ve
 `ui/src/renderer/src/locales/` içinde bir yerel ayar dosyası demektir. Çevirmen ve altyazı
 yazıcı dilden bağımsızdır.
@@ -760,9 +773,9 @@ bir videoyu şekline ve uzunluğuna bakarak kendisi Short olarak sınıflandır�
 
 Bu da varsayılan olarak kapalıdır. **Settings → Publish through WoopSocial** (Ayarlar →
 WoopSocial üzerinden yayınla) bölümünden açtığınızda, bir klibin **Publish** (Yayınla)
-penceresinde (Clips sayfasında ya da düzenleyicide) platformlarınızı seçin — ya da
-**Everywhere** (Her yerde) düğmesine basın — ve tek bir yükleme YouTube, TikTok, Instagram,
-Facebook, X, Threads, LinkedIn, Pinterest ve Bluesky'a birlikte gider. Clips sayfasındaki
+penceresinde (Clips sayfasında ya da düzenleyicide) platformlarınızı seçin; tek bir yükleme
+YouTube, TikTok, Instagram, Facebook, X, Threads, LinkedIn ve Pinterest'e birlikte gider.
+Bluesky için aşağıda anlatılan Upload-Post gerekir. Clips sayfasındaki
 **Publish all** (Tümünü yayınla), bir düzine klip aynı saniyede düşmesin diye aralıklarla
 bütün bir grubu yayınlar.
 
@@ -1089,8 +1102,9 @@ Paketleme ve sürüm belgeleri:
 - **[docs/DOCKER.md](../../docs/DOCKER.md)**: Python, FFmpeg ve PyTorch'u kendiniz
   kurmadan motoru çalıştırma
 - **[PRIVACY](https://colingpt9.github.io/clips-studio/privacy.html)**: uygulamanın neleri
-  sakladığı ve makinenizden nelerin çıkabileceği (kısa cevap: bir hata bildirimi
-  göndermediğiniz sürece hiçbir şey)
+  sakladığı ve makinenizden nelerin çıkabileceği (kısa cevap: sizinle ilgili hiçbir şey;
+  klipleriniz ise yalnızca siz onları yayınladığınızda ya da onları gönderen bir özelliği
+  açtığınızda)
 
 <a id="changelog-known-issues-roadmap"></a>
 

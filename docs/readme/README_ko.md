@@ -49,7 +49,7 @@
 
 **긴 방송과 영상을 바로 올릴 수 있는 Shorts, Reels, TikTok 영상으로 바꿔 줍니다. 모든 작업이 내 컴퓨터에서 이루어집니다.** Clips Kitty는 크리에이터를 위한 무료 오픈 소스 AI 클립 생성기이자 동영상 편집기입니다. YouTube, Twitch, Kick 링크를 붙여 넣으면 가장 좋은 순간을 찾아내고, 말하는 사람을 가운데에 둔 채 9:16으로 잘라 내고, 단어 단위로 싱크된 자막을 영상에 입히고, 제목·설명·해시태그까지 작성합니다.
 
-기본적으로 클라우드 AI를 쓰지 않습니다. 구독도 없습니다. 클립당 요금도 없습니다. 내 YouTube 채널에 클립을 게시해 달라고 직접 요청하지 않는 한, 영상은 내 컴퓨터 밖으로 나가지 않습니다.
+기본적으로 클라우드 AI를 쓰지 않습니다. 구독도 없습니다. 클립당 요금도 없습니다. 클립을 게시하거나 영상을 보내는 기능을 켜기 전까지, 영상은 내 컴퓨터에만 있습니다.
 
 로컬이 우선이고, 필요할 때는 클라우드를 씁니다. PC가 너무 오래되어 AI를 돌릴 수 없다면 클라우드 제공업체가 대신 실행하고, 요금은 내 계정으로 청구됩니다. **추천하는 클라우드 경로는 OpenRouter입니다**. OpenRouter 계정으로 로그인하면(OAuth 방식이라 복사할 키가 없습니다) 여러 모델(Claude, GPT, Gemini, Muse Spark 등)을 쓸 수 있습니다. 제가 테스트했을 때 2시간짜리 영상 하나에 OpenRouter 비용이 약 11센트 들었습니다. Gemma(Gemma 4 26B-A4B)가 클립을 고르고 Whisper(large-v3-turbo)가 받아쓰기를 맡았으며, 실제 비용은 고르는 모델과 영상 길이에 따라 달라집니다. OpenAI, Claude, Gemini, xAI, Meta, DeepSeek, Qwen도 내 API 키로 직접 연결할 수 있습니다. [docs/AI-BACKENDS.md](../../docs/AI-BACKENDS.md)를 참고하세요.
 
@@ -156,7 +156,7 @@ flowchart TD
     P["게시<br/>YouTube, TikTok, Instagram: 바로, 예약해서,<br/>또는 감시 중인 채널은 손댈 필요 없이 자동으로"]
 ```
 
-**따로 선택하지 않는 한 모든 단계가 내 컴퓨터에서 실행됩니다.** 예외는 AI나 받아쓰기에 내 계정으로 로그인한 OpenRouter를 쓰는 경우, 그리고 내가 보낸 클립만 업로드하는 게시 기능입니다. 그 밖에 일반적인 실행에서 네트워크를 쓰는 것은 원본 영상 다운로드뿐입니다.
+**따로 선택하지 않는 한 모든 단계가 내 컴퓨터에서 실행됩니다.** 예외는 AI, 받아쓰기, 음성에 OpenRouter나 다른 AI 제공업체를 내 계정으로 쓰는 경우, 그리고 내가 보낸 클립만 업로드하는 게시 기능입니다. 그 밖에 일반적인 실행에서 네트워크를 쓰는 것은 원본 영상과, 채팅이 있으면 그 채팅을 다운로드할 때뿐입니다.
 
 <a id="the-stages-in-detail"></a>
 
@@ -201,7 +201,7 @@ flowchart TD
 - **AI 제목, 설명, 해시태그**, 모두 내보내기 전에 편집할 수 있습니다.
 - **크리에이터 프로필**: 앱이 시간이 지나면서 크리에이터 한 명 한 명을 학습해 클립을 더 잘 고르고 제목도 더 잘 붙입니다. 모든 정보는 내 컴퓨터에 남고, 직접 확인하고 고치거나 지울 수 있습니다.
 - **다국어 게시**: 19개 언어를 지원하며, 영상에 입히기 전에 검토할 수 있습니다.
-- **AI 더빙**: 언어별로 음성을 미리 들어 보고 고를 수 있는 로컬 텍스트 음성 변환.
+- **AI 더빙**: 음성을 미리 들어 볼 수 있는 로컬 텍스트 음성 변환. 한국어 더빙에는 직접 준비한 음성 앱이나 온라인 음성이 필요합니다. 일본어, 태국어, 필리핀어도 마찬가지입니다.
 - **내레이션**: 편집기에 대본을 입력하면 클립에 맞춰 읽어 주고, 단어 타이밍에 맞는 자막도 넣어 줍니다. 기본 음성은 무료이고 내 PC에서 돌아갑니다. 내가 쓰는 Voicebox나 VoiceStudio도 연결할 수 있고, ElevenLabs와 OpenRouter 음성도 내 키로 쓸 수 있습니다.
 - **롱폼 내보내기**: 16:9 클립, 하이라이트 릴, 또는 중복을 뺀 방송 편집본. 하이라이트 릴의 설명에는 **챕터 타임스탬프**가 들어가므로, 시청자가 YouTube에서 순간과 순간 사이를 건너뛸 수 있습니다.
 - **워터마크와 브랜딩 프로필**: 크리에이터별 기본값이 자동으로 적용됩니다.
@@ -269,7 +269,7 @@ flowchart TD
 
 설치 프로그램에 들어 있지 않은 단 하나는 언어 모델 자체입니다. 언어 모델은 다운로드하는 사람이 직접 동의해야 하는 라이선스로 배포되며, 남이 대신 동의해 줄 수 있는 것이 아니기 때문입니다. 설정 마법사가 알아서 그 다운로드를 시작하고, 그래픽 카드에 맞는 크기를 고르고, 진행 막대를 보여 줍니다. 즉 다운로드 한 번, 더블클릭 한 번, 진행 막대 하나입니다. 그 뒤로는 오프라인으로 돌아갑니다.
 
-> 처음 실행할 때 Windows가 서명되지 않은 앱이라고 경고합니다. *More info → Run anyway*(추가 정보 → 실행)를 누르세요. 서명 인증서는 할 일 목록에 있습니다.
+> 처음 실행할 때 Windows가 서명되지 않은 앱이라고 경고합니다. *More info → Run anyway*(추가 정보 → 실행)를 누르세요. Microsoft Store 버전은 서명되어 있어서 경고가 뜨지 않습니다.
 
 <a id="from-source"></a>
 
@@ -288,6 +288,14 @@ py -m pip install torch==2.13.0 torchvision==0.28.0 --index-url https://download
 py -m pip install -r requirements.txt
 py scripts/fetch_ffmpeg.py        # FFmpeg 8.1.2, 가지고 있는 버전이 5.1 이상이면 필요 없습니다
 py scripts/fetch_editor.py        # Clips Kitty 안의 편집기, 약 165 MB
+# 설치 프로그램에는 이것들도 들어 있습니다. 하나가 빠져도 앱은 실행되지만 그 기능은 쓸 수 없습니다:
+py scripts/fetch_asd_model.py         # 말하는 사람을 따라갑니다(63 MB)
+py scripts/fetch_kokoro.py            # 더빙과 내레이션용 기본 음성(354 MB)
+py scripts/fetch_hyperframes.py       # 애니메이션, Node 22.19 이상이 필요합니다
+py scripts/fetch_voice_model.py       # 두 번째 화자의 자막을 다른 색으로 표시합니다
+py scripts/fetch_panns.py             # 총소리 같은 게임 소리를 알아듣습니다
+py scripts/fetch_basketball_model.py  # 농구 영상에서 공을 찾습니다
+py scripts/fetch_quickjs.py           # YouTube 쿠키 설정을 쓸 때만 필요합니다(2 MB)
 
 cd ui
 npm install
@@ -412,6 +420,8 @@ Clips Kitty는 매일 이 컴퓨터에서 개발하고 테스트하므로, 내 �
 
 영어 · 스페인어 · 포르투갈어(브라질) · 프랑스어 · 독일어 · 힌디어 · 인도네시아어 · 일본어 · 러시아어 · 아랍어 · 중국어(간체) · 베트남어 · 필리핀어 · 튀르키예어 · 우르두어 · 벵골어 · 태국어 · 한국어 · 이탈리아어
 
+한국어, 일본어, 태국어, 필리핀어 더빙에는 직접 준비한 음성 앱이나 온라인 음성이 필요합니다. 기본 음성은 이 언어들을 말하지 못합니다.
+
 언어를 추가하려면 `multilingual/languages.py`에 한 줄, `ui/src/renderer/src/locales/`에 로케일 파일 하나만 넣으면 됩니다. 번역기와 자막 작성기는 언어에 상관없이 작동합니다.
 
 <a id="help-wanted-the-maintainer-only-speaks-english"></a>
@@ -482,7 +492,7 @@ Shorts에는 특별한 것이 필요 없습니다. 별도 모드도, `#Shorts` �
 
 ## 모든 플랫폼에 한 번에 게시하기
 
-이것도 기본적으로 꺼져 있습니다. **Settings → Publish through WoopSocial**(설정 → WoopSocial로 게시)에서 켜면 클립의 **Publish**(게시) 창(Clips 페이지 또는 편집기)에서 플랫폼을 고르거나 **Everywhere**(모든 곳)를 누르면, 업로드 한 번으로 YouTube, TikTok, Instagram, Facebook, X, Threads, LinkedIn, Pinterest, Bluesky에 함께 올라갑니다. Clips 페이지의 **Publish all**(모두 게시)은 한 묶음 전체를 처리하며, 클립 열두 개가 같은 순간에 올라가지 않도록 간격을 둡니다.
+이것도 기본적으로 꺼져 있습니다. **Settings → Publish through WoopSocial**(설정 → WoopSocial로 게시)에서 켠 다음 클립의 **Publish**(게시) 창(Clips 페이지 또는 편집기)에서 플랫폼을 고르면, 업로드 한 번으로 YouTube, TikTok, Instagram, Facebook, X, Threads, LinkedIn, Pinterest에 함께 올라갑니다. Bluesky에 올리려면 아래에서 소개하는 Upload-Post가 필요합니다. Clips 페이지의 **Publish all**(모두 게시)은 한 묶음 전체를 처리하며, 클립 열두 개가 같은 순간에 올라가지 않도록 간격을 둡니다.
 
 이 기능은 **로컬이 아닙니다**. 클립과 세부 정보는 게시 서비스로 전송되고, 그 서비스가 클립을 전달하며 내 소셜 계정과의 연결을 보관합니다. 그래서 Clips Kitty는 소셜 계정 비밀번호를 절대 묻지 않습니다. 앱의 나머지 기능은 여전히 내 PC에서 실행됩니다.
 
@@ -691,7 +701,7 @@ gemini extensions install https://github.com/ColinGPT9/clips-studio
 - **[docs/MSSTORE.md](../../docs/MSSTORE.md)**: 개발자 계정 만들기부터 인증까지, Microsoft Store 패키지
 - **[packaging/winget/](../../packaging/winget/)**: 위 설치 프로그램을 가리키는 winget 매니페스트
 - **[docs/DOCKER.md](../../docs/DOCKER.md)**: Python, FFmpeg, PyTorch를 직접 설치하지 않고 엔진 실행하기
-- **[PRIVACY](https://colingpt9.github.io/clips-studio/privacy.html)**: 앱이 저장하는 것과 내 컴퓨터 밖으로 나갈 수 있는 것(짧게 답하면: 버그 신고를 제출하지 않는 한 아무것도 없습니다)
+- **[PRIVACY](https://colingpt9.github.io/clips-studio/privacy.html)**: 앱이 저장하는 것과 내 컴퓨터 밖으로 나갈 수 있는 것(짧게 답하면: 나에 관한 정보는 아무것도 나가지 않고, 클립은 내가 게시하거나 클립을 보내는 기능을 켰을 때만 나갑니다)
 
 <a id="changelog-known-issues-roadmap"></a>
 

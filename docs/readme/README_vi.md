@@ -61,8 +61,7 @@ hoặc Kick, nó sẽ tìm những khoảnh khắc hay nhất, cắt khung 9:16 
 giữa, gắn cứng phụ đề khớp theo từng từ, rồi viết tiêu đề, mô tả và hashtag.
 
 Mặc định không dùng AI trên đám mây. Không thuê bao. Không tính phí theo clip. Video của
-bạn không bao giờ rời khỏi máy tính, trừ khi bạn yêu cầu nó đăng một clip lên kênh
-YouTube của chính bạn.
+bạn nằm trên máy tính của bạn cho đến khi bạn đăng một clip hoặc bật một tính năng gửi video đi.
 
 Ưu tiên chạy cục bộ, dùng đám mây khi cần: nếu PC của bạn quá cũ để chạy AI, một nhà
 cung cấp đám mây sẽ chạy thay, và tính phí vào tài khoản của chính bạn.
@@ -204,10 +203,11 @@ flowchart TD
     P["Đăng<br/>YouTube, TikTok, Instagram: ngay, theo lịch,<br/>hoặc tự động cho kênh đang theo dõi"]
 ```
 
-**Mọi giai đoạn đều chạy trên máy tính của bạn, trừ khi bạn chọn khác:** OpenRouter, đăng
-nhập bằng tài khoản của bạn, cho phần AI hoặc chuyển giọng nói thành văn bản, và việc đăng
-bài, vốn chỉ tải lên những clip bạn gửi đi. Ngoài ra, trong một lần chạy bình thường, thứ
-duy nhất dùng đến mạng là việc tải video nguồn về.
+**Mọi giai đoạn đều chạy trên máy tính của bạn, trừ khi bạn chọn khác:** OpenRouter hoặc một
+nhà cung cấp AI khác, bằng tài khoản của chính bạn, cho phần AI, chuyển giọng nói thành văn bản
+hoặc giọng đọc, và việc đăng bài, vốn chỉ tải lên những clip bạn gửi đi. Ngoài ra, trong một lần
+chạy bình thường, thứ duy nhất dùng đến mạng là việc tải video nguồn về, cùng với phần chat của
+video nếu có.
 
 <a id="the-stages-in-detail"></a>
 
@@ -320,7 +320,9 @@ hiện, có dự phòng CPU), và LLM chạy trên GPU qua Ollama.
 - **Hồ sơ nhà sáng tạo**: theo thời gian, ứng dụng học về từng nhà sáng tạo để chọn clip và
   đặt tiêu đề tốt hơn. Mọi thứ nằm trên máy tính của bạn, và bạn có thể xem, sửa hoặc xóa sạch.
 - **Đăng đa ngôn ngữ**: 19 ngôn ngữ, có bước xem lại trước khi gắn cứng bất cứ thứ gì.
-- **Lồng tiếng bằng AI**: chuyển văn bản thành giọng nói cục bộ, nghe thử giọng cho từng ngôn ngữ.
+- **Lồng tiếng bằng AI**: chuyển văn bản thành giọng nói cục bộ, với các giọng bạn có thể nghe thử
+  trước. Tiếng Nhật, tiếng Hàn, tiếng Thái và tiếng Filipino cần ứng dụng giọng nói của riêng bạn
+  hoặc một giọng trực tuyến.
 - **Giọng thuyết minh**: gõ kịch bản trong trình chỉnh sửa, và nó được đọc lên trong clip của
   bạn, kèm phụ đề khớp theo từng từ. Giọng có sẵn miễn phí và chạy trên PC của bạn. Bạn cũng có
   thể dùng Voicebox hoặc VoiceStudio của mình, hay giọng của ElevenLabs và OpenRouter bằng khóa
@@ -432,7 +434,7 @@ thanh tiến trình. Vậy là: một lần tải, một cú nhấp đúp, một
 offline.
 
 > Lần đầu chạy, Windows sẽ cảnh báo rằng ứng dụng chưa được ký. Nhấn
-> *Thông tin thêm → Vẫn chạy*. Chứng chỉ ký số đã có trong kế hoạch.
+> *Thông tin thêm → Vẫn chạy*. Bản trên Microsoft Store đã được ký và không hiện cảnh báo nào.
 
 <a id="from-source"></a>
 
@@ -451,6 +453,14 @@ py -m pip install torch==2.13.0 torchvision==0.28.0 --index-url https://download
 py -m pip install -r requirements.txt
 py scripts/fetch_ffmpeg.py        # FFmpeg 8.1.2, trừ khi bản của bạn là 5.1 trở lên
 py scripts/fetch_editor.py        # trình chỉnh sửa bên trong Clips Kitty, khoảng 165 MB
+# Bộ cài đặt cũng có sẵn những thứ này. Thiếu thứ nào thì ứng dụng vẫn chạy, chỉ thiếu tính năng của thứ đó:
+py scripts/fetch_asd_model.py         # bám theo người đang nói, 63 MB
+py scripts/fetch_kokoro.py            # giọng có sẵn để lồng tiếng và thuyết minh, 354 MB
+py scripts/fetch_hyperframes.py       # hoạt ảnh; cần Node 22.19 trở lên
+py scripts/fetch_voice_model.py       # phụ đề của người nói thứ hai có màu riêng
+py scripts/fetch_panns.py             # nghe được âm thanh trong game, như tiếng súng
+py scripts/fetch_basketball_model.py  # tìm quả bóng trong bóng rổ
+py scripts/fetch_quickjs.py           # chỉ dành cho cài đặt cookie YouTube, 2 MB
 
 cd ui
 npm install
@@ -609,6 +619,9 @@ Tiếng Hindi · Tiếng Indonesia · Tiếng Nhật · Tiếng Nga · Tiếng �
 Tiếng Việt · Tiếng Filipino · Tiếng Thổ Nhĩ Kỳ · Tiếng Urdu · Tiếng Bengali · Tiếng Thái ·
 Tiếng Hàn · Tiếng Ý
 
+Để lồng tiếng Nhật, tiếng Hàn, tiếng Thái hoặc tiếng Filipino, bạn cần ứng dụng giọng nói của
+riêng mình hoặc một giọng trực tuyến: các giọng có sẵn không nói được những tiếng này.
+
 Thêm một ngôn ngữ chỉ là thêm một dòng trong `multilingual/languages.py` cùng một tệp locale
 trong `ui/src/renderer/src/locales/`. Bộ dịch và bộ ghi phụ đề không phụ thuộc vào ngôn ngữ.
 
@@ -733,9 +746,9 @@ phân loại video là Short dựa trên tỉ lệ khung hình và độ dài.
 
 Cũng tắt theo mặc định. Bật nó trong **Settings → Publish through WoopSocial** (Cài đặt →
 Đăng qua WoopSocial) và trong cửa sổ **Publish** (Đăng) của một clip (ở trang Clips hoặc
-trong trình chỉnh sửa), chọn các nền tảng — hoặc nhấn **Everywhere** (Mọi nơi) — và một lần
-tải lên sẽ đến YouTube, TikTok, Instagram, Facebook, X, Threads, LinkedIn, Pinterest và
-Bluesky cùng lúc. **Publish all** (Đăng tất cả) ở trang Clips xử lý cả một loạt, giãn cách
+trong trình chỉnh sửa), bạn chọn các nền tảng, và một lần tải lên sẽ đến YouTube, TikTok,
+Instagram, Facebook, X, Threads, LinkedIn và Pinterest cùng lúc. Muốn đăng lên Bluesky thì cần
+Upload-Post, xem bên dưới. **Publish all** (Đăng tất cả) ở trang Clips xử lý cả một loạt, giãn cách
 ra để cả chục clip không lên cùng một giây.
 
 Tính năng này **không chạy cục bộ**. Clip và thông tin của nó được gửi tới một dịch vụ đăng
@@ -1043,7 +1056,8 @@ Tài liệu về đóng gói và phát hành:
 - **[docs/DOCKER.md](../../docs/DOCKER.md)**: chạy engine mà không cần tự cài Python, FFmpeg và
   PyTorch
 - **[PRIVACY](https://colingpt9.github.io/clips-studio/privacy.html)**: ứng dụng lưu gì và những
-  gì có thể rời khỏi máy của bạn (nói ngắn gọn: không gì cả, trừ khi bạn gửi báo cáo lỗi)
+  gì có thể rời khỏi máy của bạn (nói ngắn gọn: không có gì về bạn cả, còn clip thì chỉ khi bạn
+  đăng chúng hoặc bật một tính năng gửi chúng đi)
 
 <a id="changelog-known-issues-roadmap"></a>
 

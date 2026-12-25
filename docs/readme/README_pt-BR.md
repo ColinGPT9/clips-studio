@@ -61,9 +61,8 @@ Twitch ou Kick e ele encontra os melhores momentos, recorta em 9:16 mantendo que
 centralizado, grava legendas sincronizadas palavra por palavra e escreve títulos,
 descrições e hashtags.
 
-Sem IA na nuvem por padrão. Sem assinatura. Sem taxa por clipe. Suas gravações nunca
-saem do seu computador, a menos que você peça para publicar um clipe no seu próprio
-canal do YouTube.
+Sem IA na nuvem por padrão. Sem assinatura. Sem taxa por clipe. Suas gravações ficam no seu
+computador até você publicar um clipe ou ligar algo que as envie.
 
 Local primeiro, nuvem quando você precisar: se o seu PC for antigo demais para rodar a
 IA, um provedor na nuvem a executa no lugar dele, cobrado na sua própria conta.
@@ -209,9 +208,9 @@ flowchart TD
 ```
 
 **Todas as etapas rodam no seu computador, a menos que você escolha outra coisa:** o
-OpenRouter, com login na sua conta, para a IA ou a transcrição, e a publicação, que envia
-apenas os clipes que você mandar. Fora isso, a única coisa que usa a rede numa execução
-normal é o download do vídeo de origem.
+OpenRouter ou outro provedor de IA, na sua própria conta, para a IA, a transcrição ou as vozes,
+e a publicação, que envia apenas os clipes que você mandar. Fora isso, a única coisa que usa a
+rede numa execução normal é o download do vídeo de origem e do chat dele, quando existe.
 
 <a id="the-stages-in-detail"></a>
 
@@ -322,7 +321,8 @@ automaticamente, com CPU como alternativa) e o LLM na GPU através do Ollama.
 - **Perfis de Criador**: o app aprende sobre cada criador com o tempo para escolher e dar títulos
   melhores aos clipes. Tudo fica no seu computador, e você pode inspecionar, corrigir ou apagar.
 - **Publicação multilíngue**: 19 idiomas, com revisão antes de qualquer coisa ser gravada no vídeo.
-- **Dublagem com IA**: conversão de texto em fala local, com teste de vozes por idioma.
+- **Dublagem com IA**: conversão de texto em fala local, com vozes que você pode ouvir antes. Para
+  japonês, coreano, tailandês e filipino, você precisa do seu próprio app de voz ou de uma voz online.
 - **Narração**: digite um roteiro no editor e ele é narrado por cima do seu clipe, com legendas
   sincronizadas com as palavras. A voz que já vem no app é gratuita e roda no seu PC. O seu próprio Voicebox ou
   VoiceStudio também funciona, assim como as vozes do ElevenLabs e do OpenRouter com a sua própria chave.
@@ -429,7 +429,8 @@ placa de vídeo e mostra uma barra de progresso. Ou seja: um download, um clique
 de progresso. Depois disso ele funciona offline.
 
 > O Windows vai avisar que o app não é assinado na primeira vez que você executá-lo. Clique em
-> *Mais informações → Executar assim mesmo*. Um certificado de assinatura está na lista de pendências.
+> *Mais informações → Executar assim mesmo*. A versão da Microsoft Store é assinada e não mostra
+> nenhum aviso.
 
 <a id="from-source"></a>
 
@@ -448,6 +449,14 @@ py -m pip install torch==2.13.0 torchvision==0.28.0 --index-url https://download
 py -m pip install -r requirements.txt
 py scripts/fetch_ffmpeg.py        # FFmpeg 8.1.2, a não ser que o seu seja 5.1 ou mais novo
 py scripts/fetch_editor.py        # o editor dentro do Clips Kitty, cerca de 165 MB
+# O instalador também traz estes. Se faltar algum, o app funciona, mas sem o que ele faz:
+py scripts/fetch_asd_model.py         # acompanha quem está falando, 63 MB
+py scripts/fetch_kokoro.py            # a voz que já vem no app, para dublagens e narrações, 354 MB
+py scripts/fetch_hyperframes.py       # animações; precisa do Node 22.19 ou mais novo
+py scripts/fetch_voice_model.py       # as legendas de uma segunda pessoa em uma cor própria
+py scripts/fetch_panns.py             # ouve os sons do jogo, como tiros
+py scripts/fetch_basketball_model.py  # encontra a bola no basquete
+py scripts/fetch_quickjs.py           # só para a opção de cookies do YouTube, 2 MB
 
 cd ui
 npm install
@@ -606,6 +615,9 @@ Inglês · Espanhol · Português (Brasil) · Francês · Alemão · Hindi · In
 Japonês · Russo · Árabe · Chinês (Simplificado) · Vietnamita · Filipino · Turco ·
 Urdu · Bengali · Tailandês · Coreano · Italiano
 
+Para dublar em japonês, coreano, tailandês ou filipino, você precisa do seu próprio app de voz
+ou de uma voz online: as vozes que já vêm no app não falam esses idiomas.
+
 Adicionar um idioma é uma linha em `multilingual/languages.py` mais um arquivo de localização em
 `ui/src/renderer/src/locales/`. O tradutor e o gerador de legendas não dependem de idioma.
 
@@ -730,9 +742,9 @@ classifica um vídeo como Short sozinho, pelo formato e pela duração.
 
 Também desligado por padrão. Ligue em **Settings → Publish through WoopSocial**
 (Configurações → Publicar via WoopSocial) e, na janela **Publish** (Publicar) de um clipe
-(na página Clips ou no editor), escolha suas plataformas — ou clique em **Everywhere** (em
-todas) — e um único envio vai para YouTube, TikTok, Instagram, Facebook, X, Threads,
-LinkedIn, Pinterest e Bluesky ao mesmo tempo. **Publish all** (publicar todos) na página
+(na página Clips ou no editor), escolha suas plataformas, e um único envio vai para YouTube,
+TikTok, Instagram, Facebook, X, Threads, LinkedIn e Pinterest ao mesmo tempo. Para o Bluesky,
+você precisa do Upload-Post, explicado mais abaixo. **Publish all** (publicar todos) na página
 Clips faz um lote inteiro, espaçado para que uma dúzia de clipes não caia no mesmo segundo.
 
 Esta parte **não é local**. O clipe e os detalhes dele são enviados a um serviço de publicação,
@@ -1042,7 +1054,8 @@ Documentação de empacotamento e lançamento:
 - **[docs/DOCKER.md](../../docs/DOCKER.md)**: rodar o motor sem instalar você mesmo Python, FFmpeg
   e PyTorch
 - **[PRIVACIDADE](https://colingpt9.github.io/clips-studio/privacy.html)**: o que o app guarda e o
-  que pode sair da sua máquina (resposta curta: nada, a menos que você envie um relatório de bug)
+  que pode sair da sua máquina (resposta curta: nada sobre você, e os seus clipes só quando você
+  os publica ou liga algo que os envia)
 
 <a id="changelog-known-issues-roadmap"></a>
 

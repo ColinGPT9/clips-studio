@@ -62,9 +62,8 @@ ou Kick, et il trouve les meilleurs moments, les recadre en 9:16 en gardant la p
 parle au centre, incruste des sous-titres synchronisés mot à mot, et rédige les titres, les
 descriptions et les hashtags.
 
-Pas d'IA dans le cloud par défaut. Pas d'abonnement. Pas de frais par clip. Vos images ne
-quittent jamais votre ordinateur, sauf si vous lui demandez de publier un clip sur votre
-propre chaîne YouTube.
+Pas d'IA dans le cloud par défaut. Pas d'abonnement. Pas de frais par clip. Vos images restent
+sur votre ordinateur tant que vous ne publiez pas de clip et que vous n'activez rien qui les envoie.
 
 Le local d'abord, le cloud si besoin : si votre PC est trop ancien pour faire tourner
 l'IA, un fournisseur cloud s'en charge à sa place, facturé sur votre propre compte.
@@ -215,9 +214,10 @@ flowchart TD
 ```
 
 **Chaque étape tourne sur votre ordinateur, sauf si vous en décidez autrement :**
-OpenRouter, connecté avec votre compte, pour l'IA ou la transcription, et la publication,
-qui n'envoie que les clips que vous choisissez. Sinon, la seule chose qui passe par le
-réseau lors d'une exécution normale est le téléchargement de la vidéo source.
+OpenRouter ou un autre fournisseur d'IA, avec votre propre compte, pour l'IA, la transcription
+ou les voix, et la publication, qui n'envoie que les clips que vous choisissez. Sinon, la seule
+chose qui passe par le réseau lors d'une exécution normale est le téléchargement de la vidéo
+source et de son chat, s'il y en a un.
 
 <a id="the-stages-in-detail"></a>
 
@@ -341,7 +341,9 @@ automatiquement, avec repli sur le CPU), et le LLM sur le GPU via Ollama.
   temps pour mieux choisir et titrer les clips. Tout reste sur votre ordinateur, et vous
   pouvez le consulter, le corriger ou l'effacer.
 - **Publication multilingue** : 19 langues, avec relecture avant toute incrustation.
-- **Doublage par IA** : synthèse vocale locale, avec écoute des voix dans chaque langue.
+- **Doublage par IA** : synthèse vocale locale, avec des voix à écouter avant de choisir. Pour le
+  japonais, le coréen, le thaï et le filipino, il faut votre propre application de synthèse
+  vocale ou une voix en ligne.
 - **Voix off** : tapez un script dans l'éditeur, et il est lu sur votre clip, avec des
   sous-titres calés sur les mots. La voix intégrée est gratuite et tourne sur votre PC. Votre
   propre Voicebox ou VoiceStudio marche aussi, tout comme les voix d'ElevenLabs et
@@ -463,8 +465,8 @@ une barre de progression. En résumé : un téléchargement, un double-clic, une
 progression. Ensuite, tout fonctionne hors ligne.
 
 > Windows vous avertira que l'application n'est pas signée la première fois que vous la
-> lancez. Cliquez sur *Informations complémentaires → Exécuter quand même*. Un certificat
-> de signature est prévu.
+> lancez. Cliquez sur *Informations complémentaires → Exécuter quand même*. La version du
+> Microsoft Store est signée et n'affiche aucun avertissement.
 
 <a id="from-source"></a>
 
@@ -483,6 +485,14 @@ py -m pip install torch==2.13.0 torchvision==0.28.0 --index-url https://download
 py -m pip install -r requirements.txt
 py scripts/fetch_ffmpeg.py        # FFmpeg 8.1.2, sauf si le vôtre est en 5.1 ou plus récent
 py scripts/fetch_editor.py        # l'éditeur intégré à Clips Kitty, environ 165 Mo
+# L'installateur contient aussi tout ceci. S'il en manque un, l'app tourne, mais sans la fonction en question :
+py scripts/fetch_asd_model.py         # suit la personne qui parle, 63 Mo
+py scripts/fetch_kokoro.py            # la voix intégrée pour les doublages et les voix off, 354 Mo
+py scripts/fetch_hyperframes.py       # les animations ; demande Node 22.19 ou plus récent
+py scripts/fetch_voice_model.py       # les sous-titres d'une deuxième personne dans leur propre couleur
+py scripts/fetch_panns.py             # entend les sons du jeu, comme les coups de feu
+py scripts/fetch_basketball_model.py  # trouve le ballon au basket
+py scripts/fetch_quickjs.py           # seulement pour le réglage des cookies YouTube, 2 Mo
 
 cd ui
 npm install
@@ -646,6 +656,9 @@ Anglais · Espagnol · Portugais (Brésil) · Français · Allemand · Hindi · 
 Japonais · Russe · Arabe · Chinois (simplifié) · Vietnamien · Filipino · Turc ·
 Ourdou · Bengali · Thaï · Coréen · Italien
 
+Pour doubler en japonais, en coréen, en thaï ou en filipino, il faut votre propre application
+de synthèse vocale ou une voix en ligne : les voix intégrées ne parlent pas ces langues.
+
 Ajouter une langue, c'est une ligne dans `multilingual/languages.py` plus un fichier de
 langue dans `ui/src/renderer/src/locales/`. Le traducteur et le générateur de sous-titres
 sont indépendants de la langue.
@@ -779,9 +792,9 @@ classe de lui-même une vidéo comme Short d'après son format et sa durée.
 
 Également désactivé par défaut. Activez-le dans **Settings → Publish through WoopSocial**
 (Paramètres → Publier via WoopSocial) et, dans la fenêtre **Publish** (Publier) d'un clip
-(dans la page Clips ou dans l'éditeur), choisissez vos plateformes — ou cliquez sur
-**Everywhere** (Partout) — et une seule mise en ligne part vers YouTube, TikTok, Instagram,
-Facebook, X, Threads, LinkedIn, Pinterest et Bluesky en même temps. **Publish all** (Tout
+(dans la page Clips ou dans l'éditeur), choisissez vos plateformes : une seule mise en ligne
+part vers YouTube, TikTok, Instagram, Facebook, X, Threads, LinkedIn et Pinterest en même
+temps. Pour Bluesky, il faut Upload-Post, présenté plus bas. **Publish all** (Tout
 publier) dans la page Clips traite un lot entier, en espaçant les publications pour qu'une
 douzaine de clips ne tombent pas à la même seconde.
 
@@ -1111,8 +1124,8 @@ Documentation sur l'empaquetage et la publication des versions :
 - **[docs/DOCKER.md](../../docs/DOCKER.md)** : faire tourner le moteur sans installer
   vous-même Python, FFmpeg et PyTorch
 - **[PRIVACY](https://colingpt9.github.io/clips-studio/privacy.html)** : ce que
-  l'application stocke et ce qui peut quitter votre machine (réponse courte : rien, sauf si
-  vous envoyez un rapport de bug)
+  l'application stocke et ce qui peut quitter votre machine (réponse courte : rien sur vous, et
+  vos clips seulement si vous les publiez ou si vous activez quelque chose qui les envoie)
 
 <a id="changelog-known-issues-roadmap"></a>
 

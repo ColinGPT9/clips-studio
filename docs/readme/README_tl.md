@@ -62,9 +62,8 @@ at hahanapin nito ang pinakamagagandang moment, ika-crop sa 9:16 na nasa gitna a
 nagsasalita, ilalagay ang captions na sabay sa bawat salita, at susulatin ang mga title,
 description at hashtag.
 
-Walang cloud AI bilang default. Walang subscription. Walang bayad kada clip. Hindi
-lumalabas ng computer mo ang footage mo, maliban kung ipa-publish mo ang isang clip sa
-sarili mong YouTube channel.
+Walang cloud AI bilang default. Walang subscription. Walang bayad kada clip. Nananatili sa
+computer mo ang footage mo hanggang mag-publish ka ng clip o may i-on kang nagpapadala nito.
 
 Local muna, cloud kapag kailangan mo: kung masyadong luma ang PC mo para patakbuhin ang
 AI, isang cloud provider ang magpapatakbo nito, at sa sarili mong account ang singil.
@@ -212,10 +211,11 @@ flowchart TD
     P["Pag-publish<br/>YouTube, TikTok, Instagram: ngayon, naka-schedule,<br/>o automatic para sa binabantayang channel"]
 ```
 
-**Tumatakbo sa computer mo ang bawat yugto maliban kung iba ang piliin mo:** OpenRouter,
-naka-sign in gamit ang account mo, para sa AI o sa transcription, at ang pag-publish, na
-nag-a-upload lang ng mga clip na ipapadala mo. Bukod doon, ang tanging gumagamit ng
-network sa isang normal na run ay ang pag-download ng source na video.
+**Tumatakbo sa computer mo ang bawat yugto maliban kung iba ang piliin mo:** OpenRouter o iba
+pang AI provider, gamit ang sarili mong account, para sa AI, sa transcription o sa mga boses, at
+ang pag-publish, na nag-a-upload lang ng mga clip na ipapadala mo. Bukod doon, ang tanging
+gumagamit ng network sa isang normal na run ay ang pag-download ng source na video at ng chat
+nito, kung mayroon.
 
 <a id="the-stages-in-detail"></a>
 
@@ -337,7 +337,9 @@ nade-detect, at may CPU fallback), at ang LLM sa GPU sa pamamagitan ng Ollama.
   mas mahusay na makapili at makapagbigay ng title sa clips. Nananatili ang lahat sa
   computer mo, at puwede mo itong tingnan, itama o burahin.
 - **Pag-publish sa maraming wika**: 19 na wika, may review bago may ma-burn.
-- **AI dubbing**: local na text-to-speech na may pagsubok ng boses kada wika.
+- **AI dubbing**: local na text-to-speech, na may mga boses na puwede mo munang pakinggan. Para sa
+  Filipino, pati sa Hapon, Koreano at Thai, kailangan mo ng sarili mong voice app o ng online na
+  boses.
 - **Voice-over**: mag-type ng script sa editor at bibigkasin ito sa clip mo, na may captions na
   sabay sa mga salita. Libre ang boses na kasama na sa app at sa PC mo ito tumatakbo. Puwede rin
   ang sarili mong Voicebox o VoiceStudio, pati ang mga boses ng ElevenLabs at OpenRouter gamit
@@ -452,7 +454,7 @@ progress bar. Pagkatapos noon, tumatakbo na ito offline.
 
 > Magbababala ang Windows na hindi naka-sign ang app sa unang beses na patakbuhin mo ito.
 > I-click ang *More info → Run anyway* (Karagdagang impormasyon → Patakbuhin pa rin).
-> Nasa listahan ang pagkuha ng signing certificate.
+> Naka-sign ang bersyon sa Microsoft Store at walang lumalabas na babala.
 
 <a id="from-source"></a>
 
@@ -471,6 +473,14 @@ py -m pip install torch==2.13.0 torchvision==0.28.0 --index-url https://download
 py -m pip install -r requirements.txt
 py scripts/fetch_ffmpeg.py        # FFmpeg 8.1.2, maliban kung 5.1 o mas bago na ang sa iyo
 py scripts/fetch_editor.py        # ang editor sa loob ng Clips Kitty, mga 165 MB
+# Kasama rin ang mga ito sa installer. Kapag may kulang, gagana pa rin ang app pero wala ang bahaging iyon:
+py scripts/fetch_asd_model.py         # sinusundan kung sino ang nagsasalita, 63 MB
+py scripts/fetch_kokoro.py            # ang boses na kasama na sa app, para sa dub at voice-over, 354 MB
+py scripts/fetch_hyperframes.py       # mga animation; kailangan ng Node 22.19 o mas bago
+py scripts/fetch_voice_model.py       # sariling kulay para sa captions ng pangalawang nagsasalita
+py scripts/fetch_panns.py             # naririnig ang mga tunog ng laro, tulad ng putok ng baril
+py scripts/fetch_basketball_model.py  # nahahanap ang bola sa basketball
+py scripts/fetch_quickjs.py           # para lang sa setting ng YouTube cookies, 2 MB
 
 cd ui
 npm install
@@ -633,6 +643,9 @@ Ingles · Espanyol · Portuges (Brazil) · Pranses · Aleman · Hindi · Indones
 Hapon · Ruso · Arabe · Tsino (Simplified) · Vietnamese · Filipino · Turko ·
 Urdu · Bengali · Thai · Koreano · Italyano
 
+Para mag-dub sa Filipino, Hapon, Koreano o Thai, kailangan mo ng sarili mong voice app o ng
+online na boses: hindi nagsasalita ng mga wikang ito ang mga boses na kasama na sa app.
+
 Ang pagdagdag ng wika ay isang row sa `multilingual/languages.py` at isang locale file sa
 `ui/src/renderer/src/locales/`. Hindi nakatali sa isang wika ang translator at ang subtitle
 writer.
@@ -760,9 +773,9 @@ Kusang kinikilala ng YouTube ang video bilang Short batay sa hugis at haba nito.
 ## Mag-publish sa lahat ng platform nang sabay-sabay
 
 Naka-off din bilang default. I-on ito sa **Settings → Publish through WoopSocial** at sa
-**Publish** window ng isang clip (sa Clips page o sa editor), piliin ang mga platform mo — o
-pindutin ang **Everywhere** (Lahat) — at isang upload ang mapupunta nang sabay-sabay sa
-YouTube, TikTok, Instagram, Facebook, X, Threads, LinkedIn, Pinterest at Bluesky. Ang
+**Publish** window ng isang clip (sa Clips page o sa editor), piliin ang mga platform mo, at
+isang upload ang mapupunta nang sabay-sabay sa YouTube, TikTok, Instagram, Facebook, X, Threads,
+LinkedIn at Pinterest. Para sa Bluesky, kailangan mo ng Upload-Post, na nasa ibaba. Ang
 **Publish all** sa Clips page ay gumagawa ng buong batch, nakahiwa-hiwalay para hindi
 sabay-sabay na lumapag ang isang dosenang clip sa iisang segundo.
 
@@ -1085,8 +1098,8 @@ Dokumentasyon ng packaging at release:
 - **[docs/DOCKER.md](../../docs/DOCKER.md)**: pagpapatakbo ng engine nang hindi ikaw mismo ang
   nag-i-install ng Python, FFmpeg at PyTorch
 - **[PRIVACY](https://colingpt9.github.io/clips-studio/privacy.html)**: kung ano ang iniimbak
-  ng app at kung ano ang puwedeng lumabas sa makina mo (maikling sagot: wala, maliban kung
-  magsusumite ka ng bug report)
+  ng app at kung ano ang puwedeng lumabas sa makina mo (maikling sagot: walang anumang tungkol sa iyo, at
+  lumalabas lang ang mga clip mo kapag ipina-publish mo o kapag may in-on kang nagpapadala ng mga ito)
 
 <a id="changelog-known-issues-roadmap"></a>
 
