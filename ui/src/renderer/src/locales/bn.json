@@ -314,7 +314,7 @@
   "When the whole queue is done": "পুরো কিউ শেষ হলে",
   "Add": "যোগ করুন",
   "Add a channel": "চ্যানেল যোগ করুন",
-  "Closing the window leaves Clips Kitty running in the system tray. Quit it from the tray icon. Windows going to sleep still stops it.": "উইন্ডো বন্ধ করলে Clips Kitty সিস্টেম ট্রেতে চলতে থাকে। পুরোপুরি বন্ধ করতে ট্রে আইকন থেকে বের হয়ে যান। তবে Windows স্লিপ মোডে গেলে এটি থেমে যায়।",
+  "Closing the window leaves Clips Kitty running in the system tray. Quit it from the tray icon. Closing a laptop's lid or choosing Sleep still stops it.": "উইন্ডো বন্ধ করলে Clips Kitty সিস্টেম ট্রেতে চলতে থাকে। পুরোপুরি বন্ধ করতে ট্রে আইকন থেকে বের হয়ে যান। তবে ল্যাপটপের ঢাকনা বন্ধ করলে বা Sleep বেছে নিলে এটি থেমে যায়।",
   "Delete each watched video’s download once its clips are published": "ক্লিপ প্রকাশ হয়ে গেলে নজর রাখা প্রতিটি ভিডিওর ডাউনলোড মুছে ফেলুন",
   "From now on, each new video is queued, clipped and published on the schedule above, with nobody at the PC. Videos already on the channel are listed but not clipped. Per-platform settings and caption text open after you add it.": "এখন থেকে প্রতিটি নতুন ভিডিও কিউতে যাবে, ক্লিপ হবে এবং ওপরের সময়সূচি অনুযায়ী প্রকাশ হবে - PC-র সামনে কেউ না থাকলেও। চ্যানেলে আগে থেকে থাকা ভিডিওগুলো তালিকায় দেখা যাবে, কিন্তু ক্লিপ হবে না। যোগ করার পর প্ল্যাটফর্ম অনুযায়ী সেটিংস ও ক্যাপশনের লেখা খুলবে।",
   "Keep watching when the window is closed": "উইন্ডো বন্ধ থাকলেও নজর রাখুন",

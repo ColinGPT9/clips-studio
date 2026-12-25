@@ -65,7 +65,7 @@ LOOKING = "Looking for a campaign…"
 READING = "Reading the list of campaigns. The first time takes about 15 minutes."
 UNREACHABLE = "Can't reach Content Rewards."
 SIGNED_OUT = "Content Rewards signed you out."
-ROBOT = "Content Rewards wants to see that a person is there."
+ROBOT = "Content Rewards wants to see that a person is there. You can join the campaign yourself on its page."
 CHANGED = "The campaign's page looks different."
 NO_BROWSER = "The background browser can't start."
 WINDOW_OPEN = "Close the sign-in window to go on."
@@ -90,6 +90,9 @@ _EVERY_CAMPAIGN = frozenset({"signin_open", "no_browser", "blocked", "no_app", "
 #: And about a whole site: no other campaign of that site does.
 _EVERY_OF_SITE = frozenset({"signed_out", "offline"})
 _SOON = frozenset({WINDOW_OPEN, NO_BROWSER, SIGNED_OUT, sites.about(VYRO, SIGNED_OUT), LOOKING})
+
+#: Said of one campaign's page, which the fold then names and opens.
+_A_PAGE = (ROBOT, sites.about(VYRO, ROBOT), CHANGED)
 
 _IN_TIME = ("queued", "processing", "sending", "waiting_space")
 _POSTED = ("queued", "processing", "published", "sending", "removed", "waiting_space")
@@ -329,10 +332,14 @@ def stop_these(d: StateDB, watch) -> None:
 
 
 def doing(d: StateDB, watch, now: float) -> dict:
-    """The fold's one line: {"text", "at"}: `at` is when it tries again, 0 for no time."""
+    """The fold's one line: {"text", "at"}: `at` is when it tries again, 0 for
+    no time. {"campaign", "address"} too when it is about one campaign's page."""
     for item in d.watch_items(watch_id=watch["id"], limit=50):
         if item["state"] == "waiting" and item["clipto_state"] == "looking":
-            return {"text": item["clipto_note"] or LOOKING, "at": item["clipto_next_at"] if _not_yet(item["clipto_next_at"], now, AGAIN_S[-1]) else 0}
+            at = item["clipto_next_at"] if _not_yet(item["clipto_next_at"], now, AGAIN_S[-1]) else 0
+            row = d.get_campaign(item["clipto_campaign_id"]) if item["clipto_note"] in _A_PAGE else None
+            page = {"campaign": row["name"], "address": sites.campaign_address(row["site_id"])} if row is not None else {}
+            return {"text": item["clipto_note"] or LOOKING, "at": at, **page}
         if item["state"] == "waiting" and item["clipto_state"] == "campaign":
             return {"text": item["reason"], "at": 0}
         if item["clipto_state"]:
@@ -500,7 +507,7 @@ class Runner:
             raise _Later(LOOKING if found.reason == "busy" else _BROWSER_SAYS.get(found.reason, UNREACHABLE), found.site)
         # One that was being joined, or was chosen for this video, is taken up again.
         fits = sorted(found.fits, key=lambda one: not self._begun(d, item, one))
-        reason, wait, shut = "", None, set()
+        reason, wait, stuck, shut = "", None, 0, set()
         for one in fits:
             if sites.site_of(one.uuid) in shut:
                 continue
@@ -511,11 +518,13 @@ class Runner:
                     raise
                 if e.all_there:
                     shut.add(e.site)
-                wait = e if wait is None or e.all_there else wait
+                if wait is None or e.all_there:
+                    wait, stuck = e, d.get_watch_item(item["id"])["clipto_campaign_id"]
                 continue
             if not reason:
                 return
-        if wait is not None:
+        if wait is not None:        # the one it waits for is the one it names
+            d.move_clipto(item["id"], "looking", "looking", "waiting", clipto_campaign_id=stuck)
             raise wait
         if found.skipped:       # named in the list, with a link to its page
             self._keep(d, item, found.skipped[0])

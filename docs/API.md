@@ -1685,7 +1685,7 @@ of an observed crossing, otherwise 0), and `clipper` (viewer display name).
 |---|---|
 | `earlier` | Already on the channel when the watch was added. |
 | `waiting_for_video` | Live, premiering or still processing on the platform. Checked again every 15 minutes, for up to a week. `reason` says which. |
-| `waiting_for_queue` | Ready, but the queue is full. |
+| `waiting_for_queue` | Ready, but the queue is full. With [Clipto Mining](CLIPTO-MINING.md), `clipto` says `looking` while a campaign is looked for and `campaign` once it has one. |
 | `queued` · `processing` · `complete` · `failed` · `cancelled` | Read live from the video's job, as in `GET /integrations/streams/{session_id}`, with the same extra fields. |
 | `skipped` | Set aside. `reason` says why: too short, posted while Clips Kitty wasn't watching, already clipped, members-only. |
 
@@ -1767,10 +1767,11 @@ sentence to show. No answer holds an amount of money, or anything of a sign-in b
 it holds.
 
 - `GET /clipto/status?wait=5`: `{here, browser, browsers, problem, signin: {site, api}, sites, signed_in,
-  signed_out, window_open}`. `here`: the desktop app has said what the PC has. `sites` has one
+  signed_out, said, window_open}`. `here`: the desktop app has said what the PC has. `sites` has one
   `{id, name, state, note}` for `content_rewards` and one for `vyro`: `state` is `ok`, `ended` or empty, `note` a
   sentence to show beside it. `signed_in`: one site is enough. `signin` has Content Rewards' two halves, the
-  site and the connection, and `vyro` once that was used.
+  site and the connection, and `vyro` once that was used. `said`: why the last sign-in there didn't take, as a
+  sentence, else empty.
   `wait` gives the desktop app up to 5 seconds to say what the PC has.
 - `PATCH /clipto/settings` `{"browser": "chrome" | "msedge"}`.
 - `POST /clipto/try`: starts that browser once without a window. `{problem}`, empty when it works.
@@ -1782,9 +1783,10 @@ it holds.
 - `POST /clipto/campaigns/add` `{campaign, watch_id?}`: keeps a campaign for its creator's channel.
   Answers `{watch_id, name}`, or `{channel, name}` when that channel isn't watched yet; `channel` is
   `null` when the campaign's page names none. Add the channel, then ask again with its id.
-- `GET /watches/{id}/clipto`: `{on, without, links, left, in, cannot, doing, happened}`. A line of
-  `happened` is `joined`, `in`, `waiting` (a link Vyro doesn't take yet, and why), `approved`, `refused`, `failed`,
-  `skipped`, `normal` or `ended`.
+- `GET /watches/{id}/clipto`: `{on, without, links, left, in, cannot, doing, happened}`. `doing` is
+  `{text, at}`, with `campaign` and `address` when it waits because of one campaign's page. A line of
+  `happened` is `joined`, `in`, `waits` (not in yet, and why), `approved`, `refused`, `failed`, `skipped`,
+  `normal` or `ended`.
 - `PUT /watches/{id}/clipto` `{on?, without?, agreed?}`: `without` is `nothing` or `normal`, for a
   video without a campaign. Turning it on needs `agreed: true`, the person's one OK.
 - `POST /watches/{id}/clipto/stop`: after it was turned off, takes the posts that are left off the schedule.

@@ -82,12 +82,12 @@ function eventText(e: CliptoEvent): { text: string; tone: string } {
       return { text: t('Joined'), tone: 'text-accent' }
     case 'in':
       return { text: t('Link in') + why, tone: 'text-accent' }
-    case 'waiting':
-      return { text: t('Link not in yet') + why, tone: 'text-warn' }
     case 'approved':
       return { text: t('Approved'), tone: 'text-success' }
     case 'refused':
       return { text: t('Refused') + why, tone: 'text-warn' }
+    case 'waits':
+      return { text: t('Not in yet') + why, tone: 'text-warn' }
     case 'failed':
       return { text: t('Not in') + why, tone: 'text-error' }
     case 'ended':
@@ -180,7 +180,7 @@ export default function CliptoMining({
   return (
     <div className="space-y-3 rounded-lg bg-raised/40 p-3">
       <label
-        className="inline-flex items-center gap-2 text-sm cursor-pointer"
+        className="flex w-fit items-center gap-2 text-sm cursor-pointer"
         title={t('A campaign site could close an account over automation.')}
       >
         <input
@@ -199,7 +199,20 @@ export default function CliptoMining({
         </p>
       ))}
       {wait && <p className="text-sm text-muted">{t('Looking for your browser…')}</p>}
-      {view.on && doing && <p className="text-sm text-accent">{doing}</p>}
+      {view.on && doing && (
+        <p className="text-sm text-accent">
+          {doing}
+          {!status.window_open && view.doing.address && (
+            <button
+              className="ml-2 underline underline-offset-2 hover:text-ink"
+              title={view.doing.address}
+              onClick={() => void window.studio?.openExternal(view.doing.address!)}
+            >
+              {view.doing.campaign || view.doing.address}
+            </button>
+          )}
+        </p>
+      )}
       {view.on && (
         <>
           <WithoutCampaign
@@ -217,7 +230,7 @@ export default function CliptoMining({
           <SignIn
             status={status}
             disabled={busy || Boolean(status.problem)}
-            onSignIn={(site) => void act(() => clipto.signIn(site))}
+            onSignIn={(site) => act(() => clipto.signIn(site))}
           />
         </>
       )}

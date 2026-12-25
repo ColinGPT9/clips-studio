@@ -26,7 +26,7 @@ GRACE_S = 25.0
 
 # The jobs and how long each may take, as campaignBrowser.ts LIMITS has them;
 # `<job>_<site>` where one site needs its own.
-LIMITS = {"try": 40, "sign_in": 30, "check_sign_in": 75, "read": 75, "join": 90, "submit_page": 90,
+LIMITS = {"try": 40, "sign_in": 60, "check_sign_in": 75, "read": 75, "join": 90, "submit_page": 90,
           "submit_page_vyro": 240, "links": 75}
 # The site of a job that names none.
 SITE = "content_rewards"

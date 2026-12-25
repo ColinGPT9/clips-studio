@@ -86,10 +86,18 @@ export function SignIn({
 }: {
   status: CliptoStatus
   disabled?: boolean
-  onSignIn: (site: CliptoSiteId) => void
+  onSignIn: (site: CliptoSiteId) => Promise<void>
 }): JSX.Element {
   // Which row's window is open: the engine only says that one is.
   const [asked, setAsked] = useState<CliptoSiteId>('content_rewards')
+  // Its first start takes up to a minute on a busy PC: said, so the press doesn't look lost.
+  const [opening, setOpening] = useState(false)
+  const open = async (site: CliptoSiteId): Promise<void> => {
+    setAsked(site)
+    setOpening(true)
+    await onSignIn(site)
+    setOpening(false)
+  }
   // One half holds and the other doesn't: said, so a second round makes sense.
   const missing =
     status.signin.api === 'ok' && status.signin.site !== 'ok'
@@ -108,7 +116,8 @@ export function SignIn({
   return (
     <div className="space-y-1">
       {status.sites.map((site) => {
-        const note = site.note ? t(site.note) : site.id === 'content_rewards' ? missing : ''
+        const said = site.id === 'content_rewards' && status.said
+        const note = said || site.note ? t(said || site.note) : site.id === 'content_rewards' ? missing : ''
         return (
           <div key={site.id} className="flex items-center gap-2 flex-wrap text-sm" title={hint[site.id]}>
             <span className="label">{site.name}:</span>
@@ -116,16 +125,15 @@ export function SignIn({
               <span className="text-accent">{t('Sign in in the window that opened, then close it.')}</span>
             ) : site.state === 'ok' ? (
               <span className="text-success">{t('Signed in')}</span>
+            ) : opening && asked === site.id ? (
+              <span className="text-accent">{t('Opening your browser. This can take a minute.')}</span>
             ) : (
               <>
                 <button
                   className="btn-accent !px-2 !py-1 text-xs"
                   aria-label={`${site.name}: ${site.state === 'ended' ? t('Sign in again') : t('Sign in')}`}
-                  disabled={disabled || status.window_open}
-                  onClick={() => {
-                    setAsked(site.id)
-                    onSignIn(site.id)
-                  }}
+                  disabled={disabled || opening || status.window_open}
+                  onClick={() => void open(site.id)}
                 >
                   {site.state === 'ended' ? t('Sign in again') : t('Sign in')}
                 </button>
@@ -165,9 +173,13 @@ export default function CliptoBox({
   now.current = status
   useDialogFocus(box, onClose)
 
+  // Beside everything else: Sign in can be pressed meanwhile, and the engine
+  // opens its window right after this. A start that only took too long is no
+  // problem of the PC's, and is tried again by "Sign in" and "Turn on".
   const check = async (): Promise<void> => {
-    const [tried, now] = [await clipto.tryBrowser(), await clipto.status()]
-    if (live.current) setStatus({ ...now, problem: tried.problem || now.problem })
+    await clipto.tryBrowser()
+    const { browser, problem } = await clipto.status()
+    if (live.current) setStatus((seen) => (seen && seen.browser === browser ? { ...seen, problem } : seen))
   }
 
   useEffect(() => {
@@ -256,14 +268,14 @@ export default function CliptoBox({
                 onChange={(b) =>
                   void act(async () => {
                     setStatus(await clipto.chooseBrowser(b))
-                    await check()
+                    void check().catch(() => undefined)
                   })
                 }
               />
               <SignIn
                 status={status}
                 disabled={busy || Boolean(status.problem)}
-                onSignIn={(site) => void act(async () => setStatus(await clipto.signIn(site)))}
+                onSignIn={(site) => act(async () => setStatus(await clipto.signIn(site)))}
               />
             </>
           )

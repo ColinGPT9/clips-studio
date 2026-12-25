@@ -152,6 +152,7 @@ def test_a_pc_that_blocks_it_is_noticed_before_the_switch(world):
     assert world.ask("POST", "/clipto/try")["problem"] == "This PC doesn't let apps use Edge. Pick Chrome."
     said = world.ask("PUT", f"/watches/{watch}/clipto", {"on": True, "agreed": True}, 409)
     assert said["detail"] == "This PC doesn't let apps use Edge. Pick Chrome."
+    world.desktop.answers["check_sign_in"] = "blocked"
     world.ask("PATCH", "/clipto/settings", {"browser": "chrome"})
     assert world.ask("POST", "/clipto/try")["problem"] == "This PC doesn't let apps use a browser."
     assert world.db.get_watch(watch)["clipto"] == ""
@@ -163,6 +164,25 @@ def test_a_browser_picked_and_left_without_signing_in_is_put_back():
     source = (UI / "components" / "watch" / "CliptoBox.tsx").read_text(encoding="utf-8")
     left = source[source.index("live.current = false"):source.index("}, [watch.id])")]
     assert "left.browser !== before.current && !left.signed_in" in left and "clipto.chooseBrowser(before.current)" in left
+
+
+def test_another_browser_is_started_once_and_sign_in_does_not_wait_for_the_box(world):
+    """Picking it looks at its sign-in; the box's own try waits for that and starts nothing more."""
+    world.desktop.answers["try"] = "timeout"
+    world.ask("PATCH", "/clipto/settings", {"browser": "chrome"})
+    assert _until(lambda: world.desktop.done("check_sign_in") and world.ask("POST", "/clipto/try")["problem"] == "")
+    # The button stays: a press while the browser starts for the first time was lost.
+    box = FILES[1].read_text(encoding="utf-8")
+    pick = box[box.index("setStatus(await clipto.chooseBrowser(b))"):]
+    assert "await check()" not in pick[:pick.index("/>")] and "void check()" in pick[:pick.index("/>")]
+
+
+def test_the_press_waits_for_a_first_start_that_is_running(world):
+    waits = []
+    call = world.desktop.call
+    world.desktop.call = lambda name, browser, /, *, wait=0.0, **a: (waits.append((name, wait)), call(name, browser, **a))[1]
+    world.ask("POST", "/clipto/sign-in")
+    assert waits == [("sign_in", 180)]          # longer than a check and a try before it may take
 
 
 def test_stop_on_the_queue_says_that_a_campaigns_next_video_still_runs():
@@ -256,12 +276,18 @@ def test_a_sign_in_that_is_not_enough(world, choose, words):
     world.ask("POST", "/clipto/sign-in")
     page = _person_agrees(world, world.desktop.done("sign_in")[0][1]["address"], choose)
     assert page.status_code == 400 and words in page.text and "http-equiv" not in page.text
-    assert world.ask("GET", "/clipto/status")["signin"]["api"] == ""
+    # The box says it too once the window is closed, until the next try.
+    world.desktop.pc["signin_open"] = False
+    assert _until(lambda: not world.ask("GET", "/clipto/status")["window_open"])
+    said = world.ask("GET", "/clipto/status")
+    assert said["signin"]["api"] == "" and words in said["said"] and "Read and write" in said["said"]
+    assert world.ask("POST", "/clipto/sign-in")["said"] == ""
 
 
 def test_a_made_up_callback_changes_nothing(world):
     page = world.http.get("/clipto/callback?state=guess&code=guess")
     assert page.status_code == 400 and world.db.clipto_signin()["api"] == ""
+    assert world.ask("GET", "/clipto/status")["said"] == ""
 
 
 def test_the_site_down_is_said(world, monkeypatch):
@@ -381,6 +407,15 @@ def test_a_creator_who_is_not_watched_yet(world):
     assert world.ask("POST", add, {"campaign": pool["uuid"], "watch_id": channel})["watch_id"] == channel
 
 
+def test_a_campaign_is_kept_before_there_is_anywhere_to_post(world):
+    """The box that opens next says "Connect WoopSocial first"; the campaign isn't to blame."""
+    one, *_ = _campaigns(world)
+    channel = world.watch(places=())
+    assert world.ask("POST", "/clipto/campaigns/add", {"campaign": one["uuid"], "watch_id": channel})["watch_id"] == channel
+    said = world.ask("GET", f"/watches/{channel}/clipto")
+    assert said["cannot"] == "Connect WoopSocial first." and [c["uuid"] for c in said["links"]] == [one["uuid"]]
+
+
 def test_the_channel_on_its_other_page_is_found_without_a_link_to_it(world):
     fox = world.sites.add(campaign("Brindle Fox Clips", description="Clips from the streams.", reach={
         "slug": "Brindle-Fox", "powered_by": "Brindle Fox", "requirements": ["Clip the streams."], "links": ["https://www.twitch.tv/brindlefox"]}))
@@ -444,15 +479,18 @@ def test_the_list_of_what_happened(world):
     d.insert_watch_item("v3", watch_id=watch, title="Third", clipto_state="normal", clipto_note="No open campaign for this creator.")
     d.insert_watch_item("v4", watch_id=watch, title="Fourth", clipto_state="ended", clipto_note="The campaign ended.")
     for i, (status, more) in enumerate((("awaiting_confirmation", {}), ("confirmed", {}), ("rejected", {"confirmation_note": "Too dark"}),
-                                        ("failed", {"status_reason": "Content Rewards refused this link"}), ("waiting_url", {}))):
+                                        ("failed", {"status_reason": "Content Rewards refused this link"}), ("waiting_url", {}),
+                                        ("ready", {"status_reason": "Link your TikTok account on Content Rewards"}), ("ready", {}))):
         row = d.insert_submission(campaign_id=c, video_id="v1", start_s=i, end_s=i + 1, platform="youtube", method="content_rewards")
         d.set_submission(row[0] if isinstance(row, tuple) else row, status=status, post_url=f"https://youtu.be/{i}", **more)
     said = world.ask("GET", f"/watches/{watch}/clipto")
     assert said["in"] == 3
     got = [(e["what"], e["detail"]) for e in said["happened"]]
     for one in (("joined", ""), ("skipped", "You have to apply for this campaign."), ("normal", "No open campaign for this creator."), ("in", ""), ("approved", ""),
-                ("refused", "Too dark"), ("failed", "Content Rewards refused this link")):
+                ("refused", "Too dark"), ("failed", "Content Rewards refused this link"),
+                ("waits", "Link your TikTok account on Content Rewards")):
         assert one in got
+    assert sum(what == "waits" for what, _ in got) == 1      # one that is just on its way says nothing
     assert sum(what == "in" for what, _ in got) == 3
     assert not any(detail == "The campaign ended." for _, detail in got)     # the campaign's own line says it
     assert all(abs(e["at"] - time.time()) < 120 for e in said["happened"])

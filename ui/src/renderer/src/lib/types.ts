@@ -1582,6 +1582,8 @@ export interface WatchItem {
     | 'cancelled'
     | 'skipped'
     | 'error'
+  /** While Clipto Mining looks for its campaign, or has one for it. */
+  clipto?: 'looking' | 'campaign'
   reason: string
   job_id: number
   publish_state: '' | 'off' | 'ask' | 'publishing' | 'done'

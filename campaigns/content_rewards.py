@@ -214,7 +214,7 @@ def finish_sign_in(db, data_dir, http, pending: PendingSignIns, *, state: str, c
     if entry is None:
         return SignIn(False, EXPIRED)
     if error == "access_denied":
-        return SignIn(False, "You didn't let Clips Kitty connect, so nothing changed.")
+        return SignIn(False, "You didn't let Clips Kitty connect, so nothing changed. It needs Read and write to put your links in.")
     if error or not code or (iss and iss.rstrip("/") != id_url()):
         return SignIn(False, NOT_FINISHED)
     try:
