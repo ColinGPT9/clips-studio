@@ -435,6 +435,15 @@ def test_a_number_only_goes_up():
     assert _numbers_of([None] * 30) == []
 
 
+@pytest.mark.parametrize("count", [2, 3, 4, 40])
+def test_a_scoreboard_with_few_places_left_at_the_edge_of_the_picture(count):
+    clear = {"left": [0.1] * count, "right": [0.1] * count}
+    clear["left"][count // 2] = clear["right"][count // 2] = 0.9
+    assert counters._together(clear) == {"left": count // 2, "right": count // 2}
+    first = {"left": [0.9] + [0.1] * (count - 1)}
+    assert (counters._together(first)["left"] == 0) == (count == 2)  # the first only when nothing lies between
+
+
 def test_a_score_that_is_hard_to_read_says_so():
     looks = {"n": [(1, 1.0)] * 400}
     assert counters._board([i // 2 for i in range(400)], looks, 2.0).why == ""

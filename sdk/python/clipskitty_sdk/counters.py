@@ -238,6 +238,8 @@ def read(job, layouts, fps: float = 2, progress: tuple[float, float] = (0.0, 0.8
     is read at its new place. That is tested for a game that fills at least
     three quarters of a 1080p picture's width. Not every one can be read
     there, and in a smaller one the clock is often not found: `why` says so.
+    In such a smaller picture the last points of a game can be missing when
+    the video cuts away within two or three seconds after them.
     Then it reads the video once. The job's progress goes from progress[0]
     to progress[1] meanwhile.
 
@@ -558,10 +560,11 @@ def _together(shares: dict[str, list[float]]) -> dict[str, int]:
     clearer a size or three beside that is read there."""
     count = len(next(iter(shares.values())))
     total = [sum(share[n] for share in shares.values()) for n in range(count)]
-    # Not the first or the last: whether a number goes on past those is not known.
-    size = max(range(1, count - 1), key=lambda n: (round(total[n], 1), -abs(n - count // 2)))
-    return {name: max(range(max(1, size - 3), min(count - 1, size + 4)), key=lambda n: (round(share[n], 1), -abs(n - size)))
-            for name, share in shares.items()}
+    # Not the first or the last, when there are others: whether a number goes on past those is not known.
+    inner = range(1, count - 1) or range(count)
+    size = max(inner, key=lambda n: (round(total[n], 1), -abs(n - count // 2)))
+    near = range(max(inner.start, size - 3), min(inner.stop, size + 4))
+    return {name: max(near, key=lambda n: (round(share[n], 1), -abs(n - size))) for name, share in shares.items()}
 
 
 def _ticking(job, info, length: float, watch) -> list[Box]:
