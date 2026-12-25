@@ -670,7 +670,7 @@ export default function Assistant({
                   <button
                     type="button"
                     className="btn-ghost !px-2 !py-0.5 text-xs mt-1"
-                    title={t('Makes Shorts from this video again, with the settings in Make Shorts.')}
+                    title={t('Makes Shorts from this video again, with the settings on the Dashboard.')}
                     disabled={busy}
                     onClick={() => turn.action && remake(turn.action.path, turn.action.name)}
                   >
@@ -920,7 +920,7 @@ ${t('It stays on your PC. Nothing is uploaded.')}`}
             ready === null
               ? t('Checking…')
               : attached
-                ? t('Say what to do with it, or press Send to clip it')
+                ? t('Say what to do with it, or press Ask to clip it')
                 : t('Ask for something…')
           }
           onChange={(e) => setInput(e.target.value)}
