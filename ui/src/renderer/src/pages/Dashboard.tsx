@@ -89,6 +89,8 @@ export default function Dashboard({
   onOpenInStudio: (videoId: string, clipId?: number) => void
 }): JSX.Element {
   const [videos, setVideos] = useState<Video[]>([])
+  // Right after a start the engine hasn't said which there are.
+  const [videosKnown, setVideosKnown] = useState(false)
   const [settings, setSettings] = useState<Settings | null>(null)
   // The app's model when it runs in the cloud ("OpenRouter · model"), so the
   // chip names the provider as the sidebar does. "" on this PC.
@@ -135,6 +137,7 @@ export default function Dashboard({
 
   const show = async (list: Video[]): Promise<void> => {
     setVideos(list)
+    setVideosKnown(true)
     await readModel()
     // An expanded row keeps the clips it fetched when it was opened, so
     // after a re-render it would go on showing the previous version. Re-read
@@ -496,7 +499,9 @@ export default function Dashboard({
 
           <div ref={videosScrollRef} className="overflow-y-auto flex-1 min-h-0">
           {shown.length === 0 ? (
-            <p className="text-muted text-sm">{t('Nothing yet - paste a link above to make your first clips.')}</p>
+            <p className="text-muted text-sm">
+              {videosKnown ? t('Nothing yet - paste a link above to make your first clips.') : t('Loading…')}
+            </p>
           ) : (
             <table className="w-full text-sm">
               <thead>
