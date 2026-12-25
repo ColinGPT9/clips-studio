@@ -1030,6 +1030,27 @@ def test_the_download_goes_when_every_post_is_out(desk):
     assert not source.exists()
 
 
+def test_the_download_stays_while_an_editor_project_plays_it(desk):
+    from kitty_editor import registry
+
+    desk.sites.add(moonpetal())
+    downloads = desk.dir / "downloads"
+    downloads.mkdir()
+    desk.env.watcher._downloads = downloads
+    source = downloads / "v1.mp4"
+    source.write_bytes(b"x")
+    desk.post()
+    desk.whole()
+    project = registry.save(desk.dir, {"id": registry.new_id(), "kind": "clip", "state": "ready", "media": [],
+                                       "clock": "source", "video_file": str(source)})
+    desk.run(lambda d: (d.conn.execute("UPDATE clip_publishes SET state = 'published'"), d.conn.commit()))
+    desk.round(60)
+    assert source.exists() and not desk.item()["source_freed"]
+    registry.delete(desk.dir, project["id"])
+    desk.round(60)
+    assert not source.exists() and desk.item()["source_freed"] == 1
+
+
 def test_another_channels_download_stays(desk):
     desk.set(clipto_without="normal")
     downloads = desk.dir / "downloads"

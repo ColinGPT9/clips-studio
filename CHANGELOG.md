@@ -208,6 +208,9 @@ fixed were often broken in a way that only showed up on somebody else's machine.
 
 ### Fixed
 
+- **A clip you opened in the editor keeps its video.** With "Delete each watched video's download once its
+  clips are published" ticked, Clips Kitty also deleted a download that an editor project still played,
+  and the project opened without its video. It now stays until no project uses it any more.
 - **A video processed again opens in the editor as its new clips look.** A clip made again with another
   layout (Gaming / Reaction, Podcast or Two people switched on or off) opened in the old one.
   A clip you had only looked at in the editor now opens as it is now, without a question. One you
