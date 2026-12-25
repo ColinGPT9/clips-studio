@@ -44,7 +44,7 @@ python -m clipskitty_sdk validate path/to/your-plugin
 python -m clipskitty_sdk run path/to/your-plugin --video video.mp4
 ```
 
-`--version` prints the SDK's version and the plugin contract it follows, such as `clipskitty-sdk 1.2.0 (plugin contract 1)`. pip also installs a `clipskitty-sdk` command that does the same as `python -m clipskitty_sdk`; these pages use the `-m` form, because pip's command folder is often not on `PATH` on Windows.
+`--version` prints the SDK's version and the plugin contract it follows, such as `clipskitty-sdk 1.4.0 (plugin contract 1)`. pip also installs a `clipskitty-sdk` command that does the same as `python -m clipskitty_sdk`; these pages use the `-m` form, because pip's command folder is often not on `PATH` on Windows.
 
 ## How a plugin fits in
 
@@ -81,7 +81,7 @@ When your plugin works, list it in Awesome Clips Kitty, the catalog Clips Kitty'
 ## Documentation
 
 - [Your first game pipeline](https://github.com/ColinGPT9/clips-studio/blob/main/docs/developers/first-game-pipeline.md): from `new` to a plugin in Clips Kitty, step by step
-- [Signals cookbook](https://github.com/ColinGPT9/clips-studio/blob/main/docs/developers/signals-cookbook.md): recipes for frames, colours, loudness, scene cuts, words and the local model
+- [Signals cookbook](https://github.com/ColinGPT9/clips-studio/blob/main/docs/developers/signals-cookbook.md): recipes for frames, colours, a score on the screen, loudness, scene cuts, words and the local model
 - [SDK reference](https://github.com/ColinGPT9/clips-studio/blob/main/docs/developers/sdk.md)
 - [Connected Accounts SDK](https://github.com/ColinGPT9/clips-studio/blob/main/docs/developers/connected-accounts-sdk.md): permitted Twitch operations through the main app; no plugin OAuth or provider tokens
 - [Developer docs](https://github.com/ColinGPT9/clips-studio/blob/main/docs/developers/README.md)

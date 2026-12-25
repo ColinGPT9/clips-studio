@@ -30,7 +30,7 @@ Then measure on the recording. Don't go by what you remember about the game.
 - Go through the video once, with few frames a second and only the part of the screen you need. An hour of video should take minutes. A run is stopped after `run.timeout_minutes` in `clipskitty.yaml` (60 for finding moments when it isn't set).
 - Ask only for the permissions the code uses: creators see each one before they install. Stay off the internet unless the plugin can't work without it. If it can't, `clipskitty.yaml` has to say where it connects and what it sends.
 - It has to work with no setting changed. Keep settings few, and write each `title` so a creator understands it.
-- Give every moment a short `reason` that says what was seen, and a `score` when some are better than others: when a creator asks for five clips, Clips Kitty keeps the five best.
+- Give every moment a short `reason` that says what was seen, and a `score`: when a creator asks for five clips, Clips Kitty keeps the five best. For a game's plugin (`category: gaming`), moments under the creator's minimum score, 55 at first, are left out, and the creator's AI model may take up to 10 off: 65 or more is safe.
 - Finding nothing is a fine answer. Never fill up with guesses.
 - When the plugin can't go on, call `job.fail` with a sentence the creator can do something with.
 - Write files only in `job.output_dir`, and open text files with `encoding="utf-8"`.
@@ -63,6 +63,39 @@ if __name__ == "__main__":
 
 List each `label` under `events` in `clipskitty.yaml`.
 
+## When the game shows a score and a clock
+
+Use `counters`, not your own digit reading: it gives the time of every change of a number such as kills, goals or laps. It needs a clock that counts up and numbers that only go up. It can't read a countdown, health or money.
+
+Measure first, on a recording where the game fills the picture, with `frame --region`: the clock's box exactly around its text (`12:34`), and a number's box with room for one more digit and nothing else in it. This one works on the SDK's drawn scoreboard; put your game's regions in:
+
+```python
+from clipskitty_sdk import counters, run, signals
+
+MY_GAME = counters.Layout("your own view", clock="0.7067,0.0230,0.0248,0.0108",
+                          numbers={"kills/deaths/assists": "0.6533,0.0200,0.0492,0.0163"})
+
+
+def main(job):
+    board = counters.read(job, [MY_GAME])
+    for kills in board.runs("kills", gap=10):
+        if kills.count >= 2 and not kills.hidden:  # hidden: covered or cut out, so nobody saw when
+            start, end = signals.around(job, kills.start, kills.end, lead=8, tail=5, keep="end")
+            job.add_range(start, end, score=min(100, 60 + 10 * kills.count), label="multikill",
+                          reason=f"{kills.count} kills from {kills.start:g} to {kills.end:g} s")
+    job.finish(notes=board.why)  # what couldn't be read, in a sentence for the creator
+
+
+if __name__ == "__main__":
+    run(main)
+```
+
+`numbers={"home": "...", "away": "..."}` is two single numbers.
+
+For `tests/`, put what turns a board into moments in a function of its own, such as `find(job, board)`. A test draws a board with `video = testing.counter_video(tmp_path, [(20, "kills"), (27, "kills")])`, makes a job with `job = read_job(testing.make_job(tmp_path / "job", PLUGIN, video=video))`, gives your function `counters.read(job, [testing.COUNTER_LAYOUT])`, and looks at `job.ranges`, a list of `{"start": ..., "end": ...}`.
+
+`counters` comes with the first Clips Kitty after 3.0.0: before the plugin is posted, set `requires` in `clipskitty.yaml` to `{clips_kitty: ">3.0.0", plugin_api: 1}`. When nothing is found, read `board.why`, then the [recipe](https://github.com/ColinGPT9/clips-studio/blob/main/docs/developers/signals-cookbook.md#read-a-score-or-another-number-on-the-screen).
+
 ## What the SDK gives you
 
 ```python
@@ -79,6 +112,13 @@ signals.spikes(values, louder_by=6.0, window=30)            # the positions that
 signals.stretches(times, gap=1.0, min_length=0.5)           # times joined into (first, last)
 signals.merge(ranges, gap=2.0)                              # ranges joined where they are close
 signals.around(job, start, end, lead=6.0, tail=3.0, keep="start")  # (start, end), fitted to the clip length the creator chose
+
+counters.Layout(name, clock, numbers)                       # where a view of the game shows them
+counters.read(job, layouts, fps=2, progress=(0.0, 0.8))     # a Board; layouts is a list
+board.found, board.layout, board.why, board.until, board.changes, board.games, board.seen
+board.runs(name, gap)                                       # changes close together: start, end, count, hidden, times
+board.value(name, t)                                        # what a number stood at, or None
+board.clock(t)                                              # the game's clock in seconds, or None
 
 text.said(job, words)                                       # each time a word is said: (start, end, word)
 text.hits(job, moment, words)                               # the words said during a moment

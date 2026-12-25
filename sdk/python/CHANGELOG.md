@@ -4,9 +4,11 @@ No version is on PyPI yet. Clips Kitty bundles the SDK from the commit it is bui
 
 The installed app puts its own SDK on the plugin's path, and it wins over one installed with pip. A plugin that uses a module added in a later SDK sets `requires.clips_kitty` to the first release that bundles it ([Versioning](https://github.com/ColinGPT9/clips-studio/blob/main/docs/developers/versioning.md)).
 
-## Unreleased
+## 1.4.0 (in the next Clips Kitty release)
 
-- `counters` reads a game's score off the screen: `counters.read(job, [layout])` gives each change of each number with its time, with `runs()`, `value()`, `clock()`, `games` and `seen`. A `Layout` says where the game's clock and its numbers are; the clock, which counts up, teaches it this video's digits, so it needs no font and no model. A change nobody saw, because the score was covered or the video was cut there, is `hidden`, and a video cut into parts too short to learn the digits from says so in `why`. `testing.counter_video(folder, script)` draws a scoreboard to test with.
+Clips Kitty 3.0.0 has the entries from "Connected accounts" down already, though its SDK still calls itself 1.3.0. The entries above them are new in 1.4.0. A plugin that uses `counters` sets `requires.clips_kitty` to `">3.0.0"`.
+
+- `counters` reads a game's score off the screen: `counters.read(job, [layout])` gives each change of each number with its time, with `runs()`, `value()`, `clock()`, `games` and `seen`. A `Layout` says where the game's clock and its numbers are; the clock, which counts up, teaches it this video's digits, so it needs no font and no model. A change nobody saw, because the score was covered or the video was cut there, is `hidden`, and a video cut into parts too short to learn the digits from says so in `why`. `testing.counter_video(folder, script)` draws a scoreboard to test with, and `testing.COUNTER_LAYOUT` says where its numbers are. The [Signals cookbook](https://github.com/ColinGPT9/clips-studio/blob/main/docs/developers/signals-cookbook.md#read-a-score-or-another-number-on-the-screen) has the recipe.
 - `media.frames` hands over the picture that is on screen at a frame's time. It was one from up to half a step later: at 1 frame a second, the picture half a second after `t`. A plugin that corrected for that itself should stop.
 - `signals.around(..., keep="end")` cuts the lead-in of a moment that is too long, and not its end.
 - The sample video's banner and icon go at 27 seconds sharp, not one picture later.

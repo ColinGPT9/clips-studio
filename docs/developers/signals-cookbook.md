@@ -1,16 +1,16 @@
 # Signals cookbook
 
-Small recipes for reading a game's video: what is on one part of the screen, how bright or loud it is, where the scenes cut, what is said, and what the creator's local model sees. Each recipe is a whole `src/main.py` that runs as written, and each says what it found on the SDK's sample video, how long that took, and how it fails.
+Small recipes for reading a game's video: what is on one part of the screen, what the score says, how bright or loud it is, where the scenes cut, what is said, and what the creator's local model sees. Each recipe is a whole `src/main.py` that runs as written, and each says what it found on the SDK's sample video, how long that took, and how it fails.
 
 > Clips Kitty 2.1.0 is the first release that runs plugins, and it comes with SDK 1.3.0.
 
-Every recipe here **needs SDK 1.2.0**, which added `media`, `signals`, `text` and `local_model` ([changelog](../../sdk/python/CHANGELOG.md)).
+Every recipe here **needs SDK 1.2.0**, which added `media`, `signals`, `text` and `local_model` ([changelog](../../sdk/python/CHANGELOG.md)). Only [reading a score](#read-a-score-or-another-number-on-the-screen) needs SDK 1.4.0, which comes with the next Clips Kitty release.
 
 **To try one:** make a plugin with `py -m clipskitty_sdk new my-recipe --template blank` (bash: `python -m clipskitty_sdk new my-recipe --template blank`), put the recipe in its `src/main.py`, set the `inputs`, `outputs` and `permissions` lines in its `clipskitty.yaml` to the recipe's, and run it with `run my-recipe --sample`. [Your first game pipeline](first-game-pipeline.md) walks through a whole plugin.
 
 **The sample video** is 40 seconds of 640x360: a red banner at the top (the region `0.30,0.10,0.40,0.10`) and a white square in the top right corner from 22 to 27 s, a loud sound from 22 to 27 s, scene cuts at 10, 20 and 30 s, and a transcript that says "quark burst" from 21 to 26 s. `python -m clipskitty_sdk sample sample.mp4` writes it.
 
-**The costs** were measured on the sample, on the Linux PC these pages were checked on, with FFmpeg 6.1.1. They grow with the length of the video.
+**The costs** were measured on the sample, on the Linux PC these pages were checked on, with FFmpeg 6.1.1 (reading a score: on a Windows PC). They grow with the length of the video.
 
 **The rules every recipe keeps.** It imports only the standard library and `clipskitty_sdk`, at the top of the file. Clips Kitty runs plugins on its own Python, which has nothing else. From SDK 1.2.0 on, a plugin that imports a module the SDK of the Clips Kitty running it doesn't have stops as soon as it starts, with "This pipeline needs a newer version of Clips Kitty. Update Clips Kitty, or ask the pipeline's developer which version it needs." Its error lines are plain sentences, because creators see them.
 
@@ -148,6 +148,86 @@ if __name__ == "__main__":
 - **Cost:** 0.33 s.
 - **How it fails:** a background close to the icon's colour counts as the icon. With the default tolerance of 60, the sample's light grey (`d0d0d0`, from 10 to 20 s) would count as white, which is why this recipe uses 30. The spot moves when a game's HUD is scaled, or the stream's layout changes.
 
+## Read a score or another number on the screen
+
+Many games write what happens on the screen, as a number: a shooter's kills, a football game's goals, the lap in a racing game. When that number goes up, something happened, whether or not anybody said a word or got loud. `counters.read` reads such numbers beside the game's clock and gives you the time of every change. It learns how the digits look from the clock itself, whose last digit counts 0 to 9 every ten seconds. So there is no font to install, no AI model and nothing to download.
+
+**What the game needs:** a clock that counts up (`12:34`) and stays on screen, and a number in the same lettering that only goes up during a game.
+
+**Try it without a game first.** Save this as `board.py` in the folder that holds your plugin's folder, not inside it, and run it with `py board.py` (bash: `python board.py`). It draws `scoreboard.mp4`, two minutes of a made-up scoreboard: three kills at 20, 27 and 34 seconds, a death at 70 and one more kill at 90.
+
+```python
+from clipskitty_sdk import testing
+
+testing.counter_video(".", [(20, "kills"), (27, "kills"), (34, "kills"), (70, "deaths"), (90, "kills")])
+```
+
+**Measure the clock and the number.** `frame` draws a box on one frame of the video. Open the picture, move the box and run it again until it fits. PowerShell:
+
+```powershell
+py -m clipskitty_sdk frame scoreboard.mp4 --at 30 --region "0.7067,0.0230,0.0248,0.0108" --out clock.png
+py -m clipskitty_sdk frame scoreboard.mp4 --at 30 --region "0.6533,0.0200,0.0492,0.0163" --out kills.png
+```
+
+bash:
+
+```bash
+python -m clipskitty_sdk frame scoreboard.mp4 --at 30 --region "0.7067,0.0230,0.0248,0.0108" --out clock.png
+python -m clipskitty_sdk frame scoreboard.mp4 --at 30 --region "0.6533,0.0200,0.0492,0.0163" --out kills.png
+```
+
+- **The clock:** the box fits the text exactly, from the first digit to the last.
+- **A number:** leave room for one more digit than it will ever have (three for a score that can reach 25; with slashes, one more for each number), and make the box at most twice as high as the digits. Nothing else may be in the box: no icon, no name, no other number.
+- **To get the four numbers from pixels:** divide the left edge and the width by the picture's width, and the top edge and the height by its height. Take a recording where the game fills a 16:9 picture. On 1920x1080, a clock that starts 1357 pixels from the left and is 48 wide has `0.7068` and `0.0250`.
+
+**The plugin:**
+
+```yaml
+inputs: [video]
+outputs: [ranges]
+permissions: [video.read, ffmpeg]
+```
+
+```python
+from clipskitty_sdk import counters, run, signals
+
+MY_GAME = counters.Layout("your own view", clock="0.7067,0.0230,0.0248,0.0108",
+                          numbers={"kills/deaths/assists": "0.6533,0.0200,0.0492,0.0163"})
+
+
+def main(job):
+    board = counters.read(job, [MY_GAME])
+    for kills in board.runs("kills", gap=10):  # each kill no more than 10 seconds after the one before
+        if kills.count >= 2 and not kills.hidden:  # hidden: nobody saw when they were made
+            start, end = signals.around(job, kills.start, kills.end, lead=8, tail=5, keep="end")
+            job.add_range(start, end, score=min(100, 60 + 10 * kills.count), label="multikill",
+                          reason=f"{kills.count} kills from {kills.start:g} to {kills.end:g} s")
+    job.finish(notes=board.why)
+
+
+if __name__ == "__main__":
+    run(main)
+```
+
+Run it on the drawn board with `py -m clipskitty_sdk run my-recipe --video scoreboard.mp4` (bash: `python -m clipskitty_sdk run my-recipe --video scoreboard.mp4`), then on your own recording with your own regions.
+
+**For another game,** change the names in `numbers` and what counts as a moment:
+
+| Game | `numbers` | What makes a moment |
+|---|---|---|
+| A shooter | `{"kills/deaths/assists": "..."}`, or `{"kills": "..."}` | `board.runs("kills", gap=10)` with a `count` of 2 or more, as above |
+| A football game | `{"home": "...", "away": "..."}`, a region for each team's score | every goal: each `c` in `board.changes` that isn't `c.hidden`, from `c.t - 15` to `c.t + 8` |
+| A racing game | `{"lap/laps": "..."}` for `LAP 3/12`, with only `3/12` in the region | the last lap begins at the `t` of the last change of `"lap"` |
+
+A game that looks different in a broadcast than on a player's own screen gets a `Layout` for each: `counters.read(job, [OWN_VIEW, BROADCAST])` uses the one it finds, and `board.layout` says which.
+
+- **Needs:** SDK 1.4.0, which comes with the next Clips Kitty release; `video` in `inputs`, and `video.read` and `ffmpeg` in `permissions`. Before you post the plugin, set `requires` in `clipskitty.yaml` to `{clips_kitty: ">3.0.0", plugin_api: 1}`, so that nobody installs it into a Clips Kitty that can't run it ([Versioning](versioning.md#which-release-runs-plugins)).
+- **On the sample:** nothing. The SDK's sample video has no scoreboard, and the plugin's note says "The video is too small to read (360p; 720p or more works)". On `scoreboard.mp4`: one moment, 12.0 to 39.0 s, "3 kills from 20 to 34 s", with the score 90. The kill at 90 s stands alone, so it gives none.
+- **Cost:** about 10 s on the two minutes of `scoreboard.mp4`. On four real recordings of one game at 1080p, an hour of video took 2.5 to 5 minutes, and up to a minute more when the score had to be looked for; the PC was busy with other work.
+- **What works best:** the game fills a 1080p picture, or a window at least three quarters as wide in it, wherever the window is. Tried on one game so far: in two long recordings of players' own screens it gave the changes that were in view to within a second, checked against the pictures. The same two at 720p were read as well.
+- **When nothing is found,** `board.found` is `False` and `board.why` says the reason in a sentence a creator can read, so pass it on, as the recipe does. Then look at the clock's box again: is it exactly around the text, at a second where the game runs? Then at the number's: is there room for one more digit, and nothing else inside? [Troubleshooting](troubleshooting.md#reading-a-score) has every sentence and what to do. When only some numbers can't be read, `found` is `True` and `why` names them.
+- **How it fails:** it can't read a game without a clock, a clock that counts down (many shooters' round timers do), or numbers that go down, such as health, money or lives. Small pictures are not promised: under 720p mostly nothing is found, and a co-stream or a broadcast shown in part of the picture, or at 720p, may be read in part or not at all. A score that a scene change moves to another place isn't followed. A video cut into pieces under about 10 seconds mostly can't be read. A look that isn't clear is left out, not guessed, so a change can come a few seconds late or be missing, and in a small broadcast `why` doesn't always say so.
+
 ## A loudness spike
 
 `media.loudness` gives one number a second, the video's loudness in LUFS (-70 for silence). `signals.spikes` finds the seconds at least `louder_by` dB above the half minute around them, so a video that is loud all along is compared with itself.
@@ -279,4 +359,4 @@ if __name__ == "__main__":
 - **Cost:** 0.45 s for the 5 frames and the stand-in's answers. A real model's own time comes on top, for each moment, and depends on the model and the PC; it wasn't measured.
 - **How it fails:** without `ollama` in the permissions it stops with "This pipeline doesn't ask for the local model: add ollama to permissions in clipskitty.yaml"; when Ollama isn't running, with "The local model didn't answer at …: is Ollama running?", naming the address. A model that can't look at pictures gets no question here. A model's answer can be wrong, and a note is cut to 160 characters. With `json=True`, `ask` asks for JSON only (read it with `json.loads`).
 
-There is no recipe for reading text on screen (OCR): it needs packages Clips Kitty can't install for a plugin yet ([Pipeline development](pipeline-development.md)).
+There is no recipe for reading words on screen (OCR), only for [numbers beside a clock](#read-a-score-or-another-number-on-the-screen): words need packages Clips Kitty can't install for a plugin yet ([Pipeline development](pipeline-development.md)).
