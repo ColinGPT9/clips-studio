@@ -221,6 +221,8 @@ def _fake_tools(monkeypatch, tmp_path, first_frame="0.000000\n", without_edits=N
                 made += f": {_kind(cmd)}".encode()
             Path(cmd[-1]).write_bytes(made)
             return _Ran()
+        if any("frame=color_space" in c for c in cmd):      # what the stream says about its colours: nothing
+            return _Ran(stdout="{}")
         if "-read_intervals" in cmd:            # where the joined video starts
             ignored = "-ignore_editlist" in cmd
             kind = Path(cmd[-1]).read_bytes().decode().rpartition(": ")[2]

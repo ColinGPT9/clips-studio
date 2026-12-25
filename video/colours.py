@@ -44,6 +44,10 @@ FROM_RGB = f"scale={TO_VIDEO},format=yuv420p,{MARKED}"
 ASS_COLOURS = "YCbCr Matrix: None"
 # A picture for a JPEG, which every program reads as BT.601 in the full range.
 _JPEG = "scale=out_color_matrix=bt601:out_range=pc,format=yuvj420p"
+# The names ffprobe and FFmpeg's setparams filter both use. Another one would stop the command.
+_NAMES = {"color_primaries": {"bt709", "smpte170m", "bt2020"},
+          "color_trc": {"bt709", "smpte170m", "bt2020-10", "bt2020-12"} | HDR_LIGHT,
+          "colorspace": {"bt709", "smpte170m", "bt470bg", "fcc", "smpte240m", "bt2020nc"}}
 
 
 def matrix(path) -> str:
@@ -67,13 +71,22 @@ def mark(path) -> str:
     when it says so itself or holds red, green and blue. One that says it is
     HDR and only leaves out the recipe keeps its HDR. The picture stays as it is.
 
+    Some files name the recipe in their index only, where players find it, and
+    the pictures FFmpeg gets out of them say nothing. The file's own words are
+    written on those.
+
     Its own format is named too. With a look on red, green and blue right after
     the label, FFmpeg turned the pictures into those before it, by BT.601."""
     looked = said(path)
-    if (looked.get("color_space") or "unknown") not in ("unknown", "unspecified") \
-            or not str(looked.get("pix_fmt") or "").startswith(("yuv", "nv", "p0")):
+    if not str(looked.get("pix_fmt") or "").startswith(("yuv", "nv", "p0")):
         return ""
-    if matrix(path) == "bt2020nc":
+    if (looked.get("color_space") or "unknown") not in ("unknown", "unspecified"):
+        own = {"color_primaries": looked.get("color_primaries"), "color_trc": looked.get("color_transfer"),
+               "colorspace": looked["color_space"]}
+        name = {k: v for k, v in own.items() if v in _NAMES[k]}
+        if looked.get("pictures") != "" or "colorspace" not in name:
+            return ""
+    elif matrix(path) == "bt2020nc":
         name = {"colorspace": "bt2020nc"}
     elif matrix(path) == "bt709":
         name = {"color_primaries": "bt709", "color_trc": "bt709", "colorspace": "bt709"}
@@ -122,7 +135,9 @@ def still(path, *filters: str) -> str:
 
 def said(path) -> dict:
     """What the file says about its picture: pix_fmt, height, color_space,
-    color_range, color_transfer, color_primaries. {} for one that can't be read, and for a link or None."""
+    color_range, color_transfer, color_primaries. And `pictures`, the color_space its first picture says
+    itself ("" for nothing; left out when none could be read). {} for one that can't be read, and for a
+    link or None."""
     try:
         path = Path(path)
         s = os.stat(path)
@@ -138,9 +153,12 @@ def _probe(path: str, _size: int, _changed: int) -> dict:
     flags = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}
     try:
         done = subprocess.run(
-            [ffprobe(), "-v", "error", "-select_streams", "v:0",
-             "-show_entries", "stream=pix_fmt,height,color_space,color_range,color_transfer,color_primaries", "-of", "json", path],
+            [ffprobe(), "-v", "error", "-select_streams", "v:0", "-read_intervals", "%+#1",
+             "-show_entries", "stream=pix_fmt,height,color_space,color_range,color_transfer,color_primaries:frame=color_space",
+             "-of", "json", path],
             capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60, **flags)
-        return (json.loads(done.stdout or "{}").get("streams") or [{}])[0]
+        found = json.loads(done.stdout or "{}")
+        first = {"pictures": found["frames"][0].get("color_space") or ""} if found.get("frames") else {}
+        return {**(found.get("streams") or [{}])[0], **first}
     except (OSError, ValueError, subprocess.SubprocessError):
         return {}

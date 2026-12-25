@@ -9,8 +9,10 @@
           "error",
           "-select_streams",
           "v:0",
+          "-read_intervals",
+          "%+#1",
           "-show_entries",
-          "stream=pix_fmt,height,color_space,color_range,color_transfer,color_primaries",
+          "stream=pix_fmt,height,color_space,color_range,color_transfer,color_primaries:frame=color_space",
           "-of",
           "json",
           "<SRC>"
@@ -64,8 +66,10 @@
           "error",
           "-select_streams",
           "v:0",
+          "-read_intervals",
+          "%+#1",
           "-show_entries",
-          "stream=pix_fmt,height,color_space,color_range,color_transfer,color_primaries",
+          "stream=pix_fmt,height,color_space,color_range,color_transfer,color_primaries:frame=color_space",
           "-of",
           "json",
           "<SRC>"

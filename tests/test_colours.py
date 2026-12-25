@@ -65,6 +65,24 @@ def test_only_a_video_that_says_nothing_is_marked(monkeypatch):
     assert colours.mark("a.mp4") == "format=yuv420p10le,setparams=colorspace=bt2020nc"      # and HDR stays HDR
 
 
+def test_what_only_the_index_says_is_written_on_the_pictures(monkeypatch):
+    says = {"pix_fmt": "yuv420p", "height": 480, "color_space": "bt709", "color_primaries": "bt709",
+            "color_transfer": "bt709"}
+    _says(monkeypatch, **says, pictures="bt709")
+    assert colours.mark("a.mp4") == ""
+    _says(monkeypatch, **says, pictures="")
+    assert colours.mark("a.mp4") == "format=yuv420p,setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709"
+    _says(monkeypatch, pix_fmt="yuv420p10le", height=2160, color_space="bt2020nc", color_primaries="bt2020",
+          color_transfer="smpte2084", pictures="")
+    assert colours.mark("a.mp4") == ("format=yuv420p10le,"
+                                     "setparams=color_primaries=bt2020:color_trc=smpte2084:colorspace=bt2020nc")
+    # ffprobe's word for this curve isn't setparams', which would stop the command
+    _says(monkeypatch, pix_fmt="yuv420p", height=576, color_space="bt470bg", color_transfer="gamma28", pictures="")
+    assert colours.mark("a.mp4") == "format=yuv420p,setparams=colorspace=bt470bg"
+    _says(monkeypatch, pix_fmt="yuv420p", height=1080, color_space="gbr", pictures="")
+    assert colours.mark("a.mp4") == ""
+
+
 def test_the_way_back_to_video_is_the_videos_own(monkeypatch):
     warm = filters.combined_chain("warm", None)
     for said in ({}, {"color_space": "bt709"}, {"color_space": "smpte170m"}, {"height": 480}, {"color_space": "gbr"}):
@@ -124,7 +142,7 @@ def tools():
 @pytest.fixture(scope="module")
 def media(tools, tmp_path_factory):
     """The flat colours as HD video that says so, HD that says nothing, small video that says nothing, HD with 10 bits
-    that says nothing, and HDR."""
+    that says nothing, HDR, and HD that says so in its index only."""
     import numpy as np
 
     folder = tmp_path_factory.mktemp("colours")
@@ -143,6 +161,11 @@ def media(tools, tmp_path_factory):
                         f"format={pixels},setparams=color_primaries={tags[0]}:color_trc={tags[1]}:colorspace={tags[2]}",
                         "-c:v", "libx264", "-preset", "ultrafast", "-crf", "10", "-c:a", "aac", "-shortest",
                         str(made[name])], input=pictures, check=True)
+    made["index_only"] = folder / "index_only.mp4"
+    subprocess.run([tools[0], "-v", "error", "-y", "-i", str(made["hd_silent"]), "-c", "copy", "-bsf:v",
+                    "h264_metadata=colour_primaries=2:transfer_characteristics=2:matrix_coefficients=2",
+                    "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709", str(made["index_only"])],
+                   check=True)
     captions = folder / "drawn.ass"
     shapes = "\n".join(
         f"Dialogue: 0,0:00:00.00,0:01:00.00,D,,0,0,0,,{{\\an7\\pos({90 + 300 * i},1500)\\bord0\\shad0\\p1"
@@ -208,7 +231,8 @@ LAYOUTS = {
 
 
 @pytest.mark.parametrize("source,layout", [
-    *(("hd", name) for name in LAYOUTS), ("hd_silent", "crop"), ("small_silent", "crop"), ("small_silent", "whole picture")])
+    *(("hd", name) for name in LAYOUTS), ("hd_silent", "crop"), ("small_silent", "crop"), ("small_silent", "whole picture"),
+    ("index_only", "crop"), ("index_only", "whole picture")])
 def test_a_clip_has_its_videos_colours_and_the_captions_theirs(tools, media, on_the_cpu, tmp_path, source, layout):
     pytest.importorskip("cv2")
     import numpy as np
