@@ -59,6 +59,7 @@ FRESH_S = 2 * 3600              # nothing is posted on an older look than this
 SIGN_IN_EVERY_S = 3600          # a sign-in that ended is looked at again by itself
 REFUSED_S = 86400               # and so is a campaign that couldn't be done
 HOLD_S = 3600                   # a post that needs a person's hand is tried again after this
+NEW_S = 86400                   # a video this new is decided once more when a list was older than it
 ROOM = 20 * 1024 ** 3
 A_TURN_S = 60                   # how long reading the lists may take before other work gets a turn
 
@@ -129,6 +130,11 @@ def _not_yet(at: float, now: float, longest: float) -> bool:
     """Whether a planned time is still to come. One further off than it was
     ever planned doesn't count: the PC's clock was ahead then."""
     return now < at <= now + longest
+
+
+def _came_out(item) -> float:
+    """When a video came out, or was found where its site doesn't say."""
+    return item["published_at"] or item["detected_at"]
 
 
 def _posts(d: StateDB, item, *states: str) -> list:
@@ -237,14 +243,15 @@ def _free(folder) -> int:
         return ROOM
 
 
-def without(d: StateDB, item, why: str) -> bool:
+def without(d: StateDB, item, why: str, again: float = 0) -> bool:
     """No campaign for this video: what the channel does then. The item is
-    still `waiting`, so nothing of it was downloaded for this."""
+    still `waiting`, so nothing of it was downloaded for this. `again`: when a
+    skipped one is decided once more (Runner._once_more)."""
     watch = d.get_watch(item["watch_id"])
     if watch is not None and watch["clipto_without"] == "normal":
         return d.move_clipto(item["id"], item["clipto_state"], "normal", "waiting", clipto_note=why, clipto_next_at=0, reason="")
     return d.move_clipto(item["id"], item["clipto_state"], "skipped", "waiting", state="skipped", reason=why,
-                         clipto_note=why, clipto_next_at=0)
+                         clipto_note=why, clipto_next_at=again)
 
 
 def hold(item, now: float) -> dict:
@@ -349,6 +356,8 @@ def switch_off(d: StateDB, watch) -> None:
     """Nothing is looked up, joined or made any more. The deciding thread
     settles what there is, and takes the 1 back when nothing is left."""
     d.set_watch(watch["id"], clipto="", clipto_stopping=1)
+    # Nor decided once more, also when it is turned on again soon.
+    d._write("UPDATE watch_items SET clipto_next_at = 0 WHERE watch_id = ? AND clipto_state = 'skipped'", (int(watch["id"]),))
 
 
 def look_again(d: StateDB, campaign) -> None:
@@ -453,6 +462,7 @@ class Runner:
         self._waiting: dict[int, _Waiting] = {}
         self._read_again: dict[int, float] = {}      # a campaign's page that couldn't be read
         self._list_again = 0.0
+        self._lists_again = 0.0
         self._sign_in_again: dict[str, float] = {}
 
     # ---- the thread -------------------------------------------------------------------------
@@ -499,6 +509,7 @@ class Runner:
         self._read_campaigns(d)
         for item in d.clipto_items("campaign"):
             self._settle(d, item)
+        self._once_more(d)
         for item in d.clipto_items("looking"):
             if self._stop.is_set():
                 return
@@ -588,7 +599,38 @@ class Runner:
             raise wait
         if found.skipped:       # named in the list, with a link to its page
             self._keep(d, item, found.skipped[0])
-        self._no_campaign(d, item, rules.REASONS[found.reason or reason or "none"])
+        why = rules.REASONS[found.reason or reason or "none"]
+        old = self._older_lists(d, item) if why == rules.REASONS["none"] and self.clock() - _came_out(item) < NEW_S else []
+        asked = d.clipto_lists()
+        self._no_campaign(d, item, why, max(asked.get(which, 0) for which in old) + lookup.LIST_EVERY if old else 0)
+
+    @staticmethod
+    def _older_lists(d: StateDB, item) -> list[str]:
+        """The lists last read before this video came out: a campaign that
+        opened for it isn't on them."""
+        asked, used = d.clipto_lists(), sites.used(d.clipto_signin())
+        return [which for which, site in lookup.LISTS if site in used
+                and max(asked.get(f"{which}_read", 0), asked.get(f"{which}_odd", 0)) < _came_out(item)]
+
+    def _once_more(self, d: StateDB) -> None:
+        """A new video that was skipped on lists older than itself is decided
+        once more when those were read again: then none of them is older."""
+        now = self.clock()
+        if _not_yet(self._lists_again, now, SURE_AFTER_S):
+            return
+        for item in d.conn.execute(
+                "SELECT i.* FROM watch_items i JOIN watches w ON w.id = i.watch_id WHERE i.clipto_state = 'skipped' AND i.state = 'skipped' "
+                "AND i.clipto_next_at > 0 AND w.clipto = 'on' AND w.clipto_without != 'normal' AND w.enabled "
+                "AND NOT EXISTS (SELECT 1 FROM jobs j WHERE j.video_id = i.video_id) ORDER BY i.id").fetchall():
+            if (now - _came_out(item) >= NEW_S or _not_yet(item["clipto_next_at"], now, lookup.LIST_EVERY)
+                    or not automation.is_enabled(d) or d.video_status(item["video_id"]) == "done"):
+                continue
+            if old := self._older_lists(d, item):
+                self.home.look.refresh(d, only=old)
+                if self._older_lists(d, item):
+                    self._lists_again = now + SURE_AFTER_S
+                    return
+            d.move_clipto(item["id"], "skipped", "looking", "skipped", state="waiting", reason="", clipto_note="", clipto_next_at=0)
 
     def _find(self, d: StateDB, item, watch, places) -> lookup.Answer | None:
         """The answer of the lists, or None while they are still being read."""
@@ -847,9 +889,9 @@ class Runner:
         w.tries, w.last = w.tries + (why not in _SOON or not w.tries), now
         self._note(d, item, why, now + after)
 
-    def _no_campaign(self, d: StateDB, item, why: str) -> None:
+    def _no_campaign(self, d: StateDB, item, why: str, again: float = 0) -> None:
         self._waiting.pop(item["id"], None)
-        if without(d, item, why):
+        if without(d, item, why, again):
             self.watcher._say(f"{automation._quoted(item['title'])}: {why}", "info")
             self._tell()
             self.watcher.wake()
