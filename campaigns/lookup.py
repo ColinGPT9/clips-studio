@@ -111,12 +111,14 @@ class Found:
 @dataclass
 class Answer:
     """`state`: campaign (`fits`, the best first), none (`reason`, a key of
-    rules.REASONS) or later (`reason`, what is in the way)."""
+    rules.REASONS) or later (`reason`, what is in the way, and `stuck`, the
+    one whose page it is about, when it is about one)."""
 
     state: str
     reason: str = ""
     fits: list[Found] = field(default_factory=list)
     skipped: list[Found] = field(default_factory=list)
+    stuck: Found | None = None
 
 
 class _Remembering:
@@ -301,6 +303,8 @@ class Lookup:
                     one.reason = "none"
                 else:
                     one.missing = e.why
+                    one.name = one.name or next((r["name"] for r in d.clipto_pages(CONTENT_REWARDS)
+                                                 if r["address"] == sites.campaign_address(uuid)), "")
                 continue
             one.match = match.decide(who, one.campaign, one.reach, row["brand"] if row else "", llm)
         found = [one for one in found if one.match.sure != "no" or one.reason or one.missing]
@@ -326,9 +330,10 @@ class Lookup:
         skipped = [one for one in found if one.reason and one.reason != "none"]
         if fits:
             return Answer("campaign", fits=fits, skipped=skipped)
-        waits = next((one.missing for one in found if one.missing), "") or self._behind(d)
+        stuck = next((one for one in found if one.missing), None)
+        waits = stuck.missing if stuck else self._behind(d)
         if waits:
-            return Answer("later", waits, skipped=skipped)
+            return Answer("later", waits, skipped=skipped, stuck=stuck if waits in ("changed", "refused") else None)
         return Answer("none", skipped[0].reason if skipped else "none", skipped=skipped)
 
     def read(self, one: Found, reach_address: str = "", *, fresh: bool = False) -> None:

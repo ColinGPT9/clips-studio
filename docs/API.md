@@ -1772,7 +1772,8 @@ it holds.
   `wait` gives the desktop app up to 5 seconds to say what the PC has.
 - `PATCH /clipto/settings` `{"browser": "chrome" | "msedge"}`.
 - `POST /clipto/try`: starts that browser once without a window. `{problem}`, empty when it works.
-- `POST /clipto/sign-in`: opens the sign-in window at the half that is missing.
+- `POST /clipto/sign-in`: opens the sign-in window at the half that is missing. The connection is asked
+  first whether it still holds.
   `GET /clipto/callback` is where that window comes back.
 - `GET /clipto/campaigns?q=`: open campaigns by name or link, the person's own creators first:
   `{campaigns: [{uuid, address, name, brand, platforms, pool, reason}], problem}`.
@@ -1782,7 +1783,8 @@ it holds.
 - `GET /watches/{id}/clipto`: `{on, without, links, left, in, cannot, doing, happened}`. `doing` is
   `{text, at}`, with `campaign` and `address` when it waits because of one campaign's page.
 - `PUT /watches/{id}/clipto` `{on?, without?, agreed?}`: `without` is `nothing` or `normal`, for a
-  video without a campaign. Turning it on needs `agreed: true`, the person's one OK.
+  video without a campaign. Turning it on needs `agreed: true`, the person's one OK. It
+  also switches that channel and automation on, so other channels whose `enabled` is true start too.
 - `POST /watches/{id}/clipto/stop`: after it was turned off, takes the posts that are left off the schedule.
 - `POST /watches/{id}/clipto/forget` `{campaign}`: takes back a campaign the person added.
 

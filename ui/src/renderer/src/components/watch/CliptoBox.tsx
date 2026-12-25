@@ -132,10 +132,13 @@ export function SignIn({
  *  the sign-in window (needBrowser). */
 export default function CliptoBox({
   watch,
+  watching,
   onClose,
   onOn
 }: {
   watch: Watch
+  /** "Watch channels" is on already. */
+  watching: boolean
   onClose: () => void
   onOn: (view: CliptoView) => void
 }): JSX.Element {
@@ -271,6 +274,9 @@ export default function CliptoBox({
         <div className="text-sm space-y-1">
           <p>{t('From now on Clips Kitty will, by itself:')}</p>
           <ul className="list-disc pl-5 space-y-0.5 text-muted">
+            {!watching && (
+              <li>{t("switch on 'Watch channels'. Other channels on this page that are set to On start too.")}</li>
+            )}
             <li>{t('join campaigns and agree to their rules. Following them is up to you.')}</li>
             <li>{t('post campaign clips publicly')}</li>
             <li>{t('keep running when you close the window')}</li>
