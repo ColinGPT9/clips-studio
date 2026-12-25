@@ -202,6 +202,19 @@ def test_a_gaming_detectors_settings_can_be_opened():
         source = (UI / name).read_text(encoding="utf-8")
         row = source[source.index("label={t('Gaming detector')}"):]
         assert "foldSettings\n" in row[:300] and "showSettings" not in source
+        assert "onProblem={" in row[:900]                    # what is red holds Generate, and Add
+    assert "const bad = fields.some(([n]) => problems[n])" in fields
+    assert "}, [asks, value.id])" in fields                  # each one that has no default opens by itself
+
+
+def test_a_watched_channel_drops_the_games_plugin_when_gaming_goes_off():
+    """Its row is gone then, and the channel was still searched by it."""
+    page = (UI / "pages" / "Watch.tsx").read_text(encoding="utf-8")
+    drop = page[page.index("const setModes = "):]
+    assert "if (!next.gaming && detector?.category === 'gaming') delete next.pipeline" in drop[:400]
+    modes = page[page.index("const next = { ...addClip }\n                    if (key === 'captions')"):page.index("{t(label)}")]
+    assert modes.count("setModes(next)") == 2 and "setAddClip(" not in modes
+    assert "if (!channel.trim() || held) return" in page and "disabled={adding || !channel.trim() || held}" in page
 
 
 # ---- the Generate guard -----------------------------------------------------------------------

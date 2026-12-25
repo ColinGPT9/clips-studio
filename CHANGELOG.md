@@ -255,6 +255,8 @@ fixed were often broken in a way that only showed up on somebody else's machine.
   with its defaults: its settings were shown nowhere. Press **Settings** beside it, on the Dashboard or on
   Watched channels. After installing one, the Marketplace now says where to find it: under Gaming / Reaction,
   not under Pipeline.
+- **Enter in the link box waits when something in the form still has to be put right.** The button waited
+  already; the Enter key sent the video anyway, without the setting that was marked in red.
 - **A watched channel or folder with Gaming / Reaction ticked says which layout it uses:** the one
   remembered for that creator, when there is one.
 - **A clip from the very end of a video opens in the editor as quickly as the others,** with its
