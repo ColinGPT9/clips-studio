@@ -9,7 +9,7 @@ import pytest
 from test_kitty_editor_engine import fake_editor, saved  # noqa: F401
 
 from kitty_editor import build
-from server.clipto_bridge import NEAR_S, REST_S, Bridge, BrowserError
+from server.clipto_bridge import ALL_REST_S, NEAR_S, REST_S, Bridge, BrowserError
 from video_editor import ad_label
 
 CANVAS = (1080, 1920)
@@ -194,6 +194,8 @@ def test_two_within_the_hour_rest_the_whole_browser():
     assert b.ask("a") == "robot_check"
     b.now += NEAR_S / 2
     assert b.ask("b") == "robot_check" and b.ask("c") == "resting"
+    b.now += ALL_REST_S - 1
+    assert b.ask("c") == "resting"
     assert b.ask("", "sign_in") == "ok" and b.ask("c") == "ok"      # a person was there
 
 
