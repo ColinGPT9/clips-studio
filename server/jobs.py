@@ -239,12 +239,14 @@ class Worker(threading.Thread):
             # kind of broken.
             # Also while the app gets ready to move the data folder
             # (core/storage_hold.py): nothing new may start then.
-            if queue.is_paused(db) or storage_hold.held():
+            # The exception is a job allowed on its own (queue.allow_solo).
+            alone = queue.solo(db) if queue.is_paused(db) else None
+            if alone == () or storage_hold.held():
                 self._wake.wait(timeout=2.0)
                 self._wake.clear()
                 continue
             # LAYOUT_JOBS are the Layout worker's (run_layouts)
-            job = db.claim_next_job(skip=LAYOUT_JOBS, held=self.held_jobs(db))
+            job = db.claim_next_job(skip=LAYOUT_JOBS, ids=alone, held=self.held_jobs(db))
             if job is None:
                 self._wake.wait(timeout=2.0)
                 self._wake.clear()
@@ -410,6 +412,9 @@ class Worker(threading.Thread):
                         row = db.get_branding(int(payload["watermark_profile_id"]))
                         if row:
                             cfg["clips"]["watermark"] = json.loads(row["config"])
+                    if payload.get("clipto"):
+                        # A paid campaign's video (server/clipto.py).
+                        cfg["clips"]["ad_label"] = True
                     run_db = db if remake is None else remake.db
                     if remake is not None:
                         # A Cancel pressed while the checks above ran.

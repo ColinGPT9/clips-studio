@@ -7,6 +7,8 @@ free plan turned out to allow five posts a day, so the batch was a queue
 about eight days long rather than anything broken.
 """
 
+from contextlib import nullcontext
+
 import pytest
 from fakes.woop_accounts import AccountsOnly
 
@@ -34,6 +36,9 @@ class _FakeDB:
 
     def get_clip(self, clip_id):
         return self._clips.get(clip_id)
+
+    def transaction(self):
+        return nullcontext()
 
     def record_clip_publish(self, clip_id, platform, fields):
         self.recorded.append((clip_id, platform, fields))

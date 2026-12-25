@@ -1,7 +1,8 @@
 """A stand-in WoopSocial API on 127.0.0.1, built from their public OpenAPI file.
 
 Only what Clips Kitty calls: projects, social accounts, the media library
-(upload, list, delete), posts (create, read) and the per-account post list
+(upload, list, delete), posts (create, read, delete while nothing of it has
+started) and the per-account post list
 with its postId / socialAccountId / deliveryStatus filters and cursor paging.
 Errors use their documented shape: {"code": "...", "message": "..."}.
 
@@ -21,8 +22,13 @@ from __future__ import annotations
 import itertools
 import json
 import threading
+import time
 import urllib.parse
+from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+LINKS = {"YOUTUBE": "https://www.youtube.com/shorts/{:0>11}", "TIKTOK": "https://www.tiktok.com/@tiktoker/video/73{:0>17}",
+         "INSTAGRAM": "https://www.instagram.com/reel/{}"}
 
 
 class WoopSocialStandIn:
@@ -42,6 +48,10 @@ class WoopSocialStandIn:
         self.full_on_post = False              # answer "full" to POST /posts instead
         self.page_size = page_size
         self.log: list[tuple[str, str, str]] = []
+        # A post goes out this many seconds after its time, with a public link.
+        # None: only when a test says so (set_status).
+        self.publish_after: float | None = None
+        self.clock = time.time
         self.fail_next: list[tuple[int, dict]] = []   # forced answers, oldest first
         self.server = ThreadingHTTPServer(("127.0.0.1", port), self._handler())
         self.port = self.server.server_address[1]
@@ -116,6 +126,27 @@ class WoopSocialStandIn:
                 if status == "FAILED":
                     c["errorMessage"] = error or "failed to send post to platform"
 
+    def asked_about(self, post_id: str) -> int:
+        """How often a post was asked about, by itself or in a list."""
+        return sum(1 for method, path, query in self.log if method == "GET"
+                   and (path == f"/posts/{post_id}" or post_id in urllib.parse.parse_qs(query).get("postId", [""])[0].split(",")))
+
+    def _deliver(self) -> None:
+        """Send out what is due."""
+        if self.publish_after is None:
+            return
+        for post in self.posts.values():
+            when = post["schedule"].get("scheduledFor")
+            due = datetime.fromisoformat(when.replace("Z", "+00:00")).timestamp() if when else post["madeAt"]
+            if self.clock() < due + self.publish_after:
+                continue
+            for c in post["socialAccountPosts"]:
+                if c["deliveryStatus"] == "NOT_STARTED":
+                    number = "".join(ch for ch in c["socialAccountPostId"] if ch.isdigit())
+                    done = datetime.fromtimestamp(due + self.publish_after, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+                    self.set_status(post["id"], "PUBLISHED", account_id=c["socialAccountId"], completed_at=done,
+                                    url=LINKS.get(c["platform"], "https://example.invalid/{}").format(number))
+
     def fill(self, capacity: int) -> None:
         """Set the library's capacity in bytes; uploads past it answer 'full'."""
         with self.lock:
@@ -142,7 +173,7 @@ class WoopSocialStandIn:
         pid = f"post{next(self.ids)}"
         schedule = body.get("schedule") or {"type": "PUBLISH_NOW"}
         content = body.get("content") or []
-        post = {"id": pid, "projectId": "proj1", "content": content, "schedule": schedule,
+        post = {"id": pid, "projectId": "proj1", "content": content, "schedule": schedule, "madeAt": self.clock(),
                 "socialAccountPosts": [self._child(pid, s, schedule, content, status)
                                        for s in body.get("socialAccounts") or []]}
         self.posts[pid] = post
@@ -186,6 +217,7 @@ class WoopSocialStandIn:
                     return self._api(method, path.removeprefix("/v1"), query, raw)
 
             def _api(self, method, path, query, raw):
+                standin._deliver()
                 q = {k: v[0] for k, v in query.items()}
                 if method == "GET" and path == "/projects":
                     return self._send(200, standin.projects)
@@ -227,6 +259,14 @@ class WoopSocialStandIn:
                     if post is None:
                         return self._send(404, {"code": "POST_NOT_FOUND", "message": "post not found"})
                     return self._send(200, post)
+                if method == "DELETE" and path.startswith("/posts/"):
+                    pid = path.split("/", 2)[2]
+                    if pid not in standin.posts:
+                        return self._send(404, {"code": "POST_NOT_FOUND", "message": "post not found"})
+                    if any(c["deliveryStatus"] != "NOT_STARTED" for c in standin.posts[pid]["socialAccountPosts"]):
+                        return self._send(409, {"code": "POST_NOT_DELETABLE", "message": "post has started"})
+                    del standin.posts[pid]
+                    return self._send(204)
                 if method == "GET" and path == "/social-account-posts":
                     items = [c for p in standin.posts.values() for c in p["socialAccountPosts"]]
                     if q.get("postId"):

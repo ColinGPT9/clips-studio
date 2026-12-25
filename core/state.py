@@ -485,6 +485,7 @@ WATCH_COLUMNS = frozenset({
     "name", "enabled", "options", "publish", "backlog", "min_minutes",
     "last_ok_poll_at", "next_poll_at", "last_error",
     "min_views", "lookback_days", "backfill", "max_pending",
+    "clipto", "clipto_without", "clipto_links", "clipto_stopping",
 })
 WATCH_ITEM_COLUMNS = frozenset({
     "watch_id", "platform", "url", "title", "published_at", "detected_at", "state",
@@ -493,6 +494,7 @@ WATCH_ITEM_COLUMNS = frozenset({
     "source_freed", "requested", "orientation", "chosen_clips",
     "views", "reached_at", "clipper",
     "source_video_id", "vod_offset", "source_duration",
+    "clipto_state", "clipto_campaign_id", "clipto_note", "clipto_next_at",
     "file_name", "file_size", "file_mtime", "file_gone",
 })
 
@@ -508,6 +510,11 @@ CAMPAIGN_COLUMNS = frozenset({
     "extra_fields", "message_template", "thread_name_template", "review_first", "filters",
     "notes",
 })
+# What Clipto Mining keeps about a campaign it found on a campaign site. On
+# their own, because a person never edits them (campaigns.model.EDITABLE).
+SITE_CAMPAIGN_COLUMNS = frozenset({
+    "site", "site_id", "site_ref", "join_state", "facts", "checked_at", "ended_at",
+})
 DESTINATION_COLUMNS = frozenset({
     "kind", "source", "label", "guild_id", "guild_name", "channel_id", "webhook_id",
     "webhook_name", "is_forum", "thread_id", "state", "last_error", "last_sent_at",
@@ -518,9 +525,11 @@ SUBMISSION_COLUMNS = frozenset({
     "due_at", "post_url", "url_source", "post_id", "account", "posted_at", "checks",
     "message_text", "extra_values", "arg_values", "attempts", "next_attempt_at",
     "sending_started_at", "sent_at", "sent_by", "discord_message_id", "discord_channel_id",
-    "opened_at", "confirmed_at", "confirmation_note", "error",
+    "opened_at", "confirmed_at", "confirmation_note", "error", "submit_key", "remote_id",
 })
 SUBMISSION_IDENTITY = ("campaign_id", "video_id", "start_s", "end_s", "platform")
+#: The ways a link goes into a campaign site (campaigns/model.py SITE_METHODS).
+_SITE_METHODS = "('content_rewards', 'browser')"
 #: A submission whose campaign is on and not archived: the only ones the
 #: background step follows or sends.
 _LIVE_CAMPAIGN = "campaign_id IN (SELECT id FROM campaigns WHERE enabled = 1 AND archived = 0)"
@@ -695,6 +704,59 @@ PROJECT_TABLES = (
     )""",
     "CREATE INDEX IF NOT EXISTS project_exports_by_project ON project_exports (project_id)",
 )
+
+
+# Clipto Mining: one switch per watched channel that finds the creator's paid
+# campaign, joins it and puts each post's link in. Empty in every library until
+# a channel's switch goes on. States and what follows them: server/clipto.py.
+CLIPTO_COLUMNS = {
+    "watches": (
+        ("clipto", "TEXT NOT NULL DEFAULT ''"),                 # '' = off | on
+        ("clipto_without", "TEXT NOT NULL DEFAULT 'nothing'"),  # no campaign: nothing | normal
+        ("clipto_links", "TEXT NOT NULL DEFAULT '[]'"),         # campaign addresses the person picked
+        ("clipto_stopping", "INTEGER NOT NULL DEFAULT 0"),      # 1: off, but posts or links are left
+    ),
+    "watch_items": (
+        # '' | looking | campaign | normal | skipped | ended (move_clipto)
+        ("clipto_state", "TEXT NOT NULL DEFAULT ''"),
+        ("clipto_campaign_id", "INTEGER NOT NULL DEFAULT 0"),
+        ("clipto_note", "TEXT NOT NULL DEFAULT ''"),
+        ("clipto_next_at", "REAL NOT NULL DEFAULT 0"),
+    ),
+    "campaigns": (
+        ("site", "TEXT NOT NULL DEFAULT ''"),        # '' = the person's own | content_rewards
+        ("site_id", "TEXT NOT NULL DEFAULT ''"),     # the uuid in the campaign's address
+        ("site_ref", "TEXT NOT NULL DEFAULT ''"),    # the id their connection uses (cmp_...)
+        ("join_state", "TEXT NOT NULL DEFAULT ''"),  # '' | joining | joined | refused
+        ("facts", "TEXT NOT NULL DEFAULT '{}'"),     # JSON: what its page said, and why it matched
+        ("checked_at", "REAL NOT NULL DEFAULT 0"),   # last try to read its page
+        ("ended_at", "TEXT NOT NULL DEFAULT ''"),
+    ),
+    "campaign_submissions": (
+        ("submit_key", "TEXT NOT NULL DEFAULT ''"),  # one key per link, so asking again never submits twice
+        ("remote_id", "TEXT NOT NULL DEFAULT ''"),
+    ),
+}
+CLIPTO_TABLES = (
+    "CREATE UNIQUE INDEX IF NOT EXISTS idx_campaigns_site ON campaigns(site, site_id) WHERE site != ''",
+    # The campaigns there are on the sites, for every channel: names to look
+    # through, never a decision. read_at 0: listed, its page not read yet.
+    """CREATE TABLE IF NOT EXISTS clipto_pages (
+        address TEXT PRIMARY KEY,
+        site    TEXT NOT NULL,
+        lastmod TEXT NOT NULL DEFAULT '',
+        name    TEXT NOT NULL DEFAULT '',
+        brand   TEXT NOT NULL DEFAULT '',
+        links   TEXT NOT NULL DEFAULT '[]',
+        facts   TEXT NOT NULL DEFAULT '{}',
+        read_at REAL NOT NULL DEFAULT 0
+    )""",
+)
+CLIPTO_PAGE_COLUMNS = frozenset({"lastmod", "name", "brand", "links", "facts", "read_at"})
+# app_state keys.
+CLIPTO_BROWSER = "clipto_browser"   # chrome | msedge
+CLIPTO_LISTS = "clipto_lists"       # JSON {list: when it was last read}
+CLIPTO_SIGNIN = "clipto_signin"     # JSON {"site": ..., "api": ...}, each ok | ended | ''
 
 
 class StateDB:
@@ -925,6 +987,12 @@ class StateDB:
             self.conn.execute(
                 "ALTER TABLE clip_publishes ADD COLUMN retries INTEGER NOT NULL DEFAULT 0"
             )
+        if "campaign_id" not in publish_cols:
+            # The campaign Clipto Mining made this post for, 0 for every other
+            # post: one made by hand is the person's own (server/clipto.py).
+            self.conn.execute(
+                "ALTER TABLE clip_publishes ADD COLUMN campaign_id INTEGER NOT NULL DEFAULT 0"
+            )
         # The copies the app itself uploaded to WoopSocial's media library, one
         # row per media id. clip_publishes keeps one row per clip and platform
         # and overwrites it on a re-send, so the ids would otherwise be lost.
@@ -1082,6 +1150,13 @@ class StateDB:
                 "INSERT INTO app_state (key, value) VALUES ('watches_imported', '1')"
             )
         for statement in PROJECT_TABLES:
+            self.conn.execute(statement)
+        for table, columns in CLIPTO_COLUMNS.items():
+            there = {r["name"] for r in self.conn.execute(f"PRAGMA table_info({table})")}
+            for column, decl in columns:
+                if column not in there:
+                    self.conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {decl}")
+        for statement in CLIPTO_TABLES:
             self.conn.execute(statement)
 
     def _mark_exports_from_before(self) -> None:
@@ -1882,7 +1957,8 @@ class StateDB:
         `created_at` (the publish-time writers do), so a post's waiting windows
         count from this send rather than the first one (server/posts.py
         due_time). A post that already went out is copied to
-        clip_publishes_past first, so a repost never loses its link.
+        clip_publishes_past first, so a repost never loses its link. Such a
+        write is a new post, so it is no campaign's unless it says so.
         """
         allowed = {r["name"] for r in self.conn.execute("PRAGMA table_info(clip_publishes)")}
         row = {
@@ -1892,6 +1968,7 @@ class StateDB:
         row["updated_at"] = _now()
         sent = str(fields.get("created_at") or "")
         if sent:
+            row.setdefault("campaign_id", 0)
             # One with a link went out at least somewhere, even where the row
             # says "failed" (two channels, one posted and one failed).
             self.conn.execute(
@@ -1915,7 +1992,8 @@ class StateDB:
             f"ON CONFLICT(clip_id, platform) DO UPDATE SET {', '.join(updates)}",
             (clip_id, platform, sent or _now(), *row.values()),
         )
-        self.conn.commit()
+        if not getattr(self, "_in_transaction", False):     # one of several made as one
+            self.conn.commit()
 
     def clip_publishes(self, clip_id: int) -> list[sqlite3.Row]:
         return self.conn.execute(
@@ -2116,10 +2194,11 @@ class StateDB:
         self.conn.commit()
 
     def claim_next_job(self, only: tuple[str, ...] = (), skip: tuple[str, ...] = (),
+                       ids: tuple[int, ...] | None = None,
                        held: tuple[int, ...] = ()) -> sqlite3.Row | None:
         """Atomically claim the next queued job: of the types in `only` when
-        given, never of a type in `skip`, never one of the job ids in `held`
-        (they keep their place in the queue). Two workers share the jobs table
+        given, never of a type in `skip`, one of `ids` when given, never one of
+        the job ids in `held` (they keep their place in the queue). Two workers share the jobs table
         (server/jobs.py: the pipeline worker skips the editor's Layout
         changes, its Layout worker takes only those), so a job is claimed
         only if it is still queued as it is marked running: no job ever runs
@@ -2134,6 +2213,9 @@ class StateDB:
         if skip:
             where += f" AND type NOT IN ({','.join('?' * len(skip))})"
             args += list(skip)
+        if ids is not None:
+            where += f" AND id IN ({','.join('?' * len(ids))})"
+            args += list(ids)
         if held:
             where += f" AND id NOT IN ({','.join('?' * len(held))})"
             args += list(held)
@@ -2470,7 +2552,7 @@ class StateDB:
         return cur.rowcount == 1
 
     def insert_campaign(self, name: str, **fields) -> int:
-        fields = _checked(fields, CAMPAIGN_COLUMNS - {"name"}, "campaign")
+        fields = _checked(fields, (CAMPAIGN_COLUMNS | SITE_CAMPAIGN_COLUMNS) - {"name"}, "campaign")
         return self._insert("campaigns", {"name": name, **fields})
 
     def get_campaign(self, campaign_id: int) -> sqlite3.Row | None:
@@ -2485,7 +2567,8 @@ class StateDB:
         return self.conn.execute(f"SELECT * FROM campaigns {clause}ORDER BY id").fetchall()
 
     def set_campaign(self, campaign_id: int, **fields) -> None:
-        self._update("campaigns", campaign_id, _checked(fields, CAMPAIGN_COLUMNS, "campaign"))
+        self._update("campaigns", campaign_id,
+                     _checked(fields, CAMPAIGN_COLUMNS | SITE_CAMPAIGN_COLUMNS, "campaign"))
 
     def delete_campaign(self, campaign_id: int) -> str:
         """Delete a campaign nothing was ever submitted to ("deleted").
@@ -2538,10 +2621,29 @@ class StateDB:
         any other constraint (a NOT NULL, the URL index) still raises. A row
         always starts without a URL; a URL goes through evaluation, which
         checks it against the campaign's other rows first.
+
+        One post, one campaign on the campaign sites: None too when the post
+        already has a live submission to another campaign found on one.
         """
         if "post_url" in fields:
             raise ValueError("post_url is set through evaluation, never at insert")
         fields = _checked(fields, SUBMISSION_COLUMNS, "submission")
+        campaign = self.get_campaign(campaign_id)
+        if campaign is None or not campaign["site"]:
+            return self._insert_submission(campaign_id, video_id, start_s, end_s, platform, fields)
+        with self.transaction():    # the look and the write are one step
+            other = self.conn.execute(
+                "SELECT 1 FROM campaign_submissions s JOIN campaigns c ON c.id = s.campaign_id "
+                "WHERE c.site != '' AND c.id != ? AND s.status NOT IN ('cancelled', 'expired') "
+                "AND s.video_id = ? AND s.start_s = ? AND s.end_s = ? AND s.platform = ? LIMIT 1",
+                (int(campaign_id), video_id, round(float(start_s), 2), round(float(end_s), 2), platform),
+            ).fetchone()
+            if other is not None:
+                return None
+            return self._insert_submission(campaign_id, video_id, start_s, end_s, platform, fields)
+
+    def _insert_submission(self, campaign_id: int, video_id: str, start_s: float, end_s: float,
+                           platform: str, fields: dict) -> int | None:
         now = _now()
         row = {
             "campaign_id": int(campaign_id), "video_id": video_id,
@@ -2633,7 +2735,8 @@ class StateDB:
 
     def submissions_due(self, statuses: tuple[str, ...], *, now: float, limit: int = 100,
                         no_url_manual: bool = False) -> list[sqlite3.Row]:
-        """Rows whose next check (or send) is due, the longest-waiting first.
+        """Rows whose next check (or send) is due, the longest-waiting first,
+        without the ones for a campaign site (server/clipto_links.py).
         `no_url_manual` adds manual rows still without a link, which keep
         being followed so a post published later still resolves them. Rows
         of a campaign switched off or archived are left out (in SQL, so they
@@ -2648,7 +2751,8 @@ class StateDB:
             return []
         return self.conn.execute(
             f"SELECT * FROM campaign_submissions WHERE ({' OR '.join(parts)}) "
-            f"AND next_attempt_at <= ? AND {_LIVE_CAMPAIGN} ORDER BY next_attempt_at, id LIMIT ?",
+            f"AND next_attempt_at <= ? AND method NOT IN {_SITE_METHODS} AND {_LIVE_CAMPAIGN} "
+            "ORDER BY next_attempt_at, id LIMIT ?",
             (*args, float(now), int(limit)),
         ).fetchall()
 
@@ -2685,10 +2789,11 @@ class StateDB:
         """Rows left `sending` become `awaiting_confirmation` with nobody
         recorded as the sender, and are never sent again by themselves: the
         message may have reached Discord, and a webhook has no way to ask.
-        Every such row at startup; with `started_before`, only the ones whose
+        A link sent to a campaign site can be asked about, so those are left
+        to server/clipto_links.py. Every other such row at startup; with `started_before`, only the ones whose
         send began before then (the sweep at the start of each pass)."""
         sql = ("UPDATE campaign_submissions SET status = 'awaiting_confirmation', sent_by = '', "
-               "status_reason = ?, updated_at = ? WHERE status = 'sending'")
+               f"status_reason = ?, updated_at = ? WHERE status = 'sending' AND method NOT IN {_SITE_METHODS}")
         args: list = [reason, _now()]
         if started_before is not None:
             sql += " AND sending_started_at < ?"
@@ -2696,6 +2801,224 @@ class StateDB:
         cur = self.conn.execute(sql, args)
         self.conn.commit()
         return cur.rowcount
+
+    # ---- Clipto Mining: what the library keeps ----------------------------------
+
+    def move_clipto(self, item_id: int, from_, to: str, item_state, *,
+                    match: dict | None = None, **fields) -> bool:
+        """One video from one Clipto state to another, in one UPDATE. Only
+        while its clipto_state is `from_` and its state is `item_state` (a
+        value, or several), so a person's Skip or Clip this always wins.
+        `match` names further columns that must still hold a value (or one of
+        several). True when it moved."""
+        fields = _checked({**fields, "clipto_state": to}, WATCH_ITEM_COLUMNS, "watch item")
+        still = {"clipto_state": from_, "state": item_state,
+                 **_checked(match or {}, WATCH_ITEM_COLUMNS, "watch item")}
+        where, args = "", []
+        for column, value in still.items():
+            values = list(value) if isinstance(value, (tuple, set, frozenset)) else [value]
+            where += f" AND {column} IN ({','.join('?' * len(values))})"
+            args += values
+        cur = self._write(
+            f"UPDATE watch_items SET {', '.join(f'{c} = ?' for c in fields)}, updated_at = ? "
+            f"WHERE id = ?{where}",
+            (*fields.values(), _now(), int(item_id), *args),
+        )
+        return cur.rowcount == 1
+
+    def site_campaign(self, site: str, site_id: str) -> sqlite3.Row | None:
+        return self.conn.execute(
+            "SELECT * FROM campaigns WHERE site = ? AND site_id = ? AND site != ''", (site, site_id)
+        ).fetchone()
+
+    def keep_site_campaign(self, site: str, site_id: str, name: str, **fields) -> int:
+        """The id of a site's campaign, made the first time it is asked for.
+        One that is there already is left as it is."""
+        if not site or not site_id:
+            raise ValueError("a site campaign needs its site and its id")
+        allowed = (CAMPAIGN_COLUMNS | SITE_CAMPAIGN_COLUMNS) - {"name", "site", "site_id"}
+        now = _now()
+        row = {**_checked(fields, allowed, "campaign"), "site": site, "site_id": site_id,
+               "name": name, "created_at": now, "updated_at": now}
+        self._write(
+            f"INSERT INTO campaigns ({', '.join(row)}) VALUES ({', '.join('?' * len(row))}) "
+            "ON CONFLICT(site, site_id) WHERE site != '' DO NOTHING", tuple(row.values()))
+        return int(self.site_campaign(site, site_id)["id"])
+
+    def list_clipto_pages(self, addresses) -> None:
+        """Remember the campaigns a list names, as (site, address, lastmod).
+        A new one, and one whose lastmod changed, waits to be read. An empty
+        lastmod says nothing and changes nothing."""
+        self._write_many(
+            "INSERT INTO clipto_pages (site, address, lastmod) VALUES (?, ?, ?) "
+            "ON CONFLICT(address) DO UPDATE SET lastmod = excluded.lastmod, read_at = 0 "
+            "WHERE excluded.lastmod != '' AND excluded.lastmod != clipto_pages.lastmod",
+            list(addresses))
+
+    def save_clipto_page(self, site: str, address: str, **fields) -> None:
+        """What was read about one campaign. Only the given columns change."""
+        fields = _checked(fields, CLIPTO_PAGE_COLUMNS, "campaign page")
+        row = {"site": site, "address": address, **fields}
+        change = ", ".join(f"{c} = excluded.{c}" for c in fields)
+        self._write(
+            f"INSERT INTO clipto_pages ({', '.join(row)}) VALUES ({', '.join('?' * len(row))}) "
+            f"ON CONFLICT(address) DO {'UPDATE SET ' + change if change else 'NOTHING'}",
+            tuple(row.values()))
+
+    def clipto_pages(self, site: str = "") -> list[sqlite3.Row]:
+        clause, args = ("WHERE site = ? ", (site,)) if site else ("", ())
+        return self.conn.execute(
+            f"SELECT * FROM clipto_pages {clause}ORDER BY lastmod DESC, address", args).fetchall()
+
+    def clipto_pages_to_read(self, site: str, *, undated_before: float) -> list[sqlite3.Row]:
+        """The ones not read yet or changed since, and the ones without a
+        lastmod that were read before `undated_before`. Newest first."""
+        return self.conn.execute(
+            "SELECT * FROM clipto_pages WHERE site = ? AND (read_at = 0 OR (lastmod = '' AND read_at < ?)) "
+            "ORDER BY lastmod DESC, address", (site, float(undated_before))).fetchall()
+
+    def clipto_browser(self) -> str:
+        return self.get_flag(CLIPTO_BROWSER)
+
+    def set_clipto_browser(self, browser: str) -> None:
+        if browser not in ("chrome", "msedge"):
+            raise ValueError("the browser is chrome or msedge")
+        self.set_flag(CLIPTO_BROWSER, browser)
+
+    def clipto_lists(self) -> dict[str, float]:
+        """When each of the sites' lists was last asked for."""
+        return {k: float(v) for k, v in self._flag_parts(CLIPTO_LISTS).items()
+                if isinstance(v, (int, float))}
+
+    def set_clipto_list(self, name: str, read_at: float) -> None:
+        self._set_flag_part(CLIPTO_LISTS, name, float(read_at))
+
+    def clipto_signin(self) -> dict[str, str]:
+        """{"site": ..., "api": ...}: the sign-in in the browser and the
+        connection, each ok, ended or '' (never signed in)."""
+        said = self._flag_parts(CLIPTO_SIGNIN)
+        return {half: said.get(half) if said.get(half) in ("ok", "ended") else ""
+                for half in ("site", "api")}
+
+    def set_clipto_signin(self, half: str, value: str) -> bool:
+        """Set one half and leave the other alone: two threads write them.
+        True when that changed it, so whoever ended a sign-in tells the
+        person once."""
+        if half not in ("site", "api") or value not in ("ok", "ended", ""):
+            raise ValueError("a sign-in half is site or api, and ok, ended or empty")
+        return self._set_flag_part(CLIPTO_SIGNIN, half, value)
+
+    def _flag_parts(self, key: str) -> dict:
+        try:
+            parts = json.loads(self.get_flag(key) or "{}")
+        except ValueError:
+            return {}
+        return parts if isinstance(parts, dict) else {}
+
+    def _set_flag_part(self, key: str, part: str, value) -> bool:
+        """Change one part of a JSON flag. The write lock is taken before the
+        flag is read, so no other thread's part is lost."""
+        with self.transaction():
+            parts = self._flag_parts(key)
+            if parts.get(part, "") == value:
+                return False
+            parts[part] = value
+            self._write("INSERT INTO app_state (key, value) VALUES (?, ?) "
+                        "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                        (key, json.dumps(parts)))
+            return True
+
+    def _write_many(self, sql: str, rows: list) -> None:
+        with self.transaction():
+            self.conn.executemany(sql, rows)
+
+    # ---- Clipto Mining: deciding and queueing (server/clipto.py) --------------------
+
+    def file(self) -> Path:
+        """The library's file, for a thread that opens its own connection."""
+        return Path(self.conn.execute("PRAGMA database_list").fetchone()["file"])
+
+    def clipto_items(self, *states: str, watch_id: int = 0) -> list[sqlite3.Row]:
+        """The videos in these Clipto states, the oldest first."""
+        clause, args = (" AND watch_id = ?", (int(watch_id),)) if watch_id else ("", ())
+        return self.conn.execute(
+            f"SELECT * FROM watch_items WHERE clipto_state IN ({','.join('?' * len(states))}){clause} ORDER BY id",
+            (*states, *args)).fetchall()
+
+    def clipto_job(self, video_id: str) -> int:
+        """The newest job of a video that was queued for its campaign, 0 when there is none."""
+        for row in self.conn.execute("SELECT id, payload FROM jobs WHERE video_id = ? AND type = 'process' "
+                                     "AND payload LIKE '%\"clipto\"%' ORDER BY id DESC", (video_id,)):
+            if isinstance(json.loads(row["payload"]).get("clipto"), dict):
+                return int(row["id"])
+        return 0
+
+    def change_waiting_job(self, job_id: int, was: str, payload: dict) -> bool:
+        """Other options for a job, only while it waits and is as it was read."""
+        return self._write("UPDATE jobs SET payload = ?, updated_at = ? WHERE id = ? AND status = 'queued' AND payload = ?",
+                           (json.dumps(payload), _now(), int(job_id), was)).rowcount == 1
+
+    def drop_waiting_job(self, job_id: int) -> bool:
+        """Take a job out of the queue, only while it waits."""
+        return self._write("DELETE FROM jobs WHERE id = ? AND status = 'queued'", (int(job_id),)).rowcount == 1
+
+    def clipto_campaigns_to_read(self) -> list[sqlite3.Row]:
+        """The open campaigns with clips to make or post, and those a refused
+        link asks about (checked_at 0)."""
+        return self.conn.execute(
+            "SELECT * FROM campaigns c WHERE site != '' AND ended_at = '' AND (EXISTS ("
+            "SELECT 1 FROM watch_items i WHERE i.clipto_campaign_id = c.id AND i.clipto_state = 'campaign' "
+            "AND i.state IN ('waiting', 'queued') AND (i.publish_state != 'done' OR EXISTS (SELECT 1 FROM clip_publishes p "
+            "WHERE p.video_id = i.video_id AND p.campaign_id = c.id "
+            "AND (p.state IN ('queued', 'processing', 'sending', 'waiting_space') "
+            "OR (p.state = 'failed' AND p.retry_at != ''))))) OR (checked_at = 0 AND EXISTS ("
+            "SELECT 1 FROM campaign_submissions s WHERE s.campaign_id = c.id AND s.status = 'ready'))) ORDER BY id").fetchall()
+
+    def stop_clipto(self, watch_id: int, was: int) -> None:
+        """Nothing of a switched-off channel is left. Only when the person
+        didn't ask for something else meanwhile."""
+        self._write("UPDATE watches SET clipto_stopping = 0, updated_at = ? WHERE id = ? AND clipto = '' AND clipto_stopping = ?",
+                    (_now(), int(watch_id), int(was)))
+
+    # ---- Clipto Mining: putting links in (server/clipto_links.py) ----------------
+
+    def site_submission_with_url(self, post_url: str, *, exclude_id: int = 0) -> sqlite3.Row | None:
+        """A live submission of this link to any campaign found on a site."""
+        return self.conn.execute(
+            "SELECT s.* FROM campaign_submissions s JOIN campaigns c ON c.id = s.campaign_id "
+            "WHERE c.site != '' AND s.post_url = ? AND s.post_url != '' "
+            "AND s.status NOT IN ('cancelled', 'expired') AND s.id != ? ORDER BY s.id LIMIT 1",
+            (post_url, int(exclude_id))).fetchone()
+
+    def site_submissions(self, *statuses: str) -> list[sqlite3.Row]:
+        """The submissions the link thread looks after, in these statuses."""
+        return self.conn.execute(
+            f"SELECT * FROM campaign_submissions WHERE method IN {_SITE_METHODS} "
+            f"AND status IN ({','.join('?' * len(statuses))}) ORDER BY next_attempt_at, id", statuses).fetchall()
+
+    def clipto_items_to_attach(self) -> list[sqlite3.Row]:
+        """The campaign videos with a post made for the campaign that has no submission yet."""
+        return self.conn.execute(
+            "SELECT * FROM watch_items i WHERE i.clipto_state = 'campaign' AND i.clipto_campaign_id > 0 "
+            "AND i.video_id != '' AND EXISTS (SELECT 1 FROM clip_publishes p WHERE p.video_id = i.video_id "
+            "AND p.campaign_id = i.clipto_campaign_id "
+            "AND p.state IN ('queued', 'processing', 'published', 'sending') AND NOT EXISTS ("
+            "SELECT 1 FROM campaign_submissions s WHERE s.campaign_id = i.clipto_campaign_id "
+            "AND s.video_id = p.video_id AND s.start_s = p.start_s AND s.end_s = p.end_s "
+            "AND s.platform = p.platform))").fetchall()
+
+    def clipto_on(self) -> bool:
+        """Whether any watched channel has the switch on."""
+        return self.conn.execute("SELECT 1 FROM watches WHERE clipto = 'on' LIMIT 1").fetchone() is not None
+
+    def drop_unsent_post(self, clip_id: int, platform: str, *, state: str, request_id: str, error: str) -> bool:
+        """A post that will not go out any more. Only while it is as it was
+        read, so a send that started meanwhile wins."""
+        cur = self._write(
+            "UPDATE clip_publishes SET state = 'removed', error = ?, retry_at = '', updated_at = ? "
+            "WHERE clip_id = ? AND platform = ? AND state = ? AND request_id = ?",
+            (error, _now(), int(clip_id), platform, state, request_id))
+        return cur.rowcount == 1
 
     # ---- reporting ----------------------------------------------------
 

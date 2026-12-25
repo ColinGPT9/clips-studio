@@ -574,6 +574,7 @@ def _retry_row(db, data_dir: Path, row, *, by_person: bool, now, pick=None) -> d
         # The plan it was spread on stays on the row when it goes at a set
         # time, so a send that waits for room again keeps to it.
         keep_plan=spec.get("plan") or None,
+        campaign_id=row["campaign_id"],     # still the campaign's post, or still nobody's
         **timing,
     )
     sent = bool(out.get("started"))

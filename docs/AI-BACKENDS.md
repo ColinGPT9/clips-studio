@@ -167,7 +167,8 @@ This is what the cloud option is for. With OpenRouter doing the AI work, a
 low-spec always-on PC can watch channels, download new videos, transcribe (on
 the PC, or online), clip, render and publish, without needing a graphics card
 big enough for the language model. Rendering and face tracking still run on the
-PC.
+PC. A watched channel can also put your clips into the creator's campaign by
+itself: [Clipto Mining](CLIPTO-MINING.md).
 
 ### If something goes wrong
 

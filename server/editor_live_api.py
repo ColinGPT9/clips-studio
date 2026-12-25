@@ -75,20 +75,30 @@ def refusal(e: Exception) -> HTTPException:
     raise e
 
 
+def bridge_guard(secret: str, off: str):
+    """The guard of a route only the desktop app's main process may call:
+    the bridge secret and no Origin. Without a secret the route is off, and
+    says `off`. Clipto Mining's bridge (server/clipto_api.py) uses it too."""
+
+    def guard(request: Request) -> None:
+        if not secret:
+            raise HTTPException(404, off)
+        if request.headers.get("origin") is not None:
+            raise HTTPException(403, "Only the Clips Kitty app itself can use this.")
+        given = request.headers.get(HEADER) or ""
+        if not hmac.compare_digest(given.encode("utf-8"), secret.encode("utf-8")):
+            raise HTTPException(403, "Only the Clips Kitty app itself can use this.")
+
+    return guard
+
+
 def install(app, *, data_dir, session_secret: str, bridge_secret: str | None = None) -> live.Bridge | None:
     """The live routes, and the engine's one Bridge (None when there is no
     bridge secret: live edits are off)."""
     secret = bridge_secret if bridge_secret is not None else os.environ.get(ENV, "")
     bridge = live.Bridge() if secret else None
 
-    def guard_bridge(request: Request) -> None:
-        if not secret or bridge is None:
-            raise HTTPException(404, "Live edits are off.")
-        if request.headers.get("origin") is not None:
-            raise HTTPException(403, "Only the Clips Kitty app itself can use this.")
-        given = request.headers.get(HEADER) or ""
-        if not hmac.compare_digest(given.encode("utf-8"), secret.encode("utf-8")):
-            raise HTTPException(403, "Only the Clips Kitty app itself can use this.")
+    guard_bridge = bridge_guard(secret, "Live edits are off.")
 
     def guard(request: Request) -> None:
         if not session.matches(session_secret, request.headers.get(session.HEADER)):

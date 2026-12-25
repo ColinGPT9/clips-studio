@@ -18,7 +18,9 @@ recording is finished, it is clipped by itself.
 
 Each folder has its own **On/Off**. It works with watching channels switched
 off, too. Clips Kitty has to be running. With "Keep watching when the window is
-closed" ticked, it can stay in the tray.
+closed" ticked, it can stay in the tray. While a folder is on, Clips Kitty keeps
+the PC awake (the screen can still turn off). You can change that in
+**Settings**, **Advanced settings**.
 
 Under **Creator** you can say whose recordings they are. You can leave it empty.
 
