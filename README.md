@@ -51,8 +51,8 @@ and video editor for creators: paste a YouTube, Twitch, or Kick link and it find
 best moments, crops them to 9:16 with the speaker kept centred, burns in word-synced
 captions, and writes titles, descriptions, and hashtags.
 
-No cloud AI by default. No subscription. No per-clip fees. Your footage never leaves
-your computer, unless you ask it to publish a clip to your own YouTube channel.
+No cloud AI by default. No subscription. No per-clip fees. Your footage stays on your
+computer until you publish a clip or switch on something that sends it.
 
 Local first, cloud when you need it: if your PC is too old to run the AI, a cloud
 provider runs it instead, billed to your own account.
@@ -183,10 +183,10 @@ flowchart TD
     P["Publishing<br/>YouTube, TikTok, Instagram: now, on a schedule,<br/>or hands-off for a watched channel"]
 ```
 
-**Every stage runs on your computer unless you choose otherwise:** OpenRouter, signed
-in with your account, for the AI or the transcription, and publishing, which uploads only the
-clips you send. Otherwise the only thing that touches the network in a normal run is
-downloading the source video.
+**Every stage runs on your computer unless you choose otherwise:** OpenRouter or another AI
+provider, on your own account, for the AI, the transcription or the voices, and publishing,
+which uploads only the clips you send. Otherwise the only thing that touches the network in a
+normal run is downloading the source video and, where there is one, its chat.
 
 ### The stages in detail
 
@@ -295,7 +295,8 @@ with CPU fallback), and the LLM on GPU through Ollama.
 - **Creator Profiles**: the app learns each creator over time to pick and title clips
   better. Everything stays on your computer, and you can inspect, correct, or wipe it.
 - **Multilingual publishing**: 19 languages, with review before anything is burned.
-- **AI dubbing**: local text-to-speech with voice auditioning per language.
+- **AI dubbing**: local text-to-speech, with voices you can listen to first. Japanese, Korean,
+  Thai and Filipino need your own voice app or an online voice.
 - **Voice-overs**: type a script in the editor and it's spoken under your clip, with captions
   timed to the words. The built-in voice is free and runs on your PC. Your own Voicebox or
   VoiceStudio works too, and so do ElevenLabs and OpenRouter voices on your own key.
@@ -396,7 +397,7 @@ size that suits your graphics card, and shows a progress bar. So: one download, 
 double-click, one progress bar. After that it runs offline.
 
 > Windows will warn that the app is unsigned the first time you run it. Click
-> *More info → Run anyway*. A signing certificate is on the list.
+> *More info → Run anyway*. The Microsoft Store version is signed and shows no warning.
 
 ### From source
 
@@ -413,6 +414,14 @@ py -m pip install torch==2.13.0 torchvision==0.28.0 --index-url https://download
 py -m pip install -r requirements.txt
 py scripts/fetch_ffmpeg.py        # FFmpeg 8.1.2, unless yours is 5.1 or newer
 py scripts/fetch_editor.py        # the editor inside Clips Kitty, about 165 MB
+# The installer carries these too. Without one, the app runs but leaves out what it does:
+py scripts/fetch_asd_model.py         # follows whoever is talking, 63 MB
+py scripts/fetch_kokoro.py            # the built-in voice for dubs and voice-overs, 354 MB
+py scripts/fetch_hyperframes.py       # animations; needs Node 22.19 or newer
+py scripts/fetch_voice_model.py       # a second speaker's captions in their own colour
+py scripts/fetch_panns.py             # hears game sounds, such as gunfire
+py scripts/fetch_basketball_model.py  # finds the ball in basketball
+py scripts/fetch_quickjs.py           # only for the YouTube cookies setting, 2 MB
 
 cd ui
 npm install
@@ -560,6 +569,9 @@ English · Spanish · Portuguese (Brazilian) · French · German · Hindi · Ind
 Japanese · Russian · Arabic · Chinese (Simplified) · Vietnamese · Filipino · Turkish ·
 Urdu · Bengali · Thai · Korean · Italian
 
+Dubs in Japanese, Korean, Thai and Filipino need your own voice app or an online voice: the
+built-in voices don't speak them.
+
 Adding a language is one row in `multilingual/languages.py` plus a locale file in
 `ui/src/renderer/src/locales/`. The translator and subtitle writer are
 language-agnostic.
@@ -671,9 +683,9 @@ classifies a video as a Short from its shape and length on its own.
 
 Also off by default. Turn it on in **Settings → Publish through WoopSocial**
 and a clip's **Publish** window (on the Clips page or in the editor) lets you
-pick your platforms, or press **Everywhere**, and one upload goes to
-YouTube, TikTok, Instagram, Facebook, X, Threads, LinkedIn, Pinterest and
-Bluesky together. **Publish all** on the Clips page does a whole batch,
+pick your platforms, and one upload goes to YouTube, TikTok, Instagram,
+Facebook, X, Threads, LinkedIn and Pinterest together. Bluesky needs
+Upload-Post, below. **Publish all** on the Clips page does a whole batch,
 spaced out so a dozen clips do not land at the same second.
 
 This one is **not local**. The clip and its details are sent to a publishing
@@ -973,8 +985,8 @@ Packaging and release documentation:
 - **[docs/DOCKER.md](docs/DOCKER.md)**: running the engine without installing
   Python, FFmpeg and PyTorch yourself
 - **[PRIVACY](https://colingpt9.github.io/clips-studio/privacy.html)**: what the
-  app stores and what can leave your machine (short answer: nothing, unless you
-  submit a bug report)
+  app stores and what can leave your machine (short answer: nothing about you,
+  and your clips only when you publish them or switch on something that sends them)
 
 ## Changelog, known issues, roadmap
 

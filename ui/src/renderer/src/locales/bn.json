@@ -204,7 +204,7 @@
   "Add video": "ভিডিও যোগ করুন",
   "Caption style for": "ক্যাপশনের ধরন:",
   "Creator profile": "ক্রিয়েটর প্রোফাইল",
-  "Make clips again with the settings you chose? New moments are added. A moment that already has a clip is made again and replaces it.": "আপনার বেছে নেওয়া সেটিংস দিয়ে আবার ক্লিপ তৈরি করবেন? নতুন মুহূর্তগুলো যোগ হবে। যে মুহূর্তের ক্লিপ আগে থেকেই আছে, সেটি আবার তৈরি হয়ে আগেরটির জায়গা নেবে।",
+  "Make clips again with the settings you chose? New clips are added. One with the same start and end as a clip you have replaces it.": "আপনার বেছে নেওয়া সেটিংস দিয়ে আবার ক্লিপ তৈরি করবেন? নতুন ক্লিপগুলো যোগ হবে। কোনো ক্লিপের শুরু ও শেষ আপনার আগের একটি ক্লিপের সঙ্গে মিলে গেলে সেটি আগেরটির জায়গা নেবে।",
   "of those were already processed.": "টি ভিডিও আগেই প্রসেস করা হয়েছে।",
   "Remove this video": "এই ভিডিওটি সরান",
   "Started - watch the progress below.": "শুরু হয়েছে - নিচে অগ্রগতি দেখুন।",

@@ -28,7 +28,7 @@ and none of its code runs.
 
   The whole match is always clipped. To ask for particular moments in your own
   words, or to give the [match events](#match-events-the-goals-as-you-have-them),
-  use Ask Clips Kitty, the chat panel at the right of the window.
+  use AI Chat, the chat panel beside every page.
 - **A match streamed 9:16**: tick **Vertical Live** and choose **⚽ Soccer /
   Football** or **🏀 Basketball** as its content, after Talking / IRL and Gaming / reaction.
 - **A queued video**: the same, in its **Settings**.
@@ -58,7 +58,7 @@ choices (a match filmed 9:16 keeps its own layout).
 With a choice other than Best moments, the clips of those moments are kept even
 when their score is under your minimum, and the others are set aside with a
 reason ("not in the chosen highlights"). To ask for something in your own words
-("the saves and the late chances"), say it in Ask Clips Kitty, the chat panel at the right of the app:
+("the saves and the late chances"), say it in AI Chat, the chat panel beside every page:
 those moments get extra points.
 
 ## What it finds, and how
@@ -214,7 +214,7 @@ On club or phone footage:
 
 ## Match events: the goals as you have them
 
-Tell **Ask Clips Kitty**, the chat panel at the right, the match's goals and other
+Tell **AI Chat**, the chat panel beside every page, the match's goals and other
 moments as you already have them, with the link, one per line: from your club
 app (Veo tags its goals), the match report, or the video's own description.
 Each one becomes a clip, and it's certain: "from your match events".
@@ -350,7 +350,7 @@ stoppage, with no basket in them. (Soccer's Best moments keeps its talk.) A plai
 free throw is none of a game's best moments either.
 
 **Teams or players** works as for soccer ("Lakers", "Curry"): clips where the
-commentary names them get extra points, and nobody is guessed. Ask Clips Kitty
+commentary names them get extra points, and nobody is guessed. AI Chat
 is told the choices, so "find Curry's best threes" can be asked as Threes with
 Curry, and a reactions choice also takes words ("fans reacting to the biggest
 dunks").
