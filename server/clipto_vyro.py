@@ -115,14 +115,16 @@ def _room(d, campaign, now: float, places, *, account: str = "", going: bool = T
                           (sites.VYRO, *_WENT, *_ON_ITS_WAY)).fetchall()
     rows = [r for r in rows if going or r["status"] in _WENT]
     here = [r for r in rows if r["campaign_id"] == cid]
-    places = [p for p in places if p in json_field(campaign["platforms"], [])] or list(places)
-    more: list[str] = []        # the place of each post that has no row yet
+    taken = json_field(campaign["platforms"], [])
+    places = [p for p in places if p in taken] or list(places)
+    more: list[str] = []        # the place of each post that has no row yet; elsewhere it never gets one
     videos = 0
     if going:
         more = [p["platform"] for p in d.conn.execute(
             "SELECT p.platform FROM clip_publishes p WHERE p.campaign_id = ? AND p.state IN ('queued', 'processing', 'published', "
             "'sending', 'waiting_space') AND NOT EXISTS (SELECT 1 FROM campaign_submissions s WHERE s.campaign_id = p.campaign_id "
-            "AND s.video_id = p.video_id AND s.start_s = p.start_s AND s.end_s = p.end_s AND s.platform = p.platform)", (cid,))]
+            "AND s.video_id = p.video_id AND s.start_s = p.start_s AND s.end_s = p.end_s AND s.platform = p.platform)", (cid,))
+                if p["platform"] in taken]
         videos = sum(1 for i in d.clipto_items("campaign") if i["clipto_campaign_id"] == cid and i["id"] != item_id
                      and i["state"] in ("waiting", "queued") and i["publish_state"] in ("", "publishing")
                      and not queue.campaign_posts(d, i, cl._POST_STATES))
