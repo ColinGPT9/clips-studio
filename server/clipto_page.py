@@ -168,6 +168,10 @@ class Page:
         self._use(d, browser)
         self._said = ""
         address = cr.site_url()
+        if d.clipto_signin()["api"] == "ok":
+            # Both can have run out, and only the site's half shows before the
+            # next link is due, when nobody may be there.
+            cr.look(d, self._dir, self._http, now=self._clock())
         if d.clipto_signin()["api"] != "ok":
             try:
                 address = cr.start_sign_in(self._dir, self._http, self._pending, port=self._port, now=self._clock())
@@ -205,12 +209,13 @@ class Page:
                     with self._starting:
                         here = self._bridge.call("check_sign_in", browser, wait=120)["signed_in"]
                         self._works[browser] = True
+                        # Before the box's own try goes on, which reads it right after.
+                        d.set_clipto_signin("site", "ok" if here else "")
                 except BrowserError as e:
                     if e.reason not in ("offline", "timeout", "crashed", "busy"):
                         return
                     self._sleep(5)
                     continue
-                d.set_clipto_signin("site", "ok" if here else "")
                 return
         finally:
             d.close()
@@ -320,10 +325,10 @@ class Page:
             if not self.status(d)["signed_in"]:
                 raise Refused(SIGN_IN_FIRST)
             d.set_clipto_browser(self.browser(d))
-            d.set_watch(watch["id"], clipto="on", clipto_stopping=0)
-            # The one OK is all it takes. Not when it would start other
-            # channels the person has standing still: the fold says "paused".
-            if not automation.is_enabled(d) and not any(w["enabled"] for w in d.list_watches() if w["id"] != watch["id"]):
+            # The one OK is all it takes, also on a new install, where nothing
+            # is watched yet. The box says that other channels start with it.
+            d.set_watch(watch["id"], clipto="on", clipto_stopping=0, enabled=1)
+            if not automation.is_enabled(d):
                 d.set_flag(automation.ENABLED_KEY, "1")
         elif on is False:
             from server import clipto
