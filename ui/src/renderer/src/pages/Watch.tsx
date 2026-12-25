@@ -357,7 +357,7 @@ export default function Watch({
               {t('Keep watching when the window is closed')}
               <span className="block text-xs text-muted">
                 {t(
-                  'Closing the window leaves Clips Kitty running in the system tray. Quit it from the tray icon. Windows going to sleep still stops it.'
+                  "Closing the window leaves Clips Kitty running in the system tray. Quit it from the tray icon. Closing a laptop's lid or choosing Sleep still stops it."
                 )}
               </span>
             </span>

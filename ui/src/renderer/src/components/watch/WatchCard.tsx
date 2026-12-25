@@ -374,6 +374,9 @@ function statusText(item: WatchItem): { text: string; tone: string } {
     case 'waiting_for_video':
       return { text: 'Waiting for the video to be ready', tone: 'text-warn' }
     case 'waiting_for_queue':
+      // Clipto Mining says in its own fold what it waits for.
+      if (item.clipto === 'looking') return { text: 'Waiting for its campaign', tone: 'text-warn' }
+      if (item.clipto === 'campaign') return { text: 'Waiting to be clipped', tone: 'text-warn' }
       return { text: 'Waiting for room in the queue', tone: 'text-warn' }
     case 'queued':
       return { text: 'In the queue', tone: 'text-ink' }
@@ -403,6 +406,7 @@ function deliverySummary(item: WatchItem): {
 }[] {
   const by = new Map<string, ReturnType<typeof deliverySummary>[number]>()
   for (const d of item.deliveries ?? []) {
+    if (d.state === 'removed') continue // taken off the schedule: nothing waits any more
     const row = by.get(d.platform) ?? {
       platform: d.platform,
       published: 0,

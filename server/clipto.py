@@ -64,7 +64,7 @@ LOOKING = "Looking for a campaign…"
 READING = "Reading the list of campaigns. The first time takes about 15 minutes."
 UNREACHABLE = "Can't reach Content Rewards."
 SIGNED_OUT = "Content Rewards signed you out."
-ROBOT = "Content Rewards wants to see that a person is there."
+ROBOT = "Content Rewards wants to see that a person is there. You can join the campaign yourself on its page."
 CHANGED = "The campaign's page looks different."
 NO_BROWSER = "The background browser can't start."
 WINDOW_OPEN = "Close the sign-in window to go on."
@@ -323,10 +323,14 @@ def stop_these(d: StateDB, watch) -> None:
 
 
 def doing(d: StateDB, watch, now: float) -> dict:
-    """The fold's one line: {"text", "at"}: `at` is when it tries again, 0 for no time."""
+    """The fold's one line: {"text", "at"}: `at` is when it tries again, 0 for
+    no time. {"campaign", "address"} too when it is about one campaign's page."""
     for item in d.watch_items(watch_id=watch["id"], limit=50):
         if item["state"] == "waiting" and item["clipto_state"] == "looking":
-            return {"text": item["clipto_note"] or LOOKING, "at": item["clipto_next_at"] if _not_yet(item["clipto_next_at"], now, AGAIN_S[-1]) else 0}
+            at = item["clipto_next_at"] if _not_yet(item["clipto_next_at"], now, AGAIN_S[-1]) else 0
+            row = d.get_campaign(item["clipto_campaign_id"]) if item["clipto_note"] in (ROBOT, CHANGED) else None
+            page = {"campaign": row["name"], "address": sites.campaign_address(row["site_id"])} if row is not None else {}
+            return {"text": item["clipto_note"] or LOOKING, "at": at, **page}
         if item["state"] == "waiting" and item["clipto_state"] == "campaign":
             return {"text": item["reason"], "at": 0}
         if item["clipto_state"]:
@@ -482,18 +486,20 @@ class Runner:
             raise _Later(UNREACHABLE if found.reason != "changed" else CHANGED)
         # One that was being joined, or was chosen for this video, is taken up again.
         fits = sorted(found.fits, key=lambda one: not self._begun(d, item, one))
-        reason, wait = "", None
+        reason, wait, stuck = "", None, 0
         for one in fits:
             try:
                 reason = self._join(d, item, watch, one, places)
             except _Later as e:
                 if e.every:
                     raise
-                wait = wait or e
+                if wait is None:
+                    wait, stuck = e, d.get_watch_item(item["id"])["clipto_campaign_id"]
                 continue
             if not reason:
                 return
-        if wait is not None:
+        if wait is not None:        # the one it waits for is the one it names
+            d.move_clipto(item["id"], "looking", "looking", "waiting", clipto_campaign_id=stuck)
             raise wait
         if found.skipped:       # named in the list, with a link to its page
             self._keep(d, item, found.skipped[0])
