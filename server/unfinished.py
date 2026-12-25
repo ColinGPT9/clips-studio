@@ -27,9 +27,9 @@ which differs per kind:
                   whether it went in, and the row says so when it can't tell
                   (server/clipto_links.py, server/clipto_vyro.py)
 
-Work that is not a row anywhere (a thumbnail, an animation, an upload inside
-a request) is noted here with during() while it runs, in memory only: it is
-gone with the engine.
+Work that is not a row anywhere (a thumbnail, an animation, a voice-over, an
+upload inside a request) is noted here with during() while it runs, in memory
+only: it is gone with the engine.
 """
 
 from __future__ import annotations
@@ -51,9 +51,9 @@ _JOBS = {"process": "video", "render": "clip", "translate": "translation",
 
 @contextmanager
 def during(what: str, clip_ids: Iterable = (), *, after: str = "make_again", title: str = "") -> Iterator[None]:
-    """Note `what` ("upload", "thumbnail", "animation") as running until the
-    block ends, however it ends. `after` is the item's `next`, `title` its
-    name when that isn't its clip's."""
+    """Note `what` ("upload", "thumbnail", "animation", "voiceover") as running
+    until the block ends, however it ends. `after` is the item's `next`,
+    `title` its name when that isn't its clip's."""
     ids = [int(c) for c in clip_ids if str(c).isdigit()]
     with _lock:
         key = next(_ids)
@@ -65,7 +65,7 @@ def during(what: str, clip_ids: Iterable = (), *, after: str = "make_again", tit
             _now.pop(key, None)
 
 
-def running(*whats: str) -> int:
+def count(*whats: str) -> int:
     """How many of these are noted as running now."""
     with _lock:
         return sum(what in whats for what, *_ in _now.values())

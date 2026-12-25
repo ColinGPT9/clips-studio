@@ -28,7 +28,7 @@ export default function PipelineFields({
   missingText,
   onRemove,
   defaultChoiceLabel,
-  showSettings = true
+  foldSettings = false
 }: {
   value: PipelineChoice
   /** Null while the engine hasn't said which are installed. */
@@ -45,8 +45,10 @@ export default function PipelineFields({
   onRemove?: () => void
   /** An empty selection leaves finding to Clips Kitty's built-in detector. */
   defaultChoiceLabel?: string
-  /** Gaming uses detector defaults alongside the shared gaming controls. */
-  showSettings?: boolean
+  /** The plugin's settings start closed, behind "Settings ▸": the Gaming row
+   *  is one choice, and a detector can have many. Open when one was changed
+   *  or has no default. */
+  foldSettings?: boolean
 }): JSX.Element {
   const loading = pipelines === null
   const plugin = pipelines?.find((p) => p.id === value.id)
@@ -58,7 +60,15 @@ export default function PipelineFields({
   const current = (n: string, spec: SettingSpec): unknown =>
     value.settings && n in value.settings ? value.settings[n] : spec.default
 
-  const bad = showSettings && Object.keys(problems).length > 0
+  const [open, setOpen] = useState(Object.keys(value.settings ?? {}).length > 0)
+  const asks = fields.some(([n, spec]) => current(n, spec) === undefined)
+  useEffect(() => {
+    if (asks) setOpen(true)
+  }, [asks])
+
+  const bad = Object.keys(problems).length > 0
+  // A box with something wrong in it holds Generate, so it can't be folded away.
+  const shown = !foldSettings || open || bad
   useEffect(() => {
     onProblem?.(bad)
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -124,6 +134,16 @@ export default function PipelineFields({
             {t(exec.label)}
           </span>
         )}
+        {foldSettings && fields.length > 0 && (
+          <button
+            className="btn-ghost !px-2 !py-1 text-xs shrink-0"
+            aria-expanded={shown}
+            disabled={bad}
+            onClick={() => setOpen(!shown)}
+          >
+            {t('Settings')} {shown ? '▾' : '▸'}
+          </button>
+        )}
         <button
           className="text-xs text-accent hover:underline"
           onClick={() => openMarketplace(plugin ? 'installed' : 'browse')}
@@ -144,7 +164,7 @@ export default function PipelineFields({
       {plugin && plugin.details.secrets.some((s) => !plugin.secrets_set.includes(s)) && (
         <p className="text-xs text-warn">{t('It needs a key you haven’t added. Add it in Marketplace → Installed.')}</p>
       )}
-      {showSettings && fields.length > 0 && (
+      {shown && fields.length > 0 && (
         <div className="flex items-start gap-4 flex-wrap">
           {fields.map(([n, spec]) => {
             const v = current(n, spec)

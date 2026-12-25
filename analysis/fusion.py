@@ -893,7 +893,7 @@ def _look_at_game(finalists: list[ClipCandidate], video_path, llm, gaming, segme
         return
     if not game_vision.can_see(llm):
         print(f"  Looking at the frames: skipped, {name} says it takes images but couldn't tell "
-              "the colour of a test image")
+              f"the colour of a test image{game_vision.what_helps(name)}")
         return
     count = min(len(finalists), game_vision.MAX_CANDIDATES)
     print(f"  Looking at the frames of the best {count} clip(s) with {name}...")

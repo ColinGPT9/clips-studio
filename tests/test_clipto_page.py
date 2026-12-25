@@ -526,6 +526,9 @@ def test_one_the_app_cannot_do_says_why(world):
         assert world.ask("POST", add, {"campaign": one["uuid"], "watch_id": watch}, 409)["detail"] == why
     for not_one in ("https://example.com/c/campaigns/" + apply["uuid"], "hello"):
         assert world.ask("POST", add, {"campaign": not_one}, 409)["detail"] == "That isn't a campaign on Content Rewards or Vyro."
+    # A pasted one that isn't there names no creator, so the answer doesn't either.
+    gone = "00000000-0000-4000-8000-000000000000"
+    assert world.ask("POST", add, {"campaign": gone}, 409)["detail"] == "This campaign isn't open."
     assert world.db.get_watch(watch)["clipto_links"] == "[]"
     # What its rules ask for is up to the person.
     assert world.ask("POST", add, {"campaign": logo["uuid"], "watch_id": watch})["watch_id"] == watch

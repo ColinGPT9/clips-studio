@@ -126,7 +126,7 @@ A plugin does not have to be Python: `run.command` can start a program shipped i
 ```json
 {"plugin_api": 1,
  "ranges": [{"start": 12.0, "end": 41.5, "score": 87, "label": "goal", "title": "...", "reason": "..."}],
- "notes": "optional, shown in the job log"}
+ "notes": "optional, shown in the job log, and on the video's page when there are no ranges"}
 ```
 
 At most 200 ranges; `0 <= start < end`; `score` 0-100 or left out; `label` up to 64 characters, `title` 200, `reason` 500, `notes` 4000.
@@ -150,7 +150,7 @@ A plugin whose manifest uses the words `moments`, `ratings` or `context` also fi
 
 **Secrets.** A setting of `type: secret` is stored in Clips Kitty's secrets store (`core/secrets.py`: encrypted with Windows DPAPI under the user's account; on other systems a file only the user can read) and reaches only your process, only in its environment, never in a file. Secrets are not isolated between plugins: any program running as the user, including another plugin, can read the same store.
 
-**Optional run capabilities.** After filtering inherited variables, the engine supplies `CLIPS_KITTY_PLUGIN_DEADLINE_MONOTONIC`: its actual deadline in seconds on this PC's monotonic clock. Compare it with `time.monotonic()` and leave time to write results. It also supplies `CLIPS_KITTY_PLUGIN_CACHE_DIR` when writable, under this app's `plugins/cache/<publisher>/<name>` data directory. Cache only validated results with source, model, settings and schema/version keys; do not write persistent state into installed plugin files. Cache directories are shared by versions of the same plugin, not different app data directories. Older hosts, standalone SDK runs, or unavailable storage may omit these capabilities; use bounded fallback work without persistent caching. The host still enforces the process timeout.
+**Optional run capabilities.** After filtering inherited variables, the engine supplies `CLIPS_KITTY_PLUGIN_DEADLINE_MONOTONIC`: its actual deadline in seconds on this PC's monotonic clock. Compare it with `time.monotonic()` and leave time to write results. It also supplies `CLIPS_KITTY_PLUGIN_CACHE_DIR` when writable, under this app's `plugins/cache/<publisher>/<name>` data directory. Cache only validated results with source, model, settings and schema/version keys; do not write persistent state into installed plugin files. Cache directories are shared by versions of the same plugin, not different app data directories. The SDK's `run` and `testing.run_plugin` supply the deadline too since SDK 1.4.0, but no cache directory. Older hosts, or unavailable storage, may omit both; use bounded fallback work without persistent caching. The host still enforces the process timeout.
 
 ## How your answer becomes clips
 
@@ -160,7 +160,8 @@ A plugin whose manifest uses the words `moments`, `ratings` or `context` also fi
 - `title` (or `label`) becomes the clip's working headline; Clips Kitty still writes the final title, description and hashtags with the user's AI model.
 - Each clip records where it came from: `source` is `plugin:<id>@<version>`, and its scores keep `plugin`, `plugin_version`, `plugin_label` and `plugin_why` (your `reason`).
 - Your `title`, `label` and `reason` don't reach the AI that writes titles. A range's `context` does, but only when your manifest declares `context` in outputs: Clips Kitty then asks for it (`steps` is `["find", "understand"]`), cleans each note and keeps it with the clip, and the title request includes it ([Steps](steps.md#notes-in-the-titles)). Without the declaration a `context` key is ignored.
-- The job's minimum score (`min_score`) is **not** applied to your scores: your plugin returns the moments it stands behind. It is applied to a score a rater gives a moment afterwards ([Steps](steps.md)).
+- **The job's minimum score (`min_score`)** is applied to your scores when your plugin is a game's: its manifest says `category: gaming`, and the job has Gaming / Reaction on. Clips Kitty then checks your moments as it checks its own gaming moments: when the creator's local model can look at pictures, it looks at frames of the best 12 and moves each score by up to 10 points. After that, with or without such a model, it leaves out every moment under the creator's minimum, which is 55 until they change it. It adds no moments and moves no start or end. So give each moment you stand behind a score of 60 or more, and 65 or more to one that should stay even when the model takes 10 off. Without scores, the ninth moment and later ones get 50 (above) and are left out.
+- With any other category, or without Gaming / Reaction, `min_score` is **not** applied to your scores: your plugin returns the moments it stands behind. In every case it is applied to a score a rater gives a moment afterwards ([Steps](steps.md)).
 
 ## Choosing a pipeline for a job
 
@@ -177,10 +178,10 @@ How it combines with the job's other options:
 | Option | With a pipeline |
 |---|---|
 | Sports, Gaming scoring, Longform | Refused (400): each picks the moments its own way. A watched channel that has both keeps the other mode and drops the pipeline. |
-| Gaming layout (`gaming`), Vertical Live, Podcast | Allowed: they change how clips are framed, not which moments are picked. With a pipeline, Gaming's own stream scoring is skipped. |
+| Gaming layout (`gaming`), Vertical Live, Podcast | Allowed: they change how clips are framed, not which moments are picked. With a pipeline, Gaming's own search for moments is skipped; a plugin with `category: gaming` has its moments checked against the minimum score (above). |
 | `max_clips` | Becomes `limits.max_clips`, and the list is cut to it. With a rater chosen under Rate & understand, your plugin is asked for three times the limit (at most 200), and the cut to the limit is made after rating. |
 | `focus` | Handed to the plugin as `focus` |
-| `min_score` | Not applied to your scores (above). Applied to the scores a rater gives. |
+| `min_score` | Applied to the scores of a plugin with `category: gaming` when Gaming / Reaction is on, and not to those of other plugins (above). Applied to the scores a rater gives. |
 | Rate & understand (`rate`, `understand`) | Allowed: up to 3 plugins for each step look at the moments your pipeline found, after it, as they do after Clips Kitty's own scoring, Sports or Gaming scoring. They can't name your pipeline again. Not with Longform. ([Steps](steps.md)) |
 | Suggest edits (`edit`) | Allowed: up to 3 plugins suggest edits for the clips that will be made, after rating and the clip limit. Your pipeline may be one of them, in an edit run of its own. Not with Longform. ([Steps](steps.md#suggest-edits-the-edit-step)) |
 | Captions, caption style, hashtags, watermark, `long_clips`, publishing | Applied after the plugin, as for any job |

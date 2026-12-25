@@ -121,7 +121,9 @@ def test_a_join_or_a_link_on_its_way_blocks_the_move(setup):
     client, *_ = setup
     with unfinished.during("campaign_join"), unfinished.during("campaign_link"), unfinished.during("animation"):
         prep = client.post("/storage/location/prepare", headers=H).json()
-        assert prep == {"ready": False, "busy": [{"what": "campaigns", "count": 2}]} and not storage_hold.held()
+        assert prep == {"ready": False, "busy": [{"what": "animation", "count": 1},
+                                                 {"what": "campaigns", "count": 2}]}
+        assert not storage_hold.held()
     assert client.post("/storage/location/prepare", headers=H).json()["ready"] is True
 
 
@@ -172,6 +174,14 @@ def test_location_shows_a_stopped_move(setup, tmp_path):
                                                          "source": str(data), "percent": 34, "reason": "cancelled"})
     move = client.get("/storage/location").json()["move"]
     assert move["state"] == "stopped" and move["percent"] == 34
+
+
+def test_location_names_the_folder_carry_on_put_files_in(setup, tmp_path):
+    client, home, data, _db = setup
+    kept = str(tmp_path / "E" / storage_move.KEPT_NAME)
+    paths.write_json_atomic(home / paths.JOURNAL_NAME, {"state": "done", "source": str(data),
+                                                        "target": str(tmp_path / "E"), "kept": kept})
+    assert client.get("/storage/location").json()["move"]["kept"] == kept
 
 
 def test_pinned_folder_is_reported(setup, monkeypatch):
@@ -253,3 +263,70 @@ def test_a_new_folder_starts_held_until_its_start_test_passes(tmp_path, monkeypa
         assert not storage_hold.held()
     finally:
         storage_hold.release()
+
+
+def test_the_check_says_how_many_clips_would_stay_behind(setup, tmp_path):
+    """An older copy used while the newer folder was away has clips of its own."""
+    import shutil
+
+    client, _home, data, db = setup
+    newer = tmp_path / "newer"
+    shutil.copytree(data, newer)
+    marker = paths.read_marker(data)
+    paths.write_json_atomic(newer / paths.MARKER_NAME, {**marker, "generation": 1})
+    d = db()
+    d.conn.execute("INSERT INTO videos (video_id, title, status, created_at, updated_at) "
+                   "VALUES ('v', 'T', 'done', 'now', 'now')")
+    d.conn.execute("INSERT INTO clips (video_id, start_s, end_s, score, path, created_at) "
+                   "VALUES ('v', 0, 1, 80, ?, 'now')", (str(data / "clips" / "new.mp4"),))
+    d.conn.commit()
+    d.close()
+    answer = client.post("/storage/location/check", json={"path": str(newer)}, headers=H).json()
+    assert answer["kind"] == "library" and answer["only_here"] == 1
+    paths.write_json_atomic(newer / paths.MARKER_NAME, {"data_id": "another", "generation": 1})
+    answer = client.post("/storage/location/check", json={"path": str(newer)}, headers=H).json()
+    assert answer["kind"] == "library" and "only_here" not in answer
+
+
+def test_the_size_counts_the_editors_own_files(setup):
+    client, home, _data, _db = setup
+    before = client.get("/storage/location?measure=1").json()["bytes"]
+    models = home.parent / "com.clipskitty.editor" / "whisper-models"
+    models.mkdir(parents=True)
+    (models / "base.bin").write_bytes(b"x" * 5000)
+    assert client.get("/storage/location?measure=1").json()["bytes"] == before + 5000
+
+
+@pytest.mark.parametrize("noted, what", [("voiceover", "voiceover"), ("thumbnail", "thumbnail"),
+                                         ("animation", "animation"), ("upload", "uploads")])
+def test_what_is_in_no_queue_blocks_the_move_too(setup, tmp_path, noted, what):
+    """Stopping the engine would lose a voice-over, a thumbnail or an animation
+    being made, and cut off a post that is sent straight from a clip."""
+    from server import unfinished
+
+    client, home, data, db = setup
+    with unfinished.during(noted):
+        r = client.post("/storage/location/check", json={"path": str(tmp_path / "E")}, headers=H).json()
+        assert r["busy"] == [{"what": what, "count": 1}]
+        r = client.post("/storage/location/prepare", headers=H).json()
+        assert r == {"ready": False, "busy": [{"what": what, "count": 1}]} and not storage_hold.held()
+    assert client.post("/storage/location/prepare", headers=H).json() == {"ready": True, "busy": []}
+
+
+def test_a_post_the_queue_sends_is_counted_once(setup, tmp_path):
+    """The queue's own upload is a running row and noted as an upload."""
+    from server import unfinished
+
+    client, home, data, db = setup
+    d = db()
+    d.conn.execute("INSERT INTO publish_jobs (clip_id, status, created_at, updated_at) VALUES (1, 'running', 'now', 'now')")
+    d.conn.execute("INSERT INTO publish_jobs (clip_id, status, created_at, updated_at) VALUES (2, 'queued', 'now', 'now')")
+    d.conn.commit()
+    d.close()
+    ask = lambda: client.post("/storage/location/check", json={"path": str(tmp_path / "E")},  # noqa: E731
+                              headers=H).json()["busy"]
+    assert ask() == [{"what": "uploads", "count": 2}]
+    with unfinished.during("upload"):
+        assert ask() == [{"what": "uploads", "count": 2}]
+        with unfinished.during("upload"):  # and one sent straight from a clip
+            assert ask() == [{"what": "uploads", "count": 3}]

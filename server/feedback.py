@@ -447,6 +447,9 @@ def collect_diagnostics(config: dict, db, video_id: str | None = None) -> dict:
             try:
                 outcome = db.get_outcome(vid)
                 if outcome:
+                    # A plugin's own words can hold a path or an address.
+                    for s in outcome.get("said") or ():
+                        s["text"] = redact(str(s.get("text") or ""))
                     d["video"]["outcome"] = outcome
             except Exception:
                 pass  # the outcome is extra context; the report must still send without it

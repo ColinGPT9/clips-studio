@@ -5,6 +5,24 @@
       {
         "step": "in a corner",
         "argv": [
+          "ffprobe",
+          "-v",
+          "error",
+          "-select_streams",
+          "v:0",
+          "-read_intervals",
+          "%+#1",
+          "-show_entries",
+          "stream=pix_fmt,height,color_space,color_range,color_transfer,color_primaries:frame=color_space",
+          "-of",
+          "json",
+          "<TMP>/clip.mp4"
+        ],
+        "via": "run"
+      },
+      {
+        "step": "in a corner",
+        "argv": [
           "ffmpeg",
           "-y",
           "-i",
@@ -12,7 +30,7 @@
           "-i",
           "<TMP>/assets/logo.png",
           "-filter_complex",
-          "[1:v]scale=194:-1:flags=lanczos,format=rgba,colorchannelmixer=aa=0.850[wm];[0:v][wm]overlay=W-w-43:H-h-43",
+          "[1:v]scale=194:-1:flags=lanczos,format=rgba,colorchannelmixer=aa=0.850,scale=out_color_matrix=bt709:out_range=tv,format=yuva420p[wm];[0:v][wm]overlay=W-w-43:H-h-43",
           "-map",
           "0:a?",
           "-c:v",
@@ -32,6 +50,24 @@
       {
         "step": "moving",
         "argv": [
+          "ffprobe",
+          "-v",
+          "error",
+          "-select_streams",
+          "v:0",
+          "-read_intervals",
+          "%+#1",
+          "-show_entries",
+          "stream=pix_fmt,height,color_space,color_range,color_transfer,color_primaries:frame=color_space",
+          "-of",
+          "json",
+          "<TMP>/clip.mp4"
+        ],
+        "via": "run"
+      },
+      {
+        "step": "moving",
+        "argv": [
           "ffmpeg",
           "-y",
           "-i",
@@ -39,7 +75,7 @@
           "-i",
           "<TMP>/assets/logo.png",
           "-filter_complex",
-          "[1:v]scale=194:-1:flags=lanczos,format=rgba,colorchannelmixer=aa=0.850[wm];[0:v][wm]overlay=if(lt(mod(t\\,6.8)\\,3.4)\\,(W-w-67)\\,67)+24*cos((2*PI*t/3.4)):(H-h)/2+24*sin((2*PI*t/3.4))",
+          "[1:v]scale=194:-1:flags=lanczos,format=rgba,colorchannelmixer=aa=0.850,scale=out_color_matrix=bt709:out_range=tv,format=yuva420p[wm];[0:v][wm]overlay=if(lt(mod(t\\,6.8)\\,3.4)\\,(W-w-67)\\,67)+24*cos((2*PI*t/3.4)):(H-h)/2+24*sin((2*PI*t/3.4))",
           "-map",
           "0:a?",
           "-c:v",
@@ -59,6 +95,24 @@
       {
         "step": "dragged, turned and faded",
         "argv": [
+          "ffprobe",
+          "-v",
+          "error",
+          "-select_streams",
+          "v:0",
+          "-read_intervals",
+          "%+#1",
+          "-show_entries",
+          "stream=pix_fmt,height,color_space,color_range,color_transfer,color_primaries:frame=color_space",
+          "-of",
+          "json",
+          "<TMP>/clip.mp4"
+        ],
+        "via": "run"
+      },
+      {
+        "step": "dragged, turned and faded",
+        "argv": [
           "ffmpeg",
           "-y",
           "-i",
@@ -66,7 +120,7 @@
           "-i",
           "<TMP>/assets/logo.png",
           "-filter_complex",
-          "[1:v]scale=270:-1:flags=lanczos,format=rgba,colorchannelmixer=aa=0.600,rotate=15.0*PI/180:ow=rotw(15.0*PI/180):oh=roth(15.0*PI/180):c=none[wm];[0:v][wm]overlay=W*0.2500-w/2:H*0.7000-h/2",
+          "[1:v]scale=270:-1:flags=lanczos,format=rgba,colorchannelmixer=aa=0.600,rotate=15.0*PI/180:ow=rotw(15.0*PI/180):oh=roth(15.0*PI/180):c=none,scale=out_color_matrix=bt709:out_range=tv,format=yuva420p[wm];[0:v][wm]overlay=W*0.2500-w/2:H*0.7000-h/2",
           "-map",
           "0:a?",
           "-c:v",
@@ -94,6 +148,24 @@
       {
         "step": "in a corner",
         "argv": [
+          "ffprobe",
+          "-v",
+          "error",
+          "-select_streams",
+          "v:0",
+          "-read_intervals",
+          "%+#1",
+          "-show_entries",
+          "stream=pix_fmt,height,color_space,color_range,color_transfer,color_primaries:frame=color_space",
+          "-of",
+          "json",
+          "<TMP>/clip.mp4"
+        ],
+        "via": "run"
+      },
+      {
+        "step": "in a corner",
+        "argv": [
           "ffmpeg",
           "-y",
           "-i",
@@ -101,7 +173,7 @@
           "-i",
           "<TMP>/assets/logo.png",
           "-filter_complex",
-          "[1:v]scale=194:-1:flags=lanczos,format=rgba,colorchannelmixer=aa=0.850[wm];[0:v][wm]overlay=W-w-43:H-h-43",
+          "[1:v]scale=194:-1:flags=lanczos,format=rgba,colorchannelmixer=aa=0.850,scale=out_color_matrix=bt709:out_range=tv,format=yuva420p[wm];[0:v][wm]overlay=W-w-43:H-h-43",
           "-map",
           "0:a?",
           "-c:v",
@@ -125,6 +197,24 @@
       {
         "step": "moving",
         "argv": [
+          "ffprobe",
+          "-v",
+          "error",
+          "-select_streams",
+          "v:0",
+          "-read_intervals",
+          "%+#1",
+          "-show_entries",
+          "stream=pix_fmt,height,color_space,color_range,color_transfer,color_primaries:frame=color_space",
+          "-of",
+          "json",
+          "<TMP>/clip.mp4"
+        ],
+        "via": "run"
+      },
+      {
+        "step": "moving",
+        "argv": [
           "ffmpeg",
           "-y",
           "-i",
@@ -132,7 +222,7 @@
           "-i",
           "<TMP>/assets/logo.png",
           "-filter_complex",
-          "[1:v]scale=194:-1:flags=lanczos,format=rgba,colorchannelmixer=aa=0.850[wm];[0:v][wm]overlay=if(lt(mod(t\\,6.8)\\,3.4)\\,(W-w-67)\\,67)+24*cos((2*PI*t/3.4)):(H-h)/2+24*sin((2*PI*t/3.4))",
+          "[1:v]scale=194:-1:flags=lanczos,format=rgba,colorchannelmixer=aa=0.850,scale=out_color_matrix=bt709:out_range=tv,format=yuva420p[wm];[0:v][wm]overlay=if(lt(mod(t\\,6.8)\\,3.4)\\,(W-w-67)\\,67)+24*cos((2*PI*t/3.4)):(H-h)/2+24*sin((2*PI*t/3.4))",
           "-map",
           "0:a?",
           "-c:v",
@@ -156,6 +246,24 @@
       {
         "step": "dragged, turned and faded",
         "argv": [
+          "ffprobe",
+          "-v",
+          "error",
+          "-select_streams",
+          "v:0",
+          "-read_intervals",
+          "%+#1",
+          "-show_entries",
+          "stream=pix_fmt,height,color_space,color_range,color_transfer,color_primaries:frame=color_space",
+          "-of",
+          "json",
+          "<TMP>/clip.mp4"
+        ],
+        "via": "run"
+      },
+      {
+        "step": "dragged, turned and faded",
+        "argv": [
           "ffmpeg",
           "-y",
           "-i",
@@ -163,7 +271,7 @@
           "-i",
           "<TMP>/assets/logo.png",
           "-filter_complex",
-          "[1:v]scale=270:-1:flags=lanczos,format=rgba,colorchannelmixer=aa=0.600,rotate=15.0*PI/180:ow=rotw(15.0*PI/180):oh=roth(15.0*PI/180):c=none[wm];[0:v][wm]overlay=W*0.2500-w/2:H*0.7000-h/2",
+          "[1:v]scale=270:-1:flags=lanczos,format=rgba,colorchannelmixer=aa=0.600,rotate=15.0*PI/180:ow=rotw(15.0*PI/180):oh=roth(15.0*PI/180):c=none,scale=out_color_matrix=bt709:out_range=tv,format=yuva420p[wm];[0:v][wm]overlay=W*0.2500-w/2:H*0.7000-h/2",
           "-map",
           "0:a?",
           "-c:v",

@@ -52,6 +52,7 @@ from pathlib import Path
 from fastapi import Depends, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
 
+from server import unfinished
 from server.projects_api import local_origin
 
 NO_PROJECT = ("This clip has no editor project yet. Open it on the Editor page once, then ask for the "
@@ -679,6 +680,7 @@ def install(app, *, config: dict, db, data_dir, broadcaster=None, session_secret
         used = elevenlabs.clamp_speed(speed)
         return used, (SPEED_NOTE.format(speed=f"{used:g}") if abs(used - speed) > 1e-6 else "")
 
+    @unfinished.during("voiceover")
     def make(project_id: str, *, script: str, voice: str | None, language: str, start: float | None,
              captions: bool, speed: float, run: str = "", engine: str | None = None, agent: bool = False) -> dict:
         from kitty_editor import voiceover
@@ -748,6 +750,7 @@ def install(app, *, config: dict, db, data_dir, broadcaster=None, session_secret
                 "own_tab": bool(agent), "switched": bool(result.get("switched")),
                 "clip_id": (manifest.get("clip") or {}).get("id")}
 
+    @unfinished.during("voiceover")
     def redo(project_id: str, line_id: str, *, text: str, voice: str | None, language: str | None,
              speed: float | None, run: str = "", engine: str | None = None, agent: bool = False) -> dict:
         from kitty_editor import voiceover

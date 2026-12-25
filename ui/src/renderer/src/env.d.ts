@@ -17,8 +17,10 @@ interface StorageIpcStatus {
     found: string | null
     older: { path: string; created?: string } | null
   } | null
-  notice: { kind: 'went_back'; target: string; source: string } | null
+  notice: { kind: 'went_back' | 'kept'; target: string; source: string } | null
   moving: boolean
+  /** A move of an earlier Clips Kitty (it ended meanwhile) is still stopping. */
+  waiting?: boolean
   packaged: boolean
 }
 
@@ -30,6 +32,8 @@ interface StorageMoveResult {
   target?: string
   clips?: number
   not_moved?: string[]
+  /** The folder with copied files that were gone from the library at Carry on. */
+  kept?: string
 }
 
 /** What the main process reports about updates. */

@@ -62,7 +62,7 @@ if __name__ == "__main__":
     run(main)
 ```
 
-Import only the standard library and `clipskitty_sdk`, at the top of the file: Clips Kitty runs plugins on its own Python, which has nothing else. The SDK's `media`, `signals` and `text` modules read frames, loudness, scene cuts and words for you ([Signals cookbook](signals-cookbook.md)). [SDK](sdk.md) lists everything on `job`; [Pipeline development](pipeline-development.md) explains the contract and what Clips Kitty does with your moments.
+Import only the standard library and `clipskitty_sdk`, at the top of the file: Clips Kitty runs plugins on its own Python, which has nothing else. The SDK's `media`, `signals`, `text` and `counters` modules read frames, loudness, scene cuts, words and the game's score for you ([Signals cookbook](signals-cookbook.md)). [SDK](sdk.md) lists everything on `job`; [Pipeline development](pipeline-development.md) explains the contract and what Clips Kitty does with your moments.
 
 ## 4. Check it and run it
 
@@ -98,7 +98,7 @@ bash:
 python -m clipskitty_sdk install my-plugin --watch
 ```
 
-It shows Clips Kitty's own install screen as text and asks first, then reinstalls the plugin each time you save ([SDK › Installing it into Clips Kitty](sdk.md#installing-it-into-clips-kitty)). In the desktop app the same is **For developers: install a pipeline you're writing**, a link at the bottom of **Marketplace → Browse** ([Plugin development](plugin-development.md)). Then choose it with the **Pipeline** switch on a video in the Generate bar.
+It shows Clips Kitty's own install screen as text and asks first, then reinstalls the plugin each time you save ([SDK › Installing it into Clips Kitty](sdk.md#installing-it-into-clips-kitty)). In the desktop app the same is **For developers: install a pipeline you're writing**, a link at the bottom of **Marketplace → Browse** ([Plugin development](plugin-development.md)). Then choose it on a video in the Generate bar: with the **Pipeline** switch, or, when `clipskitty.yaml` says `category: gaming` as the templates do, under **Gaming detector** once **Gaming / Reaction** is on.
 
 ## 6. Publish it
 

@@ -79,6 +79,7 @@ Clips Kitty                              your pipeline
 | Plugins that understand and rate the moments found ([Steps](steps.md)): SDK 1.1.0, the `rate` and `understand` job options, the Rate & understand switch | built |
 | Plugins that suggest edits for the clips ([Steps](steps.md#suggest-edits-the-edit-step)): SDK 1.3.0, the `edit` job option, the Suggest edits switch | built; using a suggestion in the editor comes in a later update |
 | Model references (Hugging Face, url, Ollama, bundled), one shared download, licence and size shown | built for public models; gated models planned |
+| Reading a score or a kill count off the screen ([Signals cookbook](signals-cookbook.md#read-a-score-or-another-number-on-the-screen)): SDK 1.4.0, `counters` | built; it comes with the next release, after 3.0.0 |
 | Returning finished clip files instead of moments | planned |
 | Plugin kinds other than pipelines (caption styles, sources, providers) | planned: the manifest names them and refuses them with a message |
 | Plugins that post clips (`kind: publisher`) | not planned: the manifest refuses them, and Clips Kitty posts clips itself |
@@ -98,7 +99,7 @@ Clips Kitty                              your pipeline
 - [Pipeline development](pipeline-development.md): the contract, what you receive and return, testing.
 - [Steps](steps.md): find, understand, rate and edit: which plugin does which step, how their answers combine, and how a suggested edit waits for the creator.
 - [SDK](sdk.md): the Python helper (`clipskitty_sdk`), every call and command.
-- [Signals cookbook](signals-cookbook.md): recipes for reading a game's video: a region's frames, colours, brightness, loudness, scene cuts, words said, the local model.
+- [Signals cookbook](signals-cookbook.md): recipes for reading a game's video: a region's frames, colours, brightness, a score on the screen, loudness, scene cuts, words said, the local model.
 - [Plugin manifest](plugin-manifest.md): every field of `clipskitty.yaml`.
 - [Plugin development](plugin-development.md): install, update, roll back and remove, as a user and through the API.
 - [Model references](model-references.md) and [Hugging Face](hugging-face.md): naming models, one shared copy.

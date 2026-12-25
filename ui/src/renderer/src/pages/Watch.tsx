@@ -506,7 +506,7 @@ export default function Watch({
                   key === 'vertical_live'
                     ? t('This channel streams vertically: keep each live’s own 9:16 layout, no face tracking. Videos with no vertical version are skipped.')
                     : key === 'gaming'
-                      ? t('Game streams or reactions: the streamer’s webcam in the top half, the game or the video they’re reacting to in the bottom half.')
+                      ? t('Game streams or reactions: the streamer’s webcam and the game (or the video they’re reacting to) together.')
                       : key === 'sport'
                         ? t('Matches: goals, saves, cards and big chances from the crowd, the commentary and the scoreboard, and a 9:16 crop that follows the ball.')
                         : key === 'two_people'
@@ -603,7 +603,7 @@ export default function Watch({
                 pipelines={gamingPipelines?.filter((p) => p.category === 'gaming' || p.id === addClip.pipeline?.id) ?? null}
                 label={t('Gaming detector')}
                 defaultChoiceLabel={t('All games (Clips Kitty)')}
-                showSettings={false}
+                foldSettings
                 name={t('Watched channel')}
                 onChange={(choice) => {
                   const next = { ...addClip }

@@ -4,6 +4,23 @@
     "commands": [
       {
         "argv": [
+          "ffprobe",
+          "-v",
+          "error",
+          "-select_streams",
+          "v:0",
+          "-read_intervals",
+          "%+#1",
+          "-show_entries",
+          "stream=pix_fmt,height,color_space,color_range,color_transfer,color_primaries:frame=color_space",
+          "-of",
+          "json",
+          "<SRC>"
+        ],
+        "via": "run"
+      },
+      {
+        "argv": [
           "ffmpeg",
           "-y",
           "-hwaccel",
@@ -42,6 +59,23 @@
   },
   "nvenc": {
     "commands": [
+      {
+        "argv": [
+          "ffprobe",
+          "-v",
+          "error",
+          "-select_streams",
+          "v:0",
+          "-read_intervals",
+          "%+#1",
+          "-show_entries",
+          "stream=pix_fmt,height,color_space,color_range,color_transfer,color_primaries:frame=color_space",
+          "-of",
+          "json",
+          "<SRC>"
+        ],
+        "via": "run"
+      },
       {
         "argv": [
           "ffmpeg",

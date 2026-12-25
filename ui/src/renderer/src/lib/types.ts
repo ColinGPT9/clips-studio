@@ -33,6 +33,9 @@ export interface RunOutcome {
   /** Each Rate & understand and Suggest edits plugin's run on this video
    *  (plugins/steps.py). Only present when the job chose one. */
   steps?: StepRun[]
+  /** What the plugin that looked for the moments says itself about a run in
+   *  which it found none (core/pipeline.py). */
+  said?: { plugin: string; text: string }[]
 }
 
 /** One Marketplace plugin's run on a video's moments (plugins/steps.py

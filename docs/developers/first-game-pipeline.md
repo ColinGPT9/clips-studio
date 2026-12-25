@@ -25,7 +25,7 @@ bash:
 python -m pip install "clipskitty-sdk[yaml,test] @ git+https://github.com/ColinGPT9/clips-studio#subdirectory=sdk/python"
 ```
 
-`yaml` adds PyYAML, which reads `clipskitty.yaml`; `test` adds pytest, for your plugin's tests. Check it with `py -m clipskitty_sdk --version` (bash: `python -m clipskitty_sdk --version`), which prints `clipskitty-sdk 1.3.0 (plugin contract 1)`.
+`yaml` adds PyYAML, which reads `clipskitty.yaml`; `test` adds pytest, for your plugin's tests. Check it with `py -m clipskitty_sdk --version` (bash: `python -m clipskitty_sdk --version`), which prints `clipskitty-sdk 1.4.0 (plugin contract 1)`.
 
 If you use a virtual environment, make it in the folder that will hold your plugin's folder, never inside the plugin's folder: Clips Kitty copies everything in the plugin's folder when it installs it, and `install` (step 7) refuses a folder with `.venv`, `venv` or `node_modules` in it.
 
@@ -45,6 +45,7 @@ python -m clipskitty_sdk new quarkbloom-bursts --template game-events --publishe
 
 ```text
 Made quarkbloom-bursts from the game-events template.
+Its id is your-github-name/quarkbloom-bursts. The second part is the folder's name.
 Next: python -m clipskitty_sdk run quarkbloom-bursts --sample
 Then change clipskitty.yaml, src/main.py and README.md for your game:
 https://github.com/ColinGPT9/clips-studio/blob/main/docs/developers/first-game-pipeline.md
@@ -158,6 +159,8 @@ python -m clipskitty_sdk frame ~/Videos/match.mp4 --at 95 --region "0.30,0.10,0.
 
 Read the banner's colour from `frame.png` with any colour picker, as 6 hex digits (red, green, blue), such as `e0303a`.
 
+**If your game shows a score or a kill count, not a banner,** measure that and the game's clock instead: [Read a score or another number on the screen](signals-cookbook.md#read-a-score-or-another-number-on-the-screen) has the plugin for it.
+
 ## 5. Change it for your game
 
 The plugin's settings are in `clipskitty.yaml`. Their defaults are what a job gets unless the creator chooses otherwise:
@@ -265,7 +268,7 @@ python -m clipskitty_sdk install quarkbloom-bursts --watch
 
 Or, in Clips Kitty, open **Marketplace › Browse** and choose **For developers: install a pipeline you're writing** at the bottom, then pick the plugin's folder.
 
-Then add a video and choose **Quarkbloom Bursts** as its **Pipeline**. Clips Kitty cuts, frames and captions the moments it finds, as it does for every video.
+Then add a video, turn on **Gaming / Reaction** and choose **Quarkbloom Bursts** under **Gaming detector**: the plugin's `clipskitty.yaml` says `category: gaming`, and such a plugin is offered only there. (With another category, turn on **Pipeline** and choose it there.) Clips Kitty cuts, frames and captions the moments it finds, as it does for every video.
 
 ## 8. Share it
 
@@ -353,7 +356,7 @@ python -m clipskitty_sdk listing quarkbloom-bursts --section gaming/generic --op
 
 ## Where to go next
 
-- [Signals cookbook](signals-cookbook.md): a region's frames, colours, brightness, an icon, loudness, scene cuts, words said, and asking the creator's local model about a frame.
+- [Signals cookbook](signals-cookbook.md): a region's frames, colours, brightness, an icon, a score, loudness, scene cuts, words said, and asking the creator's local model about a frame.
 - [SDK](sdk.md): every call and command.
 - [Steps](steps.md): find, understand, rate and edit, and how their answers combine.
 - [Troubleshooting](troubleshooting.md): the messages, and what to do.

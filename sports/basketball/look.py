@@ -62,8 +62,10 @@ def look(profile, finalists: list, video_path, llm, grab=None) -> int:
         except Exception:
             sees = False
         if not sees or not game_vision.can_see(llm):
+            name = getattr(llm, "name", "the AI")
+            helps = game_vision.what_helps(name) if sees else ""
             print(f"  {profile.label}: who the reaction shots show isn't told: "
-                  f"{getattr(llm, 'name', 'the AI')} can't look at images (Gemma 3 and Gemma 4 can)")
+                  f"{name} can't look at images{helps or ' (Gemma 3 and Gemma 4 can)'}")
             return 0
         import cv2
 

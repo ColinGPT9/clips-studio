@@ -19,6 +19,23 @@
       },
       {
         "argv": [
+          "ffprobe",
+          "-v",
+          "error",
+          "-select_streams",
+          "v:0",
+          "-read_intervals",
+          "%+#1",
+          "-show_entries",
+          "stream=pix_fmt,height,color_space,color_range,color_transfer,color_primaries:frame=color_space",
+          "-of",
+          "json",
+          "<SRC>"
+        ],
+        "via": "run"
+      },
+      {
+        "argv": [
           "ffmpeg",
           "-y",
           "-hwaccel",
@@ -86,7 +103,7 @@
         "listing": {
           "<TMP>/clips/clip_00010-00020.pre-card.cardlist.txt": [
             "file '<TMP>/clips/clip_00010-00020.pre-card.mp4'",
-            "file '<TMP>/data/outro/outro2_1080x1920_30_yuv420p_48000_2.mp4'"
+            "file '<TMP>/data/outro/outro3_1080x1920_30_yuv420p_48000_2.mp4'"
           ]
         }
       },
@@ -134,7 +151,7 @@
     },
     "files": [
       "clips/clip_00010-00020.mp4",
-      "data/outro/outro2_1080x1920_30_yuv420p_48000_2.mp4",
+      "data/outro/outro3_1080x1920_30_yuv420p_48000_2.mp4",
       "source.mp4"
     ]
   },
@@ -151,6 +168,23 @@
           "stream=width,height:stream_side_data=rotation",
           "-of",
           "default=nw=1",
+          "<SRC>"
+        ],
+        "via": "run"
+      },
+      {
+        "argv": [
+          "ffprobe",
+          "-v",
+          "error",
+          "-select_streams",
+          "v:0",
+          "-read_intervals",
+          "%+#1",
+          "-show_entries",
+          "stream=pix_fmt,height,color_space,color_range,color_transfer,color_primaries:frame=color_space",
+          "-of",
+          "json",
           "<SRC>"
         ],
         "via": "run"
@@ -228,7 +262,7 @@
         "listing": {
           "<TMP>/clips/clip_00010-00020.pre-card.cardlist.txt": [
             "file '<TMP>/clips/clip_00010-00020.pre-card.mp4'",
-            "file '<TMP>/data/outro/outro2_1080x1920_30_yuv420p_48000_2.mp4'"
+            "file '<TMP>/data/outro/outro3_1080x1920_30_yuv420p_48000_2.mp4'"
           ]
         }
       },
@@ -276,7 +310,7 @@
     },
     "files": [
       "clips/clip_00010-00020.mp4",
-      "data/outro/outro2_1080x1920_30_yuv420p_48000_2.mp4",
+      "data/outro/outro3_1080x1920_30_yuv420p_48000_2.mp4",
       "source.mp4"
     ]
   }

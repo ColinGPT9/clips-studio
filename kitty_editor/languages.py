@@ -157,7 +157,8 @@ def caption_items(timeline: dict, manifest: dict) -> list[dict]:
 
 def tabs(data_dir, project_id: str) -> dict:
     """The languages this project has a tab for (each tab still in the
-    saved project), and those made but not yet added."""
+    saved project), and those made but not yet added. One that could not be
+    added isn't among those: the person can make it again."""
     manifest = registry.load(data_dir, project_id)
     characters = 0
     try:
@@ -173,7 +174,8 @@ def tabs(data_dir, project_id: str) -> dict:
     have = [{"timeline": tab, "language": code} for tab, code in (manifest.get("languages") or {}).items()
             if tab in present]
     pending = _read_pending(data_dir, project_id)
-    return {"tabs": have, "pending": sorted((pending or {}).get("languages") or {}), "characters": characters}
+    waiting = {} if (pending or {}).get("failed") else (pending or {}).get("languages") or {}
+    return {"tabs": have, "pending": sorted(waiting), "characters": characters}
 
 
 def _read_pending(data_dir, project_id: str) -> dict | None:
@@ -220,6 +222,7 @@ def prepare(data_dir, project_id: str, languages, *, translate, speak=None, prog
     home.mkdir(parents=True, exist_ok=True)
     pending = _read_pending(data_dir, project_id) or {"languages": {}}
     pending["source"] = timeline.get("id")
+    pending.pop("failed", None)
     codes = list(languages)
     for n, code in enumerate(codes):
         if progress:
@@ -445,6 +448,8 @@ def _apply(data_dir, project_id: str, *, exe: str, open_session=None) -> dict:
     except saved.Held as e:
         raise Held(HELD) from e
     except Exception as e:
+        print(f"  Editor project {project_id}: the language tabs could not be added: {e}")
+        _write_json(folder(data_dir, project_id) / PENDING, {**pending, "failed": True})
         raise Failed(NOT_APPLIED) from e
     try:
         (folder(data_dir, project_id) / PENDING).unlink()

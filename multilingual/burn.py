@@ -77,6 +77,7 @@ def burn(
     as build_captions takes it."""
     from core.models import ClipCandidate
     from video.captions import build_captions
+    from video.colours import marked
     from video.encoding import final_movflags, video_encoder_args
     from video.fonts import release, subtitles_filter
 
@@ -93,7 +94,7 @@ def burn(
     cmd = [
         ffmpeg(), "-y", "-v", "error",
         "-i", str(base_video.resolve()),
-        "-vf", subtitles_filter(built),
+        "-vf", marked(base_video, subtitles_filter(built)),
         "-c:a", "copy",
         *video_encoder_args(config),
         # A language's own clip, posted as it is: first frame at 0 either way.
