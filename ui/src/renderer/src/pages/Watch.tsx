@@ -100,6 +100,15 @@ export default function Watch({
       return next
     })
   }, [gamingPipelines])
+  // A setting of the detector marked in red holds Add, as it holds Generate.
+  const [detectorBad, setDetectorBad] = useState(false)
+  const held = detectorBad && !clipWatch && Boolean(addClip.gaming && addClip.pipeline)
+  // A game's plugin is offered only while Gaming / Reaction is on, and goes with it.
+  const setModes = (next: JobOptions): void => {
+    const detector = gamingPipelines?.find((p) => p.id === next.pipeline?.id)
+    if (!next.gaming && detector?.category === 'gaming') delete next.pipeline
+    setAddClip(next)
+  }
   // The sports the engine offers; the Sports switch shows only when it has one.
   const sports = useSports()
   const offeredSports = sports ?? []
@@ -206,7 +215,7 @@ export default function Watch({
   })
 
   const add = async (): Promise<void> => {
-    if (!channel.trim()) return
+    if (!channel.trim() || held) return
     setAdding(true)
     setError(null)
     try {
@@ -399,7 +408,7 @@ export default function Watch({
             }}
             aria-label={t('Channel')}
           />
-          <button className="btn-accent" onClick={() => void add()} disabled={adding || !channel.trim()}>
+          <button className="btn-accent" onClick={() => void add()} disabled={adding || !channel.trim() || held}>
             {adding ? t('Finding the channel…') : t('Add')}
           </button>
         </div>
@@ -533,7 +542,7 @@ export default function Watch({
                         delete next.gaming
                         delete next.gaming_scoring
                       } else delete next.sport
-                      setAddClip(next)
+                      setModes(next)
                       return
                     } else next[key] = e.target.checked
                     // Vertical Live keeps the live's own layout and Gaming splits
@@ -560,7 +569,7 @@ export default function Watch({
                       (key === 'vertical_live' || key === 'gaming' || key === 'longform')
                     )
                       delete next.two_people
-                    setAddClip(next)
+                    setModes(next)
                   }}
                 />
                 {t(label)}
@@ -603,7 +612,7 @@ export default function Watch({
                 pipelines={gamingPipelines?.filter((p) => p.category === 'gaming' || p.id === addClip.pipeline?.id) ?? null}
                 label={t('Gaming detector')}
                 defaultChoiceLabel={t('All games (Clips Kitty)')}
-                showSettings={false}
+                foldSettings
                 name={t('Watched channel')}
                 onChange={(choice) => {
                   const next = { ...addClip }
@@ -613,6 +622,7 @@ export default function Watch({
                   } else delete next.pipeline
                   setAddClip(withoutPipelineInSteps(next))
                 }}
+                onProblem={setDetectorBad}
               />
             </div>
           )}

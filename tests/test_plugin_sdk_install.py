@@ -66,10 +66,12 @@ class FakeApp:
     every request, with its headers. `secrets` are the session secrets it
     accepts; `session_path` is the file its 403 answer names; `plans` are
     the answers to POST /plugins/plan, in turn (the last one repeats);
-    `redirects` maps a path to the address its 302 answer sends on to."""
+    `redirects` maps a path to the address its 302 answer sends on to;
+    `category` is the one the installed plugin's manifest gives."""
 
     def __init__(self, *, version="2.1.0", plugins=True, secrets=(SECRET,), session_path="", plans=None,
-                 redirects=None):
+                 redirects=None, category="gaming"):
+        self.category = category
         self.version, self.plugins, self.secrets = version, plugins, set(secrets)
         self.session_path = str(session_path)
         self.plans = list(plans or [_plan()])
@@ -115,7 +117,7 @@ class FakeApp:
                                        f"script finds it in {self.session_path}."}
             if path == "/plugins/plan":
                 return 200, self.plans.pop(0) if len(self.plans) > 1 else self.plans[0]
-            return 200, {"id": PLUGIN_ID, "version": "0.1.0", "enabled": True}
+            return 200, {"id": PLUGIN_ID, "version": "0.1.0", "category": self.category, "enabled": True}
         return 404, {"detail": "Not Found"}
 
     def calls(self, with_secret=None):
@@ -505,7 +507,7 @@ def test_install_shows_the_apps_text_and_asks(capsys, monkeypatch, apps, app, pl
     assert code == 0, err
     assert asked == ["Install it? [y/N] "]
     assert out == (APP_TEXT + "\nInstalled your-github-name/quarkbloom-bursts 0.1.0. Choose it in Clips Kitty: "
-                   "Pipeline (to find moments) or Rate & understand.\n")
+                   "tick Gaming / Reaction, then Gaming detector (to find moments) or Rate & understand.\n")
     assert app.requests[2]["body"] == {"source": {"kind": "folder", "path": str(plugin.resolve())}}
     assert app.requests[3]["body"] == {"plan_id": "0123456789abcdef"}
 
@@ -583,7 +585,8 @@ def test_yes_refuses_when_something_is_new(capsys, monkeypatch, apps, plugin, da
 
 def test_watch_reinstalls_on_save_and_stops_when_something_is_new(apps, plugin, data_dir):
     app = apps(plans=[_plan(), _plan(update=NOTHING_NEW),
-                      _plan(update={**NOTHING_NEW, "added_permissions": ["network"], "added_hosts": ["a.example.com"]})])
+                      _plan(update={**NOTHING_NEW, "added_permissions": ["network"], "added_hosts": ["a.example.com"]})],
+               category="audio")
     main_py = plugin / "src" / "main.py"
     saves = iter([
         lambda: main_py.write_text(main_py.read_text(encoding="utf-8") + "\n# a save\n", encoding="utf-8"),

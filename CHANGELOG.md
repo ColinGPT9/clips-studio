@@ -247,6 +247,16 @@ fixed were often broken in a way that only showed up on somebody else's machine.
 - **A video you add while the others are still being sent stays in the list.** The seconds after
   **Add to queue** used to clear the whole list, a video added meanwhile with it, and so did
   **Process again** with a link typed before it.
+- **Watermark can be ticked on a new install.** The box on the Dashboard asked for a branding profile
+  "below", and there was no place to make one. Ticking it now opens that place, and a profile made
+  on the Creators page is used as well. Picking another profile there changes the videos in the
+  form, and a watched channel or a waiting video keeps its Watermark tick.
+- **A gaming plugin's own settings can be opened.** A plugin picked under Gaming detector could only run
+  with its defaults: its settings were shown nowhere. Press **Settings** beside it, on the Dashboard or on
+  Watched channels. After installing one, the Marketplace now says where to find it: under Gaming / Reaction,
+  not under Pipeline.
+- **Enter in the link box waits when something in the form still has to be put right.** The button waited
+  already; the Enter key sent the video anyway, without the setting that was marked in red.
 - **A watched channel or folder with Gaming / Reaction ticked says which layout it uses:** the one
   remembered for that creator, when there is one.
 - **A clip from the very end of a video opens in the editor as quickly as the others,** with its

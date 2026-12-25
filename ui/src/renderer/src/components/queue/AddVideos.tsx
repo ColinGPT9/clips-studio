@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import { api } from '../../lib/api'
 import type { CaptionStyle, GamingSettings, JobOptions, PipelineChoice } from '../../lib/types'
 import CaptionStyleControls, { DEFAULT_CAPTION_STYLE } from '../CaptionStyleControls'
-import BrandingEditor, { setWatermarkEnabled, watermarkSelection } from '../WatermarkCard'
+import BrandingEditor from '../WatermarkCard'
+import { setWatermarkEnabled, watermarkSelection, withBranding } from '../../lib/branding'
 import GamingLayoutEditor from '../GamingLayoutEditor'
 import SportFields from '../SportFields'
 import PipelineFields from '../PipelineFields'
@@ -322,8 +323,7 @@ function remember(key: ToggleKey, on: boolean, mode?: string): void {
       localStorage.setItem(PREF.longform, String(on))
       if (mode) localStorage.setItem(PREF.longform_mode, mode)
     }
-    // 'watermark' is deliberately absent: WatermarkCard owns its own two keys
-    // and writes them itself.
+    // 'watermark' is deliberately absent: lib/branding.ts has its own two keys.
   } catch {
     // A full or blocked localStorage must not stop someone queueing a video.
   }
@@ -682,12 +682,22 @@ export default function AddVideos({ onAdded }: { onAdded?: () => void }): JSX.El
       stepProblemKeys(s.key, s.options).some((k) => badSettings[k])
   )
   const hasFiles = ready.some((s) => s.path)
-  const wantsWatermark = slots.some((s) => s.options.watermark_profile_id)
+  // Ticked, also when no branding profile was made yet (0): the place to make
+  // one opens below, and the video can't start before it's there.
+  const wantsWatermark = slots.some((s) => s.options.watermark_profile_id != null)
+  const brandingMissing = ready.some((s) => s.options.watermark_profile_id === 0)
+  // Holds the button, and Enter in a link box.
+  const held = settingsBad || brandingMissing
   const room = capacity ?? maxActive
   const full = slots.length >= room
 
   const patch = (key: string, change: Partial<Slot>): void =>
     setSlots((prev) => prev.map((s) => (s.key === key ? { ...s, ...change, error: undefined } : s)))
+
+  /** The active branding profile changed below: every video with Watermark
+   *  ticked gets it. */
+  const applyBranding = (id: number | null): void =>
+    setSlots((prev) => prev.map((s) => ({ ...s, options: withBranding(s.options, id) })))
 
   /** Merge a few fields into this video's options — only used where nothing
    *  needs removing (longform mode, caption style). */
@@ -817,11 +827,9 @@ export default function AddVideos({ onAdded }: { onAdded?: () => void }): JSX.El
       else if (!on) delete next.edit
     } else if (key === 'watermark') {
       const { profileId } = watermarkSelection()
-      if (on && profileId) next.watermark_profile_id = profileId
+      if (on) next.watermark_profile_id = profileId ?? 0
       else delete next.watermark_profile_id
-      // Ticking with no profile saved cannot do anything — the checkbox is
-      // disabled in that case rather than silently refusing to stay ticked.
-      setWatermarkEnabled(on && Boolean(profileId))
+      setWatermarkEnabled(on)
     }
     // Vertical Live keeps the live's own layout, Gaming splits webcam and game,
     // Podcast reframes a multi-camera set and Longform makes 16:9: each is a
@@ -955,7 +963,7 @@ export default function AddVideos({ onAdded }: { onAdded?: () => void }): JSX.El
     if (key === 'pipeline') return Boolean(o.pipeline)
     if (key === 'steps') return Boolean(o.rate?.length || o.understand?.length)
     if (key === 'edit') return Boolean(o.edit?.length)
-    return Boolean(o.watermark_profile_id)
+    return o.watermark_profile_id != null
   }
 
   const addSlot = (): void =>
@@ -1099,7 +1107,7 @@ export default function AddVideos({ onAdded }: { onAdded?: () => void }): JSX.El
                       ...(slot.options.gaming_layout ? { options: copyable(slot.options) } : {})
                     })
                   }
-                  onKeyDown={(e) => e.key === 'Enter' && generate()}
+                  onKeyDown={(e) => e.key === 'Enter' && !busy && !held && generate()}
                 />
               )}
 
@@ -1140,17 +1148,11 @@ export default function AddVideos({ onAdded }: { onAdded?: () => void }): JSX.El
                 // Suggest edits likewise: once a plugin that can suggest edits is.
                 if (tg.key === 'edit' && editUsable.length === 0 && !slot.options.edit?.length) return null
                 if (tg.key === 'edit' && !slot.options.gaming && editUsable.every((p) => p.category === 'gaming') && !slot.options.edit?.length) return null
-                // Watermark needs a saved branding profile to point at. Without
-                // one there is nothing to burn in, so the box could be ticked
-                // and would simply un-tick itself — which reads as a broken
-                // checkbox. Disable it and say what is missing instead.
-                const needsProfile = tg.key === 'watermark' && !watermarkSelection().profileId
-                // Rate & understand the same way, when the only plugin that
+                // Rate & understand can't be ticked when the only plugin that
                 // could do it is this video's Pipeline: the API refuses a
                 // pipeline named again, so ticking would do nothing.
-                const onlyThePipeline =
+                const disabled =
                   tg.key === 'steps' && !hasSteps(slot.options) && !firstStepPlugin(stepUsable, slot.options)
-                const disabled = needsProfile || onlyThePipeline
                 const label = (
                   <label
                     key={tg.key}
@@ -1158,13 +1160,11 @@ export default function AddVideos({ onAdded }: { onAdded?: () => void }): JSX.El
                       disabled ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'
                     }`}
                     title={
-                      needsProfile
-                        ? 'Create a branding profile below first — there is no logo to burn in yet.'
-                        : onlyThePipeline
-                          ? t(
-                              'The only plugin you can use to rate or understand moments is this video’s Pipeline, and it can’t also be chosen here. Install or turn on another one in the Marketplace, or choose a different Pipeline.'
-                            )
-                          : tg.title
+                      disabled
+                        ? t(
+                            'The only plugin you can use to rate or understand moments is this video’s Pipeline, and it can’t also be chosen here. Install or turn on another one in the Marketplace, or choose a different Pipeline.'
+                          )
+                        : tg.title
                     }
                   >
                     <input
@@ -1240,7 +1240,7 @@ export default function AddVideos({ onAdded }: { onAdded?: () => void }): JSX.El
                   pipelines={pipelines?.filter((p) => p.category === 'gaming' || p.id === slot.options.pipeline?.id) ?? null}
                   label={t('Gaming detector')}
                   defaultChoiceLabel={t('All games (Clips Kitty)')}
-                  showSettings={false}
+                  foldSettings
                   name={`${n + 1}`}
                   onChange={(choice) => {
                     const next = { ...slot.options }
@@ -1486,10 +1486,13 @@ export default function AddVideos({ onAdded }: { onAdded?: () => void }): JSX.El
           {settingsBad && (
             <span className="text-xs text-error ml-auto">{t('Fix the pipeline setting marked in red first.')}</span>
           )}
+          {brandingMissing && !settingsBad && (
+            <span className="text-xs text-muted ml-auto">{t('Create the branding profile below, or untick Watermark.')}</span>
+          )}
           <button
-            className={`btn-accent shrink-0 ${settingsBad ? '' : 'ml-auto'}`}
+            className={`btn-accent shrink-0 ${held ? '' : 'ml-auto'}`}
             onClick={() => generate()}
-            disabled={busy || ready.length === 0 || settingsBad}
+            disabled={busy || ready.length === 0 || held}
           >
             {busy
               ? t('Starting…')
@@ -1499,7 +1502,7 @@ export default function AddVideos({ onAdded }: { onAdded?: () => void }): JSX.El
           </button>
         </div>
 
-        {wantsWatermark && <BrandingEditor />}
+        {wantsWatermark && <BrandingEditor onActive={applyBranding} />}
       </div>
 
       {full && (
