@@ -511,6 +511,7 @@ def cmd_new(args) -> int:
         print(f"error: {e}", file=sys.stderr)
         return 2
     print(f"Made {args.folder} from the {args.template} template.")
+    print(f"Its id is {publisher}/{scaffold.plugin_name(args.folder)}. The second part is the folder's name.")
     note = scaffold.license_note(args.license)
     if note:
         print(f"note: {note}", file=sys.stderr)

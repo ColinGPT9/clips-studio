@@ -296,6 +296,35 @@ def test_lint_allows_the_plugins_own_modules(tmp_path):
                  {"run": {"command": ["{python}", "main.py"]}}) == []
 
 
+def test_lint_warns_when_an_older_clips_kitty_lacks_a_part_of_the_sdk(tmp_path):
+    def said(source: str, asks=">=2.0") -> list[str]:
+        manifest = {"run": {"command": ["{python}", "src/main.py"]}, "requires": {"clips_kitty": asks, "plugin_api": 1}}
+        return _lint(tmp_path, {"src/main.py": source}, manifest)
+
+    says = ("src/main.py line {}: imports clipskitty_sdk.counters, which Clips Kitty 3.0.0 and older don't have: before "
+            "you post the plugin, set requires.clips_kitty to \">3.0.0\" in clipskitty.yaml, so those say they need an "
+            "update instead of installing it")
+    for source in ("from clipskitty_sdk import counters, run, signals\n", "from clipskitty_sdk.counters import Layout, read\n",
+                   "import clipskitty_sdk.counters\n", "import json, clipskitty_sdk.counters as board\n"):
+        assert said(source) == said(source, ">=3.0.0") == said(source, "==2.1.0") == [says.format(1)], source
+        assert said(source, ">3.0.0") == said(source, ">=3.1") == said(source, ">=2.1, !=2.1.0, !=3.0.0") == []
+    assert said("import json\n\n\ndef main():\n    from clipskitty_sdk import counters\n") == [says.format(5)]
+    # The plugin does without it, uses the older parts, or says no range: the manifest's own errors cover that.
+    assert said("try:\n    from clipskitty_sdk import counters\nexcept ImportError:\n    counters = None\n") == []
+    assert said("from clipskitty_sdk import media, run, signals\nfrom . import counters\n") == []
+    assert said("from clipskitty_sdk import counters\n", "soon") == []
+    assert _lint(tmp_path, {"src/main.py": "from clipskitty_sdk import counters\n"}) == []
+
+
+def test_lint_knows_which_parts_of_the_sdk_are_newer_than_plugins():
+    """A new module of the SDK goes into lint.NOT_YET_IN, with the releases that don't have it."""
+    in_the_first = {"client", "contract", "devrun", "host", "installer", "job", "lint", "listing", "local_model",
+                    "manifest", "media", "samples", "scaffold", "signals", "testing", "text"}  # Clips Kitty 2.1.0
+    reached_through_the_job = {"accounts"}  # its permissions already keep a plugin out of 2.1.0
+    modules = {p.stem for p in Path(lint.__file__).parent.glob("*.py") if not p.stem.startswith("_")}
+    assert modules - in_the_first - reached_through_the_job == set(lint.NOT_YET_IN)
+
+
 def test_lint_warns_about_modules_windows_lacks(tmp_path):
     assert _lint(tmp_path, {"src/main.py": "import fcntl\nimport os.path\n"}) == [
         "src/main.py line 1: imports fcntl, which isn't on Windows, where Clips Kitty runs"]

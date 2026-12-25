@@ -229,6 +229,19 @@ def test_loudness_finds_the_loud_part(video_job):
     assert min(levels[22:27]) > max(levels[:22]) + 20
 
 
+def test_loudness_is_empty_for_a_video_without_a_sound_track(tmp_path, sample):
+    silent, asks = tmp_path / "silent.mp4", ["video.read", "ffmpeg"]
+    subprocess.run([FFMPEG, "-v", "error", "-nostdin", "-y", "-i", str(sample), "-an", "-c", "copy", str(silent)],
+                   check=True)
+    levels = media.loudness(_job(tmp_path, asks, video={"path": str(silent), "duration": 40}))
+    assert levels == [] == signals.spikes(levels)
+    # A file FFmpeg can't read is another matter.
+    broken = tmp_path / "broken.mp4"
+    broken.write_bytes(b"no video at all")
+    with pytest.raises(media.MediaError, match="FFmpeg couldn't read the video: "):
+        media.loudness(_job(tmp_path, asks, name="broken", video={"path": str(broken), "duration": 40}))
+
+
 def test_scene_cuts_are_at_10_20_30(video_job):
     assert media.scene_cuts(video_job) == list(samples.SCENE_CUTS) == [10.0, 20.0, 30.0]
 

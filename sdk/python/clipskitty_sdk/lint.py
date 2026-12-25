@@ -17,6 +17,8 @@ about:
 - imports Clips Kitty's Python doesn't promise: anything but the standard
   library (less the modules the app leaves out, and those Windows lacks),
   clipskitty_sdk and the plugin's own modules beside the script;
+- a part of clipskitty_sdk that an older Clips Kitty doesn't have, while
+  requires.clips_kitty still lets that Clips Kitty install the plugin;
 - text files opened without `encoding=`.
 
 Files under tests/, and test_*.py and conftest.py anywhere, are skipped:
@@ -33,6 +35,7 @@ import sys
 from pathlib import Path
 
 from .host import APP_PYTHON
+from .manifest import version_satisfies
 
 # Clips Kitty's own top-level packages and modules: a pipeline can't import
 # them, and the app stops a run that tries (_clipskitty_script_host.py
@@ -62,6 +65,11 @@ NOT_ON_WINDOWS = frozenset({
 
 # Every standard library module Clips Kitty's Python doesn't have.
 NOT_BUNDLED = APP_LEAVES_OUT | NOT_ON_WINDOWS
+
+# Modules of clipskitty_sdk that came later than plugins did, each with the
+# releases that run plugins and don't have it.
+# tests/test_plugin_sdk_messages.py says when one is missing here.
+NOT_YET_IN = {"counters": ("2.1.0", "3.0.0")}
 
 # Folders never read: version control, caches, virtual environments, and
 # tests (they run on the developer's PC only).
@@ -155,6 +163,37 @@ def _imported(tree: ast.AST) -> list[tuple[str, int, int]]:
     return sorted(out, key=lambda item: item[1])
 
 
+def _sdk_modules(tree: ast.AST) -> list[tuple[str, int, int]]:
+    """(name, line, node id) for each name imported from clipskitty_sdk."""
+    out = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            whole = [alias.name.split(".") for alias in node.names]
+        elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
+            whole = [f"{node.module}.{alias.name}".split(".") for alias in node.names]
+        else:
+            continue
+        names = dict.fromkeys(parts[1] for parts in whole if parts[0] == "clipskitty_sdk" and len(parts) > 1)
+        out.extend((name, node.lineno, id(node)) for name in names)
+    return sorted(out, key=lambda item: item[1])
+
+
+def _lacking(manifest: dict | None) -> dict[str, str]:
+    """The modules of NOT_YET_IN that a Clips Kitty the manifest lets in
+    doesn't have, each with the last such release."""
+    requires = (manifest or {}).get("requires")
+    asks = requires.get("clips_kitty") if isinstance(requires, dict) else None
+    out = {}
+    if isinstance(asks, str):
+        for name, releases in NOT_YET_IN.items():
+            try:
+                if any(version_satisfies(release, asks) for release in releases):
+                    out[name] = releases[-1]
+            except ValueError:
+                break  # not a range: the manifest's own error says so
+    return out
+
+
 def _import_problem(name: str, own: set[str], folder: Path, *, at_root: bool, script: str,
                     home: str) -> str | None:
     if name == "clipskitty_sdk" or name in own:
@@ -235,7 +274,7 @@ def _module_names(tree: ast.AST) -> set[str]:
     return names
 
 
-def lint_file(path: Path, folder: Path, *, script: Path | None = None) -> list[str]:
+def lint_file(path: Path, folder: Path, *, script: Path | None = None, manifest: dict | None = None) -> list[str]:
     """The warnings for one file of the plugin in `folder`, each as
     "src/main.py line 3: ..." (without "warning: ")."""
     rel = path.relative_to(folder).as_posix()
@@ -270,6 +309,13 @@ def lint_file(path: Path, folder: Path, *, script: Path | None = None) -> list[s
         problem = _import_problem(name, own, folder, at_root=at_root, script=script_rel, home=home_rel)
         if problem:
             problems.append(f"{rel} line {line}: {problem}")
+    lacking = _lacking(manifest)
+    for name, line, node_id in _sdk_modules(tree):
+        if name in lacking and node_id not in guarded:
+            last = lacking[name]
+            problems.append(f"{rel} line {line}: imports clipskitty_sdk.{name}, which Clips Kitty {last} and older "
+                            f"don't have: before you post the plugin, set requires.clips_kitty to \">{last}\" in "
+                            "clipskitty.yaml, so those say they need an update instead of installing it")
 
     modules = _module_names(tree)
     calls = sorted((n for n in ast.walk(tree) if isinstance(n, ast.Call)), key=lambda n: (n.lineno, n.col_offset))
@@ -284,13 +330,15 @@ def lint_file(path: Path, folder: Path, *, script: Path | None = None) -> list[s
 
 def lint_folder(folder: str | os.PathLike, manifest: dict | None = None) -> list[str]:
     """Every warning for the plugin in `folder`, file by file. `manifest`
-    (its clipskitty.yaml, when read) names the script Clips Kitty starts."""
+    (its clipskitty.yaml, when read) names the script Clips Kitty starts and
+    the Clips Kitty versions the plugin is for."""
     folder = Path(folder).resolve()
     script = _script(folder, manifest)
     out = []
     for path in _python_files(folder):
-        out += lint_file(path, folder, script=script)
+        out += lint_file(path, folder, script=script, manifest=manifest)
     return out
 
 
-__all__ = ["APP_LEAVES_OUT", "ENGINE_PACKAGES", "NOT_BUNDLED", "NOT_ON_WINDOWS", "lint_file", "lint_folder"]
+__all__ = ["APP_LEAVES_OUT", "ENGINE_PACKAGES", "NOT_BUNDLED", "NOT_ON_WINDOWS", "NOT_YET_IN", "lint_file",
+           "lint_folder"]

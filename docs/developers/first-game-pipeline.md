@@ -45,6 +45,7 @@ python -m clipskitty_sdk new quarkbloom-bursts --template game-events --publishe
 
 ```text
 Made quarkbloom-bursts from the game-events template.
+Its id is your-github-name/quarkbloom-bursts. The second part is the folder's name.
 Next: python -m clipskitty_sdk run quarkbloom-bursts --sample
 Then change clipskitty.yaml, src/main.py and README.md for your game:
 https://github.com/ColinGPT9/clips-studio/blob/main/docs/developers/first-game-pipeline.md
