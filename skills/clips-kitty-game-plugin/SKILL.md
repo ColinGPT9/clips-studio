@@ -55,7 +55,8 @@ winget install --id Gyan.FFmpeg -e
 ```
 
 FFprobe comes with FFmpeg. A program that was just installed is often not found until the person
-closes and reopens you: say so, and what to write then to go on.
+closes and reopens you: say so, and what to write then to go on. Besides the SDK you need nothing else:
+ask before you install anything more.
 
 **macOS and Linux:** use the system's own installer (`brew install python@3.11 git ffmpeg`, or the
 Linux distribution's). Their Python often refuses `pip install`, so make a virtual environment in the
