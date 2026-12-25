@@ -118,6 +118,14 @@ ALL_CUT = "Nothing to change: every part that was named is cut out already."
 WHICH_PART = 'That cut wasn\'t made yet. Say "cut {part}" or "keep only {part}".'
 # For the model, when the message only asks or tells something.
 NOT_ASKED = "Not done: they did not ask to change the video. Answer them in plain words and call no editing tool."
+# A cut sent for another kind of ask ("speed up the last 5 seconds", "cut it at
+# 10 seconds"): for the model, and what the person reads.
+NOT_A_CUT = ("Not cut: they did not ask for a part to go, so never cut for this. The other editing tools change a whole piece, "
+             "not a stretch of it: if they named a stretch, change nothing and tell them that can't be done from here. Else "
+             "make the change they asked for.")
+NO_PART = ('Nothing was cut: the message doesn\'t say that a part should go. To cut one, say it with times, like "cut 4 to 9 '
+           'seconds". Speed and sound change for the whole video or a whole piece of it, not for a stretch.')
+WHICH_END = 'Which part should go? Say it with times, like "cut the last 5 seconds" or "cut 4 to 9 seconds".'
 NOT_SECONDS = "from and to are seconds, as plain numbers."
 NOT_SECONDS_PLAIN = "The times to cut weren't clear, so nothing was cut."
 TOO_LONG = "The video is only {end} s long, so nothing was cut."

@@ -798,7 +798,7 @@ class Offered:
 
 
 def chat(turns, call_tool, message="cut the first 3 seconds", editing="the tools'", judge=None, wants="edit", meant=None,
-         gone=None, history=()):
+         gone=None, history=(), kinds=None):
     """One exchange with a scripted model; it says "Done." when its script is
     over. `editing` is by default the tools whose call this is."""
     asked, turns = [], list(turns)
@@ -815,7 +815,7 @@ def chat(turns, call_tool, message="cut the first 3 seconds", editing="the tools
     out = agent._exchange([{"role": "system", "content": getattr(editing, "facts", "")}, *history,
                            {"role": "user", "content": message}], [], call_tool, ask, "m", editing=editing,
                           judge=judge, sort=wants if callable(wants) else lambda text, before="": wants, meant=meant, gone=gone,
-                          question=agent.last_question(list(history)))
+                          question=agent.last_question(list(history)), kinds=kinds)
     return out, asked
 
 
@@ -1575,6 +1575,69 @@ def test_a_message_without_a_time_names_no_part(message, asked_back, timed, look
 
     assert agent.cut_named(message, asked_back, 20, look) == (None if "no" in str(timed) else (False, [(15, 20)]))
     assert len(got) == looks and (agent.CUT_SYSTEM in got) is ("no" not in str(timed))
+
+
+# ---- an ask that names a time and wants no part to go ----------------------------------------------
+
+LAST5_OUT = ("cut_out", {"from": 15, "to": 20})
+AGREE = {"meant": lambda *a: (False, [(15, 20)]), "gone": lambda *a: True}         # both looks say: those 5 go
+
+
+def test_a_cut_for_another_kind_of_ask_is_not_made(desk):
+    """"Speed up the last 5 seconds" lost those 5: the two looks at the part
+    only know "gone" and "left", and both agreed with the model's cut."""
+    edits, screen = desk()
+    asked_of = []
+    out, asked = chat([say(LAST5_OUT, LAST5_OUT), say(text="How much faster should it be?")], edits.call, **AGREE,
+                      message="speed up the last 5 seconds", kinds=lambda *a: asked_of.append(a) or ["speed"])
+    assert screen.rev == 0 and out["reply"] == "How much faster should it be?" and not out["steps"]
+    assert asked_of == [("speed up the last 5 seconds", "")] and str(asked[1]).count("they did not ask for a part to go") == 2
+    # Sent again after that: the app says why, and what did change is told.
+    out, _ = chat([say(LAST5_OUT), say(LAST5_OUT)], edits.call, message="speed up the last 5 seconds", kinds=lambda *a: ["speed"], **AGREE)
+    assert screen.rev == 0 and out["reply"] == chat_tools.NO_PART
+    out, _ = chat([say(LAST5_OUT, MUTE), say(LAST5_OUT)], edits.call, message="mute the last 5 seconds", kinds=lambda *a: ["sound"], **AGREE)
+    assert out["reply"] == "The video's sound is now off." and pieces(screen) == [(0, 20)]
+
+
+@pytest.mark.parametrize(("kind", "line"), [("split", agent.SPLIT_BY_HAND), ("shorter", chat_tools.WHICH_END)])
+def test_a_split_or_a_length_is_answered_and_never_cut(desk, kind, line):
+    """"Cut it at 10 seconds" lost all after 10, "make it 5 seconds shorter"
+    the last 5 without asking which end."""
+    edits, screen = desk()
+    out, asked = chat([say(LAST5_OUT)], edits.call, kinds=lambda *a: [kind], **AGREE)
+    assert out["reply"] == line and len(asked) == 1 and screen.rev == 0
+    # Beside something else: that is done, and the line stands under it.
+    out, _ = chat([say(LAST5_OUT, MUTE), say(text="Done.")], edits.call, kinds=lambda *a: ["sound", kind], **AGREE)
+    assert out["reply"] == f"The video's sound is now off.\n{line}" and pieces(screen) == [(0, 20)]
+
+
+@pytest.mark.parametrize("kinds", [lambda *a: ["remove"], lambda *a: ["speed", "remove"], lambda *a: None, lambda *a: 1 / 0])
+def test_a_part_to_go_is_cut_beside_another_change_and_when_the_look_fails(desk, kinds):
+    edits, screen = desk()
+    assert chat([say(LAST5_OUT)], edits.call, kinds=kinds, **AGREE)[0]["reply"].startswith("Cut out 15-20 s.") and pieces(screen) == [(0, 15)]
+
+
+def test_an_answer_to_a_question_is_read_with_it_and_one_to_the_line_gets_the_line(desk):
+    edits, screen = desk()
+    got = []
+    history = [{"role": "user", "content": "make it 5 seconds shorter"}, {"role": "assistant", "content": chat_tools.WHICH_END}]
+    out, _ = chat([say(LAST5_OUT)], edits.call, message="the end", history=history, kinds=lambda *a: got.append(a) or ["remove"], **AGREE)
+    assert got == [("the end", chat_tools.WHICH_END)] and out["reply"].startswith("Cut out 15-20 s.")
+    edits.close()
+    edits, screen = desk()
+    out, _ = chat([say(LAST5_OUT)], edits.call, message="go on", history=ASKED_ABOUT, kinds=lambda *a: ["other"], **AGREE)
+    assert out["reply"] == ASKED_ABOUT[1]["content"] and screen.rev == 0
+    out, _ = chat([say(LAST5_OUT, MUTE)], edits.call, message="mute it instead", history=ASKED_ABOUT, kinds=lambda *a: ["sound"], **AGREE)
+    assert out["reply"] == "The video's sound is now off." and pieces(screen) == [(0, 20)]
+
+
+@pytest.mark.parametrize(("answer", "kinds"), [
+    ('{"asks": ["speed", "remove"]}', ["speed", "remove"]), ('{"asks": ["split"]}', ["split"]), ('{"asks": ["cut"]}', None),
+    ('{"asks": []}', None), ('{"asks": 4}', None), ('{"asks', None), ("hm", None), (None, None)])
+def test_which_kinds_of_change_a_message_asks_for(answer, kinds):
+    got = []
+    assert agent.kinds_asked("the end", "Which part?", lambda p, shape: got.append(p) or answer) == kinds
+    assert "Which part?" in got[0][1]["content"] and got[0][1]["content"].endswith("the end")
 
 
 def test_a_stretch_that_was_refused_is_told_beside_one_that_was_cut(desk):

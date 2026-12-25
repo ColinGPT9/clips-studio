@@ -366,6 +366,37 @@ def sort_message(message: str, look, elsewhere: bool = False, asked_back: str = 
     return UNDO_KINDS.get(asked(UNDO_SYSTEM, "kind", UNDO_KINDS))
 
 
+# Asked before anything is cut: whether they ask for a part to go at all. The
+# two looks below only know "gone" and "left", so for "speed up the last 5
+# seconds" both agreed with a cut of those 5, and "cut it at 10 seconds" (a
+# split) lost all that comes after. Asked for every kind of change, not only
+# "does a part go?": with one answer, "trim the first 4 seconds" and "make it 5
+# seconds shorter" were the same to gemma4:e4b.
+KINDS = ("remove", "split", "shorter", "speed", "sound", "title", "other")
+KIND_SYSTEM = (
+    "A person told the assistant of a video editor to change a video. What do they ask for? List each kind they ask for, and "
+    "no other. "
+    'remove: a part they name should be gone, or only a part they name should be left ("cut 4 to 9", "trim the first 3 '
+    'seconds", "keep only 4 to 9", "take 2 seconds off each end", "everything but the last 5 seconds can go"), or where it '
+    'should start or end ("start at 4 seconds"). '
+    'split: it should be divided at one moment, with nothing gone ("split it at 10", "cut it at 10 seconds"). '
+    'shorter: it should get shorter, and they do not say which part goes ("make it 5 seconds shorter", "cut it down to 15 '
+    'seconds"). '
+    "speed: faster or slower. sound: volume or mute. title: words on the video. other: anything else, like a fade, a zoom or "
+    'music. Answer as JSON: {"asks": ["..."]}')
+KIND_SHAPE = {"type": "object", "required": ["asks"], "properties": {
+    "asks": {"type": "array", "minItems": 1, "maxItems": 4, "items": {"type": "string", "enum": list(KINDS)}}}}
+
+
+def kinds_asked(message: str, asked_back: str, look) -> list[str] | None:
+    """Which of KINDS the message asks for; None when the answer can't be read."""
+    text = look([{"role": "system", "content": KIND_SYSTEM}, {"role": "user", "content": _asked(message, asked_back)}], KIND_SHAPE)
+    try:
+        return [x for x in json.loads(re.search(r"\{.*\}", text or "", re.S).group(0))["asks"] if x in KINDS] or None
+    except (AttributeError, KeyError, TypeError, ValueError):
+        return None
+
+
 # Asked before the first cut of a reply: gemma4:e4b sometimes sends the part
 # to keep ("keep only 4 to 9"), or the other side of the cut ("chop off the
 # last 5 seconds" as 0 to 20). Asked for the times alone, it knows them.
@@ -376,12 +407,14 @@ def sort_message(message: str, look, elsewhere: bool = False, asked_back: str = 
 # "the first and the last 2 seconds" came back as what lies between them. The
 # example with two parts stands by itself: among those of "cut", nine asks of
 # 77 with one part were read wrong instead of six, more of them "keep".
+# "Trimmed away" is for "trim the first 4 seconds", read as 4 to the end by both
+# looks; as one more example of "cut" it turned "everything but" asks around.
 CUT_SYSTEM = (
     "A person told the assistant of a video editor to change a video. Do they name what to cut away, or what to keep? "
     "Answer with says and parts: every part they name, with its from and to in seconds. How long the video is isn't known, "
     "so count back from its end below zero, and to 0 is its end: the last 5 seconds are from -5 to 0, everything after 12 "
     "is from 12 to 0. "
-    'says "cut": what they name should be gone ("cut 4 to 9", "cut out 4 to 9", "chop off the last 5 seconds", '
+    'says "cut": what they name should be gone, cut or trimmed away ("cut 4 to 9", "cut out 4 to 9", "chop off the last 5 seconds", '
     '"cut everything after 12"). '
     'says "keep": what they name is all that should be left ("keep only 4 to 9", "cut everything except 4 to 9", '
     '"cut everything but the last 8 seconds"). '
@@ -1525,7 +1558,7 @@ def _only_asks(text: str) -> bool:
 
 def _exchange(messages: list[dict], specs: list[dict], call_tool, ask, model_name: str, log_dir=None,
               act_nudge: str = "", judge=None, editing=None, sort=None, meant=None, gone=None, question: str = "",
-              shut: bool = False) -> dict:
+              shut: bool = False, kinds=None) -> dict:
     """The loop both run() and run_cloud() share: ask the model; run its
     tool calls; answer. One NUDGE after an empty turn (N4), one CHECK after a
     reply that claims a change no tool made (N6), each at most once an
@@ -1544,6 +1577,8 @@ def _exchange(messages: list[dict], specs: list[dict], call_tool, ask, model_nam
     app writes the reply (edit_reply), never the model. `sort(message)`
     says what the message asks of the video (SORTS); "undo" is done here,
     without the model, and after "other" no editing tool runs (only_talk).
+    `kinds(message, asked_back)` is asked before anything is cut
+    (kinds_asked): without a part to go in it, no cut runs. Then
     `meant(message, asked_back, length)` is asked before the first cut
     (cut_named), and when it names a part, `gone(message, asked_back, part)`
     too (part_gone). When the two answers differ, nothing is cut and the
@@ -1569,6 +1604,8 @@ def _exchange(messages: list[dict], specs: list[dict], call_tool, ask, model_nam
     refused: dict[str, str] = {}
     named: list = []         # what cut_named answered, once asked
     second: list = []        # and part_gone
+    asks: list = []          # and kinds_asked
+    not_cut = 0              # the turn a cut nobody asked for was first sent in
     talk: list = []          # and only_talk, when it had to ask
     sent_back = 0            # the turn a cut on the wrong side was first refused in
     last_user = messages[-1] if messages and messages[-1].get("role") == "user" else {}
@@ -1861,6 +1898,24 @@ def _exchange(messages: list[dict], specs: list[dict], call_tool, ask, model_nam
                     return ended(_which_part(question))         # "everything else" or "never mind": the line once more
                 messages.append(turn["tool_message"](name, call_id, NOT_ASKED))
                 continue
+            if edits and name == "cut_out" and kinds is not None:
+                from kitty_editor.chat_tools import NO_PART, NOT_A_CUT, WHICH_END
+
+                want = once(asks, "asks", lambda text, before, _: kinds(text, before), None)
+                if want is not None and "remove" not in want:
+                    if _which_part(question) and set(want) == {"other"}:        # "go on"
+                        return ended(_which_part(question))
+                    line = SPLIT_BY_HAND if "split" in want else WHICH_END if "shorter" in want else ""
+                    if line and len(set(want)) == 1:
+                        return ended(line)
+                    if not_cut and not_cut < turn_no:       # it was told, and cuts still
+                        return ended(line or ("" if changed_something(steps) else NO_PART))
+                    not_cut = not_cut or turn_no
+                    if line:            # told at the end, beside what else they asked for
+                        steps.append({"tool": name, "arguments": args, "result": f"That was refused: {line}"})
+                    # Else no step: what the model does or asks instead is the reply.
+                    messages.append(turn["tool_message"](name, call_id, NOT_A_CUT))
+                    continue
             cuts, no = cuts_for(args, turn_no) if edits and name == "cut_out" else ([args], None)
             if no is None and seen:
                 # The same call, refused earlier in this reply: never a second
@@ -2005,8 +2060,11 @@ def run(
     def gone(message_text, asked_back, part):
         return part_gone(message_text, asked_back, part, look)
 
+    def kinds(message_text, asked_back):
+        return kinds_asked(message_text, asked_back, look)
+
     return _exchange(messages, specs, call_tool, ask, model, log_dir, act_nudge, judge=judge, editing=editing, sort=sort,
-                     meant=meant, gone=gone, question=last_question(history), shut=shut)
+                     meant=meant, gone=gone, kinds=kinds, question=last_question(history), shut=shut)
 
 
 def run_cloud(message: str, history: list[dict], tools: list[dict], call_tool, backend,
@@ -2041,5 +2099,8 @@ def run_cloud(message: str, history: list[dict], tools: list[dict], call_tool, b
     def gone(message_text, asked_back, part):
         return part_gone(message_text, asked_back, part, lambda prompt, shape: backend.chat(prompt, []).text)
 
+    def kinds(message_text, asked_back):
+        return kinds_asked(message_text, asked_back, lambda prompt, shape: backend.chat(prompt, []).text)
+
     return _exchange(messages, specs, call_tool, ask, backend.name, log_dir, act_nudge, editing=editing, sort=sort,
-                     meant=meant, gone=gone, question=last_question(history), shut=shut)
+                     meant=meant, gone=gone, kinds=kinds, question=last_question(history), shut=shut)
