@@ -396,7 +396,7 @@ You can give **AI Chat** a video from your PC and tell it what to do with it.
 
 Anything you type goes to the AI model, as a message about a link does. Write a clear instruction, for example "clip this video about the car chases", "make shorts from this video", "open it in the editor", or "clip this video and publish it to my accounts using WoopSocial". A vague message such as "send" may get a question back. Posting always needs your click on the plan card: AI Chat never posts by itself.
 
-- **Clip it:** the video goes into the Queue with the settings on the **Dashboard** (captions, longer clips, gaming and the rest), as if you had added it there, and the queue starts. One line in the chat shows how far it is and ends with "Made 4 Shorts from a 12-minute video.", or says why the run failed or stopped. It keeps going if you close the panel or change page; the AI Chat button's dot pulses meanwhile.
+- **Clip it:** the video goes into the Queue with the settings on the **Dashboard** (captions, longer clips, gaming and the rest, but not **Max clips**), as if you had added it there, and the queue starts. One line in the chat shows how far it is and ends with "Made 4 Shorts from a 12-minute video.", or says why the run failed or stopped. It keeps going if you close the panel or change page; the AI Chat button's dot pulses meanwhile.
 - **Gaming:** with **Gaming / Reaction** ticked on the Dashboard, an attached game stream gets the gaming split with the webcam found by itself, as for a file added there with no layout chosen.
 - **Stop:** each run's line has a **Stop** button. It takes the video out of the Queue, or cancels it if it has started; once the run has really ended, the line says "The run stopped." Sending the same video again while its run waits or goes starts nothing new: the line says it is already in the queue.
 - **Open it in the editor:** write "open it in the editor" (or "open it in the editor, vertical"). Clips Kitty Editor opens it on the Editor page, as **Edit a file from your PC** does. No clips are made.
@@ -487,7 +487,8 @@ highest-scoring clips are kept and the others are not made, so the video finishe
 - Your choice stays for the next videos until you set it back to **Auto**.
 - A watched channel has its own **Max clips**, which starts from your Dashboard choice.
 - Longform **Highlights** and **Edited Stream** make one long video, so they have no Max clips.
-- AI Chat can set it too when you ask it for a number of clips.
+- AI Chat doesn't take the number from the Dashboard. Tell it how many clips you want ("make 3 Shorts from
+  this video").
 
 ## Closing Clips Kitty while it works
 
