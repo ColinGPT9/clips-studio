@@ -157,6 +157,13 @@ def clips(d, campaign, now: float, places, item_id: int = 0) -> tuple[int, str]:
     return min(day, max(1, first // max(1, len(taken)))), ""
 
 
+def room_in(d, campaign, now: float, places, item_id: int = 0) -> float:
+    """In how many seconds a day's five links leave room for one more video,
+    0 when that can't be told: links that aren't in yet have no time."""
+    first, day, again = _room(d, campaign, now, places, item_id=item_id)
+    return again - now if first > 0 and day == 0 and again < now + DAY_S else 0.0
+
+
 # ---- one look --------------------------------------------------------------------------------
 
 

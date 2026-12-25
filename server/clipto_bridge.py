@@ -163,8 +163,14 @@ class Bridge:
             print(f"  Clipto Mining: {name}: {outcome} ({self._clock() - started:.0f} s)")
 
     def _rests(self, site: str, uuid: str) -> bool:
+        return self.rest_left(site, uuid) > 0
+
+    def rest_left(self, site: str, uuid: str) -> float:
+        """For how many more seconds this campaign isn't asked about after a
+        robot check, its own or its whole site's; 0 when it is."""
         now, checks = self._clock(), self._checks.get(site, {})
-        return now < self._rest_until.get(site, now) or (uuid in checks and now - checks[uuid] < REST_S)
+        own = checks[uuid] + REST_S - now if uuid in checks else 0.0
+        return max(0.0, own, self._rest_until.get(site, now) - now)
 
     def _checked(self, site: str, uuid: str) -> None:
         """A robot check: never answered, never tried around. One site's say

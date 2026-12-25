@@ -153,6 +153,19 @@ def test_each_site_has_its_own_time_and_its_own_rests():
         assert why(site="vyro", uuid="a") == "" and why(uuid="robot 1") == "resting"
 
 
+def test_how_long_a_campaign_still_rests_can_be_asked():
+    now = [1000.0]
+    bridge = Bridge(clock=lambda: now[0])
+    assert bridge.rest_left("vyro", "a") == 0
+    bridge._checked("vyro", "a")
+    now[0] += 600
+    assert (bridge.rest_left("vyro", "a"), bridge.rest_left("vyro", "b"), bridge.rest_left("content_rewards", "a")) == (3000, 0, 0)
+    bridge._checked("vyro", "b")        # a second one within the hour: the whole site
+    assert bridge.rest_left("vyro", "a") == bridge.rest_left("vyro", "c") == 6 * 3600
+    now[0] += 6 * 3600
+    assert bridge.rest_left("vyro", "a") == 0 and not bridge._rests("vyro", "a")
+
+
 def test_a_long_job_is_no_sign_that_the_app_is_gone():
     """A slow page takes longer than SEEN_S, and the desktop app asks for nothing meanwhile."""
     now, seen = [100.0], []
