@@ -731,6 +731,7 @@ class Runner:
             if row["join_state"] == "joining":      # ended after the press: what showed before it was kept
                 before = facts.get("before")
         else:
+            facts.pop("pressed", None)      # it didn't take
             now = self.clock()
             tries = [t for t in facts.get("tries") or [] if 0 <= now - t < 86400]
             if len(tries) >= JOINS_A_DAY:
@@ -740,7 +741,7 @@ class Runner:
                 if not self._wanted(d, item):
                     return ""
                 before = [_print(line) for line in page.get("lines") or []]
-                facts.update(tries=[*tries, now], before=before)
+                facts.update(tries=[*tries, now], before=before, pressed=now)
                 facts.pop("added", None)
                 d.set_campaign(cid, join_state="joining", facts=facts)
                 try:
@@ -752,6 +753,8 @@ class Runner:
                 except _Shut as e:      # it closed in between
                     return self._refuse(d, cid, e.why, join_state="")
             if not page["joined"]:
+                facts.pop("pressed")
+                d.set_campaign(cid, facts=facts)
                 raise _Later(NOT_JOINED, site)
             self.watcher._say(f"Joined the campaign {automation._quoted(one.name)}", "info")
         # Some of its words show only to those who joined.
@@ -770,6 +773,10 @@ class Runner:
         _add(one.rules, rules.Rules(**facts.get("added") or {}))
         facts.update(one.facts())
         facts.pop("before", None)
+        # The row is older than that: it was made at the first try. A join
+        # nobody saw go through counts from the press, one by hand from now.
+        if (pressed := facts.pop("pressed", 0)) or row["join_state"] != "joined":
+            facts["joined_at"] = pressed or facts.get("joined_at") or self.clock()
         d.set_campaign(cid, join_state="joined", facts=facts, checked_at=self.clock())
         if d.move_clipto(item["id"], "looking", "campaign", "waiting", clipto_campaign_id=cid, clipto_note="",
                          clipto_next_at=0, reason=""):
