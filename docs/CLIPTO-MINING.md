@@ -40,9 +40,9 @@ There are two ways in.
    switches it on, and your other channels that are set to On start too. The
    window says so.
 
-**By campaign.** Press **Add a campaign** at the top of **Watched channels** (or on a
-channel), type a creator or a campaign, or paste a campaign's link, and press
-**Add**. If you don't watch that creator yet, the channel is added for you. A
+**By campaign.** Press **Add a campaign** in the **Add a channel** box on **Watched
+channels** (or under **Clipto Mining** on a channel), type a creator or a campaign, or
+paste a campaign's link, and press **Add**. If you don't watch that creator yet, the channel is added for you. A
 campaign you add yourself always comes first.
 
 After that it does everything by itself.
@@ -71,12 +71,14 @@ long they are, how many followers you need. Set the channel up the way you want
 your clips, and look at the campaign's page when one is refused. Whether a clip is
 accepted and paid is between you and the campaign.
 
-It passes over a campaign, and says so in the list, only when it can't join it or
-put a link in:
+It passes over a campaign, and says so in the list, only when:
 
+- it isn't sure the campaign is for this creator (then add it yourself with **Add a
+  campaign**),
 - you have to apply, or it is by invitation only,
 - it wants a draft first, not a link,
-- it doesn't take the places you post to.
+- it doesn't take the places you post to,
+- it is only on Reach's own site, not on Content Rewards.
 
 When joining asks for something Clips Kitty doesn't know, the line under the
 switch says that joining didn't go through and opens the campaign's page. Join it
@@ -97,7 +99,7 @@ page, so you can join it yourself, and Clips Kitty goes on from there.
   itself. To stop that too, turn Clipto Mining off.
 - It doesn't start with Windows. After a restart, open Clips Kitty once.
 - If a sign-in ends, Clips Kitty tells you once. Press **Sign in again** on the
-  channel. Links that were waiting go in after that.
+  channel within two days, and the links that were waiting still go in.
 
 ## Turning it off
 

@@ -4,7 +4,7 @@ Everything here has actually been observed, most of it while testing releases
 on a clean machine. Nothing on this list is speculative, and nothing that has
 been fixed is still listed as broken.
 
-Hit something that is not here? The **💬 button on the Dashboard** files a
+Hit something that is not here? **Feedback**, in the bar on the left, files a
 report without needing a GitHub account, or open an
 [issue](https://github.com/ColinGPT9/clips-studio/issues).
 
@@ -12,9 +12,10 @@ report without needing a GitHub account, or open an
 
 ## YouTube locks uploads to private until your API project is audited
 
-If you publish from the editor and the video arrives on your channel as
-**private** when you asked for public, this is why, and it is not something
-Clips Kitty can fix.
+If you publish with **YouTube (direct upload)** and the video arrives on your
+channel as **private** when you asked for public, this is why, and it is not
+something Clips Kitty can fix. Posts through WoopSocial or Upload-Post are not
+affected.
 
 YouTube restricts uploads made through the API by any Google Cloud project that
 has not passed its free compliance audit. The lock is **permanent**: you cannot
@@ -85,10 +86,10 @@ not about anything Windows found in the file. Signing is on the roadmap.
 Processed the standard way, a game stream is framed poorly: to a person
 detector a character inside the game is a person on screen, and the crop can
 follow it instead of the streamer. **Turn on Gaming / Reaction** for game
-streams and reaction videos ([docs/GAMING.md](docs/GAMING.md)): the webcam goes
-in one half and the game in the other, the streamer is whoever is talking in
-sync with the audio, and the split can be checked on the video's own frames
-before processing.
+streams and reaction videos ([docs/GAMING.md](docs/GAMING.md)): the webcam and
+the game are placed together in the layout you choose, the streamer is whoever
+is talking in sync with the audio, and the layout can be checked on the video's
+own frames before processing.
 
 Its own limits:
 
@@ -126,10 +127,10 @@ Being worked on in
 report it with the site and the error. It helps establish how often this
 actually bites.
 
-## Podcast mode frames one person per shot, on purpose
+## Podcast mode frames one person per shot, unless you tick Two people
 
-Podcast mode does not put two people on screen together, and does not
-split-screen. That is a decision, not a limitation it fell into.
+On its own, Podcast mode does not put two people on screen together. Tick
+**Two people** too when you want both, one above the other.
 
 Earlier versions tried framing two people at once. Averaging two positions
 pulled every shot back toward the centre and made both faces small. The
@@ -139,30 +140,12 @@ counted as two speakers, producing a split screen of somebody with himself.
 A podcast is already edited so the camera cuts to whoever is talking. So the
 app follows that edit: detect the camera cuts, and within each shot punch in on
 the person who matters. If a clip frames the *wrong* person, that is a real bug
-worth reporting. Framing one person is intended.
+worth reporting. Framing one person is intended when **Two people** is off.
 
-## The app looks frozen while it is scoring
+## Version 3.0 and older: a failed update says nothing
 
-After transcription there is a long stretch: often the longest part of the
-whole job, where nothing appears to happen and the log says nothing. It is
-working; the scoring stage does not report progress yet.
-
-**How to tell:** open Task Manager. If `ollama.exe` is using CPU, it is
-scoring. Being unable to distinguish this from a crash is a real problem and it
-is being fixed.
-
-## Updating shows no progress after the first megabyte
-
-The update downloads a small installer, shows 1 MB / 1 MB and 100%, and then
-appears to stop. It has not stopped. It is fetching the ~6 GB payload behind
-that, and the tool it uses does not report progress for that part.
-
-Leave it running. A **Restart & install** button appears when it finishes.
-
-## A failed update disappears silently
-
-If an update fails, the banner vanishes rather than saying so, and no log is
-kept. If an update seems to go nowhere, download the installer from the
+If an update fails there, the banner vanishes rather than saying so, and no log
+is kept. If an update seems to go nowhere, download the installer from the
 [releases page](https://github.com/ColinGPT9/clips-studio/releases) instead,
 installing over the top works fine and keeps your settings and models.
 

@@ -84,8 +84,9 @@ tracking, captions, rendering. This feature does not, and cannot.
 > hashtags and settings are sent to Upload-Post**, which delivers them to the
 > platforms you picked.
 
-That is the trade. Nothing is sent unless you press Publish, and the feature
-makes no network calls at all while it is switched off.
+That is the trade. Nothing is sent unless you press Publish, or a watched channel
+or folder you set to post by itself has new clips, and the feature makes no
+network calls at all while it is switched off.
 
 ## Setting it up
 
@@ -106,10 +107,11 @@ offers rather than applies.
 The key is checked against Upload-Post before it is accepted. A key that does
 not work is discarded rather than left looking connected.
 
-Then press **Connect your social accounts**. That opens Upload-Post's own
-page, where you link YouTube, TikTok and the rest. The page is good for 48
-hours. Come back to Clips Kitty and it updates on its own — there is nothing
-to press.
+Then connect your social accounts. With WoopSocial, click each platform under
+**Connected accounts**. With Upload-Post, press **Connect your social
+accounts**: its own page opens, where you link YouTube, TikTok and the rest, and
+stays good for 48 hours. Come back to Clips Kitty and it updates on its own.
+There is nothing to press.
 
 ### Why it opens a browser instead of a window inside the app
 
@@ -128,10 +130,10 @@ under *Profile name*.
 ## Publishing one clip
 
 Click **Publish** on a clip: on the Clips page, or at the top of the Editor
-page once you have exported the clip there. The **Publish this clip** window
+page once you have saved the clip there. The **Publish this clip** window
 opens.
 
-1. Pick platforms, or press **Everywhere**.
+1. Your connected platforms are picked already. Untick the ones you don't want.
 2. The title, description and hashtags come from the clip.
 3. Press **Publish**.
 
@@ -142,7 +144,7 @@ Platforms you have not connected are shown dimmed with a `○`. If you pick one
 anyway it comes back as *skipped*, not failed.
 
 The clip in your Library is what gets uploaded: after changes in the editor,
-export first.
+press **Save** first.
 
 **Not in the Publish window yet.** The old clip editor's Publish tab is gone,
 and with it a few things this guide describes below: per-platform wording,
@@ -235,7 +237,7 @@ upload again, so the platforms that worked cannot end up posted twice.
 
 ### The posting schedule
 
-**Clip Studio → Schedule** lists every post still planned, through WoopSocial
+**Clips → Schedule** lists every post still planned, through WoopSocial
 and Upload-Post, soonest first, with where it goes ("YouTube · mychannel").
 It keeps itself in step with the services: when it opens, and every minute
 while it is open, it checks what is really there. A post you deleted on
@@ -304,9 +306,11 @@ does not support rather than letting them silently do nothing.
 | Pinterest | yes | no (cover) | no | yes | **board ID** |
 | Bluesky | no | no | yes | no | — |
 
-**Facebook needs a page ID and Pinterest needs a board ID.** Clips Kitty asks
-for them under *Per-platform wording* and refuses to publish without them,
+**Facebook needs a page ID and Pinterest needs a board ID**, and the Publish
+window has no place for them yet. Clips Kitty refuses to publish without them,
 because Upload-Post only reports that failure after the video has been sent.
+Untick Facebook and Pinterest when you send through Upload-Post, or use
+WoopSocial for those two.
 
 ## Cost and limits
 
