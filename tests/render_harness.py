@@ -634,8 +634,9 @@ class RenderHarness:
         if entries == "stream=codec_name,pix_fmt,width,height":
             return _Job(record, 0, f"codec_name={info['codec']}\npix_fmt={info['pix_fmt']}\n"
                                    f"width={info['w']}\nheight={info['h']}\n")
-        if entries == "stream=pix_fmt,height,color_space,color_range,color_transfer,color_primaries":      # video/colours.py: this one says its colours
-            return _Job(record, 0, json.dumps({"streams": [{
+        if entries == ("stream=pix_fmt,height,color_space,color_range,color_transfer,color_primaries"
+                       ":frame=color_space"):      # video/colours.py: this one says its colours, and so do its pictures
+            return _Job(record, 0, json.dumps({"frames": [{"color_space": "bt709"}], "streams": [{
                 "pix_fmt": info["pix_fmt"], "height": info["h"], "color_space": "bt709", "color_range": "tv"}]}))
         if entries == "frame=pts_time":
             count = 5 if _after(argv, "-read_intervals") == "%+#5" else max(1, round(info["duration"] * fps))
