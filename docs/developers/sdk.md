@@ -231,7 +231,16 @@ region "0.30,0.10,0.40,0.10" is x=192 y=36 w=256 h=36 on this 640x360 video
 
 A region is four numbers from 0 to 1, with commas, spaces or both between them: its left edge, its top edge, its width and its height, as parts of the frame. The same region fits a video of any size. `--region` takes the numbers as one argument or several, so PowerShell's split of an unquoted value still works.
 
-Neither command writes inside a plugin's folder (a folder with `clipskitty.yaml` at or above it), because Clips Kitty copies everything there when it installs the plugin: `error: that is inside a plugin's folder, and Clips Kitty copies everything there on install. Write the sample somewhere else, for example: python -m clipskitty_sdk sample ../sample.mp4`.
+`sheet VIDEO` writes pages of small pictures of a recording, each with its time above it, so you see at a glance what the normal game looks like and where the menus, loading screens and cuts are:
+
+```bash
+python -m clipskitty_sdk sheet match.mp4 --every 15 --out work/all
+python -m clipskitty_sdk sheet match.mp4 --from 90 --to 105 --every 0.5 --region "0,0,1,0.12" --wide 1500 --out work/top
+```
+
+It prints the name of each page and the times on it (`wrote work/all-01.jpg: 0:00 to 8:45`). `--every` is the time between two pictures (default 15 seconds), `--from` and `--to` show only a part of the video, `--region` only a part of the screen, and `--wide` is how wide each picture gets (default 316 pixels, five side by side). A page is at most 1600 pixels wide and 1200 high, and one call reads at most 2000 pictures. `sheet` is new in SDK 1.4.0.
+
+None of these commands writes inside a plugin's folder (a folder with `clipskitty.yaml` at or above it), because Clips Kitty copies everything there when it installs the plugin: `error: that is inside a plugin's folder, and Clips Kitty copies everything there on install. Write the sample somewhere else, for example: python -m clipskitty_sdk sample ../sample.mp4`.
 
 ## Helpers: `media`, `signals`, `counters`, `text`, `local_model`
 

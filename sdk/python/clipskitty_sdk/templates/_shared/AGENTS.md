@@ -16,7 +16,7 @@ They know the game or the show; you know the code. Ask for what you don't have y
 
 Then measure on the recording. Don't go by what you remember about the game.
 
-1. Look at pictures from before, during and after those moments: `py -m clipskitty_sdk frame "C:/Videos/match.mp4" --at 95 --out ../frame.png`. Add `--region "0.30,0.10,0.40,0.10"` to draw a box around a part of the screen: left, top, width and height, from 0 to 1.
+1. Look at the whole recording as pages of small pictures with their times, `py -m clipskitty_sdk sheet "C:/Videos/match.mp4" --out ../sheet`, then at the seconds around each moment (`--from 85 --to 100 --every 1`). `py -m clipskitty_sdk frame "C:/Videos/match.mp4" --at 95 --region "0.30,0.10,0.40,0.10" --out ../frame.png` is one picture in full size with a box around a part of the screen: left, top, width and height, from 0 to 1.
 2. Find a sign that is there every time and at no other time: a banner, an icon, a colour, a number that goes up, a crowd that gets loud, a word that is said.
 3. Write the smallest check for that sign and run it on the whole recording: `py -m clipskitty_sdk run . --video "C:/Videos/match.mp4"`.
 4. Teach it to say no. A recording also holds menus, loading screens, cuts and other maps. Count a sign only while the game's own display (a number or icon that is always there) is on the screen too. A number that jumps because the video was cut is no event: check with `media.scene_cuts`. When you can't read what you need to be sure, leave the moment out.
@@ -142,6 +142,7 @@ job.finish(notes="")
 
 | Command | What it does |
 |---|---|
+| `py -m clipskitty_sdk sheet "C:/Videos/match.mp4" --every 15 --out ../sheet` | Pages of small pictures of the recording, each with its time. `--region` shows only a part of the screen, `--wide 1500` makes it big enough to read. |
 | `py -m clipskitty_sdk validate .` | Checks `clipskitty.yaml` and the code as Clips Kitty does. Run it after every change. |
 | `py -m clipskitty_sdk run . --sample` | Runs the plugin on a 40-second test video: a red banner and a loud sound from 22 to 27 s, and the words "quark burst". |
 | `py -m clipskitty_sdk run . --video "C:/Videos/match.mp4" --set "name=value"` | Runs it on a recording as Clips Kitty would, and prints each moment with its reason. |

@@ -7,7 +7,6 @@ one of https://agentskills.io/specification.
 """
 
 import importlib
-import json
 import os
 import re
 import shutil
@@ -177,58 +176,6 @@ def test_the_pages_say_nothing_about_this_pc_and_have_no_long_dashes():
 
 def sample(folder: Path) -> Path:
     return samples.make_sample(folder / "sample.mp4", shutil.which("ffmpeg"))[0]
-
-
-def contact_sheet():
-    sys.path.insert(0, str(MAKER / "scripts"))
-    try:
-        return importlib.import_module("contact_sheet")
-    finally:
-        sys.path.pop(0)
-
-
-def test_the_contact_sheet_writes_its_times():
-    sheet = contact_sheet()
-    assert [sheet.clock(t) for t in (0, 831, 3723, 97.5, 59.96)] == ["0:00", "13:51", "1:02:03", "1:37.5", "1:00"]
-    bar = sheet.label("1:0", 60)
-    assert len(bar) == 60 * sheet.BAR * 3 and bar.count(b"\xff\xff\x00") > 50
-    assert sheet.label("10:00:00.5", 12)  # too narrow for the time: cut off, no error
-
-
-def test_the_contact_sheet_refuses_a_plugins_folder(tmp_path, monkeypatch):
-    sheet = contact_sheet()
-    monkeypatch.setattr(sheet.shutil, "which", lambda name: name)
-    (tmp_path / "clipskitty.yaml").write_text("id: a/b\n", encoding="utf-8")
-    video = tmp_path / "a.mp4"
-    video.write_bytes(b"")
-    with pytest.raises(SystemExit, match="inside a plugin's folder"):
-        sheet.main([str(video), "--out", str(tmp_path / "work" / "all")])
-
-
-@needs_ffmpeg
-def test_the_contact_sheet_shows_the_right_second_and_part(tmp_path, capsys):
-    video = sample(tmp_path)
-    sheet = contact_sheet()
-    out = tmp_path / "my game" / "top"
-    assert sheet.main([str(video), "--from", "14", "--to", "26", "--every", "12",
-                       "--region", "0.30,0.10,0.40,0.10", "--wide", "200", "--out", str(out)]) == 0
-    assert "0:14 to 0:26" in capsys.readouterr().out
-    page = out.with_name("top-01.jpg")
-    # Two pictures of the banner's place: without the banner at 14 s, with it at 26 s.
-    size = json.loads(subprocess.run(["ffprobe", "-v", "error", "-of", "json", "-show_entries", "stream=width,height",
-                                      str(page)], capture_output=True, text=True, check=True).stdout)["streams"][0]
-    high = round(200 * 36 / 256)
-    assert (size["width"], size["height"]) == (2 * (200 + sheet.GAP), sheet.BAR + high)
-    rgb = subprocess.run(["ffmpeg", "-v", "error", "-i", str(page), "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
-                         capture_output=True, check=True).stdout
-
-    def dot(x):
-        at = ((sheet.BAR + high // 2) * size["width"] + x) * 3
-        return tuple(rgb[at:at + 3])
-
-    red = dot(200 + sheet.GAP + 100)
-    assert red[0] > 180 and max(red[1:]) < 100, red
-    assert min(dot(100)) > 150, dot(100)  # the sample's light grey
 
 
 @needs_ffmpeg

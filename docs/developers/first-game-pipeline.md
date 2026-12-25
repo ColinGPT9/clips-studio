@@ -141,7 +141,7 @@ region "0.30,0.10,0.40,0.10" is x=192 y=36 w=256 h=36 on this 640x360 video
 
 A region is four numbers from 0 to 1: its left edge, its top edge, its width and its height, as parts of the frame's width and height. So `0.30,0.10,0.40,0.10` starts 30% of the way across and 10% of the way down, and is 40% of the frame wide and 10% high. The same region fits a recording of any size. Quote it in PowerShell, which otherwise splits it at the commas.
 
-Then on a recording of your own game, at a second where your banner shows. Open `frame.png`, look at where the box is, change the four numbers and run it again until the box sits around the banner:
+Then on a recording of your own game, at a second where your banner shows. To find such a second, `py -m clipskitty_sdk sheet "$env:USERPROFILE\Videos\match.mp4" --out sheet` writes pages of small pictures of the whole recording, each with its time ([more about it](sdk.md#the-sample-video-and-frame)). Open `frame.png`, look at where the box is, change the four numbers and run it again until the box sits around the banner:
 
 PowerShell:
 

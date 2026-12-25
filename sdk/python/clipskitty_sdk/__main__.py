@@ -14,6 +14,8 @@
                                  [--model name=path ...] [--game NAME ...] [--game-hint TAGS]
     python -m clipskitty_sdk sample OUT.mp4
     python -m clipskitty_sdk frame VIDEO --at SECONDS [--region "0.30,0.10,0.40,0.10"] [--out FILE.png]
+    python -m clipskitty_sdk sheet VIDEO [--every 15] [--from SECONDS] [--to SECONDS]
+                                   [--region "0,0,1,0.12"] [--wide PIXELS] [--out NAME]
     python -m clipskitty_sdk install <plugin folder> [--watch] [--yes] [--data-dir DIR]
                                      [--api http://127.0.0.1:8765]
     python -m clipskitty_sdk listing <plugin folder> --section gaming/generic [--alias WORDS ...]
@@ -58,8 +60,10 @@ to understand, rate or suggest edits) unless --timeout says otherwise.
 
 `sample` writes that test video and transcript somewhere else, and `frame`
 writes one frame of a video as a PNG, with a box drawn around --region and
-the region in pixels, to measure where something shows on screen. Neither
-writes inside a plugin's folder: Clips Kitty copies everything there.
+the region in pixels, to measure where something shows on screen. `sheet`
+writes pages of small pictures of a whole recording, or of a part of it, each
+with its time (clipskitty_sdk.sheet). None of them writes inside a plugin's
+folder: Clips Kitty copies everything there.
 
 `install` puts the plugin into the Clips Kitty running on this PC, as
 Marketplace › Browse › For developers does (clipskitty_sdk.installer): it
@@ -93,7 +97,7 @@ import tempfile
 import threading
 from pathlib import Path
 
-from . import __version__, devrun, host, installer, listing, samples, scaffold
+from . import __version__, devrun, host, installer, listing, samples, scaffold, sheet
 from ._hints import python_command
 from .contract import MAX_RANGES, PLUGIN_API_VERSION, ContractError, _number
 from .job import RESULT_FILE
@@ -474,6 +478,49 @@ def cmd_frame(args) -> int:
     return 0
 
 
+def cmd_sheet(args) -> int:
+    region = None
+    if args.region:
+        try:
+            region = samples.parse_region(",".join(args.region))  # PowerShell splits an unquoted 0,0,1,0.12
+        except ValueError as e:
+            print(f"error: --region: {e}", file=sys.stderr)
+            return 2
+    if not (_number(args.every) and args.every > 0):
+        print("error: --every must be a number of seconds over 0", file=sys.stderr)
+        return 2
+    if not (_number(args.start) and args.start >= 0) or (args.end is not None and not _number(args.end)):
+        print("error: --from and --to must be numbers of seconds, 0 or more", file=sys.stderr)
+        return 2
+    if not 40 <= args.wide <= sheet.PAGE_WIDE - sheet.GAP:
+        print(f"error: --wide must be from 40 to {sheet.PAGE_WIDE - sheet.GAP}", file=sys.stderr)
+        return 2
+    out = Path(args.out)
+    if out.suffix.lower() in (".jpg", ".jpeg"):
+        out = out.with_suffix("")
+    plugin = samples.plugin_folder_holding(out)
+    if plugin is not None:
+        print(_inside_plugin("pages", f"--out {samples.beside_plugin(plugin, 'sheet')}"), file=sys.stderr)
+        return 2
+    video = Path(args.video)
+    if not video.is_file():
+        print(f"error: no such video: {video}", file=sys.stderr)
+        return 2
+    ffmpeg, ffprobe = args.ffmpeg or shutil.which("ffmpeg"), args.ffprobe or shutil.which("ffprobe")
+    if not (ffmpeg and ffprobe):
+        print("error: sheet needs FFmpeg and FFprobe to read the video. Install FFmpeg, or pass --ffmpeg and "
+              f"--ffprobe. An installed Clips Kitty has both, in {samples.INSTALLED_FFMPEG}.", file=sys.stderr)
+        return 2
+    try:
+        for page, first, last in sheet.write_pages(ffmpeg, ffprobe, video, out, every=args.every, start=args.start,
+                                                   end=args.end, region=region, wide=args.wide):
+            print(f"wrote {page}: {sheet.clock(first)} to {sheet.clock(last)}", flush=True)
+    except samples.SampleError as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 1
+    return 0
+
+
 def _ask(question: str) -> str:
     try:
         return input(question).strip()
@@ -616,6 +663,21 @@ def main(argv: list[str] | None = None) -> int:
                             "(quote it); prints it in pixels")
     frame.add_argument("--out", metavar="FILE.png", help="where to write it (default: frame-SECONDSs.png here)")
     frame.add_argument("--ffmpeg")
+    pages = sub.add_parser("sheet", help="write pages of small pictures of a recording, each with its time")
+    pages.add_argument("video", help="the video")
+    pages.add_argument("--every", type=float, default=15, metavar="SECONDS",
+                       help="the time between two pictures (default: 15)")
+    pages.add_argument("--from", dest="start", type=float, default=0, metavar="SECONDS",
+                       help="where to begin (default: the start)")
+    pages.add_argument("--to", dest="end", type=float, metavar="SECONDS", help="where to stop (default: the end)")
+    pages.add_argument("--region", nargs="+", metavar="LEFT,TOP,WIDTH,HEIGHT",
+                       help='only this part of the screen, as fractions from 0 to 1, such as "0,0,1,0.12" (quote it)')
+    pages.add_argument("--wide", type=int, default=sheet.WIDE, metavar="PIXELS",
+                       help=f"how wide each picture gets (default: {sheet.WIDE})")
+    pages.add_argument("--out", default="sheet", metavar="NAME",
+                       help="the pages' name: NAME-01.jpg, NAME-02.jpg and so on (default: sheet)")
+    pages.add_argument("--ffmpeg")
+    pages.add_argument("--ffprobe")
     inst = sub.add_parser("install", help="install a plugin you're writing into the Clips Kitty running on this PC")
     inst.add_argument("plugin", help="the plugin's folder (the one holding clipskitty.yaml)")
     inst.add_argument("--watch", action="store_true",
@@ -646,7 +708,8 @@ def main(argv: list[str] | None = None) -> int:
                      help="then open GitHub's page for posting it in your browser, with the file filled in")
     args = parser.parse_args(argv)
     return {"new": cmd_new, "validate": cmd_validate, "schema": cmd_schema, "run": cmd_run, "sample": cmd_sample,
-            "frame": cmd_frame, "install": cmd_install, "listing": cmd_listing}[args.command](args)
+            "frame": cmd_frame, "sheet": cmd_sheet, "install": cmd_install,
+            "listing": cmd_listing}[args.command](args)
 
 
 if __name__ == "__main__":

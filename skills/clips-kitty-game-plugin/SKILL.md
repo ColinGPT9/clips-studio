@@ -15,9 +15,9 @@ The person knows the game and may never have written code. You do the technical 
 words with them. **The hard part is not the code. It is finding the sign on the screen or in the
 sound that is there at every great moment and at no other time.** Most of this skill is about that.
 
-If you read this from the internet, `references/` and `scripts/` are beside this file:
+If you read this from the internet, `references/` is beside this file:
 `https://raw.githubusercontent.com/ColinGPT9/clips-studio/main/skills/clips-kitty-game-plugin/`
-and then the path. Download them as they are, not a summary.
+and then the path. Read every page as it is, not a summary.
 
 ## 1. Ask four things
 
@@ -30,9 +30,9 @@ Ask all four in one message, and leave out what the person has told you already.
 
 When something is missing:
 
-- **No times.** Make the contact sheet of step 4, pick up to ten places that look like what they
-  described, and ask "would you post this one?" with the time of each. Their yes and no is the list.
-  Don't write a finder before you have it: nobody could say whether it works.
+- **No times.** Do steps 2 and 3, look at the pages of step 4, pick up to ten places that look like
+  what they described, and ask "would you post this one?" with the time of each. Their yes and no is
+  the list. Don't write a finder before you have it: nobody could say whether it works.
 - **One recording.** Go on, and say now that the plugin may pick wrong moments in the next video.
 - **No recording.** Stop here and ask for one: 20 minutes or more of the game, at 720p or more,
   as they would give it to Clips Kitty. What you remember about the game is not enough.
@@ -87,13 +87,13 @@ Keep recordings, pictures and your own trial scripts in a folder beside the plug
 
 Do this before you write any of the plugin.
 
-**Look at the whole recording once.** `scripts/contact_sheet.py` makes pages of small pictures, each
-with its time. Copy it from this skill's folder to beside the plugin's folder and run it there. Read
-every page. You learn what the normal game looks like, and where the menus, loading screens, cuts,
-other maps and the end of a game are: what will fool you later.
+**Look at the whole recording once.** `sheet` writes pages of small pictures, each with its time. Run
+it in the folder that holds the plugin's folder, and look at every page. You learn what the normal
+game looks like, and where the menus, loading screens, cuts, other maps and the end of a game are:
+what will fool you later.
 
 ```powershell
-py -3.11 contact_sheet.py "C:/Videos/match.mp4" --every 15 --out work/all
+py -3.11 -m clipskitty_sdk sheet "C:/Videos/match.mp4" --every 15 --out work/all
 ```
 
 Half an hour took 20 seconds on our PC and gives five pages. For a stream of hours take `--every 60`.
@@ -102,8 +102,8 @@ Half an hour took 20 seconds on our PC and gives five pages. For a stream of hou
 the whole picture, then the part where something changes:
 
 ```powershell
-py -3.11 contact_sheet.py "C:/Videos/match.mp4" --from 90 --to 105 --every 1 --out work/m1
-py -3.11 contact_sheet.py "C:/Videos/match.mp4" --from 90 --to 105 --every 0.5 --region "0,0,1,0.12" --wide 1500 --out work/m1-top
+py -3.11 -m clipskitty_sdk sheet "C:/Videos/match.mp4" --from 90 --to 105 --every 1 --out work/m1
+py -3.11 -m clipskitty_sdk sheet "C:/Videos/match.mp4" --from 90 --to 105 --every 0.5 --region "0,0,1,0.12" --wide 1500 --out work/m1-top
 ```
 
 **Write a list** for each moment: every number that changed, every banner, icon, bar or colour that
