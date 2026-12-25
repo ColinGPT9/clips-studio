@@ -9,7 +9,8 @@ only says which pages are worth reading: every decision reads the campaign's
 own page. Nothing here signs in, presses anything or tells a site which
 channel it is about.
 
-A list is asked for at most once an hour, a site at most once a second, and
+A list is asked for at most once an hour, and again when a person looks for a
+campaign and it is over two minutes old (server/clipto_page.py), a site at most once a second, and
 only a site the person signed in to (`sites.used`). Vyro's briefs aren't
 public: whoever asks for a campaign brings the way to read one (`inside`).
 """
@@ -153,15 +154,15 @@ class Lookup:
 
     # ---- the list of names --------------------------------------------------------
 
-    def refresh(self, d, *, stop: Callable[[], bool] = lambda: False, only=None) -> str:
+    def refresh(self, d, *, stop: Callable[[], bool] = lambda: False, only=None, older: float = LIST_EVERY) -> str:
         """Bring the names up to date: "complete", "stopped" (`stop` said so;
         the next call goes on from there) or what is in the way. `only` reads
         some of the lists and no campaign's page (SHORT, for a person who is
-        looking for a campaign)."""
+        looking for a campaign). `older`: only lists asked for this long ago."""
         trouble, used = "", sites.used(d.clipto_signin())
         for which, site in LISTS:
             asked = d.clipto_lists()
-            if site not in used or (only and which not in only) or 0 <= self.now() - asked.get(which, 0) < LIST_EVERY:
+            if site not in used or (only and which not in only) or 0 <= self.now() - asked.get(which, 0) < older:
                 continue
             if stop():
                 return "stopped"
