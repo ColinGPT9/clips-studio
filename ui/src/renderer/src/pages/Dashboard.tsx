@@ -5,6 +5,7 @@ import { Trash } from '../components/icons'
 import ProcessingBar from '../components/ProcessingBar'
 import SystemStats from '../components/SystemStats'
 import { cloudModelLabel } from '../lib/activeModel'
+import { untilAnswered } from '../lib/engineAnswer'
 import { AI_CHANGED } from '../lib/aiSetup'
 import { api } from '../lib/api'
 import { exportActivityLine } from '../lib/exportJobs'
@@ -41,16 +42,14 @@ function describeEvent(e: StudioEvent, exportsSaid: Map<string, ExportJob['statu
   // About two a second while an export runs: the feed tells only when one
   // starts and how it ended (Clip Studio has the progress bar).
   if (e.type === 'export') return e.export ? exportActivityLine(exportsSaid, e.export, t) : null
-  // The watched channels' own live lines, shown on their page.
-  if ((e.type as string) === 'automation') return null
-  const publishing = publishActivityLine(e as unknown as Record<string, unknown>)
-  if (publishing !== undefined) return publishing
-  return JSON.stringify(e)
+  // An event there are no words for only tells some page to look again.
+  return publishActivityLine(e as unknown as Record<string, unknown>)
 }
 
 /** The posting schedule's own lines (server/publish_sync.py, publish_retry.py,
- *  woopsocial_space.py). undefined: not one of these events. */
-function publishActivityLine(e: Record<string, unknown>): string | null | undefined {
+ *  woopsocial_space.py), and how an upload to YouTube ended
+ *  (server/publisher.py). null: nothing to tell. */
+function publishActivityLine(e: Record<string, unknown>): string | null {
   const n = (k: string): number => Number(e[k] || 0)
   if (e.type === 'publish_space') {
     const freed = (e.freed as { title?: string }[] | undefined) || []
@@ -78,7 +77,10 @@ function publishActivityLine(e: Record<string, unknown>): string | null | undefi
   if (e.type === 'publish_retry') {
     return `${t('Trying again')} (${n('attempt')} ${t('of')} ${n('of')}): ${String(e.title || '')}`
   }
-  return undefined
+  if (e.type === 'publish' && e.terminal && e.message) {
+    return `${e.terminal === 'failed' ? 'YouTube: ' : ''}${t(String(e.message))}`
+  }
+  return null
 }
 
 export default function Dashboard({
@@ -131,38 +133,51 @@ export default function Dashboard({
     setCloudModel(await api.ai().then((s) => cloudModelLabel(s, t)).catch(() => ''))
   }
 
+  const show = async (list: Video[]): Promise<void> => {
+    setVideos(list)
+    await readModel()
+    // An expanded row keeps the clips it fetched when it was opened, so
+    // after a re-render it would go on showing the previous version. Re-read
+    // whichever row is open rather than leaving it stale.
+    if (expanded) {
+      const fresh = await api.clips(expanded)
+      setClipsByVideo((prev) => ({ ...prev, [expanded]: fresh }))
+    }
+  }
+
   const refresh = async (): Promise<void> => {
     try {
-      setVideos(await api.videos())
-      await readModel()
-      // An expanded row keeps the clips it fetched when it was opened, so
-      // after a re-render it would go on showing the previous version. Re-read
-      // whichever row is open rather than leaving it stale.
-      if (expanded) {
-        const fresh = await api.clips(expanded)
-        setClipsByVideo((prev) => ({ ...prev, [expanded]: fresh }))
-      }
+      await show(await api.videos())
     } catch {
-      /* backend not up yet */
+      /* backend not answering */
     }
   }
 
   useEffect(() => {
-    refresh()
+    // The page can be there before the engine: the list was empty then until
+    // the next video was done.
+    const stop = untilAnswered(
+      () => api.videos(),
+      (list) => void show(list).catch(() => {})
+    )
     // The sidebar beside this page changed the model: the chip follows.
     const follow = (): void => void readModel().catch(() => {})
     window.addEventListener(AI_CHANGED, follow)
-    return () => window.removeEventListener(AI_CHANGED, follow)
+    return () => {
+      stop()
+      window.removeEventListener(AI_CHANGED, follow)
+    }
   }, [])
 
-  useEffect(() => {
-    api
-      .woopSocialStatus()
-      .then((s) => setPublishUrl(s.affiliate_url || ''))
-      .catch(() => {
-        /* backend not up, or an older build: no call to action */
-      })
-  }, [])
+  useEffect(
+    () =>
+      // An older build that has no answer: no call to action.
+      untilAnswered(
+        () => api.woopSocialStatus(),
+        (s) => setPublishUrl(s.affiliate_url || '')
+      ),
+    []
+  )
 
   useEffect(() => {
     const el = logRef.current
@@ -295,14 +310,15 @@ export default function Dashboard({
 
   // What the posting schedule did while this page was away (room freed from
   // the Publish window or Settings, posts sent again).
-  useEffect(() => {
-    api
-      .publishActivity()
-      .then((got) => got.events.forEach(say))
-      .catch(() => {
-        /* backend not up yet, or an older one: only what comes from now on */
-      })
-  }, [])
+  useEffect(
+    () =>
+      // An older engine doesn't have it: only what comes from now on.
+      untilAnswered(
+        () => api.publishActivity(),
+        (got) => got.events.forEach(say)
+      ),
+    []
+  )
 
   useEvents((e) => {
     lastEventAt.current = Date.now()
