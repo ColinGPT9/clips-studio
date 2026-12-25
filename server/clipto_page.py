@@ -59,11 +59,13 @@ class Page:
     """One per engine. Every method is safe to call from any thread."""
 
     def __init__(self, db, data_dir, *, bridge: Bridge, look: lookup.Lookup, broadcaster, port: int, http=None,
-                 wake=None, clock=time.time, sleep=time.sleep):
+                 wake=None, clock=time.time, sleep=time.sleep, started: float | None = None):
         self._db, self._dir, self._bridge, self._look = db, Path(data_dir), bridge, look
         self._broadcaster, self._port, self._http = broadcaster, int(port), http or cr.Http()
         self._wake, self._clock, self._sleep = wake or (lambda: None), clock, sleep
         self._pending = PendingSignIns()
+        # When the engine started: a link that was going in before then was cut off.
+        self._started = clock() if started is None else started
         self._lock = threading.Lock()
         self._works: dict[str, bool] = {}       # browser: whether it started here
         self._starting = threading.Lock()       # one first start of a browser is enough: the other waits for it
@@ -339,9 +341,14 @@ class Page:
                                 "JOIN campaigns c ON c.id = s.campaign_id AND c.site != '' JOIN watch_items i "
                                 "ON i.video_id = s.video_id AND i.clipto_campaign_id = s.campaign_id "
                                 "WHERE i.watch_id = ? AND (s.status IN (?, ?, ?, 'failed') "
-                                "OR (s.status = 'ready' AND s.status_reason != ''))", (watch_id, *_IN)):
+                                "OR (s.status = 'ready' AND s.status_reason != '') "
+                                "OR (s.status = 'sending' AND (s.sending_started_at < ? OR s.sending_started_at < ?)))",
+                                (watch_id, *_IN, self._started, self._clock() - clipto_links.CUT_OFF_S)):
             address = sites.campaign_address(s["site_id"])
             post = {"platform": s["platform"], "url": s["post_url"]}
+            if s["status"] == "sending":        # the app closed, or nobody saw how it ended
+                add(float(s["sending_started_at"] or 0), "checks", s["name"], address, **post)
+                continue
             if s["status"] in ("failed", "ready"):
                 # "ready": it is tried again, and the person may be able to help in time.
                 add(_at(s["updated_at"]), "failed" if s["status"] == "failed" else "waits", s["name"], address,

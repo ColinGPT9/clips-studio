@@ -352,13 +352,13 @@ def test_an_older_video_that_waits_says_why_in_the_list(tmp_path, monkeypatch, w
     cid = desk.campaign()["id"]
     assert desk.item()["publish_state"] == "done" and one["id"] in world.sites.vyro.joined
 
-    def five(d):
-        for n in range(5):
+    def four_more(d):
+        for n in range(4):
             row = d.insert_submission(campaign_id=cid, video_id="other", start_s=n, end_s=n + 1, platform="youtube", method="browser")
             d.set_submission(row[0] if isinstance(row, tuple) else row, status="confirmed", post_url=link("youtube", 70 + n),
                              sending_started_at=first - 60 * n, sent_by="app", next_attempt_at=first + 10 ** 6)
 
-    desk.run(five)
+    desk.run(four_more)
     desk.post("v2")
     desk.round(16 * 60)
     desk.run(lambda d: d.insert_watch_item("v3", watch_id=desk.watch, title="Newer", state="skipped", clipto_state="skipped",
@@ -1105,6 +1105,33 @@ def test_a_link_that_waits_says_why_in_the_list(rig, tmp_path):
 
     shown = Page(None, tmp_path, bridge=None, look=None, broadcaster=None, port=8765).happened(StateDB(tmp_path / "state.db"), 1)
     assert [(e["what"], e["detail"], e["url"]) for e in shown if e["what"] == "waits"] == [("waits", "Link your YouTube account on Vyro", url)]
+
+
+def test_a_link_cut_off_by_closing_is_said_to_be_checked_from_the_start_on(rig, tmp_path, monkeypatch):
+    from server.clipto_page import Page
+
+    url = rig.post(rig.on_vyro())
+    rig.v.ends = "before"
+    with pytest.raises(Ended):
+        rig.look()
+    pressed = rig.now
+    assert rig.row(url)["status"] == "sending"
+
+    def shown(started) -> list:
+        page = Page(None, tmp_path, bridge=None, look=None, broadcaster=None, port=8765, clock=lambda: rig.now, started=started)
+        return [(e["what"], e["at"], e["url"]) for e in page.happened(rig.db, 1) if e["what"] not in ("joined", "in")]
+
+    assert shown(pressed - 60) == []                    # while it is going in, nothing is wrong
+    assert shown(pressed + 60) == [("checks", pressed, url)]        # the next start
+    rig.now += 400
+    assert shown(pressed - 60) == [("checks", pressed, url)]        # and one whose end nobody saw
+    rig.until(HOUR, every=60)
+    assert rig.row(url)["status"] == "awaiting_confirmation" and shown(pressed + 60) == [] and rig.links_in(url) == 1
+
+
+def test_the_list_has_words_for_a_link_that_is_checked():
+    source = (Path(__file__).resolve().parent.parent / "ui/src/renderer/src/components/watch/CliptoMining.tsx").read_text(encoding="utf-8")
+    assert "case 'checks':" in source and "t('Checking whether the link went in')" in source
 
 
 # ---- closing the app in the middle --------------------------------------------------------------------------------------

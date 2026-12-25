@@ -88,6 +88,8 @@ function eventText(e: CliptoEvent): { text: string; tone: string } {
       return { text: t('Refused') + why, tone: 'text-warn' }
     case 'waits':
       return { text: t('Not in yet') + why, tone: 'text-warn' }
+    case 'checks':
+      return { text: t('Checking whether the link went in'), tone: 'text-muted' }
     case 'failed':
       return { text: t('Not in') + why, tone: 'text-error' }
     case 'ended':
