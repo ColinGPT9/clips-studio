@@ -1892,10 +1892,12 @@ def _exchange(messages: list[dict], specs: list[dict], call_tool, ask, model_nam
             if edits and name in editing.names and only_talk():
                 # A question about the video cut it ("what happens between 5
                 # and 8 seconds?"). No step: the model's answer is the reply.
-                from kitty_editor.chat_tools import NOT_ASKED
+                from kitty_editor.chat_tools import NOT_ASKED, WHICH_END
 
                 if name == "cut_out" and _which_part(question):
                     return ended(_which_part(question))         # "everything else" or "never mind": the line once more
+                if name == "cut_out" and WHICH_END in question:
+                    return ended(WHICH_END)                     # "from the end": still no time
                 messages.append(turn["tool_message"](name, call_id, NOT_ASKED))
                 continue
             if edits and name == "cut_out" and kinds is not None:

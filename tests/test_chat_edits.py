@@ -1624,6 +1624,10 @@ def test_an_answer_to_a_question_is_read_with_it_and_one_to_the_line_gets_the_li
     out, _ = chat([say(LAST5_OUT)], edits.call, message="the end", history=history, kinds=lambda *a: got.append(a) or ["remove"], **AGREE)
     assert got == [("the end", chat_tools.WHICH_END)] and out["reply"].startswith("Cut out 15-20 s.")
     edits.close()
+    edits, screen = desk()              # the same answer, sorted as no ask for a change
+    out, asked = chat([say(LAST5_OUT)], edits.call, message="from the end", history=history, wants="other", **AGREE)
+    assert out["reply"] == chat_tools.WHICH_END and len(asked) == 1 and screen.rev == 0
+    edits.close()
     edits, screen = desk()
     out, _ = chat([say(LAST5_OUT)], edits.call, message="go on", history=ASKED_ABOUT, kinds=lambda *a: ["other"], **AGREE)
     assert out["reply"] == ASKED_ABOUT[1]["content"] and screen.rev == 0
