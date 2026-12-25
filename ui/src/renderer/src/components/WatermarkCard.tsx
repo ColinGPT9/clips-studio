@@ -25,18 +25,33 @@ export default function BrandingEditor({ onActive }: { onActive: (id: number | n
     onActive(p.id)
   }
 
-  const load = async (selectId?: number): Promise<void> => {
+  /** False: the engine didn't answer, which says nothing about the profiles. */
+  const load = async (selectId?: number): Promise<boolean> => {
     const list = await api.branding().catch(() => null)
-    if (!list) return // no answer says nothing about the profiles
+    if (!list) return false
     setProfiles(list)
     const pick = pickBranding(list, selectId ?? activeId)
-    if (pick) return activate(pick)
+    if (pick) {
+      activate(pick)
+      return true
+    }
     setWatermarkProfile(null)
     onActive(null)
+    return true
   }
 
   useEffect(() => {
-    load()
+    let open = true
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const ask = async (): Promise<void> => {
+      if (!(await load()) && open) timer = setTimeout(() => void ask(), 5000) // the engine is still starting
+    }
+    void ask()
+    return () => {
+      open = false
+      if (timer) clearTimeout(timer)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   const flash = (m: string): void => {

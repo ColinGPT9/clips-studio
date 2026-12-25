@@ -89,7 +89,9 @@ def test_the_dashboards_box_opens_the_place_to_make_a_profile():
     # ticked without a profile: the editor is open, and the video waits for it
     assert "const wantsWatermark = slots.some((s) => s.options.watermark_profile_id != null)" in form
     assert "const brandingMissing = ready.some((s) => s.options.watermark_profile_id === 0)" in form
-    assert "disabled={busy || ready.length === 0 || settingsBad || brandingMissing}" in form
+    assert "const held = settingsBad || brandingMissing" in form
+    assert "disabled={busy || ready.length === 0 || held}" in form
+    assert "onKeyDown={(e) => e.key === 'Enter' && !busy && !held && generate()}" in form
     assert "{wantsWatermark && <BrandingEditor onActive={applyBranding} />}" in form
 
 
@@ -97,7 +99,8 @@ def test_the_editor_tells_which_profile_is_active_and_a_silent_engine_changes_no
     card = _source("components/WatermarkCard.tsx")
     load = re.search(r"const load = async .*?\n  \}\n", card, re.S).group(0)
     # an engine that doesn't answer isn't an empty list: no video may lose its watermark over it
-    assert ".catch(() => null)" in load and "if (!list) return" in load
+    assert ".catch(() => null)" in load and "if (!list) return false" in load
+    assert "if (!(await load()) && open) timer = setTimeout(() => void ask(), 5000)" in card
     assert "onActive(null)" in load
     assert card.count("setWatermarkProfile(") == 2 and "localStorage" not in card
 
