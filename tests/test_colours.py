@@ -70,6 +70,8 @@ def test_the_way_back_to_video_is_the_videos_own(monkeypatch):
     assert colours.back("a.mp4") == ("scale=out_color_matrix=bt2020nc:out_range=tv,format=yuv420p,"
                                      "setparams=range=tv:color_primaries=bt2020:color_trc=arib-std-b67:colorspace=bt2020nc")
     assert colours.kept("a.mp4", f"hflip,{warm}") == f"hflip,{filters.PRESETS['warm']},{colours.back('a.mp4')}"
+    _says(monkeypatch, pix_fmt="yuv420p10le", height=1080)
+    assert colours.kept("a.mp4", warm) == f"format=yuv420p,{warm}"
     assert colours.kept("a.mp4", "") == "" and colours.kept("a.mp4", "hflip") == "hflip"
 
 
@@ -332,6 +334,22 @@ def test_a_blended_animation_leaves_an_hdr_clip_hdr(tools, media, on_the_cpu, tm
     assert hyperframes.apply_overlays(clip, [{"file": "nothing.mov", "start": 0, "blend": "screen"}], tmp_path) == 1
     shown, space = _shown(tools, clip, 0.5, 0.5)
     assert (space, colours.said(clip)["pix_fmt"]) == ("bt2020nc", "yuv420p") and _off(shown) <= 5
+
+
+@pytest.mark.parametrize("name", ["golden", "fade", "dreamy"])
+def test_a_look_with_levels_is_the_same_on_10_bits(tools, media, on_the_cpu, tmp_path, name):
+    """FFmpeg's colorlevels made the whole picture white or black with more than 8 bits."""
+    import numpy as np
+
+    from core.models import ClipCandidate
+    from video.cutter import cut_clip
+
+    seen = [_shown(tools, cut_clip(media[source], ClipCandidate(start=0.0, end=SECONDS, score=0), tmp_path / f"{source}.mp4",
+                                   vf_extra=filters.combined_chain(name, None), final=True), 0.5, 0.5)[0]
+            for source in ("hd", "deep_silent", "hdr")]
+    middles = [int((i + 0.6) * HOLD) for i in range(len(COLOURS))]
+    for other in seen[1:]:
+        assert np.abs(other[middles] - seen[0][middles]).max() <= 10
 
 
 def test_frames_from_opencv_get_the_videos_colours(media):

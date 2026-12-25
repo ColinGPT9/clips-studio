@@ -102,8 +102,15 @@ def back(path) -> str:
 def kept(path, look: str) -> str:
     """A look (video/filters.py combined_chain) for a step that lays it on this
     video's own pictures. Without this it is one for pictures that are BT.709
-    already, as in a crop that follows somebody."""
-    return look.replace(FROM_RGB, back(path)) if FROM_RGB in look else look
+    already, as in a crop that follows somebody.
+
+    A video with more than 8 bits is brought to 8 first, as the clip is in the
+    end: with more, FFmpeg's colorlevels made whole pictures white (Golden Hour,
+    Dreamy) or black (Fade)."""
+    if FROM_RGB not in look:
+        return look
+    deep = str(said(path).get("pix_fmt") or "").endswith(("le", "be"))
+    return ("format=yuv420p," if deep else "") + look.replace(FROM_RGB, back(path))
 
 
 def still(path, *filters: str) -> str:
