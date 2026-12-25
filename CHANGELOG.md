@@ -249,7 +249,7 @@ fixed were often broken in a way that only showed up on somebody else's machine.
   changed there still asks which to open, and says what each choice shows.
   Two clips that start and end in the same seconds now have a file each; before, the older one
   played the newer one's video. And the question before **Process again** says what happens: a
-  moment that already has a clip is made again and replaces it, and clips the run does not pick
+  new clip with the same start and end as one you have replaces it, and clips the run does not pick
   again stay as they are.
 - **The progress bar no longer stays at "55%" for a video that has finished.** That happened when it
   ended while you were on a page without the bar, such as the Editor.
@@ -281,8 +281,8 @@ fixed were often broken in a way that only showed up on somebody else's machine.
 
 - **A clip saved from the editor looks like the video it came from.** Saved clips came out a little
   darker than the original, and a gaming clip's gameplay and webcam a little softer. Both are gone:
-  the picture is kept as it is in the original, and nothing is sharpened. The brightness is right, also
-  for clips you already have; the last bit of the gameplay's detail is for clips you open in the editor, or give a
+  the picture is kept as it is in the original, and nothing is sharpened. The brightness is also right
+  when you save a clip you made before this update; the last bit of the gameplay's detail is for clips you open in the editor, or give a
   new **Layout…**, from now on.
 
 - **A clip saved from the editor is as loud as the clip Clips Kitty made.** After **Layout…**

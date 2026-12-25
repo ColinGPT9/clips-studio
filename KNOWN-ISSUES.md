@@ -79,7 +79,8 @@ anyway*.
 
 The installer is not code-signed, because a certificate costs money this
 project does not have yet. The warning is about the **absence of a signature**,
-not about anything Windows found in the file. Signing is on the roadmap.
+not about anything Windows found in the file. The Microsoft Store version is
+signed and shows no warning.
 
 ## Game streams and reactions need Gaming / Reaction switched on
 
