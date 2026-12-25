@@ -87,7 +87,9 @@ export type ModelState =
   | { state: 'cloud'; model: string }
 
 export type LanguagesMessage =
-  | { kind: 'offer'; available: boolean }
+  /** tabs: the project's language tabs, timeline id to language code. The
+   *  editor saves such a tab as a video of its own, never over the clip. */
+  | { kind: 'offer'; available: boolean; tabs?: Record<string, string> }
   | {
       kind: 'options'
       re: number
@@ -99,6 +101,7 @@ export type LanguagesMessage =
       /** The remembered "Dub the voice" choice. */
       dub: boolean
       have: string[]
+      tabs?: Record<string, string>
       pending: string[]
       picked: string[]
       voices: Record<string, string>

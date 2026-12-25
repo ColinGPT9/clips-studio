@@ -163,7 +163,7 @@ In **Settings → Voice**:
 2. Under **Default voice**, pick a language and the voice you want as your usual one for it. Each language has its own.
 3. Click **Hear this voice** to listen to a short sample.
 
-When you dub a clip, the editor offers the same voices, and you can pick a different one for each language. Dubbing is in the editor: open the clip in the editor, go to **Text & Captions** in the editor's Library, click **Other languages** under **Captions**, and switch on **Dub the voice**.
+When you dub a clip, the editor offers the same voices, and you can pick a different one for each language. Dubbing is in the editor: open the clip in the editor, go to **Captions** in the editor's Library, click **Translate**, and switch on **Dub the voice**.
 
 ### Using Voicebox, VoiceStudio or another voice app
 
@@ -174,7 +174,7 @@ If you want more voices, or a copy of your own voice, you can use a voice app yo
 
 The app has to be open while Clips Kitty speaks. If it's closed, the card says so (for example **Open Voicebox to use it**). A dub you start then stops straight away and tells you why, so you never get a different voice than the one you picked. If you'd rather carry on with the built-in voice while your app is closed, you can allow that in the card.
 
-If your voice app has no voice for a language you dub into (for example only English voices, and a dub into Spanish), that language isn't dubbed and gets subtitles only. The editor's Other languages page says so under the voice before you start (for example **Voicebox has no voice for Spanish.**), and the job's log says it again.
+If your voice app has no voice for a language you dub into (for example only English voices, and a dub into Spanish), that language isn't dubbed and gets subtitles only. The editor's Translate page says so under the voice before you start (for example **Voicebox has no voice for Spanish.**), and the job's log says it again.
 
 ### ElevenLabs on your own key
 
@@ -249,19 +249,19 @@ Some voices may not be used in videos that earn money. Clips Kitty marks those w
 - The first sentence takes a few seconds while the voice loads. After that it speaks faster than you can listen.
 - No built-in voice speaks Japanese, Korean, Thai or Filipino, so a dub into those gets subtitles only.
 - Voicebox has no speed setting, so a dubbed sentence that runs long isn't spoken again faster, as it is with the built-in voices. Clips Kitty speeds the finished sentence up a little instead (or slows a short one down), without changing how high or low the voice sounds.
-- A voice you save as your usual one in Settings → Voice is the voice of your dubs in that language, unless you pick another on the editor's Other languages page.
+- A voice you save as your usual one in Settings → Voice is the voice of your dubs in that language, unless you pick another on the editor's Translate page.
 - If the voice you picked can't speak when the dub is made, the dub ends as failed and tells you why. It never says it exported a dubbed video that wasn't made.
 - A voice-over never switches to another voice: with Voicebox or VoiceStudio closed it says **Open Voicebox to use it** (or VoiceStudio) and adds nothing, even if you allowed the built-in voice to stand in for dubs.
 - A voice-over's sound files are kept with the editor project, so they are still there when you open it again.
-- A voice-over stays on the clip's own tab. The tabs made on the Other languages page don't copy it: they have their own dub, and the voice-over's words aren't translated.
+- A voice-over stays on the clip's own tab. The tabs made on the Translate page don't copy it: they have their own dub, and the voice-over's words aren't translated.
 
 ## The editor
 
 Clips Kitty has a full editor for when you want to do more than a quick fix: a timeline with tracks, cuts, captions, text, sound and export. It's called **Clips Kitty Editor** and it opens inside the Clips Kitty window, on the **Editor** page. It's based on Concat, an open-source video editor.
 
-It is the one editor: the old small one (**Edit this clip**, called Quick edit in these notes) is gone. Its subtitles and dubbing are in the editor's **Text & Captions**, under **Other languages**, and its YouTube upload is in the **Publish** window. Some of its tools come back in later updates: see **Not in the editor yet** below.
+It is the one editor: the old small one (**Edit this clip**) is gone. Its subtitles and dubbing are in the editor's **Captions**, under **Translate**, and its YouTube upload is in the **Publish** window. Some of its tools come back in later updates: see **Not in the editor yet** below.
 
-If you don't see **Editor** in the menu on the left, your copy of Clips Kitty doesn't have the editor installed, so clips can't be edited: **Edit** is off, and pointing at it says the editor wasn't found. Subtitles and dubbing (**Other languages** in the editor's **Text & Captions**) are in the editor too, so they can't be reached either. Everything else works as before.
+If you don't see **Editor** in the menu on the left, your copy of Clips Kitty doesn't have the editor installed, so clips can't be edited: **Edit** is off, and pointing at it says the editor wasn't found. Subtitles and dubbing (**Translate** in the editor's **Captions**) are in the editor too, so they can't be reached either. Everything else works as before.
 
 ### Open a clip in the editor
 
@@ -311,7 +311,7 @@ With only YouTube's direct upload turned on, **Publish** works too and the windo
 
 ### Translate (subtitles and dubbing)
 
-Subtitles and dubbing are made inside the editor, next to its captions. With a clip open, go to **Text & Captions** in the editor's Library and click **Other languages** under **Captions** (below **Auto captions**). There is nothing for them at the top of the Editor page any more.
+Subtitles and dubbing are made inside the editor, next to its captions. With a clip open, go to **Captions** in the editor's Library and click **Translate** (below **Auto captions**). There is nothing for them at the top of the Editor page any more.
 
 - Tick the languages you want (19 of them, each in its own name, for example **Español**). A language that already has a tab is ticked and greyed out, with **Has a tab**.
 - **Dub the voice** also speaks the translation with a voice, on a lane of its own, and turns the clip's own sound down. Pick a voice for each language on its row. A language's **Voice** list shows the voices of your voice in Settings → Voice for that language (the built-in voices, your Voicebox, VoiceStudio or other voice app's, or your ElevenLabs or OpenRouter voices). Change your voice in Settings → Voice and the lists follow when you come back to the Editor page, without reopening the clip. A language with no voice gets the translated captions only, and its row says so.
@@ -322,7 +322,7 @@ Subtitles and dubbing are made inside the editor, next to its captions. With a c
 - Each language's tab has the captions translated in the same look, and the editor's Captions panel lists them there (for a language written in another font, such as Japanese, the panel may still say **No captions yet**; the captions are on the timeline). Read and fix them there, and export each tab with the editor's own **Export**, like the rest of the editor.
 - If something stops it (Ollama isn't running, no AI model is installed, Clips Kitty is still starting), the page says so in plain words, with **Try again**.
 - Clips Kitty remembers the languages and voices you picked last time.
-- **Other languages** is there for clips. A whole video or a file has no clip's captions to translate, so the row isn't there.
+- **Translate** is there for clips. A whole video or a file has no clip's captions to translate, so the row isn't there.
 
 ### Phone preview: check nothing is under the app's buttons
 
