@@ -27,9 +27,12 @@ GRACE_S = 25.0
 # The jobs and how long each may take, as campaignBrowser.ts LIMITS has them.
 LIMITS = {"try": 40, "sign_in": 60, "check_sign_in": 75, "read": 75, "join": 90, "submit_page": 90}
 BROWSERS = ("chrome", "msedge")
-# After a robot check a campaign is left alone for this long; when a second
-# one has one within the hour, the browser is.
-REST_S = 6 * 3600.0
+# After a robot check a campaign is left alone for an hour: by then the person
+# may have joined it themselves, as the line about it says, and with "Post
+# normally" the video waits only two. When a second campaign has one within
+# the hour, the whole browser rests, for longer.
+REST_S = 3600.0
+ALL_REST_S = 6 * 3600.0
 NEAR_S = 3600.0
 
 # What the browser answers when it did not do a job.
@@ -159,7 +162,7 @@ class Bridge:
         """A robot check: never answered, never tried around."""
         now = self._clock()
         if any(other != uuid and now - at < NEAR_S for other, at in self._checks.items()):
-            self._rest_until = now + REST_S
+            self._rest_until = now + ALL_REST_S
         self._checks[uuid] = now
 
     def _run(self, name: str, browser: str, args: dict) -> dict:
