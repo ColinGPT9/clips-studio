@@ -382,7 +382,9 @@ def _rest(d: StateDB, item, watch, why: str, now: float, bridge) -> float:
 def doing(d: StateDB, watch, now: float, bridge=None) -> dict:
     """The fold's one line: {"text", "at"}: `at` is when it tries again, 0 for
     no time. {"campaign", "address"} too when it is about one campaign's page."""
-    for item in d.watch_items(watch_id=watch["id"], limit=50):
+    # One that waits comes first: a newer video may be done already.
+    for item in sorted(d.watch_items(watch_id=watch["id"], limit=50),
+                       key=lambda i: i["state"] != "waiting" or i["clipto_state"] not in ("looking", "campaign")):
         if item["state"] == "waiting" and item["clipto_state"] == "looking":
             at = item["clipto_next_at"] if _not_yet(item["clipto_next_at"], now, AGAIN_S[-1]) else 0
             if (left := _rest(d, item, watch, item["clipto_note"], now, bridge)) > max(0.0, at - now):
