@@ -46,8 +46,9 @@ SEEN_S = 30.0
 HOLD_S = 25.0
 # How many changes the manifest's live block remembers.
 KEEP = 20
-# Retries of a structural change that met another edit (a conflict).
-TRIES = 3
+# Tries of a structural change that met another edit (a conflict). More than a
+# few: somebody typing a title in the editor makes one with every letter.
+TRIES = 8
 
 REFUSALS = ("export", "sheet", "drag", "conflict", "not_allowed", "path", "busy", "timeout", "failed")
 # The plain sentence for each refusal: t() keys in the app (ui/src/renderer).

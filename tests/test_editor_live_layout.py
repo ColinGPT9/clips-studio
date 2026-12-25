@@ -10,7 +10,7 @@ step each). Checked:
   live result is the file path's result (ids aside), and one undo gives the
   document back;
 - not shown: "not_live" (the file path then, so the pending layout stays);
-  a conflict re-plans; three conflicts become a refusal, and every refusal
+  a conflict re-plans; too many conflicts become a refusal, and every refusal
   drops the pending layout (the person is told to try again: it must not go
   in at the next open, black-box run 2 X2);
 - the manifest's live block follows an undo (reconcile), and the old video
@@ -214,16 +214,16 @@ def test_not_shown_is_not_live_and_keeps_the_pending_layout(made):
     assert relayout.has_pending(data, manifest["id"])
 
 
-def test_a_conflict_is_planned_again_and_three_become_a_refusal(made):
+def test_a_conflict_is_planned_again_and_too_many_become_a_refusal(made):
     data, manifest, row, project_dir, _ = made
     pid = manifest["id"]
     _prepare(data, manifest, row, {"crop": "letterbox"})
     editor = FakeEditor(kg._read(project_dir))
     bridge = FakeBridge(editor, pid)
-    editor.refuse = ["conflict", "conflict", "conflict"]
+    editor.refuse = ["conflict"] * live.TRIES
     with pytest.raises(live.Refused) as e:
         relayout.apply_live(data, pid, bridge=bridge)
-    assert e.value.code == "conflict" and bridge.calls == ["read", "apply"] * 3
+    assert e.value.code == "conflict" and bridge.calls == ["read", "apply"] * live.TRIES
     assert not relayout.has_pending(data, pid) and editor.undos == []
     # The person picks it again: made again, and in on the second try.
     _prepare(data, manifest, row, {"crop": "letterbox"})

@@ -71,7 +71,9 @@ export type ModelState =
   | { state: 'cloud'; model: string }
 
 export type LanguagesMessage =
-  | { kind: 'offer'; available: boolean }
+  /** tabs: the project's language tabs, timeline id to language code. The
+   *  editor saves such a tab as a video of its own, never over the clip. */
+  | { kind: 'offer'; available: boolean; tabs?: Record<string, string> }
   | {
       kind: 'options'
       re: number
@@ -83,6 +85,7 @@ export type LanguagesMessage =
       /** The remembered "Dub the voice" choice. */
       dub: boolean
       have: string[]
+      tabs?: Record<string, string>
       pending: string[]
       picked: string[]
       voices: Record<string, string>
@@ -196,7 +199,24 @@ export function sendOffer(): void {
   const id = s.shownId
   if (!id) return
   const project = s.project?.id === id ? s.project : null
-  void tell(id, { kind: 'offer', available: offerFor(project) })
+  void tellOffer(id, offerFor(project))
+}
+
+/** The project's language tabs as the editor takes them. */
+export function tabMap(tabs: { timeline: string; language: string }[]): Record<string, string> {
+  return Object.fromEntries(tabs.map((x) => [x.timeline, x.language]))
+}
+
+let offers = 0
+/** The offer with the project's language tabs: the editor asks for nothing
+ *  until its page is looked at, and has to know from the start which tabs
+ *  are languages (their Export is not the clip's Save). */
+async function tellOffer(projectId: string, available: boolean): Promise<void> {
+  const turn = ++offers
+  const found = available ? await editorApi.languages(projectId).catch(() => null) : null
+  // Another offer was made meanwhile: that one is what is true now.
+  if (turn !== offers) return
+  await tell(projectId, found ? { kind: 'offer', available, tabs: tabMap(found.tabs) } : { kind: 'offer', available })
 }
 
 // ---- a make under way, per project ------------------------------------------
@@ -317,6 +337,7 @@ async function answerOptions(projectId: string, re: number, params: Record<strin
       dubbing: list.dubbing_available,
       dub: remembered<boolean>(DUB, false, isBoolean),
       have: tabs.tabs.map((x) => x.language),
+      tabs: tabMap(tabs.tabs),
       pending: tabs.pending,
       picked: remembered<string[]>(REMEMBER, [], isCodes),
       voices: remembered<Record<string, string>>(VOICES, {}, isVoices),
@@ -487,7 +508,11 @@ async function answerMake(projectId: string, re: number, params: Record<string, 
   // A project no longer shown gets its tabs at its next open: the main
   // process keeps this and tells the editor then.
   if (failed) await tell(projectId, { kind: 'failed', text: failed, retry: true })
-  else await tell(projectId, { kind: 'done', added: body.languages, text: '' })
+  else {
+    // The new tabs first: they are languages from the moment they show.
+    await tellOffer(projectId, true)
+    await tell(projectId, { kind: 'done', added: body.languages, text: '' })
+  }
 }
 
 /** One ask from the editor's page, answered. */
