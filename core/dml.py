@@ -83,10 +83,16 @@ class _Turns:
         return self
 
     def __exit__(self, *_exc):
-        if self._depth == 1:
+        if self._depth > 1:
+            self._leave()
+            return False
+        while True:
             _free_dropped()
-        self._leave()
-        return False
+            self._leave()
+            # Let go of between those two lines: its owner found the turn
+            # taken and went on, and the next one may be a long time off.
+            if not _DROPPED or not self.try_enter():
+                return False
 
     def try_enter(self) -> bool:
         """Take the turn only if that needs no waiting at all."""
@@ -136,12 +142,16 @@ def turn() -> _Turns:
     return _TURN
 
 
-def drop(held) -> None:
-    """Let go of something that lives on the card (a session, its tensors).
-    Freed at once when the card is idle, else by whoever is using it, at the
-    end of their turn. Never waits, so a __del__ can call it."""
+def drop(held: list) -> None:
+    """Let go of what lives on the card (a session, tensors): a list that is
+    the only one to hold them. Freed at once when the card is idle, else by
+    whoever is using it, at the end of their turn. Never waits, so a __del__
+    can call it.
+
+    A list, because it is emptied in the turn. Handed over as they are, they
+    were freed by whoever let go last, and that could be the old owner, still
+    on its way out of here while another stage was already at work."""
     _DROPPED.append(held)
-    del held
     if _TURN.try_enter():
         _TURN.__exit__()
 
@@ -149,9 +159,10 @@ def drop(held) -> None:
 def _free_dropped() -> None:
     while True:
         try:
-            _DROPPED.popleft()
+            held = _DROPPED.popleft()
         except IndexError:
             return
+        held.clear()
 
 
 class Session:
@@ -176,7 +187,7 @@ class Session:
 
     def __del__(self):
         try:
-            drop(self.__dict__.pop("_real", None))
+            drop([self.__dict__.pop("_real", None)])
         except Exception:
             pass  # Python is closing down
 

@@ -141,7 +141,9 @@ class _CardCache(dict):
         try:
             from core import dml
 
-            dml.drop(list(self.values()))
+            held = list(self.values())
+            self.clear()  # `held` alone has them now, as drop() needs it
+            dml.drop(held)
         except Exception:
             pass  # Python is closing down
 

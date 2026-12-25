@@ -16,6 +16,7 @@ import sys
 import threading
 import time
 import types
+from collections import deque
 from pathlib import Path
 
 import pytest
@@ -26,15 +27,18 @@ ROOT = Path(__file__).resolve().parent.parent
 
 
 class Card:
-    """Counts who is on the card; `overlaps` lists every moment two were."""
+    """Counts who is on the card; `overlaps` lists every moment two were, and
+    `outside` every use, frees included, by somebody whose turn it wasn't."""
 
     def __init__(self):
-        self.overlaps, self.on_it, self.uses, self.fail = [], [], [], False
+        self.overlaps, self.on_it, self.uses, self.outside, self.fail = [], [], [], [], False
         self.mutex = threading.Lock()
 
     def use(self, what, seconds=0.002):
         me = threading.get_ident()
         with self.mutex:
+            if dml._TURN._owner != me:
+                self.outside.append(what)
             self.overlaps += [(what, other) for thread, other in self.on_it if thread != me]
             self.on_it.append((me, what))
             self.uses.append(what)
@@ -198,8 +202,78 @@ def test_no_stage_is_on_the_card_while_another_is(card, stage):
         pytest.importorskip("torch")
     together(stage, other_model, stage)
     gc.collect()
-    assert card.overlaps == []
+    assert card.overlaps == [] and card.outside == []
     assert any(use.startswith("run other") for use in card.uses) and len(set(card.uses)) > 4
+    assert not dml._DROPPED and dml._TURN._owner is None
+
+
+class _ATurnEndsRightHere(deque):
+    """What was let go of, with another stage's turn ending at the worst
+    moment: right after something was handed over, before drop() goes on."""
+
+    def append(self, held):
+        super().append(held)
+        together(lambda: dml._TURN.__enter__().__exit__())
+
+
+def _let_go_of_whispers_cache():
+    np = pytest.importorskip("numpy")
+    pytest.importorskip("faster_whisper")
+    from transcription.dml_whisper import OrtRunner
+
+    runner = OrtRunner(Path("whisper"), "dml", 0)
+    hidden = np.zeros((1, 1500, 8), np.float16)
+    _logits, cache, _cross = runner.first(np.array([[1]]), hidden)
+    del cache
+
+
+def _let_go_of_the_encoders_output():
+    np = pytest.importorskip("numpy")
+    pytest.importorskip("faster_whisper")
+    from transcription.dml_whisper import Encoded, OrtRunner
+
+    runner = OrtRunner(Path("whisper"), "dml", 0)
+    encoded = Encoded([np.zeros((1500, 8), np.float16)])
+    encoded.on_device = [runner.to_device(encoded.hidden[0][None])]
+    del encoded
+
+
+def _let_go_of_a_session():
+    session = dml.session("other.onnx", 0)
+    dml.session("newest.onnx", 0)       # the newest is never freed (dml._NEWEST)
+    del session
+
+
+@pytest.mark.parametrize("let_go", [_let_go_of_whispers_cache, _let_go_of_the_encoders_output, _let_go_of_a_session])
+def test_what_is_let_go_of_is_freed_in_a_turn_even_when_one_ends_just_then(card, monkeypatch, let_go):
+    """Freed by the wrong thread, a tensor ends the engine now and then: the
+    other stage took it from the list while its old owner still held it."""
+    monkeypatch.setattr(dml, "_DROPPED", _ATurnEndsRightHere())
+    let_go()
+    gc.collect()
+    assert any(use.startswith("free ") for use in card.uses)
+    assert card.outside == []
+    assert not dml._DROPPED and dml._TURN._owner is None
+
+
+def test_what_is_let_go_of_while_a_turn_ends_does_not_stay_on_the_card(card, monkeypatch):
+    """The holder has freed what there was and is about to leave; what comes
+    in between is freed by it too, not by whoever uses the card next."""
+    session = dml.session("other.onnx", 0)
+    dml.session("newest.onnx", 0)
+    leave = dml._Turns._leave
+    late = [session]
+    del session
+
+    def leaving(self):
+        if late and self._depth == 1:
+            together(late.pop)          # another thread lets go of it just now
+        leave(self)
+
+    monkeypatch.setattr(dml._Turns, "_leave", leaving)
+    with dml.turn():
+        pass
+    assert "free other.onnx" in card.uses and card.outside == []
     assert not dml._DROPPED and dml._TURN._owner is None
 
 
@@ -284,12 +358,12 @@ def test_letting_go_never_waits_and_the_holder_frees_it():
     thread = threading.Thread(target=holder, name="holder")
     thread.start()
     assert in_turn.wait(30)
-    dml.drop(Tensor())  # returns although the card is busy
+    dml.drop([Tensor()])  # returns although the card is busy
     assert freed == []
     leave.set()
     thread.join(30)
     assert freed == ["holder"]
-    dml.drop(Tensor())  # idle: at once, here
+    dml.drop([Tensor()])  # idle: at once, here
     assert freed == ["holder", threading.current_thread().name]
 
 
