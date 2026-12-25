@@ -442,7 +442,7 @@ def wrong_side(named: tuple[bool, list[tuple[float, float]]], a: float, b: float
     stays = inside if keep else b - a - inside
     # A second more than the part to cut goes through: the numbers of the cut
     # are the message's, while "les 6 dernieres secondes" was read as 5 here.
-    room = CUT_SLACK if keep else max(CUT_SLACK, min(1.0, inside / 4))
+    room = CUT_SLACK if keep else max(CUT_SLACK, min(1.0, inside / 4) + 0.05)       # one of 21.92 s is a hair more than 1
     return "" if stays <= room else "some" if b - a - stays > CUT_SLACK else "all"
 
 

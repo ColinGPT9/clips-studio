@@ -1365,6 +1365,8 @@ def test_a_time_that_was_read_wrong_is_the_models(desk):
     out, _ = chat([say(("cut_out", {"from": 14}))], edits.call, message="coupe les 6 dernieres secondes",
                   meant=lambda *a: (False, [(15, 20)]), gone=lambda *a: True)
     assert out["reply"].startswith("Cut out 14-20 s.") and pieces(screen) == [(0, 14)]
+    whole = 21.92           # where that second is 1.0000000000000018: it got the line, for "the last 5"
+    assert agent.wrong_side((False, [(whole - 5, whole)]), 15.92, whole) == ""
 
 
 @pytest.mark.parametrize("raw", [document, lambda: captioned()])
