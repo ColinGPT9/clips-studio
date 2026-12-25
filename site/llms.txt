@@ -53,6 +53,11 @@ themselves.
 - **Watches channels**: new videos on a YouTube, Twitch or Kick channel are
   spotted (YouTube's through its RSS feed) and clipped by themselves. So are
   the recordings OBS or Streamlabs save in a watched folder.
+- **Clipto Mining**: a switch on a watched channel, off until the user turns it
+  on. For every new video it finds the creator's paid clipping campaign on
+  Content Rewards, joins it, posts the clips through WoopSocial with an ad label
+  and puts each post's public link in. Clips Kitty takes no share; a campaign's
+  rules and payments stay between the user and the campaign.
 - **Takes requests in a sentence**: AI Chat, the panel beside every page, queues a
   video, takes what the clips should be about and how they should look, or clips a
   video the user attaches. On the PC it needs a Gemma 4 model (`gemma4:e4b`, or
