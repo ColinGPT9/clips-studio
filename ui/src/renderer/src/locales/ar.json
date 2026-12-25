@@ -87,7 +87,7 @@
   "Delete each watched video’s download once its clips are published": "حذف نسخة كل فيديو تمت مراقبته بعد نشر مقاطعه",
   "Keeps an always-on PC from filling its disk. The clips stay. Re-rendering one of those clips later needs the video downloaded again.": "يمنع امتلاء مساحة التخزين على جهاز يعمل باستمرار. تبقى المقاطع محفوظة، لكن إعادة إنشاء أحدها لاحقًا تتطلب تنزيل الفيديو مرة أخرى",
   "Keep watching when the window is closed": "متابعة المراقبة عند إغلاق النافذة",
-  "Closing the window leaves Clips Kitty running in the system tray. Quit it from the tray icon. Windows going to sleep still stops it.": "يؤدي إغلاق النافذة إلى إبقاء \u2066Clips Kitty\u2069 قيد التشغيل في شريط النظام. يمكنك إغلاقه من أيقونة شريط النظام. دخول \u2066Windows\u2069 في وضع السكون سيوقفه",
+  "Closing the window leaves Clips Kitty running in the system tray. Quit it from the tray icon. Closing a laptop's lid or choosing Sleep still stops it.": "يؤدي إغلاق النافذة إلى إبقاء \u2066Clips Kitty\u2069 قيد التشغيل في شريط النظام. يمكنك إغلاقه من أيقونة شريط النظام. إغلاق غطاء الكمبيوتر المحمول أو اختيار وضع السكون سيوقفه",
   "Add a channel": "إضافة قناة",
   "Add": "إضافة",
   "When it posts": "موعد النشر",

@@ -516,6 +516,8 @@ def view_item(d: StateDB, item, worker) -> dict:
             job = d.get_job(item["job_id"])
             out["details"] = ((job["error"] if job is not None else "") or "")[:500]
     out["status"] = status
+    if item["clipto_state"] in ("looking", "campaign"):
+        out["clipto"] = item["clipto_state"]
     if folders.is_folder(item):
         folders.view_recording(out, item, held=status == "queued" and item["job_id"] in worker.held_jobs(d))
     if status == "complete":

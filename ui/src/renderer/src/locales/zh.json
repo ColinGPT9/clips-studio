@@ -280,7 +280,7 @@
   "When the whole queue is done": "整个队列跑完时",
   "Add": "添加",
   "Add a channel": "添加频道",
-  "Closing the window leaves Clips Kitty running in the system tray. Quit it from the tray icon. Windows going to sleep still stops it.": "关闭窗口后 Clips Kitty 会继续在系统托盘里运行。要退出请从托盘图标操作。Windows 进入睡眠时它同样会停。",
+  "Closing the window leaves Clips Kitty running in the system tray. Quit it from the tray icon. Closing a laptop's lid or choosing Sleep still stops it.": "关闭窗口后 Clips Kitty 会继续在系统托盘里运行。要退出请从托盘图标操作。合上笔记本盖子或选择睡眠时它同样会停。",
   "Delete each watched video’s download once its clips are published": "每个被关注频道的视频，其片段发布后就删掉下载的文件",
   "From now on, each new video is queued, clipped and published on the schedule above, with nobody at the PC. Videos already on the channel are listed but not clipped. Per-platform settings and caption text open after you add it.": "从现在开始，每条新视频都会按上面的计划自动排队、剪片段并发布，不需要有人在电脑前。频道里已有的视频会列出来，但不会剪成片段。各平台的设置和字幕文案是在你添加之后打开的。",
   "Keep watching when the window is closed": "关闭窗口后仍继续关注",

@@ -261,6 +261,13 @@ def test_a_browser_that_cant_now_is_asked_again(desk, reason, note):
     desk.round(16 * 60)
     assert desk.item()["clipto_state"] == "looking" and desk.item()["clipto_note"] == note
     assert desk.sites.joins == [] and desk.jobs() == []
+    # The line names the campaign and has its page when the person could look at it there.
+    line = desk.run(lambda d: clipto.doing(d, d.get_watch(desk.watch), desk.now))
+    assert line["text"] == note and ("campaign" in line) == (note in (clipto.ROBOT, clipto.CHANGED))
+    if "campaign" in line:
+        assert line["campaign"] == "Moonpetal Clipping Campaign" and "/campaigns/" in line["address"]
+    row = desk.run(lambda d: automation.view_item(d, d.watch_items(watch_id=desk.watch)[0], None))
+    assert (row["status"], row["clipto"]) == ("waiting_for_queue", "looking")       # not "the queue is full"
     desk.browser.fail = {}
     desk.run(lambda d: d.set_clipto_signin("site", "ok"))
     desk.round(HOUR)

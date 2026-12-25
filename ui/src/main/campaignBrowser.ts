@@ -68,7 +68,7 @@ export type Answer = { ok: true; result: Record<string, unknown> } | { ok: false
 /** The longest each job may take, in seconds. */
 export const LIMITS: Readonly<Record<string, number>> = {
   try: 40,
-  sign_in: 30,
+  sign_in: 60,
   check_sign_in: 75,
   read: 75,
   join: 90,

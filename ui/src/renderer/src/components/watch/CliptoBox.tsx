@@ -85,8 +85,15 @@ export function SignIn({
 }: {
   status: CliptoStatus
   disabled?: boolean
-  onSignIn: () => void
+  onSignIn: () => Promise<void>
 }): JSX.Element {
+  // Its first start takes up to a minute on a busy PC: said, so the press doesn't look lost.
+  const [opening, setOpening] = useState(false)
+  const open = async (): Promise<void> => {
+    setOpening(true)
+    await onSignIn()
+    setOpening(false)
+  }
   // One half holds and the other doesn't: said, so a second round makes sense.
   const missing =
     status.signin.api === 'ok' && status.signin.site !== 'ok'
@@ -106,12 +113,14 @@ export function SignIn({
         <span className="text-accent">{t('Sign in in the window that opened, then close it.')}</span>
       ) : status.signed_in ? (
         <span className="text-success">{t('Signed in')}</span>
+      ) : opening ? (
+        <span className="text-accent">{t('Opening your browser. This can take a minute.')}</span>
       ) : (
         <>
-          <button className="btn-accent !px-2 !py-1 text-xs" disabled={disabled} onClick={onSignIn}>
+          <button className="btn-accent !px-2 !py-1 text-xs" disabled={disabled} onClick={() => void open()}>
             {status.signed_out ? t('Sign in again') : t('Sign in')}
           </button>
-          {missing && <span className="text-warn">{missing}</span>}
+          {(status.said || missing) && <span className="text-warn">{status.said ? t(status.said) : missing}</span>}
         </>
       )}
     </div>
@@ -144,9 +153,13 @@ export default function CliptoBox({
   now.current = status
   useDialogFocus(box, onClose)
 
+  // Beside everything else: Sign in can be pressed meanwhile, and the engine
+  // opens its window right after this. A start that only took too long is no
+  // problem of the PC's, and is tried again by "Sign in" and "Turn on".
   const check = async (): Promise<void> => {
-    const [tried, now] = [await clipto.tryBrowser(), await clipto.status()]
-    if (live.current) setStatus({ ...now, problem: tried.problem || now.problem })
+    await clipto.tryBrowser()
+    const { browser, problem } = await clipto.status()
+    if (live.current) setStatus((seen) => (seen && seen.browser === browser ? { ...seen, problem } : seen))
   }
 
   useEffect(() => {
@@ -235,14 +248,14 @@ export default function CliptoBox({
                 onChange={(b) =>
                   void act(async () => {
                     setStatus(await clipto.chooseBrowser(b))
-                    await check()
+                    void check().catch(() => undefined)
                   })
                 }
               />
               <SignIn
                 status={status}
                 disabled={busy || Boolean(status.problem)}
-                onSignIn={() => void act(async () => setStatus(await clipto.signIn()))}
+                onSignIn={() => act(async () => setStatus(await clipto.signIn()))}
               />
             </>
           )
