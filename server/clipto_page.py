@@ -47,6 +47,8 @@ WINDOW_LONGEST_S = 3600.0
 #: Where a channel can be watched, in the order a campaign's page is asked.
 WATCHABLE = ("youtube", "twitch", "kick")
 NEWEST = 20
+#: A person who types a name or adds a campaign isn't answered from an older list.
+NOW_S = 120.0
 
 _IN = ("awaiting_confirmation", "confirmed", "rejected")
 
@@ -71,6 +73,8 @@ class Page:
         self._starting = threading.Lock()       # one first start of a browser is enough: the other waits for it
         self._said = ""          # why the last sign-in didn't take
         self._window: threading.Thread | None = None
+        self._reading = threading.Lock()        # one letter's look at the lists serves the next letters
+        self._trouble: dict[tuple, tuple[float, str]] = {}
         self._unsure = False    # Vyro's page said neither yes nor no after the window
 
     def tell(self) -> None:
@@ -400,8 +404,9 @@ class Page:
 
     def search(self, d: StateDB, text: str) -> dict:
         """The open campaigns that fit what was typed. Reads the short lists
-        when they are over an hour old: the person opened the window for it."""
-        trouble = self._look.refresh(d, only=lookup.SHORT)
+        when they are over an hour old: the person opened the window for it.
+        Something was typed: over two minutes, as a campaign may be new."""
+        trouble = self._fresh(d, lookup.SHORT) if text.strip() else self._look.refresh(d, only=lookup.SHORT)
         known = [n for r in d.conn.execute("SELECT display_name, aliases FROM creators")
                  for n in (r["display_name"], *json_field(r["aliases"], []))]
         found = self._look.search(d, text.strip(), known=known)
@@ -411,6 +416,18 @@ class Page:
             one["reason"] = SIGN_IN_VYRO if no_vyro else rules.REASONS.get(one["reason"], "")
         site = sites.CONTENT_REWARDS if sites.CONTENT_REWARDS in sites.used(signin) else sites.VYRO
         return {"campaigns": found, "problem": sites.about(site, CANT_REACH) if trouble != "complete" and not found else ""}
+
+    def _fresh(self, d: StateDB, only: tuple) -> str:
+        """Bring these lists up to now. A site that can't be reached isn't
+        asked again at every letter: until then the lists there are answer."""
+        with self._reading:
+            at, trouble = self._trouble.get(only, (0.0, ""))
+            if 0 <= self._clock() - at < NOW_S:
+                return trouble
+            said = self._look.refresh(d, only=only, older=NOW_S)
+            if said != "complete":
+                self._trouble[only] = self._clock(), said
+            return said
 
     def pick(self, d: StateDB, campaign: str, watch_id: int | None = None) -> dict:
         """Keep a campaign for its creator's channel, before all others.
@@ -429,7 +446,13 @@ class Page:
             if sites.site_of(uuid) == sites.VYRO:
                 self._read_vyro(d, one)
             else:
-                self._look.read(one, self._look.reach_address(d, uuid))
+                address = self._look.reach_address(d, uuid)
+                try:
+                    self._look.read(one, address, fresh=True)
+                except lookup.Unreachable as e:
+                    if e.why == "gone":
+                        raise
+                    self._look.read(one, address)       # as it was within the hour
         except lookup.Unreachable as e:
             raise Refused("This campaign isn't open." if e.why == "gone"
                           else sites.about(sites.site_of(uuid), CANT_REACH)) from None
@@ -458,7 +481,7 @@ class Page:
         """A Vyro campaign's brief is only there for somebody signed in."""
         if d.clipto_signin().get("vyro") != "ok":
             raise Refused(SIGN_IN_VYRO)
-        self._look.refresh(d, only=("vyro",))
+        self._fresh(d, ("vyro",))
 
         def inside(uuid: str, name: str) -> dict:
             try:

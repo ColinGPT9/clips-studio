@@ -449,6 +449,52 @@ def test_a_typed_name_and_the_persons_own_creators_first(world):
         {k: v for k, v in c.items() if k != "name"} for c in shown["campaigns"]]}))
 
 
+def test_a_person_who_asks_gets_an_answer_from_now(world):
+    """A campaign that opened after the list was read an hour ago, by its name and by its link."""
+    _campaigns(world)
+    now = [time.time()]
+    world.clipto.look.now = lambda: now[0]
+    world.ask("GET", "/clipto/campaigns")
+    world.clipto.page(8765)._clock = lambda: now[0]
+    asked = lambda: [p for p in world.sites.asked("cr") if not p.startswith("/c/campaigns/")]       # noqa: E731
+    before = len(asked())
+    new = world.sites.add(campaign("Tidewalker Clips", description="Clips from https://www.twitch.tv/tidewalker"))
+    now[0] += 60
+    assert world.ask("GET", "/clipto/campaigns?q=tidewalker")["campaigns"] == [] and len(asked()) == before      # read a minute ago
+    now[0] += 90
+    assert world.ask("GET", "/clipto/campaigns")["campaigns"] and len(asked()) == before      # only opened: once an hour, as before
+    assert [c["name"] for c in world.ask("GET", "/clipto/campaigns?q=tidewalker")["campaigns"]] == ["Tidewalker Clips"]
+    again = len(asked())
+    assert again > before
+    for typed in ("tide", "tidew", "tidewalker cl"):
+        world.ask("GET", f"/clipto/campaigns?q={typed}")
+    assert len(asked()) == again                # not at every letter
+    # Its page was read before it opened, and is read again at the press.
+    link = f"{world.sites.cr_url}/c/campaigns/{new['uuid']}"
+    new["status"] = "paused"
+    assert world.ask("POST", "/clipto/campaigns/add", {"campaign": link}, status=409)
+    new["status"] = "active"
+    assert world.ask("POST", "/clipto/campaigns/add", {"campaign": link})["channel"] == {"platform": "twitch", "channel": "tidewalker"}
+
+
+def test_a_site_that_cant_be_reached_answers_from_the_list_there_is(world):
+    one, *_ = _campaigns(world)
+    now = [time.time()]
+    world.clipto.look.now = lambda: now[0]
+    link = f"{world.sites.cr_url}/c/campaigns/{one['uuid']}"
+    world.ask("GET", "/clipto/campaigns?q=moonp")
+    world.ask("POST", "/clipto/campaigns/add", {"campaign": link})
+    world.clipto.page(8765)._clock = lambda: now[0]
+    now[0] += 600
+    world.sites.down.update(dict.fromkeys(("/llms.txt", "/c/discover/clipping.md", "/reach", f"/c/campaigns/{one['uuid']}"), 0))
+    asked = len(world.sites.log)
+    for typed in ("moonp", "moonpet", "moonpetal"):
+        shown = world.ask("GET", f"/clipto/campaigns?q={typed}")
+        assert [c["name"] for c in shown["campaigns"]] == [ONE] and shown["problem"] == ""
+    assert len(world.sites.log) == asked + 3            # each list once more, not at every letter
+    assert world.ask("POST", "/clipto/campaigns/add", {"campaign": link})["name"] == ONE
+
+
 def test_the_lists_are_read_only_when_the_window_is_opened(world):
     watch = world.watch()
     world.ask("GET", f"/watches/{watch}/clipto")
