@@ -68,7 +68,6 @@ GAP_MARGIN = 2          # frames either side of an animation that are not read e
 CUT_DIFF = 12.0         # grey levels: a source frame changing this much from the one before,
 CUT_RATIO = 3.0         # and this many times the usual change near it, is a camera cut
 MAX_PAN = 0.30          # video/tracker.py max_pan_speed: the crop pans at most this share of the width a second
-UNTAGGED = "setparams=range=unknown:color_primaries=unknown:color_trc=unknown:colorspace=unknown"
 
 
 class NotPlain(Exception):
@@ -539,45 +538,37 @@ def crop_lines(keys: list, frames: int, *, src_w: int, crop_w: int, fps: str) ->
 
 
 def colour_steps(source: Path) -> str:
-    """What turns the source's pictures into the colours _render_tracked's
-    frames have when they reach FFmpeg: decoded to BGR with the source's own
-    colour matrix (video/encoding.sampled_frames), piped in as raw pictures
-    with no colour tags, and converted back with FFmpeg's default (BT.601),
-    untagged. For BT.709 video, the usual, one matrix change does the same
-    (measured: SSIM against the old base 0.9865 to 0.9900, against 0.9834 to
-    0.9897 by way of BGR, and a second faster); for untagged or BT.601 video
-    it is no change at all. Anything else (full range, more than 8 bits,
-    another matrix) goes by way of BGR, as the standard render does."""
-    from core.binaries import ffprobe
+    """What gives the source's pictures the colours of the standard render
+    (_render_tracked), which are the source's own, as HD video (BT.709) that
+    says so (video/colours.py). For HD video, the usual, that is only the
+    label: its pictures stay as they are. Small ones (BT.601) are changed to
+    BT.709. Anything else (full range, more than 8 bits, another matrix) goes
+    by way of BGR, as the standard render does."""
+    from video import colours as colour
 
-    try:
-        done = subprocess.run(
-            [ffprobe(), "-v", "error", "-select_streams", "v:0",
-             "-show_entries", "stream=pix_fmt,color_space,color_range", "-of", "json", str(source)],
-            capture_output=True, text=True, timeout=60, creationflags=_flags())
-        stream = (json.loads(done.stdout or "{}").get("streams") or [{}])[0]
-    except (OSError, ValueError, subprocess.SubprocessError):
-        stream = {}
-    space = str(stream.get("color_space") or "unknown")
-    if stream.get("pix_fmt") != "yuv420p" or str(stream.get("color_range") or "tv") not in ("tv", "unknown"):
-        return f"format=bgr24,{UNTAGGED}"
+    said = colour.said(source)
+    if said.get("pix_fmt") != "yuv420p" or str(said.get("color_range") or "tv") not in ("tv", "unknown"):
+        return colour.marked(source, "format=bgr24", colour.FROM_RGB)
+    space = colour.matrix(source)
     if space == "bt709":
-        return f"colormatrix=bt709:bt601,{UNTAGGED}"
-    if space in ("unknown", "bt470bg", "smpte170m"):
-        return UNTAGGED
-    return f"format=bgr24,{UNTAGGED}"
+        return colour.MARKED
+    if space == "bt601":
+        return f"scale=in_color_matrix=bt601:{colour.TO_VIDEO},format=yuv420p,{colour.MARKED}"
+    return colour.marked(source, "format=bgr24", colour.FROM_RGB)
 
 
 def filter_graph(layout: Layout, fps: str, first_x: int, script_name: str | None, vf_extra: str = "",
-                 colours: str = UNTAGGED) -> str:
+                 colours: str = "") -> str:
     """The source's window cropped where the script says and laid out as
     video/cropper._render_tracked lays out this layout, with its colours
-    (colour_steps) and the clip's colour filters (vf_extra, on the picture
-    only, as there). No script: the crop stays at first_x (a crop as wide as
-    the source, FL2 F1)."""
+    (colour_steps; HD video's when none are given) and the clip's colour
+    filters (vf_extra, on the picture only, as there). No script: the crop
+    stays at first_x (a crop as wide as the source, FL2 F1)."""
+    from video.colours import MARKED
+
     send = f"sendcmd=f={script_name}," if script_name else ""
     crop = (f"{send}crop@base=w={layout.crop_w}:h={layout.crop_h}:x={first_x}:y=0:exact=1,"
-            f"{colours}")
+            f"{colours or MARKED}")
     colour = f",{vf_extra}" if vf_extra else ""
     if layout.name == "full":
         return f"[0:v]{_source_filters(fps)},{crop},scale={OUT_W}:{OUT_H}:flags=lanczos,setsar=1{colour}[v]"
@@ -648,14 +639,16 @@ def full_frame(src_w: int, src_h: int) -> bool:
     return src_w * 16 >= src_h * 9 and crop_w >= src_w
 
 
-def live_graph(fps: str, src_w: int, src_h: int, vf_extra: str = "") -> str:
+def live_graph(fps: str, src_w: int, src_h: int, vf_extra: str = "", mark: str = "") -> str:
     """A Vertical Live clip's picture as core.pipeline makes it: the whole
     frame brought to 1080x1920 (modes.fit_filter: nothing for a 1080x1920
     source) and the clip's colour filters, at the clip's constant rate, the
-    source's own colours (cut_clip pipes nothing through Python)."""
+    source's own colours (cut_clip pipes nothing through Python). `mark` is
+    what cut_clip writes on a source that doesn't say which colours it uses
+    (video/colours.py)."""
     from core.modes import fit_filter
 
-    parts = [_source_filters(fps), fit_filter(src_w, src_h), vf_extra]
+    parts = [_source_filters(fps), mark, fit_filter(src_w, src_h), vf_extra]
     return f"[0:v]{','.join(p for p in parts if p)}[v]"
 
 
@@ -832,7 +825,9 @@ def make(row, opts: dict, config: dict, source: Path, clip_file: Path | None, wo
         work_dir.mkdir(parents=True, exist_ok=True)
         normalize = bool(opts.get("normalize_audio", True))
         if live:
-            graph = live_graph(fps, src["width"], src["height"], vf_extra)
+            from video.colours import kept, mark
+
+            graph = live_graph(fps, src["width"], src["height"], kept(source, vf_extra), mark(source))
             (work_dir / "framing.json").write_text(json.dumps({"layout": "live"}), encoding="utf-8")
         else:
             try:

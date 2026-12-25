@@ -22,6 +22,7 @@ from pathlib import Path
 
 from core.binaries import ffmpeg
 from gaming.layout import OUT_H, OUT_W, Element, Plan
+from video.colours import kept
 from video.encoding import audio_filter_args, final_movflags, video_encoder_args
 from video.fonts import subtitles_filter
 
@@ -91,7 +92,7 @@ def render(clip_path: Path, output_path: Path, p: Plan, ass_path: Path | None = 
         ffmpeg(), "-y",
         "-i", str(clip_path.resolve()),
         "-filter_complex", filter_graph(
-            p, vf_extra, subtitles_filter(ass_path).removeprefix("subtitles=") if ass_path is not None else None),
+            p, kept(clip_path, vf_extra), subtitles_filter(ass_path).removeprefix("subtitles=") if ass_path is not None else None),
         "-map", "[v]", "-map", "0:a:0?",
         *video_encoder_args(),
         "-c:a", "aac", "-b:a", "128k",

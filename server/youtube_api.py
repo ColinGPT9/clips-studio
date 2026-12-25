@@ -821,6 +821,7 @@ def install(app, *, config, db, data_dir, worker, publish_worker) -> None:
 
 def _extract_frame(source: Path, at: float, target: Path) -> None:
     from core.binaries import ffmpeg
+    from video.colours import still
 
     result = subprocess.run(
         [
@@ -829,7 +830,7 @@ def _extract_frame(source: Path, at: float, target: Path) -> None:
             "-frames:v", "1",
             # YouTube wants 16:9 and at least 1280 wide. A vertical Short
             # letterboxed into that is what Studio shows too.
-            "-vf", "scale=1280:-2",
+            "-vf", still(source, "scale=1280:-2"),
             "-q:v", "3",
             str(target),
         ],
