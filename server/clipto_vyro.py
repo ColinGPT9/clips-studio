@@ -211,7 +211,7 @@ class _Turn:
             if row["status_reason"] != cl.SIGN_IN:
                 links._say(d, row, cl.SIGN_IN, next_attempt_at=now + cl.SIGNED_OUT_S)
             elif float(row["next_attempt_at"] or 0) <= now:
-                links._apply(d, row, "give_up", status_reason=NO_SIGN_IN)
+                links._apply(d, row, "give_up", status_reason=MAYBE if row["error"] in ASK_FIRST else NO_SIGN_IN)
             return
         if row["status_reason"] == cl.SIGN_IN:
             links._say(d, row, "", next_attempt_at=now)
@@ -371,10 +371,11 @@ class _Turn:
         # of ours is in.
         whole = bool(said.get("complete")) and "" not in there and all(r["remote_id"] in there for r in rows if r["remote_id"]) \
             and (bool(there) or not any(r["sent_by"] == "app" and self._since(r) >= APART_S for r in rows))
+        empty = bool(said.get("complete")) and not there        # enough to say so, never to press
         for one in rows:
             key = cr.post_key(one["post_url"])
             self.links._each("read a link's review", lambda r, key=key: self._there(r, key, there[key]) if key in there
-                             else self._not_there(r, whole and bool(key)), [one], d)
+                             else self._not_there(r, whole and bool(key), empty and bool(key)), [one], d)
 
     def _set(self, row, **fields) -> None:
         self.d.set_submission(int(row["id"]), expect=(row["status"],), **fields)
@@ -406,7 +407,7 @@ class _Turn:
             if row["campaign_id"] in ours and row["status_reason"].startswith((FULL, FULL_OTHER)):
                 self._set(row, next_attempt_at=self.links.clock())
 
-    def _not_there(self, row, whole: bool) -> None:
+    def _not_there(self, row, whole: bool, empty: bool) -> None:
         links, now = self.links, self.links.clock()
         if row["status"] == "ready":
             if whole and self._since(row) >= APART_S:
@@ -415,7 +416,7 @@ class _Turn:
                 self._set(row, next_attempt_at=now + (3600 if self._since(row) >= APART_S else APART_S))
         elif row["status"] != "sending":
             fields = {"next_attempt_at": self._next(row)}
-            if whole and row["sent_by"] == "app" and not row["remote_id"] and self._since(row) >= APART_S:
+            if (whole or empty) and row["sent_by"] == "app" and not row["remote_id"] and self._since(row) >= APART_S:
                 if row["error"] == ONCE and row["status_reason"] != NOT_LISTED:
                     fields["status_reason"] = NOT_LISTED
                     links._tell({"type": "clipto"})

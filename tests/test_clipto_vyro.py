@@ -738,6 +738,17 @@ def test_a_sign_in_that_ends_after_a_long_wait(rig):
     assert (rig.row(url)["status"], rig.row(url)["status_reason"]) == ("failed", clipto_vyro.NO_SIGN_IN) and not rig.v.pressed
 
 
+def test_one_that_may_be_in_isnt_called_not_in_when_nobody_signs_in(rig):
+    """The form said no although it took the link, and its list was never read."""
+    url = rig.post(rig.on_vyro())
+    rig.v.said, rig.v.fail = {"state": "limit", "text": "Up to 5 posts every 24 hours."}, {"links": "offline"}
+    rig.look()
+    rig.db.set_clipto_signin("vyro", "ended")
+    rig.until(50 * 3600, every=1800)
+    assert (rig.row(url)["status"], rig.row(url)["status_reason"]) == ("failed", clipto_vyro.MAYBE)
+    assert rig.links_in(url) == len(rig.v.pressed) == 1
+
+
 def test_an_account_that_is_missing_after_a_long_wait(rig):
     url, subs = waited(rig)
     one = next(iter(rig.vyro.campaigns.values()))
@@ -847,6 +858,19 @@ def test_one_that_counts_as_in_but_isnt_in_the_list(rig):
     rig.until(6 * 3600, every=600)
     assert (rig.row(url)["status"], rig.row(url)["status_reason"]) == ("awaiting_confirmation", clipto_vyro.NOT_LISTED)
     assert len(rig.v.pressed) == 2
+
+
+def test_the_only_one_that_counts_as_in_and_the_list_is_empty(rig):
+    """Twice empty is enough to say so. It never leads to another press."""
+    url = rig.post(rig.on_vyro())
+    rig.look(3)
+    rig.vyro.posts[next(iter(rig.vyro.campaigns))].clear()
+    rig.until(2 * 3600, every=600)
+    assert not rig.row(url)["status_reason"]
+    rig.until(6 * 3600, every=600)
+    assert (rig.row(url)["status"], rig.row(url)["status_reason"]) == ("awaiting_confirmation", clipto_vyro.NOT_LISTED)
+    rig.until(3 * 86400, every=3600)
+    assert len(rig.v.pressed) == 1
 
 
 def test_one_reading_serves_every_link_of_a_campaign_and_how_often(rig):

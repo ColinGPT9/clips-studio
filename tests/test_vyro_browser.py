@@ -290,6 +290,37 @@ def test_a_link_goes_in_once(world, form, presses):
     assert [t["value"] for t in vyro.typed[typed:] if t["box"] == "text"] == [link]
 
 
+def test_a_join_that_takes_a_moment(world):
+    """Its button is grey until the site has it: the page isn't loaded again before that."""
+    _browser, _host, vyro = world
+    c = vyro.add(campaign("Joins slowly"))
+    vyro.join_takes = 3
+    try:
+        assert _job(world, "join", c) == {"ok": True, "result": {"joined": True, "already": False}} and vyro.joins.count(c["id"]) == 1
+    finally:
+        vyro.join_takes = 0
+
+
+def test_a_site_that_loads_whole_pages(world):
+    """Nobody has seen how Vyro changes its pages: each move may load a new one, which has nothing in it at first."""
+    _browser, _host, vyro = world
+    c = vyro.add(campaign("Loads whole pages", form=["page"], posts=["elsewhere"]))
+    vyro.whole = True
+    try:
+        assert _job(world, "join", c) == {"ok": True, "result": {"joined": True, "already": False}} and vyro.joins.count(c["id"]) == 1
+        # A toast goes with its page: then nobody saw it, and the list tells.
+        for answer, states in (("", ["in"]), ("toast", ["unknown", "in"])):
+            c["answer"] = answer
+            link, before = _link(), len(vyro.presses)
+            said = _job(world, "submit_page", c, url=link)
+            assert said["ok"] and said["result"]["state"] in states, said
+            assert _pressed(vyro, before).count("Submit") == 1 and len([s for s in vyro.submissions if s["url"] == link]) == 1
+            seen = _job(world, "links", c)
+            assert seen["ok"] and seen["result"]["complete"] and link in [p["url"] for p in seen["result"]["posts"]], seen
+    finally:
+        vyro.whole = False
+
+
 @pytest.mark.parametrize("form", ["file", "continue_file"])
 def test_the_clips_file_goes_in_only_when_it_is_asked_for(world, tmp_path, form):
     _browser, _host, vyro = world
@@ -370,7 +401,12 @@ def test_what_the_form_says_is_only_taken_when_it_is_plain(tmp_path):
         return json.loads(subprocess.run(["node", "-e", script], check=True, capture_output=True, text=True, encoding="utf-8").stdout)
 
     said = {**dict.fromkeys([*YESES, "Your post was submitted.", "Your link was added.", "Submitted"], "in"),
-            **dict.fromkeys([*UNSURE[:3], "Your post was added to drafts."], "unknown"),
+            **dict.fromkeys(("Post submitted to review queue", "Post submitted and is now under review.", "Clip submitted successfully!",
+                             "Your submission has been received by our team."), "in"),
+            **dict.fromkeys([*UNSURE[:3], "Your post was added to drafts.", "Your link is added below. Press Submit to finish."], "unknown"),
+            # Not about this link: somebody else's, an older one, a hint.
+            **dict.fromkeys(("New clip submitted by @starling", "Clip submitted 2 hours ago", "Video accepted formats: mp4.",
+                             "Your clip received 1,000 views!"), ""),
             **{PROBLEMS[k]: v for k, v in (("already", "already"), ("platform", "refused"), ("not_allowed", "refused"), ("profile", "refused"),
                ("blocker", "refused"), ("wrong_account", "account"), ("limit", "limit"), ("limit_new", "limit"), ("process", "again"),
                ("locked", "closed"))},
@@ -524,6 +560,17 @@ def test_a_video_in_the_brief_is_not_taken_for_a_post(world):
     vyro.show(c, link := _link())
     seen = _job(world, "links", c)["result"]
     assert seen["complete"] is True and [p["url"] for p in seen["posts"]] == [link]
+
+
+@pytest.mark.parametrize("states", [("Earning", "Not approved"), ("Pending", "Earning")])
+def test_one_link_twice_in_the_list_comes_back_with_both_answers(world, states):
+    _browser, _host, vyro = world
+    c, link = _joined(vyro), _link()
+    for state in states:
+        vyro.show(c, link, state)
+    seen = _job(world, "links", c)["result"]
+    words = {"Earning": "approved", "Pending": "waiting", "Not approved": "refused"}
+    assert seen["complete"] is True and {(p["url"], p["state"]) for p in seen["posts"]} == {(link, words[s]) for s in states}
 
 
 def test_an_empty_list_says_so_itself(world):
