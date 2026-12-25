@@ -191,6 +191,16 @@ def _of_campaign(item) -> bool:
     return "clipto_state" in item.keys() and item["clipto_state"] == "campaign"
 
 
+def made_again(d: StateDB, video_id: str) -> dict:
+    """What a job that makes a video's clips a second time carries over from
+    its first one: the campaign, while the new clips go to it too."""
+    if not video_id or not d.clipto_items("campaign"):
+        return {}
+    from server import clipto
+
+    return clipto.made_again(d, video_id)
+
+
 def _clipto_links_left(d: StateDB) -> bool:
     if not d.site_submissions("waiting_publication", "waiting_url", "ready", "sending"):
         return False

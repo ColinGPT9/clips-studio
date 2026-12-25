@@ -504,6 +504,52 @@ def test_the_same_stream_on_two_sites_goes_in_once(desk):
     assert clipto.TWIN in {desk.item(v)["clipto_note"] for v in ("v1", "y1")} and len(desk.jobs()) == 1
 
 
+# ---- its clips made a second time --------------------------------------------------------------------------------
+
+
+def test_clips_made_again_are_the_campaigns_for_as_long_as_they_go_to_it(desk):
+    """The new clips are posted for the campaign, so their job says it too, as the first one did."""
+    def again():
+        return desk.run(lambda d: automation.made_again(d, "v1"))
+
+    desk.sites.add(moonpetal())
+    desk.post()
+    assert again() == {}
+    desk.round(16 * 60)
+    desk.run(lambda d: d.set_campaign(desk.campaign()["id"], checked_at=1))     # its page can't be read yet
+    desk.work()
+    first = json.loads(desk.jobs()[0]["payload"])["clipto"]
+    assert desk.item()["publish_state"] == "" and again() == {"clipto": first}
+    assert desk.run(lambda d: automation.made_again(d, "another")) == {}
+    desk.round(60)
+    desk.round(60)
+    assert desk.item()["publish_state"] == "done" and len(desk.woop.posts) == 2 and again() == {}
+
+
+@pytest.mark.parametrize("why", ["ended", "off", "removed", "normal", "chosen"])
+def test_clips_made_again_that_do_not_go_to_a_campaign(desk, why):
+    desk.sites.add(moonpetal())
+    desk.post()
+    desk.round(16 * 60)
+    desk.run(lambda d: d.set_campaign(desk.campaign()["id"], checked_at=1))
+    desk.work()
+    item, campaign = desk.item(), desk.campaign()["id"]
+    if why == "ended":
+        desk.run(lambda d: d.set_campaign(campaign, ended_at="2026-12-24T00:00:00+00:00"))
+    elif why == "off":
+        desk.run(lambda d: clipto.switch_off(d, d.get_watch(desk.watch)))
+    elif why == "removed":
+        desk.run(lambda d: d.set_campaign(campaign, archived=1))
+    elif why == "normal":
+        desk.run(lambda d: d.set_watch_item(item["id"], clipto_state="normal"))
+    else:       # some are out already: what is left to send was chosen then, and stays that
+        desk.round(60)
+        desk.round(60)
+        desk.run(lambda d: d.set_watch_item(item["id"], publish_state="publishing"))
+        assert desk.item()["chosen_clips"]
+    assert desk.run(lambda d: automation.made_again(d, "v1")) == {}
+
+
 # ---- it ends early ------------------------------------------------------------------------------------------------
 
 
