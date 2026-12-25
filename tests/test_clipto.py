@@ -529,6 +529,23 @@ def test_over_late_with_post_normally(desk, mode, made):
     _normal_posts(desk, mode)
 
 
+@pytest.mark.parametrize("stop", [False, True])
+def test_turned_off_in_the_look_in_which_it_ends(desk, stop):
+    """"Post normally" is for as long as the switch is on."""
+    desk.set(clipto_without="normal")
+    desk.settings(mode="auto")
+    _clipping(desk)
+    desk.run(lambda d: d.set_campaign(desk.campaign()["id"], checked_at=1))
+    desk.work()
+    desk.run(lambda d: d.set_campaign(desk.campaign()["id"], ended_at="2026-12-24T00:00:00+00:00"))
+    desk.run(lambda d: clipto.switch_off(d, d.get_watch(desk.watch)))
+    if stop:
+        desk.run(lambda d: clipto.stop_these(d, d.get_watch(desk.watch)))
+    desk.until(30 * HOUR, every=HOUR)
+    assert desk.woop.posts == [] and desk.item()["clipto_state"] == "ended"
+    assert desk.run(lambda d: d.get_watch(desk.watch))["clipto_stopping"] == 0
+
+
 @pytest.mark.parametrize(("why", "without"), [("ended", "nothing"), ("off", "nothing"), ("off", "normal")])
 def test_over_while_clipping_is_never_posted(desk, why, without):
     desk.set(clipto_without=without)

@@ -99,14 +99,20 @@ class Page:
             return BLOCKED[browser]
         return "" if browser in there else NO_BROWSER
 
-    def status(self, d: StateDB, *, wait: float = 0.0) -> dict:
+    def status(self, d: StateDB, *, wait: float = 0.0, picked: str = "") -> dict:
         """What is the same for every channel. `wait`: right after the box
-        opened, how long the desktop app may take to say what it has."""
+        opened, how long the desktop app may take to say what it has.
+        `picked`: as it would be with the browser picked there, which isn't
+        the app's before the person is signed in in it."""
         if wait:
             self._bridge.wait_here(wait)
         seen = self._bridge.status()
-        browser, signin = self.browser(d, seen), d.clipto_signin()
-        if d.clipto_browser() not in ("", browser):
+        current, signin = self.browser(d, seen), d.clipto_signin()
+        browser = picked or current
+        if browser != current:
+            signin["site"] = ""
+            signin.pop("vyro", None)
+        elif d.clipto_browser() not in ("", browser):
             signin["site"] = ""         # it was the other browser's
             if "vyro" in signin:
                 signin["vyro"] = "ended"
@@ -139,10 +145,10 @@ class Page:
                 d.set_clipto_signin("vyro", "ended")
         return moved
 
-    def try_out(self, d: StateDB) -> str:
+    def try_out(self, d: StateDB, browser: str = "") -> str:
         """Start the browser once, without a window, on a page of the app's
         own: '' or why it can't be used. Once per browser while the app runs."""
-        browser = self.browser(d)
+        browser = browser or self.browser(d)
         problem = self._browser_problem(browser, self._bridge.status())
         if problem:
             return problem
@@ -170,19 +176,26 @@ class Page:
         with self._lock:
             return self._window is not None and self._window.is_alive()
 
-    def sign_in(self, d: StateDB, site: str = sites.CONTENT_REWARDS) -> None:
+    def sign_in(self, d: StateDB, site: str = sites.CONTENT_REWARDS, browser: str = "") -> None:
         """Open the sign-in window of a site. On Content Rewards at what is
         missing: the connection first, whose last page goes on to the site,
-        else the site alone."""
-        browser = self.browser(d)
+        else the site alone. `browser`: another one than the app's becomes the
+        app's once the person is signed in in it."""
+        browser = browser or self.browser(d)
         if problem := self._browser_problem(browser, self._bridge.status()):
             raise Refused(problem)
         if self._waiting():
             raise Refused("Close the sign-in window to go on.")
-        self._use(d, browser)
+        if browser == self.browser(d):
+            self._use(d, browser)
         where = {"address": cr.site_url()} if site == sites.CONTENT_REWARDS else {"site": site}
         if site == sites.CONTENT_REWARDS:
             self._said = ""
+            if d.clipto_signin()["api"] == "ok":        # does it still hold? Both are renewed in one go
+                try:
+                    cr.call(d, self._dir, self._http, "get_me", {}, now=self._clock())
+                except cr.ApiError:
+                    pass
         if site == sites.CONTENT_REWARDS and d.clipto_signin()["api"] != "ok":
             try:
                 where["address"] = cr.start_sign_in(self._dir, self._http, self._pending, port=self._port, now=self._clock())
@@ -196,11 +209,11 @@ class Page:
             raise Refused({"no_app": NEEDS_APP, "no_browser": NO_BROWSER, "blocked": BLOCKED_ALL,
                            "signin_open": "Close the sign-in window to go on."}.get(e.reason, NOT_STARTED)) from None
         with self._lock:
-            self._window = threading.Thread(target=self._until_closed, args=(site,), daemon=True, name="clipto-sign-in")
+            self._window = threading.Thread(target=self._until_closed, args=(site, browser), daemon=True, name="clipto-sign-in")
             self._window.start()
         self.tell()
 
-    def _until_closed(self, site: str) -> None:
+    def _until_closed(self, site: str, browser: str) -> None:
         """Wait until the person closed the window, then look at the site."""
         end = time.monotonic() + WINDOW_LONGEST_S
         # The desktop app says it with its next question, a moment after the job.
@@ -209,7 +222,7 @@ class Page:
             if time.monotonic() > end:
                 return
             self._sleep(WINDOW_EVERY_S)
-        self._check_site(site)
+        self._check_site(site, browser)
 
     def _check_sites(self) -> None:
         """Another browser was picked: whether it knows the person already."""
@@ -222,11 +235,11 @@ class Page:
         if vyro:
             self._check_site(sites.VYRO)
 
-    def _check_site(self, site: str) -> None:
+    def _check_site(self, site: str, picked: str = "") -> None:
         d, vyro = self._db(), site == sites.VYRO
         try:
             for _ in range(3):
-                browser = self.browser(d)
+                browser = picked or self.browser(d)
                 try:
                     with self._starting:
                         here = self._bridge.call("check_sign_in", browser, wait=120, **({"site": site} if vyro else {}))["signed_in"]
@@ -237,8 +250,13 @@ class Page:
                         return
                     self._sleep(5)
                     continue
-                if vyro:        # one that was there before has ended, and its links wait
+                if vyro:
                     self._unsure = False
+                if browser != self.browser(d):      # picked in the box: the app's only when it is signed in there
+                    if not here or not (vyro or d.clipto_signin()["api"] == "ok"):
+                        return
+                    self._use(d, browser)
+                if vyro:        # one that was there before has ended, and its links wait
                     d.set_clipto_signin("vyro", "ok" if here else "ended" if "vyro" in d.clipto_signin() else "")
                 else:
                     d.set_clipto_signin("site", "ok" if here else "")

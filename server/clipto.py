@@ -265,8 +265,8 @@ def normally(d: StateDB, item, watch, why: str) -> bool:
     """With "Post normally", clips that are ready too late for the campaign are
     like those of any other video of the channel: posted, asked about or left
     alone, as it is set up. Nothing of the campaign is in those posts, and no
-    link goes in."""
-    return watch is not None and watch["clipto_without"] == "normal" and d.move_clipto(
+    link goes in. Only while the switch is on: off, nothing new goes out."""
+    return watch is not None and watch["clipto"] == "on" and watch["clipto_without"] == "normal" and d.move_clipto(
         item["id"], "campaign", "normal", "queued", match={"publish_state": ("", "publishing")}, publish_state="",
         publish_retry_at=0, publish_attempts=0, publish_error="", chosen_clips="", clipto_note=why)
 
@@ -504,6 +504,12 @@ class Runner:
         if found is None:
             return
         if found.state == "later":
+            if found.late is not None and found.reason in ("robot_check", "resting", "changed"):
+                # The one it waits for is the one it names.
+                if (row := d.site_campaign(VYRO, found.late.uuid)) is None:
+                    self._keep(d, item, found.late)
+                else:
+                    d.move_clipto(item["id"], "looking", "looking", "waiting", clipto_campaign_id=row["id"])
             raise _Later(LOOKING if found.reason == "busy" else _BROWSER_SAYS.get(found.reason, UNREACHABLE), found.site)
         # One that was being joined, or was chosen for this video, is taken up again.
         fits = sorted(found.fits, key=lambda one: not self._begun(d, item, one))

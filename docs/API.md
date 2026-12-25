@@ -1772,11 +1772,13 @@ it holds.
   sentence to show beside it. `signed_in`: one site is enough. `signin` has Content Rewards' two halves, the
   site and the connection, and `vyro` once that was used. `said`: why the last sign-in there didn't take, as a
   sentence, else empty.
-  `wait` gives the desktop app up to 5 seconds to say what the PC has.
+  `wait` gives the desktop app up to 5 seconds to say what the PC has. `browser=msedge` answers as it would be
+  with that browser, which was only picked so far.
 - `PATCH /clipto/settings` `{"browser": "chrome" | "msedge"}`.
-- `POST /clipto/try`: starts that browser once without a window. `{problem}`, empty when it works.
-- `POST /clipto/sign-in` `{site?}`: opens the sign-in window of `content_rewards` (when left out, at the
-  half that is missing) or `vyro`.
+- `POST /clipto/try` `{browser?}`: starts that browser once without a window. `{problem}`, empty when it works.
+- `POST /clipto/sign-in` `{site?, browser?}`: opens the sign-in window of `content_rewards` (when left out, at
+  what is missing or has run out there) or `vyro`. Another `browser` than the one in use is used from the moment
+  the person is signed in in it.
   `GET /clipto/callback` is where that window comes back.
 - `GET /clipto/campaigns?q=`: open campaigns by name or link, the person's own creators first:
   `{campaigns: [{uuid, address, name, brand, platforms, pool, reason, site}], problem}`.
