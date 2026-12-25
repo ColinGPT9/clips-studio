@@ -12,7 +12,7 @@ from pathlib import Path
 
 from core.binaries import ffmpeg
 from video.colours import marked
-from video.encoding import LOUDNORM, final_movflags, video_encoder_args
+from video.encoding import LEVELLED, final_movflags, video_encoder_args
 from video.fonts import subtitles_filter
 from video_editor.audio import master_filter, mute_filter
 from video_editor.cuts import concat_graph
@@ -87,7 +87,7 @@ def apply_edits(
     # Voice chain: loudness (first, so fades still shape the end) + speed +
     # volume/mute + fades (final timeline).
     voice_label = "avoice" if with_music else "aout"
-    level = f"{LOUDNORM}," if (normalize and not edit.mute_all) else ""
+    level = f"{LEVELLED}," if (normalize and not edit.mute_all) else ""
     graph_parts.append(f"{audio_out}{level}{master_filter(edit)}[{voice_label}]")
 
     if with_music:

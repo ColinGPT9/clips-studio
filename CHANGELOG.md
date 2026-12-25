@@ -239,6 +239,10 @@ fixed were often broken in a way that only showed up on somebody else's machine.
 - **Clips with a look such as Warm or Golden Hour play on every phone.** In gaming and landscape clips,
   looks that shift the colours were saved in a picture format that many phones and apps can't play
   (4:4:4). They are saved like every other clip now.
+- **A clip's sound stays with its picture to the very end, and is saved cleaner.** Setting the loudness
+  left a tiny skip about three seconds before the end of every clip, and the last words came up to a
+  tenth of a second late. The sound is now also saved at 48 kHz, as the sites play it, not at 96: in
+  a file of the same size it stays closer to the original. Clips you already have stay as they are.
 - **A video processed again opens in the editor as its new clips look.** A clip made again with another
   layout (Gaming / Reaction, Podcast or Two people switched on or off) opened in the old one.
   A clip you had only looked at in the editor now opens as it is now, without a question. One you
@@ -260,6 +264,8 @@ fixed were often broken in a way that only showed up on somebody else's machine.
   with its defaults: its settings were shown nowhere. Press **Settings** beside it, on the Dashboard or on
   Watched channels. After installing one, the Marketplace now says where to find it: under Gaming / Reaction,
   not under Pipeline.
+- **Enter in the link box waits when something in the form still has to be put right.** The button waited
+  already; the Enter key sent the video anyway, without the setting that was marked in red.
 - **A watched channel or folder with Gaming / Reaction ticked says which layout it uses:** the one
   remembered for that creator, when there is one.
 - **A clip from the very end of a video opens in the editor as quickly as the others,** with its
