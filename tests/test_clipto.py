@@ -274,6 +274,18 @@ def test_a_browser_that_cant_now_is_asked_again(desk, reason, note):
     assert desk.item()["clipto_state"] == "campaign" and len(desk.sites.joins) == 1
 
 
+def test_one_the_person_joined_themselves_goes_on(desk):
+    """What the line says about a robot check: join it yourself."""
+    one = desk.sites.add(moonpetal())
+    desk.browser.fail = {"join": "robot_check"}
+    desk.post()
+    desk.round(16 * 60)
+    assert desk.item()["clipto_note"] == clipto.ROBOT and desk.sites.joins == []
+    desk.sites.joined.add(one["uuid"])
+    desk.round(HOUR)
+    assert desk.item()["clipto_state"] == "campaign" and desk.sites.joins == []
+
+
 def test_a_page_read_wrong_once_does_not_end_it(desk):
     """One "signed out" that wasn't true: found out without a person."""
     desk.sites.add(moonpetal())

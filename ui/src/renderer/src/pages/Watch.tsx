@@ -159,6 +159,7 @@ export default function Watch({
 
   // The tray option lives in the main process, which decides what closing
   // the window does. An older preload has no tray at all, so ask carefully.
+  // Turning Clipto Mining on turns it on too, so it is asked again then.
   useEffect(() => {
     const bridge = window.studio?.tray
     if (!bridge) return
@@ -166,7 +167,7 @@ export default function Watch({
       .get()
       .then((got) => setTray(got.keepInTray))
       .catch(() => setTray(null))
-  }, [])
+  }, [status?.clipto])
 
   const setKeepInTray = async (on: boolean): Promise<void> => {
     const bridge = window.studio?.tray
