@@ -178,6 +178,27 @@ def is_enabled(d: StateDB) -> bool:
     return d.get_flag(ENABLED_KEY, "0") == "1"
 
 
+def clipto_active(d: StateDB) -> bool:
+    """Whether Clipto Mining (server/clipto.py) has anything to do: a channel
+    with it on, or posts or links left. Two looks at the library; nothing of
+    it is imported while it was never used."""
+    return bool(d.conn.execute("SELECT 1 FROM watches WHERE clipto = 'on' OR clipto_stopping != 0 LIMIT 1").fetchone()) \
+        or _clipto_links_left(d)
+
+
+def _of_campaign(item) -> bool:
+    """Whether a video's clips go to a campaign (server/clipto.py)."""
+    return "clipto_state" in item.keys() and item["clipto_state"] == "campaign"
+
+
+def _clipto_links_left(d: StateDB) -> bool:
+    if not d.site_submissions("waiting_publication", "waiting_url", "ready", "sending"):
+        return False
+    from server import clipto
+
+    return clipto.links_left(d)
+
+
 def publish_settings(watch) -> PublishSettings:
     try:
         settings = PublishSettings(**json.loads(watch["publish"] or "{}"))
@@ -488,13 +509,15 @@ def view_item(d: StateDB, item, worker) -> dict:
         status = _JOB_STATES.get(job_status, "queued")
         if job_status == "queued":
             out["waiting_behind"] = queue.waiting_ahead(d, item["job_id"])
-            out["queue_paused"] = queue.is_paused(d)
+            out["queue_paused"] = queue.is_paused(d) and item["job_id"] not in queue.solo(d)
         elif job_status == "running":
             out["progress"] = worker.progress_snapshot(item["job_id"])
         elif job_status == "failed":
             job = d.get_job(item["job_id"])
             out["details"] = ((job["error"] if job is not None else "") or "")[:500]
     out["status"] = status
+    if item["clipto_state"] in ("looking", "campaign"):
+        out["clipto"] = item["clipto_state"]
     if folders.is_folder(item):
         folders.view_recording(out, item, held=status == "queued" and item["job_id"] in worker.held_jobs(d))
     if status == "complete":
@@ -533,6 +556,8 @@ def view_watch(d: StateDB, watch) -> dict:
         "next_poll_at": watch["next_poll_at"],
         "last_error": watch["last_error"],
         "counts": counts,
+        "clipto": watch["clipto"] == "on",
+        "clipto_stopping": bool(watch["clipto_stopping"]),
         "creator": creator_summary(d, watch),
     }
 
@@ -643,7 +668,9 @@ def approve_item(d, item, *, where='app'):
             elif request['answer'] != 'approve' or request['answered_where'] != 'discord':
                 return False
         if item['publish_state'] != 'publishing' or item['publish_retry_at']:
-            d._write("UPDATE watch_items SET publish_state='publishing',publish_error='',publish_retry_at=0,publish_attempts=0 WHERE id=?",
+            # One whose campaign is over goes out the channel's own way when a person asks for it.
+            d._write("UPDATE watch_items SET publish_state='publishing',publish_error='',publish_retry_at=0,publish_attempts=0,"
+                     "clipto_state=CASE clipto_state WHEN 'ended' THEN 'normal' ELSE clipto_state END WHERE id=?",
                      (item['id'],))
     return True
 
@@ -713,6 +740,8 @@ class ChannelWatcher(threading.Thread):
         self._activity_lock = threading.Lock()
         self._doing = ""
         self._published_seen: set[tuple] | None = None
+        # Clipto Mining's parts (server/clipto_api.py), once the engine has them.
+        self.clipto = None
         # Watched folders are looked at by a thread of their own
         # (server/folders.py, set by install): it starts and stops with this one.
         self.folders: folders.FolderWatcher | None = None
@@ -766,6 +795,8 @@ class ChannelWatcher(threading.Thread):
     def stop(self) -> None:
         self._stop.set()
         self._wake.set()
+        if self.clipto is not None:
+            self.clipto.stop()
         if self.folders is not None:
             self.folders.stop()
 
@@ -791,6 +822,10 @@ class ChannelWatcher(threading.Thread):
                     self._texts.apply(d, self, approve=approve_item, decline=decline_item)
                 except Exception:
                     print('Clip updates could not apply a reply.')
+            if clipto_active(d):
+                from server import clipto
+
+                clipto.tick(self, d)
             if not is_enabled(d):
                 # Watching is off, but a publish someone asked for, or one a
                 # restart interrupted, still goes out.
@@ -1053,6 +1088,8 @@ class ChannelWatcher(threading.Thread):
                 facts["published_at"] = found.published_at
             if getattr(found, "orientation", ""):
                 facts["orientation"] = found.orientation
+            if watch["clipto"] == "on" and getattr(found, "duration", 0):
+                facts["source_duration"] = found.duration   # tells the same stream on two sites
             state, reason = found.state, found.reason
             if (state == "ready" and getattr(found, "orientation", "") == "horizontal"
                     and watch_options(watch).get("vertical_live")):
@@ -1084,6 +1121,11 @@ class ChannelWatcher(threading.Thread):
                 continue
             if folders.is_folder(item) and not self.folders.may_queue(d, watch, item):
                 continue
+            if watch["clipto"] == "on" and not item["requested"] and not item["clipto_state"]:
+                d.move_clipto(item["id"], "", "looking", "waiting")
+                continue
+            if item["clipto_state"] in ("looking", "campaign"):
+                continue   # Clipto Mining decides how it goes on, and queues it (server/clipto.py)
             title = item["title"] or f"{watch['name'] or watch['channel_key']} video"
             payload = job_payload(watch, item["url"], "manual" if item["requested"] else "watch")
             if item["orientation"] == "horizontal":
@@ -1108,8 +1150,10 @@ class ChannelWatcher(threading.Thread):
                 break  # nothing else fits either
             self._tag_creator(d, watch, item["video_id"], title)
             # The watch is the user's go-ahead for its own videos, not for
-            # anything else they staged and have not started.
-            queue.start_if_alone(d, job_id)
+            # anything else they staged and have not started. Nor does it undo
+            # a Stop that is still under way.
+            if item["requested"] or not queue.stopping(d):
+                queue.start_if_alone(d, job_id)
             d.set_watch_item(item["id"], state="queued", job_id=job_id, reason="")
             self._say(f"Queued {_quoted(title)} for clipping", "queued", item["url"])
             queued_any = True
@@ -1147,7 +1191,7 @@ class ChannelWatcher(threading.Thread):
         for item in _queued(d):
             if item["publish_state"] not in ("", "publishing"):
                 continue
-            if item["publish_state"] == "" and not new:
+            if (item["publish_state"] == "" and not new) or item["clipto_state"] == "ended":
                 continue
             if item["publish_state"] == "publishing" and item["publish_retry_at"] > now:
                 continue  # waiting out a failed start before trying again
@@ -1162,12 +1206,14 @@ class ChannelWatcher(threading.Thread):
                     name, n = learned
                     self._say(f"Learned {n} new thing{'' if n == 1 else 's'} about {name} "
                               f"from {_quoted(item['title'])}", "learned")
-            mode = publish_settings(watch).mode
+            # A campaign's clips go out by themselves (server/clipto.py).
+            campaign = item["clipto_state"] == "campaign"
+            mode = "auto" if campaign else publish_settings(watch).mode
             # A plugin this job chose to rate or understand the moments didn't
             # run: the clips were made without it, so a person looks first.
             made = d.clips_for_video(item["video_id"])
             failed = (_steps_failed(d, item, watch)
-                      if made and item["publish_state"] == "" and mode in ("auto", "ask") else [])
+                      if made and item["publish_state"] == "" and mode in ("auto", "ask") and not campaign else [])
             names = ", ".join(failed)
             if failed and mode == "auto":
                 d.set_watch_item(
@@ -1179,7 +1225,7 @@ class ChannelWatcher(threading.Thread):
                           f"{names}, so they weren't posted automatically.", "done")
                 self._broadcaster.publish({"type": "automation"})
                 continue
-            away_from_desk = bool(self._texts is not None and self._texts.away(d))
+            away_from_desk = bool(self._texts is not None and not campaign and self._texts.away(d))
             if item["publish_state"] == "publishing" or (mode == "auto" and not away_from_desk):
                 self.publish(d, item, watch)
             else:
@@ -1203,6 +1249,10 @@ class ChannelWatcher(threading.Thread):
         # again keeps them meanwhile, and can't start while it's sending.
         ids = [r[0] for r in d.conn.execute("SELECT id FROM clips WHERE video_id = ?", (item["video_id"],))]
         with in_use.holding(ids), unfinished.during("upload", ids, after="sends_rest"):
+            if _of_campaign(item):
+                from server import clipto
+
+                return clipto.publish(self, d, item, watch)
             return self._publish(d, item, watch)
 
     def _publish(self, d: StateDB, item, watch) -> dict:
@@ -1229,11 +1279,11 @@ class ChannelWatcher(threading.Thread):
             d.set_watch_item(item["id"], publish_state="done", publish_error=error)
             return {}
         if not settings.platforms:
-            d.set_watch_item(item["id"], publish_state="ask",
+            d.set_watch_item(item["id"], **{"publish_state": "ask", **self._no_asking(item)},
                              publish_error="Choose where this channel's clips go.")
             return {}
         if self._publisher is None:
-            d.set_watch_item(item["id"], publish_state="ask",
+            d.set_watch_item(item["id"], **{"publish_state": "ask", **self._no_asking(item)},
                              publish_error="Publishing isn't available.")
             return {}
         keep = {} if chosen is not None else {"chosen_clips": json.dumps([list(_window(c)) for c in picked])}
@@ -1320,8 +1370,7 @@ class ChannelWatcher(threading.Thread):
 
     def _publish_now(self, d: StateDB, item, watch, settings, clip_ids) -> dict:
         accounts = self._accounts_for(d, watch, settings)
-        return self._publisher(
-            d,
+        args = dict(
             clip_ids=clip_ids,  # best first, so the daily budget goes to them
             platforms=list(settings.platforms),
             lead_hashtags=list(settings.hashtags),
@@ -1333,12 +1382,25 @@ class ChannelWatcher(threading.Thread):
             footer=render_footer(settings.footer, item, watch),
             **({"accounts": accounts} if accounts else {}),
         )
+        if _of_campaign(item):
+            from server import clipto
+
+            args = clipto.post_args(d, item, args)
+        return self._publisher(d, **args)
+
+    def _no_asking(self, item) -> dict:
+        """Nobody is asked about a campaign's clips: they are tried again later."""
+        if not _of_campaign(item):
+            return {}
+        from server import clipto
+
+        return clipto.hold(item, self._clock())
 
     def _publish_failed(self, d: StateDB, item, settings, e: Exception) -> dict:
         """A publish that did not start: try again later, or ask a person."""
         attempts = int(item["publish_attempts"] or 0)
         if (
-            settings.mode == "auto"
+            (settings.mode == "auto" or _of_campaign(item))
             and getattr(e, "retryable", False)
             and attempts < PUBLISH_START_ATTEMPTS
         ):
@@ -1354,8 +1416,8 @@ class ChannelWatcher(threading.Thread):
             return {}
         # Not set up, no account, a key refused, or out of tries: only a
         # person can fix these, so it waits in front of one.
-        d.set_watch_item(item["id"], publish_state="ask", publish_error=_short(e),
-                         publish_retry_at=0)
+        d.set_watch_item(item["id"], publish_error=_short(e),
+                         **{"publish_state": "ask", "publish_retry_at": 0, **self._no_asking(item)})
         self._say(f"Couldn't publish the clips of {_quoted(item['title'])}: {_short(e)}", "error")
         return {}
 
@@ -1365,6 +1427,10 @@ class ChannelWatcher(threading.Thread):
         """The item's watch if it is enabled and publishes automatically, else
         None. Only those retry: anywhere else a person is in the loop."""
         watch = d.get_watch(item["watch_id"])
+        if item["clipto_state"] in ("campaign", "ended"):
+            from server import clipto
+
+            return watch if watch is not None and watch["enabled"] and clipto.goes_on(d, item, watch) else None
         if watch is None or not watch["enabled"] or publish_settings(watch).mode != "auto":
             return None
         return watch
@@ -1385,7 +1451,12 @@ class ChannelWatcher(threading.Thread):
                 continue
             if queue.retry(d, item["job_id"]) is None:
                 continue
-            queue.start_if_alone(d, item["job_id"])
+            if item["requested"] or not queue.stopping(d):
+                queue.start_if_alone(d, item["job_id"])
+            if item["clipto_state"] == "campaign":
+                from server import clipto
+
+                clipto.again(d, item)
             d.set_watch_item(item["id"], retries=tries + 1, retry_at=0)
             self._say(f"Trying {_quoted(item['title'])} again (retry {tries + 1} of "
                       f"{len(PROCESS_RETRY_DELAYS)})", "retry")
@@ -1459,7 +1530,9 @@ class ChannelWatcher(threading.Thread):
         asked to. Clips, transcripts and the library entry stay; only the
         several-gigabyte source goes, which an always-on PC would otherwise
         pile up until the disk is full."""
-        if self._downloads is None or d.get_flag(DELETE_SOURCES_KEY, "0") != "1":
+        always = d.get_flag(DELETE_SOURCES_KEY, "0") == "1"
+        # A campaign's download goes once its posts are out, whatever that says.
+        if self._downloads is None or not (always or d.clipto_items("campaign", "ended")):
             return
         from core.paths import cached_source, discard
 
@@ -1470,6 +1543,13 @@ class ChannelWatcher(threading.Thread):
                 continue
             if _job_status(d, item) != "done":
                 continue
+            if not always:
+                if item["clipto_state"] not in ("campaign", "ended"):
+                    continue
+                from server import clipto
+
+                if not clipto.all_out(d, item):
+                    continue
             source = cached_source(self._downloads, item["video_id"])
             if source is None:
                 # Nothing on disk to free. Marked so the folder is not scanned
@@ -1631,6 +1711,8 @@ def install(
             # Watched folders, counted apart: each has its own On/Off.
             "folders": len(recording),
             "folders_watching": sum(1 for w in recording if w["enabled"]),
+            "clipto": any(w["clipto_stopping"] or (w["clipto"] == "on" and w["enabled"] and is_enabled(d)) for w in watches)
+            or _clipto_links_left(d),
             "presets": [{"id": key, **value} for key, value in PRESETS.items()],
         }
 
@@ -1870,6 +1952,8 @@ def install(
                 watcher.folders.clip_this(d, item)
                 return view_item(d, load_item(d, item_id), worker)
             found = feed.readiness(item["url"], 0)
+            if item["clipto_state"]:
+                d.set_watch_item(item_id, clipto_state="normal")   # the channel's own way from here on
             if found.state == "ready":
                 d.set_watch_item(item_id, state="waiting", reason="", requested=1)
             elif found.state == "not_yet":

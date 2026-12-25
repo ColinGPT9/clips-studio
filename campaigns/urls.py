@@ -193,7 +193,7 @@ def resolve(db, sub, *, now=None) -> Resolution:
     if provider == "youtube":
         res = _youtube(db, sub, now)
     else:
-        row = _provider_row(db, sub)
+        row = provider_row(db, sub)
         if row is not None:
             res = _from_provider_row(row, sub, now)
         elif not provider and sub.get("platform") == "youtube":
@@ -212,7 +212,7 @@ def _other_route(db, sub: dict, failed: Resolution, now) -> Resolution | None:
     if not since:
         return None
     if failed.provider == "youtube":
-        row = _provider_row(db, sub)
+        row = provider_row(db, sub)
         if row is None or row["state"] != "published" or _local_utc(row["updated_at"]) < since:
             return None
         return _from_provider_row(row, sub, now)
@@ -237,7 +237,7 @@ def _manual(sub: dict) -> Resolution:
                       account=account_from_url(sub["platform"], normalised))
 
 
-def _provider_row(db, sub: dict):
+def provider_row(db, sub: dict):
     """The clip's row for this platform, by id or by the post's window, the
     published one first, then the newest. No provider filter: a clip has one
     row per platform, and publishing it again through the other provider

@@ -15,6 +15,10 @@ from datetime import datetime, timezone
 from server import posts
 
 METHODS = ("discord_assisted", "discord_webhook", "website")
+#: How Clipto Mining puts a link in: through Content Rewards' connection for
+#: apps, or in the site's own form in the background browser. Never offered in
+#: the campaign form; server/clipto_links.py alone sends these.
+SITE_METHODS = ("content_rewards", "browser")
 
 # ---- where the secrets live ----------------------------------------------------------
 #

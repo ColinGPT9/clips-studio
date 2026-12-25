@@ -29,7 +29,7 @@ export function openEngineLog(dir: string, restart = false): number | null {
     }
     const fd = openSync(join(dir, 'engine.log'), 'a')
     try {
-      const what = restart ? 'restarted the engine once' : 'started the engine'
+      const what = restart ? 'restarted the engine' : 'started the engine'
       writeSync(fd, `\n--- ${new Date().toISOString()} Clips Kitty ${what} ---\n`)
     } catch {
       // Only a marker between runs; the log works without it.
@@ -83,4 +83,25 @@ export function shouldRestartEngine(exit: {
   // restart can't fix that; the page says what to do instead.
   if (exit.code === 78) return false
   return exit.ranMs >= 0 && exit.ranMs < EARLY_EXIT_MS
+}
+
+/** Seconds before each new start of an engine that stopped while channels are
+ *  watched. The last one repeats. */
+export const REVIVE_AFTER_S: readonly number[] = [5, 15, 60, 300, 900]
+/** An engine that ran this long was fine: the waits begin at the first again. */
+export const GOOD_RUN_MS = 10 * 60_000
+
+/** While channels are watched the PC may stand alone for days, so an engine
+ *  that stopped, whatever way, is started again: how many seconds from now, or
+ *  null when it isn't. `tries` is how often that was done since its last good
+ *  run. Not one this app stopped itself, nor one whose files are missing. */
+export function restartWait(exit: {
+  code: number | null
+  ranMs: number
+  tries: number
+  stopping: boolean
+  needed: boolean
+}): number | null {
+  if (exit.stopping || !exit.needed || exit.code === 78) return null
+  return REVIVE_AFTER_S[Math.min(exit.ranMs >= GOOD_RUN_MS ? 0 : exit.tries, REVIVE_AFTER_S.length - 1)]
 }

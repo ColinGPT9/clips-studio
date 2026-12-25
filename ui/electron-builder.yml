@@ -39,6 +39,9 @@ afterPack: build/afterPack.cjs
 files:
   - out/**/*
   - package.json
+  # Playwright's own windows (trace viewer, recorder, dashboard): never opened
+  # here, and full of other people's fonts and logos.
+  - "!node_modules/playwright-core/lib/vite/**"
 
 # Everything that is not JavaScript rides along here. asar would corrupt the
 # native DLLs in the backend, so these stay as plain files on disk.

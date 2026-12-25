@@ -132,7 +132,7 @@ def test_the_page_sends_every_word_through_t():
 
 _LOADER = """
 const fakes = new Set(['electron', 'node:child_process', './updater', './editor', './storageMove', './mediaPermissions',
-  './engineLog', './stalePartials', './pickerFolders', './storageLocation'])
+  './engineLog', './stalePartials', './pickerFolders', './storageLocation', './campaignBrowser'])
 export async function resolve(name, context, next) {
   if (fakes.has(name)) return { url: 'fake:' + name, shortCircuit: true }
   if (name.startsWith('./') && !name.endsWith('.ts')) return next(name + '.ts', context)
@@ -185,22 +185,25 @@ const dialog = {
     return { response: s.answer ?? 0 }
   }, showErrorBox() {} }
 const none = () => undefined
+let startChildren = none
 let tray = null
 class Tray extends EventEmitter { constructor() { super(); tray = this } setToolTip() {} setContextMenu(m) { this.menu = m } destroy() { tray = null } }
 class Notification { static isSupported() { return false } }
 globalThis.fakes = {
   electron: { app, BrowserWindow: FakeWindow, Menu: { buildFromTemplate: (m) => m }, Notification, Tray, clipboard: {}, dialog,
     ipcMain: { handle: (name, fn) => { handlers[name] = fn }, on: none }, nativeImage: { createEmpty: () => ({}) },
-    session: { defaultSession: {} }, shell: {} },
+    powerSaveBlocker: { start: () => 1, stop: none }, session: { defaultSession: {} }, shell: {} },
   'node:child_process': { execFileSync: none, spawn: () => new EventEmitter() },
   './updater': { isInstallingUpdate: () => s.updating === true, setupUpdater: none },
   './editor': { closeEditor: async () => { log.push('editor closed') }, editorExporting: async () => !!s.exporting,
     editorExportNow: async () => s.exporting ? { title: '', save: false, ...s.exporting } : null,
     editorRunning: () => s.exporting !== undefined, setupEditor: none, watchEditorWindow: none },
   './storageMove': { currentFolder: none, editorData: none, isMoving: () => s.moving === true, localAppData: () => DIR,
-    setupStorageMove: none, startAtLaunch: none, storageProblem: () => null },
+    setupStorageMove: (d) => { startChildren = d.startChildren }, startAtLaunch: () => startChildren(), storageProblem: () => null },
   './mediaPermissions': { setupMediaPermissions: none },
-  './engineLog': { noteEngineLog: none, noteOllamaLog: none, openEngineLog: () => null, shouldRestartEngine: () => false },
+  './engineLog': { GOOD_RUN_MS: 600000, noteEngineLog: none, noteOllamaLog: none, openEngineLog: () => null,
+    restartWait: () => null, shouldRestartEngine: () => false },
+  './campaignBrowser': { closeCampaignBrowser: async () => { log.push('browser closed') }, setupCampaignBrowser: (d) => { if (s.busy) d.heard({ clipto: true }) } },
   './stalePartials': { dropStalePartials: none },
   './pickerFolders': { lastFolder: none, rememberFolder: none },
   './storageLocation': { modelsFolder: () => DIR, STORAGE_EXIT_CODE: 78 }
@@ -211,6 +214,7 @@ const asked = []
 globalThis.fetch = async (url, options) => {
   const path = new URL(url).pathname
   asked.push(path)
+  if (path === '/automation' && s.busy) throw new Error('timeout')
   if (path === '/automation') return { ok: true, json: async () => ({ enabled: s.watching === true, watching: 1, folders_watching: s.folders ?? 0 }) }
   if (path !== '/unfinished') return { ok: false }
   if (s.engine === 'down') throw new TypeError('fetch failed')
@@ -221,7 +225,7 @@ globalThis.fetch = async (url, options) => {
   return { ok: true, json: async () => ({ items: s.items ?? [] }) }
 }
 globalThis.__dirname = DIR
-process.env.BACKEND_EXTERNAL = '1'
+if (!s.busy) process.env.BACKEND_EXTERNAL = '1'
 await import(INDEX)
 await tick(50)
 if (s.words) handlers['closing:words']({}, s.words)
@@ -260,7 +264,7 @@ def test_a_running_video_asks_and_keep_going_is_the_default(tmp_path):
 
 def test_close_anyway_closes(tmp_path):
     got = _close(tmp_path, items=[VIDEO], answer=1)
-    assert got["log"] == ["box", "editor closed", "left"]
+    assert got["log"] == ["box", "editor closed", "browser closed", "left"]
 
 
 def test_nothing_running_closes_without_a_question(tmp_path):
@@ -323,6 +327,11 @@ def test_an_update_shutdown_and_a_move_behave_as_before(tmp_path):
 def test_a_window_that_only_hides_in_the_tray_asks_nothing(tmp_path):
     got = _close(tmp_path, items=[VIDEO], keepInTray=True, watching=True)
     assert got["boxes"] == [] and not got["left"] and not got["shown"] and "/unfinished" not in got["asked"]
+
+
+def test_an_engine_too_busy_to_answer_still_keeps_the_app_in_the_tray(tmp_path):
+    got = _close(tmp_path, busy=True, keepInTray=True)
+    assert not got["left"] and not got["shown"]
 
 
 def test_a_watched_folder_alone_keeps_the_app_in_the_tray(tmp_path):

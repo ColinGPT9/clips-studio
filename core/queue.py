@@ -31,6 +31,8 @@ import json
 from statistics import median
 
 PAUSED_KEY = "queue_paused"
+# The jobs that run although the queue is stopped (allow_solo): JSON, their ids.
+SOLO_KEY = "queue_solo"
 
 # How many videos may be waiting or running at once.
 #
@@ -70,8 +72,11 @@ def set_paused(db, paused: bool) -> None:
     """Stopping prevents the queue from CLAIMING new work; it never interrupts
     the video already running. Killing a job halfway would throw away an hour of
     GPU time for no reason — the user can cancel that one explicitly if they
-    mean to. Stopping never deletes anything, and survives a restart."""
+    mean to. Stopping never deletes anything, and survives a restart. It
+    stops everything, the jobs that were allowed on their own included."""
     db.set_flag(PAUSED_KEY, "1" if paused else "0")
+    if paused and db.get_flag(SOLO_KEY):
+        db.set_flag(SOLO_KEY, "")
 
 
 # ---- enqueue --------------------------------------------------------------
@@ -91,7 +96,7 @@ def enqueue(db, type_: str, payload: dict, video_id: str = "", title: str = "") 
     return db.add_job(type_, json.dumps(payload), video_id=video_id, title=title)
 
 
-def enqueue_once(db, video_id: str, payload: dict, title: str = "") -> tuple[str, int]:
+def enqueue_once(db, video_id: str, payload: dict, title: str = "", *, extra: int = 0) -> tuple[str, int]:
     """Queue a video that nobody pasted, unless that would repeat work.
 
     For callers that find videos on their own (a streamer tool handing over a
@@ -102,6 +107,8 @@ def enqueue_once(db, video_id: str, payload: dict, title: str = "") -> tuple[str
       "existing"  already waiting or running; that job's id
       "full"      the queue is at MAX_ACTIVE; job_id is 0, try again later
       "queued"    a new job was added
+
+    `extra`: how many places above MAX_ACTIVE it may take.
 
     Starting the queue is left to the caller, which knows whose go-ahead it has.
 
@@ -115,7 +122,7 @@ def enqueue_once(db, video_id: str, payload: dict, title: str = "") -> tuple[str
     existing = duplicate_of(db, video_id)
     if existing is not None:
         return "existing", existing
-    if capacity(db) <= 0:
+    if active_count(db) >= MAX_ACTIVE + extra:
         return "full", 0
     return "queued", enqueue(db, "process", payload, video_id=video_id, title=title)
 
@@ -143,6 +150,16 @@ def waiting_ahead(db, job_id: int) -> int:
     return ahead
 
 
+def stopping(db) -> bool:
+    """Stop was pressed while a video runs, and that one isn't done yet. One
+    that runs on its own in a stopped queue (allow_solo) doesn't count."""
+    if not is_paused(db):
+        return False
+    alone = json.loads(db.get_flag(SOLO_KEY) or "[]")
+    running = db.conn.execute("SELECT id FROM jobs WHERE status = 'running' AND type = 'process'").fetchall()
+    return any(r["id"] not in alone for r in running)
+
+
 def start_if_alone(db, job_id: int) -> bool:
     """Start the queue for this one job, but never for anyone else's.
 
@@ -157,6 +174,25 @@ def start_if_alone(db, job_id: int) -> bool:
         return False
     set_paused(db, False)
     return True
+
+
+def solo(db) -> tuple[int, ...]:
+    """The waiting jobs that run although the queue is stopped."""
+    if not (kept := db.get_flag(SOLO_KEY)):
+        return ()
+    waiting = {r["id"] for r in db.queued_jobs()}
+    return tuple(i for i in json.loads(kept) if i in waiting)
+
+
+def allow_solo(db, job_id: int) -> None:
+    """Let this one job run although the queue is stopped and other videos
+    wait in it. For a watched channel with Clipto Mining on, which works with
+    nobody at the PC: videos somebody added and never started must not hold it
+    up, and are not started by it either. Stop takes it back (set_paused)."""
+    kept = json.loads(db.get_flag(SOLO_KEY) or "[]")
+    # One that runs now stays: after a crash it waits again.
+    live = [i for i in kept if i != job_id and (r := db.get_job(i)) is not None and r["status"] in LIVE]
+    db.set_flag(SOLO_KEY, json.dumps([*live, job_id]))
 
 
 # ---- ordering -------------------------------------------------------------

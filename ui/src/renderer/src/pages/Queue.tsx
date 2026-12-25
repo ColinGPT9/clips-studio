@@ -33,6 +33,7 @@ export default function Queue({
   // read the same fraction rather than each folding events their own way.
   const [live, setLive] = useState(progressStore.current)
   const [now, setNow] = useState(Date.now())
+  const [mining, setMining] = useState(false)     // Clipto Mining works on a channel
   const inFlight = useRef(false)
 
   const refresh = useCallback(async (): Promise<void> => {
@@ -50,6 +51,10 @@ export default function Queue({
 
   useEffect(() => {
     void refresh()
+    api
+      .automation()
+      .then((a) => setMining(Boolean(a.clipto)))
+      .catch(() => undefined)
   }, [refresh])
 
   useEvents((e: StudioEvent) => {
@@ -227,7 +232,10 @@ export default function Queue({
                 className="btn-ghost"
                 disabled={busy}
                 onClick={() => act(api.pauseQueue)}
-                title={t('Finish the current video, then stop. The queue is kept.')}
+                title={
+                  t('Finish the current video, then stop. The queue is kept.') +
+                  (mining ? ` ${t("With Clipto Mining on, a campaign's next new video still runs by itself.")}` : '')
+                }
               >
                 ⏹ {t('Stop queue')}
               </button>

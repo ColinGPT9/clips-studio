@@ -17,6 +17,7 @@ message already arrived.
 
 import json
 import sqlite3
+import uuid
 from datetime import datetime, timedelta
 
 from campaigns import eligibility, formatter, statemachine, urls, views
@@ -34,6 +35,7 @@ from campaigns.model import (
     SEND_SPACING_SECONDS,
     SENDING_STALE_SECONDS,
     SENDS_PER_PASS,
+    SITE_METHODS,
     STALE_DAYS,
     TEMPLATE_MAX,
     UNKNOWN,
@@ -58,6 +60,8 @@ MODES = ("after_publish", "now", "review", "later")
 ORIGINS = ("editor", "later", "publish_all")
 PROVIDERS = ("", "woopsocial", "upload_post", "youtube", "manual")
 PROVIDER_LABELS = {"woopsocial": "WoopSocial", "upload_post": "Upload-Post", "youtube": "YouTube"}
+NO_LINK = "The post has had no public link for a day"
+NEVER_OUT = "The post wasn't seen live 14 days after its time"
 #: Statuses an explicit re-attach (or a move) starts again.
 REOPENABLE = ("cancelled", "expired", "failed")
 #: Statuses a row can be edited (or moved) in.
@@ -80,6 +84,12 @@ SENT_IT = "Posted in Discord. This doesn't mean the campaign accepted it."
 # ---- evaluation (DESIGN §5.3) -----------------------------------------------------------
 
 def _duplicate(db, row: dict, url: str):
+    """Another row that already holds the link: in the same campaign, and for
+    a campaign site in any of its campaigns (one post, one campaign)."""
+    if row.get("method") in SITE_METHODS:
+        taken = db.site_submission_with_url(url, exclude_id=int(row["id"]))
+        if taken is not None:
+            return taken
     return db.active_submission_with_url(int(row["campaign_id"]), url, exclude_id=int(row["id"]))
 
 
@@ -205,6 +215,12 @@ def _outcome(verdict: str, checks, row: dict, method: str, seconds: float) -> tu
 
     if verdict == "expired":
         return "expired", "The campaign's deadline passed", {}
+    if method in SITE_METHODS:
+        if verdict == "failed":
+            return "failed", said((FAIL,)), {}
+        # The key is there from the first moment the link is, so a send cut
+        # off anywhere can be asked about again with the same one.
+        return "ready", "", {"next_attempt_at": seconds, "submit_key": row.get("submit_key") or str(uuid.uuid4())}
     if verdict == "review":
         held_up = said((FAIL,)) or (said((UNKNOWN,)) if method == "discord_webhook" else "")
         return "review", held_up or "Check it before it is submitted", {}
@@ -274,6 +290,15 @@ def campaign_refusal(campaign, *, platform: str, scheduled_for: str = "", now) -
 
 def clip_title(clip) -> str:
     return str(cell(clip, "title", "") or cell(clip, "hook", "") or "")
+
+
+def row_method(campaign) -> str:
+    """How a new submission to `campaign` goes. One found on a campaign site
+    is never the user's to do by hand."""
+    method = str(cell(campaign, "method", "") or "")
+    if str(cell(campaign, "site", "") or "") and method not in SITE_METHODS:
+        return SITE_METHODS[0]
+    return method
 
 
 def _identity(db, clip_id: int, platform: str) -> dict | None:
@@ -513,7 +538,8 @@ def attach_for_watch(db, *, watch, item, campaign_ids, job_payload: dict | None 
     the clip_publishes rows of the item's video still alive (queued,
     processing, published, sending), limited to the item's chosen clips when
     it has them. A platform that was skipped or refused has no such row and
-    so gets no submission. Each campaign must be on, not archived, take the
+    so gets no submission. A campaign found on a site takes only the posts
+    made for it (Clipto Mining), never one made by hand. Each campaign must be on, not archived, take the
     platform, have a deadline that holds for the post's time, and route the
     clip (a filter that is set never matches a clip whose source is
     unknown). Rows start with no hold and the campaign's Review first.
@@ -525,26 +551,7 @@ def attach_for_watch(db, *, watch, item, campaign_ids, job_payload: dict | None 
     if not video_id:
         return 0
     moment = posts.as_utc(now)
-    rows = db.conn.execute(
-        f"SELECT * FROM clip_publishes WHERE video_id = ? AND state IN ({','.join('?' * len(ALIVE))}) "
-        "ORDER BY clip_id, platform",
-        (video_id, *ALIVE),
-    ).fetchall()
-    windows = set()
-    for window in json_field(cell(item, "chosen_clips", ""), []):
-        try:
-            windows.add((round(float(window[0]), 2), round(float(window[1]), 2)))
-        except (IndexError, KeyError, TypeError, ValueError):
-            continue
-    picked = []
-    for row in rows:
-        clip = db.get_clip(int(row["clip_id"]))
-        if windows:
-            posted = (round(float(row["start_s"]), 2), round(float(row["end_s"]), 2))
-            current = (round(float(clip["start_s"]), 2), round(float(clip["end_s"]), 2)) if clip else None
-            if posted not in windows and current not in windows:
-                continue
-        picked.append((row, clip))
+    picked = watch_posts(db, item, ALIVE)
 
     created = 0
     ref = f"watch:{int(cell(watch, 'id', 0))}/item:{int(cell(item, 'id', 0))}"
@@ -554,7 +561,7 @@ def attach_for_watch(db, *, watch, item, campaign_ids, job_payload: dict | None 
         for row, clip in picked:
             if row["platform"] not in PLATFORMS or campaign_refusal(
                     campaign, platform=row["platform"], scheduled_for=str(cell(row, "scheduled_for", "") or ""),
-                    now=moment):
+                    now=moment) or (campaign["site"] and row["campaign_id"] != cid):
                 continue
             if routed:
                 source = eligibility.clip_source(db, video_id=video_id, start_s=row["start_s"],
@@ -566,10 +573,52 @@ def attach_for_watch(db, *, watch, item, campaign_ids, job_payload: dict | None 
                 cid, video_id, row["start_s"], row["end_s"], row["platform"], clip_id=int(row["clip_id"]),
                 clip_title=clip_title(clip) if clip is not None else "", provider=row["provider"] or "",
                 origin="watch", origin_ref=ref, hold=0, review_first=int(campaign["review_first"] or 0),
-                method=campaign["method"], destination_id=int(campaign["destination_id"] or 0),
+                method=row_method(campaign), destination_id=int(campaign["destination_id"] or 0),
             )
             created += made is not None
     return created
+
+
+def chosen_windows(item) -> set[tuple[float, float]]:
+    """The windows of the clips an item chose to post, or none."""
+    windows = set()
+    for window in json_field(cell(item, "chosen_clips", ""), []):
+        try:
+            windows.add((round(float(window[0]), 2), round(float(window[1]), 2)))
+        except (IndexError, KeyError, TypeError, ValueError):
+            continue
+    return windows
+
+
+def watch_posts(db, item, states) -> list[tuple]:
+    """(post, clip) for the posts of an item's video that are in `states`,
+    limited to the item's chosen clips when it has them. The clip is None
+    once it is deleted."""
+    rows = db.conn.execute(
+        f"SELECT * FROM clip_publishes WHERE video_id = ? AND video_id != '' "
+        f"AND state IN ({','.join('?' * len(states))}) ORDER BY clip_id, platform",
+        (str(cell(item, "video_id", "") or ""), *states),
+    ).fetchall()
+    windows = chosen_windows(item)
+    picked = []
+    for row in rows:
+        clip = db.get_clip(int(row["clip_id"]))
+        if windows:
+            posted = (round(float(row["start_s"]), 2), round(float(row["end_s"]), 2))
+            current = (round(float(clip["start_s"]), 2), round(float(clip["end_s"]), 2)) if clip else None
+            if posted not in windows and current not in windows:
+                continue
+        picked.append((row, clip))
+    return picked
+
+
+def campaign_posts(db, item, states) -> list:
+    """The posts Clipto Mining made for the campaign of an item's video."""
+    return db.conn.execute(
+        f"SELECT * FROM clip_publishes WHERE video_id = ? AND campaign_id = ? AND campaign_id != 0 "
+        f"AND state IN ({','.join('?' * len(states))}) ORDER BY clip_id, platform",
+        (item["video_id"], item["clipto_campaign_id"], *states),
+    ).fetchall()
 
 
 # ---- following a post ----------------------------------------------------------------------
@@ -601,15 +650,16 @@ def _blocked(db, sub: dict, res, known: dict, moment) -> dict | None:
         url, problem = urls.validate(sub["platform"], res.url)
         if not problem and _duplicate(db, sub, url) is None:
             fields.update(post_url=url, url_source=res.source or "", post_id=res.post_id or sub["post_id"])
+    to = "failed" if sub["method"] in SITE_METHODS else "manual"
     if sub["status"] == "manual" and "post_url" not in fields and sub["status_reason"] == reason:
         _later(db, sub, fields["next_attempt_at"], known)
         return None
     try:
-        return statemachine.apply(db, int(sub["id"]), "url_found", now=moment, to="manual", **fields)
+        return statemachine.apply(db, int(sub["id"]), "url_found", now=moment, to=to, **fields)
     except sqlite3.IntegrityError:
         for name in ("post_url", "url_source", "post_id"):
             fields.pop(name, None)
-        return statemachine.apply(db, int(sub["id"]), "url_found", now=moment, to="manual", **fields)
+        return statemachine.apply(db, int(sub["id"]), "url_found", now=moment, to=to, **fields)
 
 
 def _failure(res, sub: dict, platform: str) -> str:
@@ -643,10 +693,12 @@ def follow(db, row, *, now):
     failed post or the user (a minute while the user's row waits on its own
     direct upload). A row already the user's whose post now reads failed or
     skipped takes that reason. Returns the row after a status change, else
-    None.
+    None. A row for a campaign site is nobody's to finish by hand: where
+    another becomes the user's, it has failed.
     """
     sub = dict(row)
     status = sub["status"]
+    by_hand = "failed" if sub["method"] in SITE_METHODS else "manual"
     if status not in FOLLOWED and not (status == "manual" and not sub["post_url"]):
         return None
     moment = posts.as_utc(now)
@@ -668,6 +720,8 @@ def follow(db, row, *, now):
         return _blocked(db, sub, res, known, moment)
     platform = platform_label(sub["platform"])
     failure = _failure(res, sub, platform)
+    if by_hand == "failed":
+        failure = failure.split(":")[0]     # what happened, without the part about doing it by hand
     if status == "manual":
         # A publish it was moved onto that failed too says so (not the
         # first post's reason).
@@ -682,11 +736,11 @@ def follow(db, row, *, now):
             return step("published_no_url", CHECK_DUE_SECONDS)
         first = parse_utc(sub["posted_at"]) or moment
         if moment - first >= timedelta(hours=URL_WAIT_HOURS):
-            return step("url_overdue")
+            return step("url_overdue", to=by_hand, **({"status_reason": NO_LINK} if by_hand == "failed" else {}))
         _later(db, sub, seconds + CHECK_DUE_SECONDS, known)
         return None
     if status == "waiting_publication" and res.outcome == "skipped":
-        return step("post_skipped", error=res.reason[:300], status_reason=failure)
+        return step("post_skipped", to=by_hand, error=res.reason[:300], status_reason=failure)
     if status == "waiting_publication" and res.outcome == "failed":
         failed_at = parse_utc(res.failed_at) or moment
         if sub["origin"] == "watch" and moment - failed_at < timedelta(hours=FAILED_POST_WAIT_HOURS):
@@ -696,13 +750,13 @@ def follow(db, row, *, now):
             else:
                 step("post_failed", to="waiting_publication", status_reason=reason, error=res.reason[:300])
             return None
-        return step("post_failed", to="manual", error=res.reason[:300], status_reason=failure)
+        return step("post_failed", to=by_hand, error=res.reason[:300], status_reason=failure)
 
     # Still on its way (or scheduled ahead).
     due = parse_utc(res.due_at or sub["due_at"])
     since = due or _local(sub["created_at"]) or moment
     if moment - since >= timedelta(days=STALE_DAYS):
-        return step("stale")
+        return step("stale", to=by_hand, **({"status_reason": NEVER_OUT} if by_hand == "failed" else {}))
     if res.outcome:
         wait = CHECK_FAILED_SECONDS
     elif due is not None and due > moment:
@@ -834,7 +888,8 @@ def advance(db, data_dir, *, now, http, emit=None, paused_until: float = 0.0) ->
        whose words no longer pass their checks goes to review instead.
 
     Steps 3 and 4 skip the rows of a campaign that is switched off or
-    archived: nothing is followed or posted for it until it is on again.
+    archived: nothing is followed or posted for it until it is on again. The
+    rows for a campaign site are server/clipto_links.py's alone.
 
     `emit` gets a `campaign` event for each status change. Returns
     {"changed", "sent", "paused_until", "more"}: `more` when sends were left
@@ -868,7 +923,8 @@ def advance(db, data_dir, *, now, http, emit=None, paused_until: float = 0.0) ->
     # 1. A send cut off between its write and its outcome.
     try:
         stale = [r for r in db.list_submissions(statuses=("sending",), limit=1_000_000)
-                 if float(r["sending_started_at"] or 0) < seconds - SENDING_STALE_SECONDS]
+                 if float(r["sending_started_at"] or 0) < seconds - SENDING_STALE_SECONDS
+                 and r["method"] not in SITE_METHODS]
         if stale:
             db.recover_sending_submissions(statemachine.REASONS["sending_stale"],
                                            started_before=seconds - SENDING_STALE_SECONDS)
@@ -884,6 +940,8 @@ def advance(db, data_dir, *, now, http, emit=None, paused_until: float = 0.0) ->
             if deadline is None or deadline > moment:
                 continue
             for row in db.list_submissions(statuses=PRE_SEND, campaign_id=int(campaign["id"]), limit=1_000_000):
+                if row["method"] in SITE_METHODS:
+                    continue
                 try:
                     tell(statemachine.apply(db, int(row["id"]), "expire", now=moment), row["status"])
                 except statemachine.NotAllowed:
@@ -901,6 +959,8 @@ def advance(db, data_dir, *, now, http, emit=None, paused_until: float = 0.0) ->
             EDITABLE,
         ).fetchall()
         for row in leftovers:
+            if row["method"] in SITE_METHODS:
+                continue
             try:
                 tell(statemachine.apply(db, int(row["id"]), "cancel", now=moment, status_reason=CAMPAIGN_ARCHIVED),
                      row["status"])
