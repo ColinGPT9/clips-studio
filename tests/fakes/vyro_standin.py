@@ -23,6 +23,10 @@ fields of `campaign()`:
             error_out | late | hang | one of PROBLEMS
     posts   a set of: no_links, more, show_all, pages, filter, counts, late,
             plain, elsewhere (the tab is only under "My campaigns")
+    says    other words: answer (what it says to a link it took), no (to one it
+            didn't take), where (form, toast), hint (beside the link's box,
+            when that comes later), step (after "Continue"), names (the
+            accounts), connect (a button beside them), slow (seconds)
 
 What a visitor did is counted on the server: `joins`, `submissions` (id, link,
 account, the file's size and hash), `presses`, `typed` and `log`. Creators,
@@ -61,13 +65,13 @@ def campaign_id(title: str) -> str:
 
 def campaign(title: str, *, brand: str = "Moonpetal", age: str = "6h", pay: str = "$1,000", locked: bool = False, region: bool = False,
              brief=(), icons=("YouTube", "TikTok"), named: bool = True, page: str = "", form=(), answer: str = "", posts=(),
-             id: str = "") -> dict:
+             says=None, id: str = "") -> dict:
     """One campaign. `brief` is a list of (label, lines): a line that is an
     address becomes a link. `named` False leaves the platforms' icons without
     a name. `now` is its title in the app, when that changed since."""
     return {"id": id or campaign_id(title), "title": title, "brand": brand, "age": age, "pay": pay, "locked": locked, "region": region,
             "brief": [[label, list(lines)] for label, lines in brief], "icons": list(icons), "named": named, "page": page,
-            "form": sorted(form), "answer": answer, "list": sorted(posts), "now": title, "listed": True}
+            "form": sorted(form), "answer": answer, "list": sorted(posts), "now": title, "listed": True, "says": dict(says or {})}
 
 
 class _Server(ThreadingHTTPServer):
@@ -175,6 +179,8 @@ class VyroStandIn:
         kind = c["answer"]
         if kind in PROBLEMS:
             return {"say": PROBLEMS[kind], "where": "form"}
+        if "no" in c["says"]:
+            return {"say": c["says"]["no"], "where": c["says"].get("where", "form")}
         if kind not in ("silent_out", "error_out"):
             with self.lock:
                 self.submissions.append({"id": c["id"], "url": given.get("url"), "account": given.get("account"),
@@ -188,7 +194,7 @@ class VyroStandIn:
             return {"say": "", "where": "close"}
         if kind == "late":
             time.sleep(4)
-        return {"say": "Your post was submitted.", "where": "toast" if kind == "toast" else "form"}
+        return {"say": c["says"].get("answer", "Your post was submitted."), "where": "toast" if kind == "toast" else "form", "taken": True}
 
 
 class _Handler(BaseHTTPRequestHandler):
@@ -389,7 +395,7 @@ function openForm(c, part) {
   file.onchange = () => file.files[0].arrayBuffer().then(b => post('/api/file', new Blob([b]))).then(r => { state.file = r.file; ready() });
   const tickRow = el('label', {}, tick, has('other_tick') ? ' Send me news by email' : ' This post follows the campaign rules');
   const wantsFile = () => !zone.hidden;
-  const names = has('no_account') ? [] : has('accounts') || has('accounts_list') || has('accounts_radio') ? ['@moonpetal.clips', '@moonpetal.more'] : [];
+  const names = has('no_account') ? [] : has('accounts') || has('accounts_list') || has('accounts_radio') ? c.says.names ?? ['@moonpetal.clips', '@moonpetal.more'] : [];
   let account = '', chosen = c.id;
   const pickAccount = has('accounts') ? el('label', {}, 'Account ', el('select', {onchange: e => { account = e.target.value; ready() }}, el('option', {value: ''}, 'Select an account'), names.map(n => el('option', {}, n))))
     : has('accounts_radio') ? el('fieldset', {}, el('legend', {}, 'Account'), names.map(n => el('label', {}, el('input', {type: 'radio', name: 'account', onchange: () => { account = n; ready() }}), n)))
@@ -400,8 +406,8 @@ function openForm(c, part) {
         }, {role: 'combobox', 'aria-label': 'Account', 'aria-haspopup': 'listbox'});
         return b;
       })()
-    : has('no_account') ? el('div', {}, el('p', {}, 'You have no YouTube account here.'), button('Connect YouTube account', () => 0))
-    : has('spare_account') ? el('div', {}, el('p', {}, 'Posting as @moonpetal.clips'), button('Connect another account', () => 0)) : null;
+    : has('no_account') ? el('div', {}, el('p', {}, 'You have no YouTube account here.'), button(c.says.connect ?? 'Connect YouTube account', () => 0))
+    : has('spare_account') ? el('div', {}, el('p', {}, 'Posting as @moonpetal.clips'), button(c.says.connect ?? 'Connect another account', () => 0)) : null;
   const options = has('pick_twins') ? [...me.campaigns, c] : me.campaigns;
   const pick = has('pick') || has('pick_twins') ? el('label', {}, 'Campaign ', el('select', {onchange: e => { chosen = e.target.value }}, options.map(x => el('option', {value: x.id}, x.now)))) : null;
   if (pick) { pick.querySelector('select').selectedIndex = Math.max(0, options.findIndex(x => x.id !== c.id)); chosen = options[pick.querySelector('select').selectedIndex].id }
@@ -416,22 +422,22 @@ function openForm(c, part) {
   box.oninput = () => {
     if (has('robot')) return form.append(robot());
     if (has('covered')) root.append(el('div', {role: 'dialog', class: 'over', style: 'top:300px'}, el('h2', {}, 'Rate Vyro'), button('Later', () => 0)));
-    if (has('slow')) setTimeout(() => { checked = true; ready() }, 4000);
+    if (has('slow')) setTimeout(() => { checked = true; ready() }, 1000 * (c.says.slow ?? 4));
     ready();
   };
   tick.onchange = ready;
   const press = last => {
-    if (!last) { second = true; if (has('continue_file')) zone.hidden = false; form.append(el('p', {}, 'Warning: hashtags are missing. Posts are reviewed after they are submitted.')); return show() }
+    if (!last) { second = true; if (has('continue_file')) zone.hidden = false; form.append(el('p', {}, c.says.step ?? 'Warning: hashtags are missing. Posts are reviewed after they are submitted.')); return show() }
     if (c.answer !== 'hang') send.disabled = true;
     post('/api/submit', {id: chosen, url: box.value, account, file: state.file}).then(a => {
       if (a.where === 'toast') toast.textContent = a.say;
       if (a.where !== 'form') { form.remove(); if (page) go('/campaigns?c=' + c.id); return }
       why.textContent = a.say;
-      if (a.say.includes('was submitted')) form.replaceChildren(el('h2', {}, 'Done'), why); else send.disabled = false;
+      if (a.taken) form.replaceChildren(el('h2', {}, 'Done'), why); else send.disabled = false;
     });
   };
   form.append(...[el('h2', {}, 'Submit post'), page ? el('p', {}, has('other') ? 'Another round' : c.now) : null, pick,
-    has('link_later') ? button('Use a link instead', e => { e.target.remove(); linkRow.hidden = false }) : null, linkRow, pickAccount, zone,
+    has('link_later') ? button('Use a link instead', e => { e.target.remove(); linkRow.hidden = false; if (c.says.hint) linkRow.after(el('p', {}, c.says.hint)) }) : null, linkRow, pickAccount, has('accounts') && c.says.connect ? button(c.says.connect, () => 0) : null, zone,
     has('two_files') ? el('div', {}, el('p', {}, 'A picture for it'), el('input', {type: 'file'})) : null,
     has('more_boxes') ? el('label', {}, 'Bank account ', el('input', {type: 'text'})) : null, has('password') ? el('label', {}, 'Password ', el('input', {type: 'password'})) : null,
     tickRow, has('two_ticks') ? el('label', {}, el('input', {type: 'checkbox'}), ' I agree to the new terms') : null, why, next, send].filter(Boolean));

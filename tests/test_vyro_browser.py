@@ -259,6 +259,7 @@ def test_a_job_that_takes_too_long_presses_nothing_after_it(world):
 # ---- a link into the form --------------------------------------------------------------------------------
 
 TICK = ["checkbox"]
+NOTHING = {"pressed": False}        # so the same link may be tried again without asking the list
 
 
 @pytest.mark.parametrize("form,presses", [
@@ -294,7 +295,7 @@ def test_the_clips_file_goes_in_only_when_it_is_asked_for(world, tmp_path, form)
     c, link = _joined(vyro, form=[form]), _link()
     # None to give: said, and nothing went in.
     before = len(vyro.files)
-    assert _job(world, "submit_page", c, url=link)["result"] == {"state": "needs_file", "text": ""}
+    assert _job(world, "submit_page", c, url=link)["result"] == {"state": "needs_file", "text": "", **({} if form == "continue_file" else NOTHING)}
     assert not [s for s in vyro.submissions if s["url"] == link] and len(vyro.files) == before
     assert _job(world, "submit_page", c, url=link, file=str(clip))["result"]["state"] == "in"
     [sent] = [s for s in vyro.submissions if s["url"] == link]
@@ -347,10 +348,114 @@ def test_a_no_is_said_in_vyros_words(world, answer, state):
     assert _pressed(vyro, before).count("Submit") == 1
 
 
+YESES = ["Your post was submitted. We review it within 24 hours.", "Post submitted! You can submit 2 more until one of your clips is approved.",
+         "Thanks! Your clip has been submitted. If it is rejected, we tell you why.", "Submission received", "You successfully submitted this post."]
+UNSURE = ["Your post was submitted. Wait until one of your clips is approved.", "Your post was submitted, but the clip was rejected: it is too short.",
+          "Thank you. Blocker: the disclosure hashtag is missing.", "We look at it now."]
+
+
+def test_what_the_form_says_is_only_taken_when_it_is_plain(tmp_path):
+    """A yes, a no, and everything between them, which the person's own list decides."""
+    if shutil.which("node") is None or not ESBUILD.exists():
+        pytest.skip("needs Node and ui/node_modules")
+    out = tmp_path / "vyro.cjs"
+    subprocess.run(["node", str(ESBUILD), str(MAIN / "vyro.ts"), "--bundle", "--platform=node", "--format=cjs", f"--outfile={out}",
+                    "--log-level=error"], check=True)
+
+    def ask(calls: list) -> list:
+        script = f"const x = require({json.dumps(str(out))}); console.log(JSON.stringify({json.dumps(calls)}.map(([f, ...a]) => x[f](...a))))"
+        return json.loads(subprocess.run(["node", "-e", script], check=True, capture_output=True, text=True, encoding="utf-8").stdout)
+
+    said = {**{line: "in" for line in [*YESES, "Your post was submitted.", "Your link was added.", "Submitted"]},
+            **{line: "unknown" for line in UNSURE[:3]},
+            **{PROBLEMS[k]: v for k, v in (("already", "already"), ("platform", "refused"), ("not_allowed", "refused"), ("profile", "refused"),
+               ("blocker", "refused"), ("wrong_account", "account"), ("limit", "limit"), ("limit_new", "limit"), ("process", "again"),
+               ("locked", "closed"))},
+            "This post was rejected: it is too short.": "refused", "You have reached today's limit.": "limit",
+            **{line: "" for line in ("Up to 24 hours", "Approved clips earn.", "Rejected posts can't be submitted again.", UNSURE[3],
+               "If your post was rejected, publish a new one.", "Paste the link of the post, not a profile link.",
+               "Your post was not submitted.", "Post link added. One more step.", "Something went wrong.")}}
+    assert dict(zip(said, ask([["verdict", [line], True] for line in said]))) == said
+    # Said by a form that is gone, a no isn't one.
+    assert ask([["verdict", [PROBLEMS[k]], False] for k in ("platform", "limit", "wrong_account")]) == ["unknown"] * 3
+    assert ask([["verdict", [YESES[0]], False], ["verdict", [YESES[3], PROBLEMS["limit"]], True]]) == ["in", "unknown"]
+
+    both, other = ["@moonpetal (YouTube)", "@moonpetal (TikTok)"], ["@moonpetalclips (YouTube)", "@moonpetal (TikTok)"]
+    accounts = [(both, "moonpetal", "youtube", 0), (both, "moonpetal", "tiktok", 1), (other, "moonpetal", "youtube", 0),
+                (both[1:], "moonpetal", "youtube", -1), (["YouTube - @one", "YouTube - @two"], "two", "youtube", 1),
+                (["YouTube - @one", "YouTube - @two"], "three", "youtube", -1), (["@one", "@two"], "", "youtube", -1),
+                (["@tiktok.fan (YouTube)", "@one (X)"], "", "youtube", 0), (["@one (X)", "@one (Instagram)"], "one", "x", 0), (["@one"], "two", "x", 0)]
+    assert ask([["account", *a[:3]] for a in accounts]) == [a[3] for a in accounts]
+
+
+@pytest.mark.parametrize("says", [YESES[0], YESES[2], *UNSURE])
+def test_a_yes_with_something_beside_it_is_never_a_no(world, quick, says):
+    _browser, _host, vyro = world
+    c, link, before = _joined(vyro, says={"answer": says}), _link(), len(vyro.presses)
+    state = "unknown" if says in UNSURE else "in"
+    assert _job(world, "submit_page", c, url=link)["result"] == {"state": state, "text": ""}
+    assert _pressed(vyro, before).count("Submit") == 1
+    assert [p["url"] for p in _job(world, "links", c)["result"]["posts"]] == [link]
+
+
+def test_a_no_from_a_form_that_closed_is_not_sure(world, quick):
+    _browser, _host, vyro = world
+    c = _joined(vyro, says={"no": PROBLEMS["profile"], "where": "toast"})
+    assert _job(world, "submit_page", c, url=_link())["result"] == {"state": "unknown", "text": ""}
+
+
+@pytest.mark.parametrize("form,says", [
+    (["link_later"], {"hint": "Paste the link of the post, not a profile link."}), (["link_later"], {"hint": PROBLEMS["limit"]}),
+    (["link_later"], {"hint": PROBLEMS["profile"]}), (["continue"], {"step": PROBLEMS["limit"]}), (["continue"], {"step": PROBLEMS["blocker"]}),
+    (["continue"], {"step": "Post link added. One more step."}), (["continue"], {"step": "Your post was added."})],
+    ids=lambda v: "" if isinstance(v, list) else next(iter(v.values()))[:25])
+def test_words_that_come_with_a_step_are_part_of_the_form(world, form, says):
+    _browser, _host, vyro = world
+    c, link, before = _joined(vyro, form=form, says=says), _link(), len(vyro.presses)
+    assert _job(world, "submit_page", c, url=link)["result"] == {"state": "in", "text": ""}
+    assert _pressed(vyro, before)[-1] == "Submit" and [s for s in vyro.submissions if s["url"] == link]
+
+
+@pytest.mark.parametrize("hint,result", [(PROBLEMS["profile"], None), (PROBLEMS["limit"], "limit")])
+def test_a_form_that_cannot_be_sent_never_says_the_last_word(world, quick, hint, result):
+    _browser, _host, vyro = world
+    c, before = _joined(vyro, form=["link_later", "slow"], says={"hint": hint, "slow": 60}), len(vyro.presses)
+    said = _job(world, "submit_page", c, url=_link())
+    assert said == ({"ok": True, "result": {"state": result, "text": said["result"]["text"], **NOTHING}} if result else {"ok": False, "error": "changed"})
+    assert "Submit" not in _pressed(vyro, before)
+
+
+@pytest.mark.parametrize("form", ["accounts", "accounts_list", "accounts_radio"])
+@pytest.mark.parametrize("names,platform,taken", [
+    (["@moonpetal (YouTube)", "@moonpetal (TikTok)"], "youtube", "@moonpetal (YouTube)"), (["@moonpetal (YouTube)", "@moonpetal (TikTok)"], "tiktok", "@moonpetal (TikTok)"),
+    (["@moonpetalclips (YouTube)", "@moonpetal (TikTok)"], "youtube", "@moonpetalclips (YouTube)"), (["@moonpetal (TikTok)", "@moonpetal (X)"], "youtube", "")],
+    ids=["same name", "same name, the other", "another name", "none there"])
+def test_the_account_is_one_of_this_platform(world, quick, form, names, platform, taken):
+    _browser, _host, vyro = world
+    c, link = _joined(vyro, form=[form], says={"names": names}), _link()
+    said = _job(world, "submit_page", c, url=link, platform=platform, account="moonpetal")
+    assert said == ({"ok": True, "result": {"state": "in", "text": ""}} if taken else {"ok": False, "error": "changed"})
+    assert [s["account"] for s in vyro.submissions if s["url"] == link] == ([taken] if taken else [])
+
+
+def test_an_offer_to_connect_is_no_missing_account_yet(world):
+    """Vyro is still looking at the link: Submit comes on a few seconds later."""
+    _browser, _host, vyro = world
+    for button in ("Connect TikTok account", "Connect YouTube account"):
+        c = _joined(vyro, form=["spare_account", "slow"], says={"connect": button})
+        assert _job(world, "submit_page", c, url=_link(), platform="youtube")["result"] == {"state": "in", "text": ""}
+
+
+def test_no_account_of_this_platform_and_an_offer_to_connect_one(world, quick):
+    _browser, _host, vyro = world
+    c = _joined(vyro, form=["accounts"], says={"names": ["@moonpetal (TikTok)"], "connect": "Connect YouTube account"})
+    assert _job(world, "submit_page", c, url=_link(), platform="youtube")["result"] == {"state": "account", "text": "", **NOTHING}
+
+
 def test_no_account_there_is_said_before_anything_is_sent(world, quick):
     _browser, _host, vyro = world
     c, before = _joined(vyro, form=["no_account"]), len(vyro.presses)
-    assert _job(world, "submit_page", c, url=_link())["result"] == {"state": "account", "text": ""}
+    assert _job(world, "submit_page", c, url=_link(), platform="youtube")["result"] == {"state": "account", "text": "", **NOTHING}
     assert not {"Submit", "Connect YouTube account"} & set(_pressed(vyro, before))
 
 
