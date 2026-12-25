@@ -14,6 +14,7 @@ Clips Kitty 3.0.0 has the entries from "Connected accounts" down already, though
 - `media.loudness` gives an empty list for a video without a sound track, as it always said. It raised a `MediaError`, so a plugin that listens stopped on such a video.
 - `validate` and `run` warn when a plugin imports `counters` while its `requires.clips_kitty` still lets in a Clips Kitty that doesn't have it (`lint.NOT_YET_IN`).
 - `new` says the plugin's id. It comes from the publisher and the folder's name, not from `--name`.
+- `run` and `testing.run_plugin` tell the plugin when its time is up, as Clips Kitty does, so `--timeout` shows what it does with a short limit.
 - The sample video's banner and icon go at 27 seconds sharp, not one picture later.
 - `new` also writes `AGENTS.md`, notes for AI coding assistants such as Claude Code or Codex, and a one-line `CLAUDE.md` that hands them to Claude Code. They say how a plugin works, how to measure on a real recording with `frame` and `run`, the rules Clips Kitty has for a plugin's code, and every call of the SDK's helpers.
 - `listing` gives the page to post the file on: GitHub's page for a new file in the catalog, with the name and the text filled in, or the edit page of a listing that is there. GitHub makes your own copy of the catalog and helps you open the pull request, so nobody has to do that by hand first. `--open` opens the page in your browser.

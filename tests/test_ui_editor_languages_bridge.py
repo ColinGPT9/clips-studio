@@ -95,7 +95,7 @@ def test_the_strip_has_layout_and_publish_and_no_other_languages():
 def test_the_edit_tooltip_names_the_new_place():
     clip_editor = _read(UI / "components" / "ClipEditor.tsx")
     assert ("t('Open this clip in Clips Kitty Editor: cut, captions, text, music, colour and more. "
-            "Subtitles and dubbing are in the editor’s Text & Captions, under Other languages.')") in clip_editor
+            "Subtitles and dubbing are in the editor’s Captions, under Translate.')") in clip_editor
     assert "under Other languages there" not in clip_editor
 
 
