@@ -107,6 +107,10 @@ HALF_BACK = "The cuts were taken back only in part. Press Ctrl+Z in the editor u
 NOT_MEANT = "They asked for {parts} to go, and this cut is another part. Cut {parts}."
 KEEP_IT = "They want to keep {parts}. Cut only the rest: {rest}."
 NOT_MEANT_PLAIN = 'It wasn\'t clear which part should go, so it wasn\'t cut. Say it with times, like "cut 4 to 9 seconds".'
+# After a part of the same reply was cut: "it wasn't cut" read as if nothing was.
+NOT_MEANT_MORE = "Another part wasn't cut, because it wasn't clear which one was meant. Ask for that one by itself, with times."
+# For the model and the steps, once every part the message names is cut.
+ALL_CUT = "Nothing to change: every part that was named is cut out already."
 # Two looks at the message don't agree on that part: the person says it, in
 # words that are read right without this line. Asked "should it go, or
 # everything else?", they answered "everything else", and gemma4:e4b took that
@@ -1174,6 +1178,15 @@ class Edits:
         """Whether this reply has cut the video or changed its speed: the times
         the person sees are other ones now."""
         return bool(self.window.bends)
+
+    def has_cut(self) -> bool:
+        """Whether this reply has cut something out."""
+        return bool(self.window.cuts)
+
+    def is_cut(self, start: float, end: float) -> bool:
+        """Whether this reply has cut out all of that stretch, in the times
+        the person asked in."""
+        return any(a <= start + 0.05 and end <= b + 0.05 for a, b in self.window.cuts)
 
     def cut_out(self, given: dict) -> tuple[str, dict]:
         """The app's own cutting tool: a split at each end of the stretch

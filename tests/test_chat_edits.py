@@ -1096,7 +1096,7 @@ def test_a_stretch_they_want_to_keep_is_not_cut(desk):
     edits.close()
     edits, screen = desk()
     out, _ = chat([say(keep), say(text="I cut it.")], edits.call, message="keep only 4 to 9", meant=meant)
-    assert out["reply"] == chat_tools.NOT_MEANT_PLAIN and screen.rev == 0
+    assert out["reply"] == chat_tools.WHICH_PART.format(part="the part from 4 to 9 seconds") and screen.rev == 0
     # An answer that can't be read, and a failed look, hold nothing back.
     for look in (lambda *a: None, lambda *a: 1 / 0):
         edits.close()
@@ -1255,10 +1255,12 @@ def test_other_words_than_the_lines_are_looked_at(message):
 
 
 def test_the_line_never_names_times_from_before_a_change(desk):
+    """The first part was read alone: the second is told as not cut, without
+    "so it wasn't cut" under a cut that was made."""
     edits, screen = desk()
-    out, _ = chat([say(CUT3), say(("cut_out", {"from": 10}))], edits.call, message="cut the first 3 and the last 5 seconds",
-                  meant=lambda *a: (False, [(0, 3), (15, 20)]), gone=lambda *a: True)
-    assert out["reply"] == f"{WAS_CUT}\n{chat_tools.NOT_MEANT_PLAIN}" and pieces(screen) == [(0, 17)]
+    out, _ = chat([say(CUT3), say(("cut_out", {"from": 10}))], edits.call, message="cut the first 3 and all after 10",
+                  meant=lambda *a: (False, [(0, 3)]), gone=lambda *a: True)
+    assert out["reply"] == f"{WAS_CUT}\n{chat_tools.NOT_MEANT_MORE}" and pieces(screen) == [(0, 17)]
 
 
 @pytest.mark.parametrize(("second", "put_right"), [(lambda *a: True, True), (lambda *a: None, False), (lambda *a: 1 / 0, False)])
@@ -1278,7 +1280,7 @@ def test_two_ends_read_as_what_lies_between_them_are_asked_about(desk):
     ends = say(("cut_out", {"to": 2}), ("cut_out", {"from": 18}))
     out, _ = chat([ends, say(("cut_out", {"from": 2, "to": 18}))], edits.call,
                   message="remove the first and the last 2 seconds", meant=lambda *a: (False, [(2, 18)]), gone=lambda *a: False)
-    assert out["reply"] == chat_tools.WHICH_PART.format(part="the part from 2 to 18 seconds")
+    assert out["reply"] == chat_tools.WHICH_PART.format(part="the first 2 seconds and the last 2 seconds")
     assert screen.rev == 0
 
 
@@ -1298,6 +1300,190 @@ def test_several_parts_are_cut_and_nothing_else(desk):
                   meant=lambda *a: (False, [(0, 2), (18, 20)]), gone=lambda *a: seen.append(a[2]) or False)
     assert seen == ["the first 2 seconds and the last 2 seconds"] and screen.rev == 0
     assert out["reply"] == chat_tools.WHICH_PART.format(part="the first 2 seconds and the last 2 seconds")
+
+
+LAST6, KEEPS6 = "everything except the last 6 seconds can go", {"meant": lambda *a: (True, [(14, 20)]), "gone": lambda *a: False}
+
+
+@pytest.mark.parametrize("read", [KEEPS6, {"meant": lambda *a: (False, [(0, 14)]), "gone": lambda *a: True}])
+def test_a_cut_shorter_than_what_was_asked_is_made_whole(desk, read):
+    """Of 17.4 s the last 6 should stay, the model cut 7.4, and 10 stayed."""
+    edits, screen = desk()
+    out, _ = chat([say(("cut_out", {"to": 7.42}))], edits.call, message=LAST6, **read)
+    assert out["reply"].startswith("Cut out 0-14 s.") and pieces(screen) == [(0, 6)]
+
+
+ENDS34 = {"message": "cut the first 3 and the last 4 seconds", "meant": lambda *a: (False, [(0, 3), (16, 20)]),
+          "gone": lambda *a: True}
+LAST4 = ("cut_out", {"from": 16, "to": 20})
+SHORTER = ("cut_out", {"from": 13, "to": 17})      # the last 4 of the 17 s it is after the first cut
+
+
+@pytest.mark.parametrize("calls", [[say(CUT3, LAST4)], [say(CUT3), say(LAST4)], [say(CUT3), say(SHORTER)], [say(LAST4), say(CUT3)],
+                                   [say(CUT3, ("cut_out", {"from": 9, "to": 13})), say(LAST4)], [say(CUT3, CUT3), say(LAST4)],
+                                   [say(CUT3, LAST4, SHORTER)], [say(("cut_out", {"to": 2}), ("cut_out", {"from": 17}))]])
+def test_two_parts_are_cut_one_call_each(desk, calls):
+    """The model's second cut had the shorter video's times: only the first
+    part went, and the reply said the second wasn't clear."""
+    edits, screen = desk()
+    out, _ = chat(calls, edits.call, **ENDS34)
+    assert out["reply"] == "Cut out 0-3, 16-20 s.\nThe video is now 13 s long. It was 20 s."
+    assert pieces(screen) == [(0, 13)] and edits.steps() == 4
+
+
+def test_a_call_never_takes_the_part_that_is_left(desk):
+    """"Cut 3 to 5 and add a title that says GO from 8 to 10" was read as two
+    parts to cut: only the model knows that 8 to 10 is none."""
+    title = ("title_add", {"start": 8, "duration": 2, "style": {"content": "GO"}})
+    for more in ([title], [("cut_out", {"from": 3, "to": 5}), title]):
+        edits, screen = desk()
+        out, _ = chat([say(("cut_out", {"from": 3, "to": 5}), *more)], edits.call, gone=lambda *a: True,
+                      message="cut 3 to 5 and add a title that says GO from 8 to 10", meant=lambda *a: (False, [(3, 5), (8, 10)]))
+        assert out["reply"].splitlines()[0] == "Cut out 3-5 s." and "wasn't" not in out["reply"] and 'title "GO"' in out["reply"]
+        assert pieces(screen) == [(0, 3), (3, 15)] and [s["result"] for s in out["steps"]][1:-1] == [chat_tools.CUT_ALREADY] * (len(more) - 1)
+        edits.close()
+
+
+def test_a_second_part_said_in_words_is_not_guessed(desk):
+    """Its time can't be checked against the message: it is told, and what
+    else they asked for is done."""
+    edits, screen = desk()
+    out, _ = chat([say(CUT3), say(SHORTER, MUTE)], edits.call, **{**ENDS34, "message": "cut the first three and the last four seconds, mute it"})
+    assert out["reply"] == f"{WAS_CUT}\nThe video's sound is now off.\n{chat_tools.NOT_MEANT_MORE}" and pieces(screen) == [(0, 17)]
+
+
+def test_everything_beside_a_part_to_keep_goes_at_the_first_call(desk):
+    edits, screen = desk()
+    out, _ = chat([say(("cut_out", {"to": 3.5}), ("cut_out", {"from": 9}))], edits.call, message="keep only 4 to 9",
+                  meant=lambda *a: (True, [(4, 9)]), gone=lambda *a: False)
+    assert out["reply"] == "Cut out 0-4, 9-20 s.\nThe video is now 5 s long. It was 20 s." and pieces(screen) == [(0, 5)]
+    assert [s["result"] for s in out["steps"]] == [chat_tools.SAID_BY["cut_out"]] * 2 + [chat_tools.ALL_CUT]
+
+
+def test_a_time_that_was_read_wrong_is_the_models(desk):
+    edits, screen = desk()
+    out, _ = chat([say(("cut_out", {"from": 14}))], edits.call, message="coupe les 6 dernieres secondes",
+                  meant=lambda *a: (False, [(15, 20)]), gone=lambda *a: True)
+    assert out["reply"].startswith("Cut out 14-20 s.") and pieces(screen) == [(0, 14)]
+
+
+@pytest.mark.parametrize("raw", [document, lambda: captioned()])
+def test_a_cut_by_the_times_of_the_message_is_the_one_made_by_hand(desk, raw):
+    """Captions and the linked pieces of a gaming clip included."""
+    left = []
+    for by_hand in (True, False):
+        edits, screen = desk(Screen(raw()))
+        end = sum(length for _, length in pieces(screen))
+        if by_hand:
+            assert all(edits.call(*one)[1]["said"] == chat_tools.SAID_BY["cut_out"] for one in (CUT3, ("cut_out", {"from": end - 4})))
+        else:
+            chat([say(("cut_out", {"to": 2.5})), say(("cut_out", {"from": end - 6.5, "to": end - 3}))], edits.call,
+                 **{**ENDS34, "meant": lambda *a, end=end: (False, [(0, 3), (end - 4, end)])})
+        assert sum(length for _, length in pieces(screen)) == pytest.approx(end - 7)
+        left.append(sorted((c["kind"], c["trackId"], round(c["start"], 3), round(c["duration"], 3), round(c.get("sourceStart") or 0, 3))
+                           for c in docs.view(screen.raw)["timelines"][0]["clips"]))
+        edits.close()
+    assert left[0] == left[1]
+
+
+def test_a_cut_after_a_right_one_adds_no_word(desk):
+    edits, screen = desk()
+    out, _ = chat([say(CUT3), say(("cut_out", {"from": 3}))], edits.call, meant=lambda *a: (False, [(0, 3)]), gone=lambda *a: True)
+    assert out["reply"] == WAS_CUT and out["steps"][1]["result"] == chat_tools.ALL_CUT
+
+
+def test_the_same_wrong_cut_again_ends_in_the_line(desk):
+    """The person got "say it with times", after 20 to 40 seconds."""
+    line = chat_tools.WHICH_PART.format(part="the last 6 seconds")
+    wrong = ("cut_out", {"from": 14})
+    for read in (KEEPS6, {"meant": lambda *a: (False, [(0, 14)]), "gone": lambda *a: True}):
+        edits, screen = desk()
+        out, asked = chat([say(wrong, wrong), say(wrong)], edits.call, message=LAST6, **read)
+        assert out["reply"] == line and len(asked) == 2 and screen.rev == 0
+        edits.close()
+
+
+def test_a_part_that_cannot_be_cut_is_told_and_the_others_are_cut(desk):
+    edits, screen = desk()
+    screen.next = ["", "", "", "sheet"]
+    out, _ = chat([say(CUT3, LAST4)], edits.call, **ENDS34)
+    assert out["reply"].startswith(WAS_CUT) and "Nothing was cut." in out["reply"] and pieces(screen) == [(0, 17)]
+    # Refused first and cut after all: only that it was cut. (The line's own
+    # words have both parts cut at the first call.)
+    edits.close()
+    edits, screen = desk()
+    screen.next = ["", "", "", "sheet"]
+    out, _ = chat([say(CUT3, LAST4)], edits.call, **{**ENDS34, "message": "cut the first 3 seconds and the last 4 seconds"})
+    assert out["reply"] == "Cut out 0-3, 16-20 s.\nThe video is now 13 s long. It was 20 s." and len(out["steps"]) == 3
+
+
+@pytest.mark.parametrize(("message", "goes", "cut", "by"), [
+    ("cut the first 3 seconds", [(0, 3)], (0, 3), "app"), ("cut the first three seconds", [(0, 3)], (0, 3), "app"),
+    ("cut the first three seconds", [(0, 3)], (0, 2), ""), ("everything except the last 6 can go", [(0, 14)], (0, 7.4), "app"),
+    ("cut the last 6", [(14, 20)], (14, 20), "app"), ("coupe les 6 dernieres secondes", [(15, 20)], (14, 20), "model"),
+    ("cut out 5 to 8 and 12 to 14", [(5, 8), (12, 14)], (5, 8), "app"),
+    ("cut out 5 to 8 and 12 to 14", [(5, 14)], (5, 8), "model"),        # read as one: never all of it
+    ("cut the first 3 and the last five", [(0, 3), (15, 20)], (0, 3), "app"),
+    ("cut the first 3 and the last 4", [(16, 20), (0, 3)], (16, 17), "app"),    # 17 is 3 from the end by chance
+    ("cut the first two and the last two seconds", [(0, 2), (18, 20)], (0, 2), "app"),
+    ("cut 0:05 to 0:09", [(5, 9)], (5, 9), "app"), ("cut from 2,5 to 7", [(2.5, 7)], (3, 7), "app"),
+    ("cut from 0 to 5,5", [(0, 5.5)], (0, 5), "app"), ("cut the first 1:10", [(0, 70)], (0, 10), "app"),
+    ("cut all after 0.2 minutes", [(12, 20)], (13, 20), "app")])
+def test_who_makes_the_cut(message, goes, cut, by):
+    whole = 100 if "1:10" in message else 20
+    assert agent.who_cuts(goes[:1], goes, *cut, whole, agent._seconds_said(message)) == by
+
+
+# ---- no video open ---------------------------------------------------------------------------------
+
+LISTS = f"{agent.EDITOR_PLACE}, on its list of projects; no clip is open"
+
+
+@pytest.mark.parametrize(("place", "none"), [("", True), ("the Dashboard", True), ("the Clips page, with clip 12 of video abc open", True),
+                                             (LISTS, True), (PLACE, False), (f"{agent.EDITOR_PLACE}, opening a project; no clip is open yet", False),
+                                             (f"{agent.EDITOR_PLACE}, editing the whole video abc; no single clip is open", False)])
+def test_where_no_video_is_open(place, none):
+    assert agent.no_video_open(place) is none
+
+
+def without_editor(turns, message="cut the first 3 seconds", wants="edit", result="", shut=True, **more):
+    asked, turns = [], list(turns)
+
+    def sort(text, before=""):
+        asked.append((text, before))
+        return wants if not isinstance(wants, Exception) else 1 / 0
+
+    out = agent._exchange([{"role": "system", "content": "s"}, {"role": "user", "content": message}], [], lambda n, a: (result, None),
+                          lambda m, tools=True: turns.pop(0), "m", sort=sort, shut=shut, **more)
+    return out, asked
+
+
+@pytest.mark.parametrize("message", ["cut the first 3 seconds", "mute it"])
+def test_a_reply_without_an_open_video_says_what_to_do(message):
+    """8 of 8 said "I cannot cut the beginning of the video", never why."""
+    out, asked = without_editor([say(text="I cannot do that.")], message)
+    assert out["reply"] == f"I cannot do that.\n{agent.OPEN_FIRST}" and asked == [(message, "")]
+    assert [x["text"] for x in out["said"]] == ["I cannot do that.", agent.OPEN_FIRST]
+    # A tool that only looks, and one there isn't, did nothing about it either.
+    for name, result in (("list_clips", "Clip 1"), ("cut_video", "There is no tool called cut_video.")):
+        out, _ = without_editor([say((name, {})), say(text="I cannot do that.")], message, result=result)
+        assert out["reply"].endswith(agent.OPEN_FIRST)
+    # Once the clip is open, that exchange doesn't teach the model to refuse.
+    history = [{"role": "user", "content": message}, {"role": "assistant", "content": out["reply"]}]
+    assert agent.fold_edits(history, E) == ([], "")
+
+
+@pytest.mark.parametrize(("name", "result"), [("add_animation", "Added the rain."), ("add_animation", "That was refused: no."),
+                                              ("queue_video", "Queued."), ("schedule_clips_plan", "The plan.")])
+def test_a_reply_that_did_something_gets_no_such_line(name, result):
+    out, asked = without_editor([say((name, {})), say(text="Here it is."), say(text="Here it is.")], "add rain to my last clip", result=result)
+    assert agent.OPEN_FIRST not in out["reply"] and "said" not in out and asked == []
+
+
+@pytest.mark.parametrize("more", [{"wants": "other"}, {"wants": "undo"}, {"wants": None}, {"wants": ValueError()}, {"shut": False}])
+def test_a_question_or_an_open_video_gets_no_such_line(more):
+    out, asked = without_editor([say(text="You have 14.")], "how many clips do I have?", **more)
+    assert out["reply"] == "You have 14." and "said" not in out and len(asked) == ("shut" not in more)
 
 
 def with_question(together):
@@ -1593,6 +1779,7 @@ def test_everywhere_else_nothing_starts_and_the_prompt_is_as_it_was(route, monke
         assert "editing" not in route.seen and "edit_line" not in out
         assert route.seen["tools"] == agent.box_tools(TOOLS, False)
         assert route.seen["facts"] == ""
+        assert route.seen.get("shut", False) is (context != PLACE)
     assert not {t["name"] for t in TOOLS} & set(chat_tools.NAMES)
 
 
@@ -1610,6 +1797,7 @@ def test_another_clip_named_offers_nothing_and_says_which_is_open(route):
     screen = Screen(document())
     route("cut clip 14 after 20 seconds", screen)
     assert "editing" not in route.seen and "video open in the editor, clip 12." in route.seen["facts"]
+    assert "shut" not in route.seen
 
 
 def test_the_animation_line_goes_when_an_editing_tool_runs(route):

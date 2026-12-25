@@ -3782,6 +3782,7 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
             changed_something,
             clip_unchosen,
             guarded_call,
+            no_video_open,
             plan_note,
             refusal_text,
             run,
@@ -4143,11 +4144,15 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
                 pick_run = ""
         held["line"] = pick_run
         editing: dict = {}
+        from core import binaries
+
         try:
             if attached is None:
                 edits, note = editor_edits(body, log_dir)
                 if edits is not None:
                     tools, editing = [*tools, *edits.tools], {"editing": edits}
+                elif not note and no_video_open(body.context or "") and binaries.editor_exe():
+                    editing = {"shut": True}
                 facts = "\n".join(x for x in (facts, note) if x)
             if cloud:
                 from llm.registry import create_backend
