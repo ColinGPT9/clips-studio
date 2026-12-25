@@ -103,8 +103,9 @@ class VyroStandIn:
         self.elsewhere = False                      # its sign-in is on another host
         self.privacy = True                         # the privacy box, until it is answered
         self.person = False                         # a plain window fills the sign-in in by itself
-        self.join_delay = self.answer_delay = 0.0
+        self.join_takes = self.answer_delay = 0.0  # seconds until a join counts, and until a post's answer
         self.status = 200
+        self.whole = False                          # every move loads a whole new page, empty at first
         self.board = ""                             # another text than the board
         self._servers = []
         for i, name in enumerate(("public", "app")):
@@ -169,6 +170,7 @@ class VyroStandIn:
         with self.lock:
             return {"signedIn": signed_in, "out": self.out, "half": self.half, "elsewhere": self.elsewhere, "privacy": self.privacy,
                     "other": self.other_url, "wake": self.wakes_after, "problems": PROBLEMS, "campaigns": list(self.campaigns.values()),
+                    "whole": self.whole,
                     "joined": sorted(self.joined), "posts": {k: [p for p in v if p["at"] <= time.time()] for k, v in self.posts.items()}}
 
     def submit(self, given: dict) -> dict:
@@ -203,7 +205,7 @@ class _Handler(BaseHTTPRequestHandler):
     def log_message(self, *_args):
         pass
 
-    def answer(self, body, kind: str = "text/html; charset=utf-8", status: int = 200, **headers) -> None:
+    def answer(self, body, kind: str = "text/html; charset=utf-8", status: int = 200, slow: bool = False, **headers) -> None:
         raw = (json.dumps(body) if isinstance(body, dict) else body).encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", "application/json" if isinstance(body, dict) else kind)
@@ -211,6 +213,11 @@ class _Handler(BaseHTTPRequestHandler):
         for name, value in headers.items():
             self.send_header(name.replace("_", "-"), value)
         self.end_headers()
+        if slow:        # the head first, so for a moment there is a page without a body
+            head, body_at, rest = raw.partition(b'<div id="root">')
+            self.wfile.write(head)
+            time.sleep(0.4)
+            raw = body_at + rest
         self.wfile.write(raw)
 
     def do_GET(self):
@@ -261,10 +268,10 @@ class _Handler(BaseHTTPRequestHandler):
             return self.answer({"say": "Log in first."}, status=401)
         if path == "/api/join":
             given = json.loads(body)
+            time.sleep(vyro.join_takes)
             with vyro.lock:
                 vyro.joins.append(given["id"])
                 vyro.joined.add(given["id"])
-            time.sleep(vyro.join_delay)
             return self.answer({"ok": True})
         if path == "/api/file":
             key = uuid.uuid4().hex
@@ -276,7 +283,7 @@ class _Handler(BaseHTTPRequestHandler):
         if path.startswith("/robot-check"):
             return self.answer("<p>Confirm you are human <input type=checkbox></p>")
         plays = "true" if vyro.person and "headless" not in (self.headers.get("User-Agent") or "").lower() else "false"
-        return self.answer(APP.replace("PERSON", plays), status=vyro.status)
+        return self.answer(APP.replace("PERSON", plays), status=vyro.status, slow=vyro.whole)
 
 
 APP = """<!doctype html><meta charset="utf-8"><title>Vyro</title>
@@ -298,8 +305,8 @@ const root = document.getElementById('root'), toast = document.getElementById('t
 const button = (text, onclick, more = {}) => el('button', {type: 'button', onclick, ...more}, text);
 const post = (to, body) => fetch(to, {method: 'POST', body: body instanceof Blob ? body : JSON.stringify(body)}).then(r => r.json());
 const robot = () => el('iframe', {src: '/robot-check/frame', width: 300, height: 65});
-const go = to => { history.pushState(null, '', to); draw() };
-let me, view = '';
+const go = to => { if (me.whole) { location = to; return } history.pushState(null, '', to); draw() };
+let me, view = new URL(location).searchParams.get('view') ?? '';
 
 function login() {
   const fill = PERSON;
@@ -325,9 +332,9 @@ function draw() {
       button('Accept All', () => 0), button('Reject All', () => { localStorage.privacy = 'no'; box.remove() }), button('Privacy Preferences', () => 0));
     root.append(box);
   }
-  if (location.pathname === '/add-clips') return;
+  if (location.pathname === '/add-clips') { if (me.whole && c) openForm(c); return }
   const cards = me.campaigns.filter(x => !mine || me.joined.includes(x.id)).map(x => el('li', {}, el('a', {href: '/campaigns?c=' + x.id,
-    onclick: e => { e.preventDefault(); view = mine ? 'page' : ''; go('/campaigns?c=' + x.id) }}, el('span', {}, x.brand), el('h3', {}, x.now), el('p', {}, x.pay + ' per 1M views'),
+    onclick: e => { e.preventDefault(); view = mine ? 'page' : ''; go('/campaigns?c=' + x.id + (me.whole && view ? '&view=' + view : '')) }}, el('span', {}, x.brand), el('h3', {}, x.now), el('p', {}, x.pay + ' per 1M views'),
     x.locked ? el('p', {}, 'Locked for new posts') : null)));
   const list = el('section', {}, el('h2', {}, mine ? 'Your campaigns' : 'Discover campaigns'), el('ul', {}, cards));
   main.append(el('div', {class: 'cols'}, list, c && !mine ? detail(c) : null));
@@ -338,7 +345,7 @@ function detail(c) {
   const labels = c.brief.map(([label, lines]) => el('div', {}, el('h2', {}, label), lines.map(l => /^https?:/.test(l) ? el('p', {}, el('a', {href: l, target: '_blank'}, l)) : el('p', {}, l))));
   const icons = el('div', {}, el('span', {}, 'Platforms'), c.icons.map(i => el('img', {alt: c.named ? i : '', width: 16, height: 16, src: 'data:,'})));
   const press = c.region ? el('p', {}, 'Not available in your region') : c.locked ? el('p', {}, 'Locked for new posts')
-    : joined ? button('Submit post', () => openForm(c, part)) : button(c.page === 'changed' ? 'Enter now' : 'Join campaign', e => join(c, e.target, part));
+    : joined ? button('Submit post', () => me.whole && c.form.includes('page') ? go('/add-clips?c=' + c.id) : openForm(c, part)) : button(c.page === 'changed' ? 'Enter now' : 'Join campaign', e => join(c, e.target, part));
   if (c.page === 'robot') return el('section', {}, el('h1', {}, c.now), robot(), press);
   const about = [el('p', {}, c.brand + ' · ' + c.age + ' ago'), icons, el('p', {}, c.pay + ' per 1M views')];
   if (c.page === 'card') return el('section', {}, el('section', {}, el('h1', {}, c.now), about), el('div', {}, el('h3', {}, 'Another round'), button('Join campaign', () => join({id: 'another'}, null, part))));
@@ -357,7 +364,7 @@ function join(c, b, part) {
   if (c.page === 'robot_on_join') return part.append(robot());
   if (c.page === 'dialog_on_join') return root.append(el('div', {role: 'dialog', class: 'over'}, el('h2', {}, 'One more question'), el('p', {}, 'Which language do you post in?'), button('Agree and join', () => post('/api/join', {id: c.id}))));
   if (b) b.disabled = true;
-  post('/api/join', {id: c.id}).then(() => fetch('/api/me')).then(r => r.json()).then(m => { me = m; draw() });
+  post('/api/join', {id: c.id}).then(() => fetch('/api/me')).then(r => r.json()).then(m => { if (m.whole) { location.reload(); return } me = m; draw() });
 }
 
 // ---- the person's own list
@@ -442,7 +449,8 @@ function openForm(c, part) {
     has('more_boxes') ? el('label', {}, 'Bank account ', el('input', {type: 'text'})) : null, has('password') ? el('label', {}, 'Password ', el('input', {type: 'password'})) : null,
     tickRow, has('two_ticks') ? el('label', {}, el('input', {type: 'checkbox'}), ' I agree to the new terms') : null, why, next, send].filter(Boolean));
   show();
-  if (page) { history.pushState(null, '', '/add-clips'); draw(); document.querySelector('main').replaceChildren(form) } else root.append(form);
+  if (page && me.whole) document.querySelector('main').replaceChildren(form);
+  else if (page) { history.pushState(null, '', '/add-clips'); draw(); document.querySelector('main').replaceChildren(form) } else root.append(form);
 }
 
 root.textContent = 'Loading';

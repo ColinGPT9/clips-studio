@@ -11,7 +11,7 @@
 // through press(), after one more look at the address and for robot checks.
 import type { ElementHandle, JSHandle, Page } from 'playwright-core'
 import type { Reason } from './campaignBrowser'
-import { isPostLink, loopback, type Site, type Snapshot } from './sites'
+import { isPostLink, loopback, replaced, type Site, type Snapshot } from './sites'
 
 const WORDS = {
   out: ['log in', 'login', 'sign in', 'sign up'],
@@ -46,14 +46,20 @@ const PROBLEMS: readonly (readonly [string, RegExp])[] = [
   ['again', /(can['’]?t|cannot|could(n['’]t| not)|unable to) (be )?process/i],
   ['closed', /locked for new posts|not available in your region/i]
 ]
-const YES = new RegExp("^(thanks?( you)?[,!.]? |success[,!:.]? )?((your|this|the) )?(new )?(post|clip|link|video|submission) ((was|is|has been) )?(now )?(successfully )?(submitted|added|received|accepted)\\b" +
-  "|^(successfully )?submitted( successfully)?\\W*$|\\b(you|we)(['’]ve| have)? (successfully )?(submitted|added|received|got) (your|this|the) (post|clip|link|video|submission)\\b", 'i')
+const THANKS = '^(thanks?( you)?[,!.]? |success[,!:.]? )?'
+const WHAT = '(post|clip|link|video|submission)'
+const TAKEN = '(now )?(successfully )?(submitted|added|received|accepted)'
+/** After it only words about the review: "New clip submitted by ..." is about somebody else's. */
+const NO_MORE = '(\\W+(successfully|and|for|in|is|it|now|our|the|this|to|under|your|pending|awaiting|review|approval|queue|campaign))*\\W*$'
+const YES = new RegExp(`${THANKS}(your|this|the) (new )?${WHAT} (was|is|has been) ${TAKEN}\\b` +
+  `|${THANKS}((your|this|the) )?(new )?${WHAT} ((was|is|has been) )?${TAKEN}${NO_MORE}|^(successfully )?submitted${NO_MORE}` +
+  `|\\b(you|we)(['’]ve| have)? (successfully )?(submitted|added|received|got) (your|this|the) ${WHAT}\\b`, 'i')
 /** Said of some other time or post. */
 const PERHAPS = /\b(if|when|whether|unless|until|once|before|after|may|might|will|already)\b/i
 /** Beside a yes: it may not be the whole truth. */
-const DOUBT = /\b(not|never|but|however|error|failed|wrong|unable|cannot|can['’]?t|almost|drafts?|one more|steps?)\b|n['’]t\b/i
+const DOUBT = /\b(not|never|but|however|error|failed|wrong|unable|cannot|can['’]?t|almost|drafts?|below|one more|steps?)\b|n['’]t\b/i
 /** Beside a no: this one may be in all the same. */
-const PERHAPS_IN = /(?<!(\bnot|\bnever|\bbe|\bto|n['’]t) )\b(submitted(?! \d)|received|accepted|success\w*|thank\w*)\b/i
+const PERHAPS_IN = /(?<!(\bnot|\bnever|\bbe|\bto|n['’]t) )\b(submitted(?! \d)|added|received|accepted|success\w*|thank\w*)\b/i
 
 const ID = /^[a-z0-9][a-z0-9-]*-[A-Za-z0-9_-]{8}$/
 
@@ -463,10 +469,16 @@ export class Vyro {
     if (seen.said.kind === 'joined') return { joined: true, already: true }
     await this.press(seen, 'press', 0, () => this.isHere(id))
     let asked = false
+    // Its button is grey, or gone, until the site has it, and then a whole new
+    // page may come: loading it again before that would cut the join off.
     for (const until = Date.now() + 10_000; Date.now() < until; await sleep(250)) {
-      const { said } = await this.look({ look: 'campaign', title, id })
-      asked = said.dialogs > seen.said.dialogs
-      if (asked || said.kind !== 'join') break
+      const now = await this.look({ look: 'campaign', title, id }).catch((error: unknown) => {
+        if (!replaced(error)) throw error
+        return null
+      })
+      if (!now) continue
+      asked = now.said.dialogs > seen.said.dialogs
+      if (asked || !['join', ''].includes(now.said.kind)) break
     }
     // A question nobody has seen is not answered, but its words are kept.
     if (asked) await this.hands.keep()
@@ -678,15 +690,18 @@ export class Vyro {
     if (now.said.kind !== 'joined') await this.press(now, 'press', 0)
     await sleep(500)
     now = await this.wait(ask, ({ said }) => said.rows.length > 0 || said.empty)
-    // A long list may bring its rest while it is looked through.
-    const rows = new Map(now.said.rows.map((r) => [r.url, r]))
+    // A long list may bring its rest while it is looked through. One link can
+    // stand there twice, with two answers: both are told.
+    const rows = new Map<string, Said['rows'][number]>()
+    const add = (more: Said['rows']): void => more.forEach((r) => rows.set(`${r.url} ${r.state}`, r))
+    add(now.said.rows)
     for (let i = 0, size = 0; i < 20 && rows.size > size; i++) {
       size = rows.size
       const bottom = await this.el(now, 'options', 0).catch(() => null)
       await bottom?.scrollIntoViewIfNeeded({ timeout: 2000 }).catch(() => undefined)
       await sleep(600)
       now = await this.wait(ask, () => true, 3000)
-      for (const row of now.said.rows) rows.set(row.url, row)
+      add(now.said.rows)
     }
     const { said } = now
     const other = idIn(this.hands.page().url())
@@ -718,6 +733,7 @@ export class Vyro {
   }
 
   private async look(ask: Omit<Ask, 'words'>): Promise<Seen> {
+    await this.hands.page().waitForLoadState('domcontentloaded').catch(() => undefined)      // a new page has no body at first
     const seen = await this.hands.look()
     if (seen.password || this.hands.site.isSignIn(this.hands.page().url())) throw this.hands.stop('signed_out')
     const both = await this.hands.page().evaluateHandle(eye, { ...ask, words: WORDS } as Ask)
@@ -726,14 +742,26 @@ export class Vyro {
 
   /** Looks until the page stands still and is what `good` wants, or the time
    *  is over: then the last look counts. The privacy box is answered with its
-   *  own "Reject All" when it is in the way. */
+   *  own "Reject All" when it is in the way. A press may load a whole new page
+   *  instead of changing this one: then the new one is looked at, and the
+   *  dialogs of the one before are no longer there. Never once the form is
+   *  known: what was filled in went with its page. */
   private async wait(ask: Omit<Ask, 'words'>, good: (seen: Seen) => boolean, ms = this.hands.settleMs): Promise<Seen> {
     let last = ''
     for (const until = Date.now() + ms; ; await sleep(250)) {
-      const now = await this.look(ask)
-      if (now.said.privacy && !this.rejected) {
-        this.rejected = true
-        await this.press(await this.look({ look: 'nav' }), 'press', 0)
+      let now: Seen
+      try {
+        now = await this.look(ask)
+        if (now.said.privacy && !this.rejected) {
+          this.rejected = true
+          await this.press(await this.look({ look: 'nav' }), 'press', 0)
+          continue
+        }
+      } catch (error) {
+        if (ask.form || !replaced(error) || Date.now() >= until) throw error
+        delete ask.old
+        this.rejected = false
+        last = ''
         continue
       }
       const words = JSON.stringify(now.said)
