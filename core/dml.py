@@ -87,10 +87,14 @@ class _Turns:
         if self._depth > 1:
             self._leave()
             return False
-        if exc and exc[2] is not None:
-            # A step that failed: the error keeps the step's own tensors until
-            # somebody has dealt with it, long after this turn.
-            traceback.clear_frames(exc[2])
+        # A step that failed: its error, and the one that was raised from,
+        # keep the step's own tensors until somebody has dealt with it, long
+        # after this turn.
+        error, seen = exc[1] if exc else None, set()
+        while error is not None and id(error) not in seen:
+            seen.add(id(error))
+            traceback.clear_frames(error.__traceback__)
+            error = error.__cause__ or error.__context__
         while True:
             _free_dropped()
             self._leave()
