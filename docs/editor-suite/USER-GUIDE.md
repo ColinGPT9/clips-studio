@@ -54,7 +54,7 @@ Made a video's clips with a setting you didn't want, like 60+ second clips? You 
 
 ### Making clips again
 
-Paste the video's link or add its file again on the **Dashboard**, with the settings you want. Clips Kitty says the video was already processed and offers **Process again**. New moments are added. A moment that already has a clip is made again and replaces it; a clip you saved from the editor stays as it is. If you open a clip that was made again and has an older editor project, the app asks whether to open that project or start a new one from the clip.
+Paste the video's link or add its file again on the **Dashboard**, with the settings you want. Clips Kitty says the video was already processed and offers **Process again**. New clips are added. A clip that comes out with the same start and end as one you have is made again and replaces it; a clip you saved from the editor stays as it is. If you open a clip that was made again and has an older editor project, the app asks whether to open that project or start a new one from the clip.
 
 ### Your cuts stay where they were
 
@@ -67,7 +67,7 @@ Before, a new start moved every cut and mute to a different moment.
 
 ### Good to know
 
-- Clips the new run doesn't pick again stay. Delete the ones you don't want yourself.
+- Your other clips stay, also when a new clip shows the same moment with another start or end (a longer one, for example). Delete the ones you don't want yourself.
 - A match reel of the same kind is made again too, and keeps its title. A reel you saved from the editor stays as it is.
 
 ## Caption styles
@@ -93,7 +93,7 @@ TikTok, Reels and Shorts put their own buttons down the right side of your video
 
 - The example shows that app's buttons and text. If you drag the captions under them, they get an amber outline, and a dashed outline shows where your clips put them instead.
 - One very long word is made a little smaller so it stays clear of the buttons. Chinese, Japanese and Thai are written without spaces, so a whole caption counts as one word there; fewer **Words per caption** keeps those captions big. Hindi and Arabic captions can't be measured this way, so a very long word there can still reach under the buttons.
-- The apps move their buttons a little from phone to phone, so treat it as a guide. It only changes tall clips.
+- The apps move their buttons a little from phone to phone, so treat it as a guide. Safe zone only changes tall clips.
 
 ### Other languages
 
@@ -147,20 +147,20 @@ Clips Kitty doesn't come with music. To put music under a clip, open the clip in
 
 ## AI voices
 
-Clips Kitty has a voice of its own. It speaks when you dub a clip into another language and when you make a voice-over in the editor. It runs on your PC and needs no account and no internet.
+Clips Kitty has a voice of its own. It speaks when you dub a clip into another language and when you make a voice-over in the editor. It runs on your PC and needs no account.
 
 ### The built-in voice
 
-The built-in voice speaks English, Spanish, French, Hindi, Italian and Portuguese, with several voices for most of them. For the other dubbing languages (Arabic, Bengali, Chinese, German, Indonesian, Russian, Turkish, Urdu and Vietnamese), Clips Kitty uses the dubbing voices it has always had.
+The built-in voice speaks English, Spanish, French, Hindi, Italian and Portuguese, with several voices for most of them. For the other dubbing languages (Arabic, Bengali, Chinese, German, Indonesian, Russian, Turkish, Urdu and Vietnamese), Clips Kitty uses the dubbing voices it has always had. Each of those is downloaded the first time it speaks (about 60 MB); after that, no built-in voice needs the internet.
 
-The built-in voices may be used in videos that earn money.
+The voices for the first six languages may be used in videos that earn money. For the dubbing voices of the other languages, Clips Kitty can't tell.
 
 ### Choosing a voice
 
 In **Settings → Voice**:
 
 1. Pick who speaks: **Built-in**, **Voicebox**, **VoiceStudio**, **Another local voice app**, **ElevenLabs** or **OpenRouter**. A click (or Space) saves your choice. With the arrow keys, the voice you stop on is saved after a moment, so moving through the list saves nothing on the way. A voice that can't work yet is not saved: **Another local voice app** is saved once you type its address and press **Save**, and ElevenLabs or OpenRouter once its key works.
-2. Pick the voice you want as your usual one.
+2. Under **Default voice**, pick a language and the voice you want as your usual one for it. Each language has its own.
 3. Click **Hear this voice** to listen to a short sample.
 
 When you dub a clip, the editor offers the same voices, and you can pick a different one for each language. Dubbing is in the editor: open the clip in the editor, go to **Text & Captions** in the editor's Library, click **Other languages** under **Captions**, and switch on **Dub the voice**.
@@ -247,7 +247,7 @@ Some voices may not be used in videos that earn money. Clips Kitty marks those w
 ### Good to know
 
 - The first sentence takes a few seconds while the voice loads. After that it speaks faster than you can listen.
-- The built-in voice doesn't speak Japanese. Chinese is spoken by the older dubbing voice.
+- No built-in voice speaks Japanese, Korean, Thai or Filipino, so a dub into those gets subtitles only.
 - Voicebox has no speed setting, so a dubbed sentence that runs long isn't spoken again faster, as it is with the built-in voices. Clips Kitty speeds the finished sentence up a little instead (or slows a short one down), without changing how high or low the voice sounds.
 - A voice you save as your usual one in Settings → Voice is the voice of your dubs in that language, unless you pick another on the editor's Other languages page.
 - If the voice you picked can't speak when the dub is made, the dub ends as failed and tells you why. It never says it exported a dubbed video that wasn't made.
@@ -396,8 +396,8 @@ You can give **AI Chat** a video from your PC and tell it what to do with it.
 
 Anything you type goes to the AI model, as a message about a link does. Write a clear instruction, for example "clip this video about the car chases", "make shorts from this video", "open it in the editor", or "clip this video and publish it to my accounts using WoopSocial". A vague message such as "send" may get a question back. Posting always needs your click on the plan card: AI Chat never posts by itself.
 
-- **Clip it:** the video goes into the Queue with your settings in **Make Shorts** (captions, longer clips, Gaming and the rest), as if you had added it there, and the queue starts. One line in the chat shows how far it is and ends with "Made 4 Shorts from a 12-minute video.", or says why the run failed or stopped. It keeps going if you close the panel or change page; the AI Chat button's dot pulses meanwhile.
-- **Gaming:** with **Gaming** on in Make Shorts, an attached game stream gets the gaming split with the webcam found by itself, as for a file added there with no layout chosen.
+- **Clip it:** the video goes into the Queue with the settings on the **Dashboard** (captions, longer clips, gaming and the rest), as if you had added it there, and the queue starts. One line in the chat shows how far it is and ends with "Made 4 Shorts from a 12-minute video.", or says why the run failed or stopped. It keeps going if you close the panel or change page; the AI Chat button's dot pulses meanwhile.
+- **Gaming:** with **Gaming / Reaction** ticked on the Dashboard, an attached game stream gets the gaming split with the webcam found by itself, as for a file added there with no layout chosen.
 - **Stop:** each run's line has a **Stop** button. It takes the video out of the Queue, or cancels it if it has started; once the run has really ended, the line says "The run stopped." Sending the same video again while its run waits or goes starts nothing new: the line says it is already in the queue.
 - **Open it in the editor:** write "open it in the editor" (or "open it in the editor, vertical"). Clips Kitty Editor opens it on the Editor page, as **Edit a file from your PC** does. No clips are made.
 - **Other requests** ("clip it with captions off") go the same way. AI Chat can only use the video you attached. If the AI only answered and started nothing, the line says "No run was started for" the video, whatever the AI wrote, and the video stays attached for your next message.
@@ -448,7 +448,7 @@ Music and sound, volume and fades, colour looks and effects, titles and text, an
 
 ## Connect AI apps
 
-**Settings**, in the AI section, has a **Connect AI apps** card. It lets AI apps you already use on this PC, like Claude Code, Claude Desktop or Codex, work with Clips Kitty. They run on your own app and your own account: Clips Kitty doesn't install, sign in to or include any of them.
+**Settings** has a **Connect AI apps** card, just under the AI card. It lets AI apps you already use on this PC, like Claude Code, Claude Desktop or Codex, work with Clips Kitty. They run on your own app and your own account: Clips Kitty doesn't install, sign in to or include any of them.
 
 ### Two things an AI app can use
 
@@ -474,7 +474,7 @@ Music and sound, volume and fades, colour looks and effects, titles and text, an
 - ChatGPT and Claude on the web can't reach an app on your PC. Use an AI app that runs on your PC.
 - If another Clips Kitty Editor window is already open to AI apps, the card says so: close it, then turn the switch off and on again.
 - If the card says the editor could not open itself to AI apps, turn the switch off and on again.
-- An app can't start an export, change the project's frame size, or make and open other projects. Export from the editor's **Export** button.
+- An app can't start an export, change the project's frame size, or make and open other projects. Use the editor's **Save** or **Export** button yourself.
 - Clips Kitty doesn't count or record what AI apps do.
 
 ## Choose how many clips a video gives
@@ -565,7 +565,7 @@ its files" instead of starting an empty library. Plug the drive in and press **T
 drive came back as another letter, Clips Kitty finds it and offers **Use them**. **Find my
 files...** lets you point at the folder yourself, also when you renamed it; your clips and editor
 projects then open from there. If you kept the old copy, **Use the older copy
-from (date)** starts from it; clips made after that date stay on the missing drive, untouched, and
+from (date)**, then **Use it**, starts from it; clips made after that date stay on the missing drive, untouched, and
 **Change folder...** then **Use the files in this folder** switches back to them once the drive is
 plugged in. From then on they are two libraries: before you switch, Clips Kitty says how many clips
 are only in the one you leave. They are never deleted, also not by **Remove old copy**, and you can
