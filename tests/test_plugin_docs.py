@@ -321,13 +321,18 @@ def test_the_cookbook_has_every_recipe_with_what_it_needs():
 
 @pytest.mark.parametrize("title", list(RECIPES))
 def test_the_cookbook_recipes_run(tmp_path, title):
-    roles, code, _text = recipes()[title]
+    roles, code, text = recipes()[title]
     plugin = tmp_path / "recipe"
     (plugin / "src").mkdir(parents=True)
     (plugin / "clipskitty.yaml").write_text(MANIFEST.format(name="recipe", roles=roles), encoding="utf-8")
     (plugin / "src" / "main.py").write_text(code, encoding="utf-8")
     manifest, report = validate_folder(plugin)
     assert report.ok and not report.warnings, (report.errors, report.warnings)
+    # A recipe that needs a later Clips Kitty than the first with plugins says what to ask for.
+    asks = re.search(r'clips_kitty: "([^"]+)"', text)
+    if asks:
+        assert lint_folder(plugin, manifest) != []
+        manifest["requires"]["clips_kitty"] = asks.group(1)
     assert lint_folder(plugin, manifest) == []
 
     reads_video = "video.read" in manifest["permissions"]

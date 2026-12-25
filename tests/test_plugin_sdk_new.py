@@ -332,7 +332,9 @@ def test_the_score_example_in_the_notes_finds_the_drawn_kills(tmp_path):
     folder = _new(tmp_path, "blank", "from-the-notes")
     (folder / "src" / "main.py").write_text(_code_under("When the game shows a score and a clock"), encoding="utf-8")
     data, report = validate_folder(folder)
-    assert report.ok and lint_folder(folder, data) == []
+    assert report.ok and len(lint_folder(folder, data)) == 1  # the template lets in releases without counters
+    asks = re.search(r'`requires` in `clipskitty\.yaml` to `{clips_kitty: "([^"]+)", plugin_api: 1}`', NOTES).group(1)
+    assert lint_folder(folder, {**data, "requires": {"clips_kitty": asks, "plugin_api": 1}}) == []
     # Two kills close together, one that stands alone, and two of which one was made while the board was covered.
     video = testing.counter_video(tmp_path / "board", [(20, "kills"), (27, "kills"), (50, "kills"), (75, "kills"), (78, "hide"),
                                                        (80, "kills"), (86, "show")], fps=4)
@@ -340,9 +342,6 @@ def test_the_score_example_in_the_notes_finds_the_drawn_kills(tmp_path):
     assert run.ok, run.error
     assert [(m.start, m.end, m.score, m.label, m.reason) for m in run.moments] == [
         (12.0, 32.0, 80, "multikill", "2 kills from 20 to 27 s")]
-    # What the notes say to ask for: the first release after 3.0.0, which is the first with counters.
-    assert 'requires` in `clipskitty.yaml` to `{clips_kitty: ">3.0.0", plugin_api: 1}`' in NOTES
-    assert not version_satisfies("3.0.0", ">3.0.0") and version_satisfies("3.0.1", ">3.0.0")
 
 
 def test_the_commands_in_the_notes_are_the_sdks(monkeypatch):
@@ -539,6 +538,7 @@ def test_new_prints_the_python_that_is_running(tmp_path, capsys, monkeypatch):
     assert _cli("new", shown, "--template", "transcript") == 0
     assert capsys.readouterr().out.splitlines() == [
         f"Made {shown} from the transcript template.",
+        f"Its id is {scaffold.DEFAULT_PUBLISHER}/quarkbloom-bursts. The second part is the folder's name.",
         f"Next: python -m clipskitty_sdk run {shown} --sample",
         "Then change clipskitty.yaml, src/main.py and README.md for your game:",
         scaffold.GUIDE,
@@ -550,8 +550,11 @@ def test_new_prints_the_python_that_is_running(tmp_path, capsys, monkeypatch):
     other = str(Path(sys.executable).parent / "another" / "python.exe")
     monkeypatch.setattr(shutil, "which", lambda name, *a, **k: other if name == "python" else None)
     spaced = tmp_path / "quark bursts"
-    assert _cli("new", spaced, "--template", "rater") == 0
-    assert f'Next: py -m clipskitty_sdk run "{spaced}" --sample' in capsys.readouterr().out.splitlines()
+    assert _cli("new", spaced, "--template", "rater", "--publisher", "example-dev", "--name", "Bursts Rated") == 0
+    printed = capsys.readouterr().out.splitlines()
+    assert f'Next: py -m clipskitty_sdk run "{spaced}" --sample' in printed
+    assert "Its id is example-dev/quark-bursts. The second part is the folder's name." in printed
+    assert "id: example-dev/quark-bursts\n" in (spaced / "clipskitty.yaml").read_text(encoding="utf-8")
 
 
 def test_new_refuses_a_full_folder_and_the_reserved_publisher(tmp_path, capsys):
