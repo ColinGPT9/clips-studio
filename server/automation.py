@@ -1546,6 +1546,7 @@ class ChannelWatcher(threading.Thread):
             return
         from core.paths import cached_source, discard
 
+        projects = None
         for item in _queued(d):
             if item["source_freed"]:
                 continue
@@ -1565,7 +1566,15 @@ class ChannelWatcher(threading.Thread):
                 # Nothing on disk to free. Marked so the folder is not scanned
                 # for it again, and told apart so nobody is told it was deleted.
                 d.set_watch_item(item["id"], source_freed=2)
-            elif discard(source):
+                continue
+            from kitty_editor import registry
+
+            data_dir = self._downloads.parent
+            if projects is None:        # this look comes twice a minute, so they are read only now, and once
+                projects = registry.list_all(data_dir)
+            if registry.uses_file(data_dir, source, projects):
+                continue    # an editor project plays it: it goes once none does
+            if discard(source):
                 d.set_watch_item(item["id"], source_freed=1)
                 self._say(f"Deleted the download of {_quoted(item['title'])} to save space",
                           "info")
