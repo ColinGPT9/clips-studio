@@ -4,14 +4,14 @@ This folder is a plugin for [Clips Kitty](https://github.com/ColinGPT9/clips-stu
 
 It was started from the SDK's `@@TEMPLATE@@` template. Read `clipskitty.yaml` and `src/main.py` first. Anything about Quarkbloom Arena in them is a made-up game: replace it.
 
-Commands are written for Windows (`py -m clipskitty_sdk`). On macOS and Linux it is `python -m clipskitty_sdk`. Run them in this folder.
+Commands are written for Windows (`py -m clipskitty_sdk`). Where `py` starts another Python than @@PYTHON@@, write `py -@@PYTHON@@ -m`. On macOS and Linux it is `python -m`. Run them in this folder.
 
 ## Start with the person
 
 They know the game or the show; you know the code. Ask for what you don't have yet:
 
 - which game, sport or show, and which moments are worth a clip
-- a recording of it on this PC, and a second one for the last check
+- a recording of it on this PC, and a second one for the last check, best another map or a game that went badly. If there is only one, say at the start that the plugin may pick wrong moments in the next video, ask for another, and go on meanwhile
 - a few of those moments, with their times
 
 Then measure on the recording. Don't go by what you remember about the game.
@@ -19,23 +19,25 @@ Then measure on the recording. Don't go by what you remember about the game.
 1. Look at pictures from before, during and after those moments: `py -m clipskitty_sdk frame "C:/Videos/match.mp4" --at 95 --out ../frame.png`. Add `--region "0.30,0.10,0.40,0.10"` to draw a box around a part of the screen: left, top, width and height, from 0 to 1.
 2. Find a sign that is there every time and at no other time: a banner, an icon, a colour, a number that goes up, a crowd that gets loud, a word that is said.
 3. Write the smallest check for that sign and run it on the whole recording: `py -m clipskitty_sdk run . --video "C:/Videos/match.mp4"`.
-4. Compare with the person's moments, and look at a picture of each one you found that isn't on their list. Tell them how many were right, missed and wrong, with the times.
-5. Run it on the second recording without changing anything. Those numbers are the honest result: put them in `README.md`, with what the plugin can't see.
+4. Teach it to say no. A recording also holds menus, loading screens, cuts and other maps. Count a sign only while the game's own display (a number or icon that is always there) is on the screen too. A number that jumps because the video was cut is no event: check with `media.scene_cuts`. When you can't read what you need to be sure, leave the moment out.
+5. Compare with the person's moments, and look at a picture of each one you found that isn't on their list. Tell them how many were right, missed and wrong, with the times.
+6. Run it on the second recording without changing anything. Those numbers are the honest result: put them in `README.md`, with what the plugin can't see. With only one recording, there is no such result yet: say that there and in your last message.
+
+A kind of moment that is in no recording is a guess. Say so in the `description` in `clipskitty.yaml` too, and score it lower than the ones you saw.
 
 ## Rules
 
-- **Python @@PYTHON@@ with its standard library and `clipskitty_sdk`, nothing else.** Clips Kitty runs the plugin on its own Python, and packages can't be added to it. So no OpenCV, NumPy, OCR or anything from pip.
-- Import `clipskitty_sdk` at the top of the file. Your own modules go in `src/`.
+- **Python @@PYTHON@@ with its standard library and `clipskitty_sdk`, nothing else.** Clips Kitty runs the plugin on its own Python, and packages can't be added to it. So no OpenCV, NumPy, OCR or anything from pip. Import `clipskitty_sdk` at the top of the file. Your own modules go in `src/`.
 - Read the video with `clipskitty_sdk.media`, or start FFmpeg from the path in `job.tools.ffmpeg`. Plain `ffmpeg` isn't there on a creator's PC.
 - Go through the video once, with few frames a second and only the part of the screen you need. An hour of video should take minutes. A run is stopped after `run.timeout_minutes` in `clipskitty.yaml` (60 for finding moments when it isn't set).
 - Ask only for the permissions the code uses: creators see each one before they install. Stay off the internet unless the plugin can't work without it. If it can't, `clipskitty.yaml` has to say where it connects and what it sends.
 - It has to work with no setting changed. Keep settings few, and write each `title` so a creator understands it.
 - Give every moment a short `reason` that says what was seen, and a `score`: when a creator asks for five clips, Clips Kitty keeps the five best. For a game's plugin (`category: gaming`), moments under the creator's minimum score, 55 at first, are left out, and the creator's AI model may take up to 10 off: 65 or more is safe.
+- Measure big and small against what the player has at that time, such as half of the money or a third of the lives, not with a fixed number from one recording.
+- Look at how a game ends. A won or lost screen often covers the numbers, so it needs a sign of its own. If you can't find one, say so in `README.md` and to the person.
 - Finding nothing is a fine answer. Never fill up with guesses.
 - When the plugin can't go on, call `job.fail` with a sentence the creator can do something with.
-- Write files only in `job.output_dir`, and open text files with `encoding="utf-8"`.
-- Keep recordings, pictures and virtual environments outside this folder. Clips Kitty copies everything in it when it installs the plugin.
-- Leave `TEMPLATE-LICENSE.txt` as it is.
+- Write files only in `job.output_dir`, and open text files with `encoding="utf-8"`. Keep recordings, pictures and virtual environments outside this folder. Clips Kitty copies everything in it when it installs the plugin. Leave `TEMPLATE-LICENSE.txt` as it is.
 
 ## How a finder is built
 
@@ -65,9 +67,9 @@ List each `label` under `events` in `clipskitty.yaml`.
 
 ## When the game shows a score and a clock
 
-Use `counters`, not your own digit reading: it gives the time of every change of a number such as kills, goals or laps. It needs a clock that counts up and numbers that only go up. It can't read a countdown, health or money.
+Use `counters`, not your own digit reading: it gives the time of every change of a number such as kills, goals or laps. It needs a clock that counts up and numbers that only go up. It can't read a countdown. For money, lives or health, start from the [recipe for a number without a clock](https://github.com/ColinGPT9/clips-studio/blob/main/docs/developers/signals-cookbook.md#a-number-without-a-clock), which also says when not to believe a number.
 
-Measure first, on a recording where the game fills the picture, with `frame --region`: the clock's box exactly around its text (`12:34`), and a number's box with room for one more digit and nothing else in it. This one works on the SDK's drawn scoreboard; put your game's regions in:
+Measure first, on a recording where the game fills the picture, with `frame --region`: the clock's box exactly around its text (`12:34`), and a number's box with room for one more digit and nothing else in it. This one works on the SDK's drawn scoreboard; put your game's regions in (`numbers={"home": "...", "away": "..."}` is two single numbers):
 
 ```python
 from clipskitty_sdk import counters, run, signals
@@ -90,11 +92,7 @@ if __name__ == "__main__":
     run(main)
 ```
 
-`numbers={"home": "...", "away": "..."}` is two single numbers.
-
-For `tests/`, put what turns a board into moments in a function of its own, such as `find(job, board)`. A test draws a board with `video = testing.counter_video(tmp_path, [(20, "kills"), (27, "kills")])`, makes a job with `job = read_job(testing.make_job(tmp_path / "job", PLUGIN, video=video))`, gives your function `counters.read(job, [testing.COUNTER_LAYOUT])`, and looks at `job.ranges`, a list of `{"start": ..., "end": ...}`.
-
-`counters` comes with the first Clips Kitty after 3.0.0: before the plugin is posted, set `requires` in `clipskitty.yaml` to `{clips_kitty: ">3.0.0", plugin_api: 1}`. When nothing is found, read `board.why`, then the [recipe](https://github.com/ColinGPT9/clips-studio/blob/main/docs/developers/signals-cookbook.md#read-a-score-or-another-number-on-the-screen).
+`counters` comes with the first Clips Kitty after 3.0.0: before the plugin is posted, set `requires` in `clipskitty.yaml` to `{clips_kitty: ">3.0.0", plugin_api: 1}`. When nothing is found, read `board.why`. The [recipe](https://github.com/ColinGPT9/clips-studio/blob/main/docs/developers/signals-cookbook.md#read-a-score-or-another-number-on-the-screen) says what to check then, and how to test it in `tests/` with `testing.counter_video`, without a recording.
 
 ## What the SDK gives you
 
@@ -150,7 +148,7 @@ job.finish(notes="")
 | `py -m pytest -q` | Runs the plugin's tests. |
 | `py -m clipskitty_sdk install .` | Puts it into the Clips Kitty that is open on this PC. It asks before it installs, so let the person run it. |
 
-If `clipskitty_sdk` is missing: `py -m pip install "clipskitty-sdk[yaml,test] @ git+https://github.com/ColinGPT9/clips-studio#subdirectory=sdk/python"`. FFmpeg has to be on `PATH` too.
+If `clipskitty_sdk` is missing: `py -m pip install "clipskitty-sdk[yaml,test] @ git+https://github.com/ColinGPT9/clips-studio#subdirectory=sdk/python"`. FFmpeg has to be on `PATH` too. If you put the SDK in a virtual environment, give the person commands that work in a new terminal.
 
 Once the plugin is for a real game, the sample video no longer has anything for it to find. Change `tests/test_main.py` with it: draw what your game shows with FFmpeg, or give your functions made-up numbers, so the tests run on GitHub without anyone's recordings.
 
@@ -158,15 +156,21 @@ Once the plugin is for a real game, the sample video no longer has anything for 
 
 Anyone can post a plugin in Clips Kitty's Marketplace. This is the person's step: don't push, post or open a pull request unless they ask.
 
-1. They put this folder on GitHub as its own public repository. The `id` in `clipskitty.yaml` starts with their GitHub name.
+1. They put their GitHub name in place of `your-github-name` in `clipskitty.yaml` and `README.md`, and make an empty public repository on GitHub with this folder's name. Then, in this folder:
+
+   ```powershell
+   git init -b main
+   git add .
+   git commit -m "First version"
+   git remote add origin ADDRESS-OF-THE-REPOSITORY
+   git push -u origin main
+   ```
+
+   Uploading the files on GitHub's page is not enough: `listing` reads this folder's git repository. If `git commit` asks who they are, it prints the two lines to run. The e-mail address given there is public; GitHub has one that hides theirs, under Settings, Emails.
 2. In the folder above this one: `py -m clipskitty_sdk listing FOLDER --section gaming/generic --open` writes the listing and opens the page to post it on.
 
 Before each new version, raise `version` in `clipskitty.yaml` and add a line to `CHANGELOG.md`.
 
 ## More
 
-- [Your first game pipeline](https://github.com/ColinGPT9/clips-studio/blob/main/docs/developers/first-game-pipeline.md): the whole way, step by step
-- [Signals cookbook](https://github.com/ColinGPT9/clips-studio/blob/main/docs/developers/signals-cookbook.md): a recipe for each kind of sign
-- [SDK](https://github.com/ColinGPT9/clips-studio/blob/main/docs/developers/sdk.md) and [Plugin manifest](https://github.com/ColinGPT9/clips-studio/blob/main/docs/developers/plugin-manifest.md): every call and every field
-- [Steps](https://github.com/ColinGPT9/clips-studio/blob/main/docs/developers/steps.md): plugins that rate, describe or suggest edits
-- [Marketplace publishing](https://github.com/ColinGPT9/clips-studio/blob/main/docs/developers/marketplace-publishing.md): posting it
+[Signals cookbook](https://github.com/ColinGPT9/clips-studio/blob/main/docs/developers/signals-cookbook.md): a recipe for each kind of sign. [Your first game pipeline](https://github.com/ColinGPT9/clips-studio/blob/main/docs/developers/first-game-pipeline.md): the whole way, step by step. [SDK](https://github.com/ColinGPT9/clips-studio/blob/main/docs/developers/sdk.md) and [Plugin manifest](https://github.com/ColinGPT9/clips-studio/blob/main/docs/developers/plugin-manifest.md): every call and every field. [Steps](https://github.com/ColinGPT9/clips-studio/blob/main/docs/developers/steps.md): plugins that rate, describe or suggest edits. [Marketplace publishing](https://github.com/ColinGPT9/clips-studio/blob/main/docs/developers/marketplace-publishing.md): posting it.

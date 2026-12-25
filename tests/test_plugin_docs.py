@@ -262,6 +262,10 @@ RECIPES = {
     # On the scoreboard its own first block draws, and not on the sample, which has none.
     "Read a score or another number on the screen": {"ranges": [(12.0, 39.0, "multikill", "3 kills from 20 to 34 s")],
                                                      "sdk": "1.4.0"},
+    # On the video its own first block draws: the covered number at 20 s and the cut at 30 s give nothing.
+    "A number without a clock": {"ranges": [
+        (4.0, 16.0, "big_fall", "it falls from 48,343 to 9,506 at 12 s"),
+        (36.0, 48.0, "big_fall", "it falls from 1,119 to 85 at 44 s")]},
     "A loudness spike": {"ranges": [(16.0, 30.0, "loud", "loud from 22 to 27 s")]},
     "Scene cuts": {"ranges": [(20.0, 30.0, "loud", "loud from 22 s; the scene starts at 20 s")]},
     "Words said": {"ranges": [(19.5, 32.0, "words_said", 'the commentary says "quark burst"')]},
@@ -340,6 +344,8 @@ def test_the_cookbook_recipes_run(tmp_path, title):
         pytest.skip("needs FFmpeg and FFprobe")
     if "counters" in code:
         video = _the_recipes_scoreboard(tmp_path)
+    elif title == NUMBER:
+        video = _the_recipes_purse(tmp_path)
     else:
         video = testing.sample_video(tmp_path / "media") if reads_video else None
     server, model = None, {}
@@ -377,6 +383,51 @@ def test_the_cookbook_recipes_run(tmp_path, title):
 
 
 SCORE = "Read a score or another number on the screen"
+NUMBER = "A number without a clock"
+
+
+def _script(title: str, words: str) -> str:
+    """The Python block of a recipe that has these words in it."""
+    return next(block for block in re.findall(r"```python\n(.*?)```", recipes()[title][2], re.S) if words in block)
+
+
+def _the_recipes_purse(tmp_path) -> Path:
+    """The video the number recipe has the reader draw, drawn by its own script."""
+    (tmp_path / "purse.py").write_text(_script(NUMBER, "def purse("), encoding="utf-8")
+    subprocess.run([sys.executable, "purse.py"], cwd=tmp_path, check=True, timeout=300)
+    return tmp_path / "purse.mp4"
+
+
+@needs_ffmpeg
+def test_the_number_recipe_teaches_its_digits_as_it_says(tmp_path):
+    """learn.py, as the page has it, prints the DIGITS the page's plugin has."""
+    _the_recipes_purse(tmp_path)
+    code = recipes()[NUMBER][1]
+    scaffold.make(tmp_path / "my-recipe", "blank")
+    before, rest = code.split("DIGITS = {", 1)
+    digits = rest.split("\n", 1)[1].split("}\n", 1)[0]
+    (tmp_path / "my-recipe" / "src" / "main.py").write_text(
+        before + "DIGITS = {}\n" + rest.split("}\n", 1)[1], encoding="utf-8")
+    (tmp_path / "learn.py").write_text(_script(NUMBER, "KNOWN = {"), encoding="utf-8")
+    done = subprocess.run([sys.executable, "learn.py"], cwd=tmp_path, env={**os.environ, "PYTHONPATH": str(SDK)},
+                          capture_output=True, text=True, timeout=300)
+    assert done.returncode == 0, done.stderr
+    assert done.stdout == digits
+
+
+def test_the_number_recipe_says_no_when_it_is_not_sure():
+    namespace = {"__name__": "recipe"}
+    exec(compile(recipes()[NUMBER][1], "main.py", "exec"), namespace)
+    falls = namespace["falls"]
+    high = [(n / 2, 1000) for n in range(20)]  # up to 9.5 s
+    low = [(10 + n / 2, 100) for n in range(20)]
+    assert falls(high + low, []) == [(10, 1000, 100, True)]
+    assert falls(high + low, [9.8]) == []  # the video was cut between the two
+    assert falls(high + [(t + 2, n) for t, n in low], []) == []  # two seconds without a number between them
+    assert falls(high + low[:4] + [(12 + n / 2, 1000) for n in range(20)], []) == []  # it was only covered
+    assert falls([*high, (10, 600)], [10.5]) == []  # not half of it
+    assert falls(high + low[:1], [10.4]) == [(10, 1000, 100, False)]  # seen once, right before the end
+    assert falls(high + low[:1], []) == []  # seen once, and nobody knows why it went
 
 
 def _the_recipes_scoreboard(tmp_path) -> Path:

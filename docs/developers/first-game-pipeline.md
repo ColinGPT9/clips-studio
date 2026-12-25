@@ -159,7 +159,7 @@ python -m clipskitty_sdk frame ~/Videos/match.mp4 --at 95 --region "0.30,0.10,0.
 
 Read the banner's colour from `frame.png` with any colour picker, as 6 hex digits (red, green, blue), such as `e0303a`.
 
-**If your game shows a score or a kill count, not a banner,** measure that and the game's clock instead: [Read a score or another number on the screen](signals-cookbook.md#read-a-score-or-another-number-on-the-screen) has the plugin for it.
+**If your game shows a score or a kill count, not a banner,** measure that and the game's clock instead: [Read a score or another number on the screen](signals-cookbook.md#read-a-score-or-another-number-on-the-screen) has the plugin for it. Money, lives and health go down too: [A number without a clock](signals-cookbook.md#a-number-without-a-clock).
 
 ## 5. Change it for your game
 
@@ -244,7 +244,7 @@ bash:
 python -m clipskitty_sdk run quarkbloom-bursts --video ~/Videos/match.mp4
 ```
 
-It prints the moments Clips Kitty would take, best first, each with its reason. Watch those seconds in the recording: is each one a moment worth a clip, and is a big play missing? Change the region, the colour, `louder_by_db` or the code, and run it again. Exit code 0 means Clips Kitty would accept the answer, 1 that the plugin failed or Clips Kitty would refuse its answer, 2 that the run couldn't start.
+It prints the moments Clips Kitty would take, best first, each with its reason. Watch those seconds in the recording: is each one a moment worth a clip, and is a big play missing? Look also at the menus, the cuts and the end of the game: does something there pass for a big play? Change the region, the colour, `louder_by_db` or the code, and run it again. Then run it on a second recording, best one that went differently, without changing anything. A plugin made from one recording often picks wrong moments in the next. Exit code 0 means Clips Kitty would accept the answer, 1 that the plugin failed or Clips Kitty would refuse its answer, 2 that the run couldn't start.
 
 ## 7. Put it in Clips Kitty
 
@@ -323,6 +323,8 @@ git tag v0.1.0
 git push origin v0.1.0
 ```
 
+Uploading the files on GitHub's page is not enough: `listing`, below, reads the folder's git repository. If `git commit` asks who you are, it prints the two lines to run. The e-mail address you give there is public in your repository; GitHub has one that hides yours, under **Settings › Emails**.
+
 The workflow `new` wrote, `.github/workflows/clipskitty-check.yml`, then checks the plugin and runs its tests on every push, on Linux and Windows, with Python 3.11.
 
 To list it in the Marketplace, make its listing file from the folder that holds the plugin:
@@ -356,7 +358,7 @@ python -m clipskitty_sdk listing quarkbloom-bursts --section gaming/generic --op
 
 ## Where to go next
 
-- [Signals cookbook](signals-cookbook.md): a region's frames, colours, brightness, an icon, a score, loudness, scene cuts, words said, and asking the creator's local model about a frame.
+- [Signals cookbook](signals-cookbook.md): a region's frames, colours, brightness, an icon, a score, money or lives, loudness, scene cuts, words said, and asking the creator's local model about a frame.
 - [SDK](sdk.md): every call and command.
 - [Steps](steps.md): find, understand, rate and edit, and how their answers combine.
 - [Troubleshooting](troubleshooting.md): the messages, and what to do.
