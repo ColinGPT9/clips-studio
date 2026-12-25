@@ -34,6 +34,7 @@ class FolderIn(BaseModel):
 def busy_list(db, *, data_dir, editor_lane=None) -> list[dict]:
     """What stopping the engine now would cut short, as [{"what", "count"}]:
     jobs (running, or queued while the queue runs), uploads, model_download,
+    campaigns (one being joined, or a link on its way into one),
     speech_download, exports, elsewhere (another engine on this folder).
     Empty when it is safe to stop. Posts scheduled for later are not here:
     the engine picks them up again when it starts."""
@@ -57,7 +58,7 @@ def busy_list(db, *, data_dir, editor_lane=None) -> list[dict]:
             (1 if queue.is_paused(d) else 0,)).fetchone()[0]
     finally:
         d.close()
-    from server import folders
+    from server import folders, unfinished
 
     if folders.copying.is_set():
         running += 1  # a watched folder's recording is being brought in
@@ -65,6 +66,8 @@ def busy_list(db, *, data_dir, editor_lane=None) -> list[dict]:
         out.append({"what": "jobs", "count": int(running + waiting)})
     if uploads:
         out.append({"what": "uploads", "count": int(uploads)})
+    if n := unfinished.running("campaign_join", "campaign_link"):
+        out.append({"what": "campaigns", "count": n})
     try:
         from llm import pulls
 

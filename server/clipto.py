@@ -24,8 +24,10 @@ is skipped with a plain reason, or tried again later.
 
 from __future__ import annotations
 
+import contextlib
 import copy
 import dataclasses
+import functools
 import hashlib
 import json
 import shutil
@@ -39,7 +41,7 @@ from campaigns import queue as submissions
 from campaigns.model import json_field
 from core import queue, storage_hold
 from core.state import StateDB
-from server import automation, clipto_links, clipto_vyro
+from server import automation, clipto_links, clipto_vyro, unfinished
 from server.clipto_bridge import BrowserError
 
 EVERY_S = 10.0
@@ -98,7 +100,6 @@ _ITS_PAGE = frozenset(sites.about(site, text) for site in sites.NAMES for text i
 
 _IN_TIME = ("queued", "processing", "sending", "waiting_space")
 _POSTED = ("queued", "processing", "published", "sending", "removed", "waiting_space")
-
 #: `publish_state` of a video whose clips are still to be posted.
 _TO_POST = ("", "publishing")
 
@@ -649,7 +650,8 @@ class Runner:
         """Whether the video is still to be given a campaign, as it is now."""
         watch, item = d.get_watch(item["watch_id"]), d.get_watch_item(item["id"])
         return (watch is not None and watch["clipto"] == "on" and bool(watch["enabled"]) and automation.is_enabled(d)
-                and item is not None and item["state"] == "waiting" and item["clipto_state"] == "looking")
+                and item is not None and item["state"] == "waiting" and item["clipto_state"] == "looking"
+                and not storage_hold.held())        # the library is about to move: nothing new begins
 
     def _keep(self, d: StateDB, item, one, **fields):
         """The campaign's row, and the video beside it."""
@@ -690,8 +692,11 @@ class Runner:
                 return "places"
             if full := clipto_vyro.clips(d, row, self.clock(), places, item["id"])[1]:
                 raise _Later(full, site)
+        joining = functools.partial(unfinished.during, "campaign_join", title=one.name, after="joins_next")
         try:
-            page = self._browser(d, "read", one)
+            # After a join that was cut off, this look says whether it went through.
+            with joining() if row["join_state"] == "joining" else contextlib.nullcontext():
+                page = self._browser(d, "read", one)
         except _Shut as e:
             return self._refuse(d, cid, e.why, join_state=row["join_state"])
         if page["joined"] is None:
@@ -705,21 +710,22 @@ class Runner:
             tries = [t for t in facts.get("tries") or [] if 0 <= now - t < 86400]
             if len(tries) >= JOINS_A_DAY:
                 raise _Later(NOT_JOINED, site)
-            # Reading took a while, and joining can't be taken back.
-            if not self._wanted(d, item):
-                return ""
-            before = [_print(line) for line in page.get("lines") or []]
-            facts.update(tries=[*tries, now], before=before)
-            facts.pop("added", None)
-            d.set_campaign(cid, join_state="joining", facts=facts)
-            try:
-                self._browser(d, "join", one)
-            except _Shut as e:
-                return self._refuse(d, cid, e.why, join_state="" if e.why == "none" else "refused")
-            try:
-                page = self._browser(d, "read", one)
-            except _Shut as e:      # it closed in between
-                return self._refuse(d, cid, e.why, join_state="")
+            with joining():
+                # Reading took a while, and joining can't be taken back.
+                if not self._wanted(d, item):
+                    return ""
+                before = [_print(line) for line in page.get("lines") or []]
+                facts.update(tries=[*tries, now], before=before)
+                facts.pop("added", None)
+                d.set_campaign(cid, join_state="joining", facts=facts)
+                try:
+                    self._browser(d, "join", one)
+                except _Shut as e:
+                    return self._refuse(d, cid, e.why, join_state="" if e.why == "none" else "refused")
+                try:
+                    page = self._browser(d, "read", one)
+                except _Shut as e:      # it closed in between
+                    return self._refuse(d, cid, e.why, join_state="")
             if not page["joined"]:
                 raise _Later(NOT_JOINED, site)
             self.watcher._say(f"Joined the campaign {automation._quoted(one.name)}", "info")

@@ -241,17 +241,19 @@ class _Turn:
             if self._since(row) > ROOM_S:       # its list can't be read, and it may be in it
                 self._maybe(row)
             else:
-                self._list(row)
+                with cl.on_its_way(row, "looks_next"):
+                    self._list(row)
             return
         before = links._keyed(d, row)
-        links._apply(d, before, "send_start")
-        try:
-            said = self._call("submit_page", campaign, url=row["post_url"], platform=row["platform"], account=account,
-                              file=self._file(row))
-        except BrowserError as e:
-            self._not_pressed(before, e.reason)
-            return
-        self._answered(before, campaign, said.get("state"), cr.plain(said.get("text")), age, said.get("pressed") is not False)
+        with cl.on_its_way(row, "looks_next"):
+            links._apply(d, before, "send_start")
+            try:
+                said = self._call("submit_page", campaign, url=row["post_url"], platform=row["platform"], account=account,
+                                  file=self._file(row))
+            except BrowserError as e:
+                self._not_pressed(before, e.reason)
+                return
+            self._answered(before, campaign, said.get("state"), cr.plain(said.get("text")), age, said.get("pressed") is not False)
 
     def _account(self, row) -> str:
         """The account a clip went out from, when only one did."""
@@ -342,7 +344,8 @@ class _Turn:
         if self._since(row) > UNSEEN_S:
             self._maybe(row)
         elif self.signed_in and self.free:
-            self._list(row)
+            with cl.on_its_way(row, "looks_next"):
+                self._list(row)
 
     def review(self, row) -> None:
         if self.free and self.signed_in and self.d.clipto_on() and _reviewed(self.d.get_submission(int(row["id"])), self.now):

@@ -1054,3 +1054,28 @@ def test_a_link_that_waits_says_why_in_the_list(rig, tmp_path):
 
     shown = Page(None, tmp_path, bridge=None, look=None, broadcaster=None, port=8765).happened(StateDB(tmp_path / "state.db"), 1)
     assert [(e["what"], e["detail"], e["url"]) for e in shown if e["what"] == "waits"] == [("waits", "Link your YouTube account on Vyro", url)]
+
+
+# ---- closing the app in the middle --------------------------------------------------------------------------------------
+
+
+def test_closing_names_a_link_on_its_way_to_vyro_and_the_look_that_settles_it(rig):
+    from core.state import StateDB
+    from server import unfinished
+
+    seen, call = {"submit_page": [], "links": []}, rig.v
+
+    def named(job, browser, /, **a):
+        seen[job].append([(i["what"], i["title"], i["next"]) for i in unfinished.items(
+            lambda: StateDB(rig.dir / "state.db"), data_dir=rig.dir)])
+        return call(job, browser, **a)
+
+    rig.v = named
+    url = rig.post(rig.on_vyro(answer="silent"))        # it went in, and nobody saw that
+    rig.look()
+    assert rig.row(url)["status"] == "sending"
+    rig.look()
+    link_ = [("campaign_link", "A great moment", "looks_next")]
+    assert seen == {"submit_page": [link_], "links": [link_]} and rig.row(url)["status"] == "awaiting_confirmation"
+    rig.until(8 * 3600, every=600)
+    assert len(seen["links"]) > 1 and not any(seen["links"][1:])       # how its review went is only a look

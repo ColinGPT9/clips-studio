@@ -799,3 +799,64 @@ def test_the_thread_starts_once_works_and_ends(rig):
     assert threading.active_count() <= before + 1
     went_in(rig, url)
     cl.stop()
+
+
+# ---- closing the app, or moving the library, in the middle -------------------------------------------------------------------------
+
+def _named(rig) -> list:
+    """What closing would name now, by kind and by what then happens."""
+    from server import unfinished
+
+    return [(i["what"], i["title"], i["next"]) for i in unfinished.items(lambda: StateDB(rig.dir / "state.db"), data_dir=rig.dir)]
+
+
+def _while(rig, monkeypatch, name) -> list:
+    """What closing would name at each call of the connection's `name`."""
+    seen, real = [], getattr(cr, name)
+    monkeypatch.setattr(cr, name, lambda *a, **k: seen.append(_named(rig)) or real(*a, **k))
+    return seen
+
+
+def test_closing_names_a_link_the_connection_puts_in_and_it_carries_on(rig, monkeypatch):
+    sent, read = _while(rig, monkeypatch, "submit"), _while(rig, monkeypatch, "get")
+    url = rig.post(rig.campaign())
+    rig.look()
+    assert sent == [[("campaign_link", "A great moment", "carries_on")]] and _named(rig) == []
+    rig.until(2 * 3600, every=600)
+    assert read and not any(read)       # asking how its review went is only a look
+    # Ended there, the next start puts it in with the same key: "carries on".
+    rig.db.set_submission(rig.row(url)["id"], status="sending", sending_started_at=rig.now)
+    rig.now += 5
+    rig.links = rig.worker()
+    rig.look(2)
+    assert went_in(rig, url) and rig.server.in_it(url) == 1
+
+
+def test_closing_names_a_link_in_the_sites_form_and_the_next_start_looks(form, monkeypatch):
+    seen = []
+    form.bridge = FakeBridge(lambda u: seen.append(_named(form)) or form.put_in_elsewhere(u) or BrowserError("crashed"))
+    url = form.post(form.closed)
+    form.look()
+    named = [("campaign_link", "A great moment", "looks_next")]
+    assert seen == [named] and _named(form) == []
+    form.db.set_submission(form.row(url)["id"], status="sending", sending_started_at=form.now)
+    form.now += 5
+    form.links, looked = form.worker(), _while(form, monkeypatch, "find_submission")
+    form.look()
+    went_in(form, url, method="browser")
+    assert looked == [named] and len(form.bridge.pressed) == 1
+
+
+@pytest.mark.parametrize("by_form", [False, True])
+def test_no_link_goes_in_while_the_library_is_about_to_move(rig, by_form):
+    from core import storage_hold
+
+    url = rig.post(rig.campaign(open_to_api=not by_form))
+    storage_hold.hold()
+    try:
+        rig.look(2)
+        assert rig.server.in_it(url) == 0 and not rig.bridge.pressed
+    finally:
+        storage_hold.release()
+    rig.look()
+    assert rig.server.in_it(url) == 1 or rig.bridge.pressed

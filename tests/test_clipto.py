@@ -550,6 +550,72 @@ def test_clips_made_again_that_do_not_go_to_a_campaign(desk, why):
     assert desk.run(lambda d: automation.made_again(d, "v1")) == {}
 
 
+# ---- closing the app, or moving the library, in the middle of a join ----------------------------------------------
+
+
+def _seen(desk, monkeypatch) -> dict:
+    """What closing would name at each of the browser's jobs."""
+    from server import unfinished
+
+    seen, call = {}, desk.browser.call
+
+    def look(job, *a, **k):
+        seen.setdefault(job + str(sum(j == job for j in desk.browser.asked)),
+                        unfinished.items(desk.env.db, data_dir=desk.dir))
+        return call(job, *a, **k)
+
+    monkeypatch.setattr(desk.browser, "call", look)
+    return seen
+
+
+def test_closing_names_a_join_and_not_a_look(desk, monkeypatch):
+    seen = _seen(desk, monkeypatch)
+    desk.sites.add(moonpetal())
+    desk.post()
+    desk.round(16 * 60)
+    named = [{"what": "campaign_join", "title": "Moonpetal Clipping Campaign", "next": "joins_next"}]
+    assert seen["read0"] == [] and seen["join0"] == named and seen["read1"] == named      # the last one says if it went through
+
+
+@pytest.mark.parametrize("when", ["before", "after"])
+def test_what_closing_says_of_a_join_is_what_the_next_start_does(desk, monkeypatch, when):
+    """It looks at the campaign, and joins if that didn't go through."""
+    desk.sites.add(moonpetal())
+    desk.post()
+    desk.browser.ends = when
+    with pytest.raises(Ended):
+        desk.whole()
+    desk.restart()
+    desk.browser.asked.clear()
+    seen = _seen(desk, monkeypatch)
+    desk.whole()
+    assert seen["read0"][0]["what"] == "campaign_join"      # the look that settles it
+    assert desk.browser.asked[0] == "read" and desk.browser.asked.count("join") == (when == "before")
+    assert len(desk.sites.joins) == 1 and desk.campaign()["join_state"] == "joined"
+
+
+def test_nothing_is_joined_while_the_library_is_about_to_move(desk, monkeypatch):
+    from core import storage_hold
+
+    call = desk.browser.call
+
+    def read(job, *a, **k):
+        storage_hold.hold()         # pressed while the campaign's page is read
+        return call(job, *a, **k)
+
+    monkeypatch.setattr(desk.browser, "call", read)
+    desk.sites.add(moonpetal())
+    desk.post()
+    try:
+        desk.round(16 * 60)
+        assert desk.browser.asked == ["read"] and not desk.sites.joins
+    finally:
+        storage_hold.release()
+    monkeypatch.setattr(desk.browser, "call", call)
+    desk.round(60)
+    assert len(desk.sites.joins) == 1
+
+
 # ---- it ends early ------------------------------------------------------------------------------------------------
 
 

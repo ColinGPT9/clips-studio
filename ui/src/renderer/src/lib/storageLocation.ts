@@ -82,6 +82,8 @@ export function busyText(busy: StorageBusy[]): string {
         return fill(t('{n} video(s) in the queue'), { n })
       case 'uploads':
         return fill(t('{n} post(s) uploading'), { n })
+      case 'campaigns':
+        return t('Clipto Mining joining a campaign or putting a link in')
       case 'model_download':
         return t('an AI model downloading')
       case 'speech_download':
