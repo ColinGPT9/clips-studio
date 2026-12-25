@@ -447,13 +447,13 @@ def _same(a: float, b: float) -> bool:
     return abs(a - b) <= CUT_SLACK
 
 
-# Asked before a cut is sent back for the parts above: one of the two is wrong,
-# and which can't be told from them ("cut everything but the last 12 seconds"
-# was read as the last 12 to cut, and the model's right cut was answered with
-# "cut 19.9 to 31.9", which it then did). Asked in other words, about what is
-# left, gemma4:e4b's mistakes are other ones. When both looks agree, the cut
-# is wrong; when they don't, the person is asked, and also when only some of
-# the cut is: then the edges differ, and this question says nothing about them.
+# Asked whenever a part was read, also when the cut fits it: of "everything
+# except the first 8 seconds can go" the first look and the model's cut had the
+# same mistake, and those 8 went. Asked in other words, about what is left,
+# gemma4:e4b's mistakes are other ones. When both looks agree, a cut that fits
+# is made and one beside the parts is wrong; when they don't, nothing is cut
+# and the person gets both ways to say it. That is also so when only some of
+# the cut is wrong: the edges differ, and this question says nothing about them.
 GONE_SYSTEM = (
     "A person told the assistant of a video editor to change a video. It is about one part of the video: {part}. When the "
     "change is made, is that part gone, or is it the only part that is left? "
@@ -484,6 +484,18 @@ def _which_part(text: str) -> str:
 
     start = WHICH_PART.partition("{part}")[0]
     return next((line for line in str(text or "").splitlines() if line.startswith(start)), "")
+
+
+def _offered(message: str, part: str) -> bool | None:
+    """Whether `message` is, word for word, what WHICH_PART says to write for
+    `part`: True for its "keep only", False for its "cut", None for neither."""
+    from kitty_editor.chat_tools import WHICH_PART
+
+    def plain(text: str) -> str:
+        return " ".join(re.sub("[\"'\u201c\u201d\u2018\u2019]", "", text).casefold().split()).rstrip(" .")
+
+    cut, keep = map(plain, re.findall('"([^"]+)"', WHICH_PART.format(part=part)))
+    return {cut: False, keep: True}.get(plain(message))
 
 
 def part_gone(message: str, asked_back: str, part: str, look) -> bool | None:
@@ -1457,9 +1469,10 @@ def _exchange(messages: list[dict], specs: list[dict], call_tool, ask, model_nam
     says what the message asks of the video (SORTS); "undo" is done here,
     without the model, and after "other" no editing tool runs (only_talk).
     `meant(message, asked_back, length)` is asked before the first cut
-    (cut_named); a cut on the wrong side of the parts it names is not made.
-    `gone(message, asked_back, part)` is asked before such a cut is sent
-    back (part_gone); when the two answers differ, the person is asked, once.
+    (cut_named), and when it names a part, `gone(message, asked_back, part)`
+    too (part_gone). When the two answers differ, nothing is cut and the
+    reply says how to say it; when they agree, a cut on the wrong side of
+    the parts is sent back. What that line says to write needs no `gone`.
     `question`: what the message may answer (last_question).
     Without `editing` nothing here changes."""
     import time as _time
@@ -1516,18 +1529,25 @@ def _exchange(messages: list[dict], specs: list[dict], call_tool, ask, model_nam
             return answers[0]
 
         found = once(named, "named", meant, round(whole, 2))
-        # The whole video is refused anyway: with a part named, the times help.
-        wrong = found and ("all" if b - a > whole - CUT_SLACK else wrong_side(found, a, b))
-        if not wrong:
+        if not found:
             return None
         keep, parts = found
         words = _and([in_words(start, end, whole) for start, end in parts])
-        if gone is not None and (wrong == "some" or once(second, "gone", gone, words) is keep):
-            # Said once, and never after a change of this reply: the times in
-            # it would be those from before.
-            again = _which_part(question) or editing.moved()
-            ask_them = "That was refused: " + (NOT_MEANT_PLAIN if again else WHICH_PART.format(part=words))
-            return ask_them, {"said": ask_them, "stop": True}
+        said = _offered(str(last_user.get("content") or ""), words)
+        if said is not None:
+            keep = said
+        # The whole video is refused anyway: with a part named, the times help.
+        wrong = "all" if b - a > whole - CUT_SLACK else wrong_side((keep, parts), a, b)
+        if said is None and gone is not None:
+            goes = once(second, "gone", gone, words)
+            if goes is keep or (wrong and (wrong == "some" or goes is None)):
+                # Said once, and never after a change of this reply: the times
+                # in it would be those from before.
+                again = _which_part(question) or editing.moved()
+                ask_them = "That was refused: " + (NOT_MEANT_PLAIN if again else WHICH_PART.format(part=words))
+                return ask_them, {"said": ask_them, "stop": True}
+        if not wrong:
+            return None
         theirs, rest = (_and([f"{start:g} to {end:g} s" for start, end in some]) for some in (parts, rest_of(parts, whole)))
         return ("That was refused: " + (KEEP_IT if keep else NOT_MEANT).format(parts=theirs, rest=rest),
                 {"said": f"That was refused: {NOT_MEANT_PLAIN}"})
