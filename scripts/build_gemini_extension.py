@@ -17,13 +17,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 NAME = "win32.clips-kitty-gemini.zip"
 
-# gemini-extension.json has to sit at the top. Gemini CLI reads skills/ by itself.
-FILES = (
-    "gemini-extension.json",
-    "integrations/gemini/start-mcp.js",
-    "skills/clips-kitty/SKILL.md",
-    "LICENSE",
-)
+# gemini-extension.json has to sit at the top. Gemini CLI reads skills/ by itself,
+# so every skill goes in with all its pages.
+SKILLS = sorted(p.relative_to(ROOT).as_posix() for p in (ROOT / "skills").rglob("*")
+                if p.is_file() and "__pycache__" not in p.parts)
+FILES = ("gemini-extension.json", "integrations/gemini/start-mcp.js", *SKILLS, "LICENSE")
 
 
 def build(out_dir: Path) -> Path:

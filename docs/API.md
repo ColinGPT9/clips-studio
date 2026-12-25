@@ -1987,7 +1987,8 @@ folders it doesn't connect extensions like this one. Windows doesn't let other p
 Microsoft Store version, so that one can't be used from Gemini CLI yet.
 
 If Clips Kitty is in a folder of your own, set `CLIPS_KITTY_FOLDER` to the folder with
-`Clips Kitty.exe` in it. The extension is `gemini-extension.json` and `integrations/gemini/`.
+`Clips Kitty.exe` in it. The extension is `gemini-extension.json` and `integrations/gemini/`, and it
+brings both skills in `skills/`: one for using the app, one for making a plugin for any game.
 
 Installed builds ship the engine as `api.exe` in the app's `resources\backend` folder, so
 the command there is `api.exe mcp`. `CLIPS_STUDIO_API` overrides the address if the engine

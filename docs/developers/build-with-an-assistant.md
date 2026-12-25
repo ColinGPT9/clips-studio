@@ -24,7 +24,7 @@ A skill is a folder of instructions that an assistant reads before it starts. Ou
 gh skill install ColinGPT9/clips-studio clips-kitty-game-plugin --agent claude-code --scope user
 ```
 
-In place of `claude-code` write `codex`, `github-copilot`, `cursor` or `gemini-cli` for another assistant.
+In place of `claude-code` write `codex`, `github-copilot`, `cursor` or `gemini-cli` for another assistant. Gemini CLI also gets it with the Clips Kitty extension: `gemini extensions install https://github.com/ColinGPT9/clips-studio`.
 
 **By hand:** copy the folder [skills/clips-kitty-game-plugin](https://github.com/ColinGPT9/clips-studio/tree/main/skills/clips-kitty-game-plugin) with everything in it into the folder you work in:
 
