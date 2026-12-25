@@ -114,7 +114,8 @@ signals.around(job, start, end, lead=6.0, tail=3.0, keep="start")  # (start, end
 counters.Layout(name, clock, numbers)                       # where a view of the game shows them
 counters.read(job, layouts, fps=2, progress=(0.0, 0.8))     # a Board; layouts is a list
 board.found, board.layout, board.why, board.until, board.changes, board.games, board.seen
-board.runs(name, gap)                                       # changes close together: start, end, count, hidden, times
+board.runs(name, gap)                                       # changes close together: start, end, count, hidden, times; name can be ("blue", "red"), both teams' kills in one fight
+board.apart(a, b)                                           # seconds of the game between two times, with what was cut out between them
 board.value(name, t)                                        # what a number stood at, or None
 board.clock(t)                                              # the game's clock in seconds, or None
 

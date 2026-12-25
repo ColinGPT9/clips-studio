@@ -219,7 +219,10 @@ Run it on the drawn board with `py -m clipskitty_sdk run my-recipe --video score
 |---|---|---|
 | A shooter | `{"kills/deaths/assists": "..."}`, or `{"kills": "..."}` | `board.runs("kills", gap=10)` with a `count` of 2 or more, as above |
 | A football game | `{"home": "...", "away": "..."}`, a region for each team's score | every goal: each `c` in `board.changes` that isn't `c.hidden`, from `c.t - 15` to `c.t + 8` |
+| A game of two teams | `{"blue": "...", "red": "..."}`, a region for each team's kills | a big fight: `board.runs(("blue", "red"), gap=13)` with a `count` of 5 or more |
 | A racing game | `{"lap/laps": "..."}` for `LAP 3/12`, with only `3/12` in the region | the last lap begins at the `t` of the last change of `"lap"` |
+
+**In a video with cuts,** two changes a few seconds apart can be minutes of the game apart. `board.runs` knows that. When you compare two times yourself, such as a kill and a death, ask `board.apart(a, b)`, not `b - a`.
 
 **To test it,** put what turns a board into moments in a function of its own, such as `find(job, board)`. A test draws a board with `video = testing.counter_video(tmp_path, [(20, "kills"), (27, "kills")])`, makes a job with `job = read_job(testing.make_job(tmp_path / "job", PLUGIN, video=video))`, gives your function `counters.read(job, [testing.COUNTER_LAYOUT])`, and looks at `job.ranges`, a list of `{"start": ..., "end": ...}`.
 
