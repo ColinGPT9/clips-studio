@@ -63,10 +63,14 @@ After that it does everything by itself.
    30 minutes.
 
 The list under the switch shows what happened: joined, link in, approved or
-refused, and why a video was skipped. **Not in yet** means the link is tried again
+refused, and why a video was skipped. A new video that was skipped because there
+was no campaign is looked at once more within the hour, in case one opened just
+then. **Not in yet** means the link is tried again
 by itself. When it says what is missing, like a TikTok account you haven't linked
 on Content Rewards, fix that within half an hour of the post, or the link is lost.
-On Vyro you have two days.
+On Vyro you have two days. **Checking whether the link went in** shows after the
+app was closed while a link was going in: Clips Kitty looks on the site first and
+never puts it in twice.
 
 ## The campaign's rules are yours
 
@@ -91,7 +95,7 @@ switch says that joining didn't go through and opens the campaign's page. Join i
 yourself there, and Clips Kitty goes on from there.
 
 Clips Kitty never gets around a "confirm you are human" page: it stops, and looks
-again an hour later. The line under the switch names the campaign and opens its
+again an hour later. The line under the switch says when, names the campaign and opens its
 page, so you can join it yourself, and Clips Kitty goes on from there.
 
 ## How many clips Vyro takes
