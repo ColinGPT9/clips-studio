@@ -32,6 +32,7 @@ import {
   isPostLink,
   notOpen,
   onSite,
+  replaced,
   sameName,
   usingStandIn,
   UUID,
@@ -665,10 +666,14 @@ export class CampaignBrowser {
     if (before === null) throw new Stop('changed')
     await this.press(this.site.words.join, uuid)
     // The page changes when the site has it; one that never does is read
-    // again all the same.
+    // again all the same. Until then its button may say something else, and a
+    // whole new page may come: loading it again before that would cut the join off.
     for (const until = Date.now() + 10_000; Date.now() < until; await sleep(250)) {
-      const now = await this.snapshot()
-      if (now.dialogs > seen.dialogs || this.joined(now) !== false) break
+      const now = await this.snapshot().catch((error: unknown) => {
+        if (!replaced(error)) throw error
+        return null
+      })
+      if (now && (now.dialogs > seen.dialogs || this.joined(now))) break
     }
     await this.page!.waitForLoadState('networkidle', { timeout: 5000 }).catch(() => undefined)
     const after = await this.checked(await this.settle(await this.load()), uuid)

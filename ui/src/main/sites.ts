@@ -232,6 +232,13 @@ export function isCheckFrame(address: string): boolean {
   return CHECK_FRAMES.some((frame) => frame.test(address))
 }
 
+// ---- a page that changes --------------------------------------------------------
+
+/** Whether a look at a page failed only because another came in its place. */
+export function replaced(error: unknown): boolean {
+  return error instanceof Error && /execution context|context with specified id|JSHandle|navigat|properties of null/i.test(error.message)
+}
+
 // ---- a post's link --------------------------------------------------------------
 
 const POST_HOSTS = ['youtube.com', 'youtu.be', 'tiktok.com', 'instagram.com', 'x.com', 'twitter.com', 'facebook.com', 'fb.watch']
