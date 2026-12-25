@@ -66,6 +66,7 @@ import {
   type MarketplaceTab,
   type PluginSource
 } from '../lib/plugins'
+import { readyText } from '../lib/steps'
 import TechnicalDetails from '../components/TechnicalDetails'
 import MarketplaceDevelopers from './MarketplaceDevelopers'
 
@@ -1982,12 +1983,7 @@ function InstallDialog({
             )}
             {missing.length === 0 && !switchedOff && (
               <p>
-                {/* One that only rates or understands moments isn't offered
-                    under Pipeline (usablePipelines), only under Rate & understand. */}
-                {(done.outputs ?? ['ranges']).includes('ranges')
-                  ? t('Ready. Add a video in the Generate bar, tick Pipeline and choose')
-                  : t('Ready. Add a video in the Generate bar, tick Rate & understand and choose')}{' '}
-                {done.name}. {t('It runs only for the videos you choose it for.')}
+                {t(readyText(done))} {done.name}. {t('It runs only for the videos you choose it for.')}
               </p>
             )}
             {missing.map((m) => (

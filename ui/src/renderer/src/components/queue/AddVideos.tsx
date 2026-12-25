@@ -1238,7 +1238,7 @@ export default function AddVideos({ onAdded }: { onAdded?: () => void }): JSX.El
                   pipelines={pipelines?.filter((p) => p.category === 'gaming' || p.id === slot.options.pipeline?.id) ?? null}
                   label={t('Gaming detector')}
                   defaultChoiceLabel={t('All games (Clips Kitty)')}
-                  showSettings={false}
+                  foldSettings
                   name={`${n + 1}`}
                   onChange={(choice) => {
                     const next = { ...slot.options }

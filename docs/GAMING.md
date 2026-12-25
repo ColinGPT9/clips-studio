@@ -501,8 +501,9 @@ finder is not also run. Its windows still go through Gaming's shared visual
 review, using the existing OpenCV activity signals, available screen-text OCR,
 chat/game sound evidence and configured local image model. The usual model
 availability and image-capability checks apply. YOLO webcam detection/tracking
-and rendering use the same Gaming path and settings. Detector defaults are used
-in this flow; selecting a detector installs no additional vision model or FFmpeg.
+and rendering use the same Gaming path and settings. A detector's own settings
+are under **Settings** beside it; its defaults are used until one is changed.
+Selecting a detector installs no additional vision model or FFmpeg.
 
 Other plugin pipelines retain their standalone finder behavior, including when
 a Gaming layout is applied to them. Gaming detectors are not offered in Sports;
