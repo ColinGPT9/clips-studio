@@ -176,8 +176,14 @@ export default function CliptoBox({
   // problem of the PC's, and is tried again by "Sign in" and "Turn on".
   const check = async (): Promise<void> => {
     await clipto.tryBrowser(picked.current)
-    const { browser, problem } = await clipto.status(0, picked.current)
-    if (live.current) setStatus((seen) => (seen && seen.browser === browser ? { ...seen, problem } : seen))
+    const fresh = await clipto.status(0, picked.current)
+    if (!live.current) return
+    // Whether the person is signed in is only known by now, too; with the
+    // sign-in window open, its own answers count.
+    setStatus((seen) => {
+      if (!seen || seen.browser !== fresh.browser) return seen
+      return seen.window_open ? { ...seen, problem: fresh.problem } : fresh
+    })
   }
 
   useEffect(() => {
