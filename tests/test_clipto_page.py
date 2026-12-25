@@ -177,6 +177,14 @@ def test_another_browser_is_started_once_and_sign_in_does_not_wait_for_the_box(w
     assert "await check()" not in pick[:pick.index("/>")] and "void check()" in pick[:pick.index("/>")]
 
 
+def test_the_box_asks_until_the_picked_browser_was_looked_at():
+    """Going back while the other browser still starts: the check of this one
+    comes after that, later than the box's own try."""
+    box = FILES[1].read_text(encoding="utf-8")
+    assert "const waiting = status !== null && !status.signed_in" in box
+    assert "seen?.browser === fresh.browser ? fresh : seen" in box
+
+
 def test_the_press_waits_for_a_first_start_that_is_running(world):
     waits = []
     call = world.desktop.call

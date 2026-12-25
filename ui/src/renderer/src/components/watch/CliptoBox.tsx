@@ -201,14 +201,19 @@ export default function CliptoBox({
     }
   }, [watch.id])
 
-  // The person is in the other window now: see when it is closed.
-  const waiting = status?.window_open === true
+  // The person is in the sign-in window, or a browser that was picked is still
+  // looked at, which takes as long as the one before it needs to start: asked
+  // until the sign-in is there.
+  const waiting = status !== null && !status.signed_in
   useEffect(() => {
     if (!waiting) return
     const id = setInterval(() => {
       clipto
         .status()
-        .then((now) => live.current && setStatus(now))
+        .then((fresh) => {
+          // Not an answer from before another browser was picked.
+          if (live.current) setStatus((seen) => (seen?.browser === fresh.browser ? fresh : seen))
+        })
         .catch(() => undefined)
     }, 1500)
     return () => clearInterval(id)
