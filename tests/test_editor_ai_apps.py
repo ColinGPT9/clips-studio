@@ -157,3 +157,10 @@ def test_outside_roots_are_the_project_and_the_clips_folder_only():
     body = live_ts[live_ts.index("export function outsideRoots"):]
     body = body[:body.index("\n}\n")]
     assert "win32.join(roots[1], 'clips')" in body and "roots[0]" in body
+
+
+def test_the_words_beside_the_switch_can_be_clicked():
+    card = (ROOT / "ui" / "src" / "renderer" / "src" / "components" / "ConnectAppsCard.tsx").read_text(encoding="utf-8")
+    switch = card.index('role="switch"')
+    around = card[card.rindex("<label", 0, switch):card.index("</label>", switch)]
+    assert "</label>" not in around and ">{t('Let AI apps edit the open project')}</span>" in around

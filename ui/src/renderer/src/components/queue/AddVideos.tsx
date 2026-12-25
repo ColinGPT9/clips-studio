@@ -686,6 +686,8 @@ export default function AddVideos({ onAdded }: { onAdded?: () => void }): JSX.El
   // one opens below, and the video can't start before it's there.
   const wantsWatermark = slots.some((s) => s.options.watermark_profile_id != null)
   const brandingMissing = ready.some((s) => s.options.watermark_profile_id === 0)
+  // Holds the button, and Enter in a link box.
+  const held = settingsBad || brandingMissing
   const room = capacity ?? maxActive
   const full = slots.length >= room
 
@@ -1105,7 +1107,7 @@ export default function AddVideos({ onAdded }: { onAdded?: () => void }): JSX.El
                       ...(slot.options.gaming_layout ? { options: copyable(slot.options) } : {})
                     })
                   }
-                  onKeyDown={(e) => e.key === 'Enter' && generate()}
+                  onKeyDown={(e) => e.key === 'Enter' && !busy && !held && generate()}
                 />
               )}
 
@@ -1488,9 +1490,9 @@ export default function AddVideos({ onAdded }: { onAdded?: () => void }): JSX.El
             <span className="text-xs text-muted ml-auto">{t('Create the branding profile below, or untick Watermark.')}</span>
           )}
           <button
-            className={`btn-accent shrink-0 ${settingsBad || brandingMissing ? '' : 'ml-auto'}`}
+            className={`btn-accent shrink-0 ${held ? '' : 'ml-auto'}`}
             onClick={() => generate()}
-            disabled={busy || ready.length === 0 || settingsBad || brandingMissing}
+            disabled={busy || ready.length === 0 || held}
           >
             {busy
               ? t('Starting…')

@@ -64,9 +64,9 @@ export default function PipelineFields({
   const asks = fields.some(([n, spec]) => current(n, spec) === undefined)
   useEffect(() => {
     if (asks) setOpen(true)
-  }, [asks])
+  }, [asks, value.id])
 
-  const bad = Object.keys(problems).length > 0
+  const bad = fields.some(([n]) => problems[n])
   // A box with something wrong in it holds Generate, so it can't be folded away.
   const shown = !foldSettings || open || bad
   useEffect(() => {
