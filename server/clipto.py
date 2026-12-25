@@ -99,6 +99,9 @@ _ITS_PAGE = frozenset(sites.about(site, text) for site in sites.NAMES for text i
 _IN_TIME = ("queued", "processing", "sending", "waiting_space")
 _POSTED = ("queued", "processing", "published", "sending", "removed", "waiting_space")
 
+#: `publish_state` of a video whose clips are still to be posted.
+_TO_POST = ("", "publishing")
+
 # The items whose posts are being sent at this moment. An end waits for them.
 _lock = threading.Lock()
 _sending: set[int] = set()
@@ -165,7 +168,7 @@ def _queue(watcher, d: StateDB, item) -> None:
             d.move_clipto(item["id"], "campaign", "campaign", "waiting", reason=NO_ROOM)
         return
     title = item["title"] or f"{watch['name'] or watch['channel_key']} video"
-    ours = {"campaign_id": int(item["clipto_campaign_id"])}
+    ours = _mark(item)
     job_id = d.clipto_job(item["video_id"])
     if not job_id:
         payload = {**automation.job_payload(watch, item["url"]), "clipto": ours}
@@ -192,6 +195,21 @@ def _queue(watcher, d: StateDB, item) -> None:
         watcher._worker.notify()
         watcher._broadcaster.publish({"type": "queue"})
         watcher._broadcaster.publish({"type": "automation"})
+
+
+def _mark(item) -> dict:
+    """`clipto` in the options of a job whose clips go to this video's campaign."""
+    return {"campaign_id": int(item["clipto_campaign_id"])}
+
+
+def made_again(d: StateDB, video_id: str) -> dict:
+    """What a second job for a video carries: the campaign's mark while the
+    clips it makes would still be posted for the campaign, else nothing."""
+    for item in d.clipto_items("campaign"):
+        if (item["video_id"] == video_id and item["state"] == "queued" and item["publish_state"] in _TO_POST
+                and goes_on(d, item, d.get_watch(item["watch_id"])) and _picks(d, item)):
+            return {"clipto": _mark(item)}
+    return {}
 
 
 def _go(d: StateDB, job_id: int) -> None:
@@ -231,6 +249,12 @@ def hold(item, now: float) -> dict:
     return {"publish_state": "publishing", "publish_retry_at": now + HOLD_S} if item["clipto_state"] == "campaign" else {}
 
 
+def _picks(d: StateDB, item) -> bool:
+    """Whether the next send picks from the clips there are then. Once
+    something is out, only what was picked with it still goes."""
+    return not item["chosen_clips"] or not _posts(d, item, *_POSTED)
+
+
 def publish(watcher, d: StateDB, item, watch) -> dict:
     """Post a campaign's clips, by themselves, whatever the channel does with others."""
     campaign, now = d.get_campaign(item["clipto_campaign_id"]), watcher._clock()
@@ -239,12 +263,12 @@ def publish(watcher, d: StateDB, item, watch) -> dict:
         return {}               # the deciding thread ends it, or reads the campaign's page first
     with _lock:
         if item["id"] in _sending or not d.move_clipto(
-                item["id"], "campaign", "campaign", "queued", match={"publish_state": ("", "publishing")},
+                item["id"], "campaign", "campaign", "queued", match={"publish_state": _TO_POST},
                 publish_state="publishing", publish_retry_at=0):
             return {}
         _sending.add(item["id"])
     try:
-        if not item["chosen_clips"] or not _posts(d, item, *_POSTED):
+        if _picks(d, item):
             settings, most = automation.publish_settings(watch), None
             if campaign["site"] == VYRO:        # its place was kept for it: one at least
                 most = max(1, clipto_vyro.clips(d, campaign, now, settings.platforms, item["id"])[0])

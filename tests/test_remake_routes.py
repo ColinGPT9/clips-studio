@@ -274,6 +274,45 @@ def test_post_jobs_forced_is_process_again_as_before(api):
     assert _queued(db, job_id) == {"url": URL, "force": True}
 
 
+def _for_a_campaign(db, **item):
+    """The video as a watched channel's whose clips go to a paid campaign."""
+    campaign = db.keep_site_campaign("content_rewards", "u1", "Example Clipping", join_state="joined")
+    watch = db.insert_watch("youtube", "UC1", clipto="on")
+    db.insert_watch_item(VID, watch_id=watch, **{"state": "queued", "clipto_state": "campaign",
+                                                 "clipto_campaign_id": campaign, **item})
+    _job(db, {"url": URL, "clipto": {"campaign_id": campaign}})
+    return {"campaign_id": campaign}
+
+
+def test_every_way_to_make_a_campaigns_clips_again_says_so(api):
+    """Clipto Mining posts the new clips for the campaign, so they carry its
+    "Ad" like the first ones (server/jobs.py turns it on for `clipto`)."""
+    client, db, _, _ = api
+    asked = _for_a_campaign(db)
+    again = [lambda: client.post(f"/videos/{VID}/remake", json={}),
+             lambda: client.post("/jobs", json={"url": URL, "force": True}),
+             lambda: client.post("/jobs/batch", json={"items": [{"url": URL, "force": True}]})]
+    for ask in again:
+        said = ask().json()
+        job_id = said["job_id"] if "job_id" in said else said["created"][0]["job_id"]
+        assert _queued(db, job_id)["clipto"] == asked
+        # Its settings changed while it waits, and tried again after it failed.
+        assert client.patch(f"/jobs/{job_id}", json={"captions": False}).status_code == 200
+        db.finish_job(job_id, "failed")
+        assert client.post(f"/jobs/{job_id}/retry").status_code == 200
+        assert _queued(db, job_id)["clipto"] == asked and _queued(db, job_id)["captions"] is False
+        db.finish_job(job_id, "done")
+
+
+@pytest.mark.parametrize("item", [{"publish_state": "done"}, {"publish_state": "off"}, {"clipto_state": "ended"},
+                                  {"clipto_state": "normal"}])
+def test_clips_that_go_to_no_campaign_are_made_again_as_always(api, item):
+    client, db, _, _ = api
+    _for_a_campaign(db, **item)
+    job_id = client.post(f"/videos/{VID}/remake", json={}).json()["job_id"]
+    assert _queued(db, job_id) == {"url": URL, "force": True, "replace_untouched": True}
+
+
 def test_only_make_clips_again_queues_a_job_that_replaces_clips(api):
     """POST /jobs, POST /jobs/batch, POST /videos/local and PATCH /jobs take
     no `replace_untouched`, and a job queued by itself (a watch's, a
