@@ -10,7 +10,7 @@ It works for games and also for shows, such as a cooking stream.
 - **A recording of your game** as a video file, 20 minutes or more. Two are much better, the second from another map or a game that went badly.
 - **A few moments you would post**, with their times. Three to six are enough.
 
-The assistant checks for Python 3.11, Git and FFmpeg, and asks before it installs what is missing. The plugin runs in Clips Kitty 2.1.0 or newer. One that reads a score beside the game's clock needs the first release after 3.0.0.
+The assistant checks for Python 3.11, Git and FFmpeg, and asks before it installs what is missing. You also need Clips Kitty 3.0.0 or newer. A plugin that reads a score beside the game's clock needs the first release after 3.0.0.
 
 ## Give your assistant the skill
 
@@ -26,7 +26,7 @@ gh skill install ColinGPT9/clips-studio clips-kitty-game-plugin --agent claude-c
 
 In place of `claude-code` write `codex`, `github-copilot`, `cursor`, `antigravity` or `gemini-cli` for another assistant. Gemini CLI also gets it with the Clips Kitty extension: `gemini extensions install https://github.com/ColinGPT9/clips-studio`.
 
-**By hand:** copy the folder [skills/clips-kitty-game-plugin](https://github.com/ColinGPT9/clips-studio/tree/main/skills/clips-kitty-game-plugin) with everything in it into the folder you work in:
+**By hand:** on [the project's page](https://github.com/ColinGPT9/clips-studio), press **Code**, then **Download ZIP**, and unpack the file. Inside is the folder `skills\clips-kitty-game-plugin`. Copy it, with everything in it, into the folder you work in:
 
 | Assistant | Where the folder goes |
 |---|---|

@@ -208,7 +208,7 @@ In plain words, no code, with times as minute:second:
 - Which recording it was made with, and what came out on the other one. If there was none, say that
   nobody knows yet how it does on the next video.
 - What it can't see, and what you only guessed because it is in no recording.
-- **How to use it.** In Clips Kitty 2.1.0 or newer: **Marketplace › Browse**, at the bottom **For developers: install a
+- **How to use it.** In Clips Kitty 3.0.0 or newer: **Marketplace › Browse**, at the bottom **For developers: install a
   pipeline you're writing**, pick the plugin's folder. Then add a video, turn on **Gaming / Reaction**
   and choose the plugin under **Gaming detector**. (A plugin that isn't for a game: turn on
   **Pipeline** and choose it there.) If it uses `counters`, it needs a Clips Kitty newer than 3.0.0;

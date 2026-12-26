@@ -156,7 +156,9 @@ Clips Kitty hands a plugin what was said when `clipskitty.yaml` has `transcript`
 1. The person adds the recording to Clips Kitty once and lets it make clips, if they haven't already.
 2. Its transcript is then the newest `.json` in the folder `transcripts` of Clips Kitty's data folder:
    `%LOCALAPPDATA%\Clips Studio\data\transcripts`, or below the folder that Settings > **Where Clips
-   Kitty keeps its files** shows. Its last `end` has to be close to the recording's length.
+   Kitty keeps its files** shows. Its last `end` has to be close to the recording's length. With the Microsoft
+   Store version the first folder can be missing. Windows keeps a Store app's files elsewhere, here in
+   `%LOCALAPPDATA%\Packages\ClipsStudio.ClipsStudio_315g1r74a6w58\LocalCache\Local\Clips Studio\data\transcripts`.
 3. `run` takes it as it is, beside `--video`: `--transcript "C:/.../transcripts/local_1a2b3c.json"`.
 
 **Words don't tell a mood.** People complain with the same words they joke with. Count how many of the places a

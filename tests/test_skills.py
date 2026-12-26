@@ -168,7 +168,8 @@ def test_the_pages_say_nothing_about_this_pc_and_have_no_long_dashes():
     for page in [*sorted(MAKER.rglob("*.md")), *sorted(MAKER.rglob("*.py")), GUIDE]:
         text = read(page)
         assert "\u2014" not in text and "\u2013" not in text, named(page)
-        assert not re.search(r"(?i)[a-z]:[\\/]+(users|clips_research)\b", text), named(page)
+        # A path with a drive is one of the examples.
+        assert set(re.findall(r"(?i)\b[a-z]:[\\/]+([^\\/\s\"'`]+)", text)) <= {"Videos", "..."}, named(page)
 
 
 # ---- what the skill runs --------------------------------------------------------------------
