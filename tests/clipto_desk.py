@@ -72,6 +72,9 @@ class Browser:
     def __init__(self, sites):
         self.sites, self.asked, self.fail, self.ends, self.knows = sites, [], {}, "", True
 
+    def rest_left(self, site, uuid):
+        return 0.0
+
     def call(self, job, browser, /, *, wait=0.0, uuid="", name=""):
         self.asked.append(job)
         if said := self.fail.get(job):

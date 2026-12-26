@@ -36,7 +36,8 @@ def busy_list(db, *, data_dir, editor_lane=None) -> list[dict]:
     """What stopping the engine now would cut short, as [{"what", "count"}]:
     jobs (running, or queued while the queue runs), voiceover (one being
     made, maybe with a paid voice), thumbnail, animation, uploads (also a
-    post sent straight away, which is no row in a queue), model_download,
+    post sent straight away, which is no row in a queue), campaigns (one
+    being joined, or a link on its way into one), model_download,
     speech_download, exports, elsewhere (another engine on this folder).
     Empty when it is safe to stop. Posts scheduled for later are not here:
     the engine picks them up again when it starts."""
@@ -74,6 +75,8 @@ def busy_list(db, *, data_dir, editor_lane=None) -> list[dict]:
     uploads += max(sending, unfinished.count("upload"))
     if uploads:
         out.append({"what": "uploads", "count": int(uploads)})
+    if n := unfinished.count("campaign_join", "campaign_link"):
+        out.append({"what": "campaigns", "count": n})
     try:
         from llm import pulls
 

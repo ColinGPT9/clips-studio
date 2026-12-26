@@ -9,7 +9,10 @@ only says which pages are worth reading: every decision reads the campaign's
 own page. Nothing here signs in, presses anything or tells a site which
 channel it is about.
 
-A list is asked for at most once an hour, a site at most once a second.
+A list is asked for at most once an hour, and again when a person looks for a
+campaign and it is over two minutes old (server/clipto_page.py), a site at most once a second, and
+only a site the person signed in to (`sites.used`). Vyro's briefs aren't
+public: whoever asks for a campaign brings the way to read one (`inside`).
 """
 
 from __future__ import annotations
@@ -23,10 +26,10 @@ import urllib.request
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 
-from campaigns import match, rules, sites
+from campaigns import match, rules, sites, vyro
 from campaigns.match import Match, Who
 from campaigns.rules import Rules
-from campaigns.sites import CONTENT_REWARDS, REACH, Campaign, Listed, ReachPage
+from campaigns.sites import CONTENT_REWARDS, REACH, VYRO, Campaign, Listed, ReachPage
 
 LIST_EVERY = 3600.0
 UNDATED_EVERY = 7 * 86400.0     # a campaign the sitemap gives no date for
@@ -35,8 +38,8 @@ HITS = 10
 TIMEOUT = 20.0
 LARGEST = 5 * 1024 * 1024
 #: Every list, the short ones first: a creator may be on one of those.
-LISTS = (("reach_live", REACH), ("clipping", CONTENT_REWARDS), ("reach", CONTENT_REWARDS), ("sitemap", CONTENT_REWARDS))
-SHORT = ("reach_live", "clipping", "reach")
+LISTS = (("vyro", VYRO), ("reach_live", REACH), ("clipping", CONTENT_REWARDS), ("reach", CONTENT_REWARDS), ("sitemap", CONTENT_REWARDS))
+SHORT = ("vyro", "reach_live", "clipping", "reach")
 
 
 class Unreachable(Exception):
@@ -111,14 +114,14 @@ class Found:
 @dataclass
 class Answer:
     """`state`: campaign (`fits`, the best first), none (`reason`, a key of
-    rules.REASONS) or later (`reason`, what is in the way, and `stuck`, the
-    one whose page it is about, when it is about one)."""
+    rules.REASONS) or later (`reason`, what is in the way)."""
 
     state: str
     reason: str = ""
+    site: str = CONTENT_REWARDS     # whose page is in the way
+    late: Found | None = None       # and the campaign it is, when it is about one
     fits: list[Found] = field(default_factory=list)
     skipped: list[Found] = field(default_factory=list)
-    stuck: Found | None = None
 
 
 class _Remembering:
@@ -151,22 +154,30 @@ class Lookup:
 
     # ---- the list of names --------------------------------------------------------
 
-    def refresh(self, d, *, stop: Callable[[], bool] = lambda: False, only=None) -> str:
+    def refresh(self, d, *, stop: Callable[[], bool] = lambda: False, only=None, older: float = LIST_EVERY) -> str:
         """Bring the names up to date: "complete", "stopped" (`stop` said so;
         the next call goes on from there) or what is in the way. `only` reads
         some of the lists and no campaign's page (SHORT, for a person who is
-        looking for a campaign)."""
-        trouble = ""
+        looking for a campaign). `older`: only lists asked for this long ago."""
+        trouble, used = "", sites.used(d.clipto_signin())
         for which, site in LISTS:
             asked = d.clipto_lists()
-            if (only and which not in only) or 0 <= self.now() - asked.get(which, 0) < LIST_EVERY:
+            if site not in used or (only and which not in only) or 0 <= self.now() - asked.get(which, 0) < older:
                 continue
             if stop():
                 return "stopped"
             try:
                 rows = sites.read_list(which, self.web.get(sites.lists(site)[which]))
-            except (Unreachable, ValueError) as e:
-                trouble = trouble or getattr(e, "why", "changed")
+            except ValueError:
+                if site == VYRO:        # answered, but not a list: nobody waits for that
+                    d.set_clipto_list(which, self.now())
+                    d.set_clipto_list(which + "_odd", self.now())
+                    continue
+                trouble = trouble or "changed"
+                d.set_clipto_list(which, self.now())
+                continue
+            except Unreachable as e:
+                trouble = trouble or e.why
                 if trouble != "offline":    # it was asked, so not again for an hour
                     d.set_clipto_list(which, self.now())
                 continue
@@ -175,9 +186,12 @@ class Lookup:
             d.set_clipto_list(which + "_read", self.now())
         if only:
             return trouble or "complete"
-        for site in (REACH, CONTENT_REWARDS):
+        for site in (VYRO, REACH, CONTENT_REWARDS):
             in_a_row = 0
-            for row in self._unread(d, site, self.now() - UNDATED_EVERY):
+            if site not in used:
+                continue
+            # A Vyro campaign's own page only adds its brand, and that stays.
+            for row in self._unread(d, site, 0 if site == VYRO else self.now() - UNDATED_EVERY):
                 if stop():
                     return "stopped"
                 try:
@@ -197,10 +211,11 @@ class Lookup:
 
     def _behind(self, d) -> str:
         """Why "there is none" can't be said yet, or ''."""
-        asked = d.clipto_lists()
-        if any(self.now() - asked.get(f"{which}_read", 0) > 2 * LIST_EVERY for which, _ in LISTS):
+        asked, used = d.clipto_lists(), sites.used(d.clipto_signin())
+        if any(self.now() - max(asked.get(f"{which}_read", 0), asked.get(f"{which}_odd", 0)) > 2 * LIST_EVERY
+               for which, site in LISTS if site in used):
             return "reading"
-        return "reading" if self._unread(d, REACH, 0) or self._unread(d, CONTENT_REWARDS, 0) else ""
+        return "reading" if any(self._unread(d, site, 0) for site in used) else ""
 
     def _keep(self, d, site: str, rows: list[Listed]) -> None:
         d.list_clipto_pages([(r.site, r.address, r.lastmod) for r in rows])
@@ -208,9 +223,9 @@ class Lookup:
         for row in rows:
             if row.name:
                 self._save(d, kept[row.address], row)
-        if site == REACH:       # their list has every live one: the others are over
-            for address in {a for a, r in kept.items() if r["site"] == REACH and _open(r)} - {r.address for r in rows}:
-                self._save(d, kept[address], Listed(REACH, address, name=kept[address]["name"], facts={"open": False}))
+        if site in (REACH, VYRO):       # their list has every live one: the others are over
+            for address in {a for a, r in kept.items() if r["site"] == site and _open(r)} - {r.address for r in rows}:
+                self._save(d, kept[address], Listed(site, address, name=kept[address]["name"], facts={"open": False}))
 
     @staticmethod
     def _save(d, kept, row: Listed, **more) -> None:
@@ -229,6 +244,8 @@ class Lookup:
             if kept["site"] == REACH:
                 page = sites.reach_rules(address, self.web.get(address))
                 row = Listed(REACH, address, name=kept["name"] or page.name, links=page.links)
+            elif kept["site"] == VYRO:
+                row = vyro.text_page(address, self.web.get(address + ".md"))
             else:
                 row = sites.text_page(address, self.web.get(address + ".md"))
         except Unreachable as e:
@@ -241,8 +258,9 @@ class Lookup:
 
     # ---- one creator -----------------------------------------------------------------
 
-    def who(self, d, watch) -> Who:
-        """The creator of a watched channel, with the aliases saved for them."""
+    def who(self, d, watch, video: str = "") -> Who:
+        """The creator of a watched channel, with the aliases saved for them.
+        `video`: the address of the video a campaign is looked for."""
         from server.automation import watch_creator
 
         names, creator = (), watch_creator(d, watch)
@@ -251,7 +269,8 @@ class Lookup:
             names = (row["display_name"], *json.loads(row["aliases"] or "[]"))
         picked = tuple(filter(None, map(sites.campaign_uuid, json.loads(watch["clipto_links"] or "[]"))))
         handle = self._handle(watch["channel_key"]) if watch["platform"] == "youtube" else ""
-        return Who(watch["platform"], watch["channel_key"], name=watch["name"] or "", handle=handle, aliases=names, picked=picked)
+        return Who(watch["platform"], watch["channel_key"], name=watch["name"] or "", handle=handle, aliases=names, picked=picked,
+                   video=sites.video(video))
 
     def _handle(self, channel: str) -> str:
         """A YouTube channel's @name: pages link to that, a watch knows only
@@ -269,7 +288,7 @@ class Lookup:
         return self._handles[channel]
 
     def hits(self, d, who: Who) -> list[tuple[str, object]]:
-        """(id on Content Rewards, its Reach row or None) of every campaign
+        """(its id, its Reach row or None) of every campaign
         that may be this creator's: picked, then open, then the newest. A
         Reach campaign that isn't on Content Rewards has no id."""
         index = _Index(d)
@@ -277,18 +296,21 @@ class Lookup:
                  if (kind := match.listed(who, row["name"], _brand(row, index.reach_of(row)), _links(row, index.reach_of(row))))]
         named.sort(key=lambda hit: (hit[0] != "part", hit[1]["lastmod"]), reverse=True)
         named.sort(key=lambda hit: not _open(hit[1]))
-        out = {uuid: index.reach_of(index.campaigns.get(uuid)) for uuid in who.picked}
-        for _, row in named[:HITS]:
+        out = {uuid: index.reach_of(index.campaigns.get(uuid)) for uuid in who.picked if sites.site_of(uuid) in index.used}
+        of = {site: [hit for hit in named if hit[1]["site"] == site][:HITS] for site in (CONTENT_REWARDS, VYRO)}
+        for _, row in (hit for hit in named if hit in of[hit[1]["site"]]):
             out.setdefault(sites.campaign_uuid(row["address"]), index.reach_of(row))
         alone = [("", row) for row in index.reach if row["address"] not in index.placed and _open(row)
                  and match.listed(who, row["name"], row["brand"], json.loads(row["links"]))]
         return [*out.items(), *alone]
 
-    def find(self, d, who: Who, places: Iterable[str], llm=None) -> Answer:
+    def find(self, d, who: Who, places: Iterable[str], llm=None, inside: Callable[[str, str], dict] | None = None) -> Answer:
         """The campaigns for this creator's next video that take one of
         `places` (instagram, tiktok, x, youtube, facebook). `llm` is the app's
-        AI, or None."""
+        AI, or None. `inside(id, name)` reads a Vyro brief, signed in: what
+        the browser's `read` answers, or Unreachable."""
         places, found = list(places), []
+        listed = {sites.campaign_uuid(r["address"]): r for r in d.clipto_pages(VYRO)}
         llm = _Remembering(llm, self._said) if llm is not None else None
         for uuid, row in self.hits(d, who):
             one = Found(uuid, name=row["name"] if row else "")
@@ -297,10 +319,15 @@ class Lookup:
                 one.reason = "not_there"
                 continue
             try:
-                self.read(one, row["address"] if row else "")
+                if sites.site_of(uuid) == VYRO:
+                    self.read_brief(one, listed.get(uuid), inside)
+                else:
+                    self.read(one, row["address"] if row else "")
             except Unreachable as e:
                 if e.why == "gone":
                     one.reason = "none"
+                elif e.why == "region":
+                    one.reason = e.why
                 else:
                     one.missing = e.why
                     one.name = one.name or next((r["name"] for r in d.clipto_pages(CONTENT_REWARDS)
@@ -308,7 +335,8 @@ class Lookup:
                 continue
             one.match = match.decide(who, one.campaign, one.reach, row["brand"] if row else "", llm)
         found = [one for one in found if one.match.sure != "no" or one.reason or one.missing]
-        two = match.disagree([(one.campaign, one.reach, one.match) for one in found if one.campaign])
+        two = {uuid for site in (CONTENT_REWARDS, VYRO) for uuid in match.disagree(
+            [(one.campaign, one.reach, one.match) for one in found if one.campaign and sites.site_of(one.uuid) == site])}
         for one in found:
             if one.reason or one.missing:
                 continue
@@ -330,10 +358,10 @@ class Lookup:
         skipped = [one for one in found if one.reason and one.reason != "none"]
         if fits:
             return Answer("campaign", fits=fits, skipped=skipped)
-        stuck = next((one for one in found if one.missing), None)
-        waits = stuck.missing if stuck else self._behind(d)
-        if waits:
-            return Answer("later", waits, skipped=skipped, stuck=stuck if waits in ("changed", "refused") else None)
+        if late := next((one for one in found if one.missing), None):
+            return Answer("later", late.missing, sites.site_of(late.uuid), late, skipped=skipped)
+        if waits := self._behind(d):
+            return Answer("later", waits, CONTENT_REWARDS if CONTENT_REWARDS in sites.used(d.clipto_signin()) else VYRO, skipped=skipped)
         return Answer("none", skipped[0].reason if skipped else "none", skipped=skipped)
 
     def read(self, one: Found, reach_address: str = "", *, fresh: bool = False) -> None:
@@ -349,10 +377,22 @@ class Lookup:
                 raise
             one.reach = None
 
-    def _page(self, address: str, understand: Callable[[str], object], fresh: bool):
+    def read_brief(self, one: Found, row, inside: Callable[[str, str], dict] | None, *, fresh: bool = False) -> None:
+        """Read a Vyro campaign's brief. `row` is what its list says: one that
+        is locked or no longer on it isn't opened at all."""
+        if row is None or not _open(row):
+            raise Unreachable("gone", sites.campaign_address(one.uuid))
+        one.name, facts = row["name"], json.loads(row["facts"])
+        if inside is None:
+            raise Unreachable("signed_out", row["address"])
+        one.campaign = self._page(row["address"], lambda page: vyro.campaign(one.uuid, one.name, facts, page), fresh,
+                                  get=lambda _address: inside(one.uuid, one.name))
+        one.campaign.brand = row["brand"]
+
+    def _page(self, address: str, understand: Callable, fresh: bool, get: Callable | None = None):
         at, page = self._pages.get(address, (0.0, None))
         if page is None or fresh or self.now() - at >= PAGE_KEPT:
-            text = self.web.get(address)
+            text = (get or self.web.get)(address)
             try:
                 page = understand(text)
             except ValueError:
@@ -392,13 +432,14 @@ class Lookup:
 
 
 class _Index:
-    """The kept list, with each Reach campaign beside its page on Content
+    """The kept list of the sites in use, with each Reach campaign beside its page on Content
     Rewards: the one that links to it, or the one with the same title."""
 
     def __init__(self, d):
-        rows = d.clipto_pages()
+        self.used = sites.used(d.clipto_signin())
+        rows = [r for r in d.clipto_pages() if r["site"] in self.used]
         self.reach = [r for r in rows if r["site"] == REACH]
-        self.campaigns = {sites.campaign_uuid(r["address"]): r for r in rows if r["site"] == CONTENT_REWARDS}
+        self.campaigns = {sites.campaign_uuid(r["address"]): r for r in rows if r["site"] != REACH}
         self.campaigns.pop("", None)
         by_address = {r["address"]: r for r in self.reach}
         self._reach_of: dict[str, object] = {}
@@ -443,7 +484,7 @@ def _shown(uuid: str, row, reach) -> dict:
     facts = json.loads(row["facts"]) if row else {}
     return {"uuid": uuid, "name": row["name"] if row else "", "address": row["address"] if row else sites.campaign_address(uuid),
             "platforms": facts.get("platforms") or [], "pool": facts.get("pool"), "links": _links(row, reach) if row else [],
-            "reason": "" if uuid else "not_there"}
+            "reason": "" if uuid else "not_there", "site": sites.site_of(uuid)}
 
 
 def _worth(one: Found, who: Who, places: list[str]) -> tuple:

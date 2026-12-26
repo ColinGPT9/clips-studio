@@ -18,8 +18,11 @@ pytest.importorskip("httpx")
 from clipto_desk import Desk, Ended, Killer, moonpetal
 from fakes.campaign_sites_standin import CampaignSites, campaign
 
+from campaigns import lookup
 from core import queue
 from server import automation, clipto, woopsocial_service
+from server.clipto_bridge import Bridge, BrowserError
+from server.clipto_page import Page
 from sources.channel_feed import NewSourceVideo, Readiness
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -128,6 +131,102 @@ def test_a_channel_without_it_beside_one_that_has_it(desk):
     desk.round(16 * 60)
     assert desk.item("p1")["clipto_state"] == "" and desk.item("p1")["state"] == "queued"
     assert "clipto" not in json.loads(desk.jobs()[0]["payload"]) and len(desk.sites.log) == asked
+
+
+# ---- a campaign that opened just now ----------------------------------------------------------------
+
+
+def _just_missed(desk, one=None) -> float:
+    """The lists are read, a campaign opens, and then a video comes out and is
+    decided on those lists. When they were read."""
+    desk.post("v0")
+    desk.round(16 * 60)
+    read = desk.now
+    desk.sites.add(one or moonpetal())
+    desk.now += 10 * 60
+    desk.post()
+    desk.round(16 * 60)
+    item = desk.item()
+    assert (item["state"], item["clipto_state"], item["reason"]) == ("skipped", "skipped", "No open campaign for this creator.")
+    return read
+
+
+@pytest.mark.parametrize("where", ["reach", "content_rewards"])
+def test_a_video_that_came_out_after_the_list_was_read_is_decided_once_more(desk, where):
+    one = moonpetal() if where == "reach" else campaign("Moonpetal Clips", description="Clips from https://www.twitch.tv/moonpetal")
+    read = _just_missed(desk, one)
+    while desk.now < read + HOUR - 60:
+        desk.round(60)
+        assert desk.item()["state"] == "skipped" and desk.sites.joins == []
+    desk.until(180, every=60)
+    assert desk.item()["clipto_state"] == "campaign" and desk.sites.joins == [one["uuid"]]
+    assert desk.item("v0")["state"] == "skipped"        # that one was decided on a list from after it
+    desk.work()
+    desk.until(HOUR, every=600)
+    assert desk.item()["publish_state"] == "done"
+
+
+def test_it_is_decided_once_more_and_not_again(desk):
+    _just_missed(desk, campaign("Brindle Fox Pool", brand="Brindle Fox", kind="pool"))
+    said, tell = [], desk.env.watcher._say
+    desk.env.watcher._say = lambda text, *a: (said.append(text), tell(text, *a))
+    desk.until(3 * HOUR, every=300)
+    assert desk.item()["state"] == "skipped" and desk.item()["clipto_next_at"] == 0
+    assert sum("No open campaign" in s for s in said) == 1
+    desk.sites.add(moonpetal())
+    desk.until(3 * HOUR, every=300)
+    assert desk.item()["state"] == "skipped" and desk.sites.joins == []
+
+
+@pytest.mark.parametrize("what", ["skip", "clip it", "added by hand", "normally", "off", "off and on", "a day later"])
+def test_what_the_person_decided_stays(desk, what):
+    if what == "normally":
+        desk.set(clipto_without="normal")
+        desk.post("v0")
+        desk.round(16 * 60)
+        desk.sites.add(moonpetal())
+        desk.now += 10 * 60
+        desk.post()
+        desk.round(16 * 60)
+        assert desk.item()["clipto_state"] == "normal"
+    elif what == "skip":
+        desk.post("v0")
+        desk.round(16 * 60)
+        desk.sites.add(moonpetal())
+        desk.now += 10 * 60
+        desk.post()
+        desk.now += 16 * 60
+        desk.tick()
+        item = desk.item()
+        assert desk.env.client.post(f"/automation/items/{item['id']}/skip").status_code == 200
+    else:
+        _just_missed(desk)
+    if what == "clip it":
+        assert desk.env.client.post(f"/automation/items/{desk.item()['id']}/queue").status_code == 200
+    elif what == "added by hand":
+        desk.run(lambda d: queue.enqueue_once(d, "v1", {"source": desk.item()["url"]}, title="Stream v1"))
+    elif what.startswith("off"):
+        desk.run(lambda d: clipto.switch_off(d, d.get_watch(desk.watch)))
+        if what == "off and on":
+            desk.round(60)
+            desk.set(clipto="on", clipto_stopping=0)
+    elif what == "a day later":         # the PC was off
+        desk.now += 25 * HOUR
+    desk.until(2 * HOUR, every=300)
+    assert desk.item()["clipto_state"] != "campaign" and desk.sites.joins == []
+    if what != "normally" and what != "clip it":
+        assert desk.item()["state"] == "skipped"
+
+
+def test_a_list_that_cant_be_read_then_is_waited_for(desk):
+    read = _just_missed(desk)
+    paths = ("/llms.txt", "/c/discover/clipping.md", "/reach", "/sitemap-campaigns.xml")
+    desk.sites.down.update(dict.fromkeys(paths, 0))
+    desk.until(read + 90 * 60 - desk.now, every=300)
+    assert desk.item()["state"] == "skipped" and desk.item()["reason"] == "No open campaign for this creator."
+    desk.sites.down.clear()
+    desk.until(75 * 60, every=300)
+    assert desk.item()["clipto_state"] == "campaign" and len(desk.sites.joins) == 1
 
 
 # ---- the engine ends anywhere --------------------------------------------------------------------
@@ -310,6 +409,160 @@ def test_joining_that_asks_for_more_says_that_the_person_can(desk):
     desk.sites.joined.add(one["uuid"])
     desk.round(HOUR)
     assert desk.item()["clipto_state"] == "campaign" and desk.sites.joins == []
+
+
+def _line(desk) -> dict:
+    return desk.run(lambda d: clipto.doing(d, d.get_watch(desk.watch), desk.now, desk.browser))
+
+
+def _rests(desk):
+    """After a robot check the browser rests, by the real rule and the test's clock."""
+    rests, call = Bridge(clock=lambda: desk.now), desk.browser.call
+
+    def asked(job, browser, /, *, wait=0.0, uuid="", **more):
+        if rests._rests("content_rewards", uuid):
+            raise BrowserError("resting")
+        try:
+            return call(job, browser, wait=wait, uuid=uuid, **more)
+        except BrowserError as e:
+            if e.reason == "robot_check":
+                rests._checked("content_rewards", uuid)
+            raise
+
+    desk.browser.call, desk.browser.rest_left = asked, rests.rest_left
+
+
+@pytest.mark.parametrize("job", ["read", "join"])
+def test_the_time_shown_after_a_robot_check_is_when_it_is_really_tried(desk, job):
+    desk.sites.add(moonpetal())
+    _rests(desk)
+    desk.browser.fail = {job: "robot_check"}
+    desk.post()
+    desk.round(16 * 60)
+    checked, asked = desk.now, len(desk.browser.asked)
+    assert _line(desk)["text"] == clipto.ROBOT and abs(_line(desk)["at"] - (checked + HOUR)) < 5
+    desk.browser.fail = {}
+    while desk.now < checked + HOUR - 60:
+        desk.round(60)
+        assert len(desk.browser.asked) == asked and abs(_line(desk)["at"] - (checked + HOUR)) < 5      # not before, and it says so
+    desk.round(65)      # and not up to an hour after it
+    assert desk.item()["clipto_state"] == "campaign" and len(desk.sites.joins) == 1
+
+
+def test_a_whole_site_that_rests_says_its_own_time(desk):
+    """Two campaigns with a robot check within the hour: six hours."""
+    one = desk.sites.add(moonpetal())
+    desk.browser.rest_left = lambda site, uuid: until - desk.now if uuid == one["uuid"] else 0.0
+    desk.browser.fail = {"read": "resting"}
+    desk.post()
+    desk.now += 16 * 60
+    until = desk.now + 6 * HOUR
+    desk.round()
+    assert abs(_line(desk)["at"] - until) < 5
+    # The video doesn't wait that long on a channel that posts normally: no time is better than a wrong one.
+    desk.set(clipto_without="normal")
+    assert (_line(desk)["text"], _line(desk)["at"]) == (clipto.ROBOT, 0)
+    desk.set(clipto_without="nothing")
+    desk.until(4 * HOUR, every=600)
+    assert abs(_line(desk)["at"] - until) < 5
+
+
+def test_after_three_tries_the_time_is_when_join_is_pressed_again(desk):
+    desk.sites.add(moonpetal())
+    desk.browser.fail = {"join": "changed"}
+    desk.post()
+    desk.round(16 * 60)
+    first = desk.now
+    desk.until(5 * HOUR, every=60)
+    assert desk.browser.asked.count("join") == clipto.JOINS_A_DAY
+    assert _line(desk)["text"] == clipto.NOT_JOINED and abs(_line(desk)["at"] - (first + 24 * HOUR)) < 5
+    desk.browser.fail = {}
+    desk.until(first + 24 * HOUR - 60 - desk.now, every=300)
+    assert desk.sites.joins == []
+    desk.round(65)
+    assert len(desk.sites.joins) == 1
+
+
+def test_the_list_says_when_the_join_really_happened(desk):
+    """The campaign is kept at the first try, and joined an hour later."""
+    desk.sites.add(moonpetal())
+    desk.browser.fail = {"join": "robot_check"}
+    desk.post()
+    desk.round(16 * 60)
+    desk.browser.fail = {}
+    desk.round(HOUR)
+    joined = desk.now
+    page = Page(None, desk.dir, bridge=desk.browser, look=None, broadcaster=None, port=8765, clock=lambda: desk.now)
+
+    def said() -> list:
+        return [e["at"] for e in desk.run(lambda d: page.happened(d, desk.watch)) if e["what"] == "joined"]
+
+    assert desk.sites.joins and said() == [joined]
+    desk.work()
+    desk.post("v2")
+    desk.until(3 * HOUR, every=600)
+    assert desk.item("v2")["clipto_state"] == "campaign" and said() == [joined]       # the next video changes nothing
+
+
+@pytest.mark.parametrize("how", ["cut off", "by hand"])
+def test_a_join_nobody_saw_the_end_of_has_its_own_time(desk, how):
+    one = desk.sites.add(moonpetal())
+    desk.post()
+    if how == "cut off":
+        desk.browser.ends = "after"
+        with pytest.raises(Ended):
+            desk.round(16 * 60)
+        pressed = desk.now
+        desk.restart()
+    else:
+        desk.browser.fail = {"join": "robot_check"}
+        desk.round(16 * 60)
+        desk.browser.fail = {}
+        desk.sites.joined.add(one["uuid"])
+    desk.round(HOUR)
+    assert desk.item()["clipto_state"] == "campaign"
+    assert clipto._facts(desk.campaign())["joined_at"] == (pressed if how == "cut off" else desk.now)
+
+
+@pytest.mark.parametrize("said", ["apply", "region", "ended"])
+def test_a_join_the_site_said_no_to_is_not_when_it_was_joined(desk, said):
+    one = desk.sites.add(moonpetal())
+    desk.browser.fail = {"join": said}
+    desk.post()
+    desk.round(16 * 60)
+    assert "pressed" not in clipto._facts(desk.campaign())
+    desk.browser.fail = {}
+    desk.now += 25 * HOUR
+    desk.sites.joined.add(one["uuid"])      # the person got in by hand
+    desk.post("v2")
+    desk.round(16 * 60)
+    desk.round(60)
+    assert desk.campaign()["join_state"] == "joined" and clipto._facts(desk.campaign())["joined_at"] >= desk.now - 20 * 60
+
+
+def test_a_video_with_a_time_still_to_come_holds_up_no_other(desk):
+    """Its site gave a wrong time, or the clock was set back."""
+    desk.post("odd")
+    desk.round(16 * 60)
+    _just_missed(desk)
+    desk.run(lambda d: d._write("UPDATE watch_items SET published_at = ?, clipto_next_at = 1 WHERE video_id = 'odd'", (desk.now + 5 * HOUR,)))
+    desk.until(1.5 * HOUR, every=600)
+    assert desk.item("odd")["clipto_state"] == "skipped" and desk.item()["clipto_state"] == "campaign"
+
+
+def test_lists_out_of_reach_are_asked_for_once_for_all_videos(desk, monkeypatch):
+    read, asked = _just_missed(desk), []
+    desk.post("v2")
+    desk.round(16 * 60)
+    assert [desk.item(v)["clipto_next_at"] > 0 for v in ("v1", "v2")] == [True, True]
+
+    def get(address, **_kw):
+        asked.append(address)
+        raise lookup.Unreachable("offline", address)
+
+    monkeypatch.setattr(desk.runner.home.look.web, "get", get)
+    desk.until(read + HOUR + 300 - desk.now, every=60)
+    assert asked and len(asked) == len(set(asked)), asked
 
 
 def test_a_page_read_wrong_once_does_not_end_it(desk):
@@ -504,6 +757,118 @@ def test_the_same_stream_on_two_sites_goes_in_once(desk):
     assert clipto.TWIN in {desk.item(v)["clipto_note"] for v in ("v1", "y1")} and len(desk.jobs()) == 1
 
 
+# ---- its clips made a second time --------------------------------------------------------------------------------
+
+
+def test_clips_made_again_are_the_campaigns_for_as_long_as_they_go_to_it(desk):
+    """The new clips are posted for the campaign, so their job says it too, as the first one did."""
+    def again():
+        return desk.run(lambda d: automation.made_again(d, "v1"))
+
+    desk.sites.add(moonpetal())
+    desk.post()
+    assert again() == {}
+    desk.round(16 * 60)
+    desk.run(lambda d: d.set_campaign(desk.campaign()["id"], checked_at=1))     # its page can't be read yet
+    desk.work()
+    first = json.loads(desk.jobs()[0]["payload"])["clipto"]
+    assert desk.item()["publish_state"] == "" and again() == {"clipto": first}
+    assert desk.run(lambda d: automation.made_again(d, "another")) == {}
+    desk.round(60)
+    desk.round(60)
+    assert desk.item()["publish_state"] == "done" and len(desk.woop.posts) == 2 and again() == {}
+
+
+@pytest.mark.parametrize("why", ["ended", "off", "removed", "normal", "chosen"])
+def test_clips_made_again_that_do_not_go_to_a_campaign(desk, why):
+    desk.sites.add(moonpetal())
+    desk.post()
+    desk.round(16 * 60)
+    desk.run(lambda d: d.set_campaign(desk.campaign()["id"], checked_at=1))
+    desk.work()
+    item, campaign = desk.item(), desk.campaign()["id"]
+    if why == "ended":
+        desk.run(lambda d: d.set_campaign(campaign, ended_at="2026-12-24T00:00:00+00:00"))
+    elif why == "off":
+        desk.run(lambda d: clipto.switch_off(d, d.get_watch(desk.watch)))
+    elif why == "removed":
+        desk.run(lambda d: d.set_campaign(campaign, archived=1))
+    elif why == "normal":
+        desk.run(lambda d: d.set_watch_item(item["id"], clipto_state="normal"))
+    else:       # some are out already: what is left to send was chosen then, and stays that
+        desk.round(60)
+        desk.round(60)
+        desk.run(lambda d: d.set_watch_item(item["id"], publish_state="publishing"))
+        assert desk.item()["chosen_clips"]
+    assert desk.run(lambda d: automation.made_again(d, "v1")) == {}
+
+
+# ---- closing the app, or moving the library, in the middle of a join ----------------------------------------------
+
+
+def _seen(desk, monkeypatch) -> dict:
+    """What closing would name at each of the browser's jobs."""
+    from server import unfinished
+
+    seen, call = {}, desk.browser.call
+
+    def look(job, *a, **k):
+        seen.setdefault(job + str(sum(j == job for j in desk.browser.asked)),
+                        unfinished.items(desk.env.db, data_dir=desk.dir))
+        return call(job, *a, **k)
+
+    monkeypatch.setattr(desk.browser, "call", look)
+    return seen
+
+
+def test_closing_names_a_join_and_not_a_look(desk, monkeypatch):
+    seen = _seen(desk, monkeypatch)
+    desk.sites.add(moonpetal())
+    desk.post()
+    desk.round(16 * 60)
+    named = [{"what": "campaign_join", "title": "Moonpetal Clipping Campaign", "next": "joins_next"}]
+    assert seen["read0"] == [] and seen["join0"] == named and seen["read1"] == named      # the last one says if it went through
+
+
+@pytest.mark.parametrize("when", ["before", "after"])
+def test_what_closing_says_of_a_join_is_what_the_next_start_does(desk, monkeypatch, when):
+    """It looks at the campaign, and joins if that didn't go through."""
+    desk.sites.add(moonpetal())
+    desk.post()
+    desk.browser.ends = when
+    with pytest.raises(Ended):
+        desk.whole()
+    desk.restart()
+    desk.browser.asked.clear()
+    seen = _seen(desk, monkeypatch)
+    desk.whole()
+    assert seen["read0"][0]["what"] == "campaign_join"      # the look that settles it
+    assert desk.browser.asked[0] == "read" and desk.browser.asked.count("join") == (when == "before")
+    assert len(desk.sites.joins) == 1 and desk.campaign()["join_state"] == "joined"
+
+
+def test_nothing_is_joined_while_the_library_is_about_to_move(desk, monkeypatch):
+    from core import storage_hold
+
+    call = desk.browser.call
+
+    def read(job, *a, **k):
+        storage_hold.hold()         # pressed while the campaign's page is read
+        return call(job, *a, **k)
+
+    monkeypatch.setattr(desk.browser, "call", read)
+    desk.sites.add(moonpetal())
+    desk.post()
+    try:
+        desk.round(16 * 60)
+        assert desk.browser.asked == ["read"] and not desk.sites.joins
+    finally:
+        storage_hold.release()
+    monkeypatch.setattr(desk.browser, "call", call)
+    desk.round(60)
+    assert len(desk.sites.joins) == 1
+
+
 # ---- it ends early ------------------------------------------------------------------------------------------------
 
 
@@ -553,6 +918,23 @@ def test_over_late_with_post_normally(desk, mode, made):
     desk.until(30 * HOUR, every=HOUR)
     assert desk.item()["clipto_note"] == clipto.ENDED
     _normal_posts(desk, mode)
+
+
+@pytest.mark.parametrize("stop", [False, True])
+def test_turned_off_in_the_look_in_which_it_ends(desk, stop):
+    """"Post normally" is for as long as the switch is on."""
+    desk.set(clipto_without="normal")
+    desk.settings(mode="auto")
+    _clipping(desk)
+    desk.run(lambda d: d.set_campaign(desk.campaign()["id"], checked_at=1))
+    desk.work()
+    desk.run(lambda d: d.set_campaign(desk.campaign()["id"], ended_at="2026-12-24T00:00:00+00:00"))
+    desk.run(lambda d: clipto.switch_off(d, d.get_watch(desk.watch)))
+    if stop:
+        desk.run(lambda d: clipto.stop_these(d, d.get_watch(desk.watch)))
+    desk.until(30 * HOUR, every=HOUR)
+    assert desk.woop.posts == [] and desk.item()["clipto_state"] == "ended"
+    assert desk.run(lambda d: d.get_watch(desk.watch))["clipto_stopping"] == 0
 
 
 @pytest.mark.parametrize(("why", "without"), [("ended", "nothing"), ("off", "nothing"), ("off", "normal")])
@@ -899,6 +1281,27 @@ def test_the_download_goes_when_every_post_is_out(desk):
     desk.run(lambda d: (d.conn.execute("UPDATE clip_publishes SET state = 'published'"), d.conn.commit()))
     desk.round(60)
     assert not source.exists()
+
+
+def test_the_download_stays_while_an_editor_project_plays_it(desk):
+    from kitty_editor import registry
+
+    desk.sites.add(moonpetal())
+    downloads = desk.dir / "downloads"
+    downloads.mkdir()
+    desk.env.watcher._downloads = downloads
+    source = downloads / "v1.mp4"
+    source.write_bytes(b"x")
+    desk.post()
+    desk.whole()
+    project = registry.save(desk.dir, {"id": registry.new_id(), "kind": "clip", "state": "ready", "media": [],
+                                       "clock": "source", "video_file": str(source)})
+    desk.run(lambda d: (d.conn.execute("UPDATE clip_publishes SET state = 'published'"), d.conn.commit()))
+    desk.round(60)
+    assert source.exists() and not desk.item()["source_freed"]
+    registry.delete(desk.dir, project["id"])
+    desk.round(60)
+    assert not source.exists() and desk.item()["source_freed"] == 1
 
 
 def test_another_channels_download_stays(desk):

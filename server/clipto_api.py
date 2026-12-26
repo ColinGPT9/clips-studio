@@ -18,6 +18,7 @@ from __future__ import annotations
 import html
 import os
 import threading
+import time
 from typing import Literal
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
@@ -57,6 +58,15 @@ class SettingsIn(BaseModel):
     browser: Literal["chrome", "msedge"]
 
 
+class TryIn(BaseModel):
+    # None: the one the app uses.
+    browser: Literal["chrome", "msedge"] | None = None
+
+
+class SignInIn(TryIn):
+    site: Literal["content_rewards", "vyro"] = "content_rewards"
+
+
 class CampaignIn(BaseModel):
     campaign: str = Field(min_length=1, max_length=500)
     watch_id: int | None = Field(default=None, ge=1)
@@ -71,6 +81,7 @@ class Clipto:
         self._db, self._dir, self._broadcaster, self._version = db, data_dir, broadcaster, app_version
         self._llm, self._watcher = llm, watcher
         self._bridge = self._look = self._page = None
+        self._started = time.time()
         self.runner = None      # the deciding thread (server/clipto.py), while there is work
 
     def stop(self) -> None:
@@ -104,7 +115,8 @@ class Clipto:
 
                 self._page = Page(self._db, self._dir, bridge=self.bridge, look=self.look,
                                   broadcaster=self._broadcaster, port=port,
-                                  wake=self._watcher.wake if self._watcher is not None else None)
+                                  wake=self._watcher.wake if self._watcher is not None else None,
+                                  started=self._started)
             return self._page
 
 
@@ -178,11 +190,12 @@ def install(app: FastAPI, *, db=None, data_dir=None, session_secret: str = "", b
         return {"taken": clipto.bridge.done(body.model_dump())}
 
     @app.get("/clipto/status", dependencies=guarded)
-    def get_status(request: Request, wait: float = 0):
+    def get_status(request: Request, wait: float = 0, browser: Literal["", "chrome", "msedge"] = ""):
         """The browser and the sign-in, the same for every channel. `wait`:
-        up to 5 s for the desktop app, right after the box opened."""
+        up to 5 s for the desktop app, right after the box opened. `browser`:
+        as it would be with that one, which was only picked so far."""
         with opened() as d:
-            return page_of(request).status(d, wait=max(0.0, min(5.0, wait)))
+            return page_of(request).status(d, wait=max(0.0, min(5.0, wait)), picked=browser)
 
     @app.patch("/clipto/settings", dependencies=guarded)
     def patch_settings(body: SettingsIn, request: Request):
@@ -193,18 +206,21 @@ def install(app: FastAPI, *, db=None, data_dir=None, session_secret: str = "", b
             return page.status(d)
 
     @app.post("/clipto/try", dependencies=guarded)
-    def try_browser(request: Request):
-        """Start the browser once without a window: {problem}, "" when it works."""
+    def try_browser(request: Request, body: TryIn | None = None):
+        """Start the browser, or the one picked in the box, once without a
+        window: {problem}, "" when it works."""
         with opened() as d:
-            return {"problem": page_of(request).try_out(d)}
+            return {"problem": page_of(request).try_out(d, (body or TryIn()).browser or "")}
 
     @app.post("/clipto/sign-in", dependencies=guarded)
-    def sign_in(request: Request):
-        """Open the sign-in window at what is missing."""
-        page = page_of(request)
+    def sign_in(request: Request, body: SignInIn | None = None):
+        """Open a site's sign-in window, Content Rewards' without a body: at
+        what is missing there. Another `browser` than the app's becomes the
+        app's once the person is signed in in it."""
+        page, body = page_of(request), body or SignInIn()
         with opened() as d:
-            page.sign_in(d)
-            return page.status(d)
+            page.sign_in(d, body.site, body.browser or "")
+            return page.status(d, picked=body.browser or "")
 
     @app.get("/clipto/callback", response_class=HTMLResponse)
     def callback(request: Request):

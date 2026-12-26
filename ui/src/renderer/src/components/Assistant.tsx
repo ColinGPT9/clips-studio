@@ -40,6 +40,7 @@ import {
   takeOutcome
 } from '../lib/chatAttach'
 import { insertAtCursor } from '../lib/dictation'
+import { noAnswer, untilAnswered } from '../lib/engineAnswer'
 import { editorStore, openInEditor } from '../lib/editor'
 import { t } from '../lib/i18n'
 import { CHECKING, isChecking, pullPercent } from '../lib/modelPull'
@@ -145,15 +146,30 @@ export default function Assistant({
   // is dropped, so a slow reload can't put the old model back.
   const pickSeq = useRef(0)
 
+  // The panel can be open before the engine answers. Until it does, both of
+  // these ask again by themselves, and the box says it is checking.
+  const stopStatus = useRef<() => void>(() => undefined)
+  const stopList = useRef<() => void>(() => undefined)
+
   const checkStatus = useCallback(
     (spec = ''): void => {
       const seq = pickSeq.current
-      api
-        .agentStatus(spec)
-        .then((s) => {
-          if (seq === pickSeq.current) showStatus(s)
-        })
-        .catch(() => setReady(false))
+      const still = (): boolean => seq === pickSeq.current
+      stopStatus.current()
+      stopStatus.current = untilAnswered(
+        () =>
+          api.agentStatus(spec).catch((e) => {
+            if (noAnswer(e) && still()) setReady(null)
+            throw e
+          }),
+        (s) => {
+          if (still()) showStatus(s)
+        },
+        () => {
+          if (still()) setReady(false)
+        },
+        still
+      )
     },
     [showStatus]
   )
@@ -167,20 +183,21 @@ export default function Assistant({
     // changed can come back last.
     const mine = ++listSeq.current
     setLoadingModels(true)
-    api
-      .agentModels()
-      .then((list) => {
+    stopList.current()
+    stopList.current = untilAnswered(
+      () => api.agentModels(),
+      (list) => {
         if (mine !== listSeq.current) return
+        setLoadingModels(false)
         setModels(list)
         // The first usable model, in order, when the remembered one is gone.
         if (list.default && seq === pickSeq.current) checkStatus(list.default)
-      })
-      .catch(() => {
-        /* engine not answering: the status line already says so */
-      })
-      .finally(() => {
+      },
+      () => {
         if (mine === listSeq.current) setLoadingModels(false)
-      })
+      },
+      () => seq === pickSeq.current
+    )
   }, [checkStatus])
 
   useEffect(() => {
@@ -197,26 +214,36 @@ export default function Assistant({
       read()
     }
     window.addEventListener(AI_CHANGED, follow)
-    return () => window.removeEventListener(AI_CHANGED, follow)
+    return () => {
+      window.removeEventListener(AI_CHANGED, follow)
+      stopStatus.current()
+      stopList.current()
+    }
   }, [checkStatus, loadModels])
 
-  const chooseModel = async (spec: string): Promise<void> => {
+  const chooseModel = (spec: string): void => {
     pickSeq.current += 1
     const seq = pickSeq.current
+    const still = (): boolean => seq === pickSeq.current
     setModel(spec)
     // "Checking..." until the engine has checked the new model: the box must
     // not look ready for a model it may not be able to run.
     setReady(null)
     setReason('')
-    try {
-      // Remembered for the box only. Its answer is the check for that model.
-      const status = await api.chooseAgentModel(spec)
-      if (seq === pickSeq.current) showStatus(status)
-    } catch (e) {
-      if (seq !== pickSeq.current) return
-      setReady(false)
-      setReason(e instanceof Error ? e.message : String(e))
-    }
+    stopStatus.current()
+    // Remembered for the box only. Its answer is the check for that model.
+    stopStatus.current = untilAnswered(
+      () => api.chooseAgentModel(spec),
+      (status) => {
+        if (still()) showStatus(status)
+      },
+      (e) => {
+        if (!still()) return
+        setReady(false)
+        setReason(e instanceof Error ? e.message : String(e))
+      },
+      still
+    )
   }
 
   const picker = (
@@ -225,7 +252,7 @@ export default function Assistant({
       value={model}
       loading={loadingModels}
       disabled={busy}
-      onChoose={(spec) => void chooseModel(spec)}
+      onChoose={chooseModel}
       onOpen={loadModels}
       onUnpicked={setUnpicked}
     />

@@ -155,6 +155,8 @@ class WatchIn(BaseModel):
     # defaults, captions and all, whatever the person had chosen.
     options: dict | None = None
     preset: str | None = None
+    # False: on the list, but switched off.
+    enabled: bool = True
 
 
 class WatchPatch(BaseModel):
@@ -189,6 +191,16 @@ def clipto_active(d: StateDB) -> bool:
 def _of_campaign(item) -> bool:
     """Whether a video's clips go to a campaign (server/clipto.py)."""
     return "clipto_state" in item.keys() and item["clipto_state"] == "campaign"
+
+
+def made_again(d: StateDB, video_id: str) -> dict:
+    """What a job that makes a video's clips a second time carries over from
+    its first one: the campaign, while the new clips go to it too."""
+    if not video_id or not d.clipto_items("campaign"):
+        return {}
+    from server import clipto
+
+    return clipto.made_again(d, video_id)
 
 
 def _clipto_links_left(d: StateDB) -> bool:
@@ -518,6 +530,11 @@ def view_item(d: StateDB, item, worker) -> dict:
     out["status"] = status
     if item["clipto_state"] in ("looking", "campaign"):
         out["clipto"] = item["clipto_state"]
+        if status == "waiting_for_queue" and item["clipto_state"] == "looking":
+            from server import clipto
+
+            # The line above the list is about one video: each says its own reason.
+            out["reason"] = item["clipto_note"] if item["clipto_note"] != clipto.LOOKING else ""
     if folders.is_folder(item):
         folders.view_recording(out, item, held=status == "queued" and item["job_id"] in worker.held_jobs(d))
     if status == "complete":
@@ -1536,6 +1553,7 @@ class ChannelWatcher(threading.Thread):
             return
         from core.paths import cached_source, discard
 
+        projects = None
         for item in _queued(d):
             if item["source_freed"]:
                 continue
@@ -1555,7 +1573,15 @@ class ChannelWatcher(threading.Thread):
                 # Nothing on disk to free. Marked so the folder is not scanned
                 # for it again, and told apart so nobody is told it was deleted.
                 d.set_watch_item(item["id"], source_freed=2)
-            elif discard(source):
+                continue
+            from kitty_editor import registry
+
+            data_dir = self._downloads.parent
+            if projects is None:        # this look comes twice a minute, so they are read only now, and once
+                projects = registry.list_all(data_dir)
+            if registry.uses_file(data_dir, source, projects):
+                continue    # an editor project plays it: it goes once none does
+            if discard(source):
                 d.set_watch_item(item["id"], source_freed=1)
                 self._say(f"Deleted the download of {_quoted(item['title'])} to save space",
                           "info")
@@ -1845,7 +1871,7 @@ def install(
                 publish=publishing.model_dump_json(),
                 options=json.dumps(options),
                 min_views=body.min_views, lookback_days=body.lookback_days, backfill=int(body.backfill),
-                max_pending=body.max_pending,
+                max_pending=body.max_pending, enabled=int(body.enabled),
             )
             watch = load_watch(d, watch_id)
             # In Creators straight away, before the first video, so what it

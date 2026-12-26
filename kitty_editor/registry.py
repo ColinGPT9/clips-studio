@@ -362,6 +362,48 @@ def find_for_file(data_dir, source_file, shape: str, size=None) -> dict | None:
     return mine[0] if mine else None
 
 
+def _place(path) -> str:
+    """Where a file really is, one spelling for all: other slashes, letter
+    case, short names, a folder that points to another."""
+    text = str(path)
+    if text.startswith("\\\\?\\"):
+        text = "\\\\" + text[8:] if text[4:8].upper() == "UNC\\" else text[4:]
+    try:
+        return os.path.normcase(os.path.realpath(text))
+    except (OSError, ValueError):
+        return os.path.normcase(text)
+
+
+def uses_file(data_dir, path, projects) -> bool:
+    """Whether one of these projects (list_all's) needs this file: it would
+    open without its video if the file went. A project's own hard link to it
+    is another file, and needs nothing. Never opens the editor."""
+    from kitty_editor import live, relayout, saved
+
+    here = _place(path)
+
+    def named(manifest: dict) -> list:
+        # What it plays, or is made from until then; what Ctrl+Z after a live
+        # change goes back to; and a new layout that goes in at the next open.
+        return [*([manifest["video_file"]] if manifest.get("video_file") else manifest.get("media") or ()),
+                *live.videos_of(manifest), relayout.pending_video(data_dir, manifest["id"])]
+
+    for manifest in projects:
+        if any(p and _place(p) == here for p in named(manifest)):
+            return True
+        # A clip's project only says which file it plays once it is made.
+        if manifest.get("state") == "building" and manifest.get("video_id") == Path(path).stem:
+            return True
+    # Its media list can name more than that: a piece somebody copied before
+    # the layout changed. These are the bigger files, so they come last.
+    for manifest in projects:
+        document = saved.read_document(manifest["project_dir"]) if manifest.get("project_dir") else None
+        if any(isinstance(m, dict) and m.get("path") and _place(m["path"]) == here
+               for m in ((document or {}).get("media") or {}).values()):
+            return True
+    return False
+
+
 def follow_clip_id(data_dir, old_id, new_id) -> int:
     """A render gave a clip a new id (server/jobs.py): the projects made for
     it follow, so each says "changed since" rather than "deleted". Returns

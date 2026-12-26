@@ -54,6 +54,10 @@ export const CLOSING_WORDS = {
   model: 'The download of the AI model {title} is not finished.',
   model_: 'The download of an AI model is not finished.',
   speech_model_: 'The download of the speech-to-text model is not finished.',
+  campaign_join: 'Joining the campaign “{title}” is not finished.',
+  campaign_join_: 'Joining a campaign is not finished.',
+  campaign_link: 'Putting the link of “{title}” into its campaign is not finished.',
+  campaign_link_: 'Putting a link into its campaign is not finished.',
 
   carries_on: 'Clips Kitty carries on with it the next time you open it.',
   press_start: 'It goes back in the queue. The queue is stopped, so press Start queue to carry on.',
@@ -62,7 +66,9 @@ export const CLOSING_WORDS = {
   check_account: 'It is not sent again by itself. Look at your account before you send it again: it may have arrived.',
   make_again: 'Closing stops it, and you would have to start it again.',
   models_page: 'Start it again from the Models page and it carries on where it stopped.',
-  settings: 'Start it again in Settings, under Setup, and it carries on where it stopped.'
+  settings: 'Start it again in Settings, under Setup, and it carries on where it stopped.',
+  joins_next: 'Clips Kitty looks at the campaign the next time you open it, and joins if that did not go through.',
+  looks_next: 'The next time you open it, Clips Kitty checks on the site whether the link went in, and says so next to the link when it cannot be sure.'
 }
 
 export type ClosingWords = typeof CLOSING_WORDS

@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { errorText } from '../../lib/api'
-import { clipto, looking, needBrowser, BROWSER_NAME, type CliptoBrowser, type CliptoStatus, type CliptoView } from '../../lib/clipto'
+import { clipto, looking, needBrowser, BROWSER_NAME, type CliptoBrowser, type CliptoSiteId, type CliptoStatus, type CliptoView } from '../../lib/clipto'
 import { t } from '../../lib/i18n'
 import type { Watch } from '../../lib/types'
 import { useDialogFocus } from '../../lib/useDialogFocus'
@@ -77,7 +77,8 @@ export function BrowserChoice({
   )
 }
 
-/** Signing in at Content Rewards: one window, closed by the person. */
+/** Signing in at the campaign sites, a row for each: one window, closed by
+ *  the person. One site is enough. */
 export function SignIn({
   status,
   disabled = false,
@@ -85,13 +86,16 @@ export function SignIn({
 }: {
   status: CliptoStatus
   disabled?: boolean
-  onSignIn: () => Promise<void>
+  onSignIn: (site: CliptoSiteId) => Promise<void>
 }): JSX.Element {
+  // Which row's window is open: the engine only says that one is.
+  const [asked, setAsked] = useState<CliptoSiteId>('content_rewards')
   // Its first start takes up to a minute on a busy PC: said, so the press doesn't look lost.
   const [opening, setOpening] = useState(false)
-  const open = async (): Promise<void> => {
+  const open = async (site: CliptoSiteId): Promise<void> => {
+    setAsked(site)
     setOpening(true)
-    await onSignIn()
+    await onSignIn(site)
     setOpening(false)
   }
   // One half holds and the other doesn't: said, so a second round makes sense.
@@ -101,28 +105,46 @@ export function SignIn({
       : status.signin.site === 'ok' && status.signin.api !== 'ok'
         ? t('Almost: let Clips Kitty connect too.')
         : ''
+  const hint: Record<CliptoSiteId, string> = {
+    content_rewards: t(
+      'Link your social accounts there too, so they know who to pay. Their sign-in also covers things Clips Kitty never uses.'
+    ),
+    vyro: t(
+      "Link your social accounts there too, so they know who to pay. Vyro's rules forbid automation that collects or changes its data, so it could close your account."
+    )
+  }
   return (
-    <div
-      className="flex items-center gap-2 flex-wrap text-sm"
-      title={t(
-        'Link your social accounts there too, so they know who to pay. Their sign-in also covers things Clips Kitty never uses.'
-      )}
-    >
-      <span className="label">Content Rewards:</span>
-      {status.window_open ? (
-        <span className="text-accent">{t('Sign in in the window that opened, then close it.')}</span>
-      ) : status.signed_in ? (
-        <span className="text-success">{t('Signed in')}</span>
-      ) : opening ? (
-        <span className="text-accent">{t('Opening your browser. This can take a minute.')}</span>
-      ) : (
-        <>
-          <button className="btn-accent !px-2 !py-1 text-xs" disabled={disabled} onClick={() => void open()}>
-            {status.signed_out ? t('Sign in again') : t('Sign in')}
-          </button>
-          {(status.said || missing) && <span className="text-warn">{status.said ? t(status.said) : missing}</span>}
-        </>
-      )}
+    <div className="space-y-1">
+      {status.sites.map((site) => {
+        const said = site.id === 'content_rewards' && status.said
+        const note = said || site.note ? t(said || site.note) : site.id === 'content_rewards' ? missing : ''
+        return (
+          <div key={site.id} className="flex items-center gap-2 flex-wrap text-sm" title={hint[site.id]}>
+            <span className="label">{site.name}:</span>
+            {status.window_open && asked === site.id ? (
+              <span className="text-accent">
+                {status.checking ? t('Checking your sign-in…') : t('Sign in in the window that opened, then close it.')}
+              </span>
+            ) : site.state === 'ok' ? (
+              <span className="text-success">{t('Signed in')}</span>
+            ) : opening && asked === site.id ? (
+              <span className="text-accent">{t('Opening your browser. This can take a minute.')}</span>
+            ) : (
+              <>
+                <button
+                  className="btn-accent !px-2 !py-1 text-xs"
+                  aria-label={`${site.name}: ${site.state === 'ended' ? t('Sign in again') : t('Sign in')}`}
+                  disabled={disabled || opening || status.window_open}
+                  onClick={() => void open(site.id)}
+                >
+                  {site.state === 'ended' ? t('Sign in again') : t('Sign in')}
+                </button>
+                {note && <span className="text-warn">{note}</span>}
+              </>
+            )}
+          </div>
+        )
+      })}
     </div>
   )
 }
@@ -149,19 +171,17 @@ export default function CliptoBox({
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const live = useRef(true)
-  // The browser is the same for every channel. Another one picked here and not
-  // signed in there would stop the channels that run, so it is put back.
-  const before = useRef<CliptoStatus['browser']>('')
-  const now = useRef<CliptoStatus | null>(null)
-  now.current = status
+  // The browser is the same for every channel. One picked here stays in this
+  // box until the person is signed in in it, or the channels that run would stop.
+  const picked = useRef<CliptoStatus['browser']>('')
   useDialogFocus(box, onClose)
 
   // Beside everything else: Sign in can be pressed meanwhile, and the engine
   // opens its window right after this. A start that only took too long is no
   // problem of the PC's, and is tried again by "Sign in" and "Turn on".
   const check = async (): Promise<void> => {
-    await clipto.tryBrowser()
-    const fresh = await clipto.status()
+    await clipto.tryBrowser(picked.current)
+    const fresh = await clipto.status(0, picked.current)
     if (!live.current) return
     // Whether the person is signed in is only known by now, too; with the
     // sign-in window open, its own answers count.
@@ -183,7 +203,6 @@ export default function CliptoBox({
         let seen = await clipto.status(5)
         while (live.current && looking(seen)) seen = await clipto.status(5)
         if (!live.current) return
-        before.current = seen.browser
         setStatus(seen)
         // Now, not at the first campaign: a PC that blocks this is noticed here.
         if (!seen.problem && !seen.window_open) await check()
@@ -194,22 +213,18 @@ export default function CliptoBox({
     return () => {
       live.current = false
       closed()
-      const left = now.current
-      if (before.current && left && left.browser !== before.current && !left.signed_in) {
-        void clipto.chooseBrowser(before.current).catch(() => undefined)
-      }
     }
   }, [watch.id])
 
   // The person is in the sign-in window, or a browser that was picked is still
   // looked at, which takes as long as the one before it needs to start: asked
   // until the sign-in is there.
-  const waiting = status !== null && !status.signed_in
+  const waiting = status !== null && (status.window_open || !status.signed_in)
   useEffect(() => {
     if (!waiting) return
     const id = setInterval(() => {
       clipto
-        .status()
+        .status(0, picked.current)
         .then((fresh) => {
           // Not an answer from before another browser was picked.
           if (live.current) setStatus((seen) => (seen?.browser === fresh.browser ? fresh : seen))
@@ -237,7 +252,7 @@ export default function CliptoBox({
     : problem
       ? t(problem)
       : !status.signed_in
-        ? t('Sign in to Content Rewards first.')
+        ? t('Sign in to Content Rewards or Vyro first.')
         : ''
 
   return (
@@ -261,16 +276,21 @@ export default function CliptoBox({
                 disabled={busy || status.window_open}
                 onChange={(b) =>
                   void act(async () => {
-                    setStatus(await clipto.chooseBrowser(b))
+                    picked.current = b
+                    setStatus(await clipto.status(0, b))
                     void check().catch(() => undefined)
                   })
                 }
               />
-              <SignIn
-                status={status}
-                disabled={busy || Boolean(status.problem)}
-                onSignIn={() => act(async () => setStatus(await clipto.signIn()))}
-              />
+              <div className="space-y-1 text-sm">
+                <p>{t('Sign in to one or both:')}</p>
+                <SignIn
+                  status={status}
+                  disabled={busy || Boolean(status.problem)}
+                  onSignIn={(site) => act(async () => setStatus(await clipto.signIn(site, picked.current)))}
+                />
+                <p className="text-muted">{t('Link your YouTube, TikTok or Instagram there too, so they know who to pay.')}</p>
+              </div>
             </>
           )
         ) : (
