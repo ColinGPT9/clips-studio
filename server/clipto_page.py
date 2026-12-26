@@ -74,6 +74,7 @@ class Page:
         self._said = ""          # why the last sign-in didn't take
         self._window: threading.Thread | None = None
         self._reading = threading.Lock()        # one letter's look at the lists serves the next letters
+        self._viewing = threading.Lock()        # one channel's box after the other: see view()
         self._trouble: dict[tuple, tuple[float, str]] = {}
         self._unsure = False    # Vyro's page said neither yes nor no after the window
 
@@ -304,13 +305,18 @@ class Page:
         return out
 
     def view(self, d: StateDB, watch) -> dict:
-        return {"on": watch["clipto"] == "on", "without": watch["clipto_without"], "links": self.picked(d, watch),
-                "left": clipto_links.left(d, watch["id"]) if watch["clipto_stopping"] else {"posts": 0, "links": 0},
-                "in": d.conn.execute(
-                    "SELECT COUNT(*) FROM campaign_submissions s JOIN watch_items i ON i.video_id = s.video_id "
-                    "AND i.clipto_campaign_id = s.campaign_id WHERE i.watch_id = ? AND s.status IN (?, ?, ?)",
-                    (watch["id"], *_IN)).fetchone()[0],
-                "cannot": self.cannot(d, watch), "doing": self.doing(d, watch), "happened": self.happened(d, watch["id"])}
+        """What a channel's box shows. The page asks for all channels at once,
+        and in a big library ten readings side by side take five times as
+        long as one after the other: their threads wait for each other at
+        every row."""
+        with self._viewing:
+            return {"on": watch["clipto"] == "on", "without": watch["clipto_without"], "links": self.picked(d, watch),
+                    "left": clipto_links.left(d, watch["id"]) if watch["clipto_stopping"] else {"posts": 0, "links": 0},
+                    "in": d.conn.execute(
+                        "SELECT COUNT(*) FROM campaign_submissions s JOIN watch_items i ON i.video_id = s.video_id "
+                        "AND i.clipto_campaign_id = s.campaign_id WHERE i.watch_id = ? AND s.status IN (?, ?, ?)",
+                        (watch["id"], *_IN)).fetchone()[0],
+                    "cannot": self.cannot(d, watch), "doing": self.doing(d, watch), "happened": self.happened(d, watch["id"])}
 
     def doing(self, d: StateDB, watch) -> dict:
         from server import clipto

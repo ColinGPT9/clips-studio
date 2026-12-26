@@ -631,6 +631,26 @@ def test_the_list_of_what_happened(world):
     assert all(abs(e["at"] - time.time()) < 120 for e in said["happened"])
 
 
+def test_the_channels_boxes_are_read_one_after_the_other(world, monkeypatch):
+    """The page asks for all of them at once. Side by side they hinder each other."""
+    watches, now, most, real = [world.watch(f"Creator {n}") for n in range(5)], [], [], clipto_page.Page.happened
+
+    def happened(page, d, watch_id):
+        now.append(watch_id)
+        most.append(len(now))
+        time.sleep(0.05)
+        now.remove(watch_id)
+        return real(page, d, watch_id)
+
+    monkeypatch.setattr(clipto_page.Page, "happened", happened)
+    asked = [threading.Thread(target=world.ask, args=("GET", f"/watches/{watch}/clipto")) for watch in watches]
+    for one in asked:
+        one.start()
+    for one in asked:
+        one.join()
+    assert most == [1] * 5
+
+
 # ---- the page's own code -----------------------------------------------------------------------------------
 
 FILES = [UI / "components" / "watch" / n for n in ("CliptoMining.tsx", "CliptoBox.tsx", "AddCampaign.tsx")]
