@@ -1,6 +1,6 @@
 # Make a plugin for your game
 
-Clips Kitty finds good moments in any video, but it doesn't know your game. A plugin does: a small program that knows what a great moment looks like there. You don't have to write it yourself. An AI coding assistant can, such as Claude Code, Codex, GitHub Copilot, Cursor or Google's Antigravity. You know the game, it knows the code.
+Clips Kitty finds good moments in any video, but it doesn't know your game. A plugin does: a small program that knows what a great moment looks like there, like [the one for GTA 6](https://github.com/ColinGPT9/Grand-Theft-Auto-6-Clips-Kitty-Plugin). The app also calls it a pipeline. You don't have to write it yourself. An AI coding assistant can, such as Claude Code, Codex, GitHub Copilot, Cursor or Google's Antigravity. You know the game, it knows the code.
 
 It works for games and also for shows, such as a cooking stream.
 

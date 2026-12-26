@@ -1,6 +1,6 @@
 ---
 name: clips-kitty-game-plugin
-description: Make a Clips Kitty plugin that finds the best moments of any game or show in a recording, from the first question to a plugin tested on real videos, or repair one that exists. Use when someone says things like "make a Clips Kitty plugin for Valorant", "find the best moments of my Rocket League games automatically", "clip my kills, goals or boss fights by itself", "teach Clips Kitty my game", "my plugin picks the wrong moments", "my plugin misses good clips" or "the game was updated and my plugin finds nothing", or wants to post such a plugin in the Clips Kitty Marketplace. To clip one video with the app as it is, use the clips-kitty skill instead.
+description: Make a Clips Kitty plugin that finds the best moments of any game or show in a recording, from the first question to a plugin tested on real videos, or repair one that exists. Use when someone says things like "make a Clips Kitty plugin for Valorant", "make a gaming pipeline for my game, like the GTA 6 one", "find the best moments of my Rocket League games automatically", "clip my kills, goals or boss fights by itself", "teach Clips Kitty my game", "my plugin picks the wrong moments", "my plugin misses good clips" or "the game was updated and my plugin finds nothing", or wants to post such a plugin in the Clips Kitty Marketplace. To clip one video with the app as it is, use the clips-kitty skill instead.
 license: Apache-2.0
 compatibility: For an assistant that can run commands, write files and look at pictures on the person's PC. Needs Python 3.11, Git and FFmpeg (the skill says how to get them), and the internet to install the SDK. Commands are for Windows, with the differences on macOS and Linux.
 ---
@@ -9,7 +9,8 @@ compatibility: For an assistant that can run commands, write files and look at p
 
 [Clips Kitty](https://github.com/ColinGPT9/clips-studio) is a free Windows app that turns long
 videos and streams into short clips. A plugin is a small Python program that tells it where the
-good moments of one game are. Clips Kitty does the rest: cutting, framing, captions, posting.
+good moments of one game are. The app also calls it a pipeline, and the GTA 6 one is an example.
+Clips Kitty does the rest: cutting, framing, captions, posting.
 
 The person knows the game and may never have written code. You do the technical part and use plain
 words with them. **The hard part is not the code. It is finding the sign on the screen or in the

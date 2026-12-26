@@ -571,6 +571,7 @@ def real_games() -> set[str]:
 REAL_NAMES_ALLOWED = (
     "A small alias table maps common short names",
     "`tests/test_registry.py` checks that each of the searches in the platform brief",
+    "like [the one for GTA 6](",
 )
 
 
