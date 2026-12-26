@@ -2077,7 +2077,7 @@ def _exchange(messages: list[dict], specs: list[dict], call_tool, ask, model_nam
         pause around 7 seconds" took out 6.5 to 7.5, or 7 to 8. Up to an end
         of the video is no such guess ("the first second"), nor is a length
         they wrote. Asked last, of a cut that nothing else sends back."""
-        if editing.has_cut() or not (span := editing.span(cut)):
+        if acts is None or editing.has_cut() or not (span := editing.span(cut)):
             return ""
         from kitty_editor.chat_tools import WHICH_END
 
@@ -2087,7 +2087,7 @@ def _exchange(messages: list[dict], specs: list[dict], call_tool, ask, model_nam
         if (not numbers or len(inside) < 2 or all(_among(x, numbers, whole) for x in inside)
                 or any(abs(b - a - n) <= 0.05 for n in numbers)):
             return ""
-        got = wanted() if acts is not None else None
+        got = wanted()
         return by_hand(got) if got and got <= set(BY_HAND) else WHICH_END
 
     def cuts_for(args: dict, turn_no: int) -> tuple[list[dict], tuple[str, dict] | None]:
