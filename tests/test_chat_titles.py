@@ -510,6 +510,13 @@ def test_a_pause_is_not_cut_by_guess(desk):  # noqa: F811
     guess = ("cut_out", {"from": 6.5, "to": 7.5})
     out, _ = chat([say(guess)], edits.call, "cut the pause around 7 seconds", **about("silence"))
     assert out["reply"] == agent.BY_HAND["silence"] and screen.rev == 0
+    # Read as a cut: the times are still nobody's. A length they gave is.
+    out, _ = chat([say(guess)], edits.call, "cut the pause around 7 seconds", **about("cut"))
+    assert out["reply"].startswith("Which part should go?") and screen.rev == 0
+    chat([say(("cut_out", {"from": 8, "to": 12}))], edits.call, "cut the middle 4 seconds", **about("cut"))
+    assert screen.rev and pieces(screen) == [(0.0, 8.0), (8.0, 8.0)]
+    edits.close()
+    edits, screen = desk()
     # A cut, or times they wrote: made as before, and those need no look.
     out, _ = chat([say(("cut_out", {"from": 0, "to": 5}))], edits.call, "cut the first five seconds", **about("cut"))
     assert pieces(screen) == [(0.0, 15.0)]
