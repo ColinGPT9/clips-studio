@@ -221,23 +221,29 @@ export default function Assistant({
     }
   }, [checkStatus, loadModels])
 
-  const chooseModel = async (spec: string): Promise<void> => {
+  const chooseModel = (spec: string): void => {
     pickSeq.current += 1
     const seq = pickSeq.current
+    const still = (): boolean => seq === pickSeq.current
     setModel(spec)
     // "Checking..." until the engine has checked the new model: the box must
     // not look ready for a model it may not be able to run.
     setReady(null)
     setReason('')
-    try {
-      // Remembered for the box only. Its answer is the check for that model.
-      const status = await api.chooseAgentModel(spec)
-      if (seq === pickSeq.current) showStatus(status)
-    } catch (e) {
-      if (seq !== pickSeq.current) return
-      setReady(false)
-      setReason(e instanceof Error ? e.message : String(e))
-    }
+    stopStatus.current()
+    // Remembered for the box only. Its answer is the check for that model.
+    stopStatus.current = untilAnswered(
+      () => api.chooseAgentModel(spec),
+      (status) => {
+        if (still()) showStatus(status)
+      },
+      (e) => {
+        if (!still()) return
+        setReady(false)
+        setReason(e instanceof Error ? e.message : String(e))
+      },
+      still
+    )
   }
 
   const picker = (
@@ -246,7 +252,7 @@ export default function Assistant({
       value={model}
       loading={loadingModels}
       disabled={busy}
-      onChoose={(spec) => void chooseModel(spec)}
+      onChoose={chooseModel}
       onOpen={loadModels}
       onUnpicked={setUnpicked}
     />
