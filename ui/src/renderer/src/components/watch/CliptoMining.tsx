@@ -53,11 +53,19 @@ export function useClipto(watch: Watch, open: boolean, version: number): CliptoS
 
 const count = (n: number, one: string, more: string): string => `${n} ${t(n === 1 ? one : more)}`
 
-/** The fold's title: "Off", "On · 3 links in", "Sign in again", "Off · 2 posts left". */
+/** Links wait for the person: an account to link on a site, or a sign-in that ran out. */
+export function cliptoNeedsYou(watch: Watch, state: CliptoState, automation: AutomationStatus): boolean {
+  if (!watch.clipto || !automation.enabled || !watch.enabled) return false
+  const ended = state.status?.window_open === false && state.status.sites.some((site) => site.state === 'ended')
+  return ended || (state.view?.accounts.length ?? 0) > 0
+}
+
+/** The fold's title: "Off", "On · 3 links in", "On · needs you", "Sign in again", "Off · 2 posts left". */
 export function cliptoTitle(watch: Watch, state: CliptoState, automation: AutomationStatus): string {
   if (watch.clipto) {
     if (!automation.enabled || !watch.enabled) return `${t('On')} · ${t('paused')}`
     if (state.status && !state.status.signed_in && !state.status.window_open) return t('Sign in again')
+    if (cliptoNeedsYou(watch, state, automation)) return `${t('On')} · ${t('needs you')}`
     return state.view && state.view.in > 0 ? `${t('On')} · ${count(state.view.in, 'link in', 'links in')}` : t('On')
   }
   if (watch.clipto_stopping && state.view) {
@@ -117,11 +125,15 @@ function Happened({ events }: { events: CliptoEvent[] }): JSX.Element {
               </button>
             )}
             {e.campaign && (
-              <button className="text-muted hover:text-accent truncate max-w-xs" title={e.address} onClick={() => open(e.address)}>
+              <button className="text-muted hover:text-accent truncate max-w-xs" title={e.campaign} onClick={() => open(e.address)}>
                 {e.campaign}
               </button>
             )}
-            {!e.campaign && e.title && <span className="text-muted truncate max-w-xs">{e.title}</span>}
+            {e.title && (
+              <span className="text-muted truncate max-w-xs" title={e.title}>
+                {e.title}
+              </span>
+            )}
           </li>
         )
       })}
@@ -152,6 +164,8 @@ export default function CliptoMining({
   // On, but paused or with watching off: only this fold needs the browser then.
   const on = view?.on === true
   useEffect(() => (on ? needBrowser() : undefined), [on])
+  const [wasOn, setWasOn] = useState(false)
+  if (on && !wasOn) setWasOn(true)
   const wait = on && status !== null && looking(status)
   const load = state.load
   useEffect(() => {
@@ -175,8 +189,9 @@ export default function CliptoMining({
     if (status.problem && !wait) notes.push(t(status.problem))
     if (!tray) notes.push(t('Clips Kitty has to stay open.'))
   }
+  const closeIt = status.checking ? '' : t('Close the sign-in window to go on.')
   const doing = status.window_open
-    ? t('Close the sign-in window to go on.')
+    ? closeIt
     : view.doing.text && `${t(view.doing.text)}${view.doing.at > 0 ? ` ${t('Trying again at')} ${when(view.doing.at)}.` : ''}`
 
   return (
@@ -194,6 +209,14 @@ export default function CliptoMining({
         />
         {t('Find campaigns for this creator and put my links in')}
       </label>
+      {/* It was on before: what the channel does from here on. */}
+      {!view.on && (wasOn || view.happened.length > 0) && watch.enabled && automation.enabled && (
+        <p className="text-sm text-muted">
+          {watch.publish.mode === 'auto'
+            ? t('New videos are clipped and posted normally now. To stop the channel, untick On.')
+            : t('New videos are clipped normally now. To stop the channel, untick On.')}
+        </p>
+      )}
       {!view.on && view.cannot && <p className="text-sm text-warn">{t(view.cannot)}</p>}
       {notes.map((note) => (
         <p key={note} className="text-sm text-warn">
@@ -201,6 +224,9 @@ export default function CliptoMining({
         </p>
       ))}
       {wait && <p className="text-sm text-muted">{t('Looking for your browser…')}</p>}
+      {view.on && !doing && view.happened.length === 0 && notes.length === 0 && status.signed_in && !status.window_open && (
+        <p className="text-sm text-muted">{t("Ready. It starts with the creator's next video.")}</p>
+      )}
       {view.on && doing && (
         <p className="text-sm text-accent">
           {doing}
@@ -242,7 +268,7 @@ export default function CliptoMining({
             <li key={link.uuid} className="flex items-center gap-2">
               <button
                 className="hover:text-accent truncate"
-                title={link.address}
+                title={link.name || link.address}
                 onClick={() => void window.studio?.openExternal(link.address)}
               >
                 {link.name || link.address}

@@ -46,8 +46,9 @@ There are two ways in.
 
 **By campaign.** Press **Add a campaign** in the **Add a channel** box on **Watched
 channels** (or under **Clipto Mining** on a channel), type a creator or a campaign, or
-paste a campaign's link, and press **Add**. If you don't watch that creator yet, the channel is added for you. A
-campaign you add yourself always comes first.
+paste a campaign's link, and press **Add**. If you don't watch that creator yet, the channel is added for you,
+switched off. **Turn on** in the window that opens next switches it on. A campaign you add yourself always
+comes first.
 
 After that it does everything by itself.
 
@@ -66,7 +67,7 @@ The list under the switch shows what happened: joined, link in, approved or
 refused, and why a video was skipped. A new video that was skipped because there
 was no campaign is looked at once more within the hour, in case one opened just
 then. **Not in yet** means the link is tried again
-by itself. When it says what is missing, like a TikTok account you haven't linked
+by itself. When a link waits for you, the title says **On · needs you**, and Windows tells you once. When it says what is missing, like a TikTok account you haven't linked
 on Content Rewards, fix that within half an hour of the post, or the link is lost.
 On Vyro you have two days. **Checking whether the link went in** shows after the
 app was closed while a link was going in: Clips Kitty looks on the site first and
@@ -123,7 +124,10 @@ wait and puts it in as soon as there is room. The list says when one waits.
 
 ## Turning it off
 
-Untick it on the channel. No new campaign is looked for or joined. Posts that
+Untick it on the channel. New videos are clipped and posted normally from then on, also when
+**Do nothing** was picked. To stop the channel, untick **On** beside its name.
+
+No new campaign is looked for or joined. Posts that
 are already planned still go out and their links still go in, and the title says
 how many are left. **Stop these too** takes those posts off the schedule.
 Clips you have stay in your Library.

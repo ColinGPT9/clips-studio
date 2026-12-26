@@ -235,10 +235,12 @@ export default function Watch({
     }
   }
 
-  // A campaign's creator who isn't watched yet: added with this form's choices.
+  // A campaign's creator who isn't watched yet: added with this form's choices,
+  // switched off. "Turn on" in the box that opens next switches it on; after
+  // Cancel nothing of the channel may be clipped or posted.
   const addCampaignChannel = async (place: WatchPlatform, name: string): Promise<number> => {
     const choices = addChoices()
-    const added = await api.addWatch(place, name, choices.publish, choices.options)
+    const added = await api.addWatch(place, name, choices.publish, choices.options, undefined, false)
     setJustAdded(added.id)
     return added.id
   }
