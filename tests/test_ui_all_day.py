@@ -100,3 +100,17 @@ def test_a_sign_in_that_ended_is_told_once(tmp_path):
     source = (RENDERER / "lib" / "queueNotifications.ts").read_text(encoding="utf-8")
     body = source[source.index("async function noticeSignedOut"):]
     assert body.index("automation.clipto !== true) return") < body.index("clipto.status()")     # off: not asked
+
+
+def test_an_account_to_link_is_told_once(tmp_path):
+    """The engine says it at every try of the link; Windows once a week."""
+    whole = (RENDERER / "lib" / "clipto.ts").read_text(encoding="utf-8")
+    alone = tmp_path / "told" / "accounts.ts"
+    alone.parent.mkdir()
+    alone.write_text(whole[whole.index("const ACCOUNTS_TOLD"):], encoding="utf-8")
+    out = _run(tmp_path, alone,
+               "const said = []; const kept = {}; globalThis.localStorage = { getItem: (k) => kept[k] ?? null,"
+               " setItem: (k, v) => { kept[k] = v } };"
+               "const tell = (day, ...accounts) => { m.tellAccounts(accounts, (title, body) => said.push(body), (a) => a + '!', 1e12 + day * 864e5); return said.length };"
+               "console.log(JSON.stringify([tell(0), tell(0, 'a'), tell(0), tell(1, 'a'), tell(1, 'a', 'b'), tell(8, 'a'), said]));")
+    assert out == [0, 1, 1, 1, 2, 3, ["a!", "b!", "a!"]]

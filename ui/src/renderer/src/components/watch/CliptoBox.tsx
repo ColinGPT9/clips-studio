@@ -122,7 +122,9 @@ export function SignIn({
           <div key={site.id} className="flex items-center gap-2 flex-wrap text-sm" title={hint[site.id]}>
             <span className="label">{site.name}:</span>
             {status.window_open && asked === site.id ? (
-              <span className="text-accent">{t('Sign in in the window that opened, then close it.')}</span>
+              <span className="text-accent">
+                {status.checking ? t('Checking your sign-in…') : t('Sign in in the window that opened, then close it.')}
+              </span>
             ) : site.state === 'ok' ? (
               <span className="text-success">{t('Signed in')}</span>
             ) : opening && asked === site.id ? (
@@ -280,11 +282,15 @@ export default function CliptoBox({
                   })
                 }
               />
-              <SignIn
-                status={status}
-                disabled={busy || Boolean(status.problem)}
-                onSignIn={(site) => act(async () => setStatus(await clipto.signIn(site, picked.current)))}
-              />
+              <div className="space-y-1 text-sm">
+                <p>{t('Sign in to one or both:')}</p>
+                <SignIn
+                  status={status}
+                  disabled={busy || Boolean(status.problem)}
+                  onSignIn={(site) => act(async () => setStatus(await clipto.signIn(site, picked.current)))}
+                />
+                <p className="text-muted">{t('Link your YouTube, TikTok or Instagram there too, so they know who to pay.')}</p>
+              </div>
             </>
           )
         ) : (

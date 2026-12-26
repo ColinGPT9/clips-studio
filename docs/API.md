@@ -1470,6 +1470,8 @@ its own.
  "publish": {"mode": "auto", "platforms": ["youtube", "tiktok"]}}
 ```
 
+`"enabled": false` puts the channel on the list switched off.
+
 `channel` accepts a channel link, an `@handle` or a bare name. `publish` is
 optional and takes the same fields as the watch's `publish` below, so a
 hands-off channel is one request. A YouTube channel
@@ -1767,11 +1769,12 @@ sentence to show. No answer holds an amount of money, or anything of a sign-in b
 it holds.
 
 - `GET /clipto/status?wait=5`: `{here, browser, browsers, problem, signin: {site, api}, sites, signed_in,
-  signed_out, said, window_open}`. `here`: the desktop app has said what the PC has. `sites` has one
+  signed_out, said, window_open, checking, accounts}`. `here`: the desktop app has said what the PC has. `sites` has one
   `{id, name, state, note}` for `content_rewards` and one for `vyro`: `state` is `ok`, `ended` or empty, `note` a
   sentence to show beside it. `signed_in`: one site is enough. `signin` has Content Rewards' two halves, the
   site and the connection, and `vyro` once that was used. `said`: why the last sign-in there didn't take, as a
-  sentence, else empty.
+  sentence, else empty. `checking`: the sign-in window was closed, and the site is looked at. `accounts`: what the
+  person has to link on a site before links that wait can go in, a sentence each.
   `wait` gives the desktop app up to 5 seconds to say what the PC has. `browser=msedge` answers as it would be
   with that browser, which was only picked so far.
 - `PATCH /clipto/settings` `{"browser": "chrome" | "msedge"}`.
@@ -1781,11 +1784,12 @@ it holds.
   `browser` than the one in use is used from the moment the person is signed in in it.
   `GET /clipto/callback` is where that window comes back.
 - `GET /clipto/campaigns?q=`: open campaigns by name or link, the person's own creators first:
-  `{campaigns: [{uuid, address, name, brand, platforms, pool, reason, site}], problem}`.
+  `{campaigns: [{uuid, address, name, brand, platforms, pool, reason, site}], problem, more}`.
+  `more` is a sentence for an empty answer: Vyro's aren't in it before the person is signed in there.
 - `POST /clipto/campaigns/add` `{campaign, watch_id?}`: keeps a campaign for its creator's channel.
   Answers `{watch_id, name}`, or `{channel, name}` when that channel isn't watched yet; `channel` is
   `null` when the campaign's page names none. Add the channel, then ask again with its id.
-- `GET /watches/{id}/clipto`: `{on, without, links, left, in, cannot, doing, happened}`. `doing` is
+- `GET /watches/{id}/clipto`: `{on, without, links, left, in, accounts, cannot, doing, happened}`. `doing` is
   `{text, at}`, with `campaign` and `address` when it waits because of one campaign's page. A line of
   `happened` is `joined`, `in`, `waits` (not in yet, and why), `approved`, `refused`, `failed`, `skipped`,
   `normal` or `ended`.

@@ -1100,11 +1100,14 @@ def test_a_vyro_campaign_is_added_by_its_link_or_its_name(page):
     address = page.sites.vyro.url + "/campaigns/" + one["id"]
     watch = page.watch()
     # Not signed in there: its list isn't read, and a pasted link says why.
-    assert page.ask("GET", "/clipto/campaigns?q=night")["campaigns"] == [] and not page.sites.vyro.log
+    said = page.ask("GET", "/clipto/campaigns?q=night")
+    assert said["campaigns"] == [] and said["more"] == "Vyro's show once you're signed in there."
+    assert not page.sites.vyro.log
     [shown] = page.ask("GET", f"/clipto/campaigns?q={address}")["campaigns"]
-    assert (shown["site"], shown["reason"]) == ("vyro", "Sign in to Vyro first.")
-    assert page.ask("POST", "/clipto/campaigns/add", {"campaign": address}, 409)["detail"] == "Sign in to Vyro first."
+    assert (shown["site"], shown["reason"]) == ("vyro", "Sign in to Vyro first, under Clipto Mining on a channel.")
+    assert page.ask("POST", "/clipto/campaigns/add", {"campaign": address}, 409)["detail"] == "Sign in to Vyro first, under Clipto Mining on a channel."
     page.db.set_clipto_signin("vyro", "ok")
+    assert page.ask("GET", "/clipto/campaigns?q=nobody")["more"] == ""
     [shown] = page.ask("GET", "/clipto/campaigns?q=night")["campaigns"]
     assert (shown["name"], shown["site"], shown["reason"]) == ("Moonpetal Night Clips", "vyro", "")
     assert page.ask("POST", "/clipto/campaigns/add", {"campaign": shown["address"]})["watch_id"] == watch
@@ -1114,7 +1117,7 @@ def test_a_vyro_campaign_is_added_by_its_link_or_its_name(page):
 
 
 @pytest.mark.parametrize("why,words", [("region", "It isn't open where you live."), ("changed", "The campaign's page looks different."),
-                                       ("offline", "Can't reach Vyro. Try again in a moment."), ("signed_out", "Sign in to Vyro first.")])
+                                       ("offline", "Can't reach Vyro. Try again in a moment."), ("signed_out", "Sign in to Vyro first, under Clipto Mining on a channel.")])
 def test_a_vyro_campaign_that_cannot_be_added(page, why, words):
     one = page.sites.vyro.add(night())
     page.db.set_clipto_signin("vyro", "ok")
