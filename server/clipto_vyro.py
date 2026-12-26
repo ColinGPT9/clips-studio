@@ -78,8 +78,8 @@ def needs_list(d, now: float) -> bool:
     """Whether a link is about to go in or be looked up: its campaign is
     found on the page by the title Vyro's list gives it."""
     ours = campaigns_of(d)
-    return bool(ours) and any(r["campaign_id"] in ours and (r["status"] in (*_ON_ITS_WAY, "sending") or _reviewed(r, now))
-                              for r in d.site_submissions(*_ON_ITS_WAY, *_WENT))
+    return bool(ours) and any(r["campaign_id"] in ours for r in (
+        *d.site_submissions(*_ON_ITS_WAY, "sending"), *d.site_submissions_to_review(now, cl.REVIEW_DAYS)))
 
 
 def hurry(d, now: float, *, form: bool = False) -> bool:
@@ -170,9 +170,10 @@ def room_in(d, campaign, now: float, places, item_id: int = 0) -> float:
 def look(links: cl.Links, d, ours: set[int]) -> None:
     """Vyro's part of one look, after everything of Content Rewards'."""
     turn = _Turn(links, d)
-    for what, do, states in (("settle a link on Vyro", turn.settle, ("sending",)), ("put a link into Vyro", turn.send, ("ready",)),
-                             ("ask about a review on Vyro", turn.review, _WENT[1:])):
-        links._each(what, do, [r for r in d.site_submissions(*states) if r["campaign_id"] in ours], d)
+    for what, do, rows in (("settle a link on Vyro", turn.settle, lambda: d.site_submissions("sending")),
+                           ("put a link into Vyro", turn.send, lambda: d.site_submissions("ready")),
+                           ("ask about a review on Vyro", turn.review, lambda: d.site_submissions_to_review(turn.now, cl.REVIEW_DAYS))):
+        links._each(what, do, [r for r in rows() if r["campaign_id"] in ours], d)
 
 
 def _reviewed(row, now: float) -> bool:
