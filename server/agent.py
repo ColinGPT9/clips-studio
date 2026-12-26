@@ -1999,20 +1999,10 @@ def _exchange(messages: list[dict], specs: list[dict], call_tool, ask, model_nam
                 return "tell", WANTS_IT_OFF
             return ("end", by_hand(got)) if got and got <= set(BY_HAND) else None
         if name == "cut_out" and not editing.has_cut() and (span := editing.span(args)):
-            # Times nobody wrote: "cut the pause around 7 seconds" took out 6.5
-            # to 7.5, or 7 to 8. Up to an end of the video is no such guess
-            # ("the first second"), nor is a length they wrote.
+            # Times nobody wrote, for a part that is cut by hand ("the quiet parts").
             numbers = _any(_seconds_said(f"{last_user.get('content') or ''} {question}"))
-            inside = _inner(span[:2], span[2])
-            theirs = [x for x in inside if _among(x, numbers, span[2])]
-            guess = (len(inside) == 2 and len(theirs) < 2 and bool(numbers)
-                     and not any(abs(span[1] - span[0] - n) <= 0.05 for n in numbers))
-            if (guess or not theirs) and (got := wanted()) and got <= set(BY_HAND):
+            if not any(_among(x, numbers, span[2]) for x in _inner(span[:2], span[2])) and (got := wanted()) and got <= set(BY_HAND):
                 return "end", by_hand(got)
-            if guess:
-                from kitty_editor.chat_tools import WHICH_END
-
-                return "end", WHICH_END
         if name in ("set_clip_text", "cut_out") and not there:
             return None
         got = wanted()
@@ -2081,6 +2071,24 @@ def _exchange(messages: list[dict], specs: list[dict], call_tool, ask, model_nam
         if got == {"change_title"}:
             return by_app("title_change") if editing.titles() else no_title(False)
         return by_app("title_add") if got == {"new_title"} else None
+
+    def guessed(cut: dict) -> str:
+        """The line to end with when the times of a cut are nobody's: "cut the
+        pause around 7 seconds" took out 6.5 to 7.5, or 7 to 8. Up to an end
+        of the video is no such guess ("the first second"), nor is a length
+        they wrote. Asked last, of a cut that nothing else sends back."""
+        if editing.has_cut() or not (span := editing.span(cut)):
+            return ""
+        from kitty_editor.chat_tools import WHICH_END
+
+        a, b, whole = span
+        numbers = _any(_seconds_said(f"{last_user.get('content') or ''} {question}"))
+        inside = _inner((a, b), whole)
+        if (not numbers or len(inside) < 2 or all(_among(x, numbers, whole) for x in inside)
+                or any(abs(b - a - n) <= 0.05 for n in numbers)):
+            return ""
+        got = wanted() if acts is not None else None
+        return by_hand(got) if got and got <= set(BY_HAND) else WHICH_END
 
     def cuts_for(args: dict, turn_no: int) -> tuple[list[dict], tuple[str, dict] | None]:
         """What a cut_out call of the model comes to, once the message is
@@ -2419,6 +2427,8 @@ def _exchange(messages: list[dict], specs: list[dict], call_tool, ask, model_nam
                     messages.append(turn["tool_message"](name, call_id, NOT_A_CUT))
                     continue
             cuts, no = cuts_for(args, turn_no) if edits and name == "cut_out" else ([args], None)
+            if no is None and edits and name == "cut_out" and (line := next(filter(None, map(guessed, cuts)), "")):
+                return ended(*line.split("\n"))
             if no is None and seen:
                 # The same call, refused earlier in this reply: never a second
                 # render with the same answer (review:anim R2, A7).

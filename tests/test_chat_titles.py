@@ -524,6 +524,12 @@ def test_a_pause_is_not_cut_by_guess(desk):  # noqa: F811
     assert pieces(screen) == [(0.0, 19.0)]
     edits.close()
     edits, screen = desk()
+    # A wrong first try is sent back as before, and the right cut is made.
+    out, _ = chat([say(("cut_out", {"from": 10, "to": 12})), say(("cut_out", {"from": 0, "to": 5}))], edits.call,
+                  "keep only what is after 5 seconds", meant=lambda *_: (False, [(0.0, 5.0)]), **about("cut"))
+    assert pieces(screen) == [(0.0, 15.0)], out["reply"]
+    edits.close()
+    edits, screen = desk()
     # A cut, or times they wrote: made as before, and those need no look.
     out, _ = chat([say(("cut_out", {"from": 0, "to": 5}))], edits.call, "cut the first five seconds", **about("cut"))
     assert pieces(screen) == [(0.0, 15.0)]
