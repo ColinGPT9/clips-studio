@@ -622,8 +622,9 @@ class Runner:
         for item in d.conn.execute(
                 "SELECT i.* FROM watch_items i JOIN watches w ON w.id = i.watch_id WHERE i.clipto_state = 'skipped' AND i.state = 'skipped' "
                 "AND i.clipto_next_at > 0 AND w.clipto = 'on' AND w.clipto_without != 'normal' AND w.enabled "
-                "AND NOT EXISTS (SELECT 1 FROM jobs j WHERE j.video_id = i.video_id) ORDER BY i.id").fetchall():
-            if (now - _came_out(item) >= NEW_S or _not_yet(item["clipto_next_at"], now, lookup.LIST_EVERY)
+                "AND COALESCE(NULLIF(i.published_at, 0), i.detected_at) > ? "       # _came_out
+                "AND NOT EXISTS (SELECT 1 FROM jobs j WHERE j.video_id = i.video_id) ORDER BY i.id", (now - NEW_S,)).fetchall():
+            if (_not_yet(item["clipto_next_at"], now, lookup.LIST_EVERY)
                     or not automation.is_enabled(d) or d.video_status(item["video_id"]) == "done"):
                 continue
             if old := self._older_lists(d, item):
