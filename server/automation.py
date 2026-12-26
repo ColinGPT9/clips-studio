@@ -155,6 +155,8 @@ class WatchIn(BaseModel):
     # defaults, captions and all, whatever the person had chosen.
     options: dict | None = None
     preset: str | None = None
+    # False: on the list, but switched off.
+    enabled: bool = True
 
 
 class WatchPatch(BaseModel):
@@ -1869,7 +1871,7 @@ def install(
                 publish=publishing.model_dump_json(),
                 options=json.dumps(options),
                 min_views=body.min_views, lookback_days=body.lookback_days, backfill=int(body.backfill),
-                max_pending=body.max_pending,
+                max_pending=body.max_pending, enabled=int(body.enabled),
             )
             watch = load_watch(d, watch_id)
             # In Creators straight away, before the first video, so what it
